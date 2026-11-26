@@ -413,12 +413,15 @@ void SpoolWriter::Flush(std::size_t band) noexcept {
   ++chunks_;
 }
 
-bool SpoolWriter::BeginBand(std::size_t band, std::span<std::uint8_t> chunk) noexcept {
-  if (!finished_ || status_ != SpoolStatus::kOk || band >= bands_ || chunk.size() < kChunkBytes) {
+bool SpoolWriter::BeginBand(std::size_t band, std::span<std::uint8_t> memory) noexcept {
+  if (!finished_ || status_ != SpoolStatus::kOk || band >= bands_ || memory.size() < kChunkBytes) {
     return false;
   }
-  chunk_ = chunk.first(kChunkBytes);
   replayBand_ = static_cast<std::uint8_t>(band);
+  memory_ = memory;
+  read_ = 0;
+  given_ = 0;
+  chunk_ = memory_.first(kChunkBytes);
   next_ = band_[band].head;
   at_ = 0;
   loaded_ = false;
@@ -432,19 +435,41 @@ bool SpoolWriter::ReplayStep(Filler& filler) noexcept {
     return false;
   }
   if (!loaded_) {
-    if (next_ == kNone) {
-      return false;
+    if (given_ == read_) {
+      // None in memory that has not been given back: the band's next chunk
+      // is read, and with it those that follow it both in the band and in
+      // the store, as many as the memory holds.
+      if (next_ == kNone) {
+        return false;
+      }
+      if (next_ >= chunks_) {
+        Fail(SpoolStatus::kBadRecord);
+        return false;
+      }
+      const std::size_t most = memory_.size() / kChunkBytes;
+      std::size_t together = 1;
+      std::size_t look = std::size_t{next_} + 1;
+      while (together < most && look < chunks_ && chunkBands_[look] == replayBand_) {
+        ++together;
+        ++look;
+      }
+      if (!store_->ReadAt(std::uint32_t{next_} * kChunkBytes, memory_.first(together * kChunkBytes))) {
+        Fail(SpoolStatus::kStoreFailed);
+        return false;
+      }
+      // The band's next chunk is the first after these that is of it. If
+      // the loop stopped at a chunk of another band, that one is passed over:
+      // it has been looked at.
+      const std::size_t from = together < most && look < chunks_ ? look + 1 : look;
+      const std::span<const std::uint8_t> after = chunkBands_.first(chunks_).subspan(from);
+      const auto found = std::find(after.begin(), after.end(), replayBand_);
+      next_ = found == after.end() ? kNone
+                                   : static_cast<std::uint16_t>(from + static_cast<std::size_t>(found - after.begin()));
+      read_ = together;
+      given_ = 0;
     }
-    if (next_ >= chunks_ || !store_->ReadAt(std::uint32_t{next_} * kChunkBytes, chunk_)) {
-      Fail(next_ >= chunks_ ? SpoolStatus::kBadRecord : SpoolStatus::kStoreFailed);
-      return false;
-    }
-    // The band's next chunk is the first after this one that is of it.
-    const std::size_t from = std::size_t{next_} + 1;
-    const std::span<const std::uint8_t> after = chunkBands_.first(chunks_).subspan(from);
-    const auto found = std::find(after.begin(), after.end(), replayBand_);
-    next_ = found == after.end() ? kNone
-                                 : static_cast<std::uint16_t>(from + static_cast<std::size_t>(found - after.begin()));
+    chunk_ = memory_.subspan(given_ * kChunkBytes, kChunkBytes);
+    ++given_;
     at_ = 0;
     loaded_ = true;
   }
@@ -544,7 +569,7 @@ bool SpoolWriter::ReplayStep(Filler& filler) noexcept {
   }
   // The chunk is all given back.
   loaded_ = false;
-  return next_ != kNone;
+  return given_ < read_ || next_ != kNone;
 }
 
 }  // namespace bn::draw

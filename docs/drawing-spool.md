@@ -26,7 +26,12 @@ A `Filler` is one, and draws into its strip as the lines come.
 - **What it comes to**: drawn 480 pixels wide in bands of 16 rows, the 3.5 MB engraving keeps 315,112 lines in 0.86 MB, the 1.8 MB one 0.52 MB, and the Alice engraving 0.32 MB; the drawings of shapes and strokes keep tens of kilobytes.
   About 2.8 bytes a line.
   On the X4, where the page is turned onto the panel, the largest keeps 827 KB, written in 1.0 s and read back in 1.3 s.
-- **What a call costs**: `ReplayStep()` reads one chunk at the most, looks for the band's next among the chunks' bands, each of which it passes once in giving a band back, and fills once at the most.
+- **Read back**: a read of the card costs by the read more than by the byte (above), and the chunks' bands say which of a band's chunks come next before anything is read.
+  So chunks of a band that lie one after another in the store are read at once, as many as the memory `BeginBand()` is given holds, which in the viewer is sixteen; and nothing is read that is not the band's.
+  How much that saves is in how the drawing was drawn.
+  A drawing made a part at a time, kept in bands that lie the way its parts do, has nearly all of a band's chunks together.
+  Turned a quarter onto the X4's panel, a band is a strip down the page and an engraving's strokes cross many of them, so far fewer of a band's chunks lie together.
+- **What a call costs**: `ReplayStep()` reads the store once at the most, whole chunks and no more than the memory it was given; gives back one chunk at the most; looks for the band's next chunks among the chunks' bands, each of which it passes once in giving a band back; and fills once at the most.
 - **Bad input**: the bytes given for the chunks' bands can be too few (`kNoRoom`), the store can fail (`kStoreFailed`), and what is read back can be damaged (`kBadRecord`); each is a status, and a damaged chunk is never read past its end.
   The object is about a kilobyte.
 

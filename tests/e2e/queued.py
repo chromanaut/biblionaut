@@ -13,7 +13,9 @@ when the test lets them, and what is checked is what it promises:
     of it waits for those before it and holds back those behind;
   - a tools/queued that knows only of whole turns, as an older checkout
     has, waits for those that share and is waited for by them;
-  - each turn is written down when it ends, however it ends;
+  - each turn is written down when it ends, however it ends, with how
+    many of the machine's processors were at work in it, which is worked
+    out rightly from what the machine counts;
   - a command that has been short goes ahead of what waits, while
     something that is not short is running, and not otherwise;
   - `--list` says what is running and what waits, and `--watch` says it
@@ -31,10 +33,13 @@ when the test lets them, and what is checked is what it promises:
 
 Nothing here goes by how long anything takes. A job waits for a file the
 test writes, and the test waits for what a job or the queue has written,
-for as long as a minute before it gives up. Once it waits a second and a
-half for nothing: for `--watch` to have had the time to say again what
-it has said, which it must not. A machine too slow for that to show a
-fault makes the check pass, not fail.
+for as long as a minute before it gives up. Twice it waits a time that is
+fixed. A second and a half for nothing: for `--watch` to have had the time
+to say again what it has said, which it must not; a machine too slow for
+that to show a fault makes the check pass, not fail. And two and a half
+seconds with a job running, so that the machine has counted time enough
+for the turn's line to say how many processors were at work, which a
+slow machine counts as surely as a fast one.
 
 usage: queued.py QUEUED WORK_DIR
 """
@@ -42,6 +47,8 @@ usage: queued.py QUEUED WORK_DIR
 from __future__ import annotations
 
 import fcntl
+import importlib.machinery
+import importlib.util
 import os
 import re
 import shutil
@@ -423,6 +430,8 @@ def writes_each_turn_down(queued: Path, work: Path) -> None:
         killed = bench.start("B")
         wait_for(lambda: bench.waiting() == 1, "the second to be waiting")
         check(bench.turns() == [], f"nothing is written of a turn that is not over ({bench.turns()})")
+        # Long enough for the machine to have counted what its processors did in the turn.
+        time.sleep(2.5)
         bench.let_end("A")
         wait_for(lambda: len(bench.turns()) == 1, "the first turn to be written down when it ended")
         wait_for(lambda: bench.begun("B"), "the second to begin")
@@ -436,7 +445,14 @@ def writes_each_turn_down(queued: Path, work: Path) -> None:
             check(all(turn[3].isdigit() and turn[4].isdigit() for turn in turns), f"how long it waited and ran ({[turn[3:5] for turn in turns]})")
             check(all(turn[5].endswith(Path.cwd().name) for turn in turns), f"where it was started ({[turn[5] for turn in turns]})")
             check(turns[0][6].endswith(" A " + str(bench.folder / "go-A")) and " B " in turns[1][6], f"and the command ({[turn[6] for turn in turns]})")
-            check(all(re.fullmatch(r"\d+\.\d", turn[7]) for turn in turns), f"and the machine's load as it ended ({[turn[7] for turn in turns]})")
+            # So many of the machine's processors, of those it has: no more than all of them. The second
+            # turn was over as it began, and may have nothing.
+            in_use = [re.fullmatch(r"(\d+\.\d)/(\d+)", turn[7]) for turn in turns]
+            check(
+                all(found and int(found.group(2)) == os.cpu_count() and float(found.group(1)) <= int(found.group(2)) for found in in_use if found),
+                f"and how many of the machine's processors were at work while it ran ({[turn[7] for turn in turns]})",
+            )
+            check(in_use[0] is not None and (in_use[1] is not None or turns[1][7] == ""), f"which a turn of some seconds has ({[turn[7] for turn in turns]})")
         wait_for(lambda: not any((bench.queue / "heavy.running").iterdir()), "nothing to be left that says a turn is going on")
 
         # What it leaves behind to do the writing holds no turn, and nobody's output.
@@ -448,6 +464,38 @@ def writes_each_turn_down(queued: Path, work: Path) -> None:
         check(len(bench.turns()) == 3, "and is not written down")
     finally:
         bench.finish()
+
+
+def works_out_the_processors_at_work(queued: Path, work: Path) -> None:
+    """What the last thing in a turn's line is worked out from, tried on
+    readings made up for it: the script's own functions, which only the
+    process that writes a turn down calls."""
+    del work
+    wrote = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True  # Nothing is left beside the script.
+    try:
+        loader = importlib.machinery.SourceFileLoader("queued_tried", str(queued))
+        script = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(script)
+    finally:
+        sys.dont_write_bytecode = wrote
+    count = os.cpu_count() or 1
+    second = count * os.sysconf("SC_CLK_TCK")  # A second of every processor's time, as the machine counts it.
+    in_use = script.processors_in_use
+    half = f"{count / 2:.1f}/{count}"
+    check(in_use([0, 0, 0], [second, second, 2 * second]) == half, f"half the time at work, of two kinds, is half the processors ({in_use([0, 0, 0], [second, second, 2 * second])})")
+    check(in_use([5, 0], [5, 4 * second]) == f"0.0/{count}", f"none at work is none ({in_use([5, 0], [5, 4 * second])})")
+    check(in_use([0, 7], [3 * second, 7]) == f"{count:.1f}/{count}", f"none idle is all of them ({in_use([0, 7], [3 * second, 7])})")
+    # The time at work goes round the end of its 32 bits, and the idle time does not.
+    round_the_end = [(1 << 32) - second, 0]
+    check(in_use(round_the_end, [second, 2 * second]) == half, f"a count that went round its 32 bits is counted on ({in_use(round_the_end, [second, 2 * second])})")
+    check(in_use([0, 0], [second // 4, second // 4]) == "", "less than a second of the processors' time says nothing")
+    check(in_use(None, [1, 1]) == "" and in_use([1, 1], None) == "" and in_use([1], [1, 2]) == "", "nor does a reading that is not there")
+    reading = script.processor_ticks()
+    check(
+        reading is not None and len(reading) >= 2 and all(isinstance(ticks, int) and ticks >= 0 for ticks in reading),
+        f"this machine says what its processors have done ({reading})",
+    )
 
 
 def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work: Path) -> None:
@@ -783,6 +831,7 @@ def main() -> int:
         the_order_holds_for_those_that_share,
         works_beside_one_that_knows_only_whole_turns,
         writes_each_turn_down,
+        works_out_the_processors_at_work,
         what_has_been_short_goes_ahead_while_something_long_runs,
         watching_says_each_change,
         a_killed_job_gives_up_its_turn,

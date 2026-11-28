@@ -42,9 +42,26 @@ if that is set; 0 for none to count). What was waiting is held up by
 this no longer than that: once nothing but short commands is running, no
 more of them begin until those that came first have.
 
+A command can say how long it will be at the most, and is held to it:
+
+    tools/queued --limit 20 COMMAND...    over in 20 seconds, or ended then
+
+When its turn has lasted that long, the command and whatever it started
+are ended: asked to end (SIGTERM) and, five seconds later, made to
+(SIGKILL), and the queue says so where the command's errors go. A limit of
+no more than the half minute that makes a command short counts as having
+been short: such a command goes ahead in the same way from its first
+turn, with nothing yet written down for it. It is for the build of one
+file, or one test, that nothing has seen before; and for whatever might
+not end by itself, which would otherwise hold its turn until someone
+noticed. A limit is a turn's: a command that takes no turn, because it was
+started by one that is having its turn or because of BN_QUEUE_OFF, is run
+as it is, for as long as it likes.
+
     tools/queued --name NAME COMMAND...   a queue of its own: what is in
                                           one does not wait for another.
                                           Without it the name is "heavy".
+    tools/queued --limit SECONDS COMMAND...  ended if its turn lasts longer
     tools/queued --background COMMAND...  for what is in no hurry and is
                                           not being timed: see below
     tools/queued --list                   what is running and what waits
@@ -81,6 +98,15 @@ $XDG_CACHE_HOME/biblionaut/queue, or $BN_QUEUE_DIR. The command is not
 run as a child: this program becomes it, so the locks are the command's
 own, they end when the command and whatever it started have ended, however
 they end, and nothing is left to clear up after one that was killed.
+
+A command with a limit is ended by a process left behind for that, which
+holds none of the locks. So that whatever the command started is ended
+with it, such a command is made the leader of a group of processes of its
+own, if it is not one already (typed at a terminal, it is), and it is the
+group that is ended. Something that has left the group is not reached,
+and the turn lasts as long as it does. And a key at a terminal that stops
+a script does not stop a command the script started with a limit: that
+ends by itself, or at its limit.
 
 NAME.lock is the whole machine. A command that wants all of it locks the
 file for itself alone; one that shares locks it along with the others
@@ -120,8 +146,10 @@ import errno
 import fcntl
 import os
 import re
+import select
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -137,6 +165,7 @@ LOOK_AGAIN_SECONDS = 0.05
 LOG = "turns.log"
 BRIEF_SECONDS = 30  # A turn that ran less than this was short.
 BRIEF_TURNS = 3  # How many of a command's last turns have to have been, and two of them there have to be.
+GRACE_SECONDS = 5  # Between asking a command that has outrun its limit to end and making it.
 # What those that share the machine leave where one that has all of it says
 # what it is: for a tools/queued that knows only of whole turns to show.
 SHARED = "commands that share the machine, which tools/queued --list in a checkout that is up to date names"
@@ -403,12 +432,13 @@ class Turn(NamedTuple):
     cores: int
 
 
-def take_turn(folder: Path, name: str, command: list[str], cores: int | None) -> Turn:
+def take_turn(folder: Path, name: str, command: list[str], cores: int | None, said_brief: bool = False) -> Turn:
     """Waits for a turn in the queue `name`, with the whole machine or
-    `cores` of its processors."""
+    `cores` of its processors. A command that has `said_brief` is taken to
+    be short without having been."""
     folder.mkdir(parents=True, exist_ok=True)
     lock = os.open(folder / f"{name}.lock", os.O_RDWR | os.O_CREAT, 0o600)
-    brief = has_been_brief(folder, name, command)
+    brief = said_brief or has_been_brief(folder, name, command)
     ticket, ticket_descriptor = locked_file(folder / f"{name}.waiting", describe(command, cores, brief))
 
     began = time.monotonic()
@@ -689,6 +719,134 @@ def process_exists(process: int) -> bool:
         return True
 
 
+def lead_a_group() -> int | None:
+    """Makes this process the leader of a group of processes of its own, if
+    it is not one already, so that it and whatever it starts can be ended
+    together. The group's number, or nothing if it could not be done."""
+    try:
+        if os.getpgrp() != os.getpid():
+            os.setpgid(0, 0)
+        return os.getpid()
+    except OSError:
+        return None
+
+
+def watch_for_the_end_of(process: int):
+    """Something to ask whether a process has ended: a function that says
+    so. A process that has ended is still there to be signalled, and looks
+    alive, until whoever started it has taken note of its end, which may
+    be waiting to read all it wrote first; so the machine is asked to tell
+    of the end itself, where it has a way."""
+    try:
+        if hasattr(select, "kqueue"):
+            queue = select.kqueue()
+            queue.control([select.kevent(process, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)], 0)
+            return lambda: bool(queue.control(None, 1, 0))
+        if hasattr(os, "pidfd_open"):
+            descriptor = os.pidfd_open(process)
+            return lambda: bool(select.select([descriptor], [], [], 0)[0])
+    except ProcessLookupError:
+        return lambda: True  # It had ended already.
+    except OSError:
+        pass
+    return lambda: not process_exists(process)
+
+
+def leave_a_guard(turn: Turn, command: list[str], limit: int, group: int | None) -> None:
+    """Leaves a process behind that ends the command, and whatever it
+    started, if the turn has not ended `limit` seconds after it began. Like
+    the witness it holds none of the turn's locks. It tries the lock on the
+    turn's own file many times a second, which it is given when the turn
+    has ended, and then goes without a word. It ends the group `group`, or
+    this process alone if there is none. It keeps the command's standard
+    error to say what it did, for as long as the command is there to have
+    it."""
+    process = os.getpid()
+    try:
+        child = os.fork()
+    except OSError:
+        return
+    if child:
+        os.waitpid(child, 0)
+        return
+    try:
+        if os.fork():
+            os._exit(0)
+        os.setsid()
+        for descriptor in turn.descriptors:
+            os.close(descriptor)
+        null = os.open(os.devnull, os.O_RDWR)
+        for standard in (0, 1):
+            os.dup2(null, standard)
+        os.closerange(3, 256)
+        mark = os.open(turn.mark, os.O_RDWR)
+        ended = watch_for_the_end_of(process)
+        heard = True  # Whether the command's standard error is still this one's.
+        there = True  # Whether there is still something for this to end.
+
+        def something_is_left() -> bool:
+            """Whether anything of the command's is still there to be ended,
+            asked once the command itself has ended. A number that nothing
+            has any more may be given to something else, which is not to be
+            ended in the command's place: so once nothing is left nothing
+            more is ended, though the turn may go on for something that
+            left the group."""
+            if group is None:
+                return False
+            try:
+                os.killpg(group, 0)
+            except ProcessLookupError:
+                return False
+            except OSError:
+                pass  # Something is there, which this may not signal.
+            return True
+
+        def over_within(seconds: float) -> bool:
+            """Whether the turn ends in that long. Once the command itself
+            has gone nobody is waiting to read what is said of it, and to
+            hold its standard error open would only keep whoever reads that
+            from finishing: so it is let go."""
+            nonlocal heard, there
+            until = time.monotonic() + seconds
+            while True:
+                if try_lock(mark):
+                    return True
+                if heard and ended():
+                    os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
+                    heard = False
+                if there and not heard:
+                    there = something_is_left()
+                left = until - time.monotonic()
+                if left <= 0:
+                    return False
+                time.sleep(min(left, LOOK_AGAIN_SECONDS))
+
+        def end(how: int) -> None:
+            if not there:
+                return
+            try:
+                if group is None:
+                    os.kill(process, how)
+                else:
+                    os.killpg(group, how)
+            except OSError:
+                pass  # Gone already.
+
+        if over_within(turn.began + limit - time.time()):
+            os._exit(0)
+        try:
+            os.write(2, f"queued: {shlex.join(command)} has run for the {limit} s it was given, and is being ended.\n".encode())
+        except OSError:
+            pass
+        end(signal.SIGTERM)
+        if not over_within(GRACE_SECONDS):
+            end(signal.SIGKILL)
+    except BaseException:  # noqa: BLE001 - whatever goes wrong here is nobody's to hear of.
+        pass
+    finally:
+        os._exit(0)
+
+
 def become(command: list[str]) -> int:
     try:
         os.execvp(command[0], command)
@@ -700,6 +858,7 @@ def become(command: list[str]) -> int:
 def main(arguments: list[str]) -> int:
     name = "heavy"
     cores = None
+    limit = None
     while arguments and arguments[0].startswith("-"):
         option = arguments.pop(0)
         if option == "--":
@@ -727,11 +886,18 @@ def main(arguments: list[str]) -> int:
                 return 2
             cores = int(wanted)
             continue
+        if option == "--limit" and arguments:
+            wanted = arguments.pop(0)
+            if not wanted.isdigit() or int(wanted) < 1:
+                print("queued: --limit wants how many seconds the command may run, 1 or more", file=sys.stderr)
+                return 2
+            limit = int(wanted)
+            continue
         print(f"queued: unknown option {option}; --help says what there is", file=sys.stderr)
         return 2
     if not arguments:
         print(
-            "usage: tools/queued [--name NAME | --background] [--cores N] COMMAND [ARGUMENT...]\n"
+            "usage: tools/queued [--name NAME | --background] [--cores N] [--limit SECONDS] COMMAND [ARGUMENT...]\n"
             "       tools/queued --list\n       tools/queued --watch",
             file=sys.stderr,
         )
@@ -755,12 +921,16 @@ def main(arguments: list[str]) -> int:
     elif cores is not None and cores >= machine_cores(name):
         cores = None  # All of it.
     folder = queue_folder()
+    # One that will be over in what counts as short is short from the start.
+    said_brief = limit is not None and limit <= brief_seconds()
     try:
-        turn = take_turn(folder, name, arguments, cores)
+        turn = take_turn(folder, name, arguments, cores, said_brief)
     except OSError as error:
         print(f"queued: {folder}: {error.strerror}. Running without waiting for a turn.", file=sys.stderr)
         return become(command)
     leave_a_witness(folder, name, arguments, turn)
+    if limit is not None:
+        leave_a_guard(turn, arguments, limit, lead_a_group())
     for descriptor in turn.descriptors:
         os.set_inheritable(descriptor, True)  # The command inherits the locks.
     os.environ[TURN_CORES] = str(turn.cores)

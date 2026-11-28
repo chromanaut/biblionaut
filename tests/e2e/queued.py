@@ -16,6 +16,11 @@ when the test lets them, and what is checked is what it promises:
   - each turn is written down when it ends, however it ends;
   - a command that has been short goes ahead of what waits, while
     something that is not short is running, and not otherwise;
+  - a command that says how long it will be at the most goes ahead in the
+    same way from the first, if that is short; it is ended at its limit,
+    with whatever it started, if any of that is still there; nothing of
+    the queue's is left once its turn is over; and without a turn it has
+    no limit;
   - `--list` says what is running and what waits, and `--watch` says it
     again each time it changes;
   - a job that is killed gives up its turn, and one that is killed while
@@ -105,11 +110,13 @@ class Bench:
         for inherited in ("BN_QUEUE_HELD", "BN_QUEUE_OFF", "BN_QUEUE_TURN_CORES", "BN_QUEUE_BACKGROUND_CORES"):
             self.environment.pop(inherited, None)
         self.started: list[subprocess.Popen] = []
+        self.jobs: set[str] = set()
 
     def command(self, *arguments: str) -> list[str]:
         return [sys.executable, str(self.queued), *arguments]
 
     def job_command(self, name: str) -> list[str]:
+        self.jobs.add(name)
         return [sys.executable, str(self.job), str(self.log), name, str(self.folder / f"go-{name}")]
 
     def start(self, name: str, *options: str, **more) -> subprocess.Popen:
@@ -190,6 +197,11 @@ class Bench:
             process.wait()
             if process.stderr is not None:
                 process.stderr.close()
+        # A job that a command started, and not this test, is not among
+        # those: every job is let end, so that none is left with this
+        # test's output open when something here has failed.
+        for name in self.jobs:
+            self.let_end(name)
 
 
 def passes_a_command_through(queued: Path, work: Path) -> None:
@@ -554,6 +566,147 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
         bench.finish()
 
 
+def commands_running() -> str:
+    """The command of every process on the machine, with its arguments."""
+    return subprocess.run(["ps", "-A", "-ww", "-o", "args"], capture_output=True, text=True).stdout
+
+
+def a_command_is_held_to_the_limit_it_gives(queued: Path, work: Path) -> None:
+    bench = Bench(queued, work, "limit")
+    # Short is anything under ten minutes here, as where what has been short is tried.
+    bench.environment["BN_QUEUE_BRIEF"] = "600"
+
+    def quoted(command: list[str]) -> str:
+        return " ".join(f"'{part}'" for part in command)
+
+    try:
+        for wrong in ("0", "x", "-1", "1.5"):
+            refused = subprocess.run(bench.command("--limit", wrong, "true"), env=bench.environment, capture_output=True, text=True)
+            check(refused.returncode == 2 and "--limit" in refused.stderr, f"a limit of {wrong!r} is refused ({refused.returncode}, {refused.stderr!r})")
+
+        # One that ends within its limit is left as it is, and so is what it says.
+        within = subprocess.run(
+            bench.command("--limit", "600", "sh", "-c", "echo out; echo err >&2; exit 7"),
+            env=bench.environment, capture_output=True, text=True, timeout=60,
+        )
+        check(
+            (within.returncode, within.stdout, within.stderr) == (7, "out\n", "err\n"),
+            f"a command over within its limit is its own ({within.returncode}, {within.stdout!r}, {within.stderr!r})",
+        )
+
+        # Something the queue has not seen before has two of the four
+        # processors, and something that wants all four waits for it.
+        bench.start("L", "--cores", "2")
+        wait_for(lambda: bench.begun("L"), "a job the queue has not seen before to begin")
+        bench.start_heard("W")
+        wait_for(lambda: bench.waiting() == 1, "one that wants the whole machine to wait")
+        # One that says it will be over in what counts as short goes ahead of
+        # that, though it has never been seen;
+        bench.start_heard("S", "--limit", "600", "--cores", "1")
+        wait_for(lambda: bench.begun("S"), "one that says it is short to go ahead of what waits, the first time it is seen")
+        check(any(" S " in row and row.endswith(", brief, 1 core.") for row in bench.listed()), f"--list says brief of it ({bench.listed()})")
+        # and one whose limit is longer than that waits as any other does.
+        bench.start_heard("N", "--limit", "601", "--cores", "1")
+        wait_for(lambda: bench.waiting() == 2, "one with a longer limit to wait")
+        check(not bench.begun("N"), "it has not begun")
+        bench.let_end("S")
+        bench.let_end("L")
+        wait_for(lambda: bench.begun("W"), "the one that wanted the whole machine to begin")
+        check(not bench.begun("N"), "before the one that came after it")
+        bench.let_end("W")
+        wait_for(lambda: bench.begun("N"), "and then that")
+        bench.let_end("N")
+        wait_for(lambda: len(bench.turns()) == 5, "those turns to be written down")
+
+        # One that does not end is ended at its limit, with what it started:
+        # a shell that starts two jobs nothing ever lets end, and waits for
+        # them. Whoever reads what it says has all of it then.
+        stuck = subprocess.Popen(
+            bench.command("--limit", "1", "sh", "-c", f"{quoted(bench.job_command('K1'))} & {quoted(bench.job_command('K2'))} & wait"),
+            env=bench.environment, stderr=subprocess.PIPE, text=True,
+        )
+        bench.started.append(stuck)
+        try:
+            _, said_of_it = stuck.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            # Nothing after this could be told from it: the jobs still have the turn.
+            check(False, "a command that does not end is ended at its limit, with what it started")
+            return
+        check(stuck.returncode in (-signal.SIGTERM, -signal.SIGKILL), f"it was ended by the queue ({stuck.returncode})")
+        check("the 1 s it was given" in said_of_it, f"which says so where the command's errors go ({said_of_it!r})")
+        wait_for(lambda: len(bench.turns()) == 6, "its turn to be over, as it is when everything it started has gone")
+        check(not bench.ended("K1") and not bench.ended("K2"), "what it started did not end by itself")
+        after = subprocess.run(bench.command("true"), env=bench.environment, capture_output=True, timeout=60)
+        check(after.returncode == 0, "and the next has its turn")
+        # One that will not end for the asking is made to: a shell that
+        # turns the asking away before anything else, and what it starts
+        # does the same. Left alone it ends by itself in a minute, well
+        # after it would have been made to.
+        deaf = subprocess.run(
+            bench.command("--limit", "2", "sh", "-c", "trap '' TERM; sleep 60"), env=bench.environment, capture_output=True, text=True, timeout=120
+        )
+        check(deaf.returncode == -signal.SIGKILL, f"one that will not end when asked is made to ({deaf.returncode})")
+        wait_for(lambda: len(bench.turns()) == 8, "and its turn is over, with what it started")
+
+        # What the queue leaves behind to keep the limit does not keep the
+        # command's output open once the command has ended: a shell that
+        # starts a job and ends at once, as where a turn is seen to last as
+        # long as what the command started.
+        left = quoted(bench.job_command("J"))
+        try:
+            shell = subprocess.run(
+                bench.command("--limit", "600", "sh", "-c", f"{left} > /dev/null 2>&1 < /dev/null & echo started"),
+                env=bench.environment, capture_output=True, text=True, timeout=60,
+            )
+            check(shell.returncode == 0 and shell.stdout == "started\n", f"a shell with a limit ends, and its output with it ({shell.stdout!r})")
+        except subprocess.TimeoutExpired:
+            check(False, "the output of a command with a limit ended when the command did")
+        wait_for(lambda: bench.begun("J"), "what the shell started to begin")
+        check(len(bench.turns()) == 8, "its turn goes on while that does")
+        bench.let_end("J")
+        wait_for(lambda: len(bench.turns()) == 9, "and is over when that ends")
+        # A command's own end is not the end of its limit: what a shell
+        # started and left is ended when the shell's turn has lasted as long
+        # as the shell said, though the shell went at once.
+        left = quoted(bench.job_command("E"))
+        subprocess.run(
+            bench.command("--limit", "2", "sh", "-c", f"{left} > /dev/null 2>&1 < /dev/null &"),
+            env=bench.environment, capture_output=True, text=True, timeout=60,
+        )
+        if wait_for(lambda: len(bench.turns()) == 10, "a turn to be over at its limit, whose command had ended long before"):
+            check(float(bench.turns()[-1][4]) >= 1.5, f"it lasted until then ({bench.turns()[-1][4]} s)")
+        check(not bench.ended("E"), "what the command had left was ended, and did not end by itself")
+
+        # A limit is a turn's. A command that has one is made the leader of a
+        # group of processes of its own, to be ended with what it starts; a
+        # command that takes no turn is run as it is, and so has no limit.
+        leads = [sys.executable, "-c", "import os; print(os.getpgrp() == os.getpid())"]
+
+        def leading(*options: str, **more) -> str:
+            return subprocess.run(
+                bench.command(*options, *leads), env=more.get("env", bench.environment), capture_output=True, text=True, timeout=60
+            ).stdout.strip()
+
+        check(leading("--limit", "600") == "True", f"a command with a limit leads a group of its own ({leading('--limit', '600')})")
+        check(leading() == "False", f"one with none is left in the group it was started in ({leading()})")
+        off = {**bench.environment, "BN_QUEUE_OFF": "1"}
+        check(leading("--limit", "600", env=off) == "False", "with the queue off, one with a limit is run as it is")
+        nested = subprocess.run(
+            bench.command("sh", "-c", quoted(bench.command("--limit", "600", *leads))),
+            env=bench.environment, capture_output=True, text=True, timeout=60,
+        )
+        check(nested.stdout.strip() == "False", f"and so is one started by a command that is having its turn ({nested.stdout!r})")
+
+        # Nothing is left of a command that was over within its limit: what
+        # the queue left behind to keep the limit goes when the turn is
+        # over, long before the limit.
+        mine = str(bench.folder / "nothing-is-left-of-this")
+        subprocess.run(bench.command("--limit", "600", "sh", "-c", ":", mine), env=bench.environment, capture_output=True, timeout=60)
+        wait_for(lambda: mine not in commands_running(), "what the queue left to keep a limit to go when the turn was over")
+    finally:
+        bench.finish()
+
+
 def a_killed_job_gives_up_its_turn(queued: Path, work: Path) -> None:
     bench = Bench(queued, work, "killed")
     try:
@@ -784,6 +937,7 @@ def main() -> int:
         works_beside_one_that_knows_only_whole_turns,
         writes_each_turn_down,
         what_has_been_short_goes_ahead_while_something_long_runs,
+        a_command_is_held_to_the_limit_it_gives,
         watching_says_each_change,
         a_killed_job_gives_up_its_turn,
         a_killed_waiter_holds_nobody_up,

@@ -89,6 +89,18 @@ option(BN_BOOK_CHECK_BRIEF "With BN_BOOK_CHECK: open every book and read none th
 # BN_BOOK_CHECK.
 option(BN_LAYOUT_CHECK "Time the layout code, and set the text on the SD card, at start and at each press of Power" OFF)
 
+# For timing, on a device, the pages of books: every chapter of the bundles
+# in /pages on the SD card set in pages by the chapter pager, each way a
+# reader comes to a page (reader/pages_check.h says what is done):
+#
+#   tools/idf -DBN_PAGES_CHECK=ON build flash    (back to normal: -DBN_PAGES_CHECK=OFF)
+#
+# Such a firmware does it at start, and again at each press of the Power
+# button. The bundles are made on a computer (bn-bundle), and it writes
+# nothing to the card. Not together with BN_STORAGE_CHECK, BN_BOOK_CHECK or
+# BN_LAYOUT_CHECK.
+option(BN_PAGES_CHECK "Set the chapters of the bundles on the SD card in pages, and time them, at start and at each press of Power" OFF)
+
 # A firmware that shows the SVG, PNG and JPEG files in /drawings on the SD
 # card in place of the test pattern, a drawing drawn as a drawing in a book
 # is and a picture read, scaled and dithered (reader/drawing_viewer.h says
@@ -98,8 +110,8 @@ option(BN_LAYOUT_CHECK "Time the layout code, and set the text on the SD card, a
 #
 # Down and Up go from one to the next. It writes one file to the card, a
 # hidden one at its top (/.drawing-spool): what the drawing in hand draws.
-# Not together with BN_STORAGE_CHECK, BN_BOOK_CHECK or BN_LAYOUT_CHECK.
-# With BN_DRAWING_TOUR as well, it goes round them twice by itself, the
+# Not together with BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK or
+# BN_PAGES_CHECK. With BN_DRAWING_TOUR as well, it goes round them twice by itself, the
 # second time from the cache of what it has shown, for timing them with
 # nobody at the buttons:
 #
@@ -115,8 +127,8 @@ option(BN_DRAWING_TOUR "With BN_DRAWING_VIEWER: go round the drawings twice by i
 #
 # Right and Left turn the page, Confirm changes the size and Back the face.
 # It writes nothing to the card. Not together with BN_STORAGE_CHECK,
-# BN_BOOK_CHECK, BN_LAYOUT_CHECK or BN_DRAWING_VIEWER. With BN_TEXT_TOUR as
-# well, it goes through two pages in each face at each size by itself, for
+# BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK or BN_DRAWING_VIEWER. With
+# BN_TEXT_TOUR as well, it goes through two pages in each face at each size by itself, for
 # timing them with nobody at the buttons:
 #
 #   tools/idf -DBN_TEXT_VIEWER=ON -DBN_TEXT_TOUR=ON build flash

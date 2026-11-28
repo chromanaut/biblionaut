@@ -24,6 +24,9 @@ working-out that shares none of the code, for chapters this makes up and
     shown, for the place given as a block, a count of characters, a place
     in the source and an id, against the same;
   - with a page of another size;
+  - what `bn-pages figures` says going through the book each of three
+    ways came to, as the device check for pages goes through one: how
+    many pages and lines, against the pages this chooses the same ways;
   - the page an entry of the book's table of contents leads to, the last
     page of the chapter before for the page above a chapter's first line,
     and a saved place found again after its chapter is written anew.
@@ -34,6 +37,7 @@ usage: pages_tool.py BN_PAGES BN_BUNDLE WORK_DIR
 from __future__ import annotations
 
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -421,6 +425,33 @@ def check_pages(tool: str, bundle: Path, number: int, chapter: dict, lines: list
     return checked + 2
 
 
+def ways_through(lines: list[dict], page: int) -> list[tuple[int, int]]:
+    """How many pages and lines going through a chapter comes to each of the ways `bn-pages figures` goes: down
+    from its first line, each page from where the one before ended; up from its end, each page the one above the
+    page before; and the pages going down came to, each as the chapter entered at its first line is shown."""
+    counts = [[0, 0], [0, 0], [0, 0]]
+    first = 0
+    while first < len(lines):
+        end = down(lines, first, page)
+        counts[0][0] += 1
+        counts[0][1] += end - first
+        first = end
+    end = len(lines)
+    while end > 0:
+        began = up(lines, end, page)
+        counts[1][0] += 1
+        counts[1][1] += (down(lines, began, page) if lines[began]["starts"] else end) - began
+        end = began
+    asked = 0
+    while asked < len(lines):
+        began = holding(lines, asked, page)
+        end = down(lines, began, page)
+        counts[2][0] += 1
+        counts[2][1] += end - began
+        asked = end
+    return [(pages, set_lines) for pages, set_lines in counts]
+
+
 # ---- Chapters written for particular things ----
 
 def plain(kind: int, source: int, text: bytes, style: dict | None = None) -> list[tuple]:
@@ -565,6 +596,7 @@ def main() -> int:
             write(number, chapter)
 
         checked = set_lines = 0
+        figures = [[0, 0], [0, 0], [0, 0]]
         for number, chapter in chapters.items():
             for geometry, (width, height) in (([], (1760, 760)), (["--width", 1200, "--height", 400], (1200, 400))):
                 if geometry and number != 0:
@@ -577,11 +609,26 @@ def main() -> int:
                 set_lines += len(lines)
                 checked += check_pages(tool, bundle, number, chapter, lines, blocks, geometry, height, number,
                                        12 if number != 1 else 30)
+                if not geometry:
+                    for way, (pages, on_them) in enumerate(ways_through(lines, height)):
+                        figures[way][0] += pages
+                        figures[way][1] += on_them
 
         # The whole book: every chapter that was imported, and none other.
         ran = run(tool, "walk", bundle)
         expect(ran.returncode == 0 and ran.stdout.startswith(b"chapters 4, pages "),
                f"walking the book: {ran.returncode} {ran.stdout[:80]!r} {ran.stderr!r}")
+
+        # The whole book three ways, as the device check for pages goes
+        # through one.
+        ran = run(tool, "figures", bundle)
+        said = ran.stdout.decode().split("\n")
+        expect(ran.returncode == 0 and len(said) == 5 and said[0].startswith("chapters 4 of "),
+               f"bn-pages figures: {ran.returncode} {ran.stdout!r} {ran.stderr!r}")
+        for name, (pages, on_them), line in zip(("down", "up", "entered"), figures, said[1:4]):
+            expect(re.fullmatch(f"{name}: pages {pages}, lines {on_them}, checksum [0-9a-f]{{8}}", line) is not None,
+                   f"bn-pages figures says {line!r}, and by adding up it is {pages} pages of {on_them} lines")
+        checked += sum(pages for pages, _ in figures)
 
         # The entry of the table of contents: the page entered at its id.
         blocks = blocks_of(led_to, 1760, 760)

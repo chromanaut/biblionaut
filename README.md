@@ -159,6 +159,7 @@ Setting text:
 - [A chapter in pages](docs/pages.md): `bn-pages`, which reads a chapter of a
   bundle and sets it in pages on the desktop.
 - [Timing layout on a device](docs/layout-check.md): the layout check.
+- [Timing pages on a device](docs/pages-check.md): the pages check.
 - [Fonts](docs/fonts.md): the fonts image, its presets and its reader, and
   the partition for it.
 - [Trying faces on the panel](docs/text-viewer.md): the text viewer.

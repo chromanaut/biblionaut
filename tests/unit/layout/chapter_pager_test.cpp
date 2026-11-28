@@ -1284,6 +1284,8 @@ TEST(ChapterPager, SetsNoBlockBelowThePageItFillsUp) {
   // Going up: blocks 9 and 8, and 7, which did not fit. Then 8 and 9 again
   // for the page's lines, and not block 10, which the page ends above.
   EXPECT_EQ(f.pager.BlocksSet(), 5U);
+  // Each of them the 22 characters of its one line.
+  EXPECT_EQ(f.pager.CharactersSet(), 5U * 22U);
 }
 
 TEST(ChapterPager, SetsOnlyAsMuchOfABlockAsAPageNeeds) {
@@ -1296,6 +1298,8 @@ TEST(ChapterPager, SetsOnlyAsMuchOfABlockAsAPageNeeds) {
   // Five lines of some thirty characters, and what the breaker held
   // beyond them: nothing like the block's 60,000.
   EXPECT_LT(f.face.BytesMeasured() - before, 8000U);
+  EXPECT_LT(f.pager.CharactersSet(), 8000U);
+  EXPECT_GE(f.pager.CharactersSet(), page.page.next.into);
 }
 
 TEST(ChapterPager, ComesToABlockPastTheIndexByReadingOnFromTheLastTheIndexHas) {

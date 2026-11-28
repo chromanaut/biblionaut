@@ -425,7 +425,9 @@ void ChapterPager::StepItems() noexcept {
 
 void ChapterPager::GiveSetter(std::string_view& text) noexcept {
   ++step_.setterCalls;
-  text.remove_prefix(setter_.AddText(text, style_));
+  const std::size_t taken = setter_.AddText(text, style_);
+  charactersSet_ += taken;
+  text.remove_prefix(taken);
 }
 
 void ChapterPager::FeedStep() noexcept {

@@ -69,7 +69,12 @@
   /* A drawing shown by the drawing viewer (reader/drawing_viewer.h), */       \
   /* from the press that asked for it, or the start, to its refresh */         \
   /* beginning: its number, from 1. */                                         \
-  X(18, kSpanDrawing, "drawing", "number")
+  X(18, kSpanDrawing, "drawing", "number")                                     \
+  /* A whole run of the pages check (reader/pages_check.h), and */             \
+  /* the going through of one bundle within it, each with whether */           \
+  /* it passed (1) or failed (0). What was found is in the log text. */        \
+  X(19, kSpanPagesCheck, "pages_check", "passed")                              \
+  X(20, kSpanPagesCheckBundle, "pages_check_bundle", "passed")
 
 namespace bn::reader {
 

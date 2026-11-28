@@ -1,0 +1,246 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include "draw/font.h"
+#include "epub/bundle.h"
+#include "epub/segment.h"
+#include "layout/chapter_pager.h"
+#include "layout/face_measure.h"
+#include "layout/hyphenator.h"
+
+// What a block of a chapter comes to on a page that is set in the faces of
+// a fonts image (draw/font.h): the answers the pager asks for
+// (layout/chapter_pager.h), by the rules a book is read by. It gives each
+// run of a block's text one of the measure's style numbers
+// (layout/face_measure.h), and the number its face.
+//
+// What the reader chose comes first (ReadingChoices): serif or sans, a size
+// in pixels, and how wide and high a page's text is.
+//
+// Sizes. An image has faces at some sizes and no others. The sizes at which
+// it has a regular face of the kind the reader chose are the steps text is
+// set at, kMostSteps of them at the most, the smallest. The reader's size is
+// the step nearest what was asked for. A run's text is wanted at the
+// reader's size, by what its block's record says its size is of that, by
+// what the run's style says its size is of the block's; and it is set at
+// the step nearest to that, the smaller of two that are as near. So text
+// wanted smaller than the lowest step is set at the lowest, and text wanted
+// larger than the top one at the top.
+//
+// Faces. A book's own fonts are never drawn with. A book says what kind of
+// face a run is in (its class: epub::CssFamilyClass), and what is kept of
+// that is the difference between one kind and another, not the kind:
+//
+//   - the kind most of the book's text is in, its body class, is set in the
+//     kind of face the reader chose, and text the book sets in the other
+//     kind in the other;
+//   - text in a monospace face is in the monospace face;
+//   - text in a face drawn after handwriting is in the reader's kind with
+//     its italic turned over: italic where the run is upright, and upright
+//     where it is italic;
+//   - text whose face nothing is known of, and all text while the book's
+//     body class is not known, is in the reader's kind.
+//
+//   the book's body    the reader chose    unset or serif    sans
+//   serif              serif               serif             sans
+//   serif              sans                sans              serif
+//   sans               sans                serif             sans
+//   sans               serif               sans              serif
+//
+// A run is bold or italic as its style says. Of the kind, the style and the
+// step that come of all this, the image's nearest face is taken
+// (draw::FontImage::Nearest()): where it has no bold italic, the bold. Where
+// it has no face of the kind at that step at all, the reader's kind is
+// taken. The face's fallback is the image's fallback face at the same step.
+//
+// Numbers. The measure has FaceMeasure::kMostStyles numbers, which is as
+// many faces as a block is set in. A run whose face already has a number
+// takes it. Another is given a number no run of the block has taken yet,
+// the one used least lately, and the number is given the face. Where every
+// number is taken, the run is set in the block's own face, which is the
+// face of text of the block that says nothing of how it is set; and such
+// runs are counted (RunsGivenUp()).
+//
+// A face has glyphs once it is held (draw::FontImage::Hold()), and is held
+// here when a number is first given it. A run whose face cannot be held is
+// set in the block's own face too, and counted (RunsNotHeld()). If that
+// cannot be held either, it is set in whatever face was used last; and with
+// no face at all its text takes no room and is not drawn. Nothing here gives
+// a face up: whoever has the image does (draw::FontImage::ReleaseFaces()),
+// between one page and the next, and says so (Forget()).
+//
+// The pager asks of a block's record before it asks of any of the block's
+// runs, and of the run that says nothing before the rest. So the numbers a
+// block's runs are given are the same each time the block is gone through
+// from its start, which is how it is set and how whoever draws it reads it
+// again.
+//
+// Lengths. A length is three amounts added (epub::StyleLength). An em is the
+// reader's size. A pixel as a book writes one is a sixteenth of the reader's
+// size: a book that asks for 16 pixels is asking for the size text is read
+// in, whatever that is on the panel. A percentage is of how wide the page's
+// text is. A length comes to a whole number of pixels, the nearest.
+//
+// A block's lines are as wide as the page's text less its margins to left
+// and right, and its first line less its indent as well; never wider than
+// the page's text, and never narrower than a tenth of it. Widths are given
+// in the measure's unit, FaceMeasure::kUnitsToAPixel to a pixel, and
+// heights and spaces in pixels.
+//
+// A line is as high as its block says: a multiple of the step its own text
+// is set at, or a length. Where the block says nothing it is what the
+// regular face of the reader's kind at that step gives from one baseline to
+// the next, so that a paragraph the book sets in the other kind of face has
+// lines as far apart as the rest.
+//
+// The space above a block and the space after it are the lengths its record
+// gives, and never less than nothing.
+//
+// A block that is a picture has lines as high as the picture, made smaller
+// to fit the page's width if it is wider and held to the page's height; as
+// high as the document declares it, where its size is not known; and
+// kUnknownPicture pixels where neither is said.
+//
+// A run's words are broken by the one hyphenator given, whatever its
+// language.
+//
+// What it does not do: small capitals; raised and lowered text, which is
+// set on the line at whatever step its size comes to; anything for a
+// dropped capital, which stands in its line at the step its size comes to;
+// a list's marker; or say how lines stand between the margins.
+//
+// No call does much: what a block or a run comes to looks at each step and
+// each number once, and finding a face looks at each face of the image
+// once (draw::FontImage::kMostFaces at the most). Choose() looks at each
+// face once for each step it keeps. Used by one task.
+
+namespace bn::layout {
+
+// The kind of face most of a book's text is in.
+enum class BodyClass : std::uint8_t {
+  kUndetermined = 0,  // Not every chapter is imported yet.
+  kSerif,
+  kSans,
+};
+
+// "undetermined", "serif" or "sans".
+const char* BodyClassName(BodyClass body) noexcept;
+
+// The body class of a book whose chapters come to `totals`: sans where more
+// of its text is in a sans face than is in a serif one and in none named
+// together, and serif otherwise, as a book with no text is. Undetermined
+// while any chapter is not imported.
+BodyClass BodyClassOf(const epub::BundleTotals& totals) noexcept;
+
+// What the reader chose, and the page.
+struct ReadingChoices {
+  // Serif or sans. Anything else is taken as serif.
+  draw::FaceRole kind = draw::FaceRole::kSerif;
+  // The size text is read at, in pixels: the nearest step is taken.
+  std::uint16_t size = 30;
+  BodyClass body = BodyClass::kUndetermined;
+  // How wide a page's text is, and how high, in pixels. The width is held
+  // to FaceMeasure::kMostPixels.
+  std::uint16_t pageWidth = 0;
+  std::uint16_t pageHeight = 0;
+  // What breaks words, or null.
+  Hyphenator* hyphenator = nullptr;
+};
+
+class FaceSetting final : public BlockSetting {
+ public:
+  // The most sizes text is set at.
+  static constexpr std::size_t kMostSteps = 16;
+  // The most faces a block is set in.
+  static constexpr std::size_t kMostFaces = FaceMeasure::kMostStyles;
+  // What ending a line inside a word costs.
+  static constexpr std::uint32_t kHyphenPenalty = 12100;
+  // How high a picture is of which nothing is known, in pixels.
+  static constexpr std::uint16_t kUnknownPicture = 100;
+
+  // A face of the image, as its kind, its style and its size say which.
+  struct Which {
+    draw::FaceRole kind = draw::FaceRole::kSerif;
+    std::uint8_t style = 0;
+    std::uint16_t size = 0;
+
+    bool operator==(const Which&) const noexcept = default;
+  };
+
+  // `image` is open, and `measure` is what the pager's setter measures
+  // with. Both outlast this, and the measure's faces are set by nothing
+  // else while this is in use.
+  FaceSetting(draw::FontImage& image, FaceMeasure& measure) noexcept;
+
+  // Takes what the reader chose. False, and then every question is answered
+  // as of a page with no faces, if the image has no regular face of the
+  // kind chosen at any size. What was known of faces is forgotten.
+  [[nodiscard]] bool Choose(const ReadingChoices& choices) noexcept;
+
+  // The sizes text is set at, smallest first; and the reader's.
+  std::span<const std::uint16_t> Steps() const noexcept { return std::span(steps_).first(stepCount_); }
+  std::uint16_t Size() const noexcept { return size_; }
+
+  // The image's faces were given up: no number has a face any more.
+  void Forget() noexcept;
+
+  // The step text is set at that is wanted at so many thousandths of the
+  // reader's size, by so many thousandths again.
+  std::uint16_t StepFor(std::uint16_t blockSize, std::uint16_t runSize) const noexcept;
+  // The face a run of a block is wanted in, as the image has it: of no size
+  // if there are no steps.
+  Which FaceFor(const epub::SegmentBlock& block, const epub::RunStyle& run) const noexcept;
+  // A length in pixels, the nearest.
+  std::int32_t Pixels(const epub::StyleLength& length) const noexcept;
+
+  void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
+  void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
+  std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
+                              const epub::StyleLength& height, const epub::SegmentPicture* picture) noexcept override;
+
+  // How many times a number has been given a face; and how many runs were
+  // set in their block's own face, because the block had a face for every
+  // number already, or because their face could not be held.
+  std::uint32_t FacesSet() const noexcept { return facesSet_; }
+  std::uint32_t RunsGivenUp() const noexcept { return runsGivenUp_; }
+  std::uint32_t RunsNotHeld() const noexcept { return runsNotHeld_; }
+
+ private:
+  // One of the measure's numbers.
+  struct Number {
+    bool has = false;        // It has a face,
+    Which which;             // which is this one;
+    bool taken = false;      // a run of the block in hand has taken it;
+    std::uint32_t used = 0;  // and when it was last taken.
+  };
+
+  // The step nearest a size in thousandths of a pixel; 0 with no steps.
+  std::uint16_t NearestStep(std::uint64_t wanted) const noexcept;
+  // The number that has `which`, or kMostFaces.
+  std::size_t NumberOf(const Which& which) const noexcept;
+  // Gives `which` a number no run of the block in hand has taken, holds its
+  // face and sets it: the number, or kMostFaces if there is none to give
+  // (`full`) or the face cannot be held.
+  std::size_t Give(const Which& which, bool& full) noexcept;
+  std::uint16_t Take(std::size_t number) noexcept;
+  // The number runs are set in that cannot have their own face.
+  std::uint16_t OwnNumber(const epub::SegmentBlock& block) noexcept;
+
+  draw::FontImage& image_;
+  FaceMeasure& measure_;
+  ReadingChoices choices_;
+  std::array<std::uint16_t, kMostSteps> steps_{};
+  std::size_t stepCount_ = 0;
+  std::uint16_t size_ = 0;
+  std::array<Number, kMostFaces> numbers_{};
+  std::uint32_t clock_ = 0;
+  std::uint32_t facesSet_ = 0;
+  std::uint32_t runsGivenUp_ = 0;
+  std::uint32_t runsNotHeld_ = 0;
+};
+
+}  // namespace bn::layout

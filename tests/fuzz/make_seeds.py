@@ -2360,6 +2360,100 @@ def face_measure_seeds() -> None:
     write("face_measure", "nothing", b"")
 
 
+# ---- face_setting: six bytes of choices (the reader's, the image, the page), then things asked ----
+
+
+def face_setting_seeds() -> None:
+    clear("face_setting")
+
+    def head(*, sans: bool = False, body: int = 1, image: int = 0, at_a_time: bool = False, size: int = 20,
+             width: int = 400, height: int = 75, room: int = 255) -> bytes:
+        """`body` is 0 for a body class that is not known, 1 for serif and 2 for sans; `height` is an eighth of
+        the page's, and `room` so many times 256 bytes."""
+        choices = (1 if sans else 0) | (body << 1) | (image << 3) | (0x20 if at_a_time else 0)
+        return bytes([choices, size]) + struct.pack("<H", width) + bytes([height, room])
+
+    def length(em: int = 0, px: int = 0, percent: int = 0) -> bytes:
+        """Each amount is a signed byte, and comes to 257 times it."""
+        return struct.pack("<bbb", em, px, percent)
+
+    def block(size: int = 1000, *, multiple: int | None = None, line: bytes | None = None, indent: bytes = b"",
+              left: bytes = b"", right: bytes = b"", before: bytes = b"", after: bytes = b"") -> bytes:
+        form = (1 if multiple is not None or line is not None else 0) | (2 if multiple is not None else 0)
+        written = bytes([0]) + struct.pack("<H", size) + bytes([form])
+        written += struct.pack("<H", multiple) if multiple is not None else b""
+        for one in (line or b"", indent, left, right, before, after):
+            written += one or length()
+        return written
+
+    def run(bits: int = 0, family: int = 0, size: int = 1000) -> bytes:
+        return bytes([1, bits, family]) + struct.pack("<H", size)
+
+    def picture(declared: bytes, wide: int, high: int, of: int) -> bytes:
+        return bytes([2]) + declared + struct.pack("<HH", wide, high) + bytes([of])
+
+    every_class = b"".join(run(bits, family) for family in range(8) for bits in (0, 1, 2, 3))
+    write("face_setting", "a-paragraph", head() + block() + run(2) + run(1) + run(3) + run(0, 2) + run(0, 3))
+    for body, name in ((1, "serif"), (2, "sans"), (0, "not-known"), (3, "said-as-three")):
+        for sans in (False, True):
+            write("face_setting", f"a-body-{name}-read-in-the-{'sans' if sans else 'serif'}",
+                  head(sans=sans, body=body, size=30) + block() + every_class)
+    # Sizes that come to each step, and to the same distance from two.
+    sizes = (0, 500, 916, 917, 1000, 1124, 1125, 1126, 1250, 2000, 65535)
+    write("face_setting", "sizes-of-blocks", head(size=24) + b"".join(block(size) + run(0, 0, 800) for size in sizes))
+    write("face_setting", "sizes-of-runs", head(size=24) + block() + b"".join(run(2, 0, size) for size in sizes))
+    for size in (0, 1, 22, 23, 27, 28, 255):
+        write("face_setting", f"a-reader-who-asks-for-{size}", head(size=size) + block(1100) + run(2))
+    # More faces in a block than the measure has numbers for; and the block
+    # after, which has the numbers again.
+    many = b"".join(run(bits, family, size) for size in (1000, 1200, 1500) for family in (0, 2, 3)
+                    for bits in (0, 1, 2, 3))
+    write("face_setting", "more-faces-than-numbers", head() + block() + many + many + block(1200) + many)
+    write("face_setting", "more-faces-than-numbers-before-any-block", head(sans=True) + many + many)
+    write("face_setting", "margins-and-an-indent",
+          head() + block(left=length(1), right=length(0, 2), indent=length(0, 0, 3))
+          + block(indent=length(-2)) + block(left=length(-9), right=length(0, 0, -90))
+          + block(left=length(0, 0, 20), right=length(0, 0, 20), indent=length(0, 0, 20))
+          + block(left=length(127, 127, 127), right=length(-128, -128, -128)))
+    write("face_setting", "line-heights",
+          head(sans=True) + block(multiple=1200) + block(1400, multiple=1500) + block(multiple=65535)
+          + block(multiple=1) + block(line=length(1)) + block(line=length(-1)) + block(line=length())
+          + block(1400) + block(600))
+    write("face_setting", "spaces-above-and-below",
+          head() + block(before=length(1), after=length(0, 1)) + block(before=length(-1), after=length(0, 0, -1))
+          + block(before=length(127, 127, 127), after=length(127, 127, 127)))
+    write("face_setting", "pictures",
+          head() + block() + picture(length(), 200, 150, 3) + picture(length(), 800, 300, 3)
+          + picture(length(), 100, 5000, 3) + picture(length(1), 200, 150, 1) + picture(length(1), 0, 0, 0)
+          + picture(length(), 0, 150, 3) + picture(length(-1), 65535, 65535, 3) + picture(length(), 65535, 1, 3))
+    write("face_setting", "lengths",
+          head(size=30) + b"".join(bytes([3]) + length(em, px, percent)
+                                   for em, px, percent in ((1, 0, 0), (0, 1, 0), (0, 0, 1), (-1, 0, 0), (0, -1, 0),
+                                                           (127, 127, 127), (-128, -128, -128), (3, -5, 7))))
+    write("face_setting", "forgotten-part-of-the-way-through-a-block",
+          head() + block() + run(1) + run(2) + bytes([7]) + run(3) + run(1) + many + block() + run(1) + many)
+    for sans in (False, True):
+        kind = "sans" if sans else "serif"
+        write("face_setting", f"an-image-with-no-regular-serif-read-in-the-{kind}",
+              head(sans=sans, image=1) + block() + every_class + block(1500) + run(2) + bytes([3]) + length(1, 1, 1))
+        write("face_setting", f"more-sizes-than-steps-read-in-the-{kind}",
+              head(sans=sans, image=2, size=60) + block() + run(3, 3, 3000) + block(700) + run() + block(3000))
+        write("face_setting", f"an-image-of-a-fallback-face-read-in-the-{kind}",
+              head(sans=sans, image=3) + block() + every_class + picture(length(), 1, 1, 3))
+    for room in (255, 16, 4, 2, 1, 0):
+        write("face_setting", f"a-face-at-a-time-with-room-for-{room}",
+              head(at_a_time=True, room=room) + block() + many + bytes([7]) + block(1500) + many + many)
+    write("face_setting", "a-face-at-a-time-in-an-image-with-no-regular-serif",
+          head(at_a_time=True, image=1) + block() + every_class)
+    write("face_setting", "a-page-of-no-width", head(width=0, height=0) + block(left=length(1)) + run()
+          + picture(length(), 5, 5, 3) + bytes([3]) + length(0, 0, 50))
+    write("face_setting", "the-widest-page", head(width=65535, height=255) + block(left=length(0, 0, 10)) + run()
+          + picture(length(), 65535, 9, 3) + bytes([3]) + length(0, 0, 127))
+    write("face_setting", "a-thing-cut-short", head() + block()[:9])
+    write("face_setting", "choices-and-no-more", head())
+    write("face_setting", "nothing", b"")
+
+
 # ---- png: bytes 0 and 1 (how the file is given and how its data is cut up), then a PNG file ----
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -3606,6 +3700,7 @@ def main() -> None:
     svg_seeds()
     paragraph_seeds()
     face_measure_seeds()
+    face_setting_seeds()
     png_seeds()
     jpeg_seeds()
     scale_seeds()

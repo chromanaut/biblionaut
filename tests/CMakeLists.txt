@@ -147,12 +147,14 @@ target_link_libraries(epub_tests PRIVATE ZLIB::ZLIB)
 # make up, and checked against adding their heights up over the whole run.
 # The table for American English that the build makes is checked against
 # the file it was made from, and against words whose breaks TeX gives. The
-# measure in the faces of a fonts image is given images the tests write.
+# measure in the faces of a fonts image is given images the tests write,
+# and so is what gives a book's blocks and runs their faces.
 bn_add_unit_test(layout_tests
   SOURCES
     unit/layout/american_english_test.cpp
     unit/layout/chapter_pager_test.cpp
     unit/layout/face_measure_test.cpp
+    unit/layout/face_setting_test.cpp
     unit/layout/hyphenator_test.cpp
     unit/layout/line_breaker_test.cpp
     unit/layout/line_digest_test.cpp
@@ -459,6 +461,17 @@ if(Python3_Interpreter_FOUND)
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/font_kerning.py
         $<TARGET_FILE:bn-font> ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/font_kerning)
     set_tests_properties(e2e.FontKerning PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
+    # bn-pages --fonts: chapters set in the faces of an image made of the
+    # same two fonts and Courier Prime, against a second working-out of the
+    # face each run is in, of what each block comes to, and of the pages.
+    add_test(
+      NAME e2e.PagesInFaces
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/pages_in_faces.py
+        $<TARGET_FILE:bn-pages> $<TARGET_FILE:bn-bundle> $<TARGET_FILE:bn-font> ${BN_FONTS_DIR}/noto
+        ${BN_COURIER_PRIME_DIR} $<TARGET_PROPERTY:bn_hyph_en_us,BN_TABLE_FILE>
+        ${CMAKE_CURRENT_BINARY_DIR}/pages_in_faces)
+    set_tests_properties(e2e.PagesInFaces PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
     # And the ligatures it reads out of a font, against a second reading of
     # the same two fonts' tables.

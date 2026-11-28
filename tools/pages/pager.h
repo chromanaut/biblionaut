@@ -10,7 +10,6 @@
 #include "layout/chapter_pager.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
-#include "layout/made_up_face.h"
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
 
@@ -19,9 +18,10 @@
 // The pages are the firmware's own: layout::ChapterPager reads the chapter
 // through the reader of its segment, sets each block with the paragraph
 // setter and chooses pages with the page chooser. What is here is the rest
-// of what a tool needs: what a block's record comes to on a page, which is
-// the pager's to ask and this tool's to answer until something sets real
-// text in a real face; the text of each line, which the pager does not
+// of what a tool needs: what a block's record comes to on a page in the
+// made-up face, which is the pager's to ask and this tool's to answer where
+// it is not given a fonts image to set text in (layout/face_setting.h has
+// the answers for one); the text of each line, which the pager does not
 // give; and a line known by its number in its block, as a tool that prints
 // lines would have it.
 //
@@ -125,8 +125,10 @@ class MadeUpSetting final : public layout::BlockSetting {
 class Pager {
  public:
   // `reader` has the chapter open, and is used by nothing else while this
-  // is. `hyphenator` may be null.
-  Pager(epub::SegmentReader& reader, const PageGeometry& geometry, layout::Hyphenator* hyphenator);
+  // is. `setting` says what a block comes to and `measure` how wide text
+  // is, in one unit; both outlast this.
+  Pager(epub::SegmentReader& reader, const PageGeometry& geometry, layout::BlockSetting& setting,
+        layout::TextMeasure& measure);
 
   // Each of these says false if the chapter could not be read or set, and
   // Error() then says why.
@@ -170,8 +172,6 @@ class Pager {
 
   epub::SegmentReader& reader_;
   PageGeometry geometry_;
-  MadeUpSetting setting_;
-  layout::MadeUpFace face_;
   std::vector<layout::LineBreaker::Node> nodes_;
   std::vector<layout::ParagraphSetter::Record> records_;
   layout::ParagraphSetter setter_;

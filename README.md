@@ -153,6 +153,9 @@ Setting text:
 - [A chapter in pages, on a device](docs/chapter-pager.md): the pager, which
   reads a chapter's blocks, has them set and chooses pages among their
   lines.
+- [A book's blocks in an image's faces](docs/face-setting.md): what each
+  block of a chapter comes to on a page, and which face each run of its
+  text is in.
 - [A chapter in pages](docs/pages.md): `bn-pages`, which reads a chapter of a
   bundle and sets it in pages on the desktop.
 - [Timing layout on a device](docs/layout-check.md): the layout check.

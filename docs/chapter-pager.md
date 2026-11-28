@@ -37,7 +37,12 @@ text is one, and so is a picture among the words.
   and what breaks its words; and how high the lines of a block that is a
   picture are. The pager knows the marks a block's record carries for
   pages (a page ends before it, it is kept with the next, its lines are
-  kept together) and nothing of lengths or faces.
+  kept together) and nothing of lengths or faces. It asks of a block's
+  record before any of the block's runs, and of no other block's until
+  the block has been set, but that the record of the block before may be
+  asked of first for the space after it. `layout::FaceSetting` has the
+  answers for a page set in a fonts image's faces ([A book's blocks in
+  an image's faces](face-setting.md)).
 - **What it makes of them**: above a block's first line is the block's
   space before and the space after of the block before it. That line
   starts a page if the block asks for a page to end before it, and so does

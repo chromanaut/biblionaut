@@ -1,0 +1,444 @@
+#!/usr/bin/env python3
+"""End-to-end check of `bn-pages --fonts`, run by CTest.
+
+With a fonts image, `bn-pages` sets a chapter in the image's faces: what a
+block comes to on a page is then the firmware's own answer
+(layout/face_setting.h), and its text is measured in the faces themselves
+(layout/face_measure.h). Here that is set beside a second working-out that
+shares none of the code, for chapters this makes up, in an image `bn-font`
+makes of three fonts the build downloads for its tests: Noto Sans as the
+serif's regular and Noto Serif Italic as its italic, so that no two faces
+of a size are as wide, and Courier Prime as the sans. The image has no
+bold, no italic of the sans and no monospace face, so the nearest style and
+the reader's kind are taken in their places.
+
+  - the face each run of a block is in: the kind the book's body class, the
+    reader's choice and the run's class come to, upright or italic, at the
+    step nearest its size; and a block's own face for a run that would be
+    the block's ninth. It shows in how wide a line is: its characters
+    added up, each as `bn-font info` says its face moves the pen, to the
+    nearest pixel. The text is of letters no face of the image kerns or
+    joins, which is looked at first;
+  - what a block's record comes to: how wide its lines may be, how high
+    they are, the spaces above and below, in pixels of the reader's size;
+  - every page, the page above a line and the page entered at a place,
+    against pages chosen by adding the lines' heights up, as pages_tool.py
+    does for the made-up face;
+  - for a reader of the serif and one of the sans, at three sizes; in a
+    book whose body is serif, one whose body is sans, and one with a
+    chapter not imported, whose body class is not known yet; and what
+    `bn-pages walk` says the body class is, against a count made here;
+  - with a hyphenation table, TABLE, words are broken, and a line that
+    ends inside one is as wide as its letters and the face's hyphen.
+
+usage: pages_in_faces.py BN_PAGES BN_BUNDLE BN_FONT NOTO_DIR COURIER_DIR TABLE WORK_DIR
+"""
+
+from __future__ import annotations
+
+import random
+import re
+import shutil
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+
+import epub_tool  # noqa: E402  (found through the path set just above)
+import pages_tool  # noqa: E402
+import segment_tool  # noqa: E402
+from epub_tool import Failure, expect  # noqa: E402
+from pages_tool import run  # noqa: E402
+
+SIZES = (20, 26, 34)
+LETTERS = "abdehimnou"
+MARKS = ".,"
+PAGE = (1600, 600)  # How wide a page's text is, in quarters of a pixel, and how high, in pixels.
+MOST_FACES = 8
+UNSET, SERIF, SANS, MONO, SCRIPT, OTHER = range(6)
+HEADING, PICTURE_BLOCK = 2, 4
+FACE = re.compile(r"^(serif|sans|mono|fallback) +(regular|italic|bold|bold-italic) +(\d+) px: .* line (\d+),")
+GLYPH = re.compile(r"^  U\+([0-9A-F]+): glyph \d+, advance (\d+),")
+
+
+# ---- The image ----
+
+def make_image(bn_font: str, noto: Path, courier: Path, work: Path) -> tuple[Path, dict, str]:
+    """The image; each of its faces by kind, style and size: how far apart its baselines are, and how many
+    quarters of a pixel each character moves the pen; and the letters text is made of."""
+    preset = work / "faces.preset"
+    preset.write_text(f"sizes {' '.join(str(size) for size in SIZES)}\n"
+                      f"serif regular {noto / 'NotoSans-Regular.ttf'}\n"
+                      f"serif italic {noto / 'NotoSerif-Italic.ttf'}\n"
+                      f"sans regular {courier / 'CourierPrime-Regular.ttf'}\n"
+                      "characters U+0020-U+007E\n")
+    image = work / "faces.bnfn"
+    done = run(bn_font, "build", preset, "--out", image)
+    expect(done.returncode == 0, f"bn-font build ended with {done.returncode}: {done.stderr!r}")
+    asked = [f"U+{ord(character):04X}" for character in " " + LETTERS + MARKS]
+    # The second working-out adds a line's characters up one at a time, so
+    # the text has to be of characters that are neither kerned nor joined.
+    for what in ("--kerning", "--ligatures"):
+        done = run(bn_font, "info", image, what, *asked)
+        expect(done.returncode == 0, f"bn-font info {what} ended with {done.returncode}: {done.stderr!r}")
+        found = [line for line in done.stdout.decode().splitlines() if line.startswith("  ")]
+        expect(not found, f"the image has {what[2:]} among the text's characters: {found[:3]}")
+    done = run(bn_font, "info", image, "--glyphs", "U+0020-U+007E")
+    expect(done.returncode == 0, f"bn-font info --glyphs ended with {done.returncode}: {done.stderr!r}")
+    faces: dict = {}
+    face = None
+    for line in done.stdout.decode().splitlines():
+        if head := FACE.match(line):
+            face = {"line": int(head.group(4)), "advance": {}}
+            faces[(head.group(1), head.group(2), int(head.group(3)))] = face
+        elif glyph := GLYPH.match(line):
+            face["advance"][int(glyph.group(1), 16)] = int(glyph.group(2))
+    expect(len(faces) == 3 * len(SIZES), f"the image has {len(faces)} faces")
+    for which, face in faces.items():
+        expect(len(face["advance"]) == 95, f"{which} has {len(face['advance'])} of the image's characters")
+    # Text is of the letters that no two faces of a size draw as wide, so
+    # that a width says which face a run was set in.
+    kinds = (("serif", "regular"), ("serif", "italic"), ("sans", "regular"))
+    letters = "".join(letter for letter in LETTERS if all(
+        len({(faces[(kind, style, size)]["advance"][ord(letter)] + 2) // 4 for kind, style in kinds}) == 3
+        for size in SIZES))
+    expect(len(letters) >= 3, f"the faces differ in the letters {letters!r} only")
+    return image, faces, letters
+
+
+# ---- The rules, worked out a second time ----
+
+def step_for(reader: int, block: int, own: int) -> int:
+    """The step text is set at that is wanted at the reader's size by so many thousandths, twice."""
+    wanted = reader * block * own // 1000
+    return min(SIZES, key=lambda size: (abs(size * 1000 - wanted), size))
+
+
+def face_for(faces: dict, reader: str, body: str | None, family: int, bits: int, step: int) -> tuple:
+    bold, italic = bool(bits & 1), bool(bits & 2)
+    kind = reader
+    if family == MONO:
+        kind = "mono"
+    elif family == SCRIPT:
+        italic = not italic
+    elif body is not None and family in (UNSET, SERIF, SANS):
+        named = "sans" if family == SANS else "serif"
+        kind = named if body == reader else ("serif" if named == "sans" else "sans")
+    styles = [name for name, has in (("bold-italic", bold and italic), ("bold", bold), ("italic", italic),
+                                     ("regular", True)) if has]
+    for tried in (kind, reader):
+        for style in styles:
+            if (tried, style, step) in faces:
+                return (tried, style, step)
+    raise Failure(f"no face for {kind} at {step}")
+
+
+def pixels(length: tuple, reader: int, page: int) -> int:
+    """A length in pixels, the nearest: an em is the reader's size, and a book's pixel a sixteenth of it."""
+    return (length[0] * reader * 100 + length[1] * reader * 50 + length[2] * page + 3200) // 6400
+
+
+def held(value: int, least: int, most: int) -> int:
+    return max(least, min(most, value))
+
+
+def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | None) -> list[dict]:
+    """Each block of a chapter as pages_tool.py has it, with what its record comes to in the image's faces, and
+    the face each of its characters is in."""
+    blocks = pages_tool.blocks_of(chapter, *PAGE)
+    page = PAGE[0] // 4
+    number = -1
+    taken: list[tuple] = []
+    face = None
+    for thing in chapter["things"]:
+        what = thing[0]
+        if what == "block":
+            number += 1
+            block = blocks[number]
+            said = block["style"]
+            block["size"] = said["size"][0][0] if "size" in said else 1000
+            block["faces"] = []
+            # The run that says nothing is asked of first, and is the
+            # block's own.
+            face = face_for(faces, reader, body, UNSET, 0, step_for(size, block["size"], 1000))
+            taken = [face]
+        elif what == "style":
+            _, bits, _, family, _, _, own = thing
+            face = face_for(faces, reader, body, family & 7, bits, step_for(size, block["size"], own))
+            if face not in taken:
+                if len(taken) < MOST_FACES:
+                    taken.append(face)
+                else:
+                    face = taken[0]
+        elif what == "text":
+            block["faces"] += [face] * len(thing[1])
+        elif what == "picture":
+            block["faces"].append(face)
+
+    after_before = 0
+    for block in blocks:
+        said = block["style"]
+        length = lambda name: pixels(said[name][0], size, page) if name in said else 0  # noqa: E731
+        rest = held(page - length("left") - length("right"), page // 10, page)
+        block["rest"] = rest * 4
+        block["first"] = held(rest - length("indent"), page // 10, page) * 4
+        step = step_for(size, block["size"], 1000)
+        line = faces[(reader, "regular", step)]["line"]
+        if "line" in said:
+            multiple, *amounts = said["line"][0]
+            line = (step * multiple + 500) // 1000 if multiple else pixels(tuple(amounts), size, page)
+        if block["kind"] == PICTURE_BLOCK and block["pictures"] and block["pictures"][0][2] == 0:
+            picture, declared, _ = block["pictures"][0]
+            line = pixels(declared, size, page)
+            line = line if line > 0 else 100
+            if picture in chapter["sizes"]:
+                wide, high = chapter["sizes"][picture]
+                line = high * page // wide if wide > page else high
+            line = min(line, PAGE[1])
+        block["line"] = held(line, 1, 65535)
+        block["gap"] = held(held(length("before"), 0, 65535) + after_before, 0, 65535)
+        after_before = held(length("after"), 0, 65535)
+    return blocks
+
+
+def width_in(faces: dict):
+    """How wide a line is: its characters added up, each in its own face. Nothing is said of a line with a
+    picture on it, which is drawn as what the face lacks."""
+    def width_of(block: dict, line: dict) -> int | None:
+        width = 0
+        for offset in range(line["begin"], line["end"]):
+            character = block["characters"][offset]
+            if character == pages_tool.PICTURE:
+                return None
+            width += (faces[block["faces"][offset]]["advance"][character] + 2) // 4 * 4
+        return width
+    return width_of
+
+
+def body_of(chapters: dict) -> str | None:
+    """The book's body class: sans where more of its text is in a sans face than in a serif one and in none
+    named together, headings left out; and none while a chapter is not imported."""
+    if any(chapter is None for chapter in chapters.values()):
+        return None
+    count = [0] * 8
+    for chapter in chapters.values():
+        kind, family = 0, UNSET
+        for thing in chapter["things"]:
+            if thing[0] == "block":
+                kind, family = thing[1], UNSET
+            elif thing[0] == "style":
+                family = thing[3] & 7
+            elif thing[0] == "text" and kind != HEADING:
+                count[family] += len(thing[1])
+    return "sans" if count[SANS] > count[UNSET] + count[SERIF] else "serif"
+
+
+# ---- Chapters ----
+
+def some_words(rng: random.Random, size: int, letters: str) -> bytes:
+    text = ""
+    while len(text) < size:
+        text += "".join(rng.choice(letters) for _ in range(1 + rng.randrange(9)))
+        if rng.random() < 0.15:
+            text += rng.choice(MARKS)
+        text += "\n" if rng.random() < 0.02 else " " * (1 + (rng.random() < 0.1))
+    return text.encode()
+
+
+def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
+    """A chapter as segment_tool.py makes one up, with its text of the letters the image neither kerns nor
+    joins, no picture among its words, and sizes near the reader's. In a book whose body is to be sans, most
+    of its text is under a style that names a sans."""
+    rng = random.Random(seed)
+    chapter = segment_tool.make_chapter(seed, blocks, [], False)
+    things: list[tuple] = []
+    for thing in chapter["things"]:
+        what = thing[0]
+        if what == "block":
+            style = dict(thing[4])
+            if "size" in style:
+                wanted = rng.choice([500, 700, 800, 1000, 1100, 1150, 1300, 1310, 1500, 2000])
+                style["size"] = ((wanted,), style["size"][1])
+            things.append((*thing[:4], style))
+            if sans and rng.random() < 0.9 and thing[1] not in (PICTURE_BLOCK, 5):
+                things.append(("style", 0, 0, SANS, True, 0, 1000))
+        elif what == "text":
+            text = some_words(rng, len(thing[1]), letters)
+            if things[-1][0] == "text":
+                things[-1] = ("text", things[-1][1] + text)
+            else:
+                things.append(("text", text))
+        elif what == "style":
+            family = thing[3]
+            if sans and family in (UNSET, SERIF) and rng.random() < 0.9:
+                family = SANS
+            # More faces in a block than the measure has numbers for, now
+            # and then: bits and sizes that come to many.
+            things.append((what, thing[1], thing[2], family, *thing[4:]))
+        elif what == "picture" and thing[2] & 1:
+            continue  # A picture among the words.
+        else:
+            things.append(thing)
+    chapter["things"] = things
+    chapter["state"] = "whole"
+    return chapter
+
+
+def many_faces_chapter(letters: str) -> dict:
+    """A block whose runs come to more faces than the measure has numbers for, and the block after it, which has
+    all the numbers again."""
+    things: list[tuple] = [("block", 1, 0, 10, {})]
+    # Sizes that come to every step, whichever of them the reader's is.
+    runs = [(bits, family, size) for size in (600, 770, 1000, 1300, 1700) for family in (UNSET, SANS)
+            for bits in (0, 2)]
+    for bits, family, size in runs:
+        things += [("style", bits, 0, family, True, 0, size),
+                   ("text", some_words(random.Random(size + bits), 30, letters))]
+    things += [("end",), ("block", 1, 0, 20, {})]
+    for bits, family, size in reversed(runs):
+        things += [("style", bits, 0, family, True, 0, size),
+                   ("text", some_words(random.Random(size + family), 30, letters))]
+    things += [("end",)]
+    return {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {}, "things": things}
+
+
+def tiny_chapter(sans: bool) -> dict:
+    things = [("block", 1, 0, 10, {})] + ([("style", 0, 0, SANS, True, 0, 1000)] if sans else []) + \
+             [("text", b"one line and no more"), ("end",)]
+    return {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {}, "things": things}
+
+
+def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image: Path, table: str, faces: dict,
+                  work: Path) -> int:
+    """A chapter of long words in the sans, which kerns nothing, on a narrow page: with a table words are
+    broken, and a line that ends inside one is as wide as its letters and the hyphen; without one, none is.
+    Returns how many lines ended inside a word."""
+    words = b"international understanding representation hyphenation characteristically considerable " * 12
+    chapter = {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {},
+               "things": [("block", 1, 0, 10, {}), ("text", words), ("end",)]}
+    described = work / "hyphens.txt"
+    described.write_bytes(segment_tool.to_text(chapter))
+    wrote = run(bundle_tool, "write-chapter", bundle, number, described)
+    expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: {wrote.stderr.decode()!r}")
+    face = faces[("sans", "regular", 26)]
+    geometry = ["--fonts", image, "--face", "sans", "--size", 26, "--width", 800, "--height", PAGE[1]]
+    broken = 0
+    for with_table in (False, True):
+        printed = pages_tool.lines_printed(tool, bundle, number, geometry + (["--table", table] if with_table else []))
+        lines = printed[0][1]
+        expect(b"".join(line["text"] for line in lines).replace(b" ", b"") == words.replace(b" ", b""),
+               "the words are not all on the lines, in order")
+        for index, line in enumerate(lines):
+            width = sum((face["advance"][character] + 2) // 4 * 4 for character in line["text"])
+            width += (face["advance"][ord("-")] + 2) // 4 * 4 if line["hyphen"] else 0
+            expect(line["width"] == width, f"line {index} of the long words is {line['width']} wide, and adds up "
+                   f"to {width}")
+            expect(line["width"] <= 800, f"line {index} of the long words is {line['width']} wide")
+            broken += 1 if line["hyphen"] else 0
+        expect((broken > 5) == with_table, f"{broken} lines end inside a word, {'with' if with_table else 'without'} "
+               "a table")
+    return broken
+
+
+def main() -> int:
+    if len(sys.argv) != 8:
+        print(__doc__, file=sys.stderr)
+        return 2
+    tool, bundle_tool, bn_font = sys.argv[1:4]
+    noto, courier, table, work = Path(sys.argv[4]), Path(sys.argv[5]), sys.argv[6], Path(sys.argv[7])
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    try:
+        image, faces, letters = make_image(bn_font, noto, courier, work)
+        book = epub_tool.books(work)[0]
+        checked = set_lines = 0
+        given_up = 0
+        # A book whose body is serif, one whose body is sans, and one with
+        # a chapter left out, whose body class is not known.
+        for name, sans, whole in (("serif", False, True), ("sans", True, True), ("part", True, False)):
+            bundle = work / f"{name}.bundle"
+            ran = run(bundle_tool, "make", book, bundle, "--written", 1_795_000_000)
+            expect(ran.returncode == 0, f"making the bundle ended with {ran.returncode}")
+            documents = int(re.search(rb"documents=(\d+)", ran.stdout).group(1))
+            expect(documents >= 6, f"the book has {documents} documents")
+            chapters: dict = {0: make_chapter(21 if sans else 20, 10, sans, letters), 1: many_faces_chapter(letters),
+                              2: make_chapter(23 if sans else 22, 10, sans, letters)}
+            for number in range(3, documents):
+                chapters[number] = tiny_chapter(sans)
+            if not whole:
+                chapters[documents - 1] = None
+            for number, chapter in chapters.items():
+                if chapter is None:
+                    continue
+                described = work / f"{name}-{number}.txt"
+                described.write_bytes(segment_tool.to_text(chapter))
+                wrote = run(bundle_tool, "write-chapter", bundle, number, described)
+                expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: "
+                       f"{wrote.stderr.decode()!r}")
+            body = body_of(chapters)
+            expect(body == (None if not whole else "sans" if sans else "serif"), f"the {name} book's body is {body}")
+
+            readers = (("serif", 26), ("sans", 20)) if name == "serif" else \
+                      (("sans", 34), ("serif", 20)) if name == "sans" else (("serif", 34),)
+            for reader, size in readers:
+                geometry = ["--fonts", image, "--face", reader, "--size", size, "--width", PAGE[0], "--height",
+                            PAGE[1]]
+                for number in (0, 1, 2):
+                    blocks = blocks_of(chapters[number], faces, reader, size, body)
+                    what = f"the {name} book read in the {reader} at {size}, chapter {number}"
+                    lines = pages_tool.check_lines(what, pages_tool.lines_printed(tool, bundle, number, geometry),
+                                                   blocks, width_in(faces))
+                    set_lines += len(lines)
+                    # The pages of two chapters; the third's lines are enough.
+                    if number != 2:
+                        checked += pages_tool.check_pages(tool, bundle, number, chapters[number], lines, blocks,
+                                                          geometry, PAGE[1], number, 2)
+                # What a walk of the chapter of many faces says the text was
+                # set in.
+                ran = run(tool, "walk", bundle, 1, *geometry)
+                said = ran.stdout.decode().splitlines()
+                expect(ran.returncode == 0 and len(said) == 5, f"walking the {name} book: {ran.returncode} "
+                       f"{ran.stdout[-200:]!r} {ran.stderr!r}")
+                first = re.fullmatch(r"set in the (serif|sans) at (\d+) px, the book's body (\w+): a number was "
+                                     r"given a face (\d+) times,", said[0])
+                second = re.fullmatch(r"and (\d+) runs were set in their block's own face for want of a number, "
+                                      r"(\d+) for want of room", said[1])
+                expect(first is not None and second is not None, f"walking the {name} book said {said[:2]!r}")
+                expect((first.group(1), int(first.group(2)), first.group(3)) == (reader, size, body or "undetermined"),
+                       f"walking the {name} book said {said[0]!r}")
+                # With the body class known, the second chapter's first block
+                # is in nine faces, which is one more than there are numbers.
+                expect((int(second.group(1)) > 0) == (body is not None) and int(second.group(2)) == 0,
+                       f"walking the {name} book said {said[1]!r}")
+                given_up += int(second.group(1))
+
+        broken = check_hyphens(tool, bundle_tool, work / "serif.bundle", 4, image, table, faces, work)
+
+        # A size as near one step as another is the smaller; and an image
+        # that is none is said.
+        for asked, step in ((30, 26), (31, 34), (1, 20), (500, 34)):
+            ran = run(tool, "walk", work / "serif.bundle", 3, "--fonts", image, "--size", asked)
+            expect(ran.returncode == 0 and ran.stdout.startswith(b"set in the serif at %d px, the book's body serif"
+                                                                 % step),
+                   f"a size of {asked}: {ran.returncode} {ran.stdout[:80]!r}")
+        ran = run(tool, "walk", work / "serif.bundle", 3, "--fonts", work / "faces.preset")
+        expect(ran.returncode == 1 and b"bad image" in ran.stderr and not ran.stdout,
+               f"a file that is no image: {ran.returncode} {ran.stderr!r}")
+        ran = run(tool, "walk", work / "serif.bundle", 3, "--fonts", work / "none.bnfn")
+        expect(ran.returncode == 1 and not ran.stdout, f"an image that is not there: {ran.returncode}")
+        for wrong in (["--face", "mono"], ["--size", 0], ["--size"], ["--fonts"]):
+            ran = run(tool, "walk", work / "serif.bundle", 3, *wrong)
+            expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"{wrong}: {ran.returncode}")
+    except Failure as failure:
+        print(f"FAIL: {failure}", file=sys.stderr)
+        return 1
+    shutil.rmtree(work, ignore_errors=True)
+    print(f"bn-pages --fonts: {set_lines} lines set in an image's faces beside a second working-out, {checked} "
+          f"pages chosen as by adding heights up, {given_up} runs set in their block's own face, {broken} lines "
+          "ended inside a word")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

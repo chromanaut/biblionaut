@@ -8,11 +8,14 @@ the paragraph setter ([Setting a paragraph's text in
 lines](paragraph-setter.md)), and pages are chosen among the lines by the
 page chooser ([Choosing the lines of a
 page](page-chooser.md)). What the tool adds is what a block's
-record comes to on a page, which the pager asks and the tool answers
-with rules of its own in the made-up face; the text of each line, which
-the pager does not give and the tool reads again; and the printing. It
-is how the format, its reader and the layout are tried together on the
-desktop before there is a reader on a device.
+record comes to on a page, which the pager asks: the tool answers with
+rules of its own in the made-up face, or, given a fonts image, has the
+firmware's own answer for a page set in the image's faces ([A book's
+blocks in an image's faces](face-setting.md)); the text of each line,
+which the pager does not give and the tool reads again; and the
+printing. It is how the format, its reader and the layout are tried
+together on the desktop before there is a reader on a device, and how
+many pages a book comes to in real faces is found.
 
 ## What it does
 
@@ -47,7 +50,7 @@ desktop before there is a reader on a device.
 
 ## How a block's record becomes a page's measures
 
-This is the tool's own, until something sets real text in a real face:
+Without a fonts image, this is the tool's own, in the made-up face:
 
 - Widths are in quarters of a pixel, as the made-up face has them, and
   heights in pixels. The page's text is 440 pixels wide and 760 high
@@ -76,10 +79,18 @@ This is the tool's own, until something sets real text in a real face:
 - A run's style, to the made-up face, is 1 if it is bold, 2 if italic
   and 3 if both. A picture among words is one character.
 
-What it does not do: set text as written where a block asks for its
-white space to be kept, which the setter does not do either; show a
-link, a list's marker or a table as anything but text; or break words,
-unless it is given a hyphenation table, and then by the one table
+With `--fonts`, a block's widths, heights and spaces and each run's
+face are `layout::FaceSetting`'s, in real pixels of the size text is read
+at, and its text is measured in the image's faces, kerned and with its
+letters joined ([Fonts](fonts.md)). The page is still given in quarters
+of a pixel across and pixels down. What the pager makes of the answers
+(the space above a block, what starts a page, what is kept with what) is
+as above.
+
+What it does not do, either way: set text as written where a block asks
+for its white space to be kept, which the setter does not do either;
+show a link, a list's marker or a table as anything but text; or break
+words, unless it is given a hyphenation table, and then by the one table
 whatever language a run is in.
 
 ## Running it
@@ -92,11 +103,15 @@ whatever language a run is in.
 ./build/host/tools/pages/bn-pages walk book.bundle --pages
 ./build/host/tools/pages/bn-pages lines book.bundle 0
 ./build/host/tools/pages/bn-pages contents book.bundle 3
+./build/host/tools/pages/bn-pages walk book.bundle --fonts build/host/fonts/fonts.bnfn --face sans --size 26
 ```
 
 `--width` and `--height` set the page (in quarters of a pixel, and in
 pixels), and `--table` gives a hyphenation table, the output of
-`bn-hyphen make`.
+`bn-hyphen make`. `--fonts` gives a fonts image to set the text in, the
+output of `bn-font build`; with it `--face serif` or `--face sans` is the
+kind of face the book's own text is read in, and `--size` the size in
+pixels, of which the nearest the image has is taken.
 
 A page is printed as a line that says the chapter, where the page begins
 and where it ends (a block and a character of it, or `end`), how many
@@ -161,6 +176,44 @@ It ends with 1, and says which, if a page above a page or a place
 entered at does not agree with the pages going down, or if the chapter
 cannot be read.
 
+In an image's faces: the first page of the first chapter of *Alice's
+Adventures in Wonderland* as `corpus/` has it, imported with `bn-bundle
+import`, on the page an X4 held upright has with 24 pixels left round the
+text (432 pixels across, 752 down), in the image a build makes unless
+told otherwise, with words broken by the table for American English
+(`page alice.bundle 2 start --fonts fonts.bnfn --width 1728 --height 752
+--table american_english.bnhy`). The heading is set at the image's
+largest size, 38 pixels, and the paragraph at 30:
+
+```
+page chapter 2 from 0+0 to 1+296 lines 12 height 750 down
+0 0 10 836 57 173 sl |CHAPTER I.
+0 11 31 1604 57 0 l |Down the Rabbit-Hole
+1 0 26 1500 41 53 k |Alice was beginning to get
+1 27 59 1728 41 0 h |very tired of sitting by her sis
+1 59 86 1588 41 0 h |ter on the bank, and of hav
+1 86 112 1468 41 0 - |ing nothing to do: once or
+1 113 142 1720 41 0 - |twice she had peeped into the
+1 143 171 1628 41 0 - |book her sister was reading,
+1 172 201 1672 41 0 h |but it had no pictures or con
+1 201 233 1652 41 0 - |versations in it, “and what is
+1 234 266 1728 41 0 h |the use of a book,” thought Al
+1 266 296 1636 41 0 h |ice “without pictures or con
+```
+
+And `walk` over the whole book, which says first what the text was set
+in, how many times one of the measure's numbers was given a face, and
+how many runs were set in their block's own face because the block had
+eight already or because their face could not be held:
+
+```
+set in the serif at 30 px, the book's body serif: a number was given a face 7 times,
+and 0 runs were set in their block's own face for want of a number, 0 for want of room
+chapters 15, pages 381, lines 6388, blocks 878, characters 168837
+pages above a page 381, and places entered at 4112: all agree with the pages
+checksum of where the pages begin cd2cb2d6
+```
+
 ## Checked
 
 `e2e.PagesTool` (`tests/e2e/pages_tool.py`) writes chapters with
@@ -184,6 +237,28 @@ working-out in Python:
 
 Whether a paragraph's lines are the best there are is not checked there:
 that is `e2e.LinesTool`'s, on the setter itself.
+
+`e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) does the same with
+`--fonts`, in an image `bn-font` makes of three real fonts that the
+build downloads for its tests: Noto Sans as the serif's regular, Noto
+Serif Italic as its italic and Courier Prime as the sans, so that no two
+faces of a size are as wide. Its second working-out has:
+
+- the face each run of a block is in, from the book's body class, the
+  reader's choice, the run's class, its italic and its size; and the
+  block's own face for a run that would be the block's ninth. It shows
+  in how wide each line is: its characters added up, each as `bn-font
+  info` says its face moves the pen, to the nearest pixel. The text is
+  of letters no face of the image kerns or joins, which the test looks
+  at first;
+- what each block's record comes to in pixels of the reader's size, and
+  the pages chosen by adding the lines' heights up;
+- a book whose body is serif, one whose body is sans and one with a
+  chapter not imported, read in the serif and in the sans at three
+  sizes; and what `walk` says the body class is, against a count made
+  in the test;
+- words broken with a hyphenation table, where a line that ends inside
+  a word is as wide as its letters and the face's hyphen.
 
 `tools/check-books.py` has `walk` go through chapters imported from real
 books, the first short ones of each or with `--walk-all` every one

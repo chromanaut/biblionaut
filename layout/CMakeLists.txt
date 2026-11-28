@@ -7,6 +7,7 @@
 add_library(bn_layout STATIC
   src/chapter_pager.cpp
   src/face_measure.cpp
+  src/face_setting.cpp
   src/hyphenator.cpp
   src/line_breaker.cpp
   src/line_digest.cpp

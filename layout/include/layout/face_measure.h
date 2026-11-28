@@ -12,10 +12,10 @@
 // Text measured in the faces of a fonts image (draw/font.h), for the
 // paragraph setter, and the glyphs it is then drawn with.
 //
-// Each of the setter's style numbers is given a face. A character is drawn
-// with its style's face if the face has a glyph for it, with the fallback
-// face if that has one, and otherwise with its style's face's glyph for
-// what it lacks.
+// Each of the setter's style numbers is given a face, and may be given a
+// fallback face. A character is drawn with its style's face if the face has
+// a glyph for it, with the style's fallback face if that has one, and
+// otherwise with its style's face's glyph for what it lacks.
 //
 // Some characters are never drawn and take no room, whatever glyph a face
 // has for them: those Unicode says are shown as nothing where there is no
@@ -89,8 +89,8 @@
 //
 // A style's hyphen, and which of its glyphs begin a ligature, are found
 // the first time text in the style is measured or gone through, and kept
-// until a face is set. So faces are set once they are held, and set again
-// when they have been given up and are held anew.
+// until the style's face or its fallback is set. So faces are set once they
+// are held, and set again when they have been given up and are held anew.
 
 namespace bn::layout {
 
@@ -106,10 +106,14 @@ class FaceMeasure final : public TextMeasure {
   static constexpr std::size_t kMostGlyphsApart = 8;
 
   // The face text in `style` is drawn in. A style given none takes style
-  // 0's.
+  // 0's, and style 0's fallback with it.
   void SetFace(std::uint16_t style, draw::Face face) noexcept;
+  // The fallback face of every style; and of one, for styles whose faces
+  // are of more sizes than one, each of which wants the fallback at its own.
   void SetFallback(draw::Face face) noexcept;
+  void SetFallback(std::uint16_t style, draw::Face face) noexcept;
   draw::Face FaceOf(std::uint16_t style) const noexcept;
+  draw::Face FallbackOf(std::uint16_t style) const noexcept;
 
   // The glyph `codePoint` is drawn with in `style` when it is joined with
   // nothing, into `glyph`. False for a character that is not drawn, or when
@@ -191,9 +195,12 @@ class FaceMeasure final : public TextMeasure {
     std::uint64_t firsts = 0;
   };
   const Kept& KeptFor(std::uint16_t style) const noexcept;
+  // Which style's face, fallback and what is kept `style` has: its own, or
+  // style 0's if it has no face.
+  std::size_t Own(std::uint16_t style) const noexcept;
 
   std::array<draw::Face, kMostStyles> faces_{};
-  draw::Face fallback_;
+  std::array<draw::Face, kMostStyles> fallbacks_{};
   mutable std::array<Kept, kMostStyles> kept_{};
   std::uint64_t bytesMeasured_ = 0;
 };

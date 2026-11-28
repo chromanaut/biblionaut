@@ -1,0 +1,924 @@
+#include "layout/face_setting.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+#include "byte_map_fakes.h"
+#include "draw/font.h"
+#include "epub/bundle.h"
+#include "epub/css.h"
+#include "epub/segment.h"
+#include "epub/style_values.h"
+#include "font_image.h"
+#include "layout/chapter_pager.h"
+#include "layout/face_measure.h"
+#include "layout/hyphenator.h"
+
+namespace {
+
+using bn::draw::FaceRole;
+using bn::draw::FontImage;
+using bn::draw::FontStatus;
+using bn::epub::BundleTotals;
+using bn::epub::CssFamilyClass;
+using bn::epub::RunStyle;
+using bn::epub::SegmentBlock;
+using bn::epub::SegmentPicture;
+using bn::epub::StyleLength;
+using bn::layout::BlockMeasures;
+using bn::layout::BodyClass;
+using bn::layout::BodyClassOf;
+using bn::layout::FaceMeasure;
+using bn::layout::FaceSetting;
+using bn::layout::Hyphenator;
+using bn::layout::ReadingChoices;
+using bn::layout::RunMeasures;
+using bn::test::ImageFace;
+
+constexpr std::uint8_t kSerif = 0;
+constexpr std::uint8_t kSans = 1;
+constexpr std::uint8_t kMono = 2;
+constexpr std::uint8_t kFallback = 3;
+constexpr std::uint8_t kRegular = 0;
+constexpr std::uint8_t kBold = bn::draw::kBold;
+constexpr std::uint8_t kItalic = bn::draw::kItalic;
+constexpr std::uint8_t kBoldItalic = kBold | kItalic;
+// Every bit a run's style may have but the two for bold and italic.
+constexpr std::uint16_t kNeitherBoldNorItalic = 0x7CU;
+
+// How wide a face of the test image draws an a, in pixels: no two faces
+// alike, so that a width says which face text was measured in.
+constexpr std::uint32_t WidthIn(std::uint8_t role, std::uint8_t style, std::uint16_t size) {
+  return size + (40U * role) + (100U * style);
+}
+
+// What a fallback face draws for a character only it has.
+constexpr std::string_view kAlpha = "\xCE\xB1";
+constexpr std::uint32_t FallbackWidth(std::uint16_t size) { return 500U + size; }
+
+// How far apart a face of the test image says its baselines are.
+constexpr std::uint16_t LineOf(std::uint8_t role, std::uint16_t size) {
+  return static_cast<std::uint16_t>(size + 10 + role);
+}
+
+ImageFace MadeFace(std::uint8_t role, std::uint8_t style, std::uint16_t size) {
+  ImageFace face = bn::test::EmptyFace(role, style, size);
+  face.lineHeight = LineOf(role, size);
+  if (role == kFallback) {
+    face.glyphs[0x3B1] = bn::test::Block(static_cast<std::uint16_t>(FallbackWidth(size) * 4), 4, 4);
+  } else {
+    face.glyphs['a'] = bn::test::Block(static_cast<std::uint16_t>(WidthIn(role, style, size) * 4), 4, 4);
+  }
+  return face;
+}
+
+// An image with a serif in four styles at 20, 24 and 30 pixels; a sans in
+// regular and bold at 20 and 30; a monospace face at 20 and 30; and a
+// fallback face at 20 and 30.
+std::vector<std::uint8_t> TestImage() {
+  std::vector<ImageFace> faces;
+  faces.reserve(20);
+  for (const std::uint16_t size : {std::uint16_t{30}, std::uint16_t{20}, std::uint16_t{24}}) {
+    for (const std::uint8_t style : {kRegular, kItalic, kBold, kBoldItalic}) {
+      faces.push_back(MadeFace(kSerif, style, size));
+    }
+  }
+  for (const std::uint16_t size : {std::uint16_t{20}, std::uint16_t{30}}) {
+    faces.push_back(MadeFace(kSans, kRegular, size));
+    faces.push_back(MadeFace(kSans, kBold, size));
+    faces.push_back(MadeFace(kMono, kRegular, size));
+    faces.push_back(MadeFace(kFallback, kRegular, size));
+  }
+  return bn::test::FontImageBytes(faces);
+}
+
+SegmentBlock BlockOfSize(std::uint16_t size) {
+  SegmentBlock block;
+  block.style.has = bn::epub::kBlockSize;
+  block.style.size = size;
+  return block;
+}
+
+RunStyle RunOf(CssFamilyClass familyClass, std::uint16_t bits = 0, std::uint16_t size = 1000) {
+  RunStyle run;
+  run.familyClass = static_cast<std::uint8_t>(familyClass);
+  run.bits = bits;
+  run.size = size;
+  return run;
+}
+
+StyleLength Em(std::int16_t sixtyFourths) { return {.em = sixtyFourths, .px = 0, .percent = 0}; }
+StyleLength Px(std::int16_t eighths) { return {.em = 0, .px = eighths, .percent = 0}; }
+StyleLength Percent(std::int16_t hundredths) {
+  return {.em = 0, .px = 0, .percent = static_cast<std::int16_t>(hundredths * 64)};
+}
+
+class FaceSettingTest : public testing::Test {
+ protected:
+  void SetUp() override { ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk); }
+
+  ReadingChoices Choices(FaceRole kind, std::uint16_t size, BodyClass body = BodyClass::kSerif) {
+    return {.kind = kind, .size = size, .body = body, .pageWidth = 400, .pageHeight = 600, .hyphenator = nullptr};
+  }
+
+  // How wide `text` is measured in a style number, in pixels.
+  std::uint32_t Measured(std::uint16_t style, std::string_view text = "a") {
+    const std::array<std::uint8_t, 1> ends{static_cast<std::uint8_t>(text.size())};
+    std::array<std::uint16_t, 1> widths{};
+    std::array<std::uint16_t, 1> hyphens{};
+    measure_.Measure(text, style, ends, widths, hyphens);
+    return widths[0] / FaceMeasure::kUnitsToAPixel;
+  }
+
+  // The style number a run of a block is given.
+  std::uint16_t NumberFor(const SegmentBlock& block, const RunStyle& run) {
+    RunMeasures measures;
+    setting_.MeasureRun(block, run, measures);
+    return measures.style;
+  }
+
+  // How wide an a of a run is measured, as the pager would have it set:
+  // the block asked of first, and then the run.
+  std::uint32_t RunWidth(const RunStyle& run, std::uint16_t blockSize = 1000) {
+    const SegmentBlock block = BlockOfSize(blockSize);
+    BlockMeasures measures;
+    setting_.MeasureBlock(block, measures);
+    return Measured(NumberFor(block, run));
+  }
+
+  BlockMeasures BlockOf(const SegmentBlock& block) {
+    BlockMeasures measures;
+    setting_.MeasureBlock(block, measures);
+    return measures;
+  }
+
+  std::vector<std::uint8_t> image_ = TestImage();
+  FontImage fonts_;
+  FaceMeasure measure_;
+  FaceSetting setting_{fonts_, measure_};
+};
+
+// ---- The book's body class ----
+
+BundleTotals TotalsOf(std::uint64_t unset, std::uint64_t serif, std::uint64_t sans) {
+  BundleTotals totals;
+  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kUnset)] = unset;
+  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kSerif)] = serif;
+  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kSans)] = sans;
+  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kMono)] = 1'000'000;
+  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kScript)] = 1'000'000;
+  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kOther)] = 1'000'000;
+  return totals;
+}
+
+TEST(BodyClassTest, ABookIsSansOnlyWhereMoreOfItIsSansThanIsSerifAndUnnamedTogether) {
+  EXPECT_EQ(BodyClassOf(TotalsOf(0, 0, 0)), BodyClass::kSerif);
+  EXPECT_EQ(BodyClassOf(TotalsOf(100, 0, 0)), BodyClass::kSerif);
+  EXPECT_EQ(BodyClassOf(TotalsOf(0, 100, 0)), BodyClass::kSerif);
+  EXPECT_EQ(BodyClassOf(TotalsOf(0, 0, 1)), BodyClass::kSans);
+  EXPECT_EQ(BodyClassOf(TotalsOf(60, 40, 100)), BodyClass::kSerif);
+  EXPECT_EQ(BodyClassOf(TotalsOf(60, 40, 101)), BodyClass::kSans);
+  EXPECT_EQ(BodyClassOf(TotalsOf(0, 100, 99)), BodyClass::kSerif);
+  EXPECT_EQ(BodyClassOf(TotalsOf(100, 0, 101)), BodyClass::kSans);
+}
+
+TEST(BodyClassTest, ABookWithAChapterNotImportedHasNoBodyClassYet) {
+  BundleTotals totals = TotalsOf(0, 0, 500);
+  totals.notImported = 1;
+  EXPECT_EQ(BodyClassOf(totals), BodyClass::kUndetermined);
+  totals.notImported = 0;
+  EXPECT_EQ(BodyClassOf(totals), BodyClass::kSans);
+}
+
+TEST(BodyClassTest, EachBodyClassHasAName) {
+  EXPECT_STREQ(bn::layout::BodyClassName(BodyClass::kUndetermined), "undetermined");
+  EXPECT_STREQ(bn::layout::BodyClassName(BodyClass::kSerif), "serif");
+  EXPECT_STREQ(bn::layout::BodyClassName(BodyClass::kSans), "sans");
+}
+
+// ---- Sizes ----
+
+TEST_F(FaceSettingTest, TheStepsAreTheSizesTheImageHasARegularFaceOfTheReadersKindAt) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 24)));
+  EXPECT_EQ(std::vector<std::uint16_t>(setting_.Steps().begin(), setting_.Steps().end()),
+            (std::vector<std::uint16_t>{20, 24, 30}));
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSans, 24)));
+  EXPECT_EQ(std::vector<std::uint16_t>(setting_.Steps().begin(), setting_.Steps().end()),
+            (std::vector<std::uint16_t>{20, 30}));
+}
+
+TEST_F(FaceSettingTest, AKindThatIsNeitherSerifNorSansIsTakenAsSerif) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kMono, 24)));
+  EXPECT_EQ(setting_.Steps().size(), 3U);
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset)), WidthIn(kSerif, kRegular, 24));
+}
+
+TEST_F(FaceSettingTest, TheReadersSizeIsTheNearestStepAndTheSmallerOfTwoAsNear) {
+  const std::vector<std::pair<std::uint16_t, std::uint16_t>> cases = {
+      {0, 20},  {1, 20},  {20, 20}, {21, 20}, {22, 20}, {23, 24},   {24, 24},
+      {26, 24}, {27, 24}, {28, 30}, {30, 30}, {31, 30}, {1000, 30}, {65535, 30}};
+  for (const auto& [asked, step] : cases) {
+    ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, asked)));
+    EXPECT_EQ(setting_.Size(), step) << "asked for " << asked;
+  }
+}
+
+TEST_F(FaceSettingTest, NoMoreStepsAreKeptThanTheMostAndThoseAreTheSmallest) {
+  std::vector<ImageFace> faces;
+  faces.reserve(40);
+  for (std::uint16_t size = 60; size >= 21; --size) {
+    faces.push_back(MadeFace(kSerif, kRegular, size));
+  }
+  const std::vector<std::uint8_t> image = bn::test::FontImageBytes(faces);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  FaceMeasure measure;
+  FaceSetting setting(fonts, measure);
+  ASSERT_TRUE(setting.Choose(Choices(FaceRole::kSerif, 60)));
+  ASSERT_EQ(setting.Steps().size(), FaceSetting::kMostSteps);
+  for (std::size_t i = 0; i < FaceSetting::kMostSteps; ++i) {
+    EXPECT_EQ(setting.Steps()[i], 21 + i);
+  }
+  EXPECT_EQ(setting.Size(), 36);
+}
+
+TEST_F(FaceSettingTest, AnImageWithNoRegularFaceOfTheKindSetsNothing) {
+  const std::vector<std::uint8_t> image =
+      bn::test::FontImageBytes({MadeFace(kSerif, kBold, 20), MadeFace(kSans, kRegular, 20)});
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  FaceMeasure measure;
+  FaceSetting setting(fonts, measure);
+  EXPECT_FALSE(setting.Choose(Choices(FaceRole::kSerif, 20)));
+  EXPECT_TRUE(setting.Steps().empty());
+  EXPECT_EQ(setting.Size(), 0);
+
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockMeasures measures;
+  setting.MeasureBlock(block, measures);
+  EXPECT_EQ(measures.lineHeight, 1);
+  RunMeasures run;
+  run.style = 5;
+  setting.MeasureRun(block, RunOf(CssFamilyClass::kSans), run);
+  EXPECT_EQ(run.style, 0);
+  EXPECT_FALSE(measure.FaceOf(0).Valid());
+  EXPECT_EQ(setting.FacesSet(), 0U);
+  EXPECT_EQ(setting.FaceFor(block, RunStyle{}).size, 0);
+
+  // And the other kind of the same image does.
+  EXPECT_TRUE(setting.Choose(Choices(FaceRole::kSans, 20)));
+}
+
+TEST_F(FaceSettingTest, ARunIsSetAtTheStepNearestItsSizeOfItsBlocksOfTheReaders) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 24)));
+  struct Case {
+    std::uint16_t block;
+    std::uint16_t run;
+    std::uint16_t step;
+  };
+  // 24 pixels by the block's thousandths by the run's.
+  const std::vector<Case> cases = {{1000, 1000, 24},
+                                   {1250, 1000, 30},
+                                   {1000, 1250, 30},
+                                   {2000, 2000, 30},
+                                   {65535, 65535, 30},
+                                   {1000, 800, 20},
+                                   {500, 1000, 20},
+                                   {0, 1000, 20},
+                                   {1000, 0, 20},
+                                   {1250, 800, 24},
+                                   // 22 pixels is as near 20 as 24, and is set at 20; a little over is 24.
+                                   {1000, 917, 24},
+                                   {1000, 916, 20},
+                                   {916, 1000, 20},
+                                   // 27 pixels is as near 24 as 30.
+                                   {1125, 1000, 24},
+                                   {1126, 1000, 30},
+                                   {1000, 1124, 24}};
+  for (const Case& one : cases) {
+    EXPECT_EQ(setting_.StepFor(one.block, one.run), one.step) << one.block << " by " << one.run;
+    EXPECT_EQ(setting_.FaceFor(BlockOfSize(one.block), RunOf(CssFamilyClass::kUnset, 0, one.run)).size, one.step)
+        << one.block << " by " << one.run;
+  }
+}
+
+// ---- Faces ----
+
+TEST_F(FaceSettingTest, TheBooksBodyIsSetInTheReadersKindAndTheOtherKindInTheOther) {
+  struct Case {
+    BodyClass body;
+    FaceRole reader;
+    std::uint8_t unnamed;  // What text that names no face, or a serif, is set in,
+    std::uint8_t sans;     // and what text in a sans is.
+  };
+  const std::vector<Case> cases = {{BodyClass::kSerif, FaceRole::kSerif, kSerif, kSans},
+                                   {BodyClass::kSerif, FaceRole::kSans, kSans, kSerif},
+                                   {BodyClass::kSans, FaceRole::kSans, kSerif, kSans},
+                                   {BodyClass::kSans, FaceRole::kSerif, kSans, kSerif}};
+  for (const Case& one : cases) {
+    ASSERT_TRUE(setting_.Choose(Choices(one.reader, 20, one.body)));
+    EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset)), WidthIn(one.unnamed, kRegular, 20));
+    EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSerif)), WidthIn(one.unnamed, kRegular, 20));
+    EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans)), WidthIn(one.sans, kRegular, 20));
+  }
+}
+
+TEST_F(FaceSettingTest, WhileTheBodyClassIsNotKnownAllProportionalTextIsInTheReadersKind) {
+  for (const FaceRole reader : {FaceRole::kSerif, FaceRole::kSans}) {
+    ASSERT_TRUE(setting_.Choose(Choices(reader, 20, BodyClass::kUndetermined)));
+    const auto kind = static_cast<std::uint8_t>(reader);
+    EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset)), WidthIn(kind, kRegular, 20));
+    EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSerif)), WidthIn(kind, kRegular, 20));
+    EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans)), WidthIn(kind, kRegular, 20));
+    EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kMono)), WidthIn(kMono, kRegular, 20));
+  }
+}
+
+TEST_F(FaceSettingTest, MonospaceTextIsInTheMonospaceFaceWhateverTheReaderChose) {
+  for (const FaceRole reader : {FaceRole::kSerif, FaceRole::kSans}) {
+    for (const BodyClass body : {BodyClass::kSerif, BodyClass::kSans}) {
+      ASSERT_TRUE(setting_.Choose(Choices(reader, 30, body)));
+      EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kMono)), WidthIn(kMono, kRegular, 30));
+      // The image has no bold or italic of it: the regular is the nearest.
+      EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kMono, bn::epub::kTextBold | bn::epub::kTextItalic)),
+                WidthIn(kMono, kRegular, 30));
+    }
+  }
+}
+
+TEST_F(FaceSettingTest, TextInAHandIsTheReadersKindWithItsItalicTurnedOver) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20, BodyClass::kSans)));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kScript)), WidthIn(kSerif, kItalic, 20));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kScript, bn::epub::kTextItalic)), WidthIn(kSerif, kRegular, 20));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kScript, bn::epub::kTextBold)), WidthIn(kSerif, kBoldItalic, 20));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kScript, bn::epub::kTextBold | bn::epub::kTextItalic)),
+            WidthIn(kSerif, kBold, 20));
+}
+
+TEST_F(FaceSettingTest, TextOfAFaceNothingIsKnownOfIsInTheReadersKind) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20, BodyClass::kSans)));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kOther)), WidthIn(kSerif, kRegular, 20));
+  // A class there is none of is taken the same way.
+  RunStyle run;
+  run.familyClass = 6;
+  EXPECT_EQ(RunWidth(run), WidthIn(kSerif, kRegular, 20));
+  run.familyClass = 255;
+  EXPECT_EQ(RunWidth(run), WidthIn(kSerif, kRegular, 20));
+}
+
+TEST_F(FaceSettingTest, ARunIsBoldOrItalicAsItsStyleSaysInTheNearestStyleTheImageHas) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 24)));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold)), WidthIn(kSerif, kBold, 24));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset, bn::epub::kTextItalic)), WidthIn(kSerif, kItalic, 24));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold | bn::epub::kTextItalic)),
+            WidthIn(kSerif, kBoldItalic, 24));
+  // Nothing else a style says changes the face.
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset, kNeitherBoldNorItalic)), WidthIn(kSerif, kRegular, 24));
+  // The sans has a bold and no italic: bold italic gives way to bold, and
+  // italic to regular.
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans, bn::epub::kTextBold | bn::epub::kTextItalic), 1250),
+            WidthIn(kSans, kBold, 30));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans, bn::epub::kTextItalic), 1250), WidthIn(kSans, kRegular, 30));
+}
+
+TEST_F(FaceSettingTest, AKindTheImageHasNoneOfAtAStepGivesWayToTheReadersKind) {
+  // Neither the sans nor the monospace face is in the image at 24 pixels.
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 24)));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans)), WidthIn(kSerif, kRegular, 24));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kMono, bn::epub::kTextBold)), WidthIn(kSerif, kBold, 24));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans), 1250), WidthIn(kSans, kRegular, 30));
+  const FaceSetting::Which which = setting_.FaceFor(BlockOfSize(1000), RunOf(CssFamilyClass::kMono));
+  EXPECT_EQ(which, (FaceSetting::Which{.kind = FaceRole::kSerif, .style = kRegular, .size = 24}));
+}
+
+// ---- Numbers ----
+
+TEST_F(FaceSettingTest, ARunsNumberHasItsFaceAndTheFallbackFaceOfItsSize) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  const std::uint16_t small = NumberFor(block, RunOf(CssFamilyClass::kUnset));
+  const std::uint16_t large = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextItalic, 1500));
+  ASSERT_NE(small, large);
+  EXPECT_EQ(measure_.FaceOf(small).Size(), 20);
+  EXPECT_EQ(measure_.FaceOf(large).Size(), 30);
+  EXPECT_EQ(measure_.FaceOf(large).Style(), kItalic);
+  EXPECT_EQ(measure_.FallbackOf(small).Size(), 20);
+  EXPECT_EQ(measure_.FallbackOf(large).Size(), 30);
+  EXPECT_EQ(Measured(small, kAlpha), FallbackWidth(20));
+  EXPECT_EQ(Measured(large, kAlpha), FallbackWidth(30));
+  EXPECT_EQ(setting_.FacesSet(), 2U);
+}
+
+TEST_F(FaceSettingTest, AStepTheImageHasNoFallbackFaceAtHasNone) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 24)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  const std::uint16_t number = NumberFor(block, RunOf(CssFamilyClass::kUnset));
+  EXPECT_EQ(measure_.FaceOf(number).Size(), 24);
+  EXPECT_FALSE(measure_.FallbackOf(number).Valid());
+}
+
+TEST_F(FaceSettingTest, RunsInOneFaceShareANumberAndKeepItFromOneBlockToTheNext) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  const std::uint16_t plain = NumberFor(block, RunOf(CssFamilyClass::kUnset));
+  const std::uint16_t bold = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold));
+  EXPECT_NE(plain, bold);
+  // Runs that come to the same face, however they say it.
+  EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kSerif)), plain);
+  EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kOther, bn::epub::kTextUnderline)), plain);
+  EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kScript, bn::epub::kTextBold | bn::epub::kTextItalic)), bold);
+  EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kUnset, 0, 1100)), plain);
+  EXPECT_EQ(setting_.FacesSet(), 2U);
+
+  const SegmentBlock next = BlockOfSize(1000);
+  BlockOf(next);
+  EXPECT_EQ(NumberFor(next, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold)), bold);
+  EXPECT_EQ(NumberFor(next, RunOf(CssFamilyClass::kUnset)), plain);
+  EXPECT_EQ(setting_.FacesSet(), 2U);
+  EXPECT_EQ(setting_.RunsGivenUp(), 0U);
+  EXPECT_EQ(setting_.RunsNotHeld(), 0U);
+}
+
+// The runs of the test image's faces a serif reader's block can be in: 17
+// of them, the first the block's own.
+std::vector<RunStyle> EveryFace() {
+  std::vector<RunStyle> runs;
+  runs.reserve(17);
+  for (const std::uint16_t size : {std::uint16_t{1000}, std::uint16_t{1200}, std::uint16_t{1500}}) {
+    for (const std::uint16_t bits : {std::uint16_t{0}, bn::epub::kTextItalic, bn::epub::kTextBold,
+                                     static_cast<std::uint16_t>(bn::epub::kTextBold | bn::epub::kTextItalic)}) {
+      runs.push_back(RunOf(CssFamilyClass::kUnset, bits, size));
+    }
+  }
+  for (const std::uint16_t size : {std::uint16_t{1000}, std::uint16_t{1500}}) {
+    runs.push_back(RunOf(CssFamilyClass::kSans, 0, size));
+    runs.push_back(RunOf(CssFamilyClass::kSans, bn::epub::kTextBold, size));
+  }
+  runs.push_back(RunOf(CssFamilyClass::kMono, 0, 1500));
+  return runs;
+}
+
+TEST_F(FaceSettingTest, ANinthFaceInABlockIsSetInTheBlocksOwnFaceAndCounted) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const std::vector<RunStyle> runs = EveryFace();
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  std::vector<std::uint16_t> numbers;
+  numbers.reserve(FaceSetting::kMostFaces);
+  for (std::size_t i = 0; i < FaceSetting::kMostFaces; ++i) {
+    numbers.push_back(NumberFor(block, runs[i]));
+    EXPECT_LT(numbers.back(), FaceSetting::kMostFaces);
+    for (std::size_t before = 0; before < i; ++before) {
+      EXPECT_NE(numbers[before], numbers.back()) << before << " and " << i;
+    }
+  }
+  EXPECT_EQ(setting_.FacesSet(), FaceSetting::kMostFaces);
+  EXPECT_EQ(setting_.RunsGivenUp(), 0U);
+
+  // The ninth, and the tenth: each in the block's own, which is the first.
+  EXPECT_EQ(NumberFor(block, runs[8]), numbers[0]);
+  EXPECT_EQ(NumberFor(block, runs[9]), numbers[0]);
+  EXPECT_EQ(setting_.RunsGivenUp(), 2U);
+  EXPECT_EQ(setting_.FacesSet(), FaceSetting::kMostFaces);
+  // Every face a run of the block took is where it was.
+  for (std::size_t i = 0; i < FaceSetting::kMostFaces; ++i) {
+    EXPECT_EQ(NumberFor(block, runs[i]), numbers[i]);
+    const FaceSetting::Which which = setting_.FaceFor(block, runs[i]);
+    EXPECT_EQ(Measured(numbers[i]), WidthIn(static_cast<std::uint8_t>(which.kind), which.style, which.size));
+  }
+  EXPECT_EQ(setting_.RunsNotHeld(), 0U);
+}
+
+TEST_F(FaceSettingTest, ANewFaceTakesTheNumberUsedLeastLatelyThatTheBlockHasNotTaken) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const std::vector<RunStyle> runs = EveryFace();
+  SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  std::vector<std::uint16_t> numbers;
+  numbers.reserve(FaceSetting::kMostFaces);
+  for (std::size_t i = 0; i < FaceSetting::kMostFaces; ++i) {
+    numbers.push_back(NumberFor(block, runs[i]));
+  }
+  // The second and the third are used again, so that they are not the
+  // ones used least lately.
+  EXPECT_EQ(NumberFor(block, runs[1]), numbers[1]);
+  EXPECT_EQ(NumberFor(block, runs[2]), numbers[2]);
+  // In the next block, the faces taken first are 3 and then 0; a new face
+  // then has the number of the one used least lately of the rest, which is
+  // 4's; and the one after that 5's.
+  BlockOf(block);
+  EXPECT_EQ(NumberFor(block, runs[3]), numbers[3]);
+  EXPECT_EQ(NumberFor(block, runs[0]), numbers[0]);
+  EXPECT_EQ(NumberFor(block, runs[8]), numbers[4]);
+  EXPECT_EQ(NumberFor(block, runs[9]), numbers[5]);
+  EXPECT_EQ(setting_.FacesSet(), FaceSetting::kMostFaces + 2);
+  EXPECT_EQ(setting_.RunsGivenUp(), 0U);
+  const FaceSetting::Which which = setting_.FaceFor(block, runs[8]);
+  EXPECT_EQ(Measured(numbers[4]), WidthIn(static_cast<std::uint8_t>(which.kind), which.style, which.size));
+  // The face that lost its number is given another when it is wanted again:
+  // the one used least lately of those left, which is 6's.
+  const std::uint16_t again = NumberFor(block, runs[4]);
+  EXPECT_EQ(again, numbers[6]);
+  EXPECT_EQ(Measured(again), WidthIn(kSerif, kRegular, 24));
+}
+
+TEST_F(FaceSettingTest, ARunGivenUpIsSetInItsBlocksOwnFaceWhicheverNumberThatHas) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const std::vector<RunStyle> runs = EveryFace();
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  for (std::size_t i = 0; i < FaceSetting::kMostFaces; ++i) {
+    NumberFor(block, runs[i]);
+  }
+  // The first is used again, so that the number used least lately is not
+  // number 0.
+  const std::uint16_t first = NumberFor(block, runs[0]);
+
+  // A block of text half as large again, whose own face none of those is.
+  const SegmentBlock large = BlockOfSize(1500);
+  BlockOf(large);
+  const std::uint16_t own = NumberFor(large, RunOf(CssFamilyClass::kUnset));
+  EXPECT_NE(own, first);
+  EXPECT_NE(own, 0);
+  EXPECT_EQ(Measured(own), WidthIn(kSerif, kRegular, 30));
+  // Seven faces more, at 30 pixels and at 24; and a ninth, at 20.
+  for (const std::uint16_t size : {std::uint16_t{1000}, std::uint16_t{800}}) {
+    for (const std::uint16_t bits : {std::uint16_t{0}, bn::epub::kTextItalic, bn::epub::kTextBold,
+                                     static_cast<std::uint16_t>(bn::epub::kTextBold | bn::epub::kTextItalic)}) {
+      NumberFor(large, RunOf(CssFamilyClass::kUnset, bits, size));
+    }
+  }
+  EXPECT_EQ(setting_.RunsGivenUp(), 0U);
+  const std::uint16_t ninth = NumberFor(large, RunOf(CssFamilyClass::kUnset, 0, 667));
+  EXPECT_EQ(setting_.RunsGivenUp(), 1U);
+  EXPECT_EQ(ninth, own);
+  EXPECT_EQ(Measured(ninth), WidthIn(kSerif, kRegular, 30));
+}
+
+TEST_F(FaceSettingTest, TheRecordOfTheBlockBeforeMayBeAskedOfFirst) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const std::vector<RunStyle> runs = EveryFace();
+  const SegmentBlock before = BlockOfSize(1500);
+  const SegmentBlock block = BlockOfSize(1000);
+  for (int time = 0; time < 3; ++time) {
+    BlockOf(before);
+    BlockOf(block);
+    for (std::size_t i = 0; i < 12; ++i) {
+      const std::uint16_t number = NumberFor(block, runs[i]);
+      const FaceSetting::Which which = setting_.FaceFor(block, i < FaceSetting::kMostFaces ? runs[i] : runs[0]);
+      EXPECT_EQ(Measured(number), WidthIn(static_cast<std::uint8_t>(which.kind), which.style, which.size)) << i;
+    }
+  }
+  EXPECT_EQ(setting_.RunsGivenUp(), 12U);
+}
+
+TEST_F(FaceSettingTest, ForgettingLeavesNoNumberWithAFace) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  const std::uint16_t plain = NumberFor(block, RunOf(CssFamilyClass::kUnset));
+  const std::uint16_t bold = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold));
+  EXPECT_TRUE(measure_.FaceOf(bold).Valid());
+  setting_.Forget();
+  for (std::uint16_t number = 0; number < FaceSetting::kMostFaces; ++number) {
+    EXPECT_FALSE(measure_.FaceOf(number).Valid());
+    EXPECT_FALSE(measure_.FallbackOf(number).Valid());
+  }
+  EXPECT_EQ(Measured(plain), 0U);
+  // And a run is given its face anew.
+  BlockOf(block);
+  EXPECT_EQ(Measured(NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold))), WidthIn(kSerif, kBold, 20));
+  EXPECT_EQ(setting_.FacesSet(), 3U);
+}
+
+TEST_F(FaceSettingTest, ChoosingAgainForgetsTheFacesOfTheChoiceBefore) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset)), WidthIn(kSerif, kRegular, 20));
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSans, 30)));
+  for (std::uint16_t number = 0; number < FaceSetting::kMostFaces; ++number) {
+    EXPECT_FALSE(measure_.FaceOf(number).Valid());
+  }
+  EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset)), WidthIn(kSans, kRegular, 30));
+}
+
+// ---- Faces of an image that is read a face at a time ----
+
+// How many bytes of a map holding the test image's header and `faces` of
+// its faces come to.
+std::size_t RoomFor(const std::vector<std::uint8_t>& image, const std::vector<FaceSetting::Which>& faces) {
+  bn::test::CopyingByteMap map(image);
+  FontImage fonts;
+  EXPECT_EQ(fonts.Open(map), FontStatus::kOk);
+  for (const FaceSetting::Which& which : faces) {
+    bn::draw::Face face = fonts.Find(which.kind, which.style, which.size);
+    EXPECT_TRUE(fonts.Hold(face));
+  }
+  return map.MappedBytes();
+}
+
+TEST_F(FaceSettingTest, ARunWhoseFaceCannotBeHeldIsSetInTheBlocksOwnFaceAndCounted) {
+  // Room for the serif's regular and its fallback face, and no more.
+  const std::size_t room = RoomFor(image_, {{.kind = FaceRole::kSerif, .style = kRegular, .size = 20},
+                                            {.kind = FaceRole::kFallback, .style = kRegular, .size = 20}});
+  bn::test::CopyingByteMap map(image_, room);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
+  FaceMeasure measure;
+  FaceSetting setting(fonts, measure);
+  ASSERT_TRUE(setting.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockMeasures measures;
+  setting.MeasureBlock(block, measures);
+  RunMeasures plain;
+  setting.MeasureRun(block, RunOf(CssFamilyClass::kUnset), plain);
+  RunMeasures bold;
+  setting.MeasureRun(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold), bold);
+  EXPECT_EQ(bold.style, plain.style);
+  EXPECT_EQ(setting.RunsNotHeld(), 1U);
+  EXPECT_EQ(setting.RunsGivenUp(), 0U);
+  EXPECT_EQ(setting.FacesSet(), 1U);
+  EXPECT_EQ(fonts.Held(), 2U);
+  EXPECT_TRUE(measure.FaceOf(plain.style).Held());
+  EXPECT_EQ(measure.FaceOf(plain.style).Style(), kRegular);
+  // It is asked for again each time, and had once there is room.
+  setting.MeasureRun(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold), bold);
+  EXPECT_EQ(setting.RunsNotHeld(), 2U);
+}
+
+TEST_F(FaceSettingTest, AFallbackFaceThatCannotBeHeldIsDoneWithout) {
+  const std::size_t room = RoomFor(image_, {{.kind = FaceRole::kSerif, .style = kRegular, .size = 20}});
+  bn::test::CopyingByteMap map(image_, room);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
+  FaceMeasure measure;
+  FaceSetting setting(fonts, measure);
+  ASSERT_TRUE(setting.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockMeasures measures;
+  setting.MeasureBlock(block, measures);
+  RunMeasures plain;
+  setting.MeasureRun(block, RunOf(CssFamilyClass::kUnset), plain);
+  EXPECT_TRUE(measure.FaceOf(plain.style).Held());
+  EXPECT_FALSE(measure.FallbackOf(plain.style).Valid());
+  EXPECT_EQ(setting.RunsNotHeld(), 0U);
+  EXPECT_EQ(fonts.Held(), 1U);
+}
+
+TEST_F(FaceSettingTest, WhereTheBlocksOwnFaceCannotBeHeldTheFaceUsedLastIsTaken) {
+  // Room for the serif at 30 pixels, its italic and their fallback, which
+  // the first block is in; the second block's own face, at 20, cannot be
+  // held.
+  const std::size_t room = RoomFor(image_, {{.kind = FaceRole::kSerif, .style = kRegular, .size = 30},
+                                            {.kind = FaceRole::kFallback, .style = kRegular, .size = 30},
+                                            {.kind = FaceRole::kSerif, .style = kItalic, .size = 30}});
+  bn::test::CopyingByteMap map(image_, room);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
+  FaceMeasure measure;
+  FaceSetting setting(fonts, measure);
+  ASSERT_TRUE(setting.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock large = BlockOfSize(1500);
+  BlockMeasures measures;
+  setting.MeasureBlock(large, measures);
+  RunMeasures first;
+  setting.MeasureRun(large, RunOf(CssFamilyClass::kUnset), first);
+  EXPECT_EQ(measure.FaceOf(first.style).Size(), 30);
+  RunMeasures italic;
+  setting.MeasureRun(large, RunOf(CssFamilyClass::kUnset, bn::epub::kTextItalic), italic);
+  EXPECT_NE(italic.style, first.style);
+  EXPECT_EQ(measure.FaceOf(italic.style).Style(), kItalic);
+  EXPECT_EQ(setting.RunsNotHeld(), 0U);
+
+  const SegmentBlock block = BlockOfSize(1000);
+  setting.MeasureBlock(block, measures);
+  RunMeasures second;
+  setting.MeasureRun(block, RunOf(CssFamilyClass::kUnset), second);
+  EXPECT_EQ(second.style, italic.style);
+  EXPECT_EQ(setting.RunsNotHeld(), 1U);
+}
+
+TEST_F(FaceSettingTest, WithNoFaceHeldAtAllTextTakesNoRoom) {
+  // Room for the image's header and its table of faces, and for no face.
+  const std::size_t room = RoomFor(image_, {});
+  bn::test::CopyingByteMap map(image_, room);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
+  FaceMeasure measure;
+  FaceSetting setting(fonts, measure);
+  ASSERT_TRUE(setting.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockMeasures measures;
+  setting.MeasureBlock(block, measures);
+  // The metrics of a face are had without holding it.
+  EXPECT_EQ(measures.lineHeight, LineOf(kSerif, 20));
+  RunMeasures run;
+  run.style = 7;
+  setting.MeasureRun(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold), run);
+  EXPECT_EQ(run.style, 0);
+  EXPECT_FALSE(measure.FaceOf(0).Valid());
+  EXPECT_EQ(setting.RunsNotHeld(), 1U);
+  EXPECT_EQ(setting.FacesSet(), 0U);
+  const std::array<std::uint8_t, 1> ends{1};
+  std::array<std::uint16_t, 1> widths{9};
+  std::array<std::uint16_t, 1> hyphens{9};
+  measure.Measure("a", run.style, ends, widths, hyphens);
+  EXPECT_EQ(widths[0], 0);
+}
+
+// ---- Lengths, widths and heights ----
+
+TEST_F(FaceSettingTest, AnEmIsTheReadersSizeAndABooksPixelASixteenthOfIt) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 24)));
+  EXPECT_EQ(setting_.Pixels(Em(64)), 24);
+  EXPECT_EQ(setting_.Pixels(Em(32)), 12);
+  EXPECT_EQ(setting_.Pixels(Em(1)), 0);  // Three eighths of a pixel.
+  EXPECT_EQ(setting_.Pixels(Em(2)), 1);  // Three quarters.
+  EXPECT_EQ(setting_.Pixels(Em(-64)), -24);
+  EXPECT_EQ(setting_.Pixels(Em(-2)), -1);
+  EXPECT_EQ(setting_.Pixels(Px(8 * 16)), 24);
+  EXPECT_EQ(setting_.Pixels(Px(8)), 2);    // One and a half: a half goes up,
+  EXPECT_EQ(setting_.Pixels(Px(-8)), -1);  // below nothing as above it.
+  EXPECT_EQ(setting_.Pixels(Px(-24)), -4);
+  EXPECT_EQ(setting_.Pixels(Percent(100)), 400);
+  EXPECT_EQ(setting_.Pixels(Percent(25)), 100);
+  EXPECT_EQ(setting_.Pixels(Percent(-5)), -20);
+  EXPECT_EQ(setting_.Pixels({.em = 64, .px = 16, .percent = 640}), 24 + 3 + 40);
+  EXPECT_EQ(setting_.Pixels({.em = 32767, .px = 32767, .percent = 32767}), 20479);
+  EXPECT_EQ(setting_.Pixels({.em = -32768, .px = -32768, .percent = -32768}), -20480);
+  // At another size, and on another page.
+  ReadingChoices choices = Choices(FaceRole::kSerif, 30);
+  choices.pageWidth = 200;
+  ASSERT_TRUE(setting_.Choose(choices));
+  EXPECT_EQ(setting_.Pixels(Em(64)), 30);
+  EXPECT_EQ(setting_.Pixels(Px(8 * 16)), 30);
+  EXPECT_EQ(setting_.Pixels(Percent(50)), 100);
+}
+
+TEST_F(FaceSettingTest, ABlocksLinesAreAsWideAsThePageLessItsMarginsAndItsFirstLessItsIndent) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  SegmentBlock block;
+  BlockMeasures measures = BlockOf(block);
+  EXPECT_EQ(measures.restWidth, 400 * 4);
+  EXPECT_EQ(measures.firstWidth, 400 * 4);
+
+  block.style.marginLeft = Em(64);        // 20 pixels.
+  block.style.marginRight = Percent(10);  // 40.
+  block.style.indent = Em(96);            // 30.
+  measures = BlockOf(block);
+  EXPECT_EQ(measures.restWidth, 340 * 4);
+  EXPECT_EQ(measures.firstWidth, 310 * 4);
+
+  // A first line that hangs out is wider than the rest, and no wider than
+  // the page.
+  block.style.indent = Em(-64);
+  measures = BlockOf(block);
+  EXPECT_EQ(measures.restWidth, 340 * 4);
+  EXPECT_EQ(measures.firstWidth, 360 * 4);
+  block.style.indent = Em(-640);
+  EXPECT_EQ(BlockOf(block).firstWidth, 400 * 4);
+
+  // Margins less than nothing do not make lines wider than the page; and
+  // none makes them narrower than a tenth of it.
+  block.style.marginLeft = Em(-640);
+  block.style.indent = {};
+  measures = BlockOf(block);
+  EXPECT_EQ(measures.restWidth, 400 * 4);
+  block.style.marginLeft = Percent(60);
+  block.style.marginRight = Percent(60);
+  block.style.indent = Percent(50);
+  measures = BlockOf(block);
+  EXPECT_EQ(measures.restWidth, 40 * 4);
+  EXPECT_EQ(measures.firstWidth, 40 * 4);
+}
+
+TEST_F(FaceSettingTest, AWiderPageThanTheMeasureCanSayIsHeldToWhatItCan) {
+  ReadingChoices choices = Choices(FaceRole::kSerif, 20);
+  choices.pageWidth = 65535;
+  ASSERT_TRUE(setting_.Choose(choices));
+  const BlockMeasures measures = BlockOf(SegmentBlock{});
+  EXPECT_EQ(measures.restWidth, FaceMeasure::kMostPixels * FaceMeasure::kUnitsToAPixel);
+  EXPECT_EQ(measures.firstWidth, measures.restWidth);
+  choices.pageWidth = 40000;
+  ASSERT_TRUE(setting_.Choose(choices));
+  EXPECT_EQ(BlockOf(SegmentBlock{}).restWidth, FaceMeasure::kMostPixels * FaceMeasure::kUnitsToAPixel);
+  // A percentage is of the page as it is held.
+  EXPECT_EQ(setting_.Pixels(Percent(100)), FaceMeasure::kMostPixels);
+}
+
+TEST_F(FaceSettingTest, ALineIsAsHighAsItsBlockSaysOrAsTheReadersFaceGivesAtItsStep) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSans, 20, BodyClass::kSerif)));
+  // Nothing said: the reader's kind of face, at the step the block's text
+  // is set at, though the block's own text is in the other kind.
+  EXPECT_EQ(BlockOf(BlockOfSize(1000)).lineHeight, LineOf(kSans, 20));
+  EXPECT_EQ(BlockOf(BlockOfSize(1400)).lineHeight, LineOf(kSans, 30));
+
+  // A multiple of the step, to the nearest pixel.
+  SegmentBlock block = BlockOfSize(1000);
+  block.style.has |= bn::epub::kBlockLineHeight;
+  block.style.lineMultiple = 1200;
+  EXPECT_EQ(BlockOf(block).lineHeight, 24);
+  block.style.lineMultiple = 1225;  // 24.5 pixels.
+  EXPECT_EQ(BlockOf(block).lineHeight, 25);
+  block.style.size = 1400;  // Set at 30.
+  block.style.lineMultiple = 1500;
+  EXPECT_EQ(BlockOf(block).lineHeight, 45);
+  block.style.lineMultiple = 1;
+  EXPECT_EQ(BlockOf(block).lineHeight, 1);
+  block.style.lineMultiple = 65535;
+  EXPECT_EQ(BlockOf(block).lineHeight, 1966);
+
+  // A length, where the multiple is nothing.
+  block.style.lineMultiple = 0;
+  block.style.lineHeight = Em(96);
+  EXPECT_EQ(BlockOf(block).lineHeight, 30);
+  block.style.lineHeight = Em(-96);
+  EXPECT_EQ(BlockOf(block).lineHeight, 1);
+  block.style.lineHeight = {};
+  EXPECT_EQ(BlockOf(block).lineHeight, 1);
+
+  // What the record holds of a height it does not say it has is not read.
+  block.style.has = bn::epub::kBlockSize;
+  block.style.lineMultiple = 3000;
+  EXPECT_EQ(BlockOf(block).lineHeight, LineOf(kSans, 30));
+}
+
+TEST_F(FaceSettingTest, TheSpacesAboveAndBelowABlockAreItsLengthsAndNeverLessThanNothing) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  SegmentBlock block;
+  block.style.spaceBefore = Em(64);
+  block.style.spaceAfter = Px(8 * 8);
+  BlockMeasures measures = BlockOf(block);
+  EXPECT_EQ(measures.spaceBefore, 20);
+  EXPECT_EQ(measures.spaceAfter, 10);
+  block.style.spaceBefore = Em(-64);
+  block.style.spaceAfter = Percent(-50);
+  measures = BlockOf(block);
+  EXPECT_EQ(measures.spaceBefore, 0);
+  EXPECT_EQ(measures.spaceAfter, 0);
+  EXPECT_EQ(measures.hyphenPenalty, FaceSetting::kHyphenPenalty);
+}
+
+TEST_F(FaceSettingTest, APictureIsMadeToFitThePage) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block;
+  const StyleLength none;
+  SegmentPicture picture{.number = 0, .width = 200, .height = 150, .sized = true};
+  // As it is, where it fits; made smaller to the page's width; and never
+  // higher than the page.
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 150);
+  picture = {.number = 0, .width = 800, .height = 300, .sized = true};
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 150);
+  picture = {.number = 0, .width = 801, .height = 3, .sized = true};
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 1);
+  picture = {.number = 0, .width = 100, .height = 5000, .sized = true};
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 600);
+  picture = {.number = 0, .width = 65535, .height = 65535, .sized = true};
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), 400);
+  // Its own size is taken before what the document declares.
+  picture = {.number = 0, .width = 200, .height = 150, .sized = true};
+  EXPECT_EQ(setting_.PictureHeight(block, Em(64), Em(640), &picture), 150);
+
+  // One whose size is not known: as high as it is declared, or as a picture
+  // of which nothing is known.
+  picture.sized = false;
+  EXPECT_EQ(setting_.PictureHeight(block, none, Em(128), &picture), 40);
+  EXPECT_EQ(setting_.PictureHeight(block, none, Em(128), nullptr), 40);
+  EXPECT_EQ(setting_.PictureHeight(block, none, Em(6400), nullptr), 600);
+  EXPECT_EQ(setting_.PictureHeight(block, Em(640), none, nullptr), FaceSetting::kUnknownPicture);
+  EXPECT_EQ(setting_.PictureHeight(block, none, Em(-64), nullptr), FaceSetting::kUnknownPicture);
+  picture = {.number = 0, .width = 0, .height = 150, .sized = true};
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), FaceSetting::kUnknownPicture);
+  picture = {.number = 0, .width = 150, .height = 0, .sized = true};
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, &picture), FaceSetting::kUnknownPicture);
+
+  // On a page of no height, a pixel.
+  ReadingChoices choices = Choices(FaceRole::kSerif, 20);
+  choices.pageHeight = 0;
+  ASSERT_TRUE(setting_.Choose(choices));
+  EXPECT_EQ(setting_.PictureHeight(block, none, none, nullptr), 1);
+}
+
+TEST_F(FaceSettingTest, EveryRunIsGivenTheHyphenator) {
+  Hyphenator hyphenator;
+  ReadingChoices choices = Choices(FaceRole::kSerif, 20);
+  choices.hyphenator = &hyphenator;
+  ASSERT_TRUE(setting_.Choose(choices));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  RunMeasures run;
+  setting_.MeasureRun(block, RunOf(CssFamilyClass::kMono), run);
+  EXPECT_EQ(run.hyphenator, &hyphenator);
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  setting_.MeasureRun(block, RunOf(CssFamilyClass::kMono), run);
+  EXPECT_EQ(run.hyphenator, nullptr);
+}
+
+}  // namespace

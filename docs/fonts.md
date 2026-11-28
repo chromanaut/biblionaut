@@ -396,7 +396,7 @@ partition can hold anything.
 - **RAM**: none but the objects themselves: under 300 bytes for an image,
   most of it the list of the faces it holds (below), and 0.6 KB in the
   device's hardware layer for the list of what it has mapped. **Flash**:
-  3.4 KB for the reader, 4.9 KB for the measure below and 0.7 KB for the
+  3.4 KB for the reader, 4.8 KB for the measure below and 0.7 KB for the
   partition's mapping, as compiled for the device, besides the image
   itself.
 
@@ -423,8 +423,11 @@ faces than there is room for.
 
 `layout::FaceMeasure` (`layout/face_measure.h`) is the `TextMeasure` that
 sets text in such faces. Each of the paragraph setter's styles is given a
-face. A character is drawn with its style's face if that has a glyph for
-it, with the fallback face if that has, and otherwise with its style's
+face, and a fallback face of its own, since a page's styles may be of
+more sizes than one ([A book's blocks in an image's faces](face-setting.md)
+is what gives a book's styles their faces). A character is drawn with its
+style's face if that has a glyph for
+it, with the style's fallback face if that has, and otherwise with its style's
 face's glyph 0; a byte that is not UTF-8 is drawn as U+FFFD, which is found
 as any other character is (of the presets' typefaces Noto and IBM Plex have
 a glyph for it, and Source and Courier Prime have not).

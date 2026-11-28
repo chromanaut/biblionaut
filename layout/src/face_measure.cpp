@@ -56,37 +56,45 @@ std::string_view Part(std::string_view text, std::size_t from, std::size_t end) 
 
 void FaceMeasure::SetFace(std::uint16_t style, draw::Face face) noexcept {
   if (style < kMostStyles) {
+    // What is kept for a style is kept under its own number if it has a
+    // face, and under 0 otherwise: so this is all that goes stale.
     faces_[style] = face;
-  }
-  for (Kept& kept : kept_) {
-    kept.known = false;
+    kept_[style].known = false;
   }
 }
 
 void FaceMeasure::SetFallback(draw::Face face) noexcept {
-  fallback_ = face;
+  fallbacks_.fill(face);
   for (Kept& kept : kept_) {
     kept.known = false;
   }
 }
 
+void FaceMeasure::SetFallback(std::uint16_t style, draw::Face face) noexcept {
+  if (style < kMostStyles) {
+    fallbacks_[style] = face;
+    kept_[style].known = false;
+  }
+}
+
 const FaceMeasure::Kept& FaceMeasure::KeptFor(std::uint16_t style) const noexcept {
-  // A style with no face of its own has style 0's, as it has its letters.
-  Kept& kept = kept_[style < kMostStyles && faces_[style].Valid() ? style : 0];
+  const std::size_t own = Own(style);
+  Kept& kept = kept_[own];
   if (!kept.known) {
     kept.hasHyphen = HyphenGlyph(style, kept.hyphen);
-    kept.firsts = FaceOf(style).LigatureFirsts() | fallback_.LigatureFirsts();
+    kept.firsts = faces_[own].LigatureFirsts() | fallbacks_[own].LigatureFirsts();
     kept.known = true;
   }
   return kept;
 }
 
-draw::Face FaceMeasure::FaceOf(std::uint16_t style) const noexcept {
-  if (style < kMostStyles && faces_[style].Valid()) {
-    return faces_[style];
-  }
-  return faces_[0];
+std::size_t FaceMeasure::Own(std::uint16_t style) const noexcept {
+  return style < kMostStyles && faces_[style].Valid() ? style : 0;
 }
+
+draw::Face FaceMeasure::FaceOf(std::uint16_t style) const noexcept { return faces_[Own(style)]; }
+
+draw::Face FaceMeasure::FallbackOf(std::uint16_t style) const noexcept { return fallbacks_[Own(style)]; }
 
 bool FaceMeasure::Drawn(std::uint32_t codePoint) noexcept {
   // The first run a character is not past says which it is: for nearly all
@@ -103,12 +111,12 @@ bool FaceMeasure::GlyphFor(std::uint16_t style, std::uint32_t codePoint, draw::G
   if (!Drawn(codePoint)) {
     return false;
   }
-  const draw::Face face = FaceOf(style);
-  return face.Find(codePoint, glyph) || fallback_.Find(codePoint, glyph) || face.Missing(glyph);
+  const std::size_t own = Own(style);
+  return faces_[own].Find(codePoint, glyph) || fallbacks_[own].Find(codePoint, glyph) || faces_[own].Missing(glyph);
 }
 
 bool FaceMeasure::HyphenGlyph(std::uint16_t style, draw::Glyph& glyph) const noexcept {
-  const draw::Face face = FaceOf(style);
+  const draw::Face& face = faces_[Own(style)];
   return face.Find(kHyphen, glyph) || face.Find(kHyphenMinus, glyph) || GlyphFor(style, kHyphenMinus, glyph);
 }
 
@@ -116,17 +124,19 @@ std::size_t FaceMeasure::Join(std::uint16_t style, std::span<const draw::Glyph> 
                               draw::Glyph& ligature) const noexcept {
   // One face gave them all, or neither joins them: the style's own, or the
   // fallback, each of which joins nothing that is not its own.
-  const std::size_t joined = FaceOf(style).Ligature(glyphs, ligature);
-  return joined != 0 ? joined : fallback_.Ligature(glyphs, ligature);
+  const std::size_t own = Own(style);
+  const std::size_t joined = faces_[own].Ligature(glyphs, ligature);
+  return joined != 0 ? joined : fallbacks_[own].Ligature(glyphs, ligature);
 }
 
 std::uint16_t FaceMeasure::PenStep(std::uint16_t style, const draw::Glyph& glyph,
                                    const draw::Glyph& next) const noexcept {
   // One face gave both, or neither kerns them: the style's own, or the
   // fallback, each of which kerns nothing that is not its own.
-  std::int8_t kerning = FaceOf(style).Kern(glyph, next);
+  const std::size_t own = Own(style);
+  std::int8_t kerning = faces_[own].Kern(glyph, next);
   if (kerning == 0) {
-    kerning = fallback_.Kern(glyph, next);
+    kerning = fallbacks_[own].Kern(glyph, next);
   }
   const std::int32_t quarters =
       std::max<std::int32_t>(std::int32_t{glyph.advance} + static_cast<std::int32_t>(kerning), 0);

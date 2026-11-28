@@ -168,6 +168,11 @@ struct RunMeasures {
 };
 
 // What the pager asks of whoever knows how a book is to look.
+//
+// A block's record is asked of before any of the block's runs is, and no
+// other block's is asked of until the block has been set. The record of the
+// block before may be asked of first, for the space after it, and none of
+// that block's runs then is.
 class BlockSetting {
  public:
   // What the block whose head this is comes to.

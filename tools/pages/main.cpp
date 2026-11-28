@@ -1,6 +1,6 @@
 // bn-pages: sets a chapter of a bundle in pages, with the reader of the
-// format and the layout the firmware has, in the made-up face, and prints
-// them as text: the page a chapter entered at some place is shown, the
+// format and the layout the firmware has, in the made-up face or in the
+// faces of a fonts image, and prints them as text: the page a chapter entered at some place is shown, the
 // page after a line and the page before one, every page of a chapter or of
 // a book with each way of coming to it tried against the others, and the
 // page an entry of the table of contents leads to.
@@ -23,9 +23,15 @@
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/storage.h"
+#include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
+#include "layout/chapter_pager.h"
+#include "layout/face_measure.h"
+#include "layout/face_setting.h"
 #include "layout/hyphenator.h"
+#include "layout/made_up_face.h"
+#include "layout/paragraph_setter.h"
 #include "pager.h"
 #include "support/one_file.h"
 
@@ -59,8 +65,9 @@ void PrintUsage(const char* program) {
                "       %s contents BUNDLE ENTRY [OPTIONS]\n"
                "\n"
                "Sets a chapter of a bundle in pages, reading it as the firmware does and with\n"
-               "the firmware's own setting of lines and choosing of pages, in the made-up face\n"
-               "bn-lines sets text in. CHAPTER is a document of the book's spine, from 0.\n"
+               "the firmware's own setting of lines and choosing of pages: in the made-up face\n"
+               "bn-lines sets text in, or with --fonts in the faces of a fonts image, as a\n"
+               "book is read. CHAPTER is a document of the book's spine, from 0.\n"
                "\n"
                "lines prints the lines of COUNT blocks from the block FIRST (all of them from\n"
                "the first, if neither is given): for each block a line that says which it is,\n"
@@ -98,6 +105,12 @@ void PrintUsage(const char* program) {
                "  --height N          how high it is, in pixels (default: 760)\n"
                "  --table TABLE       the hyphenation table to break words by: the output of\n"
                "                      bn-hyphen make (default: words are not broken)\n"
+               "  --fonts IMAGE       the fonts image to set the text in: the output of\n"
+               "                      bn-font build (default: the made-up face)\n"
+               "  --face KIND         serif or sans: the kind of face the book's own text is\n"
+               "                      read in, with --fonts (default: serif)\n"
+               "  --size N            the size text is read at, in pixels, with --fonts: the\n"
+               "                      nearest size the image has is taken (default: 30)\n"
                "\n"
                "A page is printed as a line that says the chapter, where the page begins and\n"
                "ends (a block and a character of it, or \"end\"), how many lines it has, how\n"
@@ -141,6 +154,9 @@ bool Number(const std::string& word, std::uint64_t most, std::uint32_t& value) {
 struct Options {
   PageGeometry geometry;
   std::string tablePath;
+  std::string fontsPath;
+  bn::draw::FaceRole kind = bn::draw::FaceRole::kSerif;
+  std::uint16_t size = 30;
   bool pages = false;
   std::vector<std::string> words;  // What is not an option, after the command.
 };
@@ -158,6 +174,12 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
       options.geometry.height = static_cast<std::uint16_t>(number);
     } else if (argument == "--table" && hasValue) {
       options.tablePath = arguments[++i];
+    } else if (argument == "--fonts" && hasValue) {
+      options.fontsPath = arguments[++i];
+    } else if (argument == "--face" && hasValue && (arguments[i + 1] == "serif" || arguments[i + 1] == "sans")) {
+      options.kind = arguments[++i] == "sans" ? bn::draw::FaceRole::kSans : bn::draw::FaceRole::kSerif;
+    } else if (argument == "--size" && hasValue && Number(arguments[++i], 65535, number) && number >= 1) {
+      options.size = static_cast<std::uint16_t>(number);
     } else if (argument.starts_with("--")) {
       return false;
     } else {
@@ -194,11 +216,83 @@ class OpenBundle {
   bool ok = false;
 };
 
+// What a book's text is set in: the made-up face, by this tool's rules for
+// what a block comes to; or the faces of a fonts image, by the rules a book
+// is read by.
+class Setting {
+ public:
+  Setting(const Options& options, Hyphenator* hyphenator, const bn::epub::BundleTotals& totals)
+      : madeUp_(options.geometry, hyphenator), inFaces_(!options.fontsPath.empty()) {
+    if (!inFaces_) {
+      ok = true;
+      return;
+    }
+    std::ifstream in(options.fontsPath, std::ios::binary);
+    image_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    const std::span<const std::uint8_t> image(
+        reinterpret_cast<const std::uint8_t*>(image_.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        image_.size());
+    const bn::draw::FontStatus status = in ? fonts_.Open(image) : bn::draw::FontStatus::kBadImage;
+    if (status != bn::draw::FontStatus::kOk) {
+      std::fprintf(stderr, "error: %s: %s\n", options.fontsPath.c_str(), bn::draw::FontStatusName(status));
+      return;
+    }
+    body_ = bn::layout::BodyClassOf(totals);
+    // The page's width is given in the measure's unit, as it is for the
+    // made-up face.
+    const bn::layout::ReadingChoices choices{
+        .kind = options.kind,
+        .size = options.size,
+        .body = body_,
+        .pageWidth = static_cast<std::uint16_t>(options.geometry.width / bn::layout::FaceMeasure::kUnitsToAPixel),
+        .pageHeight = options.geometry.height,
+        .hyphenator = hyphenator};
+    if (!faces_.Choose(choices)) {
+      std::fprintf(stderr, "error: %s has no regular %s face\n", options.fontsPath.c_str(),
+                   options.kind == bn::draw::FaceRole::kSans ? "sans" : "serif");
+      return;
+    }
+    kind_ = options.kind;
+    ok = true;
+  }
+
+  bn::layout::BlockSetting& Blocks() { return inFaces_ ? static_cast<bn::layout::BlockSetting&>(faces_) : madeUp_; }
+  bn::layout::TextMeasure& Measure() {
+    return inFaces_ ? static_cast<bn::layout::TextMeasure&>(measure_) : madeUpFace_;
+  }
+
+  // Says what the text was set in, if that was an image's faces.
+  void Print() const {
+    if (!inFaces_) {
+      return;
+    }
+    std::printf(
+        "set in the %s at %u px, the book's body %s: a number was given a face %u times,\n"
+        "and %u runs were set in their block's own face for want of a number, %u for want of room\n",
+        kind_ == bn::draw::FaceRole::kSans ? "sans" : "serif", static_cast<unsigned>(faces_.Size()),
+        bn::layout::BodyClassName(body_), static_cast<unsigned>(faces_.FacesSet()),
+        static_cast<unsigned>(faces_.RunsGivenUp()), static_cast<unsigned>(faces_.RunsNotHeld()));
+  }
+
+  bool ok = false;
+
+ private:
+  bn::tools::MadeUpSetting madeUp_;
+  bn::layout::MadeUpFace madeUpFace_;
+  bool inFaces_;
+  std::string image_;
+  bn::draw::FontImage fonts_;
+  bn::layout::FaceMeasure measure_;
+  bn::layout::FaceSetting faces_{fonts_, measure_};
+  bn::layout::BodyClass body_ = bn::layout::BodyClass::kUndetermined;
+  bn::draw::FaceRole kind_ = bn::draw::FaceRole::kSerif;
+};
+
 // A chapter of a bundle, open to be set in pages.
 class OpenChapter {
  public:
-  OpenChapter(OpenBundle& opened, std::size_t number, const Options& options, Hyphenator* hyphenator)
-      : pager(reader, options.geometry, hyphenator) {
+  OpenChapter(OpenBundle& opened, std::size_t number, const Options& options, Setting& setting)
+      : pager(reader, options.geometry, setting.Blocks(), setting.Measure()) {
     if (number >= opened.bundle.Book().documents || opened.bundle.ReadChapter(number, record) != BundleStatus::kOk) {
       std::fprintf(stderr, "error: the bundle has no chapter %zu\n", number);
       return;
@@ -560,6 +654,10 @@ int Run(const std::string& command, const Options& options) {
   if (!opened.ok) {
     return 1;
   }
+  Setting setting(options, hyphenator, opened.bundle.Totals());
+  if (!setting.ok) {
+    return 1;
+  }
   std::uint32_t number = 0;
 
   if (command == "walk" && words.size() <= 2) {
@@ -572,7 +670,7 @@ int Run(const std::string& command, const Options& options) {
       if (words.size() == 2 ? chapter != number : !IsImported(opened.bundle, chapter)) {
         continue;
       }
-      OpenChapter open(opened, chapter, options, hyphenator);
+      OpenChapter open(opened, chapter, options, setting);
       if (!open.ok || !Walk(chapter, open, options.pages, walked)) {
         return 1;
       }
@@ -583,6 +681,7 @@ int Run(const std::string& command, const Options& options) {
       return 1;
     }
     const auto count = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
+    setting.Print();
     std::printf("chapters %zu, pages %llu, lines %llu, blocks %llu, characters %llu\n", chapters, count(walked.pages),
                 count(walked.lines), count(walked.blocks), count(walked.characters));
     std::printf("pages above a page %llu, and places entered at %llu: all agree with the pages\n", count(walked.backs),
@@ -604,7 +703,7 @@ int Run(const std::string& command, const Options& options) {
       std::fprintf(stderr, "error: the entry leads to no document of the book\n");
       return 1;
     }
-    OpenChapter chapter(opened, chapterNumber, options, hyphenator);
+    OpenChapter chapter(opened, chapterNumber, options, setting);
     if (!chapter.ok) {
       return 1;
     }
@@ -632,7 +731,7 @@ int Run(const std::string& command, const Options& options) {
   if (words.size() < 2 || !Number(words[1], 65535, number)) {
     return 2;
   }
-  OpenChapter chapter(opened, number, options, hyphenator);
+  OpenChapter chapter(opened, number, options, setting);
   if (!chapter.ok) {
     return 1;
   }
@@ -678,7 +777,7 @@ int Run(const std::string& command, const Options& options) {
       if (!IsImported(opened.bundle, before)) {
         continue;
       }
-      OpenChapter earlier(opened, before, options, hyphenator);
+      OpenChapter earlier(opened, before, options, setting);
       if (!earlier.ok) {
         return 1;
       }

@@ -1058,4 +1058,145 @@ TEST_F(FaceMeasureTest, SetsAParagraphOfJoinedLettersInLinesAsWideAsTheyAreDrawn
   EXPECT_GT(brokenInALigature, 20);
 }
 
+// ---- A fallback face for each style ----
+
+// A face at two sizes, with an a and a hyphen and nothing else, and a
+// fallback face at each of the sizes with a Greek alpha and a beta: 11 and
+// 12 pixels at the smaller, 16 and 18 at the larger. Each fallback brings a
+// beta after an alpha nearer, by 2 pixels and by 4; and the larger draws an
+// alpha after a beta as one glyph of 25 pixels, which the smaller does not.
+// What the face lacks it draws 9 pixels wide at the smaller size and 13 at
+// the larger.
+std::vector<std::uint8_t> TwoSizes() {
+  ImageFace small = bn::test::EmptyFace(0, 0, 20);
+  small.glyphs['a'] = Block(40, 8, 10);
+  small.glyphs['-'] = Block(20, 5, 2);
+  small.missing = Block(36, 8, 12, 1);
+  ImageFace large = bn::test::EmptyFace(0, 0, 30);
+  large.glyphs['a'] = Block(60, 12, 15);
+  large.glyphs['-'] = Block(32, 5, 2);
+  large.missing = Block(52, 8, 12, 1);
+  ImageFace smallFallback = bn::test::EmptyFace(3, 0, 20);
+  smallFallback.glyphs[0x3B1] = Block(44, 8, 10);
+  smallFallback.glyphs[0x3B2] = Block(48, 8, 10);
+  smallFallback.kerning[{0x3B1, 0x3B2}] = -8;
+  ImageFace largeFallback = bn::test::EmptyFace(3, 0, 30);
+  largeFallback.glyphs[0x3B1] = Block(64, 12, 15);
+  largeFallback.glyphs[0x3B2] = Block(72, 12, 15);
+  largeFallback.kerning[{0x3B1, 0x3B2}] = -16;
+  largeFallback.extras = {Block(100, 20, 15)};
+  largeFallback.ligatures = {{.letters = {0x3B2, 0x3B1}, .extra = 0}};
+  return FontImageBytes({small, large, smallFallback, largeFallback});
+}
+
+// How wide a stretch is measured in a style, in pixels.
+std::uint32_t WidthIn(FaceMeasure& measure, std::string_view text, std::uint16_t style) {
+  const std::array<std::uint8_t, 1> ends{static_cast<std::uint8_t>(text.size())};
+  std::array<std::uint16_t, 1> widths{};
+  std::array<std::uint16_t, 1> hyphens{};
+  measure.Measure(text, style, ends, widths, hyphens);
+  return widths[0] / FaceMeasure::kUnitsToAPixel;
+}
+
+constexpr std::string_view kAlpha = "\xCE\xB1";
+constexpr std::string_view kAlphaBeta = "\xCE\xB1\xCE\xB2";
+constexpr std::string_view kBetaAlpha = "\xCE\xB2\xCE\xB1";
+
+TEST(FaceMeasure, DrawsWhatAStyleLacksFromTheFallbackFaceTheStyleWasGiven) {
+  const std::vector<std::uint8_t> image = TwoSizes();
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  FaceMeasure measure;
+  measure.SetFace(0, fonts.Find(FaceRole::kSerif, 0, 20));
+  measure.SetFace(1, fonts.Find(FaceRole::kSerif, 0, 30));
+  measure.SetFace(2, fonts.Find(FaceRole::kSerif, 0, 20));
+  measure.SetFallback(0, fonts.Find(FaceRole::kFallback, 0, 20));
+  measure.SetFallback(1, fonts.Find(FaceRole::kFallback, 0, 30));
+  EXPECT_EQ(measure.FallbackOf(0).Size(), 20);
+  EXPECT_EQ(measure.FallbackOf(1).Size(), 30);
+  EXPECT_FALSE(measure.FallbackOf(2).Valid());
+
+  // A letter from each style's own fallback; and from none, where the style
+  // has none: the face's glyph for what it lacks.
+  EXPECT_EQ(WidthIn(measure, kAlpha, 0), 11U);
+  EXPECT_EQ(WidthIn(measure, kAlpha, 1), 16U);
+  EXPECT_EQ(WidthIn(measure, kAlpha, 2), 9U);
+  // Kerned as each one's own fallback kerns: 9 and 12 pixels, and 12 and 18.
+  EXPECT_EQ(WidthIn(measure, kAlphaBeta, 0), 21U);
+  EXPECT_EQ(WidthIn(measure, kAlphaBeta, 1), 30U);
+  EXPECT_EQ(WidthIn(measure, kAlphaBeta, 2), 18U);
+  // Joined where the style's own fallback joins, and not where another's
+  // would.
+  EXPECT_EQ(WidthIn(measure, kBetaAlpha, 0), 23U);
+  EXPECT_EQ(WidthIn(measure, kBetaAlpha, 1), 25U);
+  EXPECT_EQ(WidthIn(measure, kBetaAlpha, 2), 18U);
+  EXPECT_EQ(measure.JoinMarks(0), 0U);
+  EXPECT_NE(measure.JoinMarks(1), 0U);
+
+  // A style with no face has style 0's, and style 0's fallback with it.
+  EXPECT_EQ(measure.FallbackOf(5).Size(), 20);
+  EXPECT_EQ(measure.FallbackOf(0xFFFF).Size(), 20);
+  EXPECT_EQ(WidthIn(measure, kAlphaBeta, 5), 21U);
+  // A fallback given to a style past the last is given to none.
+  measure.SetFallback(FaceMeasure::kMostStyles, fonts.Find(FaceRole::kFallback, 0, 30));
+  EXPECT_EQ(WidthIn(measure, kAlphaBeta, 0), 21U);
+
+  // One fallback for every style.
+  measure.SetFallback(fonts.Find(FaceRole::kFallback, 0, 30));
+  for (const std::uint16_t style : {std::uint16_t{0}, std::uint16_t{1}, std::uint16_t{2}, std::uint16_t{5}}) {
+    EXPECT_EQ(WidthIn(measure, kAlphaBeta, style), 30U) << style;
+    EXPECT_EQ(WidthIn(measure, kBetaAlpha, style), 25U) << style;
+  }
+  measure.SetFallback({});
+  EXPECT_EQ(WidthIn(measure, kAlpha, 0), 9U);
+  EXPECT_EQ(WidthIn(measure, kAlpha, 1), 13U);
+}
+
+TEST(FaceMeasure, FindsWhatAStyleJoinsAgainWhenItsFallbackOrItsFaceIsSetAndLeavesTheOthers) {
+  const std::vector<std::uint8_t> image = TwoSizes();
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  FaceMeasure measure;
+  measure.SetFace(0, fonts.Find(FaceRole::kSerif, 0, 20));
+  measure.SetFace(1, fonts.Find(FaceRole::kSerif, 0, 20));
+  measure.SetFallback(0, fonts.Find(FaceRole::kFallback, 0, 20));
+  measure.SetFallback(1, fonts.Find(FaceRole::kFallback, 0, 30));
+  // What each style joins, and its hyphen, are found once it is measured in.
+  EXPECT_EQ(WidthIn(measure, kBetaAlpha, 0), 23U);
+  EXPECT_EQ(WidthIn(measure, kBetaAlpha, 1), 25U);
+  Glyph hyphen;
+  ASSERT_TRUE(measure.HyphenGlyph(1, hyphen));
+  EXPECT_EQ(hyphen.advance, 20);
+
+  // Another fallback for the first style: it joins as that one does, and
+  // the second style is as it was.
+  measure.SetFallback(0, fonts.Find(FaceRole::kFallback, 0, 30));
+  EXPECT_EQ(WidthIn(measure, kBetaAlpha, 0), 25U);
+  EXPECT_EQ(WidthIn(measure, kBetaAlpha, 1), 25U);
+  measure.SetFallback(0, fonts.Find(FaceRole::kFallback, 0, 20));
+  EXPECT_EQ(WidthIn(measure, kBetaAlpha, 0), 23U);
+  EXPECT_EQ(WidthIn(measure, kBetaAlpha, 1), 25U);
+
+  // Another face for the second style: its hyphen is that face's, in what
+  // a line that ends with one is measured as.
+  const auto hyphened = [&measure](std::uint16_t style) {
+    const std::array<std::uint8_t, 1> ends{1};
+    std::array<std::uint16_t, 1> widths{};
+    std::array<std::uint16_t, 1> hyphens{};
+    measure.Measure("a", style, ends, widths, hyphens);
+    return hyphens[0] / FaceMeasure::kUnitsToAPixel;
+  };
+  EXPECT_EQ(hyphened(1), 5);
+  EXPECT_EQ(hyphened(0), 5);
+  measure.SetFace(1, fonts.Find(FaceRole::kSerif, 0, 30));
+  EXPECT_EQ(hyphened(1), 8);
+  EXPECT_EQ(hyphened(0), 5);
+  // A style with no face of its own is measured as style 0, whose hyphen
+  // changes with style 0's face.
+  EXPECT_EQ(hyphened(4), 5);
+  measure.SetFace(0, fonts.Find(FaceRole::kSerif, 0, 30));
+  EXPECT_EQ(hyphened(4), 8);
+  EXPECT_EQ(hyphened(0), 8);
+}
+
 }  // namespace

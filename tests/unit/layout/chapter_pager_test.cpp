@@ -167,6 +167,7 @@ class Rules final : public BlockSetting {
 
   void MeasureBlock(const SegmentBlock& block, BlockMeasures& measures) noexcept override {
     ++blocksAsked;
+    lastBlockAsked = block.index;
     const int rest =
         std::clamp<int>(width - Pixels(block.style.marginLeft) - Pixels(block.style.marginRight), width / 4, width);
     measures.restWidth = static_cast<std::uint16_t>(rest);
@@ -181,8 +182,9 @@ class Rules final : public BlockSetting {
     }
   }
 
-  void MeasureRun(const SegmentBlock& /*block*/, const RunStyle& run, RunMeasures& measures) noexcept override {
+  void MeasureRun(const SegmentBlock& block, const RunStyle& run, RunMeasures& measures) noexcept override {
     ++runsAsked;
+    runsOutOfTurn += block.index != lastBlockAsked ? 1 : 0;
     measures.style = static_cast<std::uint16_t>(run.bits & 3U);
     measures.hyphenator = run.language != 0 ? hyphenator : nullptr;
   }
@@ -205,6 +207,9 @@ class Rules final : public BlockSetting {
   int blocksAsked = 0;
   int runsAsked = 0;
   int picturesAsked = 0;
+  // Runs asked of whose block was not the last whose record was asked of.
+  std::uint32_t lastBlockAsked = 0xFFFFFFFFU;
+  int runsOutOfTurn = 0;
 };
 
 // What gathers lines.
@@ -912,6 +917,37 @@ TEST(ChapterPager, AsksTheSettingWhatEachRunOfABlockComesTo) {
   EXPECT_EQ(f.rules.runsAsked, 3);
   // A block begins in the style that says nothing, whatever the last was in.
   EXPECT_EQ(f.LinesOf(1)[0].width, 72U);
+}
+
+TEST(ChapterPager, AsksOfABlocksRecordBeforeAnyOfItsRunsAndOfNoOtherBlocksUntilItIsSet) {
+  PagerFixture f;
+  f.pageHeight = 60;
+  Chapter chapter;
+  for (int number = 0; number < 12; ++number) {
+    TestBlock block = Paragraph("aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww xx yy zz ");
+    block.pieces.push_back(InStyle(1));
+    block.pieces.push_back(Words("aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww xx yy zz "));
+    block.pieces.push_back(InStyle(2));
+    block.pieces.push_back(Words("aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww xx yy zz"));
+    chapter.push_back(block);
+  }
+  f.Write(chapter);
+  f.rules.runsAsked = 0;
+  // Every way of coming to a page, from places in the middle of blocks: so
+  // that the block before is read for what it gives, blocks are set from
+  // part of the way down, and a page is filled up as well as down.
+  for (std::uint32_t block = 0; block < chapter.size(); ++block) {
+    for (const std::uint32_t into : {0U, 40U, 200U}) {
+      const ChapterPlace place{.block = block, .into = into};
+      EXPECT_EQ(f.Down(place).status, PagerStatus::kOk);
+      EXPECT_EQ(f.Up(place).status, PagerStatus::kOk);
+      EXPECT_EQ(f.About(place).status, PagerStatus::kOk);
+    }
+    f.pager.Forget();
+    EXPECT_FALSE(f.LinesOf(block).empty());
+  }
+  EXPECT_GT(f.rules.runsAsked, 300);
+  EXPECT_EQ(f.rules.runsOutOfTurn, 0);
 }
 
 TEST(ChapterPager, BreaksAWordWithTheHyphenatorTheSettingGivesForItsRun) {

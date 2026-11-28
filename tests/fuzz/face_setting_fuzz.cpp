@@ -1,0 +1,441 @@
+// The fuzz target for what a block of a chapter comes to in the faces of a
+// fonts image (layout/face_setting.h): records of blocks and styles of runs
+// that say anything at all, asked about in the order the pager asks, in
+// images made for the target.
+//
+// What it is given:
+//
+//   byte 0   bit 0: the reader chose the sans, and not the serif
+//            bits 1, 2: the book's body class: not known, serif, sans
+//            bits 3, 4: which of four images: one with a serif in four
+//                   styles at three sizes, a sans in two styles and a
+//                   monospace face at two of them, and a fallback face at
+//                   two; one with no regular serif; one with a serif at
+//                   more sizes than are kept as steps; and one with a
+//                   fallback face and nothing else
+//            bit 5: the image is read a face at a time, with only so much
+//                   room for faces
+//   byte 1   the size the reader asked for, in pixels
+//   2 bytes  how wide a page's text is, in pixels
+//   byte 4   how high it is: eight times this
+//   byte 5   the room for faces, where the image is read a face at a time:
+//            256 bytes for each of this
+//
+//   then things asked, each a byte whose low two bits say what, and what
+//   that kind needs:
+//     0  a block's record: its size (2 bytes), which of its line height's
+//        two forms it has or neither (1), the multiple (2), and six
+//        lengths of three bytes each (the line height, the indent, the
+//        two margins, the spaces before and after). The run that says
+//        nothing is asked of straight after it, as the pager asks. A block
+//        that says nothing is asked of before the first of these.
+//     1  a run of the block: its bits (1), its class (1), its size (2)
+//     2  a picture: the height declared (3), the picture's width and
+//        height (2 each), and whether it is known of and sized (1)
+//     3  a length in pixels (3); or, if the byte's third bit is set, the
+//        image's faces given up and forgotten
+//
+// What has to hold:
+//
+//   - the steps are the smallest sizes the image has a regular face of the
+//     reader's kind at, no more than are kept, and the reader's size the
+//     step nearest what was asked for, the smaller of two as near; an
+//     image with none is refused, and then every run has the number 0,
+//     which has no face;
+//   - a block's lines are no wider than the page and no narrower than a
+//     tenth of it, a whole number of pixels, and what the page less the
+//     block's margins and indent comes to; its lines are a pixel high at
+//     the least, and as high as the block's multiple of its step, or its
+//     length, or what the reader's kind of face gives at the step;
+//   - a length in pixels is within half a pixel of its three amounts added;
+//   - a run is given one of the measure's numbers, and the hyphenator; the
+//     number's face is the face a plain working-out of the rules gives the
+//     run, or the block's own for a run that would be the block's ninth
+//     face, with the image's fallback face of the same size; and the runs
+//     so given up are counted;
+//   - a picture is a pixel high at the least and no higher than the page;
+//   - in an image read a face at a time, a number's face is one that is
+//     held, or none, and no more are held than may be.
+//
+// The plain working-out shares none of the code under test.
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "byte_map_fakes.h"
+#include "draw/font.h"
+#include "epub/segment.h"
+#include "epub/style_values.h"
+#include "font_image.h"
+#include "fuzz_support.h"
+#include "layout/chapter_pager.h"
+#include "layout/face_measure.h"
+#include "layout/face_setting.h"
+#include "layout/hyphenator.h"
+
+namespace {
+
+using bn::draw::FaceRole;
+using bn::draw::FontImage;
+using bn::epub::RunStyle;
+using bn::epub::SegmentBlock;
+using bn::epub::StyleLength;
+using bn::layout::BlockMeasures;
+using bn::layout::BodyClass;
+using bn::layout::FaceMeasure;
+using bn::layout::FaceSetting;
+using bn::layout::ReadingChoices;
+using bn::layout::RunMeasures;
+
+// The most things an input asks.
+constexpr std::size_t kMostThings = 2048;
+
+// A face of an image made here.
+struct Made {
+  std::uint8_t kind = 0;  // 0 serif, 1 sans, 2 monospace, 3 fallback.
+  std::uint8_t style = 0;
+  std::uint16_t size = 0;
+
+  bool operator==(const Made&) const = default;
+};
+
+// How far apart a face made here says its baselines are.
+constexpr std::uint16_t LineOf(const Made& face) { return static_cast<std::uint16_t>(face.size + 10 + face.kind); }
+
+using Faces = std::vector<Made>;
+
+Faces FacesOf(unsigned which) {
+  Faces faces;
+  faces.reserve(24);
+  switch (which) {
+    case 0:
+      for (const std::uint16_t size : {std::uint16_t{30}, std::uint16_t{20}, std::uint16_t{24}}) {
+        for (std::uint8_t style = 0; style < 4; ++style) {
+          faces.push_back({.kind = 0, .style = style, .size = size});
+        }
+      }
+      for (const std::uint16_t size : {std::uint16_t{20}, std::uint16_t{30}}) {
+        faces.push_back({.kind = 1, .style = 0, .size = size});
+        faces.push_back({.kind = 1, .style = 1, .size = size});
+        faces.push_back({.kind = 2, .style = 0, .size = size});
+        faces.push_back({.kind = 3, .style = 0, .size = size});
+      }
+      break;
+    case 1:
+      faces = {{.kind = 1, .style = 0, .size = 30},
+               {.kind = 1, .style = 0, .size = 20},
+               {.kind = 0, .style = 2, .size = 20},
+               {.kind = 3, .style = 0, .size = 30}};
+      break;
+    case 2:
+      for (std::uint16_t size = 59; size >= 21; size = static_cast<std::uint16_t>(size - 2)) {
+        faces.push_back({.kind = 0, .style = 0, .size = size});
+      }
+      faces.push_back({.kind = 1, .style = 0, .size = 21});
+      faces.push_back({.kind = 2, .style = 3, .size = 59});
+      break;
+    default:
+      faces = {{.kind = 3, .style = 0, .size = 20}};
+      break;
+  }
+  return faces;
+}
+
+std::vector<std::uint8_t> ImageOf(const Faces& faces) {
+  std::vector<bn::test::ImageFace> made;
+  made.reserve(faces.size());
+  for (const Made& face : faces) {
+    bn::test::ImageFace one = bn::test::EmptyFace(face.kind, face.style, face.size);
+    one.lineHeight = LineOf(face);
+    one.glyphs['a'] = bn::test::Block(static_cast<std::uint16_t>(face.size * 2), 4, 4);
+    made.push_back(one);
+  }
+  return bn::test::FontImageBytes(made);
+}
+
+bool Has(const Faces& faces, const Made& face) { return std::find(faces.begin(), faces.end(), face) != faces.end(); }
+
+// ---- The rules, worked out the plain way ----
+
+struct Plain {
+  const Faces* faces = nullptr;
+  std::uint8_t reader = 0;
+  int body = 0;  // 0 not known, 1 serif, 2 sans.
+  std::vector<std::uint16_t> steps;
+  std::uint16_t size = 0;
+
+  void FindSteps(std::uint16_t asked) {
+    for (const Made& face : *faces) {
+      if (face.kind == reader && face.style == 0) {
+        steps.push_back(face.size);
+      }
+    }
+    std::sort(steps.begin(), steps.end());
+    steps.erase(std::unique(steps.begin(), steps.end()), steps.end());
+    steps.resize(std::min(steps.size(), FaceSetting::kMostSteps));
+    size = steps.empty() ? 0 : Nearest(static_cast<double>(asked));
+  }
+
+  // The step nearest so many pixels, the smaller of two as near.
+  std::uint16_t Nearest(double wanted) const {
+    std::uint16_t best = steps.front();
+    for (const std::uint16_t step : steps) {
+      const double apart = step > wanted ? step - wanted : wanted - step;
+      const double least = best > wanted ? best - wanted : wanted - best;
+      if (apart < least) {
+        best = step;
+      }
+    }
+    return best;
+  }
+
+  // In whole thousandths of a pixel, as the size is said to be worked out.
+  std::uint16_t StepFor(std::uint16_t blockSize, std::uint16_t runSize) const {
+    const std::uint64_t thousandths = (std::uint64_t{size} * blockSize * runSize) / 1000U;
+    return Nearest(static_cast<double>(thousandths) / 1000.0);
+  }
+
+  Made FaceFor(std::uint16_t blockSize, const RunStyle& run) const {
+    bool italic = (run.bits & 2U) != 0;
+    const bool bold = (run.bits & 1U) != 0;
+    std::uint8_t kind = reader;
+    if (run.familyClass == 3) {
+      kind = 2;
+    } else if (run.familyClass == 4) {
+      italic = !italic;
+    } else if (body != 0 && run.familyClass <= 2) {
+      const std::uint8_t named = run.familyClass == 2 ? 1 : 0;
+      kind = (body == 2 ? 1 : 0) == reader ? named : static_cast<std::uint8_t>(1 - named);
+    }
+    const std::uint16_t step = StepFor(blockSize, run.size);
+    const auto style = static_cast<std::uint8_t>((bold ? 1U : 0U) | (italic ? 2U : 0U));
+    for (const std::uint8_t tried : {kind, reader}) {
+      for (const std::uint8_t as :
+           {style, static_cast<std::uint8_t>(style & 1U), static_cast<std::uint8_t>(style & 2U), std::uint8_t{0}}) {
+        const Made face{.kind = tried, .style = as, .size = step};
+        if (Has(*faces, face)) {
+          return face;
+        }
+      }
+    }
+    return {};
+  }
+};
+
+std::int16_t Amount(std::uint8_t byte) {
+  return static_cast<std::int16_t>(std::clamp(static_cast<int>(static_cast<std::int8_t>(byte)) * 257, -32768, 32767));
+}
+
+StyleLength LengthFrom(bn::fuzz::Input& input) {
+  StyleLength length;
+  length.em = Amount(input.Byte());
+  length.px = Amount(input.Byte());
+  length.percent = Amount(input.Byte());
+  return length;
+}
+
+bool Is(const bn::draw::Face& face, const Made& made) {
+  return face.Valid() && static_cast<std::uint8_t>(face.Role()) == made.kind && face.Style() == made.style &&
+         face.Size() == made.size;
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-identifier-naming)
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+  static const std::array<Faces, 4> kFaces = {FacesOf(0), FacesOf(1), FacesOf(2), FacesOf(3)};
+  static const std::array<std::vector<std::uint8_t>, 4> kImages = {ImageOf(kFaces[0]), ImageOf(kFaces[1]),
+                                                                   ImageOf(kFaces[2]), ImageOf(kFaces[3])};
+  bn::fuzz::Input input(data, size);
+  const std::uint32_t choices = input.Byte();
+  const std::size_t which = (choices >> 3U) & 3U;
+  const bool aFaceAtATime = (choices & 0x20U) != 0;
+  const std::uint16_t asked = input.Byte();
+  const auto pageWidth = static_cast<std::uint16_t>(input.Number16());
+  const auto pageHeight = static_cast<std::uint16_t>(input.Byte() * 8U);
+  const std::size_t room = std::size_t{input.Byte()} * 256U;
+
+  Plain plain;
+  plain.faces = &kFaces[which];
+  plain.reader = (choices & 1U) != 0 ? 1 : 0;
+  plain.body = ((choices >> 1U) & 3U) == 3U ? 0 : static_cast<int>((choices >> 1U) & 3U);
+  plain.FindSteps(asked);
+
+  bn::test::CopyingByteMap map(kImages[which], room);
+  FontImage fonts;
+  const bn::draw::FontStatus opened = aFaceAtATime ? fonts.Open(map) : fonts.Open(kImages[which]);
+  if (opened != bn::draw::FontStatus::kOk) {
+    // No room for the image's table of faces.
+    BN_FUZZ_CHECK(aFaceAtATime && opened == bn::draw::FontStatus::kNoRoom, "the image made here would not open");
+    return 0;
+  }
+  FaceMeasure measure;
+  FaceSetting setting(fonts, measure);
+  bn::layout::Hyphenator hyphenator;
+  const ReadingChoices chosen{.kind = plain.reader == 1 ? FaceRole::kSans : FaceRole::kSerif,
+                              .size = asked,
+                              .body = plain.body == 0   ? BodyClass::kUndetermined
+                                      : plain.body == 1 ? BodyClass::kSerif
+                                                        : BodyClass::kSans,
+                              .pageWidth = pageWidth,
+                              .pageHeight = pageHeight,
+                              .hyphenator = &hyphenator};
+  const bool any = setting.Choose(chosen);
+  BN_FUZZ_CHECK(any == !plain.steps.empty(), "an image was refused that has a face to read in, or the other way");
+  BN_FUZZ_CHECK(setting.Steps().size() == plain.steps.size() &&
+                    std::equal(plain.steps.begin(), plain.steps.end(), setting.Steps().begin()),
+                "the steps are not the smallest sizes of the reader's kind of face");
+  BN_FUZZ_CHECK(setting.Size() == plain.size, "the reader's size is not the nearest step");
+  const std::int64_t page = std::min<std::uint16_t>(pageWidth, FaceMeasure::kMostPixels);
+
+  SegmentBlock block;
+  std::vector<Made> taken;     // The faces the block's runs have numbers for.
+  bool known = !aFaceAtATime;  // Which face each number has can be worked out.
+  bool counted = known;
+  std::uint32_t givenUp = 0;
+
+  const auto askRun = [&](const RunStyle& run) {
+    RunMeasures measures;
+    measures.style = 0xFFFF;
+    setting.MeasureRun(block, run, measures);
+    BN_FUZZ_CHECK(measures.style < FaceSetting::kMostFaces, "a run has a number the measure has not");
+    BN_FUZZ_CHECK(measures.hyphenator == &hyphenator, "a run was not given the hyphenator");
+    const bn::draw::Face face = measure.FaceOf(measures.style);
+    if (!any) {
+      BN_FUZZ_CHECK(measures.style == 0 && !face.Valid(), "a run has a face in an image with none to read in");
+      return;
+    }
+    if (!known) {
+      BN_FUZZ_CHECK(!face.Valid() || face.Held(), "a number has a face that is not held");
+      BN_FUZZ_CHECK(fonts.Held() <= FontImage::kMostHeld, "more faces are held than may be");
+      return;
+    }
+    Made want = plain.FaceFor(block.style.size, run);
+    if (std::find(taken.begin(), taken.end(), want) == taken.end()) {
+      if (taken.size() < FaceSetting::kMostFaces) {
+        taken.push_back(want);
+      } else {
+        want = taken.front();
+        ++givenUp;
+      }
+    }
+    BN_FUZZ_CHECK(Is(face, want), "a run is not in the face the rules give it");
+    const Made fallback{.kind = 3, .style = 0, .size = want.size};
+    const bn::draw::Face had = measure.FallbackOf(measures.style);
+    BN_FUZZ_CHECK(Has(*plain.faces, fallback) ? Is(had, fallback) : !had.Valid(),
+                  "a number's fallback is not the image's fallback face at its size");
+    const FaceSetting::Which said = setting.FaceFor(block, run);
+    const Made rule = plain.FaceFor(block.style.size, run);
+    BN_FUZZ_CHECK(
+        static_cast<std::uint8_t>(said.kind) == rule.kind && said.style == rule.style && said.size == rule.size,
+        "the face a run is said to be wanted in is not the rules'");
+  };
+
+  // A block that says nothing, for whatever is asked before the first the
+  // input has.
+  BlockMeasures before;
+  setting.MeasureBlock(block, before);
+  askRun(RunStyle{});
+
+  for (std::size_t things = 0; things < kMostThings && !input.Empty(); ++things) {
+    const std::uint8_t what = input.Byte();
+    switch (what & 3U) {
+      case 0: {
+        block = SegmentBlock{};
+        block.style.size = static_cast<std::uint16_t>(input.Number16());
+        const std::uint8_t form = input.Byte();
+        block.style.has =
+            static_cast<std::uint16_t>(bn::epub::kBlockSize | ((form & 1U) != 0 ? bn::epub::kBlockLineHeight : 0U));
+        block.style.lineMultiple = (form & 2U) != 0 ? static_cast<std::uint16_t>(input.Number16()) : 0;
+        block.style.lineHeight = LengthFrom(input);
+        block.style.indent = LengthFrom(input);
+        block.style.marginLeft = LengthFrom(input);
+        block.style.marginRight = LengthFrom(input);
+        block.style.spaceBefore = LengthFrom(input);
+        block.style.spaceAfter = LengthFrom(input);
+        BlockMeasures measures;
+        setting.MeasureBlock(block, measures);
+        taken.clear();
+        known = !aFaceAtATime;
+
+        const std::int64_t narrowest = page / 10;
+        const std::int64_t rest = std::clamp<std::int64_t>(
+            page - setting.Pixels(block.style.marginLeft) - setting.Pixels(block.style.marginRight), narrowest, page);
+        const std::int64_t first = std::clamp<std::int64_t>(rest - setting.Pixels(block.style.indent), narrowest, page);
+        BN_FUZZ_CHECK(measures.restWidth == rest * 4 && measures.firstWidth == first * 4,
+                      "a block's lines are not as wide as the page less its margins and indent");
+        std::int64_t high = 0;
+        const std::uint16_t step = any ? plain.StepFor(block.style.size, 1000) : 0;
+        if ((form & 1U) == 0) {
+          high = any ? LineOf({.kind = plain.reader, .style = 0, .size = step}) : 0;
+        } else if (block.style.lineMultiple != 0) {
+          high = ((std::int64_t{step} * block.style.lineMultiple) + 500) / 1000;
+        } else {
+          high = setting.Pixels(block.style.lineHeight);
+        }
+        BN_FUZZ_CHECK(measures.lineHeight >= 1 && measures.lineHeight == std::clamp<std::int64_t>(high, 1, 65535),
+                      "a block's lines are not as high as its record and the reader's face say");
+        BN_FUZZ_CHECK(
+            measures.spaceBefore == std::clamp<std::int64_t>(setting.Pixels(block.style.spaceBefore), 0, 65535) &&
+                measures.spaceAfter == std::clamp<std::int64_t>(setting.Pixels(block.style.spaceAfter), 0, 65535),
+            "the space above or below a block is not its length");
+        BN_FUZZ_CHECK(measures.hyphenPenalty == FaceSetting::kHyphenPenalty, "a block has another price for a hyphen");
+        askRun(RunStyle{});
+        break;
+      }
+      case 1: {
+        RunStyle run;
+        run.bits = static_cast<std::uint16_t>(input.Byte() & bn::epub::kTextBits);
+        run.familyClass = input.Byte() & 7U;
+        run.size = static_cast<std::uint16_t>(input.Number16());
+        askRun(run);
+        break;
+      }
+      case 2: {
+        const StyleLength height = LengthFrom(input);
+        bn::epub::SegmentPicture picture;
+        picture.width = static_cast<std::uint16_t>(input.Number16());
+        picture.height = static_cast<std::uint16_t>(input.Number16());
+        const std::uint8_t of = input.Byte();
+        picture.sized = (of & 2U) != 0;
+        const std::uint16_t high =
+            setting.PictureHeight(block, StyleLength{}, height, (of & 1U) != 0 ? &picture : nullptr);
+        BN_FUZZ_CHECK(high >= 1 && high <= std::max<std::uint16_t>(pageHeight, 1),
+                      "a picture is higher than the page, or has no height");
+        break;
+      }
+      default:
+        if ((what & 4U) != 0) {
+          fonts.ReleaseFaces();
+          setting.Forget();
+          for (std::uint16_t number = 0; number < FaceSetting::kMostFaces; ++number) {
+            BN_FUZZ_CHECK(!measure.FaceOf(number).Valid(), "a number has a face after they were forgotten");
+          }
+          // The numbers a block's runs took are free again part of the
+          // way through it, which the plain working-out does not follow.
+          known = false;
+          counted = false;
+        } else {
+          const StyleLength length = LengthFrom(input);
+          const std::int64_t parts = (std::int64_t{length.em} * plain.size * 100) +
+                                     (std::int64_t{length.px} * plain.size * 50) +
+                                     (std::int64_t{length.percent} * page);
+          const std::int64_t pixels = setting.Pixels(length);
+          BN_FUZZ_CHECK((pixels * 6400) - parts <= 3200 && parts - (pixels * 6400) < 3200,
+                        "a length is not its three amounts added, to the nearest pixel");
+        }
+        break;
+    }
+  }
+  if (counted && any) {
+    BN_FUZZ_CHECK(setting.RunsGivenUp() == givenUp, "the runs set in their block's own face are miscounted");
+    BN_FUZZ_CHECK(setting.RunsNotHeld() == 0, "a face could not be held in an image that is all held");
+    BN_FUZZ_CHECK(setting.FacesSet() >= (givenUp != 0 ? FaceSetting::kMostFaces : 0U),
+                  "numbers given faces are miscounted");
+  }
+  return 0;
+}

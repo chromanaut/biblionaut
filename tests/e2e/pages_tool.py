@@ -219,9 +219,10 @@ def page_printed(ran: subprocess.CompletedProcess, what: str) -> dict | None:
 
 # ---- The lines, beside the chapter ----
 
-def check_lines(what: str, printed: list, blocks: list[dict]) -> list[dict]:
+def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> list[dict]:
     """Sets what bn-pages says of each block's lines beside the block. Returns every line of the chapter, in
-    order."""
+    order. `width_of`, given a block and a line of it, says how wide the line should be, or None for a line
+    whose width is not looked at; without it a line's characters are added up in the made-up face."""
     expect(len(printed) == len(blocks), f"{what}: {len(printed)} blocks printed, and the chapter has {len(blocks)}")
     every: list[dict] = []
     for number, ((head, lines), block) in enumerate(zip(printed, blocks)):
@@ -245,6 +246,9 @@ def check_lines(what: str, printed: list, blocks: list[dict]) -> list[dict]:
             for offset in range(line["begin"], line["end"]):
                 style = block["styles"][offset]
                 width += 18 + 4 * style if characters[offset] in b" \t\r" else character_width(characters[offset], style)
+            if width_of is not None:
+                width = width_of(block, line)
+                width = line["width"] if width is None else width
             expect(line["width"] == width and not line["hyphen"], f"{here}: it is {line['width']} wide, and adds up "
                    f"to {width}")
             most = block["first"] if index == 0 and "indent" in block["style"] else block["rest"]

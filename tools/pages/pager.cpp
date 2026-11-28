@@ -108,16 +108,16 @@ std::uint16_t MadeUpSetting::PictureHeight(const SegmentBlock& /*block*/, const 
 // The chooser is given an entry, and a page a record, for every line a
 // page could hold, a line being a pixel high at the least: so no page is
 // cut short for want of either.
-Pager::Pager(epub::SegmentReader& reader, const PageGeometry& geometry, layout::Hyphenator* hyphenator)
+Pager::Pager(epub::SegmentReader& reader, const PageGeometry& geometry, layout::BlockSetting& setting,
+             layout::TextMeasure& measure)
     : reader_(reader),
       geometry_(geometry),
-      setting_(geometry, hyphenator),
       nodes_(layout::LineBreaker::kUsualNodes),
       records_(layout::ParagraphSetter::kUsualRecords),
       setter_(nodes_, records_),
       entries_(std::max<std::size_t>(layout::PageFromBottom::kUsualEntries, std::size_t{geometry.height} + 1)),
       lines_(std::max<std::size_t>(layout::ChapterPager::kMinLines, std::size_t{geometry.height} + 1)),
-      pager_(reader_, setter_, face_, setting_, entries_, lines_) {}
+      pager_(reader_, setter_, measure, setting, entries_, lines_) {}
 
 bool Pager::Fail(const std::string& what, SegmentStatus status) {
   error_ = what + ": " + epub::SegmentStatusName(status);

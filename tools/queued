@@ -95,12 +95,18 @@ and whoever has a turn keeps one in NAME.running, which says what it is.
 Each turn is written down when it ends, a line in the file turns.log of
 that folder: when it began, the queue, how many processors it had, how
 many seconds it waited and how many it ran, where it was started, the
-command, and the machine's load as it ended, with a tab between each. The
-load is how many processes were running or ready to run, on average over
-the minute before, whatever started them: beside the processors a long
-turn had, it says whether the turn used them. The line is written by a
-process left behind for it, which holds none of the locks and waits for
-them to go.
+command, and how many of the machine's processors were at work while it
+ran, with a tab between each. That last is an average over the turn, of
+how many the machine has, written 7.3/10; it is the machine's own count
+of the time its processors were not idle, so it is of everything that
+ran then, whatever started it and wherever it ran, a container's work
+among it. Beside the processors a turn had, it says whether they were
+used. A turn that was over in a second or so has nothing there: the
+machine does not count so finely. (The machine's load is not written:
+where the work is many short processes it runs far above the processors
+there are.) The line is
+written by a process left behind for it, which holds none of the locks
+and waits for them to go.
 
 With BN_QUEUE_OFF set to anything the command is run at once, and as it
 is; if the folder cannot be used it is run at once too.
@@ -395,6 +401,59 @@ def take_what_is_free(folder: Path, name: str, lock: int, most: int) -> list[int
     return mine
 
 
+def processor_ticks() -> list[int] | None:
+    """What the machine's processors have done since it started, as the
+    machine counts it: ticks of time at work, of one kind or several, and
+    last the ticks idle, each added up over all the processors. Nothing
+    where the machine does not say."""
+    try:
+        if sys.platform == "darwin":
+            import ctypes  # Here: only what writes a turn down needs it.
+
+            system = ctypes.CDLL(None)
+            system.mach_host_self.restype = ctypes.c_uint
+            system.host_statistics.restype = ctypes.c_int
+            system.host_statistics.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint)]
+            ticks = (ctypes.c_uint * 4)()
+            count = ctypes.c_uint(4)
+            # HOST_CPU_LOAD_INFO is 3: the user's ticks, the system's, the idle ones, the user's at low priority.
+            if system.host_statistics(system.mach_host_self(), 3, ticks, ctypes.byref(count)) != 0 or count.value != 4:
+                return None
+            user, kernel, idle, nice = ticks
+            return [user, kernel, nice, idle]
+        with open("/proc/stat") as stat:
+            fields = stat.readline().split()
+        # user, nice, system, idle, iowait, irq, softirq, steal; what follows is in the first two already.
+        counts = [int(field) for field in fields[1:9]]
+        if fields[0] != "cpu" or len(counts) < 5:
+            return None
+        idle = counts[3] + counts[4]
+        return [sum(counts) - idle, idle]
+    except (OSError, ValueError, IndexError, AttributeError):
+        return None
+
+
+def processors_in_use(before: list[int] | None, after: list[int] | None) -> str:
+    """How many of the machine's processors were at work between two
+    readings of processor_ticks(), on average, written as so many of how
+    many there are: "7.3/10". Nothing if a reading is missing, or if the
+    machine counted less than a second of all its processors' time between
+    them: a Mac brings its count up to date a few times a second and not
+    as the time passes, so over less than that the count says little."""
+    if before is None or after is None or len(before) != len(after):
+        return ""
+    # A Mac counts in 32 bits, and goes round.
+    spent = [(later - earlier) % (1 << 32) for earlier, later in zip(before, after)]
+    processors = os.cpu_count() or 0
+    try:
+        a_second = processors * os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError):
+        return ""
+    if processors <= 0 or a_second <= 0 or sum(spent) < a_second:
+        return ""
+    return f"{processors * sum(spent[:-1]) / sum(spent):.1f}/{processors}"
+
+
 class Turn(NamedTuple):
     descriptors: list[int]  # Open, and locked: the turn lasts as long as any process has them.
     mark: Path  # The file in NAME.running that says what has the turn.
@@ -491,14 +550,12 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
             os.dup2(null, standard)
         os.closerange(3, 256)
         mark = os.open(turn.mark, os.O_RDWR)
+        at_its_start = processor_ticks()
         fcntl.flock(mark, fcntl.LOCK_EX)
         ran = time.time() - turn.began
-        try:
-            load = f"{os.getloadavg()[0]:.1f}"
-        except OSError:
-            load = ""  # Not to be had on this machine.
+        in_use = processors_in_use(at_its_start, processor_ticks())
         with open(folder / LOG, "a") as log:
-            log.write(f"{before}\t{ran:.0f}\t{after}\t{load}\n")
+            log.write(f"{before}\t{ran:.0f}\t{after}\t{in_use}\n")
         turn.mark.unlink()
     except BaseException:  # noqa: BLE001 - whatever goes wrong here is nobody's to hear of.
         pass

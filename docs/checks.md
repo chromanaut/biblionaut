@@ -87,10 +87,10 @@ One that has to wait says what it is waiting for, and
 `tools/queued --list` says what is running and what waits:
 
 ```
-background: running: tools/fuzz.py --built --time 420 inflate, in ~/biblionaut-two, since 14:38:45, process 9962, 2 cores.
-heavy: running: build/host-release/tests/draw_tests, in ~/biblionaut, since 14:40:45, process 10004, 1 core.
-heavy: waiting: tools/check-tidy.sh, in ~/biblionaut, since 14:41:00, process 12654.
-heavy: waiting: python3 trial.py, in ~/biblionaut-two, since 14:41:10, process 12817, 2 cores.
+background: running: tools/fuzz.py --built --time 420 inflate, in ~/biblionaut-two, since 21:41:33, process 45394, 2 cores.
+heavy: running: build/host-release/tests/draw_tests, in ~/biblionaut, since 21:43:33, process 45422, 1 core.
+heavy: waiting: tools/check-tidy.sh, in ~/biblionaut, since 21:43:48, process 46558.
+heavy: waiting: python3 trial.py, in ~/biblionaut-two, since 21:43:58, process 46638, 2 cores.
 ```
 
 `tools/queued --watch` keeps saying it, until it is stopped with Ctrl-C. On
@@ -102,7 +102,7 @@ waited. A long path in a command is cut to its last name, and a line to
 the terminal's width:
 
 ```
-14:41:33  the queues in ~/.cache/biblionaut/queue  (Ctrl-C to stop)
+21:44:21  the queues in ~/.cache/biblionaut/queue  (Ctrl-C to stop)
 
 background  running  2 cores    2 min 48 s  biblionaut-two  tools/fuzz.py --built --time 420 inflate
 heavy       running  1 core           47 s  biblionaut      .../draw_tests
@@ -132,19 +132,29 @@ before it says that it is waiting.
 Each turn is written down when it ends, a line in `turns.log` in the same
 folder: when it began, the queue, how many processors it had, the seconds
 it waited and the seconds it ran, where it was started, the command, and
-the machine's load as it ended, with a tab between each:
+how many of the machine's processors were at work while it ran, with a
+tab between each:
 
 ```
-2026-11-27 14:38:40	heavy	10	0	125	~/biblionaut	tools/linux-check.sh	12.7
-2026-11-27 14:38:45	background	2	0	169	~/biblionaut-two	tools/fuzz.py --built --time 420 inflate	13.9
-2026-11-27 14:40:45	heavy	1	117	50	~/biblionaut	build/host-release/tests/draw_tests	13.9
+2026-11-27 21:41:28	heavy	10	0	125	~/biblionaut	tools/linux-check.sh	1.3/10
+2026-11-27 21:41:33	background	2	0	169	~/biblionaut-two	tools/fuzz.py --built --time 420 inflate	1.4/10
+2026-11-27 21:43:33	heavy	1	117	50	~/biblionaut	build/host-release/tests/draw_tests	1.6/10
 ```
 
-The load is how many processes were running or ready to run, on average
-over the minute before, whatever started them: set beside the processors
-a long turn had, it says whether the turn used them, and it says what
-else the machine was doing. These were taken while other work had the
-machine busy.
+The last is an average over the turn, of how many the machine has. It is
+the machine's own count of the time its processors were not idle, so it
+is of everything that ran then, whatever started it and wherever it ran:
+the other turns, what was never in a queue, and a container's work, which
+no count of a command's own time would have. Set beside the processors a
+turn had, it says whether they were used: a turn that had all ten while
+two were at work could have shared. It can say that the machine was full,
+and not that more was asked of it than it has. The commands of this
+example did nothing but wait, so what was at work here was the rest of
+the machine. A turn that was over in a second or so has
+nothing there, since a Mac brings that count up to date only a few times
+a second. The machine's load is not what is written, though it is easier
+to come by: where the work is many short processes it runs far above the
+processors there are, and says nothing of whether they were all busy.
 
 `tools/queued` has become the command by then, so the line is written by a
 process it leaves behind for that, which holds no part of the turn and is

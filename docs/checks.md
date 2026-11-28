@@ -83,6 +83,31 @@ with 0 none counts). What came first is held up by this no longer than
 that: once nothing but short commands is running, no more of them begin
 until those that came first have.
 
+A command can say how long it will be at the most,
+`tools/queued --limit 20 COMMAND`, and is held to it: when its turn has
+lasted that long, the command and whatever it started are ended, asked to
+(SIGTERM) and five seconds later made to (SIGKILL), and the queue says so
+where the command's errors go:
+
+```
+queued: sh -c 'sleep 30 & sleep 30; wait' has run for the 2 s it was given, and is being ended.
+```
+
+A limit of no more than the half minute that makes a command short counts
+as having been short, so such a command goes ahead in the same way from
+its first turn. That is for the build of one file or the one test that
+the queue has not seen before, which would otherwise wait behind
+everything the first two times; and a limit of any length is for whatever
+might not end by itself, a test with a fault planted in it, which would
+otherwise hold its turn, and everyone behind it, until someone noticed. A
+limit is a turn's: a command that takes no turn, started by one that is
+having its own or with `BN_QUEUE_OFF` set, is run as it is. To end what
+the command started along with it, a command with a limit is made the
+leader of a group of processes of its own, unless it is one already, as
+it is when typed at a terminal; so Ctrl-C at a terminal does not reach a
+command that a script started with a limit, which ends by itself or at
+its limit.
+
 One that has to wait says what it is waiting for, and
 `tools/queued --list` says what is running and what waits:
 

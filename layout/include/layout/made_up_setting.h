@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cstdint>
+
+#include "epub/segment.h"
+#include "epub/style_values.h"
+#include "layout/chapter_pager.h"
+#include "layout/hyphenator.h"
+
+// What a block's record comes to on a page, by rules made up for the
+// purpose: the answers a ChapterPager asks for (BlockSetting) where there
+// is no fonts image to set text in (layout/face_setting.h has the answers
+// for one). They go with the made-up face (layout/made_up_face.h), which
+// measures text in quarters of a pixel.
+// `bn-pages` sets a chapter by them, and so does the device check for
+// pages, so that a device's pages can be set beside the desktop's.
+//
+//   - Widths are in quarters of a pixel, as the made-up face has them, and
+//     heights in pixels. The reader's text size is 16 pixels.
+//   - A length is its three amounts added: so much of the reader's text
+//     size, so many pixels, and so much of the page's text width.
+//   - A block's lines are as wide as the page's text less its margins to
+//     left and right, and its first line less its indent as well; never
+//     wider than the page's text, and never narrower than a tenth of it.
+//   - A line is as high as the block's line height says: a multiple of its
+//     text size, or a length, or one and a quarter times the size where the
+//     block says nothing. In a block that is a picture, where the picture
+//     comes before any text, a line is as high as the picture, made to fit
+//     the page's width and at the most its height; as high as it is
+//     declared where its size is not known; and 100 pixels where neither is
+//     said.
+//   - The space above a block and the space after it are the lengths the
+//     block gives, and never less than nothing.
+//   - A run's style, to the made-up face, is 1 if it is bold, 2 if it is
+//     italic and 3 if both; and its words are broken by the one table this
+//     was given, whatever its language.
+//   - Ending a line inside a word costs nothing.
+
+namespace bn::layout {
+
+// What a page is set to.
+struct PageGeometry {
+  std::uint16_t width = 1760;  // Of its text, in quarters of a pixel.
+  std::uint16_t height = 760;  // In pixels.
+};
+
+class MadeUpSetting final : public BlockSetting {
+ public:
+  // `hyphenator` may be null: words are then not broken.
+  MadeUpSetting(const PageGeometry& geometry, Hyphenator* hyphenator) noexcept
+      : geometry_(geometry), hyphenator_(hyphenator) {}
+
+  void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
+  void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
+  std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
+                              const epub::StyleLength& height, const epub::SegmentPicture* picture) noexcept override;
+
+  // The table words are broken by from now on, or null for none. Whoever
+  // has a pager over this tells it that the setting has changed
+  // (ChapterPager::Forget()).
+  void UseHyphenator(Hyphenator* hyphenator) noexcept { hyphenator_ = hyphenator; }
+
+ private:
+  PageGeometry geometry_;
+  Hyphenator* hyphenator_;
+};
+
+}  // namespace bn::layout

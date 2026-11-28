@@ -12,7 +12,9 @@ add_library(bn_layout STATIC
   src/line_breaker.cpp
   src/line_digest.cpp
   src/made_up_face.cpp
+  src/made_up_setting.cpp
   src/page_chooser.cpp
+  src/page_digest.cpp
   src/paragraph_setter.cpp)
 target_include_directories(bn_layout PUBLIC include)
 target_link_libraries(bn_layout

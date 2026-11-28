@@ -274,10 +274,14 @@ class ChapterPager final : private TextLineSink {
 
   // What the last step did.
   const StepWork& LastStep() const noexcept { return step_; }
-  // What has been done since this was made: blocks given to the setter;
-  // heads read only for what a block gives the one after it; blocks gone
-  // to by the index; and blocks read through on the way to another.
+  // What has been done since this was made: blocks given to the setter,
+  // and the characters of them it was given, which are more than the
+  // pages hold wherever a block was set from its start for a page further
+  // down it, or set twice; heads read only for what a block gives the one
+  // after it; blocks gone to by the index; and blocks read through on the
+  // way to another.
   std::uint32_t BlocksSet() const noexcept { return blocksSet_; }
+  std::uint64_t CharactersSet() const noexcept { return charactersSet_; }
   std::uint32_t HeadsRead() const noexcept { return headsRead_; }
   std::uint32_t BlocksFound() const noexcept { return blocksFound_; }
   std::uint32_t BlocksPassed() const noexcept { return blocksPassed_; }
@@ -364,6 +368,7 @@ class ChapterPager final : private TextLineSink {
   Job job_ = Job::kNone;
   StepWork step_;
   std::uint32_t blocksSet_ = 0;
+  std::uint64_t charactersSet_ = 0;
   std::uint32_t headsRead_ = 0;
   std::uint32_t blocksFound_ = 0;
   std::uint32_t blocksPassed_ = 0;

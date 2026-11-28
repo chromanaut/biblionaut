@@ -19,10 +19,12 @@
 #include "reader/book_check.h"
 #include "reader/drawing_viewer.h"
 #include "reader/layout_check.h"
+#include "reader/pages_check.h"
 #include "reader/text_viewer.h"
 #include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
+#include "test_bundles.h"
 #include "trace_fakes.h"
 #include "zip_builder.h"
 
@@ -534,6 +536,43 @@ TEST(App, CanHaveTheLayoutCodeTimedAtStartAndAtEachPressOfPower) {
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(200'000);
   EXPECT_EQ(fixture.app.LayoutChecker()->CurrentState(), LayoutState::kPassed);
+  EXPECT_EQ(passedLines(), 2);
+}
+
+TEST(App, CanHaveTheBundlesOnTheCardSetInPagesAtStartAndAtEachPressOfPower) {
+  using PagesState = bn::reader::PagesCheck::State;
+  AppFixture fixture;
+  // The card is written before the application looks for it.
+  ASSERT_EQ(fixture.storage.Start(), bn::core::StorageStatus::kOk);
+  bn::test::PutBundle(fixture.storage, std::string(bn::reader::PagesCheck::kFolder) + "/a.bundle",
+                      {bn::test::MadeUpChapter(1, 12)});
+  const int changesBefore = fixture.storage.changes;
+  fixture.app.CheckPages();
+  fixture.app.Start();
+  ASSERT_NE(fixture.app.PagesChecker(), nullptr);
+  EXPECT_EQ(fixture.app.PagesChecker()->CurrentState(), PagesState::kRunning);
+  fixture.RunFor(5'100'000);
+  EXPECT_EQ(fixture.app.PagesChecker()->CurrentState(), PagesState::kPassed);
+  EXPECT_EQ(fixture.app.PagesChecker()->Bundles(), 1U);
+  EXPECT_EQ(fixture.app.PagesChecker()->Totals().blocks, 12U);
+  // The check is given American English's table.
+  EXPECT_TRUE(fixture.app.PagesChecker()->Hyphenating());
+  EXPECT_NE(fixture.Metrics().find("pages_check=1["), std::string::npos) << fixture.Metrics();
+  EXPECT_EQ(fixture.storage.changes, changesBefore) << "it writes nothing";
+
+  const auto passedLines = [&fixture] {
+    int count = 0;
+    for (const StreamItem& item : fixture.ItemsOfType(FrameType::kText)) {
+      count += item.Text() == "pages check: passed." ? 1 : 0;
+    }
+    return count;
+  };
+  EXPECT_EQ(passedLines(), 1);
+
+  // Power runs it again.
+  fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  fixture.RunFor(5'100'000);
+  EXPECT_EQ(fixture.app.PagesChecker()->CurrentState(), PagesState::kPassed);
   EXPECT_EQ(passedLines(), 2);
 }
 

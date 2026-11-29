@@ -655,8 +655,9 @@ What it costs:
 - **Work**: a step fills one strip, going through the outline once. A
   capital of Noto Serif at 141 pixels to the em, which is one beside
   three lines of text at 30, is 400 to 1,000 lines and 6,000 to 10,000
-  pixels looked at, in nine strips. How long that is on an X4 is *not
-  measured*.
+  pixels looked at, in nine strips. On an X4, filling a capital beside
+  three lines of text at 30 pixels takes 12.9 ms, and one beside two 4
+  to 6 ms ([A book on the panel](book-viewer.md)).
 
 `bn-font build` says what went into each face of outlines, after the
 faces:

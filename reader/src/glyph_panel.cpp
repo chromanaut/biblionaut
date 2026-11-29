@@ -57,12 +57,23 @@ void GlyphPanel::GiveUp() noexcept {
 }
 
 void GlyphPanel::Place(const draw::Glyph& glyph, std::int32_t pen, std::int32_t baseline) noexcept {
-  if (glyph.picture.empty() || !placed_) {
+  if (glyph.picture.empty()) {
     return;  // A space, or the like: nothing to draw.
   }
-  const std::int32_t left = pen + glyph.left;
-  const std::int32_t top = baseline - glyph.top;
-  if (left >= pageWidth_ || top >= pageHeight_ || left + glyph.width <= 0 || top + glyph.height <= 0 ||
+  Keep(Placed{.width = glyph.width, .height = glyph.height, .own = false, .picture = glyph.pictureAt}, pen + glyph.left,
+       baseline - glyph.top);
+}
+
+void GlyphPanel::PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,
+                          std::int32_t top) noexcept {
+  if (width == 0 || height == 0) {
+    return;
+  }
+  Keep(Placed{.width = width, .height = height, .own = true, .picture = at}, left, top);
+}
+
+void GlyphPanel::Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept {
+  if (!placed_ || left >= pageWidth_ || top >= pageHeight_ || left + placed.width <= 0 || top + placed.height <= 0 ||
       left > INT16_MAX || top > INT16_MAX || left < INT16_MIN || top < INT16_MIN) {
     return;  // None of it is on the page.
   }
@@ -70,11 +81,9 @@ void GlyphPanel::Place(const draw::Glyph& glyph, std::int32_t pen, std::int32_t 
     ++leftOut_;
     return;
   }
-  placed_[placedCount_++] = Placed{.x = static_cast<std::int16_t>(left),
-                                   .y = static_cast<std::int16_t>(top),
-                                   .width = glyph.width,
-                                   .height = glyph.height,
-                                   .picture = glyph.pictureAt};
+  placed.x = static_cast<std::int16_t>(left);
+  placed.y = static_cast<std::int16_t>(top);
+  placed_[placedCount_++] = placed;
 }
 
 void GlyphPanel::Show(std::uint64_t now) noexcept {
@@ -218,7 +227,15 @@ std::size_t GlyphPanel::MakeBand(std::size_t top) noexcept {
     draw::Glyph glyph;
     glyph.width = placed.width;
     glyph.height = placed.height;
-    glyph.picture = fonts_.Bytes(placed.picture, draw::PictureBytes(placed.width, placed.height));
+    const std::size_t bytes = draw::PictureBytes(placed.width, placed.height);
+    if (placed.own) {
+      if (placed.picture > own_.size() || bytes > own_.size() - placed.picture) {
+        continue;  // It is not among the owner's pictures.
+      }
+      glyph.picture = own_.subspan(placed.picture, bytes);
+    } else {
+      glyph.picture = fonts_.Bytes(placed.picture, bytes);
+    }
     if (glyph.picture.empty()) {
       continue;  // Its face is no longer held: nothing of it can be read.
     }

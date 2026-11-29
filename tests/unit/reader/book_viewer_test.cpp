@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,10 +14,13 @@
 #include "bundle_builder.h"
 #include "core/byte_map.h"
 #include "display_fakes.h"
+#include "draw/font.h"
+#include "draw/letter.h"
 #include "epub/css.h"
 #include "epub/segment.h"
 #include "epub/style_values.h"
 #include "font_image.h"
+#include "outline_image.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
@@ -1086,6 +1090,217 @@ TEST(BookViewer, TurnsThePageInAChapterThatIsOpenWithoutOpeningItAgain) {
   ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
   EXPECT_GT(reads.size(), static_cast<std::size_t>(before));
   EXPECT_TRUE(std::none_of(reads.begin() + before, reads.end(), reachesIt));
+}
+
+// ---- A capital that is dropped ----
+
+// The test faces, with outlines for the serif in regular: a W, a box 100
+// to 600 units across and 700 high, of 1,000 to the em.
+std::vector<std::uint8_t> ImageWithAW() {
+  bn::test::ImageOutlines serif;
+  serif.role = kSerif;
+  serif.style = kRegular;
+  serif.glyphs['W'] = {.advance = 700, .bytes = bn::test::OutlineOf({bn::test::BoxContour(100, 0, 600, 700)})};
+  return bn::test::WithOutlines(bn::test::FontImageBytes(TestFaces()), {serif});
+}
+
+// A paragraph whose first character, a W three times the size of its text,
+// is a capital that is dropped; then words of two x.
+BookBlock DroppingAW(std::size_t words, BlockStyle style = {}) {
+  style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockBreaking);
+  style.breaking = static_cast<std::uint16_t>(style.breaking | (1U << bn::epub::kBreakDroppedShift));
+  RunStyle large;
+  large.size = 3000;
+  std::string text;
+  for (std::size_t i = 0; i < words; ++i) {
+    text += i == 0 ? "xx" : " xx";
+  }
+  BookBlock block;
+  block.style = style;
+  block.pieces = {BookStyle(large), BookText("W"), BookStyle(RunStyle{}), BookText(text)};
+  return block;
+}
+
+// What the W comes to beside two lines of the serif at 30, 36 pixels
+// apart: capitals as high as a line and the text's capitals, 21 pixels.
+struct ExpectedW {
+  bn::draw::LetterMeasures measures;
+  int width = 0;  // How much narrower the lines beside it are.
+};
+
+ExpectedW WBesideTwoLines(const std::vector<std::uint8_t>& image) {
+  bn::draw::FontImage fonts;
+  EXPECT_EQ(fonts.Open(std::span<const std::uint8_t>(image)), bn::draw::FontStatus::kOk);
+  const bn::draw::OutlineFace face = fonts.FindOutlines(bn::draw::FaceRole::kSerif, kRegular);
+  bn::draw::OutlineGlyph glyph;
+  EXPECT_TRUE(face.Find('W', glyph));
+  const bn::draw::Fixed size = bn::draw::LetterPainter::SizeForCapitals(face, (36 * 64) + (21 * 64));
+  ExpectedW expected;
+  EXPECT_EQ(bn::draw::LetterPainter::Measure(glyph, face.Units(), size, expected.measures),
+            bn::draw::LetterStatus::kOk);
+  // Its ink, and a third of the size text is set at.
+  expected.width = expected.measures.width + 10;
+  return expected;
+}
+
+const BookViewer::Placed* OwnPicture(const BookViewer& viewer) {
+  for (const BookViewer::Placed& placed : viewer.Glyphs()) {
+    if (placed.own) {
+      return &placed;
+    }
+  }
+  return nullptr;
+}
+
+TEST(BookViewer, DrawsADroppedCapitalBesideTheLinesItStandsBesideAndBeginsThemAfterIt) {
+  Fixture fixture;
+  fixture.image = ImageWithAW();
+  const ExpectedW w = WBesideTwoLines(fixture.image);
+  ASSERT_GT(w.measures.width, 0);
+  fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(12)}}});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+
+  // Its ink begins at the margin, and it stands on the second line's
+  // baseline: the first's, 26 pixels down, and 36 more.
+  const BookViewer::Placed* letter = OwnPicture(*fixture.viewer);
+  ASSERT_NE(letter, nullptr);
+  EXPECT_EQ(letter->x, kMargin);
+  EXPECT_EQ(letter->width, w.measures.width);
+  EXPECT_EQ(letter->height, w.measures.height);
+  EXPECT_EQ(letter->y, kMargin + 26 + 36 - w.measures.top);
+  // The two lines beside it begin after it, the first with the words and
+  // not the W, and the third at the margin.
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + w.width);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)).front(), kMargin + w.width);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)).front(), kMargin);
+  EXPECT_TRUE(
+      fixture.Said("book: a capital dropped beside 2 lines, " + std::to_string(w.measures.width) + " pixels across"));
+  // And on the panel: full ink in the middle of it.
+  EXPECT_EQ(fixture.display.LevelAt(static_cast<std::size_t>(letter->x + (letter->width / 2)),
+                                    static_cast<std::size_t>(letter->y + (letter->height / 2))),
+            0);
+}
+
+TEST(BookViewer, BeginsTheFirstLineBesideADroppedCapitalWithoutItsIndent) {
+  Fixture fixture;
+  fixture.image = ImageWithAW();
+  const ExpectedW w = WBesideTwoLines(fixture.image);
+  // A first line indented by half the size text is read at, 15 pixels,
+  // which a paragraph whose capital is dropped does not keep.
+  BlockStyle indented;
+  indented.has = bn::epub::kBlockIndent;
+  indented.indent = Ems(32);
+  fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(12, indented), BookParagraph("xx", indented)}}});
+  fixture.Start();
+  fixture.Settle();
+  const BookViewer::Placed* letter = OwnPicture(*fixture.viewer);
+  ASSERT_NE(letter, nullptr);
+  EXPECT_EQ(letter->x, kMargin);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + w.width);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)).front(), kMargin + w.width);
+  // The paragraph after, which has no capital, keeps it.
+  bool indentedAfter = false;
+  for (int line = 2; line < 9; ++line) {
+    const std::vector<int> lefts = fixture.LeftsAt(TopOfLine(line));
+    if (lefts.size() == 2 && lefts.front() == kMargin + 15) {
+      indentedAfter = true;
+    }
+  }
+  EXPECT_TRUE(indentedAfter);
+}
+
+TEST(BookViewer, DrawsADroppedCapitalAtTheRightOfABlockReadFromRightToLeft) {
+  Fixture fixture;
+  fixture.image = ImageWithAW();
+  const ExpectedW w = WBesideTwoLines(fixture.image);
+  BlockStyle style;
+  style.has = bn::epub::kBlockDirection;
+  style.direction = 1;
+  fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(12, style)}}});
+  fixture.Start();
+  fixture.Settle();
+  const BookViewer::Placed* letter = OwnPicture(*fixture.viewer);
+  ASSERT_NE(letter, nullptr);
+  // Its ink ends at the right of the page's text, 192 pixels on from the
+  // margin; and the lines beside it, set at the right, end that far short.
+  // A line ends where its last letter moves the pen to, 15 pixels on from
+  // its picture's left edge.
+  EXPECT_EQ(letter->x + letter->width, kMargin + 192);
+  const std::vector<int> first = fixture.LeftsAt(TopOfLine(0));
+  const std::vector<int> third = fixture.LeftsAt(TopOfLine(2));
+  ASSERT_FALSE(first.empty());
+  ASSERT_FALSE(third.empty());
+  EXPECT_EQ(first.back() + 15, kMargin + 192 - w.width);
+  EXPECT_EQ(third.back() + 15, kMargin + 192);
+}
+
+TEST(BookViewer, SetsTheTextOfAParagraphShorterThanItsCapitalAtTheTopOfItsLine) {
+  Fixture fixture;
+  fixture.image = ImageWithAW();
+  const ExpectedW w = WBesideTwoLines(fixture.image);
+  // One line of text beside a capital of two: the line is made as high as
+  // the two, and the paragraph after begins below them.
+  fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(1), BookParagraph("xx")}}});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_NE(OwnPicture(*fixture.viewer), nullptr);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{kMargin + w.width, kMargin + w.width + 15}));
+  EXPECT_TRUE(fixture.LeftsAt(TopOfLine(1)).empty());
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)), (std::vector<int>{kMargin, kMargin + 15}));
+}
+
+TEST(BookViewer, SaysWhenThereIsNoRoomLeftForTheLettersOfACapital) {
+  Fixture fixture;
+  // A W narrow and tall, 100 to 400 units across.
+  bn::test::ImageOutlines serif;
+  serif.role = kSerif;
+  serif.style = kRegular;
+  serif.glyphs['W'] = {.advance = 400, .bytes = bn::test::OutlineOf({bn::test::BoxContour(100, 0, 400, 700)})};
+  fixture.image = bn::test::WithOutlines(bn::test::FontImageBytes(TestFaces()), {serif});
+  // A page of 752 by 1152, and paragraphs whose lines are 200 pixels apart,
+  // each beginning with a capital of three W, which beside two such lines
+  // is over 200 pixels high: one paragraph's capital takes nearly all the
+  // room for a page's letters, and the next has none left.
+  fixture.display.Resize({.width = 800, .height = 1200});
+  BlockStyle tall;
+  tall.has = bn::epub::kBlockLineHeight;
+  tall.lineHeight = Ems(427);
+  BookBlock first = DroppingAW(2, tall);
+  first.pieces[1] = BookText("WWW");
+  first.style.breaking = static_cast<std::uint16_t>(3U << bn::epub::kBreakDroppedShift);
+  BookBlock second = first;
+  fixture.Book("book", {{.imported = true, .blocks = {first, second}}});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+  std::size_t own = 0;
+  std::size_t bytes = 0;
+  for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+    if (placed.own) {
+      ++own;
+      bytes += bn::draw::PictureBytes(placed.width, placed.height);
+    }
+  }
+  EXPECT_EQ(own, 3U);
+  EXPECT_LE(bytes, BookViewer::kLetterBytes);
+  EXPECT_GT(bytes * 2, BookViewer::kLetterBytes);
+  EXPECT_TRUE(fixture.Said("3 letters not drawn, for want of room")) << fixture.AllLines();
+}
+
+TEST(BookViewer, SetsACapitalTheSettingCannotDropInItsLine) {
+  Fixture fixture;
+  // The same paragraph in an image with no outlines.
+  fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(12)}}});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(OwnPicture(*fixture.viewer), nullptr);
+  EXPECT_FALSE(fixture.Said("book: a capital dropped"));
+  // The W, which no face has, is the fallback's mark for a character a
+  // face lacks; the words follow it on the same line.
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
+  EXPECT_EQ(fixture.viewer->Glyphs().front().x, kMargin);
 }
 
 }  // namespace

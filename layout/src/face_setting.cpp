@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "draw/letter.h"
 #include "epub/css.h"
 #include "epub/style_values.h"
 
@@ -39,6 +40,39 @@ std::uint16_t Held(std::int64_t value, std::int64_t least, std::int64_t most) no
 }
 
 std::size_t ClassNumber(CssFamilyClass familyClass) noexcept { return static_cast<std::size_t>(familyClass); }
+
+// The character of UTF-8 at the front of `text`, which is left with what
+// comes after it. False for one cut short or wrongly written.
+bool TakeCharacter(std::string_view& text, std::uint32_t& codePoint) noexcept {
+  const auto first = static_cast<std::uint8_t>(text.front());
+  std::size_t more = 0;
+  if (first < 0x80U) {
+    codePoint = first;
+  } else if (first >= 0xC2U && first < 0xE0U) {
+    codePoint = first & 0x1FU;
+    more = 1;
+  } else if (first >= 0xE0U && first < 0xF0U) {
+    codePoint = first & 0x0FU;
+    more = 2;
+  } else if (first >= 0xF0U && first < 0xF5U) {
+    codePoint = first & 0x07U;
+    more = 3;
+  } else {
+    return false;
+  }
+  if (text.size() <= more) {
+    return false;
+  }
+  for (std::size_t i = 1; i <= more; ++i) {
+    const auto byte = static_cast<std::uint8_t>(text[i]);
+    if ((byte & 0xC0U) != 0x80U) {
+      return false;
+    }
+    codePoint = (codePoint << 6U) | (byte & 0x3FU);
+  }
+  text.remove_prefix(more + 1);
+  return codePoint <= 0x10FFFFU;
+}
 
 }  // namespace
 
@@ -242,16 +276,7 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
   measures.restWidth = static_cast<std::uint16_t>(sides.rest * FaceMeasure::kUnitsToAPixel);
   measures.firstWidth = static_cast<std::uint16_t>(sides.first * FaceMeasure::kUnitsToAPixel);
 
-  const std::uint16_t step = StepFor(said.size, 1000);
-  std::int64_t lineHeight = 0;
-  if ((said.has & epub::kBlockLineHeight) == 0) {
-    lineHeight = image_.Nearest(choices_.kind, 0, step).LineHeight();
-  } else if (said.lineMultiple != 0) {
-    lineHeight = ((std::int64_t{step} * said.lineMultiple) + 500) / 1000;
-  } else {
-    lineHeight = Pixels(said.lineHeight);
-  }
-  measures.lineHeight = Held(lineHeight, 1, 65535);
+  measures.lineHeight = LineHeightOf(said);
   measures.spaceBefore = Held(Pixels(said.spaceBefore), 0, 65535);
   measures.spaceAfter = Held(Pixels(said.spaceAfter), 0, 65535);
   measures.hyphenPenalty = kHyphenPenalty;
@@ -349,10 +374,104 @@ void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunSty
   measures.style = Take(number);
 }
 
-void FaceSetting::MeasureDropped(const epub::SegmentBlock& /*block*/, const epub::RunStyle& /*run*/,
-                                 std::string_view /*capital*/, DroppedMeasures& measures) noexcept {
-  // Beside no line: in its own, with the rest of the block's text.
+std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noexcept {
+  const std::uint16_t step = StepFor(said.size, 1000);
+  std::int64_t lineHeight = 0;
+  if ((said.has & epub::kBlockLineHeight) == 0) {
+    lineHeight = image_.Nearest(choices_.kind, 0, step).LineHeight();
+  } else if (said.lineMultiple != 0) {
+    lineHeight = ((std::int64_t{step} * said.lineMultiple) + 500) / 1000;
+  } else {
+    lineHeight = Pixels(said.lineHeight);
+  }
+  return Held(lineHeight, 1, 65535);
+}
+
+bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+                          DroppedLetter& letter) noexcept {
+  letter = DroppedLetter{};
+  const std::uint8_t lines = DroppedLines(run.size);
+  if (lines == 0 || stepCount_ == 0 || capital.empty()) {
+    return false;
+  }
+  const Which which = FaceFor(block, run);
+  draw::OutlineFace face = image_.NearestOutlines(which.kind, which.style);
+  if (!face.Valid() || !image_.Hold(face)) {
+    return false;
+  }
+  // Its characters' glyphs, every one of which has to have an outline.
+  std::size_t glyphs = 0;
+  std::string_view rest = capital;
+  while (!rest.empty()) {
+    std::uint32_t codePoint = 0;
+    if (glyphs == kMostDroppedGlyphs || !TakeCharacter(rest, codePoint) ||
+        !face.Find(codePoint, letter.glyph[glyphs])) {
+      return false;
+    }
+    ++glyphs;
+  }
+
+  // As high as the lines it stands beside less one, and the text's
+  // capitals: those of the regular outlines of the reader's kind at the
+  // block's step, or its own where there are none.
+  const epub::BlockStyle& said = block.style;
+  const std::uint16_t step = StepFor(said.size, 1000);
+  const std::uint32_t lineHeight = LineHeightOf(said);
+  draw::OutlineFace text = image_.NearestOutlines(choices_.kind, 0);
+  if (!text.Valid() || !image_.Hold(text)) {
+    text = face;
+  }
+  const std::uint64_t height = (std::uint64_t{lines - 1U} * lineHeight * 64U) +
+                               draw::LetterPainter::CapitalsAt(text, static_cast<draw::Fixed>(step) * draw::kFixedOne);
+  const draw::Fixed size = draw::LetterPainter::SizeForCapitals(
+      face, static_cast<std::uint32_t>(std::min<std::uint64_t>(height, 1U << 30U)));
+  if (size <= 0) {
+    return false;
+  }
+
+  // Its ink from where it begins, each glyph a whole pixel on from the one
+  // before by its advance.
+  std::int64_t pen = 0;
+  std::int64_t right = 0;
+  for (std::size_t i = 0; i < glyphs; ++i) {
+    draw::LetterMeasures measures;
+    if (draw::LetterPainter::Measure(letter.glyph[i], face.Units(), size, measures) != draw::LetterStatus::kOk) {
+      return false;
+    }
+    if (i == 0) {
+      pen = measures.width != 0 ? -std::int64_t{measures.left} : 0;
+    }
+    letter.pen[i] = static_cast<std::int16_t>(std::clamp<std::int64_t>(pen, INT16_MIN, INT16_MAX));
+    if (measures.width != 0) {
+      right = std::max(right, pen + measures.left + measures.width);
+    }
+    pen += (std::int64_t{measures.advance} + 2) / 4;
+  }
+  const std::int64_t space = (std::int64_t{step} + 1) / 3;
+  const std::int64_t width = right + space;
+  const Sides sides = SidesOf(said);
+  if (right <= 0 || sides.rest < (std::int64_t{choices_.pageWidth} / 10) + width) {
+    return false;
+  }
+  letter.lines = lines;
+  letter.width = static_cast<std::uint16_t>(width);
+  letter.ink = static_cast<std::uint16_t>(right);
+  letter.face = face;
+  letter.size = size;
+  letter.glyphs = static_cast<std::uint8_t>(glyphs);
+  letter.below = static_cast<std::int32_t>((lines - 1U) * lineHeight);
+  return true;
+}
+
+void FaceSetting::MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+                                 DroppedMeasures& measures) noexcept {
   measures = DroppedMeasures{};
+  DroppedLetter letter;
+  if (Dropped(block, run, capital, letter)) {
+    measures.lines = letter.lines;
+    measures.width = static_cast<std::uint16_t>(
+        std::min<std::uint32_t>(std::uint32_t{letter.width} * FaceMeasure::kUnitsToAPixel, 65535));
+  }
 }
 
 std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& /*block*/, const epub::StyleLength& /*width*/,

@@ -591,8 +591,9 @@ how far apart the lines are. An image has pictures of its glyphs at the
 sizes text is read at and no others, and a picture made larger is soft at
 its edges. So for such letters an image may keep **outlines** besides:
 the shapes a font draws its glyphs with, at no size, which the firmware
-fills when a letter is wanted, at whatever size that is. Nothing in the
-firmware asks for one yet.
+fills when a letter is wanted, at whatever size that is: a capital that
+is dropped, which the book viewer draws ([A book's blocks in an image's
+faces](face-setting.md) says how large).
 
 - **A face of outlines** is one role and style, with its font's measures
   in the font's own units (how many to the em, the ascent and descent,

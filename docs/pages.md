@@ -101,8 +101,9 @@ at, and its text is measured in the image's faces, kerned and with its
 letters joined ([Fonts](fonts.md)). The page is still given in quarters
 of a pixel across and pixels down. What the pager makes of the answers
 (the space above a block, what starts a page, what is kept with what) is
-as above. No capital is dropped in an image's faces: each stays in its
-line ([A book's blocks in an image's faces](face-setting.md)).
+as above. A capital is dropped in an image's faces as
+[A book's blocks in an image's faces](face-setting.md) says, beside lines
+narrower by its ink and the space after it.
 
 What it does not do, either way: set text as written where a block asks
 for its white space to be kept, which the setter does not do either;

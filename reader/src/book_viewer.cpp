@@ -73,7 +73,18 @@ void BookViewer::Start() noexcept {
                                                          {entries_.get(), layout::PageFromBottom::kUsualEntries},
                                                          {lines_.get(), kMostLines}));
   }
-  if (!pager_) {
+  cells_.reset(new (std::nothrow)
+                   std::int16_t[draw::LetterPainter::CellsFor(kWidestLetter, draw::LetterPainter::kMostStripRows)]);
+  letterGray_.reset(new (std::nothrow)
+                        std::uint8_t[draw::LetterPainter::GrayFor(kWidestLetter, draw::LetterPainter::kMostStripRows)]);
+  letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
+  if (cells_ && letterGray_ && letters_) {
+    painter_.reset(new (std::nothrow) draw::LetterPainter(
+        {cells_.get(), draw::LetterPainter::CellsFor(kWidestLetter, draw::LetterPainter::kMostStripRows)},
+        {letterGray_.get(), draw::LetterPainter::GrayFor(kWidestLetter, draw::LetterPainter::kMostStripRows)}));
+    panel_.UseOwnPictures({letters_.get(), kLetterBytes});
+  }
+  if (!pager_ || !painter_) {
     stream_.SendText("book: no memory to set it in");
     Fail();
     return;
@@ -672,6 +683,8 @@ void BookViewer::BeginDrawing() noexcept {
   drawFailed_ = false;
   text_ = {};
   draw_ = Draw::kGo;
+  letterAt_ = 0;
+  lettersLeftOut_ = 0;
   phase_ = Phase::kDrawing;
 }
 
@@ -786,26 +799,49 @@ bool BookViewer::DrawStep() noexcept {
       switch (item.kind) {
         case ItemKind::kText:
           text_ = item.text;
+          if (capital_.Gathering() && !text_.empty()) {
+            // The capital's characters are drawn beside the lines, and not
+            // in the first: they are gone past.
+            const std::size_t before = text_.size();
+            capital_.Take(text_);
+            characters_ += static_cast<std::uint32_t>(before - text_.size());
+            if (!capital_.Gathering()) {
+              CapitalSettled();
+            }
+          }
           if (!text_.empty()) {
-            draw_ = Draw::kText;
+            GoOn(Draw::kText);
           }
           break;
         case ItemKind::kStyle: {
+          // A change of style after the capital's first character ends it.
+          if (capital_.Gathering() && capital_.Started()) {
+            CapitalSettled();
+          }
           layout::RunMeasures run;
           setting_.MeasureRun(head_, item.style, run);
           style_ = run.style;
+          if (capital_.Gathering()) {
+            capital_.Under(item.style);
+          }
           break;
         }
         case ItemKind::kPicture:
+          if (capital_.Gathering()) {
+            CapitalSettled();
+          }
           // As the pager gave it to the setter: one character.
           text_ = std::string_view(&kPictureByte, 1);
-          draw_ = Draw::kText;
+          GoOn(Draw::kText);
           break;
         case ItemKind::kEnd:
+          if (capital_.Gathering()) {
+            CapitalSettled();
+          }
           BlockOver();
           readerPlaced_ = true;
           readerAt_ = block_ + 1;
-          draw_ = Draw::kGo;
+          GoOn(Draw::kGo);
           break;
         case ItemKind::kLinkStart:
         case ItemKind::kLinkEnd:
@@ -823,6 +859,10 @@ bool BookViewer::DrawStep() noexcept {
       }
       return false;
     }
+
+    case Draw::kLetter:
+      FillStep();
+      return false;
   }
   return true;
 }
@@ -833,11 +873,92 @@ void BookViewer::BlockBegun() noexcept {
   layout::BlockMeasures measures;
   setting_.MeasureBlock(head_, measures);
   place_ = setting_.PlaceOf(head_);
+  lineHeight_ = measures.lineHeight;
   layout::RunMeasures run;
   setting_.MeasureRun(head_, epub::RunStyle{}, run);
   style_ = run.style;
   characters_ = 0;
   lineOpen_ = false;
+  // Its capital is wanted only where the pager set lines of the page
+  // beside it.
+  dropped_ = false;
+  capital_.Begin(head_);
+  if (lineAt_ >= lineCount_ || lines_[lineAt_].block != block_ || lines_[lineAt_].beside == 0) {
+    capital_.End();
+  }
+}
+
+void BookViewer::CapitalSettled() noexcept {
+  capital_.End();
+  dropped_ = capital_.Started() && setting_.Dropped(head_, capital_.Run(), capital_.Capital(), letter_);
+  // It is drawn where the block's first line is on the page, which is the
+  // next to be drawn.
+  if (!dropped_ || lineAt_ >= lineCount_ || lines_[lineAt_].block != block_ ||
+      !lines_[lineAt_].Is(layout::kLineFirst) || lineOpen_) {
+    return;
+  }
+  const ChapterLine& first = lines_[lineAt_];
+  // At the side of the block lines start from, as a book's floated first
+  // letter is, where the first line would have begun but for its indent.
+  const std::int32_t left = kMargin + place_.restLeft;
+  letterLeft_ = head_.style.direction != 0 ? left + place_.restWidth - letter_.ink : left;
+  const std::uint32_t top = std::min<std::uint32_t>(first.top, choices_.pageHeight);
+  letterBaseline_ = kMargin + static_cast<std::int32_t>(top) + setting_.Baseline(head_, lineHeight_) + letter_.below;
+  letterGlyph_ = 0;
+  filling_ = false;
+  fillUs_ = 0;
+  afterLetter_ = draw_;
+  draw_ = Draw::kLetter;
+}
+
+void BookViewer::GoOn(Draw next) noexcept {
+  if (draw_ == Draw::kLetter) {
+    afterLetter_ = next;
+  } else {
+    draw_ = next;
+  }
+}
+
+void BookViewer::FillStep() noexcept {
+  const std::uint64_t began = clock_.NowUs();
+  if (letterGlyph_ >= letter_.glyphs) {
+    LogLine line;
+    line.Text("book: a capital dropped beside ")
+        .Number(letter_.lines)
+        .Text(" lines, ")
+        .Number(letter_.ink)
+        .Text(" pixels across at ")
+        .Number(static_cast<std::uint32_t>(letter_.size / draw::kFixedOne))
+        .Text(" to the em: filled in ")
+        .Number(fillUs_)
+        .Text(" us");
+    stream_.SendText(line.View());
+    draw_ = afterLetter_;
+    return;
+  }
+  if (!filling_) {
+    const std::span<std::uint8_t> room(letters_.get() + letterAt_, kLetterBytes - letterAt_);
+    const draw::LetterStatus status =
+        painter_->Begin(letter_.glyph[letterGlyph_], letter_.face.Units(), letter_.size, room);
+    if (status != draw::LetterStatus::kOk) {
+      lettersLeftOut_ += status == draw::LetterStatus::kNoMemory ? 1 : 0;
+      ++letterGlyph_;
+      fillUs_ += clock_.NowUs() - began;
+      return;
+    }
+    filling_ = true;
+  }
+  if (!painter_->Step()) {
+    filling_ = false;
+    const draw::LetterMeasures& measures = painter_->Measures();
+    if (painter_->Status() == draw::LetterStatus::kOk) {
+      panel_.PlaceOwn(letterAt_, measures.width, measures.height,
+                      letterLeft_ + letter_.pen[letterGlyph_] + measures.left, letterBaseline_ - measures.top);
+      letterAt_ += static_cast<std::uint32_t>(draw::PictureBytes(measures.width, measures.height));
+    }
+    ++letterGlyph_;
+  }
+  fillUs_ += clock_.NowUs() - began;
 }
 
 void BookViewer::Feed(std::string_view text) noexcept {
@@ -881,10 +1002,18 @@ void BookViewer::BlockOver() noexcept {
 
 void BookViewer::OpenLine(const ChapterLine& line) noexcept {
   const bool first = line.Is(layout::kLineFirst);
-  const std::int32_t available = first ? place_.firstWidth : place_.restWidth;
+  std::int32_t available = first ? place_.firstWidth : place_.restWidth;
+  std::int32_t pen = kMargin + (first ? place_.firstLeft : place_.restLeft);
+  // A line beside a dropped capital is as wide as the block's lines after
+  // its first less the capital, at the side lines start from: the first
+  // line has no indent.
+  const bool beside = line.beside != 0 && dropped_;
+  if (beside) {
+    available = std::max<std::int32_t>(place_.restWidth - letter_.width, 0);
+    pen = kMargin + place_.restLeft + (head_.style.direction != 0 ? 0 : letter_.width);
+  }
   const auto width = static_cast<std::int32_t>(line.width / layout::FaceMeasure::kUnitsToAPixel);
   const std::int32_t over = std::max<std::int32_t>(available - width, 0);
-  std::int32_t pen = kMargin + (first ? place_.firstLeft : place_.restLeft);
   std::uint32_t spread = 0;
   switch (place_.align) {
     case layout::LineAlign::kLeft:
@@ -904,7 +1033,9 @@ void BookViewer::OpenLine(const ChapterLine& line) noexcept {
       break;
   }
   const std::uint32_t top = std::min<std::uint32_t>(line.top, choices_.pageHeight);
-  baseline_ = kMargin + static_cast<std::int32_t>(top) + setting_.Baseline(head_, line.height);
+  // The last line beside a capital may be higher than the block's lines, its
+  // text at the top of it.
+  baseline_ = kMargin + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height);
   placer_.Begin(*this, pen, spread, line.spaces);
   lineOpen_ = true;
 }
@@ -958,6 +1089,9 @@ void BookViewer::Finished() noexcept {
   }
   if (panel_.LeftOut() > 0) {
     line.Text("; ").Count(panel_.LeftOut(), " glyph", " glyphs").Text(" left out");
+  }
+  if (lettersLeftOut_ > 0) {
+    line.Text("; ").Count(lettersLeftOut_, " letter", " letters").Text(" not drawn, for want of room");
   }
   stream_.SendText(line.View());
   SayFaces();

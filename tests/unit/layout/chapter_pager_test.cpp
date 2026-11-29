@@ -325,7 +325,7 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
       rules.MeasureDropped(head, capital.run, capital.bytes, dropped);
     }
     std::size_t beside = 0;
-    if (dropped.lines != 0 && dropped.width < std::min(measures.firstWidth, measures.restWidth)) {
+    if (dropped.lines != 0 && dropped.width < measures.restWidth) {
       beside = std::min<std::size_t>(dropped.lines, LineBreaker::kMaxFirstLines);
     }
     std::size_t notGiven = beside != 0 ? capital.bytes.size() : 0;
@@ -333,7 +333,7 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
     std::vector<std::uint16_t> first;
     first.reserve(beside + 1);
     for (std::size_t i = 0; i < beside; ++i) {
-      first.push_back(static_cast<std::uint16_t>((i == 0 ? measures.firstWidth : measures.restWidth) - dropped.width));
+      first.push_back(static_cast<std::uint16_t>(measures.restWidth - dropped.width));
     }
     if (beside == 0 && measures.firstWidth != measures.restWidth) {
       first.push_back(measures.firstWidth);
@@ -1623,6 +1623,26 @@ TEST(ChapterPager, SetsTheLinesBesideADroppedCapitalNarrowerAndKeepsThemWithIt) 
   EXPECT_FALSE(f.LinesOf(1)[0].Is(bn::layout::kLineKept));
 }
 
+TEST(ChapterPager, SetsTheFirstLineBesideADroppedCapitalWithoutItsIndent) {
+  PagerFixture f;
+  const std::string rest = "he " + WordsFrom(7, 900);
+  // A first line indented by 200, which the lines beside the capital do
+  // not keep: each is as wide as the block's lines after them less the
+  // capital, 1,080.
+  f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words(rest)}, {.indent = 200})});
+  const Lines lines = f.LinesOf(0);
+  ASSERT_GT(lines.size(), 5U);
+  EXPECT_EQ(int{lines[0].beside}, 3);
+  EXPECT_GT(lines[0].width, 1080U - 200U);
+  for (std::size_t i = 0; i < 3; ++i) {
+    EXPECT_LE(lines[i].width, 1080U) << i;
+  }
+  const Lines all = f.ByHand();
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    ExpectSameLine(lines[i], all[i], "line " + std::to_string(i));
+  }
+}
+
 TEST(ChapterPager, MakesABlockWithFewerLinesThanItsCapitalStandsBesideAsHighAsTheCapital) {
   PagerFixture f;
   f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words("he end.")}), Paragraph("After."),
@@ -2090,6 +2110,83 @@ TEST(PagerStatus, HasANameForEachStatus) {
   EXPECT_STREQ(bn::layout::PagerStatusName(PagerStatus::kReadFailed), "read failed");
   EXPECT_STREQ(bn::layout::PagerStatusName(PagerStatus::kSetFailed), "set failed");
   EXPECT_STREQ(bn::layout::PagerStatusName(static_cast<PagerStatus>(200)), "unknown");
+}
+
+// ---- The capital a block begins with ----
+
+SegmentBlock HeadDropping(unsigned characters) {
+  SegmentBlock head;
+  head.style.has = bn::epub::kBlockBreaking;
+  head.style.breaking = static_cast<std::uint16_t>(characters << bn::epub::kBreakDroppedShift);
+  return head;
+}
+
+TEST(CapitalGatherer, GathersNothingOfABlockWhoseRecordSaysItHasNoCapital) {
+  bn::layout::CapitalGatherer gatherer;
+  gatherer.Begin(HeadDropping(0));
+  EXPECT_FALSE(gatherer.Gathering());
+  std::string_view text = "Then";
+  gatherer.Take(text);
+  EXPECT_EQ(text, "Then");
+  EXPECT_TRUE(gatherer.Capital().empty());
+}
+
+TEST(CapitalGatherer, TakesAsManyCharactersAsTheRecordSaysWithTheBytesThatGoOnWithEach) {
+  bn::layout::CapitalGatherer gatherer;
+  gatherer.Begin(HeadDropping(2));
+  EXPECT_TRUE(gatherer.Gathering());
+  EXPECT_FALSE(gatherer.Started());
+  // An opening quotation mark, in a text item of its own, and a T.
+  std::string_view text = "\xE2\x80\x9C";
+  gatherer.Take(text);
+  EXPECT_TRUE(text.empty());
+  EXPECT_TRUE(gatherer.Gathering());
+  EXPECT_TRUE(gatherer.Started());
+  text = "Tom";
+  gatherer.Take(text);
+  EXPECT_EQ(text, "om");
+  EXPECT_FALSE(gatherer.Gathering());
+  EXPECT_EQ(gatherer.Capital(), "\xE2\x80\x9CT");
+  // Begun again, it has nothing of the block before.
+  gatherer.Begin(HeadDropping(1));
+  EXPECT_TRUE(gatherer.Capital().empty());
+}
+
+TEST(CapitalGatherer, EndsWhereACharacterHasFewerBytesThanItsFirstSays) {
+  bn::layout::CapitalGatherer gatherer;
+  gatherer.Begin(HeadDropping(1));
+  std::string_view text = "\xE2\x80T";
+  gatherer.Take(text);
+  EXPECT_FALSE(gatherer.Gathering());
+  EXPECT_EQ(gatherer.Capital(), "\xE2\x80");
+  EXPECT_EQ(text, "T");
+}
+
+TEST(CapitalGatherer, StandsUnderTheStyleItWasToldOfAndEndsWhenToldTo) {
+  bn::layout::CapitalGatherer gatherer;
+  gatherer.Begin(HeadDropping(3));
+  RunStyle run;
+  run.size = 3000;
+  gatherer.Under(run);
+  std::string_view text = "A";
+  gatherer.Take(text);
+  EXPECT_TRUE(gatherer.Gathering());
+  gatherer.End();
+  EXPECT_FALSE(gatherer.Gathering());
+  EXPECT_EQ(gatherer.Capital(), "A");
+  EXPECT_EQ(gatherer.Run(), run);
+  text = "nd";
+  gatherer.Take(text);
+  EXPECT_EQ(text, "nd");
+}
+
+TEST(DroppedLines, AreNoneUnderTwiceTheTextTwoUpToFourTimesItAndThreeOverThat) {
+  EXPECT_EQ(bn::layout::DroppedLines(1000), 0);
+  EXPECT_EQ(bn::layout::DroppedLines(1799), 0);
+  EXPECT_EQ(bn::layout::DroppedLines(1800), 2);
+  EXPECT_EQ(bn::layout::DroppedLines(4000), 2);
+  EXPECT_EQ(bn::layout::DroppedLines(4001), 3);
+  EXPECT_EQ(bn::layout::DroppedLines(65535), 3);
 }
 
 }  // namespace

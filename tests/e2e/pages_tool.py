@@ -192,7 +192,8 @@ def blocks_of(chapter: dict, width: int, height: int) -> list[dict]:
         cap_style, cap_size = made["cap_run"]
         beside = 0 if capital == 0 or cap_size < 1800 else 2 if cap_size <= 4000 else 3
         narrower = sum(character_width(byte, cap_style) for byte in before_end[:capital]) * beside + 16
-        if min(made["first"], made["rest"]) < width // 10 + narrower:
+        # The first line loses its indent: the lines beside are from the width of those after.
+        if made["rest"] < width // 10 + narrower:
             beside = 0
         made["says"] = bool((breaking >> 8) & 3)
         made["beside"] = beside
@@ -309,8 +310,10 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
                 width = line["width"] if width is None else width
             expect(line["width"] == width and not line["hyphen"], f"{here}: it is {line['width']} wide, and adds up "
                    f"to {width}")
+            # A line beside a dropped capital is as wide as those after it less the capital: the first loses
+            # its indent.
             most = block["first"] if index == 0 and "indent" in block["style"] else block["rest"]
-            most -= narrower if index < beside else 0
+            most = block["rest"] - narrower if index < beside else most
             several = len(characters[set_from:line["end"]].decode(errors="replace")) > 1
             expect(width <= most or not several, f"{here}: it is {width} wide in a block whose lines may be {most}")
             # The last line of a block with fewer lines than its capital stands beside is as high as those it

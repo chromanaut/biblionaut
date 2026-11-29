@@ -289,14 +289,14 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
       rules.MeasureDropped(head, under, before.substr(0, capital), dropped);
     }
     std::size_t beside = 0;
-    if (dropped.lines != 0 && dropped.width < std::min(measures.firstWidth, measures.restWidth)) {
+    if (dropped.lines != 0 && dropped.width < measures.restWidth) {
       beside = std::min<std::size_t>(dropped.lines, LineBreaker::kMaxFirstLines);
     }
     const std::uint32_t droppedBytes = beside != 0 ? static_cast<std::uint32_t>(capital) : 0U;
     std::vector<std::uint16_t> first;
     first.reserve(beside + 1);
     for (std::size_t i = 0; i < beside; ++i) {
-      first.push_back(static_cast<std::uint16_t>((i == 0 ? measures.firstWidth : measures.restWidth) - dropped.width));
+      first.push_back(static_cast<std::uint16_t>(measures.restWidth - dropped.width));
     }
     if (beside == 0 && measures.firstWidth != measures.restWidth) {
       first.push_back(measures.firstWidth);

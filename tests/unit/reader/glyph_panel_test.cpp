@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -167,6 +168,41 @@ TEST(GlyphPanel, TimesEachPageByItself) {
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.PlanesUs(), planes);
   EXPECT_EQ(panel.RefreshUs(), refresh);
+}
+
+TEST(GlyphPanel, DrawsAPictureItsOwnerKeepsAsAGlyphsIsDrawn) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  // A picture 4 wide and 2 high, a byte into the bytes: its top row in full
+  // ink, and of its second row the first pixel and the last.
+  const std::array<std::uint8_t, 3> pictures{0x55, 0xFF, 0xC3};
+  panel.UseOwnPictures(pictures);
+  panel.PlaceOwn(1, 4, 2, 10, 20);
+  // One that runs past the end of the bytes, and is not drawn.
+  panel.PlaceOwn(2, 4, 2, 30, 20);
+  // One with nothing to draw, and one off the page: not kept.
+  panel.PlaceOwn(1, 0, 2, 40, 20);
+  panel.PlaceOwn(1, 4, 2, panel.PageWidth(), 20);
+  ASSERT_EQ(panel.Glyphs().size(), 2U);
+  EXPECT_TRUE(panel.Glyphs()[0].own);
+  EXPECT_EQ(panel.Glyphs()[0].x, 10);
+  EXPECT_EQ(panel.Glyphs()[0].y, 20);
+  EXPECT_EQ(panel.Glyphs()[0].width, 4);
+  EXPECT_EQ(panel.Glyphs()[0].height, 2);
+  // Beside a glyph of the image.
+  panel.Place(fixture.letter, 50, 30);
+  EXPECT_FALSE(panel.Glyphs()[2].own);
+  panel.Show(fixture.clock.NowUs());
+  EXPECT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.display.LevelAt(10, 20), 0);
+  EXPECT_EQ(fixture.display.LevelAt(13, 20), 0);
+  EXPECT_EQ(fixture.display.LevelAt(10, 21), 0);
+  EXPECT_EQ(fixture.display.LevelAt(11, 21), 3);
+  EXPECT_EQ(fixture.display.LevelAt(13, 21), 0);
+  EXPECT_EQ(fixture.display.LevelAt(9, 20), 3);
+  EXPECT_EQ(fixture.display.LevelAt(14, 20), 3);
+  EXPECT_EQ(fixture.display.LevelAt(30, 20), 3);
+  EXPECT_EQ(fixture.display.LevelAt(50, 25), 0);
 }
 
 }  // namespace

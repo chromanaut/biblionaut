@@ -280,6 +280,12 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
     EXPECT_EQ(figures.steps, figures.readerCalls + figures.setterCalls) << name;
     EXPECT_GE(figures.linesSet, figures.lines) << name;
     EXPECT_GE(figures.blocksSet, 131U) << name;
+    // A page's first block is gone to by the index or by a place that was
+    // kept, and a block of more than one page by its place every time
+    // after the first.
+    EXPECT_GT(figures.blocksFound, 0U) << name;
+    EXPECT_GT(figures.blocksKnown, 0U) << name;
+    EXPECT_GE(figures.blocksFound + figures.blocksKnown, figures.pages) << name;
     EXPECT_GE(figures.charactersSet, figures.charactersShown) << name;
     std::uint64_t counted = 0;
     for (const std::uint32_t pages : figures.within) {

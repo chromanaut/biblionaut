@@ -77,6 +77,7 @@ void SegmentReader::Close() noexcept {
   status_ = SegmentStatus::kMisused;
   entriesCount_ = 0;
   anchorsBytes_ = 0;
+  indexInHand_ = false;
   inBlock_ = false;
   position_ = 0;
   blockIndex_ = 0;
@@ -101,6 +102,8 @@ SegmentStatus SegmentReader::Done(SegmentStatus status) noexcept {
 }
 
 bool SegmentReader::ReadAt(std::uint32_t offset, std::span<std::uint8_t> dst) noexcept {
+  // Whatever is read may be read into the page.
+  indexInHand_ = false;
   const std::uint64_t at = std::uint64_t{segmentOffset_} + offset;
   return at + dst.size() <= file_->Size() && file_->ReadAt(static_cast<std::uint32_t>(at), dst);
 }
@@ -334,22 +337,38 @@ bool SegmentReader::LoadIndexPage(const Entry& entry, std::size_t number, std::s
   return true;
 }
 
-bool SegmentReader::PlaceFromRecord(std::size_t number, std::size_t record) noexcept {
+bool SegmentReader::RecordPlace(std::size_t number, std::size_t record, SegmentPlace& place) const noexcept {
   const std::span<const std::uint8_t> bytes = page_.subspan(record * kIndexRecord, kIndexRecord);
-  place_ = SegmentPlace{};
-  place_.found = true;
-  place_.block = static_cast<std::uint32_t>((number * kSegmentBlocksInPage) + record);
-  place_.offset = Get32(bytes, segment_format::kIndexAtOffset);
-  place_.charactersBefore = Get32(bytes, segment_format::kIndexAtCharacters);
-  place_.source = Get32(bytes, segment_format::kIndexAtSource);
-  place_.kind = bytes[segment_format::kIndexAtKind];
-  place_.breaking = bytes[segment_format::kIndexAtBreaking];
-  if (place_.offset >= directoryOffset_) {
-    place_ = SegmentPlace{};
+  place = SegmentPlace{};
+  place.found = true;
+  place.block = static_cast<std::uint32_t>((number * kSegmentBlocksInPage) + record);
+  place.offset = Get32(bytes, segment_format::kIndexAtOffset);
+  place.charactersBefore = Get32(bytes, segment_format::kIndexAtCharacters);
+  place.source = Get32(bytes, segment_format::kIndexAtSource);
+  place.kind = bytes[segment_format::kIndexAtKind];
+  place.breaking = bytes[segment_format::kIndexAtBreaking];
+  if (place.offset >= directoryOffset_) {
+    place = SegmentPlace{};
+    return false;
+  }
+  return true;
+}
+
+bool SegmentReader::PlaceFromRecord(std::size_t number, std::size_t record) noexcept {
+  if (!RecordPlace(number, record, place_)) {
     Fail(SegmentStatus::kDamaged);
     return false;
   }
   return true;
+}
+
+bool SegmentReader::PlaceInHand(std::uint32_t block, SegmentPlace& place) const noexcept {
+  place = SegmentPlace{};
+  if (!open_ || job_ != Job::kNone || !indexInHand_ || block / kSegmentBlocksInPage != indexNumber_ ||
+      block % kSegmentBlocksInPage >= indexRecords_) {
+    return false;
+  }
+  return RecordPlace(indexNumber_, block % kSegmentBlocksInPage, place);
 }
 
 void SegmentReader::PlaceAtEnd() noexcept {
@@ -367,6 +386,7 @@ SegmentStatus SegmentReader::BeginFind(Job job) noexcept {
   job_ = job;
   status_ = SegmentStatus::kOk;
   place_ = SegmentPlace{};
+  indexInHand_ = false;
   resolving_ = false;
   into_ = 0;
   return status_;
@@ -554,6 +574,9 @@ void SegmentReader::StepFind() noexcept {
   } else {
     place_.into = into_;
   }
+  indexInHand_ = true;
+  indexNumber_ = number_;
+  indexRecords_ = records;
   Done(SegmentStatus::kOk);
 }
 

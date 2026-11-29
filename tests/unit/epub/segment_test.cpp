@@ -1551,6 +1551,79 @@ TEST(SegmentReader, FindsAPlaceByItsBlockItsCharactersItsSourceAndItsId) {
   EXPECT_FALSE(f.reader.Place().found);
 }
 
+TEST(SegmentReader, GivesThePlacesOfOtherBlocksFromTheIndexPageItHasInHand) {
+  SegmentFixture f;
+  f.MakeBundle(2);
+  const std::vector<Op> ops = MakeChapter(12, 900, 0, false);
+  const Want want = Expected(ops);
+  f.WriteAndCommit(1, ops, 5'000'000);
+  ASSERT_EQ(f.OpenChapter(1), SegmentStatus::kOk);
+  ASSERT_EQ(f.reader.IndexPages(), 4U);
+  const Walked walked = Walk(f.OnCard(), f.writer.Chapter());
+  ASSERT_TRUE(walked.wrong.empty());
+
+  // Nothing is in hand until a block has been looked for.
+  SegmentPlace place;
+  EXPECT_FALSE(f.reader.PlaceInHand(0, place));
+
+  // Block 300 is in the index's second page, which has blocks 256 to 511:
+  // each of those is given as looking for it would give it, and nothing
+  // is read.
+  ASSERT_EQ(f.reader.FindBlock(300), SegmentStatus::kOk);
+  const std::size_t reads = f.storage.reads.size();
+  for (std::uint32_t block = 256; block < 512; ++block) {
+    ASSERT_TRUE(f.reader.PlaceInHand(block, place)) << block;
+    EXPECT_TRUE(place.found) << block;
+    EXPECT_FALSE(place.atEnd) << block;
+    EXPECT_EQ(place.block, block);
+    EXPECT_EQ(place.into, 0U) << block;
+    EXPECT_EQ(place.offset, walked.blockOffsets.at(block)) << block;
+    EXPECT_EQ(place.charactersBefore, want.blocks.at(block).charactersBefore) << block;
+    EXPECT_EQ(place.source, want.blocks.at(block).source) << block;
+    EXPECT_EQ(place.kind, want.blocks.at(block).kind) << block;
+  }
+  EXPECT_EQ(f.storage.reads.size(), reads);
+  // Not a block of another page, nor one the chapter has not.
+  for (const std::uint32_t block : {0U, 255U, 512U, 899U, 900U, 70000U}) {
+    EXPECT_FALSE(f.reader.PlaceInHand(block, place)) << block;
+    EXPECT_FALSE(place.found) << block;
+  }
+  // What it gives is a place a block is read from.
+  ASSERT_TRUE(f.reader.PlaceInHand(511, place));
+  ASSERT_EQ(f.reader.Seek(place), SegmentStatus::kOk);
+  // Seeking reads nothing, and the page is still in hand.
+  EXPECT_TRUE(f.reader.PlaceInHand(256, place));
+  WantBlock got;
+  ASSERT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
+  ExpectSameBlock(got, want.blocks.at(511), 511);
+  // Once anything has been read, it is not.
+  EXPECT_FALSE(f.reader.PlaceInHand(300, place));
+
+  // The last page of the index has fewer blocks than a page holds.
+  ASSERT_EQ(f.reader.FindBlock(899), SegmentStatus::kOk);
+  EXPECT_TRUE(f.reader.PlaceInHand(768, place));
+  EXPECT_EQ(place.offset, walked.blockOffsets.at(768));
+  EXPECT_FALSE(f.reader.PlaceInHand(900, place));
+  EXPECT_FALSE(f.reader.PlaceInHand(767, place));
+  // A looking that found no block leaves nothing in hand, and nor does one
+  // that is still going on.
+  ASSERT_EQ(f.reader.FindBlock(900), SegmentStatus::kOk);
+  EXPECT_FALSE(f.reader.PlaceInHand(899, place));
+  ASSERT_EQ(f.reader.BeginFindBlock(10), SegmentStatus::kOk);
+  EXPECT_FALSE(f.reader.PlaceInHand(10, place));
+  EXPECT_EQ(f.Steps(), 2);
+  EXPECT_TRUE(f.reader.PlaceInHand(11, place));
+  // A block looked for by the chapter's characters is found in a page of
+  // the index too.
+  ASSERT_EQ(f.reader.FindCharacters(want.blocks.at(600).charactersBefore), SegmentStatus::kOk);
+  ASSERT_EQ(f.reader.Place().block, 600U);
+  ASSERT_TRUE(f.reader.PlaceInHand(601, place));
+  EXPECT_EQ(place.offset, walked.blockOffsets.at(601));
+  // And nothing is, of a chapter that has been closed.
+  f.reader.Close();
+  EXPECT_FALSE(f.reader.PlaceInHand(601, place));
+}
+
 TEST(SegmentReader, TakesTheFirstOfTwoIdsOfOneNameAndAnIdBetweenBlocksIsAtTheNext) {
   SegmentFixture f;
   f.MakeBundle(1);

@@ -28,16 +28,17 @@ text is one, and so is a picture among the words.
 - **A page is given as its lines**, in records the caller provides, 28
   bytes each: the block, the characters of it that are on the line, how
   wide they are, where the line stands on the page, its height, the space
-  that belongs above it, how many places between words it has, and what
+  that belongs above it, how many places between words it has, what
   is true of it (kept with the line before, starts a page, shows a hyphen,
-  ends its paragraph, too wide). It is not given as text: whoever draws
+  ends its paragraph, too wide), and how many lines beside a dropped
+  capital there are from it down. It is not given as text: whoever draws
   the page reads the text again.
 - **What a block's record comes to is not its business.** Whoever makes
   one gives it a `BlockSetting` to ask: how wide a block's lines may be,
   how high they are, the space above the block and after it, what a
   hyphen costs; for each run of text, the measure's number for its style
-  and what breaks its words; and how high the lines of a block that is a
-  picture are. The pager knows the marks a block's record carries for
+  and what breaks its words; how high the lines of a block that is a
+  picture are; and what a capital the block drops comes to. The pager knows the marks a block's record carries for
   pages (a page ends before it, it is kept with the next, its lines are
   kept together) and nothing of lengths or faces. It asks of a block's
   record before any of the block's runs, and of no other block's until
@@ -58,10 +59,37 @@ text is one, and so is a picture among the words.
   stands for the picture until it does. In a block that is a picture,
   where the picture comes before any text, the lines are as high as the
   setting says the picture is.
-- **A capital that is dropped is not.** Where a block's record says how
-  many of its first characters are one (`kBreakDropped`), they are set
-  in the line like the rest of the block's text. The setting is given the
-  block's record and can see the mark.
+- **A capital that is dropped stands beside the block's first lines.**
+  Where a block's record says how many of its first characters are one
+  (`kBreakDropped`), the pager takes those characters from the start of
+  the block's text and asks the setting what they come to
+  (`MeasureDropped()`): how many of the block's lines stand beside the
+  capital, and how much narrower they are for it.
+  - The capital is then not the setter's. The rest of the block's text
+    is set with its first lines that much narrower, and the block's first
+    line is said to begin with the capital's characters, so that every
+    character of the block is still on a line and a place among the
+    capital's is in the first. That line's width is of the rest.
+  - Each line beside the capital says how many such lines there are from
+    it down (`ChapterLine::beside`), and each but the first is kept with
+    the line above it: a page takes all of them or none, going down and
+    going up, and a chapter entered at one is shown from the first.
+  - A block with fewer lines than its capital stands beside has its last
+    line made higher by a line for each it lacks, its text at the top, so
+    that the block after begins below the capital. Nothing of a capital
+    reaches into another block, and a block's lines are the same wherever
+    pages fall.
+  - The capital is the block's first characters, as many as the record
+    says, three at the most: a character is a byte and the bytes after it
+    that go on with it, as many as it says it has. A style item before
+    the first of them is the style the setting is told they stand under.
+    A style item after the first, a picture, or the block's end, ends the
+    capital early.
+  - It is not dropped where the setting says it stands beside no line,
+    or that it is as wide as the block's lines: then it is set in the
+    line with the rest, as the block's text has it. No more than eight
+    lines stand beside one, which is as many first lines as the breaker
+    takes widths for.
 
 ## How a chapter is read
 
@@ -91,7 +119,7 @@ text is one, and so is a picture among the words.
   line's page filled down, as a reader going back to a chapter's start is
   shown the chapter's first page.
 - It counts what it does (`BlocksSet()`, `CharactersSet()`, `HeadsRead()`,
-  `BlocksFound()`, `BlocksKnown()`, `BlocksPassed()`), so that what keeping more would
+  `BlocksFound()`, `BlocksKnown()`, `BlocksPassed()`, `CapitalsDropped()`), so that what keeping more would
   save can be measured: the characters the setter was given, beside
   those the pages hold, are what setting blocks from their start costs.
 - The reader may be used for anything else between one piece of work and
@@ -103,11 +131,11 @@ text is one, and so is a picture among the words.
 - **Memory**: all of it the caller's. The setter with its nodes and
   records; entries for the chooser that fills a page up
   (`PageFromBottom::kMinEntries` at the least); and the records for a
-  page's lines, eight at the least. The pager itself is 1,032 bytes on the
+  page's lines, eight at the least. The pager itself is 1,128 bytes on the
   device. With the setter and what it usually has (256 nodes and 768
-  records, 12.2 KB), 128 entries (1.5 KB) and records for 64 lines
-  (1.8 KB), that is 16.2 KB, besides the reader and its page.
-- **Flash**: 8,169 bytes, as compiled for the device.
+  records, 12.4 KB), 128 entries (1.5 KB) and records for 64 lines
+  (1.8 KB), that is 16.8 KB, besides the reader and its page.
+- **Flash**: 9,305 bytes, as compiled for the device.
 - **A page has no more lines than there are records.** One filled down
   ends where they run out, as it would where the page was full, lines
   that are kept together left for the next page together; one filled up
@@ -119,6 +147,13 @@ text is one, and so is a picture among the words.
   gives out, which are no more than the breaker has nodes; for each of
   them it makes one call of a chooser. What those calls do is theirs to bound.
   `LastStep()` says what a step did.
+- **What a dropped capital lacks.** A picture that a book drops (a
+  decorated initial) is in its line, as any picture among the words is:
+  the setter puts nothing but text in a line. The word a capital is cut
+  from goes to the hyphenator without it, so such a word, if a line ends
+  inside it, is broken as the rest of it would be alone. The pager says
+  which lines stand beside a capital and no more: how large the capital
+  is drawn and where is for whoever draws the page, and the setting.
 - **Every failure is a status.** The chapter's bytes are not trusted: a
   block that cannot be read ends the work with `kReadFailed`, and
   `ReaderStatus()` says how the reader failed. A block's checksum is at
@@ -138,10 +173,14 @@ down from the first line, the page above every one of those and above
 sixty other places (where a line begins, inside one, past its block's
 end), and the page about 120 places compared so. Others hold it to what
 is said above: a page of more lines than there are records, going down
-and going up; a chapter of 65,576 blocks, past the index; storage that
-fails at each read a piece of work makes; a bit changed anywhere in a
-chapter's blocks; and every step, in all of them, to one call of the
-reader or the setter and to two reads of storage.
+and going up; a capital dropped beside three lines, beside more than its
+block has, and beside more than there may be, one left in its line,
+which characters are taken for one whatever items they come in, and a
+block with one that cannot be read to its end or that the setter will not
+set; a chapter of 65,576 blocks, past the index; storage that fails at
+each read a piece of work makes; a bit changed anywhere in a chapter's
+blocks; and every step, in all of them, to one call of the reader or the
+setter and to two reads of storage.
 
 Its fuzz target (`fuzz_chapter_pager`, [Fuzzing](fuzzing.md)) writes a
 chapter from the input and makes the same comparison, with the pager

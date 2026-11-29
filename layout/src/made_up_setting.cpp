@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "layout/made_up_face.h"
+
 namespace bn::layout {
 
 namespace {
@@ -16,6 +18,12 @@ using epub::StyleLength;
 constexpr std::int64_t kTextSize = 16;
 constexpr std::int64_t kUsualLineHeight = 1250;
 constexpr std::int64_t kUnknownPicture = 100;
+// A capital is dropped from this size, of its block's in thousandths, and
+// stands beside three lines above that one; and the space between it and
+// the lines beside it, in quarters of a pixel.
+constexpr std::uint16_t kDroppedFrom = 1800;
+constexpr std::uint16_t kDroppedThreeAbove = 4000;
+constexpr std::uint32_t kDroppedSpace = 16;
 
 // A length in quarters of a pixel, on a page whose text is `pageWidth`
 // wide. Its first amount is of the reader's text size, whatever the size
@@ -60,6 +68,30 @@ void MadeUpSetting::MeasureRun(const SegmentBlock& /*block*/, const epub::RunSty
   measures.style = static_cast<std::uint16_t>(((run.bits & epub::kTextBold) != 0 ? 1U : 0U) |
                                               ((run.bits & epub::kTextItalic) != 0 ? 2U : 0U));
   measures.hyphenator = hyphenator_;
+}
+
+void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+                                   DroppedMeasures& measures) noexcept {
+  measures = DroppedMeasures{};
+  if (run.size < kDroppedFrom) {
+    return;
+  }
+  const std::uint32_t lines = run.size <= kDroppedThreeAbove ? 2 : 3;
+  RunMeasures in;
+  MeasureRun(block, run, in);
+  std::uint32_t width = 0;
+  for (const char byte : capital) {
+    width += MadeUpFace::CharacterWidth(byte, in.style);
+  }
+  width = (width * lines) + kDroppedSpace;
+  BlockMeasures of;
+  MeasureBlock(block, of);
+  const std::uint32_t narrowest = geometry_.width / 10U;
+  if (std::uint32_t{std::min(of.firstWidth, of.restWidth)} < narrowest + width) {
+    return;
+  }
+  measures.lines = static_cast<std::uint8_t>(lines);
+  measures.width = static_cast<std::uint16_t>(width);
 }
 
 std::uint16_t MadeUpSetting::PictureHeight(const SegmentBlock& /*block*/, const StyleLength& /*width*/,

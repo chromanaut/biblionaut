@@ -84,11 +84,17 @@ yet.
   neither is said.
 
 What it does not do: small capitals; raised and lowered text, which is
-set on the line at whatever step its size comes to; anything for a
-dropped capital, which stands in its line at the step its size comes to,
-the top one for most; a list's marker; how lines stand between the
-margins; or a table of hyphenation for each language, a run's words being
-broken by the one hyphenator it is given.
+set on the line at whatever step its size comes to; a list's marker; how
+lines stand between the margins; or a table of hyphenation for each
+language, a run's words being broken by the one hyphenator it is given.
+
+**It drops no capital.** Asked what a capital that a block's record says
+is dropped comes to (`MeasureDropped()`), it says that the capital stands
+beside no line, and the pager then sets it in its line with the rest, at
+the step its size comes to, the top one for most. A capital beside two
+lines of text is near three times the text's size and one beside three
+near five, and an image has no face that large: its largest is a step
+text is read at.
 
 ## Its limits
 

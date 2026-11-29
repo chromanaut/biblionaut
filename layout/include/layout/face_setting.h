@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 #include "draw/font.h"
 #include "epub/bundle.h"
@@ -109,8 +110,11 @@
 // language.
 //
 // What it does not do: small capitals; raised and lowered text, which is
-// set on the line at whatever step its size comes to; anything for a
-// dropped capital, which stands in its line at the step its size comes to;
+// set on the line at whatever step its size comes to; drop a capital: of
+// one a block's record says is dropped it says that it stands beside no
+// line (MeasureDropped()), so that it is set in its line at the step its
+// size comes to, an image having no face a dropped capital is large enough
+// in;
 // a list's marker; or say how lines stand between the margins.
 //
 // No call does much: what a block or a run comes to looks at each step and
@@ -199,6 +203,8 @@ class FaceSetting final : public BlockSetting {
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
+  void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+                      DroppedMeasures& measures) noexcept override;
   std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
                               const epub::StyleLength& height, const epub::SegmentPicture* picture) noexcept override;
 

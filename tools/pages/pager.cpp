@@ -34,7 +34,8 @@ bool Same(const layout::ChapterLine& on, const ChapterLine& line) {
   return on.begin == line.begin && on.end == line.end && on.width == line.width && on.height == line.height &&
          on.gap == line.gap && on.spaces == line.spaces && on.Is(layout::kLineKept) == line.keep &&
          on.Is(layout::kLineStarts) == line.starts && on.Is(layout::kLineHyphen) == line.hyphen &&
-         on.Is(layout::kLineLast) == line.last && on.Is(layout::kLineOverfull) == line.overfull;
+         on.Is(layout::kLineLast) == line.last && on.Is(layout::kLineOverfull) == line.overfull &&
+         on.beside == line.beside;
 }
 
 }  // namespace
@@ -127,6 +128,8 @@ bool Pager::Read(std::uint32_t block, SetBlock& set, std::string& characters) {
     }
     set.kind = head.kind;
     set.level = head.level;
+    set.dropped = static_cast<std::uint8_t>((std::uint32_t{head.style.breaking} & std::uint32_t{epub::kBreakDropped}) >>
+                                            epub::kBreakDroppedShift);
     set.charactersBefore = head.charactersBefore;
   }
   return true;
@@ -161,6 +164,7 @@ bool Pager::Block(std::uint32_t block, std::shared_ptr<const SetBlock>& set) {
       one.starts = line.Is(layout::kLineStarts);
       one.hyphen = line.Is(layout::kLineHyphen);
       one.last = line.Is(layout::kLineLast);
+      one.beside = line.beside;
       one.text = characters.substr(line.begin, line.end - line.begin);
       made.lines.push_back(std::move(one));
     }

@@ -15,11 +15,12 @@
 // character its first line begins at, the same for the line after its
 // last, how high its lines stand and how many they are (4 bytes each),
 // and a byte of flags, 1 if it was filled down and 2 if it was cut short;
-// and then 27 bytes for each of its lines, which are its block, the
+// and then 28 bytes for each of its lines, which are its block, the
 // characters it begins and ends at, its width and where it stands on the
 // page (4 bytes each), its height, the space that belongs above it and
-// how many places between words it has (2 each), and its flags (the
-// kLine... bits).
+// how many places between words it has (2 each), its flags (the kLine...
+// bits), and how many lines beside a dropped capital there are from it
+// down (a byte each).
 
 namespace bn::layout {
 

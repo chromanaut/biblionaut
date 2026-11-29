@@ -84,7 +84,10 @@ too:
   before it, and so does a chapter's first line. It is kept with the
   line before if the block before asks to be kept with the next, and
   every other line of a block that asks to be kept together is kept with
-  the line before it.
+  the line before it. Whatever a block asks, its second line and its last
+  are kept with the line before ([A chapter in pages, on a
+  device](chapter-pager.md)): no page ends after a block's first line nor
+  begins with its last.
 - A run's style, to the made-up face, is 1 if it is bold, 2 if italic
   and 3 if both. A picture among words is one character.
 - A capital that a block's record says is dropped is read by the size
@@ -142,41 +145,44 @@ paragraph, a figure for how many lines beside a dropped capital there
 are from it down, or `-`), and after a bar its text. This is the first page of a
 short chapter, on a page 250 pixels wide and 120 high (`--width 1000
 --height 120`, as in all that follows): a heading, which is kept with
-what follows, and the lines of the first paragraph that fit.
+what follows, and three lines of the first paragraph. A fourth would fit,
+but the paragraph's last line, after it, would then begin the next page
+by itself: so the page ends before the fourth, and the two go over
+together.
 
 ```
-page chapter 0 from 0+0 to 1+127 lines 5 height 112 down
+page chapter 0 from 0+0 to 1+99 lines 4 height 92 down
 0 0 18 618 20 0 sl |The Second Chapter
 1 0 31 908 20 12 k |It was a bright cold day in the
-1 32 65 990 20 0 - |middle of the month, and the road
+1 32 65 990 20 0 k |middle of the month, and the road
 1 66 98 954 20 0 - |ran on between the fields as far
-1 99 126 872 20 0 - |as anyone could see. Nobody
 ```
 
 The page that begins with the paragraph's second line (`forward ... 1
-62`, the line that holds its 63rd character):
+62`, the line that holds its 63rd character), as asked, though that line
+is kept with the one before it and a page going down from the chapter's
+start would not begin there:
 
 ```
 page chapter 0 from 1+32 to 2+54 lines 6 height 120 down
-1 32 65 990 20 0 - |middle of the month, and the road
+1 32 65 990 20 0 k |middle of the month, and the road
 1 66 98 954 20 0 - |ran on between the fields as far
 1 99 126 872 20 0 - |as anyone could see. Nobody
-1 127 137 288 20 0 l |was on it.
+1 127 137 288 20 0 kl |was on it.
 2 0 20 692 20 0 - |The second paragraph
-2 21 53 918 20 0 - |begins a little way in, and says
+2 21 53 918 20 0 k |begins a little way in, and says
 ```
 
 And the page above the second paragraph (`back ... 2 0`). The page has
-room for the paragraph's first line as well, but that line is kept with
-the heading, and both do not fit: so the page begins with the first line
-below that a page may begin with.
+room for five lines, but the paragraph's first line is kept with the
+heading and its second with its first: so the page begins with the first
+line below them that a page may begin with.
 
 ```
-page chapter 0 from 1+32 to 2+0 lines 4 height 80 up
-1 32 65 990 20 0 - |middle of the month, and the road
+page chapter 0 from 1+66 to 2+0 lines 3 height 60 up
 1 66 98 954 20 0 - |ran on between the fields as far
 1 99 126 872 20 0 - |as anyone could see. Nobody
-1 127 137 288 20 0 l |was on it.
+1 127 137 288 20 0 kl |was on it.
 ```
 
 `walk --pages` prints where each page going down begins, and then what
@@ -184,13 +190,14 @@ it found: how many capitals were dropped, of the blocks whose records say
 they begin with one, and what the three ways of coming to a page came to:
 
 ```
-page chapter 0 from 0+0 lines 5 height 112
-page chapter 0 from 1+127 lines 6 height 120
-page chapter 0 from 3+0 lines 4 height 96
+page chapter 0 from 0+0 lines 4 height 92
+page chapter 0 from 1+99 lines 5 height 100
+page chapter 0 from 2+84 lines 3 height 60
+page chapter 0 from 4+0 lines 3 height 60
 capitals dropped 0, of 0 blocks that say they begin with one
-chapters 1, pages 3, lines 15, blocks 5, characters 359
-pages above a page 3, and places entered at 9: all agree with the pages
-checksum of where the pages begin 9388bb52
+chapters 1, pages 4, lines 15, blocks 5, characters 359
+pages above a page 4, and places entered at 9: all agree with the pages
+checksum of where the pages begin 28e5b440
 ```
 
 It ends with 1, and says which, if a page above a page or a place
@@ -202,9 +209,9 @@ bundle (`layout/page_digest.h` says what the checksum is of):
 
 ```
 chapters 1 of 3, blocks 5, characters 359
-down: pages 3, lines 15, checksum 4369c887
-up: pages 3, lines 16, checksum 0080c1b9
-entered: pages 3, lines 15, checksum 4369c887
+down: pages 4, lines 15, checksum b76bc1aa
+up: pages 4, lines 16, checksum 83196b25
+entered: pages 4, lines 15, checksum b76bc1aa
 ```
 
 A capital that is dropped: the first paragraph of *Die Verwandlung* as
@@ -233,11 +240,11 @@ told otherwise, with words broken by the table for American English
 largest size, 38 pixels, and the paragraph at 30:
 
 ```
-page chapter 2 from 0+0 to 1+296 lines 12 height 750 down
+page chapter 2 from 0+0 to 1+266 lines 11 height 709 down
 0 0 10 836 57 173 sl |CHAPTER I.
-0 11 31 1604 57 0 l |Down the Rabbit-Hole
+0 11 31 1604 57 0 kl |Down the Rabbit-Hole
 1 0 26 1500 41 53 k |Alice was beginning to get
-1 27 59 1728 41 0 h |very tired of sitting by her sis
+1 27 59 1728 41 0 kh |very tired of sitting by her sis
 1 59 86 1588 41 0 h |ter on the bank, and of hav
 1 86 112 1468 41 0 - |ing nothing to do: once or
 1 113 142 1720 41 0 - |twice she had peeped into the
@@ -245,7 +252,6 @@ page chapter 2 from 0+0 to 1+296 lines 12 height 750 down
 1 172 201 1672 41 0 h |but it had no pictures or con
 1 201 233 1652 41 0 - |versations in it, “and what is
 1 234 266 1728 41 0 h |the use of a book,” thought Al
-1 266 296 1636 41 0 h |ice “without pictures or con
 ```
 
 And `walk` over the whole book, which says first what the text was set
@@ -258,9 +264,9 @@ block that says it begins with a dropped capital:
 set in the serif at 30 px, the book's body serif: a number was given a face 7 times,
 and 0 runs were set in their block's own face for want of a number, 0 for want of room
 capitals dropped 0, of 0 blocks that say they begin with one
-chapters 15, pages 381, lines 6388, blocks 878, characters 168837
-pages above a page 381, and places entered at 4112: all agree with the pages
-checksum of where the pages begin cd2cb2d6
+chapters 15, pages 385, lines 6388, blocks 878, characters 168837
+pages above a page 385, and places entered at 4112: all agree with the pages
+checksum of where the pages begin fab2b398
 ```
 
 ## Checked

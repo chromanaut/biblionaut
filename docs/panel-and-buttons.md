@@ -146,9 +146,10 @@ same pictures both times.
 
 Power puts the device to sleep, where the device can sleep
 (`core/power.h`), unless the storage check, the book check, the layout
-check or the pages check is built in: those run again at each press of
-Power instead (see [Storage](storage.md), [Timing layout on a
-device](layout-check.md) and [Timing pages on a device](pages-check.md)). The
+check, the pages check or the import check is built in: those run again
+at each press of Power instead (see [Storage](storage.md), [Timing layout
+on a device](layout-check.md), [Timing pages on a device](pages-check.md)
+and [Importing books on a device](import-check.md)). The
 refresh in progress is allowed to finish, the panel's voltages are
 switched off and its controller put to sleep, with the picture left on
 it, the trace is sent, and then the device is put to sleep. Waking is a new start: the application begins

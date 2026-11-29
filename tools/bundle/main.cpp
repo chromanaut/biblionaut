@@ -1,7 +1,8 @@
 // bn-bundle: makes the bundle of a book, the file the firmware imports a
 // book into, with the code the firmware makes it with; says what a bundle
-// holds; and prints a chapter of one as text, writes one from that text,
-// and looks for a place in one (chapter.h).
+// holds, and what the import check says of one (reader/import_check.h);
+// and prints a chapter of one as text, writes one from that text, and
+// looks for a place in one (chapter.h).
 
 #include <algorithm>
 #include <array>
@@ -10,12 +11,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "chapter.h"
 #include "core/block_file.h"
+#include "core/checksum.h"
 #include "core/inflate.h"
 #include "core/storage.h"
 #include "epub/book_bundle.h"
@@ -56,6 +59,7 @@ void PrintUsage(const char* program) {
                "usage: %s make BOOK BUNDLE [--written SECONDS]\n"
                "       %s import BOOK BUNDLE NUMBER|all\n"
                "       %s info BUNDLE\n"
+               "       %s figures BUNDLE\n"
                "       %s chapter BUNDLE NUMBER\n"
                "       %s write-chapter BUNDLE NUMBER TEXT\n"
                "       %s find BUNDLE NUMBER block|characters|source|id VALUE\n"
@@ -105,6 +109,22 @@ void PrintUsage(const char* program) {
                "                      length, place in the segment and checksum\n"
                "  tables              whether each of the four is what its checksum says\n"
                "\n"
+               "figures reads a bundle and prints what the import check says of the bundle a\n"
+               "device makes of the same book, in the same words, to be set beside it:\n"
+               "\n"
+               "  bundle              how many documents, pictures and entries of the contents,\n"
+               "                      and the checksums of the package and of the EPUB's directory\n"
+               "  chapter N           for each document of the spine: what became of it (whole,\n"
+               "                      cut short or refused and why, no document, not imported),\n"
+               "                      and of one imported its blocks and characters, the bytes\n"
+               "                      of its segment, how many things were left out of it and\n"
+               "                      the checksum of its directory\n"
+               "  chapters            how many are in each state, and what they hold together\n"
+               "  read back           how long the bundle is, the checksum of its chapters'\n"
+               "                      records, and the checksum of all of it after its first\n"
+               "                      page, which is all of it but what says when the EPUB was\n"
+               "                      written and what made the bundle\n"
+               "\n"
                "chapter prints the chapter NUMBER of a bundle, from 0, as text: a line for each\n"
                "block, each thing in a block, and each id, in the document's order, and lines\n"
                "beginning with # for what the chapter's record and directory say of it.\n"
@@ -124,7 +144,7 @@ void PrintUsage(const char* program) {
                "\n"
                "In a name, a backslash and any byte below a space are printed as \\xNN. Ends\n"
                "with 0 if what was asked for was done, 1 if not.\n",
-               program, program, program, program, program, program);
+               program, program, program, program, program, program, program);
 }
 
 std::string Said(std::string_view text) { return text.empty() ? std::string("-") : Printable(text); }
@@ -357,12 +377,122 @@ int Info(const std::string& path) {
   return whole ? 0 : 1;
 }
 
+// A number and what it counts: "1 block", "2 blocks".
+std::string Counted(std::uint64_t value, const char* one, const char* many) {
+  return std::to_string(value) + (value == 1 ? one : many);
+}
+
+// What became of a chapter, as the import check says it.
+std::string Became(const BundleChapter& chapter) {
+  const std::string why = bn::epub::ImportReasonName(static_cast<bn::epub::ImportReason>(chapter.reason));
+  switch (chapter.state) {
+    case bn::epub::ChapterState::kWhole:
+      return "whole";
+    case bn::epub::ChapterState::kCutShort:
+      return "cut short (" + why + ")";
+    case bn::epub::ChapterState::kRefused:
+      return "refused (" + why + ")";
+    case bn::epub::ChapterState::kNotDocument:
+      return "no document";
+    case bn::epub::ChapterState::kNotImported:
+      return "not imported";
+  }
+  return "?";
+}
+
+int Figures(const std::string& path) {
+  bn::tools::OneFile storage(path);
+  alignas(4) static std::array<std::uint8_t, 4096> buffer{};
+  alignas(4) static std::array<std::uint8_t, 4096> page{};
+  bn::core::BlockFile file(buffer);
+  if (storage.Start() != StorageStatus::kOk ||
+      file.Open(storage, "/bundle", bn::core::OpenMode::kRead) != StorageStatus::kOk) {
+    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+    return 1;
+  }
+  Bundle bundle(page);
+  if (const BundleStatus status = bundle.Open(file); status != BundleStatus::kOk) {
+    std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::BundleStatusName(status));
+    return 1;
+  }
+  const BundleBook& book = bundle.Book();
+  std::printf("bundle: %s%s%s of the contents; package %08x, directory %08x.",
+              Counted(book.documents, " document, ", " documents, ").c_str(),
+              Counted(book.pictures, " picture, ", " pictures, ").c_str(),
+              Counted(book.contents, " entry", " entries").c_str(), static_cast<unsigned>(book.packageChecksum),
+              static_cast<unsigned>(book.epubDirectoryChecksum));
+  if (book.amiss != 0) {
+    std::printf(" Amiss: %u.", static_cast<unsigned>(book.amiss));
+  }
+  std::printf("\n");
+
+  std::array<unsigned, 5> states{};
+  std::uint64_t blocks = 0;
+  std::uint64_t characters = 0;
+  std::uint64_t leftOut = 0;
+  std::uint64_t segmentBytes = 0;
+  std::uint32_t records = 0;
+  for (std::size_t i = 0; i < book.documents; ++i) {
+    BundleChapter chapter;
+    if (bundle.ReadChapter(i, chapter) != BundleStatus::kOk) {
+      std::fprintf(stderr, "error: %s: a chapter's record could not be read\n", path.c_str());
+      return 1;
+    }
+    ++states.at(static_cast<std::size_t>(chapter.state));
+    blocks += chapter.blocks;
+    characters += chapter.characters;
+    leftOut += chapter.leftOut;
+    segmentBytes += chapter.segmentBytes;
+    std::array<std::uint8_t, bn::epub::kBundleChapterBytes> stored{};
+    bn::epub::StoreBundleChapter(chapter, stored);
+    records = bn::core::Crc32(stored, records);
+    std::printf("chapter %zu: %s", i, Became(chapter).c_str());
+    if (chapter.state == bn::epub::ChapterState::kWhole || chapter.state == bn::epub::ChapterState::kCutShort) {
+      std::printf(", %s%s%u bytes, %u left out, directory %08x",
+                  Counted(chapter.blocks, " block, ", " blocks, ").c_str(),
+                  Counted(chapter.characters, " character, ", " characters, ").c_str(),
+                  static_cast<unsigned>(chapter.segmentBytes), static_cast<unsigned>(chapter.leftOut),
+                  static_cast<unsigned>(chapter.directoryChecksum));
+    }
+    std::printf("\n");
+  }
+  std::printf("chapters: %u whole, %u cut short, %u refused, %u no document", states[1], states[2], states[4],
+              states[3]);
+  if (states[0] != 0) {
+    std::printf(", %u not imported", states[0]);
+  }
+  std::printf("; %s%s%llu left out; segments of %llu bytes.\n", Counted(blocks, " block, ", " blocks, ").c_str(),
+              Counted(characters, " character, ", " characters, ").c_str(), static_cast<unsigned long long>(leftOut),
+              static_cast<unsigned long long>(segmentBytes));
+
+  // All of the file after its first page, which is the page that says
+  // when the EPUB was written and what made the bundle.
+  alignas(4) static std::array<std::uint8_t, 4096> read{};
+  std::uint32_t rest = 0;
+  for (std::uint32_t at = bn::epub::kBundlePageBytes; at < file.Size();) {
+    const std::size_t size = std::min<std::size_t>(read.size(), file.Size() - at);
+    const std::span<std::uint8_t> piece = std::span(read).first(size);
+    if (!file.ReadAt(at, piece)) {
+      std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+      return 1;
+    }
+    rest = bn::core::Crc32(piece, rest);
+    at += static_cast<std::uint32_t>(size);
+  }
+  std::printf("read back: %u bytes; records %08x, bundle %08x.\n", static_cast<unsigned>(file.Size()),
+              static_cast<unsigned>(records), static_cast<unsigned>(rest));
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   const std::string command = argc > 1 ? argv[1] : "";
   if (command == "info" && argc == 3) {
     return Info(argv[2]);
+  }
+  if (command == "figures" && argc == 3) {
+    return Figures(argv[2]);
   }
   if ((command == "chapter" && argc == 4) || (command == "write-chapter" && argc == 5) ||
       (command == "find" && argc == 6)) {

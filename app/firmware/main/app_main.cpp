@@ -108,6 +108,15 @@ extern "C" void app_main() {
     esp_rom_printf("There is not the memory for the pages check: it will not run.\n");
   }
 #endif
+#ifdef BN_IMPORT_CHECK
+  esp_rom_printf(
+      "Import check build: every book under /books on the SD card is made a bundle, written to the card, at start "
+      "and at each press of Power.\n");
+  app.CheckImport(BN_IMPORT_CHECK_FOLDER);
+  if (app.ImportChecker() == nullptr) {
+    esp_rom_printf("There is not the memory for the import check: it will not run.\n");
+  }
+#endif
 #ifdef BN_DRAWING_VIEWER
   esp_rom_printf(
       "Drawing viewer build: the SVG, PNG and JPEG files in /drawings on the SD card are shown, Down and Up going "

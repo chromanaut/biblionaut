@@ -18,12 +18,14 @@
 #include "power_fakes.h"
 #include "reader/book_check.h"
 #include "reader/drawing_viewer.h"
+#include "reader/import_check.h"
 #include "reader/layout_check.h"
 #include "reader/pages_check.h"
 #include "reader/text_viewer.h"
 #include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
+#include "test_books.h"
 #include "test_bundles.h"
 #include "trace_fakes.h"
 #include "zip_builder.h"
@@ -574,6 +576,54 @@ TEST(App, CanHaveTheBundlesOnTheCardSetInPagesAtStartAndAtEachPressOfPower) {
   fixture.RunFor(5'100'000);
   EXPECT_EQ(fixture.app.PagesChecker()->CurrentState(), PagesState::kPassed);
   EXPECT_EQ(passedLines(), 2);
+}
+
+TEST(App, CanHaveTheBooksOnTheCardImportedAtStartAndAtEachPressOfPower) {
+  using ImportState = bn::reader::ImportCheck::State;
+  AppFixture fixture;
+  fixture.storage.Put("/books/a.epub", bn::test::Epub(bn::test::BookOfEveryKind()));
+  fixture.app.CheckImport();
+  fixture.app.Start();
+  ASSERT_NE(fixture.app.ImportChecker(), nullptr);
+  EXPECT_EQ(fixture.app.ImportChecker()->CurrentState(), ImportState::kRunning);
+  EXPECT_EQ(fixture.app.ImportChecker()->Folder(), bn::reader::ImportCheck::kFolder);
+  fixture.RunFor(5'100'000);
+  EXPECT_EQ(fixture.app.ImportChecker()->CurrentState(), ImportState::kPassed);
+  EXPECT_EQ(fixture.app.ImportChecker()->Books(), 1U);
+  EXPECT_EQ(fixture.app.ImportChecker()->Totals().documents, 5U);
+  EXPECT_NE(fixture.Metrics().find("import_check=1["), std::string::npos) << fixture.Metrics();
+  // It writes the book's bundle to the card.
+  ASSERT_TRUE(fixture.storage.Has("/imported/a.bundle"));
+  const std::vector<std::uint8_t> first = fixture.storage.Contents("/imported/a.bundle");
+
+  const auto passedLines = [&fixture] {
+    int count = 0;
+    for (const StreamItem& item : fixture.ItemsOfType(FrameType::kText)) {
+      count += item.Text() == "import check: passed." ? 1 : 0;
+    }
+    return count;
+  };
+  EXPECT_EQ(passedLines(), 1);
+
+  // Power runs it again, and makes the same bundle.
+  fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  fixture.RunFor(5'100'000);
+  EXPECT_EQ(fixture.app.ImportChecker()->CurrentState(), ImportState::kPassed);
+  EXPECT_EQ(passedLines(), 2);
+  EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), first);
+}
+
+TEST(App, MakesTheImportedBooksBundlesInTheFolderItIsTold) {
+  AppFixture fixture;
+  fixture.storage.Put("/books/a.epub", bn::test::Epub(bn::test::BookOfEveryKind()));
+  fixture.app.CheckImport("/pages");
+  fixture.app.Start();
+  ASSERT_NE(fixture.app.ImportChecker(), nullptr);
+  EXPECT_EQ(fixture.app.ImportChecker()->Folder(), "/pages");
+  fixture.RunFor(5'100'000);
+  EXPECT_EQ(fixture.app.ImportChecker()->CurrentState(), bn::reader::ImportCheck::State::kPassed);
+  EXPECT_TRUE(fixture.storage.Has("/pages/a.bundle"));
+  EXPECT_FALSE(fixture.storage.Has("/imported"));
 }
 
 TEST(App, PutsTheDeviceToSleepWhenPowerIsPressed) {

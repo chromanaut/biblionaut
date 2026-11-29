@@ -89,10 +89,28 @@ if(BN_PAGES_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PAGES_CHECK=1)
 endif()
 
+# A firmware that imports the books on the SD card (see BN_IMPORT_CHECK in
+# the project file).
+if(BN_IMPORT_CHECK)
+  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK)
+    message(FATAL_ERROR "BN_IMPORT_CHECK would be timed while another check took the card's time, or the "
+                        "processor's: configure with BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK and "
+                        "BN_PAGES_CHECK OFF.")
+  endif()
+  message(WARNING "This firmware makes a bundle of every book under /books on the SD card, and writes it to the "
+                  "card, at start and at each press of Power. Configure with -DBN_IMPORT_CHECK=OFF for a normal "
+                  "build.")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_IMPORT_CHECK=1
+                                                      BN_IMPORT_CHECK_FOLDER="${BN_IMPORT_CHECK_FOLDER}")
+elseif(BN_IMPORT_CHECK_FOLDER)
+  message(FATAL_ERROR "BN_IMPORT_CHECK_FOLDER says where the import check makes its bundles: configure with "
+                      "-DBN_IMPORT_CHECK=ON as well, or with -DBN_IMPORT_CHECK_FOLDER= for none.")
+endif()
+
 # A firmware that shows the drawings on the SD card (see BN_DRAWING_VIEWER
 # in the project file).
 if(BN_DRAWING_VIEWER)
-  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK)
+  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK)
     message(FATAL_ERROR "BN_DRAWING_VIEWER would take the card's time with the checks: configure with them OFF.")
   endif()
   message(WARNING "This firmware shows the SVG, PNG and JPEG files in /drawings on the SD card in place of the test pattern. "
@@ -108,7 +126,7 @@ endif()
 # A firmware that shows the text on the SD card in the fonts partition's
 # faces (see BN_TEXT_VIEWER in the project file).
 if(BN_TEXT_VIEWER)
-  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_DRAWING_VIEWER)
+  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK OR BN_DRAWING_VIEWER)
     message(FATAL_ERROR "BN_TEXT_VIEWER takes the panel, and the card's time with the checks: configure with the "
                         "checks and BN_DRAWING_VIEWER OFF.")
   endif()

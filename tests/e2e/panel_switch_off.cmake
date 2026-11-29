@@ -10,17 +10,24 @@
 #      notice of the old-image plane, so it is right whatever went before;
 #      the step is only right if the planes were.
 #
-# The simulated panel swaps and restores its planes as a real one was
-# measured to (core/display.h), which is what makes this a test.
+# The simulated panel keeps its planes as its device's are found to
+# (core/display.h): an X4's swap and are put back at a switch-off, an X3's
+# are copied and are not. That is what makes this a test, of either.
+#
+# Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch
+# directory>, and may be given -DDEVICE=<a name BN_DEVICE takes>; without
+# it, the X4.
 #
 # Everything here hangs on the clock, not on how often the application
 # gets a turn: a busy machine gives it one far less often than every
 # 10 ms. That is why the planes are not read back in this run. A reading
 # takes a dozen turns, and puts off the switch-off by as long as it takes.
 #
-# Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch directory>.
-set(capture "${WORK_DIR}/panel_switch_off.bin")
-set(panel "${WORK_DIR}/panel_switch_off_panel")
+if(NOT DEFINED DEVICE OR DEVICE STREQUAL "")
+  set(DEVICE "x4")
+endif()
+set(capture "${WORK_DIR}/panel_switch_off_${DEVICE}.bin")
+set(panel "${WORK_DIR}/panel_switch_off_${DEVICE}_panel")
 file(REMOVE "${capture}" "${panel}-001.png" "${panel}-002.png" "${panel}-003.png" "${panel}-004.png")
 
 # The panel works twenty times faster than a real one. The two seconds the
@@ -29,8 +36,8 @@ file(REMOVE "${capture}" "${panel}-001.png" "${panel}-002.png" "${panel}-003.png
 # the voltages go off at about 2.5 s: a second and more before the second
 # step, and long enough after it for the planes to be written again.
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" -E env "BN_SERIAL_OUT=${capture}" "BN_DISPLAY_OUT=${panel}" "BN_DISPLAY_SPEED=20"
-          "BN_INPUT=400:down,3600:down,4000:confirm" "${APP}" --run-ms 4400
+  COMMAND "${CMAKE_COMMAND}" -E env "BN_DEVICE=${DEVICE}" "BN_SERIAL_OUT=${capture}" "BN_DISPLAY_OUT=${panel}"
+          "BN_DISPLAY_SPEED=20" "BN_INPUT=400:down,3600:down,4000:confirm" "${APP}" --run-ms 4400
   RESULT_VARIABLE app_result)
 if(NOT app_result EQUAL 0)
   message(FATAL_ERROR "the desktop application failed: ${app_result}")

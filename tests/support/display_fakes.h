@@ -52,6 +52,7 @@ class FakeDisplay final : public core::Display {
   core::DisplaySize Size() const noexcept override { return size; }
   core::PanelTurn ReadingTurn() const noexcept override { return turn; }
   std::uint32_t Levels() const noexcept override { return levels; }
+  core::PlaneKeeping PlanesKept() const noexcept override { return keeping; }
 
   [[nodiscard]] bool Start() noexcept override {
     calls.push_back({.op = Op::kStart});
@@ -125,15 +126,20 @@ class FakeDisplay final : public core::Display {
         shown[i] = static_cast<std::uint8_t>((shown[i] & leftAlone) | (newPlane[i] & ~leftAlone));
         ShowLevels(i, newPlane[i], static_cast<std::uint8_t>(~leftAlone));
       }
-      newIs = 1 - newIs;
+      if (keeping == core::PlaneKeeping::kSwapping) {
+        newIs = 1 - newIs;
+      }
     } else {
       shown = newPlane;
       for (std::size_t i = 0; i < shown.size(); ++i) {
         ShowLevels(i, newPlane[i], 0xFF);
       }
     }
+    if (keeping == core::PlaneKeeping::kCopying) {
+      Plane(core::DisplayPlane::kOld) = Plane(core::DisplayPlane::kNew);
+    }
     powered = after == core::AfterRefresh::kStayPowered;
-    if (!powered) {
+    if (!powered && keeping == core::PlaneKeeping::kSwapping) {
       newIs = 0;
     }
     busy = true;
@@ -163,8 +169,11 @@ class FakeDisplay final : public core::Display {
         }
       }
     }
+    if (keeping == core::PlaneKeeping::kCopying) {
+      Plane(core::DisplayPlane::kOld) = Plane(core::DisplayPlane::kNew);
+    }
     powered = after == core::AfterRefresh::kStayPowered;
-    if (!powered) {
+    if (!powered && keeping == core::PlaneKeeping::kSwapping) {
       newIs = 0;
     }
     busy = true;
@@ -180,7 +189,7 @@ class FakeDisplay final : public core::Display {
     }
     calls.push_back({.op = Op::kPowerOff});
     busy = powered;  // Switching off takes a moment; with nothing to switch off, none.
-    if (powered) {
+    if (powered && keeping == core::PlaneKeeping::kSwapping) {
       newIs = 0;
     }
     powered = false;
@@ -218,6 +227,9 @@ class FakeDisplay final : public core::Display {
   bool present = false;
   core::PanelTurn turn = core::PanelTurn::kNone;  // How it is turned to be read.
   std::uint32_t levels = 2;                       // Set before Resize(); 4 takes the gray pass.
+  // How it keeps its planes: swapping as the X4's does, or copying as the
+  // X3's does (core/display.h).
+  core::PlaneKeeping keeping = core::PlaneKeeping::kSwapping;
   bool started = false;
   bool powered = false;  // The drive voltages are on.
   bool busy = false;

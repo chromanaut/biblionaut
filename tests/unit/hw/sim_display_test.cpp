@@ -49,8 +49,10 @@ bool RowIsWhite(std::span<const std::uint8_t> picture, std::size_t row) {
 }
 
 struct SimFixture {
+  explicit SimFixture(const bn::hw::DeviceProfile& device = bn::hw::X4()) : display(clock, device, "") {}
+
   bn::test::FakeClock clock;
-  SimDisplay display{clock, bn::hw::X4(), ""};
+  SimDisplay display;
 
   void Finish() {
     clock.now += 10'000'000;
@@ -415,8 +417,21 @@ bool Same(std::span<const std::uint8_t> a, const std::vector<std::uint8_t>& b) {
   return std::equal(a.begin(), a.end(), b.begin(), b.end());
 }
 
+// The X4's panel with its planes kept as the X3's are: the copying way, at
+// the size the pictures here are made for.
+const bn::hw::DeviceProfile& CopyingX4() {
+  static const bn::hw::DeviceProfile kDevice = [] {
+    bn::hw::DeviceProfile device = bn::hw::X4();
+    device.name = "copying";
+    device.planes = bn::core::PlaneKeeping::kCopying;
+    return device;
+  }();
+  return kDevice;
+}
+
 TEST(SimDisplay, AfterAFastRefreshThePlanesHaveChangedPlaces) {
   SimFixture fixture;
+  EXPECT_EQ(fixture.display.PlanesKept(), bn::core::PlaneKeeping::kSwapping);
   const std::vector<std::uint8_t> first = WithBlackRows(100, 50);
   const std::vector<std::uint8_t> second = WithBlackRows(200, 50);
   const std::vector<std::uint8_t> third = WithBlackRows(300, 50);
@@ -503,6 +518,79 @@ TEST(SimDisplay, SwitchingOffPutsThePlanesBackInTheirFirstPlaces) {
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, third));
   StepTo(fixture, third);
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), third));
+}
+
+TEST(SimDisplay, OnAPanelThatCopiesEveryRefreshLeavesBothPlanesHoldingWhatIsShown) {
+  SimFixture fixture(CopyingX4());
+  EXPECT_EQ(fixture.display.PlanesKept(), bn::core::PlaneKeeping::kCopying);
+  const std::vector<std::uint8_t> first = WithBlackRows(100, 50);
+  const std::vector<std::uint8_t> second = WithBlackRows(200, 50);
+  const std::vector<std::uint8_t> third = WithBlackRows(300, 50);
+
+  // A full refresh copies too: only the new-image plane is written.
+  ASSERT_TRUE(fixture.display.Start());
+  ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, first));
+  ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
+  fixture.Finish();
+  EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), first));
+  EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), first));
+
+  // After a fast refresh both hold the picture shown, with only the
+  // new-image plane ever written.
+  StepTo(fixture, second);
+  EXPECT_TRUE(Same(fixture.display.Shown(), second));
+  EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), second));
+  EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), second));
+  std::vector<std::uint8_t> rows(kRowBytes * kRows);
+  ASSERT_TRUE(fixture.display.ReadRows(DisplayPlane::kOld, 0, rows));
+  EXPECT_EQ(rows, second);
+  StepTo(fixture, third);
+  EXPECT_TRUE(Same(fixture.display.Shown(), third));
+  EXPECT_TRUE(RowIsWhite(fixture.display.Shown(), 220)) << "nothing left over";
+}
+
+TEST(SimDisplay, OnAPanelThatCopiesSwitchingOffChangesNeitherPlane) {
+  SimFixture fixture(CopyingX4());
+  const std::vector<std::uint8_t> first = WithBlackRows(100, 50);
+  const std::vector<std::uint8_t> second = WithBlackRows(200, 50);
+  const std::vector<std::uint8_t> third = WithBlackRows(300, 50);
+
+  // After one fast refresh, where a panel that swaps would be a picture
+  // behind, both planes still hold the picture shown.
+  StartFrom(fixture, first);
+  StepTo(fixture, second);
+  ASSERT_TRUE(fixture.display.PowerOff());
+  fixture.Finish();
+  EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), second));
+  EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), second));
+  // So the next fast refresh needs nothing written but its new image.
+  StepTo(fixture, third);
+  EXPECT_TRUE(Same(fixture.display.Shown(), third));
+  EXPECT_TRUE(RowIsWhite(fixture.display.Shown(), 220)) << "nothing left over";
+
+  // A switch-off made as part of the refresh does the same.
+  StartFrom(fixture, first);
+  ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, second));
+  ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kPowerOff));
+  fixture.Finish();
+  EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), second));
+  EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), second));
+}
+
+TEST(SimDisplay, TheX3IsItsPanelsSizeCopiesItsPlanesAndTakesItsTimes) {
+  bn::test::FakeClock clock;
+  SimDisplay display(clock, bn::hw::X3(), "");
+  EXPECT_EQ(display.Size().width, 792u);
+  EXPECT_EQ(display.Size().height, 528u);
+  EXPECT_EQ(display.ReadingTurn(), bn::core::PanelTurn::kClockwise);
+  EXPECT_EQ(display.Levels(), 4u);
+  EXPECT_EQ(display.PlanesKept(), bn::core::PlaneKeeping::kCopying);
+  ASSERT_TRUE(display.Start());
+  ASSERT_TRUE(display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
+  clock.now = bn::hw::X3().times.fullRefreshUs - 1;
+  EXPECT_TRUE(display.Busy());
+  clock.now = bn::hw::X3().times.fullRefreshUs;
+  EXPECT_FALSE(display.Busy());
 }
 
 TEST(SimDisplay, TakesNothingWhileItIsBusy) {

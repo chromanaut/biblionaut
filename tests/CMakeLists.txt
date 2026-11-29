@@ -254,6 +254,17 @@ add_test(
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/panel_switch_off.cmake)
 
+# The same on the X3, whose panel copies its planes and is not put back at
+# a switch-off.
+add_test(
+  NAME e2e.PanelSwitchOffX3
+  COMMAND ${CMAKE_COMMAND}
+    -DAPP=$<TARGET_FILE:biblionaut-desktop>
+    -DTOOL=$<TARGET_FILE:bn-trace>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}
+    -DDEVICE=x3
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/panel_switch_off.cmake)
+
 # The Power button on the desktop: the device put to sleep, and woken into
 # a new run.
 add_test(

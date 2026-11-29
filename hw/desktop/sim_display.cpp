@@ -205,10 +205,12 @@ bool SimDisplay::StartRefresh(core::RefreshMode mode, core::AfterRefresh after) 
       driven[i] = static_cast<std::uint8_t>(~leftAlone);
     }
     ShowLevels(newPlane, driven);
-    // And the planes change places: what was just shown is now the old
-    // image. (The moment within the refresh cannot matter: nothing can be
-    // written or read until it is over.)
-    newIs_ = 1 - newIs_;
+    // On a panel that swaps, the planes change places: what was just shown
+    // is now the old image. (The moment within the refresh cannot matter:
+    // nothing can be written or read until it is over.)
+    if (device_.planes == core::PlaneKeeping::kSwapping) {
+      newIs_ = 1 - newIs_;
+    }
     durationUs = device_.times.fastRefreshUs;
     span = kSpanRefreshFast;
   } else {
@@ -219,8 +221,16 @@ bool SimDisplay::StartRefresh(core::RefreshMode mode, core::AfterRefresh after) 
       span = kSpanRefreshHalf;
     }
   }
+  KeepAfterRefresh();
   Finish(durationUs, span, after, Refresh{.mode = mode});
   return true;
+}
+
+void SimDisplay::KeepAfterRefresh() noexcept {
+  // On a panel that copies, both planes hold the image just shown.
+  if (device_.planes == core::PlaneKeeping::kCopying) {
+    Memory(core::DisplayPlane::kOld) = Memory(core::DisplayPlane::kNew);
+  }
 }
 
 bool SimDisplay::StartGrayRefresh(core::AfterRefresh after) noexcept {
@@ -246,6 +256,10 @@ bool SimDisplay::StartGrayRefresh(core::AfterRefresh after) noexcept {
       level = static_cast<std::uint8_t>(moved > 3 ? 3U : moved);
     }
   }
+  // Taken to copy as the others do: an X3 sends it with the same setting
+  // that turns the copy on, though a gray pass's copy was not tried. The
+  // planes say nothing of the picture afterwards either way.
+  KeepAfterRefresh();
   Finish(device_.times.grayRefreshUs, kSpanRefreshGray, after, Refresh{.gray = true});
   return true;
 }
@@ -267,7 +281,7 @@ void SimDisplay::ShowLevels(std::span<const std::uint8_t> rows, std::span<const 
 
 void SimDisplay::Finish(std::uint64_t durationUs, core::SpanId span, core::AfterRefresh after, Refresh refresh) {
   const bool powerOff = after == core::AfterRefresh::kPowerOff;
-  if (powerOff) {
+  if (powerOff && device_.planes == core::PlaneKeeping::kSwapping) {
     // By the rule measured for a switch-off made by itself. One made as
     // part of a refresh has not been read back on a device.
     newIs_ = 0;
@@ -304,7 +318,9 @@ bool SimDisplay::PowerOff() noexcept {
   }
   if (powered_) {
     powered_ = false;
-    newIs_ = 0;  // The planes go back to their first places.
+    if (device_.planes == core::PlaneKeeping::kSwapping) {
+      newIs_ = 0;  // The planes go back to their first places.
+    }
     BeginBusy(device_.times.powerOffUs, kSpanPanelPowerOff, 0);
   }
   return true;

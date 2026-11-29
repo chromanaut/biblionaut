@@ -21,7 +21,21 @@ constexpr std::array<ButtonSpot, 7> kX4Buttons = {{
     {.button = core::Button::kDown, .label = "Down", .edge = Edge::kRight, .start = 370, .length = 96},
 }};
 
-constexpr std::array<DeviceProfile, 1> kDevices = {{
+// Held to be read, an X3 has the X4's four buttons in a row under its
+// panel; Power on the top edge, at its right; and one button on each side,
+// toward the top: Up on the left edge, Down on the right. Where along the
+// edges they are is drawn from a description, not measured.
+constexpr std::array<ButtonSpot, 7> kX3Buttons = {{
+    {.button = core::Button::kBack, .label = "Back", .edge = Edge::kBottom, .start = 0, .length = 125},
+    {.button = core::Button::kConfirm, .label = "Confirm", .edge = Edge::kBottom, .start = 134, .length = 125},
+    {.button = core::Button::kLeft, .label = "Left", .edge = Edge::kBottom, .start = 268, .length = 125},
+    {.button = core::Button::kRight, .label = "Right", .edge = Edge::kBottom, .start = 403, .length = 125},
+    {.button = core::Button::kPower, .label = "Power", .edge = Edge::kTop, .start = 430, .length = 72},
+    {.button = core::Button::kUp, .label = "Up", .edge = Edge::kLeft, .start = 96, .length = 120},
+    {.button = core::Button::kDown, .label = "Down", .edge = Edge::kRight, .start = 96, .length = 120},
+}};
+
+constexpr std::array<DeviceProfile, 2> kDevices = {{
     {.name = "x4",
      .panel = {.width = 800, .height = 480},
      // The panel's rows run across the device turned a quarter-turn
@@ -29,6 +43,9 @@ constexpr std::array<DeviceProfile, 1> kDevices = {{
      .turn = ReadingTurn::kClockwise,
      // Black, two grays and white, the grays from a gray pass.
      .levels = 4,
+     // A fast refresh swaps the planes, and switching off puts them back:
+     // found by reading an X4's planes back.
+     .planes = core::PlaneKeeping::kSwapping,
      // As measured on an X4. The gray pass was timed only with the
      // switch-off after it, 208 ms; this is that less the switch-off.
      .times = {.fullRefreshUs = 3'579'000,
@@ -39,6 +56,27 @@ constexpr std::array<DeviceProfile, 1> kDevices = {{
      .buttons = kX4Buttons,
      // Of the 128 the processor has, less those the firmware's own code and
      // constants take. An X4 with a firmware of 280 KB had 123 free.
+     .fontPages = 120},
+    {.name = "x3",
+     // As its driver presents the panel: the controller's rows land the
+     // other way across from the X4's, and the driver sends them in reverse
+     // order, so that it turns to be read as the X4's does.
+     .panel = {.width = 792, .height = 528},
+     .turn = ReadingTurn::kClockwise,
+     // Black, two grays and white, the grays from a gray pass.
+     .levels = 4,
+     // Every refresh copies the new image into the old-image plane, and
+     // switching off changes nothing: found by what an X3 drew.
+     .planes = core::PlaneKeeping::kCopying,
+     // As measured on an X3, each from its own spell of BUSY, with the
+     // tables its driver sends.
+     .times = {.fullRefreshUs = 936'000,
+               .halfRefreshUs = 462'000,
+               .fastRefreshUs = 386'000,
+               .grayRefreshUs = 226'000,
+               .powerOffUs = 59'000},
+     .buttons = kX3Buttons,
+     // The same chip, and the same firmware, as the X4.
      .fontPages = 120},
 }};
 
@@ -66,6 +104,8 @@ const DeviceProfile& ChosenDevice() noexcept {
 }
 
 const DeviceProfile& X4() noexcept { return kDevices[0]; }
+
+const DeviceProfile& X3() noexcept { return kDevices[1]; }
 
 std::span<const DeviceProfile> Devices() noexcept { return kDevices; }
 

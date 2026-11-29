@@ -398,8 +398,13 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
         flags |=
             number == 0 || Asks(block.style, bn::epub::kBreakPageBefore) ? std::uint32_t{bn::layout::kLineStarts} : 0U;
       } else {
+        // The block's second line and its last are kept with the line
+        // before, so that no page ends after its first line nor begins with
+        // its last.
         flags |=
-            Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside ? std::uint32_t{bn::layout::kLineKept} : 0U;
+            Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside || i == 1 || i + 1 == gathered.text.size()
+                ? std::uint32_t{bn::layout::kLineKept}
+                : 0U;
       }
       if (i < beside) {
         made.beside = static_cast<std::uint8_t>(beside - i);
@@ -948,17 +953,91 @@ TEST(ChapterPager, MarksWhatIsKeptWithTheLineBeforeAndWhatStartsAPage) {
   const int kept = bn::layout::kLineKept;
   const int starts = bn::layout::kLineStarts;
   EXPECT_EQ(flagsOf(0), std::vector<int>({starts}));
+  // The line under the heading; the paragraph's second line, and its last.
   const std::vector<int> under = flagsOf(1);
-  ASSERT_GT(under.size(), 2U);
-  EXPECT_EQ(under[0], kept);  // The line under the heading.
-  EXPECT_EQ(std::count(under.begin(), under.end(), 0), static_cast<std::ptrdiff_t>(under.size() - 1));
+  ASSERT_GT(under.size(), 3U);
+  EXPECT_EQ(under[0], kept);
+  EXPECT_EQ(under[1], kept);
+  EXPECT_EQ(under.back(), kept);
+  EXPECT_EQ(std::count(under.begin(), under.end(), 0), static_cast<std::ptrdiff_t>(under.size() - 3));
   const std::vector<int> together = flagsOf(2);
   EXPECT_EQ(together[0], 0);
   EXPECT_EQ(std::count(together.begin(), together.end(), kept), static_cast<std::ptrdiff_t>(together.size() - 1));
   const std::vector<int> broken = flagsOf(3);
   EXPECT_EQ(broken[0], starts);
-  EXPECT_EQ(std::count(broken.begin(), broken.end(), 0), static_cast<std::ptrdiff_t>(broken.size() - 1));
+  EXPECT_EQ(broken[1], kept);
+  EXPECT_EQ(broken.back(), kept);
+  EXPECT_EQ(std::count(broken.begin(), broken.end(), 0), static_cast<std::ptrdiff_t>(broken.size() - 3));
   EXPECT_EQ(flagsOf(4), std::vector<int>({0}));
+}
+
+TEST(ChapterPager, KeepsAParagraphsFirstTwoLinesTogetherAndItsLastTwo) {
+  PagerFixture f;
+  // Lines of words all one width: "abcd " is 162 and a line 1,200 wide
+  // holds seven words, so a paragraph of 7n words is n lines.
+  const auto paragraph = [](int lines) {
+    std::string text;
+    for (int i = 0; i < 7 * lines; ++i) {
+      text += i == 0 ? "abcd" : " abcd";
+    }
+    return Paragraph(text);
+  };
+  f.Write({paragraph(1), paragraph(2), paragraph(3), paragraph(4), paragraph(5), paragraph(1)});
+  const auto marks = [&f](std::uint32_t block) {
+    std::vector<bool> kept;
+    for (const ChapterLine& line : f.LinesOf(block)) {
+      kept.push_back(line.Is(bn::layout::kLineKept));
+    }
+    return kept;
+  };
+  // The second line and the last are kept with the one before: one line,
+  // nothing; two, both; three, the whole; four and five, two at each end.
+  EXPECT_EQ(marks(0), (std::vector<bool>{false}));
+  EXPECT_EQ(marks(1), (std::vector<bool>{false, true}));
+  EXPECT_EQ(marks(2), (std::vector<bool>{false, true, true}));
+  EXPECT_EQ(marks(3), (std::vector<bool>{false, true, false, true}));
+  EXPECT_EQ(marks(4), (std::vector<bool>{false, true, false, false, true}));
+
+  // Pages of 20-pixel lines. On a page of four lines, the first line and
+  // two of the paragraph of two fit, but the third paragraph's first line
+  // would be left by itself at the foot: the page ends before it.
+  f.pageHeight = 80;
+  PagerFixture::Got page = f.Down({0, 0});
+  ASSERT_TRUE(page.page.found);
+  EXPECT_EQ(page.page.lines, 3U);
+  EXPECT_EQ(page.page.next, (ChapterPlace{2, 0}));
+  // The paragraph of three is whole on the next, with the first line of
+  // the paragraph of four; but not two of it, which would leave two of it
+  // and no more for the page after: the four are split two and two.
+  page = f.Down({2, 0});
+  EXPECT_EQ(page.page.lines, 3U);
+  EXPECT_EQ(page.page.next, (ChapterPlace{3, 0}));
+  page = f.Down({3, 0});
+  EXPECT_EQ(page.page.lines, 4U);
+  EXPECT_EQ(page.page.next, (ChapterPlace{4, 0}));
+  // The paragraph of five on a page of four: its last line would be by
+  // itself at the top of the next page, so three go here and two there.
+  page = f.Down({4, 0});
+  EXPECT_EQ(page.page.lines, 3U);
+  const Lines five = f.LinesOf(4);
+  EXPECT_EQ(page.page.next, five[3].Place());
+
+  // Filled up, the same: the page above the paragraph of five's fourth line
+  // does not begin with that paragraph's second line.
+  page = f.Up(five[3].Place());
+  EXPECT_EQ(page.page.first, (ChapterPlace{4, 0}));
+  EXPECT_EQ(page.page.lines, 3U);
+  // And a chapter entered at a paragraph's last line is shown from the
+  // line before it, and at its second line from its first.
+  EXPECT_EQ(f.About(five[4].Place()).page.first, five[3].Place());
+  EXPECT_EQ(f.About(five[1].Place()).page.first, five[0].Place());
+  EXPECT_EQ(f.About(five[2].Place()).page.first, five[2].Place());
+
+  // On a page of one line the rule cannot be kept: each line has a page.
+  f.pageHeight = 20;
+  page = f.Down({4, 0});
+  EXPECT_EQ(page.page.lines, 1U);
+  EXPECT_EQ(page.page.next, five[1].Place());
 }
 
 TEST(ChapterPager, MakesTheLinesOfABlockThatIsAPictureAsHighAsThePicture) {
@@ -1241,21 +1320,23 @@ TEST(ChapterPager, BeginsAPageWithTheLineThatHoldsAPlace) {
   // block's end, the last.
   EXPECT_EQ(f.Down({1, 0}).page.first, lines[0].Place());
   EXPECT_EQ(f.Down({1, 1'000'000}).page.first, lines.back().Place());
-  EXPECT_EQ(f.About({1, 1'000'000}).page.first, lines.back().Place());
+  // Entered there, the page shows the last line with the one before it,
+  // which it is kept with.
+  EXPECT_EQ(f.About({1, 1'000'000}).page.first, lines[lines.size() - 2].Place());
   // The page above a place ends with the last line that begins before it:
   // on a page two lines high, the two above.
   f.pageHeight = 40;
-  const PagerFixture::Got above = f.Up({1, lines[3].begin});
+  const PagerFixture::Got above = f.Up({1, lines[4].begin});
   ASSERT_EQ(above.lines.size(), 2U);
-  EXPECT_EQ(above.lines[0].begin, lines[1].begin);
-  EXPECT_EQ(above.lines[1].begin, lines[2].begin);
-  EXPECT_EQ(above.page.next, (ChapterPlace{.block = 1, .into = lines[3].begin}));
+  EXPECT_EQ(above.lines[0].begin, lines[2].begin);
+  EXPECT_EQ(above.lines[1].begin, lines[3].begin);
+  EXPECT_EQ(above.page.next, (ChapterPlace{.block = 1, .into = lines[4].begin}));
   // A place inside a line is below where the line begins: the line is on
   // the page above it.
-  const PagerFixture::Got inside = f.Up({1, lines[3].begin + 1});
+  const PagerFixture::Got inside = f.Up({1, lines[4].begin + 1});
   ASSERT_EQ(inside.lines.size(), 2U);
-  EXPECT_EQ(inside.lines[1].begin, lines[3].begin);
-  EXPECT_EQ(inside.page.next, (ChapterPlace{.block = 1, .into = lines[3].begin + 1}));
+  EXPECT_EQ(inside.lines[1].begin, lines[4].begin);
+  EXPECT_EQ(inside.page.next, (ChapterPlace{.block = 1, .into = lines[4].begin + 1}));
   // A place past a block's end has every line of the block above it, and
   // none of the block after.
   const PagerFixture::Got past = f.Up({1, 1'000'000});
@@ -1606,7 +1687,8 @@ TEST(ChapterPager, SetsTheLinesBesideADroppedCapitalNarrowerAndKeepsThemWithIt) 
     EXPECT_LE(lines[i].width, i < 3 ? 1080U : 1200U) << what;
     EXPECT_EQ(lines[i].height, 20) << what;
     if (i > 0) {
-      EXPECT_EQ(lines[i].Is(bn::layout::kLineKept), i < 3) << what;
+      // Beside the capital, and the block's last line.
+      EXPECT_EQ(lines[i].Is(bn::layout::kLineKept), i < 3 || i + 1 == lines.size()) << what;
       EXPECT_GE(lines[i].begin, lines[i - 1].end) << what;
     }
     wider = wider || lines[i].width > 1080U;

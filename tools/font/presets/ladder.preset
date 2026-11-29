@@ -2,3 +2,9 @@
 # ladder. Every face of an image is drawn at each. The third is the size
 # text is first read in.
 sizes 22 26 30 34 38
+
+# The capitals a paragraph may begin with are kept as outlines besides, for
+# every role and style: a capital that stands beside several lines is far
+# larger than any of these sizes, and is filled from its outline at
+# whatever size its lines make it.
+outlines capitals

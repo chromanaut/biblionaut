@@ -668,11 +668,17 @@ void ChapterPager::FeedStep() noexcept {
           OnLine(TextLine{.last = true});
         }
         if (hasHeld_ && !stop_) {
-          // The block has fewer lines than its capital stands beside: its
-          // last is as high as those it lacks as well.
+          // The line kept back is the block's last: kept with the one before
+          // it, if there is one; and if the block has fewer lines than its
+          // capital stands beside, as high as those it lacks as well.
           hasHeld_ = false;
-          held_.height = static_cast<std::uint16_t>(std::min<std::uint32_t>(
-              std::uint32_t{held_.height} + ((std::uint32_t{beside_} - blockLines_) * lineHeight_), 65535U));
+          if (blockLines_ > 1) {
+            held_.flags = static_cast<std::uint8_t>(std::uint32_t{held_.flags} | std::uint32_t{kLineKept});
+          }
+          if (blockLines_ < beside_) {
+            held_.height = static_cast<std::uint16_t>(std::min<std::uint32_t>(
+                std::uint32_t{held_.height} + ((std::uint32_t{beside_} - blockLines_) * lineHeight_), 65535U));
+          }
           TakeLine(held_);
         }
         BlockOver(!stop_);
@@ -713,8 +719,11 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
       made.begin = 0;  // The capital's characters are the first of it.
     }
   } else {
-    // A line beside a dropped capital is kept with the one above it.
-    flags |= Has(breaking, epub::kBreakKeepTogether) || blockLines_ < beside_ ? std::uint32_t{kLineKept} : 0U;
+    // The block's second line is kept with its first, and so is a line
+    // beside a dropped capital with the one above it.
+    flags |= Has(breaking, epub::kBreakKeepTogether) || blockLines_ == 1 || blockLines_ < beside_
+                 ? std::uint32_t{kLineKept}
+                 : 0U;
   }
   if (blockLines_ < beside_) {
     made.beside = static_cast<std::uint8_t>(beside_ - blockLines_);
@@ -722,15 +731,16 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   made.flags = static_cast<std::uint8_t>(flags);
   ++blockLines_;
   if (hasHeld_) {
+    // Once a line has said no more of the block is wanted, the lines after
+    // it are of no use to any piece of work, and each passes them over.
     hasHeld_ = false;
     TakeLine(held_);
-    if (stop_) {
-      return;
-    }
   }
-  if (blockLines_ < beside_) {
-    // Another line beside the capital may follow this one, or it may be
-    // the block's last, and higher for that: kept back until it is known.
+  if (line.last || blockLines_ < beside_) {
+    // This may be the block's last line, which is kept with the one before
+    // it, and if it is beside the capital, higher than the others: kept
+    // back until it is known. A line that is not marked last is not the
+    // block's last, the setter marking that one always.
     held_ = made;
     hasHeld_ = true;
     return;

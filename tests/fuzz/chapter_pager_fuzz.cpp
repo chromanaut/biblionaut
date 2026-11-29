@@ -340,8 +340,13 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
         flags |=
             number == 0 || Asks(block.style, bn::epub::kBreakPageBefore) ? std::uint32_t{bn::layout::kLineStarts} : 0U;
       } else {
+        // The block's second line and its last are kept with the line
+        // before, so that no page ends after its first line nor begins with
+        // its last.
         flags |=
-            Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside ? std::uint32_t{bn::layout::kLineKept} : 0U;
+            Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside || i == 1 || i + 1 == gathered.text.size()
+                ? std::uint32_t{bn::layout::kLineKept}
+                : 0U;
       }
       if (i < beside) {
         made.beside = static_cast<std::uint8_t>(beside - i);

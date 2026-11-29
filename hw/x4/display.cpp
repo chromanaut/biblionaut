@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -365,7 +366,7 @@ class X4Display final : public core::Display {
       ExpectBusy(span, powerOff ? 1 : 0);
       sent = Command(kCmdActivate);
       if (!sent) {
-        expectingIdle_ = false;
+        StopExpecting();
       }
     }
     spi_device_release_bus(device_);
@@ -401,7 +402,7 @@ class X4Display final : public core::Display {
       ExpectBusy(kSpanRefreshGray, powerOff ? 1 : 0);
       sent = Command(kCmdActivate);
       if (!sent) {
-        expectingIdle_ = false;
+        StopExpecting();
       }
     }
     spi_device_release_bus(device_);
@@ -412,11 +413,15 @@ class X4Display final : public core::Display {
   }
 
   bool Busy() noexcept override {
-    if (expectingIdle_) {
+    const BusyWatch watch = watch_.load();
+    if (watch == BusyWatch::kEnding) {
+      return true;  // The handler is about to report the end.
+    }
+    if (watch == BusyWatch::kExpecting) {
       if (esp_timer_get_time() - busySinceUs_ <= kMaxBusyUs) {
         return true;
       }
-      expectingIdle_ = false;  // It is not going to report back.
+      StopExpecting();  // It is not going to report back.
     }
     return gpio_get_level(kPinBusy) != 0;
   }
@@ -547,7 +552,7 @@ class X4Display final : public core::Display {
     }
     ExpectBusy(kSpanPanelPowerOff, 0);
     if (!Command(kCmdActivate)) {
-      expectingIdle_ = false;
+      StopExpecting();
       return false;
     }
     analogOn_ = false;
@@ -563,7 +568,7 @@ class X4Display final : public core::Display {
     // A pulse on the reset line. It wakes the controller from deep sleep,
     // and stops whatever it was doing: the panel may be in the middle of a
     // refresh begun before this processor was last restarted.
-    expectingIdle_ = false;
+    StopExpecting();
     gpio_set_level(kPinReset, 1);
     SleepAtLeastMs(20);
     gpio_set_level(kPinReset, 0);
@@ -598,7 +603,7 @@ class X4Display final : public core::Display {
         busyCycles += WaitUntilIdle(5000) ? 1 : 0;
       }
     }
-    expectingIdle_ = false;
+    StopExpecting();
     spi_device_release_bus(device_);
     return sent;
   }
@@ -741,12 +746,26 @@ class X4Display final : public core::Display {
   // Call just before sending something that makes the controller busy: the
   // interrupt will record `span`, from now until BUSY falls.
   void ExpectBusy(core::SpanId span, std::uint32_t argument) noexcept {
+    // A handler still reporting the last spell is reading the values below
+    // and has the semaphore to give: wait for it to finish (microseconds),
+    // so that its signal is forgotten here and not taken for this spell's.
+    // On one core it is never seen: the handler runs to its end first.
+    while (watch_.load() == BusyWatch::kEnding) {
+    }
     xSemaphoreTake(idle_, 0);  // Forget any earlier signal.
     busySpan_ = span;
     busyArgument_ = argument;
     busySinceTrace_ = BN_TRACE_NOW();
     busySinceUs_ = esp_timer_get_time();
-    expectingIdle_ = true;
+    // Last, so that the handler sees the values above once it sees this.
+    watch_.store(BusyWatch::kExpecting);
+  }
+
+  // Stops waiting for the end of a spell, if the handler has not already
+  // taken it. Returns true if it was still to come.
+  bool StopExpecting() noexcept {
+    BusyWatch expected = BusyWatch::kExpecting;
+    return watch_.compare_exchange_strong(expected, BusyWatch::kNone);
   }
 
   // Waits for what ExpectBusy() announced to finish; for the short pauses of
@@ -755,32 +774,32 @@ class X4Display final : public core::Display {
   // time.
   bool WaitUntilIdle(std::uint32_t timeoutMs) noexcept {
     // BUSY rises within microseconds of the command; allow it 2 ms.
-    for (int i = 0; i < 20 && expectingIdle_ && gpio_get_level(kPinBusy) == 0; ++i) {
+    for (int i = 0; i < 20 && watch_.load() == BusyWatch::kExpecting && gpio_get_level(kPinBusy) == 0; ++i) {
       esp_rom_delay_us(100);
     }
     if (gpio_get_level(kPinBusy) == 0) {
       // Either it has already been and gone, which the interrupt will have
-      // noted, or it never came.
-      const bool finished = !expectingIdle_;
-      expectingIdle_ = false;
-      return finished;
+      // taken, or it never came.
+      return !StopExpecting();
     }
     const bool finished = xSemaphoreTake(idle_, pdMS_TO_TICKS(timeoutMs) + 1) == pdTRUE;
-    expectingIdle_ = false;
+    StopExpecting();
     return finished;
   }
 
   static void OnBusyFell(void* context) noexcept { static_cast<X4Display*>(context)->HandleBusyFell(); }
 
-  // In the interrupt handler.
+  // In the interrupt handler. Takes the spell from the task in one step, so
+  // that only one of the two acts on its end.
   void HandleBusyFell() noexcept {
-    if (!expectingIdle_) {
+    BusyWatch expected = BusyWatch::kExpecting;
+    if (!watch_.compare_exchange_strong(expected, BusyWatch::kEnding)) {
       return;
     }
-    expectingIdle_ = false;
     BN_TRACE_TOP_SPAN_SINCE(busySpan_, busySinceTrace_, busyArgument_);
     BaseType_t higherPriorityTaskWoken = pdFALSE;
     xSemaphoreGiveFromISR(idle_, &higherPriorityTaskWoken);
+    watch_.store(BusyWatch::kNone);
     if (higherPriorityTaskWoken == pdTRUE) {
       portYIELD_FROM_ISR();
     }
@@ -796,8 +815,16 @@ class X4Display final : public core::Display {
   bool started_ = false;
   bool analogOn_ = false;  // The panel's drive voltages are up.
 
-  // Shared with the interrupt handler.
-  volatile bool expectingIdle_ = false;
+  // Shared with the interrupt handler, which may run on another core than
+  // the task: `watch_` says who has a spell of BUSY, and the values after
+  // it describe the spell. The task writes them only while it is kNone, and
+  // the handler reads them only while it holds kEnding.
+  enum class BusyWatch : std::uint8_t {
+    kNone,       // Nothing is waited for.
+    kExpecting,  // The task has announced a spell; its end is to come.
+    kEnding,     // The handler has taken the end and is reporting it.
+  };
+  std::atomic<BusyWatch> watch_{BusyWatch::kNone};
   core::SpanId busySpan_{};
   std::uint32_t busyArgument_ = 0;
   std::uint32_t busySinceTrace_ = 0;

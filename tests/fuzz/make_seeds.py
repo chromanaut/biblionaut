@@ -3490,6 +3490,33 @@ def font_image(faces: list[dict]) -> bytes:
     return bytes(out)
 
 
+# ---- outline: byte 0 (how many rows are filled at once, less one), the
+# size in sixteenths of a pixel to the em, the units to the em; then an
+# outline ----
+
+def outline_number(value: int) -> bytes:
+    """A number as an outline has one: seven bits to a byte from the lowest, all but the last with the top bit."""
+    out = bytearray()
+    while value > 0x7F:
+        out.append(0x80 | (value & 0x7F))
+        value >>= 7
+    out.append(value)
+    return bytes(out)
+
+
+def outline_bytes(contours: list[list[tuple[int, int, int]]]) -> bytes:
+    """An outline of contours of points, each (x, y, kind): 0 on the outline, 1 and 2 pulling a curve."""
+    folded = lambda value: value * 2 if value >= 0 else -value * 2 - 1  # noqa: E731
+    out = bytearray(outline_number(len(contours)))
+    x = y = 0
+    for contour in contours:
+        out += outline_number(len(contour))
+        for px, py, kind in contour:
+            out += outline_number((folded(px - x) << 2) | kind) + outline_number(folded(py - y))
+            x, y = px, py
+    return bytes(out)
+
+
 def font_seeds() -> None:
     clear("font")
 
@@ -3653,6 +3680,64 @@ def font_seeds() -> None:
     seed("not-an-image", b"<svg/>" * 20)
     seed("nothing", b"")
 
+    # Faces of outlines: their records after the faces', and their tables
+    # and outlines at the image's end.
+    def with_outlines(image: bytes, faces: list[dict]) -> bytes:
+        count = struct.unpack_from("<H", image, 6)[0]
+        records = 16 + count * 48
+        moved = len(faces) * 36
+        out = bytearray(image[:records] + bytes(moved) + image[records:])
+        for face in range(count):
+            for field in (16, 24, 28, 36, 44):
+                at = 16 + face * 48 + field
+                struct.pack_into("<I", out, at, struct.unpack_from("<I", out, at)[0] + moved)
+        struct.pack_into("<H", out, 12, len(faces))
+        for number, face in enumerate(faces):
+            codes = sorted(face["glyphs"])
+            ranges_at = len(out)
+            ranges = []
+            for index, code in enumerate(codes):
+                if ranges and ranges[-1][0] + ranges[-1][1] == code:
+                    ranges[-1][1] += 1
+                else:
+                    ranges.append([code, 1, index])
+            for first, length, glyph in ranges:
+                out += struct.pack("<III", first, length, glyph)
+            glyphs_at = len(out)
+            outlines = b""
+            for code in codes:
+                advance, outline = face["glyphs"][code]
+                out += struct.pack("<HHI", advance, len(outline), len(outlines))
+                outlines += outline
+            outlines_at = len(out)
+            out += outlines
+            struct.pack_into("<BBHhhHHIIIIII", out, records + number * 36, face["role"], face["style"],
+                             face.get("units", 1000), 800, 200, 700, 500, len(ranges), ranges_at, len(codes), glyphs_at,
+                             outlines_at, len(outlines))
+        struct.pack_into("<I", out, 8, len(out))
+        return bytes(out)
+
+    box = outline_bytes([[(0, 0, 0), (0, 700, 0), (500, 700, 0), (500, 0, 0)]])
+    curved = outline_bytes([[(60, 0, 0), (60, 714, 0), (330, 714, 1), (560, 530, 0), (560, 400, 2), (440, 370, 2),
+                             (350, 0, 0)]])
+    capitals = {0x20: (250, b""), 0x61: (600, box), 0x62: (610, curved), 0xE9: (620, box + curved[:5])}
+    outlined = with_outlines(whole, [{"role": 0, "style": 0, "glyphs": capitals},
+                                     {"role": 1, "style": 3, "units": 2048, "glyphs": {0x2010: (300, box)}}])
+    seed("with-outlines", outlined)
+    seed("with-outlines-and-room-for-half", outlined, choices=2 | (3 << 2))
+    seed("with-outlines-and-no-faces", with_outlines(font_image([]), [{"role": 2, "style": 1, "glyphs": capitals}]))
+    seed("with-outlines-cut-short", outlined[:-20], mended=True)
+    seed("with-more-outlines-than-there-are", outlined[:12] + b"\x05\x00" + outlined[14:])
+    spoiled = bytearray(outlined)
+    record = 16 + 48
+    struct.pack_into("<H", spoiled, record + 2, 0)
+    seed("with-outlines-of-no-units", bytes(spoiled))
+    spoiled = bytearray(outlined)
+    glyphs_at = struct.unpack_from("<I", outlined, record + 24)[0]
+    struct.pack_into("<I", spoiled, glyphs_at + 8 + 4, 0xFFFFFF00)
+    struct.pack_into("<H", spoiled, glyphs_at + 16 + 2, 0xFFFF)
+    seed("with-an-outline-outside-its-face", bytes(spoiled))
+
 
 # ---- chapter_import: byte 0 (how a file is read, and how much memory the
 # ---- parser and the table of rules have, and the book's own language),
@@ -3786,8 +3871,74 @@ def chapter_import_seeds() -> None:
     write("chapter_import", "no-document", bytes([0, 0]) + b"book.css\np { margin: 0 }")
 
 
+# ---- outline ----
+
+def outline_seeds() -> None:
+    clear("outline")
+
+    def seed(name: str, outline: bytes, size: float = 87.5, units: int = 1000, rows: int = 16) -> None:
+        write("outline", name, bytes([rows - 1]) + struct.pack("<HH", round(size * 16), units) + outline)
+
+    def box(left: int, bottom: int, right: int, top: int) -> list[tuple[int, int, int]]:
+        return [(left, bottom, 0), (left, top, 0), (right, top, 0), (right, bottom, 0)]
+
+    def round_one(radius: int, backwards: bool = False) -> list[tuple[int, int, int]]:
+        k = radius * 5523 // 10000
+        points = [(radius, 0, 0), (radius, k, 2), (k, radius, 2), (0, radius, 0), (-k, radius, 2), (-radius, k, 2),
+                  (-radius, 0, 0), (-radius, -k, 2), (-k, -radius, 2), (0, -radius, 0), (k, -radius, 2),
+                  (radius, -k, 2)]
+        return [(x, -y, kind) for x, y, kind in points] if backwards else points
+
+    # A capital as a font has one: an outside, and a counter that goes
+    # round the other way, in curves of the second degree.
+    letter = [[(60, 0, 0), (60, 714, 0), (330, 714, 0), (560, 714, 1), (560, 530, 0), (560, 400, 1), (440, 370, 0),
+               (600, 340, 1), (600, 190, 0), (600, 0, 1), (350, 0, 0)],
+              [(150, 400, 0), (310, 400, 0), (460, 400, 1), (460, 530, 0), (460, 640, 1), (320, 640, 0),
+               (150, 640, 0)]]
+    seed("a-letter", outline_bytes(letter))
+    seed("a-letter-a-row-at-a-time", outline_bytes(letter), size=141, rows=1)
+    seed("a-letter-as-large-as-may-be", outline_bytes(letter), size=357, rows=7)
+    seed("a-letter-too-large", outline_bytes(letter), size=400)
+    seed("a-letter-at-a-size-that-is-none", outline_bytes(letter), size=0)
+    seed("a-letter-at-a-size-past-the-largest", outline_bytes(letter), size=2000)
+    seed("a-letter-of-no-units", outline_bytes(letter), units=0)
+    seed("a-letter-of-many-units", outline_bytes(letter), units=65535, size=1024)
+    seed("a-letter-smaller-than-a-pixel", outline_bytes(letter), size=1)
+    seed("a-box-on-whole-pixels", outline_bytes([box(0, 0, 512, 512)]), size=20, units=1024)
+    seed("a-box-below-and-left-of-the-pen", outline_bytes([box(-300, -250, 200, 100)]), size=33.3)
+    seed("a-ring-of-curves-of-the-third-degree", outline_bytes([round_one(480), round_one(300, True)]), size=97.3,
+         rows=5)
+    seed("a-ring-filled-in", outline_bytes([round_one(480), round_one(300)]), size=64, rows=3)
+    seed("begun-off-the-outline", outline_bytes([[(100, 0, 1), (100, 100, 0), (0, 0, 0)],
+                                                 [(300, 0, 1), (300, 100, 1), (200, 100, 1), (200, 0, 1)]]), size=120)
+    seed("ended-off-the-outline", outline_bytes([[(0, 0, 0), (400, 0, 0), (400, 400, 1)],
+                                                 [(500, 0, 0), (900, 0, 0), (900, 200, 2), (700, 400, 2)]]))
+    seed("one-point-and-no-points", outline_bytes([[(10, 10, 0)], [], [(50, 50, 1)]]))
+    seed("nothing", b"")
+    seed("no-contours", outline_bytes([]))
+    seed("points-as-far-out-as-may-be", outline_bytes([[(0, 0, 0), (30000, -30000, 0), (60000, -60000, 0),
+                                                       (59999, -59999, 0)]]), size=1, units=65535)
+    seed("a-thousand-points", outline_bytes([[(i % 97 * 9, i % 89 * 8, 0) for i in range(1024)]]), size=60)
+    seed("a-point-too-many", outline_bytes([[(i % 97 * 9, i % 89 * 8, 0) for i in range(1024)], [(5, 5, 0)]]))
+    sound = outline_bytes(letter)
+    seed("cut-short", sound[:-3])
+    seed("cut-short-in-its-second-contour", sound[:-9], rows=2)
+    seed("more-contours-than-bytes", bytes([9]) + sound[1:])
+    seed("more-points-than-bytes", bytes([1, 200]) + sound[2:])
+    seed("a-point-of-no-kind", bytes([1, 2, 0, 0, 3, 5]))
+    seed("a-number-of-four-bytes", bytes([1, 1, 0x80, 0x80, 0x80, 1, 0]))
+    seed("a-number-of-three-bytes", bytes([1, 2, 0, 0, 0x80, 0x80, 1, 0x80, 0x80, 2]))
+    seed("a-curve-of-the-third-degree-with-one-point", outline_bytes([[(0, 0, 0), (500, 0, 0), (500, 500, 2),
+                                                                      (0, 500, 0)]]))
+    seed("a-curve-of-the-third-degree-with-three", outline_bytes([[(0, 0, 0), (500, 0, 2), (500, 500, 2),
+                                                                  (0, 500, 2), (0, 250, 0)]]))
+    seed("begun-with-a-curve-of-the-third-degree", outline_bytes([[(500, 0, 2), (500, 500, 2), (0, 0, 0)]]))
+    seed("a-second-contour-that-is-none", outline_bytes([box(0, 0, 300, 300), [(400, 0, 0), (500, 0, 2)]]), rows=4)
+
+
 def main() -> None:
     font_seeds()
+    outline_seeds()
     inflate_seeds()
     zip_seeds()
     xml_seeds()

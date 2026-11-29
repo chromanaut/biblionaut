@@ -27,6 +27,16 @@
 // says what is read of them), of two glyphs or three. The glyph that stands
 // for one is drawn with the face's others if no character has it, after
 // all of those, and is kerned as the font kerns it.
+//
+// Where the preset asks for outlines, each style of the serif, the sans and
+// the fallback has a face of them besides, and a monospace face none, from
+// the same file: the font's own outline of each
+// character asked for that it has one of, in its own units and not moved
+// to any pixels, with how far it moves the pen; and the font's measures in
+// those units. How high its capitals are is what the font says, or how high
+// its H is where it says nothing. A glyph whose outline is more than an
+// image holds of one is left out, and counted. A font whose glyphs are
+// pictures has no face of outlines.
 
 namespace bn::font_tool {
 
@@ -63,16 +73,49 @@ struct BuiltFace {
   std::size_t ligaturesLeftOut = 0;
 };
 
+// What went into one face of outlines.
+struct BuiltOutlines {
+  draw::FaceRole role = draw::FaceRole::kSerif;
+  std::uint8_t style = 0;
+  std::uint16_t units = 0;
+  std::size_t glyphs = 0;
+  std::size_t lacking = 0;  // Characters asked for that the font has no glyph for.
+  std::size_t leftOut = 0;  // Glyphs whose outlines are more than an image holds of one.
+  std::size_t points = 0;
+  std::size_t outlineBytes = 0;
+  std::int16_t ascent = 0;
+  std::int16_t descent = 0;
+  std::uint16_t capHeight = 0;
+  std::uint16_t xHeight = 0;
+};
+
 struct Built {
   bool ok = false;
   std::string error;  // If not: what went wrong, and with which file.
   std::vector<std::uint8_t> image;
   std::vector<BuiltFace> faces;
+  std::vector<BuiltOutlines> outlines;
   // What was done instead of what the preset asked: a style it does not
   // name, for one.
   std::vector<std::string> warnings;
 };
 
 Built BuildImage(const Preset& preset);
+
+// A glyph as FreeType draws it from a font file at a size, with nothing
+// moved to the pixels: so that a letter filled from an image's outline
+// (draw/letter.h) can be set beside the same letter drawn another way.
+struct DrawnLetter {
+  bool ok = false;
+  std::string error;
+  int width = 0;
+  int height = 0;
+  int left = 0;                   // Pixels from the pen to the picture's left edge,
+  int top = 0;                    // and from the baseline up to its top row.
+  std::vector<std::uint8_t> ink;  // A byte a pixel, rows from the top: 0 for paper to 3 for full ink.
+};
+
+// `size` is in pixels to the em, and need not be a whole number.
+DrawnLetter DrawWithFreeType(const std::string& fontPath, std::uint32_t codePoint, double size);
 
 }  // namespace bn::font_tool

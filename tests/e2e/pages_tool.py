@@ -17,6 +17,12 @@ working-out that shares none of the code, for chapters this makes up and
     the block's record says, with the space above it that the block and
     the one before ask for; and kept with the line before, or the start
     of a page, where the records say;
+  - a capital that a block's record says is dropped, worked out here from
+    the block's characters and the made-up rules: which of the block's
+    first characters it is, how many lines stand beside it, that those
+    are narrower by it and kept together, that the first begins with it
+    and is as wide as the rest of its characters, and that a block with
+    fewer lines than its capital stands beside is as high as the capital;
   - every page of a chapter going down from its first line, against the
     pages this chooses from those lines by adding their heights up over
     the whole chapter;
@@ -108,8 +114,12 @@ def blocks_of(chapter: dict, width: int, height: int) -> list[dict]:
     for thing in chapter["things"]:
         what = thing[0]
         if what == "block":
+            # A capital the block begins with goes no further than `cap_end`: the first picture, or the first
+            # style item that has characters before it. `cap_run` is the last style item that has none before it:
+            # its style in the made-up face, and its size.
             block = {"kind": thing[1], "level": thing[2], "source": thing[3], "style": thing[4], "characters": b"",
-                     "styles": [], "pictures": [], "ids": waiting, "before": before}
+                     "styles": [], "pictures": [], "ids": waiting, "before": before, "cap_end": None,
+                     "cap_run": (0, 1000)}
             blocks.append(block)
             waiting = []
             style = 0
@@ -118,7 +128,13 @@ def blocks_of(chapter: dict, width: int, height: int) -> list[dict]:
             block["styles"] += [style] * len(thing[1])
         elif what == "style":
             style = (1 if thing[1] & 1 else 0) | (2 if thing[1] & 2 else 0)
+            if not block["characters"]:
+                block["cap_run"] = (style, thing[6])
+            elif block["cap_end"] is None:
+                block["cap_end"] = len(block["characters"])
         elif what == "picture":
+            if block["cap_end"] is None:
+                block["cap_end"] = len(block["characters"])
             block["pictures"].append((thing[1], thing[4], len(block["characters"])))
             block["characters"] += bytes([PICTURE])
             block["styles"].append(style)
@@ -159,6 +175,29 @@ def blocks_of(chapter: dict, width: int, height: int) -> list[dict]:
         made["starts"] = number == 0 or bool(breaking & 1)
         after_before = held(pixels(said["after"][0], width), 0, 65535) if "after" in said else 0
         kept = bool(breaking & 2)
+        # The capital: as many of the block's first characters as its record says, a character being a byte and
+        # the bytes after it that go on with it, as many as it says it has. By its size it stands beside two
+        # lines or three, or is not dropped; and not where it would leave a line under a tenth of the page.
+        before_end = made["characters"] if made["cap_end"] is None else made["characters"][:made["cap_end"]]
+        capital = 0
+        for _ in range((breaking >> 8) & 3):
+            if capital == len(before_end):
+                break
+            lead = before_end[capital]
+            more = 3 if lead >= 0xF0 else 2 if lead >= 0xE0 else 1 if lead >= 0xC0 else 0
+            capital += 1
+            while more and capital < len(before_end) and (before_end[capital] & 0xC0) == 0x80:
+                capital += 1
+                more -= 1
+        cap_style, cap_size = made["cap_run"]
+        beside = 0 if capital == 0 or cap_size < 1800 else 2 if cap_size <= 4000 else 3
+        narrower = sum(character_width(byte, cap_style) for byte in before_end[:capital]) * beside + 16
+        if min(made["first"], made["rest"]) < width // 10 + narrower:
+            beside = 0
+        made["says"] = bool((breaking >> 8) & 3)
+        made["beside"] = beside
+        made["capital"] = capital if beside else 0
+        made["narrower"] = narrower if beside else 0
     return blocks
 
 
@@ -189,9 +228,11 @@ def line_of(printed: bytes) -> dict:
     """A line as bn-pages prints one."""
     fields, _, text = printed.partition(b" |")
     block, begin, end, width, height, gap, flags = fields.split(b" ")
+    # A figure among the flags is how many lines beside a dropped capital there are from the line down.
     return {"block": int(block), "begin": int(begin), "end": int(end), "width": int(width), "height": int(height),
             "gap": int(gap), "keep": b"k" in flags, "starts": b"s" in flags, "hyphen": b"h" in flags,
-            "last": b"l" in flags, "text": unescaped(text)}
+            "last": b"l" in flags, "beside": int(bytes(flag for flag in flags if 0x30 <= flag <= 0x39) or b"0"),
+            "text": unescaped(text)}
 
 
 def lines_printed(tool: str, bundle: Path, chapter: int, geometry: list) -> list[tuple[dict, list[dict]]]:
@@ -236,18 +277,31 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
                f"{where}: said to be {head}")
         expect(lines, f"{where}: no line")
         characters = block["characters"]
+        # A block set by other rules than the made-up ones says nothing of a capital, and has none dropped.
+        beside, capital, narrower = block.get("beside", 0), block.get("capital", 0), block.get("narrower", 0)
         at = 0
         for index, line in enumerate(lines):
             here = f"{where}, line {index}"
             expect(line["block"] == number and at <= line["begin"] <= line["end"] <= len(characters),
                    f"{here}: it is {line['begin']} to {line['end']}, after {at}")
+            # The first line beside a dropped capital begins with the capital, which is not set in it: what is
+            # set is what comes after, less the spaces a block's start leaves out.
+            set_from = line["begin"]
+            if beside and index == 0:
+                expect(line["begin"] == 0 and line["end"] >= capital, f"{here}: it is {line['begin']} to "
+                       f"{line['end']}, and the block's capital is its first {capital} characters")
+                set_from = capital
+                while set_from < line["end"] and characters[set_from] in b" \t\r":
+                    set_from += 1
+            expect(line["beside"] == max(beside - index, 0), f"{here}: said to be beside {line['beside']} lines of "
+                   f"a capital that stands beside {beside}")
             expect(not characters[at:line["begin"]].strip(b" \t\r\n"), f"{here}: something was left out before it")
             expect(line["text"] == characters[line["begin"]:line["end"]], f"{here}: its text is {line['text']!r}")
             at = line["end"]
             # As wide as its characters add up to, each in its own style; a
             # space or a tab is a space.
             width = 0
-            for offset in range(line["begin"], line["end"]):
+            for offset in range(set_from, line["end"]):
                 style = block["styles"][offset]
                 width += 18 + 4 * style if characters[offset] in b" \t\r" else character_width(characters[offset], style)
             if width_of is not None:
@@ -256,12 +310,17 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             expect(line["width"] == width and not line["hyphen"], f"{here}: it is {line['width']} wide, and adds up "
                    f"to {width}")
             most = block["first"] if index == 0 and "indent" in block["style"] else block["rest"]
-            several = len(line["text"].decode(errors="replace")) > 1
+            most -= narrower if index < beside else 0
+            several = len(characters[set_from:line["end"]].decode(errors="replace")) > 1
             expect(width <= most or not several, f"{here}: it is {width} wide in a block whose lines may be {most}")
-            expect(line["height"] == block["line"], f"{here}: it is {line['height']} high, and the block's lines "
+            # The last line of a block with fewer lines than its capital stands beside is as high as those it
+            # lacks as well.
+            high = block["line"] * (beside - index if index == len(lines) - 1 and index < beside else 1)
+            expect(line["height"] == min(high, 65535), f"{here}: it is {line['height']} high, and the block's lines "
                    f"are {block['line']}")
             expect(line["gap"] == (block["gap"] if index == 0 else 0), f"{here}: the space above it is {line['gap']}")
-            expect(line["keep"] == (block["kept"] if index == 0 else block["together"]), f"{here}: kept, or not")
+            expect(line["keep"] == (block["kept"] if index == 0 else block["together"] or index < beside),
+                   f"{here}: kept, or not")
             expect(line["starts"] == (index == 0 and block["starts"]), f"{here}: starts a page, or not")
             # The last of its block, or one the text asked to end.
             asked = index + 1 < len(lines) and b"\n" in characters[line["end"]:lines[index + 1]["begin"]]
@@ -452,6 +511,20 @@ def ways_through(lines: list[dict], page: int) -> list[tuple[int, int]]:
     return [(pages, set_lines) for pages, set_lines in counts]
 
 
+def with_capitals(chapter: dict, seed: int) -> dict:
+    """The chapter with some capitals large enough to be dropped: where a block's record says it begins with one
+    and a style item comes before its text, most times the style item is given a size the made-up rules drop a
+    capital at."""
+    rng = random.Random(seed)
+    things = chapter["things"]
+    for index in range(len(things) - 1):
+        thing, after = things[index], things[index + 1]
+        if (thing[0] == "block" and "breaking" in thing[4] and (thing[4]["breaking"][0][0] >> 8) & 3 and
+                after[0] == "style" and rng.random() < 0.8):
+            things[index + 1] = after[:6] + (rng.choice([1800, 2500, 4000, 4001, 6000]),)
+    return chapter
+
+
 # ---- Chapters written for particular things ----
 
 def plain(kind: int, source: int, text: bytes, style: dict | None = None) -> list[tuple]:
@@ -503,6 +576,25 @@ def particular_chapter() -> dict:
     # format has them: of the reader's text size, not of the block's.
     things += plain(1, 187, even[:900], {"size": ((1500,), True), "left": ((64, 0, 0), True),
                                          "right": ((128, 0, 0), False)})
+    # A capital that is dropped. A W is 54: five times the block's size it
+    # stands beside three lines, which are 3 * 54 + 16 = 178 narrower and
+    # hold nine words where the others hold ten.
+    dropped = {"breaking": ((256,), True)}
+    things += [("block", 1, 0, 188, dropped), ("style", 0, 0, 0, False, 0, 5000), ("text", b"W"),
+               ("style", 0, 0, 0, False, 0, 1000), ("text", even[:1600]), ("end",)]
+    # A quotation mark and a letter, twice the size, in a block of one
+    # line: the line is as high as the two the capital stands beside.
+    things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 2, 0, 0, False, 0, 2000),
+               ("text", "\u201cA".encode()), ("style", 0, 0, 0, False, 0, 1000), ("text", b"bcd abcd, said."), ("end",)]
+    # One that is too small to be dropped, and stays in its line, bold as
+    # its style item has it: the record says two characters, and the style
+    # changes after one.
+    things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 1, 0, 0, False, 0, 1500),
+               ("text", b"W"), ("style", 0, 0, 0, False, 0, 1000), ("text", even[:900]), ("end",)]
+    # The same, large enough: the one character before the style changes
+    # is the capital, and stands beside two lines 2 * 54 + 16 = 124 narrower.
+    things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 0, 0, 0, False, 0, 3000),
+               ("text", b"W"), ("style", 0, 0, 0, False, 0, 1000), ("text", even[:900]), ("end",)]
     things += [("id", b"the-last-block")]
     things += plain(1, 190, b"The last block.")
     return {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {7: (2000, 1000),
@@ -547,6 +639,24 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     # 1,568 hold nine words (1,440) and not ten.
     expect(blocks[20]["rest"] == 1568 and all(len(line["text"].split()) == 9 for line in by_block(20)[:-1]),
            f"a margin in em is of the reader's text size, whatever the block's: lines of {blocks[20]['rest']}")
+    # A capital beside three lines of nine words, the first of which begins
+    # with it; and ten words a line below it.
+    capital = by_block(21)
+    expect([len(line["text"].split()) for line in capital[:5]] == [9, 9, 9, 10, 10] and
+           capital[0]["text"].startswith(b"Wabcd abcd") and capital[0]["width"] == 9 * 144 + 8 * 18,
+           f"the lines beside a dropped capital: {[line['text'][:12] for line in capital[:5]]}")
+    expect([line["beside"] for line in capital[:5]] == [3, 2, 1, 0, 0] and
+           [line["keep"] for line in capital[1:5]] == [True, True, False, False], "the lines beside a dropped capital "
+           "are kept with it")
+    short = by_block(22)
+    expect(len(short) == 1 and (short[0]["begin"], short[0]["height"], short[0]["beside"]) == (0, 40, 2) and
+           short[0]["text"] == "\u201cAbcd abcd, said.".encode(), f"a block of one line beside a capital: {short}")
+    expect(all(line["beside"] == 0 for line in by_block(23)) and len(by_block(23)[0]["text"].split()) == 10 and
+           by_block(23)[0]["width"] == 58 + 10 * 144 + 9 * 18, "a capital too small to be dropped is in its line, "
+           f"in its own style: {by_block(23)[0]}")
+    expect([line["beside"] for line in by_block(24)[:3]] == [2, 1, 0] and
+           by_block(24)[0]["width"] == 10 * 144 + 9 * 18 and blocks[24]["capital"] == 1,
+           f"a capital that a change of style ends: {by_block(24)[0]}")
 
 
 def main() -> int:
@@ -585,10 +695,10 @@ def main() -> int:
 
         # The last has one block more than bn-pages keeps set at a time, so
         # that a walk of it lets blocks go while their lines are in use.
-        chapters = {0: segment_tool.make_chapter(11, 40, [b"fr"], True), 1: particular_chapter(),
-                    3: segment_tool.make_chapter(12, 257, [], False)}
+        chapters = {0: with_capitals(segment_tool.make_chapter(11, 40, [b"fr"], True), 1), 1: particular_chapter(),
+                    3: with_capitals(segment_tool.make_chapter(12, 257, [], False), 2)}
         # The chapter the entry leads to has a block with the id it names.
-        led_to = segment_tool.make_chapter(13, 30, [], False)
+        led_to = with_capitals(segment_tool.make_chapter(13, 30, [], False), 3)
         ends = [index for index, thing in enumerate(led_to["things"]) if thing[0] == "end"]
         led_to["things"][ends[20] + 1:ends[20] + 1] = [("id", fragment)]
         chapters[document] = led_to
@@ -597,6 +707,7 @@ def main() -> int:
 
         checked = set_lines = 0
         figures = [[0, 0], [0, 0], [0, 0]]
+        capitals = [0, 0]  # Blocks that say they begin with a dropped capital, and those it is dropped for.
         for number, chapter in chapters.items():
             for geometry, (width, height) in (([], (1760, 760)), (["--width", 1200, "--height", 400], (1200, 400))):
                 if geometry and number != 0:
@@ -613,11 +724,17 @@ def main() -> int:
                     for way, (pages, on_them) in enumerate(ways_through(lines, height)):
                         figures[way][0] += pages
                         figures[way][1] += on_them
+                    capitals[0] += sum(1 for block in blocks if block["says"])
+                    capitals[1] += sum(1 for block in blocks if block["beside"])
 
         # The whole book: every chapter that was imported, and none other.
         ran = run(tool, "walk", bundle)
-        expect(ran.returncode == 0 and ran.stdout.startswith(b"chapters 4, pages "),
-               f"walking the book: {ran.returncode} {ran.stdout[:80]!r} {ran.stderr!r}")
+        expect(capitals[1] >= 6, f"only {capitals[1]} capitals are dropped in the chapters written for this")
+        expect(ran.returncode == 0 and ran.stdout.startswith(
+            b"capitals dropped %d, of %d blocks that say they begin with one\nchapters 4, pages " % (capitals[1],
+                                                                                                     capitals[0])),
+               f"walking the book: {ran.returncode} {ran.stdout[:120]!r} {ran.stderr!r}; by the chapters, {capitals[1]} "
+               f"capitals are dropped of {capitals[0]}")
 
         # The whole book three ways, as the device check for pages goes
         # through one.

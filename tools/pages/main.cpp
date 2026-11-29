@@ -359,6 +359,7 @@ void PrintLine(std::uint32_t block, const ChapterLine& line) {
   flags += line.starts ? "s" : "";
   flags += line.hyphen ? "h" : "";
   flags += line.last ? "l" : "";
+  flags += line.beside != 0 ? std::to_string(line.beside) : "";
   std::printf("%u %u %u %u %u %u %s |%s\n", static_cast<unsigned>(block), static_cast<unsigned>(line.begin),
               static_cast<unsigned>(line.end), static_cast<unsigned>(line.width), static_cast<unsigned>(line.height),
               static_cast<unsigned>(line.gap), flags.empty() ? "-" : flags.c_str(), Printable(line.text).c_str());
@@ -492,6 +493,10 @@ struct Walked {
   std::uint64_t characters = 0;
   std::uint64_t backs = 0;
   std::uint64_t entered = 0;
+  // Blocks whose records say they begin with a capital that is dropped,
+  // and those of them the setting dropped it for.
+  std::uint64_t capitals = 0;
+  std::uint64_t dropped = 0;
   std::uint32_t checksum = 0;
 };
 
@@ -541,6 +546,8 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
       return wrong(pager.Error());
     }
     all += set->lines.size();
+    walked.capitals += set->dropped != 0 ? 1 : 0;
+    walked.dropped += !set->lines.empty() && set->lines.front().beside != 0 ? 1 : 0;
   }
   if (lines != all) {
     return wrong("its pages hold " + std::to_string(lines) + " lines, and it has " + std::to_string(all));
@@ -666,6 +673,7 @@ bool AddPage(std::size_t number, Pager& pager, const Page& page, bn::layout::Pag
         (found->keep ? bn::layout::kLineKept : 0U) | (found->starts ? bn::layout::kLineStarts : 0U) |
         (found->hyphen ? bn::layout::kLineHyphen : 0U) | (found->last ? bn::layout::kLineLast : 0U) |
         (found->overfull ? bn::layout::kLineOverfull : 0U) | (found->first ? bn::layout::kLineFirst : 0U));
+    on.beside = found->beside;
     lines.push_back(on);
   }
   digest.Add(static_cast<std::uint32_t>(number), made, lines);
@@ -789,6 +797,8 @@ int Run(const std::string& command, const Options& options) {
     }
     const auto count = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
     setting.Print();
+    std::printf("capitals dropped %llu, of %llu blocks that say they begin with one\n", count(walked.dropped),
+                count(walked.capitals));
     std::printf("chapters %zu, pages %llu, lines %llu, blocks %llu, characters %llu\n", chapters, count(walked.pages),
                 count(walked.lines), count(walked.blocks), count(walked.characters));
     std::printf("pages above a page %llu, and places entered at %llu: all agree with the pages\n", count(walked.backs),

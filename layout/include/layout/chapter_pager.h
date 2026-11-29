@@ -60,6 +60,30 @@
 //     says the picture is.
 //   - A block that comes to no line (a rule, a block of nothing but
 //     spaces) is one line with nothing on it.
+//   - A capital that is dropped. Where a block's record says that so many
+//     of its first characters are one (epub::kBreakDropped), the setting is
+//     asked what it comes to: how many of the block's first lines stand
+//     beside it, and how much narrower they are for it. The capital is then
+//     on no line as the setter has lines: the rest of the block's text is
+//     set, its first lines narrower by that much, and the block's first
+//     line is said to begin with the capital's characters, which whoever
+//     draws it puts beside the lines and not in the first. The lines beside
+//     it are kept on one page, each with the one before, and each says how
+//     many of them there are from it down (ChapterLine::beside). A block
+//     with fewer lines than its capital stands beside has its last line
+//     made as high as the lines it lacks, the text at the top of it, so
+//     that the block after begins below the capital.
+//
+//     The capital is the block's first characters, as many as the record
+//     says: a character is a byte and the bytes after it that go on with
+//     it, as many as it says it has, three at the most. A style item
+//     before the first of them is the style they stand under; a style item
+//     after the first, a picture, or the block's end, ends the capital
+//     early. With no character before a picture there is none: a picture
+//     that a book drops is in the line, as any picture among the words is.
+//     Where the setting says the capital stands beside no line, or is as
+//     wide as the block's lines, it is set in the line with the rest, as
+//     the block's text has it.
 //   - A line is a pixel high at the least, whatever the setting says.
 //
 // A page is given as its lines, in records the caller provides, and not as
@@ -130,6 +154,13 @@ struct ChapterLine {
   // How many places between words it has.
   std::uint16_t spaces = 0;
   std::uint8_t flags = 0;
+  // On a line that stands beside its block's dropped capital: how many
+  // such lines there are from this one down, itself among them, which on
+  // the block's first line is all of them. 0 on any other line. The first
+  // line's characters begin with the capital's, and its width is of the
+  // rest. The last of them may be higher than the block's lines are, by
+  // one line for each that the block lacks: its text is at the top.
+  std::uint8_t beside = 0;
 
   ChapterPlace Place() const noexcept { return {.block = block, .into = begin}; }
   bool Is(std::uint8_t flag) const noexcept { return (flags & flag) != 0; }
@@ -167,6 +198,17 @@ struct BlockMeasures {
   std::uint32_t hyphenPenalty = 0;
 };
 
+// What a block's dropped capital comes to.
+struct DroppedMeasures {
+  // How many of the block's first lines stand beside it; with none, it is
+  // not dropped, and is set in the line. No more than
+  // ChapterPager::kMostBeside are taken.
+  std::uint8_t lines = 0;
+  // How much narrower those lines are for it: the capital and the space
+  // between it and them, in the measure's unit.
+  std::uint16_t width = 0;
+};
+
 // What a run's style comes to: the measure's number for it, and what
 // breaks its words, or null.
 struct RunMeasures {
@@ -179,7 +221,10 @@ struct RunMeasures {
 // A block's record is asked of before any of the block's runs is, and no
 // other block's is asked of until the block has been set. The record of the
 // block before may be asked of first, for the space after it, and none of
-// that block's runs then is.
+// that block's runs then is. Of a block whose record says it begins with a
+// dropped capital, the capital is asked of once its characters are known:
+// after the run that says nothing and a style item that comes before the
+// capital, and before any run that comes after it.
 class BlockSetting {
  public:
   // What the block whose head this is comes to.
@@ -188,6 +233,10 @@ class BlockSetting {
   // begins, of a style that says nothing, and at every style item.
   virtual void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run,
                           RunMeasures& measures) noexcept = 0;
+  // What a block's dropped capital comes to: `capital` is its characters,
+  // and `run` the style item they stand under, or one that says nothing.
+  virtual void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+                              DroppedMeasures& measures) noexcept = 0;
   // How high the lines of a block that is a picture are: `width` and
   // `height` are the picture's size as the document declares it, and
   // `picture` what the chapter says of the file, or null if it says
@@ -220,6 +269,10 @@ class ChapterPager final : private TextLineSink {
   static constexpr std::size_t kBlocksRemembered = 4;
   // How many blocks it keeps the places of.
   static constexpr std::size_t kPlacesKept = 32;
+  // The most lines that stand beside a dropped capital, and the most bytes
+  // a capital has: three characters of four.
+  static constexpr std::size_t kMostBeside = LineBreaker::kMaxFirstLines;
+  static constexpr std::size_t kMostCapitalBytes = 12;
 
   // What a step did.
   struct StepWork {
@@ -288,13 +341,15 @@ class ChapterPager final : private TextLineSink {
   // pages hold wherever a block was set from its start for a page further
   // down it, or set twice; heads read only for what a block gives the one
   // after it; blocks gone to by the index, and by a place that was kept;
-  // and blocks read through on the way to another.
+  // blocks read through on the way to another; and blocks set with a
+  // capital dropped beside their first lines.
   std::uint32_t BlocksSet() const noexcept { return blocksSet_; }
   std::uint64_t CharactersSet() const noexcept { return charactersSet_; }
   std::uint32_t HeadsRead() const noexcept { return headsRead_; }
   std::uint32_t BlocksFound() const noexcept { return blocksFound_; }
   std::uint32_t BlocksKnown() const noexcept { return blocksKnown_; }
   std::uint32_t BlocksPassed() const noexcept { return blocksPassed_; }
+  std::uint32_t CapitalsDropped() const noexcept { return capitalsDropped_; }
 
  private:
   enum class Job : std::uint8_t {
@@ -314,6 +369,7 @@ class ChapterPager final : private TextLineSink {
     kBeforeHead,  // The head of the block before, for what it gives this one.
     kHead,        // This block's head.
     kItems,       // Its items, one after another.
+    kCapital,     // A capital that is not dropped is going to the setter.
     kText,        // Text of it is going to the setter.
     kPictureSize,
     kPictureByte,
@@ -354,7 +410,15 @@ class ChapterPager final : private TextLineSink {
   void StepBeforeHead() noexcept;
   void StepHead() noexcept;
   void StepItems() noexcept;
-  void GiveSetter(std::string_view& text) noexcept;
+  void GiveSetter(std::string_view& text, std::uint16_t style) noexcept;
+  // Begins the setting of the block in hand, its lines as wide as the
+  // record and the capital leave them. False if the setter would not.
+  bool BeginSetter() noexcept;
+  // Takes characters of the capital from the front of a text item.
+  void GatherCapital(std::string_view& text) noexcept;
+  // The capital is known, as much of it as there is: the setting is asked
+  // what it comes to, and the block's setting begun. False if that failed.
+  bool SettleCapital() noexcept;
   void Remember(std::uint32_t block, bool keepWithNext, std::uint16_t spaceAfter) noexcept;
   const Remembered* Recall(std::uint32_t block) const noexcept;
   // Where a block is: kept, and looked for among those kept.
@@ -396,6 +460,7 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t blocksFound_ = 0;
   std::uint32_t blocksKnown_ = 0;
   std::uint32_t blocksPassed_ = 0;
+  std::uint32_t capitalsDropped_ = 0;
 
   // Reading: which block the reader will read next, if that is known; and
   // the block being gone to.
@@ -414,7 +479,7 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t block_ = 0;
   epub::SegmentBlock head_;
   BlockMeasures measures_;
-  std::array<std::uint16_t, 1> firstWidth_{};
+  std::array<std::uint16_t, kMostBeside> firstWidths_{};
   bool keptWithBefore_ = false;
   std::uint16_t spaceAbove_ = 0;
   std::uint16_t lineHeight_ = 0;
@@ -427,6 +492,25 @@ class ChapterPager final : private TextLineSink {
   epub::StyleLength pictureHeight_;
   std::uint32_t blockLines_ = 0;
   bool stop_ = false;  // A line said that no more of the block is wanted.
+
+  // The capital the block in hand begins with, if its record says it has
+  // one.
+  bool gathering_ = false;          // Its characters are still being read:
+  std::uint8_t capitalWanted_ = 0;  // so many more of them,
+  std::uint8_t capitalGoesOn_ = 0;  // and so many bytes the one under way may still have.
+  std::uint8_t capitalSize_ = 0;
+  std::array<char, kMostCapitalBytes> capital_{};
+  epub::RunStyle capitalRun_;        // The style item it stands under,
+  std::uint16_t capitalStyle_ = 0;   // and the measure's number for that.
+  std::string_view capitalText_;     // Not dropped: what is left of it to give the setter,
+  Feed afterCapital_ = Feed::kIdle;  // and what comes after that.
+  std::uint8_t beside_ = 0;          // Dropped: how many lines stand beside it,
+  std::uint16_t droppedWidth_ = 0;   // how much narrower they are,
+  std::uint32_t droppedBytes_ = 0;   // and how many bytes the setter was not given.
+  // The latest line beside it, kept back until it is known whether it is
+  // the block's last.
+  bool hasHeld_ = false;
+  ChapterLine held_;
 
   // The page being made.
   ChapterPage page_;

@@ -906,6 +906,18 @@ TEST_F(FaceSettingTest, APictureIsMadeToFitThePage) {
   EXPECT_EQ(setting_.PictureHeight(block, none, none, nullptr), 1);
 }
 
+TEST_F(FaceSettingTest, ACapitalStandsBesideNoLine) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  bn::layout::DroppedMeasures dropped{.lines = 3, .width = 77};
+  RunStyle run;
+  run.size = 3000;
+  setting_.MeasureDropped(block, run, "T", dropped);
+  EXPECT_EQ(dropped.lines, 0);
+  EXPECT_EQ(dropped.width, 0);
+}
+
 TEST_F(FaceSettingTest, EveryRunIsGivenTheHyphenator) {
   Hyphenator hyphenator;
   ReadingChoices choices = Choices(FaceRole::kSerif, 20);

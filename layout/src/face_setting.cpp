@@ -349,6 +349,12 @@ void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunSty
   measures.style = Take(number);
 }
 
+void FaceSetting::MeasureDropped(const epub::SegmentBlock& /*block*/, const epub::RunStyle& /*run*/,
+                                 std::string_view /*capital*/, DroppedMeasures& measures) noexcept {
+  // Beside no line: in its own, with the rest of the block's text.
+  measures = DroppedMeasures{};
+}
+
 std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& /*block*/, const epub::StyleLength& /*width*/,
                                          const epub::StyleLength& height,
                                          const epub::SegmentPicture* picture) noexcept {

@@ -398,7 +398,7 @@ def main() -> int:
                 # set in.
                 ran = run(tool, "walk", bundle, 1, *geometry)
                 said = ran.stdout.decode().splitlines()
-                expect(ran.returncode == 0 and len(said) == 5, f"walking the {name} book: {ran.returncode} "
+                expect(ran.returncode == 0 and len(said) == 6, f"walking the {name} book: {ran.returncode} "
                        f"{ran.stdout[-200:]!r} {ran.stderr!r}")
                 first = re.fullmatch(r"set in the (serif|sans) at (\d+) px, the book's body (\w+): a number was "
                                      r"given a face (\d+) times,", said[0])

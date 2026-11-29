@@ -87,6 +87,13 @@ too:
   the line before it.
 - A run's style, to the made-up face, is 1 if it is bold, 2 if italic
   and 3 if both. A picture among words is one character.
+- A capital that a block's record says is dropped is read by the size
+  its style item gives it, of the block's text: under 1.8 times, it is
+  not dropped, and stays in its line; up to four times, it stands beside
+  two of the block's lines; over that, beside three. Those lines are
+  narrower by its characters' widths in the made-up face, once for each
+  line it stands beside, and by 16 quarters more. It is not dropped
+  where that would leave a line narrower than a tenth of the page.
 
 With `--fonts`, a block's widths, heights and spaces and each run's
 face are `layout::FaceSetting`'s, in real pixels of the size text is read
@@ -94,7 +101,8 @@ at, and its text is measured in the image's faces, kerned and with its
 letters joined ([Fonts](fonts.md)). The page is still given in quarters
 of a pixel across and pixels down. What the pager makes of the answers
 (the space above a block, what starts a page, what is kept with what) is
-as above.
+as above. No capital is dropped in an image's faces: each stays in its
+line ([A book's blocks in an image's faces](face-setting.md)).
 
 What it does not do, either way: set text as written where a block asks
 for its white space to be kept, which the setter does not do either;
@@ -130,7 +138,8 @@ lines it has, how high they stand, and whether it was filled `down` or
 the line (from, and up to), how wide they are, how high the line is, the
 space above it, letters for what it is (`k` kept with the line before,
 `s` starts a page, `h` a hyphen is shown at its end, `l` the last of its
-paragraph, or `-`), and after a bar its text. This is the first page of a
+paragraph, a figure for how many lines beside a dropped capital there
+are from it down, or `-`), and after a bar its text. This is the first page of a
 short chapter, on a page 250 pixels wide and 120 high (`--width 1000
 --height 120`, as in all that follows): a heading, which is kept with
 what follows, and the lines of the first paragraph that fit.
@@ -171,12 +180,14 @@ page chapter 0 from 1+32 to 2+0 lines 4 height 80 up
 ```
 
 `walk --pages` prints where each page going down begins, and then what
-it found:
+it found: how many capitals were dropped, of the blocks whose records say
+they begin with one, and what the three ways of coming to a page came to:
 
 ```
 page chapter 0 from 0+0 lines 5 height 112
 page chapter 0 from 1+127 lines 6 height 120
 page chapter 0 from 3+0 lines 4 height 96
+capitals dropped 0, of 0 blocks that say they begin with one
 chapters 1, pages 3, lines 15, blocks 5, characters 359
 pages above a page 3, and places entered at 9: all agree with the pages
 checksum of where the pages begin 9388bb52
@@ -191,9 +202,25 @@ bundle (`layout/page_digest.h` says what the checksum is of):
 
 ```
 chapters 1 of 3, blocks 5, characters 359
-down: pages 3, lines 15, checksum fd4275d1
-up: pages 3, lines 16, checksum 283975cc
-entered: pages 3, lines 15, checksum fd4275d1
+down: pages 3, lines 15, checksum 4369c887
+up: pages 3, lines 16, checksum 0080c1b9
+entered: pages 3, lines 15, checksum 4369c887
+```
+
+A capital that is dropped: the first paragraph of *Die Verwandlung* as
+`corpus/` has it, whose first letter the book floats at two and three
+quarter times the size of its text, on the usual page (`lines
+verwandlung.bundle 1`, of which these are the first four lines of block
+17). By the made-up rules the capital stands beside two lines, which are
+2 x 44 + 16 = 104 narrower than the block's others and kept together (the
+first is kept with the heading above it besides). The first begins with
+the capital's own character, and is as wide as the rest of its text:
+
+```
+17 0 44 1438 20 36 k2 |Als Gregor Samsa eines Morgens aus unruhigen
+17 45 94 1514 20 0 k1 |Träumen erwachte, fand er sich in seinem Bett zu
+17 95 146 1636 20 0 - |einem ungeheueren Ungeziefer verwandelt. Er lag auf
+17 147 197 1596 20 0 - |seinem panzerartig harten Rücken und sah, wenn er
 ```
 
 In an image's faces: the first page of the first chapter of *Alice's
@@ -224,11 +251,13 @@ page chapter 2 from 0+0 to 1+296 lines 12 height 750 down
 And `walk` over the whole book, which says first what the text was set
 in, how many times one of the measure's numbers was given a face, and
 how many runs were set in their block's own face because the block had
-eight already or because their face could not be held:
+eight already or because their face could not be held; the book has no
+block that says it begins with a dropped capital:
 
 ```
 set in the serif at 30 px, the book's body serif: a number was given a face 7 times,
 and 0 runs were set in their block's own face for want of a number, 0 for want of room
+capitals dropped 0, of 0 blocks that say they begin with one
 chapters 15, pages 381, lines 6388, blocks 878, characters 168837
 pages above a page 381, and places entered at 4112: all agree with the pages
 checksum of where the pages begin cd2cb2d6
@@ -246,6 +275,13 @@ working-out in Python:
   widths, added up in the made-up face in each character's own style;
   their heights, the spaces above them, and what is kept and what starts
   a page, worked out from the block's record by the rules above;
+- a capital that is dropped, worked out from the block's characters and
+  those rules: which of the block's first characters it is, the lines
+  beside it narrower by it, marked and kept together, the first of them
+  beginning with it and as wide as the rest of its text, and a block
+  with fewer lines than its capital stands beside made as high; and how
+  many `walk` says were dropped, of how many blocks that say they have
+  one;
 - every page going down, the page above a line, and the page entered at
   a place (by its block, by a count of characters, by a place in the
   source, by an id), against pages the script chooses by adding the

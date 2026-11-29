@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 #include "draw/font.h"
 #include "epub/bundle.h"
@@ -121,10 +122,12 @@
 // and descent together, which may be less than nothing.
 //
 // What it does not do: small capitals; raised and lowered text, which is
-// set on the line at whatever step its size comes to; anything for a
-// dropped capital, which stands in its line at the step its size comes to;
-// a list's marker; a block that is narrower than its place and stands in
-// the middle of it; or the order of text read from right to left.
+// set on the line at whatever step its size comes to; drop a capital: of
+// one a block's record says is dropped it says that it stands beside no
+// line (MeasureDropped()), so that it is set in its line at the step its
+// size comes to, an image having no face a dropped capital is large enough
+// in; a list's marker; a block that is narrower than its place and stands
+// in the middle of it; or the order of text read from right to left.
 //
 // No call does much: what a block or a run comes to looks at each step and
 // each number once, and finding a face looks at each face of the image
@@ -234,6 +237,8 @@ class FaceSetting final : public BlockSetting {
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
+  void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+                      DroppedMeasures& measures) noexcept override;
   std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
                               const epub::StyleLength& height, const epub::SegmentPicture* picture) noexcept override;
 

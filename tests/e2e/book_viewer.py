@@ -33,7 +33,12 @@ What is held to:
     second chapter's first page shows the first chapter's last, as
     `bn-pages back ... end` has it; Right and Left go to the starts of
     chapters, over the document that was not imported; Confirm sets the
-    page again in the other size; Back opens the book again at its start;
+    page again in the other size; Back opens the book again where it was
+    left, which is that page;
+  - where the book was left is saved: the next run, with no button
+    pressed, opens it there, in the first size; and after Down twice and
+    Power at once, the run woken from sleep opens it at the page last
+    shown before the sleep;
   - with BN_BOOK_TOUR it goes through pages by itself and says when it is
     done; and an image that cannot be read is said.
 
@@ -237,9 +242,12 @@ def main() -> int:
         lines: list[str] = []
         # The panel is ten times as quick as an X4's, so that the presses
         # need not be seconds apart.
+        places = work / "card" / "pages" / ".places"
         for apart in (1500, 5000, 20000):
             for old in work.glob("panel-*.png"):
                 old.unlink()
+            # Each run from the book's start.
+            shutil.rmtree(places, ignore_errors=True)
             presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(buttons))
             environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image),
                            "BN_DISPLAY_OUT": str(work / "panel"), "BN_SERIAL_OUT": str(work / "serial.bin"),
@@ -261,10 +269,11 @@ def main() -> int:
                    f"serif at {SIZES[1]} px" in line for line in lines), f"what was said of the book: {lines[:2]}")
 
         # Each page said, beside the tool's; the last two are in the other
-        # size: the page about where the page shown began, and the book's
-        # first again.
+        # size: the page about where the page shown began, and that page
+        # again, where the book was left.
         expected = [page for page in wanted if page is not None]
-        expected += [(0, small), (0, tool_page("forward", bundle, 0, 0, 0, size=SIZES[0]))]
+        left_at = small["from"].split("+")
+        expected += [(0, small), (0, tool_page("forward", bundle, 0, *left_at, size=SIZES[0]))]
         sizes = [SIZES[1]] * (shown - 2) + [SIZES[0]] * 2
         bold_blocks = {0}
         inked = 0
@@ -330,6 +339,49 @@ def main() -> int:
         expect(any("nothing after chapter 3 to show" in line for line in lines), f"the book's end was not said: {lines}")
         expect(any(f"read in the serif at {SIZES[0]} px" in line for line in lines), f"the size was not said: {lines}")
         expect(not any("could not" in line or "nothing to show" in line for line in lines), f"something failed: {lines}")
+        expect(any(line == f"book: where it was left: chapter 1 at {small['from']}" for line in lines),
+               f"Back did not open the book where it was left: {lines}")
+
+        # The next run, with nothing pressed: where the book was left, in
+        # the size a run begins with.
+        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image),
+                       "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "again.bin")}
+        for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR"):
+            environment.pop(name, None)
+        again: list[dict] = []
+        for seconds in (2, 8, 30):
+            done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
+            expect(done.returncode == 0, f"the run after ended with {done.returncode}: {done.stderr!r}")
+            again = pages_said(log_lines(bn_trace, work / "again.bin"))
+            if again:
+                break
+        reopened = tool_page("forward", bundle, 0, *left_at)
+        expect(len(again) == 1 and (again[0]["chapter"], again[0]["from"], again[0]["lines"]) ==
+               (0, reopened["from"], reopened["lines"]),
+               f"the run after showed {again}, not the page where the book was left, {reopened['from']}")
+
+        # Down twice and Power at once, and Power again: the run woken from
+        # sleep opens the book at the page last shown before it slept.
+        slept: list[str] = []
+        for apart in (1500, 5000, 20000):
+            shutil.rmtree(places, ignore_errors=True)
+            presses = f"{apart}:down,{2 * apart}:down,{2 * apart + 50}:power,{3 * apart}:power"
+            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image),
+                           "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "slept.bin"), "BN_INPUT": presses}
+            for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR"):
+                environment.pop(name, None)
+            done = run([app, "--run-ms", str(4 * apart)], env=environment)
+            expect(done.returncode == 0, f"the run with a sleep ended with {done.returncode}: {done.stderr!r}")
+            slept = log_lines(bn_trace, work / "slept.bin")
+            woken = [at for at, line in enumerate(slept) if line.startswith("book: where it was left: ")]
+            if woken and pages_said(slept[woken[0]:]):
+                break
+        woken = [at for at, line in enumerate(slept) if line.startswith("book: where it was left: ")]
+        expect(len(woken) == 1, f"the run woken from sleep did not open the book where it was left: {slept}")
+        before, after = pages_said(slept[:woken[0]]), pages_said(slept[woken[0]:])
+        expect(len(before) >= 2 and after and after[0]["from"] == before[-1]["from"] and
+               after[0]["chapter"] == before[-1]["chapter"],
+               f"woken at {after[:1]}, not at the last page shown before the sleep, {before[-1:]}")
 
         # By itself: six pages on and two back, and it says when it is done.
         toured = []

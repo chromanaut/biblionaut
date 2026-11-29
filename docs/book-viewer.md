@@ -9,8 +9,8 @@ place every piece between a bundle and the panel works together in the
 application's loop: the reader of a chapter's segment, the pager, the
 setting of a block in an image's faces, the placing of a line's glyphs
 and the showing of them in the panel's grays. It is not the reader: it
-keeps no place between one run and the next, opens no EPUB and imports
-nothing.
+opens no EPUB and imports nothing, and of what a reader would keep from
+one run to the next it keeps only where each book was left.
 
 A bundle is made on a computer, by `bn-bundle` ([A bundle made from a
 book](bundle.md#a-bundle-made-from-a-book)):
@@ -47,7 +47,7 @@ tools/idf -DBN_BOOK_VIEWER=ON build flash        # back to normal: -DBN_BOOK_VIE
 | Left | The chapter before, from its start |
 | Confirm | The next of the image's sizes, from where the page shown begins |
 | Confirm, held | The sans in place of the serif, or the serif again, from the same place |
-| Back | The next book, from its start; after the last, the first |
+| Back | The next book, where it was left; after the last, the first |
 
 ## What it does
 
@@ -104,6 +104,30 @@ What it does not draw yet: a picture, whose place is left empty but for
 the mark a face has for a character it lacks; a rule; a list's marker;
 and anything under or through text.
 
+## Where a book was left
+
+Where each book was left is saved on the card, in the folder's
+`.places`, a file for each book of the bundle's name ([Where a book was
+left](place-file.md)); the folder's name begins with a dot, so it is no
+book. A page's place is where it begins, and it is saved:
+
+- **once the page has been shown, grays and all, and half a second has
+  gone by** with nothing else asked for. Pages turned one after another
+  are not each saved, and the page stopped at is; the power going loses
+  at most the page shown in the last half second;
+- **before the panel is put to sleep**, and **before another book is
+  opened**, if the page shown has not been saved by then;
+- and only if it is not the place saved already.
+
+A book is opened where it was left, if the place saved is of the same
+EPUB as its bundle and of a chapter the bundle has; otherwise from its
+start, and a line says why. A bundle made again under other text rules
+has the place found again in it by where it began in the source. A run
+begins in the first size and the serif, whatever a book was left in, and
+then a page begins with the line that holds the place: so a book left in
+another size has its place saved again as that line's. On a tour no place
+is read or saved, so that a tour is the same every time.
+
 ## How it works a turn at a time
 
 Nothing in it waits. A turn of the loop works for about 20 ms: a bundle
@@ -124,27 +148,46 @@ for its gray pass ([Trying faces on the panel](text-viewer.md) says
 more). The faces a page's glyphs are of stay held until the page is shown.
 
 For each page shown, a line says where it is and where the time went;
-and for a book, what it is. From the desktop, with two books of `corpus/`
-on the card and the image of the `noto` preset: the first book's first
-page and the next, the first page of the chapter after and the one after
-that, that page again in the next size, and the second book:
+for a book, what it is; and for a place saved, how long saving took.
+From the desktop, with two books of `corpus/` on a card with no place
+saved and the image of the `noto` preset: the first book's first page and
+the next, the first page of the chapter after and the one after that,
+that page again in the next size, and the second book:
 
 ```
 book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
-book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 3587 ms, gray planes 2 ms, gray pass 212 ms
+book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 3598 ms, gray planes 2 ms, gray pass 221 ms
 book: 1 face held, 227 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 0 ms, paged 5 ms, drawn 1 ms, planes 9 ms, refresh 1586 ms, gray planes 6 ms, gray pass 221 ms
+book: its place is saved, chapter 1 at 0+0, in 0 ms
+book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 0 ms, paged 2 ms, drawn 0 ms, planes 7 ms, refresh 1584 ms, gray planes 7 ms, gray pass 217 ms
 book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 3 at 0+0, 11 lines, 241 glyphs: opened 0 ms, paged 4 ms, drawn 3 ms, planes 9 ms, refresh 1602 ms, gray planes 7 ms, gray pass 219 ms
+book: its place is saved, chapter 2 at 0+0, in 0 ms
+book: chapter 3 at 0+0, 11 lines, 241 glyphs: opened 0 ms, paged 2 ms, drawn 1 ms, planes 7 ms, refresh 1586 ms, gray planes 7 ms, gray pass 223 ms
 book: 4 faces held, 1139 KB of the image; 1472 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 3 at 1+266, 17 lines, 360 glyphs: opened 0 ms, paged 5 ms, drawn 1 ms, planes 7 ms, refresh 1586 ms, gray planes 6 ms, gray pass 214 ms
+book: its place is saved, chapter 3 at 0+0, in 0 ms
+book: chapter 3 at 1+266, 17 lines, 360 glyphs: opened 0 ms, paged 7 ms, drawn 1 ms, planes 9 ms, refresh 1592 ms, gray planes 8 ms, gray pass 224 ms
 book: 5 faces held, 1384 KB of the image; 1792 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: its place is saved, chapter 3 at 1+266, in 0 ms
 book: read in the serif at 34 px
-book: chapter 3 at 1+256, 15 lines, 285 glyphs: opened 0 ms, paged 5 ms, drawn 0 ms, planes 6 ms, refresh 1582 ms, gray planes 6 ms, gray pass 218 ms
+book: chapter 3 at 1+256, 15 lines, 285 glyphs: opened 0 ms, paged 8 ms, drawn 1 ms, planes 8 ms, refresh 1581 ms, gray planes 8 ms, gray pass 213 ms
 book: 2 faces held, 579 KB of the image; 768 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: its place is saved, chapter 3 at 1+256, in 0 ms
 book: 2-jane-austen_pride-and-prejudice.bundle: 65 chapters, its body serif; read in the serif at 34 px
-book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 1591 ms, gray planes 4 ms, gray pass 220 ms
+book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 1588 ms, gray planes 2 ms, gray pass 222 ms
 book: 1 face held, 279 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: its place is saved, chapter 1 at 0+0, in 0 ms
+```
+
+And the next run, with nothing pressed: the first book where it was
+left, in the first size, where the page begins with the line that holds
+the place, and that line's place saved:
+
+```
+book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
+book: where it was left: chapter 3 at 1+256
+book: chapter 3 at 1+234, 17 lines, 365 glyphs: opened 0 ms, paged 4 ms, drawn 1 ms, planes 6 ms, refresh 3598 ms, gray planes 12 ms, gray pass 217 ms
+book: 2 faces held, 473 KB of the image; 704 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: its place is saved, chapter 3 at 1+234, in 0 ms
 ```
 
 (In a build with the sanitizers: the refreshes are the simulated panel's,
@@ -204,18 +247,20 @@ shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is 16 KB on the device (16,640 bytes), most of
+- **Memory**: the viewer is 17 KB on the device (17,408 bytes), most of
   it the three pages a bundle's file, its records and a chapter are read
+  through, and 632 bytes the file of a book's place is read and saved
   through; and it takes about 89 KB more from the heap for the X4's
   panel: the list of glyphs and the bands, which are 42 KB of it, the
   setter's nodes and records, the pager's entries and records for 128
   lines, and for dropped capitals 16 KB of their pictures and 12 KB that
   the painter fills them in.
-- **Flash**: 31.2 KB, as compiled for the device, and the 3.0 KB of the
-  glyph panel, which the text viewer shares, and what fills a dropped
+- **Flash**: 36.5 KB, as compiled for the device, and the 3.0 KB of the
+  glyph panel, which the text viewer shares; what fills a dropped
   capital: the painter, the reader of an outline, and the flattener and
   the filler the drawings are made with ([Fonts](fonts.md), "Outlines,
-  for letters larger than text"). A firmware built with it is 414 KB.
+  for letters larger than text"); and the 1.2 KB of the file of a book's
+  place. A firmware built with it is 429 KB.
 - **What a book can do to it**: be shown wrong, and nothing worse. A
   chapter that cannot be opened or set is said and passed over, as one
   not imported is; one that cannot be read again to be drawn is shown as
@@ -232,7 +277,14 @@ way down a block; pages on and back across chapters and over documents
 with nothing to show; the chapters, the sizes, the kinds and the books
 gone round; a page given up for what was asked meanwhile, and shown again
 when that came to nothing; faces given up and held again; a card that
-stops reading; and a tour.
+stops reading; and a tour. Of where a book was left: its place saved
+half a second after its page is shown and not before, none for the pages
+turned through on the way, before the panel sleeps and before another
+book is opened, once, and not on a tour; the book opened there at the
+next start, part of the way down a block too, by its source under other
+text rules, from its start for a place of another EPUB or of a chapter
+the bundle has not, and at the chapter after where the one it was left
+in has nothing now; and a card that will not take the place.
 
 `e2e.BookViewer` runs the desktop application on an image `bn-font` makes
 of Courier Prime, over a bundle `bn-bundle` writes, and presses its
@@ -244,4 +296,7 @@ every character `bn-pages` prints for that page, in the regular or the
 bold as its block is, and of a hyphen for each line that ends with one,
 and nothing else. A heading stands in the middle, a paragraph set to both
 sides reaches the right margin on every line but its last, and one with
-a margin and an indent begins where they put it.
+a margin and an indent begins where they put it. Back opens the book
+again where it was left; the next run, with nothing pressed, opens it
+there; and after Down twice and Power at once, the run woken from sleep
+opens it at the page last shown before the sleep.

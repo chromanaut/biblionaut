@@ -31,6 +31,9 @@ struct BookBlock {
   epub::SegmentBlockKind kind = epub::SegmentBlockKind::kParagraph;
   epub::BlockStyle style;
   std::vector<BookPiece> pieces;
+  // Where in the source document it began: 0 for 100 bytes after the block
+  // before, the first at 100.
+  std::uint32_t source = 0;
 };
 
 // A chapter: its blocks, or a document that was not imported.
@@ -68,10 +71,11 @@ inline BookBlock BookParagraph(std::string text, const epub::BlockStyle& style =
 
 // Writes the bundle of a book of `chapters` at `path` of `storage`, which
 // has been started. A chapter's text is given to the writer `cut` bytes at
-// a time, a character under way being finished first. False if anything
-// refused.
+// a time, a character under way being finished first. The header page says
+// of the book what `about` does, with as many documents as there are
+// chapters. False if anything refused.
 inline bool WriteBundle(core::Storage& storage, std::string_view path, const std::vector<BookChapter>& chapters,
-                        std::size_t cut = 700) {
+                        std::size_t cut = 700, const epub::BundleBook& about = {}) {
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page{};
   std::array<std::uint8_t, 4096> buffer{};
   core::BlockFile file(buffer);
@@ -86,7 +90,7 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     for (std::size_t i = 0; ok && i < chapters.size(); ++i) {
       ok = maker.WriteFile(epub::BundleFile{}) == epub::BundleStatus::kOk;
     }
-    epub::BundleBook book;
+    epub::BundleBook book = about;
     book.documents = static_cast<std::uint16_t>(chapters.size());
     ok = ok && maker.BeginTable(epub::BundleTable::kPictures) == epub::BundleStatus::kOk &&
          maker.BeginTable(epub::BundleTable::kContents) == epub::BundleStatus::kOk &&
@@ -121,7 +125,7 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     }
     std::uint32_t source = 0;
     for (const BookBlock& block : chapter.blocks) {
-      source += 100;
+      source = block.source != 0 ? block.source : source + 100;
       if (writer.BeginBlock(block.kind, block.kind == epub::SegmentBlockKind::kHeading ? 2 : 0, block.style, source) !=
           epub::SegmentStatus::kOk) {
         return false;

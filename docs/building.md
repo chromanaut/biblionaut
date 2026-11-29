@@ -109,6 +109,7 @@ in place of the test pattern, chosen by an option when it is built.
 | `-DBN_BOOK_CHECK=ON`, and `-DBN_BOOK_CHECK_BRIEF=ON` as well for a brief one | Reads every book on the card, and says what it found and what that cost | [Reading the books on a card](book-check.md) |
 | `-DBN_STORAGE_CHECK=ON` | Puts the card through its paces | [Storage](storage.md#the-storage-check) |
 | `-DBN_LAYOUT_CHECK=ON` | Times the layout code, and sets the text of real books | [Timing layout on a device](layout-check.md) |
+| `-DBN_PAGES_CHECK=ON` | Sets the chapters of the bundles on the card in pages, each way a reader comes to one, and times them | [Timing pages on a device](pages-check.md) |
 | `-DBN_PLANE_CHECK=ON` | Reads the panel's two planes back whenever it comes to rest | [The panel's two planes](panel-and-buttons.md#the-panels-two-planes) |
 | `-DBN_WINDOW_CHECK=ON` | Writes windows of a plane, reads them back and times them | [Windows of a plane](panel-and-buttons.md#windows-of-a-plane) |
 | `-DBN_GRAY_CHECK=ON` | Shows a picture in the panel's four levels, to be looked at | [Grays](panel-and-buttons.md#grays) |

@@ -35,6 +35,12 @@
 //   - A block is found by the chapter's index and read from its head, and
 //     the block after it is read on from there. A block past the last the
 //     index has is come to by reading on from that one.
+//   - Where a block is, is kept for a few blocks, so that a block is gone
+//     to again without the index: for each block whose head is read, and,
+//     at each look in the index, for the block after the one looked for
+//     and those before it that the same page of the index has. So a page
+//     filled up, which goes to a block and then to the one before it over
+//     and over, looks in the index once for many blocks.
 //   - To set a block, two things are wanted of the block before it: whether
 //     that one is kept with the next, and the space after it. They are
 //     remembered for the last few blocks whose heads were read, and
@@ -212,6 +218,8 @@ class ChapterPager final : private TextLineSink {
   static constexpr std::size_t kMinLines = 8;
   // How many blocks it remembers what the block after needs of.
   static constexpr std::size_t kBlocksRemembered = 4;
+  // How many blocks it keeps the places of.
+  static constexpr std::size_t kPlacesKept = 32;
 
   // What a step did.
   struct StepWork {
@@ -275,12 +283,17 @@ class ChapterPager final : private TextLineSink {
 
   // What the last step did.
   const StepWork& LastStep() const noexcept { return step_; }
-  // What has been done since this was made: blocks given to the setter;
-  // heads read only for what a block gives the one after it; blocks gone
-  // to by the index; and blocks read through on the way to another.
+  // What has been done since this was made: blocks given to the setter,
+  // and the characters of them it was given, which are more than the
+  // pages hold wherever a block was set from its start for a page further
+  // down it, or set twice; heads read only for what a block gives the one
+  // after it; blocks gone to by the index, and by a place that was kept;
+  // and blocks read through on the way to another.
   std::uint32_t BlocksSet() const noexcept { return blocksSet_; }
+  std::uint64_t CharactersSet() const noexcept { return charactersSet_; }
   std::uint32_t HeadsRead() const noexcept { return headsRead_; }
   std::uint32_t BlocksFound() const noexcept { return blocksFound_; }
+  std::uint32_t BlocksKnown() const noexcept { return blocksKnown_; }
   std::uint32_t BlocksPassed() const noexcept { return blocksPassed_; }
 
  private:
@@ -314,6 +327,16 @@ class ChapterPager final : private TextLineSink {
     std::uint32_t block = 0;
   };
 
+  // Where a block is in the chapter's segment, as its head or the index
+  // says: 12 bytes. No chapter has a block of the number that says no
+  // block is kept here.
+  struct Kept {
+    static constexpr std::uint32_t kNoBlock = 0xFFFFFFFFU;
+    std::uint32_t block = kNoBlock;
+    std::uint32_t offset = 0;
+    std::uint32_t charactersBefore = 0;
+  };
+
   void OnLine(const TextLine& line) noexcept override;
 
   PagerStatus Begin(Job job, std::uint16_t pageHeight) noexcept;
@@ -334,6 +357,9 @@ class ChapterPager final : private TextLineSink {
   void GiveSetter(std::string_view& text) noexcept;
   void Remember(std::uint32_t block, bool keepWithNext, std::uint16_t spaceAfter) noexcept;
   const Remembered* Recall(std::uint32_t block) const noexcept;
+  // Where a block is: kept, and looked for among those kept.
+  void Keep(std::uint32_t block, std::uint32_t offset, std::uint32_t charactersBefore) noexcept;
+  const Kept* PlaceOf(std::uint32_t block) const noexcept;
 
   // A line of the block in hand; and the block is over, read to its end or
   // left where a line said to stop.
@@ -365,8 +391,10 @@ class ChapterPager final : private TextLineSink {
   Job job_ = Job::kNone;
   StepWork step_;
   std::uint32_t blocksSet_ = 0;
+  std::uint64_t charactersSet_ = 0;
   std::uint32_t headsRead_ = 0;
   std::uint32_t blocksFound_ = 0;
+  std::uint32_t blocksKnown_ = 0;
   std::uint32_t blocksPassed_ = 0;
 
   // Reading: which block the reader will read next, if that is known; and
@@ -378,6 +406,8 @@ class ChapterPager final : private TextLineSink {
   Feed then_ = Feed::kIdle;
   std::array<Remembered, kBlocksRemembered> remembered_{};
   std::size_t rememberNext_ = 0;
+  std::array<Kept, kPlacesKept> kept_{};
+  std::size_t keepNext_ = 0;
 
   // The block in hand.
   Feed feed_ = Feed::kIdle;

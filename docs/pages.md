@@ -9,11 +9,11 @@ lines](paragraph-setter.md)), and pages are chosen among the lines by the
 page chooser ([Choosing the lines of a
 page](page-chooser.md)). What the tool adds is what a block's
 record comes to on a page, which the pager asks: the tool answers with
-rules of its own in the made-up face, or, given a fonts image, has the
-firmware's own answer for a page set in the image's faces ([A book's
-blocks in an image's faces](face-setting.md)); the text of each line,
-which the pager does not give and the tool reads again; and the
-printing. It is how the format, its reader and the layout are tried
+rules made up for the purpose in the made-up face, or, given a fonts
+image, has the firmware's own answer for a page set in the image's faces
+([A book's blocks in an image's faces](face-setting.md)); the text of
+each line, which the pager does not give and the tool reads again; and
+the printing. It is how the format, its reader and the layout are tried
 together on the desktop before there is a reader on a device, and how
 many pages a book comes to in real faces is found.
 
@@ -47,10 +47,19 @@ many pages a book comes to in real faces is found.
   to hold the page before; then the page each of a great many places is
   entered at, which has to hold the place and to begin with its line if
   a page may.
+- **`figures` goes through a book as the pages check does** ([Timing
+  pages on a device](pages-check.md)), three ways, and prints the pages,
+  the lines and the checksum of the pages each came to, which that check
+  prints for the same bundle: down from each chapter's first line, each
+  page from where the one before ended; up from its end, each page the
+  one above the page before; and the pages going down came to, each as
+  the chapter entered at its first line is shown.
 
 ## How a block's record becomes a page's measures
 
-Without a fonts image, this is the tool's own, in the made-up face:
+Without a fonts image, these are rules made up for the purpose, in the
+made-up face (`layout/made_up_setting.h`); the pages check sets by them
+too:
 
 - Widths are in quarters of a pixel, as the made-up face has them, and
   heights in pixels. The page's text is 440 pixels wide and 760 high
@@ -101,6 +110,7 @@ whatever language a run is in.
 ./build/host/tools/pages/bn-pages forward book.bundle 0 1 62
 ./build/host/tools/pages/bn-pages back book.bundle 0 2 0
 ./build/host/tools/pages/bn-pages walk book.bundle --pages
+./build/host/tools/pages/bn-pages figures book.bundle
 ./build/host/tools/pages/bn-pages lines book.bundle 0
 ./build/host/tools/pages/bn-pages contents book.bundle 3
 ./build/host/tools/pages/bn-pages walk book.bundle --fonts build/host/fonts/fonts.bnfn --face sans --size 26
@@ -176,6 +186,16 @@ It ends with 1, and says which, if a page above a page or a place
 entered at does not agree with the pages going down, or if the chapter
 cannot be read.
 
+`figures` prints what each of its three ways came to over the whole
+bundle (`layout/page_digest.h` says what the checksum is of):
+
+```
+chapters 1 of 3, blocks 5, characters 359
+down: pages 3, lines 15, checksum fd4275d1
+up: pages 3, lines 16, checksum 283975cc
+entered: pages 3, lines 15, checksum fd4275d1
+```
+
 In an image's faces: the first page of the first chapter of *Alice's
 Adventures in Wonderland* as `corpus/` has it, imported with `bn-bundle
 import`, on the page an X4 held upright has with 24 pixels left round the
@@ -233,7 +253,9 @@ working-out in Python:
   another size;
 - the page an entry of the table of contents leads to, the page above a
   chapter's first line, and a saved place found again after its chapter
-  is written anew.
+  is written anew;
+- the pages and lines `figures` says each of its ways came to, against
+  the pages the script chooses the same three ways.
 
 Whether a paragraph's lines are the best there are is not checked there:
 that is `e2e.LinesTool`'s, on the setter itself.

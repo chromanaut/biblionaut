@@ -1,5 +1,6 @@
 #include "reader/app.h"
 
+#include <algorithm>
 #include <new>
 
 #include "core/metrics.h"
@@ -9,6 +10,7 @@
 #include "reader/book_viewer.h"
 #include "reader/drawing_viewer.h"
 #include "reader/layout_check.h"
+#include "reader/pages_check.h"
 #include "reader/text_viewer.h"
 #include "reader/trace_ids.h"
 
@@ -98,6 +100,15 @@ void App::CheckLayout() noexcept {
     layoutCheck_ = new (std::nothrow)
         LayoutCheck(services_.storage, services_.clock, stream_, hyphenation::AmericanEnglish().table);
     checks_[2] = layoutCheck_;
+  }
+}
+
+void App::CheckPages() noexcept {
+  if (pagesCheck_ == nullptr) {
+    // Words are broken by the table that is built in.
+    pagesCheck_ = new (std::nothrow)
+        PagesCheck(services_.storage, services_.clock, stream_, hyphenation::AmericanEnglish().table);
+    checks_[3] = pagesCheck_;
   }
 }
 
@@ -256,7 +267,8 @@ void App::Tick() noexcept {
 }
 
 void App::OnPower(std::uint64_t pressedAtUs) noexcept {
-  const bool hasChecks = checks_[0] != nullptr || checks_[1] != nullptr || checks_[2] != nullptr;
+  const bool hasChecks =
+      std::any_of(checks_.begin(), checks_.end(), [](const DeviceCheck* check) { return check != nullptr; });
   if (hasChecks) {
     // The button is the checks'. A card may have been put in since the
     // last look.

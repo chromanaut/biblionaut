@@ -169,7 +169,7 @@ twice, up from its end to find where it begins and then down from there:
 
 ## Its limits
 
-- **Memory**: the viewer is 16 KB on the device (16,432 bytes), most of
+- **Memory**: the viewer is 16 KB on the device (16,440 bytes), most of
   it the three pages a bundle's file, its records and a chapter are read
   through; and it takes about 60 KB more from the heap for the X4's
   panel: the list of glyphs and the bands, which are 42 KB of it, the
@@ -177,7 +177,7 @@ twice, up from its end to find where it begins and then down from there:
   lines.
 - **Flash**: 28.2 KB, as compiled for the device, and the 2.7 KB of the
   glyph panel, which the text viewer shares. A firmware built with it is
-  395 KB.
+  396 KB.
 - **What a book can do to it**: be shown wrong, and nothing worse. A
   chapter that cannot be opened or set is said and passed over, as one
   not imported is; one that cannot be read again to be drawn is shown as

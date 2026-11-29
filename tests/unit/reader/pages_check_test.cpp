@@ -1,0 +1,551 @@
+#include "reader/pages_check.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/block_file.h"
+#include "core/storage.h"
+#include "core/trace_stream.h"
+#include "epub/bundle.h"
+#include "epub/segment.h"
+#include "hyphen_patterns.h"
+#include "layout/chapter_pager.h"
+#include "layout/hyphenator.h"
+#include "layout/line_breaker.h"
+#include "layout/made_up_face.h"
+#include "layout/made_up_setting.h"
+#include "layout/page_chooser.h"
+#include "layout/page_digest.h"
+#include "layout/paragraph_setter.h"
+#include "reader/trace_ids.h"
+#include "storage_fakes.h"
+#include "stream_fakes.h"
+#include "test_bundles.h"
+#include "trace_fakes.h"
+
+namespace {
+
+using bn::core::BlockFile;
+using bn::core::OpenMode;
+using bn::core::StorageStatus;
+using bn::epub::Bundle;
+using bn::epub::BundleChapter;
+using bn::epub::BundleStatus;
+using bn::epub::ChapterState;
+using bn::epub::SegmentReader;
+using bn::epub::SegmentStatus;
+using bn::layout::ChapterPage;
+using bn::layout::ChapterPager;
+using bn::layout::ChapterPlace;
+using bn::layout::Hyphenator;
+using bn::layout::LineBreaker;
+using bn::layout::PageDigest;
+using bn::layout::PageFromBottom;
+using bn::layout::PagerStatus;
+using bn::layout::ParagraphSetter;
+using bn::reader::PagesCheck;
+using bn::test::FakeStorage;
+using bn::test::MadeUpChapter;
+using bn::test::OneLongBlock;
+using bn::test::PutBundle;
+using bn::test::TestChapter;
+using Bytes = std::vector<std::uint8_t>;
+using State = PagesCheck::State;
+using Way = PagesCheck::Way;
+
+// A clock that moves on a little every time it is read, so that whatever
+// is timed takes some time.
+class SteppingClock final : public bn::core::Clock {
+ public:
+  std::uint64_t NowUs() noexcept override {
+    now += step;
+    return now;
+  }
+  std::uint64_t now = 0;
+  std::uint64_t step = 50;
+};
+
+// A table in which a word may be broken between an a and a b.
+Bytes BetweenAAndB() { return bn::test::PlainHyphenTable({"a1b"}, 1, 1); }
+
+// ---- The pages of a bundle, come to with a pager of the test's own ----
+
+struct Walked {
+  std::uint64_t pages = 0;
+  std::uint64_t lines = 0;
+  std::uint32_t checksum = 0;
+};
+
+// What going through every chapter of the bundle at `path` comes to, down,
+// up and entered, with the pager driven here and nothing of the check.
+std::array<Walked, 3> WalkByHand(FakeStorage& storage, const std::string& path, std::span<const std::uint8_t> table) {
+  std::array<PageDigest, 3> digests;
+  alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
+  alignas(4) std::array<std::uint8_t, 4096> page{};
+  alignas(4) std::array<std::uint8_t, 4096> readerPage{};
+  BlockFile file{fileBuffer};
+  Bundle bundle{page};
+  SegmentReader reader{readerPage};
+  EXPECT_EQ(file.Open(storage, path, OpenMode::kRead), StorageStatus::kOk);
+  EXPECT_EQ(bundle.Open(file), BundleStatus::kOk);
+  Hyphenator hyphenator;
+  if (!table.empty()) {
+    EXPECT_EQ(hyphenator.Open(table), bn::layout::HyphenStatus::kOk);
+  }
+  bn::layout::MadeUpFace face;
+  bn::layout::MadeUpSetting setting({}, table.empty() ? nullptr : &hyphenator);
+  std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
+  std::vector<ParagraphSetter::Record> records(ParagraphSetter::kUsualRecords);
+  ParagraphSetter setter(nodes, records);
+  std::vector<PageFromBottom::Entry> entries(PagesCheck::kLines);
+  std::vector<bn::layout::ChapterLine> lines(PagesCheck::kLines);
+  const std::uint16_t height = PagesCheck::kHeight;
+  for (std::uint32_t number = 0; number < bundle.Book().documents; ++number) {
+    BundleChapter record;
+    EXPECT_EQ(bundle.ReadChapter(number, record), BundleStatus::kOk);
+    if (record.state != ChapterState::kWhole) {
+      continue;
+    }
+    EXPECT_EQ(reader.Open(file, record), SegmentStatus::kOk);
+    ChapterPager pager(reader, setter, face, setting, entries, lines);
+    const auto finish = [&pager](PagerStatus begun) {
+      EXPECT_EQ(begun, PagerStatus::kOk);
+      while (pager.Step()) {
+      }
+      EXPECT_EQ(pager.Status(), PagerStatus::kOk);
+      return pager.Page();
+    };
+    if (reader.Blocks() == 0) {
+      continue;
+    }
+    for (ChapterPlace at{}; at != pager.End();) {
+      const ChapterPage made = finish(pager.BeginDown(at, height));
+      digests[0].Add(number, made, pager.Lines());
+      at = made.next;
+    }
+    for (ChapterPlace at = pager.End(); at != ChapterPlace{};) {
+      const ChapterPage made = finish(pager.BeginUp(at, height));
+      digests[1].Add(number, made, pager.Lines());
+      at = made.first;
+    }
+    for (ChapterPlace at{}; at != pager.End();) {
+      const ChapterPage made = finish(pager.BeginAbout(at, height));
+      digests[2].Add(number, made, pager.Lines());
+      at = made.next;
+    }
+    reader.Close();
+  }
+  std::array<Walked, 3> walked;
+  for (std::size_t way = 0; way < walked.size(); ++way) {
+    walked[way] = {.pages = digests[way].Pages(), .lines = digests[way].Lines(), .checksum = digests[way].Checksum()};
+  }
+  return walked;
+}
+
+struct CheckFixture {
+  CheckFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
+
+  // Makes the check afresh, given `table` as its built-in one.
+  void GiveBuiltIn(const Bytes& table) {
+    builtIn = table;
+    check = std::make_unique<PagesCheck>(storage, clock, stream, builtIn);
+  }
+
+  // Turns until the check is no longer running. Returns how many it took.
+  // NOLINTNEXTLINE(readability-make-member-function-const): it changes the check, which is only pointed to.
+  int RunToTheEnd() {
+    int turns = 0;
+    while (check->CurrentState() == State::kRunning && turns < 2'000'000) {
+      check->Tick();
+      ++turns;
+    }
+    return turns;
+  }
+
+  std::vector<std::string> Lines() const {
+    std::vector<std::string> lines;
+    for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
+      if (item.isFrame && item.type == bn::core::FrameType::kText) {
+        lines.push_back(item.Text());
+      }
+    }
+    return lines;
+  }
+  std::string LineWith(const std::string& part) const {
+    for (const std::string& line : Lines()) {
+      if (line.find(part) != std::string::npos) {
+        return line;
+      }
+    }
+    return {};
+  }
+  std::string AllLines() const {
+    std::string all;
+    for (const std::string& line : Lines()) {
+      all += line + "\n";
+    }
+    return all;
+  }
+
+  // What the trace holds under `id`, in order.
+  std::vector<std::uint32_t> Recorded(bn::core::SpanId id) {
+    std::array<bn::core::TraceRecord, 64> records{};
+    const std::size_t count = trace.tracer.Drain(records);
+    std::vector<std::uint32_t> numbers;
+    for (std::size_t i = 0; i < count; ++i) {
+      if (records[i].id == id) {
+        numbers.push_back(records[i].arg);
+      }
+    }
+    return numbers;
+  }
+
+  const PagesCheck::WayFigures& Figures(Way way) const {
+    return check->LastBundle().ways[static_cast<std::size_t>(way)];
+  }
+
+  bn::test::TraceFixture<64> trace;
+  bn::test::FakeSink sink;
+  bn::core::TraceStream stream{trace.tracer, sink};
+  FakeStorage storage;
+  SteppingClock clock;
+  Bytes builtIn;
+  // On the heap, where the application keeps it.
+  std::unique_ptr<PagesCheck> check = std::make_unique<PagesCheck>(storage, clock, stream);
+};
+
+std::string Hex8(std::uint32_t value) {
+  std::array<char, 9> text{};
+  std::snprintf(text.data(), text.size(), "%08x", static_cast<unsigned>(value));
+  return text.data();
+}
+
+// ---- Tests ----
+
+TEST(PagesCheck, DoesNothingUntilItIsBegun) {
+  CheckFixture fixture;
+  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(1, 10)});
+  const std::size_t readsBefore = fixture.storage.reads.size();
+  for (int turn = 0; turn < 10; ++turn) {
+    fixture.check->Tick();
+  }
+  EXPECT_EQ(fixture.check->CurrentState(), State::kIdle);
+  EXPECT_TRUE(fixture.Lines().empty());
+  EXPECT_EQ(fixture.storage.reads.size(), readsBefore);
+}
+
+TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
+  CheckFixture fixture;
+  const std::string path = "/pages/a.bundle";
+  PutBundle(fixture.storage, path,
+            {MadeUpChapter(2, 90), TestChapter{.blocks = {}, .imported = false}, MadeUpChapter(3, 40),
+             TestChapter{.blocks = {}, .imported = true}, OneLongBlock(4000)});
+  const std::array<Walked, 3> byHand = WalkByHand(fixture.storage, path, {});
+  ASSERT_GT(byHand[0].pages, 8U);
+
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  EXPECT_EQ(fixture.check->Bundles(), 1U);
+  EXPECT_EQ(fixture.check->BundlesFailed(), 0U);
+  EXPECT_FALSE(fixture.check->Hyphenating());
+  const PagesCheck::BundleFigures& bundle = fixture.check->LastBundle();
+  EXPECT_EQ(bundle.documents, 5U);
+  EXPECT_EQ(bundle.chapters, 4U);
+  EXPECT_EQ(bundle.blocks, 90U + 40U + 1U);
+  EXPECT_GT(bundle.openReads, 0U);
+  EXPECT_GT(bundle.chaptersReads, 4U);
+  EXPECT_GT(bundle.openUs, 0U);
+  EXPECT_GE(bundle.chaptersUs, bundle.longestChapterUs);
+
+  const std::array<Way, 3> ways = {Way::kDown, Way::kUp, Way::kEntered};
+  for (std::size_t i = 0; i < ways.size(); ++i) {
+    const PagesCheck::WayFigures& figures = fixture.Figures(ways[i]);
+    const std::string name = PagesCheck::WayName(ways[i]);
+    EXPECT_EQ(figures.pages, byHand[i].pages) << name;
+    EXPECT_EQ(figures.lines, byHand[i].lines) << name;
+    EXPECT_EQ(figures.checksum, byHand[i].checksum) << name;
+    EXPECT_EQ(figures.cutShort, 0U) << name;
+    EXPECT_GT(figures.us, figures.cardUs) << name;
+    EXPECT_GT(figures.reads, 0U) << name;
+    EXPECT_EQ(figures.steps, figures.readerCalls + figures.setterCalls) << name;
+    EXPECT_GE(figures.linesSet, figures.lines) << name;
+    EXPECT_GE(figures.blocksSet, 131U) << name;
+    // A page's first block is gone to by the index or by a place that was
+    // kept, and a block of more than one page by its place every time
+    // after the first.
+    EXPECT_GT(figures.blocksFound, 0U) << name;
+    EXPECT_GT(figures.blocksKnown, 0U) << name;
+    EXPECT_GE(figures.blocksFound + figures.blocksKnown, figures.pages) << name;
+    EXPECT_GE(figures.charactersSet, figures.charactersShown) << name;
+    std::uint64_t counted = 0;
+    for (const std::uint32_t pages : figures.within) {
+      counted += pages;
+    }
+    EXPECT_EQ(counted, figures.pages) << name;
+    EXPECT_GT(figures.longestUs, 0U) << name;
+    EXPECT_NE(fixture.LineWith("pages check: bundle 1: " + name + ": " + std::to_string(figures.pages) + " pages, " +
+                               std::to_string(figures.lines) + " lines, 0 cut short, "),
+              "")
+        << fixture.AllLines();
+    EXPECT_NE(fixture.LineWith(name + ": ").find("checksum " + Hex8(figures.checksum) + "."), std::string::npos);
+  }
+  // Every line of a chapter is on one page going down: all of its
+  // characters but the spaces lines end at.
+  EXPECT_LE(fixture.Figures(Way::kDown).charactersShown, bundle.characters);
+  EXPECT_GT(fixture.Figures(Way::kDown).charactersShown, bundle.characters * 9 / 10);
+  EXPECT_GE(fixture.Figures(Way::kUp).charactersShown, fixture.Figures(Way::kDown).charactersShown);
+
+  // The second time down comes to the same pages, with a step timed.
+  const PagesCheck::WayFigures& again = fixture.Figures(Way::kDownTimed);
+  EXPECT_EQ(again.pages, byHand[0].pages);
+  EXPECT_EQ(again.checksum, byHand[0].checksum);
+  EXPECT_GT(again.longestStepUs, 0U);
+  EXPECT_EQ(fixture.Figures(Way::kDown).longestStepUs, 0U);
+
+  EXPECT_NE(fixture.LineWith("pages check: bundle 1 is /pages/a.bundle."), "") << fixture.AllLines();
+  EXPECT_NE(fixture.LineWith("pages check: bundle 1: 4 chapters of 5 documents, 131 blocks, "), "");
+  EXPECT_NE(fixture.LineWith("pages check: bundle 1: down again, every step timed: the longest step "), "");
+  EXPECT_NE(fixture.LineWith("pages check: 1 bundle, 4 chapters, 131 blocks, "), "");
+  EXPECT_NE(fixture.LineWith("pages check: passed."), "");
+  EXPECT_NE(fixture.LineWith("words are not broken."), "");
+  EXPECT_EQ(fixture.Recorded(bn::reader::kSpanPagesCheck), std::vector<std::uint32_t>{1});
+}
+
+TEST(PagesCheck, SetsABlockFromItsStartForEveryPageFurtherDownIt) {
+  CheckFixture fixture;
+  PutBundle(fixture.storage, "/pages/long.bundle", {OneLongBlock(6000)});
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  const PagesCheck::WayFigures& down = fixture.Figures(Way::kDown);
+  ASSERT_GT(down.pages, 4U);
+  // The one block is set once for each page, as far as the page's end.
+  EXPECT_EQ(down.blocksSet, down.pages);
+  EXPECT_GT(down.charactersShown, fixture.check->LastBundle().characters * 9 / 10);
+  EXPECT_GT(down.charactersSet, (down.pages / 2) * down.charactersShown / 2);
+  // Going up, it is set twice for each: to find where the page begins, and
+  // for its lines.
+  const PagesCheck::WayFigures& up = fixture.Figures(Way::kUp);
+  EXPECT_GT(up.blocksSet, down.blocksSet);
+  EXPECT_GT(up.charactersSet, down.charactersSet);
+  // The page that took longest is the one furthest down the block.
+  EXPECT_EQ(down.longestChapter, 0U);
+  EXPECT_EQ(down.longestAt.block, 0U);
+  EXPECT_GT(down.longestAt.into, down.charactersShown / 2);
+  EXPECT_EQ(down.longestBlocksSet, 1U);
+}
+
+TEST(PagesCheck, BreaksWordsByTheTableItWasGiven) {
+  CheckFixture plain;
+  CheckFixture broken;
+  broken.GiveBuiltIn(BetweenAAndB());
+  for (CheckFixture* fixture : {&plain, &broken}) {
+    PutBundle(fixture->storage, "/pages/a.bundle", {MadeUpChapter(5, 60)});
+    fixture->check->Begin();
+    fixture->RunToTheEnd();
+    ASSERT_EQ(fixture->check->CurrentState(), State::kPassed) << fixture->AllLines();
+  }
+  EXPECT_TRUE(broken.check->Hyphenating());
+  EXPECT_NE(broken.LineWith("words broken by the built-in table, "), "") << broken.AllLines();
+  EXPECT_NE(broken.Figures(Way::kDown).checksum, plain.Figures(Way::kDown).checksum);
+  const std::array<Walked, 3> byHand = WalkByHand(broken.storage, "/pages/a.bundle", broken.builtIn);
+  EXPECT_EQ(broken.Figures(Way::kDown).checksum, byHand[0].checksum);
+  EXPECT_EQ(broken.Figures(Way::kUp).checksum, byHand[1].checksum);
+  EXPECT_EQ(broken.Figures(Way::kEntered).checksum, byHand[2].checksum);
+
+  CheckFixture bad;
+  bad.GiveBuiltIn({'n', 'o', 't', ' ', 'o', 'n', 'e'});
+  PutBundle(bad.storage, "/pages/a.bundle", {MadeUpChapter(5, 60)});
+  bad.check->Begin();
+  bad.RunToTheEnd();
+  ASSERT_EQ(bad.check->CurrentState(), State::kPassed) << bad.AllLines();
+  EXPECT_FALSE(bad.check->Hyphenating());
+  EXPECT_NE(bad.LineWith("the built-in table is not one"), "") << bad.AllLines();
+  EXPECT_EQ(bad.Figures(Way::kDown).checksum, plain.Figures(Way::kDown).checksum);
+}
+
+TEST(PagesCheck, GoesThroughEveryBundleOfTheFolderAndPassesOverWhatIsNotOne) {
+  CheckFixture fixture;
+  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(6, 30)});
+  PutBundle(fixture.storage, "/pages/b.bundle", {MadeUpChapter(7, 50), MadeUpChapter(8, 20)});
+  // What a Mac leaves beside a file it copies, a hidden file, a hidden
+  // folder and a folder: none of them a bundle to be opened.
+  fixture.storage.Put("/pages/._a.bundle", {1, 2, 3});
+  fixture.storage.Put("/pages/.hidden", {1, 2, 3});
+  fixture.storage.Put("/pages/.Trashes/c.bundle", {1, 2, 3});
+  PutBundle(fixture.storage, "/pages/inside/c.bundle", {MadeUpChapter(9, 30)});
+  const std::array<Walked, 3> first = WalkByHand(fixture.storage, "/pages/a.bundle", {});
+  const std::array<Walked, 3> second = WalkByHand(fixture.storage, "/pages/b.bundle", {});
+
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  EXPECT_EQ(fixture.check->Bundles(), 2U);
+  EXPECT_EQ(fixture.check->Totals().chapters, 3U);
+  EXPECT_EQ(fixture.check->Totals().blocks, 100U);
+  for (std::size_t way = 0; way < 3; ++way) {
+    EXPECT_EQ(fixture.check->Totals().ways[way].pages, first[way].pages + second[way].pages);
+    EXPECT_EQ(fixture.check->Totals().ways[way].lines, first[way].lines + second[way].lines);
+  }
+  EXPECT_EQ(fixture.Figures(Way::kDown).checksum, second[0].checksum);
+  EXPECT_NE(fixture.LineWith("checksum " + Hex8(first[0].checksum) + "."), "") << fixture.AllLines();
+  EXPECT_NE(fixture.LineWith("pages check: bundle 2 is /pages/b.bundle."), "");
+  EXPECT_NE(fixture.LineWith("pages check: 2 bundles, 3 chapters, 100 blocks, "), "");
+  EXPECT_EQ(fixture.LineWith("FAILED"), "");
+  EXPECT_EQ(fixture.storage.OpenCount(), 0);
+  EXPECT_EQ(fixture.storage.ListedCount(), 0);
+}
+
+TEST(PagesCheck, FailsWithNoFolderAndWithNoBundleInIt) {
+  CheckFixture none;
+  none.check->Begin();
+  none.RunToTheEnd();
+  EXPECT_EQ(none.check->CurrentState(), State::kFailed);
+  EXPECT_NE(none.LineWith("pages check: FAILED. /pages: the folder cannot be listed: "), "") << none.AllLines();
+
+  CheckFixture empty;
+  empty.storage.Put("/pages/.hidden", {1});
+  empty.check->Begin();
+  empty.RunToTheEnd();
+  EXPECT_EQ(empty.check->CurrentState(), State::kFailed);
+  EXPECT_NE(empty.LineWith("pages check: FAILED. /pages: the folder has no bundle in it"), "") << empty.AllLines();
+  EXPECT_EQ(empty.Recorded(bn::reader::kSpanPagesCheck), std::vector<std::uint32_t>{0});
+  EXPECT_EQ(empty.storage.ListedCount(), 0);
+}
+
+TEST(PagesCheck, SaysWhichFileIsNoBundleAndGoesOnToTheNext) {
+  CheckFixture fixture;
+  fixture.storage.Put("/pages/a-is-not.bundle", Bytes(9000, 0x5A));
+  PutBundle(fixture.storage, "/pages/b.bundle", {MadeUpChapter(10, 30)});
+  const std::array<Walked, 3> byHand = WalkByHand(fixture.storage, "/pages/b.bundle", {});
+
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
+  EXPECT_EQ(fixture.check->Bundles(), 2U);
+  EXPECT_EQ(fixture.check->BundlesFailed(), 1U);
+  EXPECT_NE(fixture.LineWith("pages check: bundle 1: FAILED. /pages/a-is-not.bundle: it is not a bundle that can be "),
+            "")
+      << fixture.AllLines();
+  EXPECT_EQ(fixture.check->Totals().ways[0].pages, byHand[0].pages);
+  EXPECT_EQ(fixture.Figures(Way::kDown).checksum, byHand[0].checksum);
+  EXPECT_NE(fixture.LineWith("pages check: FAILED: 1 of 2 bundles could not be gone through"), "");
+  EXPECT_EQ(fixture.LineWith("pages check: passed."), "");
+  EXPECT_EQ(fixture.storage.OpenCount(), 0);
+}
+
+TEST(PagesCheck, EndsInAFailureWhereverTheCardStopsAnswering) {
+  // How many turns a whole run takes; then the card fails after each of
+  // several numbers of them.
+  int whole = 0;
+  {
+    CheckFixture fixture;
+    PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(11, 40), MadeUpChapter(12, 10)});
+    fixture.check->Begin();
+    whole = fixture.RunToTheEnd();
+    ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  }
+  ASSERT_GT(whole, 30);
+  int failed = 0;
+  for (int after = 0; after < whole - 1; after += std::max(1, whole / 23)) {
+    CheckFixture fixture;
+    PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(11, 40), MadeUpChapter(12, 10)});
+    fixture.check->Begin();
+    for (int turn = 0; turn < after; ++turn) {
+      fixture.check->Tick();
+    }
+    fixture.storage.failReads = true;
+    fixture.storage.failListing = true;
+    fixture.storage.failListingAfter = 0;
+    const int turns = fixture.RunToTheEnd();
+    EXPECT_LT(turns, 2'000'000) << "after " << after;
+    // Late enough, and nothing more is asked of the card.
+    if (fixture.check->CurrentState() == State::kFailed) {
+      ++failed;
+      EXPECT_NE(fixture.LineWith("FAILED"), "") << "after " << after;
+    }
+    EXPECT_NE(fixture.check->CurrentState(), State::kRunning) << "after " << after;
+    EXPECT_EQ(fixture.storage.OpenCount(), 0) << "after " << after;
+  }
+  EXPECT_GT(failed, 10);
+}
+
+TEST(PagesCheck, StopsATurnOnceItHasWorkedASliceAndSaysNoMoreThanTheSerialLineHolds) {
+  CheckFixture fixture;
+  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(13, 120), OneLongBlock(3000)});
+  fixture.check->Begin();
+  int turns = 0;
+  std::uint64_t longestTurnUs = 0;
+  std::size_t mostBytesATurn = 0;
+  while (fixture.check->CurrentState() == State::kRunning && turns < 2'000'000) {
+    const std::uint64_t before = fixture.clock.now;
+    const std::size_t sent = fixture.sink.received.size();
+    fixture.check->Tick();
+    longestTurnUs = std::max(longestTurnUs, fixture.clock.now - before);
+    mostBytesATurn = std::max(mostBytesATurn, fixture.sink.received.size() - sent);
+    ++turns;
+  }
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  EXPECT_GT(turns, 30);
+  // A turn goes past its slice by no more than the step it was in, and the
+  // clock's reading either side of that.
+  EXPECT_LE(longestTurnUs, PagesCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
+  // The device's serial line has 2,048 bytes for what waits to go out.
+  EXPECT_LT(mostBytesATurn, 1600U);
+  EXPECT_GT(fixture.Lines().size(), 25U);
+}
+
+TEST(PagesCheck, ComesToTheSameAgainAndCannotBeBegunWhileItRuns) {
+  CheckFixture fixture;
+  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(14, 60)});
+  fixture.check->Begin();
+  for (int turn = 0; turn < 5; ++turn) {
+    fixture.check->Tick();
+  }
+  fixture.check->Begin();  // Does nothing while it runs.
+  fixture.RunToTheEnd();
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  const PagesCheck::BundleFigures first = fixture.check->LastBundle();
+  EXPECT_EQ(fixture.check->Bundles(), 1U);
+  EXPECT_EQ(fixture.Recorded(bn::reader::kSpanPagesCheck), std::vector<std::uint32_t>{1});
+
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  EXPECT_EQ(fixture.check->Bundles(), 1U);
+  for (std::size_t way = 0; way < PagesCheck::kWays; ++way) {
+    const PagesCheck::WayFigures& again = fixture.check->LastBundle().ways[way];
+    EXPECT_EQ(again.pages, first.ways[way].pages);
+    EXPECT_EQ(again.checksum, first.ways[way].checksum);
+    EXPECT_EQ(again.blocksSet, first.ways[way].blocksSet);
+    EXPECT_EQ(again.charactersSet, first.ways[way].charactersSet);
+    EXPECT_EQ(again.reads, first.ways[way].reads);
+    EXPECT_EQ(again.steps, first.ways[way].steps);
+  }
+  EXPECT_EQ(fixture.check->Totals().chapters, 1U);
+}
+
+TEST(PagesCheck, SaysEachThingInALineThatIsWhole) {
+  CheckFixture fixture;
+  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(15, 80), OneLongBlock(2000)});
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  for (const std::string& line : fixture.Lines()) {
+    EXPECT_LT(line.size(), bn::core::kMaxTextLength - 24) << "room for larger figures: " << line;
+    EXPECT_EQ(line.back(), '.') << line;
+    EXPECT_EQ(line.rfind("pages check: ", 0), 0U) << line;
+  }
+}
+
+}  // namespace

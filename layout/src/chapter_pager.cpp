@@ -108,6 +108,8 @@ void ChapterPager::Done() noexcept {
 void ChapterPager::Forget() noexcept {
   remembered_ = {};
   rememberNext_ = 0;
+  kept_ = {};
+  keepNext_ = 0;
   placed_ = false;
 }
 
@@ -202,6 +204,35 @@ const ChapterPager::Remembered* ChapterPager::Recall(std::uint32_t block) const 
   return nullptr;
 }
 
+void ChapterPager::Keep(std::uint32_t block, std::uint32_t offset, std::uint32_t charactersBefore) noexcept {
+  if (block == Kept::kNoBlock) {
+    return;
+  }
+  Kept* slot = nullptr;
+  for (Kept& entry : kept_) {
+    if (entry.block == block) {
+      slot = &entry;
+    }
+  }
+  if (slot == nullptr) {
+    slot = &kept_[keepNext_];
+    keepNext_ = (keepNext_ + 1) % kept_.size();
+  }
+  *slot = {.block = block, .offset = offset, .charactersBefore = charactersBefore};
+}
+
+const ChapterPager::Kept* ChapterPager::PlaceOf(std::uint32_t block) const noexcept {
+  if (block == Kept::kNoBlock) {
+    return nullptr;
+  }
+  for (const Kept& entry : kept_) {
+    if (entry.block == block) {
+      return &entry;
+    }
+  }
+  return nullptr;
+}
+
 void ChapterPager::StartBlock(std::uint32_t block) noexcept {
   block_ = block;
   stop_ = false;
@@ -233,13 +264,38 @@ void ChapterPager::GoTo(std::uint32_t block, Feed then) noexcept {
   }
   placed_ = false;
   // By the index; or, for a block past the last that is indexed, from that
-  // one on.
+  // one on. Not by the index where the block's place was kept.
   const std::uint32_t indexed = reader_.IndexedBlocks();
   if (indexed == 0) {
     FailRead(SegmentStatus::kDamaged);
     return;
   }
-  passing_ = std::min(block, indexed - 1);
+  passing_ = block;
+  const Kept* kept = PlaceOf(block);
+  if (kept == nullptr) {
+    passing_ = std::min(block, indexed - 1);
+    kept = PlaceOf(passing_);
+  }
+  if (kept != nullptr) {
+    epub::SegmentPlace place;
+    place.found = true;
+    place.block = kept->block;
+    place.offset = kept->offset;
+    place.charactersBefore = kept->charactersBefore;
+    if (const SegmentStatus status = reader_.Seek(place); status != SegmentStatus::kOk) {
+      FailRead(status);
+      return;
+    }
+    ++blocksKnown_;
+    if (passing_ == goingTo_) {
+      placed_ = true;
+      nextBlock_ = goingTo_;
+      feed_ = then_;
+    } else {
+      feed_ = Feed::kPassHead;
+    }
+    return;
+  }
   if (const SegmentStatus status = reader_.BeginFindBlock(passing_); status != SegmentStatus::kOk) {
     FailRead(status);
     return;
@@ -256,10 +312,24 @@ void ChapterPager::StepFinding() noexcept {
     FailRead(reader_.Status());
     return;
   }
-  const epub::SegmentPlace& place = reader_.Place();
+  const epub::SegmentPlace place = reader_.Place();
   if (!place.found || place.atEnd) {
     FailRead(SegmentStatus::kDamaged);
     return;
+  }
+  // The index's page is in hand: the places of the block after this one
+  // and of those before it are taken while it is, the furthest last, so
+  // that the nearest are the first to give way to others.
+  epub::SegmentPlace other;
+  if (reader_.PlaceInHand(place.block + 1, other)) {
+    Keep(other.block, other.offset, other.charactersBefore);
+  }
+  Keep(place.block, place.offset, place.charactersBefore);
+  for (std::uint32_t back = 1; back + 2 <= kPlacesKept && back <= place.block; ++back) {
+    if (!reader_.PlaceInHand(place.block - back, other)) {
+      break;
+    }
+    Keep(other.block, other.offset, other.charactersBefore);
   }
   if (const SegmentStatus status = reader_.Seek(place); status != SegmentStatus::kOk) {
     FailRead(status);
@@ -281,6 +351,7 @@ void ChapterPager::StepPassing() noexcept {
     SegmentBlock head;
     const SegmentStatus status = reader_.ReadBlock(head);
     if (status == SegmentStatus::kOk) {
+      Keep(head.index, head.offset, head.charactersBefore);
       feed_ = Feed::kPassItems;
     } else if (status != SegmentStatus::kMore) {
       FailRead(status);
@@ -321,6 +392,7 @@ void ChapterPager::StepBeforeHead() noexcept {
     FailRead(status);
     return;
   }
+  Keep(head.index, head.offset, head.charactersBefore);
   BlockMeasures measures;
   setting_.MeasureBlock(head, measures);
   keptWithBefore_ = Has(head.style.breaking, epub::kBreakKeepWithNext);
@@ -351,6 +423,7 @@ void ChapterPager::StepHead() noexcept {
     return;
   }
   placed_ = false;
+  Keep(head_.index, head_.offset, head_.charactersBefore);
   measures_ = BlockMeasures{};
   setting_.MeasureBlock(head_, measures_);
   Remember(block_, Has(head_.style.breaking, epub::kBreakKeepWithNext), measures_.spaceAfter);
@@ -425,7 +498,9 @@ void ChapterPager::StepItems() noexcept {
 
 void ChapterPager::GiveSetter(std::string_view& text) noexcept {
   ++step_.setterCalls;
-  text.remove_prefix(setter_.AddText(text, style_));
+  const std::size_t taken = setter_.AddText(text, style_);
+  charactersSet_ += taken;
+  text.remove_prefix(taken);
 }
 
 void ChapterPager::FeedStep() noexcept {

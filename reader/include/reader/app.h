@@ -28,6 +28,7 @@ class BookCheck;
 class BookViewer;
 class DrawingViewer;
 class LayoutCheck;
+class PagesCheck;
 class Screen;
 class TextViewer;
 
@@ -144,6 +145,15 @@ class App {
   // The check, if CheckLayout() was called; null otherwise.
   const LayoutCheck* LayoutChecker() const noexcept { return layoutCheck_; }
 
+  // Has the chapters of the bundles on the card set in pages, each way a
+  // reader comes to a page, and timed (reader/pages_check.h): once at
+  // start, and again whenever the Power button is pressed, as the book
+  // check is. Call before Start(). Not together with the other checks,
+  // which would take the card's time while this is being timed.
+  void CheckPages() noexcept;
+  // The check, if CheckPages() was called; null otherwise.
+  const PagesCheck* PagesChecker() const noexcept { return pagesCheck_; }
+
   // Shows the drawings in `folder` on storage, one at a time, in place of
   // the test pattern (reader/drawing_viewer.h). Storage is then got ready
   // before the panel is, and the first drawing comes up once it is. Call
@@ -187,15 +197,17 @@ class App {
   core::TraceStream stream_;
   PatternViewer viewer_;
   // The checks, each on the heap and only when asked for: the storage
-  // check is 9 KB, the book check 109 KB and the layout check 93 KB. They
-  // are kept twice. These are for telling callers about them,
+  // check is 9 KB, the book check 109 KB, the layout check 93 KB and the
+  // pages check 60 KB. They are kept twice. These are for telling callers
+  // about them,
   StorageCheck* storageCheck_ = nullptr;
   BookCheck* bookCheck_ = nullptr;
   LayoutCheck* layoutCheck_ = nullptr;
+  PagesCheck* pagesCheck_ = nullptr;
   // and these are the same as the application uses them: it reaches a
   // check's code only through DeviceCheck, so that a build which asks for
   // none has none in it.
-  std::array<DeviceCheck*, 3> checks_{};
+  std::array<DeviceCheck*, 4> checks_{};
   // In place of the test pattern, if asked for: the drawing viewer, kept
   // twice for the same reason as the checks, and 94 KB of its own memory.
   DrawingViewer* drawingViewer_ = nullptr;

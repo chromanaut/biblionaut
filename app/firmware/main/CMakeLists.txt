@@ -77,10 +77,22 @@ if(BN_LAYOUT_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_LAYOUT_CHECK=1)
 endif()
 
+# A firmware that times the pages of the bundles on the SD card (see
+# BN_PAGES_CHECK in the project file).
+if(BN_PAGES_CHECK)
+  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK)
+    message(FATAL_ERROR "BN_PAGES_CHECK would be timed while another check took the card's time, or the "
+                        "processor's: configure with BN_STORAGE_CHECK, BN_BOOK_CHECK and BN_LAYOUT_CHECK OFF.")
+  endif()
+  message(WARNING "This firmware sets the bundles in /pages on the SD card in pages at start and at each press of "
+                  "Power. Configure with -DBN_PAGES_CHECK=OFF for a normal build.")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PAGES_CHECK=1)
+endif()
+
 # A firmware that shows the drawings on the SD card (see BN_DRAWING_VIEWER
 # in the project file).
 if(BN_DRAWING_VIEWER)
-  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK)
+  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK)
     message(FATAL_ERROR "BN_DRAWING_VIEWER would take the card's time with the checks: configure with them OFF.")
   endif()
   message(WARNING "This firmware shows the SVG, PNG and JPEG files in /drawings on the SD card in place of the test pattern. "
@@ -96,7 +108,7 @@ endif()
 # A firmware that shows the text on the SD card in the fonts partition's
 # faces (see BN_TEXT_VIEWER in the project file).
 if(BN_TEXT_VIEWER)
-  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_DRAWING_VIEWER)
+  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_DRAWING_VIEWER)
     message(FATAL_ERROR "BN_TEXT_VIEWER takes the panel, and the card's time with the checks: configure with the "
                         "checks and BN_DRAWING_VIEWER OFF.")
   endif()
@@ -113,7 +125,7 @@ endif()
 # A firmware that shows the books in the bundles on the SD card in the
 # fonts partition's faces (see BN_BOOK_VIEWER in the project file).
 if(BN_BOOK_VIEWER)
-  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_DRAWING_VIEWER OR BN_TEXT_VIEWER)
+  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_DRAWING_VIEWER OR BN_TEXT_VIEWER)
     message(FATAL_ERROR "BN_BOOK_VIEWER takes the panel, and the card's time with the checks: configure with the "
                         "checks, BN_DRAWING_VIEWER and BN_TEXT_VIEWER OFF.")
   endif()

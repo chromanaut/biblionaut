@@ -99,6 +99,15 @@ extern "C" void app_main() {
     esp_rom_printf("There is not the memory for the layout check: it will not run.\n");
   }
 #endif
+#ifdef BN_PAGES_CHECK
+  esp_rom_printf(
+      "Pages check build: the bundles in /pages on the SD card are set in pages at start and at each press of "
+      "Power.\n");
+  app.CheckPages();
+  if (app.PagesChecker() == nullptr) {
+    esp_rom_printf("There is not the memory for the pages check: it will not run.\n");
+  }
+#endif
 #ifdef BN_DRAWING_VIEWER
   esp_rom_printf(
       "Drawing viewer build: the SVG, PNG and JPEG files in /drawings on the SD card are shown, Down and Up going "

@@ -40,6 +40,8 @@ void PrintUsage(const char* program) {
                "to have each only opened, and none read through.\n"
                "Set BN_LAYOUT_CHECK instead to have the layout code timed, and the text in\n"
                "that folder's layout folder set in lines, at the same moments.\n"
+               "Set BN_PAGES_CHECK instead to have the chapters of the bundles in that\n"
+               "folder's pages folder set in pages and timed, at the same moments.\n"
                "Set BN_DRAWINGS instead to have the SVG, PNG and JPEG files in that\n"
                "folder's drawings folder shown in place of the test pattern, Down and Up\n"
                "going from one to the next; and BN_DRAWING_TOUR as well to have it go\n"
@@ -82,6 +84,7 @@ struct Checks {
   bool books = false;
   bool booksBrief = false;
   bool layout = false;
+  bool pages = false;
   bool drawings = false;
   bool drawingTour = false;
   // Text shown in the faces of the fonts image BN_TEXT names, and whether
@@ -123,6 +126,9 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   }
   if (checks.layout) {
     app.CheckLayout();
+  }
+  if (checks.pages) {
+    app.CheckPages();
   }
   if (checks.drawings) {
     app.ViewDrawings(bn::reader::DrawingViewer::kFolder, checks.drawingTour);
@@ -204,6 +210,7 @@ int main(int argc, char** argv) {
                       .books = std::getenv("BN_BOOK_CHECK") != nullptr,
                       .booksBrief = std::getenv("BN_BOOK_CHECK_BRIEF") != nullptr,
                       .layout = std::getenv("BN_LAYOUT_CHECK") != nullptr,
+                      .pages = std::getenv("BN_PAGES_CHECK") != nullptr,
                       .drawings = std::getenv("BN_DRAWINGS") != nullptr,
                       .drawingTour = std::getenv("BN_DRAWING_TOUR") != nullptr,
                       .text = std::getenv("BN_TEXT") != nullptr,
@@ -214,11 +221,12 @@ int main(int argc, char** argv) {
   const char* bookImage = std::getenv("BN_BOOK");
   // NOLINTEND(concurrency-mt-unsafe)
   if (static_cast<int>(checks.storage) + static_cast<int>(checks.books) + static_cast<int>(checks.layout) +
-          static_cast<int>(checks.drawings) + static_cast<int>(checks.text) + static_cast<int>(checks.book) >
+          static_cast<int>(checks.pages) + static_cast<int>(checks.drawings) + static_cast<int>(checks.text) +
+          static_cast<int>(checks.book) >
       1) {
     std::fprintf(stderr,
-                 "BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_DRAWINGS, BN_TEXT and BN_BOOK would get in each "
-                 "other's way: set one of them.\n");
+                 "BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK, BN_DRAWINGS, BN_TEXT and BN_BOOK "
+                 "would get in each other's way: set one of them.\n");
     return 2;
   }
   // The hardware layer reads the image, as it has a device's partition.

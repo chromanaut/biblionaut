@@ -1,0 +1,64 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+#include "core/clock.h"
+#include "core/storage.h"
+
+namespace bn::reader {
+
+// Storage that passes everything on to another, counting the reads and
+// the time spent inside: what a device check reads its card through, to
+// say what the card's share of its time was. Calls that change the card
+// are passed on and not counted.
+class StorageMeter final : public core::Storage {
+ public:
+  StorageMeter(core::Storage& storage, core::Clock& clock) noexcept : storage_(storage), clock_(clock) {}
+
+  struct Counts {
+    std::uint32_t reads = 0;
+    std::uint64_t readBytes = 0;
+    std::uint64_t timeUs = 0;
+    std::uint32_t opens = 0;   // Files opened,
+    std::uint64_t openUs = 0;  // and the time that took, which is in `timeUs` as well.
+  };
+  const Counts& Now() const noexcept { return counts_; }
+  // The longest one opening of a file has taken since this was last
+  // asked.
+  std::uint64_t TakeLongestOpenUs() noexcept {
+    const std::uint64_t longest = longestOpenUs_;
+    longestOpenUs_ = 0;
+    return longest;
+  }
+
+  [[nodiscard]] core::StorageStatus Start() noexcept override;
+  [[nodiscard]] core::StorageStatus Open(std::string_view path, core::OpenMode mode,
+                                         core::FileHandle& file) noexcept override;
+  void Close(core::FileHandle file) noexcept override;
+  [[nodiscard]] core::StorageStatus Size(core::FileHandle file, std::uint32_t& size) noexcept override;
+  [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,
+                                           std::size_t& read) noexcept override;
+  [[nodiscard]] core::StorageStatus WriteAt(core::FileHandle file, std::uint32_t offset,
+                                            std::span<const std::uint8_t> src) noexcept override;
+  [[nodiscard]] core::StorageStatus Sync(core::FileHandle file) noexcept override;
+  [[nodiscard]] core::StorageStatus Stat(std::string_view path, core::FileInfo& info) noexcept override;
+  [[nodiscard]] core::StorageStatus Remove(std::string_view path) noexcept override;
+  [[nodiscard]] core::StorageStatus Rename(std::string_view from, std::string_view to) noexcept override;
+  [[nodiscard]] core::StorageStatus MakeDirectory(std::string_view path) noexcept override;
+  [[nodiscard]] core::StorageStatus OpenDirectory(std::string_view path,
+                                                  core::DirectoryHandle& directory) noexcept override;
+  [[nodiscard]] core::StorageStatus NextInDirectory(core::DirectoryHandle directory, std::span<char> name,
+                                                    std::size_t& length, core::FileInfo& info) noexcept override;
+  void CloseDirectory(core::DirectoryHandle directory) noexcept override;
+
+ private:
+  core::Storage& storage_;
+  core::Clock& clock_;
+  Counts counts_;
+  std::uint64_t longestOpenUs_ = 0;
+};
+
+}  // namespace bn::reader

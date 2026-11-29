@@ -161,6 +161,7 @@ Setting text:
 - [Where a line's glyphs go](docs/line-placer.md): the placer, which says
   where each glyph of a line that was set is drawn.
 - [Timing layout on a device](docs/layout-check.md): the layout check.
+- [Timing pages on a device](docs/pages-check.md): the pages check.
 - [Fonts](docs/fonts.md): the fonts image, its presets and its reader, and
   the partition for it.
 - [Trying faces on the panel](docs/text-viewer.md): the text viewer.

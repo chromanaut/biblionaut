@@ -6,9 +6,10 @@ paragraph's text in lines](paragraph-setter.md)) and the page chooser
 ([Choosing the lines of a page](page-chooser.md)) meet. `ChapterPager`
 reads a block, has it set in lines, and gives the lines to a chooser, a
 block after another, until a page is known. `bn-pages` ([A chapter in
-pages](pages.md)) is a tool over it, and the book viewer ([A book on the
-panel](book-viewer.md)) shows a book's pages with it; no other firmware
-uses it yet.
+pages](pages.md)) is a tool over it, the pages check ([Timing pages
+on a device](pages-check.md)) times it on a device, and the book viewer
+([A book on the panel](book-viewer.md)) shows a book's pages with it;
+nothing else in the firmware uses it yet.
 
 A line is known by its block and the character of the block it begins
 with, and a page by its first line. A place in a chapter is a block and so
@@ -68,6 +69,16 @@ text is one, and so is a picture among the words.
 - A block is found by the chapter's index and read from its head, and the
   block after it is read on from there. A block past the last the index
   has is come to by reading on from that one.
+- **Where a block is, is kept for 32 blocks**, so that a block is gone to
+  again without the index: for each block whose head is read, and, at
+  each look in the index, for the block after the one looked for and
+  the thirty before it that the same page of the index has. A page
+  filled up goes to a block and then to the one before it, over and
+  over, and would look in the index for each, the index's page and the
+  block's taking turns in the file's one buffer: with the places kept it
+  looks once for thirty blocks. A page going down that begins part of
+  the way down the block the last page ended in goes back to that
+  block's start by its place.
 - To set a block, two things are wanted of the block before it: whether
   that one is kept with the next, and the space after it. They are
   remembered for the last four blocks whose heads were read; otherwise the
@@ -80,9 +91,10 @@ text is one, and so is a picture among the words.
   Where filling it up comes to a line that starts a page, it is that
   line's page filled down, as a reader going back to a chapter's start is
   shown the chapter's first page.
-- It counts what it does (`BlocksSet()`, `HeadsRead()`, `BlocksFound()`,
-  `BlocksPassed()`), so that what keeping more would save can be
-  measured.
+- It counts what it does (`BlocksSet()`, `CharactersSet()`, `HeadsRead()`,
+  `BlocksFound()`, `BlocksKnown()`, `BlocksPassed()`), so that what keeping more would
+  save can be measured: the characters the setter was given, beside
+  those the pages hold, are what setting blocks from their start costs.
 - The reader may be used for anything else between one piece of work and
   the next. If the reader is given another chapter, or the setting comes
   to say other things, `Forget()` has it forget what it remembered.
@@ -92,11 +104,11 @@ text is one, and so is a picture among the words.
 - **Memory**: all of it the caller's. The setter with its nodes and
   records; entries for the chooser that fills a page up
   (`PageFromBottom::kMinEntries` at the least); and the records for a
-  page's lines, eight at the least. The pager itself is 632 bytes on the
+  page's lines, eight at the least. The pager itself is 1,032 bytes on the
   device. With the setter and what it usually has (256 nodes and 768
   records, 12.2 KB), 128 entries (1.5 KB) and records for 64 lines
-  (1.8 KB), that is 15.8 KB, besides the reader and its page.
-- **Flash**: 7.1 KB, as compiled for the device.
+  (1.8 KB), that is 16.2 KB, besides the reader and its page.
+- **Flash**: 8,177 bytes, as compiled for the device.
 - **A page has no more lines than there are records.** One filled down
   ends where they run out, as it would where the page was full, lines
   that are kept together left for the next page together; one filled up

@@ -9,8 +9,10 @@ add_library(bn_reader STATIC
   src/glyph_panel.cpp
   src/gray_rows.cpp
   src/layout_check.cpp
+  src/pages_check.cpp
   src/pattern_viewer.cpp
   src/storage_check.cpp
+  src/storage_meter.cpp
   src/text_viewer.cpp)
 target_include_directories(bn_reader PUBLIC include)
 target_compile_definitions(bn_reader PRIVATE BN_VERSION_STRING="${BN_VERSION_STRING}")

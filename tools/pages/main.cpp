@@ -31,6 +31,8 @@
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
 #include "layout/made_up_face.h"
+#include "layout/made_up_setting.h"
+#include "layout/page_digest.h"
 #include "layout/paragraph_setter.h"
 #include "pager.h"
 #include "support/one_file.h"
@@ -62,6 +64,7 @@ void PrintUsage(const char* program) {
                "       %s back BUNDLE CHAPTER BLOCK INTO [OPTIONS]\n"
                "       %s back BUNDLE CHAPTER end [OPTIONS]\n"
                "       %s walk BUNDLE [CHAPTER] [--pages] [OPTIONS]\n"
+               "       %s figures BUNDLE [OPTIONS]\n"
                "       %s contents BUNDLE ENTRY [OPTIONS]\n"
                "\n"
                "Sets a chapter of a bundle in pages, reading it as the firmware does and with\n"
@@ -97,6 +100,13 @@ void PrintUsage(const char* program) {
                "reader might enter at is shown. With --pages it prints where each page\n"
                "begins. It ends with 1 if any of them does not agree.\n"
                "\n"
+               "figures goes through every chapter that is imported three ways, as the device\n"
+               "check for pages does, and prints what each came to: how many pages and lines,\n"
+               "and the checksum of the pages, which that check prints for the same bundle.\n"
+               "Down is each page from where the one before ended; up, from the chapter's end,\n"
+               "each page the one above the page before; and entered, the pages going down\n"
+               "came to, each as the chapter entered at its first line is shown.\n"
+               "\n"
                "contents prints the page the entry ENTRY of the table of contents, from 0,\n"
                "leads to.\n"
                "\n"
@@ -121,7 +131,7 @@ void PrintUsage(const char* program) {
                "before, s starts a page, h a hyphen is shown at its end, l the last of its\n"
                "paragraph, or -); and after a bar its text. A picture is printed as \\x1A, and\n"
                "a backslash and any other byte below a space as \\xNN.\n",
-               program, program, program, program, program, program, program);
+               program, program, program, program, program, program, program, program);
 }
 
 // Text as it is printed: every byte that could confuse a reader of lines
@@ -216,9 +226,9 @@ class OpenBundle {
   bool ok = false;
 };
 
-// What a book's text is set in: the made-up face, by this tool's rules for
-// what a block comes to; or the faces of a fonts image, by the rules a book
-// is read by.
+// What a book's text is set in: the made-up face, by the made-up rules for
+// what a block comes to (layout/made_up_setting.h); or the faces of a fonts
+// image, by the rules a book is read by.
 class Setting {
  public:
   Setting(const Options& options, Hyphenator* hyphenator, const bn::epub::BundleTotals& totals)
@@ -277,7 +287,7 @@ class Setting {
   bool ok = false;
 
  private:
-  bn::tools::MadeUpSetting madeUp_;
+  bn::layout::MadeUpSetting madeUp_;
   bn::layout::MadeUpFace madeUpFace_;
   bool inFaces_;
   std::string image_;
@@ -603,6 +613,103 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
   return true;
 }
 
+// What going through chapters each way came to, as the device check for
+// pages has it (reader/pages_check.h): down, up and entered.
+struct Figured {
+  std::size_t chapters = 0;
+  std::uint64_t blocks = 0;
+  std::uint64_t characters = 0;
+  std::array<bn::layout::PageDigest, 3> ways;
+};
+
+// Adds a page to the checksum of a way, as the pager itself gives a page:
+// its lines by their blocks and characters. False if the chapter could
+// not be read.
+bool AddPage(std::size_t number, Pager& pager, const Page& page, bn::layout::PageDigest& digest) {
+  const auto place = [&pager](LineRef line, bn::layout::ChapterPlace& at) {
+    if (line == pager.End()) {
+      at = {.block = line.block, .into = 0};
+      return true;
+    }
+    const std::optional<ChapterLine> found = LineAt(pager, line);
+    if (!found) {
+      return false;
+    }
+    at = {.block = line.block, .into = found->begin};
+    return true;
+  };
+  bn::layout::ChapterPage made;
+  made.found = true;
+  made.filledDown = page.filledDown;
+  made.cutShort = page.cutShort;
+  made.height = page.height;
+  made.lines = static_cast<std::uint32_t>(page.lines.size());
+  if (!place(page.first, made.first) || !place(page.next, made.next)) {
+    return false;
+  }
+  std::vector<bn::layout::ChapterLine> lines;
+  for (std::size_t i = 0; i < page.lines.size(); ++i) {
+    const std::optional<ChapterLine> found = LineAt(pager, page.lines[i]);
+    if (!found) {
+      return false;
+    }
+    bn::layout::ChapterLine on;
+    on.block = page.lines[i].block;
+    on.begin = found->begin;
+    on.end = found->end;
+    on.width = found->width;
+    on.top = page.tops[i];
+    on.height = found->height;
+    on.gap = found->gap;
+    on.spaces = found->spaces;
+    on.flags = static_cast<std::uint8_t>(
+        (found->keep ? bn::layout::kLineKept : 0U) | (found->starts ? bn::layout::kLineStarts : 0U) |
+        (found->hyphen ? bn::layout::kLineHyphen : 0U) | (found->last ? bn::layout::kLineLast : 0U) |
+        (found->overfull ? bn::layout::kLineOverfull : 0U) | (found->first ? bn::layout::kLineFirst : 0U));
+    lines.push_back(on);
+  }
+  digest.Add(static_cast<std::uint32_t>(number), made, lines);
+  return true;
+}
+
+// Goes through a chapter the three ways the device check does: down from
+// its first line, each page from where the one before ended; up from its
+// end, each page the one above the page before; and the pages going down
+// came to again, each as the chapter entered at its first line is shown.
+bool Figure(std::size_t number, OpenChapter& chapter, Figured& figured) {
+  Pager& pager = chapter.pager;
+  const auto wrong = [number](const std::string& what) {
+    std::fprintf(stderr, "error: chapter %zu: %s\n", number, what.c_str());
+    return false;
+  };
+  ++figured.chapters;
+  figured.blocks += chapter.reader.Blocks();
+  figured.characters += chapter.reader.Characters();
+  if (chapter.reader.Blocks() == 0) {
+    return true;
+  }
+  Page page;
+  for (LineRef at{}; at != pager.End(); at = page.next) {
+    if (!pager.Forward(at, page) || !page.found || !(page.next > at) ||
+        !AddPage(number, pager, page, figured.ways[0])) {
+      return wrong(pager.Error().empty() ? "there is no page going down" : pager.Error());
+    }
+  }
+  for (LineRef at = pager.End(); at != LineRef{}; at = page.first) {
+    if (!pager.Back(at, page) || !page.found || !(page.first < at) || !AddPage(number, pager, page, figured.ways[1])) {
+      return wrong(pager.Error().empty() ? "there is no page going up" : pager.Error());
+    }
+  }
+  for (LineRef at{}; at != pager.End(); at = page.next) {
+    const std::optional<ChapterLine> line = LineAt(pager, at);
+    if (!line || !pager.Entering(at.block, line->begin, page) || !page.found || !(page.next > at) ||
+        !AddPage(number, pager, page, figured.ways[2])) {
+      return wrong(pager.Error().empty() ? "there is no page entered at" : pager.Error());
+    }
+  }
+  return true;
+}
+
 // Reads an entry of the table of contents: the chapter it leads to, and
 // the name of the place there.
 int ReadContents(Bundle& bundle, std::uint32_t entry, std::uint32_t& chapter, std::string& fragment) {
@@ -687,6 +794,30 @@ int Run(const std::string& command, const Options& options) {
     std::printf("pages above a page %llu, and places entered at %llu: all agree with the pages\n", count(walked.backs),
                 count(walked.entered));
     std::printf("checksum of where the pages begin %08x\n", static_cast<unsigned>(walked.checksum));
+    return 0;
+  }
+
+  if (command == "figures" && words.size() == 1) {
+    Figured figured;
+    for (std::size_t chapter = 0; chapter < opened.bundle.Book().documents; ++chapter) {
+      if (!IsImported(opened.bundle, chapter)) {
+        continue;
+      }
+      OpenChapter open(opened, chapter, options, setting);
+      if (!open.ok || !Figure(chapter, open, figured)) {
+        return 1;
+      }
+    }
+    const auto count = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
+    setting.Print();
+    std::printf("chapters %zu of %u, blocks %llu, characters %llu\n", figured.chapters,
+                static_cast<unsigned>(opened.bundle.Book().documents), count(figured.blocks),
+                count(figured.characters));
+    const std::array<const char*, 3> names = {"down", "up", "entered"};
+    for (std::size_t way = 0; way < names.size(); ++way) {
+      std::printf("%s: pages %llu, lines %llu, checksum %08x\n", names[way], count(figured.ways[way].Pages()),
+                  count(figured.ways[way].Lines()), static_cast<unsigned>(figured.ways[way].Checksum()));
+    }
     return 0;
   }
 

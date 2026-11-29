@@ -160,7 +160,9 @@ bn_add_unit_test(layout_tests
     unit/layout/line_digest_test.cpp
     unit/layout/line_placer_test.cpp
     unit/layout/made_up_face_test.cpp
+    unit/layout/made_up_setting_test.cpp
     unit/layout/page_chooser_test.cpp
+    unit/layout/page_digest_test.cpp
     unit/layout/paragraph_setter_test.cpp
   LIBS bn_layout bn_hyph_en_us)
 target_compile_definitions(layout_tests PRIVATE
@@ -189,6 +191,7 @@ bn_add_unit_test(reader_tests
     unit/reader/glyph_panel_test.cpp
     unit/reader/gray_rows_test.cpp
     unit/reader/layout_check_test.cpp
+    unit/reader/pages_check_test.cpp
     unit/reader/pattern_viewer_test.cpp
     unit/reader/storage_check_test.cpp
     unit/reader/text_viewer_test.cpp
@@ -530,6 +533,15 @@ if(Python3_Interpreter_FOUND)
       ${PROJECT_SOURCE_DIR}/tools/layout-text.py $<TARGET_PROPERTY:bn_hyph_en_us,BN_TABLE_FILE>
       ${CMAKE_CURRENT_BINARY_DIR}/layout_check)
   set_tests_properties(e2e.LayoutCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
+  # The pages check, run by the desktop application over bundles the test
+  # makes, against bn-pages figures on the same bundles and table.
+  add_test(
+    NAME e2e.PagesCheck
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/pages_check.py
+      $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-trace> $<TARGET_FILE:bn-pages> $<TARGET_FILE:bn-bundle>
+      $<TARGET_PROPERTY:bn_hyph_en_us,BN_TABLE_FILE> ${CMAKE_CURRENT_BINARY_DIR}/pages_check)
+  set_tests_properties(e2e.PagesCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
   # The drawing viewer, run by the desktop application over a folder of
   # drawings and pictures, against bn-svg's drawing of each drawing and

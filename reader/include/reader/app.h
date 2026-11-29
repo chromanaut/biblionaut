@@ -27,6 +27,7 @@ namespace bn::reader {
 class BookCheck;
 class BookViewer;
 class DrawingViewer;
+class ImportCheck;
 class LayoutCheck;
 class PagesCheck;
 class Screen;
@@ -154,6 +155,16 @@ class App {
   // The check, if CheckPages() was called; null otherwise.
   const PagesCheck* PagesChecker() const noexcept { return pagesCheck_; }
 
+  // Has every book on the card made a bundle and every chapter of it
+  // imported, and timed (reader/import_check.h): once at start, and again
+  // whenever the Power button is pressed, as the book check is. The
+  // bundles are made in `folder`, or where the check makes them if it is
+  // empty. Call before Start(). Not together with the other checks, which
+  // would take the card's time while this is being timed.
+  void CheckImport(std::string_view folder = {}) noexcept;
+  // The check, if CheckImport() was called; null otherwise.
+  const ImportCheck* ImportChecker() const noexcept { return importCheck_; }
+
   // Shows the drawings in `folder` on storage, one at a time, in place of
   // the test pattern (reader/drawing_viewer.h). Storage is then got ready
   // before the panel is, and the first drawing comes up once it is. Call
@@ -197,17 +208,18 @@ class App {
   core::TraceStream stream_;
   PatternViewer viewer_;
   // The checks, each on the heap and only when asked for: the storage
-  // check is 9 KB, the book check 109 KB, the layout check 93 KB and the
-  // pages check 60 KB. They are kept twice. These are for telling callers
-  // about them,
+  // check is 9 KB, the book check 109 KB, the layout check 93 KB, the
+  // pages check 60 KB and the import check 167 KB. They are kept twice.
+  // These are for telling callers about them,
   StorageCheck* storageCheck_ = nullptr;
   BookCheck* bookCheck_ = nullptr;
   LayoutCheck* layoutCheck_ = nullptr;
   PagesCheck* pagesCheck_ = nullptr;
+  ImportCheck* importCheck_ = nullptr;
   // and these are the same as the application uses them: it reaches a
   // check's code only through DeviceCheck, so that a build which asks for
   // none has none in it.
-  std::array<DeviceCheck*, 4> checks_{};
+  std::array<DeviceCheck*, 5> checks_{};
   // In place of the test pattern, if asked for: the drawing viewer, kept
   // twice for the same reason as the checks, and 94 KB of its own memory.
   DrawingViewer* drawingViewer_ = nullptr;

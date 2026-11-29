@@ -8,6 +8,7 @@ add_library(bn_reader STATIC
   src/drawing_viewer.cpp
   src/glyph_panel.cpp
   src/gray_rows.cpp
+  src/import_check.cpp
   src/layout_check.cpp
   src/pages_check.cpp
   src/pattern_viewer.cpp

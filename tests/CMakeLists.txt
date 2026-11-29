@@ -190,6 +190,7 @@ bn_add_unit_test(reader_tests
     unit/reader/drawing_viewer_test.cpp
     unit/reader/glyph_panel_test.cpp
     unit/reader/gray_rows_test.cpp
+    unit/reader/import_check_test.cpp
     unit/reader/layout_check_test.cpp
     unit/reader/pages_check_test.cpp
     unit/reader/pattern_viewer_test.cpp
@@ -542,6 +543,16 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-trace> $<TARGET_FILE:bn-pages> $<TARGET_FILE:bn-bundle>
       $<TARGET_PROPERTY:bn_hyph_en_us,BN_TABLE_FILE> ${CMAKE_CURRENT_BINARY_DIR}/pages_check)
   set_tests_properties(e2e.PagesCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
+  # The import check, run by the desktop application over books the test
+  # makes, against the bundles bn-bundle makes of the same books and what
+  # bn-bundle figures says of them.
+  add_test(
+    NAME e2e.ImportCheck
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/import_check.py
+      $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-trace> $<TARGET_FILE:bn-bundle>
+      ${CMAKE_CURRENT_BINARY_DIR}/import_check)
+  set_tests_properties(e2e.ImportCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
   # The drawing viewer, run by the desktop application over a folder of
   # drawings and pictures, against bn-svg's drawing of each drawing and

@@ -20,6 +20,10 @@ bn-bundle make book.epub card/pages/book.bundle
 bn-bundle import book.epub card/pages/book.bundle all
 ```
 
+Or on a device, by the import check told to make its bundles there
+(`-DBN_IMPORT_CHECK_FOLDER=/pages`, [Importing books on a
+device](import-check.md)), from the books in the card's `/books`.
+
 On the desktop, with `BN_BOOK` naming an image `bn-font` made and
 `BN_STORAGE` the folder that stands for the card:
 

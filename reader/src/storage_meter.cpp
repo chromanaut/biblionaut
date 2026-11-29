@@ -57,13 +57,19 @@ StorageStatus StorageMeter::ReadAt(core::FileHandle file, std::uint32_t offset, 
   return status;
 }
 
-// The check changes nothing, so the calls that would are passed on untimed.
 StorageStatus StorageMeter::WriteAt(core::FileHandle file, std::uint32_t offset,
                                     std::span<const std::uint8_t> src) noexcept {
+  const Stopwatch timed(clock_, counts_.writeUs);
+  ++counts_.writes;
+  counts_.writeBytes += src.size();
   return storage_.WriteAt(file, offset, src);
 }
 
-StorageStatus StorageMeter::Sync(core::FileHandle file) noexcept { return storage_.Sync(file); }
+StorageStatus StorageMeter::Sync(core::FileHandle file) noexcept {
+  const Stopwatch timed(clock_, counts_.syncUs);
+  ++counts_.syncs;
+  return storage_.Sync(file);
+}
 
 StorageStatus StorageMeter::Stat(std::string_view path, core::FileInfo& info) noexcept {
   const Stopwatch timed(clock_, counts_.timeUs);

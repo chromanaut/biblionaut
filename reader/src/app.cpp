@@ -9,6 +9,7 @@
 #include "reader/book_check.h"
 #include "reader/book_viewer.h"
 #include "reader/drawing_viewer.h"
+#include "reader/import_check.h"
 #include "reader/layout_check.h"
 #include "reader/pages_check.h"
 #include "reader/text_viewer.h"
@@ -109,6 +110,13 @@ void App::CheckPages() noexcept {
     pagesCheck_ = new (std::nothrow)
         PagesCheck(services_.storage, services_.clock, stream_, hyphenation::AmericanEnglish().table);
     checks_[3] = pagesCheck_;
+  }
+}
+
+void App::CheckImport(std::string_view folder) noexcept {
+  if (importCheck_ == nullptr) {
+    importCheck_ = new (std::nothrow) ImportCheck(services_.storage, services_.clock, stream_, folder);
+    checks_[4] = importCheck_;
   }
 }
 

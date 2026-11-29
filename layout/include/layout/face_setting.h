@@ -108,7 +108,8 @@
 // kUnknownPicture pixels where neither is said.
 //
 // A run's words are broken by the one hyphenator given, whatever its
-// language.
+// language; a heading's are not broken, and a line of one ends only where
+// a word does, but for a word wider than the line.
 //
 // Where a block's lines stand (PlaceOf()), for whoever draws them. A line
 // begins as far from the left edge of the page's text as the block's margin

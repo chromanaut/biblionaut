@@ -2422,8 +2422,10 @@ def face_setting_seeds() -> None:
         return struct.pack("<bbb", em, px, percent)
 
     def block(size: int = 1000, *, multiple: int | None = None, line: bytes | None = None, indent: bytes = b"",
-              left: bytes = b"", right: bytes = b"", before: bytes = b"", after: bytes = b"") -> bytes:
-        form = (1 if multiple is not None or line is not None else 0) | (2 if multiple is not None else 0)
+              left: bytes = b"", right: bytes = b"", before: bytes = b"", after: bytes = b"",
+              heading: bool = False) -> bytes:
+        form = ((1 if multiple is not None or line is not None else 0) | (2 if multiple is not None else 0)
+                | (4 if heading else 0))
         written = bytes([0]) + struct.pack("<H", size) + bytes([form])
         written += struct.pack("<H", multiple) if multiple is not None else b""
         for one in (line or b"", indent, left, right, before, after):
@@ -2438,6 +2440,8 @@ def face_setting_seeds() -> None:
 
     every_class = b"".join(run(bits, family) for family in range(8) for bits in (0, 1, 2, 3))
     write("face_setting", "a-paragraph", head() + block() + run(2) + run(1) + run(3) + run(0, 2) + run(0, 3))
+    write("face_setting", "a-heading-and-a-paragraph",
+          head() + block(2000, heading=True) + run(1) + run(0, 2) + block() + run(2) + block(1400, heading=True))
     for body, name in ((1, "serif"), (2, "sans"), (0, "not-known"), (3, "said-as-three")):
         for sans in (False, True):
             write("face_setting", f"a-body-{name}-read-in-the-{'sans' if sans else 'serif'}",

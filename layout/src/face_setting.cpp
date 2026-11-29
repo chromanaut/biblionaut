@@ -351,7 +351,9 @@ std::uint16_t FaceSetting::OwnNumber(const epub::SegmentBlock& block) noexcept {
 
 void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run,
                              RunMeasures& measures) noexcept {
-  measures.hyphenator = choices_.hyphenator;
+  // A heading's words are not broken.
+  measures.hyphenator =
+      block.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kHeading) ? nullptr : choices_.hyphenator;
   measures.style = 0;
   const Which which = FaceFor(block, run);
   if (which.size == 0) {

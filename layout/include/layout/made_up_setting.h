@@ -34,7 +34,7 @@
 //     block gives, and never less than nothing.
 //   - A run's style, to the made-up face, is 1 if it is bold, 2 if it is
 //     italic and 3 if both; and its words are broken by the one table this
-//     was given, whatever its language.
+//     was given, whatever its language, but a heading's, which are not.
 //   - Ending a line inside a word costs nothing.
 //   - A capital that a block's record says is dropped is read by its size,
 //     which its style item gives as so much of the block's: under 1.8

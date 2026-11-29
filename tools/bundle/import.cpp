@@ -20,6 +20,7 @@
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/document_sheets.h"
+#include "epub/package.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
 #include "support/one_file.h"
@@ -41,6 +42,10 @@ using epub::ImportStatus;
 // What a device gives the parser and the table of a book's rules.
 constexpr std::size_t kXmlBytes = 24576;
 constexpr std::size_t kRulesBytes = 24576;
+// What the package reader is given: as much as any book could want, as
+// `bn-bundle make` gives it, so that the pictures' numbers are the ones
+// the bundle was made with.
+constexpr std::size_t kPackageBytes = 1024UL * 1024UL;
 
 // A reason as one word: "not-XML".
 std::string ReasonWord(std::uint8_t reason) {
@@ -93,6 +98,19 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   // What finds a document's sheets, and the table they go into.
   std::vector<std::uint8_t> xmlMemory(kXmlBytes);
   epub::XmlParser xml(xmlMemory);
+
+  // The book's package, for which of its pictures a file is: read with a
+  // parser of its own, so that what the parser used is importing's alone.
+  std::vector<std::uint8_t> packageMemory(kPackageBytes);
+  epub::Package package(packageMemory);
+  std::vector<std::uint8_t> packageXmlMemory(kXmlBytes);
+  epub::XmlParser packageXml(packageXmlMemory);
+  if (const epub::PackageStatus status = package.Read(archive, entries, reader, packageXml);
+      status != epub::PackageStatus::kOk) {
+    std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), epub::PackageStatusName(status));
+    return 1;
+  }
+  const epub::PackagePictures pictures(package);
   std::vector<std::uint8_t> rulesMemory(kRulesBytes);
   epub::CssRules rules(rulesMemory);
   epub::CssReader css;
@@ -164,7 +182,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     std::string path = "-";
     if (!epub::ChapterWithoutDocument(spine, record)) {
       epub::ZipChapterDocument document(files, spine.entry);
-      ImportStatus status = importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language);
+      ImportStatus status = importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, &pictures);
       while (status == ImportStatus::kOk && importer.Step()) {
         ++steps;
       }
@@ -184,7 +202,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     const bool imported = record.state == ChapterState::kWhole || record.state == ChapterState::kCutShort;
     std::printf(
         "chapter %zu %s reason=%s blocks=%u characters=%u bytes=%u left_out=%u dropped=%u entities_left_out=%u "
-        "held_left_out=%u too_deep=%u cascade_too_deep=%u languages=%zu steps=%zu path=%s\n",
+        "held_left_out=%u too_deep=%u cascade_too_deep=%u languages=%zu pictures=%u pictures_unknown=%u "
+        "pictures_alone=%u steps=%zu path=%s\n",
         number, StateName(record.state), ReasonWord(record.reason).c_str(), static_cast<unsigned>(record.blocks),
         static_cast<unsigned>(record.characters), static_cast<unsigned>(record.segmentBytes),
         static_cast<unsigned>(record.leftOut), static_cast<unsigned>(imported ? importer.Dropped() : 0),
@@ -192,7 +211,10 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
         static_cast<unsigned>(imported ? importer.LeftOut(epub::ImportLeftOut::kHeld) : 0),
         static_cast<unsigned>(imported ? importer.Blocks().Styles().LeftOut(epub::StyleLeftOut::kTooDeep) : 0),
         static_cast<unsigned>(imported ? importer.CascadeTooDeep() : 0),
-        imported ? importer.Blocks().Styles().Languages() : 0, steps, path.c_str());
+        imported ? importer.Blocks().Styles().Languages() : 0,
+        static_cast<unsigned>(imported ? importer.PicturesWritten() : 0),
+        static_cast<unsigned>(imported ? importer.PicturesUnknown() : 0),
+        static_cast<unsigned>(imported ? importer.PicturesAlone() : 0), steps, path.c_str());
   }
 
   // What importing was given to work in, and how much of the two that

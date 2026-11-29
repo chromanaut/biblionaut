@@ -86,7 +86,7 @@ class LogLine;
 // found, after which the turn ends, so that the serial line is not given
 // more than it holds.
 //
-// Used by one task. It is 167 KB on a device, most of it the inflater's window,
+// Used by one task. It is 168 KB on a device, most of it the inflater's window,
 // the parser's memory, the package reader's, the table of rules and what
 // the importer works in: too big for a stack.
 class ImportCheck final : public DeviceCheck {
@@ -150,6 +150,11 @@ class ImportCheck final : public DeviceCheck {
     std::uint64_t dropped = 0;  // Blocks that begin with a dropped capital.
     std::uint64_t segmentBytes = 0;
     std::uint64_t steps = 0;  // Of the importer.
+    // Pictures the chapters wrote: all, those that are none of the book's,
+    // and those that stand by themselves.
+    std::uint64_t picturesWritten = 0;
+    std::uint64_t picturesUnknown = 0;
+    std::uint64_t picturesAlone = 0;
     // The bundle, once it is whole: how long it is, the checksum of its
     // chapters' records and the checksum of all of it after its header
     // page.
@@ -340,6 +345,9 @@ class ImportCheck final : public DeviceCheck {
   Cost chapterCost_;
   std::uint32_t chapterSteps_ = 0;
   std::uint32_t chapterDropped_ = 0;
+  std::uint32_t chapterPictures_ = 0;
+  std::uint32_t chapterPicturesUnknown_ = 0;
+  std::uint32_t chapterPicturesAlone_ = 0;
   // The checksum of the records as they were committed, to set beside
   // that of the records read back.
   std::uint32_t committedChecksum_ = 0;
@@ -373,6 +381,7 @@ class ImportCheck final : public DeviceCheck {
   epub::ZipBookFiles files_;
   epub::XmlParser xml_;
   epub::Package package_;
+  epub::PackagePictures pictures_;  // The package's, for the importer.
   epub::BookBundler bundler_;
   core::BlockFile bundleFile_;
   epub::Bundle bundle_;

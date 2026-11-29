@@ -161,12 +161,15 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
     expect(facts == figures, f"{book}: the check said\n  " + "\n  ".join(facts) + "\nand bn-bundle figures says\n  " +
            "\n  ".join(figures))
 
-    # What only importing knows: each chapter's dropped capitals and steps, and the memory used.
+    # What only importing knows: each chapter's dropped capitals and steps, its pictures, and the memory used.
     tool_costs = {}
+    pictures = [0, 0, 0]
     for line in imported:
-        match = re.match(r"chapter (\d+) \S+ .* dropped=(\d+) .* steps=(\d+) ", line)
+        match = re.match(r"chapter (\d+) \S+ .* dropped=(\d+) .* pictures=(\d+) pictures_unknown=(\d+) "
+                         r"pictures_alone=(\d+) steps=(\d+) ", line)
         if match:
-            tool_costs[int(match.group(1))] = (int(match.group(2)), int(match.group(3)))
+            tool_costs[int(match.group(1))] = (int(match.group(2)), int(match.group(6)))
+            pictures = [had + int(match.group(at)) for at, had in zip((3, 4, 5), pictures)]
     expect(costs == tool_costs, f"{book}: the check's dropped capitals and steps by chapter are {costs}, and "
            f"bn-bundle import's {tool_costs}")
     memory = re.fullmatch(r"memory .* parser_used=(\d+) .* rules_used=(\d+) .*", imported[-1])
@@ -177,7 +180,8 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
     dropped = sum(cost[0] for cost in tool_costs.values())
     steps = sum(cost[1] for cost in tool_costs.values())
     wanted = (f"{dropped} block{' begins' if dropped == 1 else 's begin'} with a dropped capital; the importer took "
-              f"{steps} step{'' if steps == 1 else 's'}.")
+              f"{steps} step{'' if steps == 1 else 's'}; {pictures[0]} picture{'' if pictures[0] == 1 else 's'}, "
+              f"{pictures[1]} of them none of the book's, {pictures[2]} standing by themselves.")
     expect(wanted in of_book, f"{book}: the check did not say {wanted!r}:\n" + "\n".join(of_book))
     for begun in ("opened in ", "made in ", "imported in ", "the longest chapter, ", "read back in "):
         expect(any(line.startswith(begun) for line in of_book), f"{book}: the check said nothing that begins "

@@ -83,6 +83,10 @@ enum class BlockKind : std::uint8_t {
 
 inline constexpr std::size_t kBlockKinds = 5;
 
+// Whether an element is a picture: an `img`, or an `image` of SVG with or
+// without a prefix (`svg:image`), in letters of either case.
+bool IsPicture(std::string_view name) noexcept;
+
 // "paragraph", "heading", "list-item", "rule", "table-cell".
 const char* BlockKindName(BlockKind kind) noexcept;
 
@@ -208,8 +212,8 @@ class DocumentBlocks final {
   BlockChange Close() noexcept;
   // Text comes, in any number of pieces, cut anywhere.
   BlockChange Text(std::string_view text) noexcept;
-  // A picture comes, which is for the caller to know: it is as text that
-  // is more than white space.
+  // A picture comes, which is for the caller to know (IsPicture()): it is
+  // as text that is more than white space.
   BlockChange Picture() noexcept;
 
   // Whether a block is open, and its record: good until the next begins.

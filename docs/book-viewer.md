@@ -119,26 +119,27 @@ that, that page again in the next size, and the second book:
 
 ```
 book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
-book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 0 ms, paged 1 ms, drawn 0 ms, planes 6 ms, refresh 3592 ms, gray planes 16 ms, gray pass 223 ms
+book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 3591 ms, gray planes 1 ms, gray pass 212 ms
+book: 1 face held, 227 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 0 ms, paged 1 ms, drawn 0 ms, planes 6 ms, refresh 1583 ms, gray planes 5 ms, gray pass 214 ms
 book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 1+261, 16 lines, 264 glyphs: opened 0 ms, paged 2 ms, drawn 0 ms, planes 5 ms, refresh 1582 ms, gray planes 5 ms, gray pass 216 ms
-book: chapter 3 at 0+0, 12 lines, 266 glyphs: opened 0 ms, paged 1 ms, drawn 0 ms, planes 6 ms, refresh 1589 ms, gray planes 12 ms, gray pass 212 ms
+book: chapter 3 at 0+0, 12 lines, 266 glyphs: opened 0 ms, paged 1 ms, drawn 0 ms, planes 5 ms, refresh 1582 ms, gray planes 5 ms, gray pass 221 ms
 book: 4 faces held, 1139 KB of the image; 1472 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 3 at 1+296, 17 lines, 361 glyphs: opened 0 ms, paged 16 ms, drawn 1 ms, planes 11 ms, refresh 1584 ms, gray planes 9 ms, gray pass 216 ms
+book: chapter 3 at 1+296, 17 lines, 361 glyphs: opened 0 ms, paged 4 ms, drawn 1 ms, planes 7 ms, refresh 1585 ms, gray planes 7 ms, gray pass 216 ms
 book: 5 faces held, 1384 KB of the image; 1792 KB mapped; 0 runs in another face for want of a number, 0 for want of room
 book: read in the serif at 34 px
-book: chapter 3 at 1+281, 15 lines, 282 glyphs: opened 0 ms, paged 13 ms, drawn 1 ms, planes 10 ms, refresh 1589 ms, gray planes 12 ms, gray pass 216 ms
+book: chapter 3 at 1+281, 15 lines, 282 glyphs: opened 0 ms, paged 5 ms, drawn 0 ms, planes 6 ms, refresh 1581 ms, gray planes 6 ms, gray pass 211 ms
 book: 2 faces held, 579 KB of the image; 768 KB mapped; 0 runs in another face for want of a number, 0 for want of room
 book: 2-jane-austen_pride-and-prejudice.bundle: 65 chapters, its body serif; read in the serif at 34 px
-book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 2 ms, refresh 1591 ms, gray planes 4 ms, gray pass 213 ms
+book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 1589 ms, gray planes 1 ms, gray pass 211 ms
 book: 1 face held, 279 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
 ```
 
 (In a build with the sanitizers: the refreshes are the simulated panel's,
 and the rest is no measure of a device.) A place is a block of the
 chapter and how many characters into it, as [`bn-pages`](pages.md) has
-it, so a page shown here can be printed there. The first page of the
-second book is its title page, which is a picture: one line, and the one
+it, so a page shown here can be printed there. The first page of each
+book is its cover, a picture standing by itself: one line, and the one
 mark.
 
 With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop) the

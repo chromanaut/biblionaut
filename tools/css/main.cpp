@@ -674,7 +674,7 @@ class Blocker final : public bn::epub::XmlHandler {
     ++elements;
     bn::epub::ElementStyle said;
     Tell(blocks_.Open(name, attributes, style, firstLetter, said), 0, attributes.Count(), 0);
-    if (name == "img" || name == "IMG") {
+    if (bn::epub::IsPicture(name)) {
       Tell(blocks_.Picture(), 'P', 0, 0);
     }
   }

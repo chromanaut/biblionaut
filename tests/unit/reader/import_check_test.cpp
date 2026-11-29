@@ -153,6 +153,10 @@ struct ByHand {
   bn::epub::Bundle::Place contents;  // Where the table of contents is in the bundle.
   std::size_t steps = 0;             // Of the importer, over every chapter.
   std::size_t dropped = 0;           // Blocks that begin with a dropped capital.
+  // Pictures written: all, those none of the book's, those by themselves.
+  std::size_t pictures = 0;
+  std::size_t picturesUnknown = 0;
+  std::size_t picturesAlone = 0;
   std::uint32_t recordsChecksum = 0;
   std::uint32_t restChecksum = 0;  // Of the bundle after its header page.
 };
@@ -216,7 +220,9 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
     BundleChapter record;
     if (!bn::epub::ChapterWithoutDocument(spine, record)) {
       bn::epub::ZipChapterDocument document(files, spine.entry);
-      ImportStatus status = importer.Begin(document, sheets, xml, bundleFile, bundle.DataEnd(), package.Language());
+      const bn::epub::PackagePictures pictures(package);
+      ImportStatus status =
+          importer.Begin(document, sheets, xml, bundleFile, bundle.DataEnd(), package.Language(), &pictures);
       while (status == ImportStatus::kOk && importer.Step()) {
         ++result.steps;
       }
@@ -225,6 +231,9 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
       record = importer.Chapter();
       if (record.state == ChapterState::kWhole || record.state == ChapterState::kCutShort) {
         result.dropped += importer.Dropped();
+        result.pictures += importer.PicturesWritten();
+        result.picturesUnknown += importer.PicturesUnknown();
+        result.picturesAlone += importer.PicturesAlone();
       }
     }
     EXPECT_EQ(bundle.Commit(number, record), BundleStatus::kOk);
@@ -434,9 +443,14 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndSaysWhatItCameTo) {
             "book 1: chapters: 2 whole, 1 cut short, 1 refused, 1 no document; " + std::to_string(blocks) +
                 " blocks, " + std::to_string(characters) + " characters, " + std::to_string(byHand.leftOut) +
                 " left out; segments of " + std::to_string(segmentBytes) + " bytes.");
-  EXPECT_EQ(
-      fixture.LineWith("with a dropped capital"),
-      "book 1: 1 block begins with a dropped capital; the importer took " + std::to_string(byHand.steps) + " steps.");
+  // The book shows a picture in a line, one standing by itself, and one
+  // it has not got.
+  EXPECT_EQ(byHand.pictures, 3U);
+  EXPECT_EQ(byHand.picturesUnknown, 1U);
+  EXPECT_EQ(byHand.picturesAlone, 1U);
+  EXPECT_EQ(fixture.LineWith("with a dropped capital"),
+            "book 1: 1 block begins with a dropped capital; the importer took " + std::to_string(byHand.steps) +
+                " steps; 3 pictures, 1 of them none of the book's, 1 standing by themselves.");
   EXPECT_EQ(fixture.LineWith("book 1: memory: "),
             "book 1: memory: the parser " + std::to_string(byHand.parserBytes) +
                 " bytes at the most, the table of rules " + std::to_string(byHand.rulesBytes) +
@@ -523,6 +537,10 @@ TEST(ImportCheck, NamesABundleForWhereItsBookIsAndPassesOverWhatIsNoBook) {
   EXPECT_EQ(totals.dropped, 2 * one.dropped);
   EXPECT_EQ(totals.segmentBytes, 2 * one.segmentBytes);
   EXPECT_EQ(totals.steps, 2 * one.steps);
+  EXPECT_EQ(one.picturesWritten, 3U);
+  EXPECT_EQ(totals.picturesWritten, 2 * one.picturesWritten);
+  EXPECT_EQ(totals.picturesUnknown, 2 * one.picturesUnknown);
+  EXPECT_EQ(totals.picturesAlone, 2 * one.picturesAlone);
   EXPECT_EQ(totals.bundleBytes, 2 * one.bundleBytes);
   EXPECT_EQ(totals.make.writes, 2 * one.make.writes);
   EXPECT_EQ(totals.make.writeBytes, 2 * one.make.writeBytes);

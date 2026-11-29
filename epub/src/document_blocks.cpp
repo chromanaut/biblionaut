@@ -555,6 +555,19 @@ BlockChange DocumentBlocks::Text(std::string_view text) noexcept {
   return change;
 }
 
+bool IsPicture(std::string_view name) noexcept {
+  const std::size_t colon = name.rfind(':');
+  const std::string_view unprefixed =
+      colon == std::string_view::npos ? name : std::string_view(name.data() + colon + 1, name.size() - colon - 1);
+  const auto is = [](std::string_view written, std::string_view small) {
+    return written.size() == small.size() &&
+           std::equal(written.begin(), written.end(), small.begin(), [](char a, char b) {
+             return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
+           });
+  };
+  return is(name, "img") || is(unprefixed, "image");
+}
+
 BlockChange DocumentBlocks::Picture() noexcept {
   BlockChange change;
   work_ = 0;

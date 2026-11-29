@@ -76,9 +76,13 @@ chapter](chapter-import.md)).
   nothing met there, it is the book's if the book said any of it. A side
   is the book's if any part of its sum is.
 
-**What it does not say**: anything of the text itself, a link, a
-picture's size, a table's rows and columns, and what an `svg` written in
-the document is. Those go with what writes a chapter down.
+**What it does not say**: anything of the text itself, a link, which of
+the book's pictures a picture is and its size, a table's rows and
+columns, and what an `svg` written in the document draws. Those go with
+what writes a chapter down. Which elements are pictures is its caller's
+to tell it, by `Picture()`; `IsPicture()` says, for every caller alike:
+an `img`, and an `image` of SVG with or without a prefix, in letters of
+either case.
 
 **How much memory.** 76 bytes for each open element, 28 of them the
 `StyleStack`'s, after 360 for the languages' tags, in memory its caller
@@ -160,11 +164,11 @@ blocks b58446c6 elements=8 lines=35 table_bytes=307 nodes=2 level_bytes=2 left_o
 documents of each book of a folder. Over `corpus/`:
 
 ```
-The blocks of the 141 documents they were looked for in: 6886 blocks:
-  5359 paragraphs, 243 headings, 332 items of lists, 905 cells of tables, 47 rules
+The blocks of the 141 documents they were looked for in: 6895 blocks:
+  5368 paragraphs, 243 headings, 332 items of lists, 905 cells of tables, 47 rules
        332  in   12 books  the first block of an item, with its marker
       2876  in   17 books  a line ended by br
-        31  in    6 books  a picture
+        40  in   15 books  a picture
          1  in    1 books  a first letter with a style of its own
          1  in    1 books  of those, floated: a dropped capital
          0  in    0 books  a block that begins in floated text

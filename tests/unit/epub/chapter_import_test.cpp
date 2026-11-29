@@ -6,9 +6,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "book_fakes.h"
@@ -81,6 +83,19 @@ class FakeDocument final : public bn::epub::ChapterDocument {
   std::string name_;
 };
 
+// The pictures of a made-up book, by their paths.
+class FakePictures final : public bn::epub::BookPictures {
+ public:
+  [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept override {
+    asked.emplace_back(path);
+    const auto found = numbers.find(std::string(path));
+    return found == numbers.end() ? bn::epub::kSegmentNoPicture : found->second;
+  }
+
+  std::map<std::string, std::uint16_t> numbers;
+  mutable std::vector<std::string> asked;
+};
+
 // A page of XHTML with this in its body, which asks for the sheet the
 // fixture puts in the book. It names a DTD, so that a name such as &nbsp;
 // is reported and not a mistake.
@@ -105,8 +120,12 @@ struct GotBlock {
   std::uint32_t characters = 0;
   // Its items as text: text as it is, with \n for a line feed; a style
   // item as {bits/the book's/family/language/size}, the family with a star
-  // if the book named it; a picture as [the text that stands for it].
+  // if the book named it; a picture as [the text that stands for it],
+  // with = before it for one that stands by itself and #N for its number
+  // where the book has it.
   std::string items;
+  // Each picture's width and height, as declared.
+  std::vector<std::pair<bn::epub::StyleLength, bn::epub::StyleLength>> sizes;
 };
 
 struct ImportFixture {
@@ -160,7 +179,7 @@ struct ImportFixture {
     mostPages = 0;
     mostRead = 0;
     const std::size_t writesBefore = storage.written.size();
-    ImportStatus status = importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language);
+    ImportStatus status = importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, pictures);
     for (bool more = status == ImportStatus::kOk; more;) {
       const std::size_t written = storage.written.size();
       const std::uint64_t read = book.bytesRead;
@@ -244,9 +263,16 @@ struct ImportFixture {
                           std::to_string(item.style.language) + "/" + std::to_string(item.style.size) + "}";
             break;
           case ItemKind::kPicture:
-            EXPECT_EQ(item.picture, bn::epub::kSegmentNoPicture);
-            EXPECT_EQ(item.pictureBits, bn::epub::kPictureInLine);
-            read.items += "[" + std::string(item.text) + "]";
+            read.items += '[';
+            if (item.pictureBits != bn::epub::kPictureInLine) {
+              EXPECT_EQ(item.pictureBits, 0);
+              read.items += '=';
+            }
+            if (item.picture != bn::epub::kSegmentNoPicture) {
+              read.items += "#" + std::to_string(item.picture) + " ";
+            }
+            read.items += std::string(item.text) + "]";
+            read.sizes.emplace_back(item.width, item.height);
             break;
           case ItemKind::kEnd:
             read.characters = item.characters;
@@ -300,7 +326,8 @@ struct ImportFixture {
   ChapterImporter importer{rules, work};
 
   std::string language = "en";
-  bool newBook = true;  // Each document is of a book of its own: its sheet is read afresh.
+  const bn::epub::BookPictures* pictures = nullptr;  // The book's, if it has any.
+  bool newBook = true;                               // Each document is of a book of its own: its sheet is read afresh.
   BundleChapter chapter;
   std::vector<GotBlock> blocks;
   std::vector<std::string> anchors;  // "name block characters-into-it"
@@ -543,7 +570,7 @@ TEST(ChapterImport, LeavesOutAnIdTooLongToKeepAndCountsIt) {
   EXPECT_EQ(f.chapter.leftOut, 1U);
 }
 
-TEST(ChapterImport, WritesAPictureAsOneTheBookHasNotWithTheTextThatStandsForIt) {
+TEST(ChapterImport, WritesAPictureWithTheTextThatStandsForItAndAsNoneOfTheBooksWithNoPicturesGiven) {
   ImportFixture f;
   const std::string longAlt = "ab" + [] {
     std::string text;
@@ -554,18 +581,151 @@ TEST(ChapterImport, WritesAPictureAsOneTheBookHasNotWithTheTextThatStandsForIt) 
   }();
   const std::string most(bn::epub::kSegmentMostName, 'm');
   ASSERT_EQ(f.Import(Page("<p>A <img src='a.png' alt='small picture'/> here, <img src='b.png'/> <IMG alt=''/>.</p>"
-                          "<div> <img src='c.png' alt='alone'/> </div><p><img alt='" +
-                          longAlt + "'/></p><p>None: <img class='gone' alt='hidden'/></p><p><img alt='" + most +
-                          "'/></p><p><img alt='" + most + "x'/></p>"),
+                          "<div> <img src='c.png' alt='alone'/> </div><p>x<img alt='" +
+                          longAlt + "'/></p><p>None: <img class='gone' alt='hidden'/></p><p>x<img alt='" + most +
+                          "'/></p><p>x<img alt='" + most + "x'/></p>"),
                      ".gone { display: none }"),
             ImportStatus::kOk);
   // The text that stands for one is cut where a character ends, and is
   // as long as an id may be at the most.
-  EXPECT_EQ(f.Texts(), Strings({"A [small picture] here, [] [].", "[alone]", "[" + longAlt.substr(0, 254) + "]",
-                                "None:", "[" + most + "]", "[" + most + "]"}));
+  EXPECT_EQ(f.Texts(), Strings({"A [small picture] here, [] [].", "[=alone]", "x[" + longAlt.substr(0, 254) + "]",
+                                "None:", "x[" + most + "]", "x[" + most + "]"}));
   // A picture is a character of its block.
   EXPECT_EQ(f.blocks.at(1).characters, 1U);
   EXPECT_EQ(f.blocks.at(0).characters, 14U);
+  EXPECT_EQ(f.importer.PicturesWritten(), 7U);
+  EXPECT_EQ(f.importer.PicturesUnknown(), 7U);
+  EXPECT_EQ(f.importer.PicturesAlone(), 1U);
+}
+
+TEST(ChapterImport, FindsEachPictureAmongTheBooksByTheFileItsAddressIsTo) {
+  ImportFixture f;
+  FakePictures pictures;
+  pictures.numbers = {{"text/a.png", 3}, {"pictures/b.jpg", 7}, {"text/c d.svg", 0}, {"e.gif", 65534}};
+  f.pictures = &pictures;
+  // The document is text/chapter.xhtml: an address is from its folder.
+  ASSERT_EQ(f.Import(Page("<p>x<img src='a.png'/><img src='../pictures/b.jpg'/><img src='/pictures/b.jpg'/>"
+                          "<img src='c%20d.svg'/><img src='a.png#part'/><img src='./a.png?x'/><img src='../../e.gif'/>"
+                          "</p><p>x<img src='missing.png'/><img src='https://example.com/a.png'/><img src=''/><img/>"
+                          "<img src='data:image/png;base64,AA'/><img href='a.png'/><img SRC='a.png'/></p>"
+                          "<p>x<svg><image href='a.png'/><image xlink:href='../pictures/b.jpg'/>"
+                          "<image href='a.png' xlink:href='c%20d.svg'/><image xlink:href='c%20d.svg' href='a.png'/>"
+                          "<svg:image svg:href='c%20d.svg'/><IMAGE href='a.png'/><image/><image src='a.png'/>"
+                          "<image xlink:href='a.png' svg:href='c%20d.svg'/></svg><h:img src='a.png'/></p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"x[#3 ][#7 ][#7 ][#0 ][#3 ][#3 ][#65534 ]", "x[][][][][][][]",
+                                "x[#3 ][#7 ][#3 ][#3 ][#0 ][#3 ][][][#3 ]"}));
+  // Each is asked by its path within the book; an address that is to
+  // nothing of the book, or is none, is not asked.
+  EXPECT_EQ(pictures.asked, Strings({"text/a.png", "pictures/b.jpg", "pictures/b.jpg", "text/c d.svg", "text/a.png",
+                                     "text/a.png", "e.gif", "text/missing.png", "text/a.png", "pictures/b.jpg",
+                                     "text/a.png", "text/a.png", "text/c d.svg", "text/a.png", "text/a.png"}));
+  // An `img` with a prefix is no picture: it is no element of HTML.
+  EXPECT_EQ(f.importer.PicturesWritten(), 23U);
+  EXPECT_EQ(f.importer.PicturesUnknown(), 9U);
+}
+
+TEST(ChapterImport, GivesAPictureTheSizeTheBooksStylesSayOrElseItsAttributesDo) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>x<img width='300' height='200.5'/><img width='50%' height=' 12px '/>"
+                          "<img width='12PX' height='.25'/><img width='auto' height='1e3'/><img width='x' height=''/>"
+                          "<img width='99999999' height='2.0625%'/><img width='1.' height='0'/>"
+                          "<img width='4294967296' height='px'/>"
+                          "<img class='sized' width='1' height='2'/><img style='width: 10em' height='40'/>"
+                          "<img class='high' width='7'/><svg><image width='600' height='800'/></svg></p>"),
+                     ".sized { width: 20px; height: 50% } .high { height: 3em }"),
+            ImportStatus::kOk);
+  using bn::epub::StyleLength;
+  using Size = std::pair<StyleLength, StyleLength>;
+  const auto px = [](int eighths) {
+    return StyleLength{.em = 0, .px = static_cast<std::int16_t>(eighths), .percent = 0};
+  };
+  const auto percent = [](int parts) {
+    return StyleLength{.em = 0, .px = 0, .percent = static_cast<std::int16_t>(parts)};
+  };
+  const auto em = [](int parts) { return StyleLength{.em = static_cast<std::int16_t>(parts), .px = 0, .percent = 0}; };
+  ASSERT_EQ(f.blocks.size(), 1U);
+  EXPECT_EQ(f.blocks[0].sizes, (std::vector<Size>{{px(2400), px(1604)},
+                                                  {percent(3200), px(96)},
+                                                  {px(96), px(2)},
+                                                  {{}, {}},
+                                                  {{}, {}},
+                                                  {px(32767), percent(131)},
+                                                  {px(8), {}},
+                                                  {px(32767), {}},
+                                                  {px(160), percent(3200)},
+                                                  {em(640), px(320)},
+                                                  {px(56), em(192)},
+                                                  {px(4800), px(6400)}}));
+}
+
+TEST(ChapterImport, MakesAParagraphOfNothingButOnePictureAPictureStandingByItself) {
+  ImportFixture f;
+  FakePictures pictures;
+  pictures.numbers = {{"text/a.png", 5}};
+  f.pictures = &pictures;
+  ASSERT_EQ(f.Import(Page("<div><img src='a.png' alt='a'/></div>"
+                          "<div> <a id='before'/> <b><img src='a.png' alt='b'/></b> <a id='after'/> </div>"
+                          "<figure><img alt='c'/><figcaption>A caption</figcaption></figure>"
+                          "<pre><img alt='d'/></pre><div><svg><image href='a.png'/></svg></div>"
+                          "<p><img alt='e'/>, and text</p><p><img alt='f'/><a id='between'/>g</p>"
+                          "<p><img alt='h'/><br/></p><p><img alt='i'/><img alt='j'/></p><div><img alt='k'/>\n</div>"
+                          "<h2><img alt='l'/></h2><ul><li><img alt='m'/></li></ul>"
+                          "<table><tr><td><img alt='n'/></td></tr></table><pre>  <img alt='o'/></pre>"
+                          "<p class='first'><img alt='p'/></p><p><span class='drop'><img alt='q'/></span></p>"
+                          "<div><img alt='r'/><span class='gone'>hidden</span></div>"),
+                     ".first::first-letter { font-weight: bold } .drop { float: left } .gone { display: none }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(),
+            Strings({"[=#5 a]", "[=#5 b]", "[=c]", "A caption", "[=d]", "[=#5 ]", "[e], and text", "[f]g", "[h]\\n",
+                     "[i][j]", "[=k]", "[l]", "[m]", "[n]", "{0/0/3/0/1000}  [o]", "[p]", "[q]", "[=r]"}));
+  using bn::epub::SegmentBlockKind;
+  const std::vector<std::size_t> alone = {0, 1, 2, 4, 5, 10, 17};
+  for (std::size_t i = 0; i < f.blocks.size(); ++i) {
+    const bool isAlone = std::find(alone.begin(), alone.end(), i) != alone.end();
+    EXPECT_EQ(f.blocks[i].kind == SegmentBlockKind::kPicture, isAlone) << "block " << i;
+    EXPECT_TRUE(!isAlone || f.blocks[i].level == 0) << "block " << i;
+  }
+  // A picture standing by itself keeps its block's record: the space
+  // around a figure, white space as written in a `pre`.
+  EXPECT_NE(f.blocks[2].style.marginLeft, bn::epub::StyleLength{});
+  EXPECT_TRUE(Has(f.blocks[4].style.breaking, bn::epub::kBreakSpaceAsWritten));
+  EXPECT_EQ(f.blocks[11].kind, SegmentBlockKind::kHeading);
+  EXPECT_EQ(f.blocks[12].kind, SegmentBlockKind::kListItem);
+  EXPECT_EQ(f.blocks[13].kind, SegmentBlockKind::kTableCell);
+  // An id about a picture by itself, and one after a paragraph's first
+  // picture and before what follows it, is at the block's start.
+  EXPECT_EQ(f.anchors, Strings({"before 1 0", "after 1 0", "between 7 0"}));
+  EXPECT_EQ(f.importer.PicturesWritten(), 18U);
+  EXPECT_EQ(f.importer.PicturesAlone(), 7U);
+  EXPECT_EQ(f.importer.PicturesUnknown(), 15U);
+}
+
+TEST(ChapterImport, TakesAPictureThatIsAFloatedCapitalAsBeforeAndNotAsAPictureByItself) {
+  ImportFixture f;
+  FakePictures pictures;
+  pictures.numbers = {{"text/a.png", 2}};
+  f.pictures = &pictures;
+  ASSERT_EQ(f.Import(Page("<p><span class='drop'><img src='a.png' alt='A'/></span>nd more.</p>"
+                          "<p><img class='drop' src='a.png' alt='B' width='30'/>ut floated itself.</p>"),
+                     ".drop { float: left; font-size: 3em }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"[#2 A]nd more.", "[#2 B]ut floated itself."}));
+  EXPECT_EQ(f.Dropped(0), 1U);
+  EXPECT_EQ(f.Dropped(1), 1U);
+  EXPECT_EQ(f.blocks[1].sizes.at(0).first.px, 240);
+  EXPECT_EQ(f.importer.PicturesAlone(), 0U);
+
+  // A picture is held as a capital if the text that stands for it is 64
+  // bytes at the most.
+  ImportFixture g;
+  const std::string most(ChapterImporter::kMostFirst, 'm');
+  ASSERT_EQ(g.Import(Page("<p><span class='drop'><img alt='" + most +
+                          "'/></span>x</p><p><span class='drop'><img alt='" + most + "n'/></span>y</p>"),
+                     ".drop { float: left; font-size: 3em }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(g.Dropped(0), 1U);
+  EXPECT_EQ(g.Dropped(1), 0U);
 }
 
 // ---- Blocks.
@@ -1095,7 +1255,8 @@ TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedPartWay) {
     f.book.Put("text/book.css", kCapitals);
     FakeDocument document(f.book, kChapter);
     const std::size_t before = f.storage.written.size();
-    ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en"), ImportStatus::kOk);
+    ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr),
+              ImportStatus::kOk);
     for (bool more = true; more;) {
       if (f.storage.written.size() - before == static_cast<std::size_t>(failing)) {
         f.storage.failWrites = StorageStatus::kFailed;
@@ -1136,7 +1297,7 @@ void FailAtEveryWrite(const std::string& document, std::uint32_t blocks) {
     f.book.Put(kChapter, document);
     f.book.Put("text/book.css", "");
     FakeDocument source(f.book, kChapter);
-    ASSERT_EQ(f.importer.Begin(source, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en"), ImportStatus::kOk);
+    ASSERT_EQ(f.importer.Begin(source, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr), ImportStatus::kOk);
     bool more = true;
     while (more) {
       if (f.storage.written.size() - before == static_cast<std::size_t>(failing)) {
@@ -1171,7 +1332,7 @@ TEST(ChapterImport, RefusesADocumentThatOpensOnceAndNotAgain) {
   f.book.Put("text/book.css", "");
   FakeDocument document(f.book, kChapter);
   document.failsAtOpen = 2;
-  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en"), ImportStatus::kOk);
+  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr), ImportStatus::kOk);
   while (f.importer.Step()) {
   }
   EXPECT_EQ(f.importer.Status(), ImportStatus::kOk);
@@ -1186,7 +1347,8 @@ TEST(ChapterImport, SaysItWasMisusedWhenGivenAPlaceThatIsNoSegments) {
   f.book.Put("text/book.css", "");
   FakeDocument document(f.book, kChapter);
   // Not where a sector begins.
-  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd() + 7, "en"), ImportStatus::kOk);
+  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd() + 7, "en", nullptr),
+            ImportStatus::kOk);
   const std::size_t written = f.storage.written.size();
   while (f.importer.Step()) {
   }
@@ -1200,7 +1362,8 @@ TEST(ChapterImport, RefusesToBeginWithMemoryOfTheWrongSize) {
   ChapterImporter importer(f.rules, small);
   f.book.Put(kChapter, Page("<p>Text</p>"));
   FakeDocument document(f.book, kChapter);
-  EXPECT_EQ(importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en"), ImportStatus::kMisused);
+  EXPECT_EQ(importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr),
+            ImportStatus::kMisused);
   EXPECT_FALSE(importer.Step());
   EXPECT_EQ(importer.Status(), ImportStatus::kMisused);
   EXPECT_EQ(document.opens, 0);
@@ -1279,7 +1442,7 @@ TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedWithABlockInHand) {
   f.book.Put("text/book.css", kCapitals);
   FakeDocument document(f.book, kChapter);
   const std::size_t before = f.storage.written.size();
-  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en"), ImportStatus::kOk);
+  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr), ImportStatus::kOk);
   for (bool more = true; more;) {
     if (f.storage.written.size() - before == 2) {
       f.storage.failWrites = StorageStatus::kFailed;

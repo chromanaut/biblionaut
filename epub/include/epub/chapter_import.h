@@ -15,6 +15,7 @@
 #include "epub/css_rules.h"
 #include "epub/document_blocks.h"
 #include "epub/document_sheets.h"
+#include "epub/package.h"
 #include "epub/segment.h"
 #include "epub/style_stack.h"
 #include "epub/xml.h"
@@ -67,10 +68,25 @@
 //     whose first characters may yet be a capital that is dropped.
 //   - A rule (`hr`) has nothing in it: what a document writes inside one
 //     is left out.
-//   - A picture (`img`) is written as one the book does not have, with
-//     the text that stands for it (`alt`): nothing yet says which of the
-//     book's pictures it is. Nor is a link written, nor where a cell is in
-//     its table.
+//   - A picture is an `img`, by its `src`, or an `image` of SVG, by its
+//     `href` with or without a prefix (`xlink:href`). It is written with
+//     its number among the book's pictures, which the BookPictures the
+//     caller gives says from the file's path in the book (book_path.h);
+//     with the text that stands for it (`alt`, kSegmentMostName bytes at
+//     the most, ending where a character does); and with the width and
+//     height it declares: as the book's sheets or its `style` say them,
+//     or else as its `width` and `height` say, a number being CSS
+//     pixels, with `px` or `%` after it or not. One that is no file of
+//     the book, or no picture by what the book's package says of the
+//     file, is written as one the book does not have.
+//   - A block that is a paragraph and has nothing in it but one picture
+//     is a picture standing by itself: a block of that kind, and its
+//     picture not in a line. White space before and after the picture,
+//     and ids, change nothing of that; text, a line end or a second
+//     picture do. A heading, an item of a list or a cell of a table that
+//     has nothing but a picture stays what it is, its picture in a line.
+//     An id after the picture in such a block is at the block's start.
+//   - Nor is a link written, nor where a cell is in its table.
 //   - A capital that is dropped. A block whose first letter has a style of
 //     its own (document_blocks.h) has that letter, and the one or two
 //     quotation marks before it if they are set as it is, written as a run
@@ -166,12 +182,38 @@ class ZipChapterDocument final : public ChapterDocument {
   ZipEntry entry_;
 };
 
+// Which of the book's pictures a file is, for the importer.
+class BookPictures {
+ public:
+  // The number among the book's pictures of the file at `path`, a path
+  // within the book as ResolveBookPath() gives one; kSegmentNoPicture if
+  // the file is no picture of the book's.
+  [[nodiscard]] virtual std::uint16_t PictureNumber(std::string_view path) const noexcept = 0;
+
+ protected:
+  ~BookPictures() = default;  // Never destroyed through the interface.
+};
+
+// A book's pictures as its package has them (Package::PictureOf()): the
+// numbers a bundle made from the package has for them.
+class PackagePictures final : public BookPictures {
+ public:
+  explicit PackagePictures(const Package& package) noexcept : package_(package) {}
+
+  [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept override;
+
+ private:
+  const Package& package_;
+};
+
 // The versions of importing's rules, for a bundle's header page
 // (BundleBook): the first is raised by a change that can move text within
 // a paragraph or change which paragraphs there are, and the second by one
-// that makes importing better without moving any.
+// that makes importing better without moving any. The second is 2 since
+// pictures were written with their numbers and their sizes, and a block
+// of one picture as a picture standing by itself.
 inline constexpr std::uint16_t kImportTextRules = 1;
-inline constexpr std::uint16_t kImportVersion = 1;
+inline constexpr std::uint16_t kImportVersion = 2;
 
 // What becomes of a document of the spine that is not imported at all, by
 // its record in the bundle's table: one whose file the book does not have
@@ -182,14 +224,16 @@ inline constexpr std::uint16_t kImportVersion = 1;
 
 // Imports one chapter.
 //
-//   Begin(document, sheets, parser, file, bundle.DataEnd(), language)
+//   Begin(document, sheets, parser, file, bundle.DataEnd(), language,
+//         pictures)
 //   Step() until it says there is no more
 //   bundle.Commit(chapter, importer.Chapter())
 //
 // The sheets' finder is the book's: it keeps what it has read of the
 // book's sheets from one chapter to the next, so its BeginBook() is the
 // caller's to call, once for a book. The parser is the one the finder
-// reads heads with.
+// reads heads with. The pictures are the book's too, and may be none
+// (null): every picture is then one the book does not have.
 //
 // Its memory is kWorkBytes the caller gives. None of it grows with the
 // chapter or with a paragraph.
@@ -212,13 +256,15 @@ class ChapterImporter final : private XmlHandler {
   static constexpr std::size_t kCascadeBytes = 2048;
   static constexpr std::size_t kBlocksBytes = StyleStack::kLanguagesBytes + (kLevels * DocumentBlocks::kLevelBytes);
   // What the caller must give: for the segment's writer, the cascade, the
-  // blocks, and the document's path.
-  static constexpr std::size_t kWorkBytes = kSegmentWriterBytes + kCascadeBytes + kBlocksBytes + kMaxBookPath;
+  // blocks, the document's path, and the path of a picture it shows.
+  static constexpr std::size_t kWorkBytes =
+      kSegmentWriterBytes + kCascadeBytes + kBlocksBytes + kMaxBookPath + kMaxBookPath;
   // The most white space as written that is held before a block's first
   // text, until that text comes.
   static constexpr std::size_t kMostHeld = 64;
   // What a block that may begin with a dropped capital waits with: its
-  // first characters, or the text that stands for its picture.
+  // first characters; and the most text that stands for a picture that
+  // may be such a capital.
   static constexpr std::size_t kMostFirst = 64;
   static constexpr std::size_t kMostBytesPerStep = DocumentSheets::kMostBytesPerStep;
   static constexpr std::size_t kMostPagesPerStep = 11;
@@ -237,10 +283,12 @@ class ChapterImporter final : private XmlHandler {
   // document's style sheets, into the table this was made with, and
   // `parser` reads the document. All are the caller's, in use until the
   // importing is over. `language` is the tag of the book's own language,
-  // as its package gave it, which may be none: it is copied. Reads and
+  // as its package gave it, which may be none: it is copied. `pictures`
+  // says which of the book's pictures a file is, or is null. Reads and
   // writes nothing yet.
   [[nodiscard]] ImportStatus Begin(ChapterDocument& document, DocumentSheets& sheets, XmlParser& parser,
-                                   core::BlockFile& file, std::uint32_t offset, std::string_view language) noexcept;
+                                   core::BlockFile& file, std::uint32_t offset, std::string_view language,
+                                   const BookPictures* pictures) noexcept;
 
   // Does the next piece. Returns true if there is more to do, false once
   // the importing is over: Status() says how it ended, and if that is kOk,
@@ -262,6 +310,11 @@ class ChapterImporter final : private XmlHandler {
   const SegmentWriter& Writer() const noexcept { return writer_; }
   // Blocks that say they begin with a capital that is dropped.
   std::uint32_t Dropped() const noexcept { return hand_.dropped; }
+  // Pictures written: all of them, those that are none of the book's, and
+  // those that stand by themselves.
+  std::uint32_t PicturesWritten() const noexcept { return hand_.pictures; }
+  std::uint32_t PicturesUnknown() const noexcept { return hand_.picturesUnknown; }
+  std::uint32_t PicturesAlone() const noexcept { return hand_.picturesAlone; }
   // Elements the cascade could not keep, for being too deep.
   std::uint32_t CascadeTooDeep() const noexcept { return cascade_.TooDeep(); }
 
@@ -282,6 +335,16 @@ class ChapterImporter final : private XmlHandler {
     kNothing,
     kLetter,   // For the first letter, which has a style of its own.
     kFloated,  // For the end of the floated text it begins with.
+    kAlone,    // For whether it is nothing but one picture: a paragraph.
+  };
+
+  // A picture of the document, as it is written.
+  struct HeldPicture {
+    std::uint16_t number = kSegmentNoPicture;
+    StyleLength width;
+    StyleLength height;
+    std::array<char, kSegmentMostName> alt{};
+    std::size_t altFill = 0;
   };
 
   // What is in hand of the chapter being imported: begun again, all of
@@ -317,7 +380,12 @@ class ChapterImporter final : private XmlHandler {
     unsigned firstCount = 0;    // how many they are,
     bool firstLetter = false;   // whether the last of them is a letter,
     RunStyle firstRun;          // and how they are set;
-    bool firstPicture = false;  // or a picture is its first, and that is the text that stands for it.
+    bool firstPicture = false;  // or a picture is its first, which is this.
+    HeldPicture picture;
+
+    std::uint32_t pictures = 0;         // Pictures written,
+    std::uint32_t picturesUnknown = 0;  // of them none of the book's,
+    std::uint32_t picturesAlone = 0;    // and standing by themselves.
   };
 
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override;
@@ -342,12 +410,17 @@ class ChapterImporter final : private XmlHandler {
   // that waits.
   void Put(const RunStyle& run, std::string_view text) noexcept;
   void Write(const RunStyle& run, std::string_view text) noexcept;
-  void PutPicture(const XmlAttributes& attributes) noexcept;
+  // A picture of the document, with what its element comes to.
+  void PutPicture(std::string_view name, const XmlAttributes& attributes, const ElementStyle& said) noexcept;
+  // A picture written: in a line, or standing by itself.
+  void WritePicture(const HeldPicture& picture, std::uint16_t bits) noexcept;
   // The block in hand is a rule.
   bool InRule() const noexcept { return hand_.inBlock && hand_.record.kind == BlockKind::kRule; }
   // The block that waits is begun in the writer, with so many of its
   // first characters dropped, and what it waited with is written.
-  void Settle(unsigned dropped, bool letter) noexcept;
+  // `alone` is for a block that waited for whether it is nothing but a
+  // picture, and is.
+  void Settle(unsigned dropped, bool letter, bool alone = false) noexcept;
   void SettleFloated() noexcept;
   BlockStyle StyleOf(const BlockRecord& record, unsigned dropped) const noexcept;
   // How text is set, with the StyleStack's number for its language; and
@@ -364,6 +437,8 @@ class ChapterImporter final : private XmlHandler {
 
   std::span<char> path_;
   std::size_t pathLength_ = 0;
+  std::span<char> picturePath_;  // Where the path of a picture is worked out.
+  const BookPictures* pictures_ = nullptr;
   CssCascade cascade_;
   DocumentBlocks blocks_;
   SegmentWriter writer_;

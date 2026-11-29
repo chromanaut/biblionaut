@@ -184,6 +184,24 @@ next is the panel's own, a half refresh of 1.58 seconds and a gray pass of
 then down from there, and takes the pager up to twice as long: 9 to 41 ms
 above, against 1 to 24 below.
 
+A dropped capital, on the same X4, in a book written for the purpose
+whose paragraphs float their first letters at five times their text and
+at three (its bundle `capitals.bundle`, beside the others on the card):
+
+```
+book: capitals.bundle: 1 chapter, its body serif; read in the serif at 30 px
+book: a capital dropped beside 3 lines, 150 pixels across at 144 to the em: filled in 12924 us
+book: chapter 1 at 0+0, 16 lines, 329 glyphs: opened 18 ms, paged 12 ms, drawn 17 ms, planes 75 ms, refresh 1577 ms, gray planes 73 ms, gray pass 205 ms
+book: a capital dropped beside 2 lines, 62 pixels across at 87 to the em: filled in 3880 us
+book: a capital dropped beside 2 lines, 100 pixels across at 87 to the em: filled in 5827 us
+book: chapter 1 at 1+404, 18 lines, 372 glyphs: opened 0 ms, paged 24 ms, drawn 16 ms, planes 78 ms, refresh 1579 ms, gray planes 76 ms, gray pass 203 ms
+```
+
+Filling a capital beside three lines of text at 30 pixels took 12.9 ms,
+and one beside two 3.7 to 5.8 ms; a page with one is drawn in 7 to 17 ms,
+where its like without is 2 to 4. The pages are the ones the desktop
+shows for the same bundle.
+
 ## Its limits
 
 - **Memory**: the viewer is 16 KB on the device (16,640 bytes), most of

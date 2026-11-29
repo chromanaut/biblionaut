@@ -188,7 +188,7 @@ class App {
   PatternViewer viewer_;
   // The checks, each on the heap and only when asked for: the storage
   // check is 9 KB, the book check 109 KB, the layout check 93 KB and the
-  // pages check 59 KB. They are kept twice. These are for telling callers
+  // pages check 60 KB. They are kept twice. These are for telling callers
   // about them,
   StorageCheck* storageCheck_ = nullptr;
   BookCheck* bookCheck_ = nullptr;

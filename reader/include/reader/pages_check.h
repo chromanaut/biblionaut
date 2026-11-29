@@ -61,7 +61,8 @@ class LogLine;
 //
 // What it says of each way, beside those: how long the pages took, and the
 // card's share of that; what the pager did for them (blocks set, heads
-// read, blocks found by the index and read through, steps and calls); how
+// read, blocks found by the index, by a place kept and read through,
+// steps and calls); how
 // many characters it had set for the characters the pages hold, which is
 // what keeping where a block's lines begin would save; the page that took
 // longest and how many pages took how long.
@@ -73,7 +74,7 @@ class LogLine;
 // found, after which the turn ends, so that the serial line is not given
 // more than it holds.
 //
-// Used by one task. It is 59 KB, most of it the records of a page's lines
+// Used by one task. It is 60 KB, most of it the records of a page's lines
 // and what the setter works in: too big for a stack.
 class PagesCheck final : public DeviceCheck {
  public:
@@ -121,11 +122,12 @@ class PagesCheck final : public DeviceCheck {
     std::uint64_t setterCalls = 0;
     std::uint64_t linesSet = 0;
     // blocks given to the setter, heads read for what a block gives the
-    // next, blocks gone to by the index and blocks read through on the way
-    // to another;
+    // next, blocks gone to by the index and by a place the pager had kept,
+    // and blocks read through on the way to another;
     std::uint64_t blocksSet = 0;
     std::uint64_t headsRead = 0;
     std::uint64_t blocksFound = 0;
+    std::uint64_t blocksKnown = 0;
     std::uint64_t blocksPassed = 0;
     // the characters the setter was given, those the pages' lines hold,
     // and the bytes the face measured;
@@ -229,6 +231,7 @@ class PagesCheck final : public DeviceCheck {
     std::uint32_t blocksSet = 0;
     std::uint32_t headsRead = 0;
     std::uint32_t blocksFound = 0;
+    std::uint32_t blocksKnown = 0;
     std::uint32_t blocksPassed = 0;
     std::uint64_t charactersSet = 0;
     std::uint64_t bytesMeasured = 0;

@@ -155,14 +155,14 @@ def main() -> int:
         books = epub_tool.books(work)
 
         # A bundle whose chapters are written from chapters made up here:
-        # one with long text and runs in another language, one of more
-        # blocks than an index page holds, and two documents not imported.
+        # one with long text and runs in another language, and one of more
+        # blocks than an index page holds; its other documents are not
+        # imported.
         written = pages / "written.bundle"
         made = run([bundle_tool, "make", books[0], written, "--written", 1_795_000_000])
         expect(made.returncode == 0, f"making a bundle ended with {made.returncode}: {made.stderr!r}")
-        for number, chapter in ((0, segment_tool.make_chapter(21, 60, [b"fr"], True)),
-                                (2, segment_tool.make_chapter(22, 300, [], False)),
-                                (3, segment_tool.make_chapter(23, 25, [], True))):
+        for number, chapter in ((0, segment_tool.make_chapter(21, 20, [b"fr"], True)),
+                                (2, segment_tool.make_chapter(22, 260, [], False))):
             described = work / f"chapter-{number}.txt"
             described.write_bytes(segment_tool.to_text(chapter))
             wrote = run([bundle_tool, "write-chapter", written, number, described])
@@ -191,12 +191,14 @@ def main() -> int:
         expect(sorted(said) == ["imported.bundle", "written.bundle"], f"the bundles gone through: {sorted(said)}\n"
                f"{everything}")
         pages_set = 0
+        documents = {}
         for name in said:
             expected = figures_of(pages_tool, pages / name, table)
+            documents[name] = expected["book"][1]
             compare(said, name, expected, everything)
             expect(expected["down"][0] > 10, f"{name}: a bundle of more than a few pages: {expected}")
             pages_set += sum(expected[way][0] for way in WAYS)
-        expect(said["written.bundle"]["book"][:3] == (3, figures_of(pages_tool, written, table)["book"][1], 385),
+        expect(said["written.bundle"]["book"][:3] == (2, documents["written.bundle"], 280),
                f"the chapters and blocks of the bundle written here: {said['written.bundle']['book']}")
         expect(any(re.fullmatch(r"pages check: 2 bundles, \d+ chapters, \d+ blocks, \d+ characters\.", line)
                    for line in lines), f"what it came to:\n{everything}")

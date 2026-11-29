@@ -630,6 +630,13 @@ class SegmentReader {
   // What the last looking found. `found` is false if there was no such
   // place: a chapter of no blocks, an id the chapter does not have.
   const SegmentPlace& Place() const noexcept { return place_; }
+  // The place of another block, from the page of the index the last
+  // looking found its block in: for whoever will want the blocks about
+  // the one it looked for, and would otherwise look for each. Nothing is
+  // read. False if that page has no record of the block, or is no longer
+  // in hand: it is in hand from a looking that found a block until the
+  // next thing asked of the reader that reads.
+  [[nodiscard]] bool PlaceInHand(std::uint32_t block, SegmentPlace& place) const noexcept;
 
   // Begins reading the anchor page of that number, of AnchorPages(); then
   // Step(). Once that has ended kOk, NextAnchor() gives the page's ids one
@@ -694,6 +701,9 @@ class SegmentReader {
   // many records it has.
   bool LoadIndexPage(const Entry& entry, std::size_t number, std::size_t& records) noexcept;
   bool PlaceFromRecord(std::size_t number, std::size_t record) noexcept;
+  // What a record of the index page in the page says: false if it says a
+  // place outside the chapter's blocks.
+  bool RecordPlace(std::size_t number, std::size_t record, SegmentPlace& place) const noexcept;
   void PlaceAtEnd() noexcept;
   void SearchAnchorPage() noexcept;
   std::size_t RecordsInPage(std::size_t number) const noexcept;
@@ -733,6 +743,11 @@ class SegmentReader {
   Entry entry_;             // and its entry.
   std::uint32_t into_ = 0;
   bool resolving_ = false;  // An id was found, and its block is being looked up.
+  // The page holds a page of the index, checked: which, and how many
+  // records it has. Not once anything else has been read.
+  bool indexInHand_ = false;
+  std::size_t indexNumber_ = 0;
+  std::size_t indexRecords_ = 0;
   // An anchor page that was read to be gone through: how long it is, and
   // how far through it NextAnchor() has got. No bytes, once the page has
   // been used for anything else.

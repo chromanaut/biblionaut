@@ -78,6 +78,24 @@ of times in one call. On the device the loop is watched: if no turn comes
 round for five seconds, the watchdog ends the firmware in a crash report
 ([Diagnostics](diagnostics.md#crash-reports)).
 
+Beside the loop, the hardware layer has work that does not wait for a
+turn. On the device the buttons are read by an ESP-IDF timer, in ESP-IDF's
+own timer task. The end of a refresh comes from an interrupt on the panel's
+BUSY line.
+
+What these share with the loop goes through one of three things: a FreeRTOS
+queue or semaphore, a lock, or a `std::atomic` with the ordering it needs.
+It never goes through `volatile`, which orders nothing between processor
+cores. A critical section is ESP-IDF's spinlock kind (`portENTER_CRITICAL`
+on a `portMUX_TYPE`), never interrupts masked or the scheduler suspended.
+
+None of it counts on there being one core, or on a task's priority, to keep
+two pieces of code apart: on a chip with two cores they run at the same
+moment.
+
+A portable object is used by one task at a time. Where two tasks need one,
+the lock is its owner's, and the owner's header says so.
+
 ## Naming
 
 Namespaces are `snake_case`; classes, structs and functions are

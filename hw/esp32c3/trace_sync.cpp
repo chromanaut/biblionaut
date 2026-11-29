@@ -2,6 +2,7 @@
 #include <freertos/task.h>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -33,8 +34,10 @@ class EspTraceSync final : public core::TraceSync {
     const TaskHandle_t task = xTaskGetCurrentTaskHandle();
 
     // Entries are written once and the count only grows, so the table can be
-    // searched without the lock; only adding to it needs one.
-    const std::size_t known = count_;
+    // searched without the lock; only adding to it needs one. An entry is
+    // written before the count that takes it in, so whoever sees the count,
+    // on either core, sees the entries below it.
+    const std::size_t known = count_.load(std::memory_order_acquire);
     for (std::size_t i = 0; i < known; ++i) {
       if (tasks_[i] == task) {
         return static_cast<std::uint8_t>(i);
@@ -43,10 +46,11 @@ class EspTraceSync final : public core::TraceSync {
 
     std::uint8_t number = core::kTraceTaskOther;
     portENTER_CRITICAL(&lock_);
-    if (count_ < kMaxNumberedTasks) {
-      tasks_[count_] = task;
-      number = static_cast<std::uint8_t>(count_);
-      count_ = count_ + 1;
+    const std::size_t count = count_.load(std::memory_order_relaxed);
+    if (count < kMaxNumberedTasks) {
+      tasks_[count] = task;
+      number = static_cast<std::uint8_t>(count);
+      count_.store(count + 1, std::memory_order_release);
     }
     portEXIT_CRITICAL(&lock_);
     return number;
@@ -55,7 +59,7 @@ class EspTraceSync final : public core::TraceSync {
  private:
   portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED;
   std::array<TaskHandle_t, kMaxNumberedTasks> tasks_{};
-  volatile std::size_t count_ = 0;
+  std::atomic<std::size_t> count_{0};
 };
 
 }  // namespace

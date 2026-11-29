@@ -115,4 +115,5 @@ in place of the test pattern, chosen by an option when it is built.
 | `-DBN_PARTITION_CHECK=ON` | Fills the partition for fonts with a pattern, and checks it | [The partition check](fonts.md#the-partition-check) |
 | `-DBN_DRAWING_VIEWER=ON`, and `-DBN_DRAWING_TOUR=ON` to go round by itself | Shows the drawings and pictures on the card | [Drawings and pictures on the panel](drawing-viewer.md) |
 | `-DBN_TEXT_VIEWER=ON`, and `-DBN_TEXT_TOUR=ON` to go through it by itself | Shows the text on the card in the faces of the fonts partition's image | [Trying faces on the panel](text-viewer.md) |
+| `-DBN_BOOK_VIEWER=ON`, and `-DBN_BOOK_TOUR=ON` to go through them by itself | Shows the books in the bundles on the card, a page at a time, in the faces of the fonts partition's image | [A book on the panel](book-viewer.md) |
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack` or `hang` | Crashes on purpose, to show a crash report | [Diagnostics](diagnostics.md#crash-reports) |

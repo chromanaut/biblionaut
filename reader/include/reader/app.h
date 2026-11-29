@@ -25,6 +25,7 @@
 namespace bn::reader {
 
 class BookCheck;
+class BookViewer;
 class DrawingViewer;
 class LayoutCheck;
 class Screen;
@@ -163,6 +164,15 @@ class App {
   // The viewer, if ViewText() was called; null otherwise.
   const TextViewer* TextsViewer() const noexcept { return textViewer_; }
 
+  // Shows the books in the bundles of the card's /pages, a page at a time,
+  // set in the faces of the fonts image (the services' `fonts`), in place
+  // of the test pattern (reader/book_viewer.h). Call before Start(). Not
+  // together with the checks or the other viewers. With `tour`, the viewer
+  // goes through some pages of each book by itself (BookViewer::Tour()).
+  void ViewBook(bool tour = false) noexcept;
+  // The viewer, if ViewBook() was called; null otherwise.
+  const BookViewer* BooksViewer() const noexcept { return bookViewer_; }
+
  private:
   void SampleMemory() noexcept;
   void SendCrashReport() noexcept;
@@ -190,6 +200,7 @@ class App {
   // twice for the same reason as the checks, and 94 KB of its own memory.
   DrawingViewer* drawingViewer_ = nullptr;
   TextViewer* textViewer_ = nullptr;
+  BookViewer* bookViewer_ = nullptr;
   Screen* screen_ = nullptr;
   bool storageReady_ = false;
   std::uint64_t startedAtUs_ = 0;

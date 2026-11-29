@@ -1,0 +1,177 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "core/block_file.h"
+#include "core/storage.h"
+#include "epub/bundle.h"
+#include "epub/segment.h"
+
+// Writing a book's bundle (epub/bundle.h) for a test, from chapters written
+// down as blocks of text: the bundle's maker and the writer of a chapter's
+// segment, driven the plain way.
+
+namespace bn::test {
+
+// One thing in a block: text, a change of style, or a picture.
+struct BookPiece {
+  enum class What : std::uint8_t { kText, kStyle, kPicture };
+  What what = What::kText;
+  std::string text;
+  epub::RunStyle run;
+};
+
+struct BookBlock {
+  epub::SegmentBlockKind kind = epub::SegmentBlockKind::kParagraph;
+  epub::BlockStyle style;
+  std::vector<BookPiece> pieces;
+};
+
+// A chapter: its blocks, or a document that was not imported.
+struct BookChapter {
+  bool imported = true;
+  std::vector<BookBlock> blocks;
+};
+
+inline BookPiece BookText(std::string text) {
+  BookPiece piece;
+  piece.text = std::move(text);
+  return piece;
+}
+
+inline BookPiece BookStyle(const epub::RunStyle& run) {
+  BookPiece piece;
+  piece.what = BookPiece::What::kStyle;
+  piece.run = run;
+  return piece;
+}
+
+inline BookPiece BookPicture() {
+  BookPiece piece;
+  piece.what = BookPiece::What::kPicture;
+  return piece;
+}
+
+// A paragraph of `text`, with `style`.
+inline BookBlock BookParagraph(std::string text, const epub::BlockStyle& style = {}) {
+  BookBlock block;
+  block.style = style;
+  block.pieces.push_back(BookText(std::move(text)));
+  return block;
+}
+
+// Writes the bundle of a book of `chapters` at `path` of `storage`, which
+// has been started. A chapter's text is given to the writer `cut` bytes at
+// a time, a character under way being finished first. False if anything
+// refused.
+inline bool WriteBundle(core::Storage& storage, std::string_view path, const std::vector<BookChapter>& chapters,
+                        std::size_t cut = 700) {
+  alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page{};
+  std::array<std::uint8_t, 4096> buffer{};
+  core::BlockFile file(buffer);
+  if (file.Open(storage, path, core::OpenMode::kCreate) != core::StorageStatus::kOk) {
+    return false;
+  }
+  {
+    epub::BundleMaker maker(page);
+    bool ok = maker.Begin(file) == epub::BundleStatus::kOk &&
+              maker.BeginTable(epub::BundleTable::kStrings) == epub::BundleStatus::kOk &&
+              maker.BeginTable(epub::BundleTable::kSpine) == epub::BundleStatus::kOk;
+    for (std::size_t i = 0; ok && i < chapters.size(); ++i) {
+      ok = maker.WriteFile(epub::BundleFile{}) == epub::BundleStatus::kOk;
+    }
+    epub::BundleBook book;
+    book.documents = static_cast<std::uint16_t>(chapters.size());
+    ok = ok && maker.BeginTable(epub::BundleTable::kPictures) == epub::BundleStatus::kOk &&
+         maker.BeginTable(epub::BundleTable::kContents) == epub::BundleStatus::kOk &&
+         maker.Finish(book) == epub::BundleStatus::kOk;
+    if (!ok) {
+      return false;
+    }
+    while (maker.Step()) {
+    }
+    if (maker.Status() != epub::BundleStatus::kOk) {
+      return false;
+    }
+  }
+  file.Close();
+  if (file.Open(storage, path, core::OpenMode::kUpdate) != core::StorageStatus::kOk) {
+    return false;
+  }
+  epub::Bundle bundle(page);
+  if (bundle.Open(file) != epub::BundleStatus::kOk) {
+    return false;
+  }
+  std::vector<std::uint8_t> memory(epub::kSegmentWriterBytes + 8);
+  for (std::size_t number = 0; number < chapters.size(); ++number) {
+    const BookChapter& chapter = chapters[number];
+    if (!chapter.imported) {
+      continue;
+    }
+    // The writer's memory begins at a multiple of four, as a vector's does.
+    epub::SegmentWriter writer(std::span<std::uint8_t>(memory).first(epub::kSegmentWriterBytes));
+    if (writer.Begin(file, bundle.DataEnd()) != epub::SegmentStatus::kOk) {
+      return false;
+    }
+    std::uint32_t source = 0;
+    for (const BookBlock& block : chapter.blocks) {
+      source += 100;
+      if (writer.BeginBlock(block.kind, block.kind == epub::SegmentBlockKind::kHeading ? 2 : 0, block.style, source) !=
+          epub::SegmentStatus::kOk) {
+        return false;
+      }
+      for (const BookPiece& piece : block.pieces) {
+        epub::SegmentStatus status = epub::SegmentStatus::kOk;
+        switch (piece.what) {
+          case BookPiece::What::kText:
+            for (std::size_t at = 0; at < piece.text.size() && status == epub::SegmentStatus::kOk;) {
+              std::size_t end = std::min(piece.text.size(), at + cut);
+              while (end < piece.text.size() && (static_cast<std::uint8_t>(piece.text[end]) & 0xC0U) == 0x80U) {
+                ++end;
+              }
+              status = writer.Text(std::string_view(piece.text).substr(at, end - at));
+              at = end;
+            }
+            break;
+          case BookPiece::What::kStyle:
+            status = writer.Style(piece.run);
+            break;
+          case BookPiece::What::kPicture:
+            status = writer.Picture(epub::kSegmentNoPicture, 0, epub::StyleLength{}, epub::StyleLength{}, "a picture");
+            break;
+        }
+        if (status != epub::SegmentStatus::kOk) {
+          return false;
+        }
+      }
+      if (writer.EndBlock() != epub::SegmentStatus::kOk) {
+        return false;
+      }
+    }
+    if (writer.BeginEndBlocks() != epub::SegmentStatus::kOk) {
+      return false;
+    }
+    while (writer.Step()) {
+    }
+    if (writer.Status() != epub::SegmentStatus::kOk ||
+        writer.BeginFinish(epub::ChapterState::kWhole, 0, 0) != epub::SegmentStatus::kOk) {
+      return false;
+    }
+    while (writer.Step()) {
+    }
+    if (writer.Status() != epub::SegmentStatus::kOk ||
+        bundle.Commit(number, writer.Chapter()) != epub::BundleStatus::kOk) {
+      return false;
+    }
+  }
+  file.Close();
+  return true;
+}
+
+}  // namespace bn::test

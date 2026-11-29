@@ -6,6 +6,7 @@
 #include "hw/platform.h"
 #include "hyphenation/american_english.h"
 #include "reader/book_check.h"
+#include "reader/book_viewer.h"
 #include "reader/drawing_viewer.h"
 #include "reader/layout_check.h"
 #include "reader/text_viewer.h"
@@ -119,6 +120,17 @@ void App::ViewText(bool tour) noexcept {
       textViewer_->Tour();
     }
     screen_ = textViewer_;
+  }
+}
+
+void App::ViewBook(bool tour) noexcept {
+  if (screen_ == nullptr) {
+    bookViewer_ =
+        new (std::nothrow) BookViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts);
+    if (bookViewer_ != nullptr && tour) {
+      bookViewer_->Tour();
+    }
+    screen_ = bookViewer_;
   }
 }
 

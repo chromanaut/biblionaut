@@ -354,6 +354,9 @@ class FakeStorage final : public core::Storage {
         place->names.push_back(itemPath.substr(prefix.size()));
       }
     }
+    if (listBackwards) {
+      std::reverse(place->names.begin(), place->names.end());
+    }
     directory = static_cast<core::DirectoryHandle>(place - listed_.begin());
     ++directoryOpens;
     return core::StorageStatus::kOk;
@@ -428,6 +431,9 @@ class FakeStorage final : public core::Storage {
   bool sharesWriters = false;
   int moreOpen = 0;
   int failListingAfter = -1;  // A listing gives this many more things, then fails. -1: never.
+  // A listing gives its names last first: a card gives them in the order
+  // they were written to it, which is any order.
+  bool listBackwards = false;
 
   int opens = 0;
   int closes = 0;

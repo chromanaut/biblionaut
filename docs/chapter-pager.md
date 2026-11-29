@@ -6,7 +6,9 @@ paragraph's text in lines](paragraph-setter.md)) and the page chooser
 ([Choosing the lines of a page](page-chooser.md)) meet. `ChapterPager`
 reads a block, has it set in lines, and gives the lines to a chooser, a
 block after another, until a page is known. `bn-pages` ([A chapter in
-pages](pages.md)) is a tool over it; nothing in the firmware uses it yet.
+pages](pages.md)) is a tool over it, and the book viewer ([A book on the
+panel](book-viewer.md)) shows a book's pages with it; no other firmware
+uses it yet.
 
 A line is known by its block and the character of the block it begins
 with, and a page by its first line. A place in a chapter is a block and so
@@ -28,8 +30,8 @@ text is one, and so is a picture among the words.
   wide they are, where the line stands on the page, its height, the space
   that belongs above it, how many places between words it has, and what
   is true of it (kept with the line before, starts a page, shows a hyphen,
-  ends its paragraph, too wide). It is not given as text: whoever draws
-  the page reads the text again.
+  ends its paragraph, too wide, its block's first). It is not given as
+  text: whoever draws the page reads the text again.
 - **What a block's record comes to is not its business.** Whoever makes
   one gives it a `BlockSetting` to ask: how wide a block's lines may be,
   how high they are, the space above the block and after it, what a

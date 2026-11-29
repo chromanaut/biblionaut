@@ -284,6 +284,7 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
                             (line.overfull ? std::uint32_t{bn::layout::kLineOverfull} : 0U);
       if (i == 0) {
         made.gap = static_cast<std::uint16_t>(std::min<std::uint32_t>(measures.spaceBefore + spaceAbove, 65535));
+        flags |= std::uint32_t{bn::layout::kLineFirst};
         flags |= keptWithBefore ? std::uint32_t{bn::layout::kLineKept} : 0U;
         flags |=
             number == 0 || Asks(block.style, bn::epub::kBreakPageBefore) ? std::uint32_t{bn::layout::kLineStarts} : 0U;

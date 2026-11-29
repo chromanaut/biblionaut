@@ -5,10 +5,10 @@ nothing of lengths or faces: whoever makes one gives it something to ask
 what a block's record comes to on a page. `layout/face_setting.h` is the
 answer for a page set in the faces of a fonts image ([Fonts](fonts.md)).
 `FaceSetting` takes what the reader chose, says how wide and how high each
-block's lines are, and gives each run of its text one of the measure's
-style numbers, and the number its face. `bn-pages --fonts` ([A chapter in
-pages](pages.md)) sets a chapter with it; nothing in the firmware uses it
-yet.
+block's lines are and where they stand, and gives each run of its text
+one of the measure's style numbers, and the number its face. `bn-pages
+--fonts` ([A chapter in pages](pages.md)) sets a chapter with it, and the
+book viewer ([A book on the panel](book-viewer.md)) shows one.
 
 ## What it does
 
@@ -83,18 +83,36 @@ yet.
   document declares it where its size is not known; and 100 pixels where
   neither is said.
 
+- **Where a block's lines stand**, for whoever draws them. A line begins
+  as far from the left edge of the page's text as the block's margin to
+  the left comes to, and the first line as much further on as its indent,
+  or back, as far as the edge; in a block read from right to left the
+  indent is at the first line's right, and its left is where the rest
+  begin. Lines stand to the left, to the right, in the middle or spread
+  to both sides as the block's record says; where it says the side lines
+  start from, or nothing, that is the left, and the right in a block read
+  from right to left. Nothing is spread to both sides that its book did
+  not ask to be.
+- **A line's baseline** is where the regular face of the reader's kind at
+  the block's step would have it in a line that high: the face's ascent
+  down from the line's top, and half of what the line is higher than the
+  face's ascent and descent together, the odd pixel below. Where a book
+  asks for lines lower than the face is high, that is less than nothing,
+  and letters stand above their line's top by half of what is lacking.
+
 What it does not do: small capitals; raised and lowered text, which is
 set on the line at whatever step its size comes to; anything for a
 dropped capital, which stands in its line at the step its size comes to,
-the top one for most; a list's marker; how lines stand between the
-margins; or a table of hyphenation for each language, a run's words being
+the top one for most; a list's marker; a block narrower than its place
+that stands in the middle of it; the order of text read from right to
+left; or a table of hyphenation for each language, a run's words being
 broken by the one hyphenator it is given.
 
 ## Its limits
 
 - **Memory**: 180 bytes on the device, and none of the caller's. The
   measure it sets the faces of is the caller's, and is 848 bytes there.
-- **Flash**: 6.8 KB, as compiled for the device.
+- **Flash**: 7.3 KB, as compiled for the device.
 - **One call's work**: what a block or a run comes to looks at each step
   and each number once, and finding a face looks at each face of the
   image once, 1,024 at the most. Taking the reader's choices looks at

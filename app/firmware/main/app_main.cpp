@@ -130,6 +130,24 @@ extern "C" void app_main() {
     esp_rom_printf("There is not the memory for the text viewer: it will not run.\n");
   }
 #endif
+#ifdef BN_BOOK_VIEWER
+  esp_rom_printf(
+      "Book viewer build: the books in the bundles of /pages on the SD card are shown in the faces of the fonts "
+      "partition's image, Down and Up turning the page, Right and Left going to the chapter after and the one "
+      "before, Confirm changing the size and, held, the face, and Back going to the next book.\n");
+  if (bn::hw::SystemFonts().Size() == 0) {
+    esp_rom_printf("This device's flash has no fonts partition: flash the firmware's partition table.\n");
+  }
+#ifdef BN_BOOK_TOUR
+  esp_rom_printf("Book tour: some pages of each book are shown, by itself, and timed.\n");
+  app.ViewBook(true);
+#else
+  app.ViewBook();
+#endif
+  if (app.BooksViewer() == nullptr) {
+    esp_rom_printf("There is not the memory for the book viewer: it will not run.\n");
+  }
+#endif
   app.Start();
 
   // From here on the loop is watched. Each turn reports to the watchdog,

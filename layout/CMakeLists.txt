@@ -11,6 +11,7 @@ add_library(bn_layout STATIC
   src/hyphenator.cpp
   src/line_breaker.cpp
   src/line_digest.cpp
+  src/line_placer.cpp
   src/made_up_face.cpp
   src/page_chooser.cpp
   src/paragraph_setter.cpp)

@@ -38,16 +38,17 @@ come, kerned as their face kerns them; and letters the face joins are
 drawn as its ligature, each line's by themselves, so that a word broken
 between two f's has an f and the hyphen on one line and its other letters
 joined afresh on the next ([the measure](fonts.md#reading-the-image) says
-how, and why). A line is drawn by going through each of its words with the
-measure's own `GlyphRun`, so what is on the page is what was counted. What
-a spread
-line has over goes between its words in whole pixels: the same to each
-place, and one more to as many places as there are pixels still left,
-taken evenly along the line.
+how, and why). A line is drawn by what the book viewer draws one with
+([Where a line's glyphs go](line-placer.md)), which goes through each of
+its words with the measure's own `GlyphRun`, so what is on the page is
+what was counted. What a spread line has over goes between its words in
+whole pixels: the same to each place, and one more to as many places as
+there are pixels still left, taken evenly along the line.
 
 No picture of the page is kept. Setting a page leaves a list of its glyphs,
 each with where its picture goes (12 bytes a glyph, 3,072 of them at the
-most), and the panel's rows are made from the list a band of 16 at a time,
+most), and the panel's rows are made from the list (`reader/glyph_panel.h`,
+which the book viewer shows its pages with as well) a band of 16 at a time,
 turned the way the device is held to be read, with the darker ink where
 two glyphs meet. On a panel that shows four levels, as the X4's does, a
 page is shown first with every pixel that has any ink black, by a full

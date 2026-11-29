@@ -125,9 +125,9 @@ storage_check=1[1..1]
 ```
 
 ```
-tools/idf -DBN_STORAGE_CHECK=ON build flash
+tools/idf --device x4 -DBN_STORAGE_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace | tee card.log
-tools/idf -DBN_STORAGE_CHECK=OFF build flash     # back to the normal firmware
+tools/idf --device x4 -DBN_STORAGE_CHECK=OFF build flash     # back to the normal firmware
 ```
 
 It can be combined with `-DBN_PLANE_CHECK=ON`, to see whether using the

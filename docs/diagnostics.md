@@ -108,9 +108,9 @@ To see a report without waiting for a bug, build a firmware that crashes on
 purpose ten seconds after it starts:
 
 ```
-tools/idf -DBN_CRASH_TEST=fault build flash     # or abort, oom, stack, hang
+tools/idf --device x4 -DBN_CRASH_TEST=fault build flash     # or abort, oom, stack, hang
 ./build/host/tools/trace/bn-trace | tools/bn-symbolize
-tools/idf -DBN_CRASH_TEST= build flash          # back to the normal firmware
+tools/idf --device x4 -DBN_CRASH_TEST= build flash          # back to the normal firmware
 ```
 
 `hang` does not crash by itself: its loop stops coming round, and the

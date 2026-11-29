@@ -34,7 +34,7 @@ tour is over: for timing them with nobody at the buttons. One that cannot be sho
 once its line has said why.
 
 ```
-tools/idf -DBN_DRAWING_VIEWER=ON -DBN_DRAWING_TOUR=ON build flash
+tools/idf --device x4 -DBN_DRAWING_VIEWER=ON -DBN_DRAWING_TOUR=ON build flash
 ./build/host/tools/trace/bn-trace --seconds 600 --save tour.bin
 ```
 

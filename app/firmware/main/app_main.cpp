@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #include "core/crash.h"
 #include "core/heap.h"
@@ -63,6 +64,13 @@ void AnnounceSavedCrash() noexcept {
 extern "C" void app_main() {
   bn::core::SetHeapFailureHandler(OnHeapFailure);
   esp_rom_printf("Biblionaut %s (%s)\n", bn::reader::Version(), bn::hw::PortName());
+  // Found before anything can drive the panel. A firmware in a device it
+  // was not built for runs, so that it can be flashed over, but leaves the
+  // panel alone.
+  if (std::strcmp(bn::hw::DeviceFound(), bn::hw::DeviceBuiltFor()) != 0) {
+    esp_rom_printf("This is an %s, and this firmware is for the %s: it leaves the panel alone.\n",
+                   bn::hw::DeviceFound(), bn::hw::DeviceBuiltFor());
+  }
   AnnounceSavedCrash();
   bn::firmware::AnnounceCrashTest();
   bn::firmware::RunPartitionCheck();

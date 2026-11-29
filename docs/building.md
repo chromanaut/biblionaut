@@ -46,11 +46,12 @@ gigabytes, ignored by git); nothing is installed elsewhere.
 ```
 tools/setup-idf.sh          # once
 tools/idf build
-tools/idf flash monitor
+tools/idf --device x4 flash monitor
 ```
 
 `tools/idf` runs `idf.py` on `app/firmware` with that local install, and
-passes its arguments through.
+passes its arguments through, all but `--device` ([Which
+device](#which-device)).
 
 The build also needs the computer's own C and C++ compilers, the ones the
 host build uses. The table of American English's hyphenation patterns is
@@ -95,9 +96,73 @@ not taken up.
 Flashing replaces whatever firmware is on the device, including its
 bootloader and partition table. The table (`app/firmware/partitions.csv`)
 gives the firmware 4 MB and the 12 MB after it to the fonts image, which
-flashing a firmware does not write: `tools/idf
+flashing a firmware does not write: `tools/idf --device x4
 -DBN_FONTS_IMAGE=/a/fonts/image fonts-flash` does ([Fonts on a
 device](fonts.md#fonts-on-a-device)).
+
+### Which device
+
+An X4 and an X3 can be attached to the same computer at once. They have the
+same chip and appear as the same kind of USB serial device, and the port
+each is at can change from one day to the next. The firmware drives the
+X4's panel, whose controller is of another kind from the X3's: what it sends
+means other things there. So two things keep a firmware from the wrong
+device.
+
+**Flashing goes to a device named.** `tools/device-port` finds the port a
+device is at by its name, from a list kept outside the repository, since it
+names the builder's own hardware: `~/.config/biblionaut/devices`, or the
+file `$BN_DEVICES` names. A line each, a name and the MAC address the
+chip's USB serial unit gives as its serial number (esptool's `chip-id` says
+it). Here, and below, made-up addresses stand for real ones:
+
+```
+x4 02:00:00:00:00:04
+x3 02:00:00:00:00:03
+```
+
+`tools/idf --device x4 flash` then flashes the X4, wherever it is. What
+reaches a device (flashing, the monitor, erasing) is refused while more
+than one device is attached and neither `--device` nor a port (`-p`, or
+`ESPPORT`) says which:
+
+```
+$ tools/idf flash
+error: 2 devices are attached; say which with --device NAME (or -p PORT):
+  x4 02:00:00:00:00:04 /dev/cu.usbmodem101
+  x3 02:00:00:00:00:03 /dev/cu.usbmodem1101
+```
+
+A port, named by `--device` or given with `-p`, goes to `idf.py` in
+`ESPPORT` as well as `-p`. ESP-IDF's serial targets read only `ESPPORT`,
+and `idf.py` sets it from `-p` for its own actions (`flash`, `monitor`) but
+not for the project's own targets: given `-p` alone, `fonts-flash` would
+let esptool search for a port, and it can take the other device. A `-p`
+and an `ESPPORT` that disagree are refused.
+
+`tools/device-port --list` says what is attached, and `tools/device-port
+x3` prints the X3's port, for a script to give `bn-trace` or esptool.
+Nothing opens a port to find out: on macOS the devices are read from the
+I/O registry, and on Linux from `/dev/serial/by-id`. CTest's
+`e2e.DevicePort` checks both forms, and the refusals.
+
+**A firmware in the wrong device leaves the panel alone.** At start, before
+anything can drive the panel, the firmware looks on the X3's I2C wires
+(GPIO 20 and 0) for the three chips the X3 has and the X4 has not: its fuel
+gauge, its clock and its motion sensor (`hw/esp32c3/board.h`). It looks
+twice, 2 ms apart, and each chip has to give a value that makes sense, not
+just answer. Two or more both times make it an X3; anything else is an X4,
+where those pins are the line that says USB is attached and the battery's
+voltage. In an X3 the firmware says so as it starts:
+
+```
+This is an x3, and this firmware is for the x4: it leaves the panel alone.
+```
+
+The panel's `Start()` fails without sending the controller anything, and
+holds its select line high so that it takes no part in what the card is
+sent. The trace has a `hw/wrong_device` instant (1 for an X3). The rest runs,
+so the firmware can be flashed over as any other.
 
 ### Firmwares that check one thing
 

@@ -82,4 +82,14 @@ core::Power& SystemPower() noexcept;
 // Short name of the port, for the boot banner and diagnostics.
 const char* PortName() noexcept;
 
+// The device this is running in, as found when first asked: "x4" or "x3"
+// on a device; on the desktop, the device it simulates (BN_DEVICE).
+const char* DeviceFound() noexcept;
+
+// The device this firmware's panel driver is for: "x4" on a device; on the
+// desktop, the device it simulates. Where it is not DeviceFound(), the
+// firmware is in a device it was not built for, and leaves the panel alone:
+// SystemDisplay().Start() fails.
+const char* DeviceBuiltFor() noexcept;
+
 }  // namespace bn::hw

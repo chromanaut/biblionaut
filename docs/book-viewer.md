@@ -149,27 +149,27 @@ its partition and the first of those books on its card as `alice.bundle`:
 
 ```
 book: alice.bundle: 15 chapters, its body serif; read in the serif at 30 px
-book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 19 ms, paged 22 ms, drawn 11 ms, planes 67 ms, refresh 3584 ms, gray planes 65 ms, gray pass 203 ms
+book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 19 ms, paged 22 ms, drawn 11 ms, planes 67 ms, refresh 4704 ms, gray planes 65 ms, gray pass 210 ms
 book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 1+261, 16 lines, 264 glyphs: opened 0 ms, paged 24 ms, drawn 11 ms, planes 62 ms, refresh 1578 ms, gray planes 61 ms, gray pass 207 ms
-book: chapter 2 at 5+72, 13 lines, 178 glyphs: opened 0 ms, paged 23 ms, drawn 11 ms, planes 56 ms, refresh 1576 ms, gray planes 55 ms, gray pass 203 ms
+book: chapter 2 at 1+261, 15 lines, 251 glyphs: opened 0 ms, paged 16 ms, drawn 12 ms, planes 61 ms, refresh 1577 ms, gray planes 60 ms, gray pass 209 ms
+book: chapter 2 at 5+56, 14 lines, 191 glyphs: opened 0 ms, paged 14 ms, drawn 11 ms, planes 58 ms, refresh 1573 ms, gray planes 57 ms, gray pass 201 ms
 book: 4 faces held, 1139 KB of the image; 1472 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 10+0, 2 lines, 29 glyphs: opened 0 ms, paged 12 ms, drawn 7 ms, planes 39 ms, refresh 1578 ms, gray planes 39 ms, gray pass 210 ms
-book: chapter 2 at 11+0, 4 lines, 45 glyphs: opened 0 ms, paged 13 ms, drawn 7 ms, planes 42 ms, refresh 1573 ms, gray planes 41 ms, gray pass 207 ms
-book: chapter 2 at 14+0, 12 lines, 140 glyphs: opened 0 ms, paged 24 ms, drawn 11 ms, planes 51 ms, refresh 1580 ms, gray planes 50 ms, gray pass 208 ms
-book: chapter 2 at 11+0, 4 lines, 45 glyphs: opened 0 ms, paged 57 ms, drawn 7 ms, planes 42 ms, refresh 1578 ms, gray planes 41 ms, gray pass 207 ms
-book: chapter 2 at 7+0, 13 lines, 187 glyphs: opened 0 ms, paged 91 ms, drawn 11 ms, planes 58 ms, refresh 1574 ms, gray planes 57 ms, gray pass 201 ms
+book: chapter 2 at 10+0, 2 lines, 29 glyphs: opened 0 ms, paged 3 ms, drawn 9 ms, planes 40 ms, refresh 1574 ms, gray planes 39 ms, gray pass 209 ms
+book: chapter 2 at 11+0, 4 lines, 45 glyphs: opened 0 ms, paged 5 ms, drawn 9 ms, planes 43 ms, refresh 1579 ms, gray planes 42 ms, gray pass 206 ms
+book: chapter 2 at 14+0, 12 lines, 140 glyphs: opened 0 ms, paged 16 ms, drawn 12 ms, planes 51 ms, refresh 1577 ms, gray planes 50 ms, gray pass 208 ms
+book: chapter 2 at 11+0, 4 lines, 45 glyphs: opened 0 ms, paged 9 ms, drawn 10 ms, planes 42 ms, refresh 1575 ms, gray planes 42 ms, gray pass 206 ms
+book: chapter 2 at 7+0, 13 lines, 187 glyphs: opened 0 ms, paged 23 ms, drawn 11 ms, planes 59 ms, refresh 1573 ms, gray planes 58 ms, gray pass 200 ms
 ```
 
 The pages are the ones the desktop shows for the same bundle. Over the
 tour's 24 pages of three books of `corpus/`, opening a chapter, choosing a
-page and placing its glyphs took 8 to 102 ms together; making the page's
+page and placing its glyphs took 9 to 53 ms together; making the page's
 rows and writing them to the panel 35 to 77 ms, and as long again for the
 marks of its grays; and the rest of the 1.9 seconds from one page to the
 next is the panel's own, a half refresh of 1.58 seconds and a gray pass of
-0.2. A page up takes the pager longer than a page down, since it is set
-twice, up from its end to find where it begins and then down from there:
-57 and 91 ms above, against 12 to 24.
+0.2. A page up is set twice, up from its end to find where it begins and
+then down from there, and takes the pager up to twice as long: 9 to 41 ms
+above, against 1 to 24 below.
 
 ## Its limits
 

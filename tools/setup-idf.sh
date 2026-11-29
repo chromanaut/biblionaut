@@ -7,7 +7,7 @@
 # and run this again.
 set -euo pipefail
 
-IDF_VERSION="v6.0.1"
+IDF_VERSION="v6.1.1"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 idf_dir="$root/.esp/esp-idf"

@@ -60,6 +60,15 @@
 //     says the picture is.
 //   - A block that comes to no line (a rule, a block of nothing but
 //     spaces) is one line with nothing on it.
+//   - No page ends after a block's first line, nor begins with its last:
+//     the second line is kept with the first, and the last with the one
+//     before it. So a paragraph is not left with one line at the foot of a
+//     page, nor one at the top of the next (two lines of each, as CSS has
+//     `orphans` and `widows` unless a book says otherwise), and a block of
+//     three lines or fewer is on one page. Which line is the block's last
+//     is known when the block ends: the setter marks it, as it marks a
+//     line the text asked to end (TextLine::last), and such a line is kept
+//     back until the line after it comes or the block ends.
 //   - A capital that is dropped. Where a block's record says that so many
 //     of its first characters are one (epub::kBreakDropped), the setting is
 //     asked what it comes to: how many of the block's first lines stand
@@ -95,7 +104,8 @@
 // The work is done a step at a time. A step makes one call of the reader
 // that reads, or one call of the setter that sets, and takes in the lines
 // that call gives out, which are no more than the breaker has nodes: for
-// each of them one call of a chooser. What those calls do is theirs to bound
+// each of them, and for a line kept back from the step before, one call of
+// a chooser. What those calls do is theirs to bound
 // (a reader's call reads storage twice at the most; ParagraphSetter::
 // MostWorkFor(); PageFromBottom goes over no more entries than it was
 // given). LastStep() says what a step did.
@@ -507,8 +517,9 @@ class ChapterPager final : private TextLineSink {
   std::uint8_t beside_ = 0;          // Dropped: how many lines stand beside it,
   std::uint16_t droppedWidth_ = 0;   // how much narrower they are,
   std::uint32_t droppedBytes_ = 0;   // and how many bytes the setter was not given.
-  // The latest line beside it, kept back until it is known whether it is
-  // the block's last.
+  // The latest line that may be the block's last, kept back until that is
+  // known: a line beside the capital, or one the setter says ends where
+  // the text asked or with the block.
   bool hasHeld_ = false;
   ChapterLine held_;
 

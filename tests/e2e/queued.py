@@ -18,6 +18,9 @@ when the test lets them, and what is checked is what it promises:
     out rightly from what the machine counts;
   - a command that has been short goes ahead of what waits, while
     something that is not short is running, and not otherwise;
+  - a turn is over once its command and what that started have ended,
+    though it is still being written down: nothing goes ahead because of
+    it, and it is not listed as running;
   - a command that says how long it will be at the most goes ahead in the
     same way from the first, if that is short; it is ended at its limit,
     with whatever it started, if any of that is still there; nothing of
@@ -32,13 +35,19 @@ when the test lets them, and what is checked is what it promises:
   - queues with different names do not wait for each other;
   - a command run in the background waits for nothing in another queue
     and is waited for by nothing there, shares the processors the
-    background has, is run at the lowest priority, and, like any other,
-    is told how many processors its turn has;
+    background has, is run at the lowest priority, or with
+    BN_QUEUE_KEEP_PRIORITY at the one it was started at, and, like any
+    other, is told how many processors its turn has;
   - with BN_QUEUE_OFF, or a folder that cannot be used, the command runs.
 
 Nothing here goes by how long anything takes. A job waits for a file the
 test writes, and the test waits for what a job or the queue has written,
-for as long as a minute before it gives up. Twice it waits a time that is
+for as long as a minute before it gives up. To hold the queue while it
+writes a turn down, the log is made a pipe, which the test reads when it
+likes. What is run at the lowest priority is given ten minutes, since a
+Mac with every processor busy may give it no turn for minutes: so only
+two commands are, which say what they are run at, and the jobs in the
+background keep the priority the test has. Twice it waits a time that is
 fixed. A second and a half for nothing: for `--watch` to have had the time
 to say again what it has said, which it must not; a machine too slow for
 that to show a fault makes the check pass, not fail. And two and a half
@@ -114,7 +123,7 @@ class Bench:
         self.environment = {**os.environ, "BN_QUEUE_DIR": str(self.queue), "BN_QUEUE_CORES": "4", "BN_QUEUE_BRIEF": "0"}
         # The test may itself be run by a command that is having a turn:
         # nothing of that turn is passed on.
-        for inherited in ("BN_QUEUE_HELD", "BN_QUEUE_OFF", "BN_QUEUE_TURN_CORES", "BN_QUEUE_BACKGROUND_CORES"):
+        for inherited in ("BN_QUEUE_HELD", "BN_QUEUE_OFF", "BN_QUEUE_TURN_CORES", "BN_QUEUE_BACKGROUND_CORES", "BN_QUEUE_KEEP_PRIORITY"):
             self.environment.pop(inherited, None)
         self.started: list[subprocess.Popen] = []
         self.jobs: set[str] = set()
@@ -614,6 +623,89 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
         bench.finish()
 
 
+def a_turn_is_over_while_it_is_written_down(queued: Path, work: Path) -> None:
+    bench = Bench(queued, work, "over")
+    bench.environment["BN_QUEUE_BRIEF"] = "600"
+    log = bench.queue / "turns.log"
+    kept = bench.folder / "turns.kept"
+
+    def read_the_pipe(seconds: float) -> bytes:
+        """Opens the pipe that stands for the log, which lets whatever waits
+        to write to it go on, and reads it until a line has come or the
+        time has gone."""
+        said = b""
+        descriptor = os.open(log, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            deadline = time.monotonic() + seconds
+            while not said.endswith(b"\n") and time.monotonic() < deadline:
+                try:
+                    said += os.read(descriptor, 65536)
+                except BlockingIOError:
+                    pass
+                time.sleep(0.02)
+        finally:
+            os.close(descriptor)
+        return said
+
+    held = None
+    try:
+        # A command the queue has seen be short, twice.
+        for _ in range(2):
+            bench.run_through("S")
+        # Something it has not seen before has the whole machine, one that
+        # wants a processor waits for it, and the short one waits behind
+        # that: it would go ahead of both if a processor were free while the
+        # first runs, and none is. The one in the middle is stopped where it
+        # waits, so that it does not take its turn when it comes.
+        bench.start("L")
+        wait_for(lambda: bench.begun("L"), "one with the whole machine to begin")
+        waiter = bench.start_heard("N", "--cores", "1")
+        held = bench.started[-1]
+        wait_for(lambda: "Running now: " in waiter.read_text(), "one that wants a processor to wait for it")
+        held.send_signal(signal.SIGSTOP)
+        short = bench.start_heard("S")
+        wait_for(lambda: "Running now: " in short.read_text() and "1 waiting before this" in short.read_text(), "the short one to wait behind it")
+
+        # A turn is written down by a process that waits for it to end. With
+        # the log a pipe that nothing reads, that process waits to write for
+        # as long as the test likes, and the turn is over all that time:
+        # nothing is running, so the short one has nothing to go ahead of.
+        log.rename(kept)
+        os.mkfifo(log)
+        bench.let_end("L")
+        wait_for(lambda: bench.ended("L"), "the first to end")
+        nothing = "queued: waiting for a turn (heavy). 1 waiting before this."
+        wait_for(lambda: short.read_text().splitlines()[-1:] == [nothing], "the short one to see that nothing is running")
+        check(bench.begun_times("S") == 2, "it has not begun")
+        rows = bench.listed()
+        check(not any(row.startswith("heavy: running: ") for row in rows), f"nor is anything listed as running ({rows})")
+
+        # The one that came first goes, and the short one beside it.
+        held.send_signal(signal.SIGCONT)
+        wait_for(lambda: bench.begun("N") and bench.begun_times("S") == 3, "the one that came first to begin, and the short one beside it")
+        line = read_the_pipe(60.0)
+        fields = line.decode(errors="replace").split("\t")
+        check(len(fields) >= 7 and fields[6].split()[-2:-1] == ["L"], f"the first's turn is written down when the log is read ({line!r})")
+        with open(kept, "ab") as out:
+            out.write(line)
+        kept.rename(log)
+        bench.let_end("N")
+        bench.let_end("S")
+        for process in bench.started:
+            if process.returncode is None:
+                check(process.wait(timeout=60) == 0, "each job ends well")
+        wait_for(lambda: len(bench.turns()) == 5, "every turn to be written down")
+    finally:
+        if held is not None and held.poll() is None:
+            held.send_signal(signal.SIGCONT)
+        # Whatever waits to write to the pipe is let go, and the log put back.
+        if log.is_fifo():
+            read_the_pipe(5.0)
+        if kept.exists():
+            kept.rename(log)
+        bench.finish()
+
+
 def commands_running() -> str:
     """The command of every process on the machine, with its arguments."""
     return subprocess.run(["ps", "-A", "-ww", "-o", "args"], capture_output=True, text=True).stdout
@@ -863,30 +955,38 @@ print(low, os.environ.get("BN_QUEUE_TURN_CORES", "-"))
 def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
     bench = Bench(queued, work, "background")
     environment = {**bench.environment, "BN_QUEUE_BACKGROUND_CORES": "2"}
+    # Where the test waits for commands in the background to begin and end,
+    # and is not looking at what they are run at, they are run at the
+    # priority the test is: with every processor busy, a Mac may give
+    # something at the lowest priority no turn for minutes.
+    kept = {**environment, "BN_QUEUE_KEEP_PRIORITY": "1"}
     lowest = "1" if sys.platform == "darwin" else "19"
     # What the test itself is run at, which is the lowest if it was started
     # in the background.
     own = str(priority())
 
-    def how(*options: str, **more) -> str:
-        result = subprocess.run(
-            bench.command(*options, sys.executable, "-c", SAYS_HOW),
-            env=more.get("env", environment),
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+    def how(*options: str, env: dict[str, str] = kept, seconds: float = 60.0) -> str:
+        try:
+            result = subprocess.run(
+                bench.command(*options, sys.executable, "-c", SAYS_HOW),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=seconds,
+            )
+        except subprocess.TimeoutExpired:
+            return f"nothing in {seconds:.0f} s"
         return result.stdout.strip()
 
     try:
         # Something has the whole machine. What is run in the background
         # does not wait for it,
-        bench.start("W", env=environment)
+        bench.start("W", env=kept)
         wait_for(lambda: bench.begun("W"), "one with the whole machine to begin")
-        bench.start("B1", "--background", "--cores", "1", env=environment)
+        bench.start("B1", "--background", "--cores", "1", env=kept)
         wait_for(lambda: bench.begun("B1"), "one in the background to begin beside it")
         # and what waits for the whole machine does not wait for that.
-        bench.start_heard("H", env=environment)
+        bench.start_heard("H", env=kept)
         wait_for(lambda: bench.waiting() == 1, "another that wants the whole machine to wait")
         bench.let_end("W")
         wait_for(lambda: bench.begun("H"), "it to begin when the first ends, with the background still at work")
@@ -894,9 +994,9 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
 
         # The background has processors of its own, two here: a second
         # command has the other, and a third waits for one.
-        bench.start("B2", "--background", "--cores", "1", env=environment)
+        bench.start("B2", "--background", "--cores", "1", env=kept)
         wait_for(lambda: bench.begun("B2"), "a second in the background to begin")
-        third = bench.start_heard("B3", "--background", "--cores", "1", env=environment)
+        third = bench.start_heard("B3", "--background", "--cores", "1", env=kept)
         wait_for(lambda: "waiting for a turn (background)" in third.read_text(), "a third to wait for a processor")
         check(not bench.begun("B3"), "the third has not begun")
         listed = bench.listed()
@@ -908,7 +1008,7 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
         )
         # One that does not say how many has all of them, and waits for
         # those before it, as anywhere.
-        bench.start_heard("B4", "--background", env=environment)
+        bench.start_heard("B4", "--background", env=kept)
         wait_for(lambda: bench.waiting("background") == 2, "one that wants all of the background to wait")
         bench.let_end("B1")
         wait_for(lambda: bench.begun("B3"), "the third to begin when a processor is free")
@@ -931,15 +1031,27 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
             f"each written down in its queue, with the processors it had ({[turn[:3] for turn in bench.turns()]})",
         )
 
-        # It is run at the lowest priority, and told what its turn has: as
-        # many as it asked for, or all the background has.
-        check(how("--background", "--cores", "1") == f"{lowest} 1", f"one in the background ({how('--background', '--cores', '1')})")
-        check(how("--background") == f"{lowest} 2", f"one with all of the background ({how('--background')})")
-        check(how("--background", "--cores", "7") == f"{lowest} 2", "one that asks for more than the background has")
-        check(how("--name", "background") == f"{lowest} 2", "the queue named so is the background")
+        # It is told what its turn has: as many as it asked for, or all the
+        # background has.
+        said = how("--background", "--cores", "1")
+        check(said == f"{own} 1", f"one in the background ({said})")
+        said = how("--background")
+        check(said == f"{own} 2", f"one with all of the background ({said})")
+        said = how("--background", "--cores", "7")
+        check(said == f"{own} 2", f"one that asks for more than the background has ({said})")
+        said = how("--name", "background")
+        check(said == f"{own} 2", f"the queue named so is the background ({said})")
+        # And it is run at the lowest priority, where it may wait minutes
+        # for a processor: it has ten to say what it is run at.
+        said = how("--background", "--cores", "1", env=environment, seconds=600.0)
+        check(said == f"{lowest} 1", f"one in the background is run at the lowest priority ({said})")
+        said = how("--name", "background", env=environment, seconds=600.0)
+        check(said == f"{lowest} 2", f"and so is one in the queue named so ({said})")
         # Anything else is run as it is, and told the same.
-        check(how("--cores", "3") == f"{own} 3", f"one that shares the machine ({how('--cores', '3')})")
-        check(how() == f"{own} 4", f"one with the whole machine ({how()})")
+        said = how("--cores", "3", env=environment)
+        check(said == f"{own} 3", f"one that shares the machine ({said})")
+        said = how(env=environment)
+        check(said == f"{own} 4", f"one with the whole machine ({said})")
         # One that is not there is told of as anywhere.
         missing = subprocess.run(
             bench.command("--background", "no-such-command-anywhere"), env=environment, capture_output=True, text=True, timeout=60
@@ -949,8 +1061,8 @@ def the_background_holds_nothing_up(queued: Path, work: Path) -> None:
             f"a command that is not there, asked for in the background ({missing.returncode}, {missing.stderr!r})",
         )
         # With the queue switched off a command is run as it is, and told nothing.
-        off = {**environment, "BN_QUEUE_OFF": "1"}
-        check(how("--background", env=off) == f"{own} -", f"with the queue off ({how('--background', env=off)})")
+        said = how("--background", env={**environment, "BN_QUEUE_OFF": "1"})
+        check(said == f"{own} -", f"with the queue off ({said})")
     finally:
         bench.finish()
 
@@ -986,6 +1098,7 @@ def main() -> int:
         writes_each_turn_down,
         works_out_the_processors_at_work,
         what_has_been_short_goes_ahead_while_something_long_runs,
+        a_turn_is_over_while_it_is_written_down,
         a_command_is_held_to_the_limit_it_gives,
         watching_says_each_change,
         a_killed_job_gives_up_its_turn,

@@ -10,7 +10,9 @@ the card.) It writes nothing to the card, and goes with none of the other
 checks.
 
 The bundles are made on a computer and copied to the card's `/pages`
-folder; every file there is taken for one, but those whose names begin
+folder, or made there by the device itself from the books on its card
+([Importing books on a device](import-check.md)); every file there is
+taken for one, but those whose names begin
 with a dot, and folders are passed over.
 
 ```

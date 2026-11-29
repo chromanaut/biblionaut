@@ -6,6 +6,7 @@ add_library(bn_reader STATIC
   src/book_check.cpp
   src/drawing_viewer.cpp
   src/gray_rows.cpp
+  src/import_check.cpp
   src/layout_check.cpp
   src/pages_check.cpp
   src/pattern_viewer.cpp

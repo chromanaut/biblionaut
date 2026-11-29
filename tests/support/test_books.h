@@ -1,0 +1,111 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "zip_builder.h"
+
+// Books as a test writes them down: EPUB files with a package, a table of
+// contents, a style sheet and documents, for tests of what takes a whole
+// book in and has no business with how any one part of it is read.
+
+namespace bn::test {
+
+// A file of a book: its name in the ZIP file, and what it holds.
+struct BookFile {
+  std::string name;
+  std::string contents;
+};
+
+// The EPUB that holds these files, in this order, each compressed.
+inline std::vector<std::uint8_t> Epub(const std::vector<BookFile>& files) {
+  ZipBuilder builder;
+  for (const BookFile& file : files) {
+    builder.Add(file.name, {file.contents.begin(), file.contents.end()}, {.deflate = file.name != "mimetype"});
+  }
+  return builder.Finish();
+}
+
+// A document with this in its body, which links the book's style sheet.
+inline std::string BookDocument(const std::string& body) {
+  return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+         "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title>"
+         "<link rel=\"stylesheet\" type=\"text/css\" href=\"../style.css\"/></head>\n<body>\n" +
+         body + "</body></html>\n";
+}
+
+// A book whose five documents end in each way a document can: one
+// imported whole, with a heading, a dropped capital, a picture, and text
+// said to be in the book's own language and in another; one
+// the book does not have; one that stops being XML part of the way
+// through; one that is a drawing and no document; and one set aside, of
+// `paragraphs` paragraphs. It has a style sheet, two pictures and a table
+// of contents of three entries. The first of the notes has an id too long
+// to be kept. `moreRules` is added to its style sheet.
+inline std::vector<BookFile> BookOfEveryKind(int paragraphs = 3, const std::string& title = "The Book",
+                                             const std::string& moreRules = {}) {
+  const std::string container =
+      "<?xml version=\"1.0\"?>\n<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">\n"
+      "<rootfiles><rootfile full-path=\"OPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles>\n"
+      "</container>\n";
+  const std::string opf =
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\">\n"
+      "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n"
+      "<dc:title>" +
+      title +
+      "</dc:title><dc:creator>A. Writer</dc:creator><dc:language>en-GB</dc:language>\n"
+      "<dc:identifier id=\"id\">urn:uuid:0123</dc:identifier><meta name=\"cover\" content=\"cover-image\"/>\n"
+      "</metadata>\n<manifest>\n"
+      "<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n"
+      "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>\n"
+      "<item id=\"one\" href=\"text/one.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
+      "<item id=\"gone\" href=\"text/gone.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
+      "<item id=\"broken\" href=\"text/broken.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
+      "<item id=\"plate\" href=\"images/plate.svg\" media-type=\"image/svg+xml\"/>\n"
+      "<item id=\"cover-image\" href=\"images/cover.png\" media-type=\"image/png\"/>\n"
+      "<item id=\"notes\" href=\"text/notes.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
+      "</manifest>\n<spine toc=\"ncx\">\n"
+      "<itemref idref=\"one\"/><itemref idref=\"gone\"/><itemref idref=\"broken\"/><itemref idref=\"plate\"/>"
+      "<itemref idref=\"notes\" linear=\"no\"/>\n"
+      "</spine>\n</package>\n";
+  const std::string ncx =
+      "<?xml version=\"1.0\"?>\n<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\"><navMap>\n"
+      "<navPoint><navLabel><text>One</text></navLabel><content src=\"text/one.xhtml\"/>"
+      "<navPoint><navLabel><text>Its second part</text></navLabel><content src=\"text/one.xhtml#second\"/>"
+      "</navPoint></navPoint>\n"
+      "<navPoint><navLabel><text>Notes</text></navLabel><content src=\"text/notes.xhtml\"/></navPoint>\n"
+      "</navMap></ncx>\n";
+  const std::string sheet =
+      "p { margin: 0; text-indent: 1em }\nh1 { font-weight: normal; text-align: center }\n"
+      ".first::first-letter { float: left; font-size: 3em }\n.small { font-size: 0.8em; font-style: italic }\n";
+  const std::string one = BookDocument(
+      "<h1 id=\"top\">The harbour</h1>\n"
+      "<p class=\"first\">Once the lamp was lit, <i>nobody</i> on the quay had anything more to say about it.</p>\n"
+      "<p id=\"second\" xml:lang=\"en-GB\">The evening went on as evenings there do, <span xml:lang=\"fr\">comme "
+      "toujours</span>. <img src=\"../images/cover.png\" alt=\"a lamp\"/></p>\n"
+      "<p class=\"small\">A note in small letters,<br/>on two lines.</p>\n");
+  const std::string broken = BookDocument(
+      "<p>Kept, since it came before.</p>\n<p>And this is lost <b>where the tags</i> stop agreeing.</p>\n");
+  std::string notes;
+  for (int paragraph = 0; paragraph < paragraphs; ++paragraph) {
+    notes += (paragraph == 0 ? "<p id=\"" + std::string(300, 'i') + "\">Note " : "<p>Note ") +
+             std::to_string(paragraph + 1) +
+             ": the harbour lamp was lit before anyone had asked for it, and the evening went on.</p>\n";
+  }
+  return {
+      {"mimetype", "application/epub+zip"},
+      {"META-INF/container.xml", container},
+      {"OPS/content.opf", opf},
+      {"OPS/toc.ncx", ncx},
+      {"OPS/style.css", sheet + moreRules},
+      {"OPS/text/one.xhtml", one},
+      {"OPS/text/broken.xhtml", broken},
+      {"OPS/images/plate.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"/>"},
+      {"OPS/images/cover.png", "the cover's bytes"},
+      {"OPS/text/notes.xhtml", BookDocument(notes)},
+  };
+}
+
+}  // namespace bn::test

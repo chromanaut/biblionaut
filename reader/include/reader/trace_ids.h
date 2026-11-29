@@ -74,7 +74,12 @@
   /* the going through of one bundle within it, each with whether */           \
   /* it passed (1) or failed (0). What was found is in the log text. */        \
   X(19, kSpanPagesCheck, "pages_check", "passed")                              \
-  X(20, kSpanPagesCheckBundle, "pages_check_bundle", "passed")
+  X(20, kSpanPagesCheckBundle, "pages_check_bundle", "passed")                 \
+  /* A whole run of the import check (reader/import_check.h), and */           \
+  /* the importing of one book within it, each with whether it */              \
+  /* passed (1) or failed (0). What was found is in the log text. */           \
+  X(21, kSpanImportCheck, "import_check", "passed")                            \
+  X(22, kSpanImportCheckBook, "import_check_book", "passed")
 
 namespace bn::reader {
 

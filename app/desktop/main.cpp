@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string_view>
 #include <thread>
 
 #include "core/heap.h"
@@ -42,6 +43,10 @@ void PrintUsage(const char* program) {
                "that folder's layout folder set in lines, at the same moments.\n"
                "Set BN_PAGES_CHECK instead to have the chapters of the bundles in that\n"
                "folder's pages folder set in pages and timed, at the same moments.\n"
+               "Set BN_IMPORT_CHECK instead to have every EPUB in that folder's books folder\n"
+               "made a bundle and every chapter of it imported, at the same moments: the\n"
+               "bundles go in the folder's imported folder, or in the one that\n"
+               "BN_IMPORT_CHECK_FOLDER names (/pages).\n"
                "Set BN_DRAWINGS instead to have the SVG, PNG and JPEG files in that\n"
                "folder's drawings folder shown in place of the test pattern, Down and Up\n"
                "going from one to the next; and BN_DRAWING_TOUR as well to have it go\n"
@@ -79,6 +84,9 @@ struct Checks {
   bool booksBrief = false;
   bool layout = false;
   bool pages = false;
+  // The import check, and the folder its bundles go in, if it is told one.
+  bool import = false;
+  std::string_view importFolder;
   bool drawings = false;
   bool drawingTour = false;
   // Text shown in the faces of the fonts image BN_TEXT names, and whether
@@ -119,6 +127,9 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   }
   if (checks.pages) {
     app.CheckPages();
+  }
+  if (checks.import) {
+    app.CheckImport(checks.importFolder);
   }
   if (checks.drawings) {
     app.ViewDrawings(bn::reader::DrawingViewer::kFolder, checks.drawingTour);
@@ -192,12 +203,15 @@ int main(int argc, char** argv) {
   bn::core::SetHeapFailureHandler(OnHeapFailure);
 
   // NOLINTBEGIN(concurrency-mt-unsafe): read once, before any other thread exists.
+  const char* importFolder = std::getenv("BN_IMPORT_CHECK_FOLDER");
   const Checks checks{.planes = std::getenv("BN_PLANE_CHECK") != nullptr,
                       .storage = std::getenv("BN_STORAGE_CHECK") != nullptr,
                       .books = std::getenv("BN_BOOK_CHECK") != nullptr,
                       .booksBrief = std::getenv("BN_BOOK_CHECK_BRIEF") != nullptr,
                       .layout = std::getenv("BN_LAYOUT_CHECK") != nullptr,
                       .pages = std::getenv("BN_PAGES_CHECK") != nullptr,
+                      .import = std::getenv("BN_IMPORT_CHECK") != nullptr,
+                      .importFolder = importFolder != nullptr ? std::string_view(importFolder) : std::string_view(),
                       .drawings = std::getenv("BN_DRAWINGS") != nullptr,
                       .drawingTour = std::getenv("BN_DRAWING_TOUR") != nullptr,
                       .text = std::getenv("BN_TEXT") != nullptr,
@@ -210,11 +224,12 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (static_cast<int>(checks.storage) + static_cast<int>(checks.books) + static_cast<int>(checks.layout) +
-          static_cast<int>(checks.pages) + static_cast<int>(checks.drawings) + static_cast<int>(checks.text) >
+          static_cast<int>(checks.pages) + static_cast<int>(checks.import) + static_cast<int>(checks.drawings) +
+          static_cast<int>(checks.text) >
       1) {
     std::fprintf(stderr,
-                 "BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK, BN_DRAWINGS and BN_TEXT would get "
-                 "in each other's way: set one of them.\n");
+                 "BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK, BN_IMPORT_CHECK, BN_DRAWINGS and "
+                 "BN_TEXT would get in each other's way: set one of them.\n");
     return 2;
   }
 

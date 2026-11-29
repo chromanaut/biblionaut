@@ -12,12 +12,6 @@ namespace {
 
 constexpr std::uint16_t kRegular = 0;
 constexpr std::uint16_t kItalicStyle = 1;
-// On a panel of two levels, a pixel is black with this much ink of three,
-// or more.
-constexpr std::uint32_t kBlackInk = 2;
-// The levels of ink the gray pass makes gray: light, and dark.
-constexpr std::uint32_t kLightInk = 1;
-constexpr std::uint32_t kDarkInk = 2;
 
 }  // namespace
 
@@ -29,7 +23,13 @@ void TextViewer::LineKeeper::OnLine(const layout::TextLine& line) noexcept {
 
 TextViewer::TextViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
                        core::ByteMap& fonts)
-    : display_(display), clock_(clock), storage_(storage), stream_(stream), fontMap_(fonts) {}
+    : display_(display),
+      clock_(clock),
+      storage_(storage),
+      stream_(stream),
+      fontMap_(fonts),
+      panel_(display, clock, fonts_),
+      placer_(measure_) {}
 
 TextViewer::~TextViewer() = default;
 
@@ -69,24 +69,14 @@ void TextViewer::Start() noexcept {
     stream_.SendText("text: the built-in hyphenation table would not open.");
   }
 
-  if (!display_.Start()) {
+  if (!panel_.Start()) {
+    stream_.SendText("text: the panel would not start, or there is no memory for a page");
     Fail();
     return;
   }
-  grays_ = display_.Levels() >= 4;
-  const core::DisplaySize size = display_.Size();
-  const core::PanelTurn turn = display_.ReadingTurn();
-  const bool quarter = turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
-  pageWidth_ = quarter ? size.height : size.width;
-  pageHeight_ = quarter ? size.width : size.height;
-  inkRowBytes_ = (static_cast<std::size_t>(size.width) + 3) / 4;
-  placed_.reset(new (std::nothrow) Placed[kMostGlyphs]);
-  ink_.reset(new (std::nothrow) std::uint8_t[inkRowBytes_ * kBandRows]);
-  bits_.reset(new (std::nothrow) std::uint8_t[size.RowBytes() * kBandRows]);
-  gray_.reset(new (std::nothrow) std::uint8_t[size.RowBytes() * kBandRows]);
   nodes_.reset(new (std::nothrow) layout::LineBreaker::Node[layout::LineBreaker::kUsualNodes]);
   records_.reset(new (std::nothrow) layout::ParagraphSetter::Record[layout::ParagraphSetter::kUsualRecords]);
-  if (!placed_ || !ink_ || !bits_ || !gray_ || !nodes_ || !records_) {
+  if (!nodes_ || !records_) {
     stream_.SendText("text: no memory to set it in");
     Fail();
     return;
@@ -111,13 +101,12 @@ void TextViewer::Start() noexcept {
   pages_.assign(1, Place{});
   page_ = 0;
   pageWanted_ = true;
-  phaseStartedUs_ = clock_.NowUs();
 }
 
 void TextViewer::UseFaces() noexcept {
   const std::uint16_t size = sizes_[sizeIndex_];
   // The glyphs of the page before are of the faces given up here.
-  placedCount_ = 0;
+  panel_.Clear();
   fonts_.ReleaseFaces();
   draw::Face regular = fonts_.Nearest(role_, 0, size);
   draw::Face italic = fonts_.Nearest(role_, draw::kItalic, size);
@@ -254,26 +243,13 @@ bool TextViewer::WorkWaiting() const noexcept {
   }
   switch (phase_) {
     case Phase::kSetting:
-    case Phase::kWriting:
-    case Phase::kGraying:
       return true;
     case Phase::kIdle:
       return pageWanted_ || asked_ != Asked::kNothing;
-    case Phase::kRefreshing:
-    case Phase::kGrayRefreshing:
-      return false;
+    case Phase::kShowing:
+      return panel_.WorkWaiting();
   }
   return false;
-}
-
-bool TextViewer::PanelBusy(std::uint64_t now) noexcept {
-  if (!display_.Busy()) {
-    return false;
-  }
-  if (now - phaseStartedUs_ > kGiveUpUs) {
-    Fail();
-  }
-  return true;
 }
 
 void TextViewer::Tick() noexcept {
@@ -283,7 +259,10 @@ void TextViewer::Tick() noexcept {
   const std::uint64_t now = clock_.NowUs();
   switch (phase_) {
     case Phase::kIdle:
-      if (PanelBusy(now)) {
+      if (panel_.Busy(now)) {
+        if (panel_.Failed()) {
+          Fail();
+        }
         return;
       }
       if (sleepAsked_) {
@@ -295,7 +274,7 @@ void TextViewer::Tick() noexcept {
         return;
       }
       if (TakeAsked()) {
-        BeginPage(now);
+        BeginPage();
       }
       return;
 
@@ -312,69 +291,25 @@ void TextViewer::Tick() noexcept {
       return;
     }
 
-    case Phase::kWriting: {
-      // Something else asked for: this page is given up for it.
-      if (asked_ != Asked::kNothing && TakeAsked()) {
-        BeginPage(now);
+    case Phase::kShowing:
+      // Something else asked for while the page's rows are being written:
+      // this page is given up for it.
+      if (panel_.Writing() && asked_ != Asked::kNothing && TakeAsked()) {
+        BeginPage();
         return;
       }
-      const bool written = WriteBands(false, now + kSliceUs);
-      const std::uint64_t after = clock_.NowUs();
-      planesUs_ += after - now;
-      if (written) {
-        StartRefresh(after);
-      }
-      return;
-    }
-
-    case Phase::kRefreshing:
-      if (PanelBusy(now)) {
-        return;
-      }
-      refreshUs_ = now - phaseStartedUs_;
-      if (grayNext_) {
-        grayNext_ = false;
-        // Something else asked for while the refresh went on is not kept
-        // waiting for this page's grays.
-        if (asked_ != Asked::kNothing || sleepAsked_) {
-          WithoutGrays("something else was asked for", now);
+      switch (panel_.Tick(now, now + kSliceUs, asked_ != Asked::kNothing || sleepAsked_)) {
+        case GlyphPanel::Turn::kShown:
+          Finished();
           return;
-        }
-        bandTop_ = 0;
-        phase_ = Phase::kGraying;
-        phaseStartedUs_ = now;
-        return;
+        case GlyphPanel::Turn::kFailed:
+          Fail();
+          return;
+        case GlyphPanel::Turn::kIdle:
+        case GlyphPanel::Turn::kWorking:
+        case GlyphPanel::Turn::kWaiting:
+          return;
       }
-      Finished(now);
-      return;
-
-    case Phase::kGraying: {
-      if (asked_ != Asked::kNothing || sleepAsked_) {
-        WithoutGrays("something else was asked for", now);
-        return;
-      }
-      const bool written = WriteBands(true, now + kSliceUs);
-      const std::uint64_t after = clock_.NowUs();
-      grayPlanesUs_ += after - now;
-      if (!written) {
-        return;
-      }
-      if (!display_.StartGrayRefresh(core::AfterRefresh::kPowerOff)) {
-        WithoutGrays("the panel would not start the gray pass", after);
-        return;
-      }
-      phase_ = Phase::kGrayRefreshing;
-      phaseStartedUs_ = after;
-      return;
-    }
-
-    case Phase::kGrayRefreshing:
-      if (PanelBusy(now)) {
-        return;
-      }
-      grayPassUs_ = now - phaseStartedUs_;
-      grayShown_ = true;
-      Finished(now);
       return;
   }
 }
@@ -387,24 +322,16 @@ void TextViewer::Sleep() noexcept {
 
 // ---- Setting a page ----
 
-void TextViewer::BeginPage(std::uint64_t now) noexcept {
+void TextViewer::BeginPage() noexcept {
   pageWanted_ = false;
   at_ = pages_[page_];
   top_ = kMargin;
   lineCount_ = 0;
-  placedCount_ = 0;
-  leftOut_ = 0;
+  panel_.Clear();
   making_ = Making::kFinding;
   atEnd_ = false;
-  graySeen_ = false;
-  grayNote_ = nullptr;
   setUs_ = 0;
-  planesUs_ = 0;
-  refreshUs_ = 0;
-  grayPlanesUs_ = 0;
-  grayPassUs_ = 0;
   phase_ = Phase::kSetting;
-  phaseStartedUs_ = now;
 }
 
 bool TextViewer::SetStep() noexcept {
@@ -436,7 +363,7 @@ bool TextViewer::SetStep() noexcept {
       }
       layout::ParagraphSettings settings;
       settings.widths.rest = static_cast<std::uint16_t>(
-          std::min<std::int32_t>(std::max<std::int32_t>((pageWidth_ - (2 * kMargin)) * 4, 4), 0xFFFF));
+          std::min<std::int32_t>(std::max<std::int32_t>((panel_.PageWidth() - (2 * kMargin)) * 4, 4), 0xFFFF));
       settings.hyphenPenalty = kHyphenPenalty;
       lines_.into = &paragraph_.lines;
       if (!paragraph_.found || setter_->Begin(settings, measure_, lines_) != layout::ParagraphStatus::kOk) {
@@ -474,7 +401,7 @@ bool TextViewer::SetStep() noexcept {
       }
       if (at_.line < paragraph_.lines.size()) {
         // A page has one line at the least, however tall a line is.
-        if (lineCount_ > 0 && top_ + lineHeight_ > pageHeight_ - kMargin) {
+        if (lineCount_ > 0 && top_ + lineHeight_ > panel_.PageHeight() - kMargin) {
           return true;
         }
         PlaceLine(paragraph_.lines[at_.line], top_ + ascent_);
@@ -573,313 +500,38 @@ void TextViewer::PageSet(std::uint64_t now) noexcept {
   if (!atEnd_ && page_ + 1 >= pages_.size()) {
     pages_.push_back(at_);
   }
-  bandTop_ = 0;
-  phase_ = Phase::kWriting;
-  phaseStartedUs_ = now;
+  panel_.Show(now);
+  phase_ = Phase::kShowing;
 }
 
 void TextViewer::PlaceLine(const layout::TextLine& line, std::int32_t baseline) noexcept {
-  // Everything here is in whole pixels, as the measure counted the line.
-  // The line's text is gone through a stretch at a time: what lies between
-  // two spaces in one style, which is what the measure was given as one. A
-  // stretch is drawn in the glyphs the measure counted it in, its letters
-  // joined where the face joins them (layout::GlyphRun); a glyph is drawn
-  // where the pen is, and the pen moves on by the step the measure gave the
-  // glyph, kerned with the glyph after it in the stretch. So two letters
-  // are as far apart here as anywhere else. A glyph is kept until what
-  // follows it is known, and placed then.
-  const std::int32_t available = pageWidth_ - (2 * kMargin);
+  // What is over, on a line to be spread, goes between its words.
+  const std::int32_t available = panel_.PageWidth() - (2 * kMargin);
   const auto width = static_cast<std::int32_t>(line.width / layout::FaceMeasure::kUnitsToAPixel);
-  // What is over, on a line to be spread, goes between its words: the same
-  // to each place, and a pixel more to as many places as there are pixels
-  // still left, taken evenly along the line.
-  std::int32_t extra = 0;
-  std::int32_t leftOver = 0;
-  if (!line.last && !line.overfull && line.spaces > 0 && width < available) {
-    extra = (available - width) / line.spaces;
-    leftOver = (available - width) % line.spaces;
-  }
+  const bool spread = !line.last && !line.overfull && line.spaces > 0 && width < available;
+  baseline_ = baseline;
+  placer_.Begin(*this, kMargin, spread ? static_cast<std::uint32_t>(available - width) : 0, line.spaces);
+  // The line's text, as far as the style next changes at a time.
   const std::string_view text = paragraph_.text;
   const std::size_t end = std::min<std::size_t>(line.end, text.size());
   std::size_t nextStyle = 0;
   std::uint16_t style = kRegular;
-  std::int32_t pen = kMargin;
-  // Of the pixels left over, how much is owed so far, in parts of a pixel,
-  // `line.spaces` to one. It begins at a half, so that one pixel over goes
-  // to the middle of the line and not to an end of it.
-  std::int32_t owed = line.spaces / 2;
-  bool inSpace = false;
-  draw::Glyph kept;
-  bool keeping = false;
-  // Places the glyph that is kept, and moves the pen past it: by its step
-  // before `next`, if `next` follows it, and by its own if nothing does.
-  const auto place = [&](const draw::Glyph* next) {
-    if (!keeping) {
-      return;
-    }
-    PlaceGlyph(kept, pen, baseline);
-    pen += next != nullptr ? measure_.PenStep(style, kept, *next) : layout::FaceMeasure::PenStep(kept);
-    keeping = false;
-  };
   for (std::size_t at = line.begin; at < end;) {
     while (nextStyle < paragraph_.styles.size() && paragraph_.styles[nextStyle].first <= at) {
       style = paragraph_.styles[nextStyle].second;
       ++nextStyle;
     }
-    if (text[at] == ' ') {
-      // A run of spaces is one place between words.
-      if (!inSpace) {
-        // The pixels left over are owed a share at each place, and a place
-        // has one when what is owed has come to a whole pixel.
-        std::int32_t more = 0;
-        owed += leftOver;
-        if (leftOver > 0 && owed >= line.spaces) {
-          owed -= line.spaces;
-          more = 1;
-        }
-        pen += (measure_.SpaceWidth(style) / layout::FaceMeasure::kUnitsToAPixel) + extra + more;
-        inSpace = true;
-      }
-      ++at;
-      continue;
-    }
-    inSpace = false;
-    // The stretch: as far as the next space, the next change to another
-    // style, or the line's end.
-    std::size_t stretchEnd = at;
-    std::size_t change = nextStyle;
-    std::uint16_t styleThere = style;
-    while (stretchEnd < end && text[stretchEnd] != ' ') {
-      while (change < paragraph_.styles.size() && paragraph_.styles[change].first <= stretchEnd) {
-        styleThere = paragraph_.styles[change].second;
-        ++change;
-      }
-      if (styleThere != style) {
-        break;
-      }
-      ++stretchEnd;
-    }
-    layout::GlyphRun run(measure_, std::string_view(text.data() + at, stretchEnd - at), style);
-    draw::Glyph glyph;
-    bool drawn = false;
-    while (run.Next(glyph, drawn)) {
-      // What is not drawn comes between two glyphs as a space does.
-      place(drawn ? &glyph : nullptr);
-      if (drawn) {
-        kept = glyph;
-        keeping = true;
-      }
-    }
-    at = stretchEnd;
-    if (at < end) {
-      place(nullptr);
-    }
+    const std::size_t until =
+        nextStyle < paragraph_.styles.size() ? std::min<std::size_t>(end, paragraph_.styles[nextStyle].first) : end;
+    placer_.Add(text.substr(at, until - at), style);
+    at = until;
   }
-  // The last glyph of a line that ends inside a word, where a hyphen is
-  // shown, has the hyphen after it, and is kerned with that.
-  draw::Glyph hyphen;
-  const bool hyphened = line.hyphen && measure_.HyphenGlyph(style, hyphen);
-  place(hyphened ? &hyphen : nullptr);
-  if (hyphened) {
-    PlaceGlyph(hyphen, pen, baseline);
-  }
+  placer_.End(line.hyphen);
 }
 
-void TextViewer::PlaceGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t baseline) noexcept {
-  if (glyph.picture.empty()) {
-    return;  // A space, or the like: nothing to draw.
-  }
-  const std::int32_t left = pen + glyph.left;
-  const std::int32_t top = baseline - glyph.top;
-  if (left >= pageWidth_ || top >= pageHeight_ || left + glyph.width <= 0 || top + glyph.height <= 0 ||
-      left > INT16_MAX || top > INT16_MAX) {
-    return;  // None of it is on the page.
-  }
-  if (placedCount_ == kMostGlyphs) {
-    ++leftOut_;
-    return;
-  }
-  placed_[placedCount_++] = Placed{.x = static_cast<std::int16_t>(left),
-                                   .y = static_cast<std::int16_t>(top),
-                                   .width = glyph.width,
-                                   .height = glyph.height,
-                                   .picture = glyph.pictureAt};
-}
+void TextViewer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen) noexcept { panel_.Place(glyph, pen, baseline_); }
 
-// ---- The panel's rows ----
-
-std::size_t TextViewer::MakeBand(std::size_t top) noexcept {
-  const core::DisplaySize size = display_.Size();
-  const std::size_t rows = std::min<std::size_t>(kBandRows, size.height - top);
-  std::fill(ink_.get(), ink_.get() + (rows * inkRowBytes_), std::uint8_t{0});
-  // The part of the page the band shows: all of it one way, and `rows` of
-  // it the other, which way depending on how the panel is turned.
-  const core::PanelTurn turn = display_.ReadingTurn();
-  const auto first = static_cast<std::int32_t>(top);
-  const auto count = static_cast<std::int32_t>(rows);
-  std::int32_t x0 = 0;
-  std::int32_t x1 = pageWidth_;
-  std::int32_t y0 = 0;
-  std::int32_t y1 = pageHeight_;
-  switch (turn) {
-    case core::PanelTurn::kNone:
-      y0 = first;
-      y1 = first + count;
-      break;
-    case core::PanelTurn::kHalf:
-      y0 = pageHeight_ - first - count;
-      y1 = pageHeight_ - first;
-      break;
-    case core::PanelTurn::kClockwise:
-      x0 = pageWidth_ - first - count;
-      x1 = pageWidth_ - first;
-      break;
-    case core::PanelTurn::kAnticlockwise:
-      x0 = first;
-      x1 = first + count;
-      break;
-  }
-  for (std::size_t i = 0; i < placedCount_; ++i) {
-    const Placed& placed = placed_[i];
-    const std::int32_t left = std::max<std::int32_t>(placed.x, x0);
-    const std::int32_t right = std::min<std::int32_t>(placed.x + placed.width, x1);
-    const std::int32_t above = std::max<std::int32_t>(placed.y, y0);
-    const std::int32_t below = std::min<std::int32_t>(placed.y + placed.height, y1);
-    if (left >= right || above >= below) {
-      continue;
-    }
-    draw::Glyph glyph;
-    glyph.width = placed.width;
-    glyph.height = placed.height;
-    glyph.picture = fonts_.Bytes(placed.picture, draw::PictureBytes(placed.width, placed.height));
-    if (glyph.picture.empty()) {
-      continue;  // Its face is no longer held: nothing of it can be read.
-    }
-    for (std::int32_t y = above; y < below; ++y) {
-      for (std::int32_t x = left; x < right; ++x) {
-        const std::uint32_t ink =
-            glyph.Ink(static_cast<std::uint32_t>(x - placed.x), static_cast<std::uint32_t>(y - placed.y));
-        if (ink == 0) {
-          continue;
-        }
-        // The pixel of the panel that shows this pixel of the page.
-        std::int32_t panelX = x;
-        std::int32_t panelY = y;
-        switch (turn) {
-          case core::PanelTurn::kNone:
-            break;
-          case core::PanelTurn::kHalf:
-            panelX = pageWidth_ - 1 - x;
-            panelY = pageHeight_ - 1 - y;
-            break;
-          case core::PanelTurn::kClockwise:
-            panelX = y;
-            panelY = pageWidth_ - 1 - x;
-            break;
-          case core::PanelTurn::kAnticlockwise:
-            panelX = pageHeight_ - 1 - y;
-            panelY = x;
-            break;
-        }
-        // The darker, where glyphs meet.
-        const std::size_t at =
-            (static_cast<std::size_t>(panelY - first) * inkRowBytes_) + (static_cast<std::size_t>(panelX) / 4);
-        const unsigned shift = 6U - ((static_cast<unsigned>(panelX) % 4) * 2);
-        if (ink > ((std::uint32_t{ink_[at]} >> shift) & 3U)) {
-          ink_[at] = static_cast<std::uint8_t>((ink_[at] & ~(3U << shift)) | (ink << shift));
-        }
-      }
-    }
-  }
-  return rows;
-}
-
-bool TextViewer::WriteBands(bool grays, std::uint64_t until) noexcept {
-  const core::DisplaySize size = display_.Size();
-  const std::size_t rowBytes = size.RowBytes();
-  // For black and white: black wherever there is ink, if grays are to
-  // follow, and where there is more ink than not if they are not.
-  const std::uint32_t blackInk = grays_ ? kLightInk : kBlackInk;
-  do {
-    if (bandTop_ >= size.height) {
-      return true;
-    }
-    const std::size_t rows = MakeBand(bandTop_);
-    const std::span<std::uint8_t> bits(bits_.get(), rows * rowBytes);
-    const std::span<std::uint8_t> either(gray_.get(), rows * rowBytes);
-    // A set bit is white, in black and white, and marks a gray among the
-    // marks: in the new-image plane the dark grays, in the old every gray.
-    std::fill(bits.begin(), bits.end(), grays ? std::uint8_t{0} : std::uint8_t{0xFF});
-    std::fill(either.begin(), either.end(), std::uint8_t{0});
-    for (std::size_t row = 0; row < rows; ++row) {
-      const std::uint8_t* inkRow = ink_.get() + (row * inkRowBytes_);
-      const std::size_t rowAt = row * rowBytes;
-      for (std::size_t four = 0; four < inkRowBytes_; ++four) {
-        if (inkRow[four] == 0) {
-          continue;  // Four pixels of paper, as most are.
-        }
-        for (unsigned pixel = 0; pixel < 4; ++pixel) {
-          const std::uint32_t ink = (std::uint32_t{inkRow[four]} >> (6U - (pixel * 2))) & 3U;
-          const std::size_t x = (four * 4) + pixel;
-          if (ink == 0 || x >= size.width) {
-            continue;
-          }
-          const auto mask = static_cast<std::uint8_t>(0x80U >> (x % 8));
-          const std::size_t at = rowAt + (x / 8);
-          const bool gray = ink == kLightInk || ink == kDarkInk;
-          if (!grays) {
-            graySeen_ = graySeen_ || gray;
-            if (ink >= blackInk) {
-              bits[at] = static_cast<std::uint8_t>(std::uint32_t{bits[at]} & ~std::uint32_t{mask});
-            }
-          } else if (gray) {
-            either[at] = static_cast<std::uint8_t>(either[at] | mask);
-            if (ink == kDarkInk) {
-              bits[at] = static_cast<std::uint8_t>(bits[at] | mask);
-            }
-          }
-        }
-      }
-    }
-    const auto first = static_cast<std::uint16_t>(bandTop_);
-    // In black and white both planes are written, so that a half or full
-    // refresh, which ignores the old-image plane, leaves both right.
-    if (!display_.WriteRows(core::DisplayPlane::kNew, first, bits) ||
-        !display_.WriteRows(core::DisplayPlane::kOld, first, grays ? either : bits)) {
-      Fail();
-      return false;
-    }
-    bandTop_ += rows;
-  } while (clock_.NowUs() < until);
-  return bandTop_ >= size.height;
-}
-
-void TextViewer::StartRefresh(std::uint64_t now) noexcept {
-  const core::RefreshMode mode = firstRefresh_ ? core::RefreshMode::kFull : core::RefreshMode::kHalf;
-  // The voltages are kept up for a gray pass to follow, which a page with
-  // no gray in it has no need of.
-  grayNext_ = grays_ && graySeen_;
-  if (!display_.StartRefresh(mode, grayNext_ ? core::AfterRefresh::kStayPowered : core::AfterRefresh::kPowerOff)) {
-    Fail();
-    return;
-  }
-  firstRefresh_ = false;
-  grayShown_ = false;
-  phase_ = Phase::kRefreshing;
-  phaseStartedUs_ = now;
-}
-
-void TextViewer::WithoutGrays(const char* why, std::uint64_t now) noexcept {
-  grayNote_ = why;
-  // The voltages were kept up for the gray pass.
-  if (!display_.PowerOff()) {
-    Fail();
-    return;
-  }
-  Finished(now);
-}
-
-void TextViewer::Finished(std::uint64_t now) noexcept {
+void TextViewer::Finished() noexcept {
   ++shown_;
   LogLine line;
   line.Text("text: page ")
@@ -889,32 +541,31 @@ void TextViewer::Finished(std::uint64_t now) noexcept {
       .Number(sizes_[sizeIndex_])
       .Text(" px, ")
       .Count(lineCount_, " line, ", " lines, ")
-      .Count(placedCount_, " glyph", " glyphs")
+      .Count(panel_.Glyphs().size(), " glyph", " glyphs")
       .Text(": set ")
       .Number(setUs_ / 1000)
       .Text(" ms, planes ")
-      .Number(planesUs_ / 1000)
+      .Number(panel_.PlanesUs() / 1000)
       .Text(" ms, refresh ")
-      .Number(refreshUs_ / 1000)
+      .Number(panel_.RefreshUs() / 1000)
       .Text(" ms");
-  if (grayShown_) {
+  if (panel_.GrayShown()) {
     line.Text(", gray planes ")
-        .Number(grayPlanesUs_ / 1000)
+        .Number(panel_.GrayPlanesUs() / 1000)
         .Text(" ms, gray pass ")
-        .Number(grayPassUs_ / 1000)
+        .Number(panel_.GrayPassUs() / 1000)
         .Text(" ms");
-  } else if (grayNote_ != nullptr) {
-    line.Text("; no grays: ").Text(grayNote_);
+  } else if (panel_.GrayNote() != nullptr) {
+    line.Text("; no grays: ").Text(panel_.GrayNote());
   }
-  if (leftOut_ > 0) {
-    line.Text("; ").Count(leftOut_, " glyph", " glyphs").Text(" left out");
+  if (panel_.LeftOut() > 0) {
+    line.Text("; ").Count(panel_.LeftOut(), " glyph", " glyphs").Text(" left out");
   }
   if (atEnd_) {
     line.Text("; the end of the text");
   }
   stream_.SendText(line.View());
   phase_ = Phase::kIdle;
-  phaseStartedUs_ = now;
   if (tour_ && !tourDone_) {
     TourOn();
   }

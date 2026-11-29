@@ -55,7 +55,13 @@ void PrintUsage(const char* program) {
                "that folder's layout/paragraphs.txt set in its faces a page at a time:\n"
                "Right and Left turn the page, Confirm changes the size and Back the face;\n"
                "and BN_TEXT_TOUR as well to have it go through two pages in each face at\n"
-               "each size by itself.\n",
+               "each size by itself.\n"
+               "Set BN_BOOK to a fonts image instead to have the books in the bundles of\n"
+               "that folder's pages folder (made by bn-bundle) shown a page at a time:\n"
+               "Down and Up turn the page, Right and Left go to the chapter after and the\n"
+               "one before, Confirm changes the size and, held, the face, and Back goes to\n"
+               "the next book; and BN_BOOK_TOUR as well to have it go through some pages\n"
+               "of each book by itself.\n",
                program);
 }
 
@@ -93,6 +99,10 @@ struct Checks {
   // the viewer goes through it by itself.
   bool text = false;
   bool textTour = false;
+  // The card's books shown in the faces of the fonts image BN_BOOK names,
+  // and whether the viewer goes through them by itself.
+  bool book = false;
+  bool bookTour = false;
 };
 
 // How long the application runs: until the window is closed, or until a
@@ -136,6 +146,9 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   }
   if (checks.text) {
     app.ViewText(checks.textTour);
+  }
+  if (checks.book) {
+    app.ViewBook(checks.bookTour);
   }
   app.Start();
   while (!limit.Over()) {
@@ -215,21 +228,25 @@ int main(int argc, char** argv) {
                       .drawings = std::getenv("BN_DRAWINGS") != nullptr,
                       .drawingTour = std::getenv("BN_DRAWING_TOUR") != nullptr,
                       .text = std::getenv("BN_TEXT") != nullptr,
-                      .textTour = std::getenv("BN_TEXT_TOUR") != nullptr};
+                      .textTour = std::getenv("BN_TEXT_TOUR") != nullptr,
+                      .book = std::getenv("BN_BOOK") != nullptr,
+                      .bookTour = std::getenv("BN_BOOK_TOUR") != nullptr};
   const char* textImage = std::getenv("BN_TEXT");
+  const char* bookImage = std::getenv("BN_BOOK");
   // NOLINTEND(concurrency-mt-unsafe)
-  // The hardware layer reads the image, as it has a device's partition.
-  if (checks.text && bn::hw::SystemFonts().Size() == 0) {
-    std::fprintf(stderr, "BN_TEXT: cannot read %s, or there is nothing in it\n", textImage);
-    return 2;
-  }
   if (static_cast<int>(checks.storage) + static_cast<int>(checks.books) + static_cast<int>(checks.layout) +
           static_cast<int>(checks.pages) + static_cast<int>(checks.import) + static_cast<int>(checks.drawings) +
-          static_cast<int>(checks.text) >
+          static_cast<int>(checks.text) + static_cast<int>(checks.book) >
       1) {
     std::fprintf(stderr,
-                 "BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK, BN_IMPORT_CHECK, BN_DRAWINGS and "
-                 "BN_TEXT would get in each other's way: set one of them.\n");
+                 "BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK, BN_IMPORT_CHECK, BN_DRAWINGS, "
+                 "BN_TEXT and BN_BOOK would get in each other's way: set one of them.\n");
+    return 2;
+  }
+  // The hardware layer reads the image, as it has a device's partition.
+  if ((checks.text || checks.book) && bn::hw::SystemFonts().Size() == 0) {
+    std::fprintf(stderr, "%s: cannot read %s, or there is nothing in it\n", checks.text ? "BN_TEXT" : "BN_BOOK",
+                 checks.text ? textImage : bookImage);
     return 2;
   }
 

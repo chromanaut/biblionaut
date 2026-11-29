@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""End-to-end check of the book viewer in the desktop application, run by CTest.
+
+`bn-font` makes a fonts image of a real font, Courier Prime, which the
+build downloads: its regular as the serif and its bold as the serif's bold,
+at two sizes. `bn-bundle` makes the bundle of a book and writes into it two
+chapters described here, with a document between them that is not imported:
+a heading in bold that stands in the middle, paragraphs with margins and an
+indent, one spread to both sides, enough for several pages. The desktop
+application is run with BN_BOOK naming the image, over a folder standing
+for the card with the bundle in its pages folder, and the buttons are
+pressed: Down through the first chapter into the second and once more,
+where there is nothing; Up; Right; Left; Down; Confirm; Back. The simulated
+X4 saves a picture of its panel at each refresh.
+
+What is held to:
+
+  - the pages the viewer says it showed going down are the pages `bn-pages`
+    gives for the same bundle in the same image: each begins where the one
+    before it ended, there, and has as many lines. `bn-pages` is the pager
+    over the same setting, so this holds the viewer to having driven them
+    as the tool does, on a page of the same size; what a block's record
+    comes to is checked against a second working-out elsewhere;
+  - what is on the panel is the text of the page: the ink of each picture,
+    added up, is the ink of every character `bn-pages` prints for the
+    page's lines, in the regular or the bold as its block is, and of a
+    hyphen for each line that ends with one, which `bn-font info` gives
+    for each glyph; and the viewer says it placed as many glyphs;
+  - a page's two pictures agree, and the ink keeps to the page's margins;
+  - the heading stands in the middle of the page, and the lines of the
+    paragraph spread to both sides reach the right margin but the last;
+  - Down at the book's end shows nothing new, and says so; Up from the
+    second chapter's first page shows the first chapter's last, as
+    `bn-pages back ... end` has it; Right and Left go to the starts of
+    chapters, over the document that was not imported; Confirm sets the
+    page again in the other size; Back opens the book again at its start;
+  - with BN_BOOK_TOUR it goes through pages by itself and says when it is
+    done; and an image that cannot be read is said.
+
+The presses are timed by the clock, not by the application's turns, and a
+run that has not shown everything in time is run again with more.
+
+usage: book_viewer.py APP BN_BUNDLE BN_PAGES BN_FONT BN_TRACE FONT_DIR TABLE WORK_DIR
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import epub_tool  # noqa: E402
+import pages_tool  # noqa: E402
+import segment_tool  # noqa: E402
+import text_viewer  # noqa: E402
+from text_viewer import Failure, expect, page_of, read_png, run  # noqa: E402
+
+SIZES = (22, 30)
+MARGIN = 24
+PAGE_WIDTH, PAGE_HEIGHT = text_viewer.PAGE_WIDTH, text_viewer.PAGE_HEIGHT
+TEXT_WIDTH, TEXT_HEIGHT = PAGE_WIDTH - 2 * MARGIN, PAGE_HEIGHT - 2 * MARGIN
+PAGE = re.compile(r"^book: chapter (\d+) at (\d+)\+(\d+), (\d+) lines?, (\d+) glyphs?: ")
+BOLD = 1
+CENTRE, JUSTIFIED = 2, 3
+
+WORDS = ("a able about after again all and any are as at be been before but by can come could day did do down "
+         "each even every find first for from get give go good great had has have he her here him his how if in "
+         "into is it its just know like little long look made make man many may me more most much must my new "
+         "no not now of on one only or other our out over people said see she so some than that the their them "
+         "then there these they thing think this time to two up use very was water way we well went were what "
+         "when which who will with word work would write year you your reading remembering understanding "
+         "considerable conversation").split()
+
+
+def words(usable: list[str], seed: int, count: int) -> bytes:
+    """Words of the list, taken in an order that depends on nothing but the seed."""
+    out = []
+    for at in range(count):
+        seed = (seed * 1103515245 + 12345) % (1 << 31)
+        out.append(usable[(seed >> 8) % len(usable)])
+    return " ".join(out).encode()
+
+
+def first_chapter(usable: list[str]) -> dict:
+    """A heading in bold in the middle; a paragraph as it comes; one with a margin and an indent; one spread to
+    both sides; and more, to several pages."""
+    things: list[tuple] = []
+    things += [("block", 2, 2, 10, {"align": ((CENTRE,), True)}), ("style", BOLD, 0, 0, False, 0, 1000),
+               ("text", b"The first chapter"), ("end",)]
+    things += pages_tool.plain(1, 20, words(usable, 1, 16))
+    things += pages_tool.plain(1, 30, words(usable, 2, 16), {"left": ((64, 0, 0), True),
+                                                            "indent": ((96, 0, 0), True)})
+    things += pages_tool.plain(1, 40, words(usable, 3, 90), {"align": ((JUSTIFIED,), True)})
+    for number in range(8):
+        things += pages_tool.plain(1, 50 + 10 * number, words(usable, 10 + number, 70))
+    return {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {}, "things": things}
+
+
+def last_chapter() -> dict:
+    things = pages_tool.plain(1, 10, b"The last chapter is one line.")
+    return {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {}, "things": things}
+
+
+def log_lines(bn_trace: str, capture: Path) -> list[str]:
+    done = run([bn_trace, capture])
+    return [line.split(" log  ", 1)[1] for line in done.stdout.decode("utf-8", "replace").splitlines()
+            if " log  book: " in line]
+
+
+def pages_said(lines: list[str]) -> list[dict]:
+    said = []
+    for line in lines:
+        if match := PAGE.match(line):
+            chapter, block, into, count, glyphs = (int(number) for number in match.groups())
+            said.append({"chapter": chapter - 1, "from": f"{block}+{into}", "lines": count, "glyphs": glyphs,
+                         "grays": "gray pass" in line, "line": line})
+    return said
+
+
+def ink_of(page: dict, faces: dict, bold_blocks: set, size: int) -> tuple[int, int]:
+    """The ink of a page as bn-pages prints it, and how many glyphs it is."""
+    ink = glyphs = 0
+    for line in page["text"]:
+        face = faces[("serif", "bold" if line["block"] in bold_blocks else "regular", size)]
+        for character in line["text"].decode() + ("-" if line["hyphen"] else ""):
+            if character in " \t\r":
+                continue
+            expect(character in face, f"the face has no {character!r}")
+            ink += face[character]["ink"]
+            glyphs += 1 if face[character]["ink"] > 0 else 0
+    return ink, glyphs
+
+
+def glyph_faces(bn_font: str, image: Path, characters: str) -> dict:
+    """For each face of the image, by kind, style and size, what `bn-font info` says of each character."""
+    asked = [f"U+{ord(character):04X}" for character in sorted(set(characters))]
+    done = run([bn_font, "info", image, "--glyphs", *asked])
+    expect(done.returncode == 0, f"bn-font info ended with {done.returncode}: {done.stderr!r}")
+    faces: dict = {}
+    face = None
+    for line in done.stdout.decode("utf-8").splitlines():
+        if heading := re.match(r"^(\S+) +(\S+) +(\d+) px:", line):
+            face = faces.setdefault((heading.group(1), heading.group(2), int(heading.group(3))), {})
+        elif glyph := re.match(r"^  U\+([0-9A-F]+): glyph \d+, advance (\d+), (\d+) by (\d+) at (-?\d+), (-?\d+), "
+                               r"ink (\d+),", line):
+            advance, width, _, left, _, ink = (int(number) for number in glyph.groups()[1:])
+            face[chr(int(glyph.group(1), 16))] = {"advance": advance, "width": width, "left": left, "ink": ink}
+    return faces
+
+
+def main() -> int:
+    if len(sys.argv) != 9:
+        print(__doc__, file=sys.stderr)
+        return 2
+    app, bn_bundle, bn_pages, bn_font, bn_trace = sys.argv[1:6]
+    fonts, table, work = Path(sys.argv[6]).resolve(), sys.argv[7], Path(sys.argv[8]).resolve()
+    shutil.rmtree(work, ignore_errors=True)
+    (work / "card" / "pages").mkdir(parents=True)
+    try:
+        # The image.
+        preset = work / "courier.preset"
+        preset.write_text(f"sizes {' '.join(str(size) for size in SIZES)}\n"
+                          f"serif regular {fonts / 'CourierPrime-Regular.ttf'}\n"
+                          f"serif bold    {fonts / 'CourierPrime-Bold.ttf'}\n"
+                          "characters U+0020-U+007E\n")
+        image = work / "courier.bnfn"
+        done = run([bn_font, "build", preset, "--out", image])
+        expect(done.returncode == 0, f"bn-font build ended with {done.returncode}: {done.stderr!r}")
+        # The ink of a page is added up a glyph at a time, so its text is of
+        # the letters whose pictures keep to where the pen moves for them, in
+        # every face: no two then lie over one another.
+        faces = glyph_faces(bn_font, image, "".join(chr(code) for code in range(0x20, 0x7F)))
+        expect(len(faces) == 2 * len(SIZES), f"the image has {len(faces)} faces")
+
+        def keeps(character: str) -> bool:
+            return all(character in face and face[character]["left"] >= 0 and
+                       (face[character]["left"] + face[character]["width"]) * 4 <= face[character]["advance"]
+                       for face in faces.values())
+
+        usable = [word for word in WORDS if all(keeps(character) for character in word)]
+        expect(len(usable) >= 60 and any(len(word) > 9 for word in usable),
+               f"only {len(usable)} of the words are of letters that keep to their places")
+        chapters = {0: first_chapter(usable), 2: last_chapter()}
+        letters = "".join(thing[1].decode() for chapter in chapters.values() for thing in chapter["things"]
+                          if thing[0] == "text") + "-"
+        for character in set(letters) - {" "}:
+            expect(keeps(character), f"the picture of {character!r} is wider than the pen moves for it in some face: "
+                   f"the text here was written without such letters")
+
+        # The book: three documents at the least, the middle one left as it
+        # is made, not imported.
+        book = epub_tool.books(work)[0]
+        bundle = work / "card" / "pages" / "book.bundle"
+        ran = pages_tool.run(bn_bundle, "make", book, bundle, "--written", 1_795_000_000)
+        expect(ran.returncode == 0, f"making the bundle ended with {ran.returncode}")
+        documents = int(re.search(rb"documents=(\d+)", ran.stdout).group(1))
+        expect(documents >= 3, f"the book has {documents} documents")
+        for number, chapter in chapters.items():
+            described = work / f"chapter-{number}.txt"
+            described.write_bytes(segment_tool.to_text(chapter))
+            wrote = pages_tool.run(bn_bundle, "write-chapter", bundle, number, described)
+            expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: "
+                   f"{wrote.stderr.decode()!r}")
+
+        # The pages, as bn-pages has them: down from the first chapter's
+        # start to its end, at each size.
+        def geometry(size: int) -> list:
+            return ["--fonts", image, "--size", size, "--width", TEXT_WIDTH * 4, "--height", TEXT_HEIGHT, "--table",
+                    table]
+
+        def tool_page(*asked, size: int = SIZES[1]) -> dict:
+            page = pages_tool.page_printed(pages_tool.run(bn_pages, *asked, *geometry(size)), f"bn-pages {asked}")
+            expect(page is not None, f"bn-pages {asked} found no page")
+            return page
+
+        down = [tool_page("forward", bundle, 0, 0, 0)]
+        while down[-1]["to"] != "end":
+            block, into = down[-1]["to"].split("+")
+            down.append(tool_page("forward", bundle, 0, block, into))
+        expect(3 <= len(down) <= 8, f"the first chapter is {len(down)} pages")
+        expect(sum(1 for page in down for line in page["text"] if line["hyphen"]) > 0, "no word was broken")
+        last = tool_page("forward", bundle, 2, 0, 0)
+        above = tool_page("back", bundle, 0, "end")
+        small = tool_page("page", bundle, 0, "block", *down[1]["from"].split("+"), size=SIZES[0])
+
+        # Down to the end of the book and once more; Up; Right; Left; Down;
+        # Confirm; Back. The page shown after each, the chapter from 0:
+        buttons = ["down"] * (len(down) + 1) + ["up", "right", "left", "down", "confirm", "back"]
+        wanted = [(0, page) for page in down] + [(2, last), None, (0, above), (2, last), (0, down[0]), (0, down[1]),
+                                                 None, None]
+        shown = sum(1 for page in wanted if page is not None) + 2
+        lines: list[str] = []
+        # The panel is ten times as quick as an X4's, so that the presses
+        # need not be seconds apart.
+        for apart in (1500, 5000, 20000):
+            for old in work.glob("panel-*.png"):
+                old.unlink()
+            presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(buttons))
+            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image),
+                           "BN_DISPLAY_OUT": str(work / "panel"), "BN_SERIAL_OUT": str(work / "serial.bin"),
+                           "BN_DISPLAY_SPEED": "10", "BN_INPUT": presses}
+            environment.pop("BN_TEXT", None)
+            done = run([app, "--run-ms", str(apart * (len(buttons) + 1))], env=environment)
+            expect(done.returncode == 0, f"the application ended with {done.returncode}: {done.stderr!r}")
+            lines = log_lines(bn_trace, work / "serial.bin")
+            said = pages_said(lines)
+            # A press that came before a page's grays leaves it without them.
+            if len(said) >= shown and all(page["grays"] for page in said):
+                break
+        pictures = sorted(work.glob("panel-*.png"))
+        expect(len(said) == shown and len(pictures) == 2 * shown,
+               f"{len(said)} pages were shown, not {shown}, in {len(pictures)} refreshes: {lines}")
+        # Not every document of the book is imported, so what kind of face
+        # its text is mostly in is not known.
+        expect(any(line.startswith("book: book.bundle: ") and f"{documents} chapters, its body undetermined; read in the "
+                   f"serif at {SIZES[1]} px" in line for line in lines), f"what was said of the book: {lines[:2]}")
+
+        # Each page said, beside the tool's; the last two are in the other
+        # size: the page about where the page shown began, and the book's
+        # first again.
+        expected = [page for page in wanted if page is not None]
+        expected += [(0, small), (0, tool_page("forward", bundle, 0, 0, 0, size=SIZES[0]))]
+        sizes = [SIZES[1]] * (shown - 2) + [SIZES[0]] * 2
+        bold_blocks = {0}
+        inked = 0
+        for at, (page, (chapter, tool), size) in enumerate(zip(said, expected, sizes)):
+            what = f"page {at + 1} shown ({page['line']})"
+            expect((page["chapter"], page["from"], page["lines"]) == (chapter, tool["from"], tool["lines"]),
+                   f"{what} is not the tool's: chapter {chapter} from {tool['from']}, {tool['lines']} lines")
+            ink, glyphs = ink_of(tool, faces, bold_blocks if chapter == 0 else set(), size)
+            expect(page["glyphs"] == glyphs, f"{what} has not the {glyphs} glyphs of its text")
+            depth, black = read_png(pictures[2 * at])
+            expect(depth == 1, f"{pictures[2 * at].name} is not in black and white")
+            depth, gray = read_png(pictures[2 * at + 1])
+            expect(depth == 2, f"{pictures[2 * at + 1].name} has no grays")
+            first, second = page_of(black, 1), page_of(gray, 3)
+            total = 0
+            for y in range(PAGE_HEIGHT):
+                for x in range(PAGE_WIDTH):
+                    level = second[y][x]
+                    expect((first[y][x] != 0) == (level != 0), f"{what}: its two pictures differ at {x}, {y}")
+                    if level != 0:
+                        expect(MARGIN <= x < PAGE_WIDTH - MARGIN and MARGIN <= y < PAGE_HEIGHT - MARGIN,
+                               f"{what}: ink in the margin at {x}, {y}")
+                        total += level
+            expect(total == ink, f"{what}: {total} of ink on the panel, and {ink} in its text")
+            inked += total
+
+        # The first page: the heading in the middle, and the paragraph
+        # spread to both sides reaching the right margin.
+        first = page_of(read_png(pictures[1])[1], 3)
+        tops = []
+        top = 0
+        for index, line in enumerate(down[0]["text"]):
+            top += line["gap"] if index else 0
+            tops.append((top, top + line["height"]))
+            top += line["height"]
+
+        def reach(index: int) -> tuple[int, int]:
+            columns = [x for y in range(MARGIN + tops[index][0], MARGIN + tops[index][1]) for x in range(PAGE_WIDTH)
+                       if first[y][x] != 0]
+            return min(columns), max(columns)
+
+        heading = [index for index, line in enumerate(down[0]["text"]) if line["block"] == 0]
+        expect(len(heading) >= 1, "the heading is not on the first page")
+        for index in heading:
+            left, right = reach(index)
+            expect(abs((left - MARGIN) - (PAGE_WIDTH - MARGIN - 1 - right)) <= SIZES[1] // 3,
+                   f"the heading's line {index} is from {left} to {right}, not in the middle")
+            expect(left > MARGIN + 8, f"the heading's line {index} begins at the margin")
+        spread = [index for index, line in enumerate(down[0]["text"]) if line["block"] == 3 and not line["last"]]
+        expect(len(spread) >= 2, "the paragraph spread to both sides is not on the first page")
+        for index in spread:
+            left, right = reach(index)
+            expect(left < MARGIN + 8 and right >= PAGE_WIDTH - MARGIN - 8,
+                   f"line {index}, spread to both sides, is from {left} to {right}")
+        # The paragraph with a margin of an em and an indent of an em and a
+        # half begins that far in.
+        indented = [index for index, line in enumerate(down[0]["text"]) if line["block"] == 2]
+        expect(len(indented) >= 2, "the paragraph with a margin is not on the first page")
+        expect(reach(indented[0])[0] >= MARGIN + SIZES[1] + (SIZES[1] * 3 // 2) and
+               MARGIN + SIZES[1] <= reach(indented[1])[0] < MARGIN + SIZES[1] + 8,
+               f"the paragraph with a margin begins at {reach(indented[0])[0]} and {reach(indented[1])[0]}")
+
+        expect(any("nothing after chapter 3 to show" in line for line in lines), f"the book's end was not said: {lines}")
+        expect(any(f"read in the serif at {SIZES[0]} px" in line for line in lines), f"the size was not said: {lines}")
+        expect(not any("could not" in line or "nothing to show" in line for line in lines), f"something failed: {lines}")
+
+        # By itself: six pages on and two back, and it says when it is done.
+        toured = []
+        for seconds in (8, 30, 120):
+            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image),
+                           "BN_BOOK_TOUR": "1", "BN_DISPLAY_SPEED": "20", "BN_SERIAL_OUT": str(work / "tour.bin")}
+            for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT"):
+                environment.pop(name, None)
+            done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
+            expect(done.returncode == 0, f"the tour ended with {done.returncode}: {done.stderr!r}")
+            toured = log_lines(bn_trace, work / "tour.bin")
+            if any(line == "book: the tour is done." for line in toured):
+                break
+        expect(toured and toured[-1] == "book: the tour is done.", f"the tour did not end: {toured[-3:]}")
+        expect(len(pages_said(toured)) == 8, f"the tour showed {len(pages_said(toured))} pages")
+
+        # An image that is none.
+        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(work / "no-such-image.bnfn")}
+        environment.pop("BN_TEXT", None)
+        done = run([app, "--run-ms", "100"], env=environment)
+        expect(done.returncode == 2 and b"BN_BOOK: cannot read" in done.stderr,
+               f"an image that is not there: {done.returncode} {done.stderr!r}")
+    except Failure as failure:
+        print(f"FAILED: {failure}", file=sys.stderr)
+        return 1
+    print(f"book viewer: {shown} pages shown and held to bn-pages' and to their text's ink ({inked} in all); "
+          f"a tour of {len(pages_said(toured))} pages")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

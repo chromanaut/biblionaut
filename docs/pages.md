@@ -202,9 +202,9 @@ bundle (`layout/page_digest.h` says what the checksum is of):
 
 ```
 chapters 1 of 3, blocks 5, characters 359
-down: pages 3, lines 15, checksum 9daca7d6
-up: pages 3, lines 16, checksum f0f42ecd
-entered: pages 3, lines 15, checksum 9daca7d6
+down: pages 3, lines 15, checksum 4369c887
+up: pages 3, lines 16, checksum 0080c1b9
+entered: pages 3, lines 15, checksum 4369c887
 ```
 
 A capital that is dropped: the first paragraph of *Die Verwandlung* as

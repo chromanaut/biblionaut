@@ -2360,6 +2360,50 @@ def face_measure_seeds() -> None:
     write("face_measure", "nothing", b"")
 
 
+# ---- line_placer: byte 0 (a hyphen, the fallback face, the spread), then a line's text ----
+# In the text a byte of 1, 2 or 3 is a change of style, and a byte of 0 a cut between pieces.
+
+
+def line_placer_seeds() -> None:
+    clear("line_placer")
+
+    def seed(name: str, written: bytes, *, hyphen: bool = False, fallback: bool = True, spread: int = 0) -> None:
+        write("line_placer", name, bytes([(1 if hyphen else 0) | (0 if fallback else 2) | (spread << 2)]) + written)
+
+    seed("a-line", b"the quick brown fox jumps over the lazy dog")
+    seed("a-line-spread", b"the quick brown fox jumps over the lazy dog", spread=13)
+    seed("a-line-spread-by-less-than-its-places", b"a b c d e f g h i j k l", spread=3)
+    seed("spread-with-no-place", b"hyphenation", spread=40)
+    seed("one-place", b"quick fox", spread=63)
+    seed("ends-with-a-hyphen", b"the quick hyphen", hyphen=True)
+    seed("a-hyphen-kerned", b"so of", hyphen=True)
+    seed("a-hyphen-after-a-ligature", b"a puff", hyphen=True)
+    seed("a-hyphen-in-italic", b"the \x02quick elf", hyphen=True)
+    seed("ends-with-a-space", b"the quick ", hyphen=True, spread=5)
+    seed("kerned", b"quo kz zk kk quiz")
+    seed("kerned-across-pieces", b"q\0uo k\0z z\0k k\0k")
+    seed("letters-joined", b"office waffle fish fffi")
+    seed("joined-across-pieces", b"of\0fice wa\0f\0f\0le f\0i\0sh")
+    seed("styles", b"plain \x02italic \x01plain \x03of no face \x01plain")
+    seed("a-style-inside-a-word", b"qu\x02ick\x01ly of\x02f\x01ice k\x03z")
+    seed("a-style-inside-a-character", b"caf\xc3\x02\xa9 \x01na\xc3\0\xafve")
+    seed("spaces-of-two-styles", b"a \x02 \x01 b\x02 \x01c", spread=7)
+    seed("runs-of-spaces", b"a  b \t c\r\rd \n e", spread=9)
+    seed("begins-with-spaces", b"   a b", spread=4)
+    seed("nothing-but-spaces", b"  \t  ", spread=11, hyphen=True)
+    seed("from-the-fallback", "αγ α\0γ f\x02α\x01γ".encode())
+    seed("without-the-fallback", "αγ a".encode(), fallback=False)
+    seed("not-drawn", "q\u00adu f\u200bi k\u2060z of\u00ad".encode(), hyphen=True)
+    seed("only-what-is-not-drawn", "\u00ad\u200b \u2060".encode(), hyphen=True, spread=3)
+    seed("not-utf-8", b"f\xff i\xc3 \xa9 \xe2\x80 of\xf0 fice\xed\xa0\x80", hyphen=True)
+    seed("a-long-stretch", b"b" * 251 + b"quiz" + b"k" * 300, hyphen=True)
+    seed("a-long-stretch-that-ends-inside-a-character", b"b" * 251 + "éééé".encode() + b"q" * 260 + "é".encode())
+    seed("a-long-stretch-of-two-styles", b"k" * 200 + b"\x02" + b"z" * 300 + b"\x01k")
+    seed("a-cut-after-every-byte", b"\0".join(bytes([byte]) for byte in b"quo office kz fi of f i"), spread=6)
+    seed("only-cuts-and-styles", b"\0\x02\0\x01\x03\0")
+    write("line_placer", "nothing", b"")
+
+
 # ---- face_setting: six bytes of choices (the reader's, the image, the page), then things asked ----
 
 
@@ -3747,6 +3791,7 @@ def main() -> None:
     paragraph_seeds()
     face_measure_seeds()
     face_setting_seeds()
+    line_placer_seeds()
     png_seeds()
     jpeg_seeds()
     scale_seeds()

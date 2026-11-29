@@ -706,6 +706,7 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
     // starts a page if the block does or the chapter begins with it.
     made.gap = static_cast<std::uint16_t>(
         std::min<std::uint32_t>(std::uint32_t{measures_.spaceBefore} + std::uint32_t{spaceAbove_}, 65535U));
+    flags |= std::uint32_t{kLineFirst};
     flags |= keptWithBefore_ ? std::uint32_t{kLineKept} : 0U;
     flags |= block_ == 0 || Has(breaking, epub::kBreakPageBefore) ? std::uint32_t{kLineStarts} : 0U;
     if (beside_ != 0) {

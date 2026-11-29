@@ -135,6 +135,7 @@ inline constexpr std::uint8_t kLineStarts = 1U << 1U;    // It starts a page, wh
 inline constexpr std::uint8_t kLineHyphen = 1U << 2U;    // A hyphen is shown at its end.
 inline constexpr std::uint8_t kLineLast = 1U << 3U;      // It ends its paragraph, or where the text asked.
 inline constexpr std::uint8_t kLineOverfull = 1U << 4U;  // It is wider than its block's lines may be.
+inline constexpr std::uint8_t kLineFirst = 1U << 5U;     // It is its block's first line.
 
 // One line of a chapter. 28 bytes.
 struct ChapterLine {

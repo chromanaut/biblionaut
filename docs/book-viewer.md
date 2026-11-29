@@ -1,0 +1,213 @@
+# A book on the panel
+
+In place of the test pattern, the application can show a book
+(`reader/book_viewer.h`): the chapters imported into the bundles in the
+card's `/pages` ([The file a book is imported
+into](bundle.md)), a page at a time, set
+in the faces of the fonts image as the book's styles ask. It is the first
+place every piece between a bundle and the panel works together in the
+application's loop: the reader of a chapter's segment, the pager, the
+setting of a block in an image's faces, the placing of a line's glyphs
+and the showing of them in the panel's grays. It is not the reader: it
+keeps no place between one run and the next, opens no EPUB and imports
+nothing.
+
+A bundle is made on a computer, by `bn-bundle` ([A bundle made from a
+book](bundle.md#a-bundle-made-from-a-book)):
+
+```
+bn-bundle make book.epub card/pages/book.bundle
+bn-bundle import book.epub card/pages/book.bundle all
+```
+
+Or on a device, by the import check told to make its bundles there
+(`-DBN_IMPORT_CHECK_FOLDER=/pages`, [Importing books on a
+device](import-check.md)), from the books in the card's `/books`.
+
+On the desktop, with `BN_BOOK` naming an image `bn-font` made and
+`BN_STORAGE` the folder that stands for the card:
+
+```
+BN_STORAGE=card BN_BOOK=build/host/fonts/fonts.bnfn ./build/window/app/desktop/biblionaut-desktop --window
+```
+
+On a device, a firmware built for it shows the bundles on the card in the
+faces of the image in its `fonts` partition ([Fonts on a
+device](fonts.md#fonts-on-a-device) says how an image gets there):
+
+```
+tools/idf -DBN_BOOK_VIEWER=ON build flash        # back to normal: -DBN_BOOK_VIEWER=OFF
+```
+
+| Button | What it does |
+|---|---|
+| Down | The next page, by a half refresh |
+| Up | The page before |
+| Right | The chapter after, from its start |
+| Left | The chapter before, from its start |
+| Confirm | The next of the image's sizes, from where the page shown begins |
+| Confirm, held | The sans in place of the serif, or the serif again, from the same place |
+| Back | The next book, from its start; after the last, the first |
+
+## What it does
+
+- **The books** are the files of the folder, in the order of their names,
+  64 at the most; a name that begins with a dot is passed over. A file
+  that is no bundle is shown as an empty page, and a line says why.
+- **A chapter** is a document of the book's spine that was imported and
+  has something in it. The others are passed over, in whichever direction
+  is being gone: the page after a chapter's last is the first of the next
+  chapter there is, and the page before its first is the last of the one
+  before. At either end of the book the page shown stays, and a line says
+  there is nothing further.
+- **A page is the pager's** ([A chapter in pages, on a
+  device](chapter-pager.md)): filled down from the line after the page
+  shown; filled up to the line before it, which where it comes to a line
+  that starts a page is that line's page; or, where the size or the face
+  has changed, the page about the place the page shown began at. The
+  page's text is 24 pixels in from each edge of the panel: 432 by 752 on
+  an X4. A page has 128 lines at the most.
+- **A block is set as its record asks** ([A book's blocks in an image's
+  faces](face-setting.md)): its size, the height of its lines, its
+  margins and its first line's indent, the space above and below it, and
+  each run in the face its style comes to. Words are broken by the
+  built-in table for American English, whatever a book's language.
+- **A page is drawn from the chapter again.** The pager says which lines
+  are on a page and not their text. So the blocks the lines are of are
+  read again, the first by the chapter's index and the rest on from it,
+  each asked of the setting in the order the pager asked; and each line's
+  text is given to the placer ([Where a line's glyphs
+  go](line-placer.md)) with the pen at the block's margin, its baseline
+  where the line's top and the block's line height put it, and what a
+  line set to both sides has over to spread. A line stands to the left,
+  to the right or in the middle as its block says.
+- **It reads the image a face at a time**, as a device has to
+  ([Reading the image](fonts.md#reading-the-image)). The setting holds
+  each face a page asks for and gives none up; when a page is begun with
+  more than eight held, all are given up, and the page holds its own
+  again. A line says what is held whenever that has changed.
+
+What it does not draw yet: a picture, whose place is left empty but for
+the mark a face has for a character it lacks; a rule; a list's marker;
+anything under or through text; and a dropped capital otherwise than as a
+large letter standing on its line, reaching above it.
+
+## How it works a turn at a time
+
+Nothing in it waits. A turn of the loop works for about 20 ms: a bundle
+and a chapter are opened a step at a turn's worth, the pager stepped, a
+block read an item at a step and its text given to the placer 512 bytes
+at a step, and the panel's rows written a band at a step. What a button
+asks for is done once the page under way is on its way to the panel: a
+page whose rows are still being written is given up for what was asked,
+and one already shown gives up its grays. If what was asked comes to
+nothing (the page after a book's last), a page given up for it is made
+and shown again.
+
+The page is kept as the text viewer keeps one, and shown the same way
+(`reader/glyph_panel.h`): a list of its glyphs, 12 bytes each and 3,072
+at the most, from which the panel's rows are made a band of 16 at a time,
+first in black and white and then, on a panel of four levels, the marks
+for its gray pass ([Trying faces on the panel](text-viewer.md) says
+more). The faces a page's glyphs are of stay held until the page is shown.
+
+For each page shown, a line says where it is and where the time went;
+and for a book, what it is. From the desktop, with two books of `corpus/`
+on the card and the image of the `noto` preset: the first book's first
+page and the next, the first page of the chapter after and the one after
+that, that page again in the next size, and the second book:
+
+```
+book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
+book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 0 ms, paged 1 ms, drawn 0 ms, planes 6 ms, refresh 3592 ms, gray planes 16 ms, gray pass 223 ms
+book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: chapter 2 at 1+261, 16 lines, 264 glyphs: opened 0 ms, paged 2 ms, drawn 0 ms, planes 5 ms, refresh 1582 ms, gray planes 5 ms, gray pass 216 ms
+book: chapter 3 at 0+0, 12 lines, 266 glyphs: opened 0 ms, paged 1 ms, drawn 0 ms, planes 6 ms, refresh 1589 ms, gray planes 12 ms, gray pass 212 ms
+book: 4 faces held, 1139 KB of the image; 1472 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: chapter 3 at 1+296, 17 lines, 361 glyphs: opened 0 ms, paged 16 ms, drawn 1 ms, planes 11 ms, refresh 1584 ms, gray planes 9 ms, gray pass 216 ms
+book: 5 faces held, 1384 KB of the image; 1792 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: read in the serif at 34 px
+book: chapter 3 at 1+281, 15 lines, 282 glyphs: opened 0 ms, paged 13 ms, drawn 1 ms, planes 10 ms, refresh 1589 ms, gray planes 12 ms, gray pass 216 ms
+book: 2 faces held, 579 KB of the image; 768 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: 2-jane-austen_pride-and-prejudice.bundle: 65 chapters, its body serif; read in the serif at 34 px
+book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 2 ms, refresh 1591 ms, gray planes 4 ms, gray pass 213 ms
+book: 1 face held, 279 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+```
+
+(In a build with the sanitizers: the refreshes are the simulated panel's,
+and the rest is no measure of a device.) A place is a block of the
+chapter and how many characters into it, as [`bn-pages`](pages.md) has
+it, so a page shown here can be printed there. The first page of the
+second book is its title page, which is a picture: one line, and the one
+mark.
+
+With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop) the
+viewer goes through the books by itself, for timing it with nobody at the
+buttons: in each book six pages forward from its start and two back, and
+a line when it is done. On an X4, with the image of the `noto` preset in
+its partition and the first of those books on its card as `alice.bundle`:
+
+```
+book: alice.bundle: 15 chapters, its body serif; read in the serif at 30 px
+book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 19 ms, paged 22 ms, drawn 11 ms, planes 67 ms, refresh 3584 ms, gray planes 65 ms, gray pass 203 ms
+book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: chapter 2 at 1+261, 16 lines, 264 glyphs: opened 0 ms, paged 24 ms, drawn 11 ms, planes 62 ms, refresh 1578 ms, gray planes 61 ms, gray pass 207 ms
+book: chapter 2 at 5+72, 13 lines, 178 glyphs: opened 0 ms, paged 23 ms, drawn 11 ms, planes 56 ms, refresh 1576 ms, gray planes 55 ms, gray pass 203 ms
+book: 4 faces held, 1139 KB of the image; 1472 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: chapter 2 at 10+0, 2 lines, 29 glyphs: opened 0 ms, paged 12 ms, drawn 7 ms, planes 39 ms, refresh 1578 ms, gray planes 39 ms, gray pass 210 ms
+book: chapter 2 at 11+0, 4 lines, 45 glyphs: opened 0 ms, paged 13 ms, drawn 7 ms, planes 42 ms, refresh 1573 ms, gray planes 41 ms, gray pass 207 ms
+book: chapter 2 at 14+0, 12 lines, 140 glyphs: opened 0 ms, paged 24 ms, drawn 11 ms, planes 51 ms, refresh 1580 ms, gray planes 50 ms, gray pass 208 ms
+book: chapter 2 at 11+0, 4 lines, 45 glyphs: opened 0 ms, paged 57 ms, drawn 7 ms, planes 42 ms, refresh 1578 ms, gray planes 41 ms, gray pass 207 ms
+book: chapter 2 at 7+0, 13 lines, 187 glyphs: opened 0 ms, paged 91 ms, drawn 11 ms, planes 58 ms, refresh 1574 ms, gray planes 57 ms, gray pass 201 ms
+```
+
+The pages are the ones the desktop shows for the same bundle. Over the
+tour's 24 pages of three books of `corpus/`, opening a chapter, choosing a
+page and placing its glyphs took 8 to 102 ms together; making the page's
+rows and writing them to the panel 35 to 77 ms, and as long again for the
+marks of its grays; and the rest of the 1.9 seconds from one page to the
+next is the panel's own, a half refresh of 1.58 seconds and a gray pass of
+0.2. A page up takes the pager longer than a page down, since it is set
+twice, up from its end to find where it begins and then down from there:
+57 and 91 ms above, against 12 to 24.
+
+## Its limits
+
+- **Memory**: the viewer is 16 KB on the device (16,440 bytes), most of
+  it the three pages a bundle's file, its records and a chapter are read
+  through; and it takes about 60 KB more from the heap for the X4's
+  panel: the list of glyphs and the bands, which are 42 KB of it, the
+  setter's nodes and records, and the pager's entries and records for 128
+  lines.
+- **Flash**: 28.2 KB, as compiled for the device, and the 2.7 KB of the
+  glyph panel, which the text viewer shares. A firmware built with it is
+  398 KB.
+- **What a book can do to it**: be shown wrong, and nothing worse. A
+  chapter that cannot be opened or set is said and passed over, as one
+  not imported is; one that cannot be read again to be drawn is shown as
+  far as it could be; a page of more glyphs than the list holds has the
+  rest left out, which the page's line says.
+
+## Checked
+
+Its unit tests give it images and bundles written for them, on a
+simulated panel: each line's glyphs where its block's margin, indent and
+alignment and the line's top put them, by pens worked out in the test;
+each run in the face its style asks for; a page that begins part of the
+way down a block; pages on and back across chapters and over documents
+with nothing to show; the chapters, the sizes, the kinds and the books
+gone round; a page given up for what was asked meanwhile, and shown again
+when that came to nothing; faces given up and held again; a card that
+stops reading; and a tour.
+
+`e2e.BookViewer` runs the desktop application on an image `bn-font` makes
+of Courier Prime, over a bundle `bn-bundle` writes, and presses its
+buttons. The pages the viewer says it showed are the pages `bn-pages`
+gives for the same bundle in the same image, each beginning where the one
+before ended there and with as many lines; and the ink in each picture
+the simulated panel saves, added up, is the ink `bn-font info` gives for
+every character `bn-pages` prints for that page, in the regular or the
+bold as its block is, and of a hyphen for each line that ends with one,
+and nothing else. A heading stands in the middle, a paragraph set to both
+sides reaches the right margin on every line but its last, and one with
+a margin and an indent begins where they put it.

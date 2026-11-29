@@ -140,6 +140,24 @@ elseif(BN_TEXT_TOUR)
   message(FATAL_ERROR "BN_TEXT_TOUR goes through the text viewer's text: configure with BN_TEXT_VIEWER ON.")
 endif()
 
+# A firmware that shows the books in the bundles on the SD card in the
+# fonts partition's faces (see BN_BOOK_VIEWER in the project file).
+if(BN_BOOK_VIEWER)
+  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK OR BN_DRAWING_VIEWER OR
+     BN_TEXT_VIEWER)
+    message(FATAL_ERROR "BN_BOOK_VIEWER takes the panel, and the card's time with the checks: configure with the "
+                        "checks, BN_DRAWING_VIEWER and BN_TEXT_VIEWER OFF.")
+  endif()
+  message(WARNING "This firmware shows the books in the bundles of /pages on the SD card in place of the test pattern. "
+                  "Configure with -DBN_BOOK_VIEWER=OFF for a normal build.")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_BOOK_VIEWER=1)
+  if(BN_BOOK_TOUR)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_BOOK_TOUR=1)
+  endif()
+elseif(BN_BOOK_TOUR)
+  message(FATAL_ERROR "BN_BOOK_TOUR goes through the book viewer's books: configure with BN_BOOK_VIEWER ON.")
+endif()
+
 # A firmware that checks, at start, that the panel takes windows narrower
 # than whole rows (see BN_WINDOW_CHECK in the project file). The code for
 # it, window_check.cpp, is only part of such a build.

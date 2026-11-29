@@ -672,7 +672,7 @@ bool AddPage(std::size_t number, Pager& pager, const Page& page, bn::layout::Pag
     on.flags = static_cast<std::uint8_t>(
         (found->keep ? bn::layout::kLineKept : 0U) | (found->starts ? bn::layout::kLineStarts : 0U) |
         (found->hyphen ? bn::layout::kLineHyphen : 0U) | (found->last ? bn::layout::kLineLast : 0U) |
-        (found->overfull ? bn::layout::kLineOverfull : 0U));
+        (found->overfull ? bn::layout::kLineOverfull : 0U) | (found->first ? bn::layout::kLineFirst : 0U));
     on.beside = found->beside;
     lines.push_back(on);
   }

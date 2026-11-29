@@ -158,6 +158,7 @@ bn_add_unit_test(layout_tests
     unit/layout/hyphenator_test.cpp
     unit/layout/line_breaker_test.cpp
     unit/layout/line_digest_test.cpp
+    unit/layout/line_placer_test.cpp
     unit/layout/made_up_face_test.cpp
     unit/layout/made_up_setting_test.cpp
     unit/layout/page_chooser_test.cpp
@@ -185,7 +186,9 @@ bn_add_unit_test(reader_tests
   SOURCES
     unit/reader/app_test.cpp
     unit/reader/book_check_test.cpp
+    unit/reader/book_viewer_test.cpp
     unit/reader/drawing_viewer_test.cpp
+    unit/reader/glyph_panel_test.cpp
     unit/reader/gray_rows_test.cpp
     unit/reader/import_check_test.cpp
     unit/reader/layout_check_test.cpp
@@ -197,8 +200,9 @@ bn_add_unit_test(reader_tests
 # The pattern viewer's tests compare what reaches the panel with the picture
 # from draw, which the reader links but does not pass on. The book check's
 # tests are in the same position with the ZIP reader from epub, and make
-# their ZIP files with zlib; and the layout check's with the setter from
-# layout, which they set the text with a second time.
+# their ZIP files with zlib; the layout check's with the setter from
+# layout, which they set the text with a second time; and the book viewer's
+# with the writers of a bundle and of a chapter's segment from epub.
 target_include_directories(reader_tests PRIVATE
   $<TARGET_PROPERTY:bn_draw,INTERFACE_INCLUDE_DIRECTORIES>
   $<TARGET_PROPERTY:bn_epub,INTERFACE_INCLUDE_DIRECTORIES>
@@ -497,6 +501,18 @@ if(Python3_Interpreter_FOUND)
         $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-font> $<TARGET_FILE:bn-trace> ${BN_COURIER_PRIME_DIR}
         ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/text_viewer)
     set_tests_properties(e2e.TextViewer PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
+    # The book viewer, run by the desktop application with an image of the
+    # same font over a bundle bn-bundle makes: its pages against bn-pages'
+    # for the same bundle, and the ink on the panel against the ink bn-font
+    # gives for each letter of a page's text.
+    add_test(
+      NAME e2e.BookViewer
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/book_viewer.py
+        $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-bundle> $<TARGET_FILE:bn-pages> $<TARGET_FILE:bn-font>
+        $<TARGET_FILE:bn-trace> ${BN_COURIER_PRIME_DIR} $<TARGET_PROPERTY:bn_hyph_en_us,BN_TABLE_FILE>
+        ${CMAKE_CURRENT_BINARY_DIR}/book_viewer)
+    set_tests_properties(e2e.BookViewer PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
   endif()
 
   # bn-lines, and through it the paragraph setter, against a second reading

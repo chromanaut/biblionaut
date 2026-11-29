@@ -49,6 +49,7 @@ struct ChapterLine {
   bool hyphen = false;       // A hyphen is shown at its end.
   bool last = false;         // It ends its paragraph, or a line the text asked to end.
   bool overfull = false;     // It is wider than its block's lines may be.
+  bool first = false;        // It is its block's first line.
   // How many lines beside its block's dropped capital there are from it
   // down, itself among them; 0 for a line that is beside none.
   std::uint8_t beside = 0;

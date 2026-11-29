@@ -109,13 +109,25 @@
 // A run's words are broken by the one hyphenator given, whatever its
 // language.
 //
+// Where a block's lines stand (PlaceOf()), for whoever draws them. A line
+// begins as far from the left edge of the page's text as the block's margin
+// to the left comes to, and the first line as much further on as its
+// indent, or back, as far as the edge. Lines stand to the left, to the
+// right, in the middle or spread to both sides as the block's record says;
+// where it says the side lines start from, or nothing, that is the left,
+// and the right in a block read from right to left. A line's baseline is
+// where the regular face of the reader's kind at the block's step would
+// have it in a line as high as the block's: the face's ascent down from the
+// line's top, and half of what the line is higher than the face's ascent
+// and descent together, which may be less than nothing.
+//
 // What it does not do: small capitals; raised and lowered text, which is
 // set on the line at whatever step its size comes to; drop a capital: of
 // one a block's record says is dropped it says that it stands beside no
 // line (MeasureDropped()), so that it is set in its line at the step its
 // size comes to, an image having no face a dropped capital is large enough
-// in;
-// a list's marker; or say how lines stand between the margins.
+// in; a list's marker; a block that is narrower than its place and stands
+// in the middle of it; or the order of text read from right to left.
 //
 // No call does much: what a block or a run comes to looks at each step and
 // each number once, and finding a face looks at each face of the image
@@ -153,6 +165,21 @@ struct ReadingChoices {
   std::uint16_t pageHeight = 0;
   // What breaks words, or null.
   Hyphenator* hyphenator = nullptr;
+};
+
+// How a block's lines stand between its sides.
+enum class LineAlign : std::uint8_t { kLeft = 0, kRight, kCentre, kJustified };
+
+// Where a block's lines stand on a page, in pixels.
+struct BlockPlace {
+  // From the left edge of the page's text to where the first line may
+  // begin, and every line after it; and how wide each may be, as
+  // BlockMeasures has them.
+  std::uint16_t firstLeft = 0;
+  std::uint16_t restLeft = 0;
+  std::uint16_t firstWidth = 0;
+  std::uint16_t restWidth = 0;
+  LineAlign align = LineAlign::kLeft;
 };
 
 class FaceSetting final : public BlockSetting {
@@ -201,6 +228,13 @@ class FaceSetting final : public BlockSetting {
   // A length in pixels, the nearest.
   std::int32_t Pixels(const epub::StyleLength& length) const noexcept;
 
+  // Where the lines of a block stand; and how far down from the top of one
+  // of its lines the baseline is, in a line `lineHeight` high. Neither
+  // asks anything of the image's faces but their metrics, or changes
+  // anything.
+  BlockPlace PlaceOf(const epub::SegmentBlock& block) const noexcept;
+  std::int16_t Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight) const noexcept;
+
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
   void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
@@ -223,6 +257,15 @@ class FaceSetting final : public BlockSetting {
     bool taken = false;      // a run of the block in hand has taken it;
     std::uint32_t used = 0;  // and when it was last taken.
   };
+
+  // How wide a block's lines may be and where they may begin, in pixels.
+  struct Sides {
+    std::int64_t firstLeft = 0;
+    std::int64_t restLeft = 0;
+    std::int64_t first = 0;
+    std::int64_t rest = 0;
+  };
+  Sides SidesOf(const epub::BlockStyle& said) const noexcept;
 
   // The step nearest a size in thousandths of a pixel; 0 with no steps.
   std::uint16_t NearestStep(std::uint64_t wanted) const noexcept;

@@ -149,6 +149,25 @@ option(BN_DRAWING_TOUR "With BN_DRAWING_VIEWER: go round the drawings twice by i
 option(BN_TEXT_VIEWER "Show the text on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
 option(BN_TEXT_TOUR "With BN_TEXT_VIEWER: go through the text in each face at each size by itself" OFF)
 
+# A firmware that shows the books imported into the bundles in /pages on
+# the SD card (`bn-bundle import` makes one on a computer), a page at a
+# time, set in the faces of the fonts image in the fonts partition, in
+# place of the test pattern (reader/book_viewer.h says how):
+#
+#   tools/idf -DBN_BOOK_VIEWER=ON build flash    (back to normal: -DBN_BOOK_VIEWER=OFF)
+#
+# Down and Up turn the page, Right and Left go to the chapter after and the
+# one before, Confirm changes the size and, held, the face, and Back goes
+# to the next book. It writes nothing to the card. Not together with
+# BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK,
+# BN_IMPORT_CHECK, BN_DRAWING_VIEWER or BN_TEXT_VIEWER. With BN_BOOK_TOUR
+# as well, it goes through some pages of
+# each book by itself, for timing them with nobody at the buttons:
+#
+#   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
+option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
+option(BN_BOOK_TOUR "With BN_BOOK_VIEWER: go through some pages of each book by itself" OFF)
+
 # The fonts image that `fonts-flash` writes to the fonts partition: a file
 # made by bn-font, as the host build's `fonts` target makes one
 # (docs/fonts.md).

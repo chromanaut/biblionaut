@@ -6,9 +6,10 @@ paragraph's text in lines](paragraph-setter.md)) and the page chooser
 ([Choosing the lines of a page](page-chooser.md)) meet. `ChapterPager`
 reads a block, has it set in lines, and gives the lines to a chooser, a
 block after another, until a page is known. `bn-pages` ([A chapter in
-pages](pages.md)) is a tool over it, and the pages check ([Timing pages
-on a device](pages-check.md)) times it on a device; nothing else in the
-firmware uses it yet.
+pages](pages.md)) is a tool over it, the pages check ([Timing pages
+on a device](pages-check.md)) times it on a device, and the book viewer
+([A book on the panel](book-viewer.md)) shows a book's pages with it;
+nothing else in the firmware uses it yet.
 
 A line is known by its block and the character of the block it begins
 with, and a page by its first line. A place in a chapter is a block and so
@@ -30,7 +31,7 @@ text is one, and so is a picture among the words.
   wide they are, where the line stands on the page, its height, the space
   that belongs above it, how many places between words it has, what
   is true of it (kept with the line before, starts a page, shows a hyphen,
-  ends its paragraph, too wide), and how many lines beside a dropped
+  ends its paragraph, too wide, its block's first), and how many lines beside a dropped
   capital there are from it down. It is not given as text: whoever draws
   the page reads the text again.
 - **What a block's record comes to is not its business.** Whoever makes
@@ -135,7 +136,7 @@ text is one, and so is a picture among the words.
   device. With the setter and what it usually has (256 nodes and 768
   records, 12.4 KB), 128 entries (1.5 KB) and records for 64 lines
   (1.8 KB), that is 16.8 KB, besides the reader and its page.
-- **Flash**: 9,305 bytes, as compiled for the device.
+- **Flash**: 9,317 bytes, as compiled for the device.
 - **A page has no more lines than there are records.** One filled down
   ends where they run out, as it would where the page was full, lines
   that are kept together left for the next page together; one filled up

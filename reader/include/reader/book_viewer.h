@@ -1,0 +1,352 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/block_file.h"
+#include "core/byte_map.h"
+#include "core/clock.h"
+#include "core/display.h"
+#include "core/input.h"
+#include "core/storage.h"
+#include "core/trace_stream.h"
+#include "draw/font.h"
+#include "epub/bundle.h"
+#include "epub/segment.h"
+#include "layout/chapter_pager.h"
+#include "layout/face_measure.h"
+#include "layout/face_setting.h"
+#include "layout/hyphenator.h"
+#include "layout/line_breaker.h"
+#include "layout/line_placer.h"
+#include "layout/page_chooser.h"
+#include "layout/paragraph_setter.h"
+#include "reader/glyph_panel.h"
+#include "reader/screen.h"
+
+namespace bn::reader {
+
+// What the application shows in place of the test pattern when it is asked
+// to show a book (App::ViewBook()): the books imported into the bundles in
+// the card's /pages (epub/bundle.h), a page at a time, set in the faces of
+// the fonts image as a book's styles ask (layout/face_setting.h).
+//
+//   at start            the first page of the first book, by a full refresh
+//   Down                the next page, by a half refresh
+//   Up                  the page before
+//   Right               the chapter after, from its start
+//   Left                the chapter before, from its start
+//   Confirm             the next size of the image's, from the page shown
+//   Confirm, held       serif or sans, the other of them, from the page shown
+//   Back                the next book, from its start; after the last, the first
+//
+// The books are the files of the folder, in the order of their names. A
+// chapter is a document of the book's spine that was imported and has
+// something in it; the others are passed over, in whichever direction is
+// being gone. The page after a chapter's last is the first of the chapter
+// after, and the page before its first is the last of the chapter before.
+//
+// A page is chosen by the chapter pager (layout/chapter_pager.h): filled
+// down from the line after the page shown, filled up to the line before
+// it, or, where the size or the face has changed, the page about the place
+// the page shown began at. The pager says which lines are on the page and
+// not their text, so the blocks the lines are of are then read again from
+// the chapter, asked of the setting in the order the pager asked, and each
+// line's glyphs placed (layout/line_placer.h) where the block's place and
+// the line's top put them. The page's text is kMargin pixels in from each
+// edge of the panel, and words are broken by the built-in table for
+// American English, whatever a book's language.
+//
+// The fonts image is read through a core::ByteMap, as a device has it. The
+// setting holds the faces a page asks for; when more than kKeptFaces are
+// held as a page is begun, all are given up, and the page holds its own
+// again.
+//
+// What it does not draw yet: a picture, whose place is left empty but for
+// the mark a face has for a character it lacks; a rule; a list's marker;
+// anything under or through text; and a dropped capital otherwise than as
+// a large letter standing on its line.
+//
+// Nothing here waits. Tick() works for about kSliceUs and returns: a book
+// and a chapter are opened, a page chosen, its blocks read and the panel
+// written a piece at a time, and the buttons go on around it. What a
+// button asks for is done when the page under way is on its way to the
+// panel: while the planes are being written the page is given up for what
+// was asked, and so are its grays. For each page shown, a line of log text
+// says where it is and how long each part of showing it took.
+//
+// The memory for the glyphs of a page, the bands, the breaker, the setter
+// and the pager's records is taken from the heap at Start(): about 60 KB
+// for the X4's panel.
+class BookViewer final : public Screen, private layout::GlyphSink {
+ public:
+  static constexpr std::string_view kFolder = "/pages";
+
+  enum class State : std::uint8_t {
+    kNotStarted,
+    kReady,
+    kFailed,  // The image is not one, the panel failed, or there was no memory.
+    kAsleep,
+  };
+
+  // The space left round the text, in pixels.
+  static constexpr std::uint16_t kMargin = 24;
+  // The size text is first read at, in pixels: the image's nearest.
+  static constexpr std::uint16_t kFirstSize = 30;
+  // The most books of the folder that are listed.
+  static constexpr std::size_t kMostBooks = 64;
+  // The most lines of a page: one of more is cut short there.
+  static constexpr std::size_t kMostLines = 128;
+  // When a page is begun with more faces than this held, all are given up.
+  static constexpr std::size_t kKeptFaces = 8;
+  // Bytes of a block's text given to the placer at a step.
+  static constexpr std::size_t kFeedBytes = 512;
+  // How long Tick() works before it returns.
+  static constexpr std::uint64_t kSliceUs = 20'000;
+  // On a tour: the pages gone forward through in each book, and then back.
+  static constexpr std::size_t kTourForward = 6;
+  static constexpr std::size_t kTourBack = 2;
+
+  using Placed = GlyphPanel::Placed;
+
+  // `fonts` has the bytes of the fonts image (draw/font.h), and has to
+  // outlast the viewer.
+  BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+             core::ByteMap& fonts);
+  ~BookViewer() override;
+  BookViewer(const BookViewer&) = delete;
+  BookViewer& operator=(const BookViewer&) = delete;
+
+  // Has the viewer go through the books by itself, for timing it on a
+  // device with nobody at the buttons: in each book, kTourForward pages
+  // forward from its start and then kTourBack back; a line says when it is
+  // done, and the buttons are then as they always are. Call before Start().
+  void Tour() noexcept { tour_ = true; }
+  bool TourDone() const noexcept { return tourDone_; }
+
+  void Start() noexcept override;
+  void OnInput(const core::InputEvent& event) noexcept override;
+  void Tick() noexcept override;
+  void Sleep() noexcept override;
+  bool Resting() const noexcept override { return state_ == State::kAsleep || state_ == State::kFailed; }
+  bool WorkWaiting() const noexcept override;
+
+  State CurrentState() const noexcept { return state_; }
+  // The names of the books, in the order they are shown; and which is open.
+  const std::vector<std::string>& Books() const noexcept { return names_; }
+  std::size_t Book() const noexcept { return book_; }
+  // Whether a page of the book is shown or on its way; then which chapter
+  // it is of, the place of its first line and of the line after its last.
+  bool HasPage() const noexcept { return hasPage_; }
+  std::size_t Chapter() const noexcept { return chapter_; }
+  layout::ChapterPlace First() const noexcept { return page_.first; }
+  layout::ChapterPlace Next() const noexcept { return page_.next; }
+  // How many pages have been fully shown.
+  std::size_t Shown() const noexcept { return shown_; }
+  // The size text is read at, and whether in the serif or the sans.
+  std::uint16_t Size() const noexcept { return setting_.Size(); }
+  draw::FaceRole Role() const noexcept { return choices_.kind; }
+  // Whether the page last shown had its gray pass.
+  bool GrayShown() const noexcept { return panel_.GrayShown(); }
+  // The page last drawn: its lines, until another page is looked for, its
+  // glyphs, and its size.
+  std::span<const layout::ChapterLine> Lines() const noexcept { return {lines_.get(), lineCount_}; }
+  std::span<const Placed> Glyphs() const noexcept { return panel_.Glyphs(); }
+  std::uint16_t PageWidth() const noexcept { return panel_.PageWidth(); }
+  std::uint16_t PageHeight() const noexcept { return panel_.PageHeight(); }
+  // The setting, for what it counted.
+  const layout::FaceSetting& Setting() const noexcept { return setting_; }
+
+ private:
+  enum class Phase : std::uint8_t {
+    kIdle,
+    kOpeningBook,  // The bundle being opened.
+    kSeeking,      // A chapter being looked for and opened.
+    kPaging,       // The pager choosing the page.
+    kDrawing,      // The page's blocks read again, and its glyphs placed.
+    kShowing,      // The panel being shown it.
+  };
+
+  // What a button asked for, to be done when it can be.
+  enum class Asked : std::uint8_t {
+    kNothing,
+    kNextPage,
+    kPreviousPage,
+    kNextChapter,
+    kPreviousChapter,
+    kSize,
+    kKind,
+    kBook,
+  };
+
+  // How a chapter is come into.
+  enum class Entry : std::uint8_t {
+    kStart,  // Its first page.
+    kEnd,    // Its last.
+    kDown,   // The page that begins with the line holding a place.
+    kUp,     // The page that ends above a place.
+    kAbout,  // The page about a place.
+  };
+
+  // The page that is wanted: of which chapter, come into how; and where
+  // to look if that chapter has nothing to show: at the chapter after (1),
+  // the one before (-1), or nowhere (0).
+  struct Goal {
+    std::size_t chapter = 0;
+    Entry entry = Entry::kStart;
+    layout::ChapterPlace place;
+    int direction = 0;
+  };
+
+  // How far looking for a chapter has got.
+  enum class Seek : std::uint8_t {
+    kRecord,  // Its record is to be read.
+    kOpen,    // Its segment is being opened.
+    kBegin,   // The pager is to be begun.
+  };
+
+  // How far drawing the block of the next line has got.
+  enum class Draw : std::uint8_t {
+    kGo,         // The block is to be gone to:
+    kFinding,    // it is being looked for in the index,
+    kPassHead,   // or a block before it is being read through.
+    kPassItems,  //
+    kHead,       // Its head is to be read.
+    kItems,      // Its items are being read.
+    kText,       // Text of it is being given to the placer.
+  };
+
+  void ListBooks() noexcept;
+  void OpenBook(std::size_t index) noexcept;
+  // The bundle is open, or would not open.
+  void BookOpened() noexcept;
+  // Takes what the reader chose to the setting. False if the image has no
+  // face to read in.
+  bool Choose() noexcept;
+  // Does what a button asked for, if it can be done from the page shown.
+  // True if a page is now being looked for.
+  bool TakeAsked() noexcept;
+  void Go(const Goal& goal) noexcept;
+  void SeekStep() noexcept;
+  // The chapter looked at has nothing to show: on to the next, or none.
+  void Advance() noexcept;
+  // Nothing new can be shown.
+  void Stay() noexcept;
+  // Shows a page with nothing on it, and says why.
+  void EmptyPage(std::string_view why) noexcept;
+  void BeginPaging() noexcept;
+  void PagingDone() noexcept;
+  void BeginDrawing() noexcept;
+  // One step of drawing. True when the page's glyphs are all placed.
+  bool DrawStep() noexcept;
+  // The block whose head was read is the next line's: what it comes to.
+  void BlockBegun() noexcept;
+  // Text of the block in hand, from the character the count stands at:
+  // gives the lines of the page that hold it their part.
+  void Feed(std::string_view text) noexcept;
+  // The chapter could not be read again: the page is shown as far as it
+  // was drawn.
+  bool DrawFailed(epub::SegmentStatus status) noexcept;
+  // The block in hand is over: lines of it that are still to end do.
+  void BlockOver() noexcept;
+  void OpenLine(const layout::ChapterLine& line) noexcept;
+  void CloseLine(const layout::ChapterLine& line) noexcept;
+  void OnGlyph(const draw::Glyph& glyph, std::int32_t pen) noexcept override;
+  void Drawn(std::uint64_t now) noexcept;
+  void Finished() noexcept;
+  // What a tour does when what it asked for has been done.
+  void TourOn() noexcept;
+  void SayFaces() noexcept;
+  void Fail() noexcept;
+
+  core::Display& display_;
+  core::Clock& clock_;
+  core::Storage& storage_;
+  core::TraceStream& stream_;
+  core::ByteMap& fontMap_;
+
+  bool tour_ = false;
+  bool tourDone_ = false;
+  std::size_t tourSteps_ = 0;
+
+  State state_ = State::kNotStarted;
+  Phase phase_ = Phase::kIdle;
+  Asked asked_ = Asked::kNothing;
+  bool confirmDown_ = false;  // Confirm was pressed, and not yet let go;
+  bool confirmHeld_ = false;  // and has been held since.
+  bool sleepAsked_ = false;
+
+  // The faces, and what the reader chose.
+  draw::FontImage fonts_;
+  layout::FaceMeasure measure_;
+  layout::FaceSetting setting_;
+  layout::Hyphenator hyphenator_;
+  layout::ReadingChoices choices_;
+  std::size_t facesSaid_ = 0;  // How many were held when a line last said.
+
+  // The books, and the one that is open.
+  std::vector<std::string> names_;
+  std::size_t book_ = 0;
+  std::array<std::uint8_t, 4096> fileBuffer_{};
+  core::BlockFile file_{fileBuffer_};
+  alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> bundlePage_{};
+  epub::Bundle bundle_{bundlePage_};
+  alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> readerPage_{};
+  epub::SegmentReader reader_{readerPage_};
+  std::size_t chapters_ = 0;
+  bool chapterOpen_ = false;     // The reader has a chapter open,
+  std::size_t openChapter_ = 0;  // which is this one.
+
+  // The page shown or on its way.
+  bool hasPage_ = false;
+  bool needsShow_ = false;  // Its rows were given up before the panel showed them.
+  std::size_t chapter_ = 0;
+  layout::ChapterPage page_;
+  std::size_t lineCount_ = 0;
+  std::size_t shown_ = 0;
+
+  // The page being looked for.
+  Goal goal_;
+  Seek seek_ = Seek::kRecord;
+  epub::BundleChapter record_;
+
+  // The page being drawn.
+  Draw draw_ = Draw::kGo;
+  std::size_t lineAt_ = 0;
+  bool lineOpen_ = false;
+  bool readerPlaced_ = false;     // Which block the reader reads next is known:
+  std::uint32_t readerAt_ = 0;    // this one.
+  bool drawFailed_ = false;       // The chapter could not be read again.
+  std::uint32_t block_ = 0;       // The block in hand,
+  epub::SegmentBlock head_;       // its head,
+  layout::BlockPlace place_;      // where its lines stand,
+  std::uint16_t style_ = 0;       // the style its text is in now,
+  std::uint32_t characters_ = 0;  // and how many of its characters have gone by.
+  std::string_view text_;         // What is left of the text item in hand: it lies in the reader's page.
+  std::int32_t baseline_ = 0;     // Of the line being placed.
+
+  // The setter, the pager and what they work in.
+  std::unique_ptr<layout::LineBreaker::Node[]> nodes_;
+  std::unique_ptr<layout::ParagraphSetter::Record[]> records_;
+  std::unique_ptr<layout::ParagraphSetter> setter_;
+  std::unique_ptr<layout::PageFromBottom::Entry[]> entries_;
+  std::unique_ptr<layout::ChapterLine[]> lines_;
+  std::unique_ptr<layout::ChapterPager> pager_;
+
+  // The page's glyphs and the panel, and what says where a line's go.
+  GlyphPanel panel_;
+  layout::LinePlacer placer_;
+
+  // How long the parts of making the page took.
+  std::uint64_t openUs_ = 0;
+  std::uint64_t pagedUs_ = 0;
+  std::uint64_t drawnUs_ = 0;
+};
+
+}  // namespace bn::reader

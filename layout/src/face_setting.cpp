@@ -22,6 +22,14 @@ static_assert(epub::kBundleClasses == epub::kCssFamilyClasses);
 // three amounts is whole.
 constexpr std::int64_t kPartsToAPixel = 6400;
 
+// The numbers a block's record has for how its lines stand.
+constexpr std::uint8_t kAlignLeft = epub::AlignNumber(epub::StyleAlign::kLeft);
+constexpr std::uint8_t kAlignRight = epub::AlignNumber(epub::StyleAlign::kRight);
+constexpr std::uint8_t kAlignCentre = epub::AlignNumber(epub::StyleAlign::kCenter);
+constexpr std::uint8_t kAlignJustified = epub::AlignNumber(epub::StyleAlign::kJustify);
+constexpr std::uint8_t kAlignStart = epub::AlignNumber(epub::StyleAlign::kStart);
+constexpr std::uint8_t kAlignEnd = epub::AlignNumber(epub::StyleAlign::kEnd);
+
 constexpr FaceRole Other(FaceRole kind) noexcept {
   return kind == FaceRole::kSans ? FaceRole::kSerif : FaceRole::kSans;
 }
@@ -165,18 +173,74 @@ std::int32_t FaceSetting::Pixels(const epub::StyleLength& length) const noexcept
   return static_cast<std::int32_t>((halfUp >= 0 ? halfUp : halfUp - (kPartsToAPixel - 1)) / kPartsToAPixel);
 }
 
+FaceSetting::Sides FaceSetting::SidesOf(const epub::BlockStyle& said) const noexcept {
+  const std::int64_t page = choices_.pageWidth;
+  const std::int64_t narrowest = page / 10;
+  const std::int64_t indent = Pixels(said.indent);
+  Sides sides;
+  sides.rest = std::clamp<std::int64_t>(page - Pixels(said.marginLeft) - Pixels(said.marginRight), narrowest, page);
+  sides.first = std::clamp<std::int64_t>(sides.rest - indent, narrowest, page);
+  sides.restLeft = std::clamp<std::int64_t>(Pixels(said.marginLeft), 0, page - sides.rest);
+  // The first line is moved in from the side lines start at, which leaves
+  // its left where it was in a block read from right to left.
+  const std::int64_t firstLeft = said.direction != 0 ? sides.restLeft : sides.restLeft + indent;
+  sides.firstLeft = std::clamp<std::int64_t>(firstLeft, 0, page - sides.first);
+  return sides;
+}
+
+BlockPlace FaceSetting::PlaceOf(const epub::SegmentBlock& block) const noexcept {
+  const epub::BlockStyle& said = block.style;
+  const Sides sides = SidesOf(said);
+  BlockPlace place;
+  place.firstLeft = static_cast<std::uint16_t>(sides.firstLeft);
+  place.restLeft = static_cast<std::uint16_t>(sides.restLeft);
+  place.firstWidth = static_cast<std::uint16_t>(sides.first);
+  place.restWidth = static_cast<std::uint16_t>(sides.rest);
+  const bool fromRight = said.direction != 0;
+  const std::uint8_t align = (said.has & epub::kBlockAlign) != 0 ? said.align : kAlignStart;
+  switch (align) {
+    case kAlignLeft:
+      place.align = LineAlign::kLeft;
+      break;
+    case kAlignRight:
+      place.align = LineAlign::kRight;
+      break;
+    case kAlignCentre:
+      place.align = LineAlign::kCentre;
+      break;
+    case kAlignJustified:
+      place.align = LineAlign::kJustified;
+      break;
+    case kAlignEnd:
+      place.align = fromRight ? LineAlign::kLeft : LineAlign::kRight;
+      break;
+    default:  // The side lines start from, and any number that is none.
+      place.align = fromRight ? LineAlign::kRight : LineAlign::kLeft;
+      break;
+  }
+  return place;
+}
+
+std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight) const noexcept {
+  const draw::Face face = image_.Nearest(choices_.kind, 0, StepFor(block.style.size, 1000));
+  if (!face.Valid()) {
+    return 0;
+  }
+  const std::int32_t ascent = face.Ascent();
+  const std::int32_t over = std::int32_t{lineHeight} - (ascent + face.Descent());
+  // Half of what is over, going down where there is less than nothing.
+  const std::int32_t half = over >= 0 ? over / 2 : -((1 - over) / 2);
+  return static_cast<std::int16_t>(std::clamp<std::int32_t>(ascent + half, INT16_MIN, INT16_MAX));
+}
+
 void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept {
   for (Number& number : numbers_) {
     number.taken = false;
   }
   const epub::BlockStyle& said = block.style;
-  const std::int64_t page = choices_.pageWidth;
-  const std::int64_t narrowest = page / 10;
-  const std::int64_t rest =
-      std::clamp<std::int64_t>(page - Pixels(said.marginLeft) - Pixels(said.marginRight), narrowest, page);
-  const std::int64_t first = std::clamp<std::int64_t>(rest - Pixels(said.indent), narrowest, page);
-  measures.restWidth = static_cast<std::uint16_t>(rest * FaceMeasure::kUnitsToAPixel);
-  measures.firstWidth = static_cast<std::uint16_t>(first * FaceMeasure::kUnitsToAPixel);
+  const Sides sides = SidesOf(said);
+  measures.restWidth = static_cast<std::uint16_t>(sides.rest * FaceMeasure::kUnitsToAPixel);
+  measures.firstWidth = static_cast<std::uint16_t>(sides.first * FaceMeasure::kUnitsToAPixel);
 
   const std::uint16_t step = StepFor(said.size, 1000);
   std::int64_t lineHeight = 0;

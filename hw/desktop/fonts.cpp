@@ -12,11 +12,15 @@ namespace bn::hw {
 
 namespace {
 
-// The file BN_TEXT names, or nothing if it names none or none that can be
-// read.
+// The file BN_TEXT names, or BN_BOOK if that is not set; or nothing if
+// neither names one, or none that can be read.
 std::vector<std::uint8_t> ReadImage() {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, the first time the fonts are asked for.
+  // NOLINTBEGIN(concurrency-mt-unsafe): read once, the first time the fonts are asked for.
   const char* path = std::getenv("BN_TEXT");
+  if (path == nullptr) {
+    path = std::getenv("BN_BOOK");
+  }
+  // NOLINTEND(concurrency-mt-unsafe)
   if (path == nullptr) {
     return {};
   }

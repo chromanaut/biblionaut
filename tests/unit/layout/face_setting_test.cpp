@@ -933,4 +933,130 @@ TEST_F(FaceSettingTest, EveryRunIsGivenTheHyphenator) {
   EXPECT_EQ(run.hyphenator, nullptr);
 }
 
+// ---- Where a block's lines stand ----
+
+TEST_F(FaceSettingTest, ABlocksLinesBeginAtItsLeftMarginAndItsFirstAtItsIndentFromThere) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  SegmentBlock block;
+  bn::layout::BlockPlace place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restLeft, 0);
+  EXPECT_EQ(place.firstLeft, 0);
+  EXPECT_EQ(place.restWidth, 400);
+  EXPECT_EQ(place.firstWidth, 400);
+
+  block.style.marginLeft = Em(64);        // 20 pixels.
+  block.style.marginRight = Percent(10);  // 40.
+  block.style.indent = Em(96);            // 30.
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restLeft, 20);
+  EXPECT_EQ(place.firstLeft, 50);
+  EXPECT_EQ(place.restWidth, 340);
+  EXPECT_EQ(place.firstWidth, 310);
+  // The widths are the ones the pager is given.
+  const BlockMeasures measures = BlockOf(block);
+  EXPECT_EQ(measures.restWidth, place.restWidth * 4);
+  EXPECT_EQ(measures.firstWidth, place.firstWidth * 4);
+
+  // A first line that hangs out begins to the left of the rest, and no
+  // further left than the page's edge.
+  block.style.indent = Em(-32);
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restLeft, 20);
+  EXPECT_EQ(place.firstLeft, 10);
+  EXPECT_EQ(place.firstWidth, 350);
+  block.style.indent = Em(-640);
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.firstLeft, 0);
+  EXPECT_EQ(place.firstWidth, 400);
+
+  // A margin less than nothing begins the lines at the edge; and lines held
+  // to a tenth of the page begin no further right than leaves room for
+  // them.
+  block.style.marginLeft = Em(-640);
+  block.style.indent = {};
+  EXPECT_EQ(setting_.PlaceOf(block).restLeft, 0);
+  block.style.marginLeft = Percent(95);
+  block.style.marginRight = Percent(60);
+  block.style.indent = Percent(50);
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restWidth, 40);
+  EXPECT_EQ(place.restLeft, 360);
+  EXPECT_EQ(place.firstWidth, 40);
+  EXPECT_EQ(place.firstLeft, 360);
+}
+
+TEST_F(FaceSettingTest, InABlockReadFromRightToLeftTheFirstLinesIndentIsAtItsRight) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  SegmentBlock block;
+  block.style.direction = 1;
+  block.style.marginLeft = Em(64);
+  block.style.indent = Em(96);
+  bn::layout::BlockPlace place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restLeft, 20);
+  EXPECT_EQ(place.firstLeft, 20);
+  EXPECT_EQ(place.firstWidth, 350);
+  // One that hangs out reaches no further than the page does.
+  block.style.indent = Em(-640);
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.firstWidth, 400);
+  EXPECT_EQ(place.firstLeft, 0);
+}
+
+TEST_F(FaceSettingTest, ABlocksLinesStandAsItsRecordSaysAndFromTheSideTheyStartAtWhereItSaysNothing) {
+  using bn::epub::AlignNumber;
+  using bn::epub::StyleAlign;
+  using bn::layout::LineAlign;
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const auto alignOf = [this](StyleAlign align, std::uint8_t direction, bool said = true) {
+    SegmentBlock block;
+    block.style.has = said ? bn::epub::kBlockAlign : std::uint16_t{0};
+    block.style.align = AlignNumber(align);
+    block.style.direction = direction;
+    return setting_.PlaceOf(block).align;
+  };
+  EXPECT_EQ(alignOf(StyleAlign::kLeft, 0), LineAlign::kLeft);
+  EXPECT_EQ(alignOf(StyleAlign::kRight, 0), LineAlign::kRight);
+  EXPECT_EQ(alignOf(StyleAlign::kCenter, 0), LineAlign::kCentre);
+  EXPECT_EQ(alignOf(StyleAlign::kJustify, 0), LineAlign::kJustified);
+  EXPECT_EQ(alignOf(StyleAlign::kStart, 0), LineAlign::kLeft);
+  EXPECT_EQ(alignOf(StyleAlign::kEnd, 0), LineAlign::kRight);
+  EXPECT_EQ(alignOf(StyleAlign::kStart, 1), LineAlign::kRight);
+  EXPECT_EQ(alignOf(StyleAlign::kEnd, 1), LineAlign::kLeft);
+  EXPECT_EQ(alignOf(StyleAlign::kLeft, 1), LineAlign::kLeft);
+  EXPECT_EQ(alignOf(StyleAlign::kJustify, 1), LineAlign::kJustified);
+  // A record that does not say has nothing in its place for it: whatever
+  // is there is not looked at.
+  EXPECT_EQ(alignOf(StyleAlign::kCenter, 0, false), LineAlign::kLeft);
+  EXPECT_EQ(alignOf(StyleAlign::kCenter, 1, false), LineAlign::kRight);
+  // A number that is none is as nothing said.
+  SegmentBlock block;
+  block.style.has = bn::epub::kBlockAlign;
+  block.style.align = 200;
+  EXPECT_EQ(setting_.PlaceOf(block).align, LineAlign::kLeft);
+}
+
+TEST_F(FaceSettingTest, ALinesBaselineIsWhereTheReadersFaceAtTheBlocksStepWouldHaveItInALineThatHigh) {
+  // Every face of the image has an ascent of 16 and a descent of 5.
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block;
+  // A line of 30: the 9 over is half above the ascent, the odd pixel below.
+  EXPECT_EQ(setting_.Baseline(block, 30), 20);
+  EXPECT_EQ(setting_.Baseline(block, 21), 16);
+  EXPECT_EQ(setting_.Baseline(block, 22), 16);
+  EXPECT_EQ(setting_.Baseline(block, 23), 17);
+  // A line lower than the face is high: the letters stand above its top by
+  // half of what is lacking, the odd pixel above.
+  EXPECT_EQ(setting_.Baseline(block, 18), 14);
+  EXPECT_EQ(setting_.Baseline(block, 17), 14);
+  EXPECT_EQ(setting_.Baseline(block, 1), 6);
+  // As far down as can be said.
+  EXPECT_EQ(setting_.Baseline(block, 65535), 32767);
+  // With no face to read in there is no baseline to say.
+  FontImage none;
+  FaceMeasure measure;
+  FaceSetting empty(none, measure);
+  EXPECT_FALSE(empty.Choose(Choices(FaceRole::kSerif, 20)));
+  EXPECT_EQ(empty.Baseline(block, 30), 0);
+}
+
 }  // namespace

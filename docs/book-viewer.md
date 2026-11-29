@@ -256,7 +256,7 @@ shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is 17 KB on the device (17,416 bytes), most of
+- **Memory**: the viewer is 17 KB on the device (17,464 bytes), most of
   it the three pages a bundle's file, its records and a chapter are read
   through, and 632 bytes the file of a book's place is read and saved
   through; and it takes about 89 KB more from the heap for the X4's
@@ -264,12 +264,12 @@ shows for the same bundle.
   setter's nodes and records, the pager's entries and records for 128
   lines, and for dropped capitals 16 KB of their pictures and 12 KB that
   the painter fills them in.
-- **Flash**: 36.8 KB, as compiled for the device, and the 3.0 KB of the
+- **Flash**: 36.9 KB, as compiled for the device, and the 3.0 KB of the
   glyph panel, which the text viewer shares; what fills a dropped
   capital: the painter, the reader of an outline, and the flattener and
   the filler the drawings are made with ([Fonts](fonts.md), "Outlines,
   for letters larger than text"); and the 1.2 KB of the file of a book's
-  place. A firmware built with it is 429 KB.
+  place. A firmware built with it is 449 KB.
 - **What a book can do to it**: be shown wrong, and nothing worse. A
   chapter that cannot be opened or set is said and passed over, as one
   not imported is; one that cannot be read again to be drawn is shown as

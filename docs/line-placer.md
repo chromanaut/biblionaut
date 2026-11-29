@@ -5,7 +5,8 @@ wide the measure found it ([Setting a paragraph's text in
 lines](paragraph-setter.md)); it does not say where a letter goes.
 `layout/line_placer.h` does: whoever draws a line gives `LinePlacer` the
 line's text again, in the styles it was set in, and is told each glyph
-that is drawn and where the pen is for it. It is what both viewers draw
+that is drawn, where the pen is for it, and how far above the baseline
+it stands. It is what both viewers draw
 with ([Trying faces on the panel](text-viewer.md), [A book on the
 panel](book-viewer.md)), and what the reader of a book will.
 
@@ -33,7 +34,14 @@ panel](book-viewer.md)), and what the reader of a book will.
   how much: for a line set to both sides, what its block's width has over
   the line's.
 - **A line that ends inside a word where a hyphen is shown** has the
-  hyphen after its last glyph, which is kerned with it.
+  hyphen after its last glyph, which is kerned with it, and is in its
+  style.
+- **Each glyph stands where its style does**: as far above the line's
+  baseline as the measure says text in the style is drawn, or below it
+  (`FaceMeasure::RiseOf()`), which is where the face setting has raised
+  and lowered text stand ([A book's blocks in an image's
+  faces](face-setting.md)). The pen moves for it as for any other glyph,
+  so nothing raised or lowered moves anything along the line.
 - **The text comes in pieces**, as a chapter's does from a card, and a
   stretch may lie across several: a piece's bytes are kept only until the
   call that gave them returns. A byte that goes on with a character is in
@@ -49,7 +57,7 @@ panel](book-viewer.md)), and what the reader of a book will.
   drawn a few pixels narrower or wider than it was counted.
 - **Memory**: 324 bytes on the device, most of it the stretch being
   gathered; and none of the caller's.
-- **Flash**: 0.9 KB, as compiled for the device.
+- **Flash**: 1.0 KB, as compiled for the device.
 - **One call's work**: a call goes through the bytes it is given once,
   and looks up a glyph for each character of them at the most once more.
 

@@ -86,7 +86,7 @@ std::int32_t LinePlacer::End(bool hyphen) noexcept {
   const bool shown = hyphen && measure_->HyphenGlyph(style_, mark);
   PlaceKept(shown ? &mark : nullptr);
   if (shown) {
-    sink_->OnGlyph(mark, pen_);
+    sink_->OnGlyph(mark, pen_, measure_->RiseOf(style_));
     pen_ += FaceMeasure::PenStep(mark);
   }
   sink_ = nullptr;
@@ -119,7 +119,7 @@ void LinePlacer::PlaceKept(const draw::Glyph* next) noexcept {
   if (!keeping_) {
     return;
   }
-  sink_->OnGlyph(kept_, pen_);
+  sink_->OnGlyph(kept_, pen_, measure_->RiseOf(keptStyle_));
   pen_ += next != nullptr ? measure_->PenStep(keptStyle_, kept_, *next) : FaceMeasure::PenStep(kept_);
   keeping_ = false;
 }

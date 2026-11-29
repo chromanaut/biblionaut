@@ -50,7 +50,8 @@ book viewer ([A book on the panel](book-viewer.md)) shows one.
   numbers.
 - **A block is set in eight faces at the most**, which is how many
   numbers the measure has and how many styles one word may be in. A run
-  whose face has a number takes it; another is given a number no run of
+  whose face has a number takes it, where the face stands where the run
+  does (below); another is given a number no run of
   the block has taken yet, the one used least lately, so that the faces
   most of a book is in keep theirs from block to block. A run that would
   be the block's ninth face is set in the block's own, which is the face
@@ -108,12 +109,26 @@ book viewer ([A book on the panel](book-viewer.md)) shows one.
   face's ascent and descent together, the odd pixel below. Where a book
   asks for lines lower than the face is high, that is less than nothing,
   and letters stand above their line's top by half of what is lacking.
+- **Raised and lowered text** stands above the baseline by a third of its
+  block's step and a pixel, or below it by a fifth of the step and a
+  pixel, each third or fifth to the nearest pixel: at a step of 30, 11
+  pixels up or 7 down. Text said to be both, as text lowered inside text
+  that is raised is, stands as far as the two come to together. Those
+  are the amounts Blink, Chromium's engine, moves `vertical-align: super`
+  and `sub` by, of the size of the text the run is inside; here they are
+  of the block's step, since a run's record does not say what it is
+  inside. The run is set at whatever step its own size comes to. Its
+  number is of its face and of where it stands (`FaceMeasure::SetRise()`),
+  so raised text has a number of its own even where it comes to the same
+  face as the text beside it, and is never kerned or joined with that.
+  Lines are as high and as far apart as they would be without it; the
+  line placer tells whoever draws a glyph how far up it stands
+  ([Where a line's glyphs go](line-placer.md)).
 
-What it does not do: small capitals; raised and lowered text, which is
-set on the line at whatever step its size comes to; a list's marker; a
-block narrower than its place that stands in the middle of it; the order
-of text read from right to left; or a table of hyphenation for each
-language, a run's words being broken by the one hyphenator it is given.
+What it does not do: small capitals; a list's marker; a block narrower
+than its place that stands in the middle of it; the order of text read
+from right to left; or a table of hyphenation for each language, a run's
+words being broken by the one hyphenator it is given.
 A heading's words are not broken: a line of a heading ends only where a
 word does, but for a word wider than the line, which is broken as any
 such word is.
@@ -164,9 +179,9 @@ page, again.
 
 ## Its limits
 
-- **Memory**: 180 bytes on the device, and none of the caller's. The
-  measure it sets the faces of is the caller's, and is 848 bytes there.
-- **Flash**: 8.6 KB, as compiled for the device.
+- **Memory**: 216 bytes on the device, and none of the caller's. The
+  measure it sets the faces of is the caller's, and is 864 bytes there.
+- **Flash**: 8.8 KB, as compiled for the device.
 - **One call's work**: what a block or a run comes to looks at each step
   and each number once, and finding a face looks at each face of the
   image once, 1,024 at the most. Taking the reader's choices looks at

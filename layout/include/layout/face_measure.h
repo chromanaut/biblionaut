@@ -15,7 +15,11 @@
 // Each of the setter's style numbers is given a face, and may be given a
 // fallback face. A character is drawn with its style's face if the face has
 // a glyph for it, with the style's fallback face if that has one, and
-// otherwise with its style's face's glyph for what it lacks.
+// otherwise with its style's face's glyph for what it lacks. A style may be
+// given how far above its line's baseline its text is drawn, or below it
+// (SetRise()), which changes nothing that is measured: text raised is set
+// in a style of its own, and so is never kerned or joined with text that is
+// not, nor with text raised by another amount.
 //
 // Some characters are never drawn and take no room, whatever glyph a face
 // has for them: those Unicode says are shown as nothing where there is no
@@ -114,6 +118,11 @@ class FaceMeasure final : public TextMeasure {
   void SetFallback(std::uint16_t style, draw::Face face) noexcept;
   draw::Face FaceOf(std::uint16_t style) const noexcept;
   draw::Face FallbackOf(std::uint16_t style) const noexcept;
+  // How many pixels above its line's baseline text in `style` is drawn:
+  // below it, so many, where that is less than nothing. Nothing until it is
+  // set; and a style given no face has style 0's.
+  void SetRise(std::uint16_t style, std::int16_t pixels) noexcept;
+  std::int16_t RiseOf(std::uint16_t style) const noexcept;
 
   // The glyph `codePoint` is drawn with in `style` when it is joined with
   // nothing, into `glyph`. False for a character that is not drawn, or when
@@ -201,6 +210,7 @@ class FaceMeasure final : public TextMeasure {
 
   std::array<draw::Face, kMostStyles> faces_{};
   std::array<draw::Face, kMostStyles> fallbacks_{};
+  std::array<std::int16_t, kMostStyles> rises_{};
   mutable std::array<Kept, kMostStyles> kept_{};
   std::uint64_t bytesMeasured_ = 0;
 };

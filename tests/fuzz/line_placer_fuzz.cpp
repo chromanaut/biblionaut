@@ -16,7 +16,9 @@
 //
 // The faces are the same every time, made here: a serif that kerns and
 // joins letters, an italic that kerns other pairs, and a fallback face with
-// letters neither has.
+// letters neither has. The serif stands below the baseline and the italic
+// above it, and the style with no face of its own is given somewhere else
+// again, which it does not have.
 //
 // What has to hold, whatever the bytes are:
 //
@@ -33,6 +35,9 @@
 //   - a line that is spread has the glyphs it has as it stands, each as
 //     far on or further than it stands there, by no less than the glyph
 //     before it and by no more than the line is spread by;
+//   - each glyph is told of as standing where its style does: one of the
+//     serif's or the italic's own faces where that does, and one of the
+//     fallback's where one of the two does;
 //   - the same glyphs at the same places are told of however the text is
 //     cut into pieces;
 //   - nothing is told of before a line is begun or after it is over.
@@ -106,14 +111,19 @@ struct Told {
   std::uint32_t index = 0;
   std::uint16_t face = 0;
   std::int32_t pen = 0;
+  std::int32_t rise = 0;
 
   bool operator==(const Told&) const = default;
 };
 
+// Where each style's text stands: the serif, the italic, and the style with
+// no face of its own, which has the serif's.
+constexpr std::array<std::int16_t, 3> kRises = {-4, 9, 23};
+
 class Teller final : public bn::layout::GlyphSink {
  public:
-  void OnGlyph(const bn::draw::Glyph& glyph, std::int32_t pen) noexcept override {
-    told.push_back({.index = glyph.index, .face = glyph.face, .pen = pen});
+  void OnGlyph(const bn::draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override {
+    told.push_back({.index = glyph.index, .face = glyph.face, .pen = pen, .rise = rise});
   }
   std::vector<Told> told;
 };
@@ -170,6 +180,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   measure.SetFace(1, fonts.FaceAt(1));
   if (withFallback) {
     measure.SetFallback(fonts.FaceAt(2));
+  }
+  for (std::size_t i = 0; i < kRises.size(); ++i) {
+    measure.SetRise(static_cast<std::uint16_t>(i), kRises[i]);
   }
 
   // What the line comes to, by the measure: its stretches, each in the
@@ -265,6 +278,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   BN_FUZZ_CHECK(inPieces.told.empty() || places > 0 || inPieces.told[0].pen == kStart,
                 "the first glyph of a line with no space in it is not at its start");
+  for (const Told& told : inPieces.told) {
+    // The faces are the image's first three, in order.
+    const bool own = told.face < 2 && told.rise == kRises[told.face];
+    const bool lent = told.face == 2 && (told.rise == kRises[0] || told.rise == kRises[1]);
+    BN_FUZZ_CHECK(own || lent, "a glyph is told of as standing where its style does not");
+  }
 
   // Whole, but for its changes of style: the same glyphs at the same places.
   Teller whole;

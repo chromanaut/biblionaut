@@ -35,7 +35,12 @@
 // over, taken evenly along the line.
 //
 // A line that ends inside a word where a hyphen is shown has the hyphen
-// after its last glyph, which is kerned with it.
+// after its last glyph, which is kerned with it, and is in its style.
+//
+// Each glyph is told with how far above the line's baseline its style's
+// text is drawn (FaceMeasure::RiseOf()), and the line's pen is the same
+// for it as for any other: text raised or lowered moves nothing along the
+// line.
 //
 // A stretch longer than kMostStretchBytes is drawn in parts of that many
 // bytes, a character under way being finished first, and nothing is kerned
@@ -54,9 +59,11 @@ namespace bn::layout {
 // What is told of a line's glyphs.
 class GlyphSink {
  public:
-  // A glyph that is drawn, and where the pen is for it: its picture goes
-  // Glyph::left pixels on from there. It must not call the placer.
-  virtual void OnGlyph(const draw::Glyph& glyph, std::int32_t pen) noexcept = 0;
+  // A glyph that is drawn, where the pen is for it, and how many pixels
+  // above the line's baseline it stands: its picture goes Glyph::left
+  // pixels on from the pen, and its top Glyph::top pixels above where it
+  // stands. It must not call the placer.
+  virtual void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept = 0;
 
  protected:
   ~GlyphSink() = default;  // Never destroyed through the interface.

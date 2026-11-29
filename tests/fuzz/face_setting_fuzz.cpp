@@ -58,8 +58,11 @@
 //     in a heading; the
 //     number's face is the face a plain working-out of the rules gives the
 //     run, or the block's own for a run that would be the block's ninth
-//     face, with the image's fallback face of the same size; and the runs
-//     so given up are counted;
+//     face, with the image's fallback face of the same size; the number
+//     stands where the rules have the run stand, a third of the block's
+//     step and a pixel up for text raised and a fifth and a pixel down for
+//     text lowered, and a face that stands in two places is two faces of
+//     the block; and the runs so given up are counted;
 //   - a picture is a pixel high at the least and no higher than the page;
 //   - a capital is dropped only where the rules allow: its size twice its
 //     block's or more, every character of it one with an outline in the
@@ -77,6 +80,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -255,6 +259,20 @@ struct Plain {
     return Nearest(static_cast<double>(thousandths) / 1000.0);
   }
 
+  // How far a run stands above the baseline: each third or fifth of the
+  // block's step to the nearest pixel.
+  std::int32_t RiseFor(std::uint16_t blockSize, const RunStyle& run) const {
+    const double step = StepFor(blockSize, 1000);
+    std::int32_t rise = 0;
+    if ((run.bits & 32U) != 0) {
+      rise += static_cast<std::int32_t>(std::lround(step / 3.0)) + 1;
+    }
+    if ((run.bits & 64U) != 0) {
+      rise -= static_cast<std::int32_t>(std::lround(step / 5.0)) + 1;
+    }
+    return rise;
+  }
+
   Made FaceFor(std::uint16_t blockSize, const RunStyle& run) const {
     bool italic = (run.bits & 2U) != 0;
     const bool bold = (run.bits & 1U) != 0;
@@ -350,8 +368,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   SegmentBlock block;
   std::uint16_t lineHeight = 0;  // The block's.
-  std::vector<Made> taken;       // The faces the block's runs have numbers for.
-  bool known = !aFaceAtATime;    // Which face each number has can be worked out.
+  // The faces the block's runs have numbers for, each with where it stands.
+  struct Taken {
+    Made face;
+    std::int32_t rise = 0;
+
+    bool operator==(const Taken&) const = default;
+  };
+  std::vector<Taken> taken;
+  bool known = !aFaceAtATime;  // Which face each number has can be worked out.
   bool counted = known;
   std::uint32_t givenUp = 0;
 
@@ -373,7 +398,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(fonts.Held() <= FontImage::kMostHeld, "more faces are held than may be");
       return;
     }
-    Made want = plain.FaceFor(block.style.size, run);
+    Taken want{.face = plain.FaceFor(block.style.size, run), .rise = plain.RiseFor(block.style.size, run)};
     if (std::find(taken.begin(), taken.end(), want) == taken.end()) {
       if (taken.size() < FaceSetting::kMostFaces) {
         taken.push_back(want);
@@ -382,16 +407,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         ++givenUp;
       }
     }
-    BN_FUZZ_CHECK(Is(face, want), "a run is not in the face the rules give it");
-    const Made fallback{.kind = 3, .style = 0, .size = want.size};
+    BN_FUZZ_CHECK(Is(face, want.face), "a run is not in the face the rules give it");
+    BN_FUZZ_CHECK(measure.RiseOf(measures.style) == want.rise, "a run does not stand where the rules have it");
+    const Made fallback{.kind = 3, .style = 0, .size = want.face.size};
     const bn::draw::Face had = measure.FallbackOf(measures.style);
     BN_FUZZ_CHECK(Has(*plain.faces, fallback) ? Is(had, fallback) : !had.Valid(),
                   "a number's fallback is not the image's fallback face at its size");
     const FaceSetting::Which said = setting.FaceFor(block, run);
     const Made rule = plain.FaceFor(block.style.size, run);
-    BN_FUZZ_CHECK(
-        static_cast<std::uint8_t>(said.kind) == rule.kind && said.style == rule.style && said.size == rule.size,
-        "the face a run is said to be wanted in is not the rules'");
+    BN_FUZZ_CHECK(static_cast<std::uint8_t>(said.kind) == rule.kind && said.style == rule.style &&
+                      said.size == rule.size && said.rise == plain.RiseFor(block.style.size, run),
+                  "the face a run is said to be wanted in is not the rules'");
   };
 
   // A block that says nothing, for whatever is asked before the first the

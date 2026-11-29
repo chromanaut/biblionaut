@@ -217,7 +217,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   // Places `line` of the paragraph with its baseline `baseline` pixels down.
   void PlaceLine(const layout::TextLine& line, std::int32_t baseline) noexcept;
   // A glyph of the line being placed.
-  void OnGlyph(const draw::Glyph& glyph, std::int32_t pen) noexcept override;
+  void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   void Finished() noexcept;
   void Fail() noexcept;
 

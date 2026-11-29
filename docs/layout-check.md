@@ -24,9 +24,9 @@ another language's table, or another version of English's, is timed.
 ```
 tools/layout-text.py ~/Books/card/books --out paragraphs.txt
 # copy it to /layout on the card
-tools/idf -DBN_LAYOUT_CHECK=ON build flash
+tools/idf --device x4 -DBN_LAYOUT_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace | tee layout.log
-tools/idf -DBN_LAYOUT_CHECK=OFF build flash     # back to the normal firmware
+tools/idf --device x4 -DBN_LAYOUT_CHECK=OFF build flash     # back to the normal firmware
 ```
 
 What it does, in order (`reader/layout_check.h`):

@@ -22,4 +22,6 @@ core::Power& SystemPower() noexcept {
 
 const char* PortName() noexcept { return "x4"; }
 
+const char* DeviceBuiltFor() noexcept { return "x4"; }
+
 }  // namespace bn::hw

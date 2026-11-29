@@ -231,9 +231,9 @@ rest. The first time anything is read, the controller's status byte and
 display options are recorded too (`hw/panel_status`, `hw/panel_options`).
 
 ```
-tools/idf -DBN_PLANE_CHECK=ON build flash
+tools/idf --device x4 -DBN_PLANE_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace | tee planes.log
-tools/idf -DBN_PLANE_CHECK=OFF build flash     # back to the normal firmware
+tools/idf --device x4 -DBN_PLANE_CHECK=OFF build flash     # back to the normal firmware
 ```
 
 ## Windows of a plane
@@ -274,9 +274,9 @@ rows. The
 times include making the pattern, which is the same in each.
 
 ```
-tools/idf -DBN_WINDOW_CHECK=ON build flash
+tools/idf --device x4 -DBN_WINDOW_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace --seconds 20 | grep 'window check'
-tools/idf -DBN_WINDOW_CHECK=OFF build flash     # back to the normal firmware
+tools/idf --device x4 -DBN_WINDOW_CHECK=OFF build flash     # back to the normal firmware
 ```
 
 ## Grays
@@ -334,7 +334,7 @@ The writing times are mostly the check making its picture a pixel at a
 time.
 
 ```
-tools/idf -DBN_GRAY_CHECK=ON build flash
+tools/idf --device x4 -DBN_GRAY_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace --seconds 150 | grep 'gray check'
-tools/idf -DBN_GRAY_CHECK=OFF build flash     # back to the normal firmware
+tools/idf --device x4 -DBN_GRAY_CHECK=OFF build flash     # back to the normal firmware
 ```

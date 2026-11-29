@@ -5,6 +5,7 @@ get_filename_component(bn_root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
 idf_component_register(
   SRCS
+    "${bn_root}/hw/esp32c3/board.cpp"
     "${bn_root}/hw/esp32c3/clock.cpp"
     "${bn_root}/hw/esp32c3/crash.cpp"
     "${bn_root}/hw/esp32c3/fonts.cpp"
@@ -21,7 +22,7 @@ idf_component_register(
   # hw/ itself, for headers the device code shares, as "esp32c3/spi_bus.h".
   PRIV_INCLUDE_DIRS "${bn_root}/hw"
   PRIV_REQUIRES
-    esp_adc esp_app_format esp_driver_gpio esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
+    esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
     esp_hw_support esp_partition esp_rom esp_system esp_timer fatfs freertos riscv sdmmc soc spi_flash)
 
 # hw -> core. bn_core is defined by the project after components are

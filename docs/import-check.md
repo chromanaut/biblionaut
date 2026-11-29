@@ -12,9 +12,9 @@ none of the other checks, and it is the one check that writes books'
 worth to the card: a bundle for each book.
 
 ```
-tools/idf -DBN_IMPORT_CHECK=ON build flash
+tools/idf --device x4 -DBN_IMPORT_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace | tee import.log
-tools/idf -DBN_IMPORT_CHECK=OFF build flash     # back to the normal firmware
+tools/idf --device x4 -DBN_IMPORT_CHECK=OFF build flash     # back to the normal firmware
 ```
 
 The bundles are made in the card's `/imported` folder, which the check

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 #include "epub/segment.h"
 #include "epub/style_values.h"
@@ -35,6 +36,14 @@
 //     italic and 3 if both; and its words are broken by the one table this
 //     was given, whatever its language.
 //   - Ending a line inside a word costs nothing.
+//   - A capital that a block's record says is dropped is read by its size,
+//     which its style item gives as so much of the block's: under 1.8
+//     times, it is not dropped; up to four times, it stands beside two of
+//     the block's lines; and over that, beside three. Those lines are
+//     narrower by its characters as the made-up face has them in its
+//     style, once for each line it stands beside, and by 16 more, which is
+//     the space between it and them. It is not dropped where that would
+//     leave a line narrower than a tenth of the page's text.
 
 namespace bn::layout {
 
@@ -52,6 +61,8 @@ class MadeUpSetting final : public BlockSetting {
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
+  void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+                      DroppedMeasures& measures) noexcept override;
   std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
                               const epub::StyleLength& height, const epub::SegmentPicture* picture) noexcept override;
 

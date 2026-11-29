@@ -112,6 +112,7 @@ using bn::layout::ChapterLineSink;
 using bn::layout::ChapterPage;
 using bn::layout::ChapterPager;
 using bn::layout::ChapterPlace;
+using bn::layout::DroppedMeasures;
 using bn::layout::LineBreaker;
 using bn::layout::MadeUpFace;
 using bn::layout::PageFromBottom;
@@ -159,7 +160,10 @@ void Put32(Bytes& to, std::size_t at, std::uint32_t value) {
 
 // A block's lengths are taken as whole pixels; a run's style is its two
 // lowest bits; and a picture is as high as the chapter says its file is,
-// or as it is declared, or 100.
+// or as it is declared, or 100. A capital stands beside none to ten lines,
+// by its first byte and its style's bits, and is five times its last byte
+// wide: so that some stand beside no line, some beside more than there may
+// be, and some are as wide as their block's lines.
 class Rules final : public BlockSetting {
  public:
   static std::uint16_t Pixels(const StyleLength& length) {
@@ -180,6 +184,14 @@ class Rules final : public BlockSetting {
   void MeasureRun(const SegmentBlock& /*block*/, const RunStyle& run, RunMeasures& measures) noexcept override {
     measures.style = static_cast<std::uint16_t>(run.bits & 3U);
     measures.hyphenator = nullptr;
+  }
+
+  void MeasureDropped(const SegmentBlock& /*block*/, const RunStyle& run, std::string_view capital,
+                      DroppedMeasures& measures) noexcept override {
+    BN_FUZZ_CHECK(!capital.empty() && capital.size() <= ChapterPager::kMostCapitalBytes,
+                  "a capital of no bytes, or of more than three characters have");
+    measures.lines = static_cast<std::uint8_t>((static_cast<std::uint8_t>(capital.front()) + run.bits) % 11U);
+    measures.width = static_cast<std::uint16_t>(static_cast<std::uint8_t>(capital.back()) * 5U);
   }
 
   std::uint16_t PictureHeight(const SegmentBlock& /*block*/, const StyleLength& /*width*/, const StyleLength& height,
@@ -207,6 +219,11 @@ struct Block {
   bool pictureFirst = false;
   std::uint16_t picture = 0;
   StyleLength pictureHeight;
+  // Where a capital the block begins with can go no further: the first
+  // picture, or the first style item that has characters before it. And
+  // the bits of the last style item that has none before it.
+  std::size_t capitalEnd = std::string::npos;
+  std::uint16_t capitalBits = 0;
 };
 
 using Sizes = std::map<std::uint16_t, std::pair<std::uint16_t, std::uint16_t>>;
@@ -248,17 +265,51 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
       lineHeight =
           rules.PictureHeight(head, StyleLength{}, block.pictureHeight, found != sizes.end() ? &sized : nullptr);
     }
-    const std::array<std::uint16_t, 1> first = {measures.firstWidth};
-    const ParagraphSettings settings{
-        .widths = {.first = measures.firstWidth != measures.restWidth ? std::span<const std::uint16_t>(first)
-                                                                      : std::span<const std::uint16_t>(),
-                   .rest = measures.restWidth},
-        .hyphenPenalty = 0};
+    // The capital: the block's first characters, as many as its record
+    // says, of what comes before `capitalEnd`. Where the rules drop it,
+    // the lines beside it are narrower and its bytes are not the setter's.
+    const unsigned wanted =
+        (std::uint32_t{block.style.breaking} & std::uint32_t{bn::epub::kBreakDropped}) >> bn::epub::kBreakDroppedShift;
+    const std::string_view before =
+        std::string_view(block.characters).substr(0, std::min(block.capitalEnd, block.characters.size()));
+    std::size_t capital = 0;
+    for (unsigned taken = 0; taken < wanted && capital < before.size(); ++taken) {
+      const auto lead = static_cast<std::uint8_t>(before[capital]);
+      std::size_t more = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0;
+      ++capital;
+      for (; more != 0 && capital < before.size() && (static_cast<std::uint8_t>(before[capital]) & 0xC0U) == 0x80U;
+           --more) {
+        ++capital;
+      }
+    }
+    DroppedMeasures dropped;
+    if (capital != 0) {
+      RunStyle under;
+      under.bits = block.capitalBits;
+      rules.MeasureDropped(head, under, before.substr(0, capital), dropped);
+    }
+    std::size_t beside = 0;
+    if (dropped.lines != 0 && dropped.width < std::min(measures.firstWidth, measures.restWidth)) {
+      beside = std::min<std::size_t>(dropped.lines, LineBreaker::kMaxFirstLines);
+    }
+    const std::uint32_t droppedBytes = beside != 0 ? static_cast<std::uint32_t>(capital) : 0U;
+    std::vector<std::uint16_t> first;
+    first.reserve(beside + 1);
+    for (std::size_t i = 0; i < beside; ++i) {
+      first.push_back(static_cast<std::uint16_t>((i == 0 ? measures.firstWidth : measures.restWidth) - dropped.width));
+    }
+    if (beside == 0 && measures.firstWidth != measures.restWidth) {
+      first.push_back(measures.firstWidth);
+    }
+    const ParagraphSettings settings{.widths = {.first = first, .rest = measures.restWidth}, .hyphenPenalty = 0};
     Gathered gathered;
     BN_FUZZ_CHECK(setter.Begin(settings, face, gathered) == ParagraphStatus::kOk, "the setter would not begin a block");
     setter.UseHyphenator(nullptr);
-    std::size_t from = 0;
+    std::size_t from = droppedBytes;
     for (const auto& [end, bits] : block.runs) {
+      if (end <= from) {
+        continue;
+      }
       std::string_view text = std::string_view(block.characters).substr(from, end - from);
       while (!text.empty()) {
         text.remove_prefix(setter.AddText(text, static_cast<std::uint16_t>(bits & 3U)));
@@ -274,8 +325,8 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
       const TextLine& line = gathered.text[i];
       ChapterLine made;
       made.block = number;
-      made.begin = line.begin;
-      made.end = line.end;
+      made.begin = i == 0 && beside != 0 ? 0 : line.begin + droppedBytes;
+      made.end = line.end + droppedBytes;
       made.width = line.width;
       made.height = std::max<std::uint16_t>(lineHeight, 1);
       made.spaces = line.spaces;
@@ -288,7 +339,17 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
         flags |=
             number == 0 || Asks(block.style, bn::epub::kBreakPageBefore) ? std::uint32_t{bn::layout::kLineStarts} : 0U;
       } else {
-        flags |= Asks(block.style, bn::epub::kBreakKeepTogether) ? std::uint32_t{bn::layout::kLineKept} : 0U;
+        flags |=
+            Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside ? std::uint32_t{bn::layout::kLineKept} : 0U;
+      }
+      if (i < beside) {
+        made.beside = static_cast<std::uint8_t>(beside - i);
+        if (i + 1 == gathered.text.size()) {
+          // The last line of a block with fewer lines than its capital
+          // stands beside: as high as those it lacks as well.
+          made.height =
+              static_cast<std::uint16_t>(std::min<std::size_t>(std::size_t{made.height} * (beside - i), 65535));
+        }
       }
       made.flags = static_cast<std::uint8_t>(flags);
       all.push_back(made);
@@ -394,7 +455,8 @@ std::size_t LineHolding(const Lines& lines, ChapterPlace place) {
 
 bool SameLine(const ChapterLine& got, const ChapterLine& want) {
   return got.block == want.block && got.begin == want.begin && got.end == want.end && got.width == want.width &&
-         got.height == want.height && got.gap == want.gap && got.spaces == want.spaces && got.flags == want.flags;
+         got.height == want.height && got.gap == want.gap && got.spaces == want.spaces && got.flags == want.flags &&
+         got.beside == want.beside;
 }
 
 // ---- A card with the chapter on it, and a pager over it ----
@@ -619,7 +681,10 @@ class Giver {
     set(8, bn::epub::kBlockIndent, style.indent);
     set(16, bn::epub::kBlockMarginLeft, style.marginLeft);
     set(32, bn::epub::kBlockMarginRight, style.marginRight);
-    const auto breaking = static_cast<std::uint16_t>((kind >> 3U) & 7U);
+    // How to break, and how many of its first characters are a capital
+    // that is dropped.
+    const auto breaking =
+        static_cast<std::uint16_t>(((kind >> 3U) & 7U) | (((has >> 6U) & 3U) << bn::epub::kBreakDroppedShift));
     if (breaking != 0) {
       style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockBreaking);
       style.breaking = breaking;
@@ -668,6 +733,12 @@ class Giver {
     RunStyle run;
     run.bits = static_cast<std::uint16_t>(bits & 7U);
     Ok(writer_.Style(run));
+    Block& block = chapter_.back();
+    if (block.characters.empty()) {
+      block.capitalBits = run.bits;
+    } else if (block.capitalEnd == std::string::npos) {
+      block.capitalEnd = block.characters.size();
+    }
     bits_ = static_cast<std::uint16_t>(bits & 3U);
   }
 
@@ -681,6 +752,9 @@ class Giver {
       block.pictureFirst = true;
       block.picture = number;
       block.pictureHeight = InPixels(height);
+    }
+    if (block.capitalEnd == std::string::npos) {
+      block.capitalEnd = block.characters.size();
     }
     Add(std::string_view(&ChapterPager::kPictureByte, 1));
   }

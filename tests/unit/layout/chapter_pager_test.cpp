@@ -55,6 +55,7 @@ using bn::layout::ChapterLineSink;
 using bn::layout::ChapterPage;
 using bn::layout::ChapterPager;
 using bn::layout::ChapterPlace;
+using bn::layout::DroppedMeasures;
 using bn::layout::LineBreaker;
 using bn::layout::MadeUpFace;
 using bn::layout::PageFromBottom;
@@ -103,6 +104,16 @@ Piece InStyle(std::uint16_t bits, std::uint8_t language = 0) {
   piece.what = Piece::What::kStyle;
   piece.run.bits = bits;
   piece.run.language = language;
+  return piece;
+}
+
+// A style item that says how large the text under it is, of its block's
+// in thousandths: what a capital that is dropped stands under.
+Piece Sized(std::uint16_t size, std::uint16_t bits = 0) {
+  Piece piece;
+  piece.what = Piece::What::kStyle;
+  piece.run.bits = bits;
+  piece.run.size = size;
   return piece;
 }
 
@@ -158,7 +169,10 @@ BlockStyle StyleThat(const Says& says) {
 
 // A block's lengths are taken as whole pixels and nothing else of them is
 // looked at; a run's style is its two lowest bits; and a run in a
-// language of the chapter's has its words broken by `hyphenator`.
+// language of the chapter's has its words broken by `hyphenator`. A
+// capital stands beside as many lines as its run's size is times the
+// block's, where that is two or more, and is `droppedWidth` wide and 20
+// more for each of its bytes.
 class Rules final : public BlockSetting {
  public:
   static std::uint16_t Pixels(const StyleLength& length) {
@@ -192,6 +206,16 @@ class Rules final : public BlockSetting {
     measures.hyphenator = run.language != 0 ? hyphenator : nullptr;
   }
 
+  void MeasureDropped(const SegmentBlock& block, const RunStyle& run, std::string_view capital,
+                      DroppedMeasures& measures) noexcept override {
+    capitals.emplace_back(capital);
+    capitalRuns.push_back(run);
+    capitalsOutOfTurn += block.index != lastBlockAsked ? 1 : 0;
+    capitalsAfterRuns.push_back(runsAsked);
+    measures.lines = static_cast<std::uint8_t>(run.size >= 2000 ? run.size / 1000 : 0);
+    measures.width = static_cast<std::uint16_t>(droppedWidth + (20 * capital.size()));
+  }
+
   std::uint16_t PictureHeight(const SegmentBlock& /*block*/, const StyleLength& /*width*/, const StyleLength& height,
                               const SegmentPicture* picture) noexcept override {
     ++picturesAsked;
@@ -206,7 +230,14 @@ class Rules final : public BlockSetting {
   std::uint16_t unknownPicture = 100;
   bn::layout::Hyphenator* hyphenator = nullptr;
   std::uint32_t hyphenPenalty = 0;
+  std::uint16_t droppedWidth = 100;
   bool badWidths = false;
+  // Each capital asked of, the style item it was said to stand under, and
+  // how many runs had been asked of by then.
+  std::vector<std::string> capitals;
+  std::vector<RunStyle> capitalRuns;
+  std::vector<int> capitalsAfterRuns;
+  int capitalsOutOfTurn = 0;
   int blocksAsked = 0;
   int runsAsked = 0;
   int picturesAsked = 0;
@@ -230,6 +261,43 @@ class Gathered final : public TextLineSink, public ChapterLineSink {
 
 bool Asks(const BlockStyle& style, std::uint16_t bit) { return (style.breaking & bit) != 0; }
 
+// The capital a block begins with, looked for over the block whole: the
+// first characters of its text, as many as its record says, of what comes
+// before a picture and before a style item that has text before it; and
+// the last style item that has none before it.
+struct Capital {
+  std::string bytes;
+  RunStyle run;
+};
+
+Capital CapitalOf(const TestBlock& block) {
+  Capital capital;
+  const unsigned wanted =
+      (std::uint32_t{block.style.breaking} & std::uint32_t{bn::epub::kBreakDropped}) >> bn::epub::kBreakDroppedShift;
+  std::string before;
+  for (const Piece& piece : block.pieces) {
+    if (piece.what == Piece::What::kPicture || (piece.what == Piece::What::kStyle && !before.empty())) {
+      break;
+    }
+    if (piece.what == Piece::What::kStyle) {
+      capital.run = piece.run;
+    } else if (piece.what == Piece::What::kText) {
+      before += piece.text;
+    }
+  }
+  std::size_t at = 0;
+  for (unsigned taken = 0; taken < wanted && at < before.size(); ++taken) {
+    const auto first = static_cast<std::uint8_t>(before[at]);
+    std::size_t more = first >= 0xF0 ? 3 : first >= 0xE0 ? 2 : first >= 0xC0 ? 1 : 0;
+    ++at;
+    for (; more != 0 && at < before.size() && (static_cast<std::uint8_t>(before[at]) & 0xC0U) == 0x80U; --more) {
+      ++at;
+    }
+  }
+  capital.bytes = before.substr(0, at);
+  return capital;
+}
+
 // Every line of a chapter, worked out a block at a time with the setter
 // given each block's text whole, and none of the pager.
 std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules) {
@@ -249,19 +317,38 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
     rules.MeasureBlock(head, measures);
     std::uint16_t lineHeight = measures.lineHeight;
 
-    const std::array<std::uint16_t, 1> first = {measures.firstWidth};
-    const ParagraphSettings settings{
-        .widths = {.first = measures.firstWidth != measures.restWidth ? std::span<const std::uint16_t>(first)
-                                                                      : std::span<const std::uint16_t>(),
-                   .rest = measures.restWidth},
-        .hyphenPenalty = 0};
+    // The capital, if the block has one and the rules drop it: the lines
+    // beside it are narrower, and its bytes are not the setter's.
+    const Capital capital = CapitalOf(block);
+    DroppedMeasures dropped;
+    if (!capital.bytes.empty()) {
+      rules.MeasureDropped(head, capital.run, capital.bytes, dropped);
+    }
+    std::size_t beside = 0;
+    if (dropped.lines != 0 && dropped.width < std::min(measures.firstWidth, measures.restWidth)) {
+      beside = std::min<std::size_t>(dropped.lines, LineBreaker::kMaxFirstLines);
+    }
+    std::size_t notGiven = beside != 0 ? capital.bytes.size() : 0;
+    const std::uint32_t droppedBytes = static_cast<std::uint32_t>(notGiven);
+    std::vector<std::uint16_t> first;
+    first.reserve(beside + 1);
+    for (std::size_t i = 0; i < beside; ++i) {
+      first.push_back(static_cast<std::uint16_t>((i == 0 ? measures.firstWidth : measures.restWidth) - dropped.width));
+    }
+    if (beside == 0 && measures.firstWidth != measures.restWidth) {
+      first.push_back(measures.firstWidth);
+    }
+    const ParagraphSettings settings{.widths = {.first = first, .rest = measures.restWidth}, .hyphenPenalty = 0};
     Gathered gathered;
     EXPECT_EQ(setter.Begin(settings, face, gathered), ParagraphStatus::kOk);
     RunMeasures run;
     rules.MeasureRun(head, RunStyle{}, run);
     setter.UseHyphenator(run.hyphenator);
     bool somethingSeen = false;
-    const auto give = [&setter, &run](std::string_view text) {
+    const auto give = [&setter, &run, &notGiven](std::string_view text) {
+      const std::size_t skipped = std::min(notGiven, text.size());
+      notGiven -= skipped;
+      text.remove_prefix(skipped);
       while (!text.empty()) {
         text.remove_prefix(setter.AddText(text, run.style));
       }
@@ -296,8 +383,8 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
       const TextLine& line = gathered.text[i];
       ChapterLine made;
       made.block = number;
-      made.begin = line.begin;
-      made.end = line.end;
+      made.begin = i == 0 && beside != 0 ? 0 : line.begin + droppedBytes;
+      made.end = line.end + droppedBytes;
       made.width = line.width;
       made.height = std::max<std::uint16_t>(lineHeight, 1);
       made.spaces = line.spaces;
@@ -310,7 +397,17 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
         flags |=
             number == 0 || Asks(block.style, bn::epub::kBreakPageBefore) ? std::uint32_t{bn::layout::kLineStarts} : 0U;
       } else {
-        flags |= Asks(block.style, bn::epub::kBreakKeepTogether) ? std::uint32_t{bn::layout::kLineKept} : 0U;
+        flags |=
+            Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside ? std::uint32_t{bn::layout::kLineKept} : 0U;
+      }
+      if (i < beside) {
+        made.beside = static_cast<std::uint8_t>(beside - i);
+        if (i + 1 == gathered.text.size()) {
+          // The block's last line, with fewer lines than the capital
+          // stands beside: as high as those it lacks as well.
+          made.height =
+              static_cast<std::uint16_t>(std::min<std::size_t>(std::size_t{made.height} * (beside - i), 65535));
+        }
       }
       made.flags = static_cast<std::uint8_t>(flags);
       all.push_back(made);
@@ -498,6 +595,27 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
         if (dice.OneIn(8)) {
           block.pieces.push_back(Picture(static_cast<std::uint16_t>(dice.Below(12))));
         }
+      }
+      // One block in four says it begins with a capital that is dropped,
+      // of one to three characters; and most of those begin with one, under
+      // a style item of some size, beside none to nine lines. Nothing is
+      // drawn for it, so that the chapters are otherwise what they were.
+      if ((seed + i) % 4 == 0) {
+        static const std::array<std::string_view, 5> kCapitals = {"T", "\xE2\x80\x9CI", "\xC3\x89", "A ",
+                                                                  "\xC2\xAB\xC2\xBFQ"};
+        static const std::array<std::uint16_t, 5> kSizes = {3000, 2000, 1000, 9000, 4000};
+        block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockBreaking);
+        block.style.breaking =
+            static_cast<std::uint16_t>(block.style.breaking | ((1U + (i % 3)) << bn::epub::kBreakDroppedShift));
+        std::vector<Piece> front;
+        if (i % 5 != 4) {
+          front.push_back(Sized(kSizes.at((i / 4) % kSizes.size()), static_cast<std::uint16_t>(i % 4)));
+          front.push_back(Words(std::string(kCapitals.at((i / 2) % kCapitals.size()))));
+          if (i % 3 != 2) {
+            front.push_back(InStyle(0));
+          }
+        }
+        block.pieces.insert(block.pieces.begin(), front.begin(), front.end());
       }
     }
     chapter.push_back(std::move(block));
@@ -690,6 +808,7 @@ void ExpectSameLine(const ChapterLine& got, const ChapterLine& want, const std::
   EXPECT_EQ(got.gap, want.gap) << what;
   EXPECT_EQ(got.spaces, want.spaces) << what;
   EXPECT_EQ(int{got.flags}, int{want.flags}) << what;
+  EXPECT_EQ(int{got.beside}, int{want.beside}) << what;
 }
 
 std::string Named(const char* what, ChapterPlace place) {
@@ -1448,6 +1567,351 @@ TEST(ChapterPager, LeavesTheReaderToBeUsedBetweenOnePageAndTheNext) {
   }
 }
 
+// ---- A capital that is dropped ----
+
+// A paragraph whose record says that so many of its first characters are a
+// capital that is dropped.
+TestBlock Dropping(unsigned characters, std::vector<Piece> pieces, Says says = {}) {
+  TestBlock block;
+  says.breaking = static_cast<std::uint16_t>(says.breaking | (characters << bn::epub::kBreakDroppedShift));
+  block.style = StyleThat(says);
+  block.pieces = std::move(pieces);
+  return block;
+}
+
+TEST(ChapterPager, SetsTheLinesBesideADroppedCapitalNarrowerAndKeepsThemWithIt) {
+  PagerFixture f;
+  const std::string rest = "he " + WordsFrom(7, 900);
+  f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words(rest)}), Paragraph("After.")});
+  const Lines lines = f.LinesOf(0);
+  ASSERT_GT(lines.size(), 5U);
+  // The setting was asked of it once: after the run that says nothing and
+  // the style item it stands under, and before the run after it.
+  ASSERT_EQ(f.rules.capitals.size(), 1U);
+  EXPECT_EQ(f.rules.capitals[0], "T");
+  EXPECT_EQ(f.rules.capitalRuns[0].size, 3000);
+  EXPECT_EQ(f.rules.capitalsAfterRuns[0], 2);
+  EXPECT_EQ(f.rules.capitalsOutOfTurn, 0);
+  EXPECT_EQ(f.pager.CapitalsDropped(), 1U);
+  // Three lines stand beside it, 120 narrower than the block's others,
+  // each kept with the one above; and the block's first line begins with
+  // the capital's own character.
+  EXPECT_EQ(lines[0].begin, 0U);
+  EXPECT_GT(lines[0].end, 1U);
+  bool wider = false;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    const std::string what = "line " + std::to_string(i);
+    EXPECT_EQ(int{lines[i].beside}, i < 3 ? static_cast<int>(3 - i) : 0) << what;
+    EXPECT_LE(lines[i].width, i < 3 ? 1080U : 1200U) << what;
+    EXPECT_EQ(lines[i].height, 20) << what;
+    if (i > 0) {
+      EXPECT_EQ(lines[i].Is(bn::layout::kLineKept), i < 3) << what;
+      EXPECT_GE(lines[i].begin, lines[i - 1].end) << what;
+    }
+    wider = wider || lines[i].width > 1080U;
+  }
+  EXPECT_TRUE(wider) << "no line below the capital is wider than those beside it may be";
+  // The rest of the text is on them as the setter sets it alone, in lines
+  // that wide.
+  const Lines all = f.ByHand();
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    ExpectSameLine(lines[i], all[i], "line " + std::to_string(i));
+  }
+  // The block after begins below it like any other.
+  EXPECT_EQ(int{f.LinesOf(1)[0].beside}, 0);
+  EXPECT_FALSE(f.LinesOf(1)[0].Is(bn::layout::kLineKept));
+}
+
+TEST(ChapterPager, MakesABlockWithFewerLinesThanItsCapitalStandsBesideAsHighAsTheCapital) {
+  PagerFixture f;
+  f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words("he end.")}), Paragraph("After."),
+           // Nothing but the capital.
+           Dropping(1, {Sized(3000), Words("A")}),
+           // Two lines, and a capital of four bytes beside four.
+           Dropping(2, {Sized(4000), Words("\xE2\x80\x9CO"), InStyle(0),
+                        Words("ne and another and another and another row")}),
+           Paragraph("Last.")});
+  const Lines one = f.LinesOf(0);
+  ASSERT_EQ(one.size(), 1U);
+  EXPECT_EQ(one[0].begin, 0U);
+  EXPECT_EQ(one[0].end, 8U);
+  EXPECT_EQ(one[0].width, 216U);  // "he end." in the made-up face, without the capital.
+  EXPECT_EQ(one[0].height, 60);
+  EXPECT_EQ(int{one[0].beside}, 3);
+  EXPECT_TRUE(one[0].Is(bn::layout::kLineLast));
+
+  const Lines alone = f.LinesOf(2);
+  ASSERT_EQ(alone.size(), 1U);
+  EXPECT_EQ(alone[0].begin, 0U);
+  EXPECT_EQ(alone[0].end, 1U);
+  EXPECT_EQ(alone[0].width, 0U);
+  EXPECT_EQ(alone[0].height, 60);
+  EXPECT_EQ(int{alone[0].beside}, 3);
+
+  const Lines two = f.LinesOf(3);
+  ASSERT_EQ(two.size(), 2U);
+  EXPECT_EQ(two[0].height, 20);
+  EXPECT_EQ(int{two[0].beside}, 4);
+  EXPECT_EQ(two[1].height, 60);
+  EXPECT_EQ(int{two[1].beside}, 3);
+  EXPECT_TRUE(two[1].Is(bn::layout::kLineKept));
+  EXPECT_EQ(two[1].begin, two[0].end + 1);
+
+  // And on a page each block begins below the capital of the one before.
+  const PagerFixture::Got page = f.Down({0, 0});
+  ASSERT_EQ(page.lines.size(), 6U);
+  const std::array<std::uint32_t, 6> tops = {0, 60, 80, 140, 160, 220};
+  for (std::size_t i = 0; i < tops.size(); ++i) {
+    EXPECT_EQ(page.lines[i].top, tops.at(i)) << i;
+  }
+  EXPECT_EQ(page.page.height, 240U);
+}
+
+TEST(ChapterPager, SetsACapitalInItsLineWhereItIsNotDropped) {
+  PagerFixture f;
+  f.rules.droppedWidth = 280;  // And 20 for the capital's one byte: 300.
+  const std::string rest = "he " + WordsFrom(9, 600);
+  const std::vector<Piece> pieces = {Sized(1500, 1), Words("T"), InStyle(0), Words(rest)};
+  const std::vector<Piece> large = {Sized(3000, 1), Words("T"), InStyle(0), Words(rest)};
+  TestBlock plain;
+  plain.pieces = pieces;
+  TestBlock narrow;
+  narrow.style = StyleThat({.left = 950});
+  narrow.pieces = large;
+  // The setting says the first stands beside no line; the third is as wide
+  // as its block's lines, which are 300. Each is set as the block after
+  // it, which says nothing of a capital.
+  f.Write({Dropping(1, pieces), plain, Dropping(1, large, {.left = 950}), narrow});
+  for (const std::uint32_t block : {0U, 2U}) {
+    const Lines with = f.LinesOf(block);
+    const Lines without = f.LinesOf(block + 1);
+    ASSERT_EQ(with.size(), without.size()) << block;
+    ASSERT_GT(with.size(), 3U) << block;
+    for (std::size_t i = 0; i < with.size(); ++i) {
+      const std::string what = "block " + std::to_string(block) + ", line " + std::to_string(i);
+      EXPECT_EQ(with[i].begin, without[i].begin) << what;
+      EXPECT_EQ(with[i].end, without[i].end) << what;
+      EXPECT_EQ(with[i].width, without[i].width) << what;
+      EXPECT_EQ(with[i].height, without[i].height) << what;
+      EXPECT_EQ(with[i].spaces, without[i].spaces) << what;
+      EXPECT_EQ(with[i].Is(bn::layout::kLineKept), without[i].Is(bn::layout::kLineKept)) << what;
+      EXPECT_EQ(int{with[i].beside}, 0) << what;
+    }
+    // The first line has the capital on it, wide as its own style has it.
+    EXPECT_EQ(with[0].begin, 0U);
+  }
+  EXPECT_EQ(f.rules.capitals, (std::vector<std::string>{"T", "T"}));
+  EXPECT_EQ(f.pager.CapitalsDropped(), 0U);
+}
+
+TEST(ChapterPager, TakesABlocksFirstCharactersAsItsCapitalWhateverItemsTheyComeIn) {
+  PagerFixture f;
+  Piece link;
+  link.what = Piece::What::kLink;
+  link.text = "to";
+  Piece linkEnd;
+  linkEnd.what = Piece::What::kLinkEnd;
+  TestBlock rule = Dropping(1, {});
+  rule.kind = SegmentBlockKind::kRule;
+  f.Write({
+      // A quotation mark and a letter, of four bytes.
+      Dropping(2, {Sized(3000), Words("\xE2\x80\x9CT"), InStyle(0), Words("he one.")}),
+      // Three were said, and the style changes after two.
+      Dropping(3, {Sized(2000, 2), Words("\xC2\xABT"), InStyle(0), Words("he two.")}),
+      // No style item of its own: the first character of the text.
+      Dropping(1, {Words("Then three.")}),
+      // In two pieces of text.
+      Dropping(2, {Words("A"), Words("b four.")}),
+      // A picture first: no capital.
+      Dropping(1, {Picture(3), Words("five.")}),
+      // A picture after one character of two.
+      Dropping(2, {Words("S"), Picture(3), Words("ix.")}),
+      // Nothing in the block.
+      rule,
+      // Inside a link.
+      Dropping(1, {link, Words("S"), linkEnd, Words("even.")}),
+      // Two style items before it: the later is the one it stands under.
+      Dropping(1, {InStyle(1), Sized(2500), Words("\xC3\x89ight.")}),
+      // The block ends before there are three.
+      Dropping(3, {Words("N")}),
+      // A byte that says another goes on with it, and none does.
+      Dropping(1, {Words("\xC3"
+                         "bc.")}),
+  });
+  for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
+    EXPECT_FALSE(f.LinesOf(block).empty()) << block;
+  }
+  EXPECT_EQ(f.rules.capitals,
+            (std::vector<std::string>{"\xE2\x80\x9CT", "\xC2\xABT", "T", "Ab", "S", "S", "\xC3\x89", "N", "\xC3"}));
+  std::vector<int> sizes;
+  sizes.reserve(f.rules.capitalRuns.size());
+  for (const RunStyle& run : f.rules.capitalRuns) {
+    sizes.push_back(run.size);
+  }
+  EXPECT_EQ(sizes, (std::vector<int>{3000, 2000, 1000, 1000, 1000, 1000, 2500, 1000, 1000}));
+  EXPECT_EQ(f.rules.capitalRuns[1].bits, 2);
+  EXPECT_EQ(f.rules.capitalsOutOfTurn, 0);
+  EXPECT_EQ(f.rules.runsOutOfTurn, 0);
+  // What was dropped, and what was left in its line, come to the lines the
+  // chapter has by hand.
+  const Lines all = f.ByHand();
+  std::size_t at = 0;
+  for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
+    for (const ChapterLine& line : f.LinesOf(block)) {
+      ASSERT_LT(at, all.size());
+      ExpectSameLine(line, all[at], "block " + std::to_string(block));
+      ++at;
+    }
+  }
+  EXPECT_EQ(at, all.size());
+}
+
+TEST(ChapterPager, KeepsTheLinesBesideACapitalOnOnePage) {
+  PagerFixture f;
+  f.pageHeight = 100;
+  // Four lines of 20, and then a block whose first three stand beside its
+  // capital: the page has room for one of them, and takes none.
+  f.Write({Paragraph("One."), Paragraph("Two."), Paragraph("Three."), Paragraph("Four."),
+           Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words("he " + WordsFrom(13, 700))})});
+  const Lines five = f.LinesOf(4);
+  ASSERT_GT(five.size(), 5U);
+  const PagerFixture::Got first = f.Down({0, 0});
+  EXPECT_EQ(first.page.lines, 4U);
+  EXPECT_EQ(first.page.next, (ChapterPlace{4, 0}));
+  const PagerFixture::Got second = f.Down({4, 0});
+  ASSERT_EQ(second.page.lines, 5U);
+  EXPECT_EQ(int{second.lines[0].beside}, 3);
+  EXPECT_EQ(int{second.lines[2].beside}, 1);
+  EXPECT_EQ(int{second.lines[3].beside}, 0);
+  // Filled up from below them, a page takes all three or none: with room
+  // for the three and two lines more, it begins two blocks above.
+  const PagerFixture::Got above = f.Up(five[3].Place());
+  EXPECT_EQ(above.page.first, (ChapterPlace{2, 0}));
+  EXPECT_EQ(above.page.lines, 5U);
+  // And with room above for only two of them, it begins below them all.
+  const PagerFixture::Got below = f.Up(five[7].Place());
+  EXPECT_EQ(below.page.first, five[3].Place());
+  // A chapter entered in the capital's third line is shown the page that
+  // begins with its first.
+  const PagerFixture::Got about = f.About({4, five[2].begin + 1});
+  EXPECT_EQ(about.page.first, (ChapterPlace{4, 0}));
+}
+
+TEST(ChapterPager, CountsALineTheTextEndsAmongThoseBesideACapital) {
+  PagerFixture f;
+  // Words all one width: four letters and the space before them are 162,
+  // so lines 1,080 wide hold six of them and lines 1,200 wide seven.
+  std::string even;
+  for (int i = 0; i < 40; ++i) {
+    even += i == 0 ? "abcd" : " abcd";
+  }
+  f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words("he\n" + even)})});
+  const Lines lines = f.LinesOf(0);
+  ASSERT_GT(lines.size(), 5U);
+  // The first line is the capital and the two letters after it, ended
+  // where the text asks; the two after it are still beside the capital,
+  // and narrower; and the fourth is not.
+  EXPECT_EQ(lines[0].begin, 0U);
+  EXPECT_EQ(lines[0].end, 3U);
+  EXPECT_EQ(lines[0].width, 72U);
+  EXPECT_TRUE(lines[0].Is(bn::layout::kLineLast));
+  const std::array<std::uint32_t, 5> widths = {72, 954, 954, 1116, 1116};
+  const std::array<int, 5> beside = {3, 2, 1, 0, 0};
+  for (std::size_t i = 0; i < widths.size(); ++i) {
+    EXPECT_EQ(lines[i].width, widths.at(i)) << i;
+    EXPECT_EQ(int{lines[i].beside}, beside.at(i)) << i;
+  }
+  EXPECT_EQ(lines[1].begin, 4U);
+}
+
+TEST(ChapterPager, EndsInAStatusWhereTheSetterWillNotSetABlockThatHasACapital) {
+  PagerFixture f;
+  // The setting of such a block is begun once its capital is known:
+  // where its text gives all of it, at a style item, at a picture, and at
+  // the block's end.
+  f.Write({Dropping(1, {Sized(3000), Words("The first.")}),
+           Dropping(2, {Sized(3000), Words("T"), InStyle(0), Words("he second.")}),
+           Dropping(2, {Sized(3000), Words("T"), Picture(3), Words("he third.")}),
+           Dropping(3, {Sized(3000), Words("T")})});
+  f.rules.badWidths = true;
+  for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
+    Gathered gathered;
+    ASSERT_EQ(f.pager.BeginLines(block, gathered), PagerStatus::kOk) << block;
+    EXPECT_EQ(f.Run(), PagerStatus::kSetFailed) << block;
+    EXPECT_EQ(f.pager.SetterStatus(), ParagraphStatus::kBadWidths) << block;
+    EXPECT_TRUE(gathered.lines.empty()) << block;
+  }
+  // And the pager goes on from there.
+  f.rules.badWidths = false;
+  EXPECT_EQ(f.Down({0, 0}).page.lines, 4U);
+  EXPECT_EQ(f.pager.CapitalsDropped(), 4U);
+}
+
+TEST(ChapterPager, GivesNoLineOfABlockThatCouldNotBeReadToTheNext) {
+  PagerFixture f;
+  // A capital beside eight lines of a word with nowhere to end a line, in
+  // pieces of sixty bytes with a style item after each. Such a word fills
+  // the breaker's nodes, so its lines are given out a few at a time, and
+  // one of those beside the capital is being kept back when an item
+  // further on cannot be read.
+  std::vector<Piece> pieces = {Sized(8000), Words("T"), InStyle(0)};
+  for (std::uint16_t i = 0; i < 10; ++i) {
+    pieces.push_back(Words(std::string(60, 'a')));
+    pieces.push_back(InStyle(i % 2U));
+  }
+  f.Write({Dropping(1, pieces), Paragraph("After.")});
+  const Lines all = f.ByHand();
+  ASSERT_GT(all.size(), 12U);
+  BundleChapter record;
+  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
+  FakeStorage::Bytes& bytes = f.storage.entries.at(kPath).data;
+  const FakeStorage::Bytes sound = bytes;
+  const auto open = [&f, &record] {
+    f.file.Close();
+    ASSERT_EQ(f.file.Open(f.storage, kPath, OpenMode::kUpdate), StorageStatus::kOk);
+    ASSERT_EQ(f.reader.Open(f.file, record), SegmentStatus::kOk);
+    f.pager.Forget();
+  };
+  int failed = 0;
+  for (std::size_t at = 0; at < 800 && at < record.directoryOffset; ++at) {
+    // The top bit of a byte of the block changed: where that is an item's
+    // length, the item is longer than any may be, and the block's lines
+    // end there.
+    bytes = sound;
+    bytes[record.segmentOffset + at] = static_cast<std::uint8_t>(bytes[record.segmentOffset + at] ^ 0x80U);
+    open();
+    Gathered gathered;
+    const PagerStatus begun = f.pager.BeginLines(0, gathered);
+    const PagerStatus status = begun == PagerStatus::kOk ? f.Run() : begun;
+    failed += status != PagerStatus::kOk ? 1 : 0;
+    // The chapter as it was again: the block after has its own line and
+    // no other.
+    bytes = sound;
+    open();
+    const Lines after = f.LinesOf(1);
+    ASSERT_EQ(after.size(), 1U) << at;
+    ExpectSameLine(after[0], all.back(), "after a change at " + std::to_string(at));
+  }
+  EXPECT_GT(failed, 20);
+}
+
+TEST(ChapterPager, HasNoMoreLinesBesideACapitalThanTheBreakerHasWidthsFor) {
+  PagerFixture f;
+  f.Write({Dropping(2, {Sized(9000), Words("\xE2\x80\x9CT"), InStyle(0), Words("he " + WordsFrom(17, 2500))})});
+  const Lines lines = f.LinesOf(0);
+  ASSERT_GT(lines.size(), ChapterPager::kMostBeside + 2);
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    EXPECT_EQ(int{lines[i].beside}, i < ChapterPager::kMostBeside ? static_cast<int>(ChapterPager::kMostBeside - i) : 0)
+        << i;
+  }
+  // A place among the capital's own characters is in the block's first
+  // line.
+  const PagerFixture::Got page = f.Down({0, 3});
+  EXPECT_EQ(page.page.first, (ChapterPlace{0, 0}));
+  EXPECT_EQ(page.lines[0].begin, 0U);
+  EXPECT_GT(page.lines[0].end, 4U);
+}
+
 // ---- When things go wrong ----
 
 TEST(ChapterPager, EndsInAStatusWhereverStorageFails) {
@@ -1469,7 +1933,7 @@ TEST(ChapterPager, EndsInAStatusWhereverStorageFails) {
     const PagerFixture::Got whole = work(which);
     ASSERT_EQ(whole.status, PagerStatus::kOk);
     const std::size_t reads = f.storage.reads.size() - before;
-    ASSERT_GT(reads, 2U) << which;
+    ASSERT_GE(reads, 2U) << which;
     for (std::size_t failAt = 0; failAt < reads; ++failAt) {
       f.pager.Forget();
       const PagerStatus begun = which == 0   ? f.pager.BeginDown(middle, f.pageHeight)

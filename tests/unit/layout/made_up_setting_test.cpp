@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <string_view>
 
 #include "epub/segment.h"
 #include "epub/style_values.h"
@@ -17,6 +18,7 @@ using bn::epub::SegmentBlock;
 using bn::epub::SegmentPicture;
 using bn::epub::StyleLength;
 using bn::layout::BlockMeasures;
+using bn::layout::DroppedMeasures;
 using bn::layout::MadeUpSetting;
 using bn::layout::PageGeometry;
 using bn::layout::RunMeasures;
@@ -129,6 +131,58 @@ TEST(MadeUpSetting, NumbersARunsStyleByItsWeightAndSlantAndGivesItTheOneTable) {
   setting.UseHyphenator(nullptr);
   setting.MeasureRun(block, RunStyle{}, measures);
   EXPECT_EQ(measures.hyphenator, nullptr);
+}
+
+DroppedMeasures DroppedOf(std::uint16_t size, std::string_view capital, const BlockStyle& style = {},
+                          std::uint16_t bits = 0) {
+  MadeUpSetting setting({}, nullptr);
+  SegmentBlock block;
+  block.style = style;
+  DroppedMeasures measures{.lines = 9, .width = 9};
+  setting.MeasureDropped(block, RunStyle{.bits = bits, .size = size}, capital, measures);
+  return measures;
+}
+
+TEST(MadeUpSetting, ReadsACapitalsSizeAsTwoLinesOrThreeOrNone) {
+  // Under 1.8 times its block's text, it is not dropped.
+  EXPECT_EQ(DroppedOf(1000, "T").lines, 0);
+  EXPECT_EQ(DroppedOf(1799, "T").lines, 0);
+  EXPECT_EQ(DroppedOf(1799, "T").width, 0);
+  // Up to four times, beside two lines; over that, beside three.
+  EXPECT_EQ(DroppedOf(1800, "T").lines, 2);
+  EXPECT_EQ(DroppedOf(4000, "T").lines, 2);
+  EXPECT_EQ(DroppedOf(4001, "T").lines, 3);
+  EXPECT_EQ(DroppedOf(65535, "T").lines, 3);
+}
+
+TEST(MadeUpSetting, MakesTheLinesBesideACapitalNarrowerByItsCharactersOnceForEachLine) {
+  // A capital is 44 in the made-up face: twice that and 16, and three
+  // times that and 16.
+  EXPECT_EQ(DroppedOf(3000, "T").width, 44 + 44 + 16);
+  EXPECT_EQ(DroppedOf(5000, "T").width, 44 + 44 + 44 + 16);
+  // A wide one is 54; and each style after the first is 4 wider.
+  EXPECT_EQ(DroppedOf(3000, "W").width, 54 + 54 + 16);
+  EXPECT_EQ(DroppedOf(3000, "T", {}, bn::epub::kTextBold | bn::epub::kTextItalic).width, 56 + 56 + 16);
+  // A quotation mark of three bytes is 40, and the letter after it 44.
+  EXPECT_EQ(DroppedOf(3000, "\xE2\x80\x9CT").width, (2 * (40 + 44)) + 16);
+  // A capital of nothing is the space alone.
+  EXPECT_EQ(DroppedOf(3000, "").width, 16);
+}
+
+TEST(MadeUpSetting, DoesNotDropACapitalThatWouldLeaveALineNarrowerThanATenthOfThePage) {
+  // A block 280 wide: a capital 104 wide leaves 176, a tenth of the page;
+  // and in a block 279 wide, less than that.
+  BlockStyle style;
+  style.marginLeft = {.em = 0, .px = 2 * (1760 - 280), .percent = 0};
+  EXPECT_EQ(DroppedOf(3000, "T", style).lines, 2);
+  style.marginLeft.px = 2 * (1760 - 276);
+  EXPECT_EQ(DroppedOf(3000, "T", style).lines, 0);
+  EXPECT_EQ(DroppedOf(3000, "T", style).width, 0);
+  // The first line's indent counts: it is the narrower.
+  style.marginLeft.px = 2 * (1760 - 400);
+  EXPECT_EQ(DroppedOf(3000, "T", style).lines, 2);
+  style.indent = {.em = 0, .px = 2 * 124, .percent = 0};
+  EXPECT_EQ(DroppedOf(3000, "T", style).lines, 0);
 }
 
 TEST(MadeUpSetting, MakesAPictureFitThePageOrTakesItAsItIsDeclared) {

@@ -3065,11 +3065,16 @@ def chapter_pager_seeds() -> None:
 
     # Things given to the writer: a byte that says what, in its low three
     # bits, and what that kind needs.
+    # `dropped` is how many of the block's first characters are a capital
+    # that is dropped. By the target's rules such a capital stands beside
+    # as many lines as its first byte and its style's bits come to, over
+    # 11 (D and O beside 2, E beside 3, W beside 10, B beside none), and is
+    # five times its last byte wide.
     def begin(kind: int = 1, breaking: int = 0, line: int | None = None, before: int | None = None,
               after: int | None = None, indent: int | None = None, left: int | None = None,
-              right: int | None = None) -> bytes:
+              right: int | None = None, dropped: int = 0) -> bytes:
         lengths = [line, before, after, indent, left, right]
-        has = sum(1 << bit for bit, length in enumerate(lengths) if length is not None)
+        has = sum(1 << bit for bit, length in enumerate(lengths) if length is not None) | (dropped << 6)
         return bytes([0, (kind - 1) | (breaking << 3), has]) + bytes(length for length in lengths if length is not None)
 
     def said(data: bytes) -> bytes:
@@ -3121,6 +3126,47 @@ def chapter_pager_seeds() -> None:
     written("a-page-for-every-block", b"".join(begin(1, page_before, before=number) + made(3) + end
                                                  for number in range(12)), height=250)
     written("a-run-of-small-blocks", run(200), height=97, places=0x0777)
+    # A capital that is dropped, each way one comes.
+    written("a-capital-dropped", begin(dropped=1, before=10) + style(4) + said(b"O") + style(0) + said(b"nce ")
+            + made(40) + end + begin() + made(20) + end + begin(dropped=1) + said(b"Entered ") + made(30) + end,
+            places=0x0102)
+    written("capitals-on-short-pages", b"".join(begin(dropped=1) + said(b"E") + style(number & 3) + made(6 + number)
+                                                + end + begin() + made(4) + end for number in range(10)),
+            height=58, places=0x2468)
+    written("a-capital-beside-more-lines-than-its-block-has", begin() + made(4) + end + begin(dropped=1, after=7)
+            + said(b"End.") + end + begin(dropped=1) + said(b"E") + end + begin() + made(9) + end
+            + begin(dropped=2, line=9) + said("\u201cOne line and a little of another, to be sure.".encode()) + end
+            + begin() + made(9) + end, height=120)
+    written("a-capital-of-three-characters", begin(dropped=3) + style(1) + said("\u00ab\u00bfDice".encode()) + style(0)
+            + made(30) + end + begin(dropped=3) + said(b"Oh") + end + begin(dropped=3) + said(b"O") + style(2)
+            + said(b"h, and on. ") + made(20) + end)
+    written("a-capital-and-a-picture", begin(dropped=1) + picture(2) + said(b"Once. ") + made(12) + end
+            + begin(dropped=2) + said(b"O") + picture(3) + made(12) + end + begin(4, dropped=1) + picture(4, 60) + end
+            + begin(4, dropped=1) + said(b"E") + picture(4, 60) + made(8) + end)
+    # A capital beside no line is in its own, in the style it stands
+    # under: one that a style item ends, set as the text before that item
+    # is; and one under a style item of its own (an A in the second style
+    # is beside none).
+    written("a-capital-beside-no-line-and-beside-too-many", begin(dropped=1) + said(b"B") + style(1) + made(30) + end
+            + begin(dropped=1) + said(b"W") + style(1) + made(120) + end + begin(dropped=1) + said(b"W") + made(8)
+            + end + begin(dropped=2) + said(b"B") + style(1) + said(b"old, and on ") + made(20) + end
+            + begin(dropped=1) + style(1) + said(b"A") + style(0) + said(b"nd so on ") + made(20) + end, height=150)
+    # A P is 400 wide, and beside three lines: in a block whose lines are
+    # 400 it is as wide as they are, and is not dropped.
+    written("a-capital-as-wide-as-its-lines", begin(dropped=1, left=250, right=250) + said(b"O") + made(20) + end
+            + begin(dropped=1, indent=250, left=200) + said(b"D") + made(20) + end
+            + begin(dropped=1, indent=200) + said(b"E") + made(30) + end
+            + begin(dropped=1, left=180, right=180) + said(b"P") + said(b"ast ") + made(20) + end
+            + begin(dropped=1, left=180, right=179) + said(b"P") + said(b"ast ") + made(20) + end, width=760)
+    written("a-capital-in-pieces", begin(dropped=1) + said(b"\xc3") + said(b"\x89tude, ") + made(20) + end
+            + begin(dropped=2) + said(b"\xe2\x80") + style(1) + said(b"\x9cO") + made(20) + end
+            + begin(dropped=1) + link + said(b"O") + link + said(b"ver ") + made(20) + end
+            + begin(dropped=2) + said(b"O\x80\x80\x80\x80 ") + made(10) + end
+            + begin(dropped=1) + said(b"\xc3Over ") + made(10) + end
+            + begin(dropped=3) + said(b"\xf4\x8f\xbf\xbf\xf4\x8f\xbf\xbf\xf4\x8f\xbf\xbfO ") + made(10) + end)
+    written("capitals-kept-together-and-with-the-next", begin(2, keep_with_next, dropped=1) + said(b"Entitled") + end
+            + begin(1, keep_together, dropped=1) + said(b"O") + made(60) + end
+            + begin(1, page_before, dropped=1, before=20) + said(b"D") + made(40) + end, height=110, records=0)
     written("blocks-enough-for-two-index-pages", run(255) + run(60) + begin() + made(40) + end, height=400)
     written("records-for-eight-lines", begin() + made(120) + end + begin(1, keep_together) + made(60) + end, records=0)
     written("records-for-sixteen-lines", run(40) + begin() + made(100) + end, records=1)

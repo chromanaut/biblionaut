@@ -41,7 +41,7 @@ void PageDigest::Add(std::uint32_t chapter, const ChapterPage& page, std::span<c
       .Put((page.filledDown ? 1U : 0U) | (page.cutShort ? 2U : 0U), 1);
   crc_ = core::Crc32(head, crc_);
   for (const ChapterLine& line : lines) {
-    std::array<std::uint8_t, 27> bytes{};
+    std::array<std::uint8_t, 28> bytes{};
     Packed(bytes)
         .Put(line.block, 4)
         .Put(line.begin, 4)
@@ -51,7 +51,8 @@ void PageDigest::Add(std::uint32_t chapter, const ChapterPage& page, std::span<c
         .Put(line.height, 2)
         .Put(line.gap, 2)
         .Put(line.spaces, 2)
-        .Put(line.flags, 1);
+        .Put(line.flags, 1)
+        .Put(line.beside, 1);
     crc_ = core::Crc32(bytes, crc_);
   }
   ++pages_;

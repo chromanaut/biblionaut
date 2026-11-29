@@ -242,6 +242,15 @@ void ChapterPager::StartBlock(std::uint32_t block) noexcept {
   picture_ = {};
   keptWithBefore_ = false;
   spaceAbove_ = 0;
+  gathering_ = false;
+  capitalWanted_ = 0;
+  capitalGoesOn_ = 0;
+  capitalSize_ = 0;
+  capitalText_ = {};
+  beside_ = 0;
+  droppedWidth_ = 0;
+  droppedBytes_ = 0;
+  hasHeld_ = false;
   if (block == 0) {
     GoTo(block, Feed::kHead);
     return;
@@ -428,23 +437,86 @@ void ChapterPager::StepHead() noexcept {
   setting_.MeasureBlock(head_, measures_);
   Remember(block_, Has(head_.style.breaking, epub::kBreakKeepWithNext), measures_.spaceAfter);
   lineHeight_ = AtLeastOne(measures_.lineHeight);
-  firstWidth_[0] = measures_.firstWidth;
-  const bool ownFirst = measures_.firstWidth != measures_.restWidth;
-  const ParagraphSettings settings{
-      .widths = {.first = ownFirst ? std::span<const std::uint16_t>(firstWidth_) : std::span<const std::uint16_t>(),
-                 .rest = measures_.restWidth},
-      .hyphenPenalty = measures_.hyphenPenalty};
-  if (const ParagraphStatus begun = setter_.Begin(settings, measure_, *this); begun != ParagraphStatus::kOk) {
-    setterStatus_ = begun;
-    Fail(PagerStatus::kSetFailed);
+  // With a capital that may be dropped, how wide the block's first lines
+  // are is not known until the capital is: the setting is begun then.
+  capitalWanted_ = static_cast<std::uint8_t>(
+      (std::uint32_t{head_.style.breaking} & std::uint32_t{epub::kBreakDropped}) >> epub::kBreakDroppedShift);
+  gathering_ = capitalWanted_ != 0;
+  if (!gathering_ && !BeginSetter()) {
     return;
   }
   RunMeasures run;
   setting_.MeasureRun(head_, epub::RunStyle{}, run);
   style_ = run.style;
   setter_.UseHyphenator(run.hyphenator);
+  capitalRun_ = epub::RunStyle{};
+  capitalStyle_ = style_;
   ++blocksSet_;
   feed_ = Feed::kItems;
+}
+
+bool ChapterPager::BeginSetter() noexcept {
+  // The lines beside a dropped capital are narrower by it, the first of
+  // them being the block's first line; with none, the first line has a
+  // width of its own where the record gives it one.
+  std::size_t first = 0;
+  if (beside_ != 0) {
+    for (std::size_t i = 0; i < beside_; ++i) {
+      const std::uint16_t width = i == 0 ? measures_.firstWidth : measures_.restWidth;
+      firstWidths_[i] = static_cast<std::uint16_t>(width - droppedWidth_);
+    }
+    first = beside_;
+  } else if (measures_.firstWidth != measures_.restWidth) {
+    firstWidths_[0] = measures_.firstWidth;
+    first = 1;
+  }
+  const ParagraphSettings settings{
+      .widths = {.first = std::span<const std::uint16_t>(firstWidths_).first(first), .rest = measures_.restWidth},
+      .hyphenPenalty = measures_.hyphenPenalty};
+  if (const ParagraphStatus begun = setter_.Begin(settings, measure_, *this); begun != ParagraphStatus::kOk) {
+    setterStatus_ = begun;
+    Fail(PagerStatus::kSetFailed);
+    return false;
+  }
+  return true;
+}
+
+void ChapterPager::GatherCapital(std::string_view& text) noexcept {
+  while (gathering_ && !text.empty()) {
+    const auto byte = static_cast<std::uint8_t>(text.front());
+    if (capitalGoesOn_ != 0 && (byte & 0xC0U) == 0x80U) {
+      --capitalGoesOn_;
+    } else if (capitalWanted_ == 0) {
+      gathering_ = false;  // The last character had fewer bytes than it said.
+      return;
+    } else {
+      // A character begins: it has as many more bytes as its first says.
+      --capitalWanted_;
+      capitalGoesOn_ = byte >= 0xF0U ? 3 : byte >= 0xE0U ? 2 : byte >= 0xC0U ? 1 : 0;
+    }
+    capital_[capitalSize_] = text.front();
+    ++capitalSize_;
+    text.remove_prefix(1);
+    gathering_ = capitalWanted_ != 0 || capitalGoesOn_ != 0;
+  }
+}
+
+bool ChapterPager::SettleCapital() noexcept {
+  gathering_ = false;
+  if (capitalSize_ != 0) {
+    const std::string_view capital(capital_.data(), capitalSize_);
+    DroppedMeasures dropped;
+    setting_.MeasureDropped(head_, capitalRun_, capital, dropped);
+    if (dropped.lines != 0 && dropped.width < std::min(measures_.firstWidth, measures_.restWidth)) {
+      beside_ = static_cast<std::uint8_t>(std::min<std::size_t>(dropped.lines, kMostBeside));
+      droppedWidth_ = dropped.width;
+      droppedBytes_ = capitalSize_;
+      ++capitalsDropped_;
+    } else {
+      capitalText_ = capital;  // In the line, with the rest.
+    }
+  }
+  return BeginSetter();
 }
 
 void ChapterPager::StepItems() noexcept {
@@ -461,19 +533,40 @@ void ChapterPager::StepItems() noexcept {
   switch (item.kind) {
     case ItemKind::kText:
       text_ = item.text;
+      if (gathering_ && !text_.empty()) {
+        somethingSeen_ = true;
+        GatherCapital(text_);
+        if (gathering_) {
+          break;  // More of it may come in the next item.
+        }
+        if (!SettleCapital()) {
+          return;
+        }
+      }
       if (!text_.empty()) {
         somethingSeen_ = true;
         feed_ = Feed::kText;
       }
       break;
     case ItemKind::kStyle: {
+      // A change of style after the capital's first character ends it.
+      if (gathering_ && capitalSize_ != 0 && !SettleCapital()) {
+        return;
+      }
       RunMeasures run;
       setting_.MeasureRun(head_, item.style, run);
       style_ = run.style;
       setter_.UseHyphenator(run.hyphenator);
+      if (gathering_) {
+        capitalRun_ = item.style;
+        capitalStyle_ = style_;
+      }
       break;
     }
     case ItemKind::kPicture:
+      if (gathering_ && !SettleCapital()) {
+        return;
+      }
       if (head_.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kPicture) && !somethingSeen_) {
         pictureNumber_ = item.picture;
         pictureWidth_ = item.width;
@@ -486,6 +579,9 @@ void ChapterPager::StepItems() noexcept {
       somethingSeen_ = true;
       break;
     case ItemKind::kEnd:
+      if (gathering_ && !SettleCapital()) {
+        return;
+      }
       placed_ = true;
       nextBlock_ = block_ + 1;
       feed_ = Feed::kFinish;
@@ -494,11 +590,17 @@ void ChapterPager::StepItems() noexcept {
     case ItemKind::kLinkEnd:
       break;  // Where a link begins and ends is nothing to a page.
   }
+  if (!capitalText_.empty() && feed_ != Feed::kCapital) {
+    // A capital that is not dropped goes to the setter before whatever
+    // this item brought.
+    afterCapital_ = feed_;
+    feed_ = Feed::kCapital;
+  }
 }
 
-void ChapterPager::GiveSetter(std::string_view& text) noexcept {
+void ChapterPager::GiveSetter(std::string_view& text, std::uint16_t style) noexcept {
   ++step_.setterCalls;
-  const std::size_t taken = setter_.AddText(text, style_);
+  const std::size_t taken = setter_.AddText(text, style);
   charactersSet_ += taken;
   text.remove_prefix(taken);
 }
@@ -540,14 +642,20 @@ void ChapterPager::FeedStep() noexcept {
       feed_ = Feed::kPictureByte;
       return;
     }
+    case Feed::kCapital:
+      GiveSetter(capitalText_, capitalStyle_);
+      if (capitalText_.empty()) {
+        feed_ = afterCapital_;
+      }
+      break;
     case Feed::kText:
-      GiveSetter(text_);
+      GiveSetter(text_, style_);
       if (text_.empty()) {
         feed_ = Feed::kItems;
       }
       break;
     case Feed::kPictureByte:
-      GiveSetter(picture_);
+      GiveSetter(picture_, style_);
       if (picture_.empty()) {
         feed_ = Feed::kItems;
       }
@@ -558,6 +666,14 @@ void ChapterPager::FeedStep() noexcept {
         if (blockLines_ == 0 && !stop_) {
           // A rule, or a block of nothing but spaces: one line, of nothing.
           OnLine(TextLine{.last = true});
+        }
+        if (hasHeld_ && !stop_) {
+          // The block has fewer lines than its capital stands beside: its
+          // last is as high as those it lacks as well.
+          hasHeld_ = false;
+          held_.height = static_cast<std::uint16_t>(std::min<std::uint32_t>(
+              std::uint32_t{held_.height} + ((std::uint32_t{beside_} - blockLines_) * lineHeight_), 65535U));
+          TakeLine(held_);
         }
         BlockOver(!stop_);
         return;
@@ -576,8 +692,8 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   }
   ChapterLine made;
   made.block = block_;
-  made.begin = line.begin;
-  made.end = line.end;
+  made.begin = line.begin + droppedBytes_;
+  made.end = line.end + droppedBytes_;
   made.width = line.width;
   made.height = lineHeight_;
   made.spaces = line.spaces;
@@ -592,11 +708,32 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
         std::min<std::uint32_t>(std::uint32_t{measures_.spaceBefore} + std::uint32_t{spaceAbove_}, 65535U));
     flags |= keptWithBefore_ ? std::uint32_t{kLineKept} : 0U;
     flags |= block_ == 0 || Has(breaking, epub::kBreakPageBefore) ? std::uint32_t{kLineStarts} : 0U;
+    if (beside_ != 0) {
+      made.begin = 0;  // The capital's characters are the first of it.
+    }
   } else {
-    flags |= Has(breaking, epub::kBreakKeepTogether) ? std::uint32_t{kLineKept} : 0U;
+    // A line beside a dropped capital is kept with the one above it.
+    flags |= Has(breaking, epub::kBreakKeepTogether) || blockLines_ < beside_ ? std::uint32_t{kLineKept} : 0U;
+  }
+  if (blockLines_ < beside_) {
+    made.beside = static_cast<std::uint8_t>(beside_ - blockLines_);
   }
   made.flags = static_cast<std::uint8_t>(flags);
   ++blockLines_;
+  if (hasHeld_) {
+    hasHeld_ = false;
+    TakeLine(held_);
+    if (stop_) {
+      return;
+    }
+  }
+  if (blockLines_ < beside_) {
+    // Another line beside the capital may follow this one, or it may be
+    // the block's last, and higher for that: kept back until it is known.
+    held_ = made;
+    hasHeld_ = true;
+    return;
+  }
   TakeLine(made);
 }
 

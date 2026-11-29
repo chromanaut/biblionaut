@@ -49,7 +49,10 @@ struct ChapterLine {
   bool hyphen = false;       // A hyphen is shown at its end.
   bool last = false;         // It ends its paragraph, or a line the text asked to end.
   bool overfull = false;     // It is wider than its block's lines may be.
-  std::string text;          // Its characters, a picture being the byte kPictureByte.
+  // How many lines beside its block's dropped capital there are from it
+  // down, itself among them; 0 for a line that is beside none.
+  std::uint8_t beside = 0;
+  std::string text;  // Its characters, a picture being the byte kPictureByte.
 };
 
 // The byte that stands for a picture among a block's characters.
@@ -69,6 +72,9 @@ struct LineRef {
 struct SetBlock {
   std::uint8_t kind = 0;
   std::uint8_t level = 0;
+  // How many of its first characters its record says are a capital that
+  // is dropped.
+  std::uint8_t dropped = 0;
   std::uint32_t characters = 0;
   std::uint32_t charactersBefore = 0;
   std::vector<ChapterLine> lines;

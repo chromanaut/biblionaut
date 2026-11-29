@@ -47,6 +47,12 @@ def name_of(element) -> str:
     return css_tool.lower(element.name)
 
 
+def is_picture(element) -> bool:
+    """Whether an element is a picture: an `img`, or an `image` of SVG with or without a prefix, in letters of
+    either case."""
+    return name_of(element) == "img" or css_tool.lower(element.name.rpartition(":")[2]) == "image"
+
+
 def blockish(element) -> bool:
     """Whether an element begins and ends blocks: a `br` never does, and an `hr` always."""
     name = name_of(element)
@@ -164,7 +170,7 @@ class Blocks:
             self.places.append(("br", element, inside, None))
         elif name == "hr":
             self.places.append(("rule", element, inside, None))
-        if element.name in ("img", "IMG"):
+        if is_picture(element):
             self.places.append(("picture", element, inside, None))
         for part in element.content:
             if isinstance(part, str):
@@ -469,6 +475,8 @@ DOCUMENT = b"""<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><t
 </pre><p><br/>After an empty line.</p><p>One<br/><br/>Two</p><div><br/></div>
 <p>A picture <img src="a.png" alt=""/> in a line.</p><div><img src="b.png" alt=""/></div>
 <p><span class="drop"><img src="c.png" alt=""/></span>A picture as the first letter.</p>
+<p>Of SVG <svg><image href="d.png"/></svg> in a line.</p><div><svg:image/></div><div><IMAGE/></div>
+<p><h:img src="e.png"/>No picture, with a prefix.</p>
 <p class="rtl" dir="rtl">Right to left.</p><p align="center">Centred by its attribute.</p>
 <p>   </p><p> <span> </span> </p><p class="gone">Nothing <b>here</b></p><p hidden="">Nor here</p>
 <p>Before <span class="gone">hidden <br/></span>after.</p><div class="first">A division with a first letter.</div>

@@ -61,26 +61,26 @@ book 1: bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff
 book 1: opened in 0 ms, reading 0 ms in 7 reads of 18 KB; the package took 696 bytes.
 book 1: made in 0 ms, reading 0 ms in 5 reads of 13 KB, writing 0 ms in 5 writes of 20 KB, 0 ms in 1 sync; 1 of its pictures in the book, found in 1 pass.
 book 1: its bundle is /imported/alice.bundle
-book 1: chapter 0: whole, 0 blocks, 0 characters, 20 bytes, 0 left out, directory d5e9efaf; 0 dropped, 22 steps, 0 ms, the card 0 ms of it.
-book 1: chapter 1: whole, 39 blocks, 1327 characters, 4073 bytes, 0 left out, directory 0df99bcd; 0 dropped, 41 steps, 3 ms, the card 2 ms of it.
-book 1: chapter 2: whole, 27 blocks, 11909 characters, 14232 bytes, 0 left out, directory 56339690; 0 dropped, 41 steps, 1 ms, the card 1 ms of it.
+book 1: chapter 0: whole, 1 block, 1 character, 127 bytes, 0 left out, directory a531a1aa; 0 dropped, 25 steps, 0 ms, the card 0 ms of it.
+book 1: chapter 1: whole, 39 blocks, 1327 characters, 4073 bytes, 0 left out, directory 0df99bcd; 0 dropped, 41 steps, 0 ms, the card 0 ms of it.
+book 1: chapter 2: whole, 27 blocks, 11909 characters, 14232 bytes, 0 left out, directory 56339690; 0 dropped, 41 steps, 0 ms, the card 0 ms of it.
 ...
-book 1: chapter 14: whole, 51 blocks, 18226 characters, 21611 bytes, 0 left out, directory 0a58abd5; 0 dropped, 48 steps, 1 ms, the card 0 ms of it.
-book 1: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 878 blocks, 168837 characters, 0 left out; segments of 234721 bytes.
-book 1: 0 blocks begin with a dropped capital; the importer took 621 steps.
-book 1: imported in 22 ms, reading 0 ms in 78 reads of 312 KB, writing 5 ms in 94 writes of 292 KB, 6 ms in 30 syncs.
-book 1: the longest chapter, 1, took 3 ms; the longest step of the importer 2547 us.
+book 1: chapter 14: whole, 51 blocks, 18226 characters, 21611 bytes, 0 left out, directory 0a58abd5; 0 dropped, 48 steps, 0 ms, the card 0 ms of it.
+book 1: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 234828 bytes.
+book 1: 0 blocks begin with a dropped capital; the importer took 624 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves.
+book 1: imported in 8 ms, reading 0 ms in 78 reads of 312 KB, writing 0 ms in 94 writes of 292 KB, 2 ms in 30 syncs.
+book 1: the longest chapter, 5, took 0 ms; the longest step of the importer 71 us.
 book 1: memory: the parser 11488 bytes at the most, the table of rules 2207 (0 rules left out), the names of its sheets 38.
-book 1: read back: 253952 bytes; records ab4e264a, bundle 001b6566.
+book 1: read back: 253952 bytes; records d476f5d9, bundle d87f4c25.
 book 1: read back in 0 ms, reading 0 ms in 66 reads of 264 KB.
 book 2: 650898 bytes, /books/hamlet.epub
 ...
-import check: 2 books, 27 documents: 27 whole, 0 cut short, 0 refused, 0 no document; 5613 blocks, 345782 characters.
-import check: opened in 0 ms, made in 2 ms, imported in 56 ms, 2093 us a chapter imported, the longest 7 ms; read back in 3 ms.
-import check: importing, the card: reading 1 ms in 156 reads of 623 KB, writing 8 ms in 243 writes of 818 KB, 9 ms in 54 syncs.
+import check: 2 books, 27 documents: 27 whole, 0 cut short, 0 refused, 0 no document; 5614 blocks, 345783 characters.
+import check: opened in 0 ms, made in 1 ms, imported in 26 ms, 966 us a chapter imported, the longest 3 ms; read back in 2 ms.
+import check: importing, the card: reading 0 ms in 156 reads of 623 KB, writing 2 ms in 243 writes of 818 KB, 3 ms in 54 syncs.
 import check: memory: the parser 12176 bytes at the most, the table of rules 4041 (0 rules left out), the package reader 696; bundles of 742 KB.
 import check: passed.
-import check: the longest step: 2547 us, importing.
+import check: the longest step: 537 us, making a bundle.
 ```
 
 Of each book it says, once the bundle is made, what the bundle's first
@@ -97,8 +97,9 @@ how many things were left out of it and the checksum of its segment's
 directory; and after the semicolon what only importing knows, how many
 of its blocks begin with a dropped capital, how many steps the importer
 took, and how long it took with the card's share of that. Then the
-chapters together; the dropped capitals and the steps together; what
-importing cost; the chapter that took longest and the longest step of
+chapters together; the dropped capitals and the steps together, with the
+pictures the chapters show (all of them, those that are none of the
+book's, and those that stand by themselves); what importing cost; the chapter that took longest and the longest step of
 the importer; how much the book used of the parser's memory, of the
 table of rules and of the room for the names of its sheets; and the
 bundle as it was read back: how long it is, the checksum of its
@@ -121,18 +122,18 @@ of those two books:
 
 ```
 bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff7b0c8, directory 82e8550c.
-chapter 0: whole, 0 blocks, 0 characters, 20 bytes, 0 left out, directory d5e9efaf
+chapter 0: whole, 1 block, 1 character, 127 bytes, 0 left out, directory a531a1aa
 chapter 1: whole, 39 blocks, 1327 characters, 4073 bytes, 0 left out, directory 0df99bcd
 chapter 2: whole, 27 blocks, 11909 characters, 14232 bytes, 0 left out, directory 56339690
 ...
 chapter 14: whole, 51 blocks, 18226 characters, 21611 bytes, 0 left out, directory 0a58abd5
-chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 878 blocks, 168837 characters, 0 left out; segments of 234721 bytes.
-read back: 253952 bytes; records ab4e264a, bundle 001b6566.
+chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 234828 bytes.
+read back: 253952 bytes; records d476f5d9, bundle d87f4c25.
 ```
 
 Where the two checksums agree, the device's bundle is the computer's in
 every byte but its first page; and the lines `bn-bundle import` prints
-have each chapter's dropped capitals and steps, and the memory used
+have each chapter's dropped capitals, steps and pictures, and the memory used
 (`parser_used`, which goes by the size of a pointer and is smaller on a
 device, and `rules_used`).
 
@@ -154,7 +155,7 @@ It works for about 20 ms each turn and then lets the application carry
 on. A step of it is one call into what is being checked: a step of the
 package reader, of the bundle's maker, of the importer or of a commit, a
 table checked, sixteen chapters' records or 4 KB of the bundle read
-back; or a line of what it found. The check is 167 KB on the device,
+back; or a line of what it found. The check is 168 KB on the device,
 most of it the inflater's window (32 KB), the parser's memory, the
 package reader's, the table of rules and what the importer works in.
 

@@ -133,7 +133,7 @@ text is read at.
 - **What a book can do to it**: nothing but be set in the wrong face
   where a block has more than eight. In the 28 books of `corpus/`, set
   in the default image at 30 pixels, none has: `bn-pages walk` counts no
-  run set in its block's own face for want of a number, in 53,340
+  run set in its block's own face for want of a number, in 53,355
   blocks.
 
 ## Checked

@@ -3823,7 +3823,23 @@ def chapter_import_seeds() -> None:
     not_sheet = (sheet + "p, .n { font-weight: normal; font-style: normal; font-variant: normal }\n"
                  ".l { vertical-align: baseline } .n::first-letter { font-weight: 300 }\n")
 
+    pictures = ("<p>x<img src='a.png'/><img src='../pictures/b.jpg'/><img src='/c%20d.svg#part'/><img src='e.gif?x'/>"
+                "<img src='https://example.com/a.png'/><img src='data:image/png;base64,AA'/><img src=''/><img/></p>"
+                "<p>x<img width='300' height='200.5'/><img width='50%' height=' 12px '/><img width='12PX' height='.25'/>"
+                "<img width='auto' height='1e3'/><img width='99999999' height='2.0625%'/><img class='c' width='7'/>"
+                "<img style='width: 10em; height: 3em' width='1' height='2'/></p>"
+                "<p>x<svg><image href='a.png'/><image xlink:href='b.png' width='600' height='800'/>"
+                "<svg:image svg:href='a.png'/><IMAGE href='a.png'/><image/></svg></p>"
+                "<div><img src='a.png' alt='alone'/></div><div> <a id='b'/> <b><img src='a.png'/></b> <a id='a'/> </div>"
+                "<figure><img src='a.png'/><figcaption>A caption</figcaption></figure><pre><img src='a.png'/></pre>"
+                "<p><img src='a.png'/>, text</p><p><img src='a.png'/><a id='m'/>g</p><p><img src='a.png'/><br/></p>"
+                "<p><img src='a.png'/><img src='a.png'/></p><h2><img src='a.png'/></h2><ul><li><img src='a.png'/></li></ul>"
+                "<pre>  <img src='a.png'/></pre><p class='f'><img src='a.png'/></p>"
+                "<p><span class='d'><img src='a.png'/></span></p><div><img src='a.png'/><span class='gone'>x</span></div>")
+
     seed("white-space-and-names", space)
+    seed("pictures", pictures)
+    seed("pictures-a-byte-at-a-time", pictures, choices=3)
     seed("as-written", written)
     seed("ids-and-pictures", ids)
     seed("how-text-is-set", set_as, choices=1 << 6)

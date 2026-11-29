@@ -45,7 +45,11 @@ compares, book by book:
     spine ends as a chapter: whole where Python's expat reads the
     document to its end, cut short or refused as no XML where it does
     not, refused where the book has no such file, and no document where
-    the item is not XHTML by its media type;
+    the item is not XHTML by its media type; and of each chapter's
+    pictures, read from its segment a second way, which have to be in
+    their order among those Python's expat finds in the document (each
+    img by its src and each image by its href), each with the number
+    the manifest gives the file its address is to;
   - bn-pages walk with itself, on the first few chapters of each book
     that are not long (every chapter with --walk-all): each page going
     down from the chapter's first line, the page above each, and the
@@ -116,6 +120,7 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+import xml.parsers.expat
 import zipfile
 import zlib
 from collections import Counter
@@ -128,6 +133,7 @@ sys.path.insert(0, str(REPOSITORY / "tests" / "e2e"))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import bundle_tool  # noqa: E402  (found through the path set just above)
+import segment_tool  # noqa: E402
 import css_cascade_tool  # noqa: E402
 import css_tool  # noqa: E402
 import blocks_tool  # noqa: E402
@@ -156,6 +162,7 @@ MOST_NAMED = 5
 # them has at the most: a walk sets a chapter several times over, and the
 # tools built with sanitizers take a second for a few thousand characters.
 MAX_WALKED_CHAPTERS = 3
+NO_PICTURE = 65535  # The number of a picture the book does not have.
 MAX_WALKED_CHARACTERS = 12000
 PARAGRAPH_SIZES = (4096, 8192, 16384, 32768, 65536)
 
@@ -1010,6 +1017,69 @@ def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
     return expected
 
 
+def pictures_in(document: bytes, base: bytes, numbers: dict[bytes, int]) -> list[int]:
+    """The pictures of a document, in its order, by Python's expat: each `img` by its `src` and each `image` by its
+    `href` with or without a prefix, as the number among the book's pictures of the file the address is to."""
+    found: list[int] = []
+
+    def start(name: str, attributes: list[str]) -> None:
+        pairs = list(zip(attributes[::2], attributes[1::2]))
+        source = None
+        if css_tool.lower(name) == "img":
+            source = next((value for key, value in pairs if key == "src"), "")
+        elif css_tool.lower(name.rpartition(":")[2]) == "image":
+            source = next((value for key, value in pairs if key == "href"), None)
+            if source is None:
+                source = next((value for key, value in pairs if key.rpartition(":")[2] == "href"), "")
+        if source is not None:
+            file = sheets_tool.resolved(base, source)
+            found.append(numbers.get(file, NO_PICTURE) if file is not None else NO_PICTURE)
+
+    parser = xml.parsers.expat.ParserCreate()
+    parser.ordered_attributes = True
+    parser.StartElementHandler = start
+    try:
+        parser.Parse(document, True)
+    except xml.parsers.expat.ExpatError:
+        pass
+    return found
+
+
+def check_pictures(path: Path, made: Path, chapters: list, expected: list, figures: dict) -> list[str]:
+    """The pictures of each chapter imported whole, as the segment holds them (read by the second reading of a
+    segment): in the order they come, they have to be among the pictures Python finds in the document, each with
+    the number the manifest gives the file its address is to. Those it does not have are what is hidden, or in a
+    rule, which only the cascade knows."""
+    numbers = bundle_tool.book_says(path)["picture_numbers"]
+    data = made.read_bytes()
+    problems = []
+    with zipfile.ZipFile(path) as archive:
+        entries: dict[str, zipfile.ZipInfo] = {}
+        for info in archive.infolist():
+            entries.setdefault(epub_tool.entry_name(info), info)
+        for number, ((state, _, _, _, _), (_, _, name)) in enumerate(zip(chapters, expected)):
+            if state != "whole":
+                continue
+            chapter = segment_tool.read_segment(data, segment_tool.record_of(data, number))
+            written = [item for block in chapter["blocks"] for item in block["items"] if item[0] == "picture"]
+            alone = sum(1 for block in chapter["blocks"] if block["kind"] == segment_tool.KINDS.index("picture") + 1)
+            wanted = pictures_in(archive.read(entries[name]), sheets_tool.folder_of(name.encode("utf-8",
+                                                                                                "surrogateescape")),
+                                 numbers)
+            left = iter(wanted)
+            if not all(any(item[1] == there for there in left) for item in written):
+                problems.append(f"bn-bundle import: chapter {number} ({name}) has the pictures "
+                                f"{[item[1] for item in written][:12]}, which are not among Python's "
+                                f"{wanted[:12]} in their order")
+            figures["chapter pictures"] = figures.get("chapter pictures", 0) + len(written)
+            figures["chapter pictures known"] = figures.get("chapter pictures known", 0) + sum(
+                1 for item in written if item[1] != NO_PICTURE)
+            figures["chapter pictures alone"] = figures.get("chapter pictures alone", 0) + alone
+            figures["chapter pictures not written"] = figures.get("chapter pictures not written", 0) + \
+                len(wanted) - len(written)
+    return problems
+
+
 def check_chapters(bundle: str, pages: str, walk_all: bool, path: Path, made: Path, figures: dict) -> list[str]:
     """The book's chapters: how `bn-bundle import` says each document of the spine ended, beside what Python's
     reading of the book says it should; and `bn-pages walk` over the chapters, or the first short ones."""
@@ -1048,6 +1118,9 @@ def check_chapters(bundle: str, pages: str, walk_all: bool, path: Path, made: Pa
                 if state in ("whole", "cut-short")]
     figures["chapter blocks"] = sum(blocks for _, blocks, _ in imported)
     figures["chapter characters"] = sum(characters for _, _, characters in imported)
+    if problems:
+        return problems[:4]
+    problems = check_pictures(path, made, chapters, expected, figures)
     if problems:
         return problems[:4]
 
@@ -1416,6 +1489,11 @@ def main() -> int:
         print("The documents of their spines, imported: " + ", ".join(f"{count} {key}" for key, count in states) +
               ", by the tool and by Python alike; the chapters have "
               f"{totals.get('chapter blocks', 0)} blocks and {totals.get('chapter characters', 0)} characters.")
+        print(f"Their pictures: {totals.get('chapter pictures', 0)}, {totals.get('chapter pictures known', 0)} of them "
+              f"the book's and {totals.get('chapter pictures alone', 0)} standing by themselves, each in its order "
+              "among those Python finds in the documents by their addresses; "
+              f"{totals.get('chapter pictures not written', 0)} that Python finds are not written, being hidden or "
+              "in a rule.")
         print(f"{totals.get('chapters walked', 0)} of the chapters walked, in {totals.get('pages walked', 0)} pages of "
               f"{totals.get('lines walked', 0)} lines: every page come to three ways, and all agree.")
     if totals.get("chapters short of memory"):

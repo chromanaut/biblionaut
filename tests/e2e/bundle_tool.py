@@ -216,10 +216,12 @@ def book_says(path: Path) -> dict:
     # with that path, and the EPUB has the file.
     pictures = []
     seen = set()
+    numbers: dict[bytes, int] = {}  # Each picture's place among them, by its path: the first, for one listed twice.
     for item in items:
         if kind(item.get("media-type")) not in PICTURES:
             continue
         file = full(item.get("href"))
+        numbers.setdefault(file.encode("utf-8", "surrogateescape"), len(pictures))
         if file in seen or file not in names:
             pictures.append(record(None, 0, 0))
         else:
@@ -228,7 +230,7 @@ def book_says(path: Path) -> dict:
     lines = epub_tool.reference(path)
     return {"strings": [cut(first("title"), 256), cut(first("creator"), 128), cut(first("language"), 16),
                         cut(identifier, 128)],
-            "spine": spine, "pictures": pictures, "epub_bytes": path.stat().st_size,
+            "spine": spine, "pictures": pictures, "picture_numbers": numbers, "epub_bytes": path.stat().st_size,
             "epub_directory": directory_checksum(path),
             "package": int(next(line for line in lines if line.startswith("checksum: ")).split()[1], 16),
             "package_cut_short": False}

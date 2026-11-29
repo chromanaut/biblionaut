@@ -29,8 +29,9 @@ tools/check-books.py --tools build/host ~/books
 Memory for the rows of a book's widest PNG picture, in bytes: 9602 at the median, 11202 for nine in ten, 11202 at the most; over the 18 books that have one.
 Memory for the rows of a book's widest JPEG picture read at its whole size (a progressive one at an eighth), in bytes: 22528 at the median, 29952 for nine in ten, 40960 at the most; over the 17 books that have one.
 A book's bundle before any chapter is imported, in bytes: 16384 at the median, 36864 for nine in ten, 49152 at the most; its pictures: 1 at the median, 12 for nine in ten, 38 at the most; the entries of its contents: 33 at the median, 145 for nine in ten, 153 at the most.
-The documents of their spines, imported: 834 whole, 0 cut-short, 0 refused, 6 not-a-document, by the tool and by Python alike; the chapters have 53340 blocks and 17096251 characters.
-50 of the chapters walked, in 127 pages of 2893 lines: every page come to three ways, and all agree.
+The documents of their spines, imported: 834 whole, 0 cut-short, 0 refused, 6 not-a-document, by the tool and by Python alike; the chapters have 53355 blocks and 17096266 characters.
+Their pictures: 103, 103 of them the book's and 79 standing by themselves, each in its order among those Python finds in the documents by their addresses; 0 that Python finds are not written, being hidden or in a rule.
+61 of the chapters walked, in 118 pages of 2170 lines: every page come to three ways, and all agree.
 Of the 834 documents of their spines, a book's largest paragraph, in bytes: 3824 at the median, 21717 for nine in ten, 141354 at the most; the most paragraphs in one of its documents: 123 at the median, 1050 for nine in ten, 2108 at the most; the most ids in one: 15 at the median, 123 for nine in ten, 501 at the most.
 Items of the spines that are not XHTML by their media type, and were not counted: 6 of the kind svg.
 28 files listed in SHA256SUMS: all there and unchanged.
@@ -105,7 +106,14 @@ The tools and Python agree about every book.
   refused where the book has no such file; and no document where the
   item is not XHTML by its media type. A chapter cut short or refused
   for want of memory for the parser is not something that reading
-  foresees: it is let by, and counted in a line of its own.
+  foresees: it is let by, and counted in a line of its own. And each
+  chapter imported whole has its pictures read from its segment by a
+  second reader of the format's bytes (the one `e2e.SegmentTool` has):
+  in their order, they have to be among the pictures Python's expat
+  finds in the document, an `img` by its `src` and an `image` by its
+  `href`, each with the number the manifest gives the file its address
+  is to. Those Python finds and the chapter has not are what is hidden
+  or in a rule, which only the cascade knows; they are counted.
 - **The pages**: `bn-pages walk` goes through the first three chapters of
   each book that have text and no more than 12,000 characters of it ([A
   chapter in pages](pages.md)). It has to find that every page going down

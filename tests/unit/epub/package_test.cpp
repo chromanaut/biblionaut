@@ -18,6 +18,7 @@
 #include "core/checksum.h"
 #include "core/inflate.h"
 #include "core/metrics.h"
+#include "epub/chapter_import.h"
 #include "epub/package_digest.h"
 #include "epub/trace_ids.h"
 #include "storage_fakes.h"
@@ -603,6 +604,29 @@ TEST(Package, KnowsAPictureByItsPlaceAmongTheManifestsPictures) {
             PackageStatus::kOk);
   EXPECT_EQ(f.package->Pictures(), 0u);
   EXPECT_EQ(f.package->PictureOf("p.jpg").index, Package::kNotPicture);
+}
+
+TEST(Package, GivesTheImporterAPicturesPlaceAsItsNumberUpToTheLastANumberCanBe) {
+  // 65,536 pictures: the last has no number, since 65,535 is a picture the
+  // book does not have.
+  std::string manifest = "<item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/>";
+  for (int i = 0; i < 65536; ++i) {
+    manifest +=
+        "<item id=\"p" + std::to_string(i) + "\" href=\"" + std::to_string(i) + ".png\" media-type=\"image/png\"/>";
+  }
+  PackageFixture f;
+  ASSERT_EQ(f.Read({{"META-INF/container.xml", Container("content.opf")},
+                    {"content.opf", Opf("", manifest, "<itemref idref=\"a\"/>")},
+                    {"a.xhtml", "a"}},
+                   1'200'000),
+            PackageStatus::kOk);
+  const bn::epub::PackagePictures pictures(*f.package);
+  EXPECT_EQ(pictures.PictureNumber("0.png"), 0);
+  EXPECT_EQ(pictures.PictureNumber("700.png"), 700);
+  EXPECT_EQ(pictures.PictureNumber("65534.png"), 65534);
+  EXPECT_EQ(pictures.PictureNumber("65535.png"), bn::epub::kSegmentNoPicture);
+  EXPECT_EQ(pictures.PictureNumber("a.xhtml"), bn::epub::kSegmentNoPicture);
+  EXPECT_EQ(pictures.PictureNumber("no-such.png"), bn::epub::kSegmentNoPicture);
 }
 
 TEST(Package, ReadsTheOldWayOfWritingMetadata) {

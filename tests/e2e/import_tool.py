@@ -14,7 +14,9 @@ dropped capital by what its first things are, and where an id stands by what was
 
 The book is one the test makes: a document written to bring up every rule of importing, the one the test of
 blocks was written for, documents and sheets made at random, a document that goes wrong part way, one that is
-not XML at all, one with nothing in it, a file the book has not got, and a picture standing in the spine.
+not XML at all, one with nothing in it, a file the book has not got, and a picture standing in the spine. Its
+package lists pictures besides, of each kind and some twice, one that the book has not got and a file that is no
+picture, so that a document's pictures are found among them by their paths, or not.
 
 usage: import_tool.py BN_BUNDLE BN_CSS WORK_DIR
 """
@@ -28,6 +30,7 @@ import subprocess
 import sys
 import xml.parsers.expat
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
@@ -47,6 +50,8 @@ MOST_HELD = 64       # White space as written that is kept from before a block's
 MOST_FIRST = 64      # The longest text standing for a picture that may be a dropped capital.
 MOST_NAME = 255      # The longest id, and the longest text standing for a picture.
 NO_PICTURE = 65535
+PICTURE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/svg+xml")
+NO_SIZE = (0, 0, 0)
 PLAIN = (0, 0, 0, False, 0, 1000)  # How a block's text is set before any style item.
 MARKS = {0x22, 0x27, 0xA1, 0xAB, 0xBB, 0xBF, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A}
 REASONS = ("none", "no-file", "unreadable", "not-XML", "no-memory")
@@ -78,6 +83,32 @@ def numbers(length: tuple) -> str:
     return ",".join(str(amount) for amount in length)
 
 
+def attribute_length(value: str) -> tuple[int, int, int]:
+    """What a picture's `width` or `height` says, as a length: a number of CSS pixels with `px` after it or not, or
+    a percentage, each with a fraction or not; nothing for anything else."""
+    value = value.strip(" \t\n\r")
+    at = whole = thousandths = 0
+    digits = False
+    while at < len(value) and "0" <= value[at] <= "9":
+        whole = min(1_000_000, whole * 10 + int(value[at]))
+        at += 1
+        digits = True
+    if at < len(value) and value[at] == ".":
+        scale = 100
+        at += 1
+        while at < len(value) and "0" <= value[at] <= "9":
+            thousandths += int(value[at]) * scale
+            scale //= 10
+            at += 1
+            digits = True
+    unit = value[at:]
+    if not digits or unit not in ("", "%") and css_tool.lower(unit) != "px":
+        return NO_SIZE
+    parts = 64 if unit == "%" else 8
+    amount = min(whole * parts + thousandths * parts // 1000, 32767)
+    return (0, 0, amount) if unit == "%" else (0, amount, 0)
+
+
 def star(from_book: bool) -> str:
     return "*" if from_book else ""
 
@@ -85,8 +116,13 @@ def star(from_book: bool) -> str:
 class Chapter:
     """A document imported: the lines `bn-bundle chapter` prints for it, and what `bn-bundle import` counts."""
 
-    def __init__(self, sheets: list[bytes], document: bytes, known: list, language: bytes) -> None:
+    def __init__(self, sheets: list[bytes], document: bytes, known: list, language: bytes, path: bytes = b"",
+                 pictures: dict[bytes, int] | None = None) -> None:
         self.entities_left_out = 0
+        # The document's folder, and the book's pictures by their paths.
+        self.base = sheets_tool.folder_of(path)
+        self.pictures = pictures or {}
+        self.pictures_written = self.pictures_unknown = self.pictures_alone = 0
 
         def entity(name: str) -> str:
             # One of HTML's names is its character; any other is left out.
@@ -129,6 +165,8 @@ class Chapter:
         self.figures = {"blocks": len(self.made), "characters": self.characters, "dropped": self.dropped,
                         "entities_left_out": self.entities_left_out, "held_left_out": self.held_left_out,
                         "too_deep": left["styles_too_deep"], "languages": len(self.styles.languages),
+                        "pictures": self.pictures_written, "pictures_unknown": self.pictures_unknown,
+                        "pictures_alone": self.pictures_alone,
                         "left_out": (self.entities_left_out + self.held_left_out + self.ids_left_out +
                                      left["styles_too_deep"] + left["languages_left_out"])}
 
@@ -161,10 +199,11 @@ class Chapter:
             if name_of(element) == "br":
                 events.append(("br",))
             at += 1
-        if element.name in ("img", "IMG"):
+        if blocks_tool.is_picture(element):
             if at in blocks.begins:
                 events.append(("begin", blocks.begins[at]))
-            events.append(("picture", cut(attributes.get("alt", "").encode("utf-8"), MOST_NAME), element))
+            events.append(("picture", cut(attributes.get("alt", "").encode("utf-8"), MOST_NAME), element,
+                           self.picture_of(element)))
             at += 1
         for part in element.content:
             if isinstance(part, str):
@@ -184,6 +223,25 @@ class Chapter:
             events.append(("end",))
         if blockish(element):
             events.append(("bound",))
+
+    def picture_of(self, element) -> tuple[int, tuple, tuple]:
+        """A picture's number among the book's, by the file its `src` or `href` is to, and its width and height as
+        the book's styles say them or else as its attributes do."""
+        attributes = element.attributes
+        if name_of(element) == "img":
+            source = attributes.get("src", "")
+        else:
+            source = attributes.get("href")
+            if source is None:
+                source = next((value for name, value in attributes.items() if name.rpartition(":")[2] == "href"), "")
+        path = sheets_tool.resolved(self.base, source)
+        number = self.pictures.get(path, NO_PICTURE) if path is not None else NO_PICTURE
+        sizes = element.came["sizes"]
+        width = sizes["width"] if "width" in sizes else attribute_length(attributes["width"]) \
+            if "width" in attributes else NO_SIZE
+        height = sizes["height"] if "height" in sizes else attribute_length(attributes["height"]) \
+            if "height" in attributes else NO_SIZE
+        return number, width, height
 
     def gather(self) -> None:
         """Puts what lies in each block into its list: its characters, each with whether white space is as
@@ -293,11 +351,13 @@ class Chapter:
             out += [("text", run, blank.encode()) for blank in kept]
             self.held_left_out += over
             kept, over = [], 0
-            out.append(("picture", thing[1]) if what == "picture" else ("text", run, thing[1].encode("utf-8")))
+            out.append(("picture", thing[1], thing[3]) if what == "picture" else
+                       ("text", run, thing[1].encode("utf-8")))
             begun = True
 
         # A capital that is dropped: the block's first characters, by the first things written.
         settled, dropped = 0, 0
+        alone = False
         written = [at for at, thing in enumerate(out) if thing[0] != "id"]
         marks: list[int] = []
         if fact["kind"] != "rule" and (fact["holder"] is not None or fact["letter"] is not None):
@@ -335,6 +395,13 @@ class Chapter:
                     dropped = len(marks) if rule_floats else 0
                     settled = at + 1
                     break
+        elif fact["kind"] == "paragraph":
+            # A paragraph that begins with a picture waits for what comes after it, and is a picture standing by
+            # itself if nothing does; until then an id is at its start.
+            things_written = [at for at in written if out[at][0] != "float ends"]
+            if things_written and out[things_written[0]][0] == "picture":
+                settled = things_written[1] if len(things_written) > 1 else len(out)
+                alone = len(things_written) == 1
         self.dropped += 1 if dropped else 0
 
         # The items, and where each id stands: at the block's start until its first characters are settled.
@@ -346,8 +413,10 @@ class Chapter:
             if thing[0] == "id":
                 ids.append((into if at >= settled else 0, thing[1]))
             elif thing[0] == "picture":
-                items.append(("picture", thing[1]))
+                items.append(("picture", thing[1], thing[2], 0 if alone else 1))
                 into += 1
+                self.pictures_written += 1
+                self.pictures_unknown += 1 if thing[2][0] == NO_PICTURE else 0
             elif thing[0] == "text":
                 if thing[1] is not None and thing[1] != run:
                     run = thing[1]
@@ -358,9 +427,10 @@ class Chapter:
                     items.append(("text", thing[2]))
                 into += len(thing[2])
         self.characters += into or 1
-        return self.head(block, dropped), items, ids
+        self.pictures_alone += 1 if alone else 0
+        return self.head(block, dropped, alone), items, ids
 
-    def head(self, block: dict, dropped: int) -> str:
+    def head(self, block: dict, dropped: int, alone: bool = False) -> str:
         """The line a block begins with: its kind, a heading's level, where it began, and its style's fields."""
         fact = block["fact"]
         container = fact["container"]
@@ -408,7 +478,8 @@ class Chapter:
                           f"{star(lines.marker_from_book)}")
         if fact["centred"]:
             fields.append(f"width={numbers(container.came['sizes']['width'])}*")
-        return " ".join([f"block {fact['kind']} {fact['level']} {block['source']}"] + fields)
+        kind, level = ("picture", 0) if alone else (fact["kind"], fact["level"])
+        return " ".join([f"block {kind} {level} {block['source']}"] + fields)
 
     def tell(self, block: dict, head: str, items: list[tuple], ids: list[tuple], named: list[int]) -> list[str]:
         """A block as `bn-bundle chapter` prints it: an id before whatever stands where it does."""
@@ -441,7 +512,9 @@ class Chapter:
                 number = named.index(language) + 1 if language else 0
                 out.append(f"style {bits} {from_book} {family}{star(family_from_book)} {number} {size}")
             else:
-                out.append(f"picture {NO_PICTURE} 1 0 0 0 0 0 0" + (" " + printable(item[1]) if item[1] else ""))
+                _, alt, (number, width, height), bits = item
+                out.append(f"picture {number} {bits} {' '.join(str(part) for part in width + height)}" +
+                           (" " + printable(alt) if alt else ""))
                 into += 1
         tell_ids(1 << 32)
         out.append("end")
@@ -455,6 +528,7 @@ SHEET = b"""p { margin: 0; text-indent: 1em } .first::first-letter { float: left
 .gone { display: none } .inl { display: inline } .sc { font-variant: small-caps } .big { font-size: 1.5em }
 code { font-family: monospace } h2 { font-size: 2em } .u { text-decoration: underline }
 .not { font-weight: normal; font-style: normal; font-variant: normal } .level { vertical-align: baseline }
+.sized { width: 20px; height: 50% } .half { height: 3em }
 """
 
 LONG_ID = "i" * 255
@@ -509,6 +583,32 @@ and&#32;a numbered space is, a&#13;return &#13;&#13; and&#9;a tab.</p><p>&nbsp;<
     + LONG_ALT
     + """\"/></div><div> <img src="f.png" alt="alone, with white space round it"/> </div>
 <p>Text <img src="g.png" alt="g"/> <img src="h.png" alt="h"/> text.</p>
+<h2>Which pictures</h2>
+<p>By paths: <img src="../pictures/in-spine.png"/> <img src="/pictures/b.jpg"/> <img src="pics%20x/c.svg"/>
+<img src="../d.gif#part"/> <img src="a.png?x=1"/> <img src="./../text/a.png"/> <img src="../../../d.gif"/></p>
+<p>None: <img src="e.webp"/> <img src="missing.png"/> <img src="absent.png"/> <img src="https://example.com/a.png"/>
+<img src="data:image/png;base64,AAAA"/> <img src=""/> <img/> <img src="#only-a-part"/> <img src="//host/a.png"/></p>
+<p>Sizes: <img src="a.png" width="300" height="200.5"/> <img src="a.png" width="50%" height=" 12px "/>
+<img src="a.png" width="auto" height="1e3"/> <img src="a.png" width="12PX" height=".25"/> <img src="a.png" width="x"/>
+<img src="a.png" width="99999999" height="2.0625%"/> <img class="sized" src="a.png" width="1" height="2"/>
+<img src="a.png" style="width: 10em" height="40"/> <img class="half" src="a.png" width="7"/></p>
+<p>Of SVG: <svg xmlns:xlink="http://www.w3.org/1999/xlink" width="100%"><image xlink:href="../pictures/in-spine.png"
+width="600" height="800"/></svg> <svg><image href="a.png" xlink:href="b.png"/><image xlink:href="../d.gif"
+href="pics%20x/c.svg"/></svg> <svg:image svg:href="c.png"/>
+<IMAGE href="a.png"/> <svg><image/><image xlink:href="a.png" svg:href="d.gif"/></svg>
+<h:img src="a.png"/></p>
+<div><img src="a.png" alt="alone"/></div><div> <a id="before-alone"/> <img src="pics%20x/c.svg" alt="also"/>
+<a id="after-alone"/> </div>
+<figure><img src="/pictures/b.jpg" alt="figure"/><figcaption>A caption.</figcaption></figure>
+<div><svg><image xlink:href="../d.gif"/></svg></div><pre><img src="a.png" alt="in pre"/></pre>
+<h3><img src="a.png" alt="a heading"/></h3><ul><li><img src="a.png" alt="an item"/></li></ul>
+<table><tr><td><img src="a.png" alt="a cell"/></td></tr></table>
+<p><img src="a.png" alt="first"/><a id="between"/> and text.</p><p><img src="a.png"/><br/></p>
+<p><img src="a.png"/><img src="d.gif"/></p><div><img src="a.png"/><span> </span></div>
+<div><b><img src="missing.png" alt="unknown, alone"/></b></div><p class="gone"><img src="a.png"/></p>
+<div><img class="gone" src="a.png"/>Text after a hidden picture.</div>
+<div class="first"><img src="a.png" alt="where a first letter waits"/></div>
+<div><span class="drop"><img src="a.png" alt="D"/></span></div>
 <h2>Languages</h2>
 <p>English, <span xml:lang="fr">fran&ccedil;ais, <i xml:lang="la">lingua latina</i>, encore</span>,
 <span lang="en-GB">the book's own</span>, <span xml:lang="de"> </span><span xml:lang="it">  </span>and
@@ -564,7 +664,8 @@ CONTAINER = (b'<container><rootfiles><rootfile full-path="content.opf" media-typ
 def random_document(rng: random.Random) -> bytes:
     """A document for the sheets styles_tool.random_sheet() makes, with text that brings up importing's rules."""
     names = ["div", "p", "span", "h1", "h3", "ul", "ol", "li", "blockquote", "i", "b", "sup", "small", "u", "code",
-             "pre", "pre", "td", "center", "dd", "hr", "br", "br", "img", "img", "a", "DIV", "section", "BR", "IMG"]
+             "pre", "pre", "td", "center", "dd", "hr", "br", "br", "img", "img", "a", "DIV", "section", "BR", "IMG",
+             "image"]
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n", "&nbsp;",
              "&ldquo;", "&ldquo;T", "A", " B", "&Eacute;", "9", "&nosuch;", "  indented\n   lines\n", "&mdash;",
              "&#937;", " \t ", "The quick brown fox", "caf&eacute;", "x" * 40, " " * 70 + "y"]
@@ -585,6 +686,11 @@ def random_document(rng: random.Random) -> bytes:
             text += " name='named'"
         if name in ("img", "IMG") and rng.random() < 0.7:
             text += " alt='" + rng.choice(["", "A", "a picture", "&#201;", "x" * 70]) + "'"
+        if name in ("img", "IMG", "image") and rng.random() < 0.8:
+            text += (" src='" if name != "image" else " xlink:href='") + rng.choice(
+                ["a.png", "../pictures/in-spine.png", "missing.png", "pics%20x/c.svg", "", "e.webp"]) + "'"
+        if name in ("img", "IMG", "image") and rng.random() < 0.3:
+            text += f" {rng.choice(['width', 'height'])}='" + rng.choice(["10", "5.5px", "25%", "x", " 3 "]) + "'"
         if rng.random() < 0.2:
             text += " style='" + rng.choice(["font-size: 2em; margin: 1em", "display: block", "float: left",
                                              "float: left", "display: inline", "display: none", "font-weight: bold",
@@ -694,15 +800,30 @@ def main() -> int:
         spine = documents[:]
         spine.insert(rng.randrange(len(spine)), b"text/no-such-chapter.xhtml")
         spine.insert(rng.randrange(len(spine)), b"pictures/in-spine.png")
-        manifest = "".join(
-            f'<item id="i{number}" href="{name.decode()}" media-type="'
-            f'{"image/png" if name.endswith(b".png") else "application/xhtml+xml"}"/>'
-            for number, name in enumerate(spine))
+        items = [(name, "image/png" if name.endswith(b".png") else "application/xhtml+xml") for name in spine]
+        # Pictures besides those of the spine: one of each kind, some twice and one under another kind, one the
+        # book has not got, and a file that is no picture by its kind.
+        items[3:3] = [(b"text/a.png", "image/png"), (b"pictures/b.jpg", "image/jpeg")]
+        items += [(b"text/pics x/c.svg", "image/svg+xml"), (b"d.gif", "image/gif"), (b"text/e.webp", "image/webp"),
+                  (b"text/a.png", "image/png"), (b"text/absent.png", "image/png"), (b"d.gif", "image/jpeg")]
+        for name, kind in items:
+            if kind.startswith("image/") and name not in (b"text/absent.png", b"pictures/in-spine.png"):
+                files[name] = b"not looked at"
+        manifest = "".join(f'<item id="i{number}" href="{quote(name.decode())}" media-type="{kind}"/>'
+                           for number, (name, kind) in enumerate(items))
+        ids = {name: number for number, (name, _) in reversed(list(enumerate(items)))}
+        # Each picture's number: its place among the manifest's pictures, the first place for a file listed twice.
+        pictures: dict[bytes, int] = {}
+        place = 0
+        for name, kind in items:
+            if kind in PICTURE_TYPES:
+                pictures.setdefault(name, place)
+                place += 1
         files[b"content.opf"] = (
             '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata '
             'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A book to import</dc:title>'
             '<dc:language>en-GB</dc:language></metadata><manifest>' + manifest + '</manifest><spine>' +
-            "".join(f'<itemref idref="i{number}"/>' for number in range(len(spine))) + '</spine></package>').encode()
+            "".join(f'<itemref idref="i{ids[name]}"/>' for name in spine) + '</spine></package>').encode()
         book = work / "book.epub"
         sheets_tool.write_book(book, files, rng)
 
@@ -734,7 +855,7 @@ def main() -> int:
             document, where = wrong.get(name, (files[name], None))
             listed, _, own = finder.sheets_of(name)
             sheets = [files[sheet] for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
-            chapter = Chapter(sheets, document, known, b"en-GB")
+            chapter = Chapter(sheets, document, known, b"en-GB", name, pictures)
             expected = chapter.lines
             if where is not None and not chapter.made:
                 # Nothing was read of it before it went wrong.
@@ -765,6 +886,15 @@ def main() -> int:
                        chapter.said_not >= 6,
                        f"the document written for it has too little of something: {chapter.figures}, "
                        f"{chapter.said_not} times text of which a sheet said what it is not")
+                # It shows every picture the package numbers, and pictures each way they stand and are sized.
+                shown = [line.split(" ") for line in got if line.startswith("picture ")]
+                sizes = {" ".join(words[3:9]) for words in shown}
+                expect({int(words[1]) for words in shown} - {NO_PICTURE} == set(pictures.values()) and
+                       {words[2] for words in shown} == {"0", "1"} and len(sizes) >= 9 and
+                       chapter.figures["pictures_alone"] >= 7 and chapter.figures["pictures_unknown"] >= 20,
+                       f"the document written for it has too little of its pictures: {chapter.figures}, the "
+                       f"numbers {sorted({int(words[1]) for words in shown})} of {sorted(pictures.values())}, "
+                       f"{len(sizes)} sizes")
         expect(states.get("whole") == len(whole) and states.get("cut-short", 0) > len(wrong) // 2 and
                states.get("not-a-document") == 1 and sum(states.values()) == len(spine),
                f"what became of the chapters: {states}")
@@ -774,9 +904,14 @@ def main() -> int:
         alone = work / "alone.bundle"
         run(tool, "make", str(book), str(alone), "--written", "1795000000")
         number = spine.index(b"text/written.xhtml")
+        # How many steps it took goes with what was read of the book's sheets before it, which is nothing here.
+        def but_steps(line: str) -> str:
+            return " ".join(word for word in line.split(" ") if not word.startswith("steps="))
+
         for _ in range(2):
             again = run(tool, "import", str(book), str(alone), str(number))
-            expect(again[0] == said[number], f"imported alone: {again[0]!r}; with the others: {said[number]!r}")
+            expect(but_steps(again[0]) == but_steps(said[number]),
+                   f"imported alone: {again[0]!r}; with the others: {said[number]!r}")
             expect(run(tool, "chapter", str(alone), str(number)) == run(tool, "chapter", str(bundle), str(number)),
                    "a chapter imported alone is not the chapter it was among the others")
         for bad in ("9999", "x", "-1", ""):

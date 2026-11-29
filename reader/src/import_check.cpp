@@ -146,6 +146,7 @@ ImportCheck::ImportCheck(core::Storage& storage, core::Clock& clock, core::Trace
       files_(archive_, entriesFile_, entryReader_),
       xml_(xmlMemory_),
       package_(packageMemory_),
+      pictures_(package_),
       bundler_(page_, records_),
       bundleFile_(bundleBuffer_),
       bundle_(page_),
@@ -695,6 +696,9 @@ void ImportCheck::NextChapter() noexcept {
   chapterCost_ = {};
   chapterSteps_ = 0;
   chapterDropped_ = 0;
+  chapterPictures_ = 0;
+  chapterPicturesUnknown_ = 0;
+  chapterPicturesAlone_ = 0;
   epub::BundleFile spine;
   if (const BundleStatus status = bundle_.ReadSpine(chapter_, spine); status != BundleStatus::kOk) {
     FailBook("a document's record cannot be read", epub::BundleStatusName(status));
@@ -706,7 +710,7 @@ void ImportCheck::NextChapter() noexcept {
   }
   document_.Set(spine.entry);
   if (const ImportStatus began =
-          importer_.Begin(document_, sheets_, xml_, bundleFile_, bundle_.DataEnd(), package_.Language());
+          importer_.Begin(document_, sheets_, xml_, bundleFile_, bundle_.DataEnd(), package_.Language(), &pictures_);
       began != ImportStatus::kOk) {
     FailBook("a chapter could not be imported", epub::ImportStatusName(began));
     return;
@@ -726,6 +730,9 @@ void ImportCheck::Import() noexcept {
   record_ = importer_.Chapter();
   if (record_.state == ChapterState::kWhole || record_.state == ChapterState::kCutShort) {
     chapterDropped_ = importer_.Dropped();
+    chapterPictures_ = importer_.PicturesWritten();
+    chapterPicturesUnknown_ = importer_.PicturesUnknown();
+    chapterPicturesAlone_ = importer_.PicturesAlone();
   }
   book_.parserBytes = std::max(book_.parserBytes, static_cast<std::uint32_t>(xml_.Memory().HighWaterSinceReset()));
   BeginCommit();
@@ -754,6 +761,9 @@ void ImportCheck::Commit() noexcept {
   book_.segmentBytes += record_.segmentBytes;
   book_.dropped += chapterDropped_;
   book_.steps += chapterSteps_;
+  book_.picturesWritten += chapterPictures_;
+  book_.picturesUnknown += chapterPicturesUnknown_;
+  book_.picturesAlone += chapterPicturesAlone_;
   std::array<std::uint8_t, epub::kBundleChapterBytes> stored{};
   epub::StoreBundleChapter(record_, stored);
   committedChecksum_ = core::Crc32(stored, committedChecksum_);
@@ -908,7 +918,12 @@ bool ImportCheck::BookLine(std::size_t index, LogLine& line) const noexcept {
     case 1:
       line.Count(book_.dropped, " block begins", " blocks begin")
           .Text(" with a dropped capital; the importer took ")
-          .Count(book_.steps, " step.", " steps.");
+          .Count(book_.steps, " step; ", " steps; ")
+          .Count(book_.picturesWritten, " picture, ", " pictures, ")
+          .Number(book_.picturesUnknown)
+          .Text(" of them none of the book's, ")
+          .Number(book_.picturesAlone)
+          .Text(" standing by themselves.");
       return true;
     case 2:
       line.Text("imported in ").Number(book_.import.us / 1000).Text(" ms, ");
@@ -985,6 +1000,9 @@ void ImportCheck::EndBook() noexcept {
   totals_.dropped += book_.dropped;
   totals_.segmentBytes += book_.segmentBytes;
   totals_.steps += book_.steps;
+  totals_.picturesWritten += book_.picturesWritten;
+  totals_.picturesUnknown += book_.picturesUnknown;
+  totals_.picturesAlone += book_.picturesAlone;
   totals_.bundleBytes += book_.bundleBytes;
   AddCost(totals_.open, book_.open);
   AddCost(totals_.make, book_.make);

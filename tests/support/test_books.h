@@ -36,8 +36,9 @@ inline std::string BookDocument(const std::string& body) {
 }
 
 // A book whose five documents end in each way a document can: one
-// imported whole, with a heading, a dropped capital, a picture, and text
-// said to be in the book's own language and in another; one
+// imported whole, with a heading, a dropped capital, a picture in a line,
+// one standing by itself and one the book has not got, and text said to
+// be in the book's own language and in another; one
 // the book does not have; one that stops being XML part of the way
 // through; one that is a drawing and no document; and one set aside, of
 // `paragraphs` paragraphs. It has a style sheet, two pictures and a table
@@ -85,7 +86,9 @@ inline std::vector<BookFile> BookOfEveryKind(int paragraphs = 3, const std::stri
       "<p class=\"first\">Once the lamp was lit, <i>nobody</i> on the quay had anything more to say about it.</p>\n"
       "<p id=\"second\" xml:lang=\"en-GB\">The evening went on as evenings there do, <span xml:lang=\"fr\">comme "
       "toujours</span>. <img src=\"../images/cover.png\" alt=\"a lamp\"/></p>\n"
-      "<p class=\"small\">A note in small letters,<br/>on two lines.</p>\n");
+      "<p class=\"small\">A note in small letters,<br/>on two lines.</p>\n"
+      "<div><img src=\"../images/plate.svg\" alt=\"a plate\"/></div>\n"
+      "<p>A lamp the book has not got: <img src=\"lamp.png\"/></p>\n");
   const std::string broken = BookDocument(
       "<p>Kept, since it came before.</p>\n<p>And this is lost <b>where the tags</i> stop agreeing.</p>\n");
   std::string notes;

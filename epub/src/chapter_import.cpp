@@ -46,8 +46,11 @@ std::span<std::uint8_t> Part(std::span<std::uint8_t> work, std::size_t at, std::
   return work.size() < ChapterImporter::kWorkBytes ? std::span<std::uint8_t>{} : work.subspan(at, bytes);
 }
 
-std::span<char> PathPart(std::span<std::uint8_t> work) noexcept {
-  const std::span<std::uint8_t> part = Part(work, ChapterImporter::kWorkBytes - kMaxBookPath, kMaxBookPath);
+// The room for a path at the end of the memory: the first of the two, or
+// the second.
+std::span<char> PathPart(std::span<std::uint8_t> work, std::size_t which) noexcept {
+  const std::span<std::uint8_t> part =
+      Part(work, ChapterImporter::kWorkBytes - ((2 - which) * kMaxBookPath), kMaxBookPath);
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes, as the characters of a path.
   return {reinterpret_cast<char*>(part.data()), part.size()};
 }
@@ -96,6 +99,52 @@ bool IsLetter(std::uint32_t character) noexcept {
   return (character >= 0x370 && character <= 0x3FF && character != 0x37E && character != 0x387) ||
          (character >= 0x400 && character <= 0x52F && (character < 0x482 || character > 0x489)) ||
          (character >= 0x1E00 && character <= 0x1FFF);
+}
+
+// The name of an element or an attribute without its prefix: "href" for
+// "xlink:href".
+std::string_view Unprefixed(std::string_view name) noexcept {
+  const std::size_t colon = name.rfind(':');
+  return colon == std::string_view::npos ? name : Mid(name, colon + 1, name.size() - colon - 1);
+}
+
+// What a picture's `width` or `height` says: a number of CSS pixels, with
+// `px` after it or not, or a percentage, each with a fraction or not, and
+// white space around it. False for anything else. As much of a number as
+// a length holds. A unit with no number before it is a length of nothing,
+// which is what nothing said is.
+bool AttributeLength(std::string_view value, StyleLength& length) noexcept {
+  while (!value.empty() && IsBlank(value.front())) {
+    value.remove_prefix(1);
+  }
+  while (!value.empty() && IsBlank(value.back())) {
+    value.remove_suffix(1);
+  }
+  constexpr std::uint32_t kMost = 1'000'000;  // Far more than a length holds, with room to multiply.
+  std::uint32_t whole = 0;
+  std::uint32_t thousandths = 0;  // Of the fraction.
+  std::size_t at = 0;
+  for (; at < value.size() && IsDigit(static_cast<std::uint8_t>(value[at])); ++at) {
+    whole = std::min(kMost, (whole * 10U) + static_cast<std::uint32_t>(value[at] - '0'));
+  }
+  if (at < value.size() && value[at] == '.') {
+    std::uint32_t scale = 100;
+    for (++at; at < value.size() && IsDigit(static_cast<std::uint8_t>(value[at])); ++at) {
+      thousandths += static_cast<std::uint32_t>(value[at] - '0') * scale;
+      scale /= 10U;
+    }
+  }
+  const std::string_view unit = Mid(value, at, value.size() - at);
+  const bool percent = unit == "%";
+  if (!(unit.empty() || percent || Is(unit, "px"))) {
+    return false;
+  }
+  // Eighths of a pixel, or 64ths of a hundredth.
+  const std::uint32_t parts = percent ? 64U : 8U;
+  const std::uint32_t amount = std::min<std::uint32_t>((whole * parts) + ((thousandths * parts) / 1000U), 32767);
+  length = {};
+  (percent ? length.percent : length.px) = static_cast<std::int16_t>(amount);
+  return true;
 }
 
 // A character as UTF-8, for one below U+10000; how many bytes it is.
@@ -177,16 +226,23 @@ bool ChapterWithoutDocument(const BundleFile& file, BundleChapter& chapter) noex
   return false;
 }
 
+std::uint16_t PackagePictures::PictureNumber(std::string_view path) const noexcept {
+  const Package::Picture picture = package_.PictureOf(path);
+  return picture.index < kSegmentNoPicture ? static_cast<std::uint16_t>(picture.index) : kSegmentNoPicture;
+}
+
 // The caller's memory: the writer's, then the cascade's, then the blocks',
-// then the path's.
+// then the document's path and a picture's.
 ChapterImporter::ChapterImporter(const CssRules& rules, std::span<std::uint8_t> work) noexcept
-    : path_(PathPart(work)),
+    : path_(PathPart(work, 0)),
+      picturePath_(PathPart(work, 1)),
       cascade_(rules, Part(work, kSegmentWriterBytes, kCascadeBytes)),
       blocks_(Part(work, kSegmentWriterBytes + kCascadeBytes, kBlocksBytes)),
       writer_(Part(work, 0, kSegmentWriterBytes)) {}
 
 ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& sheets, XmlParser& parser,
-                                    core::BlockFile& file, std::uint32_t offset, std::string_view language) noexcept {
+                                    core::BlockFile& file, std::uint32_t offset, std::string_view language,
+                                    const BookPictures* pictures) noexcept {
   stage_ = Stage::kIdle;
   if (path_.empty()) {
     status_ = ImportStatus::kMisused;
@@ -197,6 +253,7 @@ ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& s
   parser_ = &parser;
   file_ = &file;
   offset_ = offset;
+  pictures_ = pictures;
   // A tag too long to be one is none.
   bookLanguageLength_ = language.size() <= bookLanguage_.size() ? language.size() : 0;
   std::copy_n(language.begin(), bookLanguageLength_, bookLanguage_.begin());
@@ -459,21 +516,23 @@ void ChapterImporter::Began() noexcept {
   hand_.size = hand_.record.size;
   hand_.run = {};
   // A rule is never said to have either.
-  hand_.waiting = hand_.record.beginsFloated    ? Waiting::kFloated
-                  : hand_.record.hasFirstLetter ? Waiting::kLetter
-                                                : Waiting::kNothing;
+  hand_.waiting = hand_.record.beginsFloated                   ? Waiting::kFloated
+                  : hand_.record.hasFirstLetter                ? Waiting::kLetter
+                  : hand_.record.kind == BlockKind::kParagraph ? Waiting::kAlone
+                                                               : Waiting::kNothing;
   if (hand_.waiting == Waiting::kNothing) {
     Settle(0, false);
   }
 }
 
-void ChapterImporter::Settle(unsigned dropped, bool letter) noexcept {
+void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept {
   const Waiting was = hand_.waiting;
   hand_.waiting = Waiting::kNothing;
   // A first letter is dropped only if its rule floats it.
   const unsigned said = was == Waiting::kLetter && !hand_.record.firstLetterFloated ? 0 : dropped;
   // The block began at the last tag before whatever began it.
-  if (!Wrote(writer_.BeginBlock(KindOf(hand_.record.kind), hand_.record.headingLevel, StyleOf(hand_.record, said),
+  if (!Wrote(writer_.BeginBlock(alone ? SegmentBlockKind::kPicture : KindOf(hand_.record.kind),
+                                alone ? std::uint8_t{0} : hand_.record.headingLevel, StyleOf(hand_.record, said),
                                 hand_.began))) {
     return;
   }
@@ -482,8 +541,8 @@ void ChapterImporter::Settle(unsigned dropped, bool letter) noexcept {
   // What it waited with: a picture; or its first characters, the letter in
   // its own style or as they were set.
   if (hand_.firstPicture) {
-    static_cast<void>(
-        Wrote(writer_.Picture(kSegmentNoPicture, kPictureInLine, {}, {}, {hand_.first.data(), hand_.firstFill})));
+    WritePicture(hand_.picture, alone ? std::uint16_t{0} : kPictureInLine);
+    hand_.picturesAlone += alone ? 1 : 0;
   } else if (hand_.firstFill != 0) {
     const RunStyle run = was == Waiting::kLetter && letter ? RunOf(hand_.record.firstLetter) : hand_.firstRun;
     if (!(run == hand_.run)) {
@@ -504,7 +563,9 @@ void ChapterImporter::SettleFloated() noexcept {
 }
 
 void ChapterImporter::Ended() noexcept {
-  if (hand_.waiting != Waiting::kNothing) {
+  if (hand_.waiting == Waiting::kAlone && hand_.firstPicture) {
+    Settle(0, false, true);  // Nothing but its picture.
+  } else if (hand_.waiting != Waiting::kNothing) {
     Settle(0, false);
   }
   // White space at a block's end is no part of it. None is held there: a
@@ -520,6 +581,10 @@ void ChapterImporter::Ended() noexcept {
 
 void ChapterImporter::Write(const RunStyle& run, std::string_view text) noexcept {
   while (hand_.waiting != Waiting::kNothing && !text.empty()) {
+    if (hand_.waiting == Waiting::kAlone) {
+      Settle(0, false);  // Text: it is not a picture by itself.
+      break;
+    }
     // The block waits for its first characters: marks, and then a letter.
     const std::size_t bytes = std::min(CharacterBytes(text.front()), text.size());
     const std::uint32_t character = CharacterOf(text);
@@ -655,7 +720,38 @@ void ChapterImporter::Told(std::string_view text) noexcept {
   }
 }
 
-void ChapterImporter::PutPicture(const XmlAttributes& attributes) noexcept {
+void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& attributes,
+                                 const ElementStyle& said) noexcept {
+  HeldPicture picture;
+  // Which of the book's pictures: the file an `img`'s `src` or an
+  // `image`'s `href` is to, from the document's folder.
+  std::string_view source;
+  if (Is(name, "img")) {
+    static_cast<void>(attributes.Find("src", source));
+  } else if (!attributes.Find("href", source)) {
+    for (std::size_t i = 0; i < attributes.Count(); ++i) {
+      if (Unprefixed(attributes.Name(i)) == "href") {
+        source = attributes.Value(i);
+        break;
+      }
+    }
+  }
+  if (pictures_ != nullptr) {
+    const std::size_t length = ResolveBookPath(BookDirectory(Path()), source, picturePath_);
+    picture.number = length == 0 ? kSegmentNoPicture : pictures_->PictureNumber({picturePath_.data(), length});
+  }
+  // Its size as the book's styles say it, or else as its attributes do.
+  std::string_view value;
+  if (said.hasWidth) {
+    picture.width = said.width;
+  } else if (attributes.Find("width", value)) {
+    static_cast<void>(AttributeLength(value, picture.width));
+  }
+  if (said.hasHeight) {
+    picture.height = said.height;
+  } else if (attributes.Find("height", value)) {
+    static_cast<void>(AttributeLength(value, picture.height));
+  }
   // The text that stands for it, as much as is kept, ending where a
   // character does.
   std::string_view alt;
@@ -664,13 +760,19 @@ void ChapterImporter::PutPicture(const XmlAttributes& attributes) noexcept {
   while (bytes < alt.size() && bytes > 0 && (static_cast<std::uint8_t>(alt[bytes]) & 0xC0U) == 0x80U) {
     --bytes;
   }
-  alt = Mid(alt, 0, bytes);
-  if (hand_.waiting == Waiting::kFloated && hand_.firstFill == 0 && !hand_.firstPicture && hand_.heldFill == 0 &&
-      alt.size() <= hand_.first.size()) {
-    // The first thing of the floated text: it is the capital if the
-    // floated text ends with nothing more in it.
-    std::copy(alt.begin(), alt.end(), hand_.first.begin());
-    hand_.firstFill = alt.size();
+  std::copy_n(alt.begin(), bytes, picture.alt.begin());
+  picture.altFill = bytes;
+  ++hand_.pictures;
+  hand_.picturesUnknown += picture.number == kSegmentNoPicture ? 1 : 0;
+
+  // Held, as the first thing of a block that waits: of floated text, which
+  // it is the capital of if the floated text ends with nothing more in
+  // it; or of a paragraph, which it is all of if the paragraph ends so.
+  const bool first = !hand_.firstPicture && hand_.heldFill == 0 &&
+                     ((hand_.waiting == Waiting::kFloated && hand_.firstFill == 0 && bytes <= kMostFirst) ||
+                      hand_.waiting == Waiting::kAlone);
+  if (first) {
+    hand_.picture = picture;
     hand_.firstPicture = true;
     hand_.atStart = false;
     hand_.fresh = false;
@@ -680,7 +782,12 @@ void ChapterImporter::PutPicture(const XmlAttributes& attributes) noexcept {
   if (hand_.waiting != Waiting::kNothing) {
     Settle(0, false);
   }
-  static_cast<void>(Wrote(writer_.Picture(kSegmentNoPicture, kPictureInLine, {}, {}, alt)));
+  WritePicture(picture, kPictureInLine);
+}
+
+void ChapterImporter::WritePicture(const HeldPicture& picture, std::uint16_t bits) noexcept {
+  static_cast<void>(Wrote(
+      writer_.Picture(picture.number, bits, picture.width, picture.height, {picture.alt.data(), picture.altFill})));
 }
 
 void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept {
@@ -722,13 +829,13 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
     hand_.atStart = true;
     hand_.fresh = false;
   }
-  if (Is(name, "img")) {
+  if (IsPicture(name)) {
     const BlockChange picture = blocks_.Picture();
     if (picture.begins) {
       Began();
     }
     if (picture.shown && !InRule()) {
-      PutPicture(attributes);
+      PutPicture(name, attributes, said);
     }
   }
 }

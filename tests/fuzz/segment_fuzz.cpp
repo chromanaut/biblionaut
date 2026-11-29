@@ -937,7 +937,10 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
       BN_FUZZ_CHECK(card.ReadBlock(got, calls) != SegmentStatus::kMisused, "a block at a found place");
     }
   }
-  for (const std::uint32_t asked : {place, place % (reader.Characters() + 1U), 0U}) {
+  // A directory may say a chapter has as many characters as a count can
+  // say, and one more than that is not a number of 32 bits.
+  const auto within = static_cast<std::uint32_t>(place % (std::uint64_t{reader.Characters()} + 1U));
+  for (const std::uint32_t asked : {place, within, 0U}) {
     status = card.Steps(reader.BeginFindCharacters(asked), kStepsToFindBlock);
     BN_FUZZ_CHECK(sound(status) && (status != SegmentStatus::kOk || (reader.Place().found && placed())),
                   "a count of characters came to no place, or to one that cannot be");

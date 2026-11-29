@@ -65,7 +65,12 @@ processors, one at the least (`BN_QUEUE_BACKGROUND_CORES` says another
 number). `--cores` means there what it means anywhere. The price is that
 the command gets much less done in a minute, about a ninth on a Mac whose
 other cores are busy, and reads and writes files slowly: it is given more
-minutes, or does less. `tools/fuzz.py` takes two turns: the whole machine
+minutes, or does less. With every processor busy, a Mac may give it none
+for minutes on end. With `BN_QUEUE_KEEP_PRIORITY` set to anything, a
+command in the background is run at the priority it was started at, still
+in the background's queue: the queue's own test does that where it waits
+for such commands to begin and end, and is not looking at what they are
+run at. `tools/fuzz.py` takes two turns: the whole machine
 to build its targets, which is soon over, and then one in the background
 for its runs, a processor for each that goes on at once.
 
@@ -183,7 +188,12 @@ processors there are, and says nothing of whether they were all busy.
 
 `tools/queued` has become the command by then, so the line is written by a
 process it leaves behind for that, which holds no part of the turn and is
-given the turn's own file when everything else has let go of it.
+given the turn's own file when everything else has let go of it. The
+command locks that file for itself alone, and the process that writes the
+line locks it along with others, as whatever only looks at it does; so the
+turn is over for every other command as soon as its own command and
+whatever that started have ended, and nothing counts it as running, nor
+goes ahead of what waits because of it, while it is written down.
 
 `tools/queued COMMAND` gives any other command a turn in the same queue,
 and `--name` another queue, which a run on a device with one cable can

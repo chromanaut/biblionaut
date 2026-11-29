@@ -88,6 +88,47 @@ const std::vector<CodePoints>& DefaultCharacters() {
   return kDefault;
 }
 
+const std::vector<CodePoints>& DefaultOutlines() {
+  // The capitals: each run is from its first to its last, every one or
+  // every other one, as the alphabets have capitals and small letters by
+  // turns.
+  struct Run {
+    std::uint32_t first;
+    std::uint32_t last;
+    std::uint32_t step;
+  };
+  static const std::vector<Run> kCapitals = {
+      {0x0041, 0x005A, 1}, {0x00C0, 0x00D6, 1}, {0x00D8, 0x00DE, 1}, {0x0100, 0x0136, 2}, {0x0139, 0x0147, 2},
+      {0x014A, 0x0178, 2}, {0x0179, 0x017D, 2}, {0x0181, 0x0182, 1}, {0x0184, 0x0186, 2}, {0x0187, 0x0189, 2},
+      {0x018A, 0x018B, 1}, {0x018E, 0x0191, 1}, {0x0193, 0x0194, 1}, {0x0196, 0x0198, 1}, {0x019C, 0x019D, 1},
+      {0x019F, 0x01A0, 1}, {0x01A2, 0x01A6, 2}, {0x01A7, 0x01A9, 2}, {0x01AC, 0x01AE, 2}, {0x01AF, 0x01B1, 2},
+      {0x01B2, 0x01B3, 1}, {0x01B5, 0x01B7, 2}, {0x01B8, 0x01B8, 1}, {0x01BC, 0x01BC, 1}, {0x01C4, 0x01C5, 1},
+      {0x01C7, 0x01C8, 1}, {0x01CA, 0x01CB, 1}, {0x01CD, 0x01DB, 2}, {0x01DE, 0x01EE, 2}, {0x01F1, 0x01F2, 1},
+      {0x01F4, 0x01F6, 2}, {0x01F7, 0x01F8, 1}, {0x01FA, 0x0232, 2}, {0x023A, 0x023B, 1}, {0x023D, 0x023E, 1},
+      {0x0241, 0x0243, 2}, {0x0244, 0x0246, 1}, {0x0248, 0x024E, 2}, {0x0370, 0x0372, 2}, {0x0376, 0x0376, 1},
+      {0x037F, 0x037F, 1}, {0x0386, 0x0388, 2}, {0x0389, 0x038A, 1}, {0x038C, 0x038E, 2}, {0x038F, 0x0391, 2},
+      {0x0392, 0x03A1, 1}, {0x03A3, 0x03AB, 1}, {0x03CF, 0x03CF, 1}, {0x03D2, 0x03D4, 1}, {0x03D8, 0x03EE, 2},
+      {0x03F4, 0x03F4, 1}, {0x03F7, 0x03F9, 2}, {0x03FA, 0x03FA, 1}, {0x03FD, 0x042F, 1}, {0x0460, 0x0480, 2},
+      {0x048A, 0x04C0, 2}, {0x04C1, 0x04CD, 2}, {0x04D0, 0x052E, 2},
+  };
+  static const std::vector<CodePoints> kOutlines = [] {
+    std::vector<CodePoints> all = {{0x0022, 0x0022}, {0x0027, 0x0027}, {0x0030, 0x0039}, {0x00A1, 0x00A1},
+                                   {0x00AB, 0x00AB}, {0x00BB, 0x00BB}, {0x00BF, 0x00BF}, {0x2018, 0x201A},
+                                   {0x201C, 0x201E}, {0x2039, 0x203A}};
+    for (const Run& run : kCapitals) {
+      if (run.step == 1) {
+        all.emplace_back(run.first, run.last);
+      } else {
+        for (std::uint32_t codePoint = run.first; codePoint <= run.last; codePoint += run.step) {
+          all.emplace_back(codePoint, codePoint);
+        }
+      }
+    }
+    return all;
+  }();
+  return kOutlines;
+}
+
 namespace {
 
 // Adds what one preset's text says to `preset`. False, with the error said,
@@ -132,10 +173,26 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
       }
       continue;
     }
+    if (word == "outlines") {
+      while (!line.empty()) {
+        const std::string_view range = FirstWord(line);
+        CodePoints codePoints;
+        if (range == "capitals") {
+          preset.outlines.insert(preset.outlines.end(), DefaultOutlines().begin(), DefaultOutlines().end());
+        } else if (ReadCodePoints(range, codePoints)) {
+          preset.outlines.push_back(codePoints);
+        } else {
+          preset.error = At(lineNumber,
+                            "outlines are written capitals, U+0041 or U+0041-U+005A, not '" + std::string(range) + "'");
+          return false;
+        }
+      }
+      continue;
+    }
     const auto role = std::find(kRoleNames.begin(), kRoleNames.end(), word);
     if (role == kRoleNames.end()) {
       preset.error = At(lineNumber,
-                        "a line begins with sizes, characters, or a role (serif, sans, mono, "
+                        "a line begins with sizes, characters, outlines, or a role (serif, sans, mono, "
                         "fallback), not '" +
                             std::string(word) + "'");
       return false;

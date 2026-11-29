@@ -43,10 +43,22 @@
 // looks at no more than kMostSteps of them, reads nothing outside the image,
 // and gives a picture that lies wholly inside it, or no glyph.
 //
+// An image may have outlines besides: for a role and a style, the shapes of
+// some of its font's glyphs as the font draws them, at no size. They are
+// for letters far larger than text is read at, a capital that stands
+// beside several lines of a paragraph, which are filled when they are
+// wanted (draw/letter.h) and of which no picture is kept at every size they
+// might be. Such a face of outlines has its font's measures in the font's
+// own units, a table from code points to glyphs as a face has, and for each
+// glyph how far it moves the pen and its outline (draw/outline.h says how
+// an outline is written). Which glyphs have outlines is `bn-font`'s affair.
+// An image made before there were any has none, and a reader that knows
+// nothing of them reads an image that has them as it would without.
+//
 // An image can be opened where all of it can be read at once, as a span of
 // bytes, or through a core::ByteMap, for a device that has not the address
 // space to map the whole of an image. Opened so, only its header and its
-// table of faces are kept readable. A face says its role, style, size and
+// tables of faces, of both kinds, are kept readable. A face says its role, style, size and
 // metrics from the first, and has glyphs once it is held
 // (FontImage::Hold()), which makes readable the one stretch of the image
 // that has its tables, kerning and ligatures among them, and its pictures:
@@ -62,7 +74,8 @@
 //     0
 //     faces     (2)   how many faces there are
 //     bytes     (4)   how long the image is
-//     0         (4)
+//     outlines  (2)   how many faces of outlines there are
+//     0         (2)
 //   a record for each face, 48 bytes, in no particular order:
 //     role            0 serif, 1 sans, 2 monospace, 3 fallback
 //     style           bit 0: bold; bit 1: italic
@@ -118,6 +131,30 @@
 //   a picture: its rows from the top, each pixel two bits, the first pixel
 //   in the highest two bits of the first byte, rows following on with no
 //   gap, the last byte filled out with nothing: 0 is paper, 3 full ink.
+//   after the faces' records, a record for each face of outlines, 36 bytes,
+//   in no particular order:
+//     role            as a face's
+//     style           as a face's
+//     units     (2)   how many of the font's units an em is: everything of
+//                     the face is in them
+//     ascent    (2)   units from the baseline up to the top of the tallest
+//                     letters, as the font gives it
+//     descent   (2)   units from the baseline down to the bottom of the
+//                     lowest, as the font gives it
+//     capitals  (2)   units from the baseline to the top of a capital
+//     x-height  (2)   units from the baseline to the top of an x
+//     ranges    (4)   how many ranges of code points it has,
+//     at        (4)   and where the first is: ranges as a face's, the glyphs
+//                     numbered from 0
+//     glyphs    (4)   how many glyphs it has,
+//     at        (4)   and where the first glyph's record is
+//     outlines  (4)   where its outlines begin,
+//     bytes     (4)   and how many bytes they take
+//   a record of a glyph that has an outline, 8 bytes:
+//     advance   (2)   how far it moves the pen, in units
+//     bytes     (2)   how long its outline is: none, for a glyph with
+//                     nothing to draw
+//     outline   (4)   where its outline begins, from the face's outlines
 
 namespace bn::draw {
 
@@ -172,6 +209,63 @@ struct Glyph {
 constexpr std::size_t PictureBytes(std::uint32_t width, std::uint32_t height) noexcept {
   return ((std::size_t{width} * height * 2) + 7) / 8;
 }
+
+// One glyph of a face of outlines.
+struct OutlineGlyph {
+  std::uint32_t index = 0;    // Which of the face's glyphs.
+  std::uint16_t advance = 0;  // In the face's units.
+  // Its outline, inside the image, as draw/outline.h reads one; empty for a
+  // glyph with nothing to draw.
+  std::span<const std::uint8_t> outline;
+};
+
+// The outlines an image has for one role and style. Has to be used as a
+// Face is: while the image's bytes are where they were, and its glyphs only
+// until the image's faces are released.
+class OutlineFace {
+ public:
+  // The most steps finding a glyph takes: looking at a range is a step.
+  static constexpr std::uint32_t kMostSteps = 33;
+
+  OutlineFace() noexcept = default;
+
+  bool Valid() const noexcept { return !record_.empty(); }
+  // Whether its tables and outlines can be read: as a Face's are.
+  bool Held() const noexcept { return held_; }
+
+  FaceRole Role() const noexcept;
+  std::uint8_t Style() const noexcept;
+  // How many units an em is: never none, in a face that is one.
+  std::uint16_t Units() const noexcept;
+  std::int16_t Ascent() const noexcept;
+  std::int16_t Descent() const noexcept;
+  std::uint16_t CapHeight() const noexcept;
+  std::uint16_t XHeight() const noexcept;
+  std::uint32_t Glyphs() const noexcept;
+
+  // The glyph for `codePoint`, into `glyph`. False if the face has no
+  // outline for it, or what its tables say of it is not to be had from the
+  // image.
+  bool Find(std::uint32_t codePoint, OutlineGlyph& glyph) const noexcept;
+  // Glyph `index`. False as Find() is.
+  bool GlyphAt(std::uint32_t index, OutlineGlyph& glyph) const noexcept;
+
+  // How many steps the last Find() took.
+  std::uint32_t LastSteps() const noexcept { return steps_; }
+
+ private:
+  friend class FontImage;
+  OutlineFace(std::span<const std::uint8_t> record, std::size_t index) noexcept : record_(record), index_(index) {}
+
+  std::span<const std::uint8_t> From(std::size_t at) const noexcept { return bytes_.subspan(at - base_); }
+
+  std::span<const std::uint8_t> record_;  // The face's 36 bytes.
+  std::size_t index_ = 0;                 // Which of the image's faces of outlines.
+  std::span<const std::uint8_t> bytes_;
+  std::size_t base_ = 0;
+  bool held_ = false;
+  mutable std::uint32_t steps_ = 0;
+};
 
 // One face of an image. Has to be used only while the image's bytes are
 // where they were when it was found, and its glyphs only until the image's
@@ -266,8 +360,10 @@ class FontImage {
  public:
   // The most faces an image may have: one that says more is refused.
   static constexpr std::size_t kMostFaces = 1024;
+  // The most faces of outlines it may have, likewise.
+  static constexpr std::size_t kMostOutlineFaces = 64;
   // The most faces of an image opened through a core::ByteMap that are
-  // held at once.
+  // held at once, of both kinds together.
   static constexpr std::size_t kMostHeld = 16;
 
   FontImage() noexcept = default;
@@ -280,7 +376,7 @@ class FontImage {
   // is held from the first.
   [[nodiscard]] FontStatus Open(std::span<const std::uint8_t> image) noexcept;
   // Takes the bytes of `map` as the fonts image, and keeps readable only
-  // its header and its table of faces: 49,168 bytes at the most. `map` has
+  // its header and its tables of faces: 51,472 bytes at the most. `map` has
   // to outlast the image, or its Close().
   [[nodiscard]] FontStatus Open(core::ByteMap& map) noexcept;
   // Gives up everything the image has readable. It is then not open.
@@ -293,6 +389,8 @@ class FontImage {
   // there is no room for its stretch of the image, and then nothing has
   // changed. A face found again while it is held is held as found.
   [[nodiscard]] bool Hold(Face& face) noexcept;
+  // The same, of a face of outlines: its tables and its outlines.
+  [[nodiscard]] bool Hold(OutlineFace& face) noexcept;
   // Gives up every face held. Their glyphs, and the faces themselves, have
   // not to be used afterwards: find the faces again. Nothing in an image
   // opened as a span.
@@ -318,22 +416,40 @@ class FontImage {
   // of `role` at `size`.
   Face Nearest(FaceRole role, std::uint8_t style, std::uint16_t size) const noexcept;
 
+  // How many faces of outlines the image has, and face `index` of them.
+  std::size_t OutlineFaces() const noexcept { return outlineFaces_; }
+  OutlineFace OutlinesAt(std::size_t index) const noexcept;
+  // The outlines of `role` and `style`, if the image has them; and those
+  // of `role` nearest to `style`, as Nearest() finds a face. A face that is
+  // not one otherwise.
+  OutlineFace FindOutlines(FaceRole role, std::uint8_t style) const noexcept;
+  OutlineFace NearestOutlines(FaceRole role, std::uint8_t style) const noexcept;
+
  private:
-  // A face held: which, the stretch of the image that is its, and where in
-  // the image the stretch begins.
+  // A face held: which (a face of outlines having the number after the
+  // last face's), the stretch of the image that is its, and where in the
+  // image the stretch begins.
   struct HeldFace {
     std::size_t index = 0;
     std::span<const std::uint8_t> bytes;
     std::size_t base = 0;
   };
 
-  // The header and the table of faces; in an image opened as a span, all
+  // Has the stretch of the image from `begins` to `ends` readable for the
+  // face of that number, or finds it held already: into `bytes` and `base`.
+  bool HoldStretch(std::size_t index, std::uint64_t begins, std::uint64_t ends, std::span<const std::uint8_t>& bytes,
+                   std::size_t& base) noexcept;
+  // The record of face of outlines `index`.
+  std::span<const std::uint8_t> OutlineRecord(std::size_t index) const noexcept;
+
+  // The header and the tables of faces; in an image opened as a span, all
   // of the image.
   std::span<const std::uint8_t> head_;
   core::ByteMap* map_ = nullptr;  // Null in an image opened as a span.
   std::array<HeldFace, kMostHeld> heldFaces_{};
   std::size_t held_ = 0;
   std::size_t faces_ = 0;
+  std::size_t outlineFaces_ = 0;
   FontStatus status_ = FontStatus::kNotOpen;
 };
 

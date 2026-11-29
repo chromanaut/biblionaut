@@ -22,6 +22,10 @@ characters add up to what the line is wide at any size. Glyph 0 of a face
 is what is drawn for a character it has no glyph for. `draw/font.h`
 describes the layout byte by byte.
 
+An image may also keep the outlines of some glyphs, at no size, for
+letters far larger than text: see "Outlines, for letters larger than
+text", below.
+
 A face may kern: set two of its glyphs that follow one another closer
 together, or further apart, than their advances would. Its glyphs are put
 in classes for that, twice over: those that kern alike with whatever
@@ -72,8 +76,11 @@ drawn; without it they are Latin with its extensions, the phonetic
 alphabet, the marks set over letters, Greek, Cyrillic, punctuation,
 currency and letterlike symbols, number forms, arrows, mathematical
 operators, the Latin ligatures and the replacement character, U+FFFD. A
-character the font has no glyph for is left out and counted. Anything from a `#` to the end of a line is passed
-over.
+character the font has no glyph for is left out and counted. `outlines
+capitals`, or `outlines` and characters written the same way, has the
+image keep those characters' outlines besides, for letters far larger
+than text (Outlines, below). Anything from a `#` to the end of a line is
+passed over.
 
 ```
 $ bn-font build courier.preset --out courier.bnfn
@@ -323,14 +330,19 @@ the characters an image is made with than Noto has (about 900 and about
 besides, as the fallback face, for what they lack. As built, with the
 12 MB (12.58 million bytes) of the `fonts` partition to fit in:
 
-| Preset | Monospace face | Faces | Image | Of it kerning |
-|---|---|---|---|---|
-| `noto` | Courier Prime | 50 | 10.14 MB | 0.49 MB |
-| `noto` | Noto Sans Mono | 50 | 11.98 MB | 0.49 MB |
-| `plex` | Courier Prime | 55 | 6.99 MB | 1.43 MB |
-| `plex` | IBM Plex Mono | 55 | 7.49 MB | 1.43 MB |
-| `source` | Courier Prime | 55 | 7.11 MB | 1.03 MB |
-| `source` | Source Code Pro | 55 | 7.75 MB | 1.03 MB |
+| Preset | Monospace face | Faces | Image | Of it kerning | Of it outlines |
+|---|---|---|---|---|---|
+| `noto` | Courier Prime | 50 | 10.65 MB | 0.49 MB | 0.45 MB |
+| `noto` | Noto Sans Mono | 50 | 12.48 MB | 0.49 MB | 0.45 MB |
+| `plex` | Courier Prime | 55 | 7.33 MB | 1.43 MB | 0.30 MB |
+| `plex` | IBM Plex Mono | 55 | 7.83 MB | 1.43 MB | 0.30 MB |
+| `source` | Courier Prime | 55 | 7.44 MB | 1.03 MB | 0.29 MB |
+| `source` | Source Code Pro | 55 | 8.07 MB | 1.03 MB | 0.29 MB |
+
+Each has the outlines of the capitals a paragraph may begin with, for
+every style of its serif, its sans and its fallback (`ladder.preset` asks
+for them: "Outlines, for letters larger than text", below). `noto` with
+its own monospace face is within 0.1 MB of the partition's size.
 
 Ligatures are little of an image: eight bytes each, 2 KB of a `noto`
 image and under 1 KB of a `plex`; and 45 KB of a `source`, where the
@@ -396,7 +408,7 @@ partition can hold anything.
 - **RAM**: none but the objects themselves: under 300 bytes for an image,
   most of it the list of the faces it holds (below), and 0.6 KB in the
   device's hardware layer for the list of what it has mapped. **Flash**:
-  3.4 KB for the reader, 4.8 KB for the measure below and 0.7 KB for the
+  5.1 KB for the reader, 4.8 KB for the measure below and 0.7 KB for the
   partition's mapping, as compiled for the device, besides the image
   itself.
 
@@ -570,6 +582,141 @@ the test works out again, the runs written out a second time and the
 compressing done by Python's zlib. Nothing draws a glyph a second way:
 that a picture is its letter is for whoever looks at it. The reader has a
 fuzz target as well (`font`, see [Fuzzing](fuzzing.md)).
+
+## Outlines, for letters larger than text
+
+A capital that stands beside the first lines of a paragraph is three
+times the size text is read at, or five, and of a size that depends on
+how far apart the lines are. An image has pictures of its glyphs at the
+sizes text is read at and no others, and a picture made larger is soft at
+its edges. So for such letters an image may keep **outlines** besides:
+the shapes a font draws its glyphs with, at no size, which the firmware
+fills when a letter is wanted, at whatever size that is. Nothing in the
+firmware asks for one yet.
+
+- **A face of outlines** is one role and style, with its font's measures
+  in the font's own units (how many to the em, the ascent and descent,
+  how high a capital is and an x), a table from code points to glyphs as
+  a face has, and for each glyph how far it moves the pen and its
+  outline. Its records come after the faces' in the image, counted by two
+  bytes of the header that were nothing before: so an image made before
+  there were outlines has none and opens as it did, and a firmware that
+  knows nothing of them opens an image that has them and reads its faces
+  as it would without. `draw/font.h` has the layout.
+- **An outline** (`draw/outline.h`) is a glyph's contours as its font has
+  them: points on the outline, points that pull a curve of the second
+  degree (two of which in a row have a point half way between them that
+  is not written, as TrueType has it) and points that pull one of the
+  third. Each point is written as how far it is from the one before, in
+  numbers of one to three bytes: three or four bytes a point, 141 a glyph
+  of Noto Serif's capitals and 95 of Noto Sans's.
+- **`draw::OutlineReader`** tells an outline to whatever takes a path,
+  and measures the box round it. The bytes are not trusted: an outline
+  that ends early, has a number too long or a point of no kind, has more
+  than 1,024 points, or has a curve of the third degree written as none
+  can be, is refused; a point is never further than 32,767 units out.
+- **`draw::LetterPainter`** (`draw/letter.h`) makes a letter's picture:
+  the outline put through the flattener and the filler the drawings are
+  made with ([Drawings](svg.md)), at a size in pixels to the em that need
+  not be whole. The picture is a glyph's, two bits a pixel, placed from
+  the pen and the baseline as a glyph's is, 255 pixels either way at the
+  most; a pixel has as much ink as the outline covers of it, to the
+  nearest third. Nothing is moved to the pixels, as the outlines of text
+  are: at these sizes a letter does not need it. `CapitalsAt()` says how
+  high a face's capitals are at a size, and `SizeForCapitals()` the size
+  that makes them as high as is wanted, which is how a letter is fitted
+  to its lines.
+- **Which outlines.** A preset's `outlines` line names the characters,
+  as `characters` does, or `capitals`: the capital letters of the Latin,
+  Greek and Cyrillic alphabets (U+0041 to U+024F and U+0370 to U+052F),
+  the quotation marks and Spanish's opening marks that may stand before
+  one, and the digits, 458 characters. Every style of the serif, the sans
+  and the fallback has them, from its own font file; a monospace face has
+  none. The repository's presets ask for `capitals`. The capitals of
+  U+1E00 to U+1FFF (the Latin of Vietnamese and others, and Greek with
+  its old accents), which a chapter may also say are dropped, are as many
+  bytes again and are left for a preset to name.
+
+What it costs:
+
+- **Flash**: the outlines are in the image, 0.45 MB of a `noto` image and
+  0.3 MB of the others (The presets, above). The code is 1.8 KB for the
+  painter and 1.5 KB for the reader of an outline, as compiled for the
+  device, beside the flattener and the filler it fills with, 15.5 KB,
+  which a firmware that shows drawings has already.
+- **Memory**: the picture, and what the filling works in, all the
+  caller's. Filling `rows` rows at once of a letter `width` pixels wide
+  takes two bytes a pixel and four a row of cells and a byte a pixel of
+  gray: for a letter 120 pixels wide filled sixteen rows at a time, 3.9 KB
+  and 1.9 KB, beside a picture of 3.6 KB for one 120 pixels high. With
+  less, fewer rows are filled at once, and the letter comes out the same.
+  The painter is 92 bytes on the device.
+- **Work**: a step fills one strip, going through the outline once. A
+  capital of Noto Serif at 141 pixels to the em, which is one beside
+  three lines of text at 30, is 400 to 1,000 lines and 6,000 to 10,000
+  pixels looked at, in nine strips. How long that is on an X4 is *not
+  measured*.
+
+`bn-font build` says what went into each face of outlines, after the
+faces:
+
+```
+serif    regular     outlines:  451 glyphs (7 lacking, 0 left out), 22160 points, 63889 bytes; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 536
+...
+sans     bold-italic outlines:  451 glyphs (7 lacking, 0 left out), 13991 points, 45427 bytes; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 546
+faces of outlines 8, outlines 447073 bytes
+faces 50, pictures 8629148 bytes, kerning 494212 bytes, image 10647271 bytes
+```
+
+`bn-font info` lists an image's faces of outlines after its faces, and
+with `--outlines` says what each has for the characters named: the
+glyph's number, how far it moves the pen in units, how long its outline
+is, how many points it has and the box round them.
+
+```
+$ bn-font info fonts.bnfn --outlines U+0054 U+201C U+0061
+...
+serif    regular     outlines:  451 glyphs; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 536
+  U+0054: glyph 31, advance 613, outline 78 bytes, 28 points, from 20,0 to 593,714
+  U+201C: glyph 446, advance 450, outline 96 bytes, 34 points, from 56,432 to 420,715
+  U+0061: no outline
+```
+
+`bn-font letter` fills a letter as the firmware does and writes the
+picture as a PGM file, to be looked at; `--rows` is how many rows are
+filled at once, and `--against` sets the picture beside FreeType's own
+drawing of the character from a font file at that size, which is how the
+whole way from a font's outline to a filled letter is checked:
+
+```
+$ bn-font letter fonts.bnfn serif italic U+0051 141 Q.pgm --rows 4 --against NotoSerif-Italic.ttf
+U+0051 at 141 px: advance 418, picture 94 by 135, left 7, top 103, ink 11570; capitals 6443 64ths high
+filled 10 rows at a time: 716 lines, 1397 cells added to, 8422 pixels looked at
+beside FreeType's drawing of it: 12574 pixels the same, 116 a level of ink apart, 0 more
+```
+
+(Asked for four rows at once, it had memory for four of a letter 255
+pixels wide, which is ten of this one.)
+
+**Checked.** The reader's and the painter's unit tests write outlines a
+point at a time and hold them to each thing above: every way a contour
+may begin and end, each refusal, boxes that lie on whole pixels and on
+parts of one, a ring's ink against its area, and a letter that comes out
+the same filled one row at a time or sixteen. The image's tests add faces
+of outlines to images written for them and spoil each number of a
+record. `e2e.FontOutlines` (`tests/e2e/font_outlines.py`) goes the whole
+way with real fonts: it takes the image apart itself and reads every
+outline from the description of how one is written, takes the font files
+apart as far as their own outlines (`glyf`), and holds each glyph's
+points in the image to being the font's, point for point, those of a
+glyph a font puts together of others worked out in the test (1,049
+outlines of Noto Serif Italic, Noto Sans and Courier Prime Bold, 480 of
+them put together); which characters have outlines to Python's own
+tables of Unicode; and `bn-font letter --against`, for capitals of each
+face, to no pixel being more than a level of ink from FreeType's. Two
+fuzz targets ([Fuzzing](fuzzing.md)): `outline`, for the reader and the
+painter on any bytes, and `font`, which now opens images with faces of
+outlines.
 
 ## Fonts on a device
 

@@ -2,9 +2,12 @@
 // files a preset names, and says what an image holds, by the code the
 // firmware reads it with.
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <span>
@@ -13,6 +16,8 @@
 #include <vector>
 
 #include "draw/font.h"
+#include "draw/letter.h"
+#include "draw/outline.h"
 #include "font/build.h"
 #include "font/preset.h"
 #include "font/sizes.h"
@@ -32,6 +37,7 @@ void PrintUsage(const char* program) {
                "       %s info IMAGE [--glyphs U+XXXX[-U+YYYY]...] [--kerning U+XXXX[-U+YYYY]...]\n"
                "                 [--ligatures U+XXXX[-U+YYYY]...]\n"
                "       %s sizes IMAGE\n"
+               "       %s letter IMAGE ROLE STYLE U+XXXX SIZE OUT.pgm [--rows N] [--against FONT]\n"
                "\n"
                "The fonts image: every face the firmware draws text in, at every size.\n"
                "\n"
@@ -55,7 +61,10 @@ void PrintUsage(const char* program) {
                "         its glyphs are as the first of two and as the second. A face has\n"
                "         the ligatures its font makes by itself, of two letters or three;\n"
                "         those of its glyphs that only stand for one are counted with the\n"
-               "         rest.\n"
+               "         rest. `outlines capitals` has the image keep, for every role and\n"
+               "         style, the outlines of the capitals a paragraph may begin with,\n"
+               "         for letters far larger than text; `outlines U+0041-U+005A ...`\n"
+               "         those of the characters named.\n"
                "\n"
                "  info   says what an image holds: its faces, and with --glyphs what each\n"
                "         has for the characters named: the glyph's number, how far it\n"
@@ -66,15 +75,27 @@ void PrintUsage(const char* program) {
                "         second is set further on: less than nothing is nearer. With\n"
                "         --ligatures, every two and every three of the characters named\n"
                "         that a face draws one glyph for, with the glyph's number and how\n"
-               "         far it moves the pen.\n"
+               "         far it moves the pen. It says what faces of outlines the image\n"
+               "         has, and with --outlines what each has for the characters named:\n"
+               "         the glyph's number, how far it moves the pen in the font's units,\n"
+               "         how long its outline is, how many points, and the box round them.\n"
                "\n"
                "  sizes  says what an image's pictures would take kept in other ways than\n"
                "         the image keeps them: as runs, compressed a glyph at a time, and\n"
                "         compressed in groups; for each size, and for all of them.\n"
                "\n"
+               "  letter fills a character's outline as the firmware does, at SIZE pixels to\n"
+               "         the em, which need not be a whole number, and writes the picture\n"
+               "         as a PGM file. It says how far the letter moves the pen in quarters\n"
+               "         of a pixel, its picture's size and where it lies from the pen, its\n"
+               "         levels of ink added up, and what the filling came to. --rows is\n"
+               "         how many rows are filled at once, 16 at the most. --against sets\n"
+               "         the picture beside FreeType's own drawing of the character from\n"
+               "         FONT at that size, and counts the pixels that differ.\n"
+               "\n"
                "Ends with 0 if all went well, 1 if the preset or a font cannot be read, or\n"
                "the image cannot be written or is not one.\n",
-               program, program, program);
+               program, program, program, program);
 }
 
 bool ReadFile(const std::string& path, std::string& contents) {
@@ -177,6 +198,19 @@ int RunBuild(const std::vector<std::string>& arguments) {
     std::printf("\n");
     pictures += face.pictureBytes;
   }
+  std::size_t outlines = 0;
+  for (const bn::font_tool::BuiltOutlines& face : built.outlines) {
+    std::printf(
+        "%-8s %-11s outlines: %4zu glyphs (%zu lacking, %zu left out), %zu points, %zu bytes; %u units to the "
+        "em, ascent %d, descent %d, capitals %u, x-height %u\n",
+        std::string(RoleName(face.role)).c_str(), std::string(StyleName(face.style)).c_str(), face.glyphs, face.lacking,
+        face.leftOut, face.points, face.outlineBytes, static_cast<unsigned>(face.units), static_cast<int>(face.ascent),
+        static_cast<int>(face.descent), static_cast<unsigned>(face.capHeight), static_cast<unsigned>(face.xHeight));
+    outlines += face.outlineBytes;
+  }
+  if (!built.outlines.empty()) {
+    std::printf("faces of outlines %zu, outlines %zu bytes\n", built.outlines.size(), outlines);
+  }
   std::printf("faces %zu, pictures %zu bytes, kerning %zu bytes, image %zu bytes\n", built.faces.size(), pictures,
               kerning, built.image.size());
   return 0;
@@ -262,6 +296,174 @@ void PrintLigatures(const bn::draw::Face& face, const std::vector<bn::font_tool:
   }
 }
 
+// Says what a face of outlines has for each of `characters`.
+void PrintOutlines(const bn::draw::OutlineFace& face, const std::vector<bn::font_tool::CodePoints>& characters) {
+  for (const auto& [first, last] : characters) {
+    for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
+      bn::draw::OutlineGlyph glyph;
+      if (!face.Find(codePoint, glyph)) {
+        std::printf("  U+%04X: no outline\n", static_cast<unsigned>(codePoint));
+        continue;
+      }
+      bn::draw::OutlineBox box;
+      std::uint32_t points = 0;
+      if (!bn::draw::OutlineReader::Measure(glyph.outline, box, points)) {
+        std::printf("  U+%04X: glyph %u, an outline that cannot be read\n", static_cast<unsigned>(codePoint),
+                    static_cast<unsigned>(glyph.index));
+        continue;
+      }
+      std::printf("  U+%04X: glyph %u, advance %u, outline %zu bytes, %u points, from %d,%d to %d,%d\n",
+                  static_cast<unsigned>(codePoint), static_cast<unsigned>(glyph.index),
+                  static_cast<unsigned>(glyph.advance), glyph.outline.size(), static_cast<unsigned>(points),
+                  static_cast<int>(box.left), static_cast<int>(box.bottom), static_cast<int>(box.right),
+                  static_cast<int>(box.top));
+    }
+  }
+}
+
+// A role and a style as a preset names them. False if either is neither.
+bool ReadRoleAndStyle(const std::string& role, const std::string& style, bn::draw::FaceRole& which,
+                      std::uint8_t& bits) {
+  for (std::uint8_t r = 0; r <= 3; ++r) {
+    for (std::uint8_t s = 0; s <= 3; ++s) {
+      if (role == RoleName(static_cast<bn::draw::FaceRole>(r)) && style == StyleName(s)) {
+        which = static_cast<bn::draw::FaceRole>(r);
+        bits = s;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+int RunLetter(const std::vector<std::string>& arguments) {
+  std::vector<std::string> words;
+  std::string against;
+  std::size_t rows = bn::draw::LetterPainter::kMostStripRows;
+  for (std::size_t i = 0; i < arguments.size(); ++i) {
+    if (arguments[i] == "--against" && i + 1 < arguments.size()) {
+      against = arguments[++i];
+    } else if (arguments[i] == "--rows" && i + 1 < arguments.size()) {
+      rows = static_cast<std::size_t>(std::strtoul(arguments[++i].c_str(), nullptr, 10));
+    } else if (!arguments[i].starts_with("--")) {
+      words.push_back(arguments[i]);
+    } else {
+      return -1;
+    }
+  }
+  bn::draw::FaceRole role = bn::draw::FaceRole::kSerif;
+  std::uint8_t style = 0;
+  bn::font_tool::CodePoints codePoints;
+  char* end = nullptr;
+  const double size = words.size() == 6 ? std::strtod(words[4].c_str(), &end) : 0.0;
+  if (words.size() != 6 || !ReadRoleAndStyle(words[1], words[2], role, style) ||
+      !bn::font_tool::ReadCodePoints(words[3], codePoints) || codePoints.first != codePoints.second ||
+      end == words[4].c_str() || *end != '\0' || !(size > 0.0) || size > 1024.0 || rows == 0) {
+    return -1;
+  }
+  std::string bytes;
+  if (!ReadFile(words[0], bytes)) {
+    return 1;
+  }
+  bn::draw::FontImage fonts;
+  const bn::draw::FontStatus status = fonts.Open(
+      {reinterpret_cast<const std::uint8_t*>(bytes.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+       bytes.size()});
+  if (status != bn::draw::FontStatus::kOk) {
+    std::fprintf(stderr, "bn-font: %s: %s\n", words[0].c_str(), bn::draw::FontStatusName(status));
+    return 1;
+  }
+  const bn::draw::OutlineFace face = fonts.FindOutlines(role, style);
+  bn::draw::OutlineGlyph glyph;
+  if (!face.Valid() || !face.Find(codePoints.first, glyph)) {
+    std::fprintf(stderr, "bn-font: the image has no outline of U+%04X for %s %s\n",
+                 static_cast<unsigned>(codePoints.first), words[1].c_str(), words[2].c_str());
+    return 1;
+  }
+  // The size as the firmware has one, in 4096ths of a pixel.
+  const auto fixed = static_cast<bn::draw::Fixed>(std::lround(size * bn::draw::kFixedOne));
+  rows = std::min(rows, bn::draw::LetterPainter::kMostStripRows);
+  std::vector<std::int16_t> cells(bn::draw::LetterPainter::CellsFor(255, rows));
+  std::vector<std::uint8_t> gray(bn::draw::LetterPainter::GrayFor(255, rows));
+  std::vector<std::uint8_t> picture(bn::draw::PictureBytes(255, 255));
+  bn::draw::LetterPainter painter(cells, gray);
+  bn::draw::LetterStatus drawn = painter.Begin(glyph, face.Units(), fixed, picture);
+  while (drawn == bn::draw::LetterStatus::kOk && painter.Step()) {
+  }
+  drawn = painter.Status();
+  if (drawn != bn::draw::LetterStatus::kOk) {
+    std::fprintf(stderr, "bn-font: U+%04X at %s px: %s\n", static_cast<unsigned>(codePoints.first), words[4].c_str(),
+                 bn::draw::LetterStatusName(drawn));
+    return 1;
+  }
+  const bn::draw::LetterMeasures& measures = painter.Measures();
+  const auto inkAt = [&](int x, int y) {
+    const std::size_t bit = ((static_cast<std::size_t>(y) * measures.width) + static_cast<std::size_t>(x)) * 2;
+    return (std::uint32_t{picture[bit / 8]} >> (6U - (bit % 8))) & 3U;
+  };
+  std::size_t ink = 0;
+  std::ofstream out(words[5], std::ios::binary);
+  out << "P5\n" << static_cast<unsigned>(measures.width) << " " << static_cast<unsigned>(measures.height) << "\n255\n";
+  for (int y = 0; y < measures.height; ++y) {
+    for (int x = 0; x < measures.width; ++x) {
+      ink += inkAt(x, y);
+      out.put(static_cast<char>(255U - (85U * inkAt(x, y))));
+    }
+  }
+  out.close();
+  if (!out) {
+    std::fprintf(stderr, "bn-font: cannot write %s\n", words[5].c_str());
+    return 1;
+  }
+  std::printf("U+%04X at %s px: advance %u, picture %u by %u, left %d, top %d, ink %zu; capitals %u 64ths high\n",
+              static_cast<unsigned>(codePoints.first), words[4].c_str(), static_cast<unsigned>(measures.advance),
+              static_cast<unsigned>(measures.width), static_cast<unsigned>(measures.height),
+              static_cast<int>(measures.left), static_cast<int>(measures.top), ink,
+              static_cast<unsigned>(bn::draw::LetterPainter::CapitalsAt(face, fixed)));
+  std::printf("filled %zu rows at a time: %u lines, %u cells added to, %u pixels looked at\n", painter.StripRows(),
+              static_cast<unsigned>(painter.Lines()), static_cast<unsigned>(painter.CellsTouched()),
+              static_cast<unsigned>(painter.PixelsVisited()));
+  if (against.empty()) {
+    return 0;
+  }
+  // The same letter as FreeType draws it from the font, pixel by pixel
+  // over the two pictures together.
+  const bn::font_tool::DrawnLetter other = bn::font_tool::DrawWithFreeType(against, codePoints.first, size);
+  if (!other.ok) {
+    std::fprintf(stderr, "bn-font: %s\n", other.error.c_str());
+    return 1;
+  }
+  const int left = std::min<int>(measures.left, other.left);
+  const int right = std::max<int>(measures.left + measures.width, other.left + other.width);
+  const int top = std::max<int>(measures.top, other.top);
+  const int bottom = std::min<int>(measures.top - measures.height, other.top - other.height);
+  std::size_t same = 0;
+  std::size_t byOne = 0;
+  std::size_t byMore = 0;
+  for (int y = top; y > bottom; --y) {
+    for (int x = left; x < right; ++x) {
+      const int mineX = x - measures.left;
+      const int mineY = measures.top - y;
+      const int otherX = x - other.left;
+      const int otherY = other.top - y;
+      const unsigned mine =
+          mineX >= 0 && mineX < measures.width && mineY >= 0 && mineY < measures.height ? inkAt(mineX, mineY) : 0U;
+      const unsigned theirs =
+          otherX >= 0 && otherX < other.width && otherY >= 0 && otherY < other.height
+              ? other.ink[(static_cast<std::size_t>(otherY) * static_cast<std::size_t>(other.width)) +
+                          static_cast<std::size_t>(otherX)]
+              : 0U;
+      const unsigned apart = mine > theirs ? mine - theirs : theirs - mine;
+      same += apart == 0 ? 1 : 0;
+      byOne += apart == 1 ? 1 : 0;
+      byMore += apart > 1 ? 1 : 0;
+    }
+  }
+  std::printf("beside FreeType's drawing of it: %zu pixels the same, %zu a level of ink apart, %zu more\n", same, byOne,
+              byMore);
+  return 0;
+}
+
 int RunInfo(const std::vector<std::string>& arguments) {
   if (arguments.empty() || arguments[0].starts_with("--")) {
     return -1;
@@ -271,14 +473,19 @@ int RunInfo(const std::vector<std::string>& arguments) {
   std::vector<bn::font_tool::CodePoints> characters;
   std::vector<bn::font_tool::CodePoints> kerned;
   std::vector<bn::font_tool::CodePoints> joined;
+  std::vector<bn::font_tool::CodePoints> outlined;
   std::vector<bn::font_tool::CodePoints>* named = nullptr;
   bool lastWasAnOption = false;
   for (std::size_t i = 1; i < arguments.size(); ++i) {
-    if (arguments[i] == "--glyphs" || arguments[i] == "--kerning" || arguments[i] == "--ligatures") {
+    if (arguments[i] == "--glyphs" || arguments[i] == "--kerning" || arguments[i] == "--ligatures" ||
+        arguments[i] == "--outlines") {
       if (lastWasAnOption) {
         return -1;
       }
-      named = arguments[i] == "--glyphs" ? &characters : arguments[i] == "--kerning" ? &kerned : &joined;
+      named = arguments[i] == "--glyphs"      ? &characters
+              : arguments[i] == "--kerning"   ? &kerned
+              : arguments[i] == "--ligatures" ? &joined
+                                              : &outlined;
       lastWasAnOption = true;
       continue;
     }
@@ -319,6 +526,16 @@ int RunInfo(const std::vector<std::string>& arguments) {
     PrintGlyphs(face, characters);
     PrintKerning(face, kerned);
     PrintLigatures(face, joined);
+  }
+  for (std::size_t i = 0; i < fonts.OutlineFaces(); ++i) {
+    const bn::draw::OutlineFace face = fonts.OutlinesAt(i);
+    std::printf(
+        "%-8s %-11s outlines: %4u glyphs; %u units to the em, ascent %d, descent %d, capitals %u, x-height %u\n",
+        std::string(RoleName(face.Role())).c_str(), std::string(StyleName(face.Style())).c_str(),
+        static_cast<unsigned>(face.Glyphs()), static_cast<unsigned>(face.Units()), static_cast<int>(face.Ascent()),
+        static_cast<int>(face.Descent()), static_cast<unsigned>(face.CapHeight()),
+        static_cast<unsigned>(face.XHeight()));
+    PrintOutlines(face, outlined);
   }
   return 0;
 }
@@ -381,6 +598,8 @@ int main(int argc, char** argv) {
       result = RunInfo(arguments);
     } else if (all[1] == "sizes") {
       result = RunSizes(arguments);
+    } else if (all[1] == "letter") {
+      result = RunLetter(arguments);
     }
   }
   if (result < 0) {

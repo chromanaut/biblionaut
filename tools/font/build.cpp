@@ -2,13 +2,16 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_OUTLINE_H
 #include FT_TRUETYPE_TABLES_H
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <utility>
 
+#include "draw/outline.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
 
@@ -21,6 +24,8 @@ constexpr std::size_t kFaceBytes = 48;
 constexpr std::size_t kRangeBytes = 12;
 constexpr std::size_t kGlyphBytes = 12;
 constexpr std::size_t kLigatureBytes = 8;
+constexpr std::size_t kOutlineFaceBytes = 36;
+constexpr std::size_t kOutlineGlyphBytes = 8;
 constexpr std::uint8_t kVersion = 1;
 
 void Put16(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) {
@@ -94,6 +99,123 @@ struct DrawnFace {
   KerningClasses kerning;
   FaceLigatures ligatures;
 };
+
+// One glyph's outline, as an image has it, and how far the glyph moves the
+// pen in the font's units.
+struct OutlinedGlyph {
+  std::uint16_t advance = 0;
+  std::vector<std::uint8_t> bytes;
+};
+
+// One face of outlines: its glyphs in order of the code points they are
+// for.
+struct OutlinedFace {
+  BuiltOutlines built;
+  std::vector<OutlinedGlyph> glyphs;
+  std::vector<std::uint32_t> codePoints;
+};
+
+// A number as an outline has one: seven bits to a byte from the lowest,
+// every byte but the last with its top bit set.
+void PutNumber(std::vector<std::uint8_t>& out, std::uint32_t value) {
+  while (value >= 0x80U) {
+    out.push_back(static_cast<std::uint8_t>(value | 0x80U));
+    value >>= 7U;
+  }
+  out.push_back(static_cast<std::uint8_t>(value));
+}
+
+// A number that may be less than nothing, folded.
+std::uint32_t Folded(long value) {
+  return value >= 0 ? static_cast<std::uint32_t>(value) * 2U : (static_cast<std::uint32_t>(-value) * 2U) - 1U;
+}
+
+// FreeType's outline of a glyph as draw/outline.h reads one. False if it
+// is more than an image holds of one: more points, a point further out, or
+// more bytes.
+bool OutlineBytes(const FT_Outline& outline, std::vector<std::uint8_t>& bytes) {
+  bytes.clear();
+  if (outline.n_points == 0) {
+    return true;
+  }
+  if (static_cast<std::uint32_t>(outline.n_points) > draw::OutlineReader::kMostPoints) {
+    return false;
+  }
+  PutNumber(bytes, static_cast<std::uint32_t>(outline.n_contours));
+  long x = 0;
+  long y = 0;
+  int first = 0;
+  for (int contour = 0; contour < outline.n_contours; ++contour) {
+    const int last = outline.contours[contour];
+    PutNumber(bytes, static_cast<std::uint32_t>(last - first + 1));
+    for (int i = first; i <= last; ++i) {
+      const FT_Vector& point = outline.points[i];
+      if (std::labs(point.x) > draw::OutlineReader::kMostUnit || std::labs(point.y) > draw::OutlineReader::kMostUnit) {
+        return false;
+      }
+      const auto tag = FT_CURVE_TAG(outline.tags[i]);
+      const std::uint32_t kind = tag == FT_CURVE_TAG_ON ? 0U : tag == FT_CURVE_TAG_CONIC ? 1U : 2U;
+      PutNumber(bytes, (Folded(point.x - x) << 2U) | kind);
+      PutNumber(bytes, Folded(point.y - y));
+      x = point.x;
+      y = point.y;
+    }
+    first = last + 1;
+  }
+  return bytes.size() <= 65535;
+}
+
+// How far up from the baseline the top of a character's outline is, in
+// the font's units: nothing if the font has no such character.
+std::uint16_t TopOf(FT_Face face, std::uint32_t codePoint) {
+  const FT_UInt index = FT_Get_Char_Index(face, codePoint);
+  if (index == 0 || FT_Load_Glyph(face, index, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING) != 0 ||
+      face->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
+    return 0;
+  }
+  FT_BBox box;
+  FT_Outline_Get_CBox(&face->glyph->outline, &box);
+  return static_cast<std::uint16_t>(std::clamp<long>(box.yMax, 0, 65535));
+}
+
+// The outlines of `characters` that `face` has, and its measures, in its
+// own units. False if its glyphs are not outlines.
+bool OutlinesOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters, OutlinedFace& outlined) {
+  if (!FT_IS_SCALABLE(face) || face->units_per_EM == 0) {
+    return false;
+  }
+  const auto* os2 = static_cast<const TT_OS2*>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
+  const bool says = os2 != nullptr && os2->version >= 2 && os2->version != 0xFFFFU;
+  outlined.built = BuiltOutlines{
+      .role = file.role,
+      .style = file.style,
+      .units = face->units_per_EM,
+      .ascent = static_cast<std::int16_t>(std::clamp<long>(face->ascender, -32768, 32767)),
+      .descent = static_cast<std::int16_t>(std::clamp<long>(-face->descender, -32768, 32767)),
+      .capHeight = says && os2->sCapHeight > 0 ? static_cast<std::uint16_t>(os2->sCapHeight) : TopOf(face, 'H'),
+      .xHeight = says && os2->sxHeight > 0 ? static_cast<std::uint16_t>(os2->sxHeight) : TopOf(face, 'x')};
+  for (const auto& [first, last] : characters) {
+    for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
+      const FT_UInt index = FT_Get_Char_Index(face, codePoint);
+      if (index == 0) {
+        ++outlined.built.lacking;
+        continue;
+      }
+      OutlinedGlyph glyph;
+      if (FT_Load_Glyph(face, index, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING) != 0 ||
+          face->glyph->format != FT_GLYPH_FORMAT_OUTLINE || !OutlineBytes(face->glyph->outline, glyph.bytes)) {
+        ++outlined.built.leftOut;
+        continue;
+      }
+      glyph.advance = static_cast<std::uint16_t>(std::clamp<long>(face->glyph->metrics.horiAdvance, 0, 65535));
+      outlined.built.points += static_cast<std::size_t>(face->glyph->outline.n_points);
+      outlined.glyphs.push_back(std::move(glyph));
+      outlined.codePoints.push_back(codePoint);
+    }
+  }
+  outlined.built.glyphs = outlined.glyphs.size();
+  return true;
+}
 
 // A table of a font file, by its four letters: empty if the font has none.
 std::vector<std::uint8_t> FontTable(FT_Face face, char a, char b, char c, char d) {
@@ -257,20 +379,77 @@ std::vector<CodePoints> InOrder(std::vector<CodePoints> characters) {
   return merged;
 }
 
-// Lays the faces out as an image.
-bool Write(const std::vector<DrawnFace>& faces, std::vector<std::uint8_t>& image, std::string& error) {
+// Lays one face of outlines out after what the image has, and fills in its
+// record, which is at `record`.
+void WriteOutlines(OutlinedFace& face, std::size_t record, std::vector<std::uint8_t>& image) {
+  std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges;  // First code point, count.
+  for (const std::uint32_t codePoint : face.codePoints) {
+    if (!ranges.empty() && ranges.back().first + ranges.back().second == codePoint) {
+      ++ranges.back().second;
+    } else {
+      ranges.emplace_back(codePoint, 1);
+    }
+  }
+  const std::size_t rangesAt = Aligned(image);
+  std::uint32_t glyph = 0;
+  for (const auto& [first, count] : ranges) {
+    const std::size_t at = image.size();
+    image.resize(at + kRangeBytes, 0);
+    Put32(image, at, first);
+    Put32(image, at + 4, count);
+    Put32(image, at + 8, glyph);
+    glyph += count;
+  }
+  const std::size_t glyphsAt = Aligned(image);
+  image.resize(glyphsAt + (face.glyphs.size() * kOutlineGlyphBytes), 0);
+  std::vector<std::uint8_t> outlines;
+  for (std::size_t g = 0; g < face.glyphs.size(); ++g) {
+    const OutlinedGlyph& outlined = face.glyphs[g];
+    const std::size_t at = glyphsAt + (g * kOutlineGlyphBytes);
+    Put16(image, at, outlined.advance);
+    Put16(image, at + 2, static_cast<std::uint32_t>(outlined.bytes.size()));
+    Put32(image, at + 4, static_cast<std::uint32_t>(outlines.size()));
+    outlines.insert(outlines.end(), outlined.bytes.begin(), outlined.bytes.end());
+  }
+  const std::size_t outlinesAt = image.size();
+  image.insert(image.end(), outlines.begin(), outlines.end());
+  face.built.outlineBytes = outlines.size();
+  image[record] = static_cast<std::uint8_t>(face.built.role);
+  image[record + 1] = face.built.style;
+  Put16(image, record + 2, face.built.units);
+  Put16(image, record + 4, static_cast<std::uint16_t>(face.built.ascent));
+  Put16(image, record + 6, static_cast<std::uint16_t>(face.built.descent));
+  Put16(image, record + 8, face.built.capHeight);
+  Put16(image, record + 10, face.built.xHeight);
+  Put32(image, record + 12, static_cast<std::uint32_t>(ranges.size()));
+  Put32(image, record + 16, static_cast<std::uint32_t>(rangesAt));
+  Put32(image, record + 20, static_cast<std::uint32_t>(face.glyphs.size()));
+  Put32(image, record + 24, static_cast<std::uint32_t>(glyphsAt));
+  Put32(image, record + 28, static_cast<std::uint32_t>(outlinesAt));
+  Put32(image, record + 32, static_cast<std::uint32_t>(outlines.size()));
+}
+
+// Lays the faces out as an image, and the faces of outlines after them.
+bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outlines, std::vector<std::uint8_t>& image,
+           std::string& error) {
   if (faces.size() > draw::FontImage::kMostFaces) {
     error = "there are " + std::to_string(faces.size()) + " faces, and an image holds " +
             std::to_string(draw::FontImage::kMostFaces);
     return false;
   }
-  image.assign(kHeaderBytes + (faces.size() * kFaceBytes), 0);
+  if (outlines.size() > draw::FontImage::kMostOutlineFaces) {
+    error = "there are " + std::to_string(outlines.size()) + " faces of outlines, and an image holds " +
+            std::to_string(draw::FontImage::kMostOutlineFaces);
+    return false;
+  }
+  image.assign(kHeaderBytes + (faces.size() * kFaceBytes) + (outlines.size() * kOutlineFaceBytes), 0);
   image[0] = 'B';
   image[1] = 'N';
   image[2] = 'F';
   image[3] = 'N';
   image[4] = kVersion;
   Put16(image, 6, static_cast<std::uint32_t>(faces.size()));
+  Put16(image, 12, static_cast<std::uint32_t>(outlines.size()));
   for (std::size_t i = 0; i < faces.size(); ++i) {
     const DrawnFace& face = faces[i];
     // The ranges: code points that follow one another, with glyphs that do.
@@ -355,6 +534,9 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<std::uint8_t>& image
       Put32(image, record + 44, static_cast<std::uint32_t>(ligaturesAt));
     }
   }
+  for (std::size_t i = 0; i < outlines.size(); ++i) {
+    WriteOutlines(outlines[i], kHeaderBytes + (faces.size() * kFaceBytes) + (i * kOutlineFaceBytes), image);
+  }
   if (image.size() > std::numeric_limits<std::uint32_t>::max()) {
     error = "the image would be larger than 4 GB";
     return false;
@@ -401,12 +583,25 @@ Built BuildImage(const Preset& preset) {
   std::sort(files.begin(), files.end(), [](const FaceFile& a, const FaceFile& b) {
     return std::pair(a.role, a.style) < std::pair(b.role, b.style);
   });
+  const std::vector<CodePoints> outlineCharacters = InOrder(preset.outlines);
   std::vector<DrawnFace> faces;
+  std::vector<OutlinedFace> outlines;
   for (const FaceFile& file : files) {
     const Font font(library.Get(), file.path);
     if (!font.Ok()) {
       built.error = file.path + ": FreeType cannot read it as a font (named on line " + std::to_string(file.line) + ")";
       return built;
+    }
+    // A monospace face has no outlines: a paragraph's capital is not set in
+    // one.
+    if (!outlineCharacters.empty() && file.role != draw::FaceRole::kMono) {
+      OutlinedFace outlined;
+      if (OutlinesOf(font.Get(), file, outlineCharacters, outlined)) {
+        outlines.push_back(std::move(outlined));
+      } else {
+        built.warnings.push_back(file.path + ": its glyphs are not outlines: the image has none for " +
+                                 std::string(RoleName(file.role)) + " " + std::string(StyleName(file.style)));
+      }
     }
     // The font's ligatures and its kerning are read once each, in its own
     // numbers and units, and made each size's. A glyph that stands for a
@@ -458,11 +653,50 @@ Built BuildImage(const Preset& preset) {
       faces.push_back(std::move(drawn));
     }
   }
-  if (!Write(faces, built.image, built.error)) {
+  if (!Write(faces, outlines, built.image, built.error)) {
     return built;
+  }
+  for (const OutlinedFace& outlined : outlines) {
+    built.outlines.push_back(outlined.built);
   }
   built.ok = true;
   return built;
+}
+
+DrawnLetter DrawWithFreeType(const std::string& fontPath, std::uint32_t codePoint, double size) {
+  DrawnLetter drawn;
+  const Library library;
+  if (!library.Ok()) {
+    drawn.error = "FreeType could not be started";
+    return drawn;
+  }
+  const Font font(library.Get(), fontPath);
+  if (!font.Ok()) {
+    drawn.error = fontPath + ": FreeType cannot read it as a font";
+    return drawn;
+  }
+  FT_Face face = font.Get();
+  const FT_UInt index = FT_Get_Char_Index(face, codePoint);
+  // A size in 64ths of a point, at 72 points to the inch: of a pixel.
+  if (index == 0 || FT_Set_Char_Size(face, 0, static_cast<FT_F26Dot6>(std::lround(size * 64.0)), 72, 72) != 0 ||
+      FT_Load_Glyph(face, index, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0 ||
+      FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0) {
+    drawn.error = fontPath + ": FreeType could not draw the character";
+    return drawn;
+  }
+  const FT_Bitmap& bitmap = face->glyph->bitmap;
+  drawn.width = static_cast<int>(bitmap.width);
+  drawn.height = static_cast<int>(bitmap.rows);
+  drawn.left = face->glyph->bitmap_left;
+  drawn.top = face->glyph->bitmap_top;
+  for (unsigned y = 0; y < bitmap.rows; ++y) {
+    for (unsigned x = 0; x < bitmap.width; ++x) {
+      const unsigned gray = bitmap.buffer[(static_cast<std::ptrdiff_t>(y) * bitmap.pitch) + x];
+      drawn.ink.push_back(static_cast<std::uint8_t>(((gray * 3) + 127) / 255));
+    }
+  }
+  drawn.ok = true;
+  return drawn;
 }
 
 }  // namespace bn::font_tool

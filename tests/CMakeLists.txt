@@ -96,8 +96,11 @@ bn_add_unit_test(draw_tests
     unit/draw/fill_test.cpp
     unit/draw/fixed_test.cpp
     unit/draw/flatten_test.cpp
+    unit/draw/font_outlines_test.cpp
     unit/draw/font_test.cpp
     unit/draw/jpeg_test.cpp
+    unit/draw/letter_test.cpp
+    unit/draw/outline_test.cpp
     unit/draw/picture_cache_test.cpp
     unit/draw/png_test.cpp
     unit/draw/scale_test.cpp
@@ -469,6 +472,16 @@ if(Python3_Interpreter_FOUND)
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/font_kerning.py
         $<TARGET_FILE:bn-font> ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/font_kerning)
     set_tests_properties(e2e.FontKerning PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
+    # The outlines bn-font keeps of capitals, against a second reading of
+    # the outlines of three real fonts; and letters filled from them as the
+    # firmware fills one, against FreeType's own drawing of each.
+    add_test(
+      NAME e2e.FontOutlines
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/font_outlines.py
+        $<TARGET_FILE:bn-font> ${BN_COURIER_PRIME_DIR} ${BN_FONTS_DIR}/noto
+        ${CMAKE_CURRENT_BINARY_DIR}/font_outlines)
+    set_tests_properties(e2e.FontOutlines PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
     # bn-pages --fonts: chapters set in the faces of an image made of the
     # same two fonts and Courier Prime, against a second working-out of the

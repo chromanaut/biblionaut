@@ -176,6 +176,11 @@ to read: Seek(place) or SeekStart(); then, for each block,
   A place past the chapter's last character, and an id after its last
   block, are the chapter's end. Where a document has an id twice, the
   first is found.
+- **The index page a block was found in gives its other blocks for
+  nothing.** From a looking that found a block until the next thing asked
+  that reads, `PlaceInHand()` gives the place of any block that page of
+  the index has, as looking for it would, and reads nothing: for whoever
+  will want the blocks about the one it looked for.
 - **A kind of item the reader does not know** is passed over by its
   length and counted, and a kind of block it does not know is given with
   the number it has.

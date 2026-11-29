@@ -698,6 +698,34 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
       return false;
     }
     expectPlace(block, "a block looked for by its number was found somewhere else");
+    // The blocks beside it, from the page of the index that look read:
+    // given if they are of that page, and as looking for them would.
+    for (const std::size_t other :
+         {block + 1, block == 0 ? block : block - 1, block + bn::epub::kSegmentBlocksInPage}) {
+      SegmentPlace near;
+      const bool inHand = reader.PlaceInHand(static_cast<std::uint32_t>(other), near);
+      const bool ofThePage =
+          other < blocks && other / bn::epub::kSegmentBlocksInPage == block / bn::epub::kSegmentBlocksInPage;
+      BN_FUZZ_CHECK(inHand == ofThePage, "the index page in hand gave a block it has not, or kept back one it has");
+      if (inHand) {
+        const Block& at = chapter.blocks[other];
+        BN_FUZZ_CHECK(near.found && !near.atEnd && near.block == other && near.offset == offsets[other] &&
+                          near.charactersBefore == at.before && near.source == at.source && near.kind == at.kind,
+                      "the index page in hand gave a block somewhere else than looking for it does");
+      }
+    }
+    // And nothing of it is, once anything else has been read: the head of
+    // the block that was found.
+    if (reader.Seek(reader.Place()) == SegmentStatus::kOk) {
+      SegmentBlock head;
+      SegmentStatus read = SegmentStatus::kMore;
+      for (int tries = 0; read == SegmentStatus::kMore && tries < 600; ++tries) {
+        read = reader.ReadBlock(head);
+      }
+      SegmentPlace gone;
+      BN_FUZZ_CHECK(!reader.PlaceInHand(static_cast<std::uint32_t>(block), gone),
+                    "the index page was still given as in hand after a block's head was read");
+    }
     const std::uint32_t into = given.characters / 2;
     if (card.Steps(reader.BeginFindCharacters(given.before + into), kStepsToFindBlock) != SegmentStatus::kOk) {
       return false;

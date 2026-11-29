@@ -168,6 +168,9 @@ class Rules final : public BlockSetting {
   void MeasureBlock(const SegmentBlock& block, BlockMeasures& measures) noexcept override {
     ++blocksAsked;
     lastBlockAsked = block.index;
+    if (charactersABlock != 0 && block.charactersBefore != block.index * charactersABlock) {
+      ++blocksMisplaced;
+    }
     const int rest =
         std::clamp<int>(width - Pixels(block.style.marginLeft) - Pixels(block.style.marginRight), width / 4, width);
     measures.restWidth = static_cast<std::uint16_t>(rest);
@@ -207,6 +210,10 @@ class Rules final : public BlockSetting {
   int blocksAsked = 0;
   int runsAsked = 0;
   int picturesAsked = 0;
+  // Where every block of a chapter has this many characters: how many
+  // blocks were asked of that said they had some other number before them.
+  std::uint32_t charactersABlock = 0;
+  int blocksMisplaced = 0;
   // Runs asked of whose block was not the last whose record was asked of.
   std::uint32_t lastBlockAsked = 0xFFFFFFFFU;
   int runsOutOfTurn = 0;
@@ -1249,13 +1256,18 @@ TEST(ChapterPager, RemembersWhatABlockGivesTheOneAfterIt) {
   const PagerFixture::Got page = f.Down({10, 0});
   ASSERT_EQ(page.page.lines, 30U);     // 20 high, with 5 above each but the first.
   EXPECT_EQ(f.pager.HeadsRead(), 1U);  // Block 9's, for what it gives block 10.
-  EXPECT_EQ(f.pager.BlocksFound(), 2U);
+  // Block 9 was looked for in the index, and block 10's place taken at the
+  // same look.
+  EXPECT_EQ(f.pager.BlocksFound(), 1U);
+  EXPECT_EQ(f.pager.BlocksKnown(), 1U);
   EXPECT_EQ(f.pager.BlocksSet(), 31U);  // The 30, and the one that did not fit.
   // The next page begins where that one stopped, and nothing is read again
-  // for what the block before gives.
+  // for what the block before gives; nor is the index looked in for a
+  // block whose head has been read.
   (void)f.Down(page.page.next);
   EXPECT_EQ(f.pager.HeadsRead(), 1U);
-  EXPECT_EQ(f.pager.BlocksFound(), 3U);
+  EXPECT_EQ(f.pager.BlocksFound(), 1U);
+  EXPECT_EQ(f.pager.BlocksKnown(), 2U);
   // That page went on to the chapter's end, and the last four blocks are
   // remembered: a page from the last but one reads no head for it. Told to
   // forget, it reads the head of the block before.
@@ -1268,6 +1280,69 @@ TEST(ChapterPager, RemembersWhatABlockGivesTheOneAfterIt) {
   f.pager.Forget();
   (void)f.Down({0, 0});
   EXPECT_EQ(f.pager.HeadsRead(), 2U);
+}
+
+TEST(ChapterPager, GoesToABlockWhosePlaceItKeptWithoutLookingInTheIndex) {
+  PagerFixture f;
+  f.pageHeight = 760;
+  Chapter chapter;
+  for (int i = 0; i < 200; ++i) {
+    chapter.push_back(Paragraph("A line of a few words.", StyleThat({.after = 5})));
+  }
+  f.Write(chapter);
+  f.rules.charactersABlock = 22;
+  // A page filled up from the chapter's end: thirty blocks of a line each,
+  // every one of them gone to twice and the block before it once. The
+  // index is looked in for the first, and that look gives the places of
+  // the thirty before it.
+  const std::size_t readsBefore = f.storage.reads.size();
+  const PagerFixture::Got last = f.Up(f.pager.End());
+  ASSERT_EQ(last.page.lines, 30U);
+  EXPECT_EQ(last.page.first, (ChapterPlace{.block = 170, .into = 0}));
+  EXPECT_EQ(f.pager.BlocksFound(), 1U);
+  EXPECT_GE(f.pager.BlocksKnown(), 60U);
+  // The chapter's 200 blocks are in three of the file's blocks: a page
+  // reads a few of them, where it read the index for every block.
+  EXPECT_LE(f.storage.reads.size() - readsBefore, 12U);
+
+  // The page above it: one look more, for the block the first look had
+  // not the place of.
+  const std::size_t readsBetween = f.storage.reads.size();
+  const PagerFixture::Got above = f.Up(last.page.first);
+  ASSERT_EQ(above.page.lines, 30U);
+  EXPECT_EQ(above.page.first, (ChapterPlace{.block = 140, .into = 0}));
+  EXPECT_EQ(f.pager.BlocksFound(), 2U);
+  EXPECT_LE(f.storage.reads.size() - readsBetween, 12U);
+
+  // Going down, a block whose head was read is gone to again by its
+  // place: the page after the first begins part of the way down no block
+  // here, but at one whose place the reading on gave.
+  f.pager.Forget();
+  const std::uint32_t foundBefore = f.pager.BlocksFound();
+  const PagerFixture::Got first = f.Down({0, 0});
+  EXPECT_EQ(f.pager.BlocksFound(), foundBefore + 1);
+  (void)f.Down(first.page.next);
+  (void)f.Down(first.page.next);
+  EXPECT_EQ(f.pager.BlocksFound(), foundBefore + 1);
+
+  // Told to forget, it looks in the index again.
+  f.pager.Forget();
+  (void)f.Down(first.page.next);
+  EXPECT_EQ(f.pager.BlocksFound(), foundBefore + 2);
+
+  // And the pages are the same however a block was gone to.
+  f.pager.Forget();
+  const PagerFixture::Got again = f.Up(f.pager.End());
+  EXPECT_EQ(again.page.first, last.page.first);
+  ASSERT_EQ(again.lines.size(), last.lines.size());
+  for (std::size_t i = 0; i < last.lines.size(); ++i) {
+    ExpectSameLine(again.lines[i], last.lines[i], "line " + std::to_string(i));
+    EXPECT_EQ(again.lines[i].top, last.lines[i].top);
+  }
+  // A block gone to by a place that was kept is read as the block it is,
+  // with the chapter's characters before it counted as they are.
+  EXPECT_EQ(f.rules.blocksMisplaced, 0);
+  EXPECT_GT(f.rules.blocksAsked, 300);
 }
 
 TEST(ChapterPager, SetsNoBlockBelowThePageItFillsUp) {

@@ -30,11 +30,11 @@ core::Gauge pagesEnteredUs{"pages_entered_us"};
 // The page that took longest, whichever way it was come to.
 core::Gauge pagesLongestUs{"pages_longest_us"};
 
-// The lines said of a bundle: three of the bundle, six of each of the
+// The lines said of a bundle: three of the bundle, seven of each of the
 // first three ways, two of the way that is timed step by step; and one
 // more where the two ways down do not agree.
 constexpr std::size_t kLinesOfBundle = 3;
-constexpr std::size_t kLinesOfWay = 6;
+constexpr std::size_t kLinesOfWay = 7;
 constexpr std::size_t kLinesOfTimedWay = 2;
 constexpr std::size_t kWaysSaidInFull = 3;
 
@@ -61,6 +61,7 @@ void AddWay(PagesCheck::WayFigures& total, const PagesCheck::WayFigures& one) no
   total.blocksSet += one.blocksSet;
   total.headsRead += one.headsRead;
   total.blocksFound += one.blocksFound;
+  total.blocksKnown += one.blocksKnown;
   total.blocksPassed += one.blocksPassed;
   total.charactersSet += one.charactersSet;
   total.charactersShown += one.charactersShown;
@@ -250,6 +251,7 @@ PagesCheck::Mark PagesCheck::Now() const noexcept {
               .blocksSet = pager_.BlocksSet(),
               .headsRead = pager_.HeadsRead(),
               .blocksFound = pager_.BlocksFound(),
+              .blocksKnown = pager_.BlocksKnown(),
               .blocksPassed = pager_.BlocksPassed(),
               .charactersSet = pager_.CharactersSet(),
               .bytesMeasured = face_.BytesMeasured()};
@@ -454,6 +456,8 @@ void PagesCheck::BeginWay(std::size_t way) noexcept {
 }
 
 void PagesCheck::BeginPage() noexcept {
+  // Before the page is begun: beginning one may go to its first block.
+  pageBegan_ = Now();
   PagerStatus status = PagerStatus::kOk;
   if (way_ == kUp) {
     status = pager_.BeginUp(place_, kHeight);
@@ -463,7 +467,6 @@ void PagesCheck::BeginPage() noexcept {
   } else {
     status = pager_.BeginDown(place_, kHeight);
   }
-  pageBegan_ = Now();
   pageUs_ = 0;
   pageBegun_ = true;
   if (status != PagerStatus::kOk) {
@@ -530,6 +533,7 @@ void PagesCheck::TakePage() noexcept {
   figures.blocksSet += blocksSet;
   figures.headsRead += now.headsRead - pageBegan_.headsRead;
   figures.blocksFound += now.blocksFound - pageBegan_.blocksFound;
+  figures.blocksKnown += now.blocksKnown - pageBegan_.blocksKnown;
   figures.blocksPassed += now.blocksPassed - pageBegan_.blocksPassed;
   figures.charactersSet += charactersSet;
   figures.bytesMeasured += now.bytesMeasured - pageBegan_.bytesMeasured;
@@ -659,16 +663,20 @@ bool PagesCheck::BundleLine(std::size_t index, LogLine& line) const noexcept {
             .Count(figures.headsRead, " head read, ", " heads read, ")
             .Number(figures.blocksFound)
             .Text(" found by the index, ")
+            .Number(figures.blocksKnown)
+            .Text(" by a place kept, ")
             .Number(figures.blocksPassed)
-            .Text(" read through; ")
-            .Number(figures.charactersSet)
+            .Text(" read through.");
+        break;
+      case 3:
+        line.Number(figures.charactersSet)
             .Text(" characters set for ")
             .Number(figures.charactersShown)
             .Text(" shown, ")
             .Number(figures.bytesMeasured)
             .Text(" bytes measured.");
         break;
-      case 3:
+      case 4:
         line.Count(figures.steps, " step, ", " steps, ")
             .Number(figures.readerCalls)
             .Text(" calls of the reader and ")
@@ -677,7 +685,7 @@ bool PagesCheck::BundleLine(std::size_t index, LogLine& line) const noexcept {
             .Count(figures.linesSet, " line", " lines")
             .Text(" taken in.");
         break;
-      case 4:
+      case 5:
         line.Text("the longest page ")
             .Number(figures.longestUs)
             .Text(" us, chapter ")

@@ -35,8 +35,9 @@ The rules are the same whichever way a page is come to:
   is a line that starts a page whatever comes before it, such as the first
   of a chapter: there it is the space the book wants above that line.
 - **Lines kept together.** A line can be kept with the one before it, as a
-  heading is with the paragraph under it, and the lines beside a large
-  first letter are with each other. No page ends or begins between them.
+  heading is with the paragraph under it, a paragraph's first two lines
+  and its last two are, and the lines beside a large first letter are
+  with each other. No page ends or begins between them.
   Filled down, a page goes back to the latest place it may end. Filled up,
   it begins with the first line below that may begin one. If the lines kept
   together are more than a page holds, it ends, or begins, where it is

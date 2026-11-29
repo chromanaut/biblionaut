@@ -55,6 +55,17 @@ text is one, and so is a picture among the words.
   be kept together is kept with the line before it. A block that comes to
   no line (a rule, a block of nothing but spaces) is one line with nothing
   on it. A line is a pixel high at the least.
+- **No paragraph is left with one line at the foot of a page, nor one at
+  the top of the next.** Whatever a block asks, its second line is kept
+  with its first and its last with the one before it: two lines at each
+  end, as CSS has `orphans` and `widows` unless a book says otherwise. A
+  block of three lines or fewer is on one page, if the page has room for
+  it. A page then sometimes ends a line or two short of full: over the
+  books of `corpus/`, set in the `noto` image at 30 pixels on an X4's
+  page, they come to 0.7% more pages. The setter marks the last line of
+  a block, as it marks a line the text asked to end, so a line so marked
+  is kept back until the line after it comes or the block ends, and only
+  then is it known whether it is the last.
 - **A picture among the words is one byte to the setter**, in the style of
   the text about it: the setter puts nothing but text in a line, and this
   stands for the picture until it does. In a block that is a picture,
@@ -139,7 +150,7 @@ text is one, and so is a picture among the words.
   device. With the setter and what it usually has (256 nodes and 768
   records, 12.4 KB), 128 entries (1.5 KB) and records for 64 lines
   (1.8 KB), that is 16.8 KB, besides the reader and its page.
-- **Flash**: 9,373 bytes, as compiled for the device.
+- **Flash**: 9,397 bytes, as compiled for the device.
 - **A page has no more lines than there are records.** One filled down
   ends where they run out, as it would where the page was full, lines
   that are kept together left for the next page together; one filled up
@@ -149,7 +160,8 @@ text is one, and so is a picture among the words.
 - **One step's work**: a step makes one call of the reader that reads, or
   one call of the setter that sets, and takes in the lines that call
   gives out, which are no more than the breaker has nodes; for each of
-  them it makes one call of a chooser. What those calls do is theirs to bound.
+  them, and for a line kept back from the step before, it makes one call
+  of a chooser. What those calls do is theirs to bound.
   `LastStep()` says what a step did.
 - **What a dropped capital lacks.** A picture that a book drops (a
   decorated initial) is in its line, as any picture among the words is:
@@ -178,7 +190,9 @@ made-up chapters, on pages from 33 pixels high to 760, have every page
 down from the first line, the page above every one of those and above
 sixty other places (where a line begins, inside one, past its block's
 end), and the page about 120 places compared so. Others hold it to what
-is said above: a page of more lines than there are records, going down
+is said above: a paragraph's first two lines and its last two kept on
+one page, going down, going up and entered at either; a page of more
+lines than there are records, going down
 and going up; a capital dropped beside three lines, beside more than its
 block has, and beside more than there may be, one left in its line,
 which characters are taken for one whatever items they come in, and a

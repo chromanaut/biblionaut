@@ -16,7 +16,8 @@ working-out that shares none of the code, for chapters this makes up and
     and for lines of words all one width, as full as that; as high as
     the block's record says, with the space above it that the block and
     the one before ask for; and kept with the line before, or the start
-    of a page, where the records say;
+    of a page, where the records say, a block's second line and its last
+    being kept with the line before whatever they say;
   - a capital that a block's record says is dropped, worked out here from
     the block's characters and the made-up rules: which of the block's
     first characters it is, how many lines stand beside it, that those
@@ -322,8 +323,10 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             expect(line["height"] == min(high, 65535), f"{here}: it is {line['height']} high, and the block's lines "
                    f"are {block['line']}")
             expect(line["gap"] == (block["gap"] if index == 0 else 0), f"{here}: the space above it is {line['gap']}")
-            expect(line["keep"] == (block["kept"] if index == 0 else block["together"] or index < beside),
-                   f"{here}: kept, or not")
+            # A block's second line and its last are kept with the line before, so that no page ends after its
+            # first line nor begins with its last.
+            expect(line["keep"] == (block["kept"] if index == 0 else block["together"] or index < beside or
+                                    index == 1 or index == len(lines) - 1), f"{here}: kept, or not")
             expect(line["starts"] == (index == 0 and block["starts"]), f"{here}: starts a page, or not")
             # The last of its block, or one the text asked to end.
             asked = index + 1 < len(lines) and b"\n" in characters[line["end"]:lines[index + 1]["begin"]]

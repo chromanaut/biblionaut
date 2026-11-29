@@ -150,6 +150,9 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
   chapterOpen_ = false;
   hasPage_ = false;
   needsShow_ = false;
+  sourceKnown_ = false;
+  hasSaved_ = false;
+  savePending_ = false;
   chapters_ = 0;
   lineCount_ = 0;
   openUs_ = 0;
@@ -195,7 +198,142 @@ void BookViewer::BookOpened() noexcept {
       .Number(setting_.Size())
       .Text(" px");
   stream_.SendText(line.View());
+  if (!tour_ && ReadPlace()) {
+    // Down from the place: the page shown when it was saved began there.
+    Go({.chapter = left_.chapter, .entry = Entry::kDown, .place = {}, .direction = 1, .left = true});
+    return;
+  }
   Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+}
+
+std::string BookViewer::PlacePath() const {
+  std::string path(kPlaces);
+  path += '/';
+  path += names_[book_];
+  return core::IsStoragePath(path) ? path : std::string();
+}
+
+bool BookViewer::ReadPlace() noexcept {
+  const std::string path = PlacePath();
+  if (path.empty()) {
+    stream_.SendText("book: its name is too long for its place to be saved");
+    return false;
+  }
+  epub::SavedPlace place;
+  const epub::PlaceStatus status = places_.Read(path, place);
+  if (status == epub::PlaceStatus::kNone) {
+    return false;
+  }
+  LogLine line;
+  if (status != epub::PlaceStatus::kOk) {
+    line.Text("book: where it was left could not be read (")
+        .Text(epub::PlaceStatusName(status))
+        .Text(", ")
+        .Text(core::StorageStatusName(places_.StoreStatus()))
+        .Text("); from its start");
+    stream_.SendText(line.View());
+    return false;
+  }
+  const epub::BundleBook& book = bundle_.Book();
+  if (!epub::PlaceIsOf(place, book) || place.chapter >= chapters_) {
+    line.Text("book: the place saved is not one in this bundle's EPUB; from its start");
+    stream_.SendText(line.View());
+    return false;
+  }
+  // It stays saved as it was, until a page is shown elsewhere.
+  hasSaved_ = true;
+  saved_ = place;
+  left_ = place;
+  line.Text("book: where it was left: chapter ")
+      .Number(place.chapter + 1)
+      .Text(" at ")
+      .Number(place.block)
+      .Text("+")
+      .Number(place.into);
+  if (place.textRules != book.textRules) {
+    line.Text(", imported under other text rules, found again by where in the source it began (")
+        .Number(place.source)
+        .Text(")");
+  }
+  stream_.SendText(line.View());
+  return true;
+}
+
+void BookViewer::FindLeft() noexcept {
+  goal_.left = false;
+  if (left_.textRules == bundle_.Book().textRules) {
+    const epub::PlaceInChapter place = epub::PlaceUnderItsRules(left_, reader_.Blocks());
+    goal_.place = ChapterPlace{.block = place.block, .into = place.into};
+    seek_ = Seek::kBegin;
+    return;
+  }
+  if (reader_.BeginFindSource(left_.source) != SegmentStatus::kOk) {
+    goal_.place = {};
+    seek_ = Seek::kBegin;
+    return;
+  }
+  seek_ = Seek::kLeft;
+}
+
+void BookViewer::KeepPlace() noexcept {
+  // A page that could not be drawn as far as its first block is not known
+  // well enough to be saved; nor is a page of nothing.
+  if (tour_ || !hasPage_ || !sourceKnown_ || !bundle_.IsOpen()) {
+    return;
+  }
+  epub::PlaceTheBook(bundle_.Book(), pending_);
+  pending_.chapter = static_cast<std::uint32_t>(chapter_);
+  pending_.block = page_.first.block;
+  pending_.into = page_.first.into;
+  pending_.source = source_;
+  savePending_ = true;
+  saveAtUs_ = clock_.NowUs() + kSaveAfterUs;
+}
+
+void BookViewer::SavePlace() noexcept {
+  if (!savePending_) {
+    return;
+  }
+  savePending_ = false;
+  const epub::SavedPlace& place = pending_;
+  if (hasSaved_ && place == saved_) {
+    return;
+  }
+  const std::string path = PlacePath();
+  if (path.empty()) {
+    return;
+  }
+  const std::uint64_t began = clock_.NowUs();
+  if (!placesMade_) {
+    const core::StorageStatus made = storage_.MakeDirectory(kPlaces);
+    placesMade_ = made == core::StorageStatus::kOk || made == core::StorageStatus::kExists;
+  }
+  const epub::PlaceStatus status = places_.Write(path, place);
+  LogLine line;
+  if (status != epub::PlaceStatus::kOk) {
+    // Tried again for the next page shown.
+    placesMade_ = false;
+    line.Text("book: its place could not be saved (")
+        .Text(epub::PlaceStatusName(status))
+        .Text(", ")
+        .Text(core::StorageStatusName(places_.StoreStatus()))
+        .Text(")");
+    stream_.SendText(line.View());
+    return;
+  }
+  hasSaved_ = true;
+  saved_ = place;
+  ++placesSaved_;
+  line.Text("book: its place is saved, chapter ")
+      .Number(place.chapter + 1)
+      .Text(" at ")
+      .Number(place.block)
+      .Text("+")
+      .Number(place.into)
+      .Text(", in ")
+      .Number((clock_.NowUs() - began) / 1000)
+      .Text(" ms");
+  stream_.SendText(line.View());
 }
 
 void BookViewer::OnInput(const core::InputEvent& event) noexcept {
@@ -321,6 +459,9 @@ bool BookViewer::TakeAsked() noexcept {
         if (writing) {
           panel_.GiveUp();
         }
+        // The page last shown is where this book was left, if it was not
+        // saved yet.
+        SavePlace();
         OpenBook((book_ + 1) % names_.size());
         return true;
       }
@@ -389,6 +530,8 @@ void BookViewer::Tick() noexcept {
         return;
       }
       if (sleepAsked_) {
+        // Where the book was left, before the device sleeps.
+        SavePlace();
         if (!display_.Sleep()) {
           Fail();
           return;
@@ -396,7 +539,9 @@ void BookViewer::Tick() noexcept {
         state_ = State::kAsleep;
         return;
       }
-      static_cast<void>(TakeAsked());
+      if (!TakeAsked() && savePending_ && now >= saveAtUs_) {
+        SavePlace();
+      }
       return;
 
     case Phase::kOpeningBook: {
@@ -548,7 +693,24 @@ void BookViewer::SeekStep() noexcept {
       seek_ = Seek::kBegin;
       return;
 
+    case Seek::kLeft:
+      if (reader_.Step()) {
+        return;
+      }
+      if (reader_.Status() == SegmentStatus::kOk) {
+        const epub::PlaceInChapter place = epub::PlaceFromSource(left_, reader_.Place(), reader_.Blocks());
+        goal_.place = ChapterPlace{.block = place.block, .into = place.into};
+      } else {
+        goal_.place = {};
+      }
+      seek_ = Seek::kBegin;
+      return;
+
     case Seek::kBegin:
+      if (goal_.left) {
+        FindLeft();
+        return;
+      }
       BeginPaging();
       return;
   }
@@ -565,6 +727,7 @@ void BookViewer::Advance() noexcept {
   goal_.entry = goal_.direction > 0 || goal_.entry == Entry::kStart ? Entry::kStart : Entry::kEnd;
   goal_.chapter = goal_.direction > 0 ? goal_.chapter + 1 : goal_.chapter - 1;
   goal_.place = {};
+  goal_.left = false;
   seek_ = Seek::kRecord;
   phase_ = Phase::kSeeking;
 }
@@ -677,6 +840,7 @@ void BookViewer::PagingDone() noexcept {
 
 void BookViewer::BeginDrawing() noexcept {
   panel_.Clear();
+  sourceKnown_ = false;
   lineAt_ = 0;
   lineOpen_ = false;
   readerPlaced_ = false;
@@ -736,6 +900,13 @@ bool BookViewer::DrawStep() noexcept {
       const epub::SegmentPlace& place = reader_.Place();
       if (!place.found || place.atEnd) {
         return DrawFailed(SegmentStatus::kDamaged);
+      }
+      if (lineAt_ == 0) {
+        // Where the page's first block began in the source, which its
+        // place is saved with: or, for a block past the last that is
+        // indexed, where that one began.
+        source_ = place.source;
+        sourceKnown_ = true;
       }
       if (const SegmentStatus status = reader_.Seek(place); status != SegmentStatus::kOk) {
         return DrawFailed(status);
@@ -1095,6 +1266,7 @@ void BookViewer::Finished() noexcept {
   }
   stream_.SendText(line.View());
   SayFaces();
+  KeepPlace();
   phase_ = Phase::kIdle;
   if (tour_ && !tourDone_) {
     TourOn();

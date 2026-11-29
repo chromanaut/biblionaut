@@ -16,7 +16,9 @@
 #include "display_fakes.h"
 #include "draw/font.h"
 #include "draw/letter.h"
+#include "epub/bundle.h"
 #include "epub/css.h"
+#include "epub/place_file.h"
 #include "epub/segment.h"
 #include "epub/style_values.h"
 #include "font_image.h"
@@ -32,6 +34,7 @@ using bn::core::InputEvent;
 using bn::core::InputEventKind;
 using bn::epub::BlockStyle;
 using bn::epub::RunStyle;
+using bn::epub::SavedPlace;
 using bn::layout::ChapterPlace;
 using bn::reader::BookViewer;
 using bn::test::BookBlock;
@@ -150,8 +153,34 @@ struct Fixture {
     EXPECT_EQ(storage.MakeDirectory("/pages"), bn::core::StorageStatus::kOk);
   }
 
-  void Book(const std::string& name, const std::vector<BookChapter>& chapters, std::size_t cut = 700) {
-    ASSERT_TRUE(bn::test::WriteBundle(storage, "/pages/" + name, chapters, cut));
+  void Book(const std::string& name, const std::vector<BookChapter>& chapters, std::size_t cut = 700,
+            const bn::epub::BundleBook& about = {}) {
+    ASSERT_TRUE(bn::test::WriteBundle(storage, "/pages/" + name, chapters, cut, about));
+  }
+  // Time goes by, and the loop turns until nothing more is asked.
+  void Wait(std::uint64_t us) {
+    clock.now += us;
+    Settle();
+  }
+  // Where a book was left, as its file has it.
+  bool Left(const std::string& name, SavedPlace& place) {
+    bn::epub::PlaceFile file(storage);
+    return file.Read("/pages/.places/" + name, place) == bn::epub::PlaceStatus::kOk;
+  }
+  std::string LeftAt(const std::string& name) {
+    SavedPlace place;
+    if (!Left(name, place)) {
+      return "nowhere";
+    }
+    return "chapter " + std::to_string(place.chapter + 1) + " at " + std::to_string(place.block) + "+" +
+           std::to_string(place.into);
+  }
+  // A new viewer, as at a new start, over the same card.
+  void StartAgain() {
+    viewer.reset();
+    sink.received.clear();
+    Start();
+    Settle();
   }
   void Start() {
     map = pages == 0 ? std::make_unique<bn::core::MemoryByteMap>(image)
@@ -623,7 +652,7 @@ TEST(BookViewer, ChangesTheSizeAndTheKindOfFaceFromThePageShown) {
   EXPECT_EQ(fixture.viewer->Shown(), 5U);
 }
 
-TEST(BookViewer, GoesFromBookToBookAndRoundToTheFirst) {
+TEST(BookViewer, GoesFromBookToBookAndRoundToTheFirstWhereItWasLeft) {
   Fixture fixture;
   fixture.Book("a", {Short(12)});
   fixture.Book("b", {{.imported = true, .blocks = {BookParagraph("yy")}}});
@@ -642,11 +671,17 @@ TEST(BookViewer, GoesFromBookToBookAndRoundToTheFirst) {
   // pass.
   EXPECT_TRUE(fixture.viewer->GrayShown());
   EXPECT_EQ(fixture.display.Count(Op::kGrayRefresh), 1U);
+  // The first book was left at its second page, and is opened there again:
+  // its place was saved as the second was opened, with no time gone by.
+  EXPECT_EQ(fixture.LeftAt("a"), "chapter 1 at 9+0");
   fixture.Go(Button::kBack);
   EXPECT_EQ(fixture.viewer->Book(), 0U);
-  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  EXPECT_EQ(fixture.viewer->Glyphs().size(), 18U);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 6U);
   EXPECT_EQ(fixture.viewer->Shown(), 4U);
+  EXPECT_TRUE(fixture.Said("book: where it was left: chapter 1 at 9+0")) << fixture.AllLines();
+  // The second was left at its first page.
+  EXPECT_EQ(fixture.LeftAt("b"), "chapter 1 at 0+0");
 }
 
 TEST(BookViewer, ShowsAnEmptyPageForAFileThatIsNoBundleAndForABookWithNothingImported) {
@@ -1301,6 +1336,271 @@ TEST(BookViewer, SetsACapitalTheSettingCannotDropInItsLine) {
   // face lacks; the words follow it on the same line.
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   EXPECT_EQ(fixture.viewer->Glyphs().front().x, kMargin);
+}
+
+// ---- Where a book was left ----
+
+TEST(BookViewer, SavesWhereABookWasLeftOnceAPageHasBeenShownHalfASecond) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_EQ(fixture.LeftAt("book"), "nowhere");
+  fixture.Wait(BookViewer::kSaveAfterUs - 20'000);
+  EXPECT_EQ(fixture.LeftAt("book"), "nowhere");
+  fixture.Wait(40'000);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 9+0");
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 1U);
+  SavedPlace place;
+  ASSERT_TRUE(fixture.Left("book", place));
+  // The tenth paragraph, which began 1,000 bytes into the source.
+  EXPECT_EQ(place.source, 1000U);
+  EXPECT_EQ(place.into, 0U);
+  EXPECT_TRUE(fixture.Said("book: its place is saved, chapter 1 at 9+0, in ")) << fixture.AllLines();
+  // Once: the page standing longer saves nothing more.
+  const int writes = fixture.storage.writes;
+  fixture.Wait(5'000'000);
+  EXPECT_EQ(fixture.storage.writes, writes);
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 1U);
+}
+
+TEST(BookViewer, SavesNoneOfThePagesTurnedThroughBeforeHalfASecond) {
+  Fixture fixture;
+  fixture.Book("book", {Short(60)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.LeftAt("book"), "chapter 1 at 0+0");
+  for (int page = 0; page < 3; ++page) {
+    fixture.Go(Button::kDown);
+    fixture.Wait(100'000);
+  }
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 27+0");
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 1U);
+  fixture.Wait(BookViewer::kSaveAfterUs);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 27+0");
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 2U);
+}
+
+TEST(BookViewer, OpensABookWhereItWasLeftAtTheNextStart) {
+  Fixture fixture;
+  fixture.Book("a", {Short(5), Short(30)});
+  fixture.Book("b", {Short(1)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kRight);
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.LeftAt("a"), "chapter 2 at 9+0");
+
+  fixture.StartAgain();
+  // The places are no book.
+  EXPECT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"a", "b"}));
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 9+0");
+  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 2 at 9+0"}));
+  EXPECT_TRUE(fixture.Said("book: where it was left: chapter 2 at 9+0")) << fixture.AllLines();
+  // Nothing is saved again for the page it was left at.
+  const int writes = fixture.storage.writes;
+  fixture.Wait(BookViewer::kSaveAfterUs * 2);
+  EXPECT_EQ(fixture.storage.writes, writes);
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 0U);
+  // The pages about it are the ones they were.
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+}
+
+TEST(BookViewer, OpensABookWhereItWasLeftPartOfTheWayDownABlock) {
+  Fixture fixture;
+  std::string text;
+  for (int word = 0; word < 60; ++word) {
+    text += "xxxx ";
+  }
+  fixture.Book("book", {{.imported = true, .blocks = {BookParagraph(text), BookParagraph(text)}}});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kDown);
+  const std::string where = fixture.Where();
+  ASSERT_NE(fixture.viewer->First().into, 0U) << where;
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.LeftAt("book"), where);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), where);
+}
+
+TEST(BookViewer, SavesThePageShownBeforeItSleeps) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  // At once, with no time gone by for its place to be saved.
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 9+0");
+
+  // With a page under way, it is shown first, and its place saved.
+  Fixture under;
+  under.Book("book", {Short(30)});
+  under.Start();
+  under.Settle();
+  under.Press(Button::kDown);
+  under.viewer->Tick();
+  under.viewer->Sleep();
+  under.Settle();
+  ASSERT_EQ(under.viewer->CurrentState(), State::kAsleep);
+  EXPECT_EQ(under.viewer->Shown(), 2U);
+  EXPECT_EQ(under.LeftAt("book"), "chapter 1 at 9+0");
+}
+
+TEST(BookViewer, OpensABookFromItsStartWhereThePlaceSavedIsNotOfItsEpub) {
+  bn::epub::BundleBook about;
+  about.epubBytes = 5000;
+  about.epubModified = 77;
+  about.epubDirectoryChecksum = 0xABCD;
+  Fixture fixture;
+  fixture.Book("book", {Short(30)}, 700, about);
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  SavedPlace place;
+  ASSERT_TRUE(fixture.Left("book", place));
+  EXPECT_EQ(place.epubBytes, 5000U);
+  EXPECT_EQ(place.epubModified, 77U);
+  EXPECT_EQ(place.epubDirectoryChecksum, 0xABCDU);
+
+  // The bundle is made again, of another EPUB of the same name.
+  fixture.viewer.reset();
+  about.epubModified = 78;
+  fixture.Book("book", {Short(30)}, 700, about);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_TRUE(fixture.Said("book: the place saved is not one in this bundle's EPUB; from its start"))
+      << fixture.AllLines();
+
+  // A file that holds no place: from its start, and nothing said.
+  fixture.viewer.reset();
+  fixture.storage.Put("/pages/.places/book", std::vector<std::uint8_t>(1024, 0x33));
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_FALSE(fixture.Said("left")) << fixture.AllLines();
+
+  // A chapter the book has not.
+  fixture.viewer.reset();
+  place.epubModified = 78;
+  place.chapter = 1;
+  bn::epub::PlaceFile file(fixture.storage);
+  ASSERT_EQ(file.Write("/pages/.places/book", place), bn::epub::PlaceStatus::kOk);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_TRUE(fixture.Said("book: the place saved is not one in this bundle's EPUB; from its start"));
+}
+
+TEST(BookViewer, FindsWhereABookWasLeftByWhereItBeganInTheSourceUnderOtherTextRules) {
+  bn::epub::BundleBook about;
+  about.textRules = 1;
+  Fixture fixture;
+  // Paragraphs 100 bytes apart in the source; the tenth begins at 1,000.
+  fixture.Book("book", {Short(30)}, 700, about);
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.LeftAt("book"), "chapter 1 at 9+0");
+
+  // Imported again under other rules, which made two blocks of the first
+  // paragraph: every block after it is one further on, and began where it
+  // did.
+  BookChapter chapter = Short(31);
+  for (std::size_t block = 0; block < chapter.blocks.size(); ++block) {
+    chapter.blocks[block].source =
+        block < 2 ? static_cast<std::uint32_t>(100 + (50 * block)) : static_cast<std::uint32_t>(100 * block);
+  }
+  fixture.viewer.reset();
+  about.textRules = 2;
+  fixture.Book("book", {chapter}, 700, about);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 10+0");
+  EXPECT_TRUE(
+      fixture.Said("book: where it was left: chapter 1 at 9+0, imported under other text rules, found again "
+                   "by where in the source it began (1000)"))
+      << fixture.AllLines();
+  // And saved again as it is under these.
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  SavedPlace place;
+  ASSERT_TRUE(fixture.Left("book", place));
+  EXPECT_EQ(place.textRules, 2);
+  EXPECT_EQ(place.block, 10U);
+  EXPECT_EQ(place.source, 1000U);
+
+  // Under the same rules the block is taken as it is, wherever the source
+  // says it began.
+  fixture.viewer.reset();
+  place.source = 5;
+  place.block = 20;
+  bn::epub::PlaceFile file(fixture.storage);
+  ASSERT_EQ(file.Write("/pages/.places/book", place), bn::epub::PlaceStatus::kOk);
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 20+0");
+}
+
+TEST(BookViewer, OpensTheChapterAfterWhereTheOneItWasLeftInHasNothingNow) {
+  Fixture fixture;
+  fixture.Book("book", {Short(5), Short(30), Short(5)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kRight);
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.LeftAt("book"), "chapter 2 at 9+0");
+  fixture.viewer.reset();
+  fixture.Book("book", {Short(5), {.imported = false, .blocks = {}}, Short(5)});
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
+}
+
+TEST(BookViewer, NeitherReadsNorSavesAPlaceOnATour) {
+  Fixture fixture;
+  fixture.Book("a", {Short(30), Short(30)});
+  ASSERT_EQ(fixture.storage.MakeDirectory("/pages/.places"), bn::core::StorageStatus::kOk);
+  bn::epub::PlaceFile file(fixture.storage);
+  ASSERT_EQ(file.Write("/pages/.places/a", SavedPlace{.chapter = 1, .block = 9, .source = 1000}),
+            bn::epub::PlaceStatus::kOk);
+  const int writes = fixture.storage.writes;
+  fixture.tour = true;
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->TourDone());
+  EXPECT_EQ(fixture.PagesSaid().front(), "chapter 1 at 0+0");
+  fixture.Wait(BookViewer::kSaveAfterUs * 4);
+  EXPECT_EQ(fixture.storage.writes, writes);
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 0U);
+  EXPECT_EQ(fixture.LeftAt("a"), "chapter 2 at 9+0");
+}
+
+TEST(BookViewer, GoesOnWhereAPlaceCannotBeSaved) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.storage.failWrites = bn::core::StorageStatus::kNoSpace;
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_TRUE(fixture.Said("book: its place could not be saved (store failed, ")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 0U);
+  fixture.storage.failWrites = bn::core::StorageStatus::kOk;
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 18+0");
 }
 
 }  // namespace

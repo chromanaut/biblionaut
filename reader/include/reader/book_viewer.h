@@ -19,6 +19,7 @@
 #include "draw/font.h"
 #include "draw/letter.h"
 #include "epub/bundle.h"
+#include "epub/place_file.h"
 #include "epub/segment.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
@@ -45,7 +46,15 @@ namespace bn::reader {
 //   Left                the chapter before, from its start
 //   Confirm             the next size of the image's, from the page shown
 //   Confirm, held       serif or sans, the other of them, from the page shown
-//   Back                the next book, from its start; after the last, the first
+//   Back                the next book, where it was left; after the last, the first
+//
+// Where each book was left is saved in a file of its own, of the bundle's
+// name, in the folder's .places (epub/place_file.h): once a page has been
+// shown, grays and all, and kSaveAfterUs have gone by with no other asked
+// for; and before the panel is put to sleep, and before another book is
+// opened, if the page shown has not been saved by then. A book is opened
+// where it was left, if its place is of the same book's EPUB, and from
+// its start otherwise. On a tour no place is read or saved.
 //
 // The books are the files of the folder, in the order of their names. A
 // chapter is a document of the book's spine that was imported and has
@@ -98,6 +107,9 @@ namespace bn::reader {
 class BookViewer final : public Screen, private layout::GlyphSink {
  public:
   static constexpr std::string_view kFolder = "/pages";
+  // Where the books' places are saved, a file for each, of the bundle's
+  // name. It begins with a dot, and is passed over as the books are listed.
+  static constexpr std::string_view kPlaces = "/pages/.places";
 
   enum class State : std::uint8_t {
     kNotStarted,
@@ -125,6 +137,9 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   static constexpr std::size_t kWidestLetter = 255;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
+  // How long a page is shown before its place is saved: pages gone through
+  // one after another are not each saved, and the page stopped at is.
+  static constexpr std::uint64_t kSaveAfterUs = 500'000;
   // On a tour: the pages gone forward through in each book, and then back.
   static constexpr std::size_t kTourForward = 6;
   static constexpr std::size_t kTourBack = 2;
@@ -163,8 +178,9 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::size_t Chapter() const noexcept { return chapter_; }
   layout::ChapterPlace First() const noexcept { return page_.first; }
   layout::ChapterPlace Next() const noexcept { return page_.next; }
-  // How many pages have been fully shown.
+  // How many pages have been fully shown, and how many places saved.
   std::size_t Shown() const noexcept { return shown_; }
+  std::size_t PlacesSaved() const noexcept { return placesSaved_; }
   // The size text is read at, and whether in the serif or the sans.
   std::uint16_t Size() const noexcept { return setting_.Size(); }
   draw::FaceRole Role() const noexcept { return choices_.kind; }
@@ -212,18 +228,21 @@ class BookViewer final : public Screen, private layout::GlyphSink {
 
   // The page that is wanted: of which chapter, come into how; and where
   // to look if that chapter has nothing to show: at the chapter after (1),
-  // the one before (-1), or nowhere (0).
+  // the one before (-1), or nowhere (0). Where the place is the one a book
+  // was left at, it is found once the chapter is open.
   struct Goal {
     std::size_t chapter = 0;
     Entry entry = Entry::kStart;
     layout::ChapterPlace place;
     int direction = 0;
+    bool left = false;
   };
 
   // How far looking for a chapter has got.
   enum class Seek : std::uint8_t {
     kRecord,  // Its record is to be read.
     kOpen,    // Its segment is being opened.
+    kLeft,    // The place the book was left at is being found in it, by its source.
     kBegin,   // The pager is to be begun.
   };
 
@@ -243,6 +262,17 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   void OpenBook(std::size_t index) noexcept;
   // The bundle is open, or would not open.
   void BookOpened() noexcept;
+  // Where the open book's place is saved: nothing if the path would be
+  // too long.
+  std::string PlacePath() const;
+  // Reads where the open book was left. True if it is to be opened there.
+  bool ReadPlace() noexcept;
+  // The chapter the book was left in is open: where in it.
+  void FindLeft() noexcept;
+  // Keeps the place of the page just shown, to be saved.
+  void KeepPlace() noexcept;
+  // Saves the place kept, if it is not the one saved already.
+  void SavePlace() noexcept;
   // Takes what the reader chose to the setting. False if the image has no
   // face to read in.
   bool Choose() noexcept;
@@ -328,6 +358,17 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   bool chapterOpen_ = false;     // The reader has a chapter open,
   std::size_t openChapter_ = 0;  // which is this one.
 
+  // Where the book was left, and the page shown saved.
+  epub::PlaceFile places_{storage_};
+  epub::SavedPlace left_;       // Where it was left, as read, while it is being found.
+  bool hasSaved_ = false;       // A place of the book is saved:
+  epub::SavedPlace saved_;      // this one.
+  bool savePending_ = false;    // The place of the page last shown is to be saved:
+  epub::SavedPlace pending_;    // this,
+  std::uint64_t saveAtUs_ = 0;  // then.
+  bool placesMade_ = false;     // The folder of the places is there.
+  std::size_t placesSaved_ = 0;
+
   // The page shown or on its way.
   bool hasPage_ = false;
   bool needsShow_ = false;  // Its rows were given up before the panel showed them.
@@ -335,6 +376,10 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   layout::ChapterPage page_;
   std::size_t lineCount_ = 0;
   std::size_t shown_ = 0;
+  // Where in the chapter's source document its first block began, which
+  // drawing it found.
+  bool sourceKnown_ = false;
+  std::uint32_t source_ = 0;
 
   // The page being looked for.
   Goal goal_;

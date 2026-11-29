@@ -139,6 +139,8 @@ Reading a book:
   a book.
 - [A chapter's bytes](docs/segment.md): what a chapter is in a bundle,
   with what writes one and what reads one.
+- [Where a book was left](docs/place-file.md): a place in a book, saved on
+  the card in a form that importing the book again cannot move.
 - [Importing a chapter](docs/chapter-import.md): a document made into a
   chapter of the bundle, and what becomes of its text.
 - [Reading the books on a card](docs/book-check.md): the book check.

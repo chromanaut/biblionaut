@@ -124,10 +124,11 @@ void PatternViewer::Tick() noexcept {
       }
       return;
     }
-    if (phase_ == Phase::kPoweringOff) {
+    if (phase_ == Phase::kPoweringOff && display_.PlanesKept() == core::PlaneKeeping::kSwapping) {
       // The planes are back in the places they had before the voltages
       // came on, which may not be where they were a moment ago. Nothing
-      // written to either since then is relied on.
+      // written to either since then is relied on. (On a panel that copies,
+      // switching off changes neither.)
       oldPlaneDue_ = true;
       inNewPlane_ = 0;
     }
@@ -235,10 +236,10 @@ void PatternViewer::Act(const Request& request) noexcept {
     // the picture wanted.
     started = (inNewPlane_ == target || WriteBands(target, true, false)) &&
               display_.StartRefresh(core::RefreshMode::kFast, core::AfterRefresh::kStayPowered);
-    // Afterwards the planes have changed places: the picture shown is in
-    // the old-image plane without anything being written, and the
-    // new-image plane holds the picture shown before.
-    newPlaneAfter = picture_;
+    // Afterwards the picture shown is in the old-image plane without
+    // anything being written. On a panel that swaps, the new-image plane
+    // holds the picture shown before; on one that copies, this one.
+    newPlaneAfter = display_.PlanesKept() == core::PlaneKeeping::kSwapping ? picture_ : target;
   }
   if (!started) {
     Fail();

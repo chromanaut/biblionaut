@@ -14,38 +14,58 @@
 // Pixels are in the panel's own orientation, which need not be the way the
 // device is held: turning a page into panel rows is the drawing code's job.
 //
-// The two planes are roles, "new image" and "old image", and the controller
-// moves the roles between its two memories by itself. This is how the X4's
-// panel was found to behave, by reading its planes back; a port to a panel
-// that does otherwise has to make it look like this.
+// The two planes are roles, "new image" and "old image". What a refresh
+// leaves in them, and what switching the drive voltages off does to them,
+// is the controller's own: a port says which of the two ways below its
+// panel keeps them (Display::PlanesKept()). Each was found on a device.
+//
+// Swapping, as the X4's controller does (found by reading its planes back):
 //
 //  - A fast refresh swaps the roles. The plane that held the new image is
 //    now the old-image plane, and holds what the panel shows. The new-image
 //    plane holds the image before that, ready to be written over.
+//  - A full or half refresh swaps nothing.
 //  - Switching the drive voltages off puts the roles back as they were
 //    when the voltages came on. After an odd number of fast refreshes that
 //    undoes the last swap: the old-image plane is then one image behind the
 //    panel, and anything written to the new-image plane for later is in the
 //    wrong one.
-//  - Nothing can be written while the panel is busy.
+//
+// Copying, as the X3's controller does (found by what its refreshes drew):
+//
+//  - Every refresh copies the new image into the old-image plane: both
+//    then hold what the panel shows.
+//  - Switching the voltages off changes neither.
+//
+// On either, nothing can be written while the panel is busy.
 //
 // So, for whatever drives the panel:
 //
 //  - With the voltages on, the old-image plane needs nothing after a fast
-//    refresh. Write the next image and refresh again.
-//  - After the voltages have been switched off, write the old-image plane
-//    with what the panel shows before the next fast refresh, and write
-//    again anything written ahead of time.
-//  - A full or half refresh ignores the old-image plane and swaps nothing.
-//    Writing both planes before one leaves everything right.
+//    refresh. Write the next image and refresh again. (Swapping, the
+//    new-image plane then holds the image before the one shown; copying,
+//    the one shown.)
+//  - On a panel that swaps, after the voltages have been switched off,
+//    write the old-image plane with what the panel shows before the next
+//    fast refresh, and write again anything written ahead of time. On one
+//    that copies, there is nothing to do.
+//  - A full or half refresh ignores the old-image plane. Writing both
+//    planes before one leaves everything right on either.
 
 namespace bn::core {
 
-// Which of the controller's two images: see above for how the two change
-// places.
+// Which of the controller's two images: see above for what a refresh leaves
+// in each.
 enum class DisplayPlane : std::uint8_t {
   kNew = 0,  // What the next refresh will show.
   kOld = 1,  // What the panel shows now. A fast refresh compares against it.
+};
+
+// How a panel's controller keeps its two planes through refreshes and
+// switch-offs: the two ways at the top of this file.
+enum class PlaneKeeping : std::uint8_t {
+  kSwapping = 0,  // A fast refresh swaps them; switching off puts them back.
+  kCopying = 1,   // Every refresh copies the new image into the old.
 };
 
 // How the panel gets from the old image to the new one.
@@ -61,8 +81,8 @@ enum class RefreshMode : std::uint8_t {
   // both planes say white: those are left as they are. Quick and without a
   // flash, but each one leaves a little ghosting behind. It is only right
   // if the old-image plane really holds what is on the panel: where it
-  // does not, black that should have gone stays. Afterwards the planes
-  // have changed places.
+  // does not, black that should have gone stays. Afterwards the planes are
+  // as the panel keeps them (Display::PlanesKept()).
   kFast = 2,
 };
 
@@ -70,8 +90,8 @@ enum class RefreshMode : std::uint8_t {
 enum class AfterRefresh : std::uint8_t {
   kStayPowered = 0,  // Keep its drive voltages up: the next refresh starts sooner.
   // Switch them off. The image stays; nothing more is drawn from the
-  // battery. The planes go back to the roles they had before the voltages
-  // came on.
+  // battery. On a panel that swaps its planes, they go back to the roles
+  // they had before the voltages came on.
   kPowerOff = 1,
 };
 
@@ -127,6 +147,12 @@ class Display {
   // evenly spaced: 2 on a panel driven black and white, 4 on one with a
   // gray pass (StartGrayRefresh()), which shows two grays between them.
   virtual std::uint32_t Levels() const noexcept { return 2; }
+
+  // How the controller keeps its two planes through refreshes and
+  // switch-offs: see the top of this file for what each way asks of
+  // whatever drives the panel. Every port says, there being no way that
+  // every panel has.
+  virtual PlaneKeeping PlanesKept() const noexcept = 0;
 
   // Wakes the panel and prepares it; both planes end up white. Call before
   // anything else, and again after Sleep(). A refresh still in progress is
@@ -185,11 +211,11 @@ class Display {
   virtual bool Busy() noexcept = 0;
 
   // Switches the panel's drive voltages off, if a refresh left them on, and
-  // returns at once; Busy() says when it is done. The image stays. The
-  // planes keep what they hold but go back to the roles they had before
-  // the voltages came on, so the old-image plane may need writing again
-  // (see the top of this file). Returns false if the panel is not started
-  // or is busy.
+  // returns at once; Busy() says when it is done. The image stays, and the
+  // planes keep what they hold. On a panel that swaps them, they go back to
+  // the roles they had before the voltages came on, so the old-image plane
+  // may need writing again (see the top of this file). Returns false if the
+  // panel is not started or is busy.
   [[nodiscard]] virtual bool PowerOff() noexcept = 0;
 
   // Puts the panel into its lowest-power state. The image stays on it, but

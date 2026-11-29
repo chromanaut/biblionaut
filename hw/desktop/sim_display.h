@@ -28,13 +28,15 @@ std::vector<std::uint8_t> EncodeFourLevelPng(core::DisplaySize size, std::span<c
 // Behaves like a device's panel as far as the code driving it can tell: it
 // is the device's size, keeps the two planes, refuses work while a refresh
 // is "running" (for as long as the device's takes), and works out what the
-// panel would show afterwards. It follows the rules core/display.h sets out
-// for every port, which were found by reading an X4's planes back:
+// panel would show afterwards. A fast refresh leaves alone the pixels where
+// both planes say white, and drives the rest to what the new-image plane
+// says. Its planes are kept the way the device's are (core/display.h):
 //
-//  - a fast refresh leaves alone the pixels where both planes say white,
-//    and drives the rest to what the new-image plane says;
-//  - after a fast refresh the two planes have changed places;
-//  - switching the drive voltages off puts them back in their first places.
+//  - swapping, as the X4's: after a fast refresh the two planes have
+//    changed places, and switching the drive voltages off puts them back in
+//    their first places;
+//  - copying, as the X3's: every refresh copies the new image into the
+//    old-image plane, and switching off changes nothing.
 //
 // A device whose panel has grays (its profile's levels are 4) takes the
 // gray pass too, as core/display.h sets it out: a pixel the old-image
@@ -59,6 +61,7 @@ class SimDisplay final : public core::Display {
   core::DisplaySize Size() const noexcept override { return device_.panel; }
   core::PanelTurn ReadingTurn() const noexcept override { return static_cast<core::PanelTurn>(device_.turn); }
   std::uint32_t Levels() const noexcept override { return device_.levels; }
+  core::PlaneKeeping PlanesKept() const noexcept override { return device_.planes; }
   [[nodiscard]] bool Start() noexcept override;
   [[nodiscard]] bool WriteRows(core::DisplayPlane plane, std::uint16_t firstRow,
                                std::span<const std::uint8_t> rows) noexcept override;
@@ -105,6 +108,8 @@ class SimDisplay final : public core::Display {
   // Sets the levels of the pixels that a refresh drove to what `rows`
   // says, those where `driven` has a set bit: black, or white.
   void ShowLevels(std::span<const std::uint8_t> rows, std::span<const std::uint8_t> driven) noexcept;
+  // What a refresh leaves in the planes besides, on a panel that copies.
+  void KeepAfterRefresh() noexcept;
   void Finish(std::uint64_t durationUs, core::SpanId span, core::AfterRefresh after, Refresh refresh);
   // The memory now in the role of `plane`.
   std::vector<std::uint8_t>& Memory(core::DisplayPlane plane) noexcept;

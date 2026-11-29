@@ -62,8 +62,8 @@ open panel-001.png          # one picture per refresh
   are `back`, `confirm`, `left`, `right`, `up`, `down` and `power`.
 - `BN_DISPLAY_SPEED=20` makes the simulated panel twenty times quicker than
   a real one, which takes 3.6 s over a full refresh.
-- `BN_DEVICE` names the device simulated. `x4` is the only one, and what
-  is simulated without it.
+- `BN_DEVICE` names the device simulated: `x4`, which is what is
+  simulated without it, or `x3`.
 
 What the desktop simulates of a device is described once, in a profile
 (`hw/desktop/device_profile.h`): the panel's size, how long it takes over
@@ -72,10 +72,11 @@ turned to be read, how many levels the panel shows, which buttons the device has
 where along them, and how much of a fonts image it can map at once. A button wired to more than one spot, as Up and Down
 are where a device has them on both sides, is listed once for each: it
 is the same button whichever is pressed, and is lit at all of them. The
-simulated panel and the window take everything they need from it. The X4's times are as measured on one, and its
-buttons' places along the edges are drawn near enough. A profile does
-not say how its controller keeps its two planes: everything that drives a
-panel (`core/display.h`) keeps to the rules found on the X4. A panel's
+simulated panel and the window take everything they need from it. It
+also says how the panel's controller keeps its two planes, swapping or
+copying ("The panel's two planes", below). Each device's times are as
+measured on one, the X3's with the tables its driver is to send, and the
+buttons' places along the edges are drawn near enough. A panel's
 grays are its own business: the drawing code draws in 256 and dithers to
 as many as a panel shows, which on the X4 is four, by a gray pass. The
 simulated panel keeps a level for
@@ -86,8 +87,9 @@ grays.
 ## A window on the desktop
 
 A build configured with `BN_DESKTOP_WINDOW` gives the desktop application
-a window. Run with `--window`, it draws an X4 there: the simulated panel as
-it would look at each moment, and the device's buttons around it. The
+a window. Run with `--window`, it draws the device simulated there, an X4
+unless `BN_DEVICE` names the X3: the simulated panel as it would look at
+each moment, and the device's buttons around it. The
 window is made with SDL, which CMake then fetches and builds
 (`third_party/sdl`); no other build has it. The `window` preset is such a
 build, of the application alone:
@@ -101,6 +103,9 @@ cmake --build --preset window
 The buttons are where the device's profile puts them. On an X4 held for
 reading, that is Back, Confirm, Left and Right in a row under the panel,
 and Power, Up and Down down the right edge (`hw/desktop/device_layout.h`).
+An X3 has the same four under its panel, Power on the top edge at its
+right, and one button on each side toward the top: Up on the left edge,
+Down on the right.
 Clicking one presses it, and holding the mouse down holds it. The keys
 press them too, those the device has:
 
@@ -195,15 +200,27 @@ again.
 ## The panel's two planes
 
 The panel's controller keeps two images, and a fast refresh works from
-both: the new image, and the old one it is to change from. On the X4 the
-two change places by themselves after every fast refresh, and go back to
-their first places when the panel's drive voltages are switched off.
-`core/display.h` sets out the rules, which were found by reading the
-planes back out of a device, and what they ask of whatever drives the
-panel. The pattern viewer follows them: it writes the next picture ahead
-of time, leaves the old image alone while the voltages are on, and writes
-both again once they have been switched off. The simulated panel on the
-desktop behaves the same way, so a mistake here shows in the tests.
+both: the new image, and the old one it is to change from. What a refresh
+leaves in them is the controller's own, and each port says which of two
+ways its panel has (`Display::PlanesKept()`):
+
+- **Swapping**, as the X4's controller does. The two change places by
+  themselves after every fast refresh, and go back to their first places
+  when the panel's drive voltages are switched off. This was found by
+  reading the planes back out of a device.
+- **Copying**, as the X3's controller does. Every refresh copies the new
+  image into the old, so both hold what the panel shows, and switching the
+  voltages off changes neither. This was found by what its refreshes drew:
+  a fast refresh that was given only a new image cleared the picture
+  before it completely, as it does only when the old image holds that
+  picture.
+
+`core/display.h` sets out both, and what each asks of whatever drives the
+panel. The pattern viewer follows them. It writes the next picture ahead
+of time and leaves the old image alone while the voltages are on. On a
+panel that swaps, it writes both again once they have been switched off;
+on one that copies, nothing. The simulated panel keeps its planes the way
+its device's do, so a mistake here shows in the tests.
 
 A firmware built with `-DBN_PLANE_CHECK=ON` checks this on a device (on
 the desktop, set `BN_PLANE_CHECK`). Whenever the panel comes to rest,

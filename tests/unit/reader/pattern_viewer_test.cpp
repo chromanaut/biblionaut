@@ -539,10 +539,10 @@ TEST(PatternViewer, WritesBothPlanesAgainOnceTheVoltagesAreOff) {
   EXPECT_EQ(fixture.display.refused, 0);
 }
 
-TEST(PatternViewer, ShowsTheRightPictureHoweverThePressesFallAroundASwitchOff) {
-  // Every run of steps between two switch-offs, from none to four, forward
-  // and back: an odd number leaves the planes one way round and an even
-  // number the other.
+// Every run of steps between two switch-offs, from none to four, forward
+// and back, on a panel that keeps its planes `keeping`'s way: an odd number
+// leaves swapped planes one way round and an even number the other.
+void ExpectTheRightPictureHoweverThePressesFallAroundASwitchOff(bn::core::PlaneKeeping keeping) {
   struct Step {
     Button button;
     bool pauseAfter;
@@ -555,6 +555,7 @@ TEST(PatternViewer, ShowsTheRightPictureHoweverThePressesFallAroundASwitchOff) {
       {Button::kDown, true},  {Button::kDown, true},   {Button::kUp, false},   {Button::kUp, true},
   }};
   ViewerFixture fixture;
+  fixture.display.keeping = keeping;
   fixture.StartAndSettle();
   fixture.Pause();  // Also with no step at all since the voltages came on.
   int expected = 1;
@@ -572,6 +573,47 @@ TEST(PatternViewer, ShowsTheRightPictureHoweverThePressesFallAroundASwitchOff) {
     }
   }
   EXPECT_EQ(fixture.viewer.CurrentState(), PatternViewer::State::kReady);
+  EXPECT_EQ(fixture.display.refused, 0);
+}
+
+TEST(PatternViewer, ShowsTheRightPictureHoweverThePressesFallAroundASwitchOff) {
+  ExpectTheRightPictureHoweverThePressesFallAroundASwitchOff(bn::core::PlaneKeeping::kSwapping);
+}
+
+TEST(PatternViewer, ShowsTheRightPictureAroundSwitchOffsOnAPanelThatCopiesItsPlanes) {
+  ExpectTheRightPictureHoweverThePressesFallAroundASwitchOff(bn::core::PlaneKeeping::kCopying);
+}
+
+TEST(PatternViewer, OnAPanelThatCopiesItsPlanesWritesNothingAgainOnceTheVoltagesAreOff) {
+  ViewerFixture fixture;
+  fixture.display.keeping = bn::core::PlaneKeeping::kCopying;
+  fixture.StartAndSettle();
+
+  // The second picture was got ready ahead: Down has only to refresh.
+  fixture.Press(Button::kDown);
+  fixture.viewer.Tick();
+  ExpectOnlyARefresh(fixture.NewCalls(), RefreshMode::kFast);
+  fixture.FinishBusy();
+  // Both planes hold what the panel shows, so the third picture is written
+  // into the new-image plane, and nothing into the old.
+  EXPECT_EQ(fixture.display.Plane(DisplayPlane::kOld), Picture(fixture.display, 2));
+  ExpectSweep(fixture.NewCalls(), DisplayPlane::kNew);
+  EXPECT_EQ(fixture.display.Plane(DisplayPlane::kNew), Picture(fixture.display, 3));
+
+  // Switching off changes neither plane, so nothing is written again.
+  fixture.clock.now += PatternViewer::kPowerOffAfterUs;
+  fixture.viewer.Tick();
+  ASSERT_EQ(fixture.NewCalls().size(), 1u);
+  fixture.FinishBusy();
+  fixture.Rest();
+  EXPECT_TRUE(fixture.NewCalls().empty());
+
+  // And the next step, which only has to start the refresh, is right.
+  fixture.Press(Button::kDown);
+  fixture.viewer.Tick();
+  ExpectOnlyARefresh(fixture.NewCalls(), RefreshMode::kFast);
+  EXPECT_EQ(fixture.display.shown, Picture(fixture.display, 3));
+  EXPECT_EQ(fixture.display.oldAtRefresh.back(), Picture(fixture.display, 2));
   EXPECT_EQ(fixture.display.refused, 0);
 }
 

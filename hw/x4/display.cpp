@@ -253,6 +253,10 @@ class X4Display final : public core::Display {
   // anticlockwise from the way a book is read on it.
   core::PanelTurn ReadingTurn() const noexcept override { return core::PanelTurn::kClockwise; }
   std::uint32_t Levels() const noexcept override { return 4; }
+  // The panel's maker has set the controller to swap its memories after a
+  // fast refresh, and switching the voltages off puts them back (see the
+  // top of this file).
+  core::PlaneKeeping PlanesKept() const noexcept override { return core::PlaneKeeping::kSwapping; }
 
   [[nodiscard]] bool Start() noexcept override {
     // In an X3 these pins reach another controller, of another kind, for

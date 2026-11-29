@@ -49,6 +49,8 @@ struct DeviceProfile {
   // The levels of gray the panel shows (core::Display::Levels()): 2, or 4
   // with a gray pass.
   std::uint32_t levels = 2;
+  // How its controller keeps its two planes (core::Display::PlanesKept()).
+  core::PlaneKeeping planes = core::PlaneKeeping::kSwapping;
   PanelTimes times;
   // Every spot a button is at. A button wired to more than one spot, as
   // a device with Up and Down on both sides may have them, is listed once
@@ -67,6 +69,9 @@ inline constexpr std::size_t kMaxButtonSpots = 16;
 
 // The Xteink X4.
 const DeviceProfile& X4() noexcept;
+
+// The Xteink X3.
+const DeviceProfile& X3() noexcept;
 
 // Every device the desktop can simulate, the X4 first.
 std::span<const DeviceProfile> Devices() noexcept;

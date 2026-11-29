@@ -133,6 +133,22 @@ TEST(MadeUpSetting, NumbersARunsStyleByItsWeightAndSlantAndGivesItTheOneTable) {
   EXPECT_EQ(measures.hyphenator, nullptr);
 }
 
+TEST(MadeUpSetting, GivesTheRunsOfAHeadingNoTable) {
+  bn::layout::Hyphenator table;
+  MadeUpSetting setting({}, &table);
+  SegmentBlock heading;
+  heading.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+  heading.level = 2;
+  RunMeasures measures;
+  measures.hyphenator = &table;
+  setting.MeasureRun(heading, RunStyle{}, measures);
+  EXPECT_EQ(measures.hyphenator, nullptr);
+  SegmentBlock paragraph;
+  paragraph.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kParagraph);
+  setting.MeasureRun(paragraph, RunStyle{}, measures);
+  EXPECT_EQ(measures.hyphenator, &table);
+}
+
 DroppedMeasures DroppedOf(std::uint16_t size, std::string_view capital, const BlockStyle& style = {},
                           std::uint16_t bits = 0) {
   MadeUpSetting setting({}, nullptr);

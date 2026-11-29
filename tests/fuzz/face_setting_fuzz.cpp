@@ -26,7 +26,8 @@
 //   then things asked, each a byte whose low two bits say what, and what
 //   that kind needs:
 //     0  a block's record: its size (2 bytes), which of its line height's
-//        two forms it has or neither (1), the multiple (2), and six
+//        two forms it has or neither, and whether it is a heading (1), the
+//        multiple (2), and six
 //        lengths of three bytes each (the line height, the indent, the
 //        two margins, the spaces before and after). The run that says
 //        nothing is asked of straight after it, as the pager asks. A block
@@ -53,7 +54,8 @@
 //     the least, and as high as the block's multiple of its step, or its
 //     length, or what the reader's kind of face gives at the step;
 //   - a length in pixels is within half a pixel of its three amounts added;
-//   - a run is given one of the measure's numbers, and the hyphenator; the
+//   - a run is given one of the measure's numbers, and the hyphenator but
+//     in a heading; the
 //     number's face is the face a plain working-out of the rules gives the
 //     run, or the block's own for a run that would be the block's ninth
 //     face, with the image's fallback face of the same size; and the runs
@@ -358,7 +360,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     measures.style = 0xFFFF;
     setting.MeasureRun(block, run, measures);
     BN_FUZZ_CHECK(measures.style < FaceSetting::kMostFaces, "a run has a number the measure has not");
-    BN_FUZZ_CHECK(measures.hyphenator == &hyphenator, "a run was not given the hyphenator");
+    const bool heading = block.kind == static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+    BN_FUZZ_CHECK(measures.hyphenator == (heading ? nullptr : &hyphenator),
+                  "a run was not given the hyphenator, or a heading's was");
     const bn::draw::Face face = measure.FaceOf(measures.style);
     if (!any) {
       BN_FUZZ_CHECK(measures.style == 0 && !face.Valid(), "a run has a face in an image with none to read in");
@@ -455,6 +459,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         block.style.has =
             static_cast<std::uint16_t>(bn::epub::kBlockSize | ((form & 1U) != 0 ? bn::epub::kBlockLineHeight : 0U));
         block.style.lineMultiple = (form & 2U) != 0 ? static_cast<std::uint16_t>(input.Number16()) : 0;
+        if ((form & 4U) != 0) {
+          block.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+          block.level = 1;
+        }
         block.style.lineHeight = LengthFrom(input);
         block.style.indent = LengthFrom(input);
         block.style.marginLeft = LengthFrom(input);

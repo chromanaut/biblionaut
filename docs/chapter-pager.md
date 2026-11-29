@@ -78,7 +78,9 @@ text is one, and so is a picture among the words.
   (`MeasureDropped()`): how many of the block's lines stand beside the
   capital, and how much narrower they are for it.
   - The capital is then not the setter's. The rest of the block's text
-    is set with its first lines that much narrower, and the block's first
+    is set with its first lines that much narrower than the block's lines
+    after them: the first line has no indent, since the capital stands
+    where it would begin. The block's first
     line is said to begin with the capital's characters, so that every
     character of the block is still on a line and a place among the
     capital's is in the first. That line's width is of the rest.
@@ -98,7 +100,8 @@ text is one, and so is a picture among the words.
     A style item after the first, a picture, or the block's end, ends the
     capital early.
   - It is not dropped where the setting says it stands beside no line,
-    or that it is as wide as the block's lines: then it is set in the
+    or that it is as wide as the block's lines after its first: then it
+    is set in the
     line with the rest, as the block's text has it. No more than eight
     lines stand beside one, which is as many first lines as the breaker
     takes widths for.
@@ -147,7 +150,7 @@ text is one, and so is a picture among the words.
   device. With the setter and what it usually has (256 nodes and 768
   records, 12.4 KB), 128 entries (1.5 KB) and records for 64 lines
   (1.8 KB), that is 16.8 KB, besides the reader and its page.
-- **Flash**: 9,341 bytes, as compiled for the device.
+- **Flash**: 9,397 bytes, as compiled for the device.
 - **A page has no more lines than there are records.** One filled down
   ends where they run out, as it would where the page was full, lines
   that are kept together left for the next page together; one filled up
@@ -167,6 +170,8 @@ text is one, and so is a picture among the words.
   inside it, is broken as the rest of it would be alone. The pager says
   which lines stand beside a capital and no more: how large the capital
   is drawn and where is for whoever draws the page, and the setting.
+  Whoever reads a block again to draw it finds the capital the pager
+  found with `CapitalGatherer`, which the pager gathers a capital with.
 - **Every failure is a status.** The chapter's bytes are not trusted: a
   block that cannot be read ends the work with `kReadFailed`, and
   `ReaderStatus()` says how the reader failed. A block's checksum is at

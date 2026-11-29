@@ -42,8 +42,10 @@
 //     the block's lines; and over that, beside three. Those lines are
 //     narrower by its characters as the made-up face has them in its
 //     style, once for each line it stands beside, and by 16 more, which is
-//     the space between it and them. It is not dropped where that would
-//     leave a line narrower than a tenth of the page's text.
+//     the space between it and them, from the width of the block's lines
+//     after its first: the first line's indent is not kept. It is not
+//     dropped where that would leave a line narrower than a tenth of the
+//     page's text.
 
 namespace bn::layout {
 

@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 
+#include "draw/fixed.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
@@ -121,15 +122,35 @@
 // line's top, and half of what the line is higher than the face's ascent
 // and descent together, which may be less than nothing.
 //
-// What it does not do: small capitals; raised and lowered text, which is
-// set on the line at whatever step its size comes to; drop a capital: of
-// one a block's record says is dropped it says that it stands beside no
-// line (MeasureDropped()), so that it is set in its line at the step its
-// size comes to, an image having no face a dropped capital is large enough
-// in; a list's marker; a block that is narrower than its place and stands
-// in the middle of it; or the order of text read from right to left.
+// A capital that a block's record says is dropped (Dropped(), and so
+// MeasureDropped()) stands beside as many of the block's first lines as
+// its size says (DroppedLines()). It is drawn from the image's outlines
+// (draw/letter.h), in the face of outlines of its run's kind nearest its
+// style, at the size at which its capitals are as high as the lines it
+// stands beside less one, by the block's line height, and the text's
+// capitals besides: the capitals of the regular face of outlines of the
+// reader's kind, at the block's step. So its top is level with the tops of
+// the first line's capitals, and it stands on the baseline of the last line
+// beside it. Its ink begins at the side of the block lines start from, as a
+// book's floated first letter does, each of its characters a whole pixel on
+// from the one before by its advance; and the lines beside it, the first
+// among them, are as wide as the block's lines after its first less as far
+// as its ink goes and a space of a third of the block's step, in whole
+// pixels: the first line loses its indent. It is not dropped, and is set
+// in its line at the step its size comes to, where a character of it has no
+// outline, its face of outlines cannot be held, its picture would be more
+// than 255 pixels across or down, or the lines beside it would be narrower
+// than a tenth of the page's text.
 //
-// No call does much: what a block or a run comes to looks at each step and
+// What it does not do: small capitals; raised and lowered text, which is
+// set on the line at whatever step its size comes to; a list's marker; a
+// block that is narrower than its place and stands in the middle of it; or
+// the order of text read from right to left.
+//
+// What a dropped capital comes to goes through the outline of each of its
+// characters once, kMostDroppedGlyphs of them at the most
+// (draw::OutlineReader::kMostPoints points each). No other call does much:
+// what a block or a run comes to looks at each step and
 // each number once, and finding a face looks at each face of the image
 // once (draw::FontImage::kMostFaces at the most). Choose() looks at each
 // face once for each step it keeps. Used by one task.
@@ -180,6 +201,31 @@ struct BlockPlace {
   std::uint16_t firstWidth = 0;
   std::uint16_t restWidth = 0;
   LineAlign align = LineAlign::kLeft;
+};
+
+// The most characters a dropped capital has.
+inline constexpr std::size_t kMostDroppedGlyphs = 3;
+
+// A capital that is dropped, as it is drawn.
+struct DroppedLetter {
+  // How many of the block's first lines it stands beside: with none, it is
+  // not dropped.
+  std::uint8_t lines = 0;
+  // How much narrower those lines are, in pixels: its ink, and the space
+  // between it and them; and how far its ink goes, from its left.
+  std::uint16_t width = 0;
+  std::uint16_t ink = 0;
+  // Its face of outlines, which is held, and its size in pixels to the em.
+  draw::OutlineFace face;
+  draw::Fixed size = 0;
+  // Its glyphs, and where the pen is for each: pixels on from where its
+  // ink begins, as a glyph's left is from its pen (draw::LetterMeasures).
+  std::uint8_t glyphs = 0;
+  std::array<draw::OutlineGlyph, kMostDroppedGlyphs> glyph{};
+  std::array<std::int16_t, kMostDroppedGlyphs> pen{};
+  // How far below the baseline of the block's first line it stands on its
+  // own, in pixels.
+  std::int32_t below = 0;
 };
 
 class FaceSetting final : public BlockSetting {
@@ -235,6 +281,14 @@ class FaceSetting final : public BlockSetting {
   BlockPlace PlaceOf(const epub::SegmentBlock& block) const noexcept;
   std::int16_t Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight) const noexcept;
 
+  // What a block's dropped capital comes to, and where its glyphs go:
+  // `capital` is its characters, and `run` the style item they stand
+  // under. False, and the letter stands beside no line, if it is not
+  // dropped. Asks nothing of the measure's numbers, so it may be asked at
+  // any time; it holds the letter's face of outlines, and the text's.
+  [[nodiscard]] bool Dropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
+                             DroppedLetter& letter) noexcept;
+
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
   void MeasureDropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
@@ -266,6 +320,8 @@ class FaceSetting final : public BlockSetting {
     std::int64_t rest = 0;
   };
   Sides SidesOf(const epub::BlockStyle& said) const noexcept;
+  // How high a block's lines are, in pixels, and a pixel at the least.
+  std::uint16_t LineHeightOf(const epub::BlockStyle& said) const noexcept;
 
   // The step nearest a size in thousandths of a pixel; 0 with no steps.
   std::uint16_t NearestStep(std::uint64_t wanted) const noexcept;

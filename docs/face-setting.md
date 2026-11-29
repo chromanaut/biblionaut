@@ -106,23 +106,61 @@ block narrower than its place that stands in the middle of it; the order
 of text read from right to left; or a table of hyphenation for each
 language, a run's words being broken by the one hyphenator it is given.
 
-**It drops no capital.** Asked what a capital that a block's record says
-is dropped comes to (`MeasureDropped()`), it says that the capital stands
-beside no line, and the pager then sets it in its line with the rest, at
-the step its size comes to, the top one for most. A capital beside two
-lines of text is near three times the text's size and one beside three
-near five, and an image has no face that large: its largest is a step
-text is read at.
+## A capital that is dropped
+
+A capital that a block's record says is dropped
+([A chapter in pages](chapter-pager.md)) is too large for any face of the
+image: one beside two lines of text is near three times the text's size,
+and one beside three near five. So it is drawn from the image's outlines
+([Fonts](fonts.md), "Outlines, for letters larger than text"), at
+whatever size it comes to. `Dropped()` says what it comes to and where
+its glyphs go, and `MeasureDropped()`, which the pager asks, says the
+same to the pager.
+
+- **How many lines it stands beside** is read from its size against its
+  block's (`DroppedLines()`, which the made-up rules go by as well):
+  under 1.8 times, it is a first letter set larger, and is not dropped;
+  up to four times, two lines; over that, three. A book chose the size
+  for its own face and the spacing of its own lines, which the reader's
+  replace, so the size is a count of lines and not a size.
+- **How large it is**: its capitals as high as the lines it stands beside
+  less one, by the block's line height, and the text's capitals besides:
+  those of the regular face of outlines of the reader's kind, at the
+  block's step. So its top is level with the tops of the first line's
+  capitals, and it stands on the baseline of the last line beside it,
+  whatever the size and the spacing of the lines.
+- **Its face** is the face of outlines of its run's kind nearest its
+  style, as a run's face is found: an italic capital is in the italic, and
+  a capital the book sets in the other kind of face is in the other kind.
+- **How wide it is**: its ink begins at the side of the block lines start
+  from, as a book's floated first letter does; each of its characters
+  (three at the most, such as an opening quotation mark and a letter) is
+  a whole pixel on from the one before by its advance; and the lines
+  beside it, the block's first line among them, are as wide as its lines
+  after them less as far as its ink goes and a space of a third of the
+  block's step, in whole pixels: the first line loses its indent, the
+  capital standing where it would have begun.
+- **It is not dropped**, and is set in its line at the step its size
+  comes to, the top one for most, where a character of it has no outline
+  (a monospace face has none), its face of outlines cannot be held, its
+  picture would be more than 255 pixels across or down, or the lines
+  beside it would be narrower than a tenth of the page's text.
+
+`Dropped()` asks nothing of the measure's numbers, so it can be asked at
+any time: by the pager as it sets the block, and by whoever draws the
+page, again.
 
 ## Its limits
 
 - **Memory**: 180 bytes on the device, and none of the caller's. The
   measure it sets the faces of is the caller's, and is 848 bytes there.
-- **Flash**: 7.3 KB, as compiled for the device.
+- **Flash**: 8.5 KB, as compiled for the device.
 - **One call's work**: what a block or a run comes to looks at each step
   and each number once, and finding a face looks at each face of the
   image once, 1,024 at the most. Taking the reader's choices looks at
-  each face once for each step kept.
+  each face once for each step kept. What a dropped capital comes to goes
+  through the outline of each of its characters once, three at the most
+  and 1,024 points each.
 - **The pager's order is relied on.** A block's record is asked of before
   any of the block's runs, the run that says nothing first, and no other
   block's until the block has been set (the record of the block before
@@ -148,7 +186,12 @@ the kind that gives way; a number kept from block to block, the one
 used least lately given up, and a ninth face in a block; an image read
 a face at a time with room for one face, for none, and for a face
 without its fallback; lengths at their largest and below nothing; and
-the widths, heights, spaces and pictures of blocks.
+the widths, heights, spaces and pictures of blocks. For a dropped
+capital they add outlines of boxes to the image, and hold it to the
+lines its size says, its height against the lines' and the text's
+capitals, its ink and the space after it, the pen of each character,
+its face, each reason it is not dropped, and the measure's numbers left
+as they were.
 
 `e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts`
 set chapters it makes up in an image `bn-font` makes of three real fonts,
@@ -157,4 +200,7 @@ each block comes to, and the pages ([A chapter in pages](pages.md)).
 
 Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) asks about
 records and styles that say anything at all, in the pager's order, in
-four images, and holds every answer to a plain working-out of the rules.
+four images, and holds every answer to a plain working-out of the rules;
+and asks what capitals of any bytes come to, in an image with outlines
+of a few of them, holding a capital dropped to the rules and to what is
+said of its lines, its ink and its glyphs.

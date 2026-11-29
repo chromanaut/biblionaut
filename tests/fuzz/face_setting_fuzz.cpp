@@ -10,7 +10,9 @@
 //            bits 3, 4: which of four images: one with a serif in four
 //                   styles at three sizes, a sans in two styles and a
 //                   monospace face at two of them, and a fallback face at
-//                   two; one with no regular serif; one with a serif at
+//                   two, and outlines of a T, a W and an opening quotation
+//                   mark for the serif in regular and italic and the sans
+//                   in regular; one with no regular serif; one with a serif at
 //                   more sizes than are kept as steps; and one with a
 //                   fallback face and nothing else
 //            bit 5: the image is read a face at a time, with only so much
@@ -33,7 +35,10 @@
 //     2  a picture: the height declared (3), the picture's width and
 //        height (2 each), and whether it is known of and sized (1)
 //     3  a length in pixels (3); or, if the byte's third bit is set, the
-//        image's faces given up and forgotten
+//        image's faces given up and forgotten; or, if its fourth is, a
+//        capital of the block that is dropped: the style it stands under,
+//        as a run's (4), how many bytes it is (1, twelve at the most), and
+//        those bytes
 //
 // What has to hold:
 //
@@ -54,6 +59,15 @@
 //     face, with the image's fallback face of the same size; and the runs
 //     so given up are counted;
 //   - a picture is a pixel high at the least and no higher than the page;
+//   - a capital is dropped only where the rules allow: its size twice its
+//     block's or more, every character of it one with an outline in the
+//     face its style comes to, three at the most; and then it stands beside
+//     as many lines as its size says, on the last of them, its ink
+//     beginning where it stands, the lines beside it narrower than the
+//     block's lines after its first by its ink and a third of the block's
+//     step and no narrower than a tenth of the page; what the pager is told
+//     is the same; and nothing of the
+//     measure's numbers is changed;
 //   - in an image read a face at a time, a number's face is one that is
 //     held, or none, and no more are held than may be.
 //
@@ -68,6 +82,7 @@
 
 #include "byte_map_fakes.h"
 #include "draw/font.h"
+#include "draw/letter.h"
 #include "epub/segment.h"
 #include "epub/style_values.h"
 #include "font_image.h"
@@ -76,6 +91,7 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
+#include "outline_image.h"
 
 namespace {
 
@@ -145,7 +161,14 @@ Faces FacesOf(unsigned which) {
   return faces;
 }
 
-std::vector<std::uint8_t> ImageOf(const Faces& faces) {
+// The characters the first image has outlines of.
+constexpr std::uint32_t kQuote = 0x201C;
+
+std::vector<std::uint8_t> BoxOutline(int left, int bottom, int right, int top) {
+  return bn::test::OutlineOf({bn::test::BoxContour(left, bottom, right, top)});
+}
+
+std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines) {
   std::vector<bn::test::ImageFace> made;
   made.reserve(faces.size());
   for (const Made& face : faces) {
@@ -154,10 +177,41 @@ std::vector<std::uint8_t> ImageOf(const Faces& faces) {
     one.glyphs['a'] = bn::test::Block(static_cast<std::uint16_t>(face.size * 2), 4, 4);
     made.push_back(one);
   }
-  return bn::test::FontImageBytes(made);
+  if (!outlines) {
+    return bn::test::FontImageBytes(made);
+  }
+  std::vector<bn::test::ImageOutlines> faces2;
+  for (const auto& [kind, style] : {std::pair<std::uint8_t, std::uint8_t>{0, 0}, {0, 2}, {1, 0}}) {
+    bn::test::ImageOutlines face;
+    face.role = kind;
+    face.style = style;
+    const int wider = (kind * 50) + (style * 20);
+    face.glyphs['T'] = {.advance = 700, .bytes = BoxOutline(100, 0, 600 + wider, 700)};
+    face.glyphs['W'] = {.advance = 1000, .bytes = BoxOutline(20, 0, 980 + wider, 700)};
+    face.glyphs[kQuote] = {.advance = 400, .bytes = BoxOutline(50, 400, 350, 720)};
+    faces2.push_back(face);
+  }
+  return bn::test::WithOutlines(bn::test::FontImageBytes(made), faces2);
 }
 
 bool Has(const Faces& faces, const Made& face) { return std::find(faces.begin(), faces.end(), face) != faces.end(); }
+
+// How many characters a capital is, each one with an outline in the first
+// image: none if one is not.
+std::size_t CharactersWithOutlines(std::span<const std::uint8_t> bytes) {
+  std::size_t characters = 0;
+  while (!bytes.empty()) {
+    if (bytes.size() >= 3 && bytes[0] == 0xE2 && bytes[1] == 0x80 && bytes[2] == 0x9C) {
+      bytes = bytes.subspan(3);
+    } else if (bytes[0] == 'T' || bytes[0] == 'W') {
+      bytes = bytes.subspan(1);
+    } else {
+      return 0;
+    }
+    ++characters;
+  }
+  return characters;
+}
 
 // ---- The rules, worked out the plain way ----
 
@@ -248,8 +302,8 @@ bool Is(const bn::draw::Face& face, const Made& made) {
 // NOLINTNEXTLINE(readability-identifier-naming)
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   static const std::array<Faces, 4> kFaces = {FacesOf(0), FacesOf(1), FacesOf(2), FacesOf(3)};
-  static const std::array<std::vector<std::uint8_t>, 4> kImages = {ImageOf(kFaces[0]), ImageOf(kFaces[1]),
-                                                                   ImageOf(kFaces[2]), ImageOf(kFaces[3])};
+  static const std::array<std::vector<std::uint8_t>, 4> kImages = {
+      ImageOf(kFaces[0], true), ImageOf(kFaces[1], false), ImageOf(kFaces[2], false), ImageOf(kFaces[3], false)};
   bn::fuzz::Input input(data, size);
   const std::uint32_t choices = input.Byte();
   const std::size_t which = (choices >> 3U) & 3U;
@@ -293,8 +347,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::int64_t page = std::min<std::uint16_t>(pageWidth, FaceMeasure::kMostPixels);
 
   SegmentBlock block;
-  std::vector<Made> taken;     // The faces the block's runs have numbers for.
-  bool known = !aFaceAtATime;  // Which face each number has can be worked out.
+  std::uint16_t lineHeight = 0;  // The block's.
+  std::vector<Made> taken;       // The faces the block's runs have numbers for.
+  bool known = !aFaceAtATime;    // Which face each number has can be worked out.
   bool counted = known;
   std::uint32_t givenUp = 0;
 
@@ -339,7 +394,56 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // input has.
   BlockMeasures before;
   setting.MeasureBlock(block, before);
+  lineHeight = before.lineHeight;
   askRun(RunStyle{});
+
+  const auto askCapital = [&](const RunStyle& run, std::span<const std::uint8_t> bytes) {
+    const std::string_view capital(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    const std::uint32_t set = setting.FacesSet();
+    const std::uint32_t givenUpBefore = setting.RunsGivenUp();
+    bn::layout::DroppedLetter letter;
+    const bool dropped = setting.Dropped(block, run, capital, letter);
+    bn::layout::DroppedMeasures told;
+    setting.MeasureDropped(block, run, capital, told);
+    BN_FUZZ_CHECK(setting.FacesSet() == set && setting.RunsGivenUp() == givenUpBefore,
+                  "asking of a capital changed the measure's numbers");
+    BN_FUZZ_CHECK(fonts.Held() <= FontImage::kMostHeld, "more faces are held than may be");
+    BN_FUZZ_CHECK(told.lines == letter.lines && told.width == letter.width * FaceMeasure::kUnitsToAPixel,
+                  "the pager is told otherwise than what the capital comes to");
+    if (!dropped) {
+      BN_FUZZ_CHECK(letter.lines == 0, "a capital that is not dropped stands beside lines");
+      return;
+    }
+    const std::size_t characters = CharactersWithOutlines(bytes);
+    const Made face = plain.FaceFor(block.style.size, run);
+    const std::uint8_t lines = run.size < 1800 ? 0 : run.size <= 4000 ? 2 : 3;
+    BN_FUZZ_CHECK(
+        which == 0 && any && (face.kind == 0 || face.kind == 1) && characters != 0 && characters <= 3 && lines != 0,
+        "a capital was dropped that the rules do not allow");
+    BN_FUZZ_CHECK(letter.lines == lines && letter.glyphs == characters,
+                  "a capital stands beside other lines than its size says, or has other glyphs");
+    BN_FUZZ_CHECK(letter.below == std::int32_t{lines - 1} * lineHeight,
+                  "a capital does not stand on the last line beside it");
+    const std::int64_t step = plain.StepFor(block.style.size, 1000);
+    BN_FUZZ_CHECK(letter.ink > 0 && letter.width == letter.ink + ((step + 1) / 3),
+                  "the lines beside a capital are not narrower by its ink and a third of the step");
+    const std::int64_t narrowest = page / 10;
+    const std::int64_t rest = std::clamp<std::int64_t>(
+        page - setting.Pixels(block.style.marginLeft) - setting.Pixels(block.style.marginRight), narrowest, page);
+    BN_FUZZ_CHECK(rest >= narrowest + letter.width, "the lines beside a capital are narrower than a tenth of the page");
+    BN_FUZZ_CHECK(letter.size > 0 && letter.size <= bn::draw::LetterPainter::kMostSize && letter.face.Valid(),
+                  "a capital has no size, or no face");
+    for (std::size_t i = 0; i < letter.glyphs; ++i) {
+      bn::draw::LetterMeasures glyph;
+      BN_FUZZ_CHECK(bn::draw::LetterPainter::Measure(letter.glyph.at(i), letter.face.Units(), letter.size, glyph) ==
+                        bn::draw::LetterStatus::kOk,
+                    "a capital's glyph cannot be drawn at its size");
+      BN_FUZZ_CHECK(i != 0 || glyph.width == 0 || letter.pen[0] + glyph.left == 0,
+                    "a capital's ink does not begin where it stands");
+      BN_FUZZ_CHECK(letter.pen.at(i) + glyph.left + glyph.width <= letter.ink,
+                    "a capital's ink goes further than it is said to");
+    }
+  };
 
   for (std::size_t things = 0; things < kMostThings && !input.Empty(); ++things) {
     const std::uint8_t what = input.Byte();
@@ -359,6 +463,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         block.style.spaceAfter = LengthFrom(input);
         BlockMeasures measures;
         setting.MeasureBlock(block, measures);
+        lineHeight = measures.lineHeight;
         taken.clear();
         known = !aFaceAtATime;
 
@@ -409,7 +514,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         break;
       }
       default:
-        if ((what & 4U) != 0) {
+        if ((what & 0x0CU) == 8U) {
+          RunStyle run;
+          run.bits = static_cast<std::uint16_t>(input.Byte() & bn::epub::kTextBits);
+          run.familyClass = input.Byte() & 7U;
+          run.size = static_cast<std::uint16_t>(input.Number16());
+          const std::span<const std::uint8_t> capital =
+              input.Take(std::min<std::size_t>(input.Byte(), bn::layout::ChapterPager::kMostCapitalBytes));
+          askCapital(run, capital);
+        } else if ((what & 4U) != 0) {
           fonts.ReleaseFaces();
           setting.Forget();
           for (std::uint16_t number = 0; number < FaceSetting::kMostFaces; ++number) {

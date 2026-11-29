@@ -74,7 +74,9 @@
 //     asked what it comes to: how many of the block's first lines stand
 //     beside it, and how much narrower they are for it. The capital is then
 //     on no line as the setter has lines: the rest of the block's text is
-//     set, its first lines narrower by that much, and the block's first
+//     set, its first lines as wide as the block's lines after them less
+//     that much (the first line has no indent: the capital stands where it
+//     would begin), and the block's first
 //     line is said to begin with the capital's characters, which whoever
 //     draws it puts beside the lines and not in the first. The lines beside
 //     it are kept on one page, each with the one before, and each says how
@@ -91,8 +93,8 @@
 //     early. With no character before a picture there is none: a picture
 //     that a book drops is in the line, as any picture among the words is.
 //     Where the setting says the capital stands beside no line, or is as
-//     wide as the block's lines, it is set in the line with the rest, as
-//     the block's text has it.
+//     wide as the block's lines after its first, it is set in the line with
+//     the rest, as the block's text has it.
 //   - A line is a pixel high at the least, whatever the setting says.
 //
 // A page is given as its lines, in records the caller provides, and not as
@@ -219,6 +221,14 @@ struct DroppedMeasures {
   std::uint16_t width = 0;
 };
 
+// How many lines a dropped capital stands beside, by its size, as a run's
+// style has it in thousandths of its block's: none under 1.8 times, which
+// is a first letter set larger and not dropped; two up to four times; and
+// three over that. A book chose the size for its own face and the spacing
+// of its own lines, which the reader's replace, so it is read as a count
+// of lines and not as a size.
+std::uint8_t DroppedLines(std::uint16_t size) noexcept;
+
 // What a run's style comes to: the measure's number for it, and what
 // breaks its words, or null.
 struct RunMeasures {
@@ -269,6 +279,47 @@ class ChapterLineSink {
   ~ChapterLineSink() = default;  // Never destroyed through the interface.
 };
 
+// The characters of a capital that a block's record says is dropped, taken
+// from the front of the block's text as its items come, by the pager's
+// rule (above): as many characters as the record says, a character being a
+// byte and the bytes after it that go on with it, three more at the most;
+// under the style item that comes before the first of them; and ended early
+// by a style item after the first, a picture or the block's end. The pager
+// gathers a block's capital with one of these, and so can whoever reads the
+// block again to draw it, to find the same capital.
+class CapitalGatherer {
+ public:
+  // The most bytes a capital has: three characters of four.
+  static constexpr std::size_t kMostBytes = 12;
+
+  // A block whose head is `head` is begun: gathering, if its record says
+  // it begins with a capital that is dropped.
+  void Begin(const epub::SegmentBlock& head) noexcept;
+  // Its characters are still being read.
+  bool Gathering() const noexcept { return gathering_; }
+  // Something of it has been read.
+  bool Started() const noexcept { return size_ != 0; }
+  // Takes characters of it from the front of `text`, which is left with
+  // what comes after them.
+  void Take(std::string_view& text) noexcept;
+  // A style item before its first character: the style it stands under.
+  void Under(const epub::RunStyle& run) noexcept { run_ = run; }
+  // It is over, as much of it as there is.
+  void End() noexcept { gathering_ = false; }
+
+  // Its characters, and the style item it stands under.
+  std::string_view Capital() const noexcept { return {bytes_.data(), size_}; }
+  const epub::RunStyle& Run() const noexcept { return run_; }
+
+ private:
+  bool gathering_ = false;
+  std::uint8_t wanted_ = 0;  // So many more characters,
+  std::uint8_t goesOn_ = 0;  // and so many bytes the one under way may still have.
+  std::uint8_t size_ = 0;
+  std::array<char, kMostBytes> bytes_{};
+  epub::RunStyle run_;
+};
+
 class ChapterPager final : private TextLineSink {
  public:
   // The byte that stands for a picture among a block's characters.
@@ -282,7 +333,7 @@ class ChapterPager final : private TextLineSink {
   // The most lines that stand beside a dropped capital, and the most bytes
   // a capital has: three characters of four.
   static constexpr std::size_t kMostBeside = LineBreaker::kMaxFirstLines;
-  static constexpr std::size_t kMostCapitalBytes = 12;
+  static constexpr std::size_t kMostCapitalBytes = CapitalGatherer::kMostBytes;
 
   // What a step did.
   struct StepWork {
@@ -424,8 +475,6 @@ class ChapterPager final : private TextLineSink {
   // Begins the setting of the block in hand, its lines as wide as the
   // record and the capital leave them. False if the setter would not.
   bool BeginSetter() noexcept;
-  // Takes characters of the capital from the front of a text item.
-  void GatherCapital(std::string_view& text) noexcept;
   // The capital is known, as much of it as there is: the setting is asked
   // what it comes to, and the block's setting begun. False if that failed.
   bool SettleCapital() noexcept;
@@ -505,12 +554,7 @@ class ChapterPager final : private TextLineSink {
 
   // The capital the block in hand begins with, if its record says it has
   // one.
-  bool gathering_ = false;          // Its characters are still being read:
-  std::uint8_t capitalWanted_ = 0;  // so many more of them,
-  std::uint8_t capitalGoesOn_ = 0;  // and so many bytes the one under way may still have.
-  std::uint8_t capitalSize_ = 0;
-  std::array<char, kMostCapitalBytes> capital_{};
-  epub::RunStyle capitalRun_;        // The style item it stands under,
+  CapitalGatherer capital_;          // Its characters and the style item they stand under,
   std::uint16_t capitalStyle_ = 0;   // and the measure's number for that.
   std::string_view capitalText_;     // Not dropped: what is left of it to give the setter,
   Feed afterCapital_ = Feed::kIdle;  // and what comes after that.

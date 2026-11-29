@@ -81,6 +81,19 @@ tools/idf -DBN_BOOK_VIEWER=ON build flash        # back to normal: -DBN_BOOK_VIE
   where the line's top and the block's line height put it, and what a
   line set to both sides has over to spread. A line stands to the left,
   to the right or in the middle as its block says.
+- **A capital that is dropped is drawn beside its lines**, as the setting
+  says it comes to ([A book's blocks in an image's
+  faces](face-setting.md#a-capital-that-is-dropped)): its characters are
+  found in the block's text as the pager found them, its picture filled
+  from its outline a strip of 16 rows a step ([Fonts](fonts.md),
+  "Outlines, for letters larger than text"), and placed with the page's
+  glyphs, its top level with the first line's capitals and standing on
+  the last line beside it. The lines beside it begin as far on as it is
+  wide, or, in a block read from right to left, end that far short of
+  the right. A line of log text says what each came to and how long it
+  took to fill. The pictures of a page's capitals take 16 KB at the
+  most, one as large as a capital may be or several smaller; one there
+  is no room left for is not drawn, and the page's line says so.
 - **It reads the image a face at a time**, as a device has to
   ([Reading the image](fonts.md#reading-the-image)). The setting holds
   each face a page asks for and gives none up; when a page is begun with
@@ -89,8 +102,7 @@ tools/idf -DBN_BOOK_VIEWER=ON build flash        # back to normal: -DBN_BOOK_VIE
 
 What it does not draw yet: a picture, whose place is left empty but for
 the mark a face has for a character it lacks; a rule; a list's marker;
-anything under or through text; and a dropped capital otherwise than as a
-large letter standing on its line, reaching above it.
+and anything under or through text.
 
 ## How it works a turn at a time
 
@@ -174,15 +186,18 @@ above, against 1 to 24 below.
 
 ## Its limits
 
-- **Memory**: the viewer is 16 KB on the device (16,440 bytes), most of
+- **Memory**: the viewer is 16 KB on the device (16,640 bytes), most of
   it the three pages a bundle's file, its records and a chapter are read
-  through; and it takes about 60 KB more from the heap for the X4's
+  through; and it takes about 89 KB more from the heap for the X4's
   panel: the list of glyphs and the bands, which are 42 KB of it, the
-  setter's nodes and records, and the pager's entries and records for 128
-  lines.
-- **Flash**: 28.2 KB, as compiled for the device, and the 2.7 KB of the
-  glyph panel, which the text viewer shares. A firmware built with it is
-  398 KB.
+  setter's nodes and records, the pager's entries and records for 128
+  lines, and for dropped capitals 16 KB of their pictures and 12 KB that
+  the painter fills them in.
+- **Flash**: 31.2 KB, as compiled for the device, and the 3.0 KB of the
+  glyph panel, which the text viewer shares, and what fills a dropped
+  capital: the painter, the reader of an outline, and the flattener and
+  the filler the drawings are made with ([Fonts](fonts.md), "Outlines,
+  for letters larger than text"). A firmware built with it is 414 KB.
 - **What a book can do to it**: be shown wrong, and nothing worse. A
   chapter that cannot be opened or set is said and passed over, as one
   not imported is; one that cannot be read again to be drawn is shown as

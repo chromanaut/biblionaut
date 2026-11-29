@@ -2489,6 +2489,24 @@ def face_setting_seeds() -> None:
               head(at_a_time=True, room=room) + block() + many + bytes([7]) + block(1500) + many + many)
     write("face_setting", "a-face-at-a-time-in-an-image-with-no-regular-serif",
           head(at_a_time=True, image=1) + block() + every_class)
+    def capital(text: bytes, size: int = 3000, bits: int = 0, family: int = 0) -> bytes:
+        return bytes([11, bits, family]) + struct.pack("<H", size) + bytes([len(text)]) + text
+
+    quote = "\u201c".encode()
+    write("face_setting", "capitals-dropped",
+          head(size=30) + block() + capital(b"T") + capital(b"W", 5000) + capital(quote + b"T")
+          + capital(b"T", 1799) + capital(b"T", 1800) + capital(b"T", 4000) + capital(b"T", 4001)
+          + capital(b"T", 3000, 2) + capital(b"T", 3000, 1) + capital(b"T", 3000, 0, 2) + capital(b"T", 3000, 0, 3)
+          + block(1500, multiple=2000) + capital(b"W", 65535) + capital(quote + b"TW") + capital(b"TTTT"))
+    write("face_setting", "capitals-not-dropped",
+          head() + block() + capital(b"A") + capital(b"TA") + capital(b"") + capital(quote[:2])
+          + capital(b"\xff") + block(left=length(0, 0, 40), right=length(0, 0, 40)) + capital(b"W", 5000)
+          + block(line=length(6)) + capital(b"W", 5000))
+    write("face_setting", "capitals-in-the-sans-and-read-a-face-at-a-time",
+          head(sans=True, at_a_time=True, room=40) + block() + capital(b"T") + capital(b"W", 9000, 2)
+          + bytes([7]) + capital(b"T") + capital(quote + b"T", 3000, 0, 1))
+    write("face_setting", "capitals-in-images-with-no-outlines",
+          head(image=2, size=40) + block() + capital(b"T") + capital(b"W", 5000))
     write("face_setting", "a-page-of-no-width", head(width=0, height=0) + block(left=length(1)) + run()
           + picture(length(), 5, 5, 3) + bytes([3]) + length(0, 0, 50))
     write("face_setting", "the-widest-page", head(width=65535, height=255) + block(left=length(0, 0, 10)) + run()

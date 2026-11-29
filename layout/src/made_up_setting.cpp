@@ -18,11 +18,8 @@ using epub::StyleLength;
 constexpr std::int64_t kTextSize = 16;
 constexpr std::int64_t kUsualLineHeight = 1250;
 constexpr std::int64_t kUnknownPicture = 100;
-// A capital is dropped from this size, of its block's in thousandths, and
-// stands beside three lines above that one; and the space between it and
-// the lines beside it, in quarters of a pixel.
-constexpr std::uint16_t kDroppedFrom = 1800;
-constexpr std::uint16_t kDroppedThreeAbove = 4000;
+// The space between a dropped capital and the lines beside it, in quarters
+// of a pixel.
 constexpr std::uint32_t kDroppedSpace = 16;
 
 // A length in quarters of a pixel, on a page whose text is `pageWidth`
@@ -73,10 +70,10 @@ void MadeUpSetting::MeasureRun(const SegmentBlock& /*block*/, const epub::RunSty
 void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
                                    DroppedMeasures& measures) noexcept {
   measures = DroppedMeasures{};
-  if (run.size < kDroppedFrom) {
+  const std::uint32_t lines = DroppedLines(run.size);
+  if (lines == 0) {
     return;
   }
-  const std::uint32_t lines = run.size <= kDroppedThreeAbove ? 2 : 3;
   RunMeasures in;
   MeasureRun(block, run, in);
   std::uint32_t width = 0;
@@ -87,7 +84,7 @@ void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const epub::RunSty
   BlockMeasures of;
   MeasureBlock(block, of);
   const std::uint32_t narrowest = geometry_.width / 10U;
-  if (std::uint32_t{std::min(of.firstWidth, of.restWidth)} < narrowest + width) {
+  if (std::uint32_t{of.restWidth} < narrowest + width) {
     return;
   }
   measures.lines = static_cast<std::uint8_t>(lines);

@@ -17,6 +17,7 @@
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
+#include "draw/letter.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
 #include "layout/chapter_pager.h"
@@ -68,10 +69,20 @@ namespace bn::reader {
 // held as a page is begun, all are given up, and the page holds its own
 // again.
 //
+// A capital that the pager set beside the block's first lines is drawn
+// beside them, as the setting says it comes to (layout::FaceSetting::
+// Dropped()): its characters are gathered from the block's text as the
+// pager gathered them (layout::CapitalGatherer), its picture filled from
+// its outline a strip of rows a step (draw::LetterPainter), into kLetterBytes
+// the viewer keeps for a page's letters, and placed with the page's glyphs;
+// and the lines beside it begin as far on as it is wide, or, in a block read
+// from right to left, end that far short. A line of log text says what each
+// came to and how long filling it took. A letter for which there is no
+// room left is not drawn, and the page's line says so.
+//
 // What it does not draw yet: a picture, whose place is left empty but for
 // the mark a face has for a character it lacks; a rule; a list's marker;
-// anything under or through text; and a dropped capital otherwise than as
-// a large letter standing on its line.
+// and anything under or through text.
 //
 // Nothing here waits. Tick() works for about kSliceUs and returns: a book
 // and a chapter are opened, a page chosen, its blocks read and the panel
@@ -81,9 +92,9 @@ namespace bn::reader {
 // was asked, and so are its grays. For each page shown, a line of log text
 // says where it is and how long each part of showing it took.
 //
-// The memory for the glyphs of a page, the bands, the breaker, the setter
-// and the pager's records is taken from the heap at Start(): about 60 KB
-// for the X4's panel.
+// The memory for the glyphs of a page, the bands, the breaker, the setter,
+// the pager's records and the letters is taken from the heap at Start():
+// about 89 KB for the X4's panel.
 class BookViewer final : public Screen, private layout::GlyphSink {
  public:
   static constexpr std::string_view kFolder = "/pages";
@@ -107,6 +118,11 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   static constexpr std::size_t kKeptFaces = 8;
   // Bytes of a block's text given to the placer at a step.
   static constexpr std::size_t kFeedBytes = 512;
+  // Bytes kept for the pictures of a page's dropped capitals: one as large
+  // as a letter's may be, 255 pixels either way, or several smaller.
+  static constexpr std::size_t kLetterBytes = 16384;
+  // The widest a letter's picture is, which the painter works for.
+  static constexpr std::size_t kWidestLetter = 255;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
   // On a tour: the pages gone forward through in each book, and then back.
@@ -220,6 +236,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
     kHead,       // Its head is to be read.
     kItems,      // Its items are being read.
     kText,       // Text of it is being given to the placer.
+    kLetter,     // Its dropped capital's picture is being filled.
   };
 
   void ListBooks() noexcept;
@@ -255,6 +272,14 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   bool DrawFailed(epub::SegmentStatus status) noexcept;
   // The block in hand is over: lines of it that are still to end do.
   void BlockOver() noexcept;
+  // The capital the block begins with has been gathered, as much of it as
+  // there is: what it comes to, and the filling of it begun if the block's
+  // first line is on the page.
+  void CapitalSettled() noexcept;
+  // What drawing goes on with: after the letter, if one is being filled.
+  void GoOn(Draw next) noexcept;
+  // One step of filling the letter.
+  void FillStep() noexcept;
   void OpenLine(const layout::ChapterLine& line) noexcept;
   void CloseLine(const layout::ChapterLine& line) noexcept;
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen) noexcept override;
@@ -330,6 +355,20 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::uint32_t characters_ = 0;  // and how many of its characters have gone by.
   std::string_view text_;         // What is left of the text item in hand: it lies in the reader's page.
   std::int32_t baseline_ = 0;     // Of the line being placed.
+  std::uint16_t lineHeight_ = 0;  // The block's.
+
+  // The capital the block in hand begins with, if it is dropped.
+  layout::CapitalGatherer capital_;
+  bool dropped_ = false;  // It is: letter_ says what it comes to.
+  layout::DroppedLetter letter_;
+  Draw afterLetter_ = Draw::kItems;  // What drawing goes on with once it is filled.
+  std::size_t letterGlyph_ = 0;      // The glyph of it being filled,
+  bool filling_ = false;             // which the painter has begun.
+  std::int32_t letterLeft_ = 0;      // Where its ink begins on the page,
+  std::int32_t letterBaseline_ = 0;  // and its baseline.
+  std::uint64_t fillUs_ = 0;         // How long it has taken to fill.
+  std::uint32_t letterAt_ = 0;       // Bytes the page's letters take of the pictures.
+  std::size_t lettersLeftOut_ = 0;   // Glyphs of them there was no room for.
 
   // The setter, the pager and what they work in.
   std::unique_ptr<layout::LineBreaker::Node[]> nodes_;
@@ -338,6 +377,11 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::unique_ptr<layout::PageFromBottom::Entry[]> entries_;
   std::unique_ptr<layout::ChapterLine[]> lines_;
   std::unique_ptr<layout::ChapterPager> pager_;
+  // The painter of letters, what it works in, and the pictures it fills.
+  std::unique_ptr<std::int16_t[]> cells_;
+  std::unique_ptr<std::uint8_t[]> letterGray_;
+  std::unique_ptr<std::uint8_t[]> letters_;
+  std::unique_ptr<draw::LetterPainter> painter_;
 
   // The page's glyphs and the panel, and what says where a line's go.
   GlyphPanel panel_;

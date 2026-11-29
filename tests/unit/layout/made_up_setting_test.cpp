@@ -178,11 +178,11 @@ TEST(MadeUpSetting, DoesNotDropACapitalThatWouldLeaveALineNarrowerThanATenthOfTh
   style.marginLeft.px = 2 * (1760 - 276);
   EXPECT_EQ(DroppedOf(3000, "T", style).lines, 0);
   EXPECT_EQ(DroppedOf(3000, "T", style).width, 0);
-  // The first line's indent counts: it is the narrower.
+  // The first line's indent does not count: the first line loses it.
   style.marginLeft.px = 2 * (1760 - 400);
   EXPECT_EQ(DroppedOf(3000, "T", style).lines, 2);
   style.indent = {.em = 0, .px = 2 * 124, .percent = 0};
-  EXPECT_EQ(DroppedOf(3000, "T", style).lines, 0);
+  EXPECT_EQ(DroppedOf(3000, "T", style).lines, 2);
 }
 
 TEST(MadeUpSetting, MakesAPictureFitThePageOrTakesItAsItIsDeclared) {

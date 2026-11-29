@@ -6,10 +6,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "byte_map_fakes.h"
 #include "draw/font.h"
+#include "draw/letter.h"
 #include "epub/bundle.h"
 #include "epub/css.h"
 #include "epub/segment.h"
@@ -18,12 +20,16 @@
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/hyphenator.h"
+#include "outline_image.h"
 
 namespace {
 
 using bn::draw::FaceRole;
 using bn::draw::FontImage;
 using bn::draw::FontStatus;
+using bn::draw::LetterMeasures;
+using bn::draw::LetterPainter;
+using bn::draw::LetterStatus;
 using bn::epub::BundleTotals;
 using bn::epub::CssFamilyClass;
 using bn::epub::RunStyle;
@@ -33,6 +39,7 @@ using bn::epub::StyleLength;
 using bn::layout::BlockMeasures;
 using bn::layout::BodyClass;
 using bn::layout::BodyClassOf;
+using bn::layout::DroppedLetter;
 using bn::layout::FaceMeasure;
 using bn::layout::FaceSetting;
 using bn::layout::Hyphenator;
@@ -906,7 +913,7 @@ TEST_F(FaceSettingTest, APictureIsMadeToFitThePage) {
   EXPECT_EQ(setting_.PictureHeight(block, none, none, nullptr), 1);
 }
 
-TEST_F(FaceSettingTest, ACapitalStandsBesideNoLine) {
+TEST_F(FaceSettingTest, DropsNoCapitalInAnImageWithNoOutlines) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   const SegmentBlock block = BlockOfSize(1000);
   BlockOf(block);
@@ -916,6 +923,197 @@ TEST_F(FaceSettingTest, ACapitalStandsBesideNoLine) {
   setting_.MeasureDropped(block, run, "T", dropped);
   EXPECT_EQ(dropped.lines, 0);
   EXPECT_EQ(dropped.width, 0);
+  DroppedLetter letter;
+  EXPECT_FALSE(setting_.Dropped(block, run, "T", letter));
+  EXPECT_EQ(letter.lines, 0);
+}
+
+// ---- A capital that is dropped ----
+
+// An outline of a box, in units.
+std::vector<std::uint8_t> BoxOutline(int left, int bottom, int right, int top) {
+  return bn::test::OutlineOf({bn::test::BoxContour(left, bottom, right, top)});
+}
+
+// The test image, with outlines for the serif in regular and italic and the
+// sans in regular: a T and an opening quotation mark, each a box, and a T
+// of each face as wide as no other; capitals 700 units of 1,000 high.
+std::vector<std::uint8_t> ImageWithOutlines() {
+  bn::test::ImageOutlines serif;
+  serif.role = kSerif;
+  serif.style = kRegular;
+  serif.glyphs['T'] = {.advance = 700, .bytes = BoxOutline(100, 0, 600, 700)};
+  serif.glyphs[0x201C] = {.advance = 410, .bytes = BoxOutline(50, 400, 350, 700)};
+  bn::test::ImageOutlines italic;
+  italic.role = kSerif;
+  italic.style = kItalic;
+  italic.glyphs['T'] = {.advance = 800, .bytes = BoxOutline(150, 0, 750, 700)};
+  bn::test::ImageOutlines sans;
+  sans.role = kSans;
+  sans.style = kRegular;
+  sans.glyphs['T'] = {.advance = 600, .bytes = BoxOutline(100, 0, 500, 700)};
+  return bn::test::WithOutlines(TestImage(), {serif, italic, sans});
+}
+
+// A margin to the left of so many of the page's pixels, at the size of 20
+// that these tests read at: a pixel as a book writes one is 20/16 of them,
+// and a length has it in eighths.
+StyleLength MarginOf(std::int32_t pixels) {
+  return {.em = 0, .px = static_cast<std::int16_t>(pixels * 8 * 16 / 20), .percent = 0};
+}
+
+class DroppedCapitalTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
+    // The serif at 20: lines 30 apart.
+    ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
+                                 .size = 20,
+                                 .body = BodyClass::kSerif,
+                                 .pageWidth = 400,
+                                 .pageHeight = 600,
+                                 .hyphenator = nullptr}));
+  }
+
+  static RunStyle Sized(std::uint16_t size, std::uint16_t bits = 0,
+                        CssFamilyClass familyClass = CssFamilyClass::kUnset) {
+    return RunOf(familyClass, bits, size);
+  }
+
+  // What the face of outlines `role` and `style` makes of `codePoint` at
+  // the size the letter was given.
+  LetterMeasures MeasuredIn(std::uint8_t role, std::uint8_t style, std::uint32_t codePoint,
+                            const DroppedLetter& letter) const {
+    const bn::draw::OutlineFace face = fonts_.FindOutlines(static_cast<FaceRole>(role), style);
+    bn::draw::OutlineGlyph glyph;
+    EXPECT_TRUE(face.Find(codePoint, glyph));
+    LetterMeasures measures;
+    EXPECT_EQ(LetterPainter::Measure(glyph, face.Units(), letter.size, measures), LetterStatus::kOk);
+    return measures;
+  }
+
+  std::vector<std::uint8_t> image_ = ImageWithOutlines();
+  FontImage fonts_;
+  FaceMeasure measure_;
+  FaceSetting setting_{fonts_, measure_};
+  const SegmentBlock block_ = BlockOfSize(1000);
+};
+
+TEST_F(DroppedCapitalTest, StandsBesideTwoLinesOrThreeByItsSizeAgainstItsBlocks) {
+  DroppedLetter letter;
+  EXPECT_FALSE(setting_.Dropped(block_, Sized(1799), "T", letter));
+  EXPECT_EQ(letter.lines, 0);
+  for (const auto& [size, lines] : {std::pair<std::uint16_t, int>{1800, 2}, {3000, 2}, {4000, 2}, {4001, 3}}) {
+    ASSERT_TRUE(setting_.Dropped(block_, Sized(size), "T", letter)) << size;
+    EXPECT_EQ(letter.lines, lines) << size;
+    // It stands on the baseline of the last line beside it.
+    EXPECT_EQ(letter.below, 30 * (lines - 1)) << size;
+  }
+}
+
+TEST_F(DroppedCapitalTest, IsAsHighAsTheLinesItStandsBesideLessOneAndTheTextsCapitals) {
+  // The text's capitals at 20 are 14 pixels high, 896 sixty-fourths.
+  const bn::draw::OutlineFace serif = fonts_.FindOutlines(FaceRole::kSerif, kRegular);
+  for (const auto& [size, lines] : {std::pair<std::uint16_t, int>{3000, 2}, {5000, 3}}) {
+    DroppedLetter letter;
+    ASSERT_TRUE(setting_.Dropped(block_, Sized(size), "T", letter));
+    EXPECT_EQ(letter.lines, lines);
+    const auto wanted = static_cast<std::uint32_t>((30 * 64 * (lines - 1)) + 896);
+    EXPECT_EQ(letter.size, LetterPainter::SizeForCapitals(serif, wanted));
+    EXPECT_NEAR(static_cast<double>(LetterPainter::CapitalsAt(serif, letter.size)), wanted, 1.0) << lines;
+    // So its picture is as high as its capitals, to a pixel.
+    const LetterMeasures measures = MeasuredIn(kSerif, kRegular, 'T', letter);
+    EXPECT_NEAR(measures.height, wanted / 64.0, 1.0);
+  }
+}
+
+TEST_F(DroppedCapitalTest, NarrowsTheLinesBesideItByItsInkAndAThirdOfTheStep) {
+  DroppedLetter letter;
+  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000), "T", letter));
+  const LetterMeasures measures = MeasuredIn(kSerif, kRegular, 'T', letter);
+  ASSERT_GT(measures.width, 0);
+  // Its ink begins where it stands.
+  ASSERT_EQ(letter.glyphs, 1);
+  EXPECT_EQ(letter.pen[0] + measures.left, 0);
+  EXPECT_EQ(letter.ink, measures.width);
+  EXPECT_EQ(letter.width, measures.width + 7);
+  bn::layout::DroppedMeasures dropped;
+  setting_.MeasureDropped(block_, Sized(3000), "T", dropped);
+  EXPECT_EQ(dropped.lines, 2);
+  EXPECT_EQ(dropped.width, letter.width * FaceMeasure::kUnitsToAPixel);
+}
+
+TEST_F(DroppedCapitalTest, PutsEachCharacterAWholePixelOnFromTheOneBeforeByItsAdvance) {
+  DroppedLetter letter;
+  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000), "\xE2\x80\x9CT", letter));
+  ASSERT_EQ(letter.glyphs, 2);
+  const LetterMeasures quote = MeasuredIn(kSerif, kRegular, 0x201C, letter);
+  const LetterMeasures tee = MeasuredIn(kSerif, kRegular, 'T', letter);
+  // The mark's advance is the nearer to the whole pixel above it, which
+  // the pen goes to.
+  ASSERT_GE(quote.advance % 4, 2);
+  EXPECT_EQ(letter.pen[0], -quote.left);
+  EXPECT_EQ(letter.pen[1], letter.pen[0] + ((quote.advance + 2) / 4));
+  EXPECT_EQ(letter.ink, letter.pen[1] + tee.left + tee.width);
+  EXPECT_EQ(letter.width, letter.ink + 7);
+}
+
+TEST_F(DroppedCapitalTest, IsInTheOutlinesOfTheFaceItsRunIsIn) {
+  DroppedLetter letter;
+  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000, bn::epub::kTextItalic), "T", letter));
+  EXPECT_EQ(letter.face.Role(), FaceRole::kSerif);
+  EXPECT_EQ(letter.face.Style(), kItalic);
+  EXPECT_EQ(letter.ink, MeasuredIn(kSerif, kItalic, 'T', letter).width);
+  // Bold has no outlines of its own: the nearest, regular.
+  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000, bn::epub::kTextBold), "T", letter));
+  EXPECT_EQ(letter.face.Style(), kRegular);
+  // The sans, in a book whose text is in the serif.
+  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000, 0, CssFamilyClass::kSans), "T", letter));
+  EXPECT_EQ(letter.face.Role(), FaceRole::kSans);
+  EXPECT_EQ(letter.ink, MeasuredIn(kSans, kRegular, 'T', letter).width);
+}
+
+TEST_F(DroppedCapitalTest, IsNotDroppedWithoutAnOutlineForEveryCharacterOrRoomBesideIt) {
+  DroppedLetter letter;
+  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000), "A", letter));
+  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000), "TA", letter));
+  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000), "", letter));
+  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000), "\xE2\x80", letter));  // Cut short.
+  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000), "TTTT", letter));      // More than there may be.
+  // The monospace face has no outlines.
+  EXPECT_FALSE(setting_.Dropped(block_, Sized(3000, 0, CssFamilyClass::kMono), "T", letter));
+  bn::layout::DroppedMeasures dropped{.lines = 3, .width = 77};
+  setting_.MeasureDropped(block_, Sized(3000), "A", dropped);
+  EXPECT_EQ(dropped.lines, 0);
+  EXPECT_EQ(dropped.width, 0);
+
+  // Lines beside it are not to be narrower than a tenth of the page's
+  // text, 40 pixels.
+  ASSERT_TRUE(setting_.Dropped(block_, Sized(5000), "T", letter));
+  const std::int32_t room = 400 - 40 - letter.width;
+  SegmentBlock narrow = block_;
+  narrow.style.has = static_cast<std::uint16_t>(narrow.style.has | bn::epub::kBlockMarginLeft);
+  narrow.style.marginLeft = MarginOf(room - 2);
+  EXPECT_TRUE(setting_.Dropped(narrow, Sized(5000), "T", letter));
+  narrow.style.marginLeft = MarginOf(room + 2);
+  EXPECT_FALSE(setting_.Dropped(narrow, Sized(5000), "T", letter));
+}
+
+TEST_F(DroppedCapitalTest, AsksNothingOfTheMeasuresNumbers) {
+  BlockMeasures measures;
+  setting_.MeasureBlock(block_, measures);
+  RunMeasures run;
+  setting_.MeasureRun(block_, RunStyle{}, run);
+  const std::uint32_t set = setting_.FacesSet();
+  DroppedLetter letter;
+  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000, bn::epub::kTextItalic), "T", letter));
+  bn::layout::DroppedMeasures dropped;
+  setting_.MeasureDropped(block_, Sized(3000, bn::epub::kTextItalic), "T", dropped);
+  EXPECT_EQ(dropped.lines, 2);
+  EXPECT_EQ(setting_.FacesSet(), set);
+  RunMeasures again;
+  setting_.MeasureRun(block_, RunStyle{}, again);
+  EXPECT_EQ(again.style, run.style);
 }
 
 TEST_F(FaceSettingTest, EveryRunIsGivenTheHyphenator) {

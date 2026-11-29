@@ -35,7 +35,11 @@ namespace bn::reader {
 // The pictures are read from the fonts image when a band is made, so the
 // faces a page's glyphs are of have to stay held until the page is shown or
 // given up (draw::FontImage::Hold()); a glyph whose face is not is left
-// out of the band.
+// out of the band. A picture that is no glyph of the image, such as a
+// large letter filled from its outline (draw/letter.h), is placed from
+// bytes its owner keeps (UseOwnPictures(), PlaceOwn()), drawn as a glyph's
+// picture is, and these too have to stay as they are until the page is
+// shown or given up.
 //
 // Nothing here waits. Tick() writes bands until a time it is given and
 // returns, and says when the page is shown. The memory for the list and the
@@ -51,13 +55,14 @@ class GlyphPanel {
   static constexpr std::uint64_t kGiveUpUs = 20'000'000;
 
   // A glyph of the page: where its picture's top left corner goes, in the
-  // page's pixels, the picture's size, and where in the fonts image the
-  // picture is.
+  // page's pixels, the picture's size, and where the picture is: in the
+  // fonts image, or among the pictures its owner keeps.
   struct Placed {
     std::int16_t x = 0;
     std::int16_t y = 0;
     std::uint8_t width = 0;
     std::uint8_t height = 0;
+    bool own = false;
     std::uint32_t picture = 0;
   };
 
@@ -90,6 +95,15 @@ class GlyphPanel {
   // its baseline `baseline` pixels down. One with no picture, or none of it
   // on the page, is not kept.
   void Place(const draw::Glyph& glyph, std::int32_t pen, std::int32_t baseline) noexcept;
+  // The bytes the pictures placed by PlaceOwn() are in, which outlast their
+  // use here.
+  void UseOwnPictures(std::span<const std::uint8_t> pictures) noexcept { own_ = pictures; }
+  // Places a picture of those bytes, `at` bytes into them, written as a
+  // glyph's is and `width` by `height`, with its top left corner `left`
+  // pixels from the page's left edge and `top` down. One with nothing to
+  // draw, or none of it on the page, is not kept.
+  void PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,
+                std::int32_t top) noexcept;
   std::span<const Placed> Glyphs() const noexcept { return {placed_.get(), placedCount_}; }
   // Glyphs there was no room in the list for.
   std::size_t LeftOut() const noexcept { return leftOut_; }
@@ -131,6 +145,8 @@ class GlyphPanel {
     kFailed,
   };
 
+  // Keeps a picture in the list, if any of it is on the page.
+  void Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept;
   // Makes the band of the panel's rows from `top`: the ink of each of its
   // pixels, from the page's glyphs. Returns how many rows it is.
   std::size_t MakeBand(std::size_t top) noexcept;
@@ -157,6 +173,7 @@ class GlyphPanel {
   std::uint64_t sinceUs_ = 0;  // When the last thing was asked of the panel.
 
   std::unique_ptr<Placed[]> placed_;
+  std::span<const std::uint8_t> own_;
   std::size_t placedCount_ = 0;
   std::size_t leftOut_ = 0;
 

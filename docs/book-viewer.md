@@ -131,19 +131,19 @@ that, that page again in the next size, and the second book:
 
 ```
 book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
-book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 3587 ms, gray planes 2 ms, gray pass 212 ms
+book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 3593 ms, gray planes 1 ms, gray pass 212 ms
 book: 1 face held, 227 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 0 ms, paged 5 ms, drawn 1 ms, planes 9 ms, refresh 1586 ms, gray planes 6 ms, gray pass 221 ms
+book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 0 ms, paged 2 ms, drawn 0 ms, planes 7 ms, refresh 1590 ms, gray planes 6 ms, gray pass 214 ms
 book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 3 at 0+0, 11 lines, 241 glyphs: opened 0 ms, paged 4 ms, drawn 3 ms, planes 9 ms, refresh 1602 ms, gray planes 7 ms, gray pass 219 ms
+book: chapter 3 at 0+0, 11 lines, 241 glyphs: opened 0 ms, paged 1 ms, drawn 0 ms, planes 5 ms, refresh 1591 ms, gray planes 6 ms, gray pass 223 ms
 book: 4 faces held, 1139 KB of the image; 1472 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 3 at 1+266, 17 lines, 360 glyphs: opened 0 ms, paged 5 ms, drawn 1 ms, planes 7 ms, refresh 1586 ms, gray planes 6 ms, gray pass 214 ms
+book: chapter 3 at 1+266, 17 lines, 360 glyphs: opened 0 ms, paged 5 ms, drawn 1 ms, planes 8 ms, refresh 1587 ms, gray planes 11 ms, gray pass 219 ms
 book: 5 faces held, 1384 KB of the image; 1792 KB mapped; 0 runs in another face for want of a number, 0 for want of room
 book: read in the serif at 34 px
-book: chapter 3 at 1+256, 15 lines, 285 glyphs: opened 0 ms, paged 5 ms, drawn 0 ms, planes 6 ms, refresh 1582 ms, gray planes 6 ms, gray pass 218 ms
+book: chapter 3 at 1+256, 15 lines, 285 glyphs: opened 0 ms, paged 7 ms, drawn 1 ms, planes 7 ms, refresh 1580 ms, gray planes 6 ms, gray pass 219 ms
 book: 2 faces held, 579 KB of the image; 768 KB mapped; 0 runs in another face for want of a number, 0 for want of room
 book: 2-jane-austen_pride-and-prejudice.bundle: 65 chapters, its body serif; read in the serif at 34 px
-book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 1591 ms, gray planes 4 ms, gray pass 220 ms
+book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 1587 ms, gray planes 1 ms, gray pass 219 ms
 book: 1 face held, 279 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
 ```
 

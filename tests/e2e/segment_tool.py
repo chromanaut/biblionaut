@@ -614,7 +614,7 @@ def read_segment(data: bytes, record: dict) -> dict:
         things.append(("end",))
     things += [("id", name) for name, _, _ in waiting]
     return {"state": "whole" if record["state"] == 1 else "cut-short", "reason": record["reason"],
-            "source_bytes": source_bytes, "languages": tags, "sizes": sizes, "things": things,
+            "source_bytes": source_bytes, "languages": tags, "sizes": sizes, "shown": shown, "things": things,
             "blocks": blocks_read, "ids": ids, "pages": sorted(page_places)}
 
 

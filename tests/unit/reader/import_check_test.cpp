@@ -19,6 +19,7 @@
 #include "core/inflate.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "draw/picture_size.h"
 #include "epub/book_bundle.h"
 #include "epub/book_files.h"
 #include "epub/bundle.h"
@@ -157,6 +158,9 @@ struct ByHand {
   std::size_t pictures = 0;
   std::size_t picturesUnknown = 0;
   std::size_t picturesAlone = 0;
+  // Each of the book's pictures, by its number: the kind BundlePictures
+  // opened it as, or -1 where it opened none; and one past the last.
+  std::vector<int> opened;
   std::uint32_t recordsChecksum = 0;
   std::uint32_t restChecksum = 0;  // Of the bundle after its header page.
 };
@@ -201,6 +205,14 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
   Bundle bundle(page);
   EXPECT_EQ(bundle.Open(bundleFile), BundleStatus::kOk);
   bn::epub::ZipBookFiles files(archive, entries, reader);
+  {
+    bn::epub::BundlePictures pictures(package, bundle, files);
+    for (std::uint32_t number = 0; number <= bundle.Book().pictures; ++number) {
+      bn::core::PictureKind kind = bn::core::PictureKind::kOther;
+      const bn::core::ByteSource* const source = pictures.OpenPicture(static_cast<std::uint16_t>(number), kind);
+      result.opened.push_back(source == nullptr ? -1 : static_cast<int>(kind));
+    }
+  }
   // A parser of its own for importing, as the tool that imports has.
   std::vector<std::uint8_t> xmlMemory(ImportCheck::kXmlMemoryBytes);
   bn::epub::XmlParser xml(xmlMemory);
@@ -213,6 +225,7 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
   sheets.BeginBook();
   std::vector<std::uint8_t> work(bn::epub::ChapterImporter::kWorkBytes);
   bn::epub::ChapterImporter importer(rules, work);
+  const auto sizer = std::make_unique<bn::draw::PictureSizes>();
   const std::size_t documents = bundle.Book().documents;
   for (std::size_t number = 0; number < documents; ++number) {
     bn::epub::BundleFile spine;
@@ -220,9 +233,9 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
     BundleChapter record;
     if (!bn::epub::ChapterWithoutDocument(spine, record)) {
       bn::epub::ZipChapterDocument document(files, spine.entry);
-      const bn::epub::PackagePictures pictures(package);
-      ImportStatus status =
-          importer.Begin(document, sheets, xml, bundleFile, bundle.DataEnd(), package.Language(), &pictures);
+      bn::epub::BundlePictures pictures(package, bundle, files);
+      ImportStatus status = importer.Begin(document, sheets, xml, bundleFile, bundle.DataEnd(), package.Language(),
+                                           &pictures, sizer.get());
       while (status == ImportStatus::kOk && importer.Step()) {
         ++result.steps;
       }
@@ -450,7 +463,7 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndSaysWhatItCameTo) {
   EXPECT_EQ(byHand.picturesAlone, 1U);
   EXPECT_EQ(fixture.LineWith("with a dropped capital"),
             "book 1: 1 block begins with a dropped capital; the importer took " + std::to_string(byHand.steps) +
-                " steps; 3 pictures, 1 of them none of the book's, 1 standing by themselves.");
+                " steps; 3 pictures, 1 of them none of the book's, 1 standing by themselves; 1 size read.");
   EXPECT_EQ(fixture.LineWith("book 1: memory: "),
             "book 1: memory: the parser " + std::to_string(byHand.parserBytes) +
                 " bytes at the most, the table of rules " + std::to_string(byHand.rulesBytes) +
@@ -467,6 +480,26 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndSaysWhatItCameTo) {
 
   // A span for the book and one for the run, each saying it passed.
   EXPECT_EQ(fixture.Recorded(bn::reader::kSpanImportCheckBook), std::vector<std::uint32_t>({1}));
+}
+
+TEST(ImportCheck, OpensEachOfTheBooksPicturesWhereTheBundleSaysItIs) {
+  // The book's pictures: a drawing, a PNG, and one the manifest lists and
+  // the ZIP file has not got.
+  CheckFixture fixture;
+  std::vector<bn::test::BookFile> files = BookOfEveryKind();
+  for (bn::test::BookFile& file : files) {
+    if (file.name == "OPS/content.opf") {
+      const std::string item = "<item id=\"notes\"";
+      file.contents.insert(file.contents.find(item),
+                           "<item id=\"gone-picture\" href=\"images/gone.png\" media-type=\"image/png\"/>\n");
+    }
+  }
+  fixture.storage.Put("/books/a.epub", Epub(files));
+  MakeByHandFolder(fixture.storage);
+  const ByHand byHand = ImportByHand(fixture.storage, "/books/a.epub", "/by-hand/a.bundle");
+  using bn::core::PictureKind;
+  EXPECT_EQ(byHand.opened,
+            (std::vector<int>{static_cast<int>(PictureKind::kSvg), static_cast<int>(PictureKind::kPng), -1, -1}));
 }
 
 TEST(ImportCheck, ReadsWhatItWroteThroughWhatReadsABundle) {
@@ -541,6 +574,8 @@ TEST(ImportCheck, NamesABundleForWhereItsBookIsAndPassesOverWhatIsNoBook) {
   EXPECT_EQ(totals.picturesWritten, 2 * one.picturesWritten);
   EXPECT_EQ(totals.picturesUnknown, 2 * one.picturesUnknown);
   EXPECT_EQ(totals.picturesAlone, 2 * one.picturesAlone);
+  EXPECT_EQ(one.picturesSized, 1U);
+  EXPECT_EQ(totals.picturesSized, 2 * one.picturesSized);
   EXPECT_EQ(totals.bundleBytes, 2 * one.bundleBytes);
   EXPECT_EQ(totals.make.writes, 2 * one.make.writes);
   EXPECT_EQ(totals.make.writeBytes, 2 * one.make.writeBytes);

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string_view>
 
@@ -12,6 +13,7 @@
 #include "core/inflate.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "draw/picture_size.h"
 #include "epub/book_bundle.h"
 #include "epub/book_files.h"
 #include "epub/bundle.h"
@@ -88,7 +90,8 @@ class LogLine;
 //
 // Used by one task. It is 168 KB on a device, most of it the inflater's window,
 // the parser's memory, the package reader's, the table of rules and what
-// the importer works in: too big for a stack.
+// the importer works in: too big for a stack. What reads pictures' sizes
+// (20 KB) it takes from the heap by itself.
 class ImportCheck final : public DeviceCheck {
  public:
   enum class State : std::uint8_t {
@@ -155,6 +158,7 @@ class ImportCheck final : public DeviceCheck {
     std::uint64_t picturesWritten = 0;
     std::uint64_t picturesUnknown = 0;
     std::uint64_t picturesAlone = 0;
+    std::uint64_t picturesSized = 0;  // Of those in the chapters' directories, those with a size.
     // The bundle, once it is whole: how long it is, the checksum of its
     // chapters' records and the checksum of all of it after its header
     // page.
@@ -348,6 +352,7 @@ class ImportCheck final : public DeviceCheck {
   std::uint32_t chapterPictures_ = 0;
   std::uint32_t chapterPicturesUnknown_ = 0;
   std::uint32_t chapterPicturesAlone_ = 0;
+  std::uint32_t chapterPicturesSized_ = 0;
   // The checksum of the records as they were committed, to set beside
   // that of the records read back.
   std::uint32_t committedChecksum_ = 0;
@@ -381,7 +386,11 @@ class ImportCheck final : public DeviceCheck {
   epub::ZipBookFiles files_;
   epub::XmlParser xml_;
   epub::Package package_;
-  epub::PackagePictures pictures_;  // The package's, for the importer.
+  epub::BundlePictures pictures_;  // The book's, for the importer,
+  // and what reads their sizes: 20 KB of its own on the heap, apart from
+  // the check, so that the check takes no larger a block than it must.
+  // None if it could not be had, and then no size is read.
+  std::unique_ptr<draw::PictureSizes> sizer_;
   epub::BookBundler bundler_;
   core::BlockFile bundleFile_;
   epub::Bundle bundle_;

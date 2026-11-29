@@ -144,6 +144,10 @@ class Pictures final : public bn::epub::BookPictures {
     given.push_back(number);
     return number;
   }
+  [[nodiscard]] bn::core::ByteSource* OpenPicture(std::uint16_t /*number*/,
+                                                  bn::core::PictureKind& /*kind*/) noexcept override {
+    return nullptr;
+  }
 
   mutable std::vector<std::uint16_t> given;
 };
@@ -380,13 +384,13 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   std::fill(work.begin(), work.end(), std::uint8_t{0xEE});
   ChapterImporter importer(rules, work);
   Document document(book, name);
-  const Pictures pictures;
+  Pictures pictures;
 
   Outcome outcome;
   const std::size_t writesBefore = storage.written.size();
-  BN_FUZZ_CHECK(
-      importer.Begin(document, sheets, parser, file, bundle.DataEnd(), language, &pictures) == ImportStatus::kOk,
-      "importing did not begin");
+  BN_FUZZ_CHECK(importer.Begin(document, sheets, parser, file, bundle.DataEnd(), language, &pictures, nullptr) ==
+                    ImportStatus::kOk,
+                "importing did not begin");
   bool ended = false;
   for (std::size_t steps = 0; steps < kMostSteps && !ended; ++steps) {
     if (failingWrite != 0 && storage.written.size() - writesBefore + 1 >= failingWrite) {

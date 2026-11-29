@@ -275,6 +275,47 @@ side by side, at an eighth and byte for byte, on every JPEG of a folder
 of books ([Real books](real-books.md)). The reader has a fuzz target
 ([Fuzzing](fuzzing.md)).
 
+## A picture's size
+
+Importing a chapter writes in it how large each picture it shows is
+([Importing a chapter](chapter-import.md)), and asks for that through an
+interface of `core`, `core::PictureSizer` (`core/picture_size.h`), since
+`epub` does not use `draw`. `draw::PictureSizes` (`draw/picture_size.h`)
+is that interface over the readers here: it is given a picture's file
+from its first byte and its kind, and reads no more of it than says how
+large it is.
+
+- **PNG**: the header, which has to be the file's first chunk, as
+  `PngReader` reads it with no room for rows.
+- **JPEG**: the frame header, as `JpegReader` reads it with no room for
+  rows; the segments before it are passed over a piece at a step. A
+  header the reader takes is a size whether or not the picture is one it
+  draws: of 12 bits, of four components, coded arithmetically.
+- **GIF**, which no reader here draws: the logical screen's width and
+  height, the two numbers after the signature (`GIF87a` or `GIF89a`),
+  low byte first. Nothing else of the file is read.
+- **SVG**: the first element's size as the drawing viewer sizes a
+  drawing (`SvgSize::Natural()`): its `width` and `height` in something
+  other than a percentage, one that is missing taken from the other and
+  the shape of its `viewBox`, the box's where both are missing, and 300
+  by 150 where it says nothing. Rounded to the nearest pixel, and one at
+  the least. Only as much of the file is read as holds its first tag.
+
+A file its reader does not take for one of its kind, a size of nothing,
+or another kind, has no size. A step takes 1,540 bytes of the file at the
+most (`kMostBytesPerStep`: a JPEG segment's piece and what the reader
+holds back), and does one call of a reader or reads once. Its memory is
+itself, the readers of PNG and JPEG with no room for rows, one of SVG,
+and 512 bytes of a drawing's text.
+
+The unit tests read each kind's size from files the tests make, a byte
+at a time and whole, past 40 KB of segments before a JPEG's frame and
+100 KB of a drawing after its first tag, and refuse a file of another
+kind, cut short, or of a size of nothing. The fuzz target
+`picture_size` reads whatever it is given as the kind it says, in two
+kinds of pieces and each time after a picture of a size, and holds it to
+what the readers say of the file read whole.
+
 ## Scaling
 
 `Scaler` (`draw/scale.h`) makes a picture larger or smaller a row at a time.

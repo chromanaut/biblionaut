@@ -116,6 +116,7 @@ TARGETS = {
     "scale": 4096,
     "picture_cache": 4096,
     "font": 4096,
+    "outline": 1024,
 }
 
 # Pieces of XML, of CSS, of SVG, of PNG and of JPEG that the readers look for, which

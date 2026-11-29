@@ -15,6 +15,8 @@
 #include <vector>
 
 #include "draw/font.h"
+#include "draw/letter.h"
+#include "draw/outline.h"
 #include "font/build.h"
 #include "font/preset.h"
 #include "font/sizes.h"
@@ -132,7 +134,7 @@ TEST(FontPreset, SaysWhatIsWrongAndOnWhichLine) {
       {"sizes 20px\n", "line 1: a size"},
       {"sizes -20\n", "line 1: a size"},
       {"sizes 20\nserif regular a.ttf\nSerif regular b.ttf\n",
-       "line 3: a line begins with sizes, characters, or a role"},
+       "line 3: a line begins with sizes, characters, outlines, or a role"},
       {"sizes 20\nserif oblique a.ttf\n", "line 2: a style is regular, italic, bold or bold-italic, not 'oblique'"},
       {"sizes 20\nserif\n", "line 2: a style"},
       {"sizes 20\nserif bold\n", "line 2: no font file is named"},
@@ -222,6 +224,8 @@ TEST(FontPreset, TheRepositorysPresetsAreEachAWholePresetWithEitherMonospaceFace
       // The five steps of the ladder.
       EXPECT_EQ(preset.sizes, (std::vector<std::uint16_t>{22, 26, 30, 34, 38}));
       EXPECT_TRUE(preset.characters.empty());
+      // And the capitals a paragraph may begin with, as outlines.
+      EXPECT_EQ(preset.outlines.size(), bn::font_tool::DefaultOutlines().size());
       // A serif and a sans in four styles and a monospace face in two; and
       // a fallback face, but for Noto, which is what the others fall back
       // to.
@@ -687,6 +691,178 @@ TEST(FontSizes, MeasuresTheImageOfARealFont) {
   EXPECT_LT(all.groupsOf16, all.best);
   EXPECT_LT(all.wholeFaces, all.groupsOf16);
   EXPECT_GT(all.wholeFaces, all.asTheyAre / 10);
+}
+
+// ---- Outlines ----
+
+TEST(FontPreset, ReadsTheOutlinesAPresetAsksFor) {
+  const Preset none = ReadPreset("sizes 20\nserif regular a.ttf\n", "/p");
+  ASSERT_TRUE(none.ok);
+  EXPECT_TRUE(none.outlines.empty());
+  const Preset some =
+      ReadPreset("sizes 20\nserif regular a.ttf\noutlines U+0041-U+0043 U+00C9\noutlines U+0058  # And an X.\n", "/p");
+  ASSERT_TRUE(some.ok) << some.error;
+  EXPECT_EQ(some.outlines, (std::vector<CodePoints>{{0x41, 0x43}, {0xC9, 0xC9}, {0x58, 0x58}}));
+  // `capitals` is the set a paragraph's capital may be of, and others may
+  // be named beside it.
+  const Preset capitals = ReadPreset("sizes 20\nserif regular a.ttf\noutlines capitals U+1E9E\n", "/p");
+  ASSERT_TRUE(capitals.ok) << capitals.error;
+  ASSERT_EQ(capitals.outlines.size(), bn::font_tool::DefaultOutlines().size() + 1);
+  EXPECT_EQ(capitals.outlines.back(), (CodePoints{0x1E9E, 0x1E9E}));
+  for (const std::string_view wrong : {"outlines caps\n", "outlines 0041\n", "outlines U+0041-\n"}) {
+    const Preset preset = ReadPreset("sizes 20\nserif regular a.ttf\n" + std::string(wrong), "/p");
+    EXPECT_FALSE(preset.ok) << wrong;
+    EXPECT_EQ(preset.error.find("line 3: outlines are written capitals, U+0041 or U+0041-U+005A, not '"), 0U)
+        << preset.error;
+  }
+}
+
+TEST(FontPreset, TheCapitalsKeptAsOutlinesAreThoseOfTheLatinGreekAndCyrillicAlphabetsWithTheirMarksAndTheDigits) {
+  std::set<std::uint32_t> all;
+  for (const auto& [first, last] : bn::font_tool::DefaultOutlines()) {
+    ASSERT_LE(first, last);
+    for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
+      EXPECT_TRUE(all.insert(codePoint).second) << "U+" << std::hex << codePoint << " is there twice";
+    }
+  }
+  // 434 capitals, the 14 marks that may stand before one, and ten digits.
+  EXPECT_EQ(all.size(), 458U);
+  for (const std::uint32_t has :
+       {0x41U, 0x5AU, 0xC9U, 0xDEU, 0x152U, 0x218U, 0x391U,  0x3A9U,  0x410U,  0x42FU, 0x52EU,
+        0x22U, 0x27U, 0xA1U, 0xABU, 0xBBU,  0xBFU,  0x2018U, 0x201EU, 0x203AU, 0x30U,  0x39U}) {
+    EXPECT_TRUE(all.contains(has)) << std::hex << has;
+  }
+  // No small letter, no sign among the letters, and none of the blocks
+  // that are left for a preset to name.
+  for (const std::uint32_t hasNot : {0x61U, 0xD7U, 0xDFU, 0x153U, 0x3B1U, 0x430U, 0x1E00U, 0x1F08U, 0x201BU, 0x20U}) {
+    EXPECT_FALSE(all.contains(hasNot)) << std::hex << hasNot;
+  }
+}
+
+// Courier Prime as a serif in two styles and as the monospace face, at one
+// size, with `rest` after them.
+Preset SerifPreset(const std::string& rest) {
+  const Preset preset = ReadPreset(
+      "sizes 16\ncharacters U+0041-U+0044\n"
+      "serif regular CourierPrime-Regular.ttf\n"
+      "serif bold    CourierPrime-Bold.ttf\n"
+      "mono regular  CourierPrime-Regular.ttf\n" +
+          rest,
+      BN_COURIER_PRIME_DIR);
+  EXPECT_TRUE(preset.ok) << preset.error;
+  return preset;
+}
+
+TEST(FontBuild, KeepsTheOutlinesAPresetAsksForOfEveryFaceButAMonospaceOne) {
+  const Built built = BuildImage(SerifPreset("outlines U+0041-U+0043 U+0020 U+E000\n"));
+  ASSERT_TRUE(built.ok) << built.error;
+  ASSERT_EQ(built.outlines.size(), 2U);
+  for (const bn::font_tool::BuiltOutlines& outlines : built.outlines) {
+    EXPECT_EQ(outlines.role, FaceRole::kSerif);
+    // The font's own measures, in its units.
+    EXPECT_EQ(outlines.units, 2048);
+    EXPECT_EQ(outlines.ascent, 1600);
+    EXPECT_EQ(outlines.descent, 700);
+    EXPECT_GT(outlines.capHeight, 1100);
+    EXPECT_LT(outlines.capHeight, 1300);
+    EXPECT_GT(outlines.xHeight, 800);
+    EXPECT_LT(outlines.xHeight, outlines.capHeight);
+    EXPECT_EQ(outlines.glyphs, 4U);
+    EXPECT_EQ(outlines.lacking, 1U);
+    EXPECT_EQ(outlines.leftOut, 0U);
+    EXPECT_GT(outlines.points, 30U);
+    EXPECT_GT(outlines.outlineBytes, 60U);
+  }
+  EXPECT_EQ(built.outlines[0].style, 0);
+  EXPECT_EQ(built.outlines[1].style, kBold);
+
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(built.image), FontStatus::kOk);
+  EXPECT_EQ(fonts.Faces(), 3U);
+  ASSERT_EQ(fonts.OutlineFaces(), 2U);
+  EXPECT_FALSE(fonts.FindOutlines(FaceRole::kMono, 0).Valid());
+  const bn::draw::OutlineFace face = fonts.FindOutlines(FaceRole::kSerif, 0);
+  ASSERT_TRUE(face.Valid());
+  EXPECT_EQ(face.Units(), 2048);
+  EXPECT_EQ(face.CapHeight(), built.outlines[0].capHeight);
+  EXPECT_EQ(face.Glyphs(), 4U);
+  // A capital's outline stands on the baseline and is as high as the face
+  // says its capitals are, near enough; every glyph of a monospace font
+  // moves the pen as far; and a space has nothing to draw.
+  bn::draw::OutlineGlyph space;
+  ASSERT_TRUE(face.Find(' ', space));
+  EXPECT_TRUE(space.outline.empty());
+  for (const std::uint32_t letter : {0x41U, 0x42U, 0x43U}) {
+    bn::draw::OutlineGlyph glyph;
+    ASSERT_TRUE(face.Find(letter, glyph)) << letter;
+    EXPECT_EQ(glyph.advance, space.advance);
+    bn::draw::OutlineBox box;
+    std::uint32_t points = 0;
+    ASSERT_TRUE(bn::draw::OutlineReader::Measure(glyph.outline, box, points));
+    EXPECT_GT(points, 8U);
+    EXPECT_NEAR(box.top, face.CapHeight(), 40) << letter;
+    EXPECT_NEAR(box.bottom, 0, 40) << letter;
+    EXPECT_GT(box.left, 0);
+    EXPECT_LT(box.right, glyph.advance);
+  }
+  bn::draw::OutlineGlyph none;
+  EXPECT_FALSE(face.Find('D', none));
+  EXPECT_FALSE(face.Find(0xE000, none));
+
+  // And it is filled into a letter as high as that at a size: at 100
+  // pixels to the em, 58 pixels, with the bold the heavier.
+  const auto inkOf = [&fonts, &space](std::uint8_t style) {
+    const bn::draw::OutlineFace of = fonts.FindOutlines(FaceRole::kSerif, style);
+    bn::draw::OutlineGlyph glyph;
+    EXPECT_TRUE(of.Find('B', glyph));
+    std::vector<std::int16_t> cells(bn::draw::LetterPainter::CellsFor(255, 16));
+    std::vector<std::uint8_t> gray(bn::draw::LetterPainter::GrayFor(255, 16));
+    std::vector<std::uint8_t> picture(bn::draw::PictureBytes(255, 255));
+    bn::draw::LetterPainter painter(cells, gray);
+    EXPECT_EQ(painter.Begin(glyph, of.Units(), 100 * bn::draw::kFixedOne, picture), bn::draw::LetterStatus::kOk);
+    while (painter.Step()) {
+    }
+    EXPECT_EQ(painter.Status(), bn::draw::LetterStatus::kOk);
+    EXPECT_NEAR(painter.Measures().height, 58, 3);
+    EXPECT_EQ(painter.Measures().advance, ((space.advance * 400) + 1024) / 2048);  // To the nearest quarter.
+    std::uint32_t ink = 0;
+    for (std::size_t i = 0; i < std::size_t{painter.Measures().width} * painter.Measures().height; ++i) {
+      ink += (std::uint32_t{picture[i / 4]} >> (6U - ((i % 4) * 2))) & 3U;
+    }
+    return ink;
+  };
+  const std::uint32_t regular = inkOf(0);
+  EXPECT_GT(regular, 1500U);
+  EXPECT_GT(inkOf(kBold), regular + (regular / 10));
+}
+
+TEST(FontBuild, MakesAnImageWithNoOutlinesUnlessThePresetAsks) {
+  const Built without = BuildImage(SerifPreset(""));
+  ASSERT_TRUE(without.ok) << without.error;
+  EXPECT_TRUE(without.outlines.empty());
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(without.image), FontStatus::kOk);
+  EXPECT_EQ(fonts.OutlineFaces(), 0U);
+  // Its faces are what they are with outlines: the same pictures, each as
+  // much further on as the records of the outlines are long.
+  const Built with = BuildImage(SerifPreset("outlines capitals\n"));
+  ASSERT_TRUE(with.ok) << with.error;
+  ASSERT_EQ(with.outlines.size(), 2U);
+  EXPECT_EQ(with.faces.size(), without.faces.size());
+  FontImage other;
+  ASSERT_EQ(other.Open(with.image), FontStatus::kOk);
+  Glyph before;
+  Glyph after;
+  ASSERT_TRUE(fonts.FaceAt(1).Find('C', before));
+  ASSERT_TRUE(other.FaceAt(1).Find('C', after));
+  EXPECT_EQ(after.pictureAt, before.pictureAt + (2 * 36));
+  EXPECT_EQ(std::vector<std::uint8_t>(after.picture.begin(), after.picture.end()),
+            std::vector<std::uint8_t>(before.picture.begin(), before.picture.end()));
+  // Courier Prime has the capitals of Latin and little else: of the 458
+  // asked for, most of the Greek and Cyrillic are lacking.
+  EXPECT_EQ(with.outlines[0].glyphs + with.outlines[0].lacking, 458U);
+  EXPECT_GT(with.outlines[0].glyphs, 100U);
+  EXPECT_GT(with.outlines[0].lacking, 100U);
 }
 
 }  // namespace

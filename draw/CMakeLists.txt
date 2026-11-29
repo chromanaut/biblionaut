@@ -9,6 +9,8 @@ add_library(bn_draw STATIC
   src/flatten.cpp
   src/font.cpp
   src/jpeg.cpp
+  src/letter.cpp
+  src/outline.cpp
   src/picture_cache.cpp
   src/png.cpp
   src/scale.cpp

@@ -47,7 +47,15 @@
 //     all that is mapped for it; held, it gives for a code point or a number
 //     the glyph the image opened as a span gives, with the same picture, and
 //     kerns two glyphs and joins two or three as that does; given up, it has
-//     none again; and nothing is left mapped when the image is gone.
+//     none again; and nothing is left mapped when the image is gone;
+//   - a face of outlines is one of the four roles and the four styles, has
+//     units to the em, says what its record says, and is found by its role
+//     and style; a glyph it gives is of a number it has, moves the pen as
+//     its record says, and has an outline as long as its record says that
+//     lies among the face's own; whatever the outline's bytes are, they are
+//     measured and told without harm (draw/outline.h, whose own target
+//     holds it to more); and through a map it has the same numbers, no
+//     glyph until it is held, and then the glyphs the whole image gives.
 //
 // The image is in memory of exactly its size, so the sanitizer sees a byte
 // read outside it; and each stretch a map gives is a copy of exactly its
@@ -64,6 +72,7 @@
 
 #include "byte_map_fakes.h"
 #include "draw/font.h"
+#include "draw/outline.h"
 #include "fuzz_support.h"
 
 namespace {
@@ -72,11 +81,15 @@ using bn::draw::Face;
 using bn::draw::FontImage;
 using bn::draw::FontStatus;
 using bn::draw::Glyph;
+using bn::draw::OutlineFace;
+using bn::draw::OutlineGlyph;
 
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kFaceBytes = 48;
+constexpr std::size_t kOutlineFaceBytes = 36;
+constexpr std::size_t kOutlineGlyphBytes = 8;
 constexpr std::size_t kRangeBytes = 12;
 constexpr std::size_t kGlyphBytes = 12;
 // Faces looked into: an image may have a thousand, all the same few bytes.
@@ -395,6 +408,110 @@ bool SameGlyph(const Glyph& one, const Glyph& other) {
          one.kernFirst == other.kernFirst && one.kernSecond == other.kernSecond && one.face == other.face;
 }
 
+// Takes an outline that is told, and does nothing with it.
+class Nowhere final : public bn::draw::PathSink {
+ public:
+  void MoveTo(bn::draw::Point /*to*/) noexcept override {}
+  void LineTo(bn::draw::Point /*to*/) noexcept override {}
+  void QuadTo(bn::draw::Point /*control*/, bn::draw::Point /*to*/) noexcept override {}
+  void CubicTo(bn::draw::Point /*control1*/, bn::draw::Point /*control2*/, bn::draw::Point /*to*/) noexcept override {}
+  void ArcTo(bn::draw::Fixed /*radiusX*/, bn::draw::Fixed /*radiusY*/, bn::draw::Angle /*turn*/, bool /*largeArc*/,
+             bool /*sweep*/, bn::draw::Point /*to*/) noexcept override {}
+  void Close() noexcept override {}
+};
+
+// A face of outlines of an image opened as a span: what it says of itself
+// against the image's bytes read the plain way, and each glyph it gives.
+void CheckOutlines(const Bytes& image, const FontImage& fonts, std::size_t number,
+                   std::span<const std::uint32_t> asked) {
+  const OutlineFace face = fonts.OutlinesAt(number);
+  const std::size_t record = kHeaderBytes + (fonts.Faces() * kFaceBytes) + (number * kOutlineFaceBytes);
+  BN_FUZZ_CHECK(face.Valid() && face.Held(), "a face of outlines of an image opened whole is not held");
+  BN_FUZZ_CHECK(static_cast<std::uint32_t>(face.Role()) <= 3 && face.Style() <= 3 && face.Units() != 0,
+                "a face of outlines of no role, of no style, or with no units to the em");
+  BN_FUZZ_CHECK(static_cast<std::uint32_t>(face.Role()) == image[record] && face.Style() == image[record + 1] &&
+                    face.Units() == Get16(image, record + 2) && face.CapHeight() == Get16(image, record + 8) &&
+                    face.XHeight() == Get16(image, record + 10) && face.Glyphs() == Get32(image, record + 20),
+                "a face of outlines says other than its record");
+  // Found by its role and style: itself, or one before it that is of them.
+  const OutlineFace found = fonts.FindOutlines(face.Role(), face.Style());
+  BN_FUZZ_CHECK(found.Valid() && found.Role() == face.Role() && found.Style() == face.Style(),
+                "a face of outlines is not found by its own role and style");
+  BN_FUZZ_CHECK(fonts.NearestOutlines(face.Role(), face.Style()).Valid(), "nothing is nearest to a face that is there");
+  const std::uint32_t outlinesAt = Get32(image, record + 28);
+  const std::uint32_t outlineBytes = Get32(image, record + 32);
+  const auto check = [&](const OutlineGlyph& glyph) {
+    BN_FUZZ_CHECK(glyph.index < face.Glyphs(), "a glyph of a number the face has not");
+    const std::size_t at = Get32(image, record + 24) + (std::size_t{glyph.index} * kOutlineGlyphBytes);
+    BN_FUZZ_CHECK(glyph.advance == Get16(image, at) && glyph.outline.size() == Get16(image, at + 2),
+                  "a glyph of a face of outlines says other than its record");
+    // Its outline lies among the face's own, and so inside the image.
+    const std::uint32_t begins = Get32(image, at + 4);
+    BN_FUZZ_CHECK(std::uint64_t{begins} + glyph.outline.size() <= outlineBytes, "an outline past the face's outlines");
+    BN_FUZZ_CHECK(glyph.outline.empty() || glyph.outline.data() == image.data() + outlinesAt + begins,
+                  "an outline that is not where its record says");
+    OutlineGlyph again;
+    BN_FUZZ_CHECK(face.GlyphAt(glyph.index, again) && again.advance == glyph.advance &&
+                      again.outline.data() == glyph.outline.data() && again.outline.size() == glyph.outline.size(),
+                  "a glyph is not the glyph its number gives");
+    // Whatever its bytes are, it is measured and told without harm.
+    bn::draw::OutlineBox box;
+    std::uint32_t points = 0;
+    Nowhere nowhere;
+    const bool counted = bn::draw::OutlineReader::Measure(glyph.outline, box, points);
+    BN_FUZZ_CHECK(counted || !bn::draw::OutlineReader::Tell(glyph.outline, nowhere),
+                  "an outline whose points cannot be counted was told to its end");
+  };
+  for (const std::uint32_t codePoint : asked) {
+    OutlineGlyph glyph;
+    const bool has = face.Find(codePoint, glyph);
+    BN_FUZZ_CHECK(face.LastSteps() <= OutlineFace::kMostSteps, "finding a glyph took more steps than it may");
+    if (has) {
+      check(glyph);
+    }
+  }
+  OutlineGlyph first;
+  if (face.GlyphAt(0, first)) {
+    check(first);
+  }
+  OutlineGlyph past;
+  BN_FUZZ_CHECK(!face.GlyphAt(face.Glyphs(), past), "a glyph past the last");
+}
+
+// The faces of outlines of the same image through a map, beside `whole`.
+void CheckOutlinesThroughAMap(FontImage& fonts, const bn::test::CopyingByteMap& map, const FontImage& whole,
+                              std::span<const std::uint32_t> asked) {
+  BN_FUZZ_CHECK(fonts.OutlineFaces() == whole.OutlineFaces(), "not the faces of outlines the whole image has");
+  for (std::size_t number = 0; number < fonts.OutlineFaces() && number < kFacesTried; ++number) {
+    const OutlineFace one = whole.OutlinesAt(number);
+    OutlineFace other = fonts.OutlinesAt(number);
+    BN_FUZZ_CHECK(other.Valid() && !other.Held() && one.Role() == other.Role() && one.Style() == other.Style() &&
+                      one.Units() == other.Units() && one.CapHeight() == other.CapHeight() &&
+                      one.Glyphs() == other.Glyphs(),
+                  "a face of outlines has other numbers through a map, or is held before it is asked for");
+    OutlineGlyph glyph;
+    BN_FUZZ_CHECK(!other.Find(asked[0], glyph) && !other.GlyphAt(0, glyph),
+                  "a face of outlines that is not held has a glyph");
+    const std::size_t before = map.MappedBytes();
+    if (!fonts.Hold(other)) {
+      BN_FUZZ_CHECK(map.MappedBytes() == before && !other.Held(), "a face that was not held left bytes mapped");
+      continue;
+    }
+    for (const std::uint32_t codePoint : asked) {
+      OutlineGlyph same;
+      const bool has = one.Find(codePoint, same);
+      BN_FUZZ_CHECK(other.Find(codePoint, glyph) == has, "a glyph through a map that the whole image has not");
+      BN_FUZZ_CHECK(
+          !has || (glyph.index == same.index && glyph.advance == same.advance &&
+                   std::equal(glyph.outline.begin(), glyph.outline.end(), same.outline.begin(), same.outline.end())),
+          "not the glyph, or not the outline, that the whole image gives");
+    }
+    fonts.ReleaseFaces();
+    BN_FUZZ_CHECK(map.MappedBytes() == before && !fonts.OutlinesAt(number).Held(),
+                  "a face of outlines given up is still held, or still mapped");
+  }
+}
+
 // The same image through a map, beside `whole`, which has it opened as a
 // span. With `room`, the map has that many bytes of room and no more.
 void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<const std::uint32_t> asked,
@@ -403,16 +520,17 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
   {
     FontImage fonts;
     const FontStatus status = fonts.Open(map);
-    const std::size_t head = kHeaderBytes + (whole.Faces() * kFaceBytes);
+    const std::size_t head = kHeaderBytes + (whole.Faces() * kFaceBytes) + (whole.OutlineFaces() * kOutlineFaceBytes);
     if (status == FontStatus::kNoRoom) {
-      BN_FUZZ_CHECK(room < head, "there was room for the table of faces, and it was not had");
+      BN_FUZZ_CHECK(room < head, "there was room for the tables of faces, and it was not had");
       BN_FUZZ_CHECK(fonts.Faces() == 0 && map.Stretches() == 0, "an image that was refused has faces, or bytes mapped");
       return;
     }
     BN_FUZZ_CHECK(status == FontStatus::kOk, "an image that opens whole does not open through a map");
     BN_FUZZ_CHECK(fonts.Faces() == whole.Faces(), "not the faces the whole image has");
     BN_FUZZ_CHECK(map.Stretches() == 1 && map.MappedBytes() == head,
-                  "more is mapped at first than the header and the table of faces");
+                  "more is mapped at first than the header and the tables of faces");
+    CheckOutlinesThroughAMap(fonts, map, whole, asked);
     for (std::size_t number = 0; number < fonts.Faces() && number < kFacesTried; ++number) {
       const Face one = whole.FaceAt(number);
       Face other = fonts.FaceAt(number);
@@ -568,6 +686,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   if (fonts.Faces() > kFacesTried) {
     CheckFace(image, fonts, fonts.Faces() - 1, asked);
+  }
+  BN_FUZZ_CHECK(fonts.OutlineFaces() <= FontImage::kMostOutlineFaces && fonts.OutlineFaces() == Get16(image, 12),
+                "not as many faces of outlines as the image says, or more than it may have");
+  BN_FUZZ_CHECK(!fonts.OutlinesAt(fonts.OutlineFaces()).Valid(), "a face of outlines past the last");
+  for (std::size_t number = 0; number < fonts.OutlineFaces() && number < kFacesTried; ++number) {
+    CheckOutlines(image, fonts, number, asked);
   }
   // Through a map: with room for all of it, or for a part the input says.
   std::size_t room = image.size() * 2;

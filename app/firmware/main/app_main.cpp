@@ -166,9 +166,9 @@ extern "C" void app_main() {
   }
 #ifdef BN_BOOK_TOUR
   esp_rom_printf("Book tour: some pages of each book are shown, by itself, and timed.\n");
-  app.ViewBook(true);
+  static_cast<void>(app.ViewBook(true));
 #else
-  app.ViewBook();
+  static_cast<void>(app.ViewBook());
 #endif
   if (app.BooksViewer() == nullptr) {
     esp_rom_printf("There is not the memory for the book viewer: it will not run.\n");

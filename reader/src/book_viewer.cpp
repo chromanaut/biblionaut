@@ -36,7 +36,9 @@ BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage
       fontMap_(fonts),
       setting_(fonts_, measure_),
       panel_(display, clock, fonts_),
-      placer_(measure_) {}
+      placer_(measure_) {
+  choices_.justification = layout::Justification::kRagged;
+}
 
 BookViewer::~BookViewer() = default;
 
@@ -363,6 +365,29 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
     }
     return;
   }
+  if (event.button == core::Button::kBack) {
+    // Let go without having been held, it is the next book; held, the next
+    // way lines are justified.
+    switch (event.kind) {
+      case core::InputEventKind::kPress:
+        backDown_ = true;
+        backHeld_ = false;
+        break;
+      case core::InputEventKind::kHold:
+        if (backDown_) {
+          backHeld_ = true;
+          asked_ = Asked::kJustification;
+        }
+        break;
+      case core::InputEventKind::kRelease:
+        if (backDown_ && !backHeld_) {
+          asked_ = Asked::kBook;
+        }
+        backDown_ = false;
+        break;
+    }
+    return;
+  }
   if (event.kind != core::InputEventKind::kPress) {
     return;
   }
@@ -378,9 +403,6 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
       break;
     case core::Button::kLeft:
       asked_ = Asked::kPreviousChapter;
-      break;
-    case core::Button::kBack:
-      asked_ = Asked::kBook;
       break;
     default:
       break;
@@ -451,6 +473,24 @@ bool BookViewer::TakeAsked() noexcept {
         // put back as it was.
         choices_.kind = was;
         static_cast<void>(Choose());
+      }
+      break;
+    }
+    case Asked::kJustification: {
+      // Where lines break is the same however they are justified: the page
+      // shown is drawn again.
+      choices_.justification =
+          choices_.justification == layout::Justification::kRagged      ? layout::Justification::kAsTheBook
+          : choices_.justification == layout::Justification::kAsTheBook ? layout::Justification::kJustified
+                                                                        : layout::Justification::kRagged;
+      static_cast<void>(Choose());
+      pager_->Forget();
+      LogLine line;
+      line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
+      stream_.SendText(line.View());
+      if (hasPage_) {
+        goal = Goal{.chapter = chapter_, .entry = Entry::kAbout, .place = page_.first, .direction = 0};
+        go = true;
       }
       break;
     }

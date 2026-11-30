@@ -7,7 +7,8 @@ at two sizes. `bn-bundle` makes the bundle of a book and writes into it two
 chapters described here, with a document between them that is not imported:
 a heading in bold that stands in the middle, paragraphs with margins and an
 indent, one spread to both sides, enough for several pages. The desktop
-application is run with BN_BOOK naming the image, over a folder standing
+application is run with BN_BOOK naming the image and BN_BOOK_JUSTIFY as
+book, so that lines are justified as the book says, over a folder standing
 for the card with the bundle in its pages folder, and the buttons are
 pressed: Down through the first chapter into the second and once more,
 where there is nothing; Up; Right; Left; Down; Confirm; Back. The simulated
@@ -249,7 +250,7 @@ def main() -> int:
             # Each run from the book's start.
             shutil.rmtree(places, ignore_errors=True)
             presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(buttons))
-            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image),
+            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
                            "BN_DISPLAY_OUT": str(work / "panel"), "BN_SERIAL_OUT": str(work / "serial.bin"),
                            "BN_DISPLAY_SPEED": "10", "BN_INPUT": presses}
             environment.pop("BN_TEXT", None)
@@ -344,7 +345,7 @@ def main() -> int:
 
         # The next run, with nothing pressed: where the book was left, in
         # the size a run begins with.
-        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image),
+        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
                        "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "again.bin")}
         for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR"):
             environment.pop(name, None)
@@ -366,7 +367,7 @@ def main() -> int:
         for apart in (1500, 5000, 20000):
             shutil.rmtree(places, ignore_errors=True)
             presses = f"{apart}:down,{2 * apart}:down,{2 * apart + 50}:power,{3 * apart}:power"
-            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image),
+            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
                            "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "slept.bin"), "BN_INPUT": presses}
             for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR"):
                 environment.pop(name, None)
@@ -386,7 +387,7 @@ def main() -> int:
         # By itself: six pages on and two back, and it says when it is done.
         toured = []
         for seconds in (8, 30, 120):
-            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image),
+            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
                            "BN_BOOK_TOUR": "1", "BN_DISPLAY_SPEED": "20", "BN_SERIAL_OUT": str(work / "tour.bin")}
             for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT"):
                 environment.pop(name, None)

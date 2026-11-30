@@ -48,6 +48,15 @@ tools/idf --device x4 -DBN_BOOK_VIEWER=ON build flash        # back to normal: -
 | Confirm | The next of the image's sizes, from where the page shown begins |
 | Confirm, held | The sans in place of the serif, or the serif again, from the same place |
 | Back | The next book, where it was left; after the last, the first |
+| Back, held | The next way lines are justified: ragged, as the book says, justified, and round again, on the page shown |
+
+Lines are ragged to begin with: a paragraph the book spreads to both sides
+stands at the left, as one it says nothing of does ([A book's blocks in an
+image's faces](face-setting.md)). Held, Back has them as the book says,
+then justified, a paragraph the book sets at the left spread to both sides
+as well. On the desktop, `BN_BOOK_JUSTIFY` set to `ragged`, `book` or
+`justified` chooses how they are to begin with. Neither the way chosen nor
+the size nor the face is kept from one run to the next.
 
 ## What it does
 
@@ -247,7 +256,7 @@ shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is 17 KB on the device (17,408 bytes), most of
+- **Memory**: the viewer is 17 KB on the device (17,416 bytes), most of
   it the three pages a bundle's file, its records and a chapter are read
   through, and 632 bytes the file of a book's place is read and saved
   through; and it takes about 89 KB more from the heap for the X4's
@@ -255,7 +264,7 @@ shows for the same bundle.
   setter's nodes and records, the pager's entries and records for 128
   lines, and for dropped capitals 16 KB of their pictures and 12 KB that
   the painter fills them in.
-- **Flash**: 36.5 KB, as compiled for the device, and the 3.0 KB of the
+- **Flash**: 36.8 KB, as compiled for the device, and the 3.0 KB of the
   glyph panel, which the text viewer shares; what fills a dropped
   capital: the painter, the reader of an outline, and the flattener and
   the filler the drawings are made with ([Fonts](fonts.md), "Outlines,

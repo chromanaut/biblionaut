@@ -7,6 +7,8 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/endian.h"
@@ -17,6 +19,7 @@
 #include "memory_fakes.h"
 #include "power_fakes.h"
 #include "reader/book_check.h"
+#include "reader/book_viewer.h"
 #include "reader/drawing_viewer.h"
 #include "reader/import_check.h"
 #include "reader/layout_check.h"
@@ -884,5 +887,21 @@ TEST(App, DefaultServicesUseTheLinkedHardwarePort) {
 }
 
 TEST(Version, IsNotEmpty) { EXPECT_GT(std::strlen(bn::reader::Version()), 0u); }
+
+TEST(App, ViewsBooksJustifiedAsItIsToldAndRefusesAWayItDoesNotKnow) {
+  for (const auto& [name, justification] :
+       {std::pair<std::string_view, bn::layout::Justification>{"", bn::layout::Justification::kRagged},
+        {"ragged", bn::layout::Justification::kRagged},
+        {"book", bn::layout::Justification::kAsTheBook},
+        {"justified", bn::layout::Justification::kJustified}}) {
+    AppFixture fixture;
+    ASSERT_TRUE(fixture.app.ViewBook(false, name)) << name;
+    ASSERT_NE(fixture.app.BooksViewer(), nullptr) << name;
+    EXPECT_EQ(fixture.app.BooksViewer()->Justification(), justification) << name;
+  }
+  AppFixture fixture;
+  EXPECT_FALSE(fixture.app.ViewBook(false, "sideways"));
+  EXPECT_EQ(fixture.app.BooksViewer(), nullptr);
+}
 
 }  // namespace

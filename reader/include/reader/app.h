@@ -189,8 +189,11 @@ class App {
   // set in the faces of the fonts image (the services' `fonts`), in place
   // of the test pattern (reader/book_viewer.h). Call before Start(). Not
   // together with the checks or the other viewers. With `tour`, the viewer
-  // goes through some pages of each book by itself (BookViewer::Tour()).
-  void ViewBook(bool tour = false) noexcept;
+  // goes through some pages of each book by itself (BookViewer::Tour()). It
+  // justifies lines as `justify` names to begin with: "ragged", "book" (as
+  // the book says) or "justified", and ragged where it names nothing. False,
+  // and nothing is shown, for a name that is none of those.
+  [[nodiscard]] bool ViewBook(bool tour = false, std::string_view justify = {}) noexcept;
   // The viewer, if ViewBook() was called; null otherwise.
   const BookViewer* BooksViewer() const noexcept { return bookViewer_; }
 

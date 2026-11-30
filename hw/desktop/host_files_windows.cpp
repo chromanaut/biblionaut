@@ -64,9 +64,9 @@ bool Narrow(const wchar_t* name, std::string& narrow) {
   return true;
 }
 
-// The C library's stat finds nothing at a path ending in a separator, as
-// one naming a directory may, so the separator is taken off; but not the
-// one that is the whole of a drive's top directory ("C:\").
+// A path naming a directory may end in a separator, which is taken off
+// before it is opened or added to; but not the one that is the whole of a
+// drive's top directory ("C:\").
 std::wstring WithoutTrailingSeparator(std::wstring path) {
   while (path.size() > 1 && (path.back() == L'\\' || path.back() == L'/') && !(path.size() == 3 && path[1] == L':')) {
     path.pop_back();
@@ -79,15 +79,6 @@ Entry EntryOf(const struct _stat64& found) {
                .isFile = (found.st_mode & _S_IFMT) == _S_IFREG,
                .size = static_cast<std::uint64_t>(found.st_size),
                .modified = static_cast<std::int64_t>(found.st_mtime)};
-}
-
-int DescribeWide(const std::wstring& path, Entry& entry) {
-  struct _stat64 found = {};
-  if (::_wstat64(WithoutTrailingSeparator(path).c_str(), &found) != 0) {
-    return -1;
-  }
-  entry = EntryOf(found);
-  return 0;
 }
 
 // What one of Windows' own error codes comes to, as errno has it.
@@ -124,6 +115,41 @@ std::int64_t SecondsOf(const FILETIME& time) {
   constexpr std::int64_t kTicksPerSecond = 10000000;
   const std::uint64_t ticks = (static_cast<std::uint64_t>(time.dwHighDateTime) << 32U) | time.dwLowDateTime;
   return (static_cast<std::int64_t>(ticks) - kTicksBefore1970) / kTicksPerSecond;
+}
+
+// What is said of a file or a directory, from what Windows keeps of it.
+Entry EntryOf(DWORD attributes, DWORD sizeHigh, DWORD sizeLow, const FILETIME& written) {
+  const bool directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+  return Entry{.isDirectory = directory,
+               .isFile = !directory && (attributes & FILE_ATTRIBUTE_DEVICE) == 0,
+               .size = (static_cast<std::uint64_t>(sizeHigh) << 32U) | sizeLow,
+               .modified = SecondsOf(written)};
+}
+
+// What is at `path`, following a link to what it links to, as stat does on
+// the other systems; the C library's stat on Windows says what the link
+// itself is, and finds a link to nothing as readily as any other. So the
+// path is opened, which follows a link and fails where it leads nowhere,
+// for its attributes alone, as a directory can be with backup semantics,
+// and sharing everything with whoever else has it open.
+int DescribeWide(const std::wstring& path, Entry& entry) {
+  const HANDLE handle = ::CreateFileW(WithoutTrailingSeparator(path).c_str(), FILE_READ_ATTRIBUTES,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                      FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (handle == INVALID_HANDLE_VALUE) {
+    errno = ErrnoOf(::GetLastError());
+    return -1;
+  }
+  BY_HANDLE_FILE_INFORMATION found = {};
+  const bool described = ::GetFileInformationByHandle(handle, &found) != 0;
+  const DWORD error = ::GetLastError();
+  ::CloseHandle(handle);
+  if (!described) {
+    errno = ErrnoOf(error);
+    return -1;
+  }
+  entry = EntryOf(found.dwFileAttributes, found.nFileSizeHigh, found.nFileSizeLow, found.ftLastWriteTime);
+  return 0;
 }
 
 HANDLE HandleOf(int file) { return reinterpret_cast<HANDLE>(::_get_osfhandle(file)); }
@@ -300,11 +326,7 @@ bool Listing::Next(std::string& name, Entry& entry) {
     }
     return true;
   }
-  const bool directory = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-  entry = Entry{.isDirectory = directory,
-                .isFile = !directory && (found.dwFileAttributes & FILE_ATTRIBUTE_DEVICE) == 0,
-                .size = (static_cast<std::uint64_t>(found.nFileSizeHigh) << 32U) | found.nFileSizeLow,
-                .modified = SecondsOf(found.ftLastWriteTime)};
+  entry = EntryOf(found.dwFileAttributes, found.nFileSizeHigh, found.nFileSizeLow, found.ftLastWriteTime);
   return true;
 }
 

@@ -91,9 +91,16 @@ namespace bn::reader {
 // came to and how long filling it took. A letter for which there is no
 // room left is not drawn, and the page's line says so.
 //
+// The marker before an item of a list is placed with the item's first line,
+// where that is on the page, as the setting says it comes to (layout::
+// FaceSetting::Marker()): its text with the line's glyphs, on its baseline,
+// or the picture of a circle or a square (draw::PaintMarker()) made in the
+// bytes kept for the letters, which a marker for which there is no room
+// left is not drawn for, and the page's line says so.
+//
 // What it does not draw yet: a picture, whose place is left empty but for
-// the mark a face has for a character it lacks; a rule; a list's marker;
-// and anything under or through text.
+// the mark a face has for a character it lacks; a rule; and anything under
+// or through text.
 //
 // Nothing here waits. Tick() works for about kSliceUs and returns: a book
 // and a chapter are opened, a page chosen, its blocks read and the panel
@@ -318,6 +325,9 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   // One step of filling the letter.
   void FillStep() noexcept;
   void OpenLine(const layout::ChapterLine& line) noexcept;
+  // Places the marker of an item of a list, before its first line, which
+  // is being opened.
+  void PlaceMarker() noexcept;
   void CloseLine(const layout::ChapterLine& line) noexcept;
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   void Drawn(std::uint64_t now) noexcept;
@@ -410,7 +420,8 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::uint32_t block_ = 0;       // The block in hand,
   epub::SegmentBlock head_;       // its head,
   layout::BlockPlace place_;      // where its lines stand,
-  std::uint16_t style_ = 0;       // the style its text is in now,
+  std::uint16_t style_ = 0;       // the style its text is in now, and its own,
+  std::uint16_t ownStyle_ = 0;    // the one of text that says nothing,
   std::uint32_t characters_ = 0;  // and how many of its characters have gone by.
   std::string_view text_;         // What is left of the text item in hand: it lies in the reader's page.
   std::int32_t baseline_ = 0;     // Of the line being placed.
@@ -426,8 +437,9 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::int32_t letterLeft_ = 0;      // Where its ink begins on the page,
   std::int32_t letterBaseline_ = 0;  // and its baseline.
   std::uint64_t fillUs_ = 0;         // How long it has taken to fill.
-  std::uint32_t letterAt_ = 0;       // Bytes the page's letters take of the pictures.
+  std::uint32_t letterAt_ = 0;       // Bytes the page's letters and markers take of the pictures.
   std::size_t lettersLeftOut_ = 0;   // Glyphs of them there was no room for.
+  std::size_t markersLeftOut_ = 0;   // Markers drawn as pictures there was no room for.
 
   // The setter, the pager and what they work in.
   std::unique_ptr<layout::LineBreaker::Node[]> nodes_;

@@ -514,6 +514,75 @@ void FaceSetting::MeasureDropped(const epub::SegmentBlock& block, const epub::Ru
   }
 }
 
+bool FaceSetting::Marker(const epub::SegmentBlock& block, std::uint16_t style, ListMarker& marker) noexcept {
+  marker = ListMarker{};
+  if ((block.style.has & epub::kBlockMarker) == 0 || stepCount_ == 0) {
+    return false;
+  }
+  const std::string_view text = MarkerText(block.style.marker, block.style.markerNumber, marker.bytes);
+  if (text.empty()) {
+    return false;
+  }
+  marker.size = static_cast<std::uint8_t>(text.size());
+  marker.style = style;
+  const auto kind = static_cast<epub::StyleMarker>(block.style.marker);
+  const std::uint32_t symbol = kind == epub::StyleMarker::kDisc     ? 0x2022U
+                               : kind == epub::StyleMarker::kCircle ? 0x25E6U
+                               : kind == epub::StyleMarker::kSquare ? 0x25AAU
+                                                                    : 0U;
+  // Whether the face has a glyph for a character: glyph 0 is the mark a face
+  // has for what it lacks.
+  const auto has = [this, style](std::uint32_t codePoint, draw::Glyph& glyph) {
+    return measure_.GlyphFor(style, codePoint, glyph) && glyph.index != 0 && glyph.width != 0;
+  };
+  draw::Glyph bullet;
+  draw::Glyph own;
+  const bool hasBullet = has(0x2022, bullet);
+  if (symbol == 0 || has(symbol, own)) {
+    const std::array<std::uint8_t, 1> ends{marker.size};
+    std::array<std::uint16_t, 1> widths{};
+    std::array<std::uint16_t, 1> hyphens{};
+    measure_.Measure(text, style, ends, widths, hyphens);
+    marker.advance = static_cast<std::uint16_t>(widths[0] / FaceMeasure::kUnitsToAPixel);
+  } else {
+    marker.picture = true;
+    marker.shape = kind == epub::StyleMarker::kCircle   ? draw::MarkerShape::kCircle
+                   : kind == epub::StyleMarker::kSquare ? draw::MarkerShape::kSquare
+                                                        : draw::MarkerShape::kDisc;
+    if (hasBullet) {
+      marker.width = bullet.width;
+      marker.height = bullet.height;
+      marker.left = bullet.left;
+      marker.top = bullet.top;
+      marker.advance = FaceMeasure::PenStep(bullet);
+    } else {
+      const std::int32_t xHeight = measure_.FaceOf(style).XHeight();
+      const std::int32_t across = std::clamp<std::int32_t>((xHeight / 2) + 1, 2, 255);
+      const std::int32_t side = (across + 2) / 4;
+      marker.width = static_cast<std::uint8_t>(across);
+      marker.height = static_cast<std::uint8_t>(across);
+      marker.left = static_cast<std::int8_t>(side);
+      marker.top = static_cast<std::int8_t>(std::min<std::int32_t>(((xHeight + across) + 1) / 2, INT8_MAX));
+      marker.advance = static_cast<std::uint16_t>(across + (2 * side));
+    }
+    if (marker.shape == draw::MarkerShape::kSquare) {
+      // Seven eighths of the box, in its middle.
+      const auto across = std::max<std::int32_t>(((std::min(marker.width, marker.height) * 7) + 4) / 8, 1);
+      marker.left = static_cast<std::int8_t>(
+          std::clamp<std::int32_t>(marker.left + ((marker.width - across) / 2), INT8_MIN, INT8_MAX));
+      marker.top = static_cast<std::int8_t>(
+          std::clamp<std::int32_t>(marker.top - ((marker.height - across) / 2), INT8_MIN, INT8_MAX));
+      marker.width = static_cast<std::uint8_t>(across);
+      marker.height = static_cast<std::uint8_t>(across);
+    }
+  }
+  const std::int32_t space = measure_.SpaceWidth(style) / FaceMeasure::kUnitsToAPixel;
+  const BlockPlace place = PlaceOf(block);
+  marker.pen = block.style.direction != 0 ? std::int32_t{place.firstLeft} + place.firstWidth + space
+                                          : std::int32_t{place.firstLeft} - space - marker.advance;
+  return true;
+}
+
 std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& /*block*/, const epub::StyleLength& /*width*/,
                                          const epub::StyleLength& height,
                                          const epub::SegmentPicture* picture) noexcept {

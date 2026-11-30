@@ -159,6 +159,26 @@ page chapter 0 from 0+0 to 1+99 lines 4 height 92 down
 1 66 98 954 20 0 - |ran on between the fields as far
 ```
 
+`lines` prints each block of a chapter, and then its lines as a page's
+are printed: which block it is, its kind, its level, how many characters
+it has and how many come before it, how many lines, and, for the first
+block of an item of a list, `marker` and the text of the marker before it,
+as CSS writes it ([A book's blocks in an image's faces](face-setting.md),
+"A list's marker"). Four blocks of a chapter of lists, the last of three
+nested lists and the first of a numbered one:
+
+```
+block 4 kind 3 level 0 characters 12 before 133 lines 1 marker ◦
+4 0 12 378 20 0 l |and another.
+block 5 kind 3 level 0 characters 23 before 145 lines 2 marker ▪
+5 0 9 296 20 0 - |A square,
+5 10 23 360 20 0 kl |deeper still.
+block 6 kind 3 level 0 characters 27 before 168 lines 1 marker •
+6 0 27 728 20 0 l |The last of the outer list.
+block 7 kind 3 level 0 characters 9 before 195 lines 1 marker 1.
+7 0 9 332 20 16 l |Numbered,
+```
+
 The page that begins with the paragraph's second line (`forward ... 1
 62`, the line that holds its 63rd character), as asked, though that line
 is kept with the one before it and a page going down from the chapter's

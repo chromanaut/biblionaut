@@ -18,6 +18,8 @@ working-out that shares none of the code, for chapters this makes up and
     the one before ask for; and kept with the line before, or the start
     of a page, where the records say, a block's second line and its last
     being kept with the line before whatever they say;
+  - the marker before a block whose record says it is the first of an item
+    of a list, worked out here as CSS's counter styles write it;
   - a capital that a block's record says is dropped, worked out here from
     the block's characters and the made-up rules: which of the block's
     first characters it is, how many lines stand beside it, that those
@@ -245,8 +247,10 @@ def lines_printed(tool: str, bundle: Path, chapter: int, geometry: list) -> list
     for printed in ran.stdout.split(b"\n")[:-1]:
         if printed.startswith(b"block "):
             words = printed.split(b" ")
+            marker = words[13].decode() if len(words) > 13 and words[12] == b"marker" else ""
             blocks.append(({"block": int(words[1]), "kind": int(words[3]), "level": int(words[5]),
-                            "characters": int(words[7]), "before": int(words[9]), "lines": int(words[11])}, []))
+                            "characters": int(words[7]), "before": int(words[9]), "lines": int(words[11]),
+                            "marker": marker}, []))
         else:
             blocks[-1][1].append(line_of(printed))
     return blocks
@@ -266,6 +270,35 @@ def page_printed(ran: subprocess.CompletedProcess, what: str) -> dict | None:
 
 # ---- The lines, beside the chapter ----
 
+def marker_text(style: dict) -> str:
+    """The marker before a block whose record has one, as CSS's predefined counter styles write it: the bullets;
+    figures, two at the least for a leading zero; letters from 1, z followed by aa; roman numerals from 1 to 3999;
+    figures where a style has no way to write the number; a full stop after a number."""
+    if "marker" not in style:
+        return ""
+    kind, number = style["marker"][0]
+    if kind in (1, 2, 3):
+        return ["•", "◦", "▪"][kind - 1]
+    if kind == 4 or (kind in (6, 7) and number == 0) or (kind in (8, 9) and not 1 <= number <= 3999):
+        return f"{number}."
+    if kind == 5:
+        return f"{number:02d}."
+    if kind in (6, 7):
+        letters = ""
+        while number:
+            number, place = divmod(number - 1, 26)
+            letters = chr((ord("a") if kind == 6 else ord("A")) + place) + letters
+        return letters + "."
+    if kind in (8, 9):
+        numerals = ""
+        for value, symbol in ((1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"),
+                              (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")):
+            numerals += symbol * (number // value)
+            number %= value
+        return (numerals if kind == 8 else numerals.upper()) + "."
+    return ""
+
+
 def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> list[dict]:
     """Sets what bn-pages says of each block's lines beside the block. Returns every line of the chapter, in
     order. `width_of`, given a block and a line of it, says how wide the line should be, or None for a line
@@ -277,6 +310,8 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
         expect((head["block"], head["kind"], head["level"], head["characters"], head["before"], head["lines"]) ==
                (number, block["kind"], block["level"], block["count"], block["before"], len(lines)),
                f"{where}: said to be {head}")
+        expect(head["marker"] == marker_text(block["style"]),
+               f"{where}: its marker said to be {head['marker']!r}, and its record has {block['style'].get('marker')}")
         expect(lines, f"{where}: no line")
         characters = block["characters"]
         # A block set by other rules than the made-up ones says nothing of a capital, and has none dropped.
@@ -601,6 +636,10 @@ def particular_chapter() -> dict:
     # is the capital, and stands beside two lines 2 * 54 + 16 = 124 narrower.
     things += [("block", 1, 0, 189, {"breaking": ((512,), True)}), ("style", 0, 0, 0, False, 0, 3000),
                ("text", b"W"), ("style", 0, 0, 0, False, 0, 1000), ("text", even[:900]), ("end",)]
+    # Items of lists with markers of each kind CSS writes otherwise than in
+    # figures, at numbers where it is written otherwise.
+    for kind, number in ((8, 1994), (9, 3888), (7, 27), (6, 0), (5, 7), (9, 4000), (2, 1), (3, 9)):
+        things += plain(3, 189, b"An item.", {"marker": ((kind, number), False)})
     things += [("id", b"the-last-block")]
     things += plain(1, 190, b"The last block.")
     return {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {7: (2000, 1000),

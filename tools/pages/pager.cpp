@@ -131,6 +131,10 @@ bool Pager::Read(std::uint32_t block, SetBlock& set, std::string& characters) {
     set.dropped = static_cast<std::uint8_t>((std::uint32_t{head.style.breaking} & std::uint32_t{epub::kBreakDropped}) >>
                                             epub::kBreakDroppedShift);
     set.charactersBefore = head.charactersBefore;
+    if ((head.style.has & epub::kBlockMarker) != 0) {
+      set.marker = head.style.marker;
+      set.markerNumber = head.style.markerNumber;
+    }
   }
   return true;
 }

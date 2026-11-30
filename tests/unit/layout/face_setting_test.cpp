@@ -36,6 +36,7 @@ using bn::epub::RunStyle;
 using bn::epub::SegmentBlock;
 using bn::epub::SegmentPicture;
 using bn::epub::StyleLength;
+using bn::epub::StyleMarker;
 using bn::layout::BlockMeasures;
 using bn::layout::BodyClass;
 using bn::layout::BodyClassOf;
@@ -43,6 +44,7 @@ using bn::layout::DroppedLetter;
 using bn::layout::FaceMeasure;
 using bn::layout::FaceSetting;
 using bn::layout::Hyphenator;
+using bn::layout::ListMarker;
 using bn::layout::ReadingChoices;
 using bn::layout::RunMeasures;
 using bn::test::ImageFace;
@@ -1378,6 +1380,188 @@ TEST_F(FaceSettingTest, ALinesBaselineIsWhereTheReadersFaceAtTheBlocksStepWouldH
   FaceSetting empty(none, measure);
   EXPECT_FALSE(empty.Choose(Choices(FaceRole::kSerif, 20)));
   EXPECT_EQ(empty.Baseline(block, 30), 0);
+}
+
+// ---- A list's marker ----
+
+// An image with one face, a serif at 20 pixels: a space of 5 pixels, a full
+// stop of 3, figures of 10, the letters of roman numerals of 7, and, if
+// `bullet`, a bullet whose ink is `across` pixels square, a pixel on from
+// its pen and 3 more than that up from the baseline, which goes on 2 more;
+// and if `circle`, a white bullet that goes on 9.
+std::vector<std::uint8_t> MarkerImage(bool bullet, bool circle = false, std::uint8_t across = 6) {
+  ImageFace face = bn::test::EmptyFace(kSerif, kRegular, 20);
+  face.lineHeight = LineOf(kSerif, 20);
+  face.glyphs[' '] = bn::test::Blank(4 * 5);
+  face.glyphs['.'] = bn::test::Block(4 * 3, 2, 2);
+  for (char figure = '0'; figure <= '9'; ++figure) {
+    face.glyphs[static_cast<std::uint32_t>(figure)] = bn::test::Block(4 * 10, 8, 12);
+  }
+  for (const char letter : std::string_view("ivxlcdm")) {
+    face.glyphs[static_cast<std::uint32_t>(letter)] = bn::test::Block(4 * 7, 5, 10);
+  }
+  if (bullet) {
+    bn::test::ImageGlyph glyph = bn::test::Block(static_cast<std::uint16_t>(4 * (across + 2)), across, across);
+    glyph.left = 1;
+    glyph.top = static_cast<std::int8_t>(across + 3);
+    face.glyphs[0x2022] = glyph;
+  }
+  if (circle) {
+    face.glyphs[0x25E6] = bn::test::Block(4 * 9, 6, 6, 2);
+  }
+  return bn::test::FontImageBytes({face});
+}
+
+class MarkerTest : public testing::Test {
+ protected:
+  void Open(bool bullet, bool circle = false, std::uint8_t across = 6) {
+    image_ = MarkerImage(bullet, circle, across);
+    ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
+    ASSERT_TRUE(setting_.Choose(
+        {.kind = FaceRole::kSerif, .size = 20, .body = BodyClass::kSerif, .pageWidth = 400, .pageHeight = 600}));
+  }
+
+  // A block that is the first of an item of a list, with `marker` and the
+  // item's number, its margin to the left 40 pixels of a book's: 50 here.
+  static SegmentBlock Item(StyleMarker marker, std::uint32_t number, bool rightToLeft = false) {
+    SegmentBlock block;
+    block.style.has = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBlockSize} | bn::epub::kBlockMarginLeft |
+                                                 bn::epub::kBlockMarker);
+    block.style.size = 1000;
+    block.style.marginLeft = {.em = 0, .px = 320, .percent = 0};
+    block.style.direction = rightToLeft ? 1 : 0;
+    block.style.marker = static_cast<std::uint8_t>(marker);
+    block.style.markerNumber = number;
+    return block;
+  }
+
+  // The marker of a block, as the viewer asks: in the number of the block's
+  // own face, which the run that says nothing is given.
+  ListMarker MarkerOf(const SegmentBlock& block, bool expected = true) {
+    BlockMeasures measures;
+    setting_.MeasureBlock(block, measures);
+    RunMeasures run;
+    setting_.MeasureRun(block, RunStyle{}, run);
+    own_ = run.style;
+    ListMarker marker;
+    EXPECT_EQ(setting_.Marker(block, own_, marker), expected);
+    return marker;
+  }
+
+  std::vector<std::uint8_t> image_;
+  FontImage fonts_;
+  FaceMeasure measure_;
+  FaceSetting setting_{fonts_, measure_};
+  std::uint16_t own_ = 0;
+};
+
+TEST_F(MarkerTest, ANumberIsItsTextInTheBlocksOwnFaceEndingASpaceBeforeTheFirstLine) {
+  Open(true);
+  const SegmentBlock block = Item(StyleMarker::kDecimal, 12);
+  const ListMarker marker = MarkerOf(block);
+  EXPECT_FALSE(marker.picture);
+  EXPECT_EQ(marker.Text(), "12.");
+  EXPECT_EQ(marker.style, own_);
+  EXPECT_EQ(marker.advance, 10 + 10 + 3);
+  EXPECT_EQ(setting_.PlaceOf(block).firstLeft, 50);
+  EXPECT_EQ(marker.pen, 50 - 5 - 23);
+  // Roman numerals the same way.
+  const ListMarker roman = MarkerOf(Item(StyleMarker::kLowerRoman, 14));
+  EXPECT_EQ(roman.Text(), "xiv.");
+  EXPECT_EQ(roman.advance, 7 + 7 + 7 + 3);
+  EXPECT_EQ(roman.pen, 50 - 5 - 24);
+}
+
+TEST_F(MarkerTest, ADiscIsTheFacesOwnBulletAsText) {
+  Open(true);
+  const ListMarker marker = MarkerOf(Item(StyleMarker::kDisc, 1));
+  EXPECT_FALSE(marker.picture);
+  EXPECT_EQ(marker.Text(), "\xE2\x80\xA2");
+  EXPECT_EQ(marker.advance, 8);
+  EXPECT_EQ(marker.pen, 50 - 5 - 8);
+}
+
+TEST_F(MarkerTest, ACircleIsDrawnInTheBoxOfTheFacesBullet) {
+  Open(true);
+  const ListMarker marker = MarkerOf(Item(StyleMarker::kCircle, 1));
+  EXPECT_TRUE(marker.picture);
+  EXPECT_EQ(marker.shape, bn::draw::MarkerShape::kCircle);
+  EXPECT_EQ(marker.Text(), "\xE2\x97\xA6");
+  EXPECT_EQ((std::array<int, 4>{marker.width, marker.height, marker.left, marker.top}),
+            (std::array<int, 4>{6, 6, 1, 9}));
+  EXPECT_EQ(marker.advance, 8);
+  EXPECT_EQ(marker.pen, 50 - 5 - 8);
+}
+
+TEST_F(MarkerTest, ACircleIsTheFacesOwnWhereItHasOne) {
+  Open(true, true);
+  const ListMarker marker = MarkerOf(Item(StyleMarker::kCircle, 1));
+  EXPECT_FALSE(marker.picture);
+  EXPECT_EQ(marker.Text(), "\xE2\x97\xA6");
+  EXPECT_EQ(marker.advance, 9);
+  EXPECT_EQ(marker.pen, 50 - 5 - 9);
+  // The square it has no glyph for is still drawn.
+  EXPECT_TRUE(MarkerOf(Item(StyleMarker::kSquare, 1)).picture);
+}
+
+TEST_F(MarkerTest, ASquareIsSevenEighthsOfTheBulletsBoxInItsMiddle) {
+  Open(true);
+  const ListMarker marker = MarkerOf(Item(StyleMarker::kSquare, 1));
+  EXPECT_TRUE(marker.picture);
+  EXPECT_EQ(marker.shape, bn::draw::MarkerShape::kSquare);
+  // Five of six, the pixel left over at its right and its bottom.
+  EXPECT_EQ((std::array<int, 4>{marker.width, marker.height, marker.left, marker.top}),
+            (std::array<int, 4>{5, 5, 1, 9}));
+  EXPECT_EQ(marker.advance, 8);
+}
+
+TEST_F(MarkerTest, ASquareStandsInTheMiddleOfALargerBullet) {
+  // Fourteen of sixteen, a pixel in from each side.
+  Open(true, false, 16);
+  const ListMarker marker = MarkerOf(Item(StyleMarker::kSquare, 1));
+  EXPECT_EQ((std::array<int, 4>{marker.width, marker.height, marker.left, marker.top}),
+            (std::array<int, 4>{14, 14, 2, 18}));
+}
+
+TEST_F(MarkerTest, AFaceWithNoBulletHasItsDiscDrawnByItsXHeight) {
+  Open(false);
+  const ListMarker marker = MarkerOf(Item(StyleMarker::kDisc, 1));
+  EXPECT_TRUE(marker.picture);
+  EXPECT_EQ(marker.shape, bn::draw::MarkerShape::kDisc);
+  // The test faces' x-height is 10: a disc 6 across, its middle 5 up, with 2
+  // on either side.
+  EXPECT_EQ((std::array<int, 4>{marker.width, marker.height, marker.left, marker.top}),
+            (std::array<int, 4>{6, 6, 2, 8}));
+  EXPECT_EQ(marker.advance, 10);
+  EXPECT_EQ(marker.pen, 50 - 5 - 10);
+}
+
+TEST_F(MarkerTest, InABlockReadFromRightToLeftItBeginsASpaceAfterTheFirstLineEnds) {
+  Open(true);
+  const SegmentBlock block = Item(StyleMarker::kDecimal, 3, true);
+  const ListMarker marker = MarkerOf(block);
+  const bn::layout::BlockPlace place = setting_.PlaceOf(block);
+  EXPECT_EQ(marker.pen, place.firstLeft + place.firstWidth + 5);
+}
+
+TEST_F(MarkerTest, ABlockWithNoMarkerOrNoneThatIsKnownHasNone) {
+  Open(true);
+  SegmentBlock plain = Item(StyleMarker::kDecimal, 3);
+  plain.style.has = bn::epub::kBlockSize;
+  MarkerOf(plain, false);
+  MarkerOf(Item(StyleMarker::kNone, 3), false);
+  SegmentBlock unknown = Item(StyleMarker::kDecimal, 3);
+  unknown.style.marker = 200;
+  MarkerOf(unknown, false);
+}
+
+TEST_F(MarkerTest, NoMarkerWithNoSteps) {
+  image_ = bn::test::FontImageBytes({MadeFace(kFallback, kRegular, 20)});
+  ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
+  EXPECT_FALSE(setting_.Choose(
+      {.kind = FaceRole::kSerif, .size = 20, .body = BodyClass::kSerif, .pageWidth = 400, .pageHeight = 600}));
+  ListMarker marker;
+  EXPECT_FALSE(setting_.Marker(Item(StyleMarker::kDecimal, 3), 0, marker));
 }
 
 }  // namespace

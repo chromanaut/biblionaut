@@ -587,6 +587,104 @@ TEST(BookViewer, DrawsRaisedTextAboveTheBaselineAndLoweredTextBelowIt) {
   EXPECT_EQ(glyphs[3].y + glyphs[3].height, kMargin + 26);
 }
 
+// The first picture of a page that is the viewer's own, and not a glyph.
+const BookViewer::Placed* OwnPicture(const BookViewer& viewer);
+
+// The record of the first block of an item of a list, with `marker` and
+// the item's number, its margin to the left 40 pixels of a book's: 75 at 30.
+BlockStyle ItemStyle(bn::epub::StyleMarker marker, std::uint32_t number) {
+  BlockStyle style;
+  style.has = bn::epub::kBlockMarker | bn::epub::kBlockMarginLeft;
+  style.marginLeft.px = 320;
+  style.marker = static_cast<std::uint8_t>(marker);
+  style.markerNumber = number;
+  return style;
+}
+
+TEST(BookViewer, PlacesAnItemsMarkerASpaceBeforeItsFirstLineOnItsBaseline) {
+  Fixture fixture;
+  fixture.Book("book",
+               {{.imported = true, .blocks = {BookParagraph("xx", ItemStyle(bn::epub::StyleMarker::kDecimal, 7))}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
+  ASSERT_EQ(glyphs.size(), 4U);
+  // "7.", whose characters the test faces have no glyphs for, so their mark,
+  // 10 pixels each; then a space, a quarter of 30 to the nearest pixel; then
+  // the line.
+  EXPECT_EQ(glyphs[2].x, kMargin + 75);
+  EXPECT_EQ(glyphs[1].x, kMargin + 75 - 8 - 10);
+  EXPECT_EQ(glyphs[0].x, kMargin + 75 - 8 - 20);
+  for (std::size_t i = 0; i < glyphs.size(); ++i) {
+    EXPECT_EQ(glyphs[i].y + glyphs[i].height, kMargin + 26) << i;
+  }
+}
+
+TEST(BookViewer, SetsAMarkerInTheItemsOwnFaceWhateverItsTextBeginsIn) {
+  Fixture fixture;
+  BookBlock item;
+  item.style = ItemStyle(bn::epub::StyleMarker::kLowerAlpha, 1);
+  item.pieces = {BookStyle(RunOf(bn::epub::kTextItalic)), BookText("xx")};
+  fixture.Book("book", {{.imported = true, .blocks = {item}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
+  ASSERT_EQ(glyphs.size(), 4U);
+  // "a." in the regular face, and the line's letters in the italic.
+  EXPECT_EQ(glyphs[0].width, WidthIn(kRegular, 30));
+  EXPECT_EQ(glyphs[2].width, WidthIn(bn::draw::kItalic, 30));
+}
+
+TEST(BookViewer, DrawsACircleASquareAndADiscTheFaceHasNoBulletForAsPicturesOfItsOwn) {
+  for (const bn::epub::StyleMarker marker :
+       {bn::epub::StyleMarker::kDisc, bn::epub::StyleMarker::kCircle, bn::epub::StyleMarker::kSquare}) {
+    Fixture fixture;
+    fixture.Book("book", {{.imported = true, .blocks = {BookParagraph("xx", ItemStyle(marker, 1))}}});
+    fixture.Start();
+    fixture.Settle();
+    const BookViewer::Placed* own = OwnPicture(*fixture.viewer);
+    ASSERT_NE(own, nullptr);
+    // The test faces' x-height is 10: a disc 6 across with 2 pixels on
+    // either side, its top 8 above the baseline, going on 10; the square 5
+    // across, the pixel left over at its right and bottom.
+    const int across = marker == bn::epub::StyleMarker::kSquare ? 5 : 6;
+    EXPECT_EQ(own->width, across);
+    EXPECT_EQ(own->height, across);
+    EXPECT_EQ(own->x, kMargin + 75 - 8 - 10 + 2);
+    EXPECT_EQ(own->y, kMargin + 26 - 8);
+    // And the line's two letters beside it.
+    EXPECT_EQ(fixture.viewer->Glyphs().size(), 3U);
+  }
+}
+
+TEST(BookViewer, PlacesNoMarkerWhereAnItemsFirstLineIsNotOnThePage) {
+  // An item long enough for two pages, and the same paragraph that is no
+  // item: they differ by the marker on the first page and not on the second.
+  std::string text;
+  for (int word = 0; word < 40; ++word) {
+    text += "xxxx ";
+  }
+  text.pop_back();
+  BlockStyle plain = ItemStyle(bn::epub::StyleMarker::kDecimal, 1);
+  plain.has = bn::epub::kBlockMarginLeft;
+  std::array<std::size_t, 2> first{};
+  std::array<std::size_t, 2> second{};
+  for (const bool item : {false, true}) {
+    Fixture fixture;
+    fixture.Book("book",
+                 {{.imported = true,
+                   .blocks = {BookParagraph(text, item ? ItemStyle(bn::epub::StyleMarker::kDecimal, 1) : plain)}}});
+    fixture.Start();
+    fixture.Settle();
+    first.at(item ? 1 : 0) = fixture.viewer->Glyphs().size();
+    fixture.Go(Button::kDown);
+    ASSERT_NE(fixture.Where(), "chapter 1 at 0+0");
+    second.at(item ? 1 : 0) = fixture.viewer->Glyphs().size();
+  }
+  EXPECT_EQ(first[1], first[0] + 2);
+  EXPECT_EQ(second[1], second[0]);
+}
+
 TEST(BookViewer, DrawsAPageThatBeginsPartOfTheWayDownABlockFromTheLineItBeginsWith) {
   Fixture fixture;
   // Thirty words, two to a line: nine lines to the first page. The word

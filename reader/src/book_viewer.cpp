@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <new>
 
+#include "draw/font.h"
+#include "draw/marker.h"
 #include "hyphenation/american_english.h"
 #include "log_line.h"
 
@@ -897,6 +899,7 @@ void BookViewer::BeginDrawing() noexcept {
   draw_ = Draw::kGo;
   letterAt_ = 0;
   lettersLeftOut_ = 0;
+  markersLeftOut_ = 0;
   phase_ = Phase::kDrawing;
 }
 
@@ -1096,6 +1099,7 @@ void BookViewer::BlockBegun() noexcept {
   layout::RunMeasures run;
   setting_.MeasureRun(head_, epub::RunStyle{}, run);
   style_ = run.style;
+  ownStyle_ = run.style;
   characters_ = 0;
   lineOpen_ = false;
   // Its capital is wanted only where the pager set lines of the page
@@ -1255,8 +1259,34 @@ void BookViewer::OpenLine(const ChapterLine& line) noexcept {
   // The last line beside a capital may be higher than the block's lines, its
   // text at the top of it.
   baseline_ = kMargin + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height);
+  if (first && (head_.style.has & epub::kBlockMarker) != 0) {
+    PlaceMarker();
+  }
   placer_.Begin(*this, pen, spread, line.spaces);
   lineOpen_ = true;
+}
+
+void BookViewer::PlaceMarker() noexcept {
+  layout::ListMarker marker;
+  if (!setting_.Marker(head_, ownStyle_, marker)) {
+    return;
+  }
+  const std::int32_t pen = kMargin + marker.pen;
+  if (!marker.picture) {
+    placer_.Begin(*this, pen, 0, 0);
+    placer_.Add(marker.Text(), marker.style);
+    placer_.End(false);
+    return;
+  }
+  const std::size_t bytes = draw::PictureBytes(marker.width, marker.height);
+  if (letterAt_ + bytes > kLetterBytes) {
+    ++markersLeftOut_;
+    return;
+  }
+  if (draw::PaintMarker(marker.shape, marker.width, marker.height, {letters_.get() + letterAt_, bytes})) {
+    panel_.PlaceOwn(letterAt_, marker.width, marker.height, pen + marker.left, baseline_ - marker.top);
+    letterAt_ += static_cast<std::uint32_t>(bytes);
+  }
 }
 
 void BookViewer::CloseLine(const ChapterLine& line) noexcept {
@@ -1323,7 +1353,7 @@ void BookViewer::Finished() noexcept {
   stream_.SendText(line.View());
   // What did not fit has a line of its own, which the figures above leave
   // no room for.
-  if (panel_.LeftOut() > 0 || lettersLeftOut_ > 0) {
+  if (panel_.LeftOut() > 0 || lettersLeftOut_ > 0 || markersLeftOut_ > 0) {
     LogLine notes;
     notes.Text("book: of that page, ");
     if (panel_.LeftOut() > 0) {
@@ -1332,6 +1362,11 @@ void BookViewer::Finished() noexcept {
     if (lettersLeftOut_ > 0) {
       notes.Text(panel_.LeftOut() > 0 ? "; " : "")
           .Count(lettersLeftOut_, " letter", " letters")
+          .Text(" not drawn, for want of room");
+    }
+    if (markersLeftOut_ > 0) {
+      notes.Text(panel_.LeftOut() > 0 || lettersLeftOut_ > 0 ? "; " : "")
+          .Count(markersLeftOut_, " marker", " markers")
           .Text(" not drawn, for want of room");
     }
     stream_.SendText(notes.View());

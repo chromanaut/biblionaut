@@ -100,6 +100,7 @@ bn_add_unit_test(draw_tests
     unit/draw/font_test.cpp
     unit/draw/jpeg_test.cpp
     unit/draw/letter_test.cpp
+    unit/draw/marker_test.cpp
     unit/draw/outline_test.cpp
     unit/draw/picture_cache_test.cpp
     unit/draw/picture_size_test.cpp
@@ -164,6 +165,7 @@ bn_add_unit_test(layout_tests
     unit/layout/line_breaker_test.cpp
     unit/layout/line_digest_test.cpp
     unit/layout/line_placer_test.cpp
+    unit/layout/list_marker_test.cpp
     unit/layout/made_up_face_test.cpp
     unit/layout/made_up_setting_test.cpp
     unit/layout/page_chooser_test.cpp

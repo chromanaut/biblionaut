@@ -2364,6 +2364,36 @@ def face_measure_seeds() -> None:
 # In the text a byte of 1, 2 or 3 is a change of style, and a byte of 0 a cut between pieces.
 
 
+# ---- list_marker: the marker, the item's number, a shape, its box, and how much room it is given ----
+
+
+def list_marker_seeds() -> None:
+    clear("list_marker")
+
+    def seed(name: str, marker: int, number: int, shape: int = 0, width: int = 0, height: int = 0,
+             more: int = 0) -> None:
+        write("list_marker", name, bytes([marker]) + struct.pack("<I", number) +
+              bytes([shape, width, height]) + struct.pack("<b", more))
+
+    seed("a-disc", 1, 1, 0, 9, 9)
+    seed("a-circle", 2, 3, 1, 10, 10)
+    seed("a-square", 3, 7, 2, 7, 7)
+    seed("figures", 4, 1250, 0, 6, 6)
+    seed("the-largest-number", 4, 0xFFFFFFFF)
+    seed("a-leading-zero", 5, 7, 1, 3, 3)
+    seed("letters-past-z", 6, 703, 1, 1, 1)
+    seed("letters-of-the-largest-number", 7, 0xFFFFFFFF)
+    seed("no-letter-for-nothing", 6, 0)
+    seed("the-longest-roman-numerals", 8, 3888, 1, 255, 255)
+    seed("past-roman-numerals", 9, 4000, 0, 255, 1)
+    seed("no-roman-numeral-for-nothing", 9, 0, 1, 4, 9)
+    seed("none", 0, 5, 0, 0, 5)
+    seed("no-such-marker", 200, 5, 2, 5, 0)
+    seed("a-byte-short-of-room", 1, 1, 0, 9, 9, -1)
+    seed("room-to-spare", 2, 1, 1, 9, 9, 100)
+    write("list_marker", "nothing", b"")
+
+
 def line_placer_seeds() -> None:
     clear("line_placer")
 
@@ -2423,13 +2453,16 @@ def face_setting_seeds() -> None:
 
     def block(size: int = 1000, *, multiple: int | None = None, line: bytes | None = None, indent: bytes = b"",
               left: bytes = b"", right: bytes = b"", before: bytes = b"", after: bytes = b"",
-              heading: bool = False) -> bytes:
+              heading: bool = False, marker: int | None = None, number: int = 1, from_right: bool = False) -> bytes:
+        """`marker` is the marker as a record has it, or None for none."""
         form = ((1 if multiple is not None or line is not None else 0) | (2 if multiple is not None else 0)
-                | (4 if heading else 0))
+                | (4 if heading else 0) | ((marker + 1) << 3 if marker is not None else 0)
+                | (0x80 if from_right else 0))
         written = bytes([0]) + struct.pack("<H", size) + bytes([form])
         written += struct.pack("<H", multiple) if multiple is not None else b""
         for one in (line or b"", indent, left, right, before, after):
             written += one or length()
+        written += struct.pack("<I", number) if marker is not None else b""
         return written
 
     def run(bits: int = 0, family: int = 0, size: int = 1000) -> bytes:
@@ -2465,6 +2498,14 @@ def face_setting_seeds() -> None:
           head(size=30) + block() + run(0) + moved + block(1500) + moved + block(800) + moved)
     write("face_setting", "raised-at-the-smallest-step",
           head(size=20) + block() + run(0) + run(32, 0, 800) + run(32, 1, 900) + run(64, 0, 800))
+    # Items of lists with each marker there is, and some that are none, one
+    # with a margin to stand in, one with none, and one read from right to
+    # left.
+    write("face_setting", "markers",
+          head(size=30) + b"".join(block(left=length(0, 40), marker=marker, number=number) + run(0)
+                                   for marker, number in ((1, 1), (2, 2), (3, 3), (4, 12), (5, 7), (6, 28), (7, 0),
+                                                          (8, 1994), (9, 4000), (0, 5), (14, 5)))
+          + block(marker=4, number=0xFFFFFFFF) + block(left=length(0, 40), marker=8, number=3888, from_right=True))
     write("face_setting", "margins-and-an-indent",
           head() + block(left=length(1), right=length(0, 2), indent=length(0, 0, 3))
           + block(indent=length(-2)) + block(left=length(-9), right=length(0, 0, -90))
@@ -4066,6 +4107,7 @@ def main() -> None:
     face_measure_seeds()
     face_setting_seeds()
     line_placer_seeds()
+    list_marker_seeds()
     png_seeds()
     jpeg_seeds()
     picture_size_seeds()

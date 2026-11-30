@@ -392,8 +392,9 @@ def main() -> int:
                     set_lines += len(lines)
                     # The pages of two chapters; the third's lines are enough.
                     if number != 2:
-                        checked += pages_tool.check_pages(tool, bundle, number, chapters[number], lines, blocks,
-                                                          geometry, PAGE[1], number, 2)
+                        checked += pages_tool.check_pages(tool, bundle, number, chapters[number],
+                                                          pages_tool.units_of(lines, blocks), blocks, geometry, PAGE[1],
+                                                          number, 2)
                 # What a walk of the chapter of many faces says the text was
                 # set in.
                 ran = run(tool, "walk", bundle, 1, *geometry)

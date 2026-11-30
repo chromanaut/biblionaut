@@ -1226,10 +1226,15 @@ TEST_F(FaceSettingTest, ABlocksLinesBeginAtItsLeftMarginAndItsFirstAtItsIndentFr
   EXPECT_EQ(place.firstLeft, 50);
   EXPECT_EQ(place.restWidth, 340);
   EXPECT_EQ(place.firstWidth, 310);
-  // The widths are the ones the pager is given.
+  // The widths are the ones the pager is given, and where the lines begin.
   const BlockMeasures measures = BlockOf(block);
   EXPECT_EQ(measures.restWidth, place.restWidth * 4);
   EXPECT_EQ(measures.firstWidth, place.firstWidth * 4);
+  EXPECT_EQ(measures.left, place.restLeft * 4);
+  // A row of a table: half the reader's 20 between its columns, and none
+  // narrower than twice it.
+  EXPECT_EQ(measures.columnGap, 10 * 4);
+  EXPECT_EQ(measures.narrowestColumn, 40 * 4);
 
   // A first line that hangs out begins to the left of the rest, and no
   // further left than the page's edge.

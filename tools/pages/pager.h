@@ -53,6 +53,13 @@ struct ChapterLine {
   // How many lines beside its block's dropped capital there are from it
   // down, itself among them; 0 for a line that is beside none.
   std::uint8_t beside = 0;
+  // In a row of a table set side by side: it is one line with the line
+  // before as pages are chosen, if it is not the row's first; where its
+  // cell's columns begin and how wide they are. A room of 0 is a line of no
+  // such row.
+  bool sameRow = false;
+  std::uint16_t left = 0;
+  std::uint16_t room = 0;
   std::string text;  // Its characters, a picture being the byte kPictureByte.
 };
 

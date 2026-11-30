@@ -59,6 +59,9 @@ Neither the way chosen nor the size nor the face is kept from one run to the nex
   The pager says which lines are on a page and not their text.
   So the blocks the lines are of are read again, the first by the chapter's index and the rest on from it, each asked of the setting in the order the pager asked; and each line's text is given to the placer ([Where a line's glyphs go](line-placer.md)) with the pen at the block's margin, its baseline where the line's top and the block's line height put it, and what a line set to both sides has over to spread.
   A line stands to the left, to the right or in the middle as its block says.
+- **A row of a table set side by side** is drawn as the pager placed it: each line in its cell's columns, the pen where they begin (and as much further as its block's first line is indented), with as much room as they are wide, at its own top.
+  A picture in such a row is drawn in its cell's columns, and one wider than they are is made as wide as they are and as much less high, at the top of its line, whose height is still the picture's across the page.
+  A marker is not drawn before an item of a list in such a row.
 - **A capital that is dropped is drawn beside its lines**, as the setting says it comes to ([A book's blocks in an image's faces](face-setting.md#a-capital-that-is-dropped)): its characters are found in the block's text as the pager found them, its picture filled from its outline a strip of 16 rows a step ([Fonts](fonts.md), "Outlines, for letters larger than text"), and placed with the page's glyphs, its top level with the first line's capitals and standing on the last line beside it.
   The lines beside it begin as far on as it is wide, or, in a block read from right to left, end that far short of the right.
   A line of log text says what each came to and how long it took to fill.
@@ -211,10 +214,10 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is 17 KB on the device (17,568 bytes), most of it the three pages a bundle's file, its records and a chapter are read through, and 632 bytes the file of a book's place is read and saved through; and it takes about 91 KB more from the heap for the X4's panel: the list of glyphs and the bands, which are 42 KB of it, the setter's nodes and records, the pager's entries and records for 128 lines, for dropped capitals 16 KB of their pictures and 12 KB that the painter fills them in, and 1.7 KB for a page's pictures and a row of one.
+- **Memory**: the viewer is 17 KB on the device (17,736 bytes), most of it the three pages a bundle's file, its records and a chapter are read through, and 632 bytes the file of a book's place is read and saved through; and it takes about 91 KB more from the heap for the X4's panel: the list of glyphs and the bands, which are 42 KB of it, the setter's nodes and records, the pager's entries and records for 128 lines, for dropped capitals 16 KB of their pictures and 12 KB that the painter fills them in, and 1.7 KB for a page's pictures and a row of one.
   A page's pictures take about 4.5 KB more the first time one is shown, and about 106 KB more the first time one is made, which are kept ([The pictures of a book's pages](page-pictures.md)).
-- **Flash**: 44.5 KB, as compiled for the device, and the 4.0 KB of the glyph panel, which the text viewer shares; what fills a dropped capital: the painter, the reader of an outline, and the flattener and the filler the drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text"); the 1.2 KB of the file of a book's place; and the 8.7 KB of a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
-  A firmware built with it and its tour is 496 KB.
+- **Flash**: 44.8 KB, as compiled for the device, and the 4.0 KB of the glyph panel, which the text viewer shares; what fills a dropped capital: the painter, the reader of an outline, and the flattener and the filler the drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text"); the 1.2 KB of the file of a book's place; and the 8.7 KB of a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
+  A firmware built with it and its tour is 506 KB.
 - **What a book can do to it**: be shown wrong, and nothing worse.
   A chapter that cannot be opened or set is said and passed over, as one not imported is; one that cannot be read again to be drawn is shown as far as it could be; a page of more glyphs than the list holds has the rest left out, which the page's line says.
 

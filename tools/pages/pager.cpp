@@ -35,7 +35,8 @@ bool Same(const layout::ChapterLine& on, const ChapterLine& line) {
          on.gap == line.gap && on.spaces == line.spaces && on.Is(layout::kLineKept) == line.keep &&
          on.Is(layout::kLineStarts) == line.starts && on.Is(layout::kLineHyphen) == line.hyphen &&
          on.Is(layout::kLineLast) == line.last && on.Is(layout::kLineOverfull) == line.overfull &&
-         on.Is(layout::kLineFirst) == line.first && on.beside == line.beside;
+         on.Is(layout::kLineFirst) == line.first && on.beside == line.beside &&
+         on.Is(layout::kLineSameRow) == line.sameRow && on.left == line.left && on.room == line.room;
 }
 
 }  // namespace
@@ -148,7 +149,7 @@ bool Pager::Block(std::uint32_t block, std::shared_ptr<const SetBlock>& set) {
       return false;
     }
     Gathered gathered;
-    if (!Run(pager_.BeginLines(block, gathered), "setting a block")) {
+    if (!Run(pager_.BeginLines(block, gathered, geometry_.height), "setting a block")) {
       return false;
     }
     for (const layout::ChapterLine& line : gathered.lines) {
@@ -170,6 +171,9 @@ bool Pager::Block(std::uint32_t block, std::shared_ptr<const SetBlock>& set) {
       one.last = line.Is(layout::kLineLast);
       one.first = line.Is(layout::kLineFirst);
       one.beside = line.beside;
+      one.sameRow = line.Is(layout::kLineSameRow);
+      one.left = line.left;
+      one.room = line.room;
       one.text = characters.substr(line.begin, line.end - line.begin);
       made.lines.push_back(std::move(one));
     }

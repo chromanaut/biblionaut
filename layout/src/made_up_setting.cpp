@@ -49,6 +49,11 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
   measures.restWidth = Held(pageWidth - Quarters(said.marginLeft, pageWidth) - Quarters(said.marginRight, pageWidth),
                             narrowest, pageWidth);
   measures.firstWidth = Held(measures.restWidth - Quarters(said.indent, pageWidth), narrowest, pageWidth);
+  measures.left = Held(Quarters(said.marginLeft, pageWidth), 0, pageWidth - measures.restWidth);
+  // Half the reader's text size between the columns of a table, and none
+  // narrower than the narrowest block.
+  measures.columnGap = static_cast<std::uint16_t>(kTextSize * 2);
+  measures.narrowestColumn = static_cast<std::uint16_t>(narrowest);
   std::int64_t lineHeight = (kTextSize * size * kUsualLineHeight) / 1000000;
   if ((said.has & epub::kBlockLineHeight) != 0) {
     lineHeight =

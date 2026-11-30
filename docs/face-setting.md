@@ -91,8 +91,17 @@ book viewer ([A book on the panel](book-viewer.md)) shows one.
   begin. Lines stand to the left, to the right, in the middle or spread
   to both sides as the block's record says; where it says the side lines
   start from, or nothing, that is the left, and the right in a block read
-  from right to left. Nothing is spread to both sides that its book did
-  not ask to be.
+  from right to left.
+- **How lines are justified is the reader's to choose**
+  (`ReadingChoices::justification`): as the book says; ragged, where a
+  block the book spreads to both sides stands at the side lines start
+  from instead; or justified, where a block that stands at that side, by
+  the book's word or for want of one, is spread to both sides. Under all
+  three a block the book sets in the middle, at the right or at the end
+  stays so, and a heading is never spread for the reader, since a heading
+  of two lines spread to both sides gapes. Where lines break is the same
+  whichever is chosen: only what is left over on a line is spread, so a
+  change of it changes no page.
 - **A line's baseline** is where the regular face of the reader's kind at
   the block's step would have it in a line that high: the face's ascent
   down from the line's top, and half of what the line is higher than the
@@ -157,7 +166,7 @@ page, again.
 
 - **Memory**: 180 bytes on the device, and none of the caller's. The
   measure it sets the faces of is the caller's, and is 848 bytes there.
-- **Flash**: 8.5 KB, as compiled for the device.
+- **Flash**: 8.6 KB, as compiled for the device.
 - **One call's work**: what a block or a run comes to looks at each step
   and each number once, and finding a face looks at each face of the
   image once, 1,024 at the most. Taking the reader's choices looks at

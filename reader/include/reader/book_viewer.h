@@ -47,6 +47,8 @@ namespace bn::reader {
 //   Confirm             the next size of the image's, from the page shown
 //   Confirm, held       serif or sans, the other of them, from the page shown
 //   Back                the next book, where it was left; after the last, the first
+//   Back, held          the next way lines are justified (ragged, as the book
+//                       says, justified, and round again), from the page shown
 //
 // Where each book was left is saved in a file of its own, of the bundle's
 // name, in the folder's .places (epub/place_file.h): once a page has been
@@ -159,6 +161,10 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   // forward from its start and then kTourBack back; a line says when it is
   // done, and the buttons are then as they always are. Call before Start().
   void Tour() noexcept { tour_ = true; }
+  // How lines are justified to begin with (layout::Justification): ragged
+  // unless this says otherwise. Call before Start().
+  void Justify(layout::Justification justification) noexcept { choices_.justification = justification; }
+  layout::Justification Justification() const noexcept { return choices_.justification; }
   bool TourDone() const noexcept { return tourDone_; }
 
   void Start() noexcept override;
@@ -215,6 +221,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
     kSize,
     kKind,
     kBook,
+    kJustification,
   };
 
   // How a chapter is come into.
@@ -335,6 +342,8 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   Asked asked_ = Asked::kNothing;
   bool confirmDown_ = false;  // Confirm was pressed, and not yet let go;
   bool confirmHeld_ = false;  // and has been held since.
+  bool backDown_ = false;     // Back likewise.
+  bool backHeld_ = false;
   bool sleepAsked_ = false;
 
   // The faces, and what the reader chose.

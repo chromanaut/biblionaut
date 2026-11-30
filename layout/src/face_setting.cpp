@@ -76,6 +76,18 @@ bool TakeCharacter(std::string_view& text, std::uint32_t& codePoint) noexcept {
 
 }  // namespace
 
+const char* JustificationName(Justification justification) noexcept {
+  switch (justification) {
+    case Justification::kRagged:
+      return "ragged";
+    case Justification::kAsTheBook:
+      return "as the book says";
+    case Justification::kJustified:
+      return "justified";
+  }
+  return "as the book says";
+}
+
 const char* BodyClassName(BodyClass body) noexcept {
   switch (body) {
     case BodyClass::kUndetermined:
@@ -251,6 +263,15 @@ BlockPlace FaceSetting::PlaceOf(const epub::SegmentBlock& block) const noexcept 
     default:  // The side lines start from, and any number that is none.
       place.align = fromRight ? LineAlign::kRight : LineAlign::kLeft;
       break;
+  }
+  // As the reader would have it: ragged, or spread to both sides; a block
+  // set in the middle, at the right or at the end, and a heading, as it is.
+  const LineAlign start = fromRight ? LineAlign::kRight : LineAlign::kLeft;
+  const bool heading = block.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kHeading);
+  if (choices_.justification == Justification::kRagged && place.align == LineAlign::kJustified) {
+    place.align = start;
+  } else if (choices_.justification == Justification::kJustified && place.align == start && !heading) {
+    place.align = LineAlign::kJustified;
   }
   return place;
 }

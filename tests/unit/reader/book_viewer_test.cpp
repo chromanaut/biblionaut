@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -22,6 +23,7 @@
 #include "epub/segment.h"
 #include "epub/style_values.h"
 #include "font_image.h"
+#include "layout/face_setting.h"
 #include "outline_image.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
@@ -189,6 +191,9 @@ struct Fixture {
     if (tour) {
       viewer->Tour();
     }
+    if (justification) {
+      viewer->Justify(*justification);
+    }
     viewer->Start();
   }
   // Turns of the loop until nothing more is asked of the panel and there is
@@ -288,6 +293,7 @@ struct Fixture {
   std::vector<std::uint8_t> image;
   std::size_t pages = 0;
   bool tour = false;
+  std::optional<bn::layout::Justification> justification;  // How lines are justified, if not as the viewer begins.
   std::unique_ptr<bn::core::MemoryByteMap> map;
   bn::test::TraceFixture<64> trace;
   bn::test::FakeSink sink;
@@ -380,10 +386,76 @@ TEST(BookViewer, SpreadsTheLinesOfABlockSetToBothSidesButItsLast) {
   // though it has a place between words too.
   fixture.Book("book", {{.imported = true,
                          .blocks = {BookParagraph("xx xx xx xxxx xxxx xx", Aligned(bn::epub::StyleAlign::kJustify))}}});
+  fixture.justification = bn::layout::Justification::kAsTheBook;
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 39, 68, 83, 112, 127, 156, 171, 186, 201}));
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)), (std::vector<int>{24, 39, 54, 69, 92, 107}));
+}
+
+TEST(BookViewer, SetsLinesRaggedUnlessTheReaderChoosesOtherwise) {
+  Fixture fixture;
+  // The paragraph above, which the book spreads; and one it says nothing of.
+  fixture.Book("book", {{.imported = true,
+                         .blocks = {BookParagraph("xx xx xx xxxx xxxx xx", Aligned(bn::epub::StyleAlign::kJustify)),
+                                    BookParagraph("xx xx xx xxxx xxxx xx")}}});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
+  // Ragged: neither is spread.
+  const std::vector<int> ragged{24, 39, 62, 77, 100, 115, 138, 153, 168, 183};
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)), ragged);
+
+  // Justified: both are.
+  Fixture justified;
+  justified.Book("book", {{.imported = true,
+                           .blocks = {BookParagraph("xx xx xx xxxx xxxx xx", Aligned(bn::epub::StyleAlign::kJustify)),
+                                      BookParagraph("xx xx xx xxxx xxxx xx")}}});
+  justified.justification = bn::layout::Justification::kJustified;
+  justified.Start();
+  justified.Settle();
+  const std::vector<int> spread{24, 39, 68, 83, 112, 127, 156, 171, 186, 201};
+  EXPECT_EQ(justified.LeftsAt(TopOfLine(0)), spread);
+  EXPECT_EQ(justified.LeftsAt(TopOfLine(2)), spread);
+}
+
+TEST(BookViewer, JustifiesLinesTheNextWayWhenBackIsHeldAndGoesToTheNextBookWhenItIsNot) {
+  Fixture fixture;
+  fixture.Book("a-book",
+               {{.imported = true,
+                 .blocks = {BookParagraph("xx xx xx xxxx xxxx xx", Aligned(bn::epub::StyleAlign::kJustify))}}});
+  fixture.Book("b-book", {Short(1)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Book(), 0U);
+  const std::vector<int> ragged{24, 39, 62, 77, 100, 115, 138, 153, 168, 183};
+  const std::vector<int> spread{24, 39, 68, 83, 112, 127, 156, 171, 186, 201};
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
+
+  // Held: as the book says, the same page drawn again.
+  fixture.Hold(Button::kBack);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), spread);
+  EXPECT_TRUE(fixture.Said("book: lines justified: as the book says"));
+  // Then justified, then ragged again.
+  fixture.Hold(Button::kBack);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
+  EXPECT_TRUE(fixture.Said("book: lines justified: justified"));
+  fixture.Hold(Button::kBack);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
+  EXPECT_TRUE(fixture.Said("book: lines justified: ragged"));
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
+
+  // Pressed and let go: the next book, justified as it was.
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
 }
 
 TEST(BookViewer, ShowsAHyphenWhereALineEndsInsideAWord) {

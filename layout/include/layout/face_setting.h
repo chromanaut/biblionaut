@@ -111,7 +111,14 @@
 // language; a heading's are not broken, and a line of one ends only where
 // a word does, but for a word wider than the line.
 //
-// Where a block's lines stand (PlaceOf()), for whoever draws them. A line
+// Where a block's lines stand (PlaceOf()), for whoever draws them; how
+// they are justified is the reader's to choose (ReadingChoices::
+// justification): as the book says, ragged, where a block the book spreads
+// to both sides stands at the side lines start from, or justified, where a
+// block that stands at that side, by the book's word or for want of one, is
+// spread to both sides. Under all three a block the book sets in the middle,
+// at the right or at the end stays so, and a heading is never spread for
+// the reader. Where lines break is the same whichever is chosen. A line
 // begins as far from the left edge of the page's text as the block's margin
 // to the left comes to, and the first line as much further on as its
 // indent, or back, as far as the edge. Lines stand to the left, to the
@@ -175,6 +182,17 @@ const char* BodyClassName(BodyClass body) noexcept;
 BodyClass BodyClassOf(const epub::BundleTotals& totals) noexcept;
 
 // What the reader chose, and the page.
+// How the reader would have lines stand that a book sets at the side lines
+// start from, or spreads to both sides.
+enum class Justification : std::uint8_t {
+  kRagged = 0,  // At the side lines start from, a block the book spreads too.
+  kAsTheBook,   // As the book says.
+  kJustified,   // Spread to both sides, a block the book sets at the side lines start from, or says nothing of, too.
+};
+
+// "ragged", "as the book says" or "justified".
+const char* JustificationName(Justification justification) noexcept;
+
 struct ReadingChoices {
   // Serif or sans. Anything else is taken as serif.
   draw::FaceRole kind = draw::FaceRole::kSerif;
@@ -187,6 +205,9 @@ struct ReadingChoices {
   std::uint16_t pageHeight = 0;
   // What breaks words, or null.
   Hyphenator* hyphenator = nullptr;
+  // How lines stand that the book sets at the side lines start from, or
+  // spreads to both sides.
+  Justification justification = Justification::kAsTheBook;
 };
 
 // How a block's lines stand between its sides.

@@ -1212,6 +1212,55 @@ TEST_F(FaceSettingTest, ABlocksLinesBeginAtItsLeftMarginAndItsFirstAtItsIndentFr
   EXPECT_EQ(place.firstLeft, 360);
 }
 
+TEST_F(FaceSettingTest, JustifiesLinesAsTheReaderChooses) {
+  using bn::epub::AlignNumber;
+  using bn::epub::StyleAlign;
+  using bn::layout::Justification;
+  using bn::layout::LineAlign;
+  const auto alignOf = [this](Justification justification, StyleAlign align, std::uint8_t direction, bool said = true,
+                              bool heading = false) {
+    ReadingChoices choices = Choices(FaceRole::kSerif, 20);
+    choices.justification = justification;
+    EXPECT_TRUE(setting_.Choose(choices));
+    SegmentBlock block;
+    block.kind = static_cast<std::uint8_t>(heading ? bn::epub::SegmentBlockKind::kHeading
+                                                   : bn::epub::SegmentBlockKind::kParagraph);
+    block.level = heading ? 2 : 0;
+    block.style.has = said ? bn::epub::kBlockAlign : std::uint16_t{0};
+    block.style.align = AlignNumber(align);
+    block.style.direction = direction;
+    return setting_.PlaceOf(block).align;
+  };
+  // Ragged: a block the book spreads stands at the side lines start from.
+  EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kJustify, 0), LineAlign::kLeft);
+  EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kJustify, 1), LineAlign::kRight);
+  EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kStart, 0), LineAlign::kLeft);
+  // As the book says.
+  EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kJustify, 0), LineAlign::kJustified);
+  EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kStart, 0, false), LineAlign::kLeft);
+  // Justified: a block at the side lines start from, by the book's word or
+  // for want of one, is spread.
+  EXPECT_EQ(alignOf(Justification::kJustified, StyleAlign::kStart, 0, false), LineAlign::kJustified);
+  EXPECT_EQ(alignOf(Justification::kJustified, StyleAlign::kStart, 0), LineAlign::kJustified);
+  EXPECT_EQ(alignOf(Justification::kJustified, StyleAlign::kLeft, 0), LineAlign::kJustified);
+  EXPECT_EQ(alignOf(Justification::kJustified, StyleAlign::kStart, 1), LineAlign::kJustified);
+  EXPECT_EQ(alignOf(Justification::kJustified, StyleAlign::kJustify, 0), LineAlign::kJustified);
+  // Under all three: the middle, the right and the end stay; and a heading
+  // is never spread for the reader, though the book may spread one.
+  for (const Justification justification :
+       {Justification::kRagged, Justification::kAsTheBook, Justification::kJustified}) {
+    EXPECT_EQ(alignOf(justification, StyleAlign::kCenter, 0), LineAlign::kCentre);
+    EXPECT_EQ(alignOf(justification, StyleAlign::kRight, 0), LineAlign::kRight);
+    EXPECT_EQ(alignOf(justification, StyleAlign::kEnd, 0), LineAlign::kRight);
+    EXPECT_EQ(alignOf(justification, StyleAlign::kLeft, 1), LineAlign::kLeft);
+    EXPECT_EQ(alignOf(justification, StyleAlign::kStart, 0, false, true), LineAlign::kLeft);
+  }
+  EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kJustify, 0, true, true), LineAlign::kJustified);
+  EXPECT_STREQ(bn::layout::JustificationName(Justification::kRagged), "ragged");
+  EXPECT_STREQ(bn::layout::JustificationName(Justification::kAsTheBook), "as the book says");
+  EXPECT_STREQ(bn::layout::JustificationName(Justification::kJustified), "justified");
+}
+
 TEST_F(FaceSettingTest, InABlockReadFromRightToLeftTheFirstLinesIndentIsAtItsRight) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   SegmentBlock block;

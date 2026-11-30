@@ -60,8 +60,10 @@ void PrintUsage(const char* program) {
                "that folder's pages folder (made by bn-bundle) shown a page at a time:\n"
                "Down and Up turn the page, Right and Left go to the chapter after and the\n"
                "one before, Confirm changes the size and, held, the face, and Back goes to\n"
-               "the next book; and BN_BOOK_TOUR as well to have it go through some pages\n"
-               "of each book by itself.\n",
+               "the next book and, held, justifies lines the next way; BN_BOOK_TOUR as well\n"
+               "to have it go through some pages of each book by itself; and BN_BOOK_JUSTIFY\n"
+               "as ragged, book or justified for how it justifies lines to begin with (as\n"
+               "the book says, for book; ragged unless it is set).\n",
                program);
 }
 
@@ -103,6 +105,7 @@ struct Checks {
   // and whether the viewer goes through them by itself.
   bool book = false;
   bool bookTour = false;
+  const char* justify = nullptr;  // How the book viewer justifies lines to begin with, or null.
 };
 
 // How long the application runs: until the window is closed, or until a
@@ -148,7 +151,8 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
     app.ViewText(checks.textTour);
   }
   if (checks.book) {
-    app.ViewBook(checks.bookTour);
+    // The name was looked at before the run.
+    static_cast<void>(app.ViewBook(checks.bookTour, checks.justify != nullptr ? checks.justify : ""));
   }
   app.Start();
   while (!limit.Over()) {
@@ -230,7 +234,8 @@ int main(int argc, char** argv) {
                       .text = std::getenv("BN_TEXT") != nullptr,
                       .textTour = std::getenv("BN_TEXT_TOUR") != nullptr,
                       .book = std::getenv("BN_BOOK") != nullptr,
-                      .bookTour = std::getenv("BN_BOOK_TOUR") != nullptr};
+                      .bookTour = std::getenv("BN_BOOK_TOUR") != nullptr,
+                      .justify = std::getenv("BN_BOOK_JUSTIFY")};
   const char* textImage = std::getenv("BN_TEXT");
   const char* bookImage = std::getenv("BN_BOOK");
   // NOLINTEND(concurrency-mt-unsafe)
@@ -241,6 +246,11 @@ int main(int argc, char** argv) {
     std::fprintf(stderr,
                  "BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK, BN_IMPORT_CHECK, BN_DRAWINGS, "
                  "BN_TEXT and BN_BOOK would get in each other's way: set one of them.\n");
+    return 2;
+  }
+  if (checks.justify != nullptr && std::string_view(checks.justify) != "ragged" &&
+      std::string_view(checks.justify) != "book" && std::string_view(checks.justify) != "justified") {
+    std::fprintf(stderr, "BN_BOOK_JUSTIFY: %s is none of ragged, book and justified\n", checks.justify);
     return 2;
   }
   // The hardware layer reads the image, as it has a device's partition.

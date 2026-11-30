@@ -142,15 +142,27 @@ void App::ViewText(bool tour) noexcept {
   }
 }
 
-void App::ViewBook(bool tour) noexcept {
+bool App::ViewBook(bool tour, std::string_view justify) noexcept {
+  layout::Justification justification = layout::Justification::kRagged;
+  if (justify == "book") {
+    justification = layout::Justification::kAsTheBook;
+  } else if (justify == "justified") {
+    justification = layout::Justification::kJustified;
+  } else if (!justify.empty() && justify != "ragged") {
+    return false;
+  }
   if (screen_ == nullptr) {
     bookViewer_ =
         new (std::nothrow) BookViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts);
     if (bookViewer_ != nullptr && tour) {
       bookViewer_->Tour();
     }
+    if (bookViewer_ != nullptr) {
+      bookViewer_->Justify(justification);
+    }
     screen_ = bookViewer_;
   }
+  return true;
 }
 
 void App::StartStorage() noexcept {

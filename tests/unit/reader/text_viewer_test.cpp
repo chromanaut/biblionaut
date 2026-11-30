@@ -532,8 +532,8 @@ TEST(TextViewer, GoesOnToTheNextPageAndBackOverThoseShown) {
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
 
-  // On through the text to its end, by half refreshes: every letter shown
-  // once.
+  // On through the text to its end, by fast refreshes but for every
+  // fifteenth page, by a half one: every letter shown once.
   std::size_t letters = first.size();
   std::size_t pages = 1;
   std::vector<TextViewer::Placed> second;
@@ -543,7 +543,9 @@ TEST(TextViewer, GoesOnToTheNextPageAndBackOverThoseShown) {
     ++pages;
     ASSERT_EQ(fixture.viewer->Shown(), pages);
     ASSERT_EQ(fixture.viewer->Page(), pages - 1);
-    EXPECT_EQ(fixture.Last(Op::kRefresh).mode, bn::core::RefreshMode::kHalf);
+    EXPECT_EQ(fixture.Last(Op::kRefresh).mode, (pages - 1) % bn::reader::GlyphPanel::kHalfEvery == 0
+                                                   ? bn::core::RefreshMode::kHalf
+                                                   : bn::core::RefreshMode::kFast);
     letters += fixture.viewer->Glyphs().size();
     if (pages == 2) {
       second.assign(fixture.viewer->Glyphs().begin(), fixture.viewer->Glyphs().end());

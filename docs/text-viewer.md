@@ -22,7 +22,7 @@ tools/idf --device x4 -DBN_TEXT_VIEWER=ON build flash        # back to normal: -
 
 | Button | What it does |
 |---|---|
-| Right, Down | The next page, by a half refresh |
+| Right, Down | The next page, by a fast refresh (every fifteenth by a half refresh) |
 | Left, Up | The page before, of those gone through |
 | Confirm | The next of the image's sizes, from where the page shown begins |
 | Back | The sans in place of the serif, or the serif again, from the same place |
@@ -51,13 +51,28 @@ most), and the panel's rows are made from the list (`reader/glyph_panel.h`,
 which the book viewer shows its pages with as well) a band of 16 at a time,
 turned the way the device is held to be read, with the darker ink where
 two glyphs meet. On a panel that shows four levels, as the X4's does, a
-page is shown first with every pixel that has any ink black, by a full
-refresh the first time and a half refresh after; then the bands are made
-again as the marks of the pixels with one level of ink and with two, and
-the gray pass (see [Grays](panel-and-buttons.md#grays)) makes those light and dark gray, the drive
+page is shown first with every pixel that has any ink black; then the
+bands are made again as the marks of the pixels with one level of ink and
+with two, and the gray pass (see [Grays](panel-and-buttons.md#grays)) makes those light and dark gray, the drive
 voltages kept up between the two. A page with no gray in it has no gray
 pass. On a panel of two levels, a pixel with two or three levels of ink of
 the three is black.
+
+The first page is shown by a full refresh, and the pages after it by fast
+refreshes, for which only the new-image plane is written and only the
+pixels that change are driven; but every fifteenth by a half refresh,
+which clears the little ghosting each fast refresh leaves. (The book
+viewer shows the first page of another chapter or book by a half refresh
+as well.) A fast refresh is right only if the old-image plane holds what
+the panel shows, in black and white ([The panel's two
+planes](panel-and-buttons.md#the-panels-two-planes)). After the gray pass
+it holds the pass's marks instead, and on the X4's panel switching the
+drive voltages off after a fast refresh puts the planes back a page
+behind (the X3's keeps them as they are). So once a page is on the panel, the old-image plane is written
+again with the page in black and white wherever it may not hold it, from
+the page's list while that is still there, and only then is the panel
+free for the next page. A page that has to be shown before that is done
+is shown by a half refresh.
 
 Nothing in it waits. A turn of the loop works for about 20 ms: a paragraph
 is read 256 bytes at a step and given to the setter a call at a step, its
@@ -69,10 +84,10 @@ one already shown gives up its grays. For each page shown, a line says
 what it was and where the time went:
 
 ```
-text: page 1, serif 30 px, 21 lines, 368 glyphs: set 2 ms, planes 17 ms, refresh 3592 ms, gray planes 11 ms, gray pass 214 ms
-text: page 2, serif 30 px, 21 lines, 388 glyphs: set 1 ms, planes 12 ms, refresh 1605 ms, gray planes 12 ms, gray pass 225 ms; the end of the text
-text: page 1, serif 22 px, 29 lines, 709 glyphs: set 3 ms, planes 9 ms, refresh 1582 ms, gray planes 9 ms, gray pass 217 ms
-text: page 1, sans 22 px, 29 lines, 709 glyphs: set 4 ms, planes 11 ms, refresh 1584 ms, gray planes 9 ms, gray pass 218 ms
+text: page 1, serif 30 px, 17 lines, 382 glyphs: set 3 ms, planes 8 ms, full refresh 3588 ms, gray planes 20 ms, gray pass 225 ms, old plane 19 ms
+text: page 2, serif 30 px, 16 lines, 324 glyphs: set 5 ms, planes 11 ms, fast refresh 434 ms, gray planes 14 ms, gray pass 215 ms, old plane 17 ms; the end of the text
+text: page 1, serif 34 px, 15 lines, 273 glyphs: set 4 ms, planes 9 ms, fast refresh 434 ms, gray planes 12 ms, gray pass 214 ms, old plane 8 ms
+text: page 1, sans 34 px, 15 lines, 292 glyphs: set 3 ms, planes 7 ms, fast refresh 429 ms, gray planes 11 ms, gray pass 221 ms, old plane 11 ms
 ```
 
 (From the desktop, in a build with the sanitizers: the refreshes are the
@@ -99,33 +114,34 @@ preset in its partition and a file of text on its card:
 
 ```
 text: serif 22 px: 2 faces held, 288 KB of the image; 448 KB mapped
-text: page 1, serif 22 px, 22 lines, 610 glyphs: set 29 ms, planes 74 ms, refresh 4697 ms, gray planes 72 ms, gray pass 204 ms
-text: page 2, serif 22 px, 22 lines, 456 glyphs: set 23 ms, planes 66 ms, refresh 1578 ms, gray planes 64 ms, gray pass 204 ms
+text: page 1, serif 22 px, 22 lines, 610 glyphs: set 27 ms, planes 73 ms, full refresh 3575 ms, gray planes 72 ms, gray pass 206 ms, old plane 58 ms
+text: page 2, serif 22 px, 22 lines, 456 glyphs: set 21 ms, planes 50 ms, fast refresh 505 ms, gray planes 64 ms, gray pass 203 ms, old plane 51 ms
 text: sans 22 px: 2 faces held, 266 KB of the image; 448 KB mapped
-text: page 1, sans 22 px, 22 lines, 458 glyphs: set 25 ms, planes 64 ms, refresh 1577 ms, gray planes 62 ms, gray pass 206 ms
+text: page 1, sans 22 px, 22 lines, 458 glyphs: set 22 ms, planes 48 ms, fast refresh 503 ms, gray planes 62 ms, gray pass 206 ms, old plane 48 ms
 ```
 
 (and so on through 26, 30 and 34 px)
 
 ```
 text: serif 38 px: 2 faces held, 691 KB of the image; 896 KB mapped
-text: page 1, serif 38 px, 14 lines, 209 glyphs: set 23 ms, planes 68 ms, refresh 1575 ms, gray planes 66 ms, gray pass 202 ms
-text: page 2, serif 38 px, 14 lines, 219 glyphs: set 1 ms, planes 69 ms, refresh 1576 ms, gray planes 67 ms, gray pass 201 ms
+text: page 1, serif 38 px, 14 lines, 209 glyphs: set 20 ms, planes 53 ms, fast refresh 504 ms, gray planes 66 ms, gray pass 202 ms, old plane 52 ms
+text: page 2, serif 38 px, 14 lines, 219 glyphs: set 1 ms, planes 55 ms, fast refresh 507 ms, gray planes 67 ms, gray pass 200 ms, old plane 54 ms
 text: sans 38 px: 2 faces held, 640 KB of the image; 832 KB mapped
-text: page 1, sans 38 px, 14 lines, 201 glyphs: set 23 ms, planes 65 ms, refresh 1577 ms, gray planes 63 ms, gray pass 205 ms
-text: page 2, sans 38 px, 13 lines, 194 glyphs: set 8 ms, planes 63 ms, refresh 1576 ms, gray planes 61 ms, gray pass 207 ms
+text: page 1, sans 38 px, 14 lines, 201 glyphs: set 22 ms, planes 50 ms, fast refresh 499 ms, gray planes 63 ms, gray pass 205 ms, old plane 49 ms
+text: page 2, sans 38 px, 13 lines, 194 glyphs: set 8 ms, planes 48 ms, fast refresh 501 ms, gray planes 61 ms, gray pass 207 ms, old plane 48 ms
 text: the tour is done.
 ```
 
-Over the twenty pages, setting one took 47 ms at the most, kerning and
+Over the twenty pages, setting one took 41 ms at the most, kerning and
 ligatures and all, of which reading its paragraphs off the card is a
-part; making its
-rows from the list of glyphs and writing them to the panel took 61 to 74
-ms, and as long again for the marks of its grays; the rest of the 1.9
-seconds a page takes is the panel's own: a half refresh of 1.58 seconds
-and a gray pass of 0.2. Ten times two faces were held, 22 stretches of the
-image mapped in all and none refused, 896 KB mapped at the most, of an
-image of 10.1 MB; and 241,052 bytes of the heap stayed free. Whether the letters are good to
+part; making its rows from the list of glyphs and writing them to the
+panel took 46 to 73 ms, and about as long again for the marks of its
+grays, and again for the old-image plane after them. The rest is the
+panel's own: a fast refresh of 498 to 507 ms (the sixteenth page, by a
+half refresh, 1.58 seconds) and a gray pass of 0.2. Ten times two faces
+were held, 22 stretches of the image mapped in all and none refused, 896
+KB mapped at the most, of an image of 10.1 MB; and 237,056 bytes of the
+heap stayed free. Whether the letters are good to
 read at each size is for whoever looks at the panel.
 
 Its tests give it images written by hand, on panels turned each of the
@@ -140,3 +156,13 @@ has to have as many glyphs as the words come to when joined by what
 `bn-font info --ligatures` says the image joins. In the unit tests a face
 that joins letters has each of its lines end on the margin to the pixel,
 whole words, joined words and words broken inside a ligature alike.
+
+The tests of the glyph panel take its refreshes on a simulated panel that
+keeps its planes as the X4's does, and fails to show what a plane wrongly
+holds as the X4's would: a page turned by a fast refresh with only the
+new-image plane written; one shown anew, and every fifteenth turned, by
+a half refresh with both written; and a page turned that leaves nothing of
+the one before, after its gray pass, after the drive voltages were
+switched off at the end of a fast refresh, and after one whose grays were
+given up; a page shown by a half refresh where the old-image plane was
+emptied before it was written again; and the times from a press.

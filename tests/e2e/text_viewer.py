@@ -220,7 +220,8 @@ def check_joined(app: str, bn_font: str, bn_trace: str, noto: Path, work: Path) 
 
 
 LINE = re.compile(r"^text: page (\d+), (serif|sans) (\d+) px, (\d+) lines?, (\d+) glyphs?: set \d+ ms, planes \d+ ms, "
-                  r"refresh \d+ ms, gray planes \d+ ms, gray pass \d+ ms(; the end of the text)?$")
+                  r"(?:full|half|fast) refresh \d+ ms, gray planes \d+ ms, gray pass \d+ ms(?:, old plane \d+ ms)?"
+                  r"(; the end of the text)?$")
 # What the viewer says when the faces text is set in change.
 HELD = re.compile(r"^text: (serif|sans) (\d+) px: (\d+) faces? held, (\d+) KB of the image; (\d+) KB mapped$")
 # The pages an X4 maps its flash in, which the desktop counts room in.

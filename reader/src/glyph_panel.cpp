@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <new>
 
+#include "core/trace.h"
+#include "reader/trace_ids.h"
+
 namespace bn::reader {
 
 namespace {
@@ -41,12 +44,20 @@ bool GlyphPanel::Start() noexcept {
   }
   phase_ = Phase::kIdle;
   sinceUs_ = clock_.NowUs();
+  // Both planes are white, and the panel shows what it showed before.
+  oldKnown_ = false;
+  fastPowered_ = false;
+  sinceHalf_ = 0;
   return true;
 }
 
 void GlyphPanel::Clear() noexcept {
   placedCount_ = 0;
   leftOut_ = 0;
+  if (phase_ == Phase::kOldPlane) {
+    // The page the old-image plane was being written with again is gone.
+    phase_ = Phase::kIdle;
+  }
   GiveUp();
 }
 
@@ -73,6 +84,10 @@ void GlyphPanel::PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t hei
 }
 
 void GlyphPanel::Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept {
+  if (phase_ == Phase::kOldPlane) {
+    // It would be a page other than the one shown.
+    phase_ = Phase::kIdle;
+  }
   if (!placed_ || left >= pageWidth_ || top >= pageHeight_ || left + placed.width <= 0 || top + placed.height <= 0 ||
       left > INT16_MAX || top > INT16_MAX || left < INT16_MIN || top < INT16_MIN) {
     return;  // None of it is on the page.
@@ -86,10 +101,15 @@ void GlyphPanel::Keep(Placed placed, std::int32_t left, std::int32_t top) noexce
   placed_[placedCount_++] = placed;
 }
 
-void GlyphPanel::Show(std::uint64_t now) noexcept {
+void GlyphPanel::Show(std::uint64_t now, Change change, Press press) noexcept {
   if (phase_ == Phase::kFailed) {
     return;
   }
+  fast_ = !firstRefresh_ && oldKnown_ && change == Change::kTurn && sinceHalf_ + 1 < kHalfEvery;
+  if (!fast_) {
+    oldKnown_ = false;  // Both planes are written for it.
+  }
+  press_ = press;
   graySeen_ = false;
   grayNext_ = false;
   grayNote_ = nullptr;
@@ -97,6 +117,10 @@ void GlyphPanel::Show(std::uint64_t now) noexcept {
   refreshUs_ = 0;
   grayPlanesUs_ = 0;
   grayPassUs_ = 0;
+  oldPlaneUs_ = 0;
+  oldPlaneWritten_ = false;
+  pressToRefreshUs_ = 0;
+  pressToShownUs_ = 0;
   bandTop_ = 0;
   phase_ = Phase::kWriting;
   sinceUs_ = now;
@@ -121,7 +145,7 @@ GlyphPanel::Turn GlyphPanel::Tick(std::uint64_t now, std::uint64_t until, bool h
       return Turn::kFailed;
 
     case Phase::kWriting: {
-      const bool written = WriteBands(false, until);
+      const bool written = WriteBands(fast_ ? Bands::kNew : Bands::kBoth, until);
       const std::uint64_t after = clock_.NowUs();
       planesUs_ += after - now;
       if (written) {
@@ -138,6 +162,11 @@ GlyphPanel::Turn GlyphPanel::Tick(std::uint64_t now, std::uint64_t until, bool h
         return phase_ == Phase::kFailed ? Turn::kFailed : Turn::kWaiting;
       }
       refreshUs_ = now - sinceUs_;
+      if (press_.atUs != 0) {
+        pressToShownUs_ = now - press_.atUs;
+        BN_TRACE_TOP_SPAN_SINCE(kSpanPressToShown, static_cast<std::uint32_t>(press_.atUs),
+                                static_cast<std::uint32_t>(press_.button));
+      }
       if (grayNext_) {
         grayNext_ = false;
         // Something else asked for while the refresh went on is not kept
@@ -147,16 +176,17 @@ GlyphPanel::Turn GlyphPanel::Tick(std::uint64_t now, std::uint64_t until, bool h
         }
         bandTop_ = 0;
         phase_ = Phase::kGraying;
+        oldKnown_ = false;  // The planes are to hold the marks of the grays.
         sinceUs_ = now;
         return Turn::kWorking;
       }
-      return Shown(now);
+      return OnThePanel(now);
 
     case Phase::kGraying: {
       if (hurried) {
         return WithoutGrays("something else was asked for", now);
       }
-      const bool written = WriteBands(true, until);
+      const bool written = WriteBands(Bands::kGrayMarks, until);
       const std::uint64_t after = clock_.NowUs();
       grayPlanesUs_ += after - now;
       if (phase_ == Phase::kFailed) {
@@ -168,6 +198,7 @@ GlyphPanel::Turn GlyphPanel::Tick(std::uint64_t now, std::uint64_t until, bool h
       if (!display_.StartGrayRefresh(core::AfterRefresh::kPowerOff)) {
         return WithoutGrays("the panel would not start the gray pass", after);
       }
+      PoweringOff();
       phase_ = Phase::kGrayRefreshing;
       sinceUs_ = after;
       return Turn::kWaiting;
@@ -179,9 +210,40 @@ GlyphPanel::Turn GlyphPanel::Tick(std::uint64_t now, std::uint64_t until, bool h
       }
       grayPassUs_ = now - sinceUs_;
       grayShown_ = true;
-      return Shown(now);
+      return OnThePanel(now);
+
+    case Phase::kOldPlane: {
+      // Nothing can be written until the voltages are off.
+      if (Busy(now)) {
+        return phase_ == Phase::kFailed ? Turn::kFailed : Turn::kWaiting;
+      }
+      const bool written = WriteBands(Bands::kOld, until);
+      const std::uint64_t after = clock_.NowUs();
+      oldPlaneUs_ += after - now;
+      if (phase_ == Phase::kFailed) {
+        return Turn::kFailed;
+      }
+      if (!written) {
+        return Turn::kWorking;
+      }
+      oldKnown_ = true;
+      oldPlaneWritten_ = true;
+      return Shown(after);
+    }
   }
   return Turn::kIdle;
+}
+
+const char* GlyphPanel::RefreshName() const noexcept {
+  switch (mode_) {
+    case core::RefreshMode::kFull:
+      return "full refresh";
+    case core::RefreshMode::kHalf:
+      return "half refresh";
+    case core::RefreshMode::kFast:
+      return "fast refresh";
+  }
+  return "refresh";
 }
 
 std::size_t GlyphPanel::MakeBand(std::size_t top) noexcept {
@@ -278,7 +340,10 @@ std::size_t GlyphPanel::MakeBand(std::size_t top) noexcept {
   return rows;
 }
 
-bool GlyphPanel::WriteBands(bool grays, std::uint64_t until) noexcept {
+bool GlyphPanel::WriteBands(Bands bands, std::uint64_t until) noexcept {
+  const bool grays = bands == Bands::kGrayMarks;
+  const bool toNew = bands != Bands::kOld;
+  const bool toOld = bands != Bands::kNew;
   const core::DisplaySize size = display_.Size();
   const std::size_t rowBytes = size.RowBytes();
   // For black and white: black wherever there is ink, if grays are to
@@ -326,10 +391,8 @@ bool GlyphPanel::WriteBands(bool grays, std::uint64_t until) noexcept {
       }
     }
     const auto first = static_cast<std::uint16_t>(bandTop_);
-    // In black and white both planes are written, so that a half or full
-    // refresh, which ignores the old-image plane, leaves both right.
-    if (!display_.WriteRows(core::DisplayPlane::kNew, first, bits) ||
-        !display_.WriteRows(core::DisplayPlane::kOld, first, grays ? either : bits)) {
+    if ((toNew && !display_.WriteRows(core::DisplayPlane::kNew, first, bits)) ||
+        (toOld && !display_.WriteRows(core::DisplayPlane::kOld, first, grays ? either : bits))) {
       phase_ = Phase::kFailed;
       return false;
     }
@@ -339,18 +402,48 @@ bool GlyphPanel::WriteBands(bool grays, std::uint64_t until) noexcept {
 }
 
 void GlyphPanel::StartRefresh(std::uint64_t now) noexcept {
-  const core::RefreshMode mode = firstRefresh_ ? core::RefreshMode::kFull : core::RefreshMode::kHalf;
+  mode_ = firstRefresh_ ? core::RefreshMode::kFull : fast_ ? core::RefreshMode::kFast : core::RefreshMode::kHalf;
   // The voltages are kept up for a gray pass to follow, which a page with
   // no gray in it has no need of.
   grayNext_ = grays_ && graySeen_;
-  if (!display_.StartRefresh(mode, grayNext_ ? core::AfterRefresh::kStayPowered : core::AfterRefresh::kPowerOff)) {
+  const core::AfterRefresh after = grayNext_ ? core::AfterRefresh::kStayPowered : core::AfterRefresh::kPowerOff;
+  if (!display_.StartRefresh(mode_, after)) {
     phase_ = Phase::kFailed;
     return;
+  }
+  if (press_.atUs != 0) {
+    pressToRefreshUs_ = now - press_.atUs;
+    BN_TRACE_TOP_SPAN_SINCE(kSpanPressToRefresh, static_cast<std::uint32_t>(press_.atUs),
+                            static_cast<std::uint32_t>(press_.button));
+  }
+  // Once it is over, the old-image plane holds the page as the new one
+  // does: after a fast refresh, which swaps the planes or copies the new
+  // into the old, as after a half or full one, for which both were written.
+  oldKnown_ = true;
+  if (mode_ == core::RefreshMode::kFast) {
+    fastPowered_ = true;
+    ++sinceHalf_;
+  } else {
+    sinceHalf_ = 0;
+  }
+  if (after == core::AfterRefresh::kPowerOff) {
+    PoweringOff();
   }
   firstRefresh_ = false;
   grayShown_ = false;
   phase_ = Phase::kRefreshing;
   sinceUs_ = now;
+}
+
+void GlyphPanel::PoweringOff() noexcept {
+  // A panel that swaps its planes puts them back, as it switches off, as
+  // they were when the voltages came on: after a fast refresh, perhaps a
+  // page behind. One that copies the new image into the old changes
+  // neither.
+  if (fastPowered_ && display_.PlanesKept() == core::PlaneKeeping::kSwapping) {
+    oldKnown_ = false;
+  }
+  fastPowered_ = false;
 }
 
 GlyphPanel::Turn GlyphPanel::WithoutGrays(const char* why, std::uint64_t now) noexcept {
@@ -360,7 +453,21 @@ GlyphPanel::Turn GlyphPanel::WithoutGrays(const char* why, std::uint64_t now) no
     phase_ = Phase::kFailed;
     return Turn::kFailed;
   }
-  return Shown(now);
+  PoweringOff();
+  sinceUs_ = now;
+  return OnThePanel(now);
+}
+
+GlyphPanel::Turn GlyphPanel::OnThePanel(std::uint64_t now) noexcept {
+  if (oldKnown_) {
+    return Shown(now);
+  }
+  // Written while the page's list is here to make it from, and before
+  // anything else is asked of the panel.
+  bandTop_ = 0;
+  phase_ = Phase::kOldPlane;
+  sinceUs_ = now;
+  return Turn::kWorking;
 }
 
 GlyphPanel::Turn GlyphPanel::Shown(std::uint64_t now) noexcept {

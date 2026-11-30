@@ -5,11 +5,12 @@ every size it draws it, is drawn beforehand on the computer that builds,
 and kept in one run of bytes, the fonts image, which the firmware reads
 where it lies: on the device, in the flash partition called `fonts` (see
 "Fonts on a device", below), mapped into the processor's address space a
-face at a time; on the desktop, in a file read into memory. So far the
-application uses the image
-for one thing, showing a file of text to try faces with ([Trying faces on
-the panel](text-viewer.md)); the rest of this is the image, the program that makes
-it, the reader of it and the measure that sets text by it.
+face at a time; on the desktop, in a file read into memory. The
+application uses the image in two of its screens: one that shows a file of
+text to try faces with ([Trying faces on the panel](text-viewer.md)), and
+one that shows books ([A book on the panel](book-viewer.md)). The rest of
+this is the image, the program that makes it, the reader of it and the
+measure that sets text by it.
 
 A face is one role (serif, sans, monospace, or the fallback for what the
 others lack), one style (regular, italic, bold, bold italic) and one size
@@ -747,9 +748,10 @@ Hash of data verified.
 A file that is not a fonts image, or one larger than the partition, is
 refused before anything is written. The hardware layer gives the partition
 to the rest as a `core::ByteMap` (`hw::SystemFonts()`): a stretch of it is
-read by being mapped, and takes every page of 64 KB it touches. So far the
-one firmware that reads it is the text viewer's ([Trying faces on the
-panel](text-viewer.md)), which is where what it costs on an X4 is given.
+read by being mapped, and takes every page of 64 KB it touches. The
+firmwares that set text from it are the text viewer's ([Trying faces on the
+panel](text-viewer.md)), which is where what it costs on an X4 is given,
+and the book viewer's ([A book on the panel](book-viewer.md)).
 The mapping is counted: `font_maps`, `font_maps_refused` and, with the most
 it has been, `font_mapped_kb` go out with the other metrics.
 

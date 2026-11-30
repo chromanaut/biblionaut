@@ -1,6 +1,4 @@
-# Host tests. Unit tests, end-to-end tests and the fuzz targets now; golden
-# display-list and golden-image tests join them under this directory as the
-# parts they cover arrive.
+# Host tests: unit tests, end-to-end tests and the fuzz targets.
 
 # What the sanitizer runtime is told when a test runs. The heap tests ask
 # for impossible sizes on purpose; without this the runtime aborts instead

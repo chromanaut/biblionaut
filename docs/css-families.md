@@ -14,7 +14,8 @@ it asks for. `epub/css.h` has it as `CssFamilyClass`, one of five:
 
 With that a book's distinctions can be kept when its typefaces cannot: a
 passage it sets in another kind of face from the text around it is still
-set apart. Nothing sets text in a face by it yet.
+set apart. The setting of a book's text in a fonts image's faces chooses
+a face by it ([A book's blocks in an image's faces](face-setting.md)).
 
 **A value is the kind of the first of its names that says**, as a reader
 takes the first face it has. `"Courier New", serif` is `mono`. A name

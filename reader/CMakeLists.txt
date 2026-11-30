@@ -1,5 +1,7 @@
-# reader: the reader application. Activities, settings, refresh manager,
-# scheduler and worker jobs, diagnostics screens. The only part that knows
+# reader: the application. The switchboard that runs the screen or the check
+# a build asks for (App), the screens (the test pattern, and the viewers of
+# drawings, text and books), the showing of a page from the list of its
+# glyphs and its pictures, and the device checks. The only part that knows
 # about all the others and wires them together.
 add_library(bn_reader STATIC
   src/app.cpp

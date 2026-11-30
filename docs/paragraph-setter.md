@@ -68,13 +68,14 @@ that the caller provides, in whatever unit the lines' widths are in.
   without spaces between words; and spreading a line out, which is for
   whoever draws it.
 
-`bn-lines` (`tools/lines`) sets a file of paragraphs by this code. There
-are no fonts yet to measure text with, so it measures in a made-up face
-whose widths it states (`layout/made_up_face.h`: a small letter is 36
-quarters of a pixel, an `i` 18, an `m` 54), which lets a reader add a line
-up. Text between two asterisks is in a second style, a little wider. With
-the table made in [Where a word may be broken](hyphenation.md) from the
-nine patterns that "hyphenation" meets:
+`bn-lines` (`tools/lines`) sets a file of paragraphs by this code. It
+measures in a made-up face whose widths it states
+(`layout/made_up_face.h`: a small letter is 36 quarters of a pixel, an `i`
+18, an `m` 54), which lets a reader add a line up; text is set in a fonts
+image's faces by `layout/face_measure.h`, as `bn-pages --fonts` does ([A
+chapter in pages](pages.md)). Text between two asterisks is in a second
+style, a little wider. With the table made in [Where a word may be
+broken](hyphenation.md) from the nine patterns that "hyphenation" meets:
 
 ```
 $ cat text.txt

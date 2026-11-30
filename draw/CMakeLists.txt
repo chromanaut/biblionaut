@@ -1,6 +1,8 @@
-# draw: fonts and drawing. Font partition mapping, glyph lookup, metrics,
-# kerning and ligature tables, fallback chain, glyph decode, the display-list
-# format, the band renderer, image decode / scale / dither. Knows nothing
+# draw: fonts and drawing. The reader of the fonts image (faces, glyph
+# lookup, metrics, kerning and ligature tables, outlines and the letters
+# painted from them), the readers of SVG, PNG and JPEG, scaling and
+# dithering, the maker of a picture from those, the shapes of a list's
+# markers, the cache of what was drawn, and the test pattern. Knows nothing
 # about books. Depends on core only.
 add_library(bn_draw STATIC
   src/dither.cpp

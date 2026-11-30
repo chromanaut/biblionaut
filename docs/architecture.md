@@ -13,7 +13,8 @@ hw                  ->  core
 
 Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
-`cmake/BnParts.cmake` defines the portable parts once, for both builds: the host build (the root `CMakeLists.txt`, with `hw/desktop`), and the firmware (`app/firmware`, an ESP-IDF project that adds `hw/esp32c3` and `hw/x4` through its component `app/firmware/components/bn_hw`).
+`cmake/BnParts.cmake` defines the portable parts once, for both builds: the host build (the root `CMakeLists.txt`, with `hw/desktop`), and the firmware (`app/firmware`, an ESP-IDF project that adds `hw/esp32c3`, `hw/xteink`, `hw/x4` and `hw/x3` through its component `app/firmware/components/bn_hw`).
+One firmware runs on both the X4 and the X3, and drives the panel of the one it finds itself in.
 
 `core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, a source and a sink of bytes, where a crash report is kept, and how much memory the system has left.
 `reader::App` is given them all in one `Services` struct: `DefaultServices()` supplies those of the port it is linked with, and the tests pass their own (`tests/support/`).

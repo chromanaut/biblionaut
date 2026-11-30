@@ -17,7 +17,7 @@
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 
-// The Xteink X4's buttons.
+// The Xteink X4's buttons, and the X3's, which are wired alike.
 //
 // Six of the seven share two analogue pins. Each button connects its pin to
 // a different point on a chain of resistors, so which button is down is read
@@ -55,9 +55,11 @@ struct Level {
   core::Button button;
 };
 
-// Readings measured with each button down: Back about 3510, Confirm 2690,
-// Left 1490, Right 5; Up about 2240, Down 5. The boundaries are half-way
-// between neighbours.
+// Readings measured with each button down, on an X4: Back about 3510,
+// Confirm 2690, Left 1490, Right 5; Up about 2240, Down 5. On an X3: Back
+// 3565, Confirm 2722, Left 1484 to 1492, Right 0; Up 2267 to 2269, Down 4
+// to 5. The boundaries are half-way between the X4's neighbours, and every
+// X3 reading falls where they put it.
 constexpr std::array<Level, 4> kFrontLevels = {{
     {3100, core::Button::kBack},
     {2090, core::Button::kConfirm},
@@ -85,7 +87,7 @@ core::ButtonSet ButtonAt(int reading, const std::array<Level, Count>& levels) no
   return 0;
 }
 
-class X4Input final : public core::Input {
+class XteinkInput final : public core::Input {
  public:
   [[nodiscard]] bool Start() noexcept override {
     if (started_) {
@@ -136,7 +138,7 @@ class X4Input final : public core::Input {
   }
 
  private:
-  static void OnTimer(void* self) noexcept { static_cast<X4Input*>(self)->Read(); }
+  static void OnTimer(void* self) noexcept { static_cast<XteinkInput*>(self)->Read(); }
 
   // In the timer's task, every kReadPeriodUs.
   void Read() noexcept {
@@ -185,7 +187,7 @@ class X4Input final : public core::Input {
 }  // namespace
 
 core::Input& SystemInput() noexcept {
-  static X4Input instance;
+  static XteinkInput instance;
   return instance;
 }
 

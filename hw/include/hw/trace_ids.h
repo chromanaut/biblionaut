@@ -66,9 +66,16 @@
   /* The gray pass, from its command to the panel reporting that it has    */ \
   /* finished, as the refreshes above.                                     */ \
   X(23, kSpanRefreshGray, "refresh_gray", "power_off_after")                  \
-  /* The panel was not started: the firmware's panel driver is for another */ \
-  /* device than the one it found itself in (1 for an X3).                 */ \
-  X(24, kInstantWrongDevice, "wrong_device", "found")
+  /* The panel was not started: the panel driver is for another device    */  \
+  /* than the one it found itself in (0 for an X4, 1 for an X3).           */ \
+  X(24, kInstantWrongDevice, "wrong_device", "found")                         \
+  /* Switching the panel's drive voltages on, where that is a command of  */  \
+  /* its own (the X3), as the refreshes above.                             */ \
+  X(25, kSpanPanelPowerOn, "panel_power_on", "")                              \
+  /* The first of a full refresh's two, where it is made in two (the X3):  */ \
+  /* every pixel driven to the new image whatever the old-image plane      */ \
+  /* holds. refresh_full is then the second.                               */ \
+  X(26, kSpanRefreshFullFirst, "refresh_full_first", "")
 
 namespace bn::hw {
 

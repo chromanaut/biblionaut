@@ -31,7 +31,7 @@ It reads EPUB and nothing else, and it has no wireless.
 ## What there is so far
 
 There are the readers of a book's own files (ZIP, XML, its package, its table of contents, its style sheets and what their rules come to); the importing of a book into one file on the card, its chapters as blocks of text with how each is set; the pieces that set text (hyphenation, the lines of a paragraph, the pages of a chapter, the fonts); and the pieces that draw (SVG drawings, PNG and JPEG pictures, scaled and dithered to the panel's grays, and what was drawn kept on the card).
-The X4's panel, buttons and card are driven.
+The X4's panel, buttons and card are driven, and the X3's: one firmware runs on both, and drives the panel of the one it finds itself in.
 The application shows a test pattern; it can be built to show in its place the drawings and pictures on a card, the card's text set in the faces of a fonts image, which a device has in a partition of its flash, or books a page at a time, set in those faces and opened where each was left.
 The books it shows are imported on the desktop (`bn-bundle`); on a device, only the import check imports a book.
 
@@ -40,7 +40,7 @@ The books it shows are imported on the desktop (`bn-bundle`); on a device, only 
 | Directory | Contents |
 |---|---|
 | `core/` | Shared foundation: arenas, a heap within a fixed block of memory, the timing trace, counters and gauges, the framed diagnostic stream, checksums, the inflater, the heap-failure hook, and the interfaces the portable parts use to reach the outside world (clock, byte source, byte sink, display, buttons, power) |
-| `hw/` | Hardware abstraction layer. `hw/include` is the interface. `hw/desktop` implements it for the host; on a device, `hw/esp32c3` holds what the chip provides and `hw/x4` what is specific to the X4 |
+| `hw/` | Hardware abstraction layer. `hw/include` is the interface. `hw/desktop` implements it for the host; on a device, `hw/esp32c3` holds what the chip provides, `hw/xteink` what the X4 and the X3 share beyond it, and `hw/x4` and `hw/x3` what is specific to each |
 | `epub/` | Book parsing: zip, XML, OPF / TOC, CSS, the importer and the intermediate format |
 | `draw/` | Fonts and drawing: the fonts image's faces, glyphs, metrics, kerning, ligatures and outlines; SVG drawings, and PNG and JPEG pictures, scaled and dithered |
 | `layout/` | Book layout: hyphenation, line breaking, the lines of a paragraph, the pages of a chapter, and where each glyph of a line goes. Gives lines and glyphs, never pixels |

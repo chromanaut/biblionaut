@@ -27,7 +27,7 @@ Where to start:
 | To work on | Read |
 |---|---|
 | The parts, what each may use, the loop | `docs/architecture.md` |
-| Building, flashing, which device a firmware is for | `docs/building.md` |
+| Building, flashing, which device a firmware finds itself in | `docs/building.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
 | Style sheets and what each element comes to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
@@ -123,7 +123,7 @@ The firmware build also compiles `bn-hyphen` with the computer's own compilers (
 Flashing replaces what is on the device, bootloader included: do not flash unless asked.
 Flash a device by its name, `tools/idf --device x4 flash`: `tools/device-port` finds its port by its MAC, from `~/.config/biblionaut/devices` (`name MAC`, a line each, outside the repository), and `tools/device-port --list` says what is attached.
 While more than one device is attached, `tools/idf` refuses to flash, monitor or erase without `--device` or `-p`: an X4 and an X3 can be attached at once, and the port each is at changes.
-A firmware finds at start which device it is in, and in one it was not built for leaves the panel alone (`docs/building.md`, Which device).
+One firmware runs on both: it finds at start which device it is in, and drives that one's panel (`docs/building.md`, Which device).
 Never run an X4's firmware on an X3 to see what happens: their panels' controllers take different commands.
 
 The firmware is compiled at `-O2` (`app/firmware/sdkconfig.defaults`), and a timing from a device is only worth recording from such a build: ESP-IDF's default is `-Og`, at which the inflater runs a third slower.
@@ -144,7 +144,8 @@ hw                  ->  core
 ```
 
 Each part is a library with its own include directory (`<part>/include/<part>/`, sources in `<part>/src/`), so a part can only include what it links.
-`cmake/BnParts.cmake` defines the portable parts once for both builds: the host build (root `CMakeLists.txt`, with `hw/desktop`) and the firmware (`app/firmware`, an ESP-IDF project that adds `hw/esp32c3` and `hw/x4` through the component `app/firmware/components/bn_hw`).
+`cmake/BnParts.cmake` defines the portable parts once for both builds: the host build (root `CMakeLists.txt`, with `hw/desktop`) and the firmware (`app/firmware`, an ESP-IDF project that adds `hw/esp32c3`, `hw/xteink`, `hw/x4` and `hw/x3` through the component `app/firmware/components/bn_hw`).
+One firmware runs on both the X4 and the X3: it finds at start which it is in (`hw/esp32c3/board.h`) and drives that one's panel, the X4's SSD1677 (`hw/x4`) or the X3's UC8253 (`hw/x3`, `docs/panel-and-buttons.md`).
 Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
 `core` holds the interfaces everything else reaches the outside world through (`Clock`, `Storage`, `Display`, `Input`, `Power`, `ByteSource`, `ByteSink`, `ByteMap`, `CrashStore`, `MemoryProbe`).

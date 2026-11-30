@@ -40,7 +40,8 @@ MAX_CLASSES = 16
 PROPERTIES = ["font-style", "font-weight", "font-variant", "font-family", "font-size", "line-height", "text-align",
               "text-indent", "text-decoration", "vertical-align", "margin-top", "margin-right", "margin-bottom",
               "margin-left", "padding-top", "padding-right", "padding-bottom", "padding-left", "display", "float",
-              "break-before", "break-after", "break-inside", "width", "height", "list-style-type"]
+              "break-before", "break-after", "break-inside", "width", "height", "list-style-type",
+              "border-top-style", "border-bottom-style", "border-top-width", "border-bottom-width"]
 
 
 class Failure(Exception):
@@ -312,6 +313,8 @@ def random_sheet(rng: random.Random) -> bytes:
                                              "text-indent: 0", "font-family: A, \"b c\"", "font-family: serif",
                                              "font-family: \"Trade Gothic LT Std\", Georgia",
                                              "list-style-type: none", "list-style: square inside",
+                                             "border: 1px solid", "border-top: none", "border-width: 0 2px",
+                                             "border-bottom-style: dotted",
                                              "list-style-type: lower-latin",
                                              "font: italic 1em/1.2 Foo, 'Courier New'", "font-family: Monotype Corsiva",
                                              "height: 50%", "font: italic 1em/1.5 x", "color: red"]) +

@@ -502,6 +502,26 @@ class Styles:
             elif asked is not None and amount(asked):
                 sizes[which] = as_length(asked, text.size, root)
                 out.append(f"C {which}: {length_text(sizes[which])}")
+        # The lines along its top and its bottom. HTML gives an `hr` a pixel's inset line all round, and anything
+        # else none, of a medium width; `initial` is the property's own start.
+        borders = {}
+        for which in ("top", "bottom"):
+            line, width = ("inset", "1px") if name == "hr" else ("none", "3px")
+            line_book = width_book = False
+            asked = said.get(f"border-{which}-style")
+            if asked == "inherit":
+                self.left_out["inherits_of_own"] += 1
+            elif asked is not None:
+                line, line_book = ("none" if asked == "initial" else asked), True
+            asked = said.get(f"border-{which}-width")
+            if asked == "inherit":
+                self.left_out["inherits_of_own"] += 1
+            elif asked is not None:
+                width, width_book = ("3px" if asked == "initial" else asked), True
+            shows = line not in ("none", "hidden") and (amount(width) or (0, ""))[0] > 0
+            borders[which] = (shows, line_book or width_book)
+            if shows or line_book or width_book:
+                out.append(f"C border-{which}" + ("" if shows else ": none") + book(line_book or width_book))
         if said.get("float") in ("left", "right"):
             out.append("C float: " + said["float"])
         elif said.get("float") == "inherit":
@@ -539,7 +559,7 @@ class Styles:
                         "auto": is_auto, "sizes": sizes, "floated": said.get("float") in ("left", "right"),
                         "break_before": before == "always", "break_after": after == "always", "keep": keep,
                         "keep_from_book": keep_from_book, "keep_together": said.get("break-inside") == "avoid",
-                        "letter": letter, "letter_floated": floated}
+                        "letter": letter, "letter_floated": floated, "borders": borders}
         return now
 
 
@@ -650,9 +670,15 @@ def random_sheet(rng: random.Random) -> bytes:
         "list-style-type": ["none", "disc", "circle", "square", "decimal", "lower-roman", "upper-alpha", "inherit",
                             "initial", "decimal-leading-zero"],
         "list-style": ["none", "square inside", "inherit"],
+        "border": ["none", "0", "1px solid", "solid", "thin dotted #000", "inherit", "initial", "hidden 2px"],
+        "border-top": ["none", "1px solid black", "0 solid", "inherit"], "border-bottom": ["2px inset", "none"],
+        "border-style": ["none", "solid none", "none none solid", "inherit"], "border-width": ["0", "1px 0 3px"],
+        "border-top-style": ["solid", "none", "hidden", "inherit", "initial"],
+        "border-bottom-width": ["0", "1px", "inherit", "initial", "0.1em"],
     }
     selectors = ["html", "body", "p", "div", "span", "h1", "h3", "li", "ul", "ol", "i", "b", "sup", "td", "pre", "u",
-                 ".a", ".b", ".c", "p.a", "div .b", "li > .c", "*", "p::first-letter", ".a::first-letter", "blockquote"]
+                 ".a", ".b", ".c", "p.a", "div .b", "li > .c", "*", "p::first-letter", ".a::first-letter", "blockquote",
+                 "hr", "hr.a"]
     lines = []
     for _ in range(rng.randrange(2, 16)):
         chosen = ", ".join(rng.sample(selectors, rng.randrange(1, 3)))

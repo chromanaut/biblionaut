@@ -596,6 +596,9 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
 
   if (rule) {
     BeginBlock(true);
+    constexpr auto kTopAndBottom = static_cast<std::uint8_t>((1U << kStyleTop) | (1U << kStyleBottom));
+    record_.ruleLine = (said.borders & kTopAndBottom) != 0;
+    record_.ruleLineFromBook = (said.bordersFromBook & kTopAndBottom) != 0;
     change.begins = true;
   }
   return change;

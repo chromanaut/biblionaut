@@ -588,6 +588,13 @@ class Styler final : public bn::epub::XmlHandler {
     if (said.hasHeight) {
       lines_.Add("C height: " + LengthText(said.height));
     }
+    for (const std::size_t side : {bn::epub::kStyleTop, bn::epub::kStyleBottom}) {
+      const bool line = ((std::uint32_t{said.borders} >> side) & 1U) != 0;
+      const bool book = ((std::uint32_t{said.bordersFromBook} >> side) & 1U) != 0;
+      if (line || book) {
+        lines_.Add(std::string("C border-") + kSides.at(side) + (line ? "" : ": none") + Book(book));
+      }
+    }
     if (said.floated != bn::epub::StyleFloat::kNone) {
       lines_.Add(std::string("C float: ") + (said.floated == bn::epub::StyleFloat::kLeft ? "left" : "right"));
     }
@@ -808,6 +815,9 @@ class Blocker final : public bn::epub::XmlHandler {
     if (record.centred) {
       lines_.Add("R centred: " + LengthText(record.width));
       ++centred;
+    }
+    if (record.kind == bn::epub::BlockKind::kRule && (record.ruleLine || record.ruleLineFromBook)) {
+      lines_.Add(std::string(record.ruleLine ? "R rule-line" : "R rule-line: none") + Book(record.ruleLineFromBook));
     }
     if (record.quoteDepth != 0) {
       lines_.Add("R quote-depth: " + std::to_string(record.quoteDepth));

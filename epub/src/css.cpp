@@ -167,6 +167,26 @@ constexpr std::array<Word, 12> kListStyleTypes = {{{"none", CssKeyword::kNone},
                                                    {"upper-roman", CssKeyword::kUpperRoman}}};
 // Where a marker stands, which `list-style` may say and which is not kept.
 constexpr std::array<std::string_view, 2> kListStylePositions = {"inside", "outside"};
+// The line of a border.
+constexpr std::array<Word, 10> kBorderStyles = {{{"none", CssKeyword::kNone},
+                                                 {"hidden", CssKeyword::kHidden},
+                                                 {"solid", CssKeyword::kSolid},
+                                                 {"dotted", CssKeyword::kDotted},
+                                                 {"dashed", CssKeyword::kDashed},
+                                                 {"double", CssKeyword::kDouble},
+                                                 {"groove", CssKeyword::kGroove},
+                                                 {"ridge", CssKeyword::kRidge},
+                                                 {"inset", CssKeyword::kInset},
+                                                 {"outset", CssKeyword::kOutset}}};
+// How wide a border is by name, in thousandths of a pixel: CSS Backgrounds
+// and Borders has them as 1, 3 and 5 pixels.
+struct WidthName {
+  std::string_view name;
+  std::int32_t thousandths;
+};
+constexpr std::array<WidthName, 3> kBorderWidths = {{{"thin", 1000}, {"medium", 3000}, {"thick", 5000}}};
+// The functions a colour may be written with.
+constexpr std::array<std::string_view, 4> kColourFunctions = {"rgb(", "rgba(", "hsl(", "hsla("};
 
 CssValue KeywordValue(CssKeyword keyword) noexcept {
   CssValue value;
@@ -527,8 +547,134 @@ class Declaring {
     return true;
   }
 
+  // A border's width: a length, never a percentage, or one by name.
+  bool BorderWidth(CssProperty property, std::string_view text) const noexcept {
+    CssValue value;
+    if (!Everywhere(text, value) && !WidthOf(text, value)) {
+      return false;
+    }
+    sink_.Declare(property, value, important_);
+    return true;
+  }
+
+  // `border`, `border-top` and `border-bottom`: a width, the line's style
+  // and a colour, in any order and each at most once, for the sides
+  // given. What is left out is as CSS starts it, no line and a medium
+  // width; the colour is passed over.
+  bool Border(std::span<const CssProperty> styles, std::span<const CssProperty> widths,
+              std::string_view text) const noexcept {
+    CssValue style = KeywordValue(CssKeyword::kNone);
+    CssValue width;
+    WidthOf("medium", width);
+    CssValue all;
+    if (Everywhere(text, all)) {
+      style = all;
+      width = all;
+    } else {
+      bool styled = false;
+      bool widened = false;
+      bool coloured = false;
+      std::size_t pieces = 0;
+      for (std::string_view piece = NextPiece(text); !piece.empty(); piece = NextPiece(text)) {
+        ++pieces;
+        CssValue value;
+        if (FindWord(kBorderStyles, piece, value)) {
+          if (styled) {
+            return false;
+          }
+          style = value;
+          styled = true;
+        } else if (WidthOf(piece, value)) {
+          if (widened) {
+            return false;
+          }
+          width = value;
+          widened = true;
+        } else if (!Everywhere(piece, value) && IsColour(piece) && !coloured) {
+          coloured = true;
+        } else {
+          return false;
+        }
+      }
+      if (pieces == 0) {
+        return false;
+      }
+    }
+    for (const CssProperty property : styles) {
+      sink_.Declare(property, style, important_);
+    }
+    for (const CssProperty property : widths) {
+      sink_.Declare(property, width, important_);
+    }
+    return true;
+  }
+
+  // `border-style` and `border-width`: one to four values, for the four
+  // sides as CSS deals them out; the top's and the bottom's are kept.
+  bool BorderSides(CssProperty top, CssProperty bottom, bool styles, std::string_view text) const noexcept {
+    std::array<CssValue, 4> values;
+    std::size_t count = 0;
+    for (std::string_view piece = NextPiece(text); !piece.empty(); piece = NextPiece(text)) {
+      if (count == values.size()) {
+        return false;
+      }
+      CssValue& value = values[count];
+      const bool everywhere = Everywhere(piece, value);
+      if (everywhere && (count != 0 || !Trimmed(text).empty())) {
+        return false;  // `inherit` is the whole value or no part of it.
+      }
+      if (!everywhere && !(styles ? FindWord(kBorderStyles, piece, value) : WidthOf(piece, value))) {
+        return false;
+      }
+      ++count;
+    }
+    if (count == 0) {
+      return false;
+    }
+    // One or two values give the top's to the bottom; three or four give
+    // the bottom its own, the third.
+    sink_.Declare(top, values[0], important_);
+    sink_.Declare(bottom, values[count >= 3 ? 2 : 0], important_);
+    return true;
+  }
+
  private:
   static bool Everywhere(std::string_view text, CssValue& value) noexcept { return FindWord(kEverywhere, text, value); }
+
+  // A border's width by name or as a length, never a percentage.
+  static bool WidthOf(std::string_view text, CssValue& value) noexcept {
+    for (const WidthName& name : kBorderWidths) {
+      if (SameButForCase(text, name.name)) {
+        value = CssValue();
+        value.kind = CssValue::Kind::kLength;
+        value.number = name.thousandths;
+        value.unit = CssUnit::kPx;
+        return true;
+      }
+    }
+    return ParseLength(text, {.percent = false}, value);
+  }
+
+  // Whether a piece of a value may be a colour: `#` and three, four, six
+  // or eight hex digits; one of the functions a colour is written with,
+  // closed; or a word of letters, a colour's name (`transparent`,
+  // `currentcolor` and the rest). Which colour it is, is not read.
+  static bool IsColour(std::string_view piece) noexcept {
+    if (!piece.empty() && piece.front() == '#') {
+      const std::string_view digits = After(piece, 1);
+      const bool hex = std::all_of(digits.begin(), digits.end(), [](char ch) {
+        return IsDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+      });
+      return hex && (digits.size() == 3 || digits.size() == 4 || digits.size() == 6 || digits.size() == 8);
+    }
+    for (const std::string_view open : kColourFunctions) {
+      if (piece.size() > open.size() && SameButForCase(First(piece, open.size()), open) && piece.back() == ')') {
+        return true;
+      }
+    }
+    return !piece.empty() && std::all_of(piece.begin(), piece.end(),
+                                         [](char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); });
+  }
 
   // Whether a piece of a value is `url(...)`, closed.
   static bool IsUrl(std::string_view piece) noexcept {
@@ -636,6 +782,30 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
     understood = declaring.Words(CssProperty::kListStyleType, kListStyleTypes, value);
   } else if (is("list-style")) {
     understood = declaring.ListStyle(value);
+  } else if (is("border")) {
+    constexpr std::array<CssProperty, 2> kStyles = {CssProperty::kBorderTopStyle, CssProperty::kBorderBottomStyle};
+    constexpr std::array<CssProperty, 2> kWidths = {CssProperty::kBorderTopWidth, CssProperty::kBorderBottomWidth};
+    understood = declaring.Border(kStyles, kWidths, value);
+  } else if (is("border-top")) {
+    constexpr std::array<CssProperty, 1> kStyles = {CssProperty::kBorderTopStyle};
+    constexpr std::array<CssProperty, 1> kWidths = {CssProperty::kBorderTopWidth};
+    understood = declaring.Border(kStyles, kWidths, value);
+  } else if (is("border-bottom")) {
+    constexpr std::array<CssProperty, 1> kStyles = {CssProperty::kBorderBottomStyle};
+    constexpr std::array<CssProperty, 1> kWidths = {CssProperty::kBorderBottomWidth};
+    understood = declaring.Border(kStyles, kWidths, value);
+  } else if (is("border-style")) {
+    understood = declaring.BorderSides(CssProperty::kBorderTopStyle, CssProperty::kBorderBottomStyle, true, value);
+  } else if (is("border-width")) {
+    understood = declaring.BorderSides(CssProperty::kBorderTopWidth, CssProperty::kBorderBottomWidth, false, value);
+  } else if (is("border-top-style")) {
+    understood = declaring.Words(CssProperty::kBorderTopStyle, kBorderStyles, value);
+  } else if (is("border-bottom-style")) {
+    understood = declaring.Words(CssProperty::kBorderBottomStyle, kBorderStyles, value);
+  } else if (is("border-top-width")) {
+    understood = declaring.BorderWidth(CssProperty::kBorderTopWidth, value);
+  } else if (is("border-bottom-width")) {
+    understood = declaring.BorderWidth(CssProperty::kBorderBottomWidth, value);
   } else {
     known = false;
   }
@@ -1249,6 +1419,14 @@ const char* CssPropertyName(CssProperty property) noexcept {
       return "height";
     case CssProperty::kListStyleType:
       return "list-style-type";
+    case CssProperty::kBorderTopStyle:
+      return "border-top-style";
+    case CssProperty::kBorderBottomStyle:
+      return "border-bottom-style";
+    case CssProperty::kBorderTopWidth:
+      return "border-top-width";
+    case CssProperty::kBorderBottomWidth:
+      return "border-bottom-width";
   }
   return "unknown";
 }
@@ -1359,6 +1537,24 @@ const char* CssKeywordName(CssKeyword keyword) noexcept {
       return "lower-roman";
     case CssKeyword::kUpperRoman:
       return "upper-roman";
+    case CssKeyword::kHidden:
+      return "hidden";
+    case CssKeyword::kSolid:
+      return "solid";
+    case CssKeyword::kDotted:
+      return "dotted";
+    case CssKeyword::kDashed:
+      return "dashed";
+    case CssKeyword::kDouble:
+      return "double";
+    case CssKeyword::kGroove:
+      return "groove";
+    case CssKeyword::kRidge:
+      return "ridge";
+    case CssKeyword::kInset:
+      return "inset";
+    case CssKeyword::kOutset:
+      return "outset";
   }
   return "unknown";
 }

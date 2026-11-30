@@ -107,7 +107,7 @@ documents=3 pictures=3 pictures_present=2 contents=3 passes=1 amiss=0 bytes=1638
 ```
 format: 1
 text rules: 1
-importer: 4
+importer: 5
 made by: bn-bundle
 epub: 2562 bytes, written 1795000000, directory cca5fb72
 package: 0b438ebd

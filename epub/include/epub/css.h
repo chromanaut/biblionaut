@@ -27,9 +27,11 @@
 //     namespace before an element's name) is dropped, and a rule all of
 //     whose selectors were dropped is dropped with them.
 //   - The properties of CssProperty. `margin`, `padding`, `font`,
-//     `list-style`, `page-break-*` and `break-*` are taken apart into
-//     those. Any other property is dropped, as is a value that is not
-//     understood.
+//     `list-style`, `border`, `border-top`, `border-bottom`,
+//     `border-style`, `border-width`, `page-break-*` and `break-*` are
+//     taken apart into those: of a border, only the top's and the
+//     bottom's style and width are kept. Any other property is dropped,
+//     as is a value that is not understood.
 //   - `@media`: the rules in a block are read if the block is for `all`
 //     or `screen`, or for "not" some other kind of device, and has no
 //     condition in brackets. A reader's screen is not asked its size: what
@@ -78,10 +80,18 @@ enum class CssProperty : std::uint8_t {
   // decimal, decimal-leading-zero, lower-alpha, upper-alpha, lower-roman,
   // upper-roman.
   kListStyleType,
+  // The line along a box's top and its bottom: none, hidden, solid,
+  // dotted, dashed, double, groove, ridge, inset, outset.
+  kBorderTopStyle,
+  kBorderBottomStyle,
+  // How wide that line is: a length, with no percentage. `thin`, `medium`
+  // and `thick` are given as 1, 3 and 5 pixels, as CSS has them.
+  kBorderTopWidth,
+  kBorderBottomWidth,
 };
 
 // How many properties there are.
-inline constexpr std::size_t kCssProperties = static_cast<std::size_t>(CssProperty::kListStyleType) + 1;
+inline constexpr std::size_t kCssProperties = static_cast<std::size_t>(CssProperty::kBorderBottomWidth) + 1;
 
 // The name of a property as CSS has it: "font-style", "margin-top", ...
 const char* CssPropertyName(CssProperty property) noexcept;
@@ -140,10 +150,19 @@ enum class CssKeyword : std::uint8_t {
   kUpperAlpha,  // Also for `upper-latin`.
   kLowerRoman,
   kUpperRoman,
+  kHidden,
+  kSolid,
+  kDotted,
+  kDashed,
+  kDouble,
+  kGroove,
+  kRidge,
+  kInset,
+  kOutset,
 };
 
 // How many keywords there are.
-inline constexpr std::size_t kCssKeywords = static_cast<std::size_t>(CssKeyword::kUpperRoman) + 1;
+inline constexpr std::size_t kCssKeywords = static_cast<std::size_t>(CssKeyword::kOutset) + 1;
 
 // The word as CSS has it: "inherit", "small-caps", ... ("none" for kNone).
 const char* CssKeywordName(CssKeyword keyword) noexcept;

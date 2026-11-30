@@ -34,7 +34,9 @@
 //     first block begun inside an item of a list, however deep, and a
 //     table's cell for the first begun inside a `td` or a `th`; and a
 //     paragraph otherwise, the later blocks of an item or a cell among
-//     them. An `hr` is a block by itself, a rule.
+//     them. An `hr` is a block by itself, a rule, which says whether the
+//     book shows it as a line: whether the `hr` has a line along its top
+//     or its bottom, as a StyleStack says.
 //   - The first block begun inside an item of a list has the item's
 //     marker and its number, whatever its kind. An item's number is one
 //     more than that of the item before it in its list, the first being
@@ -150,6 +152,11 @@ struct BlockRecord {
   // how a book centres a block; and that width.
   bool centred = false;
   StyleLength width;
+  // A rule's: whether a line is drawn for it, which is whether its `hr`
+  // has a line along its top or its bottom (StyleStack's borders), and
+  // whether the book said anything of those.
+  bool ruleLine = false;
+  bool ruleLineFromBook = false;
 
   // How deep in quotations (`blockquote`) and in lists it is, 255 at the
   // most.

@@ -1,0 +1,7 @@
+hr { border: none; border-top: 1px solid #000; width: 25%; margin: 1.5em auto }
+hr.space { border: 0; height: 2em } hr.thin { border-style: inset none; border-width: thin 0 thick }
+p.box { border: thick double RGB(0, 0, 0); border-bottom: medium dashed currentColor }
+h2 { border-bottom-style: Groove; border-bottom-width: 0.1em; border-top-width: 2pt; border-top-style: hidden }
+.odd { border: solid solid; border: 1px 2px; border: red blue; border: #12 solid; border: solid 10% }
+.more { border-style: solid none dotted ridge outset; border-width: 1px inherit; border-top: inherit }
+.end { border: initial !important; border-left: 1px solid; border-color: red; border: ; border-top-width: -1px }

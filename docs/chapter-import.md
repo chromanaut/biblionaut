@@ -119,7 +119,7 @@ The chapter's record has one count of what was left out for a limit: what the wr
 **The versions.**
 A bundle's header page says which rules it was made under (`kImportTextRules`, `kImportVersion`): the first is raised by a change that can move text within a paragraph or change which paragraphs there are, the second by one that makes importing better without moving any.
 The first is 1.
-The second is 3: it was 2 when pictures were imported with their numbers and their declared sizes, and a paragraph of one picture as the picture standing by itself, and is 3 since a picture's size was read from its file.
+The second is 5: it was 2 when pictures were imported with their numbers and their declared sizes, and a paragraph of one picture as the picture standing by itself, 3 when a picture's size was read from its file, 4 when a block in a table's cell said where the cell is in its table, and is 5 since a rule says whether the book shows it as a line.
 
 ## What it costs
 

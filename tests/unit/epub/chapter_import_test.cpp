@@ -954,6 +954,9 @@ TEST(ChapterImport, GivesEachBlockItsKindAndItsRecord) {
   EXPECT_EQ(f.blocks[5].kind, SegmentBlockKind::kRule);
   EXPECT_EQ(f.blocks[5].items, "");
   EXPECT_EQ(f.blocks[5].characters, 1U);
+  // A line, as HTML gives a rule one, which is not the book's.
+  EXPECT_EQ(f.blocks[5].style.breaking, bn::epub::kBreakRuleLine);
+  EXPECT_FALSE(book(5, bn::epub::kBlockBreaking));
   EXPECT_EQ(f.blocks[6].kind, SegmentBlockKind::kTableCell);
 
   EXPECT_TRUE(Has(f.blocks[7].style.breaking, bn::epub::kBreakCentred));
@@ -975,6 +978,33 @@ TEST(ChapterImport, GivesEachBlockItsKindAndItsRecord) {
 
   EXPECT_EQ(f.blocks[11].style.breaking, std::uint32_t{bn::epub::kBreakFloated} | bn::epub::kBreakKeepTogether);
   EXPECT_TRUE(book(11, bn::epub::kBlockBreaking));
+}
+
+TEST(ChapterImport, SaysOfARuleWhetherTheBookShowsItAsALine) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<hr/><hr class='space'/><hr class='break'/><p class='break'>Text</p>"),
+                     "hr.space { border: none } .break { border: none; border-top: 1px solid; width: 25%; "
+                     "margin: 1em auto }"),
+            ImportStatus::kOk);
+  ASSERT_EQ(f.blocks.size(), 4U);
+  const auto book = [&f](std::size_t block, std::uint16_t field) {
+    return Has(f.blocks.at(block).style.fromBook, field);
+  };
+  for (std::size_t block = 0; block < 3; ++block) {
+    EXPECT_EQ(f.blocks[block].kind, SegmentBlockKind::kRule) << block;
+  }
+  // HTML's line, which is the rule's own.
+  EXPECT_EQ(f.blocks[0].style.breaking, bn::epub::kBreakRuleLine);
+  EXPECT_FALSE(book(0, bn::epub::kBlockBreaking));
+  // A space, where the book takes the line away.
+  EXPECT_FALSE(Has(f.blocks[1].style.breaking, bn::epub::kBreakRuleLine));
+  // The book's own line, on a rule centred a quarter as wide.
+  EXPECT_EQ(f.blocks[2].style.breaking, std::uint32_t{bn::epub::kBreakRuleLine} | bn::epub::kBreakCentred);
+  EXPECT_TRUE(book(2, bn::epub::kBlockBreaking));
+  EXPECT_TRUE(f.blocks[2].style.width == (StyleLength{.em = 0, .px = 0, .percent = 1600}));
+  // A paragraph's border is no rule's line.
+  EXPECT_EQ(f.blocks[3].kind, SegmentBlockKind::kParagraph);
+  EXPECT_FALSE(Has(f.blocks[3].style.breaking, bn::epub::kBreakRuleLine));
 }
 
 TEST(ChapterImport, GivesNothingSaidOfAlignmentAsTheSideLinesStartFromWhereTheBookSaidSo) {

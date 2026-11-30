@@ -565,7 +565,10 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   breaking |= record.floated ? kBreakFloated : 0U;
   breaking |= record.centred ? kBreakCentred : 0U;
   breaking |= std::min(dropped, 3U) << kBreakDroppedShift;
-  const bool ownBit = (record.keepWithNext && !record.keepWithNextFromBook) || record.spacesAsWritten;
+  breaking |= record.kind == BlockKind::kRule && record.ruleLine ? kBreakRuleLine : 0U;
+  // A rule's line that the book said nothing of is the `hr`'s own.
+  const bool ownBit = (record.keepWithNext && !record.keepWithNextFromBook) || record.spacesAsWritten ||
+                      (record.kind == BlockKind::kRule && record.ruleLine && !record.ruleLineFromBook);
   field(kBlockBreaking, breaking != 0 || record.keepWithNextFromBook, !ownBit);
   style.breaking = static_cast<std::uint16_t>(breaking);
 

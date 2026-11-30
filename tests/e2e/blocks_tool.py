@@ -410,6 +410,12 @@ class Blocks:
         if centred:
             out.append("R centred: " + length_text(container.came["sizes"]["width"]))
             counts["centred"] += 1
+        if rule:
+            # A line for it if its `hr` has one along its top or its bottom.
+            along = container.came["borders"]
+            line, line_book = along["top"][0] or along["bottom"][0], along["top"][1] or along["bottom"][1]
+            if line or line_book:
+                out.append(("R rule-line" if line else "R rule-line: none") + book(line_book))
         quotes = min(255, sum(1 for element in blocks_around if name_of(element) == "blockquote"))
         if quotes:
             out.append(f"R quote-depth: {quotes}")

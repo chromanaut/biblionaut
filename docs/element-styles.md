@@ -40,11 +40,15 @@ What makes blocks of text out of what it says, which elements' text goes into wh
 - **The space around an element** is its own.
   The book's lengths are turned into the three amounts, an em by the element's own size.
   What elements are given is HTML's: a paragraph has an em above and below, a heading its own, a `blockquote` 40 pixels to each side, a list 40 pixels of padding, and a list inside a list, a `dl` among them, no space above or below.
+- **The lines along an element's top and its bottom.**
+  A line is drawn along a side where the element's border there has a style that shows (not `none` or `hidden`) and a width above nothing, as CSS has it.
+  An `hr` has one along both, a pixel's inset line, as HTML gives it, until the book takes it away: that is how a rule is told apart from a space.
+  A border's colour, its left and its right, and a line drawn as a box's background are not read.
 - **Where a page may end.**
   A break before or after is told as that; "avoid" after an element is "kept with what follows", and inside it "kept together".
 - **A first letter** (`p::first-letter`) is told as the text of that letter is to be set, beginning from its element's text, and with whether the rule floats it, which is how a book asks for a capital that is dropped.
 - **`inherit`** is what the element outside has, for what passes from one element to those inside it.
-  For what is an element's own (its margins and padding, its width and height, `display`, `float`, where a page breaks) it is taken as nothing said, and counted.
+  For what is an element's own (its margins and padding, its width and height, its borders, `display`, `float`, where a page breaks) it is taken as nothing said, and counted.
   `initial` is the property's own start.
 
 **Where this is not what a browser does**, each chosen, beside the mathematics, the notes of a ruby and the `inherit` above:

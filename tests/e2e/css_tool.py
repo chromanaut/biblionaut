@@ -97,6 +97,13 @@ LIST_STYLE_TYPES = {"none": "none", "disc": "disc", "circle": "circle", "square"
                     "decimal-leading-zero": "decimal-leading-zero", "lower-alpha": "lower-alpha",
                     "lower-latin": "lower-alpha", "upper-alpha": "upper-alpha", "upper-latin": "upper-alpha",
                     "lower-roman": "lower-roman", "upper-roman": "upper-roman"}
+BORDER_STYLES = {name: name for name in ("none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge",
+                                         "inset", "outset")}
+# CSS Backgrounds and Borders has the widths by name as 1, 3 and 5 pixels.
+BORDER_WIDTHS = {"thin": 1000, "medium": 3000, "thick": 5000}
+# What may be a colour in `border`: a hex colour, a colour's function, or a name (which is not looked up).
+COLOUR = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\(.*\)|[a-z]+",
+                    re.IGNORECASE | re.DOTALL | re.ASCII)
 
 # A unit: what it is kept as, and how many of that to one of it, as a fraction.
 UNITS = {"px": ("px", 1, 1), "em": ("em", 1, 1), "rem": ("rem", 1, 1), "%": ("%", 1, 1), "pt": ("px", 4, 3),
@@ -439,6 +446,65 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         say("list-style-type", kinds[0] if kinds else "none" if nones else "disc")
         return True
 
+    def border_width(piece: str) -> str | None:
+        named = BORDER_WIDTHS.get(lower(piece))
+        return number_text(named) + "px" if named is not None else length(piece, percent=False)
+
+    def border(which: tuple[str, ...]) -> bool:
+        # A width, a line and a colour, any order, each once at most; the colour is not told, and what is left out
+        # is no line, of a medium width.
+        everywhere = EVERYWHERE.get(lower(value))
+        line, width = "none", number_text(BORDER_WIDTHS["medium"]) + "px"
+        if everywhere:
+            line = width = everywhere
+        else:
+            found: dict[str, str] = {}
+            pieces = []
+            rest = value
+            while True:
+                piece, rest = next_piece(rest)
+                if not piece:
+                    break
+                pieces.append(piece)
+            if not pieces:
+                return False
+            for piece in pieces:
+                kind = ("line" if lower(piece) in BORDER_STYLES else
+                        "width" if border_width(piece) is not None else
+                        "colour" if lower(piece) not in EVERYWHERE and COLOUR.fullmatch(piece) else None)
+                if kind is None or kind in found:
+                    return False
+                found[kind] = piece
+            line = lower(found.get("line", line))
+            width = border_width(found["width"]) if "width" in found else width
+        for side in which:
+            say(f"border-{side}-style", line)
+        for side in which:
+            say(f"border-{side}-width", width)
+        return True
+
+    def border_sides(kind: str) -> bool:
+        # One to four values, dealt to the sides as `margin`'s are: the top has the first, the bottom the third if
+        # there is one and otherwise the first.
+        told_values = []
+        rest = value
+        while True:
+            piece, rest = next_piece(rest)
+            if not piece:
+                break
+            everywhere = EVERYWHERE.get(lower(piece))
+            if len(told_values) == 4 or (everywhere and (told_values or rest.strip(SPACE))):
+                return False
+            what = everywhere or (BORDER_STYLES.get(lower(piece)) if kind == "style" else border_width(piece))
+            if what is None:
+                return False
+            told_values.append(what)
+        if not told_values:
+            return False
+        say(f"border-top-{kind}", told_values[0])
+        say(f"border-bottom-{kind}", told_values[2 if len(told_values) >= 3 else 0])
+        return True
+
     any_length = lambda v: length(v, negative=True)  # noqa: E731
     not_below = lambda v: length(v)  # noqa: E731
     understood = None
@@ -488,6 +554,18 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         understood = words("list-style-type", LIST_STYLE_TYPES)
     elif prop == "list-style":
         understood = list_style()
+    elif prop == "border":
+        understood = border(("top", "bottom"))
+    elif prop in ("border-top", "border-bottom"):
+        understood = border((prop[7:],))
+    elif prop == "border-style":
+        understood = border_sides("style")
+    elif prop == "border-width":
+        understood = border_sides("width")
+    elif prop in ("border-top-style", "border-bottom-style"):
+        understood = words(prop, BORDER_STYLES)
+    elif prop in ("border-top-width", "border-bottom-width"):
+        understood = words(prop, {}, border_width)
     if understood is None:
         out.append("X property: " + name[:MOST_DROPPED_TEXT])
     elif not understood:
@@ -1157,13 +1235,19 @@ p[a=b, b { margin: 0 }
     properties = ["margin", "margin-top", "padding", "padding-left", "font-size", "line-height", "text-indent", "width",
                   "height", "vertical-align", "font-weight", "font-style", "font-variant", "font-family", "font",
                   "text-align", "text-decoration", "display", "float", "page-break-before", "break-inside", "color",
-                  "text-transform", "list-style-type", "list-style", "list-style-position"]
+                  "text-transform", "list-style-type", "list-style", "list-style-position", "border", "border-top",
+                  "border-bottom", "border-style", "border-width", "border-top-style", "border-bottom-width",
+                  "border-left", "border-color"]
     values = ["0", "1em", "-1.5em", "12pt", "2.54cm", "150%", "1.2", "auto", "inherit", "normal", "bold", "italic",
               "small-caps", "none", "left", "always", "avoid", "center", "underline", "700", "x-large", "1e3px",
               "3 em", "5vh", "calc(1px + 2px)", "Georgia, serif", "\"Gill Sans\"", "+.5in", "10mm", "1q", "2ex",
               "red", "1px 2px", "1px 2px 3px", "bold 1em/1.5 serif", "super", "0.0004px", "999999999999px",
               "disc", "square inside", "lower-latin", "upper-roman", "none inside url(a.png)", "url(a b.png) circle",
-              "disc circle", "lower-greek", "none disc", "outside", "url(x", "decimal-leading-zero"]
+              "disc circle", "lower-greek", "none disc", "outside", "url(x", "decimal-leading-zero",
+              "1px solid", "solid 1px #000", "thin dotted red", "medium", "thick double", "hidden", "inset",
+              "solid solid", "1px 2px solid", "rgb(0, 0, 0) dashed", "#abcd 0", "#ab 1px solid", "red blue solid",
+              "solid inherit", "groove ridge outset", "none 3px", "1px solid currentColor", "solid 10%",
+              "1px 2px 3px 4px", "solid none dotted", "rgba(0,0,0,.5) 1px", "transparent"]
     lines = []
     for _ in range(400):
         selector = rng.choice(["p", "div.a", ".b > i", "h1, h2", "a:link", "p::first-letter", "td[x]", "u + s", "*",

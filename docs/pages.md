@@ -112,7 +112,7 @@ What it does not do, either way: set text as written where a block asks
 for its white space to be kept, which the setter does not do either;
 show a link, a list's marker or a table as anything but text; or break
 words, unless it is given a hyphenation table, and then by the one table
-whatever language a run is in.
+whatever language a run is in, and never a heading's.
 
 ## Running it
 
@@ -265,9 +265,9 @@ block that says it begins with a dropped capital:
 set in the serif at 30 px, the book's body serif: a number was given a face 7 times,
 and 0 runs were set in their block's own face for want of a number, 0 for want of room
 capitals dropped 0, of 0 blocks that say they begin with one
-chapters 15, pages 385, lines 6388, blocks 878, characters 168837
-pages above a page 385, and places entered at 4112: all agree with the pages
-checksum of where the pages begin fab2b398
+chapters 15, pages 386, lines 6390, blocks 879, characters 168838
+pages above a page 386, and places entered at 4114: all agree with the pages
+checksum of where the pages begin 93a637f0
 ```
 
 ## Checked

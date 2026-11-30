@@ -19,9 +19,9 @@ with a dot, and folders are passed over.
 ./build/host-release/tools/bundle/bn-bundle make book.epub book.bundle
 ./build/host-release/tools/bundle/bn-bundle import book.epub book.bundle all
 # copy book.bundle to /pages on the card
-tools/idf -DBN_PAGES_CHECK=ON build flash
+tools/idf --device x4 -DBN_PAGES_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace | tee pages.log
-tools/idf -DBN_PAGES_CHECK=OFF build flash     # back to the normal firmware
+tools/idf --device x4 -DBN_PAGES_CHECK=OFF build flash     # back to the normal firmware
 ```
 
 What it does (`reader/pages_check.h`): for each bundle, in the order the

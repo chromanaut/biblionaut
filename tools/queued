@@ -87,7 +87,12 @@ $BN_QUEUE_BACKGROUND_CORES says another number. --cores means there what
 it means anywhere: so many of the queue's processors, and all of them if
 it is not said. What is run this way gets much less done in a minute, on
 a Mac that is busy about a ninth of what it would, and reads and writes
-files slowly; so it is given more minutes, or does less.
+files slowly; so it is given more minutes, or does less. With every
+processor busy, a Mac may give it none for minutes on end. With
+$BN_QUEUE_KEEP_PRIORITY set to anything, a command in the background is
+run at the priority it was started at, in the background's queue all the
+same: the queue's own test does that where it waits for such commands to
+begin and end, and is not looking at what they are run at.
 
 A command is told how many processors its turn has, in
 $BN_QUEUE_TURN_CORES, so that it can run that many things at once.
@@ -117,6 +122,10 @@ share and is waited for by them. Whoever waits keeps a file of its own in
 NAME.waiting, named for when it came and locked in the same way, so that
 the others can tell both the order and whether its owner is still there;
 and whoever has a turn keeps one in NAME.running, which says what it is.
+The owner locks such a file for itself alone, and whatever only looks at
+it, or waits for the owner to let go, locks it along with others; so a
+turn is over, for all of them, as soon as the command and whatever it
+started have ended.
 
 Each turn is written down when it ends, a line in the file turns.log of
 that folder: when it began, the queue, how many processors it had, how
@@ -218,8 +227,9 @@ def in_the_background(command: list[str]) -> list[str]:
     """A command as it is run at the lowest priority the machine has: on a
     Mac the one that keeps it and whatever it starts to the efficiency
     cores, elsewhere nice's lowest. One that is not there to be run is left
-    as it is, to be told of in the usual way."""
-    if shutil.which(command[0]) is None:
+    as it is, to be told of in the usual way, and so is every one where
+    $BN_QUEUE_KEEP_PRIORITY is set."""
+    if os.environ.get("BN_QUEUE_KEEP_PRIORITY") or shutil.which(command[0]) is None:
         return command
     if sys.platform == "darwin" and os.access(TASKPOLICY, os.X_OK):
         return [TASKPOLICY, "-b", *command]
@@ -305,10 +315,20 @@ def read_line(path: Path) -> str:
         return ""
 
 
+def is_held(descriptor: int) -> bool:
+    """Whether a file of the queue's is held by its owner, who locks it for
+    itself alone. Whoever only looks, or waits for the owner to let go, as
+    the witness of a turn and its guard do, locks it along with others: so
+    a turn is over for everyone as soon as its command and whatever that
+    started have ended, though the witness is still writing it down."""
+    return not try_lock(descriptor, shared=True)
+
+
 def owned(folder: Path) -> list[Path]:
     """The files in a folder whose owners are still there, in the order of
     their names. Each is locked by its owner for as long as that lasts; one
-    that nobody holds was left by an owner that was killed, and is removed."""
+    that nobody holds was left by an owner that was killed, or that has
+    ended and is being written down, and is removed."""
     alive = []
     try:
         files = sorted(path for path in folder.iterdir() if not path.name.startswith("."))
@@ -320,7 +340,7 @@ def owned(folder: Path) -> list[Path]:
         except OSError:
             continue  # It went between the listing and now.
         try:
-            if try_lock(descriptor):
+            if not is_held(descriptor):
                 try:
                     file.unlink()
                 except OSError:
@@ -581,7 +601,9 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
         os.closerange(3, 256)
         mark = os.open(turn.mark, os.O_RDWR)
         at_its_start = processor_ticks()
-        fcntl.flock(mark, fcntl.LOCK_EX)
+        # Shared, so that the turn is not taken to be going on while this
+        # writes it down (is_held()).
+        fcntl.flock(mark, fcntl.LOCK_SH)
         ran = time.time() - turn.began
         in_use = processors_in_use(at_its_start, processor_ticks())
         with open(folder / LOG, "a") as log:
@@ -866,7 +888,7 @@ def leave_a_guard(turn: Turn, command: list[str], limit: int, group: int | None)
             nonlocal heard, there
             until = time.monotonic() + seconds
             while True:
-                if try_lock(mark):
+                if not is_held(mark):
                     return True
                 if heard and ended():
                     os.dup2(os.open(os.devnull, os.O_WRONLY), 2)

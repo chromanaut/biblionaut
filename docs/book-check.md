@@ -168,9 +168,9 @@ of each package with its four parts (`epub/package_read`, and
 (`epub/document_sheets`, with how many it was given).
 
 ```
-tools/idf -DBN_BOOK_CHECK=ON build flash
+tools/idf --device x4 -DBN_BOOK_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace | tee books.log
-tools/idf -DBN_BOOK_CHECK=OFF build flash     # back to the normal firmware
+tools/idf --device x4 -DBN_BOOK_CHECK=OFF build flash     # back to the normal firmware
 ```
 
 It cannot be combined with `-DBN_STORAGE_CHECK=ON`: the two would get in
@@ -189,5 +189,5 @@ the run's is `book check: passed. 34 books opened, none read through.`
 with nothing after it about entries or XML.
 
 ```
-tools/idf -DBN_BOOK_CHECK=ON -DBN_BOOK_CHECK_BRIEF=ON build flash
+tools/idf --device x4 -DBN_BOOK_CHECK=ON -DBN_BOOK_CHECK_BRIEF=ON build flash
 ```

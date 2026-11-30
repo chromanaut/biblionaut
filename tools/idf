@@ -3,12 +3,109 @@
 # tools/setup-idf.sh installed under .esp/. Arguments are passed through:
 #
 #   tools/idf build
-#   tools/idf flash monitor
+#   tools/idf --device x4 flash monitor
 #   tools/idf menuconfig
+#
+# What reaches a device (flashing, the monitor, erasing) goes to the one
+# named by --device NAME, which tools/device-port finds by its MAC, or to a
+# port given with -p. With more than one device attached and neither given,
+# it is refused: an X4's firmware is not to reach an X3, nor the other way.
+#
+# A port, however it is given, is passed to idf.py with -p and in ESPPORT
+# both. idf.py turns -p into ESPPORT for its own actions (flash, monitor)
+# but not for the project's own targets, fonts-flash among them, and
+# ESP-IDF's serial targets read only ESPPORT: given -p alone, such a target
+# lets esptool search for a port, and it may take the wrong device.
+#
+# With BN_IDF_SHOW=1 it prints the port and the idf.py command it would run,
+# and runs nothing (for the tests).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 idf_dir="$root/.esp/esp-idf"
+
+device=""
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --device)
+      [ $# -ge 2 ] || { echo "error: --device needs a name, as --device x4" >&2; exit 1; }
+      device="$2"
+      shift 2
+      ;;
+    --device=*)
+      device="${1#--device=}"
+      shift
+      ;;
+    *)
+      args+=("$1")
+      shift
+      ;;
+  esac
+done
+
+# The port given with -p, in any of its forms, and whether anything given
+# reaches a device.
+port=""
+port_given=0
+reaches_device=0
+after_p=0
+for arg in ${args[@]+"${args[@]}"}; do
+  if [ $after_p -eq 1 ]; then
+    port="$arg"
+    after_p=0
+    continue
+  fi
+  case "$arg" in
+    -p | --port)
+      port_given=1
+      after_p=1
+      ;;
+    --port=*)
+      port_given=1
+      port="${arg#--port=}"
+      ;;
+    -p?*)
+      port_given=1
+      port="${arg#-p}"
+      ;;
+    -*) ;;
+    *flash* | monitor | erase* | *otadata* | efuse*) reaches_device=1 ;;
+  esac
+done
+if [ -n "${ESPPORT:-}" ]; then
+  if [ $port_given -eq 1 ] && [ "$port" != "$ESPPORT" ]; then
+    echo "error: -p says $port and ESPPORT says $ESPPORT: give one" >&2
+    exit 1
+  fi
+  port_given=1
+  port="$ESPPORT"
+fi
+
+if [ -n "$device" ]; then
+  if [ $port_given -eq 1 ]; then
+    echo "error: name a device with --device or a port with -p (or ESPPORT), not both" >&2
+    exit 1
+  fi
+  port="$("$root/tools/device-port" "$device")"
+  args=(-p "$port" ${args[@]+"${args[@]}"})
+elif [ $reaches_device -eq 1 ] && [ $port_given -eq 0 ]; then
+  attached="$("$root/tools/device-port" --count)"
+  if [ "$attached" -gt 1 ]; then
+    echo "error: $attached devices are attached; say which with --device NAME (or -p PORT):" >&2
+    "$root/tools/device-port" --list | sed 's/^/  /' >&2
+    exit 1
+  fi
+fi
+if [ -n "$port" ]; then
+  export ESPPORT="$port"
+fi
+
+if [ "${BN_IDF_SHOW:-}" = "1" ]; then
+  echo "ESPPORT=${ESPPORT:-}"
+  echo "idf.py -C $root/app/firmware ${args[*]+${args[*]}}"
+  exit 0
+fi
 
 if [ ! -f "$idf_dir/export.sh" ]; then
   echo "error: ESP-IDF is not installed. Run tools/setup-idf.sh first." >&2
@@ -25,4 +122,4 @@ set +u
 . "$idf_dir/export.sh" >/dev/null
 set -u
 
-exec idf.py -C "$root/app/firmware" "$@"
+exec idf.py -C "$root/app/firmware" ${args[@]+"${args[@]}"}

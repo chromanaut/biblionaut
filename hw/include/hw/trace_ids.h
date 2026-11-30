@@ -65,7 +65,10 @@
   X(22, kSpanPanelWindow, "panel_window", "bytes")                            \
   /* The gray pass, from its command to the panel reporting that it has    */ \
   /* finished, as the refreshes above.                                     */ \
-  X(23, kSpanRefreshGray, "refresh_gray", "power_off_after")
+  X(23, kSpanRefreshGray, "refresh_gray", "power_off_after")                  \
+  /* The panel was not started: the firmware's panel driver is for another */ \
+  /* device than the one it found itself in (1 for an X3).                 */ \
+  X(24, kInstantWrongDevice, "wrong_device", "found")
 
 namespace bn::hw {
 

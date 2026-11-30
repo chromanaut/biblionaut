@@ -17,7 +17,7 @@ the faces of the image in its `fonts` partition ([Fonts on a
 device](fonts.md#fonts-on-a-device) says how an image gets there):
 
 ```
-tools/idf -DBN_TEXT_VIEWER=ON build flash        # back to normal: -DBN_TEXT_VIEWER=OFF
+tools/idf --device x4 -DBN_TEXT_VIEWER=ON build flash        # back to normal: -DBN_TEXT_VIEWER=OFF
 ```
 
 | Button | What it does |

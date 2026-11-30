@@ -1131,6 +1131,35 @@ TEST_F(FaceSettingTest, EveryRunIsGivenTheHyphenator) {
   EXPECT_EQ(run.hyphenator, nullptr);
 }
 
+TEST_F(FaceSettingTest, GivesTheRunsOfAHeadingNoHyphenator) {
+  Hyphenator hyphenator;
+  ReadingChoices choices = Choices(FaceRole::kSerif, 20);
+  choices.hyphenator = &hyphenator;
+  ASSERT_TRUE(setting_.Choose(choices));
+  for (std::uint8_t level = 1; level <= 6; ++level) {
+    SegmentBlock heading = BlockOfSize(1000);
+    heading.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+    heading.level = level;
+    BlockOf(heading);
+    RunMeasures run;
+    run.hyphenator = &hyphenator;
+    setting_.MeasureRun(heading, RunStyle{}, run);
+    EXPECT_EQ(run.hyphenator, nullptr) << int{level};
+    setting_.MeasureRun(heading, RunOf(CssFamilyClass::kSerif, bn::epub::kTextItalic), run);
+    EXPECT_EQ(run.hyphenator, nullptr) << int{level};
+  }
+  // Every other kind of block has it.
+  for (const auto kind : {bn::epub::SegmentBlockKind::kParagraph, bn::epub::SegmentBlockKind::kListItem,
+                          bn::epub::SegmentBlockKind::kTableCell}) {
+    SegmentBlock block = BlockOfSize(1000);
+    block.kind = static_cast<std::uint8_t>(kind);
+    BlockOf(block);
+    RunMeasures run;
+    setting_.MeasureRun(block, RunStyle{}, run);
+    EXPECT_EQ(run.hyphenator, &hyphenator) << static_cast<int>(kind);
+  }
+}
+
 // ---- Where a block's lines stand ----
 
 TEST_F(FaceSettingTest, ABlocksLinesBeginAtItsLeftMarginAndItsFirstAtItsIndentFromThere) {

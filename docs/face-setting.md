@@ -105,6 +105,9 @@ set on the line at whatever step its size comes to; a list's marker; a
 block narrower than its place that stands in the middle of it; the order
 of text read from right to left; or a table of hyphenation for each
 language, a run's words being broken by the one hyphenator it is given.
+A heading's words are not broken: a line of a heading ends only where a
+word does, but for a word wider than the line, which is broken as any
+such word is.
 
 ## A capital that is dropped
 

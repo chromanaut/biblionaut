@@ -732,7 +732,7 @@ written by a target of its own, from a file `bn-font` made:
 
 ```
 cmake --build --preset host-release --target fonts
-tools/idf -DBN_FONTS_IMAGE=$PWD/build/host-release/fonts/fonts.bnfn fonts-flash
+tools/idf --device x4 -DBN_FONTS_IMAGE=$PWD/build/host-release/fonts/fonts.bnfn fonts-flash
 ```
 
 ```
@@ -758,10 +758,10 @@ on a device: that it is there, how much of it can be mapped, and what
 reading it costs.
 
 ```
-tools/idf -DBN_PARTITION_CHECK=ON build flash
+tools/idf --device x4 -DBN_PARTITION_CHECK=ON build flash
 ./build/host-release/tools/trace/bn-trace --seconds 20 | tee partition.log
-tools/idf -DBN_PARTITION_CHECK=OFF build flash      # back to the normal firmware
-tools/idf -DBN_FONTS_IMAGE=... fonts-flash          # and the fonts image again
+tools/idf --device x4 -DBN_PARTITION_CHECK=OFF build flash      # back to the normal firmware
+tools/idf --device x4 -DBN_FONTS_IMAGE=... fonts-flash          # and the fonts image again
 ```
 
 Flashing it fills `fonts` with 12 MB of a pattern, in place of any image, in

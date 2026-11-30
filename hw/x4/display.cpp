@@ -17,6 +17,7 @@
 #include <span>
 
 #include "core/trace.h"
+#include "esp32c3/board.h"
 #include "esp32c3/spi_bus.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
@@ -254,6 +255,18 @@ class X4Display final : public core::Display {
   std::uint32_t Levels() const noexcept override { return 4; }
 
   [[nodiscard]] bool Start() noexcept override {
+    // In an X3 these pins reach another controller, of another kind, for
+    // which what this driver sends means other things: leave it alone. Its
+    // select line, the same pin, is held high, so that it takes no part in
+    // what is sent to the card over the same wires.
+    const Board board = FindBoard();
+    if (board != Board::kX4) {
+      gpio_set_level(kPinSelect, 1);
+      gpio_set_direction(kPinSelect, GPIO_MODE_OUTPUT);
+      gpio_set_level(kPinSelect, 1);
+      BN_TRACE_INSTANT(kInstantWrongDevice, static_cast<std::uint32_t>(board));
+      return false;
+    }
     const std::uint32_t began = BN_TRACE_NOW();
     std::uint32_t busyCycles = 0;
     started_ = SetUp(busyCycles);

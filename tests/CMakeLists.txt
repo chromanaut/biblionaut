@@ -135,6 +135,7 @@ bn_add_unit_test(epub_tests
     unit/epub/document_blocks_test.cpp
     unit/epub/document_sheets_test.cpp
     unit/epub/package_test.cpp
+    unit/epub/place_file_test.cpp
     unit/epub/segment_test.cpp
     unit/epub/sheets_digest_test.cpp
     unit/epub/style_stack_test.cpp
@@ -295,6 +296,14 @@ if(Python3_Interpreter_FOUND)
     NAME e2e.Queued
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/queued.py
       ${PROJECT_SOURCE_DIR}/tools/queued ${CMAKE_CURRENT_BINARY_DIR}/queued)
+
+  # tools/device-port, which finds a device's serial port by its name, and
+  # tools/idf's refusals that rest on it: given a registry of devices the
+  # test writes, in macOS's form and Linux's. Nothing is flashed.
+  add_test(
+    NAME e2e.DevicePort
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/device_port.py
+      ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/device_port)
 
   # bn-zip, and through it the ZIP reader, against ZIP files made by
   # something else: Python's zipfile module, and the zip command where

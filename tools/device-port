@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Finds the serial port a device is attached at, by its name.
+
+More than one device can be attached to the same computer, an X4 and an X3
+among them, and the port each appears at can change from one day to the
+next. A firmware meant for one and flashed to the other would drive a panel
+it was not written for, so whatever reaches a device asks for it by name:
+
+    tools/device-port x4        the port the X4 is attached at; fails, and
+                                says what is attached, if it is not
+    tools/device-port --list    what is attached: a line each, its name (or
+                                "?" for one not in the list), its MAC and
+                                its port
+    tools/device-port --count   how many are attached
+
+The names are in a list of the devices of whoever builds, kept outside the
+repository since it names their own hardware: ~/.config/biblionaut/devices,
+or the file $BN_DEVICES names. A line each, a name and then the MAC address
+that the chip's USB serial unit gives as its serial number (esptool's
+`chip-id` says it too):
+
+    x4 02:00:00:00:00:04
+    x3 02:00:00:00:00:03
+
+Anything from a `#` to the end of a line is left out.
+
+Only Espressif's USB serial devices are counted, and none is opened: on
+macOS they are read from the I/O registry (ioreg), and on Linux from the
+names in /dev/serial/by-id. ($BN_DEVICE_REGISTRY names a file to read in
+place of the I/O registry, and $BN_SERIAL_BY_ID a folder in place of
+/dev/serial/by-id; the tests give both.)
+"""
+
+import os
+import platform
+import re
+import subprocess
+import sys
+
+MAC = re.compile(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}")
+ESPRESSIF = 0x303A
+
+
+def ListFile():
+    path = os.environ.get("BN_DEVICES") or os.path.expanduser("~/.config/biblionaut/devices")
+    return path
+
+
+def Named():
+    """The list of devices by name, as {mac: name} and {name: mac}."""
+    by_mac = {}
+    by_name = {}
+    path = ListFile()
+    try:
+        with open(path, encoding="utf-8") as lines:
+            for number, line in enumerate(lines, 1):
+                words = line.split("#", 1)[0].split()
+                if not words:
+                    continue
+                if len(words) != 2 or not MAC.fullmatch(words[1]):
+                    sys.exit(f"device-port: {path}, line {number}: expected a name and a MAC, as 'x4 02:00:00:00:00:04'")
+                name, mac = words[0], words[1].lower()
+                by_mac[mac] = name
+                by_name[name] = mac
+    except FileNotFoundError:
+        pass
+    return by_mac, by_name
+
+
+def FromRegistry(text):
+    """(mac, port) for each Espressif USB serial device in ioreg's output."""
+    found = []
+    vendor = None
+    serial = None
+    for line in text.splitlines():
+        if re.search(r"\+-o .*<class IOUSBHostDevice", line):
+            vendor = None
+            serial = None
+        m = re.search(r'"idVendor" = (\d+)', line)
+        if m:
+            vendor = int(m.group(1))
+        m = re.search(r'"USB Serial Number" = "([^"]+)"', line)
+        if m:
+            serial = m.group(1).lower()
+        m = re.search(r'"IOCalloutDevice" = "(/dev/cu\.[^"]+)"', line)
+        if m and vendor == ESPRESSIF and serial and MAC.fullmatch(serial):
+            found.append((serial, m.group(1)))
+    return found
+
+
+def FromById(folder):
+    """(mac, port) for each Espressif USB serial device named in by-id."""
+    found = []
+    try:
+        names = sorted(os.listdir(folder))
+    except FileNotFoundError:
+        return found
+    for name in names:
+        if "Espressif" not in name:
+            continue
+        m = MAC.search(name)
+        if m:
+            port = os.path.realpath(os.path.join(folder, name))
+            found.append((m.group(0).lower(), port))
+    return found
+
+
+def Attached():
+    registry = os.environ.get("BN_DEVICE_REGISTRY")
+    if registry:
+        with open(registry, encoding="utf-8") as text:
+            return FromRegistry(text.read())
+    by_id = os.environ.get("BN_SERIAL_BY_ID")
+    if by_id:
+        return FromById(by_id)
+    if platform.system() == "Darwin":
+        out = subprocess.run(["ioreg", "-r", "-c", "IOUSBHostDevice", "-l", "-w0"], capture_output=True, text=True)
+        return FromRegistry(out.stdout)
+    return FromById("/dev/serial/by-id")
+
+
+def Describe(attached, by_mac):
+    return [f"{by_mac.get(mac, '?')} {mac} {port}" for mac, port in attached]
+
+
+def main(arguments):
+    if len(arguments) != 1 or arguments[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if arguments and arguments[0] in ("-h", "--help") else 2
+    by_mac, by_name = Named()
+    attached = Attached()
+    what = arguments[0]
+    if what == "--list":
+        for line in Describe(attached, by_mac):
+            print(line)
+        return 0
+    if what == "--count":
+        print(len(attached))
+        return 0
+    if what not in by_name:
+        known = ", ".join(sorted(by_name)) or f"none: {ListFile()} has no devices"
+        print(f"device-port: no device called '{what}' (known: {known})", file=sys.stderr)
+        return 1
+    ports = [port for mac, port in attached if mac == by_name[what]]
+    if len(ports) != 1:
+        print(f"device-port: '{what}' ({by_name[what]}) is not attached. Attached:", file=sys.stderr)
+        for line in Describe(attached, by_mac) or ["(nothing)"]:
+            print(f"  {line}", file=sys.stderr)
+        return 1
+    print(ports[0])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

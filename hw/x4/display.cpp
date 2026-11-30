@@ -18,6 +18,7 @@
 
 #include "core/trace.h"
 #include "esp32c3/board.h"
+#include "esp32c3/loop.h"
 #include "esp32c3/spi_bus.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
@@ -510,6 +511,11 @@ class X4Display final : public core::Display {
                            (1ULL << static_cast<unsigned>(kPinReset));
     outputs.mode = GPIO_MODE_OUTPUT;
     gpio_config(&outputs);
+    // These hold the panel's controller as it is, also while the chip
+    // sleeps: its reset line let go could reset it.
+    KeepPinThroughSleep(kPinSelect);
+    KeepPinThroughSleep(kPinDataNotCommand);
+    KeepPinThroughSleep(kPinReset);
 
     // The interrupt fires when BUSY falls: the controller has finished.
     gpio_config_t busy = {};
@@ -821,6 +827,9 @@ class X4Display final : public core::Display {
     if (higherPriorityTaskWoken == pdTRUE) {
       portYIELD_FROM_ISR();
     }
+    // The panel is at rest: whatever was waiting for that can go on now,
+    // and not at the loop's next turn.
+    WakeLoopFromIsr();
   }
 
   spi_device_handle_t device_ = nullptr;

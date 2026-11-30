@@ -77,6 +77,17 @@ class PatternViewer {
   // The picture most recently sent to the panel, 1 to 4: 0 before the first.
   std::uint8_t Picture() const noexcept { return picture_; }
 
+  // Whether there is nothing for Tick() to get on with: the panel is at
+  // rest, no press is waiting, and the planes hold what they should. It
+  // may still be waiting for the clock, to switch the panel's voltages
+  // off; a Tick() every few tens of milliseconds does for that.
+  bool Idle() const noexcept;
+
+  // How many refreshes have finished, and how long the last of them took,
+  // from its being asked for to the Tick() that found the panel at rest.
+  std::uint32_t Refreshes() const noexcept { return refreshes_; }
+  std::uint64_t LastRefreshUs() const noexcept { return lastRefreshUs_; }
+
   // Has both planes read back out of the panel whenever it comes to rest:
   // after a refresh and whatever is written in its wake, and again after
   // the voltages are switched off. What each holds is recorded in the
@@ -146,6 +157,8 @@ class PatternViewer {
   bool powered_ = false;  // The panel's drive voltages are on.
   bool sleepAsked_ = false;
   std::uint64_t phaseStartedUs_ = 0;
+  std::uint32_t refreshes_ = 0;
+  std::uint64_t lastRefreshUs_ = 0;
   Request request_;
   // The band the pictures are drawn through and the planes read back
   // into: kBandBytes from the heap, taken by Start(). A viewer that is

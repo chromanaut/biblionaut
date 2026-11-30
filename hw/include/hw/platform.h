@@ -75,11 +75,28 @@ core::ByteMap& SystemFonts() noexcept;
 // desktop every run begins with power coming on.
 core::StartCause WhyStarted() noexcept;
 
-// Putting the device to sleep. No device can be yet: on the X4 it stays
-// awake. On the desktop sleep is simulated: Sleep() notes that the device is
-// asleep, and the desktop application ends the run and, when Power is
-// pressed, begins a new one as after a deep sleep (app/desktop/main.cpp).
+// The battery, how the device spends idle time, putting it to sleep and
+// switching it off (core/power.h).
+//
+// On a device it is the device found's: the X4 reads its battery and USB
+// power, and the X3 nothing yet. No device can be put to sleep yet, and
+// only the X4 spends idle time other than awake. On the desktop
+// sleep is simulated: Sleep() notes that the device is asleep, and the
+// desktop application ends the run and, when Power is pressed, begins a new
+// one as after a deep sleep (app/desktop/main.cpp).
+//
+// The desktop has no battery: there the BN_BATTERY_MV environment variable
+// gives the voltage it reads as (4000 if not set), and BN_ON_BATTERY, if
+// set, has it say that no USB power is there. Switching it off ends the
+// program.
 core::Power& SystemPower() noexcept;
+
+// Waits for the next turn of the application's loop, which is the task
+// that calls this: a short while, or less if the port has made work for
+// it in the meantime, as when a button event is ready. `idle` says the
+// application has nothing in hand (reader::App::Idle()): a device that
+// can sleep may then do so, and waits longer if that is what lets it.
+void WaitForTurn(bool idle) noexcept;
 
 // Short name of the port, for the boot banner and diagnostics: on a device,
 // the device found ("x4" or "x3").

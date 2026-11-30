@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "core/input.h"
+#include "core/power.h"
 
 namespace {
 
@@ -169,6 +170,34 @@ TEST(InputSampler, EveryButtonChangingAndHoldingAtOnceFitsInOneAnswer) {
   const InputSampler::Events events = sampler.Sample(all, 5);
   EXPECT_EQ(events.count, 2 * bn::core::kButtonCount);
   EXPECT_EQ(events.end() - events.begin(), static_cast<std::ptrdiff_t>(2 * bn::core::kButtonCount));
+}
+
+TEST(InputSampler, SaysWhetherTheLatestReadingShowedWhatIsBelieved) {
+  InputSampler sampler;  // Two readings must agree.
+  std::uint64_t time = 0;
+  EXPECT_TRUE(sampler.Settled()) << "nothing down, and nothing read";
+  (void)Feed(sampler, time, {kNone});
+  EXPECT_TRUE(sampler.Settled());
+  // A reading shows a button down: a change may be on its way.
+  (void)Feed(sampler, time, {kDown});
+  EXPECT_FALSE(sampler.Settled());
+  EXPECT_EQ(sampler.Down(), 0);
+  // The next agrees, and it is believed.
+  EXPECT_EQ(Feed(sampler, time, {kDown}).size(), 1u);
+  EXPECT_TRUE(sampler.Settled());
+  EXPECT_NE(sampler.Down(), 0);
+  // One reading of nothing, then the button again: it came to nothing.
+  EXPECT_TRUE(Feed(sampler, time, {kNone}).empty());
+  EXPECT_FALSE(sampler.Settled());
+  EXPECT_TRUE(Feed(sampler, time, {kDown}).empty());
+  EXPECT_TRUE(sampler.Settled());
+}
+
+TEST(PowerMode, HasANameForEachMode) {
+  EXPECT_STREQ(bn::core::PowerModeName(bn::core::PowerMode::kAwake), "awake");
+  EXPECT_STREQ(bn::core::PowerModeName(bn::core::PowerMode::kLightSleep), "light");
+  EXPECT_STREQ(bn::core::PowerModeName(bn::core::PowerMode::kLowClock), "clock");
+  EXPECT_STREQ(bn::core::PowerModeName(static_cast<bn::core::PowerMode>(bn::core::kPowerModes)), "awake");
 }
 
 TEST(ButtonBit, GivesEachButtonItsOwnBit) {

@@ -3,19 +3,24 @@
 #include <driver/gpio.h>
 #include <esp_adc/adc_oneshot.h>
 #include <esp_err.h>
+#include <esp_sleep.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <sdkconfig.h>
 
 #include <array>
+#include <atomic>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
 
 #include "core/metrics.h"
 #include "core/trace.h"
+#include "esp32c3/loop.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
+#include "xteink/adc.h"
 
 // The Xteink X4's buttons, and the X3's, which are wired alike.
 //
@@ -26,6 +31,14 @@
 // pins are read every few milliseconds by a timer, which runs whatever the
 // rest of the firmware is doing, and what the readings show is queued as
 // events.
+//
+// A chip that sleeps when the application is idle is not woken by that
+// timer: the pins are then read once each time something else wakes it,
+// which the application's loop does every few tens of milliseconds. A
+// reading that shows a change keeps the chip awake, so that the readings
+// after it come at the timer's rate and a press is believed as soon as it
+// would have been; and so does a button that is down, until it is let go.
+// The Power button wakes the chip by itself.
 //
 // The pins and the voltage levels follow the OpenX4 community SDK (see
 // THIRD_PARTY.md), which measured them on real devices.
@@ -93,18 +106,8 @@ class XteinkInput final : public core::Input {
     if (started_) {
       return true;
     }
-    adc_oneshot_unit_init_cfg_t unit = {};
-    unit.unit_id = ADC_UNIT_1;
-    // The widest input range, which the chains' voltages need.
-    adc_oneshot_chan_cfg_t channel = {};
-    channel.atten = ADC_ATTEN_DB_12;
-    channel.bitwidth = ADC_BITWIDTH_DEFAULT;
-    if (adc_ == nullptr && adc_oneshot_new_unit(&unit, &adc_) != ESP_OK) {
-      adc_ = nullptr;
-      return false;
-    }
-    if (adc_oneshot_config_channel(adc_, kFrontButtons, &channel) != ESP_OK ||
-        adc_oneshot_config_channel(adc_, kSideButtons, &channel) != ESP_OK) {
+    adc_ = XteinkAdc();
+    if (adc_ == nullptr || !XteinkAdcUse(kFrontButtons) || !XteinkAdcUse(kSideButtons)) {
       return false;
     }
 
@@ -113,6 +116,14 @@ class XteinkInput final : public core::Input {
     power.mode = GPIO_MODE_INPUT;
     power.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&power);
+#if CONFIG_PM_ENABLE
+    // Asleep, the chip is woken by this pin going low. If that cannot be
+    // arranged, the button is found down at the next reading, as the
+    // others are.
+    if (gpio_wakeup_enable(kPinPower, GPIO_INTR_LOW_LEVEL) == ESP_OK) {
+      (void)esp_sleep_enable_gpio_wakeup();
+    }
+#endif
 
     if (queue_ == nullptr) {
       queue_ = xQueueCreateStatic(kQueueLength, sizeof(core::InputEvent), queueStorage_.data(), &queueControl_);
@@ -137,18 +148,37 @@ class XteinkInput final : public core::Input {
     return queue_ != nullptr && xQueueReceive(queue_, &event, 0) == pdTRUE;
   }
 
+  [[nodiscard]] core::InputStats Stats() noexcept override {
+    return {.readings = readings_.load(std::memory_order_relaxed),
+            .unsettled = unsettled_.load(std::memory_order_relaxed),
+            .longestGapUs = longestGapUs_.exchange(0, std::memory_order_relaxed)};
+  }
+
  private:
   static void OnTimer(void* self) noexcept { static_cast<XteinkInput*>(self)->Read(); }
 
   // In the timer's task, every kReadPeriodUs.
   void Read() noexcept {
     const auto now = static_cast<std::uint64_t>(esp_timer_get_time());
+    if (lastReadUs_ != 0) {
+      const auto gap = static_cast<std::uint32_t>(now - lastReadUs_);
+      if (gap > longestGapUs_.load(std::memory_order_relaxed)) {
+        longestGapUs_.store(gap, std::memory_order_relaxed);
+      }
+    }
+    lastReadUs_ = now;
+    readings_.fetch_add(1, std::memory_order_relaxed);
+
     core::ButtonSet reading = ReadPin(kFrontButtons, kFrontLevels) | ReadPin(kSideButtons, kSideLevels);
     if (gpio_get_level(kPinPower) == 0) {
       reading |= core::ButtonBit(core::Button::kPower);
     }
 
-    for (const core::InputEvent& event : sampler_.Sample(reading, now)) {
+    const bool wasSettled = sampler_.Settled();
+    const core::InputSampler::Events events = sampler_.Sample(reading, now);
+    bool changed = false;
+    for (const core::InputEvent& event : events) {
+      changed = changed || event.kind != core::InputEventKind::kHold;
       // From the reading that first showed the change to this one, which
       // settled it. Trace times are the low half of the same clock.
       if (event.kind == core::InputEventKind::kPress) {
@@ -161,6 +191,20 @@ class XteinkInput final : public core::Input {
       if (xQueueSend(queue_, &event, 0) != pdTRUE) {
         inputDropped.Add();
       }
+    }
+    if (events.count != 0) {
+      WakeLoop();  // It has something to act on.
+    }
+    if (!wasSettled && sampler_.Settled() && !changed) {
+      // A reading showed a change, and the readings after it took it back.
+      unsettled_.fetch_add(1, std::memory_order_relaxed);
+    }
+    // Something is going on with the buttons: the chip stays awake for
+    // the readings that will say what.
+    if (!sampler_.Settled() || sampler_.Down() != 0) {
+      watching_.Hold();
+    } else {
+      watching_.Release();
     }
   }
 
@@ -181,6 +225,12 @@ class XteinkInput final : public core::Input {
   StaticQueue_t queueControl_ = {};
   std::array<std::uint8_t, kQueueLength * sizeof(core::InputEvent)> queueStorage_{};
   core::InputSampler sampler_;
+  AwakeHold watching_{"buttons"};
+  // Kept by the timer's task, and read from the application's.
+  std::uint64_t lastReadUs_ = 0;
+  std::atomic<std::uint32_t> readings_{0};
+  std::atomic<std::uint32_t> unsettled_{0};
+  std::atomic<std::uint32_t> longestGapUs_{0};
   bool started_ = false;
 };
 

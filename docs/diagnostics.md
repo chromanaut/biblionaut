@@ -74,6 +74,8 @@ Then it does not pause, but for once at least every 250 ms, so that the idle tas
 The desktop's loop does the same.
 The 10 ms pauses had come to about 4 s of the 31 s the largest drawing took to be drawn and kept, and to half of what a small one took.
 
+The pause itself is the hardware layer's to make (`hw::WaitForTurn()`): it ends early when that layer has a button event for the application or the panel has come to rest, and a firmware that can sleep makes it longer when the application is idle ([Power](power.md#idle-time)).
+
 To see a report without waiting for a bug, build a firmware that crashes on purpose ten seconds after it starts:
 
 ```

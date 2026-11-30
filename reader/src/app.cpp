@@ -28,6 +28,8 @@ constexpr int kMaxFlushRounds = 64;
 constexpr int kMaxCrashPiecesPerTick = 4;
 // Button events taken in by one Tick().
 constexpr int kMaxInputEventsPerTick = 16;
+// Where the power check is kept among the checks.
+constexpr std::size_t kPowerCheckSlot = 5;
 
 core::Counter appTicks{"app_ticks"};
 // Trace records overwritten in the ring before they could be sent.
@@ -165,6 +167,25 @@ bool App::ViewBook(bool tour, std::string_view justify) noexcept {
   return true;
 }
 
+void App::CheckPower(const PowerCheck::Settings& settings) noexcept {
+  if (powerCheck_ == nullptr) {
+    powerCheck_ = new (std::nothrow) PowerCheck(services_.storage, services_.clock, services_.power, services_.input,
+                                                viewer_, stream_, services_.startCause, settings);
+    checks_[kPowerCheckSlot] = powerCheck_;
+  }
+}
+
+bool App::Idle() const noexcept {
+  if (!started_ || asleep_) {
+    return true;
+  }
+  if (screen_ != nullptr || !viewer_.Idle()) {
+    return false;
+  }
+  return std::none_of(checks_.begin(), checks_.end(),
+                      [](const DeviceCheck* check) { return check != nullptr && check->Working(); });
+}
+
 void App::StartStorage() noexcept {
   const std::uint32_t began = BN_TRACE_NOW();
   const core::StorageStatus status = services_.storage.Start();
@@ -201,6 +222,10 @@ void App::Start() noexcept {
   StartStorage();
   if (storageReady_) {
     BeginChecks();
+  } else if (checks_[kPowerCheckSlot] != nullptr) {
+    // The power check begins whether or not there is a card: without one
+    // it still says what it finds on the stream.
+    checks_[kPowerCheckSlot]->Begin();
   }
 }
 
@@ -246,6 +271,11 @@ void App::Tick() noexcept {
       screen_->OnInput(event);
     } else {
       viewer_.OnInput(event);
+    }
+    for (DeviceCheck* check : checks_) {
+      if (check != nullptr) {
+        check->OnInput(event);
+      }
     }
   }
   bool resting = false;

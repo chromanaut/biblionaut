@@ -927,6 +927,58 @@ TEST(PatternViewer, TheVoltagesStayOnForTheirUsualTimeAfterThePlanesHaveBeenRead
   EXPECT_EQ(fixture.display.Count(Op::kPowerOff), 1u);
 }
 
+TEST(PatternViewer, SaysWhenItHasNothingInHandAndHowLongARefreshTook) {
+  ViewerFixture fixture;
+  EXPECT_TRUE(fixture.viewer.Idle()) << "not started: nothing will be done";
+  fixture.viewer.Start();
+  EXPECT_FALSE(fixture.viewer.Idle()) << "the first picture is on its way";
+  EXPECT_EQ(fixture.viewer.Refreshes(), 0u);
+
+  // The panel finishes 1.2 s later. The viewer then still has the next
+  // picture to get ready.
+  fixture.clock.now += 1'200'000;
+  fixture.FinishBusy();
+  EXPECT_EQ(fixture.viewer.Refreshes(), 1u);
+  EXPECT_EQ(fixture.viewer.LastRefreshUs(), 1'200'000u);
+  fixture.Rest();
+  EXPECT_TRUE(fixture.viewer.Idle()) << "waiting only for the clock, to switch the voltages off";
+
+  // A press is something in hand until its refresh is over.
+  fixture.Press(Button::kDown);
+  EXPECT_FALSE(fixture.viewer.Idle());
+  fixture.viewer.Tick();
+  EXPECT_FALSE(fixture.viewer.Idle());
+  fixture.clock.now += 420'000;
+  fixture.FinishBusy();
+  EXPECT_EQ(fixture.viewer.Refreshes(), 2u);
+  EXPECT_EQ(fixture.viewer.LastRefreshUs(), 420'000u);
+  fixture.Rest();
+  EXPECT_TRUE(fixture.viewer.Idle());
+
+  // Switching the voltages off is not a refresh.
+  fixture.clock.now += bn::reader::PatternViewer::kPowerOffAfterUs;
+  fixture.viewer.Tick();
+  EXPECT_FALSE(fixture.viewer.Idle()) << "the panel is busy with that";
+  fixture.FinishBusy();
+  fixture.Rest();
+  EXPECT_EQ(fixture.viewer.Refreshes(), 2u);
+  EXPECT_TRUE(fixture.viewer.Idle());
+
+  // Being put to sleep is something in hand until the panel is asleep, and
+  // after that nothing ever is.
+  fixture.viewer.Sleep();
+  EXPECT_FALSE(fixture.viewer.Idle());
+  fixture.viewer.Tick();
+  EXPECT_EQ(fixture.viewer.CurrentState(), bn::reader::PatternViewer::State::kAsleep);
+  EXPECT_TRUE(fixture.viewer.Idle());
+
+  // A panel that could not be set up leaves nothing to do.
+  ViewerFixture absent;
+  absent.display.present = false;
+  absent.viewer.Start();
+  EXPECT_TRUE(absent.viewer.Idle());
+}
+
 TEST(PatternViewer, CountsAPlaneThatIsNotWhatItShouldBeAndSaysWhatItHoldsBandByBand) {
   CheckFixture fixture;
   fixture.StartAndSettle();

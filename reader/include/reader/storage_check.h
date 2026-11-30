@@ -87,6 +87,8 @@ class StorageCheck final : public DeviceCheck {
   // Does the next piece of a run, if one is under way.
   void Tick() noexcept override;
 
+  bool Working() const noexcept override { return state_ == State::kRunning; }
+
   State CurrentState() const noexcept { return state_; }
   // After a failure: the step that failed, and what storage said, which is
   // kOk if storage did as it was asked but the bytes were wrong.

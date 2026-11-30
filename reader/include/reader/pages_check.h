@@ -189,6 +189,8 @@ class PagesCheck final : public DeviceCheck {
   // Does the next pieces of a run, if one is under way.
   void Tick() noexcept override;
 
+  bool Working() const noexcept override { return state_ == State::kRunning; }
+
   State CurrentState() const noexcept { return state_; }
 
   // Of the last run, or of the one under way so far: how many bundles were

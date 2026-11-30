@@ -11,6 +11,7 @@ add_library(bn_core STATIC
   src/inflate.cpp
   src/input.cpp
   src/metrics.cpp
+  src/power.cpp
   src/region_heap.cpp
   src/start.cpp
   src/storage.cpp

@@ -1,0 +1,35 @@
+# Added to sdkconfig.defaults for the two kinds of power check that need
+# ESP-IDF's power management: BN_POWER_CHECK=light and clock (see the
+# project file). No other firmware is built with these.
+
+# Power management itself: the chip's clock can be lowered, and with the
+# next setting the chip can sleep, when the firmware says so
+# (hw/x4/power.cpp). Until it says so, nothing changes.
+CONFIG_PM_ENABLE=y
+
+# Lets the chip go into light sleep when no task has anything to do for a
+# while: for this many ticks or more, of 10 ms each. Two is the least there
+# is, and the application's loop waits three when it is idle
+# (hw/esp32c3/loop.cpp), so that its waits are always long enough.
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=2
+
+# Has ESP-IDF tell the firmware each time the chip has slept and for how
+# long, which is how the power check knows.
+CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
+
+# The USB port does not work while the chip sleeps. With this the chip
+# does not sleep while a computer is connected to the port, so the
+# diagnostic stream and flashing go on working there.
+CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
+
+# The processor is powered down while the chip sleeps, its state kept in
+# 1.68 KB of RAM: by ESP-IDF's figures about 0.1 mA less asleep. It is
+# ESP-IDF's default for this chip, and what a reader firmware would use.
+CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP=y
+
+# ESP-IDF switches every pin off while this chip sleeps, and will not be
+# told otherwise: an input left on can restart the chip as it wakes. The
+# pins that drive something outside it, the one that keeps the X4's
+# battery connected among them, are taken out of that one by one
+# (KeepPinThroughSleep() in hw/esp32c3/loop.h).

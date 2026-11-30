@@ -1,13 +1,37 @@
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "core/power.h"
 
 namespace bn::test {
 
-// A device's power that a test says can sleep or not, and that counts the
-// times it was put to sleep. It cannot sleep unless the test says so.
+// A battery and a way of spending idle time that say whatever the test
+// sets, and keep what was asked of them; and a device's power that a test
+// says can sleep or not, and that counts the times it was put to sleep. It
+// cannot sleep unless the test says so.
 class FakePower final : public core::Power {
  public:
+  [[nodiscard]] bool Start() noexcept override {
+    ++starts;
+    return present;
+  }
+
+  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
+    modesAsked.push_back(mode);
+    return modesWork;
+  }
+
+  [[nodiscard]] core::BatteryReading Battery() noexcept override {
+    ++batteryReads;
+    return battery;
+  }
+
+  [[nodiscard]] bool ExternalPower() noexcept override { return external; }
+
+  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeping; }
+
   bool CanSleep() noexcept override { return canSleep; }
   void Sleep() noexcept override {
     if (canSleep) {
@@ -15,8 +39,19 @@ class FakePower final : public core::Power {
     }
   }
 
+  void SwitchOff() noexcept override { ++switchedOff; }
+
+  bool present = true;
+  bool modesWork = true;
+  bool external = true;
+  core::BatteryReading battery{.ok = true, .calibrated = true, .millivolts = 4000, .least = 3990, .most = 4010};
+  core::SleepStats sleeping;
   bool canSleep = false;
   int sleeps = 0;
+  int starts = 0;
+  int batteryReads = 0;
+  int switchedOff = 0;
+  std::vector<core::PowerMode> modesAsked;
 };
 
 }  // namespace bn::test

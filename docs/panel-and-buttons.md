@@ -108,7 +108,7 @@ It runs the application twice with the same scripted presses, with its window an
 
 ## Sleep
 
-Power puts the device to sleep, where the device can sleep (`core/power.h`), unless the storage check, the book check, the layout check, the pages check or the import check is built in: those run again at each press of Power instead (see [Storage](storage.md), [Timing layout on a device](layout-check.md), [Timing pages on a device](pages-check.md) and [Importing books on a device](import-check.md)).
+Power puts the device to sleep, where the device can sleep (`core/power.h`), unless the storage check, the book check, the layout check, the pages check, the import check or the power check is built in: the first five run again at each press of Power instead (see [Storage](storage.md), [Timing layout on a device](layout-check.md), [Timing pages on a device](pages-check.md) and [Importing books on a device](import-check.md)), and the power check keeps its record ([Power](power.md)).
 The refresh in progress is allowed to finish, the panel's voltages are switched off and its controller put to sleep, with the picture left on it, the trace is sent, and then the device is put to sleep.
 Waking is a new start: the application begins again as it does when power comes on, and the stream's hello says it was started by waking from deep sleep.
 

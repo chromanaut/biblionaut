@@ -201,6 +201,7 @@ bn_add_unit_test(reader_tests
     unit/reader/page_pictures_test.cpp
     unit/reader/pages_check_test.cpp
     unit/reader/pattern_viewer_test.cpp
+    unit/reader/power_check_test.cpp
     unit/reader/storage_check_test.cpp
     unit/reader/text_viewer_test.cpp
   LIBS bn_reader)
@@ -615,6 +616,15 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-trace> $<TARGET_FILE:bn-zip> $<TARGET_FILE:bn-xml>
       $<TARGET_FILE:bn-epub> $<TARGET_FILE:bn-css> ${CMAKE_CURRENT_BINARY_DIR}/book_check)
   set_tests_properties(e2e.BookCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
+  # The power check, run by the desktop application over a folder standing
+  # for the card, with a battery that reads what it is told: the record it
+  # keeps, what it sends of the record before, and its switching off.
+  add_test(
+    NAME e2e.PowerCheck
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/power_check.py
+      $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-trace> ${CMAKE_CURRENT_BINARY_DIR}/power_check)
+  set_tests_properties(e2e.PowerCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
   # bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-jpeg and bn-bundle over the real books
   # in corpus/, each against a reading of the same book by Python; and the

@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "core/trace.h"
+#include "esp32c3/loop.h"
 #include "hw/trace_ids.h"
 
 namespace bn::hw {
@@ -118,6 +119,11 @@ bool StartSharedSpiBus() noexcept {
 
   const std::uint8_t reply = ParkSdCard();
   BN_TRACE_INSTANT(kInstantSdCardParked, reply);
+  // What is driven from here stays driven while the chip sleeps: the card
+  // and the panel are still listening.
+  KeepPinThroughSleep(kPinClock);
+  KeepPinThroughSleep(kPinDataOut);
+  KeepPinThroughSleep(kPinSdCardSelect);
   ready = true;
   return true;
 }

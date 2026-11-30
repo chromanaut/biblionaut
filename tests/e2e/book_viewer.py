@@ -41,7 +41,14 @@ What is held to:
     Power at once, the run woken from sleep opens it at the page last
     shown before the sleep;
   - with BN_BOOK_TOUR it goes through pages by itself and says when it is
-    done; and an image that cannot be read is said.
+    done; and an image that cannot be read is said;
+  - a book made and imported by `bn-bundle` from an EPUB written here, of a
+    picture standing by itself in the middle of its page, a PNG of the
+    panel's four grays also written here, has its picture shown from the
+    EPUB beside the bundle: its own size, at the page's top margin and in
+    the middle across, each pixel the level it was and nothing else on the
+    page, and the viewer says it made it; and the next run shows it the
+    same from the cache, and says so.
 
 The presses are timed by the clock, not by the application's turns, and a
 run that has not shown everything in time is run again with more.
@@ -54,7 +61,10 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import struct
 import sys
+import zipfile
+import zlib
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -157,6 +167,108 @@ def glyph_faces(bn_font: str, image: Path, characters: str) -> dict:
             advance, width, _, left, _, ink = (int(number) for number in glyph.groups()[1:])
             face[chr(int(glyph.group(1), 16))] = {"advance": advance, "width": width, "left": left, "ink": ink}
     return faces
+
+
+# ---- A picture ----
+
+PICTURE_WIDTH, PICTURE_HEIGHT = 60, 40
+PICTURE_GRAYS = (0, 85, 170, 255)  # The panel's four levels, as grays.
+
+
+def picture_level(x: int, y: int) -> int:
+    """The level of the test picture's pixel: one of the four, so that made its own size in four levels it comes out
+    as it is."""
+    return (x + 2 * y) % 4
+
+
+def levels_png() -> bytes:
+    """An 8-bit gray PNG of those levels, written here."""
+    def chunk(name: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+
+    rows = b"".join(b"\x00" + bytes(PICTURE_GRAYS[picture_level(x, y)] for x in range(PICTURE_WIDTH))
+                    for y in range(PICTURE_HEIGHT))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", PICTURE_WIDTH, PICTURE_HEIGHT, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def picture_book(path: Path) -> None:
+    """A book of one document: the picture by itself, in a block that stands in the middle."""
+    container = ('<?xml version="1.0"?><container version="1.0" '
+                 'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+                 '<rootfile full-path="OEBPS/book.opf" media-type="application/oebps-package+xml"/>'
+                 '</rootfiles></container>')
+    package = ('<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" '
+               'unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+               '<dc:identifier id="id">a-picture</dc:identifier><dc:title>A picture</dc:title>'
+               '<dc:language>en</dc:language></metadata><manifest>'
+               '<item id="d" href="one.xhtml" media-type="application/xhtml+xml"/>'
+               '<item id="p" href="levels.png" media-type="image/png"/></manifest>'
+               '<spine><itemref idref="d"/></spine></package>')
+    document = ('<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+                '<title>t</title></head><body><div style="text-align: center"><img src="levels.png" alt=""/></div>'
+                '</body></html>')
+    with zipfile.ZipFile(path, "w") as book:
+        book.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
+        book.writestr("META-INF/container.xml", container, zipfile.ZIP_DEFLATED)
+        book.writestr("OEBPS/book.opf", package, zipfile.ZIP_DEFLATED)
+        book.writestr("OEBPS/one.xhtml", document, zipfile.ZIP_DEFLATED)
+        book.writestr("OEBPS/levels.png", levels_png(), zipfile.ZIP_DEFLATED)
+
+
+def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Path) -> None:
+    """A picture standing by itself is shown from the EPUB beside its bundle, its own size, in the middle of the
+    page, each pixel the level it was, and nothing else on the page; and from the cache the next time."""
+    card = work / "picture-card"
+    shutil.rmtree(card, ignore_errors=True)
+    (card / "pages").mkdir(parents=True)
+    book = work / "picture.epub"
+    picture_book(book)
+    bundle = card / "pages" / "picture.bundle"
+    made = pages_tool.run(bn_bundle, "make", book, bundle)
+    expect(made.returncode == 0, f"making the picture's bundle ended with {made.returncode}")
+    imported = pages_tool.run(bn_bundle, "import", book, bundle, "all")
+    expect(imported.returncode == 0, f"importing the picture's book ended with {imported.returncode}")
+    shutil.copyfile(book, card / "pages" / "picture.epub")
+    left = MARGIN + (TEXT_WIDTH - PICTURE_WIDTH) // 2
+    said: list[list[str]] = []
+    for time in ("first", "again"):
+        lines: list[str] = []
+        pictures: list[Path] = []
+        for seconds in (3, 10, 30):
+            for old in work.glob("picture-panel-*.png"):
+                old.unlink()
+            environment = {**os.environ, "BN_STORAGE": str(card), "BN_BOOK": str(image), "BN_DISPLAY_SPEED": "10",
+                           "BN_DISPLAY_OUT": str(work / "picture-panel"), "BN_SERIAL_OUT": str(work / "picture.bin")}
+            for name in ("BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR"):
+                environment.pop(name, None)
+            done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
+            expect(done.returncode == 0, f"the run with a picture ended with {done.returncode}: {done.stderr!r}")
+            lines = log_lines(bn_trace, work / "picture.bin")
+            pictures = sorted(work.glob("picture-panel-*.png"))
+            if pages_said(lines) and len(pictures) >= 2:
+                break
+        expect(pages_said(lines) and len(pictures) >= 2, f"the page with a picture was not shown ({time}): {lines}")
+        said.append([line for line in lines if line.startswith("book: picture ")])
+        # After the gray pass: the ink of each pixel of the page.
+        depth, rows = read_png(pictures[-1])
+        expect(depth == 2, f"the page with a picture is shown in {depth} bit a pixel")
+        page = page_of(rows, 3)
+        top = next((y for y in range(PAGE_HEIGHT) if any(page[y])), None)
+        expect(top is not None, f"nothing is on the page with a picture ({time})")
+        for y in range(PAGE_HEIGHT):
+            for x in range(PAGE_WIDTH):
+                inside = left <= x < left + PICTURE_WIDTH and top <= y < top + PICTURE_HEIGHT
+                wanted = 3 - picture_level(x - left, y - top) if inside else 0
+                expect(page[y][x] == wanted, f"the page with a picture has ink {page[y][x]} at {x},{y}, "
+                       f"not {wanted} ({time}; the picture from {left},{top})")
+        expect(top == MARGIN, f"the picture's top is at {top}, not at the page's margin")
+    expect(len(said[0]) == 1 and re.fullmatch(
+        rf"book: picture 1 of 1, {PICTURE_WIDTH}x{PICTURE_HEIGHT}: made from a PNG, gray, read at "
+        rf"{PICTURE_WIDTH}x{PICTURE_HEIGHT} in \d+ ms: reading \d+ ms, scaling \d+ ms, dithering \d+ ms, "
+        r"keeping \d+ ms", said[0][0]) is not None, f"the picture made said {said[0]}")
+    expect(said[1] == [f"book: picture 1 of 1, {PICTURE_WIDTH}x{PICTURE_HEIGHT}: from the cache"],
+           f"the picture shown again said {said[1]}")
 
 
 def main() -> int:
@@ -405,11 +517,13 @@ def main() -> int:
         done = run([app, "--run-ms", "100"], env=environment)
         expect(done.returncode == 2 and b"BN_BOOK: cannot read" in done.stderr,
                f"an image that is not there: {done.returncode} {done.stderr!r}")
+
+        check_picture(app, bn_bundle, bn_trace, image, work)
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     print(f"book viewer: {shown} pages shown and held to bn-pages' and to their text's ink ({inked} in all); "
-          f"a tour of {len(pages_said(toured))} pages")
+          f"a tour of {len(pages_said(toured))} pages; a picture shown from its EPUB and from the cache")
     return 0
 
 

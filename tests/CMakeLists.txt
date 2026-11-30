@@ -103,6 +103,7 @@ bn_add_unit_test(draw_tests
     unit/draw/marker_test.cpp
     unit/draw/outline_test.cpp
     unit/draw/picture_cache_test.cpp
+    unit/draw/picture_maker_test.cpp
     unit/draw/picture_size_test.cpp
     unit/draw/png_test.cpp
     unit/draw/scale_test.cpp
@@ -199,6 +200,7 @@ bn_add_unit_test(reader_tests
     unit/reader/gray_rows_test.cpp
     unit/reader/import_check_test.cpp
     unit/reader/layout_check_test.cpp
+    unit/reader/page_pictures_test.cpp
     unit/reader/pages_check_test.cpp
     unit/reader/pattern_viewer_test.cpp
     unit/reader/storage_check_test.cpp

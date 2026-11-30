@@ -1,0 +1,98 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "bundle_builder.h"
+#include "core/block_file.h"
+#include "core/storage.h"
+#include "epub/book_bundle.h"
+#include "epub/bundle.h"
+#include "epub/package.h"
+#include "epub/zip.h"
+#include "storage_fakes.h"
+#include "zip_builder.h"
+
+// Books with pictures for a test: an EPUB holding picture files, and a
+// bundle of chapters written down as blocks whose table of pictures says
+// where in that EPUB each file is, and whose header page says which EPUB
+// it is of.
+
+namespace bn::test {
+
+// A picture file of the book: its name in the ZIP file, its bytes, and its
+// kind as the package would have it.
+struct PictureFile {
+  std::string name;
+  std::vector<std::uint8_t> bytes;
+  epub::MediaType kind = epub::MediaType::kPng;
+};
+
+// The EPUB holding `files`, after a `mimetype`: each compressed, if
+// `deflate`.
+inline std::vector<std::uint8_t> PictureEpub(const std::vector<PictureFile>& files, bool deflate = true) {
+  ZipBuilder builder;
+  const std::string mimetype = "application/epub+zip";
+  builder.Add("mimetype", {mimetype.begin(), mimetype.end()}, {.deflate = false});
+  for (const PictureFile& file : files) {
+    builder.Add(file.name, file.bytes, {.deflate = deflate});
+  }
+  return builder.Finish();
+}
+
+// What a bundle made from the EPUB at `path` on `storage` says of it, and
+// the records of its pictures, one for each of `files` in that order, found
+// by their names in the EPUB's directory. False if the EPUB cannot be read.
+inline bool DescribeEpub(core::Storage& storage, const std::string& path, const std::vector<PictureFile>& files,
+                         epub::BundleBook& book, std::vector<epub::BundleFile>& records) {
+  std::array<std::uint8_t, 4096> buffer{};
+  core::BlockFile file(buffer);
+  core::FileInfo info;
+  if (storage.Stat(path, info) != core::StorageStatus::kOk ||
+      file.Open(storage, path, core::OpenMode::kRead) != core::StorageStatus::kOk) {
+    return false;
+  }
+  epub::ZipArchive archive;
+  if (archive.Open(file) != epub::ZipStatus::kOk) {
+    return false;
+  }
+  std::array<std::uint8_t, 4096> page{};
+  epub::ZipDirectorySum sum;
+  sum.Begin(archive, file, page);
+  while (sum.Step()) {
+  }
+  if (sum.Status() != epub::ZipStatus::kOk) {
+    return false;
+  }
+  book.epubBytes = info.size;
+  book.epubModified = info.modified;
+  book.epubDirectoryChecksum = sum.Checksum();
+  records.clear();
+  for (const PictureFile& picture : files) {
+    epub::BundleFile record;
+    if (archive.Find(picture.name, record.entry) != epub::ZipStatus::kOk) {
+      return false;
+    }
+    record.kind = static_cast<std::uint8_t>(picture.kind);
+    record.flags = epub::kBundleFilePresent;
+    records.push_back(record);
+  }
+  return true;
+}
+
+// Puts the EPUB of `files` at `epubPath`, and writes the bundle of
+// `chapters` of it at `bundlePath`. False if anything refused.
+inline bool PutPictureBook(FakeStorage& storage, const std::string& epubPath, const std::string& bundlePath,
+                           const std::vector<PictureFile>& files, const std::vector<BookChapter>& chapters,
+                           bool deflate = true) {
+  storage.Put(epubPath, PictureEpub(files, deflate));
+  epub::BundleBook book;
+  std::vector<epub::BundleFile> records;
+  return DescribeEpub(storage, epubPath, files, book, records) &&
+         WriteBundle(storage, bundlePath, chapters, 700, book, records);
+}
+
+}  // namespace bn::test

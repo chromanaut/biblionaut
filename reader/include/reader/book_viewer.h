@@ -30,6 +30,7 @@
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
 #include "reader/glyph_panel.h"
+#include "reader/page_pictures.h"
 #include "reader/screen.h"
 
 namespace bn::reader {
@@ -98,9 +99,17 @@ namespace bn::reader {
 // bytes kept for the letters, which a marker for which there is no room
 // left is not drawn for, and the page's line says so.
 //
-// What it does not draw yet: a picture, whose place is left empty but for
-// the mark a face has for a character it lacks; a rule; and anything under
-// or through text.
+// A block that is a picture has its picture drawn in its line, as high as
+// the line and as wide as that makes it, kept within the line's width, and
+// placed across as the block's lines stand: each of the page's pictures is
+// made the size it is shown, from the book's EPUB, unless the picture
+// cache has it, and its rows go into the page's bands as they are made
+// (reader/page_pictures.h). A line of log text says what became of each.
+//
+// What it does not draw yet: a picture among the words of a line, whose
+// place is left empty but for the mark a face has for a character it
+// lacks; a drawing, which is left empty; a rule; and anything under or
+// through text.
 //
 // Nothing here waits. Tick() works for about kSliceUs and returns: a book
 // and a chapter are opened, a page chosen, its blocks read and the panel
@@ -112,13 +121,18 @@ namespace bn::reader {
 //
 // The memory for the glyphs of a page, the bands, the breaker, the setter,
 // the pager's records and the letters is taken from the heap at Start():
-// about 89 KB for the X4's panel.
+// about 91 KB for the X4's panel. What a page's pictures need is taken the
+// first time it is wanted, and kept: about 4.5 KB to show one the cache has,
+// and about 106 KB more to make one (reader/page_pictures.h).
 class BookViewer final : public Screen, private layout::GlyphSink {
  public:
   static constexpr std::string_view kFolder = "/pages";
   // Where the books' places are saved, a file for each, of the bundle's
   // name. It begins with a dot, and is passed over as the books are listed.
   static constexpr std::string_view kPlaces = "/pages/.places";
+  // Where the pictures of the books' pages are kept, made: the same cache
+  // as the drawing viewer's.
+  static constexpr std::string_view kPictureCache = "/.picture-cache";
 
   enum class State : std::uint8_t {
     kNotStarted,
@@ -215,6 +229,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
     kSeeking,      // A chapter being looked for and opened.
     kPaging,       // The pager choosing the page.
     kDrawing,      // The page's blocks read again, and its glyphs placed.
+    kPicturing,    // The page's pictures made, where the cache does not have them.
     kShowing,      // The panel being shown it.
   };
 
@@ -316,6 +331,12 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   bool DrawFailed(epub::SegmentStatus status) noexcept;
   // The block in hand is over: lines of it that are still to end do.
   void BlockOver() noexcept;
+  // A picture that comes first in a block that is a picture: placed in its
+  // line, if that is on the page.
+  void PlacePicture(const epub::SegmentItem& item) noexcept;
+  // The page's pictures are made, or were given up: what became of them
+  // said.
+  void SayPictures() noexcept;
   // The capital the block begins with has been gathered, as much of it as
   // there is: what it comes to, and the filling of it begun if the block's
   // first line is on the page.
@@ -330,7 +351,10 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   void PlaceMarker() noexcept;
   void CloseLine(const layout::ChapterLine& line) noexcept;
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
+  // The page's glyphs are placed: its pictures are made, if it has any,
+  // and then it is shown.
   void Drawn(std::uint64_t now) noexcept;
+  void ShowDrawn(std::uint64_t now) noexcept;
   void Finished() noexcept;
   // What a tour does when what it asked for has been done.
   void TourOn() noexcept;
@@ -426,6 +450,12 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::string_view text_;         // What is left of the text item in hand: it lies in the reader's page.
   std::int32_t baseline_ = 0;     // Of the line being placed.
   std::uint16_t lineHeight_ = 0;  // The block's.
+  bool blockSeen_ = false;        // Text or a picture has come in the block.
+
+  // The page's pictures, and what of them could not be placed.
+  std::unique_ptr<PagePictures> pictures_;
+  std::size_t picturesLeftOut_ = 0;
+  bool epubSaid_ = false;  // A line has said where the open book's EPUB is.
 
   // The capital the block in hand begins with, if it is dropped.
   layout::CapitalGatherer capital_;
@@ -462,6 +492,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::uint64_t openUs_ = 0;
   std::uint64_t pagedUs_ = 0;
   std::uint64_t drawnUs_ = 0;
+  std::uint64_t picturedUs_ = 0;
 };
 
 }  // namespace bn::reader

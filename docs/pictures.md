@@ -5,8 +5,10 @@ pieces that will turn a book's pictures into what a panel shows: a reader
 of each format gives rows of 8-bit gray, the scaler (below) makes them the
 size the picture is shown at, and the ditherer (`draw/dither.h`, "Fewer grays", below) brings
 them down to the grays a panel has. `JpegReader` (`draw/jpeg.h`, below) is
-the second. The drawing viewer shows the PNG and JPEG files on its card
-this way ([Drawings and pictures on the panel](drawing-viewer.md)). GIF is not read yet. The pieces hand rows on to one another through one interface,
+the second, and the picture maker (below) puts them together. The drawing
+viewer shows the PNG and JPEG files on its card this way ([Drawings and
+pictures on the panel](drawing-viewer.md)), and the book viewer a book's
+pictures ([The pictures of a book's pages](page-pictures.md)). GIF is not read yet. The pieces hand rows on to one another through one interface,
 `RowSink` (`draw/row_sink.h`).
 
 A picture is read from a `ByteSource`, such as an entry of the ZIP file, a
@@ -395,3 +397,56 @@ a drawing, where passing over nothing took 0.31.
 The unit tests hold it to patches as light as their grays, a ramp as light
 as it was column by column, levels already levels left alone, only levels
 coming out, and pixel for pixel to the same sums done the plain way.
+
+## Making a picture
+
+`PictureMaker` (`draw/picture_maker.h`) is the four pieces above put
+together, as both viewers that show a picture use them ([Drawings and
+pictures on the panel](drawing-viewer.md), [A book on the panel](book-viewer.md)): a
+PNG or JPEG file read, made the size it is shown and dithered to a panel's
+levels, its rows given out from the top, each as it is made.
+
+```
+BeginHeader(source, kind); while (Step()) {}           // how large it is
+Make(source, width, height, levels, sink); while (Step()) {}
+```
+
+- **Twice from its start**: the header is read alone, so that the size a
+  picture is shown can depend on how large it is, and then the file is read
+  through again from its start, which a caller reading a ZIP entry opens
+  again. A JPEG is read as small as it can be and still be as large as it
+  is shown (`JpegReader::ReductionFor()`).
+- **What it gives**: a byte a pixel, each the gray of its level, 0 for
+  black and 255 for white; the row stays the sink's until the next step.
+  A picture is finished (`Finished()`) once every row is given and the file
+  has been read to its end, so that what comes after its rows is checked
+  as well.
+- **What it refuses**: a kind of file that is neither (`kNotMade`), an
+  interlaced PNG (`kInterlaced`), one whose rows as they are read need more
+  than the room given (`kNoRoom`, and `RowRoom()` says how much they need),
+  and a size of nothing or wider than its memory (`kBadSize`). A file its
+  reader stops on is `kUnreadable`, and `ReaderStatusName()` says why, in
+  the reader's words: "truncated", "not png", "unsupported".
+- **Memory**: the caller's (`PictureMaker::Memory`): PNG's 32 KB window,
+  the room for a picture's rows as it is read, and for the widest picture
+  made the scaler's nine bytes a pixel and two more rows, a byte a pixel
+  and two 16-bit numbers. The object holds both readers, the scaler and the
+  ditherer: 12,688 bytes on the device.
+- **One call's work**: `Step()` gives out one row of the picture at its new
+  size, made and dithered, if one is ready; else it takes one step of the
+  reader, which takes at most `MostInputPerStep()` from its source and
+  gives one row at the most, which the scaler takes as it comes. How many
+  steps there are is the picture's: about one for each of its rows and each
+  new one, and the steps of reading what lies between.
+- **Timed**, given a clock: reading, scaling and dithering, each by itself,
+  and none of the sink's own time.
+
+The unit tests hold it to a picture of levels made its own size coming out
+as it is; to what the reader, the scaler and the ditherer give one after
+another, at three sizes; to a JPEG read at a quarter; to each refusal and
+what it says; to a picture cut short not finished; to one row a step and
+the reader's bound; and to none of the sink's time in its own. It has a
+fuzz target ([Fuzzing](fuzzing.md)), which makes the PNG and JPEG targets'
+seeds at sizes, levels and rooms of its own and holds each step to its
+bound and one row, the rows to their order, their width and their number,
+and every pixel to one of the levels.

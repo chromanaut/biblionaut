@@ -1006,7 +1006,7 @@ void DrawingViewer::CloseFile() noexcept {
 // ---- Pictures ----
 
 bool DrawingViewer::PictureMemory() noexcept {
-  if (png_) {
+  if (maker_) {
     return true;
   }
   const core::DisplaySize size = display_.Size();
@@ -1014,10 +1014,10 @@ bool DrawingViewer::PictureMemory() noexcept {
   // One thing is shown at a time, and each begins with nothing left of
   // the one before. So what a picture needs only while it is read lies in
   // memory the drawings have and a picture leaves idle: its file is read
-  // through the memory a drawing's file is read into, and its rows are in
-  // the memory for what a drawing defines, with the scaler's sums after
-  // them where there is room, as there is for a panel up to 1,024 pixels
-  // on its longer side.
+  // through the memory a drawing's file is read into, its rows are in the
+  // memory for what a drawing defines, with the scaler's sums after them
+  // where there is room, as there is for a panel up to 1,024 pixels on its
+  // longer side, and a row is dithered in a band's grays.
   static_assert(kFileBufferBytes <= kReadBytes && kPictureRowBytes <= kDefinitionBytes);
   const std::span<std::uint8_t> fileBuffer(chunk_.get(), kFileBufferBytes);
   const std::span<std::uint8_t> rows(definitions_.get(), kPictureRowBytes);
@@ -1041,15 +1041,19 @@ bool DrawingViewer::PictureMemory() noexcept {
   rowBits_.reset(new (std::nothrow) std::uint8_t[(static_cast<std::size_t>(widest) + 7) / 8]);
   if (window_ && !sums.empty() && scaledRow_ && stripBits_ && rowBits_) {
     pictureFile_.reset(new (std::nothrow) core::BlockFile(fileBuffer));
-    png_.reset(new (std::nothrow) draw::PngReader({window_.get(), draw::PngReader::kWindowBytes}, rows));
-    jpegReader_.reset(new (std::nothrow) draw::JpegReader(rows));
-    scaler_.reset(new (std::nothrow) draw::Scaler(sums, {scaledRow_.get(), widest}));
+    const draw::PictureMaker::Memory memory{
+        .window = {window_.get(), draw::PngReader::kWindowBytes},
+        .rows = rows,
+        .sums = sums,
+        .scaled = {scaledRow_.get(), widest},
+        .row = {gray_.get(), widest},
+        .errors = {errors_.get(), draw::Ditherer::ErrorsFor(widest)},
+    };
+    maker_.reset(new (std::nothrow) draw::PictureMaker(memory, &clock_));
   }
-  if (!pictureFile_ || !png_ || !jpegReader_ || !scaler_) {
+  if (!pictureFile_ || !maker_) {
     // All of it, or none: what was had is given back.
-    png_.reset();
-    jpegReader_.reset();
-    scaler_.reset();
+    maker_.reset();
     pictureFile_.reset();
     window_.reset();
     sums_.reset();
@@ -1081,8 +1085,8 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   const bool quarter = turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
   pageWidth_ = quarter ? size.height : size.width;
   pageHeight_ = quarter ? size.width : size.height;
-  const std::uint64_t width = jpeg_ ? jpegHeader_.width : header_.width;
-  const std::uint64_t height = jpeg_ ? jpegHeader_.height : header_.height;
+  const std::uint64_t width = maker_->Width();
+  const std::uint64_t height = maker_->Height();
   if (width * pageHeight_ >= height * pageWidth_) {
     shownWidth_ = static_cast<std::uint32_t>(pageWidth_);
     shownHeight_ =
@@ -1094,12 +1098,23 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   }
   left_ = (pageWidth_ - shownWidth_) / 2;
   top_ = (pageHeight_ - shownHeight_) / 2;
-  if (!SizePictureRead()) {
+  // Whether it can be made that size, before the cache is looked in: one
+  // whose rows need more room than there is is not kept either.
+  if (!pictureFile_->Seek(0) ||
+      !maker_->Make(*pictureFile_, shownWidth_, shownHeight_, static_cast<std::uint32_t>(levels_), pictureRows_)) {
+    if (maker_->Status() == draw::PictureMakeStatus::kNoRoom) {
+      LogLine why;
+      why.Text("its rows need ").Number(maker_->RowRoom()).Text(" bytes");
+      SayNotShown(why.View());
+    } else {
+      SayNotShown("it cannot be scaled");
+    }
     return false;
   }
   readingUs_ = 0;
   scalingUs_ = 0;
   ditheringUs_ = 0;
+  packingUs_ = 0;
   writingUs_ = 0;
   waitingUs_ = 0;
   bytesRead_ = 0;
@@ -1122,87 +1137,31 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
 
 bool DrawingViewer::ReadPictureHeader() noexcept {
   // The header alone, which says how large it is: a few steps.
-  pictureStatus_ = draw::PngStatus::kOk;
-  jpegStatus_ = draw::JpegStatus::kOk;
-  if (jpeg_) {
-    jpegReader_->Begin(*pictureFile_, nullptr);
-    while (jpegReader_->Step()) {
-    }
-    jpegStatus_ = jpegReader_->Status();
-    if (!jpegReader_->HeaderKnown() || jpegStatus_ != draw::JpegStatus::kOk) {
-      SayNotShown(draw::JpegStatusName(jpegStatus_));
+  maker_->BeginHeader(*pictureFile_, jpeg_ ? core::PictureKind::kJpeg : core::PictureKind::kPng);
+  while (maker_->Step()) {
+  }
+  switch (maker_->Status()) {
+    case draw::PictureMakeStatus::kOk:
+      return true;
+    case draw::PictureMakeStatus::kUnreadable:
+      SayNotShown(maker_->ReaderStatusName());
       return false;
-    }
-    jpegHeader_ = jpegReader_->Header();
-    return true;
+    default:
+      SayNotShown(draw::PictureMakeStatusName(maker_->Status()));
+      return false;
   }
-  png_->Begin(*pictureFile_, nullptr);
-  while (png_->Step()) {
-  }
-  pictureStatus_ = png_->Status();
-  if (!png_->HeaderKnown() || pictureStatus_ != draw::PngStatus::kOk) {
-    SayNotShown(draw::PngStatusName(pictureStatus_));
-    return false;
-  }
-  header_ = png_->Header();
-  if (header_.interlaced) {
-    SayNotShown("interlaced");
-    return false;
-  }
-  return true;
 }
 
-bool DrawingViewer::SizePictureRead() noexcept {
-  std::uint64_t room = 0;
-  if (jpeg_) {
-    // As small as it can be read and still be as large as it is shown.
-    const draw::JpegReduction reduction = draw::JpegReader::ReductionFor(jpegHeader_, shownWidth_, shownHeight_);
-    readWidth_ = draw::JpegReader::WidthAt(jpegHeader_, reduction);
-    readHeight_ = draw::JpegReader::HeightAt(jpegHeader_, reduction);
-    room = draw::JpegReader::RowBytesFor(jpegHeader_, reduction);
-  } else {
-    readWidth_ = header_.width;
-    readHeight_ = header_.height;
-    room = draw::PngReader::RowBytesFor(header_);
-  }
-  if (room > kPictureRowBytes) {
-    LogLine why;
-    why.Text("its rows need ").Number(room).Text(" bytes");
-    SayNotShown(why.View());
-    return false;
-  }
-  return true;
-}
-
-bool DrawingViewer::StepPicture() noexcept { return jpeg_ ? jpegReader_->Step() : png_->Step(); }
-
-bool DrawingViewer::PictureReadWhole() const noexcept {
-  return jpeg_ ? jpegStatus_ == draw::JpegStatus::kOk : pictureStatus_ == draw::PngStatus::kOk;
-}
-
-const char* DrawingViewer::PictureStatusName() const noexcept {
-  return jpeg_ ? draw::JpegStatusName(jpegStatus_) : draw::PngStatusName(pictureStatus_);
-}
+const char* DrawingViewer::PictureStatusName() const noexcept { return maker_->ReaderStatusName(); }
 
 bool DrawingViewer::StartPictureRead() noexcept {
-  const core::DisplaySize size = display_.Size();
   // The picture read through from its start, into the page's strips from
   // its first.
   ResetStrips();
   cachedRows_ = 0;
   graysSeen_ = false;
-  if (!pictureFile_->Seek(0)) {
-    return false;
-  }
-  if (jpeg_) {
-    jpegReader_->Begin(*pictureFile_, &timed_, draw::JpegReader::ReductionFor(jpegHeader_, shownWidth_, shownHeight_));
-  } else {
-    png_->Begin(*pictureFile_, &timed_);
-  }
-  const std::size_t widest = std::max<std::size_t>(size.width, size.height);
-  if (scaler_->Begin(readWidth_, readHeight_, shownWidth_, shownHeight_, pictureRows_) != draw::ScaleStatus::kOk ||
-      !ditherer_.Begin(shownWidth_, static_cast<std::uint32_t>(levels_),
-                       {errors_.get(), draw::Ditherer::ErrorsFor(widest)})) {
+  if (!pictureFile_->Seek(0) ||
+      !maker_->Make(*pictureFile_, shownWidth_, shownHeight_, static_cast<std::uint32_t>(levels_), pictureRows_)) {
     return false;
   }
   phase_ = Phase::kPicturing;
@@ -1211,62 +1170,36 @@ bool DrawingViewer::StartPictureRead() noexcept {
 }
 
 bool DrawingViewer::FeedPicture(std::uint64_t until) noexcept {
-  for (;;) {
-    // A step of the reader, with the scaler's share of it taken out; then
-    // the new rows it made ready. What becomes of the rows the scaler gives
-    // out (dithering them, writing their strips, keeping them) is timed by
-    // itself, wherever it happens, and taken out of the scaling.
-    const std::uint64_t started = clock_.NowUs();
-    const std::uint64_t after = ditheringUs_ + writingUs_ + cacheUs_;
-    timedUs_ = 0;
-    const bool more = StepPicture();
-    const std::uint64_t stepped = clock_.NowUs();
-    readingUs_ += (stepped - started) - timedUs_;
-    while (scaler_->Step()) {
-    }
-    const std::uint64_t drained = clock_.NowUs();
-    scalingUs_ += (timedUs_ + (drained - stepped)) - ((ditheringUs_ + writingUs_ + cacheUs_) - after);
-    if (!more) {
-      if (jpeg_) {
-        jpegStatus_ = jpegReader_->Status();
-      } else {
-        pictureStatus_ = png_->Status();
-      }
-      return true;
-    }
-    if (drained >= until) {
-      return false;
-    }
-  }
-}
-
-void DrawingViewer::Timed::Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept {
-  const std::uint64_t started = viewer_.clock_.NowUs();
-  viewer_.scaler_->Row(y, gray);
-  viewer_.timedUs_ += viewer_.clock_.NowUs() - started;
+  bool more = true;
+  do {
+    more = maker_->Step();
+  } while (more && clock_.NowUs() < until);
+  // What becomes of the rows the maker gives out (setting the panel's bits,
+  // writing their strips, keeping them) is the viewer's: the setting of the
+  // bits is counted with the dithering, and the rest by itself.
+  const draw::PictureMaker::Times& times = maker_->Timing();
+  readingUs_ = times.reading;
+  scalingUs_ = times.scaling;
+  ditheringUs_ = times.dithering + packingUs_;
+  return !more;
 }
 
 void DrawingViewer::TakeRow(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept {
   const std::uint64_t started = clock_.NowUs();
   const std::uint64_t others = writingUs_ + cacheUs_;
-  // The ditherer works in place.
-  const std::span<std::uint8_t> row(gray_.get(), gray.size());
-  std::copy(gray.begin(), gray.end(), row.begin());
-  if (ditherer_.Row(row)) {
-    // In black and white, each gray black: a set bit is white, the leftmost
-    // pixel the top bit of the first byte.
-    const std::span<std::uint8_t> bits(rowBits_.get(), (row.size() + 7) / 8);
-    const bool grays = PackWhite(row, bits);
-    graysSeen_ = graysSeen_ || grays;
-    CachePictureRow(row);
-    PutRow(top_ + y, bits);
-  }
-  ditheringUs_ += (clock_.NowUs() - started) - ((writingUs_ + cacheUs_) - others);
+  // In black and white, each gray black: a set bit is white, the leftmost
+  // pixel the top bit of the first byte.
+  const std::span<std::uint8_t> bits(rowBits_.get(), (gray.size() + 7) / 8);
+  const bool grays = PackWhite(gray, bits);
+  graysSeen_ = graysSeen_ || grays;
+  CachePictureRow(gray);
+  PutRow(top_ + y, bits);
+  packingUs_ += (clock_.NowUs() - started) - ((writingUs_ + cacheUs_) - others);
 }
 
 bool DrawingViewer::WritePicture() noexcept {
   // A picture not read whole is not kept: the card may have failed.
-  if (caching_ && !PictureReadWhole()) {
+  if (caching_ && !maker_->Finished()) {
     cache_.Close();
     caching_ = false;
     cacheNote_ = PictureStatusName();
@@ -1474,14 +1407,10 @@ void DrawingViewer::SayPicture() noexcept {
     return;
   }
   line.Text(", ").Text(PictureStatusName()).Text(", ");
-  if (jpeg_) {
-    line.Number(jpegHeader_.width).Text("x").Number(jpegHeader_.height).Text(" ").Text(draw::JpegKindName(jpegHeader_));
-    const draw::JpegReduction reduction = jpegReader_->Reduction();
-    if (reduction != draw::JpegReduction::kNone) {
-      line.Text(" read at 1/").Number(static_cast<unsigned>(reduction));
-    }
-  } else {
-    line.Number(header_.width).Text("x").Number(header_.height).Text(" ").Text(draw::PngColourName(header_.colour));
+  line.Number(maker_->Width()).Text("x").Number(maker_->Height()).Text(" ").Text(maker_->KindName());
+  const draw::JpegReduction reduction = maker_->Reduction();
+  if (reduction != draw::JpegReduction::kNone) {
+    line.Text(" read at 1/").Number(static_cast<unsigned>(reduction));
   }
   line.Text(" shown ").Number(shownWidth_).Text("x").Number(shownHeight_);
   line.Text(": reading ").Number(readingUs_ / 1000);

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "display_fakes.h"
@@ -34,12 +35,12 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t step = 10;
 };
 
-// A panel 64 wide and 48 high, of three bands, of the panel's four levels,
-// and a letter 8 wide and 10 high in full ink, which stands on its baseline
-// with its left edge at the pen; and one as large in one level of ink of
-// three, which the gray pass makes light gray.
+// A panel 64 wide and 48 high, of three bands, turned and of the levels
+// given, and a letter 8 wide and 10 high in full ink, which stands on its
+// baseline with its left edge at the pen; and one as large in one level of
+// ink of three, which the gray pass makes light gray.
 struct Fixture {
-  Fixture() {
+  explicit Fixture(bn::core::PanelTurn turn = bn::core::PanelTurn::kNone, std::uint32_t levels = 4) {
     bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
     face.glyphs['a'] = bn::test::Block(40, 8, 10, 3);
     face.glyphs['g'] = bn::test::Block(40, 8, 10, 1);
@@ -48,7 +49,8 @@ struct Fixture {
     EXPECT_TRUE(fonts.Nearest(bn::draw::FaceRole::kSerif, 0, 20).Find('a', letter));
     EXPECT_TRUE(fonts.Nearest(bn::draw::FaceRole::kSerif, 0, 20).Find('g', gray));
     display.present = true;
-    display.levels = 4;
+    display.turn = turn;
+    display.levels = levels;
     display.Resize({.width = 64, .height = 48});
     EXPECT_TRUE(panel.Start());
   }
@@ -471,6 +473,252 @@ TEST(GlyphPanel, TimesAPageFromThePressItWasAskedFor) {
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_GT(panel.PressToRefreshUs(), 5000U);
   EXPECT_GT(panel.PressToShownUs(), panel.PressToRefreshUs());
+}
+
+// Gives pictures' rows whose ink is (x + y + index) % 4, and keeps what it
+// was asked for.
+class Pictures final : public GlyphPanel::PictureRows {
+ public:
+  struct Asked {
+    std::uint32_t index;
+    std::uint32_t y;
+  };
+  static std::uint8_t InkAt(std::uint32_t index, std::uint32_t x, std::uint32_t y) {
+    return static_cast<std::uint8_t>((x + y + index) % 4);
+  }
+  bool Row(std::uint32_t index, std::uint32_t y, std::span<std::uint8_t> ink) noexcept override {
+    asked.push_back({index, y});
+    if (y == refused) {
+      return false;
+    }
+    for (std::size_t x = 0; x < ink.size(); ++x) {
+      ink[x] = InkAt(index, static_cast<std::uint32_t>(x), y);
+    }
+    return true;
+  }
+  std::vector<Asked> asked;
+  std::uint32_t refused = 0xFFFFFFFF;
+};
+
+// The pixel of the panel that shows a pixel of the page, turned as the
+// panel is, worked out apart from the panel's own working.
+std::pair<std::size_t, std::size_t> OnPanel(bn::core::PanelTurn turn, std::size_t pageWidth, std::size_t pageHeight,
+                                            std::size_t x, std::size_t y) {
+  switch (turn) {
+    case bn::core::PanelTurn::kNone:
+      return {x, y};
+    case bn::core::PanelTurn::kHalf:
+      return {pageWidth - 1 - x, pageHeight - 1 - y};
+    case bn::core::PanelTurn::kClockwise:
+      return {y, pageWidth - 1 - x};
+    case bn::core::PanelTurn::kAnticlockwise:
+      return {pageHeight - 1 - y, x};
+  }
+  return {x, y};
+}
+
+// The level a pixel shows with this much ink, on a panel of four levels.
+std::uint8_t LevelFor(std::uint8_t ink) { return static_cast<std::uint8_t>(3 - ink); }
+
+TEST(GlyphPanel, DrawsAPicturesRowsWhereItWasPlacedWhicheverWayThePanelIsTurned) {
+  for (const bn::core::PanelTurn turn : {bn::core::PanelTurn::kNone, bn::core::PanelTurn::kHalf,
+                                         bn::core::PanelTurn::kClockwise, bn::core::PanelTurn::kAnticlockwise}) {
+    Fixture fixture(turn);
+    GlyphPanel& panel = fixture.panel;
+    Pictures pictures;
+    panel.UsePictureRows(&pictures);
+    const std::size_t pageWidth = panel.PageWidth();
+    const std::size_t pageHeight = panel.PageHeight();
+    // Across a band's edge and a byte's, and a letter beside it.
+    ASSERT_TRUE(panel.PlacePicture(5, 3, 13, 11, 22));
+    panel.Place(fixture.letter, 20, 12);
+    panel.Show(fixture.clock.NowUs(), Change::kAnew);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown) << static_cast<int>(turn);
+    EXPECT_TRUE(panel.GrayShown());
+    for (std::size_t y = 0; y < pageHeight; ++y) {
+      for (std::size_t x = 0; x < pageWidth; ++x) {
+        std::uint8_t ink = 0;
+        if (x >= 3 && x < 14 && y >= 13 && y < 35) {
+          ink = Pictures::InkAt(5, static_cast<std::uint32_t>(x - 3), static_cast<std::uint32_t>(y - 13));
+        } else if (x >= 20 && x < 28 && y >= 2 && y < 12) {
+          ink = 3;  // The letter.
+        }
+        const auto [px, py] = OnPanel(turn, pageWidth, pageHeight, x, y);
+        ASSERT_EQ(fixture.display.LevelAt(px, py), LevelFor(ink))
+            << "turn " << static_cast<int>(turn) << " at " << x << "," << y;
+      }
+    }
+  }
+}
+
+TEST(GlyphPanel, AsksForAPicturesRowsInTheOrderOfThePagesEachOnceAPass) {
+  for (const bn::core::PanelTurn turn : {bn::core::PanelTurn::kNone, bn::core::PanelTurn::kHalf,
+                                         bn::core::PanelTurn::kClockwise, bn::core::PanelTurn::kAnticlockwise}) {
+    Fixture fixture(turn);
+    GlyphPanel& panel = fixture.panel;
+    Pictures pictures;
+    panel.UsePictureRows(&pictures);
+    // One under the other, the second beginning in the band the first
+    // ends in.
+    ASSERT_TRUE(panel.PlacePicture(0, 2, 3, 30, 10));
+    ASSERT_TRUE(panel.PlacePicture(1, 2, 13, 30, 7));
+    panel.Show(fixture.clock.NowUs(), Change::kAnew);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown);
+    // In black and white, again for the grays, and again for the old-image
+    // plane after the gray pass: each picture's rows from its first, one
+    // after another, the first picture's all before the second's.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> expected;
+    expected.reserve(51);  // Three passes of 10 rows and 7.
+    for (int pass = 0; pass < 3; ++pass) {
+      for (std::uint32_t y = 0; y < 10; ++y) {
+        expected.emplace_back(0, y);
+      }
+      for (std::uint32_t y = 0; y < 7; ++y) {
+        expected.emplace_back(1, y);
+      }
+    }
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> asked;
+    asked.reserve(pictures.asked.size());
+    for (const Pictures::Asked& a : pictures.asked) {
+      asked.emplace_back(a.index, a.y);
+    }
+    EXPECT_EQ(asked, expected) << "turn " << static_cast<int>(turn);
+  }
+}
+
+TEST(GlyphPanel, WritesAPageWithAPictureInWindowsOfThePagesRowsOnAPanelTurnedAQuarter) {
+  Fixture fixture(bn::core::PanelTurn::kClockwise);
+  GlyphPanel& panel = fixture.panel;
+  Pictures pictures;
+  panel.UsePictureRows(&pictures);
+  ASSERT_TRUE(panel.PlacePicture(0, 0, 0, 4, 4));
+  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  // The panel is 8 bytes a row: four windows of two bytes and its height,
+  // to each plane, once in black and white and once for the grays; and to
+  // the old-image plane again after the gray pass.
+  std::size_t windows = 0;
+  for (const FakeDisplay::Call& call : fixture.display.calls) {
+    if (call.op == Op::kWrite) {
+      EXPECT_EQ(call.window.rows, 48U);
+      EXPECT_EQ(call.window.bytes, 2U);
+      ++windows;
+    }
+  }
+  EXPECT_EQ(windows, (4U * 2U * 2U) + 4U);
+  // A page with none is written in bands of the panel's rows.
+  fixture.display.calls.clear();
+  panel.Clear();
+  EXPECT_EQ(panel.Pictures(), 0U);
+  panel.Place(fixture.letter, 20, 12);
+  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  for (const FakeDisplay::Call& call : fixture.display.calls) {
+    if (call.op == Op::kWrite) {
+      EXPECT_EQ(call.window.bytes, 0U);  // Whole rows.
+    }
+  }
+}
+
+TEST(GlyphPanel, WritesAPageWithAPictureTurnedToIntoTheNewImagePlaneOnlyAndShowsItByAFastRefresh) {
+  const bn::core::PanelTurn turn = bn::core::PanelTurn::kClockwise;
+  Fixture fixture(turn);
+  GlyphPanel& panel = fixture.panel;
+  Pictures pictures;
+  panel.UsePictureRows(&pictures);
+  panel.Clear();
+  ASSERT_TRUE(panel.PlacePicture(1, 4, 6, 9, 12));
+  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  // The page after, the picture lower down and further across.
+  panel.Clear();
+  ASSERT_TRUE(panel.PlacePicture(2, 30, 20, 9, 12));
+  const std::size_t from = fixture.display.calls.size();
+  panel.Show(fixture.clock.NowUs(), Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
+  // Four windows, the panel being 8 bytes a row, into the new-image plane.
+  EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, from), 4U);
+  EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kOld, from), 0U);
+  const std::size_t pageWidth = panel.PageWidth();
+  const std::size_t pageHeight = panel.PageHeight();
+  for (std::size_t y = 0; y < pageHeight; ++y) {
+    for (std::size_t x = 0; x < pageWidth; ++x) {
+      std::uint8_t ink = 0;
+      if (x >= 30 && x < 39 && y >= 20 && y < 32) {
+        ink = Pictures::InkAt(2, static_cast<std::uint32_t>(x - 30), static_cast<std::uint32_t>(y - 20));
+      }
+      const auto [px, py] = OnPanel(turn, pageWidth, pageHeight, x, y);
+      ASSERT_EQ(fixture.display.LevelAt(px, py), LevelFor(ink)) << "at " << x << "," << y;
+    }
+  }
+}
+
+TEST(GlyphPanel, LeavesARowOfAPictureItCannotHavePaper) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  Pictures pictures;
+  pictures.refused = 2;
+  panel.UsePictureRows(&pictures);
+  ASSERT_TRUE(panel.PlacePicture(0, 10, 10, 8, 4));
+  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  for (std::size_t x = 10; x < 18; ++x) {
+    EXPECT_EQ(fixture.display.LevelAt(x, 12), 3) << x;
+    EXPECT_EQ(fixture.display.LevelAt(x, 13), LevelFor(Pictures::InkAt(0, static_cast<std::uint32_t>(x - 10), 3)));
+  }
+}
+
+TEST(GlyphPanel, MakesAPicturesGraysBlackOrWhiteOnAPanelOfTwoLevels) {
+  Fixture fixture(bn::core::PanelTurn::kNone, 2);
+  GlyphPanel& panel = fixture.panel;
+  Pictures pictures;
+  panel.UsePictureRows(&pictures);
+  ASSERT_TRUE(panel.PlacePicture(0, 10, 10, 8, 4));
+  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_FALSE(panel.GrayShown());
+  EXPECT_EQ(fixture.display.Count(Op::kGrayRefresh), 0U);
+  for (std::size_t y = 10; y < 14; ++y) {
+    for (std::size_t x = 10; x < 18; ++x) {
+      const std::uint8_t ink =
+          Pictures::InkAt(0, static_cast<std::uint32_t>(x - 10), static_cast<std::uint32_t>(y - 10));
+      EXPECT_EQ(fixture.display.LevelAt(x, y), ink >= 2 ? 0 : 1) << x << "," << y;
+    }
+  }
+}
+
+TEST(GlyphPanel, PlacesNoPictureItCannotDrawAndKeepsNoneWhollyOffThePage) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  // No one to give its rows.
+  EXPECT_FALSE(panel.PlacePicture(0, 0, 0, 4, 4));
+  Pictures pictures;
+  panel.UsePictureRows(&pictures);
+  // Of no size, or wider than the page.
+  EXPECT_FALSE(panel.PlacePicture(0, 0, 0, 0, 4));
+  EXPECT_FALSE(panel.PlacePicture(0, 0, 0, 4, 0));
+  EXPECT_FALSE(panel.PlacePicture(0, 0, 0, static_cast<std::uint16_t>(panel.PageWidth() + 1), 4));
+  // Off the page: nothing kept, and nothing wrong.
+  EXPECT_TRUE(panel.PlacePicture(0, panel.PageWidth(), 0, 4, 4));
+  EXPECT_TRUE(panel.PlacePicture(0, -4, 0, 4, 4));
+  EXPECT_TRUE(panel.PlacePicture(0, 0, panel.PageHeight(), 4, 4));
+  EXPECT_TRUE(panel.PlacePicture(0, 0, -4, 4, 4));
+  EXPECT_EQ(panel.Pictures(), 0U);
+  // As many as a page may have, and no more.
+  for (std::size_t i = 0; i < GlyphPanel::kMostPictures; ++i) {
+    EXPECT_TRUE(panel.PlacePicture(static_cast<std::uint32_t>(i), 0, static_cast<std::int32_t>(i * 5), 4, 4));
+  }
+  EXPECT_FALSE(panel.PlacePicture(99, 0, 45, 4, 2));
+  EXPECT_EQ(panel.Pictures(), GlyphPanel::kMostPictures);
+  // Part of one off the page: only its rows on the page are asked for.
+  panel.Clear();
+  EXPECT_TRUE(panel.PlacePicture(3, -2, -3, 8, 6));
+  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  ASSERT_FALSE(pictures.asked.empty());
+  EXPECT_EQ(pictures.asked.front().y, 3U);
+  EXPECT_EQ(fixture.display.LevelAt(0, 0), LevelFor(Pictures::InkAt(3, 2, 3)));
 }
 
 }  // namespace

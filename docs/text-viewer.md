@@ -1,20 +1,14 @@
 # Trying faces on the panel
 
-In place of the test pattern, the application can show text set in a fonts
-image's faces (`reader/text_viewer.h`): the card's
-`/layout/paragraphs.txt`, the file the [layout check](layout-check.md) sets, a page at a time.
-It is for seeing faces and sizes on a panel, and the first place the
-hyphenator, the paragraph setter and the fonts work together in the
-application's loop. On the desktop, with `BN_TEXT` naming an image `bn-font`
-made and `BN_STORAGE` the folder that stands for the card:
+In place of the test pattern, the application can show text set in a fonts image's faces (`reader/text_viewer.h`): the card's `/layout/paragraphs.txt`, the file the [layout check](layout-check.md) sets, a page at a time.
+It is for seeing faces and sizes on a panel, and the first place the hyphenator, the paragraph setter and the fonts work together in the application's loop.
+On the desktop, with `BN_TEXT` naming an image `bn-font` made and `BN_STORAGE` the folder that stands for the card:
 
 ```
 BN_STORAGE=card BN_TEXT=courier.bnfn ./build/window/app/desktop/biblionaut-desktop --window
 ```
 
-On a device, a firmware built for it shows the same file from the card in
-the faces of the image in its `fonts` partition ([Fonts on a
-device](fonts.md#fonts-on-a-device) says how an image gets there):
+On a device, a firmware built for it shows the same file from the card in the faces of the image in its `fonts` partition ([Fonts on a device](fonts.md#fonts-on-a-device) says how an image gets there):
 
 ```
 tools/idf --device x4 -DBN_TEXT_VIEWER=ON build flash        # back to normal: -DBN_TEXT_VIEWER=OFF
@@ -27,61 +21,29 @@ tools/idf --device x4 -DBN_TEXT_VIEWER=ON build flash        # back to normal: -
 | Confirm | The next of the image's sizes, from where the page shown begins |
 | Back | The sans in place of the serif, or the serif again, from the same place |
 
-The text is read as `bn-lines` reads it: an empty line ends a paragraph, a
-line end inside one is a line the text ends, and what is between two
-asterisks is in italic. A paragraph is set by the paragraph setter with the
-image's faces for its measure and the built-in table of American English,
-its lines spread to the full width but the last, with 24 pixels left round
-the text and a third of a line between paragraphs. Every glyph is on a
-whole pixel, and as many pixels after the one before it wherever the two
-come, kerned as their face kerns them; and letters the face joins are
-drawn as its ligature, each line's by themselves, so that a word broken
-between two f's has an f and the hyphen on one line and its other letters
-joined afresh on the next ([the measure](fonts.md#reading-the-image) says
-how, and why). A line is drawn by what the book viewer draws one with
-([Where a line's glyphs go](line-placer.md)), which goes through each of
-its words with the measure's own `GlyphRun`, so what is on the page is
-what was counted. What a spread line has over goes between its words in
-whole pixels: the same to each place, and one more to as many places as
-there are pixels still left, taken evenly along the line.
+The text is read as `bn-lines` reads it: an empty line ends a paragraph, a line end inside one is a line the text ends, and what is between two asterisks is in italic.
+A paragraph is set by the paragraph setter with the image's faces for its measure and the built-in table of American English, its lines spread to the full width but the last, with 24 pixels left round the text and a third of a line between paragraphs.
+Every glyph is on a whole pixel, and as many pixels after the one before it wherever the two come, kerned as their face kerns them; and letters the face joins are drawn as its ligature, each line's by themselves, so that a word broken between two f's has an f and the hyphen on one line and its other letters joined afresh on the next ([the measure](fonts.md#reading-the-image) says how, and why).
+A line is drawn by what the book viewer draws one with ([Where a line's glyphs go](line-placer.md)), which goes through each of its words with the measure's own `GlyphRun`, so what is on the page is what was counted.
+What a spread line has over goes between its words in whole pixels: the same to each place, and one more to as many places as there are pixels still left, taken evenly along the line.
 
-No picture of the page is kept. Setting a page leaves a list of its glyphs,
-each with where its picture goes (12 bytes a glyph, 3,072 of them at the
-most), and the panel's rows are made from the list (`reader/glyph_panel.h`,
-which the book viewer shows its pages with as well) a band of 16 at a time,
-turned the way the device is held to be read, with the darker ink where
-two glyphs meet. On a panel that shows four levels, as the X4's does, a
-page is shown first with every pixel that has any ink black; then the
-bands are made again as the marks of the pixels with one level of ink and
-with two, and the gray pass (see [Grays](panel-and-buttons.md#grays)) makes those light and dark gray, the drive
-voltages kept up between the two. A page with no gray in it has no gray
-pass. On a panel of two levels, a pixel with two or three levels of ink of
-the three is black.
+No picture of the page is kept.
+Setting a page leaves a list of its glyphs, each with where its picture goes (12 bytes a glyph, 3,072 of them at the most), and the panel's rows are made from the list (`reader/glyph_panel.h`, which the book viewer shows its pages with as well) a band of 16 at a time, turned the way the device is held to be read, with the darker ink where two glyphs meet.
+On a panel that shows four levels, as the X4's does, a page is shown first with every pixel that has any ink black; then the bands are made again as the marks of the pixels with one level of ink and with two, and the gray pass (see [Grays](panel-and-buttons.md#grays)) makes those light and dark gray, the drive voltages kept up between the two.
+A page with no gray in it has no gray pass.
+On a panel of two levels, a pixel with two or three levels of ink of the three is black.
 
-The first page is shown by a full refresh, and the pages after it by fast
-refreshes, for which only the new-image plane is written and only the
-pixels that change are driven; but every fifteenth by a half refresh,
-which clears the little ghosting each fast refresh leaves. (The book
-viewer shows the first page of another chapter or book by a half refresh
-as well.) A fast refresh is right only if the old-image plane holds what
-the panel shows, in black and white ([The panel's two
-planes](panel-and-buttons.md#the-panels-two-planes)). After the gray pass
-it holds the pass's marks instead, and on the X4's panel switching the
-drive voltages off after a fast refresh puts the planes back a page
-behind (the X3's keeps them as they are). So once a page is on the panel, the old-image plane is written
-again with the page in black and white wherever it may not hold it, from
-the page's list while that is still there, and only then is the panel
-free for the next page. A page that has to be shown before that is done
-is shown by a half refresh.
+The first page is shown by a full refresh, and the pages after it by fast refreshes, for which only the new-image plane is written and only the pixels that change are driven; but every fifteenth by a half refresh, which clears the little ghosting each fast refresh leaves.
+(The book viewer shows the first page of another chapter or book by a half refresh as well.)
+A fast refresh is right only if the old-image plane holds what the panel shows, in black and white ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
+After the gray pass it holds the pass's marks instead, and on the X4's panel switching the drive voltages off after a fast refresh puts the planes back a page behind (the X3's keeps them as they are).
+So once a page is on the panel, the old-image plane is written again with the page in black and white wherever it may not hold it, from the page's list while that is still there, and only then is the panel free for the next page.
+A page that has to be shown before that is done is shown by a half refresh.
 
-Nothing in it waits. A turn of the loop works for about 20 ms: a paragraph
-is read 256 bytes at a step and given to the setter a call at a step, its
-lines are placed one at a step and the bands written one at a step, so a
-paragraph of any length leaves the buttons answering. What a button asks
-for is done once the page under way is set and the panel is free: a page
-whose rows are still being written is given up for the one asked for, and
-one already shown gives up its grays. For each page shown, a line says
-what it was and where the time went:
+Nothing in it waits.
+A turn of the loop works for about 20 ms: a paragraph is read 256 bytes at a step and given to the setter a call at a step, its lines are placed one at a step and the bands written one at a step, so a paragraph of any length leaves the buttons answering.
+What a button asks for is done once the page under way is set and the panel is free: a page whose rows are still being written is given up for the one asked for, and one already shown gives up its grays.
+For each page shown, a line says what it was and where the time went:
 
 ```
 text: page 1, serif 30 px, 17 lines, 382 glyphs: set 3 ms, planes 8 ms, full refresh 3588 ms, gray planes 20 ms, gray pass 225 ms, old plane 19 ms
@@ -90,27 +52,16 @@ text: page 1, serif 34 px, 15 lines, 273 glyphs: set 4 ms, planes 9 ms, fast ref
 text: page 1, sans 34 px, 15 lines, 292 glyphs: set 3 ms, planes 7 ms, fast refresh 429 ms, gray planes 11 ms, gray pass 221 ms, old plane 11 ms
 ```
 
-(From the desktop, in a build with the sanitizers: the refreshes are the
-simulated panel's, and the rest is no measure of a device.) It takes about
-54 KB from the heap for the X4's panel, most of it the list of glyphs, and
-keeps the paragraph being set, 64 KB of text at the most.
+(From the desktop, in a build with the sanitizers: the refreshes are the simulated panel's, and the rest is no measure of a device.)
+It takes about 54 KB from the heap for the X4's panel, most of it the list of glyphs, and keeps the paragraph being set, 64 KB of text at the most.
 
-The image is read a face at a time ([Reading the image](fonts.md#reading-the-image)), since a
-device cannot map the whole of one: the viewer holds the regular and the
-italic of the serif or the sans at the size text is set in, and the
-fallback face of that size if the image has one, and gives them up for the
-next when the size or the face is changed. A line says what it holds then:
-how many faces, how much of the image they are, and how much is mapped,
-which is more, since flash is mapped in pages of 64 KB and the table of
-faces takes one. A face there is no room for is said in that line, and
-what would have been set in it is not drawn. The desktop counts room as the
-device it simulates does.
+The image is read a face at a time ([Reading the image](fonts.md#reading-the-image)), since a device cannot map the whole of one: the viewer holds the regular and the italic of the serif or the sans at the size text is set in, and the fallback face of that size if the image has one, and gives them up for the next when the size or the face is changed.
+A line says what it holds then: how many faces, how much of the image they are, and how much is mapped, which is more, since flash is mapped in pages of 64 KB and the table of faces takes one.
+A face there is no room for is said in that line, and what would have been set in it is not drawn.
+The desktop counts room as the device it simulates does.
 
-With `-DBN_TEXT_TOUR=ON` as well (`BN_TEXT_TOUR` on the desktop) the viewer
-goes through the text by itself, for timing it with nobody at the buttons:
-from the image's smallest size to its largest, two pages in the serif or
-the sans and two in the other. On an X4, with the image of the `noto`
-preset in its partition and a file of text on its card:
+With `-DBN_TEXT_TOUR=ON` as well (`BN_TEXT_TOUR` on the desktop) the viewer goes through the text by itself, for timing it with nobody at the buttons: from the image's smallest size to its largest, two pages in the serif or the sans and two in the other.
+On an X4, with the image of the `noto` preset in its partition and a file of text on its card:
 
 ```
 text: serif 22 px: 2 faces held, 288 KB of the image; 448 KB mapped
@@ -132,37 +83,13 @@ text: page 2, sans 38 px, 13 lines, 194 glyphs: set 8 ms, planes 48 ms, fast ref
 text: the tour is done.
 ```
 
-Over the twenty pages, setting one took 41 ms at the most, kerning and
-ligatures and all, of which reading its paragraphs off the card is a
-part; making its rows from the list of glyphs and writing them to the
-panel took 46 to 73 ms, and about as long again for the marks of its
-grays, and again for the old-image plane after them. The rest is the
-panel's own: a fast refresh of 498 to 507 ms (the sixteenth page, by a
-half refresh, 1.58 seconds) and a gray pass of 0.2. Ten times two faces
-were held, 22 stretches of the image mapped in all and none refused, 896
-KB mapped at the most, of an image of 10.1 MB; and 237,056 bytes of the
-heap stayed free. Whether the letters are good to
-read at each size is for whoever looks at the panel.
+Over the twenty pages, setting one took 41 ms at the most, kerning and ligatures and all, of which reading its paragraphs off the card is a part; making its rows from the list of glyphs and writing them to the panel took 46 to 73 ms, and about as long again for the marks of its grays, and again for the old-image plane after them.
+The rest is the panel's own: a fast refresh of 498 to 507 ms (the sixteenth page, by a half refresh, 1.58 seconds) and a gray pass of 0.2.
+Ten times two faces were held, 22 stretches of the image mapped in all and none refused, 896 KB mapped at the most, of an image of 10.1 MB; and 237,056 bytes of the heap stayed free.
+Whether the letters are good to read at each size is for whoever looks at the panel.
 
-Its tests give it images written by hand, on panels turned each of the
-four ways, and hold every pixel the panel shows to the level of its ink,
-worked out in the test; and `e2e.TextViewer` runs the desktop application
-on an image `bn-font` makes of Courier Prime and adds up the ink in the
-pictures the simulated panel saves: two pages of text hold the ink that
-`bn-font info` gives for each of its letters, and a hyphen's for each word
-broken, and nothing else. It then gives the application an image of a font
-that joins letters, Noto Sans, and a page of words with f's in them, which
-has to have as many glyphs as the words come to when joined by what
-`bn-font info --ligatures` says the image joins. In the unit tests a face
-that joins letters has each of its lines end on the margin to the pixel,
-whole words, joined words and words broken inside a ligature alike.
+Its tests give it images written by hand, on panels turned each of the four ways, and hold every pixel the panel shows to the level of its ink, worked out in the test; and `e2e.TextViewer` runs the desktop application on an image `bn-font` makes of Courier Prime and adds up the ink in the pictures the simulated panel saves: two pages of text hold the ink that `bn-font info` gives for each of its letters, and a hyphen's for each word broken, and nothing else.
+It then gives the application an image of a font that joins letters, Noto Sans, and a page of words with f's in them, which has to have as many glyphs as the words come to when joined by what `bn-font info --ligatures` says the image joins.
+In the unit tests a face that joins letters has each of its lines end on the margin to the pixel, whole words, joined words and words broken inside a ligature alike.
 
-The tests of the glyph panel take its refreshes on a simulated panel that
-keeps its planes as the X4's does, and fails to show what a plane wrongly
-holds as the X4's would: a page turned by a fast refresh with only the
-new-image plane written; one shown anew, and every fifteenth turned, by
-a half refresh with both written; and a page turned that leaves nothing of
-the one before, after its gray pass, after the drive voltages were
-switched off at the end of a fast refresh, and after one whose grays were
-given up; a page shown by a half refresh where the old-image plane was
-emptied before it was written again; and the times from a press.
+The tests of the glyph panel take its refreshes on a simulated panel that keeps its planes as the X4's does, and fails to show what a plane wrongly holds as the X4's would: a page turned by a fast refresh with only the new-image plane written; one shown anew, and every fifteenth turned, by a half refresh with both written; and a page turned that leaves nothing of the one before, after its gray pass, after the drive voltages were switched off at the end of a fast refresh, and after one whose grays were given up; a page shown by a half refresh where the old-image plane was emptied before it was written again; and the times from a press.

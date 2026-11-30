@@ -2,23 +2,12 @@
 
 ## Host build
 
-Needs CMake 3.25 or later, Ninja, a C++20 compiler and a C compiler. Five
-things are downloaded when CMake configures, each checked against a hash:
-expat, the XML parser, which is C and is why a C compiler is needed;
-TeX's hyphenation patterns for American English, which the build makes
-into a table ([Where a word may be broken](hyphenation.md)); FreeType, which draws the
-glyphs for `bn-font` ([Fonts](fonts.md)); GoogleTest; and, for the tests of
-`bn-font`, the font files of Courier Prime. (Two more font files are
-downloaded when a build with tests is built, for the tests of kerning; and
-the fonts of a fonts image only when one is built: see [The
-presets](fonts.md#the-presets).) The tests also link zlib, to check the inflater against and to
-make their ZIP files with, and so does `bn-font`, to say what a fonts image
-would take compressed: macOS has it, and on Linux it is the `zlib1g-dev`
-package. Most of the end-to-end
-tests are run only if Python 3 is found, and one of them makes more of its
-test files if there is a `zip` command. A build with the desktop
-application's window downloads a third thing, SDL (see [A window on the
-desktop](panel-and-buttons.md#a-window-on-the-desktop)).
+Needs CMake 3.25 or later, Ninja, a C++20 compiler and a C compiler.
+Five things are downloaded when CMake configures, each checked against a hash: expat, the XML parser, which is C and is why a C compiler is needed; TeX's hyphenation patterns for American English, which the build makes into a table ([Where a word may be broken](hyphenation.md)); FreeType, which draws the glyphs for `bn-font` ([Fonts](fonts.md)); GoogleTest; and, for the tests of `bn-font`, the font files of Courier Prime.
+(Two more font files are downloaded when a build with tests is built, for the tests of kerning; and the fonts of a fonts image only when one is built: see [The presets](fonts.md#the-presets).)
+The tests also link zlib, to check the inflater against and to make their ZIP files with, and so does `bn-font`, to say what a fonts image would take compressed: macOS has it, and on Linux it is the `zlib1g-dev` package.
+Most of the end-to-end tests are run only if Python 3 is found, and one of them makes more of its test files if there is a `zip` command.
+A build with the desktop application's window downloads a third thing, SDL (see [A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)).
 
 ```
 cmake --preset host
@@ -27,21 +16,16 @@ ctest --preset host
 ./build/host/app/desktop/biblionaut-desktop
 ```
 
-The `host` preset is a debug build with AddressSanitizer and
-UndefinedBehaviorSanitizer. `host-release` is optimised, without
-sanitizers, and has the same tests (`cmake --preset host-release`, and so
-on): it is the nearer of the two to how the firmware is compiled.
+The `host` preset is a debug build with AddressSanitizer and UndefinedBehaviorSanitizer.
+`host-release` is optimised, without sanitizers, and has the same tests (`cmake --preset host-release`, and so on): it is the nearer of the two to how the firmware is compiled.
 
-How much timing trace is compiled in is set with `BN_TRACE_LEVEL`: `0` for
-none, `1` for top-level spans only, `2` (the default) for everything. Pass it
-when configuring, for example `cmake --preset host -DBN_TRACE_LEVEL=0` or
-`tools/idf -DBN_TRACE_LEVEL=1 build`.
+How much timing trace is compiled in is set with `BN_TRACE_LEVEL`: `0` for none, `1` for top-level spans only, `2` (the default) for everything.
+Pass it when configuring, for example `cmake --preset host -DBN_TRACE_LEVEL=0` or `tools/idf -DBN_TRACE_LEVEL=1 build`.
 
 ## Device build
 
-The firmware builds with ESP-IDF. A setup script installs the pinned version
-and its compiler into `.esp/` inside this repository (a download of a few
-gigabytes, ignored by git); nothing is installed elsewhere.
+The firmware builds with ESP-IDF.
+A setup script installs the pinned version and its compiler into `.esp/` inside this repository (a download of a few gigabytes, ignored by git); nothing is installed elsewhere.
 
 ```
 tools/setup-idf.sh          # once
@@ -49,82 +33,50 @@ tools/idf build
 tools/idf --device x4 flash monitor
 ```
 
-`tools/idf` runs `idf.py` on `app/firmware` with that local install, and
-passes its arguments through, all but `--device` ([Which
-device](#which-device)).
+`tools/idf` runs `idf.py` on `app/firmware` with that local install, and passes its arguments through, all but `--device` ([Which device](#which-device)).
 
-The build also needs the computer's own C and C++ compilers, the ones the
-host build uses. The table of American English's hyphenation patterns is
-made as the firmware is built, by `bn-hyphen`, which is a program for the
-computer and not for the device: the firmware build compiles it with the
-host build's CMake files, in a build of its own under
-`app/firmware/build/host-tools` that makes nothing else. It takes the
-patterns the firmware build downloaded, and downloads nothing itself.
+The build also needs the computer's own C and C++ compilers, the ones the host build uses.
+The table of American English's hyphenation patterns is made as the firmware is built, by `bn-hyphen`, which is a program for the computer and not for the device: the firmware build compiles it with the host build's CMake files, in a build of its own under `app/firmware/build/host-tools` that makes nothing else.
+It takes the patterns the firmware build downloaded, and downloads nothing itself.
 
-The firmware is compiled for speed (`-O2`), with ESP-IDF's assertions left
-on: `app/firmware/sdkconfig.defaults` sets both. Every figure in these
-documents that was measured on a device is from such a build, and the
-level matters. On an X4 reading the same 34 books, a firmware at ESP-IDF's
-own default (`-Og`, for debugging) inflated at two thirds of the speed
-and parsed XML an eighth slower; one compiled for size (`-Os`) was hardly
-faster than that, and took three and a half times as long to draw a test
-pattern. The `-O2` firmware is 22 KB larger than the first and 74 KB
-larger than the second, of the megabyte it has.
+The firmware is compiled for speed (`-O2`), with ESP-IDF's assertions left on: `app/firmware/sdkconfig.defaults` sets both.
+Every figure in these documents that was measured on a device is from such a build, and the level matters.
+On an X4 reading the same 34 books, a firmware at ESP-IDF's own default (`-Og`, for debugging) inflated at two thirds of the speed and parsed XML an eighth slower; one compiled for size (`-Os`) was hardly faster than that, and took three and a half times as long to draw a test pattern.
+The `-O2` firmware is 22 KB larger than the first and 74 KB larger than the second, of the megabyte it has.
 
-Three more settings there leave some of ESP-IDF's own code in flash that
-it would otherwise copy into RAM, and on this chip RAM that holds code is
-RAM the heap does not have. The driver for the chip's flash is taken from
-the chip's ROM; the ring buffer's functions for interrupt handlers and the
-C library's locks stay in flash. ESP-IDF keeps such code in RAM so that it
-can run while the chip's flash is being written, which this firmware never
-does. On an X4 they leave the heap 13 KB more (298 KB free with the test
-pattern showing, against 285 KB), and the largest block that can be taken
-16 KB larger. Reading the same 34 books took as long with them as without
-(108.5 s and 108.6 s), and so did the card's own check and writing to the
-panel; getting a picture out of the cache and ready to show took 2% longer
-(207 ms against 204 ms). A fourth setting, which moves the heap's own
-functions, would leave 17 KB more again; but ESP-IDF then moves the SPI
-driver's interrupt handler out of RAM with them, and the card's driver
-uses that for every block of data. With it the card read 6% slower and
-the 34 books took 4% longer, so it is left as it was.
+Three more settings there leave some of ESP-IDF's own code in flash that it would otherwise copy into RAM, and on this chip RAM that holds code is RAM the heap does not have.
+The driver for the chip's flash is taken from the chip's ROM; the ring buffer's functions for interrupt handlers and the C library's locks stay in flash.
+ESP-IDF keeps such code in RAM so that it can run while the chip's flash is being written, which this firmware never does.
+On an X4 they leave the heap 13 KB more (298 KB free with the test pattern showing, against 285 KB), and the largest block that can be taken 16 KB larger.
+Reading the same 34 books took as long with them as without (108.5 s and 108.6 s), and so did the card's own check and writing to the panel; getting a picture out of the cache and ready to show took 2% longer (207 ms against 204 ms).
+A fourth setting, which moves the heap's own functions, would leave 17 KB more again; but ESP-IDF then moves the SPI driver's interrupt handler out of RAM with them, and the card's driver uses that for every block of data.
+With it the card read 6% slower and the 34 books took 4% longer, so it is left as it was.
 
-ESP-IDF keeps the settings a build was first made with in
-`app/firmware/sdkconfig`, which it writes itself. After a change to
-`sdkconfig.defaults`, delete that file and build again, or the change is
-not taken up.
+ESP-IDF keeps the settings a build was first made with in `app/firmware/sdkconfig`, which it writes itself.
+After a change to `sdkconfig.defaults`, delete that file and build again, or the change is not taken up.
 
-Flashing replaces whatever firmware is on the device, including its
-bootloader and partition table. The table (`app/firmware/partitions.csv`)
-gives the firmware 4 MB and the 12 MB after it to the fonts image, which
-flashing a firmware does not write: `tools/idf --device x4
--DBN_FONTS_IMAGE=/a/fonts/image fonts-flash` does ([Fonts on a
-device](fonts.md#fonts-on-a-device)).
+Flashing replaces whatever firmware is on the device, including its bootloader and partition table.
+The table (`app/firmware/partitions.csv`) gives the firmware 4 MB and the 12 MB after it to the fonts image, which flashing a firmware does not write: `tools/idf --device x4 -DBN_FONTS_IMAGE=/a/fonts/image fonts-flash` does ([Fonts on a device](fonts.md#fonts-on-a-device)).
 
 ### Which device
 
-An X4 and an X3 can be attached to the same computer at once. They have the
-same chip and appear as the same kind of USB serial device, and the port
-each is at can change from one day to the next. The firmware drives the
-X4's panel, whose controller is of another kind from the X3's: what it sends
-means other things there. So two things keep a firmware from the wrong
-device.
+An X4 and an X3 can be attached to the same computer at once.
+They have the same chip and appear as the same kind of USB serial device, and the port each is at can change from one day to the next.
+The firmware drives the X4's panel, whose controller is of another kind from the X3's: what it sends means other things there, and the firmware has no driver for the X3's panel.
+So two things keep a firmware from the wrong device.
 
-**Flashing goes to a device named.** `tools/device-port` finds the port a
-device is at by its name, from a list kept outside the repository, since it
-names the builder's own hardware: `~/.config/biblionaut/devices`, or the
-file `$BN_DEVICES` names. A line each, a name and the MAC address the
-chip's USB serial unit gives as its serial number (esptool's `chip-id` says
-it). Here, and below, made-up addresses stand for real ones:
+**Flashing goes to a device named.**
+`tools/device-port` finds the port a device is at by its name, from a list kept outside the repository, since it names the builder's own hardware: `~/.config/biblionaut/devices`, or the file `$BN_DEVICES` names.
+A line each, a name and the MAC address the chip's USB serial unit gives as its serial number (esptool's `chip-id` says it).
+Here, and below, made-up addresses stand for real ones:
 
 ```
 x4 02:00:00:00:00:04
 x3 02:00:00:00:00:03
 ```
 
-`tools/idf --device x4 flash` then flashes the X4, wherever it is. What
-reaches a device (flashing, the monitor, erasing) is refused while more
-than one device is attached and neither `--device` nor a port (`-p`, or
-`ESPPORT`) says which:
+`tools/idf --device x4 flash` then flashes the X4, wherever it is.
+What reaches a device (flashing, the monitor, erasing) is refused while more than one device is attached and neither `--device` nor a port (`-p`, or `ESPPORT`) says which:
 
 ```
 $ tools/idf flash
@@ -133,41 +85,31 @@ error: 2 devices are attached; say which with --device NAME (or -p PORT):
   x3 02:00:00:00:00:03 /dev/cu.usbmodem1101
 ```
 
-A port, named by `--device` or given with `-p`, goes to `idf.py` in
-`ESPPORT` as well as `-p`. ESP-IDF's serial targets read only `ESPPORT`,
-and `idf.py` sets it from `-p` for its own actions (`flash`, `monitor`) but
-not for the project's own targets: given `-p` alone, `fonts-flash` would
-let esptool search for a port, and it can take the other device. A `-p`
-and an `ESPPORT` that disagree are refused.
+A port, named by `--device` or given with `-p`, goes to `idf.py` in `ESPPORT` as well as `-p`.
+ESP-IDF's serial targets read only `ESPPORT`, and `idf.py` sets it from `-p` for its own actions (`flash`, `monitor`) but not for the project's own targets: given `-p` alone, `fonts-flash` would let esptool search for a port, and it can take the other device.
+A `-p` and an `ESPPORT` that disagree are refused.
 
-`tools/device-port --list` says what is attached, and `tools/device-port
-x3` prints the X3's port, for a script to give `bn-trace` or esptool.
-Nothing opens a port to find out: on macOS the devices are read from the
-I/O registry, and on Linux from `/dev/serial/by-id`. CTest's
-`e2e.DevicePort` checks both forms, and the refusals.
+`tools/device-port --list` says what is attached, and `tools/device-port x3` prints the X3's port, for a script to give `bn-trace` or esptool.
+Nothing opens a port to find out: on macOS the devices are read from the I/O registry, and on Linux from `/dev/serial/by-id`.
+CTest's `e2e.DevicePort` checks both forms, and the refusals.
 
-**A firmware in the wrong device leaves the panel alone.** At start, before
-anything can drive the panel, the firmware looks on the X3's I2C wires
-(GPIO 20 and 0) for the three chips the X3 has and the X4 has not: its fuel
-gauge, its clock and its motion sensor (`hw/esp32c3/board.h`). It looks
-twice, 2 ms apart, and each chip has to give a value that makes sense, not
-just answer. Two or more both times make it an X3; anything else is an X4,
-where those pins are the line that says USB is attached and the battery's
-voltage. In an X3 the firmware says so as it starts:
+**A firmware in the wrong device leaves the panel alone.**
+At start, before anything can drive the panel, the firmware looks on the X3's I2C wires (GPIO 20 and 0) for the three chips the X3 has and the X4 has not: its fuel gauge, its clock and its motion sensor (`hw/esp32c3/board.h`).
+It looks twice, 2 ms apart, and each chip has to give a value that makes sense, not just answer.
+Two or more both times make it an X3; anything else is an X4, where those pins are the line that says USB is attached and the battery's voltage.
+In an X3 the firmware says so as it starts:
 
 ```
 This is an x3, and this firmware is for the x4: it leaves the panel alone.
 ```
 
-The panel's `Start()` fails without sending the controller anything, and
-holds its select line high so that it takes no part in what the card is
-sent. The trace has a `hw/wrong_device` instant (1 for an X3). The rest runs,
-so the firmware can be flashed over as any other.
+The panel's `Start()` fails without sending the controller anything, and holds its select line high so that it takes no part in what the card is sent.
+The trace has a `hw/wrong_device` instant (1 for an X3).
+The rest runs, so the firmware can be flashed over as any other.
 
 ### Firmwares that check one thing
 
-A firmware can be built to check one thing on a device, or to do one thing
-in place of the test pattern, chosen by an option when it is built.
+A firmware can be built to check one thing on a device, or to do one thing in place of the test pattern, chosen by an option when it is built.
 
 | Option | What the firmware does | Described in |
 |---|---|---|
@@ -184,3 +126,10 @@ in place of the test pattern, chosen by an option when it is built.
 | `-DBN_TEXT_VIEWER=ON`, and `-DBN_TEXT_TOUR=ON` to go through it by itself | Shows the text on the card in the faces of the fonts partition's image | [Trying faces on the panel](text-viewer.md) |
 | `-DBN_BOOK_VIEWER=ON`, and `-DBN_BOOK_TOUR=ON` to go through them by itself | Shows the books in the bundles on the card, a page at a time, in the faces of the fonts partition's image | [A book on the panel](book-viewer.md) |
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack` or `hang` | Crashes on purpose, to show a crash report | [Diagnostics](diagnostics.md#crash-reports) |
+
+The book, storage, layout, pages and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`): no two go together, and the build refuses a pair, since each would get in the other's way on the card or in its timings.
+None of them is in a normal firmware.
+The viewers are each a `reader::Screen` (`reader/screen.h`), shown in place of the test pattern.
+
+The desktop application runs a check or a viewer when an environment variable says so, which its document names: of the checks, the same name as the option.
+The window, gray and partition checks have none, and are run on a device only.

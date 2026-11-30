@@ -36,6 +36,9 @@ jobs:
       - name: Banned constructs
         run: tools/check-banned.py
 
+      - name: Documents a sentence to a line
+        run: tools/check-docs.py
+
       - name: clang-tidy
         run: tools/check-tidy.sh -DBN_CLANG_TIDY_EXE="$LLVM_BIN/clang-tidy"
 

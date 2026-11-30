@@ -1,8 +1,7 @@
 # Third-party components
 
-Everything Biblionaut builds against or ships that it did not write. Add an
-entry, with the licence checked against the component's own licence file,
-before a new dependency lands.
+Everything Biblionaut builds against or ships that it did not write.
+Add an entry, with the licence checked against the component's own licence file, before a new dependency lands.
 
 | Component | Used for | Licence | How it is obtained | Shipped in firmware |
 |---|---|---|---|---|
@@ -31,53 +30,38 @@ before a new dependency lands.
 | The Unicode Character Database, version 17.0.0: the property `Default_Ignorable_Code_Point` of its `DerivedCoreProperties.txt` | Which characters are never drawn (`FaceMeasure::Drawn()` in `layout/src/face_measure.cpp`): the 4,174 with that property, as 17 runs of numbers. The tests and the measure's fuzz target have the same runs written out again | The Unicode License v3, which the file's header points to (`https://www.unicode.org/terms_of_use.html`). © 2025 Unicode, Inc. It lets the data be used and passed on with its notice kept with the data or in the documentation that goes with it. Only the numbers of the characters are taken, which are facts; none of the file's text is | Nothing is downloaded or copied. The numbers are written into a table of our own | Yes (as those numbers) |
 | Liang's hyphenation method (Franklin Mark Liang, *Word Hy-phen-a-tion by Com-put-er*, Stanford University, 1983), as TeX uses it | How `layout/hyphenator.h` finds where a word may be broken: patterns laid over the word, the largest number at each place deciding | A published method. No code and no patterns were taken | Nothing is downloaded or copied. The hyphenator, the form of its table and `bn-hyphen` are our own code | Yes (as that method) |
 
-ESP-IDF bundles further components under their own licences; those that end
-up in the firmware image need their own entries here once the image contents
-settle.
+ESP-IDF bundles further components under their own licences; those that end up in the firmware image need their own entries here once the image contents settle.
 
 ## Fonts in a firmware
 
-No font is in this repository, and making a fonts image on one's own
-computer asks nothing of anyone. Giving a firmware out with an image in
-it is passing the fonts on in another form, and the SIL Open Font License
-1.1, which every preset's fonts are under, has terms for that. As its text
-reads:
+No font is in this repository, and making a fonts image on one's own computer asks nothing of anyone.
+Giving a firmware out with an image in it is passing the fonts on in another form, and the SIL Open Font License 1.1, which every preset's fonts are under, has terms for that.
+As its text reads:
 
-- The fonts may be bundled and given out with any software, and are not to
-  be sold by themselves.
-- Each copy has to carry the fonts' copyright notices and the licence. So
-  a firmware given out with an image made of a preset has to come with
-  the notices of that preset's typefaces (the table above has each, and
-  Noto's as well for a preset that falls back to it) and the licence's
-  text.
-- What is made from the fonts stays under the Open Font License. An image
-  is such a thing: glyphs chosen from the fonts and drawn at a few sizes.
-  It is not under this project's licence, though the firmware beside it
-  is.
-- A version of a font that has been changed may not go by a reserved font
-  name. "Plex" and "Source" are reserved, and an image is a changed
-  version. The image holds no names, only roles (serif, sans, monospace,
-  fallback), and the firmware is to name faces to whoever reads on it by
-  those roles and not by the typefaces' names. A preset's file here is
-  named for the fonts it is a recipe for, which are the makers' own files,
-  unchanged.
+- The fonts may be bundled and given out with any software, and are not to be sold by themselves.
+- Each copy has to carry the fonts' copyright notices and the licence.
+  So a firmware given out with an image made of a preset has to come with the notices of that preset's typefaces (the table above has each, and Noto's as well for a preset that falls back to it) and the licence's text.
+- What is made from the fonts stays under the Open Font License.
+  An image is such a thing: glyphs chosen from the fonts and drawn at a few sizes.
+  It is not under this project's licence, though the firmware beside it is.
+- A version of a font that has been changed may not go by a reserved font name.
+  "Plex" and "Source" are reserved, and an image is a changed version.
+  The image holds no names, only roles (serif, sans, monospace, fallback), and the firmware is to name faces to whoever reads on it by those roles and not by the typefaces' names.
+  A preset's file here is named for the fonts it is a recipe for, which are the makers' own files, unchanged.
 
-Nothing yet puts the notices into a firmware or beside one: that is to be
-done before a firmware with fonts is given out. A preset of one's own may
-name fonts under any terms, and what may be done with an image made of
-them is for whoever builds it to find out.
+Nothing yet puts the notices into a firmware or beside one: that is to be done before a firmware with fonts is given out.
+A preset of one's own may name fonts under any terms, and what may be done with an image made of them is for whoever builds it to find out.
 
-No hyphenation patterns are in this repository. A language's patterns
-are someone's work and come under terms of their own, which differ from
-one language to the next: each set needs an entry here, with its terms
-read from its own file, before a table made from it is shipped or kept
-here. American English's has one, above.
+No hyphenation patterns are in this repository.
+A language's patterns are someone's work and come under terms of their own, which differ from one language to the next: each set needs an entry here, with its terms read from its own file, before a table made from it is shipped or kept here.
+American English's has one, above.
 
 ## Test books
 
-`corpus/` holds 28 EPUB files that the tests read. They are not this
-project's work and are not under its licence. Each is kept unchanged, under
-the terms it came with. None of it is in the firmware.
+`corpus/` holds 28 EPUB files that the tests read.
+They are not this project's work and are not under its licence.
+Each is kept unchanged, under the terms it came with.
+None of it is in the firmware.
 
 | From | Files | Terms |
 |---|---|---|
@@ -85,5 +69,4 @@ the terms it came with. None of it is in the firmware.
 | [Standard Ebooks](https://standardebooks.org) | 7 | Texts and artwork in the public domain in the United States; Standard Ebooks' own work on each dedicated to the public domain (CC0 1.0) |
 | [IDPF's EPUB 3 samples](https://github.com/IDPF/epub3-samples), release `20230704` | 5 | Three under CC BY-SA 3.0, one under CC BY-SA 2.5, one under the GNU Free Documentation License 1.2, as each file states. Two carry fonts under the fonts' own free licences (DejaVu Sans; STIX) |
 
-`corpus/README.md` lists every file, with its authors, where it came from
-and its terms.
+`corpus/README.md` lists every file, with its authors, where it came from and its terms.

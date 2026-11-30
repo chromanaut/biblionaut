@@ -318,6 +318,13 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/device_port.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/device_port)
 
+  # tools/check-docs.py, which holds the documents to a sentence to a line,
+  # on files the test writes.
+  add_test(
+    NAME e2e.CheckDocs
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_docs.py
+      ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_docs)
+
   # bn-zip, and through it the ZIP reader, against ZIP files made by
   # something else: Python's zipfile module, and the zip command where
   # there is one.

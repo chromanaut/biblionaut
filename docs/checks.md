@@ -1,7 +1,7 @@
 # Checks
 
-CI runs all of these on every push to `main` and every pull request
-(`.github/workflows/ci.yml`). To run them locally:
+CI runs all of these on every push to `main` and every pull request (`.github/workflows/ci.yml`).
+To run them locally:
 
 | Check | Command |
 |---|---|
@@ -12,109 +12,55 @@ CI runs all of these on every push to `main` and every pull request
 | The desktop application with its window, and its end-to-end test (CI runs it on macOS) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | Formatting | `tools/check-format.sh` (`--fix` to rewrite files) |
 | Constructs the portable parts may not use (`std::string`, `std::vector`, `std::function`, `std::shared_ptr`, iostreams, C stdio streams) | `tools/check-banned.py` |
+| Every Markdown file written a sentence to a line, so that changes to different sentences of a paragraph merge | `tools/check-docs.py` (`--fix` to rewrite files) |
 | clang-tidy (rules in `.clang-tidy`) on everything the host build compiles | `tools/check-tidy.sh` |
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware builds | `tools/idf build` |
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 
-The formatting check and both clang-tidy runs need the LLVM major version
-named in `tools/llvm-version` (`brew install llvm@<version>` on macOS).
+The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version` (`brew install llvm@<version>` on macOS).
 
-The Linux run keeps its two builds in Docker volumes, so that only the
-first run builds everything. They are named for the checkout's directory
-(`biblionaut-linux-build` and `biblionaut-linux-build-release` for a
-checkout in `biblionaut`), and a run says which they are; remove them with
-`docker volume rm` when a checkout is done with. Each checkout has its
-own because a build is only good for the tree it was made from: ninja
-builds again what is older than its source, and a file one checkout last
-changed a week ago is older than what was built from another checkout
-yesterday, so given that build nothing would be built and the tests run
-would be the other checkout's. A volume therefore also records which
-checkout it was built from, and is emptied before it is used for any
-other.
+The Linux run keeps its two builds in Docker volumes, so that only the first run builds everything.
+They are named for the checkout's directory (`biblionaut-linux-build` and `biblionaut-linux-build-release` for a checkout in `biblionaut`), and a run says which they are; remove them with `docker volume rm` when a checkout is done with.
+Each checkout has its own because a build is only good for the tree it was made from: ninja builds again what is older than its source, and a file one checkout last changed a week ago is older than what was built from another checkout yesterday, so given that build nothing would be built and the tests run would be the other checkout's.
+A volume therefore also records which checkout it was built from, and is emptied before it is used for any other.
 
-Four of these take every processor for minutes: the Linux run, the two
-clang-tidy runs, and fuzzing. Two started together, from two checkouts of
-the repository on one machine, each take twice as long, and with several
-people or programs at work on one machine that happens all the time. So
-each of the four waits for its turn before it starts: `tools/queued` gives
-the machine to one command at a time, in the order they came, whichever
-checkout each was started from, and `tools/linux-check.sh`,
-`tools/check-tidy.sh`, `tools/check-firmware-tidy.py` and `tools/fuzz.py`
-go through it.
+Four of these take every processor for minutes: the Linux run, the two clang-tidy runs, and fuzzing.
+Two started together, from two checkouts of the repository on one machine, each take twice as long, and with several people or programs at work on one machine that happens all the time.
+So each of the four waits for its turn before it starts: `tools/queued` gives the machine to one command at a time, in the order they came, whichever checkout each was started from, and `tools/linux-check.sh`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py` and `tools/fuzz.py` go through it.
 
-A command that keeps to a few processors does not need the machine to
-itself. It says how many it uses, `tools/queued --cores 2 COMMAND`, and
-shares the machine with others that say so, for as long as what they ask
-for comes to no more than the machine has; one that says nothing has all
-of it. The order is still the order they came: nothing begins until
-everything that came before it has begun, so a command that wants the
-whole machine is not kept waiting by small ones that come after it, and
-they wait behind it though there are processors free.
+A command that keeps to a few processors does not need the machine to itself.
+It says how many it uses, `tools/queued --cores 2 COMMAND`, and shares the machine with others that say so, for as long as what they ask for comes to no more than the machine has; one that says nothing has all of it.
+The order is still the order they came: nothing begins until everything that came before it has begun, so a command that wants the whole machine is not kept waiting by small ones that come after it, and they wait behind it though there are processors free.
 
-A command that is in no hurry and is not being timed holds the others up
-for nothing: a few minutes of fuzzing on two processors keep whatever
-wants the whole machine waiting, and everything behind that. Such a
-command is run in the background, `tools/queued --background COMMAND`. It
-has its turn in a queue of its own, `background`, which nothing in the
-other waits for, and it is run at the lowest priority the machine has. On
-a Mac that is the one that keeps a process to the efficiency cores
-(`taskpolicy -b`), and the queue has as many processors to share out as
-there are of those; elsewhere it is `nice`'s lowest, and a quarter of the
-processors, one at the least (`BN_QUEUE_BACKGROUND_CORES` says another
-number). `--cores` means there what it means anywhere. The price is that
-the command gets much less done in a minute, about a ninth on a Mac whose
-other cores are busy, and reads and writes files slowly: it is given more
-minutes, or does less. With every processor busy, a Mac may give it none
-for minutes on end. With `BN_QUEUE_KEEP_PRIORITY` set to anything, a
-command in the background is run at the priority it was started at, still
-in the background's queue: the queue's own test does that where it waits
-for such commands to begin and end, and is not looking at what they are
-run at. `tools/fuzz.py` takes two turns: the whole machine
-to build its targets, which is soon over, and then one in the background
-for its runs, a processor for each that goes on at once.
+A command that is in no hurry and is not being timed holds the others up for nothing: a few minutes of fuzzing on two processors keep whatever wants the whole machine waiting, and everything behind that.
+Such a command is run in the background, `tools/queued --background COMMAND`.
+It has its turn in a queue of its own, `background`, which nothing in the other waits for, and it is run at the lowest priority the machine has.
+On a Mac that is the one that keeps a process to the efficiency cores (`taskpolicy -b`), and the queue has as many processors to share out as there are of those; elsewhere it is `nice`'s lowest, and a quarter of the processors, one at the least (`BN_QUEUE_BACKGROUND_CORES` says another number).
+`--cores` means there what it means anywhere.
+The price is that the command gets much less done in a minute, about a ninth on a Mac whose other cores are busy, and reads and writes files slowly: it is given more minutes, or does less.
+With every processor busy, a Mac may give it none for minutes on end.
+With `BN_QUEUE_KEEP_PRIORITY` set to anything, a command in the background is run at the priority it was started at, still in the background's queue: the queue's own test does that where it waits for such commands to begin and end, and is not looking at what they are run at.
+`tools/fuzz.py` takes two turns: the whole machine to build its targets, which is soon over, and then one in the background for its runs, a processor for each that goes on at once.
 
-There is one exception to the order. Most commands that come this way are
-over in seconds, a build of the file just changed, and left to the order
-most of the waiting there is would be theirs, behind something that takes
-a quarter of an hour and whatever is waiting for that to end. So a command
-that has been short does not wait behind them: while something that is not
-short is running, it goes as soon as a processor is free, with as many as
-are free up to what it asked for, and `--list` and `--watch` say `brief`
-of it. A command has been short if the last three turns written down for
-it, the same words in the same folder, of which there have to be two, each
-ran under half a minute (`BN_QUEUE_BRIEF` seconds where that is set, and
-with 0 none counts). What came first is held up by this no longer than
-that: once nothing but short commands is running, no more of them begin
-until those that came first have.
+There is one exception to the order.
+Most commands that come this way are over in seconds, a build of the file just changed, and left to the order most of the waiting there is would be theirs, behind something that takes a quarter of an hour and whatever is waiting for that to end.
+So a command that has been short does not wait behind them: while something that is not short is running, it goes as soon as a processor is free, with as many as are free up to what it asked for, and `--list` and `--watch` say `brief` of it.
+A command has been short if the last three turns written down for it, the same words in the same folder, of which there have to be two, each ran under half a minute (`BN_QUEUE_BRIEF` seconds where that is set, and with 0 none counts).
+What came first is held up by this no longer than that: once nothing but short commands is running, no more of them begin until those that came first have.
 
-A command can say how long it will be at the most,
-`tools/queued --limit 20 COMMAND`, and is held to it: when its turn has
-lasted that long, the command and whatever it started are ended, asked to
-(SIGTERM) and five seconds later made to (SIGKILL), and the queue says so
-where the command's errors go:
+A command can say how long it will be at the most, `tools/queued --limit 20 COMMAND`, and is held to it: when its turn has lasted that long, the command and whatever it started are ended, asked to (SIGTERM) and five seconds later made to (SIGKILL), and the queue says so where the command's errors go:
 
 ```
 queued: sh -c 'sleep 30 & sleep 30; wait' has run for the 2 s it was given, and is being ended.
 ```
 
-A limit of no more than the half minute that makes a command short counts
-as having been short, so such a command goes ahead in the same way from
-its first turn. That is for the build of one file or the one test that
-the queue has not seen before, which would otherwise wait behind
-everything the first two times; and a limit of any length is for whatever
-might not end by itself, a test with a fault planted in it, which would
-otherwise hold its turn, and everyone behind it, until someone noticed. A
-limit is a turn's: a command that takes no turn, started by one that is
-having its own or with `BN_QUEUE_OFF` set, is run as it is. To end what
-the command started along with it, a command with a limit is made the
-leader of a group of processes of its own, unless it is one already, as
-it is when typed at a terminal; so Ctrl-C at a terminal does not reach a
-command that a script started with a limit, which ends by itself or at
-its limit.
+A limit of no more than the half minute that makes a command short counts as having been short, so such a command goes ahead in the same way from its first turn.
+That is for the build of one file or the one test that the queue has not seen before, which would otherwise wait behind everything the first two times; and a limit of any length is for whatever might not end by itself, a test with a fault planted in it, which would otherwise hold its turn, and everyone behind it, until someone noticed.
+A limit is a turn's: a command that takes no turn, started by one that is having its own or with `BN_QUEUE_OFF` set, is run as it is.
+To end what the command started along with it, a command with a limit is made the leader of a group of processes of its own, unless it is one already, as it is when typed at a terminal; so Ctrl-C at a terminal does not reach a command that a script started with a limit, which ends by itself or at its limit.
 
-One that has to wait says what it is waiting for, and
-`tools/queued --list` says what is running and what waits:
+One that has to wait says what it is waiting for, and `tools/queued --list` says what is running and what waits:
 
 ```
 background: running: tools/fuzz.py --built --time 420 inflate, in ~/biblionaut-two, since 21:41:33, process 45394, 2 cores.
@@ -123,13 +69,9 @@ heavy: waiting: tools/check-tidy.sh, in ~/biblionaut, since 21:43:48, process 46
 heavy: waiting: python3 trial.py, in ~/biblionaut-two, since 21:43:58, process 46638, 2 cores.
 ```
 
-`tools/queued --watch` keeps saying it, until it is stopped with Ctrl-C. On
-a terminal it draws the queues again twice a second: for each, what has a
-turn, with how many processors and for how long, then each that waits and
-for how long, with the folder of the checkout it was started in and its
-command; and under them what the turns that began today and are over
-waited. A long path in a command is cut to its last name, and a line to
-the terminal's width:
+`tools/queued --watch` keeps saying it, until it is stopped with Ctrl-C.
+On a terminal it draws the queues again twice a second: for each, what has a turn, with how many processors and for how long, then each that waits and for how long, with the folder of the checkout it was started in and its command; and under them what the turns that began today and are over waited.
+A long path in a command is cut to its last name, and a line to the terminal's width:
 
 ```
 21:44:21  the queues in ~/.cache/biblionaut/queue  (Ctrl-C to stop)
@@ -142,28 +84,15 @@ heavy       running  1 core           47 s  biblionaut      .../draw_tests
 today, heavy: 1 turn over, which waited 0 s on average and 0 s at the most
 ```
 
-Written to a file or a pipe and not a terminal, it says the same once each
-time something changes, under the time it changed.
+Written to a file or a pipe and not a terminal, it says the same once each time something changes, under the time it changed.
 
-A turn is locks on files in `~/.cache/biblionaut/queue`, and the command
-that is running holds them itself: `tools/queued` does not start the
-command and wait for it, it becomes it. So a turn ends when the command
-ends, however that is, and with whatever the command started; one that is
-killed leaves nothing to clear up, and one that is killed while it waits
-holds nobody up. One lock is the whole machine: a command that wants all
-of it has that lock to itself, and those that share have it together,
-each with a lock of its own for every processor it asked for. A
-`tools/queued` that knows nothing of sharing, in a checkout not brought up
-to date, takes the one lock for itself, so it waits for those that share
-and they for it. `--list` and `--watch` find out what is taken by trying
-the locks for a moment, so a command that finds one taken looks once more
-before it says that it is waiting.
+A turn is locks on files in `~/.cache/biblionaut/queue`, and the command that is running holds them itself: `tools/queued` does not start the command and wait for it, it becomes it.
+So a turn ends when the command ends, however that is, and with whatever the command started; one that is killed leaves nothing to clear up, and one that is killed while it waits holds nobody up.
+One lock is the whole machine: a command that wants all of it has that lock to itself, and those that share have it together, each with a lock of its own for every processor it asked for.
+A `tools/queued` that knows nothing of sharing, in a checkout not brought up to date, takes the one lock for itself, so it waits for those that share and they for it.
+`--list` and `--watch` find out what is taken by trying the locks for a moment, so a command that finds one taken looks once more before it says that it is waiting.
 
-Each turn is written down when it ends, a line in `turns.log` in the same
-folder: when it began, the queue, how many processors it had, the seconds
-it waited and the seconds it ran, where it was started, the command, and
-how many of the machine's processors were at work while it ran, with a
-tab between each:
+Each turn is written down when it ends, a line in `turns.log` in the same folder: when it began, the queue, how many processors it had, the seconds it waited and the seconds it ran, where it was started, the command, and how many of the machine's processors were at work while it ran, with a tab between each:
 
 ```
 2026-11-27 21:41:28	heavy	10	0	125	~/biblionaut	tools/linux-check.sh	1.3/10
@@ -171,70 +100,37 @@ tab between each:
 2026-11-27 21:43:33	heavy	1	117	50	~/biblionaut	build/host-release/tests/draw_tests	1.6/10
 ```
 
-The last is an average over the turn, of how many the machine has. It is
-the machine's own count of the time its processors were not idle, so it
-is of everything that ran then, whatever started it and wherever it ran:
-the other turns, what was never in a queue, and a container's work, which
-no count of a command's own time would have. Set beside the processors a
-turn had, it says whether they were used: a turn that had all ten while
-two were at work could have shared. It can say that the machine was full,
-and not that more was asked of it than it has. The commands of this
-example did nothing but wait, so what was at work here was the rest of
-the machine. A turn that was over in a second or so has
-nothing there, since a Mac brings that count up to date only a few times
-a second. The machine's load is not what is written, though it is easier
-to come by: where the work is many short processes it runs far above the
-processors there are, and says nothing of whether they were all busy.
+The last is an average over the turn, of how many the machine has.
+It is the machine's own count of the time its processors were not idle, so it is of everything that ran then, whatever started it and wherever it ran: the other turns, what was never in a queue, and a container's work, which no count of a command's own time would have.
+Set beside the processors a turn had, it says whether they were used: a turn that had all ten while two were at work could have shared.
+It can say that the machine was full, and not that more was asked of it than it has.
+The commands of this example did nothing but wait, so what was at work here was the rest of the machine.
+A turn that was over in a second or so has nothing there, since a Mac brings that count up to date only a few times a second.
+The machine's load is not what is written, though it is easier to come by: where the work is many short processes it runs far above the processors there are, and says nothing of whether they were all busy.
 
-`tools/queued` has become the command by then, so the line is written by a
-process it leaves behind for that, which holds no part of the turn and is
-given the turn's own file when everything else has let go of it. The
-command locks that file for itself alone, and the process that writes the
-line locks it along with others, as whatever only looks at it does; so the
-turn is over for every other command as soon as its own command and
-whatever that started have ended, and nothing counts it as running, nor
-goes ahead of what waits because of it, while it is written down.
+`tools/queued` has become the command by then, so the line is written by a process it leaves behind for that, which holds no part of the turn and is given the turn's own file when everything else has let go of it.
+The command locks that file for itself alone, and the process that writes the line locks it along with others, as whatever only looks at it does; so the turn is over for every other command as soon as its own command and whatever that started have ended, and nothing counts it as running, nor goes ahead of what waits because of it, while it is written down.
 
-`tools/queued COMMAND` gives any other command a turn in the same queue,
-and `--name` another queue, which a run on a device with one cable can
-use (`tools/queued --help`). Setting `BN_QUEUE_OFF` runs a command at
-once and as it is, and `BN_QUEUE_CORES` says how many processors there
-are to share out, where that is not all the machine has. A command is
-told how many its turn has, in `BN_QUEUE_TURN_CORES`, and can run that
-many things at once, as `tools/fuzz.py` does. CI is not changed by any of
-this: each of its jobs has a machine to itself, where there is nothing to
-wait for.
+`tools/queued COMMAND` gives any other command a turn in the same queue, and `--name` another queue, which a run on a device with one cable can use (`tools/queued --help`).
+Setting `BN_QUEUE_OFF` runs a command at once and as it is, and `BN_QUEUE_CORES` says how many processors there are to share out, where that is not all the machine has.
+A command is told how many its turn has, in `BN_QUEUE_TURN_CORES`, and can run that many things at once, as `tools/fuzz.py` does.
+CI is not changed by any of this: each of its jobs has a machine to itself, where there is nothing to wait for.
 
-CI gives each host build a job of its own, so that they run at the same
-time, and runs the tests one to a core, as `tools/linux-check.sh` does. A
-local run is much the same: the `host` and `host-release` test presets run
-eight tests at a time, where ctest left to itself runs one (`-j N` on the
-command line for another number). On a Mac with ten cores
-`ctest --preset host` takes about a minute, and the same tests one at a
-time take six. So that tests can run side by side, each writes only files
-no other test writes, in a directory or under names of its own.
+CI gives each host build a job of its own, so that they run at the same time, and runs the tests one to a core, as `tools/linux-check.sh` does.
+A local run is much the same: the `host` and `host-release` test presets run eight tests at a time, where ctest left to itself runs one (`-j N` on the command line for another number).
+On a Mac with ten cores `ctest --preset host` takes about a minute, and the same tests one at a time take six.
+So that tests can run side by side, each writes only files no other test writes, in a directory or under names of its own.
 
-Fuzzing itself (`tools/fuzz.py`, [Fuzzing](fuzzing.md)) is not among them:
-these checks only take the targets through the inputs they have kept. It
-has a workflow of its own (`.github/workflows/fuzz.yml`), for a pull
-request that changes a reader and for main every night, which no pull
-request waits for; and it is run on a developer's computer for a minute
-after such a change.
+Fuzzing itself (`tools/fuzz.py`, [Fuzzing](fuzzing.md)) is not among them: these checks only take the targets through the inputs they have kept.
+It has a workflow of its own (`.github/workflows/fuzz.yml`), for a pull request that changes a reader and for main every night, which no pull request waits for; and it is run on a developer's computer for a minute after such a change.
 
-Two clang-tidy runs, because no single build compiles everything. The host
-run sees the portable parts, the desktop port with its window, the tools and the tests, and
-leaves the Clang Static Analyzer out for the tests (`tests/.clang-tidy` says
-why). The firmware run sees the device code under `hw/` and
-`app/firmware`, which nothing else checks, by translating the firmware's
-GCC compile commands into ones clang can use.
+Two clang-tidy runs, because no single build compiles everything.
+The host run sees the portable parts, the desktop port with its window, the tools and the tests, and leaves the Clang Static Analyzer out for the tests (`tests/.clang-tidy` says why).
+The firmware run sees the device code under `hw/` and `app/firmware`, which nothing else checks, by translating the firmware's GCC compile commands into ones clang can use.
 
-The Linux run is worth doing before pushing changes to how memory is
-handled. Its compiler and C library catch faults the macOS build cannot see,
-such as a null pointer passed to `memset` with a length of zero, and under
-the sanitizers a finding fails the test.
+The Linux run is worth doing before pushing changes to how memory is handled.
+Its compiler and C library catch faults the macOS build cannot see, such as a null pointer passed to `memset` with a length of zero, and under the sanitizers a finding fails the test.
 
-On an arm64 computer, such as a Mac with Apple silicon, the Linux run leaves
-out one of AddressSanitizer's checks: for use of a function's stack after
-it has returned. GCC's runtime for arm64 Linux is slow enough at it to turn
-seconds of tests into minutes (`tests/CMakeLists.txt` has the figures). CI's
-Linux jobs run on x86-64, where it is not slow, and make that check.
+On an arm64 computer, such as a Mac with Apple silicon, the Linux run leaves out one of AddressSanitizer's checks: for use of a function's stack after it has returned.
+GCC's runtime for arm64 Linux is slow enough at it to turn seconds of tests into minutes (`tests/CMakeLists.txt` has the figures).
+CI's Linux jobs run on x86-64, where it is not slow, and make that check.

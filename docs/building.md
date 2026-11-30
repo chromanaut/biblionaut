@@ -25,7 +25,7 @@ Pass it when configuring, for example `cmake --preset host -DBN_TRACE_LEVEL=0` o
 ### On Windows
 
 The host build is made on Windows itself with Visual Studio's compiler, MSVC.
-It needs Visual Studio (Community will do), or its Build Tools, with the workload "Desktop development with C++", which brings the compiler, the Windows SDK, and the CMake and Ninja the presets use; and Python 3 for the end-to-end tests.
+It needs Visual Studio (Community will do), or its Build Tools, with the workload "Desktop development with C++", which brings the compiler, the Windows SDK, and the CMake and Ninja the presets use; Python 3 for the end-to-end tests; and Git, which Git for Windows brings, as some programs for it do.
 The commands are the same, typed where the compiler for the computer's own processor is found: the "x64 Native Tools Command Prompt for VS", or on a computer with an ARM processor the "ARM64 Native Tools Command Prompt for VS", both among Visual Studio's shortcuts.
 A Developer PowerShell or Command Prompt gives the compiler for 32-bit Windows unless told otherwise, which the build refuses.
 A build for x64 on an ARM computer runs, but under Windows' emulation, where AddressSanitizer does not: every program built with it stops as it starts.
@@ -44,6 +44,7 @@ Windows holds none of the names a card cannot, and makes links only for an admin
 
 What is for the device stays with macOS and Linux: the firmware's build (`tools/idf`) and flashing, `tools/device-port`, `bn-symbolize`, and the heavy checks with `tools/queued`, which are scripts for their shells; and so do their tests.
 On Windows they are run in WSL 2, the Linux that Windows runs beside itself, where the host build can be made as well.
+[Checks](checks.md#on-windows) says which check runs where.
 
 #### In WSL
 
@@ -53,19 +54,26 @@ Ubuntu 24.04, the release CI runs on, is installed from a PowerShell run as admi
 wsl --install -d Ubuntu-24.04
 ```
 
-In Ubuntu, the build needs the compiler CI uses, GCC 14, and the rest of what is listed above:
-
-```
-sudo apt update
-sudo apt install -y cmake ninja-build g++-14 python3 zip zlib1g-dev
-echo 'export CC=gcc-14 CXX=g++-14' >> ~/.bashrc
-```
-
-Ubuntu's own compiler is GCC 13, and there is no `g++` or `c++` command until a package gives one, so without `CXX` CMake finds no C++ compiler.
-The window needs more packages, for SDL ([A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)), and opens on the Windows desktop as any other window does: Windows shows the windows of Linux programs itself.
-
 The repository is cloned again inside Ubuntu's own file system, in `~/src/biblionaut` say, and not built from the Windows checkout through `/mnt/c`: Ubuntu reaches the Windows drive through a share, which is far slower over the thousands of small files a build reads and writes.
-A build there is what CI's Linux jobs make, GCC 14 on Ubuntu 24.04, so its tests stand for `tools/linux-check.sh`, which needs Docker.
+In that clone, one script installs everything the repository needs, asking once for the password `sudo` wants:
+
+```
+tools/setup-ubuntu.sh
+tools/setup-idf.sh          # once, for the firmware: a few gigabytes, into .esp/
+```
+
+`tools/setup-ubuntu.sh` installs, from Ubuntu's packages, what is listed above and what SDL needs for the window ([A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)) and ESP-IDF before `tools/setup-idf.sh`; and from LLVM's own, the clang, clang-format and clang-tidy of the version in `tools/llvm-version`, which Ubuntu's do not have, with the fuzzing engine.
+It also sets `CC=gcc-14 CXX=g++-14` in `~/.bashrc`, for terminals opened afterwards, so that CMake finds the compiler CI uses: Ubuntu's own is GCC 13, and has no `g++` or `c++` command until a package gives one.
+It does the same on a computer of its own with Ubuntu 24.04.
+The window opens on the Windows desktop as any other window does: Windows shows the windows of Linux programs itself.
+
+A build in WSL is what CI's Linux jobs make, GCC 14 on Ubuntu 24.04, so there its tests stand for `tools/linux-check.sh`, which needs Docker.
+
+The two clones are two checkouts, and work goes from one to the other as commits: pushed from one and pulled into the other, or fetched across, as Ubuntu reaches the Windows clone directly (`git fetch /mnt/c/src/biblionaut BRANCH`).
+
+WSL sees no USB device of its own accord, so a device to be flashed from it has to be passed to it with usbipd-win, installed on Windows (`winget install usbipd`): in a PowerShell run as administrator, `usbipd list` names the device's bus, `usbipd bind --busid BUS` shares it once, and `usbipd attach --wsl --busid BUS` gives it to WSL each time it is plugged in.
+That has not yet been tried with `tools/idf` and `tools/device-port`.
+`bn-trace` needs none of it: on Windows it reads the device from its COM port.
 
 ## Device build
 

@@ -29,5 +29,6 @@ And the scripts:
 | `tools/layout-text.py` | Writes books' paragraphs to a file, for the layout check | [Timing layout on a device](layout-check.md) |
 | `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them | [Fuzzing](fuzzing.md) |
 | `tools/queued` | Has the heavy checks take turns on a machine | [Checks](checks.md) |
+| `tools/setup-ubuntu.sh` | Installs what the repository needs on Ubuntu 24.04, in WSL or not: the build's packages, the window's, ESP-IDF's, and the pinned LLVM | [Building](building.md#in-wsl) |
 | `tools/setup-idf.sh`, `tools/idf` | Installs the pinned ESP-IDF, and runs `idf.py` with it | [Building](building.md#device-build) |
 | `tools/check-format.sh`, `tools/check-banned.py`, `tools/check-docs.py`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-symbols.sh`, `tools/linux-check.sh` | The checks CI runs | [Checks](checks.md) |

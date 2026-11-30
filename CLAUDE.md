@@ -51,7 +51,7 @@ ctest --preset host                # every unit and end-to-end test
 ```
 
 On Windows the host build is made with MSVC, from the x64 or ARM64 Native Tools Command Prompt for VS as the computer's processor is (a build for x64 on ARM runs emulated, where AddressSanitizer does not), with the same presets; `host-release` is what CI's Windows job runs, and MSVC has no undefined-behaviour sanitizer.
-The firmware, flashing, `tools/device-port`, `bn-symbolize`, `tools/queued` and the heavy checks are for macOS and Linux, and on Windows are run in WSL's Ubuntu 24.04 with GCC 14 (`CC=gcc-14 CXX=g++-14`), from a clone in Ubuntu's own file system, never from a Windows checkout through `/mnt/c`, where the tests are what CI's Linux jobs run (`docs/building.md`, On Windows).
+The firmware, flashing, `tools/device-port`, `bn-symbolize`, `tools/queued` and the heavy checks are for macOS and Linux, and on Windows are run in WSL's Ubuntu 24.04 with GCC 14 (`CC=gcc-14 CXX=g++-14`; `tools/setup-ubuntu.sh` installs everything there), from a clone in Ubuntu's own file system, never from a Windows checkout through `/mnt/c`, where the tests are what CI's Linux jobs run (`docs/building.md`, On Windows).
 
 One test: run the test program directly, or name it to CTest.
 

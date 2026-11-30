@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Installs what this repository needs on Ubuntu 24.04, the release CI runs
+# on: in WSL on Windows (docs/building.md, On Windows), or on a computer of
+# its own. Everything comes from Ubuntu's packages but LLVM, whose major
+# version is pinned (tools/llvm-version) and so comes from LLVM's own
+# packages (apt.llvm.org), as CI has it; and ESP-IDF, which
+# tools/setup-idf.sh puts in .esp/ afterwards.
+#
+#   tools/setup-ubuntu.sh       # asks once for the password sudo wants
+#
+# It installs, for
+#   the host build    CMake, Ninja, GCC 14, Python 3, zip and zlib
+#   the window        what SDL makes its X11 and Wayland drivers from
+#                     (docs/panel-and-buttons.md and CI's list, kept alike)
+#   the checks        LLVM's clang, clang-format and clang-tidy, and the
+#                     fuzzing engine, of the pinned version
+#   the firmware      what ESP-IDF needs before tools/setup-idf.sh
+# and has GCC 14 be the compiler CMake finds, with CC and CXX in ~/.bashrc:
+# Ubuntu's own is GCC 13, and has no g++ or c++ command until a package
+# gives one. Run again, it installs nothing twice.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+llvm="$(tr -d '[:space:]' < "$root/tools/llvm-version")"
+
+# shellcheck source=/dev/null
+. /etc/os-release
+if [ "${ID:-}" != ubuntu ] || [ "${VERSION_ID:-}" != 24.04 ]; then
+  echo "warning: this is ${PRETTY_NAME:-not Ubuntu}, and the packages named here are Ubuntu 24.04's." >&2
+fi
+codename="${VERSION_CODENAME:-noble}"
+
+sudo apt-get update
+sudo apt-get install -y \
+  git cmake ninja-build g++-14 python3 zip zlib1g-dev \
+  pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
+  libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev \
+  wget flex bison gperf python3-pip python3-venv ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
+
+# LLVM's own packages of the pinned version, which Ubuntu's do not have.
+list=/etc/apt/sources.list.d/llvm-toolchain.list
+source="deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-$llvm main"
+if [ ! -f "$list" ] || ! grep -qxF "$source" "$list"; then
+  sudo wget -qO /etc/apt/trusted.gpg.d/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key
+  echo "$source" | sudo tee "$list" >/dev/null
+  sudo apt-get update
+fi
+sudo apt-get install -y "clang-$llvm" "clang-format-$llvm" "clang-tidy-$llvm" "libclang-rt-$llvm-dev"
+
+line='export CC=gcc-14 CXX=g++-14'
+if ! grep -qxF "$line" "$HOME/.bashrc" 2>/dev/null; then
+  echo "$line" >> "$HOME/.bashrc"
+fi
+
+cat <<EOF
+
+Installed. CC and CXX are set in terminals opened from now on (or after: source ~/.bashrc).
+The host build, and its tests:  cmake --preset host && cmake --build --preset host && ctest --preset host
+The firmware, once:             tools/setup-idf.sh   (a few gigabytes, into .esp/)
+EOF

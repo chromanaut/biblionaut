@@ -1,21 +1,8 @@
 # Fuzzing
 
-Each reader of a book's own files, from the inflater to the table of
-contents, has a fuzz target in `tests/fuzz`, and so have the heap the XML
-parser's memory comes from, the hyphenator, the paragraph setter and the
-measure of text in a fonts image's faces, which
-are given a book's words, the pager, which is given a chapter's bytes from
-the card, the reader of the file a book's place is saved in, which the
-card can hold anything in place of, each reader of a drawing, the readers of PNG
-and JPEG pictures, the scaler and the maker that puts them and the ditherer
-together, and the reader of the fonts image, which
-a partition can hold anything in place of: one function that
-is given some bytes, puts them through the reader, and ends the program if
-the reader does anything it should not.
-Going outside its memory, or into undefined behaviour, is seen by the
-sanitizers. The rest a target checks for itself: what the reader's header
-promises of it, and that no single call does more than the header says a
-call may.
+Each reader of a book's own files, from the inflater to the table of contents, has a fuzz target in `tests/fuzz`, and so have the heap the XML parser's memory comes from, the hyphenator, the paragraph setter and the measure of text in a fonts image's faces, which are given a book's words, the pager, which is given a chapter's bytes from the card, the reader of the file a book's place is saved in, which the card can hold anything in place of, each reader of a drawing, the readers of PNG and JPEG pictures, the scaler and the maker that puts them and the ditherer together, and the reader of the fonts image, which a partition can hold anything in place of: one function that is given some bytes, puts them through the reader, and ends the program if the reader does anything it should not.
+Going outside its memory, or into undefined behaviour, is seen by the sanitizers.
+The rest a target checks for itself: what the reader's header promises of it, and that no single call does more than the header says a call may.
 
 | Target | What it reads its input with | What it holds the reader to, besides staying in its memory |
 |---|---|---|
@@ -54,47 +41,24 @@ call may.
 | `font` | `draw::FontImage` and `draw::Face`: an image opened twice, its first faces and its last looked into, and each asked for the code points at the edges of its ranges and four the input names | Opening goes the same way twice, and an image that is refused has no faces. A face is found by its own role, style and size. Finding a glyph takes no more steps than halving the face's ranges does. A glyph that is given has a picture of the size its width and height make, wholly inside the image, and is the glyph its number gives. In a face whose ranges are in order and apart, a code point has a glyph exactly when going through the ranges one by one finds it, and the glyph is what the image's bytes say, read the plain way. Every two glyphs found in a face are kerned by what the image's bytes say, which is nothing for a class the face's table has not, and no glyph of another face is kerned. Every two and three are joined as the image's bytes say: by the first of the face's ligatures that is made of them, if that one's glyph can be had, which then lies inside the image as any glyph does; and no glyph of another face is joined; and the glyphs that begin a ligature are marked as the image's bytes say. Opened a second time through a map with as much room as the input says, where each stretch is a copy of its own size: only the table of faces is mapped at first; a face is held exactly when there is room for its stretch of the image, and that stretch is all that is mapped for it; held, it gives the glyphs the image opened as a span gives, and kerns and joins them alike; and nothing is left mapped at the end A face of outlines says what its record says and is found by its role and style; a glyph it gives has an outline as long as its record says, among the face's own; and through a map it has no glyph until it is held, and then the whole image's. |
 | `outline` | `draw::OutlineReader` and `draw::LetterPainter`: the input's bytes told and measured as an outline, and filled as a letter at a size and of an em the input gives, with memory for as few rows at once as it says | Telling an outline twice tells the same, no more things than it has points and twice its contours, each contour begun and closed once; every point told is inside the box measuring gives, which is no further out than a point may be. A letter is refused for its size, for bytes that are no outline, or as too large, and otherwise comes to a picture of 255 pixels either way at the most; it is drawn in no more steps than it has rows, inside the bytes given for its picture, and comes out the same filled a row at a time or sixteen; and with a byte too little for the picture, or for a row of the filling, it is not begun. |
 
-The `package` and `toc` targets do not take a ZIP file as their input:
-nearly every change to one would be stopped at an entry's checksum, and
-the reader behind it never reached. They take the text of the files, and
-make a sound ZIP file round them each time (`package` can also be given
-the ZIP file itself). The `png` target does the same for a picture: unless
-its input says to take the file as it is, it puts every chunk's checksum
-right, and may take what the `IDAT` chunks hold as the rows themselves and
-compress them before the reader sees them, cut into chunks of the size the
-input chooses. Each target's source says how its input is laid out.
-The first byte or two are its choices: how much memory the reader has,
-how big a piece is asked for at a time, when the handler stops, how many
-rows a strip of a picture has.
+The `package` and `toc` targets do not take a ZIP file as their input: nearly every change to one would be stopped at an entry's checksum, and the reader behind it never reached.
+They take the text of the files, and make a sound ZIP file round them each time (`package` can also be given the ZIP file itself).
+The `png` target does the same for a picture: unless its input says to take the file as it is, it puts every chunk's checksum right, and may take what the `IDAT` chunks hold as the rows themselves and compress them before the reader sees them, cut into chunks of the size the input chooses.
+Each target's source says how its input is laid out.
+The first byte or two are its choices: how much memory the reader has, how big a piece is asked for at a time, when the handler stops, how many rows a strip of a picture has.
 
-The targets that draw have a picture of 64 pixels by 48 at the most, and
-leave a drawing off once it has come to 200,000 lines, which a few bytes
-of arcs can ask for: its pictures are then not compared. The target for a
-whole file leaves off as well once 200,000 bytes of what the file defines
-have been read again, which a few bytes of `use` can ask for.
+The targets that draw have a picture of 64 pixels by 48 at the most, and leave a drawing off once it has come to 200,000 lines, which a few bytes of arcs can ask for: its pictures are then not compared.
+The target for a whole file leaves off as well once 200,000 bytes of what the file defines have been read again, which a few bytes of `use` can ask for.
 
-The hyphenator's bound is one figure for a whole word, and most tables
-leave room to spare under it: work done past what a table says of itself
-would not show. So some of its seeds are tables that say the least a table
-can (patterns of one letter, states of one edge) and hold more, where
-going by what the table holds is over the bound at once.
+The hyphenator's bound is one figure for a whole word, and most tables leave room to spare under it: work done past what a table says of itself would not show.
+So some of its seeds are tables that say the least a table can (patterns of one letter, states of one edge) and hold more, where going by what the table holds is over the bound at once.
 
 A target is built two ways.
 
-- **In every ordinary build** it is a program that goes through the inputs
-  kept for it in `tests/fuzz/inputs/<target>/`, once, and CTest runs it as
-  `fuzz.<Target>`. So the targets are built by both compilers and run with
-  the sanitizers and without, on every change, and a fault that an input
-  once found stays found. The kept inputs are the seeds, which
-  `tests/fuzz/make_seeds.py` makes out of text written for the purpose
-  (a stream of each kind, a book of each kind, a table of contents with
-  entries in it, a language's table and words for it, paragraphs of text,
-  a drawing with something of everything), and any input that ever found
-  a fault, cut down to the least that shows it and named `found-` and
-  what it found.
-- **For fuzzing** it is linked with LLVM's fuzzing engine, libFuzzer,
-  which makes up new inputs by changing the ones it has, keeps each one
-  that reaches code none reached before, and goes on from those.
+- **In every ordinary build** it is a program that goes through the inputs kept for it in `tests/fuzz/inputs/<target>/`, once, and CTest runs it as `fuzz.<Target>`.
+  So the targets are built by both compilers and run with the sanitizers and without, on every change, and a fault that an input once found stays found.
+  The kept inputs are the seeds, which `tests/fuzz/make_seeds.py` makes out of text written for the purpose (a stream of each kind, a book of each kind, a table of contents with entries in it, a language's table and words for it, paragraphs of text, a drawing with something of everything), and any input that ever found a fault, cut down to the least that shows it and named `found-` and what it found.
+- **For fuzzing** it is linked with LLVM's fuzzing engine, libFuzzer, which makes up new inputs by changing the ones it has, keeps each one that reaches code none reached before, and goes on from those.
   `tools/fuzz.py` builds the targets that way and runs them:
 
   ```
@@ -103,88 +67,49 @@ A target is built two ways.
   tools/fuzz.py xml zip          # only those two
   ```
 
-  It ends with a line for each target in each build: how many inputs it
-  tried, how many of those it kept, and whether anything was found.
+  It ends with a line for each target in each build: how many inputs it tried, how many of those it kept, and whether anything was found.
 
-  It takes its own turns among the heavy checks ([the queue](checks.md)):
-  one with the whole machine to build the targets, and then one in the
-  background for the runs, which are in no hurry and hold nothing up
-  there. In the background a run has the lowest priority the machine
-  gives, and as many go on at once as the background has processors, two
-  on a Mac with two efficiency cores. So a run tries far fewer inputs in
-  its minute than it would on a processor to itself, about a ninth as
-  many on a Mac that is busy, and a pass over many targets is long: one
-  that is to get further is given more time, or is started in a turn of
-  the ordinary kind (`tools/queued --cores 4 tools/fuzz.py --time 600
-  svg`), where it does all of its work at the ordinary priority.
+  It takes its own turns among the heavy checks ([the queue](checks.md)): one with the whole machine to build the targets, and then one in the background for the runs, which are in no hurry and hold nothing up there.
+  In the background a run has the lowest priority the machine gives, and as many go on at once as the background has processors, two on a Mac with two efficiency cores.
+  So a run tries far fewer inputs in its minute than it would on a processor to itself, about a ninth as many on a Mac that is busy, and a pass over many targets is long: one that is to get further is given more time, or is started in a turn of the ordinary kind (`tools/queued --cores 4 tools/fuzz.py --time 600 svg`), where it does all of its work at the ordinary priority.
 
-  It runs each target in two builds at once: one with AddressSanitizer,
-  and one without, because the heap inside a block is laid out one way
-  with it and another way without, and the firmware has it the second
-  way. What the engine has kept is in `.fuzz/corpus/`, and the next run
-  starts from it, so a run gets further the more have gone before. An
-  input that makes a target fail is saved in `.fuzz/found/`, and the
-  summary says how to see it fail again and how to cut it down
-  (`tools/fuzz.py --shrink FILE TARGET`). It needs the LLVM named in
-  `tools/llvm-version`: Apple's compiler has no fuzzing engine.
+  It runs each target in two builds at once: one with AddressSanitizer, and one without, because the heap inside a block is laid out one way with it and another way without, and the firmware has it the second way.
+  What the engine has kept is in `.fuzz/corpus/`, and the next run starts from it, so a run gets further the more have gone before.
+  An input that makes a target fail is saved in `.fuzz/found/`, and the summary says how to see it fail again and how to cut it down (`tools/fuzz.py --shrink FILE TARGET`).
+  It needs the LLVM named in `tools/llvm-version`: Apple's compiler has no fuzzing engine.
 
-Fuzzing is not one of the checks a pull request has to pass. A minute a
-target finds only what lies near the seeds, and it is hours, from a set of
-inputs kept between runs, that find the rest. So it has a workflow of its
-own, `.github/workflows/fuzz.yml`, which runs `tools/fuzz.py` on GitHub's
-Linux machines, with the targets shared out four to a job and the jobs all
-running at once:
+Fuzzing is not one of the checks a pull request has to pass.
+A minute a target finds only what lies near the seeds, and it is hours, from a set of inputs kept between runs, that find the rest.
+So it has a workflow of its own, `.github/workflows/fuzz.yml`, which runs `tools/fuzz.py` on GitHub's Linux machines, with the targets shared out four to a job and the jobs all running at once:
 
-- for a pull request that changes anything a target is built from (the
-  portable parts, `tests/fuzz`, `third_party`, the build's own files),
-  five minutes a target in each build;
+- for a pull request that changes anything a target is built from (the portable parts, `tests/fuzz`, `third_party`, the build's own files), five minutes a target in each build;
 - for main, every night, half an hour;
-- started by hand, for as long as is asked, on the targets that are
-  named, as for an hour a target before a set of readers is called
-  finished: `gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'`.
+- started by hand, for as long as is asked, on the targets that are named, as for an hour a target before a set of readers is called finished: `gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'`.
 
-A run for main keeps what the engine has kept, and the next run, a pull
-request's too, goes on from that. A run that finds something fails. Its
-summary says which target and which input, in the lines `tools/fuzz.py`
-ends with, and the input is among the run's files, with what each run
-printed: `gh run download` fetches them, and the summary's own lines say
-how to see the input fail on a developer's computer and how to cut it
-down. Nothing waits for these runs, so a pull request's is looked at
-before the pull request is merged. The targets are whatever `tools/fuzz.py`
-lists: a new one is fuzzed there without being named there.
+A run for main keeps what the engine has kept, and the next run, a pull request's too, goes on from that.
+A run that finds something fails.
+Its summary says which target and which input, in the lines `tools/fuzz.py` ends with, and the input is among the run's files, with what each run printed: `gh run download` fetches them, and the summary's own lines say how to see the input fail on a developer's computer and how to cut it down.
+Nothing waits for these runs, so a pull request's is looked at before the pull request is merged.
+The targets are whatever `tools/fuzz.py` lists: a new one is fuzzed there without being named there.
 
-On a developer's computer it is run for a minute on the targets of what
-was changed, which finds what lies near; and for as long as anyone likes,
-from what that computer has kept.
+On a developer's computer it is run for a minute on the targets of what was changed, which finds what lies near; and for as long as anyone likes, from what that computer has kept.
 
 What it does not find:
 
-- **How long a call takes.** A target counts what a call reads, not its
-  time.
-- **A bound that only a large input can reach.** The engine's inputs are
-  16 KB at the most, and it takes a ZIP directory of more than five
-  blocks, or a megabyte of blocks that produce nothing, to tempt a step
-  past its bound. The unit tests make those files and hold the same
-  bounds over them. The megabyte that a drawing may have read again of
-  what it defines is the same: the target leaves a drawing off long before
-  it, and a unit test takes a file up to it.
-- `ZipArchive::Find`, which reads as much of a directory as it has to,
-  and is not held to anything here.
-- **Whether a drawing is drawn rightly.** The targets for SVG hold a
-  picture to being the same however it is cut up, not to being the
-  picture the file describes. That is for the unit tests and the
-  end-to-end tests, which have something to set it beside.
-- **A drawing of any size.** The pictures are small, and path data long
-  enough to be drawn as it arrives is a good part of the longest input
-  the engine makes.
-- **What takes several tags that agree with one another**, short of a
-  long run: a `use` that names another `use`, a group inside what is
-  used, `inherit` for a property. The engine is slow to come to these by
-  changing bytes, and what it has not come to it has not tried. The
-  seeds for a drawing have one of each such thing that the inputs it had
-  kept were found not to reach, by building the targets with clang's
-  source coverage and taking them through `.fuzz/corpus/`. With those,
-  what the engine's inputs and the seeds together do not reach of the
-  renderer and the reader of style sheets is the megabyte above, the
-  names the renderer gives things in its reports, and checks that nothing
-  written in a file should be able to trip. The seeds alone reach less.
+- **How long a call takes.**
+  A target counts what a call reads, not its time.
+- **A bound that only a large input can reach.**
+  The engine's inputs are 16 KB at the most, and it takes a ZIP directory of more than five blocks, or a megabyte of blocks that produce nothing, to tempt a step past its bound.
+  The unit tests make those files and hold the same bounds over them.
+  The megabyte that a drawing may have read again of what it defines is the same: the target leaves a drawing off long before it, and a unit test takes a file up to it.
+- `ZipArchive::Find`, which reads as much of a directory as it has to, and is not held to anything here.
+- **Whether a drawing is drawn rightly.**
+  The targets for SVG hold a picture to being the same however it is cut up, not to being the picture the file describes.
+  That is for the unit tests and the end-to-end tests, which have something to set it beside.
+- **A drawing of any size.**
+  The pictures are small, and path data long enough to be drawn as it arrives is a good part of the longest input the engine makes.
+- **What takes several tags that agree with one another**, short of a long run: a `use` that names another `use`, a group inside what is used, `inherit` for a property.
+  The engine is slow to come to these by changing bytes, and what it has not come to it has not tried.
+  The seeds for a drawing have one of each such thing that the inputs it had kept were found not to reach, by building the targets with clang's source coverage and taking them through `.fuzz/corpus/`.
+  With those, what the engine's inputs and the seeds together do not reach of the renderer and the reader of style sheets is the megabyte above, the names the renderer gives things in its reports, and checks that nothing written in a file should be able to trip.
+  The seeds alone reach less.

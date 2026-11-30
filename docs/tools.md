@@ -1,10 +1,8 @@
 # Tools
 
-The host build makes a program for each reader of a book's files, and a
-few more, each running the firmware's own code on one file on the desktop.
-They are in `build/host/tools/` (and in `build/host-release/tools/`, which
-is the build to run them from over many files). Each is described with the
-piece it runs.
+The host build makes a program for each reader of a book's files, and a few more, each running the firmware's own code on one file on the desktop.
+They are in `build/host/tools/` (and in `build/host-release/tools/`, which is the build to run them from over many files).
+Each is described with the piece it runs.
 
 | Program | Source | What it does | Described in |
 |---|---|---|---|
@@ -32,4 +30,4 @@ And the scripts:
 | `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them | [Fuzzing](fuzzing.md) |
 | `tools/queued` | Has the heavy checks take turns on a machine | [Checks](checks.md) |
 | `tools/setup-idf.sh`, `tools/idf` | Installs the pinned ESP-IDF, and runs `idf.py` with it | [Building](building.md#device-build) |
-| `tools/check-format.sh`, `tools/check-banned.py`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-symbols.sh`, `tools/linux-check.sh` | The checks CI runs | [Checks](checks.md) |
+| `tools/check-format.sh`, `tools/check-banned.py`, `tools/check-docs.py`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-symbols.sh`, `tools/linux-check.sh` | The checks CI runs | [Checks](checks.md) |

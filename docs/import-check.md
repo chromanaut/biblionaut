@@ -1,15 +1,9 @@
 # Importing books on a device
 
-A book is read from one file on the card, its [bundle](bundle.md), which
-is made from the EPUB once and then added to a chapter at a time
-([Importing a chapter](chapter-import.md)). A firmware built with
-`-DBN_IMPORT_CHECK=ON` does that to every book on the card, says what it
-cost on the device, and says of each bundle enough to show that it is
-the one a computer makes of the same book: at start, and again at each
-press of the Power button. (On the desktop, set `BN_IMPORT_CHECK`, with
-`BN_STORAGE` naming the folder that stands for the card.) It goes with
-none of the other checks, and it is the one check that writes books'
-worth to the card: a bundle for each book.
+A book is read from one file on the card, its [bundle](bundle.md), which is made from the EPUB once and then added to a chapter at a time ([Importing a chapter](chapter-import.md)).
+A firmware built with `-DBN_IMPORT_CHECK=ON` does that to every book on the card, says what it cost on the device, and says of each bundle enough to show that it is the one a computer makes of the same book: at start, and again at each press of the Power button.
+(On the desktop, set `BN_IMPORT_CHECK`, with `BN_STORAGE` naming the folder that stands for the card.)
+It goes with none of the other checks, and it is the one check that writes books' worth to the card: a bundle for each book.
 
 ```
 tools/idf --device x4 -DBN_IMPORT_CHECK=ON build flash
@@ -17,42 +11,28 @@ tools/idf --device x4 -DBN_IMPORT_CHECK=ON build flash
 tools/idf --device x4 -DBN_IMPORT_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-The bundles are made in the card's `/imported` folder, which the check
-makes if it is not there. `-DBN_IMPORT_CHECK_FOLDER=/pages` (on the
-desktop, `BN_IMPORT_CHECK_FOLDER`) has them made in another folder: in
-`/pages` they are where the [pages check](pages-check.md) looks for
-bundles, which then goes through every book the card has. A bundle of
-the same name already in the folder is made again from nothing; nothing
-else in the folder is touched, and no book is.
+The bundles are made in the card's `/imported` folder, which the check makes if it is not there.
+`-DBN_IMPORT_CHECK_FOLDER=/pages` (on the desktop, `BN_IMPORT_CHECK_FOLDER`) has them made in another folder: in `/pages` they are where the [pages check](pages-check.md) looks for bundles, which then goes through every book the card has.
+A bundle of the same name already in the folder is made again from nothing; nothing else in the folder is touched, and no book is.
 
-What it does (`reader/import_check.h`). The books are found as the [book
-check](book-check.md) finds them: every file ending in `.epub` in
-`/books` and in each folder of it, one level down and no further; or in
-the top directory and its folders, if there is no `/books` or no book in
-it. For each book:
+What it does (`reader/import_check.h`).
+The books are found as the [book check](book-check.md) finds them: every file ending in `.epub` in `/books` and in each folder of it, one level down and no further; or in the top directory and its folders, if there is no `/books` or no book in it.
+For each book:
 
-1. **Opened.** The file is opened as a reader opens it, twice, and its
-   package read.
-2. **Made.** Its bundle is made: the book's strings, its spine, its
-   pictures and its table of contents, with every chapter not yet
-   imported. The bundle is named for where the book is under the
-   directory the books were looked for in, with a `-` for each `/` and
-   `.bundle` for `.epub`: `/books/core/a.epub` is `core-a.bundle`.
-3. **Imported.** The bundle is opened to be added to, and each document
-   of the spine imported and committed, in order.
-4. **Read back.** The bundle is closed, opened again as something that
-   only reads it would, and read: its four tables against their
-   checksums, every chapter's record, which have to be the records that
-   were committed, and then every byte of it after its first page.
+1. **Opened.**
+   The file is opened as a reader opens it, twice, and its package read.
+2. **Made.**
+   Its bundle is made: the book's strings, its spine, its pictures and its table of contents, with every chapter not yet imported.
+   The bundle is named for where the book is under the directory the books were looked for in, with a `-` for each `/` and `.bundle` for `.epub`: `/books/core/a.epub` is `core-a.bundle`.
+3. **Imported.**
+   The bundle is opened to be added to, and each document of the spine imported and committed, in order.
+4. **Read back.**
+   The bundle is closed, opened again as something that only reads it would, and read: its four tables against their checksums, every chapter's record, which have to be the records that were committed, and then every byte of it after its first page.
 
-The parser is given 24,576 bytes, the table of a book's rules 24,576 and
-the package reader 24,576: the first two are what `bn-bundle import`
-gives them, so that a document refused for want of memory is refused in
-both.
+The parser is given 24,576 bytes, the table of a book's rules 24,576 and the package reader 24,576: the first two are what `bn-bundle import` gives them, so that a document refused for want of memory is refused in both.
 
-What it finds goes out as log text, a line at a turn so that the serial
-line is not given more than it holds. Over two of the books in `corpus/`
-(Alice's Adventures in Wonderland and Hamlet), on a desktop:
+What it finds goes out as log text, a line at a turn so that the serial line is not given more than it holds.
+Over two of the books in `corpus/` (Alice's Adventures in Wonderland and Hamlet), on a desktop:
 
 ```
 import check: every EPUB under /books made a bundle in /imported, every chapter imported; the parser has 24576 bytes, the table of rules 24576, the package reader 24576.
@@ -83,37 +63,14 @@ import check: passed.
 import check: the longest step: 155 us, committing a chapter.
 ```
 
-Of each book it says, once the bundle is made, what the bundle's first
-page says of the book (its documents, its pictures, the entries of its
-contents, the checksums of its package and of the EPUB's directory, and
-after them `Amiss:` with the bits of what was amiss with the book when
-the bundle was made, if anything was: 1 for a table of contents that is
-not the whole of the book's, 2 for a package file that went wrong after
-its spine), what opening the book cost and what making the bundle cost,
-and where the bundle is. Then a line for each document of the spine: what became
-of it (whole; cut short or refused, and why; or no document), and of one
-that was imported its blocks and characters, the bytes of its segment,
-how many things were left out of it and the checksum of its segment's
-directory; and after the semicolon what only importing knows, how many
-of its blocks begin with a dropped capital, how many steps the importer
-took, and how long it took with the card's share of that. Then the
-chapters together; the dropped capitals and the steps together, with the
-pictures the chapters show (all of them, those that are none of the
-book's, those that stand by themselves, and those of the chapters'
-directories whose size was read from their files); what importing cost; the chapter that took longest and the longest step of
-the importer; how much the book used of the parser's memory, of the
-table of rules and of the room for the names of its sheets; and the
-bundle as it was read back: how long it is, the checksum of its
-chapters' records as they are in the file, and the checksum of all of it
-after its first page. (The first page says when the EPUB was last
-written, which a card and a computer do not say alike, and what made the
-bundle.) Each cost is the time the part took, and of that the card's:
-reading (opening a file is in it), writing and syncing.
+Of each book it says, once the bundle is made, what the bundle's first page says of the book (its documents, its pictures, the entries of its contents, the checksums of its package and of the EPUB's directory, and after them `Amiss:` with the bits of what was amiss with the book when the bundle was made, if anything was: 1 for a table of contents that is not the whole of the book's, 2 for a package file that went wrong after its spine), what opening the book cost and what making the bundle cost, and where the bundle is.
+Then a line for each document of the spine: what became of it (whole; cut short or refused, and why; or no document), and of one that was imported its blocks and characters, the bytes of its segment, how many things were left out of it and the checksum of its segment's directory; and after the semicolon what only importing knows, how many of its blocks begin with a dropped capital, how many steps the importer took, and how long it took with the card's share of that.
+Then the chapters together; the dropped capitals and the steps together, with the pictures the chapters show (all of them, those that are none of the book's, those that stand by themselves, and those of the chapters' directories whose size was read from their files); what importing cost; the chapter that took longest and the longest step of the importer; how much the book used of the parser's memory, of the table of rules and of the room for the names of its sheets; and the bundle as it was read back: how long it is, the checksum of its chapters' records as they are in the file, and the checksum of all of it after its first page.
+(The first page says when the EPUB was last written, which a card and a computer do not say alike, and what made the bundle.)
+Each cost is the time the part took, and of that the card's: reading (opening a file is in it), writing and syncing.
 
-`bn-bundle figures` says of a bundle what the check says of it that does
-not depend on the device, in the same words, so that a bundle made on a
-computer can be set beside what a device said of its own. For the first
-of those two books:
+`bn-bundle figures` says of a bundle what the check says of it that does not depend on the device, in the same words, so that a bundle made on a computer can be set beside what a device said of its own.
+For the first of those two books:
 
 ```
 ./build/host-release/tools/bundle/bn-bundle make alice.epub alice.bundle
@@ -132,44 +89,18 @@ chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 ch
 read back: 253952 bytes; records 3ac39d6c, bundle 96622e84.
 ```
 
-Where the two checksums agree, the device's bundle is the computer's in
-every byte but its first page; and the lines `bn-bundle import` prints
-have each chapter's dropped capitals, steps and pictures, and the memory used
-(`parser_used`, which goes by the size of a pointer and is smaller on a
-device, and `rules_used`).
+Where the two checksums agree, the device's bundle is the computer's in every byte but its first page; and the lines `bn-bundle import` prints have each chapter's dropped capitals, steps and pictures, and the memory used (`parser_used`, which goes by the size of a pointer and is smaller on a device, and `rules_used`).
 
-The run passes if there was a book, and every book found was opened, its
-bundle made, every chapter committed, and the bundle read back as it was
-written. A document that is cut short or refused is the book's own
-affair, as it is for `bn-bundle import`, and fails nothing. A book that
-fails is said with why, the books after it are still imported, and what
-was made of its bundle is taken off the card again; a card with no book
-fails the run, and so does a folder for the bundles that cannot be made.
+The run passes if there was a book, and every book found was opened, its bundle made, every chapter committed, and the bundle read back as it was written.
+A document that is cut short or refused is the book's own affair, as it is for `bn-bundle import`, and fails nothing.
+A book that fails is said with why, the books after it are still imported, and what was made of its bundle is taken off the card again; a card with no book fails the run, and so does a folder for the bundles that cannot be made.
 
-It is also in the metrics (`import_check=1` if it passed;
-`import_chapter_us`, what a chapter that was imported took over all the
-books; and `import_longest_step_us`, the longest step of the importer)
-and in the trace (`reader/import_check`, and `reader/import_check_book`
-for each book).
+It is also in the metrics (`import_check=1` if it passed; `import_chapter_us`, what a chapter that was imported took over all the books; and `import_longest_step_us`, the longest step of the importer) and in the trace (`reader/import_check`, and `reader/import_check_book` for each book).
 
-It works for about 20 ms each turn and then lets the application carry
-on. A step of it is one call into what is being checked: a step of the
-package reader, of the bundle's maker, of the importer or of a commit, a
-table checked, sixteen chapters' records or 4 KB of the bundle read
-back; or a line of what it found. The check is 168 KB on the device,
-most of it the inflater's window (32 KB), the parser's memory, the
-package reader's, the table of rules and what the importer works in; and
-what reads the pictures' sizes is 20 KB more, on the heap apart from it,
-so that the check takes no larger a block than it must. If that cannot
-be had, no size is read, and each book says none was.
+It works for about 20 ms each turn and then lets the application carry on.
+A step of it is one call into what is being checked: a step of the package reader, of the bundle's maker, of the importer or of a commit, a table checked, sixteen chapters' records or 4 KB of the bundle read back; or a line of what it found.
+The check is 168 KB on the device, most of it the inflater's window (32 KB), the parser's memory, the package reader's, the table of rules and what the importer works in; and what reads the pictures' sizes is 20 KB more, on the heap apart from it, so that the check takes no larger a block than it must.
+If that cannot be had, no size is read, and each book says none was.
 
-What it does not say: what a chapter's pages cost, which is the [pages
-check](pages-check.md)'s to say of the bundles this makes; nor what a
-picture's size costs to read, or a link to follow, which importing does
-not yet do. `e2e.ImportCheck` runs the check in the desktop application
-over books the test makes, among them one whose documents end in each
-way a document can and one whose table of contents goes wrong part of
-the way through, and holds each bundle to the one `bn-bundle make`
-and `bn-bundle import` make of the same book, byte for byte after its
-first page, and each line the check said to `bn-bundle figures` and to
-what `bn-bundle import` printed.
+What it does not say: what a chapter's pages cost, which is the [pages check](pages-check.md)'s to say of the bundles this makes; nor what a picture's size costs to read, or a link to follow, which importing does not yet do.
+`e2e.ImportCheck` runs the check in the desktop application over books the test makes, among them one whose documents end in each way a document can and one whose table of contents goes wrong part of the way through, and holds each bundle to the one `bn-bundle make` and `bn-bundle import` make of the same book, byte for byte after its first page, and each line the check said to `bn-bundle figures` and to what `bn-bundle import` printed.

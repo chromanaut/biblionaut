@@ -10,8 +10,9 @@ is; what they are is in [A chapter's bytes](segment.md).
 `epub/book_bundle.h` makes a book's bundle from its EPUB, with every
 chapter not imported ([A bundle made from a book](#a-bundle-made-from-a-book),
 below). A chapter is imported from a book by `epub/chapter_import.h`
-([Importing a chapter](chapter-import.md)). Nothing reads a bundle to show
-it yet.
+([Importing a chapter](chapter-import.md)). The book viewer reads one to
+show it ([A book on the panel](book-viewer.md)), and the pages check and
+`bn-pages` set its chapters in pages ([A chapter in pages](pages.md)).
 
 ```
 0          the header page                4,096 bytes
@@ -24,6 +25,11 @@ A + 2S     the chapters' segments         each begins on a multiple of 512
 
 Numbers are little-endian. A checksum is a CRC-32, the one a ZIP file
 uses.
+
+**The format's version** is `kBundleFormat`, 1, kept in the header page.
+A change to what a bundle or a segment holds, byte for byte, raises it. A
+bundle of another version is refused (`kOtherVersion`), to be made again
+from its EPUB: nothing reads an older one.
 
 - **The header page and the tables** are written when the bundle is made
   and never again. The header page says which EPUB the bundle is of (its

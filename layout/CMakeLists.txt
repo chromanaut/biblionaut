@@ -1,9 +1,12 @@
-# layout: book layout. Paragraph source over the intermediate format, line
-# breaking, hyphenation, pagination, position model, page index. Output is
-# display lists; it never touches pixels.
+# layout: book layout. Hyphenation, line breaking, the lines of a paragraph,
+# the measures and settings text is set by (a made-up face, and a fonts
+# image's faces), the text of a list item's marker, the pages of a chapter
+# read from its segment, and where each glyph of a line goes. Its output is lines and the places of glyphs; it
+# never touches pixels.
 #
-# Depends on core, on draw (font metrics and display-list types only) and on
-# epub (intermediate-format reader only).
+# Depends on core, on draw (the fonts image, and the measures of letters
+# drawn from its outlines) and on epub (the segment's reader, the bundle's
+# totals, the style values and the kinds of face).
 add_library(bn_layout STATIC
   src/chapter_pager.cpp
   src/face_measure.cpp

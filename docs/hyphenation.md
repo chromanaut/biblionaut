@@ -18,9 +18,11 @@ allow a break and a longer one forbid it again.
   words written out with their breaks) and makes them into a table of
   38,049 bytes, which is compiled in as constant data
   (`hyphenation/american_english.h`). On the device it stays in flash and
-  is read there. It is only in a program that asks for it: so far the
-  layout check (`reader/layout_check.h`), and not yet a normal firmware,
-  in which nothing sets text. Its copyright notice is compiled in with it.
+  is read there. It is only in a program that asks for it: the layout and
+  pages checks and the text and book viewers (`reader/layout_check.h`,
+  `reader/pages_check.h`, `reader/text_viewer.h`, `reader/book_viewer.h`),
+  and not a normal firmware, which shows a test pattern. Its copyright
+  notice is compiled in with it.
   A table made from TeX's patterns for German (36,709) is 234,154 bytes.
 - **A word** is given as UTF-8, and the places come back as how many bytes
   of it come before each break. Capitals count as their small letters. A

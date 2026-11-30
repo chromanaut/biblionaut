@@ -272,8 +272,14 @@ Fixed LengthIn(const SvgLength& length, Fixed whole, bool& clamped) noexcept {
     case SvgUnit::kNone:
     case SvgUnit::kPx:
       return Clamp32(units, clamped);
-    case SvgUnit::kPercent:
-      return Clamp32((units * whole) / (100 * std::int64_t{kFixedOne}), clamped);
+    case SvgUnit::kPercent: {
+      // units * whole / one hundred percent, a part at a time: the length
+      // can be 2^43 and the whole 2^31, whose product is past 64 bits.
+      // The quotient and the remainder have the length's sign, so the two
+      // parts round toward nothing as the whole would.
+      constexpr std::int64_t kHundred = 100 * std::int64_t{kFixedOne};
+      return Clamp32(((units / kHundred) * whole) + (((units % kHundred) * whole) / kHundred), clamped);
+    }
     case SvgUnit::kPt:
       return Clamp32((units * 4) / 3, clamped);
     case SvgUnit::kPc:

@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -87,6 +88,26 @@ TEST(SvgValues, ALengthTooLargeIsHeld) {
   ASSERT_TRUE(ParseSvgLength("400000in", length, clamped));
   EXPECT_EQ(bn::draw::LengthIn(length, 0, clamped), bn::draw::kFixedMax);
   EXPECT_TRUE(clamped);
+  // A percentage as large as a number can be, of the widest whole: held,
+  // where multiplying the two would go past 64 bits.
+  std::string huge = "8";
+  huge.append(30, '9');
+  for (const char* sign : {"", "-"}) {
+    clamped = false;
+    ASSERT_TRUE(ParseSvgLength(std::string(sign) + huge + "%", length, clamped));
+    EXPECT_EQ(bn::draw::LengthIn(length, bn::draw::kFixedMax, clamped),
+              *sign == '-' ? bn::draw::kFixedMin : bn::draw::kFixedMax)
+        << sign;
+    EXPECT_TRUE(clamped);
+  }
+  // And a percentage is what it was, either side of nothing.
+  clamped = false;
+  ASSERT_TRUE(ParseSvgLength("37.5%", length, clamped));
+  EXPECT_EQ(bn::draw::LengthIn(length, Units(600), clamped), Units(225));
+  EXPECT_EQ(bn::draw::LengthIn(length, -Units(600), clamped), -Units(225));
+  ASSERT_TRUE(ParseSvgLength("-0.01%", length, clamped));
+  EXPECT_EQ(bn::draw::LengthIn(length, Units(1), clamped), 0) << "toward nothing, as the whole would";
+  EXPECT_FALSE(clamped);
 }
 
 TEST(SvgValues, ReadsAListOfLengthsWithCommasOrSpaceBetween) {

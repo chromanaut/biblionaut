@@ -1461,7 +1461,9 @@ void ChapterPager::MakeRoom(std::uint32_t wanted) noexcept {
     while (first < count_ && lines_[first].Is(kLineSameRow)) {
       ++first;
     }
-    std::copy(lines_.begin() + first, lines_.begin() + count_, lines_.begin());
+    for (std::uint32_t at = first; at < count_; ++at) {
+      lines_[at - first] = lines_[at];
+    }
     count_ -= first;
     forced_ = true;
   }

@@ -1,9 +1,5 @@
 #pragma once
 
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -12,6 +8,7 @@
 #include <utility>
 
 #include "core/storage.h"
+#include "desktop/host_files.h"
 
 // For the desktop tools that read one file the way the firmware reads a
 // file from its card.
@@ -28,24 +25,24 @@ class OneFile final : public core::Storage {
   OneFile& operator=(const OneFile&) = delete;
   ~OneFile() {
     if (descriptor_ >= 0) {
-      ::close(descriptor_);
+      hw::host::Close(descriptor_);
     }
   }
 
   [[nodiscard]] core::StorageStatus Start() noexcept override {
-    descriptor_ = ::open(path_.c_str(), O_RDONLY | O_CLOEXEC);  // NOLINT(cppcoreguidelines-pro-type-vararg)
+    descriptor_ = hw::host::Open(path_, hw::host::OpenFor::kReading);
     if (descriptor_ < 0) {
       return core::StorageStatus::kNotFound;
     }
-    struct stat info = {};
-    if (::fstat(descriptor_, &info) != 0 || !S_ISREG(info.st_mode)) {
+    hw::host::Entry info;
+    if (hw::host::Describe(descriptor_, info) != 0 || !info.isFile) {
       return core::StorageStatus::kNotFound;
     }
-    if (info.st_size > static_cast<off_t>(UINT32_MAX)) {
+    if (info.size > UINT32_MAX) {
       return core::StorageStatus::kTooBig;
     }
-    size_ = static_cast<std::uint32_t>(info.st_size);
-    modified_ = static_cast<std::uint32_t>(info.st_mtime);
+    size_ = static_cast<std::uint32_t>(info.size);
+    modified_ = static_cast<std::uint32_t>(info.modified);
     return core::StorageStatus::kOk;
   }
 
@@ -67,17 +64,11 @@ class OneFile final : public core::Storage {
   [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle /*file*/, std::uint32_t offset, std::span<std::uint8_t> dst,
                                            std::size_t& read) noexcept override {
     read = 0;
-    while (read < dst.size()) {
-      const ssize_t got = ::pread(descriptor_, dst.data() + read, dst.size() - read,
-                                  static_cast<off_t>(offset) + static_cast<off_t>(read));
-      if (got < 0) {
-        return core::StorageStatus::kFailed;
-      }
-      if (got == 0) {
-        break;
-      }
-      read += static_cast<std::size_t>(got);
+    const std::int64_t got = hw::host::ReadAt(descriptor_, dst, offset);
+    if (got < 0) {
+      return core::StorageStatus::kFailed;
     }
+    read = static_cast<std::size_t>(got);
     ++reads_;
     readBytes_ += read;
     return core::StorageStatus::kOk;
@@ -143,7 +134,7 @@ class OneNewFile final : public core::Storage {
   OneNewFile& operator=(const OneNewFile&) = delete;
   ~OneNewFile() {
     if (descriptor_ >= 0) {
-      ::close(descriptor_);
+      hw::host::Close(descriptor_);
     }
   }
 
@@ -154,9 +145,8 @@ class OneNewFile final : public core::Storage {
     if (descriptor_ >= 0 || mode == core::OpenMode::kRead) {
       return core::StorageStatus::kFailed;
     }
-    // NOLINTNEXTLINE(hicpp-signed-bitwise): the system's own flags.
-    const int flags = mode == core::OpenMode::kCreate ? O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC : O_RDWR | O_CLOEXEC;
-    descriptor_ = ::open(path_.c_str(), flags, 0644);  // NOLINT(cppcoreguidelines-pro-type-vararg)
+    descriptor_ = hw::host::Open(
+        path_, mode == core::OpenMode::kCreate ? hw::host::OpenFor::kMaking : hw::host::OpenFor::kChanging);
     if (descriptor_ < 0) {
       return core::StorageStatus::kNotFound;
     }
@@ -166,53 +156,43 @@ class OneNewFile final : public core::Storage {
 
   void Close(core::FileHandle /*file*/) noexcept override {
     if (descriptor_ >= 0) {
-      ::close(descriptor_);
+      hw::host::Close(descriptor_);
       descriptor_ = -1;
     }
   }
 
   [[nodiscard]] core::StorageStatus Size(core::FileHandle /*file*/, std::uint32_t& size) noexcept override {
-    struct stat info = {};
-    if (descriptor_ < 0 || ::fstat(descriptor_, &info) != 0) {
+    hw::host::Entry info;
+    if (descriptor_ < 0 || hw::host::Describe(descriptor_, info) != 0) {
       return core::StorageStatus::kFailed;
     }
-    size = static_cast<std::uint32_t>(info.st_size);
+    size = static_cast<std::uint32_t>(info.size);
     return core::StorageStatus::kOk;
   }
 
   [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle /*file*/, std::uint32_t offset, std::span<std::uint8_t> dst,
                                            std::size_t& read) noexcept override {
     read = 0;
-    while (descriptor_ >= 0 && read < dst.size()) {
-      const ssize_t got = ::pread(descriptor_, dst.data() + read, dst.size() - read,
-                                  static_cast<off_t>(offset) + static_cast<off_t>(read));
-      if (got < 0) {
-        return core::StorageStatus::kFailed;
-      }
-      if (got == 0) {
-        break;
-      }
-      read += static_cast<std::size_t>(got);
+    if (descriptor_ < 0) {
+      return core::StorageStatus::kFailed;
     }
-    return descriptor_ >= 0 ? core::StorageStatus::kOk : core::StorageStatus::kFailed;
+    const std::int64_t got = hw::host::ReadAt(descriptor_, dst, offset);
+    if (got < 0) {
+      return core::StorageStatus::kFailed;
+    }
+    read = static_cast<std::size_t>(got);
+    return core::StorageStatus::kOk;
   }
 
   [[nodiscard]] core::StorageStatus WriteAt(core::FileHandle /*file*/, std::uint32_t offset,
                                             std::span<const std::uint8_t> src) noexcept override {
-    std::size_t written = 0;
-    while (descriptor_ >= 0 && written < src.size()) {
-      const ssize_t put = ::pwrite(descriptor_, src.data() + written, src.size() - written,
-                                   static_cast<off_t>(offset) + static_cast<off_t>(written));
-      if (put <= 0) {
-        return core::StorageStatus::kFailed;
-      }
-      written += static_cast<std::size_t>(put);
-    }
-    return descriptor_ >= 0 ? core::StorageStatus::kOk : core::StorageStatus::kFailed;
+    return descriptor_ >= 0 && hw::host::WriteAt(descriptor_, src, offset) == 0 ? core::StorageStatus::kOk
+                                                                                : core::StorageStatus::kFailed;
   }
 
   [[nodiscard]] core::StorageStatus Sync(core::FileHandle /*file*/) noexcept override {
-    return descriptor_ >= 0 && ::fsync(descriptor_) == 0 ? core::StorageStatus::kOk : core::StorageStatus::kFailed;
+    return descriptor_ >= 0 && hw::host::Sync(descriptor_) == 0 ? core::StorageStatus::kOk
+                                                                : core::StorageStatus::kFailed;
   }
 
   // Nothing else is here to be asked for.

@@ -93,7 +93,7 @@ std::string Words(Random& random, std::size_t bytes) {
                                                            "over "};
   std::string text;
   while (text.size() < bytes) {
-    text += kPieces.at(random.Below(kPieces.size()));
+    text += kPieces.at(random.Below(static_cast<std::uint32_t>(kPieces.size())));
   }
   return text;
 }

@@ -1626,7 +1626,7 @@ def find_tool(given: str | None, build: str | None, part: str, name: str) -> str
         return str(Path(given).resolve())
     builds = [Path(build)] if build else [REPOSITORY / "build" / "host-release", REPOSITORY / "build" / "host"]
     for folder in builds:
-        tool = folder / "tools" / part / name
+        tool = folder / "tools" / part / (name + (".exe" if os.name == "nt" else ""))
         if tool.is_file():
             return str(tool.resolve())
     return None
@@ -1649,6 +1649,10 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     parser.add_argument("places", nargs="+")
     options = parser.parse_args()
+    # What is printed is UTF-8, in lines that end in a line feed alone, as on every system: on Windows Python
+    # would end each in a carriage return as well, and write what it could of it in the "ANSI" code page.
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stderr.reconfigure(encoding="utf-8", newline="\n")
     tools = [find_tool(options.zip, options.tools, "zip", "bn-zip"), find_tool(options.xml, options.tools, "xml", "bn-xml"),
              find_tool(options.epub, options.tools, "epub", "bn-epub"), find_tool(options.css, options.tools, "css", "bn-css"),
              find_tool(options.png, options.tools, "png", "bn-png"),

@@ -86,8 +86,8 @@ static_assert(kEntities.size() == kHtmlEntities, "there are as many names as the
 }  // namespace
 
 std::uint32_t HtmlEntity(std::string_view name) noexcept {
-  const auto* found = std::lower_bound(kEntities.begin(), kEntities.end(), name,
-                                       [](const Entity& entity, std::string_view want) { return entity.name < want; });
+  const auto found = std::lower_bound(kEntities.begin(), kEntities.end(), name,
+                                      [](const Entity& entity, std::string_view want) { return entity.name < want; });
   return found != kEntities.end() && found->name == name ? found->character : 0;
 }
 

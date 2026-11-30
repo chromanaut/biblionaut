@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.25)
 project(biblionaut VERSION 0.1.0 LANGUAGES C CXX)
 
 option(BN_BUILD_TESTS "Build the host test suite" ON)
-option(BN_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(BN_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (with MSVC, AddressSanitizer alone)" OFF)
 option(BN_WERROR "Treat warnings as errors" ON)
 option(BN_CLANG_TIDY "Run clang-tidy on Biblionaut's own sources as they compile" OFF)
 option(BN_FUZZ "Build the fuzz targets with a fuzzing engine, to look for new inputs (tools/fuzz.py)" OFF)
@@ -16,10 +16,30 @@ option(BN_FONT_TOOL "Build bn-font, which makes the fonts image; FreeType is fet
 
 set(CMAKE_CXX_EXTENSIONS OFF)  # -std=c++20, not gnu++20
 
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+  # What a Developer PowerShell or Command Prompt for Visual Studio sets up
+  # unless told otherwise. Nothing here has been made for a 32-bit computer.
+  message(FATAL_ERROR
+    "This is Visual Studio's compiler for 32-bit Windows. Configure again from the \"x64 Native Tools Command "
+    "Prompt for VS\", or on a computer with an ARM processor the \"ARM64 Native Tools Command Prompt for VS\", "
+    "after deleting this build's folder (docs/building.md, On Windows).")
+endif()
+
 set(BN_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 list(APPEND CMAKE_MODULE_PATH "${BN_ROOT}/cmake")
 
-if(BN_SANITIZE)
+if(BN_SANITIZE AND MSVC)
+  # MSVC has AddressSanitizer and no undefined-behaviour sanitizer, so a
+  # Windows build checks less than the others: macOS and Linux are where
+  # undefined behaviour is caught. The run-time checks of CMake's debug
+  # flags (/RTC1) cannot be combined with AddressSanitizer, and incremental
+  # linking leaves it no room.
+  add_compile_options(/fsanitize=address)
+  add_link_options(/INCREMENTAL:NO)
+  foreach(language C CXX)
+    string(REPLACE "/RTC1" "" CMAKE_${language}_FLAGS_DEBUG "${CMAKE_${language}_FLAGS_DEBUG}")
+  endforeach()
+elseif(BN_SANITIZE)
   # Two adjustments to the undefined-behaviour sanitizer:
   #
   # -fno-sanitize=vptr: that check verifies an object's dynamic type through
@@ -86,6 +106,10 @@ bn_add_portable_parts("${CMAKE_BINARY_DIR}/parts")
 if(BN_DESKTOP_WINDOW)
   add_subdirectory(third_party/sdl)
 endif()
+if(WIN32 AND (BN_BUILD_TESTS OR BN_FONT_TOOL))
+  # zlib, for the tests and bn-font: Windows has none of its own.
+  add_subdirectory(third_party/zlib)
+endif()
 add_subdirectory(hw)
 add_subdirectory(app/desktop)
 add_subdirectory(tools)
@@ -93,4 +117,11 @@ add_subdirectory(tools)
 if(BN_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
+endif()
+
+if(WIN32)
+  # Every program as it would be on the other systems: UTF-8 strings, and
+  # standard output that is the bytes written (cmake/BnWindows.cmake).
+  include(BnWindows)
+  bn_windows_programs("${CMAKE_CURRENT_SOURCE_DIR}")
 endif()

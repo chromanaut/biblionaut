@@ -1,11 +1,16 @@
-#include <fcntl.h>
 #include <gtest/gtest.h>
+
+#ifndef _WIN32
+#include <fcntl.h>
 #include <unistd.h>
+#endif
 
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <span>
 #include <sstream>
 #include <string>
@@ -22,6 +27,7 @@
 #include "hw/trace_ids.h"
 #include "reader/trace_ids.h"
 #include "stream_fakes.h"
+#include "temp_folder.h"
 #include "trace/decoder.h"
 #include "trace/input.h"
 #include "trace/names.h"
@@ -953,25 +959,30 @@ std::vector<std::uint8_t> ReadBytes(bn::trace_tool::Input& input, std::size_t wa
 }
 
 TEST(Input, ReadsAFileToItsEnd) {
-  std::array<char, 64> path{};
-  std::snprintf(path.data(), path.size(), "/tmp/bn_trace_input_XXXXXX");
-  const int fd = mkstemp(path.data());
-  ASSERT_GE(fd, 0);
+  const std::filesystem::path folder = bn::test::MakeTempFolder("bn_trace_input_");
+  ASSERT_FALSE(folder.empty());
+  const std::filesystem::path path = folder / "capture.bin";
   const std::array<std::uint8_t, 6> content{0, 1, 2, 0, 0xFF, 0x0D};
-  ASSERT_EQ(write(fd, content.data(), content.size()), static_cast<ssize_t>(content.size()));
-  close(fd);
+  {
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char*>(content.data()), static_cast<std::streamsize>(content.size()));
+    ASSERT_TRUE(file.good());
+  }
 
-  bn::trace_tool::Input input;
-  std::string error;
-  ASSERT_TRUE(input.Open(path.data(), error)) << error;
-  EXPECT_FALSE(input.IsLive());
-  EXPECT_FALSE(input.ResetDevice());  // A file has no reset line.
-  EXPECT_EQ(ReadBytes(input, 100), std::vector<std::uint8_t>(content.begin(), content.end()));
+  {
+    bn::trace_tool::Input input;
+    std::string error;
+    ASSERT_TRUE(input.Open(path.string(), error)) << error;
+    EXPECT_FALSE(input.IsLive());
+    EXPECT_FALSE(input.ResetDevice());  // A file has no reset line.
+    EXPECT_EQ(ReadBytes(input, 100), std::vector<std::uint8_t>(content.begin(), content.end()));
 
-  std::array<std::uint8_t, 8> buffer{};
-  std::size_t count = 0;
-  EXPECT_EQ(input.Read(buffer, 10, count), bn::trace_tool::Input::Result::kEnd);
-  unlink(path.data());
+    std::array<std::uint8_t, 8> buffer{};
+    std::size_t count = 0;
+    EXPECT_EQ(input.Read(buffer, 10, count), bn::trace_tool::Input::Result::kEnd);
+  }
+  std::error_code ignored;
+  std::filesystem::remove_all(folder, ignored);
 }
 
 TEST(Input, ReportsAFileItCannotOpen) {
@@ -980,6 +991,23 @@ TEST(Input, ReportsAFileItCannotOpen) {
   EXPECT_FALSE(input.Open("/nonexistent/bn-trace-capture.bin", error));
   EXPECT_NE(error.find("/nonexistent/bn-trace-capture.bin"), std::string::npos);
 }
+
+TEST(Input, ChoosesTheOnlyDeviceAndNamesThemAllWhenThereAreMore) {
+  std::string error;
+  EXPECT_TRUE(bn::trace_tool::ChooseDevice({}, error).empty());
+  EXPECT_NE(error.find("no USB serial device"), std::string::npos);
+
+  EXPECT_EQ(bn::trace_tool::ChooseDevice({"COM5"}, error), "COM5");
+
+  EXPECT_TRUE(bn::trace_tool::ChooseDevice({"COM5", "COM7"}, error).empty());
+  EXPECT_NE(error.find("more than one"), std::string::npos);
+  EXPECT_NE(error.find("COM5"), std::string::npos);
+  EXPECT_NE(error.find("COM7"), std::string::npos);
+}
+
+#ifndef _WIN32
+// Where macOS and Linux put serial devices, and a terminal read raw
+// (input_posix.cpp). Windows' COM ports have no stand-in to try them on.
 
 TEST(Input, FindsDevicesByPatternAndChoosesTheOnlyOne) {
   std::array<char, 64> directory{};
@@ -1058,5 +1086,7 @@ TEST(Input, ReadsASerialDeviceWithoutAlteringAnyByte) {
   EXPECT_EQ(input.Read(buffer, 20, count), bn::trace_tool::Input::Result::kTimeout);
   close(master);
 }
+
+#endif  // _WIN32
 
 }  // namespace

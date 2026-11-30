@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Part of the manifest of every program Biblionaut builds on Windows
+  (cmake/BnWindows.cmake). Its code page is UTF-8, so the strings it gives
+  the system and is given by it (its arguments, its environment, the names
+  of files) are UTF-8, as they are on every other system.
+-->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <application>
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

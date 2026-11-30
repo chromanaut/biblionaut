@@ -304,8 +304,12 @@ KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> 
     classes.fits = false;
     return classes;
   }
-  classes.firstOf.assign(firstOf.begin(), firstOf.end());
-  classes.secondOf.assign(secondOf.begin(), secondOf.end());
+  // Each fits a byte, there being no more than 255 classes.
+  const auto toByte = [](std::size_t value) { return static_cast<std::uint8_t>(value); };
+  classes.firstOf.resize(firstOf.size());
+  std::transform(firstOf.begin(), firstOf.end(), classes.firstOf.begin(), toByte);
+  classes.secondOf.resize(secondOf.size());
+  std::transform(secondOf.begin(), secondOf.end(), classes.secondOf.begin(), toByte);
   classes.table.assign(classes.firsts * classes.seconds, 0);
   for (const auto& [pair, quarters] : kerned) {
     classes.table[((firstOf[pair.first] - 1) * classes.seconds) + (secondOf[pair.second] - 1)] = quarters;

@@ -5,7 +5,7 @@
 Needs CMake 3.25 or later, Ninja, a C++20 compiler and a C compiler.
 Five things are downloaded when CMake configures, each checked against a hash: expat, the XML parser, which is C and is why a C compiler is needed; TeX's hyphenation patterns for American English, which the build makes into a table ([Where a word may be broken](hyphenation.md)); FreeType, which draws the glyphs for `bn-font` ([Fonts](fonts.md)); GoogleTest; and, for the tests of `bn-font`, the font files of Courier Prime.
 (Two more font files are downloaded when a build with tests is built, for the tests of kerning; and the fonts of a fonts image only when one is built: see [The presets](fonts.md#the-presets).)
-The tests also link zlib, to check the inflater against and to make their ZIP files with, and so does `bn-font`, to say what a fonts image would take compressed: macOS has it, and on Linux it is the `zlib1g-dev` package.
+The tests also link zlib, to check the inflater against and to make their ZIP files with, and so does `bn-font`, to say what a fonts image would take compressed: macOS has it, on Linux it is the `zlib1g-dev` package, and on Windows, which has none, it is downloaded with the rest (`third_party/zlib`).
 Most of the end-to-end tests are run only if Python 3 is found, and one of them makes more of its test files if there is a `zip` command.
 A build with the desktop application's window downloads a third thing, SDL (see [A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)).
 
@@ -21,6 +21,51 @@ The `host` preset is a debug build with AddressSanitizer and UndefinedBehaviorSa
 
 How much timing trace is compiled in is set with `BN_TRACE_LEVEL`: `0` for none, `1` for top-level spans only, `2` (the default) for everything.
 Pass it when configuring, for example `cmake --preset host -DBN_TRACE_LEVEL=0` or `tools/idf -DBN_TRACE_LEVEL=1 build`.
+
+### On Windows
+
+The host build is made on Windows itself with Visual Studio's compiler, MSVC.
+It needs Visual Studio (Community will do), or its Build Tools, with the workload "Desktop development with C++", which brings the compiler, the Windows SDK, and the CMake and Ninja the presets use; and Python 3 for the end-to-end tests.
+The commands are the same, typed where the compiler for the computer's own processor is found: the "x64 Native Tools Command Prompt for VS", or on a computer with an ARM processor the "ARM64 Native Tools Command Prompt for VS", both among Visual Studio's shortcuts.
+A Developer PowerShell or Command Prompt gives the compiler for 32-bit Windows unless told otherwise, which the build refuses.
+A build for x64 on an ARM computer runs, but under Windows' emulation, where AddressSanitizer does not: every program built with it stops as it starts.
+
+```
+cmake --preset host
+cmake --build --preset host
+ctest --preset host
+.\build\host\app\desktop\biblionaut-desktop.exe
+```
+
+MSVC has AddressSanitizer and no undefined-behaviour sanitizer, so the `host` and `window` presets check less on Windows than elsewhere; `cmake --preset window -DBN_SANITIZE=OFF` makes the window's build without it.
+A program on Windows is given UTF-8 as its code page, and its standard output and error are binary (`cmake/BnWindows.cmake`), so that it reads names and writes lines as it does on the other systems.
+The computer's files are reached through `hw/desktop/host_files.h`, which has a file for each kind of system, and `bn-trace` reads a device from its COM port (`bn-trace COM5`), finding it as it does elsewhere when it is not named.
+Windows holds none of the names a card cannot, and makes links only for an administrator or in its developer mode, so the card's tests try less there.
+
+What is for the device stays with macOS and Linux: the firmware's build (`tools/idf`) and flashing, `tools/device-port`, `bn-symbolize`, and the heavy checks with `tools/queued`, which are scripts for their shells; and so do their tests.
+On Windows they are run in WSL 2, the Linux that Windows runs beside itself, where the host build can be made as well.
+
+#### In WSL
+
+Ubuntu 24.04, the release CI runs on, is installed from a PowerShell run as administrator, and Windows restarted:
+
+```
+wsl --install -d Ubuntu-24.04
+```
+
+In Ubuntu, the build needs the compiler CI uses, GCC 14, and the rest of what is listed above:
+
+```
+sudo apt update
+sudo apt install -y cmake ninja-build g++-14 python3 zip zlib1g-dev
+echo 'export CC=gcc-14 CXX=g++-14' >> ~/.bashrc
+```
+
+Ubuntu's own compiler is GCC 13, and there is no `g++` or `c++` command until a package gives one, so without `CXX` CMake finds no C++ compiler.
+The window needs more packages, for SDL ([A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)), and opens on the Windows desktop as any other window does: Windows shows the windows of Linux programs itself.
+
+The repository is cloned again inside Ubuntu's own file system, in `~/src/biblionaut` say, and not built from the Windows checkout through `/mnt/c`: Ubuntu reaches the Windows drive through a share, which is far slower over the thousands of small files a build reads and writes.
+A build there is what CI's Linux jobs make, GCC 14 on Ubuntu 24.04, so its tests stand for `tools/linux-check.sh`, which needs Docker.
 
 ## Device build
 

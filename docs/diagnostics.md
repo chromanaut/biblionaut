@@ -23,7 +23,7 @@ It prints every event as a line of text and can write a timeline to open at [ui.
 ./build/host/tools/trace/bn-trace --out device.json --save device.bin
 ```
 
-With no input named, `bn-trace` finds the USB serial device itself; name the port (for example `/dev/cu.usbmodem101`) if more than one is plugged in.
+With no input named, `bn-trace` finds the USB serial device itself; name the port (for example `/dev/cu.usbmodem101`, or `COM5` on Windows) if more than one is plugged in.
 It restarts the device first, so the capture begins with the boot messages and the hello that names the firmware.
 `--no-reset` attaches without restarting, and then shows whatever the device had buffered since something last read it.
 

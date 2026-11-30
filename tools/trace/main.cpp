@@ -90,8 +90,7 @@ int main(int argc, char** argv) {
 
   std::string error;
   if (options.input.empty()) {
-    options.input =
-        bn::trace_tool::ChooseDevice(bn::trace_tool::FindDevices(bn::trace_tool::SerialDevicePatterns()), error);
+    options.input = bn::trace_tool::ChooseDevice(bn::trace_tool::FindSerialDevices(), error);
     if (options.input.empty()) {
       std::fprintf(stderr, "error: %s\n", error.c_str());
       return 1;

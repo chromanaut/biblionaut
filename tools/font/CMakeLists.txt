@@ -6,8 +6,11 @@
 add_subdirectory("${BN_ROOT}/third_party/freetype" "${CMAKE_CURRENT_BINARY_DIR}/freetype")
 
 # What an image's pictures would take compressed is worked out with zlib,
-# the computer's own, as the tests use it.
-find_package(ZLIB REQUIRED)
+# the computer's own, as the tests use it; on Windows, the one
+# third_party/zlib fetches.
+if(NOT TARGET ZLIB::ZLIB)
+  find_package(ZLIB REQUIRED)
+endif()
 
 add_library(bn_font_tool STATIC
   build.cpp

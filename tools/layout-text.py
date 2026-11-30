@@ -180,6 +180,11 @@ def main() -> int:
     parser.add_argument("--out", help="where to write the text (default: standard output)")
     arguments = parser.parse_args()
 
+    # Lines end in a line feed alone, as the file's do, and what is written out is UTF-8, as the
+    # file is. On Windows Python would end each line of its standard output and error in a
+    # carriage return as well.
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stderr.reconfigure(newline="\n")
     out = open(arguments.out, "w", encoding="utf-8", newline="\n") if arguments.out else sys.stdout
     books = documents = paragraphs = 0
     written = 0

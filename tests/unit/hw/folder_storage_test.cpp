@@ -17,6 +17,7 @@
 
 #include "core/block_file.h"
 #include "core/file_replacement.h"
+#include "temp_folder.h"
 
 namespace {
 
@@ -36,10 +37,8 @@ Bytes BytesOf(const std::string& text) { return {text.begin(), text.end()}; }
 // storage over it.
 struct FolderFixture {
   FolderFixture() {
-    std::string pattern = (std::filesystem::temp_directory_path() / "bn-storage-XXXXXX").string();
-    const char* made = ::mkdtemp(pattern.data());
-    EXPECT_NE(made, nullptr);
-    folder = pattern;
+    folder = bn::test::MakeTempFolder("bn-storage-");
+    EXPECT_FALSE(folder.empty());
     storage = std::make_unique<FolderStorage>(folder.string());
     EXPECT_EQ(storage->Start(), StorageStatus::kOk);
   }
@@ -376,18 +375,36 @@ TEST(FolderStorage, ListsOnlyDirectoriesThatAreThere) {
 TEST(FolderStorage, LeavesOutOfAListingWhatACardCouldNotHoldOrTheCallerHasNoRoomFor) {
   FolderFixture fixture;
   fixture.Put("good", "x");
+#ifndef _WIN32
+  // Names the computer holds and a card does not. Windows holds none of
+  // them either.
   fixture.Put("a:b", "x");
   fixture.Put("ends with a dot.", "x");
   fixture.Put("tab\there", "x");
+#endif
   fixture.Put("a name of thirty bytes exactly", "x");
-  std::filesystem::create_symlink(fixture.folder / "no such file", fixture.folder / "dangling");
-  std::filesystem::create_symlink(fixture.folder / "good", fixture.folder / "link");
+  // A link is followed, and one to nothing passed over. Windows lets a
+  // program make links only in its developer mode or as an administrator,
+  // and without either the listing is tried without them.
+  std::error_code noLinks;
+  std::filesystem::create_symlink(fixture.folder / "no such file", fixture.folder / "dangling", noLinks);
+  if (!noLinks) {
+    std::filesystem::create_symlink(fixture.folder / "good", fixture.folder / "link", noLinks);
+  }
+#ifndef _WIN32
+  ASSERT_FALSE(noLinks) << noLinks.message();
+#endif
+  std::vector<std::string> everything = {"a name of thirty bytes exactly=1", "good=1"};
+  std::vector<std::string> shortNames = {"good=1"};
+  if (!noLinks) {
+    everything.emplace_back("link=1");
+    shortNames.emplace_back("link=1");
+  }
 
-  EXPECT_EQ(Listed(*fixture.storage, "/"),
-            (std::vector<std::string>{"a name of thirty bytes exactly=1", "good=1", "link=1"}));
+  EXPECT_EQ(Listed(*fixture.storage, "/"), everything);
   // With room for 29 bytes, the name of 30 is passed over and the rest still come.
-  EXPECT_EQ(Listed(*fixture.storage, "/", 29), (std::vector<std::string>{"good=1", "link=1"}));
-  EXPECT_EQ(Listed(*fixture.storage, "/", 30).size(), 3u);
+  EXPECT_EQ(Listed(*fixture.storage, "/", 29), shortNames);
+  EXPECT_EQ(Listed(*fixture.storage, "/", 30).size(), everything.size());
 }
 
 TEST(FolderStorage, OnlyAFewDirectoriesCanBeListedAtOnceAndTheyCountAsOpenFiles) {
@@ -516,9 +533,12 @@ TEST(FolderStorage, RefusesPathsACardCouldNotHoldAndStaysInItsFolder) {
   fixture.Put("a", "x");
   EXPECT_EQ(fixture.storage->Rename("/a", escape), StorageStatus::kBadPath);
 
-  std::ifstream kept(outside);
-  const std::string contents{std::istreambuf_iterator<char>(kept), std::istreambuf_iterator<char>()};
-  EXPECT_EQ(contents, "keep");
+  {
+    // Closed before it is removed, which Windows will not do to a file that is open.
+    std::ifstream kept(outside);
+    const std::string contents{std::istreambuf_iterator<char>(kept), std::istreambuf_iterator<char>()};
+    EXPECT_EQ(contents, "keep");
+  }
   std::filesystem::remove(outside);
 }
 

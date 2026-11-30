@@ -83,7 +83,7 @@ jobs:
       - name: clang-tidy
         run: tools/check-tidy.sh -DBN_CLANG_TIDY_EXE="$LLVM_BIN/clang-tidy"
 
-  # Each build is a job of its own, so that all four run at once.
+  # Each build is a job of its own, so that all five run at once.
   host:
     name: Host build and tests (${{ matrix.name }})
     needs: changes
@@ -114,8 +114,18 @@ jobs:
           - name: Linux, GCC 14, optimised
             os: ubuntu-24.04
             preset: host-release
+            window: true
             cc: gcc-14
             cxx: g++-14
+          # Windows, with Visual Studio's compiler: what is Windows' own, the
+          # compiler, its C library and its files. MSVC has AddressSanitizer
+          # and no undefined-behaviour sanitizer, so the debug build with
+          # sanitizers is left to the other two systems; the window's build
+          # has AddressSanitizer, as theirs do.
+          - name: Windows, MSVC, optimised
+            os: windows-latest
+            preset: host-release
+            window: true
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -136,6 +146,28 @@ jobs:
           echo "CC=${{ matrix.cc }}" >> "$GITHUB_ENV"
           echo "CXX=${{ matrix.cxx }}" >> "$GITHUB_ENV"
 
+      # Visual Studio's compiler, and the CMake and Ninja that come with it,
+      # for the steps after this one: what its developer prompt would set.
+      - name: Visual Studio's environment (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+
+      # What SDL makes its X11 and Wayland drivers from: the list in
+      # docs/panel-and-buttons.md, which is checked by this.
+      - name: Install what the window needs (Linux)
+        if: runner.os == 'Linux' && matrix.window
+        run: |
+          sudo apt-get install -y pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev
+
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
 
@@ -145,15 +177,17 @@ jobs:
       # One test to a core. Each test is a program started by itself, and
       # under the sanitizers on macOS a start takes about a tenth of a
       # second: run one at a time, the tests would spend most of the run
-      # starting.
+      # starting. Windows says how many cores it has in its environment.
       - name: Test
-        run: ctest --preset ${{ matrix.preset }} --parallel "$(getconf _NPROCESSORS_ONLN)"
+        shell: bash
+        run: ctest --preset ${{ matrix.preset }} --parallel "${NUMBER_OF_PROCESSORS:-$(getconf _NPROCESSORS_ONLN)}"
 
       # The desktop application with its window, which fetches and builds
       # SDL. Its test needs no screen: it uses SDL's stand-in for one. On
-      # macOS only, where SDL needs nothing more to be installed for it.
-      # This is a debug build with sanitizers, but it goes with the
-      # optimised tests, the shorter of the two macOS jobs.
+      # macOS and Windows, where SDL needs nothing more to be installed for
+      # it, and on Linux, with the packages above. This is a debug build
+      # with sanitizers, but it goes with the optimised tests, the shorter
+      # of each system's jobs.
       - name: Window build and test
         if: matrix.window
         run: |

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -8,23 +9,33 @@
 
 namespace bn::trace_tool {
 
+// The USB serial devices a device could be on, of the kind the ESP32-C3's
+// own USB port is (CDC ACM), sorted: on macOS and Linux the paths matching
+// SerialDevicePatterns(), and on Windows the COM ports whose driver is
+// Windows' own for that kind (usbser), as "COM5".
+std::vector<std::string> FindSerialDevices();
+
+#ifndef _WIN32
 // Where USB serial devices appear: /dev/cu.usbmodem* on macOS, /dev/ttyACM*
 // on Linux.
 std::span<const std::string_view> SerialDevicePatterns() noexcept;
 
 // The paths matching any of `patterns` (shell wildcards), sorted.
 std::vector<std::string> FindDevices(std::span<const std::string_view> patterns);
+#endif
 
 // Chooses the device to read when the user named none: the only candidate.
 // Returns an empty string and sets `error` if there is none or more than one.
 std::string ChooseDevice(const std::vector<std::string>& candidates, std::string& error);
 
 // Where the stream's bytes come from: a capture file, standard input, or a
-// serial device such as /dev/cu.usbmodem101. A serial device is switched to
-// raw mode so that every byte arrives unchanged.
+// serial device such as /dev/cu.usbmodem101, or COM5 on Windows. A serial
+// device is switched to raw mode so that every byte arrives unchanged.
+// input_posix.cpp reads them on macOS and Linux, input_windows.cpp on
+// Windows.
 class Input {
  public:
-  Input() = default;
+  Input();
   ~Input();
 
   Input(const Input&) = delete;
@@ -54,8 +65,8 @@ class Input {
   Result Read(std::span<std::uint8_t> buffer, int timeoutMs, std::size_t& count);
 
  private:
-  int fd_ = -1;
-  bool ownsFd_ = false;
+  struct Source;  // Each system's own.
+  std::unique_ptr<Source> source_;
   bool live_ = false;
 };
 

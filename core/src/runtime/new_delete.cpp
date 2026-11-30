@@ -1,4 +1,7 @@
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): posix_memalign is POSIX, not part of <cstdlib>.
+#ifdef _WIN32
+#include <malloc.h>  // _aligned_malloc and _aligned_free, Windows' own.
+#endif
 
 #include <atomic>
 #include <cstdlib>
@@ -17,10 +20,26 @@ std::atomic<std::uint32_t> failureCount{0};
 
 constexpr std::size_t kDefaultAlignment = alignof(std::max_align_t);
 
-void* Allocate(std::size_t size, std::size_t alignment) noexcept {
+// Which forms of new and delete a block comes from and goes back to: those
+// that are given an alignment (std::align_val_t), or the others. C++ pairs
+// them, so a block from the one is never given back to the other.
+enum class Form : bool { kPlain, kAligned };
+
+void* Allocate(std::size_t size, std::size_t alignment, [[maybe_unused]] Form form) noexcept {
   if (size == 0) {
     size = 1;  // operator new must return a unique non-null pointer.
   }
+#ifdef _WIN32
+  // Windows has no posix_memalign, and a block from its _aligned_malloc has
+  // to go back by _aligned_free, not free(). So the aligned forms take
+  // their blocks from _aligned_malloc, whatever the alignment, and the
+  // plain forms from malloc, as the C++ library's own code does: a block it
+  // had from malloc can come back here.
+  if (form == Form::kAligned) {
+    return _aligned_malloc(size, alignment < kDefaultAlignment ? kDefaultAlignment : alignment);
+  }
+  return std::malloc(size);
+#else
   if (alignment <= kDefaultAlignment) {
     return std::malloc(size);
   }
@@ -28,10 +47,22 @@ void* Allocate(std::size_t size, std::size_t alignment) noexcept {
   // does not expose the latter. The result is released with free().
   void* p = nullptr;
   return ::posix_memalign(&p, alignment, size) == 0 ? p : nullptr;
+#endif
 }
 
-void* AllocateOrReport(std::size_t size, std::size_t alignment, bool fatal) noexcept {
-  void* p = Allocate(size, alignment);
+// Gives back a block Allocate() gave in the same form.
+void Release(void* p, [[maybe_unused]] Form form) noexcept {
+#ifdef _WIN32
+  if (form == Form::kAligned) {
+    _aligned_free(p);
+    return;
+  }
+#endif
+  std::free(p);
+}
+
+void* AllocateOrReport(std::size_t size, std::size_t alignment, bool fatal, Form form) noexcept {
+  void* p = Allocate(size, alignment, form);
   if (p) {
     return p;
   }
@@ -58,41 +89,42 @@ std::uint32_t HeapFailureCount() noexcept { return failureCount.load(std::memory
 }  // namespace bn::core
 
 // Every replaceable form is defined here so allocation and release always
-// pair up (malloc family with free), whichever forms the caller uses.
+// pair up (Allocate with Release, in the same Form), whichever forms the
+// caller uses.
 
-void* operator new(std::size_t size) { return AllocateOrReport(size, kDefaultAlignment, true); }
-void* operator new[](std::size_t size) { return AllocateOrReport(size, kDefaultAlignment, true); }
+void* operator new(std::size_t size) { return AllocateOrReport(size, kDefaultAlignment, true, Form::kPlain); }
+void* operator new[](std::size_t size) { return AllocateOrReport(size, kDefaultAlignment, true, Form::kPlain); }
 void* operator new(std::size_t size, std::align_val_t alignment) {
-  return AllocateOrReport(size, static_cast<std::size_t>(alignment), true);
+  return AllocateOrReport(size, static_cast<std::size_t>(alignment), true, Form::kAligned);
 }
 void* operator new[](std::size_t size, std::align_val_t alignment) {
-  return AllocateOrReport(size, static_cast<std::size_t>(alignment), true);
+  return AllocateOrReport(size, static_cast<std::size_t>(alignment), true, Form::kAligned);
 }
 
 void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
-  return AllocateOrReport(size, kDefaultAlignment, false);
+  return AllocateOrReport(size, kDefaultAlignment, false, Form::kPlain);
 }
 void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
-  return AllocateOrReport(size, kDefaultAlignment, false);
+  return AllocateOrReport(size, kDefaultAlignment, false, Form::kPlain);
 }
 void* operator new(std::size_t size, std::align_val_t alignment, const std::nothrow_t&) noexcept {
-  return AllocateOrReport(size, static_cast<std::size_t>(alignment), false);
+  return AllocateOrReport(size, static_cast<std::size_t>(alignment), false, Form::kAligned);
 }
 void* operator new[](std::size_t size, std::align_val_t alignment, const std::nothrow_t&) noexcept {
-  return AllocateOrReport(size, static_cast<std::size_t>(alignment), false);
+  return AllocateOrReport(size, static_cast<std::size_t>(alignment), false, Form::kAligned);
 }
 
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
-void operator delete(void* p, std::align_val_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::align_val_t) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
-void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
-void operator delete[](void* p, const std::nothrow_t&) noexcept { std::free(p); }
-void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { std::free(p); }
-void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { std::free(p); }
+void operator delete(void* p) noexcept { Release(p, Form::kPlain); }
+void operator delete[](void* p) noexcept { Release(p, Form::kPlain); }
+void operator delete(void* p, std::size_t) noexcept { Release(p, Form::kPlain); }
+void operator delete[](void* p, std::size_t) noexcept { Release(p, Form::kPlain); }
+void operator delete(void* p, std::align_val_t) noexcept { Release(p, Form::kAligned); }
+void operator delete[](void* p, std::align_val_t) noexcept { Release(p, Form::kAligned); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept { Release(p, Form::kAligned); }
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { Release(p, Form::kAligned); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { Release(p, Form::kPlain); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { Release(p, Form::kPlain); }
+void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { Release(p, Form::kAligned); }
+void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { Release(p, Form::kAligned); }
 
 // NOLINTEND(cppcoreguidelines-no-malloc)

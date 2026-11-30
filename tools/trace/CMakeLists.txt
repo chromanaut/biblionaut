@@ -7,6 +7,14 @@ add_library(bn_trace_tool STATIC
   input.cpp
   names.cpp
   output.cpp)
+# Reading the device's serial line is each system's own business.
+if(WIN32)
+  target_sources(bn_trace_tool PRIVATE input_windows.cpp)
+  # SetupAPI, which lists the COM ports and what drives each.
+  target_link_libraries(bn_trace_tool PRIVATE setupapi)
+else()
+  target_sources(bn_trace_tool PRIVATE input_posix.cpp)
+endif()
 # Sources include each other as "trace/<file>.h".
 target_include_directories(bn_trace_tool PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # bn_reader, bn_epub and bn_hw for their lists of trace ids; each part that

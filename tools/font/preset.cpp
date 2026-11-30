@@ -4,10 +4,15 @@
 #include <array>
 #include <charconv>
 #include <cstdlib>
+#include <filesystem>
 
 namespace bn::font_tool {
 
 namespace {
+
+// True for a path that does not lean on the folder it is read in: one that
+// begins at a root, "/" or on Windows "C:\" and the like.
+bool IsAbsolute(std::string_view path) { return std::filesystem::path(path).has_root_directory(); }
 
 constexpr std::uint16_t kSmallestSize = 6;
 constexpr std::uint16_t kLargestSize = 96;
@@ -208,11 +213,11 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
       preset.error = At(lineNumber, "no font file is named");
       return false;
     }
-    FaceFile face{.role = static_cast<draw::FaceRole>(role - kRoleNames.begin()),
-                  .style = static_cast<std::uint8_t>(style - kStyleNames.begin()),
-                  .path = line.front() == '/' || folder.empty() ? std::string(line)
-                                                                : std::string(folder) + "/" + std::string(line),
-                  .line = lineNumber};
+    FaceFile face{
+        .role = static_cast<draw::FaceRole>(role - kRoleNames.begin()),
+        .style = static_cast<std::uint8_t>(style - kStyleNames.begin()),
+        .path = IsAbsolute(line) || folder.empty() ? std::string(line) : std::string(folder) + "/" + std::string(line),
+        .line = lineNumber};
     for (const FaceFile& named : preset.faces) {
       if (named.role == face.role && named.style == face.style) {
         preset.error = At(lineNumber, std::string(RoleName(face.role)) + " " + std::string(StyleName(face.style)) +

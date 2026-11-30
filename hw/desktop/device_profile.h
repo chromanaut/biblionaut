@@ -7,6 +7,7 @@
 
 #include "core/display.h"
 #include "core/input.h"
+#include "hw/plane_controller.h"
 
 // The devices the desktop can simulate, each described once: its panel,
 // how long the panel takes over what it does, how the device is held to be
@@ -46,11 +47,11 @@ struct DeviceProfile {
   const char* name = "";      // As BN_DEVICE names it.
   core::DisplaySize panel{};  // In the panel's own orientation.
   ReadingTurn turn = ReadingTurn::kNone;
-  // The levels of gray the panel shows (core::Display::Levels()): 2, or 4
+  // The levels of gray the panel shows (hw::PlaneController::Levels()): 2, or 4
   // with a gray pass.
   std::uint32_t levels = 2;
-  // How its controller keeps its two planes (core::Display::PlanesKept()).
-  core::PlaneKeeping planes = core::PlaneKeeping::kSwapping;
+  // How its controller keeps its two planes (hw::PlaneController::PlanesKept()).
+  hw::PlaneKeeping planes = hw::PlaneKeeping::kSwapping;
   PanelTimes times;
   // Every spot a button is at. A button wired to more than one spot, as
   // a device with Up and Down on both sides may have them, is listed once

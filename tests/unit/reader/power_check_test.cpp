@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "display_fakes.h"
+#include "hw/plane_panel.h"
 #include "input_fakes.h"
 #include "power_fakes.h"
 #include "reader/app.h"
@@ -91,7 +92,8 @@ struct PowerFixture {
   bn::test::FakePower power;
   bn::test::FakeInput input;
   bn::test::FakeDisplay display;  // Absent unless a test says otherwise.
-  bn::reader::PatternViewer viewer{display, clock};
+  bn::hw::PlanePanel panel{display, clock};
+  bn::reader::PatternViewer viewer{panel, clock};
   std::unique_ptr<PowerCheck> check;
 };
 
@@ -263,7 +265,8 @@ TEST(PowerCheck, NotesEachButtonEventAtTheNextTurnWithHowLongTheLoopTookToHaveIt
 TEST(PowerCheck, NotesEachRefreshAndHowLongItTook) {
   PowerFixture fixture;
   fixture.display.present = true;
-  fixture.viewer.Start();  // The first picture: a refresh is under way.
+  fixture.viewer.Start();  // The first picture,
+  fixture.viewer.Tick();   // and its refresh under way.
   fixture.Make();
   fixture.check->Begin();
   fixture.TickAfter(100'000);

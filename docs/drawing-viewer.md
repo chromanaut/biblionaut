@@ -82,7 +82,7 @@ The strips above and below the picture are written white.
 So nothing of the panel is kept but the strip being filled.
 A picture whose rows would need more than 16 KB of the reader's memory, an interlaced PNG, a JPEG of a kind that is not read, and a file that is not a picture are not shown, and a line says why.
 
-A picture is dithered to as many levels as the panel shows (`Display::Levels()`): on the X4, and the desktop's X4, four, the grays by a gray pass ([Grays](panel-and-buttons.md#grays)).
+A picture is dithered to as many levels as the panel shows (`hw::PlaneController::Levels()`): on the X4, and the desktop's X4, four, the grays by a gray pass ([Grays](panel-and-buttons.md#grays)).
 It is shown first by a half or full refresh in black and white, each of its grays black, and kept in the cache at two bits a pixel; the drive voltages stay up.
 Then it is read back from the cache, its grays are marked in the two planes, strip by strip as before, and the gray pass brings them out.
 A picture with no grays has no gray pass, and one that could not be kept stays in black and white.

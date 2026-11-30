@@ -10,6 +10,7 @@
 #include "core/display.h"
 #include "core/input.h"
 #include "draw/font.h"
+#include "hw/plane_controller.h"
 
 namespace bn::reader {
 
@@ -20,15 +21,15 @@ namespace bn::reader {
 // No picture of the page is kept. Whoever sets a page places its glyphs
 // here, each with where on the page its picture goes; and the panel's rows
 // are made from that list a band of kBandRows at a time, turned the way the
-// device is held to be read (core::Display::ReadingTurn()), with the darker
+// device is held to be read (hw::PlaneController::ReadingTurn()), with the darker
 // ink where two glyphs meet. A page of more than kMostGlyphs has the rest
 // left out, and LeftOut() says how many.
 //
 // A glyph's pixel has one of four levels of ink. On a panel that shows four
-// levels (core::Display::Levels()), such as the X4's, a page is shown first
+// levels (hw::PlaneController::Levels()), such as the X4's, a page is shown first
 // in black and white, every pixel with any ink black; then the bands are
 // made again as marks of the pixels with one level of ink and with two, and
-// the gray pass (core::Display::StartGrayRefresh()) makes those light and
+// the gray pass (hw::PlaneController::StartGrayRefresh()) makes those light and
 // dark gray. The drive voltages stay up from the one refresh to the other.
 // On a panel that shows two, a pixel with two or three levels of ink is
 // black, and there is no gray pass.
@@ -45,7 +46,7 @@ namespace bn::reader {
 // shows, in black and white (core/display.h). After a refresh with the
 // drive voltages kept up it does, on any panel. The gray pass leaves its
 // marks in the planes instead; and on a panel that swaps its planes
-// (core::Display::PlanesKept()), switching the voltages off after a fast
+// (hw::PlaneController::PlanesKept()), switching the voltages off after a fast
 // refresh can leave the old-image plane a page behind. So, once a page is on the panel and the panel is at
 // rest, the old-image plane is written again with the page in black and
 // white wherever it may not hold it, from the page's list while it is still
@@ -72,7 +73,7 @@ namespace bn::reader {
 // its top: on a panel turned a quarter, such as the X4's, a band of
 // kBandRows of them is a window of the panel two bytes wide and its height,
 // which costs about 0.16 ms more to write than its bytes as part of whole
-// rows (core::Display::WriteWindow()); a page with none is written in bands
+// rows (hw::PlaneController::WriteWindow()); a page with none is written in bands
 // of the panel's rows, as they lie.
 //
 // Nothing here waits. Tick() writes bands until a time it is given and
@@ -143,7 +144,7 @@ class GlyphPanel {
   };
 
   // `fonts` is the image the glyphs placed are of. All three outlast this.
-  GlyphPanel(core::Display& display, core::Clock& clock, const draw::FontImage& fonts) noexcept;
+  GlyphPanel(hw::PlaneController& display, core::Clock& clock, const draw::FontImage& fonts) noexcept;
 
   // Starts the panel and takes the memory. False if the panel would not
   // start or there was no memory, and then nothing else here is to be used.
@@ -264,7 +265,7 @@ class GlyphPanel {
   // A band: the window of the panel it is, and the part of the page that
   // window shows, from x0 to x1 across and y0 to y1 down.
   struct Band {
-    core::DisplayWindow window;
+    hw::DisplayWindow window;
     std::int32_t x0 = 0;
     std::int32_t x1 = 0;
     std::int32_t y0 = 0;
@@ -297,7 +298,7 @@ class GlyphPanel {
   Turn OnThePanel(std::uint64_t now) noexcept;
   Turn Shown(std::uint64_t now) noexcept;
 
-  core::Display& display_;
+  hw::PlaneController& display_;
   core::Clock& clock_;
   const draw::FontImage& fonts_;
 

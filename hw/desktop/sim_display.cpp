@@ -8,6 +8,7 @@
 
 #include "core/checksum.h"
 #include "core/trace.h"
+#include "hw/plane_controller.h"
 #include "hw/trace_ids.h"
 
 namespace bn::hw {
@@ -121,15 +122,15 @@ SimDisplay::SimDisplay(core::Clock& clock, const DeviceProfile& device, std::str
                    static_cast<std::uint8_t>(device.levels - 1)),
       shownLevelsBefore_(shownLevels_) {}
 
-std::vector<std::uint8_t>& SimDisplay::Memory(core::DisplayPlane plane) noexcept {
-  return memory_[plane == core::DisplayPlane::kNew ? newIs_ : 1 - newIs_];
+std::vector<std::uint8_t>& SimDisplay::Memory(hw::DisplayPlane plane) noexcept {
+  return memory_[plane == hw::DisplayPlane::kNew ? newIs_ : 1 - newIs_];
 }
 
-const std::vector<std::uint8_t>& SimDisplay::Memory(core::DisplayPlane plane) const noexcept {
-  return memory_[plane == core::DisplayPlane::kNew ? newIs_ : 1 - newIs_];
+const std::vector<std::uint8_t>& SimDisplay::Memory(hw::DisplayPlane plane) const noexcept {
+  return memory_[plane == hw::DisplayPlane::kNew ? newIs_ : 1 - newIs_];
 }
 
-std::span<const std::uint8_t> SimDisplay::Plane(core::DisplayPlane plane) const noexcept { return Memory(plane); }
+std::span<const std::uint8_t> SimDisplay::Plane(hw::DisplayPlane plane) const noexcept { return Memory(plane); }
 
 bool SimDisplay::Start() noexcept {
   // Resetting a panel stops a refresh in progress. (A real one would be
@@ -146,7 +147,7 @@ bool SimDisplay::Start() noexcept {
   return true;
 }
 
-bool SimDisplay::WriteRows(core::DisplayPlane plane, std::uint16_t firstRow,
+bool SimDisplay::WriteRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                            std::span<const std::uint8_t> rows) noexcept {
   const std::size_t rowBytes = device_.panel.RowBytes();
   if (!started_ || Busy() || rows.empty() || rows.size() % rowBytes != 0 ||
@@ -158,7 +159,7 @@ bool SimDisplay::WriteRows(core::DisplayPlane plane, std::uint16_t firstRow,
   return true;
 }
 
-bool SimDisplay::WriteWindow(core::DisplayPlane plane, core::DisplayWindow window,
+bool SimDisplay::WriteWindow(hw::DisplayPlane plane, hw::DisplayWindow window,
                              std::span<const std::uint8_t> data) noexcept {
   if (!started_ || Busy() || !window.Fits(device_.panel, data.size())) {
     return false;
@@ -173,7 +174,7 @@ bool SimDisplay::WriteWindow(core::DisplayPlane plane, core::DisplayWindow windo
   return true;
 }
 
-bool SimDisplay::ReadRows(core::DisplayPlane plane, std::uint16_t firstRow, std::span<std::uint8_t> rows) noexcept {
+bool SimDisplay::ReadRows(hw::DisplayPlane plane, std::uint16_t firstRow, std::span<std::uint8_t> rows) noexcept {
   const std::size_t rowBytes = device_.panel.RowBytes();
   if (!started_ || Busy() || rows.empty() || rows.size() % rowBytes != 0 ||
       firstRow + (rows.size() / rowBytes) > device_.panel.height) {
@@ -184,14 +185,14 @@ bool SimDisplay::ReadRows(core::DisplayPlane plane, std::uint16_t firstRow, std:
   return true;
 }
 
-bool SimDisplay::StartRefresh(core::RefreshMode mode, core::AfterRefresh after) noexcept {
+bool SimDisplay::StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) noexcept {
   if (!started_ || Busy()) {
     return false;
   }
   shownBefore_ = shown_;
   shownLevelsBefore_ = shownLevels_;
-  const std::vector<std::uint8_t>& newPlane = Memory(core::DisplayPlane::kNew);
-  const std::vector<std::uint8_t>& oldPlane = Memory(core::DisplayPlane::kOld);
+  const std::vector<std::uint8_t>& newPlane = Memory(hw::DisplayPlane::kNew);
+  const std::vector<std::uint8_t>& oldPlane = Memory(hw::DisplayPlane::kOld);
   std::uint64_t durationUs = device_.times.fullRefreshUs;
   core::SpanId span = kSpanRefreshFull;
   if (mode == core::RefreshMode::kFast) {
@@ -208,7 +209,7 @@ bool SimDisplay::StartRefresh(core::RefreshMode mode, core::AfterRefresh after) 
     // On a panel that swaps, the planes change places: what was just shown
     // is now the old image. (The moment within the refresh cannot matter:
     // nothing can be written or read until it is over.)
-    if (device_.planes == core::PlaneKeeping::kSwapping) {
+    if (device_.planes == hw::PlaneKeeping::kSwapping) {
       newIs_ = 1 - newIs_;
     }
     durationUs = device_.times.fastRefreshUs;
@@ -228,19 +229,19 @@ bool SimDisplay::StartRefresh(core::RefreshMode mode, core::AfterRefresh after) 
 
 void SimDisplay::KeepAfterRefresh() noexcept {
   // On a panel that copies, both planes hold the image just shown.
-  if (device_.planes == core::PlaneKeeping::kCopying) {
-    Memory(core::DisplayPlane::kOld) = Memory(core::DisplayPlane::kNew);
+  if (device_.planes == hw::PlaneKeeping::kCopying) {
+    Memory(hw::DisplayPlane::kOld) = Memory(hw::DisplayPlane::kNew);
   }
 }
 
-bool SimDisplay::StartGrayRefresh(core::AfterRefresh after) noexcept {
+bool SimDisplay::StartGrayRefresh(hw::AfterRefresh after) noexcept {
   if (device_.levels != 4 || !started_ || Busy()) {
     return false;
   }
   shownBefore_ = shown_;
   shownLevelsBefore_ = shownLevels_;
-  const std::vector<std::uint8_t>& newPlane = Memory(core::DisplayPlane::kNew);
-  const std::vector<std::uint8_t>& oldPlane = Memory(core::DisplayPlane::kOld);
+  const std::vector<std::uint8_t>& newPlane = Memory(hw::DisplayPlane::kNew);
+  const std::vector<std::uint8_t>& oldPlane = Memory(hw::DisplayPlane::kOld);
   const std::size_t width = device_.panel.width;
   const std::size_t rowBytes = device_.panel.RowBytes();
   for (std::size_t y = 0; y < device_.panel.height; ++y) {
@@ -279,9 +280,9 @@ void SimDisplay::ShowLevels(std::span<const std::uint8_t> rows, std::span<const 
   }
 }
 
-void SimDisplay::Finish(std::uint64_t durationUs, core::SpanId span, core::AfterRefresh after, Refresh refresh) {
-  const bool powerOff = after == core::AfterRefresh::kPowerOff;
-  if (powerOff && device_.planes == core::PlaneKeeping::kSwapping) {
+void SimDisplay::Finish(std::uint64_t durationUs, core::SpanId span, hw::AfterRefresh after, Refresh refresh) {
+  const bool powerOff = after == hw::AfterRefresh::kPowerOff;
+  if (powerOff && device_.planes == hw::PlaneKeeping::kSwapping) {
     // By the rule measured for a switch-off made by itself. One made as
     // part of a refresh has not been read back on a device.
     newIs_ = 0;
@@ -318,7 +319,7 @@ bool SimDisplay::PowerOff() noexcept {
   }
   if (powered_) {
     powered_ = false;
-    if (device_.planes == core::PlaneKeeping::kSwapping) {
+    if (device_.planes == hw::PlaneKeeping::kSwapping) {
       newIs_ = 0;  // The planes go back to their first places.
     }
     BeginBusy(device_.times.powerOffUs, kSpanPanelPowerOff, 0);

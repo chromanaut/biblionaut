@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "display_fakes.h"
+#include "hw/plane_controller.h"
 #include "jpeg_builder.h"
 #include "png_builder.h"
 #include "storage_fakes.h"
@@ -183,16 +184,16 @@ TEST(DrawingViewer, WritesEachBandToBothPlanes) {
   fixture.Start();
   fixture.Settle();
   // Two bands of 16 rows and 8, each to the new-image plane and the old.
-  std::vector<std::pair<bn::core::DisplayPlane, std::uint16_t>> writes;
+  std::vector<std::pair<bn::hw::DisplayPlane, std::uint16_t>> writes;
   for (const FakeDisplay::Call& call : fixture.display.calls) {
     if (call.op == Op::kWrite) {
       writes.emplace_back(call.plane, call.firstRow);
     }
   }
-  const std::vector<std::pair<bn::core::DisplayPlane, std::uint16_t>> expected = {{bn::core::DisplayPlane::kNew, 0},
-                                                                                  {bn::core::DisplayPlane::kOld, 0},
-                                                                                  {bn::core::DisplayPlane::kNew, 16},
-                                                                                  {bn::core::DisplayPlane::kOld, 16}};
+  const std::vector<std::pair<bn::hw::DisplayPlane, std::uint16_t>> expected = {{bn::hw::DisplayPlane::kNew, 0},
+                                                                                {bn::hw::DisplayPlane::kOld, 0},
+                                                                                {bn::hw::DisplayPlane::kNew, 16},
+                                                                                {bn::hw::DisplayPlane::kOld, 16}};
   EXPECT_EQ(writes, expected);
   EXPECT_EQ(fixture.display.memory[0], fixture.display.memory[1]);
   for (std::size_t y = 0; y < 24; ++y) {
@@ -649,8 +650,8 @@ TEST(DrawingViewer, WritesAPictureEightRowsAtATimeToBothPlanes) {
   const std::vector<FakeDisplay::Call> writes = Writes(fixture.display);
   ASSERT_EQ(writes.size(), 100U);
   for (std::size_t at = 0; at < writes.size(); ++at) {
-    const bn::core::DisplayWindow& window = writes[at].window;
-    EXPECT_EQ(writes[at].plane, at % 2 == 0 ? bn::core::DisplayPlane::kNew : bn::core::DisplayPlane::kOld);
+    const bn::hw::DisplayWindow& window = writes[at].window;
+    EXPECT_EQ(writes[at].plane, at % 2 == 0 ? bn::hw::DisplayPlane::kNew : bn::hw::DisplayPlane::kOld);
     EXPECT_EQ(window.firstRow, (at / 2) * 8);
     EXPECT_EQ(window.rows, 8U);
     EXPECT_EQ(window.firstByte, 0U);
@@ -674,8 +675,8 @@ TEST(DrawingViewer, WritesAPictureOnATurnedPanelAColumnOfABytesWidthAtATime) {
     ASSERT_EQ(writes.size(), 20U);
     std::vector<int> columns(10, 0);
     for (std::size_t at = 0; at < writes.size(); ++at) {
-      const bn::core::DisplayWindow& window = writes[at].window;
-      EXPECT_EQ(writes[at].plane, at % 2 == 0 ? bn::core::DisplayPlane::kNew : bn::core::DisplayPlane::kOld);
+      const bn::hw::DisplayWindow& window = writes[at].window;
+      EXPECT_EQ(writes[at].plane, at % 2 == 0 ? bn::hw::DisplayPlane::kNew : bn::hw::DisplayPlane::kOld);
       EXPECT_EQ(window.firstRow, 0U);
       EXPECT_EQ(window.rows, 24U);
       EXPECT_EQ(window.bytes, 1U);
@@ -1075,7 +1076,7 @@ std::string RefreshesAndAfters(const FakeDisplay& display) {
   for (const FakeDisplay::Call& call : display.calls) {
     if (call.op == Op::kRefresh || call.op == Op::kGrayRefresh) {
       out += call.op == Op::kGrayRefresh ? 'G' : call.mode == bn::core::RefreshMode::kFull ? 'F' : 'H';
-      out += call.after == bn::core::AfterRefresh::kPowerOff ? 'p' : 's';
+      out += call.after == bn::hw::AfterRefresh::kPowerOff ? 'p' : 's';
     }
   }
   return out;

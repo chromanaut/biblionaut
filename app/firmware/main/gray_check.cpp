@@ -13,6 +13,7 @@
 
 #include "core/display.h"
 #include "draw/dither.h"
+#include "hw/plane_controller.h"
 #include "hw/platform.h"
 
 // Only compiled into a build with BN_GRAY_CHECK.
@@ -43,7 +44,7 @@ std::size_t twoRampRow = 0;
 void LetOthersRun() noexcept { vTaskDelay(1); }
 
 // Waits for the panel to be at rest; how long it took, in microseconds.
-std::int64_t WaitForPanel(core::Display& display) noexcept {
+std::int64_t WaitForPanel(hw::PlaneController& display) noexcept {
   const std::int64_t began = esp_timer_get_time();
   while (display.Busy() && esp_timer_get_time() - began < 10000000) {
     LetOthersRun();
@@ -103,7 +104,7 @@ void LevelsOf(std::size_t y) noexcept {
 }
 
 // Writes the whole plane: the picture, marked by `marks`; or the squares.
-bool WritePlane(core::Display& display, core::DisplayPlane plane, Marks marks, bool squares) noexcept {
+bool WritePlane(hw::PlaneController& display, hw::DisplayPlane plane, Marks marks, bool squares) noexcept {
   const std::size_t rowBytes = (width + 7) / 8;
   for (std::size_t first = 0; first < height; first += kBandRows) {
     const std::size_t rows = std::min(kBandRows, height - first);
@@ -136,7 +137,7 @@ bool Written(bool ok, const char* what, std::int64_t began) noexcept {
   return ok;
 }
 
-bool Refreshed(core::Display& display, bool started, const char* what) noexcept {
+bool Refreshed(hw::PlaneController& display, bool started, const char* what) noexcept {
   if (!started) {
     esp_rom_printf("gray check: %s: the panel would not start it\n", what);
     return false;
@@ -147,19 +148,19 @@ bool Refreshed(core::Display& display, bool started, const char* what) noexcept 
 }
 
 // Stages 1 and 2: the picture in black and white, then the gray pass.
-bool ShowInGrays(core::Display& display, core::AfterRefresh afterHalf, const char* how) noexcept {
+bool ShowInGrays(hw::PlaneController& display, hw::AfterRefresh afterHalf, const char* how) noexcept {
   esp_rom_printf("gray check: the picture, %s\n", how);
   std::int64_t began = esp_timer_get_time();
-  if (!Written(WritePlane(display, core::DisplayPlane::kNew, WhiteOnly, false), "black and white", began) ||
+  if (!Written(WritePlane(display, hw::DisplayPlane::kNew, WhiteOnly, false), "black and white", began) ||
       !Refreshed(display, display.StartRefresh(core::RefreshMode::kHalf, afterHalf), "the half refresh")) {
     return false;
   }
   Hold("in black and white, every gray black", 5);
   began = esp_timer_get_time();
-  if (!Written(WritePlane(display, core::DisplayPlane::kNew, DarkGray, false) &&
-                   WritePlane(display, core::DisplayPlane::kOld, EitherGray, false),
+  if (!Written(WritePlane(display, hw::DisplayPlane::kNew, DarkGray, false) &&
+                   WritePlane(display, hw::DisplayPlane::kOld, EitherGray, false),
                "the gray planes", began) ||
-      !Refreshed(display, display.StartGrayRefresh(core::AfterRefresh::kPowerOff), "the gray pass")) {
+      !Refreshed(display, display.StartGrayRefresh(hw::AfterRefresh::kPowerOff), "the gray pass")) {
     return false;
   }
   Hold("LOOK NOW: four patches, black to white; the four-level ramp smoother than the two-level one", 30);
@@ -169,7 +170,7 @@ bool ShowInGrays(core::Display& display, core::AfterRefresh afterHalf, const cha
 }  // namespace
 
 void RunGrayCheck() noexcept {
-  core::Display& display = hw::SystemDisplay();
+  hw::PlaneController& display = hw::SystemPlaneController();
   if (!display.Start()) {
     esp_rom_printf("gray check: the panel did not start\n");
     return;
@@ -184,19 +185,19 @@ void RunGrayCheck() noexcept {
   height = size.height;
   fourRampRow = height / 3;
   twoRampRow = (height * 2) / 3;
-  if (!Refreshed(display, display.StartRefresh(core::RefreshMode::kFull, core::AfterRefresh::kPowerOff),
+  if (!Refreshed(display, display.StartRefresh(core::RefreshMode::kFull, hw::AfterRefresh::kPowerOff),
                  "a full refresh to white") ||
-      !ShowInGrays(display, core::AfterRefresh::kPowerOff, "the drive voltages off between the refreshes")) {
+      !ShowInGrays(display, hw::AfterRefresh::kPowerOff, "the drive voltages off between the refreshes")) {
     return;
   }
   std::int64_t began = esp_timer_get_time();
-  if (!Written(WritePlane(display, core::DisplayPlane::kNew, nullptr, true), "the squares", began) ||
-      !Refreshed(display, display.StartRefresh(core::RefreshMode::kHalf, core::AfterRefresh::kPowerOff),
+  if (!Written(WritePlane(display, hw::DisplayPlane::kNew, nullptr, true), "the squares", began) ||
+      !Refreshed(display, display.StartRefresh(core::RefreshMode::kHalf, hw::AfterRefresh::kPowerOff),
                  "the half refresh")) {
     return;
   }
   Hold("LOOK NOW: large squares; any trace of the patches or the ramps is grays not cleared", 15);
-  if (!ShowInGrays(display, core::AfterRefresh::kStayPowered, "the drive voltages kept up from one to the other")) {
+  if (!ShowInGrays(display, hw::AfterRefresh::kStayPowered, "the drive voltages kept up from one to the other")) {
     return;
   }
   // The application begins with a full refresh of its own.

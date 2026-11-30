@@ -25,6 +25,7 @@
 #include "draw/scale.h"
 #include "draw/spool.h"
 #include "draw/svg_render.h"
+#include "hw/plane_controller.h"
 #include "reader/screen.h"
 
 namespace bn::reader {
@@ -44,7 +45,7 @@ namespace bn::reader {
 // first.
 //
 // A drawing is fitted to the page the way the device is held to be read
-// (core::Display::ReadingTurn()), as large as fits and in the middle of
+// (hw::PlaneController::ReadingTurn()), as large as fits and in the middle of
 // it, and turned into the panel's rows. It is drawn a band of kBandRows
 // panel rows at a time, the file being read from its start for each, and
 // each band is made the panel's levels (draw::Ditherer) and written to
@@ -59,17 +60,17 @@ namespace bn::reader {
 // (draw::Ditherer), and written to both planes as they come, a strip at a
 // time: the page's rows that fall in one byte of the panel's, which on a
 // panel turned a quarter is a window one byte wide and the panel's height
-// (core::Display::WriteWindow()), and otherwise eight of the panel's rows.
+// (hw::PlaneController::WriteWindow()), and otherwise eight of the panel's rows.
 // The strips of the page above and below the picture are written white. So
 // no copy of the panel is kept.
 //
 // A drawing or picture is made as many levels as the panel shows
-// (core::Display::Levels()). On a panel with grays, such as the X4's, it
+// (hw::PlaneController::Levels()). On a panel with grays, such as the X4's, it
 // is four: it is shown first in black and white, each of its grays black,
 // by a half or full refresh; then it is read back from the cache, its two
 // grays are marked in the two planes (a drawing's a band at a time, a
 // picture's a strip at a time as before), and the gray pass
-// (core::Display::StartGrayRefresh()) brings them out. The drive voltages
+// (hw::PlaneController::StartGrayRefresh()) brings them out. The drive voltages
 // stay up from the one refresh to the other. One with no grays has no gray
 // pass, and one that could not be kept is left in black and white, and a
 // line says why. A picture whose rows need more than
@@ -160,7 +161,7 @@ class DrawingViewer final : public Screen {
   static constexpr std::uint64_t kGiveUpUs = 20'000'000;
 
   // `folder` is a path on storage, which has to be started before Start().
-  DrawingViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+  DrawingViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
                 std::string_view folder);
   ~DrawingViewer() override;
   DrawingViewer(const DrawingViewer&) = delete;
@@ -346,7 +347,7 @@ class DrawingViewer final : public Screen {
   void Fail() noexcept;
   void CloseFile() noexcept;
 
-  core::Display& display_;
+  hw::PlaneController& display_;
   core::Clock& clock_;
   core::Storage& storage_;
   core::TraceStream& stream_;
@@ -478,7 +479,7 @@ class DrawingViewer final : public Screen {
   std::size_t nextRow_ = 0;
   bool stripOpen_ = false;
   std::size_t strip_ = 0;
-  core::DisplayWindow stripWindow_;
+  hw::DisplayWindow stripWindow_;
   bool stripGrays_ = false;
   bool stripFailed_ = false;
   std::size_t cachedRows_ = 0;  // A picture's rows gathered for the cache.

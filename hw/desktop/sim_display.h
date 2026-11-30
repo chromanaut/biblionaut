@@ -11,12 +11,13 @@
 #include "core/display.h"
 #include "core/trace.h"
 #include "desktop/device_profile.h"
+#include "hw/plane_controller.h"
 
 // The desktop's stand-in for the e-ink panel.
 
 namespace bn::hw {
 
-// A picture of `size`, rows as core::Display::WriteRows() takes them, as the
+// A picture of `size`, rows as hw::PlaneController::WriteRows() takes them, as the
 // bytes of a PNG file: 1 bit per pixel, not compressed.
 std::vector<std::uint8_t> EncodePng(core::DisplaySize size, std::span<const std::uint8_t> rows);
 
@@ -47,7 +48,7 @@ std::vector<std::uint8_t> EncodeFourLevelPng(core::DisplaySize size, std::span<c
 // So code that lets the old-image plane fall out of step with the panel,
 // or that relies across a switch-off on what it wrote before, gets the same
 // wrong pixels here that it would on a device.
-class SimDisplay final : public core::Display {
+class SimDisplay final : public hw::PlaneController {
  public:
   // The panel of `device`, which must stay alive as long as this does. If
   // `outputPrefix` is not empty, the picture after each refresh is saved as
@@ -61,16 +62,16 @@ class SimDisplay final : public core::Display {
   core::DisplaySize Size() const noexcept override { return device_.panel; }
   core::PanelTurn ReadingTurn() const noexcept override { return static_cast<core::PanelTurn>(device_.turn); }
   std::uint32_t Levels() const noexcept override { return device_.levels; }
-  core::PlaneKeeping PlanesKept() const noexcept override { return device_.planes; }
+  hw::PlaneKeeping PlanesKept() const noexcept override { return device_.planes; }
   [[nodiscard]] bool Start() noexcept override;
-  [[nodiscard]] bool WriteRows(core::DisplayPlane plane, std::uint16_t firstRow,
+  [[nodiscard]] bool WriteRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                                std::span<const std::uint8_t> rows) noexcept override;
-  [[nodiscard]] bool WriteWindow(core::DisplayPlane plane, core::DisplayWindow window,
+  [[nodiscard]] bool WriteWindow(hw::DisplayPlane plane, hw::DisplayWindow window,
                                  std::span<const std::uint8_t> data) noexcept override;
-  [[nodiscard]] bool ReadRows(core::DisplayPlane plane, std::uint16_t firstRow,
+  [[nodiscard]] bool ReadRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                               std::span<std::uint8_t> rows) noexcept override;
-  [[nodiscard]] bool StartRefresh(core::RefreshMode mode, core::AfterRefresh after) noexcept override;
-  [[nodiscard]] bool StartGrayRefresh(core::AfterRefresh after) noexcept override;
+  [[nodiscard]] bool StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) noexcept override;
+  [[nodiscard]] bool StartGrayRefresh(hw::AfterRefresh after) noexcept override;
   bool Busy() noexcept override;
   [[nodiscard]] bool PowerOff() noexcept override;
   [[nodiscard]] bool Sleep() noexcept override;
@@ -98,7 +99,7 @@ class SimDisplay final : public core::Display {
   std::span<const std::uint8_t> ShownLevelsBefore() const noexcept { return shownLevelsBefore_; }
 
   // What the plane now in that role holds.
-  std::span<const std::uint8_t> Plane(core::DisplayPlane plane) const noexcept;
+  std::span<const std::uint8_t> Plane(hw::DisplayPlane plane) const noexcept;
   int RefreshCount() const noexcept { return refreshCount_; }
   bool Started() const noexcept { return started_; }
   bool Powered() const noexcept { return powered_; }
@@ -110,10 +111,10 @@ class SimDisplay final : public core::Display {
   void ShowLevels(std::span<const std::uint8_t> rows, std::span<const std::uint8_t> driven) noexcept;
   // What a refresh leaves in the planes besides, on a panel that copies.
   void KeepAfterRefresh() noexcept;
-  void Finish(std::uint64_t durationUs, core::SpanId span, core::AfterRefresh after, Refresh refresh);
+  void Finish(std::uint64_t durationUs, core::SpanId span, hw::AfterRefresh after, Refresh refresh);
   // The memory now in the role of `plane`.
-  std::vector<std::uint8_t>& Memory(core::DisplayPlane plane) noexcept;
-  const std::vector<std::uint8_t>& Memory(core::DisplayPlane plane) const noexcept;
+  std::vector<std::uint8_t>& Memory(hw::DisplayPlane plane) noexcept;
+  const std::vector<std::uint8_t>& Memory(hw::DisplayPlane plane) const noexcept;
   void BeginBusy(std::uint64_t durationUs, core::SpanId span, std::uint32_t argument) noexcept;
 
   core::Clock& clock_;
@@ -139,7 +140,7 @@ class SimDisplay final : public core::Display {
   int refreshCount_ = 0;
 };
 
-// The desktop's panel, as what it is: the one SystemDisplay() hands out.
+// The desktop's panel, as what it is: the one SystemPlaneController() hands out.
 SimDisplay& SystemSimDisplay() noexcept;
 
 }  // namespace bn::hw

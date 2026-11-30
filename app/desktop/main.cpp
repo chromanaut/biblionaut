@@ -127,6 +127,7 @@ bn::reader::Services ForRun(const bn::reader::Services& services, bn::core::Inpu
                               .memory = services.memory,
                               .crash = services.crash,
                               .display = services.display,
+                              .planes = services.planes,
                               .input = input,
                               .storage = services.storage,
                               .fonts = services.fonts,
@@ -180,7 +181,7 @@ enum class Ended : std::uint8_t {
 Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::PanelWindow* window, const Limit& limit) {
   bn::reader::App app(services);
   if (checks.planes) {
-    app.CheckPanelPlanes();
+    bn::hw::CheckPanelPlanes();
   }
   if (checks.storage) {
     app.CheckStorage();

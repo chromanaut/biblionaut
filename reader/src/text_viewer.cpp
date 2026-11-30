@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <new>
 
+#include "hw/plane_controller.h"
 #include "hyphenation/american_english.h"
 #include "log_line.h"
 
@@ -21,8 +22,8 @@ void TextViewer::LineKeeper::OnLine(const layout::TextLine& line) noexcept {
   }
 }
 
-TextViewer::TextViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-                       core::ByteMap& fonts)
+TextViewer::TextViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage,
+                       core::TraceStream& stream, core::ByteMap& fonts)
     : display_(display),
       clock_(clock),
       storage_(storage),

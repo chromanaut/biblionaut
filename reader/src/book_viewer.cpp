@@ -5,6 +5,7 @@
 
 #include "draw/font.h"
 #include "draw/marker.h"
+#include "hw/plane_controller.h"
 #include "hyphenation/american_english.h"
 #include "log_line.h"
 
@@ -29,8 +30,8 @@ const char* KindName(draw::FaceRole kind) noexcept { return kind == draw::FaceRo
 
 }  // namespace
 
-BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-                       core::ByteMap& fonts)
+BookViewer::BookViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage,
+                       core::TraceStream& stream, core::ByteMap& fonts)
     : display_(display),
       clock_(clock),
       storage_(storage),

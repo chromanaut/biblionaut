@@ -75,7 +75,17 @@
   /* The first of a full refresh's two, where it is made in two (the X3):  */ \
   /* every pixel driven to the new image whatever the old-image plane      */ \
   /* holds. refresh_full is then the second.                               */ \
-  X(26, kSpanRefreshFullFirst, "refresh_full_first", "")
+  X(26, kSpanRefreshFullFirst, "refresh_full_first", "")                      \
+  /* A picture given to a panel of two planes and written into them, a    */  \
+  /* pass of its strips (hw/plane_panel.h): 0 for its refresh, 1 for its   */ \
+  /* grays, 2 written again after it, 3 written ahead.                     */ \
+  X(27, kSpanPicturePass, "picture_pass", "pass")                             \
+  /* A plane read back by the plane check (hw/plane_panel.h), and whether  */ \
+  /* it held what it should: 1 it did, 0 it did not, 2 not known.          */ \
+  X(28, kInstantNewPlaneHeld, "new_plane_held", "held")                       \
+  X(29, kInstantOldPlaneHeld, "old_plane_held", "held")                       \
+  /* The plane check found the controller's planes cannot be read back.   */  \
+  X(30, kInstantPlanesUnreadable, "planes_unreadable", "")
 
 namespace bn::hw {
 

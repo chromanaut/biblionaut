@@ -5,13 +5,14 @@
 #include <cstdint>
 #include <vector>
 
+#include "hw/plane_controller.h"
 #include "trace_fakes.h"
 
 namespace {
 
-using bn::core::AfterRefresh;
-using bn::core::DisplayPlane;
 using bn::core::RefreshMode;
+using bn::hw::AfterRefresh;
+using bn::hw::DisplayPlane;
 using bn::hw::PanelView;
 using bn::hw::ReadingTurn;
 using bn::hw::RefreshStage;

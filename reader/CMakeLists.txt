@@ -22,5 +22,5 @@ add_library(bn_reader STATIC
 target_include_directories(bn_reader PUBLIC include)
 target_compile_definitions(bn_reader PRIVATE BN_VERSION_STRING="${BN_VERSION_STRING}")
 target_link_libraries(bn_reader
-  PUBLIC bn_core bn_draw
-  PRIVATE bn_layout bn_epub bn_hw bn_hyph_en_us bn_options)
+  PUBLIC bn_core bn_draw bn_hw
+  PRIVATE bn_layout bn_epub bn_hyph_en_us bn_options)

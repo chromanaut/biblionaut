@@ -18,6 +18,7 @@
 #include "core/storage.h"
 #include "core/trace.h"
 #include "core/trace_stream.h"
+#include "hw/plane_controller.h"
 #include "reader/device_check.h"
 #include "reader/pattern_viewer.h"
 #include "reader/power_check.h"
@@ -42,7 +43,11 @@ struct Services {
   core::ByteSink& serial;
   core::MemoryProbe& memory;
   core::CrashStore& crash;
+  // The panel, shown pictures.
   core::Display& display;
+  // Its controller, for the screens that still drive its planes
+  // themselves: the drawing viewer, and the text and book viewers.
+  hw::PlaneController& planes;
   core::Input& input;
   core::Storage& storage;
   // The bytes of the fonts image (draw/font.h); none where there is none.
@@ -124,10 +129,6 @@ class App {
   std::uint64_t UptimeUs() const noexcept;
 
   const PatternViewer& Viewer() const noexcept { return viewer_; }
-
-  // Has the panel's planes read back and checked whenever it comes to rest
-  // (PatternViewer::CheckPlanes). Call before Start().
-  void CheckPanelPlanes() noexcept { viewer_.CheckPlanes(); }
 
   // Has storage put through its paces (reader/storage_check.h): once at
   // start, and again whenever the Power button is pressed, which also

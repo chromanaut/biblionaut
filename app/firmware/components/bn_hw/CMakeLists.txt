@@ -17,6 +17,8 @@ idf_component_register(
     "${bn_root}/hw/esp32c3/spi_bus.cpp"
     "${bn_root}/hw/esp32c3/start.cpp"
     "${bn_root}/hw/esp32c3/trace_sync.cpp"
+    "${bn_root}/hw/panel/plane_panel.cpp"
+    "${bn_root}/hw/panel/system_display.cpp"
     "${bn_root}/hw/x3/display.cpp"
     "${bn_root}/hw/x3/power.cpp"
     "${bn_root}/hw/x4/display.cpp"

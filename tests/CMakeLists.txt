@@ -187,6 +187,7 @@ bn_add_unit_test(hw_tests
     unit/hw/device_profile_test.cpp
     unit/hw/folder_storage_test.cpp
     unit/hw/panel_view_test.cpp
+    unit/hw/plane_panel_test.cpp
     unit/hw/scripted_input_test.cpp
     unit/hw/sim_display_test.cpp
     unit/hw/window_input_test.cpp

@@ -511,6 +511,22 @@ TEST_F(FaceMeasureTest, GivesAStyleWithNoFaceOfItsOwnStyleZeros) {
   EXPECT_EQ(Width("abc", 0xFFFF), 4 * (10 + 10 + 11));
 }
 
+TEST_F(FaceMeasureTest, AStyleStandsWhereItIsSetAndMeasuresAsItWouldOnTheBaseline) {
+  const std::uint32_t before = Width("abc", 1);
+  EXPECT_EQ(measure_.RiseOf(1), 0);
+  measure_.SetRise(1, 9);
+  measure_.SetRise(0, -4);
+  EXPECT_EQ(measure_.RiseOf(1), 9);
+  EXPECT_EQ(measure_.RiseOf(0), -4);
+  EXPECT_EQ(Width("abc", 1), before);
+  // A style with no face stands where style 0 does, whatever it was set to;
+  // and one past the last there can be is not set at all.
+  measure_.SetRise(2, 30);
+  EXPECT_EQ(measure_.RiseOf(2), -4);
+  measure_.SetRise(FaceMeasure::kMostStyles, 30);
+  EXPECT_EQ(measure_.RiseOf(static_cast<std::uint16_t>(FaceMeasure::kMostStyles)), -4);
+}
+
 TEST_F(FaceMeasureTest, MeasuresNothingWithNoFaces) {
   FaceMeasure none;
   const std::array<std::uint8_t, 1> ends = {3};

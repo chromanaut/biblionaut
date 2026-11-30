@@ -61,17 +61,27 @@ std::vector<std::uint8_t> Faces() {
 constexpr std::uint16_t kSerif = 0;
 constexpr std::uint16_t kItalic = 1;
 
-// What is told of a line: each glyph's width and height, and its pen.
+// What is told of a line: each glyph's width and height, its pen, and how
+// far above the baseline it stands.
 struct Told {
   int width = 0;
   int advance = 0;
   int pen = 0;
+  int rise = 0;
 };
 
 class Teller final : public bn::layout::GlyphSink {
  public:
-  void OnGlyph(const Glyph& glyph, std::int32_t pen) noexcept override {
-    told.push_back({.width = glyph.width, .advance = glyph.advance, .pen = pen});
+  void OnGlyph(const Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override {
+    told.push_back({.width = glyph.width, .advance = glyph.advance, .pen = pen, .rise = rise});
+  }
+  std::vector<int> Rises() const {
+    std::vector<int> rises;
+    rises.reserve(told.size());
+    for (const Told& one : told) {
+      rises.push_back(one.rise);
+    }
+    return rises;
   }
   std::vector<int> Pens() const {
     std::vector<int> pens;
@@ -232,6 +242,33 @@ TEST_F(LinePlacerTest, ShowsAHyphenAfterTheLastGlyphOfALineThatEndsInsideAWordKe
   // And none where the line does not ask for one.
   EXPECT_EQ(Place("bo", false), 20);
   EXPECT_EQ(teller_.told.size(), 2U);
+}
+
+TEST_F(LinePlacerTest, TellsOfEachGlyphWhereItsStyleStandsAndMovesThePenAsForAnyOther) {
+  const auto line = [this] {
+    teller_.told.clear();
+    placer_.Begin(teller_, 0, 0, 0);
+    placer_.Add("q", kSerif);
+    placer_.Add("u", kItalic);
+    placer_.Add(" q", kSerif);
+    return placer_.End(false);
+  };
+  const int plainEnd = line();
+  const std::vector<int> plainPens = teller_.Pens();
+  EXPECT_EQ(teller_.Rises(), (std::vector<int>{0, 0, 0}));
+  measure_.SetRise(kItalic, 7);
+  EXPECT_EQ(line(), plainEnd);
+  EXPECT_EQ(teller_.Pens(), plainPens);
+  EXPECT_EQ(teller_.Rises(), (std::vector<int>{0, 7, 0}));
+  // Below the baseline, and the hyphen at the line's end where the text
+  // before it stands.
+  measure_.SetRise(kItalic, -5);
+  teller_.told.clear();
+  placer_.Begin(teller_, 0, 0, 0);
+  placer_.Add("q", kSerif);
+  placer_.Add("bb", kItalic);
+  placer_.End(true);
+  EXPECT_EQ(teller_.Rises(), (std::vector<int>{0, -5, -5, -5}));
 }
 
 TEST_F(LinePlacerTest, DrawsWhatAFaceLacksFromItsFallbackOrAsItsMarkForNone) {

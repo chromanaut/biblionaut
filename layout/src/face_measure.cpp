@@ -96,6 +96,14 @@ draw::Face FaceMeasure::FaceOf(std::uint16_t style) const noexcept { return face
 
 draw::Face FaceMeasure::FallbackOf(std::uint16_t style) const noexcept { return fallbacks_[Own(style)]; }
 
+void FaceMeasure::SetRise(std::uint16_t style, std::int16_t pixels) noexcept {
+  if (style < kMostStyles) {
+    rises_[style] = pixels;
+  }
+}
+
+std::int16_t FaceMeasure::RiseOf(std::uint16_t style) const noexcept { return rises_[Own(style)]; }
+
 bool FaceMeasure::Drawn(std::uint32_t codePoint) noexcept {
   // The first run a character is not past says which it is: for nearly all
   // of a book's text that is the first of them.

@@ -2458,6 +2458,13 @@ def face_setting_seeds() -> None:
                     for bits in (0, 1, 2, 3))
     write("face_setting", "more-faces-than-numbers", head() + block() + many + many + block(1200) + many)
     write("face_setting", "more-faces-than-numbers-before-any-block", head(sans=True) + many + many)
+    # Text raised, lowered, and both, of two sizes, in a block, in a larger one and in one whose step is not a whole
+    # number of thirds or fifths; and at the smallest step, where raised text is in the face of the text it is in.
+    moved = b"".join(run(bits, 0, size) for size in (800, 1000) for bits in (32, 64, 96, 33, 66))
+    write("face_setting", "raised-and-lowered",
+          head(size=30) + block() + run(0) + moved + block(1500) + moved + block(800) + moved)
+    write("face_setting", "raised-at-the-smallest-step",
+          head(size=20) + block() + run(0) + run(32, 0, 800) + run(32, 1, 900) + run(64, 0, 800))
     write("face_setting", "margins-and-an-indent",
           head() + block(left=length(1), right=length(0, 2), indent=length(0, 0, 3))
           + block(indent=length(-2)) + block(left=length(-9), right=length(0, 0, -90))

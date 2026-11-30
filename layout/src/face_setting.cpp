@@ -208,7 +208,23 @@ FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const e
   if (!face.Valid()) {
     return Which{};
   }
-  return {.kind = face.Role(), .style = face.Style(), .size = face.Size()};
+  return {.kind = face.Role(), .style = face.Style(), .size = face.Size(), .rise = RiseOf(block, run)};
+}
+
+std::int16_t FaceSetting::RiseOf(const epub::SegmentBlock& block, const epub::RunStyle& run) const noexcept {
+  // Blink's amounts (third_party/blink/renderer/core/layout/inline/
+  // inline_box_state.cc, InlineLayoutStateStack::ApplyBaselineShift()): a
+  // third of the size and a pixel up for `vertical-align: super`, a fifth
+  // and a pixel down for `sub`.
+  const std::int32_t step = StepFor(block.style.size, 1000);
+  std::int32_t rise = 0;
+  if ((run.bits & epub::kTextRaised) != 0) {
+    rise += ((step + 1) / 3) + 1;
+  }
+  if ((run.bits & epub::kTextLowered) != 0) {
+    rise -= ((step + 2) / 5) + 1;
+  }
+  return static_cast<std::int16_t>(rise);
 }
 
 std::int32_t FaceSetting::Pixels(const epub::StyleLength& length) const noexcept {
@@ -339,6 +355,7 @@ std::size_t FaceSetting::Give(const Which& which, bool& full) noexcept {
   }
   measure_.SetFace(static_cast<std::uint16_t>(pick), face);
   measure_.SetFallback(static_cast<std::uint16_t>(pick), fallback);
+  measure_.SetRise(static_cast<std::uint16_t>(pick), which.rise);
   numbers_[pick] = Number{.has = true, .which = which, .taken = false, .used = 0};
   ++facesSet_;
   return pick;

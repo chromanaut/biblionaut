@@ -111,6 +111,19 @@
 // language; a heading's are not broken, and a line of one ends only where
 // a word does, but for a word wider than the line.
 //
+// Raised and lowered text. A run its style says is raised stands above the
+// baseline by a third of its block's step and a pixel, and one that is
+// lowered below it by a fifth of the step and a pixel, each third or fifth
+// to the nearest pixel; one said to be both stands as far as the two come
+// to together, as text lowered inside text that is raised does. Those are
+// the amounts Blink moves `vertical-align: super` and `sub` by, of the size
+// of the text the run is inside, where here it is of the block's step,
+// since a run's record does not say what it is inside. The run is set at
+// whatever step its own size comes to, and its number is the measure's
+// style of its face and how far it stands (FaceMeasure::SetRise()), apart
+// from text of the same face that stands elsewhere. Its line is as high as
+// it would be without it.
+//
 // Where a block's lines stand (PlaceOf()), for whoever draws them; how
 // they are justified is the reader's to choose (ReadingChoices::
 // justification): as the book says, ragged, where a block the book spreads
@@ -150,10 +163,9 @@
 // than 255 pixels across or down, or the lines beside it would be narrower
 // than a tenth of the page's text.
 //
-// What it does not do: small capitals; raised and lowered text, which is
-// set on the line at whatever step its size comes to; a list's marker; a
-// block that is narrower than its place and stands in the middle of it; or
-// the order of text read from right to left.
+// What it does not do: small capitals; a list's marker; a block that is
+// narrower than its place and stands in the middle of it; or the order of
+// text read from right to left.
 //
 // What a dropped capital comes to goes through the outline of each of its
 // characters once, kMostDroppedGlyphs of them at the most
@@ -261,11 +273,14 @@ class FaceSetting final : public BlockSetting {
   // How high a picture is of which nothing is known, in pixels.
   static constexpr std::uint16_t kUnknownPicture = 100;
 
-  // A face of the image, as its kind, its style and its size say which.
+  // A face of the image, as its kind, its style and its size say which; and
+  // how many pixels above the baseline text in it stands, below it where
+  // that is less than nothing.
   struct Which {
     draw::FaceRole kind = draw::FaceRole::kSerif;
     std::uint8_t style = 0;
     std::uint16_t size = 0;
+    std::int16_t rise = 0;
 
     bool operator==(const Which&) const noexcept = default;
   };
@@ -290,9 +305,12 @@ class FaceSetting final : public BlockSetting {
   // The step text is set at that is wanted at so many thousandths of the
   // reader's size, by so many thousandths again.
   std::uint16_t StepFor(std::uint16_t blockSize, std::uint16_t runSize) const noexcept;
-  // The face a run of a block is wanted in, as the image has it: of no size
-  // if there are no steps.
+  // The face a run of a block is wanted in, as the image has it, and how
+  // far it stands from the baseline: of no size if there are no steps.
   Which FaceFor(const epub::SegmentBlock& block, const epub::RunStyle& run) const noexcept;
+  // How many pixels above the baseline a run of a block stands, as raised
+  // or lowered text does: below it where that is less than nothing.
+  std::int16_t RiseOf(const epub::SegmentBlock& block, const epub::RunStyle& run) const noexcept;
   // A length in pixels, the nearest.
   std::int32_t Pixels(const epub::StyleLength& length) const noexcept;
 

@@ -587,6 +587,51 @@ TEST_F(FaceSettingTest, TheRecordOfTheBlockBeforeMayBeAskedOfFirst) {
   EXPECT_EQ(setting_.RunsGivenUp(), 12U);
 }
 
+TEST_F(FaceSettingTest, RaisedTextStandsAThirdOfItsBlocksStepAndAPixelUpAndLoweredAFifthAndAPixelDown) {
+  // The reader's size is 20, and the block's step 30: so far is of the
+  // block's step, and the text is set at the step its own size comes to.
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1500);
+  BlockOf(block);
+  const std::uint16_t raised = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextRaised, 800));
+  const std::uint16_t lowered = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextLowered, 800));
+  const std::uint16_t both =
+      NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextRaised | bn::epub::kTextLowered, 800));
+  const std::uint16_t plain = NumberFor(block, RunOf(CssFamilyClass::kUnset));
+  EXPECT_EQ(measure_.RiseOf(raised), 11);
+  EXPECT_EQ(measure_.RiseOf(lowered), -7);
+  EXPECT_EQ(measure_.RiseOf(both), 4);
+  EXPECT_EQ(measure_.RiseOf(plain), 0);
+  EXPECT_EQ(measure_.FaceOf(raised).Size(), 24);
+  EXPECT_EQ(measure_.FaceOf(plain).Size(), 30);
+  EXPECT_EQ(setting_.RiseOf(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextRaised)), 11);
+  // In a block of the reader's size, 20: 8 pixels up, and 5 down.
+  EXPECT_EQ(setting_.RiseOf(BlockOfSize(1000), RunOf(CssFamilyClass::kUnset, bn::epub::kTextRaised)), 8);
+  EXPECT_EQ(setting_.RiseOf(BlockOfSize(1000), RunOf(CssFamilyClass::kUnset, bn::epub::kTextLowered)), -5);
+  // And at 24, where a fifth is 4.8, the nearest pixel is 5.
+  EXPECT_EQ(setting_.RiseOf(BlockOfSize(1200), RunOf(CssFamilyClass::kUnset, bn::epub::kTextLowered)), -6);
+}
+
+TEST_F(FaceSettingTest, RaisedTextHasANumberOfItsOwnThoughItIsInTheFaceOfTextThatIsNot) {
+  // At the smallest step what is raised and smaller is set at that step
+  // too, in the same face as the text it is in.
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  const std::uint16_t plain = NumberFor(block, RunOf(CssFamilyClass::kUnset));
+  const std::uint16_t raised = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextRaised, 800));
+  EXPECT_NE(raised, plain);
+  EXPECT_EQ(measure_.FaceOf(raised).Size(), measure_.FaceOf(plain).Size());
+  EXPECT_EQ(measure_.FaceOf(raised).Style(), measure_.FaceOf(plain).Style());
+  EXPECT_EQ(measure_.FaceOf(raised).Role(), measure_.FaceOf(plain).Role());
+  // Raised text of that face shares the number, and lowered text does not.
+  EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kSerif, bn::epub::kTextRaised, 900)), raised);
+  const std::uint16_t lowered = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextLowered, 800));
+  EXPECT_NE(lowered, raised);
+  EXPECT_NE(lowered, plain);
+  EXPECT_EQ(setting_.FacesSet(), 3U);
+}
+
 TEST_F(FaceSettingTest, ForgettingLeavesNoNumberWithAFace) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   const SegmentBlock block = BlockOfSize(1000);

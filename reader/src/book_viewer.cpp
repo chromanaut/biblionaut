@@ -1257,7 +1257,9 @@ void BookViewer::CloseLine(const ChapterLine& line) noexcept {
   ++lineAt_;
 }
 
-void BookViewer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen) noexcept { panel_.Place(glyph, pen, baseline_); }
+void BookViewer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept {
+  panel_.Place(glyph, pen, baseline_ - rise);
+}
 
 void BookViewer::Drawn(std::uint64_t now) noexcept {
   panel_.Show(now);

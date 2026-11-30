@@ -319,7 +319,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   void FillStep() noexcept;
   void OpenLine(const layout::ChapterLine& line) noexcept;
   void CloseLine(const layout::ChapterLine& line) noexcept;
-  void OnGlyph(const draw::Glyph& glyph, std::int32_t pen) noexcept override;
+  void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   void Drawn(std::uint64_t now) noexcept;
   void Finished() noexcept;
   // What a tour does when what it asked for has been done.

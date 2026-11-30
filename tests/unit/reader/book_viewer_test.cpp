@@ -556,6 +556,26 @@ TEST(BookViewer, SetsEachRunInTheFaceItsStyleAsksFor) {
   EXPECT_EQ(glyphs[6].y + glyphs[6].height, kMargin + 36 + 17);
 }
 
+TEST(BookViewer, DrawsRaisedTextAboveTheBaselineAndLoweredTextBelowIt) {
+  Fixture fixture;
+  BookBlock block;
+  block.pieces = {BookText("x "), BookStyle(RunOf(bn::epub::kTextRaised)),
+                  BookText("x "), BookStyle(RunOf(bn::epub::kTextLowered)),
+                  BookText("x "), BookStyle(RunOf(0)),
+                  BookText("x")};
+  fixture.Book("book", {{.imported = true, .blocks = {block}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
+  ASSERT_EQ(glyphs.size(), 4U);
+  // At the step of 30: a third of it and a pixel up, a fifth and a pixel
+  // down; and the text after them on the baseline again.
+  EXPECT_EQ(glyphs[0].y + glyphs[0].height, kMargin + 26);
+  EXPECT_EQ(glyphs[1].y + glyphs[1].height, kMargin + 26 - 11);
+  EXPECT_EQ(glyphs[2].y + glyphs[2].height, kMargin + 26 + 7);
+  EXPECT_EQ(glyphs[3].y + glyphs[3].height, kMargin + 26);
+}
+
 TEST(BookViewer, DrawsAPageThatBeginsPartOfTheWayDownABlockFromTheLineItBeginsWith) {
   Fixture fixture;
   // Thirty words, two to a line: nine lines to the first page. The word

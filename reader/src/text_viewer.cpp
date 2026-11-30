@@ -529,7 +529,9 @@ void TextViewer::PlaceLine(const layout::TextLine& line, std::int32_t baseline) 
   placer_.End(line.hyphen);
 }
 
-void TextViewer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen) noexcept { panel_.Place(glyph, pen, baseline_); }
+void TextViewer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept {
+  panel_.Place(glyph, pen, baseline_ - rise);
+}
 
 void TextViewer::Finished() noexcept {
   ++shown_;

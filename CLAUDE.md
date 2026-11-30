@@ -89,6 +89,9 @@ CI runs all of them (`.github/workflows/ci.yml`), and all of them are run before
 | The desktop application with its window (CI: macOS only) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | CI's Linux jobs: GCC 14, with sanitizers and without | `tools/linux-check.sh` (needs Docker running; arguments go to `ctest`) |
 
+A pull request that changes nothing but Markdown files has only the documents checked: CI skips the jobs that build and test.
+The one check a pull request needs to be merged is `CI passed`, the last job, which waits for all the others; a new job in `ci.yml` goes in its `needs`, or nothing waits for it (`docs/checks.md`).
+
 The heavy checks take turns.
 `tools/linux-check.sh`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py` and `tools/fuzz.py` each take every processor for minutes, so each waits until no other of them is running on the machine, whichever checkout it was started from (`tools/queued`; `tools/queued --list` says what is running and what is waiting, and `--watch` keeps saying it until it is stopped).
 A wait can be far longer than the check itself, so start them in the background; and do not go round the queue by typing the `cmake` or `docker` command a script would have run.

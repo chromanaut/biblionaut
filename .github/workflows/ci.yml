@@ -13,8 +13,52 @@ permissions:
   contents: read
 
 jobs:
+  # What a pull request changes. None of the builds or tests reads a
+  # Markdown file, so a pull request that changes nothing else cannot change
+  # what they check: for one, the jobs that build and test are skipped, and
+  # only the documents are checked. A push to main runs every job. A file
+  # renamed counts by both its names.
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: Files changed
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            changed="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)')"
+            echo "$changed"
+            if [ -n "$changed" ] && ! grep -qv '\.md$' <<< "$changed"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Builds and tests: $([ "$code" = true ] && echo run || echo skipped, Markdown alone changed)"
+
+  docs:
+    name: Documents
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Markdown written a sentence to a line
+        run: tools/check-docs.py
+
   lint:
     name: Format, banned constructs, clang-tidy
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # macOS so the tools and standard library match what developers run
     # locally: clang-tidy's findings depend on both.
     runs-on: macos-latest
@@ -36,15 +80,14 @@ jobs:
       - name: Banned constructs
         run: tools/check-banned.py
 
-      - name: Documents a sentence to a line
-        run: tools/check-docs.py
-
       - name: clang-tidy
         run: tools/check-tidy.sh -DBN_CLANG_TIDY_EXE="$LLVM_BIN/clang-tidy"
 
   # Each build is a job of its own, so that all four run at once.
   host:
     name: Host build and tests (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -120,6 +163,8 @@ jobs:
 
   firmware:
     name: Firmware build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -171,3 +216,38 @@ jobs:
             tools/idf size | sed -n '/Memory Type Usage Summary/,$p'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The one check a pull request needs before it can be merged: the rules
+  # for main require it and nothing else, so a job can be added, renamed or
+  # skipped without changing them. It waits for every job above, and a new
+  # job goes in its needs, or nothing waits for it. It fails if any of them
+  # failed or was cancelled, or was skipped for any reason but a pull
+  # request that changed only documents. It runs whatever came before it
+  # (always()), since a required check that is skipped counts as passed.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [changes, docs, lint, host, firmware]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every job passed, or was skipped for documents alone
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success) ;;
+              skipped)
+                if [ "$CODE" != false ]; then
+                  echo "A job was skipped, and not because only documents changed."
+                  exit 1
+                fi
+                ;;
+              *)
+                echo "A job ended: $result."
+                exit 1
+                ;;
+            esac
+          done

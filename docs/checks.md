@@ -1,6 +1,10 @@
 # Checks
 
-CI runs all of these on every push to `main` and every pull request (`.github/workflows/ci.yml`).
+CI runs all of these on every push to `main` and every pull request (`.github/workflows/ci.yml`), but for a pull request that changes nothing other than Markdown files.
+None of the builds or tests reads a Markdown file, so such a pull request cannot change what they check.
+CI's first job, What changed, asks GitHub which files a pull request changes, counting a file renamed by both its names; for one that changes only documents, the jobs that build and test are skipped, and only the documents are checked (`tools/check-docs.py`, in the job Documents).
+A pull request needs one check to be merged, `CI passed`: the last job, which waits for all the others and fails if any of them failed or was cancelled, or was skipped for any reason but that one.
+So a job can be added, renamed or skipped without changing the rules for `main`, and a new job goes in the `needs` of `CI passed`, or nothing waits for it.
 To run them locally:
 
 | Check | Command |

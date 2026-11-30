@@ -40,13 +40,14 @@ Without a fonts image, these are rules made up for the purpose, in the made-up f
 - A capital that a block's record says is dropped is read by the size its style item gives it, of the block's text: under 1.8 times, it is not dropped, and stays in its line; up to four times, it stands beside two of the block's lines; over that, beside three.
   Those lines are narrower by its characters' widths in the made-up face, once for each line it stands beside, and by 16 quarters more.
   It is not dropped where that would leave a line narrower than a tenth of the page.
+- A row of a table is set side by side as the pager sets one ([A chapter in pages, on a device](chapter-pager.md)): its columns share the width of its first block's lines, less 32 quarters (half the reader's text size) between each two, and none may be narrower than a tenth of the page, or the row is set in order.
 
 With `--fonts`, a block's widths, heights and spaces and each run's face are `layout::FaceSetting`'s, in real pixels of the size text is read at, and its text is measured in the image's faces, kerned and with its letters joined ([Fonts](fonts.md)).
 The page is still given in quarters of a pixel across and pixels down.
 What the pager makes of the answers (the space above a block, what starts a page, what is kept with what) is as above.
 A capital is dropped in an image's faces as [A book's blocks in an image's faces](face-setting.md) says, beside lines narrower by its ink and the space after it.
 
-What it does not do, either way: set text as written where a block asks for its white space to be kept, which the setter does not do either; show a link, a list's marker or a table as anything but text; or break words, unless it is given a hyphenation table, and then by the one table whatever language a run is in, and never a heading's.
+What it does not do, either way: set text as written where a block asks for its white space to be kept, which the setter does not do either; show a link or a list's marker as anything but text; or break words, unless it is given a hyphenation table, and then by the one table whatever language a run is in, and never a heading's.
 
 ## Running it
 
@@ -66,7 +67,7 @@ What it does not do, either way: set text as written where a block asks for its 
 `--fonts` gives a fonts image to set the text in, the output of `bn-font build`; with it `--face serif` or `--face sans` is the kind of face the book's own text is read in, and `--size` the size in pixels, of which the nearest the image has is taken.
 
 A page is printed as a line that says the chapter, where the page begins and where it ends (a block and a character of it, or `end`), how many lines it has, how high they stand, and whether it was filled `down` or `up`.
-Then its lines: the block, the characters of the block that are on the line (from, and up to), how wide they are, how high the line is, the space above it, letters for what it is (`k` kept with the line before, `s` starts a page, `h` a hyphen is shown at its end, `l` the last of its paragraph, a figure for how many lines beside a dropped capital there are from it down, or `-`), and after a bar its text.
+Then its lines: the block, the characters of the block that are on the line (from, and up to), how wide they are, how high the line is, the space above it, letters for what it is (`k` kept with the line before, `s` starts a page, `h` a hyphen is shown at its end, `l` the last of its paragraph, a figure for how many lines beside a dropped capital there are from it down, `r` one line with the line before as pages are chosen, being of the same row of a table, or `-`), for a line of a row of a table set side by side `cell` and where its cell's columns begin and how wide they are (`left+width`, in quarters of a pixel), and after a bar its text.
 This is the first page of a short chapter, on a page 250 pixels wide and 120 high (`--width 1000 --height 120`, as in all that follows): a heading, which is kept with what follows, and three lines of the first paragraph.
 A fourth would fit, but the paragraph's last line, after it, would then begin the next page by itself: so the page ends before the fourth, and the two go over together.
 
@@ -76,6 +77,24 @@ page chapter 0 from 0+0 to 1+99 lines 4 height 92 down
 1 0 31 908 20 12 k |It was a bright cold day in the
 1 32 65 990 20 0 k |middle of the month, and the road
 1 66 98 954 20 0 - |ran on between the fields as far
+```
+
+A table of two rows of three cells, the page down from its first row (`forward book.bundle 0 2 0`).
+Each row is set side by side: three columns of 312 quarters with 32 between them.
+The second row is as high as its first cell, of three lines; the cells beside it are of one.
+The chapter's first page holds the heading, the paragraph and the first row, and ends there (`to 5+0`): the second row does not fit below them, and a page breaks between rows, never inside one.
+
+```
+page chapter 0 from 2+0 to end lines 9 height 100 down
+2 0 4 170 20 0 l cell 0+312 |Town
+3 0 6 224 20 0 lr cell 344+312 |Leaves
+4 0 7 242 20 0 lr cell 688+312 |Arrives
+5 0 6 234 20 0 - cell 0+312 |Marlow
+5 7 13 180 20 0 r cell 0+312 |on the
+5 14 19 162 20 0 lr cell 0+312 |river
+6 0 6 162 20 0 lr cell 344+312 |at six
+7 0 7 234 20 0 lr cell 688+312 |by noon
+8 0 20 584 20 0 l |And then it went on.
 ```
 
 `lines` prints each block of a chapter, and then its lines as a page's are printed: which block it is, its kind, its level, how many characters it has and how many come before it, how many lines, and, for the first block of an item of a list, `marker` and the text of the marker before it, as CSS writes it ([A book's blocks in an image's faces](face-setting.md), "A list's marker").

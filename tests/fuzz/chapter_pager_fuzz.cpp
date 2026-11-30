@@ -57,7 +57,8 @@
 //
 // And of any bytes at all: every piece of work ends kOk, or says that the
 // chapter could not be read or has no such block; and a page it gives has
-// lines that follow one another down it.
+// lines that follow one another down it, the lines of a row of a table set
+// side by side being one, each in a cell and none above the row's first.
 //
 // And of both: no step makes more than one call of the reader or of the
 // setter, asks the file for more than a page's worth, or takes in more
@@ -547,7 +548,7 @@ struct Desk {
   Got About(ChapterPlace place) { return Result(pager.BeginAbout(place, pageHeight)); }
   PagerStatus LinesOf(std::uint32_t block, Lines& lines) {
     Gathered gathered;
-    const PagerStatus status = Run(pager.BeginLines(block, gathered));
+    const PagerStatus status = Run(pager.BeginLines(block, gathered, pageHeight));
     lines = std::move(gathered.lines);
     return status;
   }
@@ -586,14 +587,26 @@ void CheckAnyPage(const Desk& desk, const Got& got) {
     return;
   }
   BN_FUZZ_CHECK(got.page.first == got.lines[0].Place(), "a page that does not begin with its first line");
+  BN_FUZZ_CHECK(!got.lines[0].Is(bn::layout::kLineSameRow), "a page that begins part of the way through a row");
+  // A line follows the one before down the page; the lines of a row of a
+  // table set side by side are one, from where its first begins to where
+  // the lowest of them ends, and each begins in it.
   std::uint32_t bottom = 0;
+  std::uint32_t top = 0;
+  std::uint32_t lines = 0;
   for (const ChapterLine& line : got.lines) {
     BN_FUZZ_CHECK(line.begin <= line.end && line.height >= 1, "a line that ends before it begins, or of no height");
-    BN_FUZZ_CHECK(line.top >= bottom, "a line that begins above the bottom of the one before");
-    bottom = line.top + line.height;
+    if (line.Is(bn::layout::kLineSameRow)) {
+      BN_FUZZ_CHECK(line.room != 0 && line.top >= top, "a line of a row that is in no cell, or above the row");
+    } else {
+      BN_FUZZ_CHECK(line.top >= bottom, "a line that begins above the bottom of the one before");
+      top = line.top;
+      ++lines;
+    }
+    bottom = std::max(bottom, line.top + line.height);
   }
   BN_FUZZ_CHECK(got.page.height == bottom, "a page whose height is not where its last line ends");
-  BN_FUZZ_CHECK(bottom <= desk.pageHeight || got.lines.size() == 1, "lines that stand higher than the page");
+  BN_FUZZ_CHECK(bottom <= desk.pageHeight || lines == 1, "lines that stand higher than the page");
 }
 
 // ---- A chapter the target writes ----

@@ -3444,6 +3444,33 @@ def chapter_pager_seeds() -> None:
     given("a-chapter-of-long-blocks-with-a-byte-changed", changed(segment, len(segment) // 3, b"\x00"),
           record["directory_bytes"], height=301, places=0x2468)
 
+    # Rows of tables, which the pager sets side by side: three columns, a
+    # cell of two blocks, a cell spanning two columns, a row of one cell,
+    # and blocks before and after; then a cell of a table inside a cell.
+    def cell(text: bytes, table: int, row: int, column: int, span: int = 1, depth: int = 1) -> list[tuple]:
+        style = {"table": ((table, row, column, 1, span, 0, depth), False)}
+        return [("block", 1, 0, 0, style), ("text", text), ("end",)]
+
+    def plain(text: bytes) -> list[tuple]:
+        return [("block", 1, 0, 0, {}), ("text", text), ("end",)]
+
+    words = b"the quick brown fox jumps over a well-known caf\xc3\xa9 "
+    things = plain(words * 3)
+    for row in range(5):
+        things += cell(b"Row %d" % row, 0, row, 0) + cell(words * (1 + row), 0, row, 1)
+        things += cell(b"and more", 0, row, 1) if row == 2 else []
+        things += cell(words, 0, row, 2) if row != 3 else cell(b"wide " * 20, 0, row, 1, 2)
+    things += cell(b"One cell alone", 1, 0, 0) + plain(words * 4)
+    table = {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {}, "things": things}
+    segment, record = segment_tool.write_segment(table, 1)
+    given("rows-of-a-table", segment, record["directory_bytes"], height=400, places=0x0503)
+    given("rows-of-a-table-on-short-pages", segment, record["directory_bytes"], height=61, width=520, places=0x1122)
+    things = (cell(b"outer", 0, 0, 0) + cell(b"inner", 1, 0, 0, depth=2) + cell(b"outer again", 0, 0, 1)
+              + cell(words, 0, 1, 0) + cell(words, 0, 1, 1))
+    inside = {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {}, "things": things}
+    segment, record = segment_tool.write_segment(inside, 1)
+    given("a-table-inside-a-cell", segment, record["directory_bytes"], places=0x0201)
+
 
 def bundle_input(choices: int, file: bytes) -> bytes:
     """What the target is given for a file: its length in fours of bytes,

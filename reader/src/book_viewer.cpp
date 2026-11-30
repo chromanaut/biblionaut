@@ -1295,6 +1295,13 @@ void BookViewer::OpenLine(const ChapterLine& line) noexcept {
     available = std::max<std::int32_t>(place_.restWidth - letter_.width, 0);
     pen = kMargin + place_.restLeft + (head_.style.direction != 0 ? 0 : letter_.width);
   }
+  if (line.room != 0) {
+    // In a row of a table set side by side: in its cell's columns, the
+    // first line as much narrower as the block's is.
+    const std::int32_t indent = first ? std::max<std::int32_t>(place_.restWidth - place_.firstWidth, 0) : 0;
+    available = std::max<std::int32_t>((line.room / layout::FaceMeasure::kUnitsToAPixel) - indent, 0);
+    pen = kMargin + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
+  }
   const auto width = static_cast<std::int32_t>(line.width / layout::FaceMeasure::kUnitsToAPixel);
   const std::int32_t over = std::max<std::int32_t>(available - width, 0);
   std::uint32_t spread = 0;
@@ -1319,7 +1326,7 @@ void BookViewer::OpenLine(const ChapterLine& line) noexcept {
   // The last line beside a capital may be higher than the block's lines, its
   // text at the top of it.
   baseline_ = kMargin + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height);
-  if (first && (head_.style.has & epub::kBlockMarker) != 0) {
+  if (first && line.room == 0 && (head_.style.has & epub::kBlockMarker) != 0) {
     PlaceMarker();
   }
   placer_.Begin(*this, pen, spread, line.spaces);
@@ -1394,12 +1401,25 @@ void BookViewer::PlacePicture(const epub::SegmentItem& item) noexcept {
                      reader_.ReadPicture(item.picture, sized, found) == epub::SegmentStatus::kOk && found &&
                      sized.sized && sized.width != 0 && sized.height != 0;
   const bool first = line.Is(layout::kLineFirst);
-  const std::int32_t available = std::max<std::int32_t>(first ? place_.firstWidth : place_.restWidth, 1);
-  const std::int32_t left = kMargin + (first ? place_.firstLeft : place_.restLeft);
-  const std::uint32_t height = line.height;
+  std::int32_t available = std::max<std::int32_t>(first ? place_.firstWidth : place_.restWidth, 1);
+  std::int32_t left = kMargin + (first ? place_.firstLeft : place_.restLeft);
+  if (line.room != 0) {
+    // In a row of a table set side by side: in its cell's columns.
+    const std::int32_t indent = first ? std::max<std::int32_t>(place_.restWidth - place_.firstWidth, 0) : 0;
+    available = std::max<std::int32_t>((line.room / layout::FaceMeasure::kUnitsToAPixel) - indent, 1);
+    left = kMargin + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
+  }
+  std::uint32_t height = line.height;
   std::uint32_t width = 0;
   if (known) {
     width = static_cast<std::uint32_t>(((std::uint64_t{sized.width} * height) + (sized.height / 2U)) / sized.height);
+    if (line.room != 0 && width > static_cast<std::uint32_t>(available)) {
+      // Wider than its cell: as wide as the cell, and as much less high,
+      // at the top of its line.
+      width = static_cast<std::uint32_t>(available);
+      height = std::max<std::uint32_t>(
+          static_cast<std::uint32_t>(((std::uint64_t{sized.height} * width) + (sized.width / 2U)) / sized.width), 1);
+    }
     width = std::clamp<std::uint32_t>(width, 1, static_cast<std::uint32_t>(available));
   }
   if (!known || height == 0 || height > 65535) {

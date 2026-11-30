@@ -59,8 +59,15 @@ TEST(MadeUpSetting, AddsUpTheThreeAmountsOfALength) {
   const BlockMeasures measures = MeasuresOf(style);
   EXPECT_EQ(measures.restWidth, 1760 - 64 - 40);
   EXPECT_EQ(measures.firstWidth, 1760 - 64 - 40 - 176);
+  EXPECT_EQ(measures.left, 64);
   EXPECT_EQ(measures.spaceBefore, 10);
   EXPECT_EQ(measures.spaceAfter, 44);
+}
+
+TEST(MadeUpSetting, PutsHalfTheReadersSizeBetweenATablesColumnsAndNoneNarrowerThanATenthOfThePage) {
+  const BlockMeasures plain = MeasuresOf({});
+  EXPECT_EQ(plain.columnGap, 32);
+  EXPECT_EQ(plain.narrowestColumn, 176);
 }
 
 TEST(MadeUpSetting, TakesALineHeightAsAMultipleOfTheSizeOrAsALength) {

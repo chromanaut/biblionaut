@@ -105,7 +105,7 @@ It is also in the metrics (`pages_check=1` if it passed; `pages_down_us`, `pages
 
 It works for about 20 ms each turn and then lets the application carry on.
 A step of it is one piece of opening a bundle or a chapter; or steps of the pager as far as the first that calls the reader, and 64 at the most; or a line of what it found.
-The check is 60 KB on the device, most of it the records of a page's lines and what the setter works in.
+The check is 63 KB on the device, most of it the records of a page's lines and what the setter works in.
 
 What it does not say: what a real face's measuring costs, which the made-up face does not stand for ([Trying faces on the panel](text-viewer.md) times one); what drawing a page costs; nor what a block's record would come to by a reader's own rules.
 `e2e.PagesCheck` runs the check in the desktop application over bundles the test makes, one written chapter by chapter and one imported from a book, against `bn-pages figures`; and `e2e.PagesTool` holds `bn-pages figures` to pages chosen by a second working-out in Python.

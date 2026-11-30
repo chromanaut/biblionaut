@@ -312,6 +312,13 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
   const Sides sides = SidesOf(said);
   measures.restWidth = static_cast<std::uint16_t>(sides.rest * FaceMeasure::kUnitsToAPixel);
   measures.firstWidth = static_cast<std::uint16_t>(sides.first * FaceMeasure::kUnitsToAPixel);
+  measures.left = static_cast<std::uint16_t>(sides.restLeft * FaceMeasure::kUnitsToAPixel);
+  // Half the reader's text size between the columns of a table, and none
+  // narrower than twice it.
+  measures.columnGap =
+      static_cast<std::uint16_t>(std::min<std::int64_t>(size_ / 2, 1000) * FaceMeasure::kUnitsToAPixel);
+  measures.narrowestColumn =
+      static_cast<std::uint16_t>(std::min<std::int64_t>(std::int64_t{size_} * 2, 1000) * FaceMeasure::kUnitsToAPixel);
 
   measures.lineHeight = LineHeightOf(said);
   measures.spaceBefore = Held(Pixels(said.spaceBefore), 0, 65535);

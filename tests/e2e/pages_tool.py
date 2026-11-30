@@ -106,9 +106,48 @@ def character_width(first: int, style: int) -> int:
     return width + 4 * style
 
 
-def blocks_of(chapter: dict, width: int, height: int) -> list[dict]:
+def table_place(block: dict) -> tuple | None:
+    """Where a block is in a table, if it is in a cell: how deep in tables, which table, its row and column, and
+    how many columns it spans."""
+    if "table" not in block["style"]:
+        return None
+    table, row, column, _, span, _, depth = block["style"]["table"][0]
+    return None if depth == 0 else (depth, table, row, column, max(span, 1))
+
+
+def rows_of(blocks: list[dict]) -> list[dict]:
+    """The rows of tables: the blocks one after another that are in cells, a row ending where a cell of a table
+    in no cell is of another row than the last such cell was. Of each, whether a block of it is in a table inside
+    a cell, and how many columns its cells reach to."""
+    rows: list[dict] = []
+    open_row = False
+    for number, block in enumerate(blocks):
+        place = table_place(block)
+        if place is None:
+            open_row = False
+            continue
+        depth, table, row, column, span = place
+        if open_row and depth == 1 and rows[-1]["key"] is not None and rows[-1]["key"] != (table, row):
+            open_row = False
+        if not open_row:
+            rows.append({"first": number, "last": number, "deeper": False, "key": None, "columns": 0, "side": False})
+            open_row = True
+        made = rows[-1]
+        made["last"] = number
+        if depth > 1:
+            made["deeper"] = True
+        else:
+            made["key"] = made["key"] or (table, row)
+            made["columns"] = max(made["columns"], column + span)
+    return rows
+
+
+def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = frozenset()) -> list[dict]:
     """Each block of a chapter: its characters, the style each byte is in, and what its record comes to on a
-    page whose text is so wide and so high."""
+    page whose text is so wide and so high. A row of a table that the made-up rules would set side by side is,
+    but for those whose first blocks are `in_order`: each block of it as wide as its cell's columns, the columns
+    sharing the row's first block's width evenly less 32 between each two, none narrower than a tenth of the
+    page, and with no capital dropped."""
     blocks: list[dict] = []
     block = None
     style = 0
@@ -202,6 +241,34 @@ def blocks_of(chapter: dict, width: int, height: int) -> list[dict]:
         made["beside"] = beside
         made["capital"] = capital if beside else 0
         made["narrower"] = narrower if beside else 0
+    gap = TEXT_SIZE * 2
+    for row in rows_of(blocks):
+        for number in range(row["first"], row["last"] + 1):
+            blocks[number]["row"] = row
+        first = blocks[row["first"]]
+        columns = row["columns"]
+        if row["deeper"] or row["key"] is None or row["first"] in in_order or gap * (columns - 1) >= first["rest"]:
+            continue
+        column = (first["rest"] - gap * (columns - 1)) // columns
+        if column < max(width // 10, 1):
+            continue
+        row["side"] = True
+        whole_width = first["rest"]
+        left = held(quarters(first["style"]["left"][0], width) if "left" in first["style"] else 0, 0,
+                    width - whole_width)
+        from_right = "direction" in first["style"] and first["style"]["direction"][0][0] != 0
+        for number in range(row["first"], row["last"] + 1):
+            block = blocks[number]
+            _, _, _, at, span = table_place(block)
+            at = min(at, columns - 1)
+            span = min(span, columns - at)
+            room = span * column + (span - 1) * gap
+            start = at * (column + gap)
+            block["cell"] = (left + whole_width - start - room if from_right else left + start, room)
+            indent = block["rest"] - block["first"] if block["first"] < block["rest"] else 0
+            block["rest"] = room
+            block["first"] = room - indent if indent < room else room
+            block["beside"] = block["capital"] = block["narrower"] = 0
     return blocks
 
 
@@ -231,12 +298,19 @@ def unescaped(text: bytes) -> bytes:
 def line_of(printed: bytes) -> dict:
     """A line as bn-pages prints one."""
     fields, _, text = printed.partition(b" |")
-    block, begin, end, width, height, gap, flags = fields.split(b" ")
+    words = fields.split(b" ")
+    # A line of a row of a table set side by side says where its cell's columns begin and how wide they are.
+    cell = (0, 0)
+    if len(words) == 9 and words[7] == b"cell":
+        left, _, room = words[8].partition(b"+")
+        cell = (int(left), int(room))
+        words = words[:7]
+    block, begin, end, width, height, gap, flags = words
     # A figure among the flags is how many lines beside a dropped capital there are from the line down.
     return {"block": int(block), "begin": int(begin), "end": int(end), "width": int(width), "height": int(height),
             "gap": int(gap), "keep": b"k" in flags, "starts": b"s" in flags, "hyphen": b"h" in flags,
             "last": b"l" in flags, "beside": int(bytes(flag for flag in flags if 0x30 <= flag <= 0x39) or b"0"),
-            "text": unescaped(text)}
+            "row": b"r" in flags, "cell": cell, "text": unescaped(text)}
 
 
 def lines_printed(tool: str, bundle: Path, chapter: int, geometry: list) -> list[tuple[dict, list[dict]]]:
@@ -358,17 +432,113 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             expect(line["height"] == min(high, 65535), f"{here}: it is {line['height']} high, and the block's lines "
                    f"are {block['line']}")
             expect(line["gap"] == (block["gap"] if index == 0 else 0), f"{here}: the space above it is {line['gap']}")
+            # In a row set side by side: in its cell, and one line with the row's first as pages are chosen,
+            # which alone says what is kept and what starts a page.
+            expect(line["cell"] == block.get("cell", (0, 0)), f"{here}: in a cell at {line['cell']}, and by the "
+                   f"rows it is at {block.get('cell')}")
+            in_row = "cell" in block and not (index == 0 and block["row"]["first"] == number)
+            expect(line["row"] == in_row, f"{here}: one line with the row's first, or not")
             # A block's second line and its last are kept with the line before, so that no page ends after its
             # first line nor begins with its last.
-            expect(line["keep"] == (block["kept"] if index == 0 else block["together"] or index < beside or
-                                    index == 1 or index == len(lines) - 1), f"{here}: kept, or not")
-            expect(line["starts"] == (index == 0 and block["starts"]), f"{here}: starts a page, or not")
+            expect(line["keep"] == (not in_row and (block["kept"] if index == 0 else block["together"] or
+                                                    index < beside or index == 1 or index == len(lines) - 1)),
+                   f"{here}: kept, or not")
+            expect(line["starts"] == (not in_row and index == 0 and block["starts"]), f"{here}: starts a page, or not")
             # The last of its block, or one the text asked to end.
             asked = index + 1 < len(lines) and b"\n" in characters[line["end"]:lines[index + 1]["begin"]]
             expect(line["last"] == (index == len(lines) - 1 or asked), f"{here}: the last of its paragraph, or not")
         expect(not characters[at:].strip(b" \t\r\n"), f"{where}: something was left out after its last line")
         every += lines
     return every
+
+
+# ---- Rows of tables, as pages are chosen ----
+
+TALLEST = 65535  # The highest page bn-pages sets.
+
+
+def row_height(records: list[dict], blocks: list[dict], high=lambda line: line["height"]) -> int:
+    """How high a row set side by side stands: its highest cell, the blocks of a cell one below another, with the
+    space between two of them above the second and none above the cell's first. `high` says how high a line is."""
+    row = blocks[records[0]["block"]]["row"]
+    highest = cell = 0
+    column = block = None
+    for line in records:
+        top = cell
+        if line["block"] != block:
+            block = line["block"]
+            now = table_place(blocks[block])[3]
+            cell_first = block == row["first"] or now != column
+            if cell_first:
+                column = now
+                top = 0
+            else:
+                top = cell + line["gap"]
+        cell = top + high(line)
+        highest = max(highest, cell)
+    return highest
+
+
+def units_of(lines: list[dict], blocks: list[dict]) -> list[dict]:
+    """The chapter's lines as pages are chosen: a row set side by side is one, as high as its highest cell, with
+    the space above it and what is kept of its first line. Each has the records a page has of it."""
+    units: list[dict] = []
+    for line in lines:
+        if line["row"]:
+            units[-1]["records"].append(line)
+        else:
+            units.append({"records": [line]})
+    for unit in units:
+        first = unit["records"][0]
+        unit.update(block=first["block"], begin=first["begin"], gap=first["gap"], keep=first["keep"],
+                    starts=first["starts"], height=first["height"], last_block=first["block"])
+        if first["cell"] != (0, 0):
+            unit["height"] = held(row_height(unit["records"], blocks), 1, 65535)
+            unit["last_block"] = blocks[first["block"]]["row"]["last"]
+    return units
+
+
+def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, width: int, height: int,
+            what: str) -> list[dict]:
+    """The chapter's blocks, with the rows bn-pages set in order that the made-up rules would set side by side:
+    each of those has to be higher than the page, or of more lines than bn-pages has records for a page. That is
+    seen from the row's lines on a page as high as there may be, where it is side by side, and its lines are
+    the same characters; each made as high as its block's lines are on this page."""
+    blocks = blocks_of(chapter, width, height)
+    rows = {block["row"]["first"]: block["row"] for block in blocks if "row" in block and block["row"]["side"]}
+    in_order = frozenset(first for first in rows if printed[first][1][0]["cell"] == (0, 0))
+    if not in_order:
+        return blocks
+    tall_printed = lines_printed(tool, bundle, number, ["--width", width, "--height", TALLEST])
+    tall_blocks = blocks_of(chapter, width, TALLEST)
+    too_tall = frozenset(first for first in in_order if tall_printed[first][1][0]["cell"] == (0, 0))
+    for first in sorted(too_tall):
+        # In order on the highest page as well: each block of it has at least as many lines as the widths of its
+        # characters other than spaces fill of its cell, or of its widest word where that is wider.
+        row = rows[first]
+        high = least_lines = 0
+        for number_in_row in range(row["first"], row["last"] + 1):
+            block = tall_blocks[number_in_row]
+            characters = block["characters"]
+            set_width = sum(character_width(byte, style) for byte, style in zip(characters, block["styles"])
+                            if byte not in b" \t\r\n")
+            widest = max([sum(character_width(byte, 3) for byte in word) for word in characters.split()] or [0])
+            lines = -(-set_width // max(block["cell"][1], widest, 1))
+            least_lines += lines
+            high = max(high, lines * blocks[number_in_row]["line"])
+        expect(high > height or least_lines > max(8, height + 1),
+               f"{what}: the row from block {first} is set in order, and side by side it is at least {high} high "
+               f"on a page of {height}, in at least {least_lines} lines")
+    tall_blocks = blocks_of(chapter, width, TALLEST, too_tall)
+    tall = check_lines(f"{what} on a page as high as there may be", tall_printed, tall_blocks)
+    for first in sorted(in_order - too_tall):
+        row = rows[first]
+        records = [line for line in tall if row["first"] <= line["block"] <= row["last"]]
+        high = row_height(records, tall_blocks, lambda line: blocks[line["block"]]["line"])
+        expect(high > height or len(records) > max(8, height + 1),
+               f"{what}: the row from block {first} is set in order, and side by side it is {high} high on a page "
+               f"of {height}, in {len(records)} lines")
+    return blocks_of(chapter, width, height, in_order)
 
 
 # ---- Pages, chosen by adding heights up over the whole chapter ----
@@ -421,21 +591,44 @@ def named(lines: list[dict], index: int) -> str:
     return "end" if index == len(lines) else f"{lines[index]['block']}+{lines[index]['begin']}"
 
 
-def same_page(what: str, got: dict | None, lines: list[dict], first: int, end: int, way: str, chapter: int) -> None:
+def records_of(units: list[dict], first: int, end: int) -> list[dict]:
+    return [line for unit in units[first:end] for line in unit["records"]]
+
+
+def same_page(what: str, got: dict | None, units: list[dict], first: int, end: int, way: str, chapter: int) -> None:
     expect(got is not None, f"{what}: no page")
-    want = (chapter, named(lines, first), named(lines, end), end - first, height_of(lines, first, end), way)
+    records = records_of(units, first, end)
+    want = (chapter, named(units, first), named(units, end), len(records), height_of(units, first, end), way)
     expect((got["chapter"], got["from"], got["to"], got["lines"], got["height"], got["way"]) == want,
            f"{what}: the page is {got['from']} to {got['to']}, {got['lines']} lines, {got['height']} high, filled "
            f"{got['way']}; and by adding up it is {want[1:]}")
-    expect(got["text"] == lines[first:end], f"{what}: the page's lines are not the chapter's")
+    expect(got["text"] == records, f"{what}: the page's lines are not the chapter's")
 
 
-def check_pages(tool: str, bundle: Path, number: int, chapter: dict, lines: list[dict], blocks: list[dict],
+def above(units: list[dict], block: int, into: int) -> int:
+    """How many of the lines, as pages are chosen, begin before a place: a row that holds it begins before it,
+    unless the place is where the row begins."""
+    return sum(1 for unit in units if (unit["block"], unit["begin"]) < (block, into))
+
+
+def unit_holding(units: list[dict], block: int, into: int) -> int:
+    """The line, as pages are chosen, that holds a place: a row that has its block, or the last line of the block
+    that begins at or before it, or the block's first."""
+    for index, unit in enumerate(units):
+        if unit["block"] < block <= unit["last_block"]:
+            return index
+    found = [index for index, unit in enumerate(units) if unit["block"] == block]
+    return max([index for index in found if units[index]["begin"] <= into] or found[:1])
+
+
+def check_pages(tool: str, bundle: Path, number: int, chapter: dict, units: list[dict], blocks: list[dict],
                 geometry: list, page: int, seed: int, many: int) -> int:
-    """Every page going down, and `many` pages come to each of the other ways. Returns how many pages were set
-    beside this script's."""
+    """Every page going down, and `many` pages come to each of the other ways, from lines in rows of tables and
+    out of them. Returns how many pages were set beside this script's."""
     what = f"chapter {number}" + (f" with {' '.join(str(word) for word in geometry)}" if geometry else "")
     rng = random.Random(seed)
+    lines = records_of(units, 0, len(units))
+    unit_of = [index for index, unit in enumerate(units) for _ in unit["records"]]
 
     # Down from the first line.
     ran = run(tool, "walk", bundle, number, "--pages", *geometry)
@@ -443,113 +636,147 @@ def check_pages(tool: str, bundle: Path, number: int, chapter: dict, lines: list
     printed = [line.decode().split(" ") for line in ran.stdout.split(b"\n") if line.startswith(b"page ")]
     first = 0
     pages = []
-    while first < len(lines):
-        end = down(lines, first, page)
+    while first < len(units):
+        end = down(units, first, page)
         pages.append((first, end))
         first = end
     expect(len(printed) == len(pages), f"{what}: walk has {len(printed)} pages, and by adding up there are "
            f"{len(pages)}")
     for words, (first, end) in zip(printed, pages):
-        expect(words[2:] == [str(number), "from", named(lines, first), "lines", str(end - first), "height",
-                             str(height_of(lines, first, end))],
-               f"{what}: walk has a page {' '.join(words)}, and by adding up it is from {named(lines, first)}, "
-               f"{end - first} lines, {height_of(lines, first, end)} high")
+        count = len(records_of(units, first, end))
+        expect(words[2:] == [str(number), "from", named(units, first), "lines", str(count), "height",
+                             str(height_of(units, first, end))],
+               f"{what}: walk has a page {' '.join(words)}, and by adding up it is from {named(units, first)}, "
+               f"{count} lines, {height_of(units, first, end)} high")
     said = ran.stdout.decode()
     expect(f"chapters 1, pages {len(pages)}, lines {len(lines)}, blocks {len(blocks)}, " in said,
            f"{what}: what walk said: {said[-300:]!r}")
     checked = len(pages)
 
     # The page that begins with a line, the page above one, and the page a
-    # chapter entered at a place is shown.
+    # chapter entered at a place is shown, from where a line begins: the
+    # line, or the row it is one of.
     some = sorted({0, len(lines) - 1} | {rng.randrange(len(lines)) for _ in range(many)})
     for asked in some:
         at = (lines[asked]["block"], lines[asked]["begin"])
+        holds = unit_of[asked]
         got = page_printed(run(tool, "forward", bundle, number, *at, *geometry), f"{what}: forward {at}")
-        same_page(f"{what}: forward from {at}", got, lines, asked, down(lines, asked, page), "down", number)
+        same_page(f"{what}: forward from {at}", got, units, holds, down(units, holds, page), "down", number)
         got = page_printed(run(tool, "back", bundle, number, *at, *geometry), f"{what}: back {at}")
-        if asked == 0:
+        end = above(units, *at)
+        if end == 0:
             expect(got is None or got["chapter"] < number, f"{what}: a page above the first line")
         else:
-            began = up(lines, asked, page)
-            if lines[began]["starts"]:
-                same_page(f"{what}: back from {at}", got, lines, began, down(lines, began, page), "down", number)
+            began = up(units, end, page)
+            if units[began]["starts"]:
+                same_page(f"{what}: back from {at}", got, units, began, down(units, began, page), "down", number)
             else:
-                same_page(f"{what}: back from {at}", got, lines, began, asked, "up", number)
+                same_page(f"{what}: back from {at}", got, units, began, end, "up", number)
         # Entered some way into the line: by the block, and by the
         # chapter's characters.
         into = lines[asked]["begin"] + rng.randrange(max(lines[asked]["end"] - lines[asked]["begin"], 1))
-        began = holding(lines, asked, page)
+        began = holding(units, holds, page)
         got = page_printed(run(tool, "page", bundle, number, "block", at[0], into, *geometry), f"{what}: page")
-        same_page(f"{what}: entered at block {at[0]}, {into}", got, lines, began, down(lines, began, page), "down",
+        same_page(f"{what}: entered at block {at[0]}, {into}", got, units, began, down(units, began, page), "down",
                   number)
         got = page_printed(run(tool, "page", bundle, number, "characters", blocks[at[0]]["before"] + into, *geometry),
                            f"{what}: page")
-        same_page(f"{what}: entered at character {blocks[at[0]]['before'] + into}", got, lines, began,
-                  down(lines, began, page), "down", number)
+        same_page(f"{what}: entered at character {blocks[at[0]]['before'] + into}", got, units, began,
+                  down(units, began, page), "down", number)
         checked += 4
-    began = up(lines, len(lines), page)
+    began = up(units, len(units), page)
     got = page_printed(run(tool, "back", bundle, number, "end", *geometry), f"{what}: back end")
-    same_page(f"{what}: back from the end", got, lines, began,
-              down(lines, began, page) if lines[began]["starts"] else len(lines),
-              "down" if lines[began]["starts"] else "up", number)
+    same_page(f"{what}: back from the end", got, units, began,
+              down(units, began, page) if units[began]["starts"] else len(units),
+              "down" if units[began]["starts"] else "up", number)
     # A place at or past the chapter's last character is its end: the same page.
     total = blocks[-1]["before"] + blocks[-1]["count"]
     got = page_printed(run(tool, "page", bundle, number, "characters", total, *geometry), f"{what}: page at the end")
-    same_page(f"{what}: entered at its end", got, lines, began,
-              down(lines, began, page) if lines[began]["starts"] else len(lines),
-              "down" if lines[began]["starts"] else "up", number)
+    same_page(f"{what}: entered at its end", got, units, began,
+              down(units, began, page) if units[began]["starts"] else len(units),
+              "down" if units[began]["starts"] else "up", number)
     got = page_printed(run(tool, "page", bundle, number, "start", *geometry), f"{what}: page start")
-    same_page(f"{what}: entered at its start", got, lines, 0, down(lines, 0, page), "down", number)
+    same_page(f"{what}: entered at its start", got, units, 0, down(units, 0, page), "down", number)
 
     # A saved place: the last block that began at or before a place in the
     # source, and so far into it. And an id.
-    line_holding = lambda block, into: max(index for index, line in enumerate(lines)  # noqa: E731
-                                           if line["block"] == block and line["begin"] <= into)
     for _ in range(min(many, 6)):
         block = rng.randrange(len(blocks))
         source = blocks[block]["source"]
         last = max(index for index, other in enumerate(blocks) if other["source"] <= source)
         into = rng.randrange(blocks[last]["count"])
-        began = holding(lines, line_holding(last, into), page)
+        began = holding(units, unit_holding(units, last, into), page)
         got = page_printed(run(tool, "page", bundle, number, "source", source, into, *geometry), f"{what}: page source")
-        same_page(f"{what}: entered at {into} of the block that began at {source} in the source", got, lines, began,
-                  down(lines, began, page), "down", number)
+        same_page(f"{what}: entered at {into} of the block that began at {source} in the source", got, units, began,
+                  down(units, began, page), "down", number)
         checked += 1
     ids = [(name, block, into) for block, made in enumerate(blocks) for name, into in made["ids"]]
     for name, block, into in rng.sample(ids, min(len(ids), min(many, 6))):
-        began = holding(lines, line_holding(block, into), page)
+        began = holding(units, unit_holding(units, block, into), page)
         got = page_printed(run(tool, "page", bundle, number, "id", name.decode(), *geometry), f"{what}: page id")
-        same_page(f"{what}: entered at the id {name[:30]!r}", got, lines, began, down(lines, began, page), "down",
+        same_page(f"{what}: entered at the id {name[:30]!r}", got, units, began, down(units, began, page), "down",
                   number)
         checked += 1
     return checked + 2
 
 
-def ways_through(lines: list[dict], page: int) -> list[tuple[int, int]]:
+def ways_through(units: list[dict], page: int) -> list[tuple[int, int]]:
     """How many pages and lines going through a chapter comes to each of the ways `bn-pages figures` goes: down
     from its first line, each page from where the one before ended; up from its end, each page the one above the
     page before; and the pages going down came to, each as the chapter entered at its first line is shown."""
     counts = [[0, 0], [0, 0], [0, 0]]
+    count = lambda first, end: len(records_of(units, first, end))  # noqa: E731
     first = 0
-    while first < len(lines):
-        end = down(lines, first, page)
+    while first < len(units):
+        end = down(units, first, page)
         counts[0][0] += 1
-        counts[0][1] += end - first
+        counts[0][1] += count(first, end)
         first = end
-    end = len(lines)
+    end = len(units)
     while end > 0:
-        began = up(lines, end, page)
+        began = up(units, end, page)
         counts[1][0] += 1
-        counts[1][1] += (down(lines, began, page) if lines[began]["starts"] else end) - began
+        counts[1][1] += count(began, down(units, began, page) if units[began]["starts"] else end)
         end = began
     asked = 0
-    while asked < len(lines):
-        began = holding(lines, asked, page)
-        end = down(lines, began, page)
+    while asked < len(units):
+        began = holding(units, asked, page)
+        end = down(units, began, page)
         counts[2][0] += 1
-        counts[2][1] += end - began
+        counts[2][1] += count(began, end)
         asked = end
     return [(pages, set_lines) for pages, set_lines in counts]
+
+
+def with_tables(chapter: dict, seed: int) -> dict:
+    """The chapter with some runs of its blocks made the cells of tables: rows of up to four columns, a cell
+    spanning two now and then, of two blocks now and then, and a block in a table inside a cell now and then."""
+    rng = random.Random(seed)
+    things = chapter["things"]
+    starts = [index for index, thing in enumerate(things) if thing[0] == "block"]
+    table = at = 0
+    while at < len(starts):
+        if rng.random() < 0.6:
+            at += 1
+            continue
+        rows = 1 + rng.randrange(4)
+        columns = 1 + rng.randrange(4)
+        for row in range(rows):
+            column = 0
+            while column < columns and at < len(starts):
+                span = 2 if rng.random() < 0.2 else 1
+                for _ in range(2 if rng.random() < 0.25 else 1):
+                    if at == len(starts):
+                        break
+                    thing = things[starts[at]]
+                    style = dict(thing[4])
+                    depth = 2 if rng.random() < 0.06 else 1
+                    style["table"] = ((table, row, column, 1, span, 0, depth), False)
+                    things[starts[at]] = thing[:4] + (style,)
+                    at += 1
+                column += span
+        table += 1
+    return chapter
 
 
 def with_capitals(chapter: dict, seed: int) -> dict:
@@ -740,8 +967,9 @@ def main() -> int:
 
         # The last has one block more than bn-pages keeps set at a time, so
         # that a walk of it lets blocks go while their lines are in use.
-        chapters = {0: with_capitals(segment_tool.make_chapter(11, 40, [b"fr"], True), 1), 1: particular_chapter(),
-                    3: with_capitals(segment_tool.make_chapter(12, 257, [], False), 2)}
+        chapters = {0: with_tables(with_capitals(segment_tool.make_chapter(11, 40, [b"fr"], True), 1), 4),
+                    1: particular_chapter(),
+                    3: with_tables(with_capitals(segment_tool.make_chapter(12, 257, [], False), 2), 5)}
         # The chapter the entry leads to has a block with the id it names.
         led_to = with_capitals(segment_tool.make_chapter(13, 30, [], False), 3)
         ends = [index for index, thing in enumerate(led_to["things"]) if thing[0] == "end"]
@@ -753,20 +981,30 @@ def main() -> int:
         checked = set_lines = 0
         figures = [[0, 0], [0, 0], [0, 0]]
         capitals = [0, 0]  # Blocks that say they begin with a dropped capital, and those it is dropped for.
+        rows = [0, 0]  # Rows set side by side, and those of more than one line.
         for number, chapter in chapters.items():
             for geometry, (width, height) in (([], (1760, 760)), (["--width", 1200, "--height", 400], (1200, 400))):
                 if geometry and number != 0:
                     continue
-                blocks = blocks_of(chapter, width, height)
                 what = f"chapter {number}" + (" on a smaller page" if geometry else "")
-                lines = check_lines(what, lines_printed(tool, bundle, number, geometry), blocks)
+                printed = lines_printed(tool, bundle, number, geometry)
+                blocks = settled(tool, bundle, number, chapter, printed, width, height, what)
+                lines = check_lines(what, printed, blocks)
+                units = units_of(lines, blocks)
+                for unit in units:
+                    expect(len(unit["records"]) == 1 and unit["records"][0]["cell"] == (0, 0) or
+                           (unit["height"] <= height and len(unit["records"]) <= max(8, height + 1)),
+                           f"{what}: the row from block {unit['block']} is set side by side, {unit['height']} high "
+                           f"in {len(unit['records'])} lines on a page of {height}")
+                rows[0] += sum(1 for unit in units if unit["records"][0]["cell"] != (0, 0))
+                rows[1] += sum(1 for unit in units if len(unit["records"]) > 1)
                 if number == 1:
                     check_particular(lines, blocks)
                 set_lines += len(lines)
-                checked += check_pages(tool, bundle, number, chapter, lines, blocks, geometry, height, number,
+                checked += check_pages(tool, bundle, number, chapter, units, blocks, geometry, height, number,
                                        12 if number != 1 else 30)
                 if not geometry:
-                    for way, (pages, on_them) in enumerate(ways_through(lines, height)):
+                    for way, (pages, on_them) in enumerate(ways_through(units, height)):
                         figures[way][0] += pages
                         figures[way][1] += on_them
                     capitals[0] += sum(1 for block in blocks if block["says"])
@@ -792,26 +1030,32 @@ def main() -> int:
                    f"bn-pages figures says {line!r}, and by adding up it is {pages} pages of {on_them} lines")
         checked += sum(pages for pages, _ in figures)
 
+        # Rows set side by side, and some of more than one line.
+        expect(rows[0] >= 10 and rows[1] >= 4, f"only {rows[0]} rows are set side by side in the chapters written for "
+               f"this, {rows[1]} of them of more than one line")
+
         # The entry of the table of contents: the page entered at its id.
-        blocks = blocks_of(led_to, 1760, 760)
-        lines = check_lines("the chapter an entry leads to", lines_printed(tool, bundle, document, []), blocks)
+        what = "the chapter an entry leads to"
+        printed = lines_printed(tool, bundle, document, [])
+        blocks = settled(tool, bundle, document, led_to, printed, 1760, 760, what)
+        units = units_of(check_lines(what, printed, blocks), blocks)
         block = next(number for number, made in enumerate(blocks) if any(name == fragment for name, _ in made["ids"]))
-        asked = next(index for index, line in enumerate(lines) if line["block"] == block)
-        began = holding(lines, asked, 760)
+        began = holding(units, unit_holding(units, block, 0), 760)
         got = page_printed(run(tool, "contents", bundle, entry), "contents")
-        same_page(f"entry {entry} of the table of contents", got, lines, began, down(lines, began, 760), "down",
+        same_page(f"entry {entry} of the table of contents", got, units, began, down(units, began, 760), "down",
                   document)
         # An entry whose chapter has no such place leads to the chapter's start.
         other = next((number for number, found in enumerate(entries)
                       if found[0] == document and found[1] and found[1] != fragment), None)
         if other is not None:
             got = page_printed(run(tool, "contents", bundle, other), "contents")
-            same_page("an entry that names a place the chapter has not", got, lines, 0, down(lines, 0, 760), "down",
+            same_page("an entry that names a place the chapter has not", got, units, 0, down(units, 0, 760), "down",
                       document)
 
         # Above a chapter's first line is the last page of the chapter
         # before that was imported: chapter 2 was not.
-        before = check_lines("chapter 1", lines_printed(tool, bundle, 1, []), blocks_of(chapters[1], 1760, 760))
+        blocks = blocks_of(chapters[1], 1760, 760)
+        before = units_of(check_lines("chapter 1", lines_printed(tool, bundle, 1, []), blocks), blocks)
         began = up(before, len(before), 760)
         got = page_printed(run(tool, "back", bundle, 3, 0, 0), "back from a chapter's first line")
         same_page("the page above chapter 3's first line", got, before, began,

@@ -20,7 +20,8 @@
 // page (4 bytes each), its height, the space that belongs above it and
 // how many places between words it has (2 each), its flags (the kLine...
 // bits), and how many lines beside a dropped capital there are from it
-// down (a byte each).
+// down (a byte each); and, for a line of a row of a table set side by
+// side only, 4 more: where its cell begins and how wide it is (2 each).
 
 namespace bn::layout {
 

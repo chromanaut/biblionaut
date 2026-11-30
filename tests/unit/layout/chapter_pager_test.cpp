@@ -194,6 +194,9 @@ class Rules final : public BlockSetting {
     measures.spaceBefore = Pixels(block.style.spaceBefore);
     measures.spaceAfter = Pixels(block.style.spaceAfter);
     measures.hyphenPenalty = hyphenPenalty;
+    measures.left = static_cast<std::uint16_t>(std::clamp<int>(Pixels(block.style.marginLeft), 0, width - rest));
+    measures.columnGap = columnGap;
+    measures.narrowestColumn = narrowestColumn;
     if (badWidths) {
       measures.restWidth = 0;
     }
@@ -231,6 +234,8 @@ class Rules final : public BlockSetting {
   bn::layout::Hyphenator* hyphenator = nullptr;
   std::uint32_t hyphenPenalty = 0;
   std::uint16_t droppedWidth = 100;
+  std::uint16_t columnGap = 20;
+  std::uint16_t narrowestColumn = 100;
   bool badWidths = false;
   // Each capital asked of, the style item it was said to stand under, and
   // how many runs had been asked of by then.
@@ -298,9 +303,18 @@ Capital CapitalOf(const TestBlock& block) {
   return capital;
 }
 
+// Where a block of a row of a table set side by side is set: where its
+// cell's columns begin, and how wide they are.
+struct CellPlace {
+  std::uint16_t left = 0;
+  std::uint16_t room = 0;
+};
+using Cells = std::map<std::uint32_t, CellPlace>;
+
 // Every line of a chapter, worked out a block at a time with the setter
-// given each block's text whole, and none of the pager.
-std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules) {
+// given each block's text whole, and none of the pager; a block in `cells`
+// as wide as its cell, with no capital dropped.
+std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, const Cells& cells = {}) {
   std::vector<ChapterLine> all;
   std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
   std::vector<ParagraphSetter::Record> records(ParagraphSetter::kUsualRecords);
@@ -316,10 +330,17 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
     BlockMeasures measures;
     rules.MeasureBlock(head, measures);
     std::uint16_t lineHeight = measures.lineHeight;
+    const auto cell = cells.find(number);
+    if (cell != cells.end()) {
+      const int indent = measures.firstWidth < measures.restWidth ? measures.restWidth - measures.firstWidth : 0;
+      measures.restWidth = cell->second.room;
+      measures.firstWidth =
+          static_cast<std::uint16_t>(indent < cell->second.room ? cell->second.room - indent : cell->second.room);
+    }
 
     // The capital, if the block has one and the rules drop it: the lines
     // beside it are narrower, and its bytes are not the setter's.
-    const Capital capital = CapitalOf(block);
+    const Capital capital = cell == cells.end() ? CapitalOf(block) : Capital{};
     DroppedMeasures dropped;
     if (!capital.bytes.empty()) {
       rules.MeasureDropped(head, capital.run, capital.bytes, dropped);
@@ -416,6 +437,10 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
         }
       }
       made.flags = static_cast<std::uint8_t>(flags);
+      if (cell != cells.end()) {
+        made.left = cell->second.left;
+        made.room = cell->second.room;
+      }
       all.push_back(made);
     }
     keptWithBefore = Asks(block.style, bn::epub::kBreakKeepWithNext);
@@ -773,7 +798,7 @@ struct PagerFixture {
   Got About(ChapterPlace place) { return Result(pager.BeginAbout(place, pageHeight)); }
   Lines LinesOf(std::uint32_t block) {
     Gathered gathered;
-    const PagerStatus begun = pager.BeginLines(block, gathered);
+    const PagerStatus begun = pager.BeginLines(block, gathered, pageHeight);
     EXPECT_EQ(begun, PagerStatus::kOk);
     EXPECT_EQ(Run(), PagerStatus::kOk);
     return gathered.lines;
@@ -863,6 +888,247 @@ void ExpectPageAbove(const PagerFixture::Got& got, const Lines& all, ChapterPlac
   } else {
     ExpectPage(got, all, first, end, false, blocks, what, &before);
   }
+}
+
+// ---- Rows of tables, worked out over the whole chapter ----
+
+// How deep in tables a block is: 0 in none, 1 in a cell of a table in no
+// cell, 2 deeper.
+int DepthOf(const TestBlock& block) {
+  if ((block.style.has & bn::epub::kBlockTable) == 0 || block.style.tableDepth == 0) {
+    return 0;
+  }
+  return block.style.tableDepth == 1 ? 1 : 2;
+}
+
+struct HandRow {
+  std::uint32_t first = 0;
+  std::uint32_t last = 0;
+  bool deeper = false;      // A block of it is in a table inside a cell.
+  bool keyed = false;       // A block of it is in a cell of the outermost table, which says
+  std::uint16_t table = 0;  // which table and row.
+  std::uint16_t row = 0;
+  std::uint16_t columns = 0;
+};
+
+// The rows of a chapter: the blocks one after another that are in cells,
+// a row ending where a cell of the outermost table is of another row than
+// the last such cell was.
+std::vector<HandRow> RowsByHand(const Chapter& chapter) {
+  std::vector<HandRow> rows;
+  bool open = false;
+  for (std::uint32_t i = 0; i < chapter.size(); ++i) {
+    const int depth = DepthOf(chapter[i]);
+    const BlockStyle& style = chapter[i].style;
+    if (depth == 0) {
+      open = false;
+      continue;
+    }
+    if (open && depth == 1 && rows.back().keyed && (style.table != rows.back().table || style.row != rows.back().row)) {
+      open = false;
+    }
+    if (!open) {
+      rows.push_back(HandRow{.first = i, .last = i});
+      open = true;
+    }
+    HandRow& row = rows.back();
+    row.last = i;
+    if (depth == 2) {
+      row.deeper = true;
+    } else {
+      if (!row.keyed) {
+        row.keyed = true;
+        row.table = style.table;
+        row.row = style.row;
+      }
+      const int span = style.columnSpan == 0 ? 1 : style.columnSpan;
+      row.columns = static_cast<std::uint16_t>(std::max<int>(row.columns, style.column + span));
+    }
+  }
+  return rows;
+}
+
+// What a chapter's pages are made of, worked out over the whole of it: its
+// lines as pages are chosen, a row set side by side being one line as high
+// as its highest cell; and the records each of those is on a page, a row's
+// with their tops down the row.
+struct ByHand {
+  Lines units;
+  std::vector<Lines> records;
+  std::vector<std::uint32_t> lastBlocks;  // The last block each is of.
+  Lines all;                              // Every line, as a block's lines are given.
+
+  // The line, as pages are chosen, that holds a place.
+  std::size_t Holding(ChapterPlace place) const {
+    for (std::size_t i = 0; i < units.size(); ++i) {
+      if (units[i].block < place.block && lastBlocks[i] >= place.block) {
+        return i;  // A row.
+      }
+    }
+    return LineHolding(units, place);
+  }
+};
+
+ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std::uint16_t pageHeight,
+                   std::size_t recordCount) {
+  const std::vector<HandRow> rows = RowsByHand(chapter);
+  // Rows that can be set side by side as far as their blocks' records say,
+  // and where each of their blocks is set.
+  std::vector<bool> side(rows.size(), false);
+  Cells cells;
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const HandRow& row = rows[r];
+    if (row.deeper || !row.keyed || row.columns == 0) {
+      continue;
+    }
+    SegmentBlock head;
+    head.style = chapter[row.first].style;
+    BlockMeasures first;
+    rules.MeasureBlock(head, first);
+    const int gaps = first.columnGap * (row.columns - 1);
+    if (gaps >= first.restWidth) {
+      continue;
+    }
+    const int column = (first.restWidth - gaps) / row.columns;
+    if (column < std::max<int>(first.narrowestColumn, 1)) {
+      continue;
+    }
+    side[r] = true;
+    for (std::uint32_t b = row.first; b <= row.last; ++b) {
+      const BlockStyle& style = chapter[b].style;
+      const int at = std::min<int>(style.column, row.columns - 1);
+      const int span = std::min<int>(style.columnSpan == 0 ? 1 : style.columnSpan, row.columns - at);
+      const int room = (span * column) + ((span - 1) * first.columnGap);
+      const int from = at * (column + first.columnGap);
+      const int left =
+          chapter[row.first].style.direction != 0 ? first.left + first.restWidth - from - room : first.left + from;
+      cells[b] = {.left = static_cast<std::uint16_t>(left), .room = static_cast<std::uint16_t>(room)};
+    }
+  }
+  // Each row's cells, one under another in each, and how high the highest
+  // stands: a row higher than the page, or of more lines than a page has
+  // records for, is set in order.
+  const auto rowOf = [&rows](std::uint32_t block) {
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+      if (block >= rows[r].first && block <= rows[r].last) {
+        return r;
+      }
+    }
+    return rows.size();
+  };
+  struct Laid {
+    Lines lines;
+    std::uint32_t height = 0;
+  };
+  const auto lay = [&chapter](const Lines& all, const HandRow& row) {
+    Laid laid;
+    std::uint32_t cell = 0;
+    int column = -1;
+    std::uint32_t block = 0xFFFFFFFFU;
+    bool cellFirst = true;
+    for (ChapterLine line : all) {
+      if (line.block < row.first || line.block > row.last) {
+        continue;
+      }
+      if (line.block != block) {
+        block = line.block;
+        const int now = chapter[block].style.column;
+        cellFirst = block == row.first || now != column;
+        if (cellFirst) {
+          column = now;
+          cell = 0;
+        }
+      }
+      const std::uint32_t above = line.Is(bn::layout::kLineFirst) && !cellFirst ? line.gap : 0U;
+      line.top = cell + above;
+      cell = line.top + line.height;
+      laid.height = std::max(laid.height, cell);
+      if (!laid.lines.empty()) {
+        line.flags = static_cast<std::uint8_t>(
+            (std::uint32_t{line.flags} & ~(std::uint32_t{bn::layout::kLineKept} | bn::layout::kLineStarts)) |
+            bn::layout::kLineSameRow);
+      }
+      laid.lines.push_back(line);
+    }
+    return laid;
+  };
+  Lines all = LinesByHand(chapter, sizes, rules, cells);
+  bool changed = false;
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    if (!side[r]) {
+      continue;
+    }
+    const Laid laid = lay(all, rows[r]);
+    if (laid.height > pageHeight || laid.lines.size() > recordCount) {
+      side[r] = false;
+      changed = true;
+      for (std::uint32_t b = rows[r].first; b <= rows[r].last; ++b) {
+        cells.erase(b);
+      }
+    }
+  }
+  if (changed) {
+    all = LinesByHand(chapter, sizes, rules, cells);
+  }
+
+  ByHand made;
+  made.all = all;
+  for (std::size_t i = 0; i < all.size();) {
+    const std::size_t r = rowOf(all[i].block);
+    if (r == rows.size() || !side[r]) {
+      made.units.push_back(all[i]);
+      made.records.push_back({all[i]});
+      made.lastBlocks.push_back(all[i].block);
+      ++i;
+      continue;
+    }
+    const Laid laid = lay(all, rows[r]);
+    ChapterLine unit;
+    unit.block = rows[r].first;
+    unit.height = static_cast<std::uint16_t>(std::clamp<std::uint32_t>(laid.height, 1, 65535));
+    unit.gap = laid.lines.front().gap;
+    unit.flags = static_cast<std::uint8_t>(std::uint32_t{laid.lines.front().flags} &
+                                           (std::uint32_t{bn::layout::kLineKept} | bn::layout::kLineStarts));
+    made.units.push_back(unit);
+    made.records.push_back(laid.lines);
+    made.lastBlocks.push_back(rows[r].last);
+    i += laid.lines.size();
+  }
+  return made;
+}
+
+// The page is the lines `first` up to `end` of those pages are chosen by,
+// as their records, each where adding the heights up puts it.
+void ExpectRowPage(const PagerFixture::Got& got, const ByHand& hand, std::size_t first, std::size_t end,
+                   bool filledDown, std::uint32_t blocks, const std::string& what, const ChapterPlace* next = nullptr) {
+  ASSERT_EQ(got.status, PagerStatus::kOk) << what;
+  ASSERT_TRUE(got.page.found) << what;
+  EXPECT_EQ(got.page.filledDown, filledDown) << what;
+  EXPECT_FALSE(got.page.cutShort) << what;
+  EXPECT_EQ(got.page.first, PlaceOf(hand.units, first, blocks))
+      << what << ": it begins at " << got.page.first.block << "+" << got.page.first.into;
+  EXPECT_EQ(got.page.next, next != nullptr ? *next : PlaceOf(hand.units, end, blocks))
+      << what << ": it ends at " << got.page.next.block << "+" << got.page.next.into;
+  EXPECT_EQ(got.page.height, HeightOf(hand.units, first, end)) << what;
+  std::size_t at = 0;
+  std::uint32_t y = 0;
+  for (std::size_t i = first; i < end; ++i) {
+    const ChapterLine& unit = hand.units[i];
+    const std::uint32_t top = i == first ? (Starts(unit) ? unit.gap : 0U) : y + unit.gap;
+    y = top + unit.height;
+    for (const ChapterLine& want : hand.records[i]) {
+      const std::string which = what + ", record " + std::to_string(at);
+      ASSERT_LT(at, got.lines.size()) << which;
+      const ChapterLine& line = got.lines[at];
+      ExpectSameLine(line, want, which);
+      EXPECT_EQ(line.left, want.left) << which;
+      EXPECT_EQ(line.room, want.room) << which;
+      EXPECT_EQ(line.top, top + want.top) << which;
+      ++at;
+    }
+  }
+  EXPECT_EQ(got.lines.size(), at) << what;
+  EXPECT_EQ(got.page.lines, at) << what;
 }
 
 // ---- A block's lines ----
@@ -1304,6 +1570,427 @@ INSTANTIATE_TEST_SUITE_P(MadeUp, ChapterPagerPages,
                                          PagesCase{.seed = 2, .blocks = 90, .pageHeight = 760, .width = 1760},
                                          PagesCase{.seed = 3, .blocks = 30, .pageHeight = 130, .width = 700},
                                          PagesCase{.seed = 4, .blocks = 14, .pageHeight = 33, .width = 1000}));
+
+// ---- Rows of tables ----
+
+// A block in a cell: of a table, its row and column, how many columns it
+// spans, and how deep in tables it is.
+void InCell(TestBlock& block, std::uint16_t table, std::uint16_t row, std::uint16_t column, std::uint8_t columnSpan = 1,
+            std::uint8_t depth = 1) {
+  block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockTable);
+  block.style.table = table;
+  block.style.row = row;
+  block.style.column = column;
+  block.style.rowSpan = 1;
+  block.style.columnSpan = columnSpan;
+  block.style.tableDepth = depth;
+}
+
+TestBlock Cell(std::string text, std::uint16_t row, std::uint16_t column, std::uint8_t columnSpan = 1,
+               const BlockStyle& style = {}) {
+  TestBlock block = Paragraph(std::move(text), style);
+  InCell(block, 0, row, column, columnSpan);
+  return block;
+}
+
+// A chapter made up as MadeUpChapter() makes one, with some runs of its
+// blocks made the cells of tables: rows of up to four columns, a cell
+// spanning two now and then, of two blocks now and then, and a block in a
+// table inside a cell now and then. Each number is drawn in a statement of
+// its own.
+Chapter WithTables(Chapter chapter, std::uint32_t seed) {
+  Dice dice((seed * 13U) + 5U);
+  std::uint16_t table = 0;
+  for (std::size_t i = 0; i < chapter.size();) {
+    if (!dice.OneIn(3)) {
+      ++i;
+      continue;
+    }
+    const std::uint32_t rows = 1 + dice.Below(4);
+    const std::uint32_t columns = 1 + dice.Below(4);
+    for (std::uint32_t row = 0; row < rows && i < chapter.size(); ++row) {
+      for (std::uint32_t column = 0; column < columns && i < chapter.size();) {
+        const std::uint32_t span = dice.OneIn(5) ? 2 : 1;
+        const std::uint32_t blocks = dice.OneIn(4) ? 2 : 1;
+        for (std::uint32_t b = 0; b < blocks && i < chapter.size(); ++b, ++i) {
+          const std::uint8_t depth = dice.OneIn(15) ? 2 : 1;
+          InCell(chapter[i], table, static_cast<std::uint16_t>(row), static_cast<std::uint16_t>(column),
+                 static_cast<std::uint8_t>(span), depth);
+        }
+        column += span;
+      }
+    }
+    ++table;
+  }
+  return chapter;
+}
+
+class ChapterPagerTables : public testing::TestWithParam<PagesCase> {};
+
+TEST_P(ChapterPagerTables, AreTheOnesAddingTheLinesAndTheRowsHeightsUpChooses) {
+  const PagesCase& given = GetParam();
+  // Records enough that no page is cut short for want of them: a page of
+  // rows has a record for every line of every cell.
+  PagerFixture f(512);
+  f.rules.width = given.width;
+  f.pageHeight = given.pageHeight;
+  f.Write(WithTables(MadeUpChapter(given.seed, given.blocks), given.seed),
+          {{1, {300, 200}}, {4, {800, 2000}}, {7, {10, 10}}});
+  const ByHand hand = PagesByHand(f.chapter, f.sizes, f.rules, given.pageHeight, f.records.size());
+  const Lines& units = hand.units;
+  const std::uint32_t blocks = f.Blocks();
+  Dice dice(given.seed * 7);
+  // Some rows of each kind, or the chapter is not what it is for.
+  std::size_t sideBySide = 0;
+  for (const Lines& records : hand.records) {
+    sideBySide += records.size() > 1 || records.front().room != 0 ? 1 : 0;
+  }
+  ASSERT_GT(sideBySide, 3U);
+
+  // Every block's lines, as the pager gives them a block at a time.
+  for (std::uint32_t block = 0; block < blocks; ++block) {
+    const Lines got = f.LinesOf(block);
+    std::vector<ChapterLine> want;
+    for (const ChapterLine& line : hand.all) {
+      if (line.block == block) {
+        want.push_back(line);
+      }
+    }
+    ASSERT_EQ(got.size(), want.size()) << "block " << block;
+    for (std::size_t i = 0; i < got.size(); ++i) {
+      const std::string which = "block " + std::to_string(block) + ", line " + std::to_string(i);
+      EXPECT_EQ(got[i].begin, want[i].begin) << which;
+      EXPECT_EQ(got[i].end, want[i].end) << which;
+      EXPECT_EQ(got[i].width, want[i].width) << which;
+      EXPECT_EQ(got[i].left, want[i].left) << which;
+      EXPECT_EQ(got[i].room, want[i].room) << which;
+    }
+    if (testing::Test::HasFailure()) {
+      return;
+    }
+  }
+
+  // Down from the chapter's first line, a page after another.
+  std::vector<std::size_t> firsts;
+  for (std::size_t first = 0; first < units.size();) {
+    const std::size_t end = DownByHand(units, first, given.pageHeight);
+    const ChapterPlace place = units[first].Place();
+    ExpectRowPage(f.Down(place), hand, first, end, true, blocks, Named("the page from", place));
+    if (testing::Test::HasFailure()) {
+      return;
+    }
+    firsts.push_back(first);
+    first = end;
+  }
+  ASSERT_GT(firsts.size(), 4U);
+
+  // The page above a place: where each of those begins, the chapter's end,
+  // and where a line begins or is part of the way through, in a row or not.
+  const auto above = [&](ChapterPlace before) {
+    const std::string what = Named("the page above", before);
+    const PagerFixture::Got got = f.Up(before);
+    const std::size_t end = LinesAbove(units, before);
+    if (end == 0) {
+      EXPECT_EQ(got.status, PagerStatus::kOk) << what;
+      EXPECT_FALSE(got.page.found) << what;
+      return;
+    }
+    const std::size_t first = UpByHand(units, end, given.pageHeight);
+    if (Starts(units[first])) {
+      ExpectRowPage(got, hand, first, DownByHand(units, first, given.pageHeight), true, blocks, what);
+      return;
+    }
+    // A row that holds the place is on the page whole, and the page ends
+    // after it.
+    const bool row = hand.records[end - 1].front().room != 0;
+    const bool inRow = row && before.block <= hand.lastBlocks[end - 1] && before != units[end - 1].Place();
+    const ChapterPlace after = PlaceOf(units, end, blocks);
+    ExpectRowPage(got, hand, first, end, false, blocks, what, inRow ? &after : &before);
+  };
+  for (std::size_t i = 0; i <= firsts.size(); ++i) {
+    above(PlaceOf(units, i < firsts.size() ? firsts[i] : units.size(), blocks));
+    if (testing::Test::HasFailure()) {
+      return;
+    }
+  }
+  for (int i = 0; i < 80; ++i) {
+    const ChapterLine& line = hand.all[dice.Below(static_cast<std::uint32_t>(hand.all.size()))];
+    const std::uint32_t further = dice.Below(3) != 0 ? 0 : dice.Below(line.end - line.begin + 2);
+    above({.block = line.block, .into = line.begin + further});
+    if (testing::Test::HasFailure()) {
+      return;
+    }
+  }
+
+  // The page a place is entered at, and the page down from it.
+  for (int i = 0; i < 120; ++i) {
+    const ChapterLine& line = hand.all[dice.Below(static_cast<std::uint32_t>(hand.all.size()))];
+    const std::uint32_t further = dice.Below(3) == 0 ? 0 : dice.Below(line.end - line.begin + 1);
+    const ChapterPlace place{.block = line.block, .into = line.begin + further};
+    const std::size_t asked = hand.Holding(place);
+    const std::size_t first = HoldingByHand(units, asked, given.pageHeight);
+    ExpectRowPage(f.About(place), hand, first, DownByHand(units, first, given.pageHeight), true, blocks,
+                  Named("the page about", place));
+    if (testing::Test::HasFailure()) {
+      return;
+    }
+    ExpectRowPage(f.Down(place), hand, asked, DownByHand(units, asked, given.pageHeight), true, blocks,
+                  Named("the page from the line holding", place));
+    if (testing::Test::HasFailure()) {
+      return;
+    }
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(MadeUp, ChapterPagerTables,
+                         testing::Values(PagesCase{.seed = 21, .blocks = 80, .pageHeight = 400, .width = 1200},
+                                         PagesCase{.seed = 22, .blocks = 120, .pageHeight = 760, .width = 1760},
+                                         PagesCase{.seed = 23, .blocks = 60, .pageHeight = 300, .width = 900}));
+
+TEST(ChapterPager, SetsTheCellsOfARowSideBySide) {
+  PagerFixture f;
+  f.rules.width = 1220;  // Three columns of 400 and two gaps of 10.
+  f.rules.columnGap = 10;
+  // A heading, a row of three cells, the second of two blocks, and a row
+  // whose first cell spans two columns.
+  f.Write({Paragraph("Above."), Cell("one", 0, 0), Cell("two", 0, 1), Cell("three", 0, 1, 1, StyleThat({.before = 6})),
+           Cell("four", 0, 2), Cell("wide", 1, 0, 2), Cell("narrow", 1, 2), Paragraph("Below.")});
+  const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  ASSERT_EQ(got.lines.size(), 8U);
+  // Block, left, room, top, and whether it is one line with the one before.
+  struct Want {
+    std::uint32_t block;
+    std::uint16_t left;
+    std::uint16_t room;
+    std::uint32_t top;
+    bool sameRow;
+  };
+  const std::array<Want, 8> want = {{{0, 0, 0, 0, false},
+                                     {1, 0, 400, 20, false},
+                                     {2, 410, 400, 20, true},
+                                     {3, 410, 400, 46, true},  // Below "two", with its space before it.
+                                     {4, 820, 400, 20, true},
+                                     {5, 0, 810, 66, false},  // Below the highest cell of the row above.
+                                     {6, 820, 400, 66, true},
+                                     {7, 0, 0, 86, false}}};
+  for (std::size_t i = 0; i < want.size(); ++i) {
+    EXPECT_EQ(got.lines[i].block, want[i].block) << i;
+    EXPECT_EQ(got.lines[i].left, want[i].left) << i;
+    EXPECT_EQ(got.lines[i].room, want[i].room) << i;
+    EXPECT_EQ(got.lines[i].top, want[i].top) << i;
+    EXPECT_EQ(got.lines[i].Is(bn::layout::kLineSameRow), want[i].sameRow) << i;
+  }
+  EXPECT_EQ(got.page.lines, 8U);
+  EXPECT_EQ(got.page.height, 106U);
+  EXPECT_EQ(f.pager.RowsSideBySide(), 2U);
+  EXPECT_EQ(f.pager.RowsInOrder(), 0U);
+}
+
+TEST(ChapterPager, SetsTheColumnsOfARowThatReadsFromTheRightFromTheRight) {
+  PagerFixture f;
+  f.rules.width = 1220;
+  f.rules.columnGap = 10;
+  BlockStyle fromRight;
+  fromRight.has = bn::epub::kBlockDirection;
+  fromRight.direction = 1;
+  f.Write({Cell("one", 0, 0, 1, fromRight), Cell("two", 0, 1, 1, fromRight), Cell("three", 0, 2, 1, fromRight)});
+  const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+  ASSERT_EQ(got.lines.size(), 3U);
+  EXPECT_EQ(got.lines[0].left, 820);
+  EXPECT_EQ(got.lines[1].left, 410);
+  EXPECT_EQ(got.lines[2].left, 0);
+}
+
+TEST(ChapterPager, BreaksAPageBetweenRowsAndNeverInsideOne) {
+  PagerFixture f;
+  f.pageHeight = 100;
+  const std::string text = WordsFrom(3, 50);
+  // Rows whose cells are of one line and of several.
+  Chapter chapter;
+  for (std::uint16_t row = 0; row < 6; ++row) {
+    chapter.push_back(Cell("short", row, 0));
+    chapter.push_back(Cell(text, row, 1));
+  }
+  f.Write(chapter);
+  const ByHand hand = PagesByHand(f.chapter, f.sizes, f.rules, f.pageHeight, f.records.size());
+  ChapterPlace first{};
+  for (int pages = 0; first.block < f.Blocks(); ++pages) {
+    const PagerFixture::Got got = f.Down(first);
+    ASSERT_EQ(got.status, PagerStatus::kOk);
+    ASSERT_FALSE(got.lines.empty());
+    // A page begins with a row's first cell, and holds every line of each
+    // row on it.
+    EXPECT_EQ(got.page.first.into, 0U);
+    EXPECT_EQ(got.page.first.block % 2, 0U);
+    EXPECT_EQ(got.page.next.block % 2, 0U);
+    EXPECT_FALSE(got.lines.front().Is(bn::layout::kLineSameRow));
+    EXPECT_LE(got.page.height, f.pageHeight);
+    first = got.page.next;
+    ASSERT_LT(pages, 12);
+  }
+  EXPECT_EQ(hand.units.size(), 6U);
+}
+
+TEST(ChapterPager, SetsARowInOrderWhereATableIsInsideACell) {
+  PagerFixture f;
+  TestBlock inner = Paragraph("inner");
+  InCell(inner, 1, 0, 0, 1, 2);
+  f.Write({Cell("one", 0, 0), inner, Cell("two", 0, 1), Cell("three", 1, 0), Cell("four", 1, 1)});
+  const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+  ASSERT_EQ(got.lines.size(), 5U);
+  // The first row a block below another, as wide as any block; the second
+  // side by side.
+  for (std::size_t i = 0; i < 3; ++i) {
+    EXPECT_EQ(got.lines[i].room, 0) << i;
+    EXPECT_EQ(got.lines[i].top, 20U * i) << i;
+  }
+  EXPECT_NE(got.lines[3].room, 0);
+  EXPECT_EQ(got.lines[4].top, got.lines[3].top);
+  EXPECT_EQ(f.pager.RowsInOrder(), 1U);
+}
+
+TEST(ChapterPager, SetsARowInOrderWhereATableInsideACellComesBeforeItsFirstCell) {
+  PagerFixture f;
+  TestBlock inner = Paragraph("inner");
+  InCell(inner, 1, 0, 0, 1, 2);
+  f.Write({Paragraph("Above."), inner, Cell("one", 0, 0), Cell("two", 0, 1)});
+  // Come to by its second cell first: the row is from the block inside the
+  // inner table, and is set in order.
+  const PagerFixture::Got got = f.Down({.block = 3, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  EXPECT_EQ(got.page.first, (ChapterPlace{.block = 3, .into = 0}));
+  ASSERT_FALSE(got.lines.empty());
+  EXPECT_EQ(got.lines.front().room, 0);
+  EXPECT_EQ(f.pager.RowsInOrder(), 1U);
+  EXPECT_EQ(f.LinesOf(2).front().room, 0);
+}
+
+TEST(ChapterPager, FillsAPageUpThroughRowsOfMoreRecordsThanThereAreFromTheFirstThereIsRoomFor) {
+  // Eight records, and ten rows of two cells each, eight of which a page
+  // holds: the page above the chapter's end holds the last four rows
+  // whole, the rows above them giving way, and ends at the chapter's end.
+  PagerFixture f(8);
+  f.pageHeight = 160;
+  Chapter chapter;
+  for (std::uint16_t row = 0; row < 10; ++row) {
+    chapter.push_back(Cell("a", row, 0));
+    chapter.push_back(Cell("b", row, 1));
+  }
+  f.Write(chapter);
+  const PagerFixture::Got got = f.Up(f.pager.End());
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  ASSERT_TRUE(got.page.found);
+  EXPECT_FALSE(got.page.filledDown);
+  EXPECT_TRUE(got.page.cutShort);
+  EXPECT_EQ(got.page.first, (ChapterPlace{.block = 12, .into = 0}));
+  EXPECT_EQ(got.page.next, f.pager.End());
+  ASSERT_EQ(got.lines.size(), 8U);
+  for (std::size_t i = 0; i < got.lines.size(); ++i) {
+    EXPECT_EQ(got.lines[i].block, 12 + i) << i;
+    EXPECT_EQ(got.lines[i].top, 20 * (i / 2)) << i;
+  }
+  EXPECT_EQ(got.page.height, 80U);
+}
+
+TEST(ChapterPager, FillsAPageUpWithLinesBelowRowsThatTookTheRecordsGivingWayAtItsTop) {
+  // A paragraph, six rows of two cells, and two paragraphs, eight of
+  // which a page holds, and eight records: the page above the chapter's
+  // end is the last three rows and the two paragraphs.
+  PagerFixture f(8);
+  f.pageHeight = 160;
+  Chapter chapter = {Paragraph("Above.")};
+  for (std::uint16_t row = 0; row < 6; ++row) {
+    chapter.push_back(Cell("a", row, 0));
+    chapter.push_back(Cell("b", row, 1));
+  }
+  chapter.push_back(Paragraph("One."));
+  chapter.push_back(Paragraph("Two."));
+  f.Write(chapter);
+  const PagerFixture::Got got = f.Up(f.pager.End());
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  ASSERT_TRUE(got.page.found);
+  EXPECT_TRUE(got.page.cutShort);
+  EXPECT_EQ(got.page.first, (ChapterPlace{.block = 7, .into = 0}));
+  EXPECT_EQ(got.page.next, f.pager.End());
+  ASSERT_EQ(got.lines.size(), 8U);
+  EXPECT_EQ(got.lines[6].block, 13U);
+  EXPECT_EQ(got.lines[7].block, 14U);
+  EXPECT_EQ(got.lines[7].top, 80U);
+}
+
+TEST(ChapterPager, SetsARowInOrderWhereItsColumnsWouldBeTooNarrow) {
+  PagerFixture f;
+  f.rules.width = 1000;
+  f.rules.narrowestColumn = 300;
+  // Three columns of 320 fit, with their gaps of 20; four of 235 do not.
+  f.Write({Cell("a", 0, 0), Cell("b", 0, 1), Cell("c", 0, 2), Paragraph("Between."), Cell("a", 0, 0), Cell("b", 0, 1),
+           Cell("c", 0, 2), Cell("d", 0, 3)});
+  const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+  ASSERT_EQ(got.lines.size(), 8U);
+  EXPECT_EQ(got.lines[0].room, 320);
+  for (std::size_t i = 4; i < 8; ++i) {
+    EXPECT_EQ(got.lines[i].room, 0) << i;
+  }
+}
+
+TEST(ChapterPager, SetsARowInOrderWhereItIsHigherThanThePageOrHasMoreLinesThanThereAreRecords) {
+  const std::string text = WordsFrom(5, 900);
+  {
+    PagerFixture f;
+    f.pageHeight = 120;
+    f.Write({Cell("short", 0, 0), Cell(text, 0, 1), Paragraph("After.")});
+    const ByHand hand = PagesByHand(f.chapter, f.sizes, f.rules, f.pageHeight, f.records.size());
+    const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+    ASSERT_EQ(got.status, PagerStatus::kOk);
+    EXPECT_EQ(got.lines.front().room, 0);
+    EXPECT_FALSE(got.lines[1].Is(bn::layout::kLineSameRow));
+    EXPECT_EQ(hand.units.size(), hand.all.size());
+    EXPECT_EQ(f.pager.RowsInOrder(), 1U);
+  }
+  {
+    PagerFixture f(8);
+    f.pageHeight = 2000;
+    f.Write({Cell("short", 0, 0), Cell(text, 0, 1), Paragraph("After.")});
+    const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+    ASSERT_EQ(got.status, PagerStatus::kOk);
+    EXPECT_EQ(got.lines.front().room, 0);
+    EXPECT_EQ(f.pager.RowsInOrder(), 1U);
+  }
+}
+
+TEST(ChapterPager, ComesToARowFromAnyOfItsBlocksAndGoesUpPastIt) {
+  PagerFixture f;
+  f.pageHeight = 60;
+  f.Write({Paragraph("One."), Paragraph("Two."), Cell("a", 0, 0), Cell("b", 0, 1), Cell("c", 0, 1), Cell("d", 0, 2),
+           Paragraph("Three."), Paragraph("Four.")});
+  // Down from a place in the row's third block: the page begins with the
+  // row.
+  PagerFixture::Got got = f.Down({.block = 4, .into = 1});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  EXPECT_EQ(got.page.first, (ChapterPlace{.block = 2, .into = 0}));
+  // Up from the line after the row: the row is the page's last line.
+  got = f.Up({.block = 6, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  EXPECT_EQ(got.page.next, (ChapterPlace{.block = 6, .into = 0}));
+  EXPECT_EQ(got.lines.back().block, 5U);
+  // The row is 40 high, "b" and "c" being one cell: "One." is not on it.
+  EXPECT_EQ(got.page.first, (ChapterPlace{.block = 1, .into = 0}));
+  // Up from a place inside the row: the row is on the page whole, and the
+  // page ends after it.
+  got = f.Up({.block = 3, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  EXPECT_EQ(got.page.next, (ChapterPlace{.block = 6, .into = 0}));
+  // Up from the row's first line: the row is below the page.
+  got = f.Up({.block = 2, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  EXPECT_EQ(got.lines.back().block, 1U);
+  // Entered at the row's last block: the row's page.
+  got = f.About({.block = 5, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  EXPECT_EQ(got.page.first, (ChapterPlace{.block = 2, .into = 0}));
+  EXPECT_EQ(f.pager.RowsFound(), 1U);
+}
 
 TEST(ChapterPager, BeginsAPageWithTheLineThatHoldsAPlace) {
   PagerFixture f;
@@ -1939,7 +2626,7 @@ TEST(ChapterPager, EndsInAStatusWhereTheSetterWillNotSetABlockThatHasACapital) {
   f.rules.badWidths = true;
   for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
     Gathered gathered;
-    ASSERT_EQ(f.pager.BeginLines(block, gathered), PagerStatus::kOk) << block;
+    ASSERT_EQ(f.pager.BeginLines(block, gathered, f.pageHeight), PagerStatus::kOk) << block;
     EXPECT_EQ(f.Run(), PagerStatus::kSetFailed) << block;
     EXPECT_EQ(f.pager.SetterStatus(), ParagraphStatus::kBadWidths) << block;
     EXPECT_TRUE(gathered.lines.empty()) << block;
@@ -1984,7 +2671,7 @@ TEST(ChapterPager, GivesNoLineOfABlockThatCouldNotBeReadToTheNext) {
     bytes[record.segmentOffset + at] = static_cast<std::uint8_t>(bytes[record.segmentOffset + at] ^ 0x80U);
     open();
     Gathered gathered;
-    const PagerStatus begun = f.pager.BeginLines(0, gathered);
+    const PagerStatus begun = f.pager.BeginLines(0, gathered, f.pageHeight);
     const PagerStatus status = begun == PagerStatus::kOk ? f.Run() : begun;
     failed += status != PagerStatus::kOk ? 1 : 0;
     // The chapter as it was again: the block after has its own line and
@@ -2099,7 +2786,7 @@ TEST(ChapterPager, EndsInAStatusWhateverAChaptersBytesAre) {
     bool failed = got.status != PagerStatus::kOk;
     for (std::uint32_t each = 0; each < 12; ++each) {
       Gathered gathered;
-      const PagerStatus begun = f.pager.BeginLines(each, gathered);
+      const PagerStatus begun = f.pager.BeginLines(each, gathered, f.pageHeight);
       const PagerStatus status = begun == PagerStatus::kOk ? f.Run() : begun;
       EXPECT_TRUE(status == PagerStatus::kOk || status == PagerStatus::kReadFailed);
       failed = failed || status != PagerStatus::kOk;
@@ -2119,7 +2806,7 @@ TEST(ChapterPager, RefusesWhatCannotBe) {
   EXPECT_EQ(f.pager.BeginUp({1, 0}, 0), PagerStatus::kBadHeight);
   EXPECT_EQ(f.pager.BeginAbout({0, 0}, 0), PagerStatus::kBadHeight);
   EXPECT_EQ(f.pager.BeginAbout({2, 0}, 100), PagerStatus::kNoSuchBlock);
-  EXPECT_EQ(f.pager.BeginLines(2, sink), PagerStatus::kNoSuchBlock);
+  EXPECT_EQ(f.pager.BeginLines(2, sink, f.pageHeight), PagerStatus::kNoSuchBlock);
   EXPECT_EQ(f.pager.Status(), PagerStatus::kNoSuchBlock);
   EXPECT_FALSE(f.pager.Step());
   EXPECT_EQ(f.pager.Status(), PagerStatus::kNoSuchBlock);
@@ -2130,7 +2817,7 @@ TEST(ChapterPager, RefusesWhatCannotBe) {
   ASSERT_TRUE(f.pager.Step());
   ASSERT_TRUE(f.pager.Step());
   EXPECT_EQ(f.pager.BeginUp({1, 0}, 100), PagerStatus::kMisused);
-  EXPECT_EQ(f.pager.BeginLines(0, sink), PagerStatus::kMisused);
+  EXPECT_EQ(f.pager.BeginLines(0, sink, f.pageHeight), PagerStatus::kMisused);
   EXPECT_EQ(f.Run(), PagerStatus::kOk);
   EXPECT_EQ(f.pager.Page().lines, 5U);
   EXPECT_TRUE(sink.lines.empty());
@@ -2146,7 +2833,7 @@ TEST(ChapterPager, RefusesWhatCannotBe) {
   // A reader with no chapter open.
   f.reader.Close();
   EXPECT_EQ(f.pager.BeginDown({0, 0}, 100), PagerStatus::kMisused);
-  EXPECT_EQ(f.pager.BeginLines(0, sink), PagerStatus::kMisused);
+  EXPECT_EQ(f.pager.BeginLines(0, sink, f.pageHeight), PagerStatus::kMisused);
 }
 
 TEST(ChapterPager, RefusesTooFewRecordsAndTooFewEntries) {
@@ -2156,7 +2843,7 @@ TEST(ChapterPager, RefusesTooFewRecordsAndTooFewEntries) {
   EXPECT_EQ(few.pager.BeginDown({0, 0}, 100), PagerStatus::kNoMemory);
   EXPECT_EQ(few.pager.BeginUp({0, 0}, 100), PagerStatus::kNoMemory);
   EXPECT_EQ(few.pager.BeginAbout({0, 0}, 100), PagerStatus::kNoMemory);
-  EXPECT_EQ(few.pager.BeginLines(0, sink), PagerStatus::kNoMemory);
+  EXPECT_EQ(few.pager.BeginLines(0, sink, few.pageHeight), PagerStatus::kNoMemory);
   EXPECT_FALSE(few.pager.Step());
 
   // Entries are only wanted to fill a page up.

@@ -362,9 +362,14 @@ void PrintLine(std::uint32_t block, const ChapterLine& line) {
   flags += line.hyphen ? "h" : "";
   flags += line.last ? "l" : "";
   flags += line.beside != 0 ? std::to_string(line.beside) : "";
-  std::printf("%u %u %u %u %u %u %s |%s\n", static_cast<unsigned>(block), static_cast<unsigned>(line.begin),
+  flags += line.sameRow ? "r" : "";
+  // A line of a row of a table set side by side says where its cell is.
+  const std::string cell =
+      line.room != 0 ? " cell " + std::to_string(line.left) + "+" + std::to_string(line.room) : std::string();
+  std::printf("%u %u %u %u %u %u %s%s |%s\n", static_cast<unsigned>(block), static_cast<unsigned>(line.begin),
               static_cast<unsigned>(line.end), static_cast<unsigned>(line.width), static_cast<unsigned>(line.height),
-              static_cast<unsigned>(line.gap), flags.empty() ? "-" : flags.c_str(), Printable(line.text).c_str());
+              static_cast<unsigned>(line.gap), flags.empty() ? "-" : flags.c_str(), cell.c_str(),
+              Printable(line.text).c_str());
 }
 
 int Failed(const Pager& pager) {
@@ -597,22 +602,34 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
   }
 
   // The page each place a reader might enter at is shown: it holds the
-  // line the place is on, and begins with it if a page may.
+  // line the place is on, and begins with it if a page may; or, for a line
+  // of a row of a table set side by side, with the row's first line if a
+  // page may.
+  LineRef rowFirst;
+  ChapterLine rowLine;
   for (std::uint32_t block = 0; block < chapter.reader.Blocks(); ++block) {
     std::shared_ptr<const SetBlock> set;
     if (!pager.Block(block, set)) {
       return wrong(pager.Error());
     }
-    for (std::uint32_t line = 0; line < set->lines.size(); line += 1 + (block % 3)) {
+    for (std::uint32_t line = 0; line < set->lines.size(); ++line) {
       const LineRef asked{.block = block, .line = line};
       const ChapterLine at = set->lines[line];
+      if (!at.sameRow) {
+        rowFirst = asked;
+        rowLine = at;
+      }
+      if (line % (1 + (block % 3)) != 0) {
+        continue;
+      }
       Page shown;
       if (!pager.Entering(block, at.begin, shown)) {
         return wrong(pager.Error());
       }
       ++walked.entered;
       const bool holds = std::find(shown.lines.begin(), shown.lines.end(), asked) != shown.lines.end();
-      if (!shown.found || !holds || shown.first > asked || ((at.starts || !at.keep) && shown.first != asked)) {
+      if (!shown.found || !holds || shown.first > rowFirst ||
+          ((rowLine.starts || !rowLine.keep) && shown.first != rowFirst)) {
         return wrong("entered at " + name(asked) + ", the page shown begins at " + name(shown.first));
       }
     }
@@ -676,8 +693,11 @@ bool AddPage(std::size_t number, Pager& pager, const Page& page, bn::layout::Pag
     on.flags = static_cast<std::uint8_t>(
         (found->keep ? bn::layout::kLineKept : 0U) | (found->starts ? bn::layout::kLineStarts : 0U) |
         (found->hyphen ? bn::layout::kLineHyphen : 0U) | (found->last ? bn::layout::kLineLast : 0U) |
-        (found->overfull ? bn::layout::kLineOverfull : 0U) | (found->first ? bn::layout::kLineFirst : 0U));
+        (found->overfull ? bn::layout::kLineOverfull : 0U) | (found->first ? bn::layout::kLineFirst : 0U) |
+        (found->sameRow ? bn::layout::kLineSameRow : 0U));
     on.beside = found->beside;
+    on.left = found->left;
+    on.room = found->room;
     lines.push_back(on);
   }
   digest.Add(static_cast<std::uint32_t>(number), made, lines);

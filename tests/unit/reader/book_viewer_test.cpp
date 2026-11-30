@@ -134,6 +134,17 @@ BlockStyle Aligned(bn::epub::StyleAlign align) {
   return style;
 }
 
+// A style that puts its block in a cell of the first table of a chapter.
+BlockStyle InCell(std::uint16_t row, std::uint16_t column, BlockStyle style = {}) {
+  style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockTable);
+  style.row = row;
+  style.column = column;
+  style.rowSpan = 1;
+  style.columnSpan = 1;
+  style.tableDepth = 1;
+  return style;
+}
+
 RunStyle RunOf(std::uint16_t bits, bn::epub::CssFamilyClass family = bn::epub::CssFamilyClass::kUnset) {
   RunStyle run;
   run.bits = bits;
@@ -393,6 +404,23 @@ TEST(BookViewer, StandsLinesToTheLeftTheRightOrTheMiddleAsTheirBlockSays) {
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)), (std::vector<int>{24, 39}));
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(3)), (std::vector<int>{186, 201}));
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(4)), (std::vector<int>{24, 39}));
+}
+
+TEST(BookViewer, DrawsTheLinesOfARowOfATableInTheirCells) {
+  Fixture fixture;
+  // Two columns on a page 192 wide, half the reader's 30 between them: 88
+  // pixels each, and the second 103 in from the margin. A cell's line
+  // stands in its cell as its block says.
+  fixture.Book("book", {{.imported = true,
+                         .blocks = {BookParagraph("xx", InCell(0, 0)), BookParagraph("xx", InCell(0, 1)),
+                                    BookParagraph("xx", InCell(1, 0, Aligned(bn::epub::StyleAlign::kCenter))),
+                                    BookParagraph("xx", InCell(1, 1, Aligned(bn::epub::StyleAlign::kRight))),
+                                    BookParagraph("xx")}}});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 39, 127, 142}));
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)), (std::vector<int>{53, 68, 185, 200}));
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)), (std::vector<int>{24, 39}));
 }
 
 TEST(BookViewer, SpreadsTheLinesOfABlockSetToBothSidesButItsLast) {
@@ -1148,6 +1176,27 @@ TEST(BookViewer, MakesAPictureWiderThanThePageAsWideAsThePageAndShowsItFromTheCa
   ASSERT_EQ(said.size(), 2U) << fixture.AllLines();
   EXPECT_EQ(said[1], "book: picture 1 of 1, 192x48: from the cache");
   EXPECT_FALSE(WhiteBetween(fixture, 24, 216, 24, 72));
+}
+
+TEST(BookViewer, DrawsAPictureInACellOfARowInItsCellNoWiderThanItAndOfItsShape) {
+  Fixture fixture;
+  // Two columns of 88 pixels, the second 103 in: a picture 400 by 100 is
+  // made 88 by 22 in the second, at the top of its row.
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(400, 100)}};
+  const std::vector<BookChapter> chapters = {
+      {.imported = true, .blocks = {BookParagraph("xx", InCell(0, 0)), BookPictureBlock(0, 400, 100, InCell(0, 1))}}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
+  ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
+  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 88x22: made from a PNG", 0), 0U) << said[0];
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 39}));
+  // Its box has ink in it, and none is beside its cell or below it.
+  EXPECT_FALSE(WhiteBetween(fixture, 24 + 103, 24 + 103 + 88, 24, 46));
+  EXPECT_TRUE(WhiteBetween(fixture, 55, 24 + 103, 24, 46));
+  EXPECT_TRUE(WhiteBetween(fixture, 24 + 103 + 88, 240, 0, 400));
+  EXPECT_TRUE(WhiteBetween(fixture, 24 + 103, 24 + 103 + 88, 46, 400));
 }
 
 TEST(BookViewer, ShowsThePageWithoutAPictureItsEpubCannotBeFoundFor) {

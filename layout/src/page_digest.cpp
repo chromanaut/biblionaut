@@ -54,6 +54,11 @@ void PageDigest::Add(std::uint32_t chapter, const ChapterPage& page, std::span<c
         .Put(line.flags, 1)
         .Put(line.beside, 1);
     crc_ = core::Crc32(bytes, crc_);
+    if (line.room != 0) {
+      std::array<std::uint8_t, 4> cell{};
+      Packed(cell).Put(line.left, 2).Put(line.room, 2);
+      crc_ = core::Crc32(cell, crc_);
+    }
   }
   ++pages_;
   lines_ += lines.size();

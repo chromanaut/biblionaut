@@ -1199,7 +1199,7 @@ TEST(ParagraphSetter, PutsAllOfAnyTextOnLinesThatAddUp) {
   BetweenAAndB language;
   int failures = 0;
   for (std::uint32_t seed = 1; seed <= 400 && failures == 0; ++seed) {
-    std::mt19937 random(seed * 7919U);
+    std::mt19937 random(std::mt19937::result_type{seed} * 7919U);
     const std::string text = MadeUpText(seed, 5 + (random() % 60), seed % 3 == 0);
     Setting setup;
     setup.width = static_cast<std::uint16_t>(seed % 5 == 0 ? 30 + (random() % 60) : 150 + (random() % 900));
@@ -1404,7 +1404,7 @@ TEST(ParagraphSetter, SetsAParagraphAsASecondWayOfMakingItsItemsDoes) {
   BetweenAAndB language;
   int compared = 0;
   for (std::uint32_t seed = 1; seed <= 600; ++seed) {
-    std::mt19937 random(seed * 104729U);
+    std::mt19937 random(std::mt19937::result_type{seed} * 104729U);
     const std::string text = MadeUpText(seed + 5000, 5 + (random() % 50), false);
     Setting setup;
     setup.width = static_cast<std::uint16_t>(500 + (random() % 900));
@@ -1447,7 +1447,7 @@ TEST(ParagraphSetter, SetsAParagraphAsASecondWayOfMakingItsItemsDoes) {
 TEST(ParagraphSetter, DoesNoMoreInOneCallThanItSaysItWill) {
   BetweenAAndB language;
   for (std::uint32_t seed = 1; seed <= 200; ++seed) {
-    std::mt19937 random(seed * 31337U);
+    std::mt19937 random(std::mt19937::result_type{seed} * 31337U);
     const std::string text = MadeUpText(seed + 9000, 20 + (random() % 80), seed % 2 == 0);
     Setting setup;
     setup.width = static_cast<std::uint16_t>(seed % 4 == 0 ? 20 + (random() % 80) : 200 + (random() % 800));

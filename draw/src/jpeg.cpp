@@ -991,7 +991,8 @@ bool JpegReader::DecodeAverage(Component& component, bool wanted) noexcept {
   component.last = std::clamp<std::int32_t>(component.last + ReceiveExtend(static_cast<unsigned>(size)), -kMostAverage,
                                             kMostAverage);
   if (wanted) {
-    const std::int64_t average = std::int64_t{component.last} * static_cast<std::int64_t>(1U << successive_);
+    const std::int64_t average =
+        std::int64_t{component.last} * static_cast<std::int64_t>(std::uint64_t{1} << successive_);
     block_[0] = Clamp(average * quantization_[component.table][0], kMostCoefficient);
     acSeen_ = false;
   }

@@ -4,16 +4,30 @@
 # C++20, no exceptions, no RTTI.
 add_library(bn_options INTERFACE)
 target_compile_features(bn_options INTERFACE cxx_std_20)
-target_compile_options(bn_options INTERFACE
-  -fno-exceptions
-  -fno-rtti
-  -Wall
-  -Wextra
-  -Wpedantic
-  -Wshadow
-  -Wconversion)
-if(BN_WERROR)
-  target_compile_options(bn_options INTERFACE -Werror)
+if(MSVC)
+  # The same rules in MSVC's words. /permissive- and /Zc:__cplusplus hold
+  # it to the standard, and /utf-8 reads the sources as what they are.
+  # Without exceptions the standard library is told there are none
+  # (_HAS_EXCEPTIONS=0). C4324 is the padding alignas() asks for, which is
+  # what it is asked for. The C library's calls that MSVC would have
+  # replaced by its own (getenv, fopen) are the ones every other system has.
+  target_compile_options(bn_options INTERFACE /W4 /permissive- /Zc:__cplusplus /utf-8 /GR- /EHs-c- /wd4324)
+  target_compile_definitions(bn_options INTERFACE _HAS_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS)
+  if(BN_WERROR)
+    target_compile_options(bn_options INTERFACE /WX)
+  endif()
+else()
+  target_compile_options(bn_options INTERFACE
+    -fno-exceptions
+    -fno-rtti
+    -Wall
+    -Wextra
+    -Wpedantic
+    -Wshadow
+    -Wconversion)
+  if(BN_WERROR)
+    target_compile_options(bn_options INTERFACE -Werror)
+  endif()
 endif()
 
 # How much timing trace is compiled in: 0 none, 1 top-level spans only,

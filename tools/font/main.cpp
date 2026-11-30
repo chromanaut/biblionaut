@@ -109,7 +109,11 @@ bool ReadFile(const std::string& path, std::string& contents) {
 }
 
 std::string FolderOf(const std::string& path) {
+#ifdef _WIN32
+  const std::size_t slash = path.find_last_of("/\\");  // Windows takes either.
+#else
   const std::size_t slash = path.rfind('/');
+#endif
   return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
 }
 

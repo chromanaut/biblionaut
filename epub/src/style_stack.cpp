@@ -211,8 +211,8 @@ const Kind& KindOf(std::string_view name) noexcept {
   std::array<char, kLongestName> small{};
   std::transform(name.begin(), name.end(), small.begin(), Small);
   const std::string_view wanted(small.data(), name.size());
-  const auto* found = std::lower_bound(kKinds.begin(), kKinds.end(), wanted,
-                                       [](const Kind& kind, std::string_view want) { return kind.name < want; });
+  const auto found = std::lower_bound(kKinds.begin(), kKinds.end(), wanted,
+                                      [](const Kind& kind, std::string_view want) { return kind.name < want; });
   return found != kKinds.end() && found->name == wanted ? *found : kPlain;
 }
 

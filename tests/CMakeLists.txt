@@ -16,8 +16,10 @@ endif()
 
 # zlib, which the tests use and bn-font besides (tools/font): what the
 # inflater produces is checked against it, and the tests' ZIP files are made
-# with it.
-find_package(ZLIB REQUIRED)
+# with it. On Windows it is the one third_party/zlib fetches.
+if(NOT TARGET ZLIB::ZLIB)
+  find_package(ZLIB REQUIRED)
+endif()
 if(BN_FUZZ AND APPLE AND ZLIB_INCLUDE_DIRS MATCHES "\\.sdk/usr/include$")
   # zlib's header was found in a macOS SDK, and LLVM's clang may be using
   # another SDK than that one. Each has the header, and the compiler looks
@@ -43,6 +45,9 @@ FetchContent_Declare(
   SYSTEM)
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+# With MSVC, the C library the tests and the code they test link (CMake's
+# choice), not the one GoogleTest would choose for itself.
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 # clang-tidy checks our code, not GoogleTest's.
 set(_bn_clang_tidy "${CMAKE_CXX_CLANG_TIDY}")
 set(CMAKE_CXX_CLANG_TIDY "")
@@ -292,9 +297,14 @@ if(BN_DESKTOP_WINDOW)
   set_tests_properties(e2e.Window PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 endif()
 
-# tools/bn-symbolize against a stand-in ELF archive and addr2line.
 find_package(Python3 COMPONENTS Interpreter)
-if(Python3_Interpreter_FOUND)
+# The scripts for the device and the heavy checks, which are macOS's and
+# Linux's: bn-symbolize runs ESP-IDF's tools, tools/queued has a computer's
+# processors taken in turns by those checks, and tools/device-port finds a
+# device where macOS and Linux list them. On Windows, all of them are run
+# in WSL, as the firmware is built there (docs/building.md).
+if(Python3_Interpreter_FOUND AND NOT WIN32)
+  # tools/bn-symbolize against a stand-in ELF archive and addr2line.
   add_test(
     NAME e2e.Symbolize
     COMMAND ${CMAKE_COMMAND}
@@ -318,7 +328,9 @@ if(Python3_Interpreter_FOUND)
     NAME e2e.DevicePort
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/device_port.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/device_port)
+endif()
 
+if(Python3_Interpreter_FOUND)
   # tools/check-docs.py, which holds the documents to a sentence to a line,
   # on files the test writes.
   add_test(

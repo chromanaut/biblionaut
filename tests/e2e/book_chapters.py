@@ -18,7 +18,6 @@ usage: book_chapters.py CHECK_BOOKS BN_ZIP BN_XML BN_EPUB BN_CSS BN_PNG BN_JPEG 
 from __future__ import annotations
 
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -47,9 +46,30 @@ EXPECTED = [
 ]
 
 
-def stand_in(path: Path, tool: str, changes: str) -> str:
-    """A tool that runs `tool` and gives out what it prints with `changes` made to it by sed."""
-    path.write_text(f'#!/bin/sh\n{shlex.quote(tool)} "$@" | sed {shlex.quote(changes)}\n')
+def stand_in(path: Path, tool: str, pattern: str, replacement: str | None) -> str:
+    """A tool that runs `tool` and gives out what it prints with each line that `pattern` finds changed: the first
+    thing found replaced by `replacement`, or the line left out where that is None. As `tool | sed` would, it ends
+    with 0 whatever `tool` ended with."""
+    change = "continue" if replacement is None else f"line = re.sub({pattern!r}, {replacement!r}, line, count=1)"
+    program = "\n".join([
+        "import re",
+        "import subprocess",
+        "import sys",
+        f"ran = subprocess.run([{tool!r}] + sys.argv[1:], stdout=subprocess.PIPE, check=False)",
+        "for line in ran.stdout.decode('utf-8', 'surrogateescape').splitlines(keepends=True):",
+        f"    if re.search({pattern!r}, line):",
+        f"        {change}",
+        "    sys.stdout.buffer.write(line.encode('utf-8', 'surrogateescape'))",
+        ""])
+    if os.name == "nt":
+        # Windows starts a program by what its name ends in, and a .cmd file with its command interpreter,
+        # which here has Python run the stand-in.
+        script = path.with_suffix(".py")
+        script.write_text(program, encoding="utf-8")
+        launcher = path.with_suffix(".cmd")
+        launcher.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+        return str(launcher)
+    path.write_text(f"#!{sys.executable}\n{program}", encoding="utf-8")
     path.chmod(0o755)
     return str(path)
 
@@ -88,31 +108,31 @@ def main() -> int:
         # A tool that says something wrong has to be noticed, each in its place.
         wrong = [
             ("a chapter that is whole said to be cut short",
-             stand_in(work / "bundle-1", bundle, "s/^chapter 0 whole reason=none/chapter 0 cut-short reason=not-XML/"),
+             stand_in(work / "bundle-1", bundle, r"^chapter 0 whole reason=none", "chapter 0 cut-short reason=not-XML"),
              pages, "bn-bundle import: chapter 0 (OPS/whole.xhtml) is cut-short"),
             ("a chapter cut short said to be whole",
-             stand_in(work / "bundle-2", bundle, "s/^chapter 1 cut-short reason=not-XML/chapter 1 whole reason=none/"),
+             stand_in(work / "bundle-2", bundle, r"^chapter 1 cut-short reason=not-XML", "chapter 1 whole reason=none"),
              pages, "bn-bundle import: chapter 1 (OPS/broken.xhtml) is whole"),
             ("a picture said to be refused",
-             stand_in(work / "bundle-3", bundle, "s/^chapter 3 not-a-document reason=none/chapter 3 refused reason=no-file/"),
+             stand_in(work / "bundle-3", bundle, r"^chapter 3 not-a-document reason=none", "chapter 3 refused reason=no-file"),
              pages, "bn-bundle import: chapter 3 (OPS/plate.bin) is refused"),
             ("a file the book has not said to be no document",
-             stand_in(work / "bundle-4", bundle, "s/^chapter 4 refused reason=no-file/chapter 4 not-a-document reason=none/"),
+             stand_in(work / "bundle-4", bundle, r"^chapter 4 refused reason=no-file", "chapter 4 not-a-document reason=none"),
              pages, "bn-bundle import: chapter 4 "),
             ("a chapter of another document",
-             stand_in(work / "bundle-5", bundle, "s/path=OPS\\/whole.xhtml$/path=OPS\\/broken.xhtml/"),
+             stand_in(work / "bundle-5", bundle, r"path=OPS/whole\.xhtml$", "path=OPS/broken.xhtml"),
              pages, "bn-bundle import: chapter 0 is of 'OPS/broken.xhtml'"),
             ("a chapter left out of what importing prints",
-             stand_in(work / "bundle-6", bundle, "/^chapter 2 /d"),
+             stand_in(work / "bundle-6", bundle, r"^chapter 2 ", None),
              pages, "bn-bundle import: 4 chapters, and the book's spine has 5 items"),
             ("pages that do not agree",
-             bundle, stand_in(work / "pages-1", pages, "s/: all agree with the pages$/: 1 of them differ/"),
+             bundle, stand_in(work / "pages-1", pages, r": all agree with the pages$", ": 1 of them differ"),
              "bn-pages walk 0: its last lines are"),
             ("a chapter read with a block more than was imported",
-             bundle, stand_in(work / "pages-2", pages, "s/, blocks 3, /, blocks 4, /"),
+             bundle, stand_in(work / "pages-2", pages, r", blocks 3, ", ", blocks 4, "),
              "bn-pages walk 0: 1 chapters of 4 blocks and 39 characters; importing said 1 of 3 blocks and 39"),
             ("a walk that printed nothing",
-             bundle, stand_in(work / "pages-3", pages, "d"), "bn-pages walk 0: ended with 0"),
+             bundle, stand_in(work / "pages-3", pages, r"", None), "bn-pages walk 0: ended with 0"),
         ]
         for what, bundle_tool, pages_tool, wanted in wrong:
             code, said = check(bundle_tool, pages_tool)

@@ -1,19 +1,14 @@
 #include "desktop/folder_storage.h"
 
-#include <dirent.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <utility>
 
 #include "core/trace.h"
+#include "desktop/host_files.h"
 #include "hw/trace_ids.h"
 
 namespace bn::hw {
@@ -21,6 +16,8 @@ namespace bn::hw {
 namespace {
 
 using core::StorageStatus;
+
+constexpr std::uint64_t kLargestFile = std::numeric_limits<std::uint32_t>::max();
 
 // What the error the computer reported comes to.
 StorageStatus FromErrno(int error) noexcept {
@@ -31,7 +28,9 @@ StorageStatus FromErrno(int error) noexcept {
     case EEXIST:
       return StorageStatus::kExists;
     case ENOSPC:
+#ifdef EDQUOT  // Windows has no quotas to say so of.
     case EDQUOT:
+#endif
       return StorageStatus::kNoSpace;
     case EFBIG:
       return StorageStatus::kTooBig;
@@ -47,20 +46,15 @@ FolderStorage::FolderStorage(std::string folder) : folder_(std::move(folder)) {}
 FolderStorage::~FolderStorage() {
   for (const OpenFile& file : open_) {
     if (file.descriptor >= 0) {
-      ::close(file.descriptor);
-    }
-  }
-  for (DIR* stream : listed_) {
-    if (stream != nullptr) {
-      ::closedir(stream);
+      host::Close(file.descriptor);
     }
   }
 }
 
 StorageStatus FolderStorage::Start() noexcept {
   const std::lock_guard lock(mutex_);
-  struct stat found = {};
-  started_ = !folder_.empty() && ::stat(folder_.c_str(), &found) == 0 && S_ISDIR(found.st_mode);
+  host::Entry found;
+  started_ = !folder_.empty() && host::Describe(folder_, found) == 0 && found.isDirectory;
   return started_ ? StorageStatus::kOk : StorageStatus::kAbsent;
 }
 
@@ -103,7 +97,8 @@ bool FolderStorage::IsOpenForWriting(std::string_view path) const {
 
 std::size_t FolderStorage::OpenCount() const noexcept {
   const auto files = std::count_if(open_.begin(), open_.end(), [](const OpenFile& f) { return f.descriptor >= 0; });
-  const auto directories = std::count_if(listed_.begin(), listed_.end(), [](const DIR* d) { return d != nullptr; });
+  const auto directories = std::count_if(listed_.begin(), listed_.end(),
+                                         [](const std::unique_ptr<host::Listing>& d) { return d != nullptr; });
   return static_cast<std::size_t>(files + directories);
 }
 
@@ -126,28 +121,25 @@ StorageStatus FolderStorage::Open(std::string_view path, core::OpenMode mode, co
     return StorageStatus::kFailed;  // One writer or any number of readers, as on a card.
   }
 
-  // The flags are the system's own, and signed.
-  // NOLINTBEGIN(bugprone-signed-bitwise,hicpp-signed-bitwise,cppcoreguidelines-pro-type-vararg,hicpp-vararg)
-  int flags = O_RDONLY;
+  host::OpenFor how = host::OpenFor::kReading;
   if (mode == core::OpenMode::kCreate) {
-    flags = O_RDWR | O_CREAT | O_TRUNC;
+    how = host::OpenFor::kMaking;
   } else if (mode == core::OpenMode::kUpdate) {
-    flags = O_RDWR;
+    how = host::OpenFor::kChanging;
   }
-  const int descriptor = ::open(hostPath.c_str(), flags | O_CLOEXEC, 0644);
-  // NOLINTEND(bugprone-signed-bitwise,hicpp-signed-bitwise,cppcoreguidelines-pro-type-vararg,hicpp-vararg)
+  const int descriptor = host::Open(hostPath, how);
   if (descriptor < 0) {
-    // A directory is not a file to change, as it is not one to read; the
-    // system says so differently when it is asked to write.
-    return errno == EISDIR && mode == core::OpenMode::kUpdate ? StorageStatus::kNotFound : FromErrno(errno);
+    // A directory is not a file to read or to change. Asked to make a file
+    // where a directory is, the computer says so in its own words.
+    return errno == EISDIR && mode != core::OpenMode::kCreate ? StorageStatus::kNotFound : FromErrno(errno);
   }
-  struct stat found = {};
-  if (::fstat(descriptor, &found) != 0 || !S_ISREG(found.st_mode)) {
-    ::close(descriptor);
-    return StorageStatus::kNotFound;  // A directory is not a file to open.
+  host::Entry found;
+  if (host::Describe(descriptor, found) != 0 || !found.isFile) {
+    host::Close(descriptor);
+    return StorageStatus::kNotFound;  // Only a plain file is a file to open.
   }
-  if (found.st_size > static_cast<off_t>(std::numeric_limits<std::uint32_t>::max())) {
-    ::close(descriptor);
+  if (found.size > kLargestFile) {
+    host::Close(descriptor);
     return StorageStatus::kTooBig;
   }
   open_[place] = OpenFile{.descriptor = descriptor, .writable = writing, .path = std::string(path)};
@@ -158,7 +150,7 @@ StorageStatus FolderStorage::Open(std::string_view path, core::OpenMode mode, co
 void FolderStorage::Close(core::FileHandle file) noexcept {
   const std::lock_guard lock(mutex_);
   if (OpenFile* found = Find(file); found != nullptr) {
-    ::close(found->descriptor);
+    host::Close(found->descriptor);
     *found = OpenFile{};
   }
 }
@@ -166,11 +158,11 @@ void FolderStorage::Close(core::FileHandle file) noexcept {
 StorageStatus FolderStorage::Size(core::FileHandle file, std::uint32_t& size) noexcept {
   const std::lock_guard lock(mutex_);
   const OpenFile* found = Find(file);
-  struct stat info = {};
-  if (found == nullptr || ::fstat(found->descriptor, &info) != 0) {
+  host::Entry entry;
+  if (found == nullptr || host::Describe(found->descriptor, entry) != 0) {
     return StorageStatus::kFailed;
   }
-  size = static_cast<std::uint32_t>(info.st_size);
+  size = static_cast<std::uint32_t>(entry.size);
   return StorageStatus::kOk;
 }
 
@@ -189,20 +181,11 @@ StorageStatus FolderStorage::ReadAt(core::FileHandle file, std::uint32_t offset,
   // The file is its one user's from here: the lock is not held while
   // reading.
   BN_TRACE_SCOPE_ARG(kSpanSdRead, static_cast<std::uint32_t>(dst.size()));
-  while (read < dst.size()) {
-    const ssize_t count = ::pread(descriptor, dst.data() + read, dst.size() - read,
-                                  static_cast<off_t>(offset) + static_cast<off_t>(read));
-    if (count < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return StorageStatus::kFailed;
-    }
-    if (count == 0) {
-      break;  // The end of the file.
-    }
-    read += static_cast<std::size_t>(count);
+  const std::int64_t count = host::ReadAt(descriptor, dst, offset);
+  if (count < 0) {
+    return StorageStatus::kFailed;
   }
+  read = static_cast<std::size_t>(count);
   return StorageStatus::kOk;
 }
 
@@ -217,27 +200,15 @@ StorageStatus FolderStorage::WriteAt(core::FileHandle file, std::uint32_t offset
     }
     descriptor = found->descriptor;
   }
-  struct stat info = {};
-  if (::fstat(descriptor, &info) != 0 || static_cast<off_t>(offset) > info.st_size) {
+  host::Entry entry;
+  if (host::Describe(descriptor, entry) != 0 || offset > entry.size) {
     return StorageStatus::kFailed;  // No gaps.
   }
   if (src.size() > std::numeric_limits<std::uint32_t>::max() - offset) {
     return StorageStatus::kTooBig;
   }
   BN_TRACE_SCOPE_ARG(kSpanSdWrite, static_cast<std::uint32_t>(src.size()));
-  std::size_t written = 0;
-  while (written < src.size()) {
-    const ssize_t count = ::pwrite(descriptor, src.data() + written, src.size() - written,
-                                   static_cast<off_t>(offset) + static_cast<off_t>(written));
-    if (count < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return FromErrno(errno);
-    }
-    written += static_cast<std::size_t>(count);
-  }
-  return StorageStatus::kOk;
+  return host::WriteAt(descriptor, src, offset) == 0 ? StorageStatus::kOk : FromErrno(errno);
 }
 
 StorageStatus FolderStorage::Sync(core::FileHandle file) noexcept {
@@ -251,7 +222,7 @@ StorageStatus FolderStorage::Sync(core::FileHandle file) noexcept {
     descriptor = found->descriptor;
   }
   BN_TRACE_SCOPE(kSpanSdSync);
-  return ::fsync(descriptor) == 0 ? StorageStatus::kOk : FromErrno(errno);
+  return host::Sync(descriptor) == 0 ? StorageStatus::kOk : FromErrno(errno);
 }
 
 StorageStatus FolderStorage::Stat(std::string_view path, core::FileInfo& info) noexcept {
@@ -260,16 +231,16 @@ StorageStatus FolderStorage::Stat(std::string_view path, core::FileInfo& info) n
   if (const StorageStatus status = Locate(path, hostPath); status != StorageStatus::kOk) {
     return status;
   }
-  struct stat found = {};
-  if (::stat(hostPath.c_str(), &found) != 0) {
+  host::Entry found;
+  if (host::Describe(hostPath, found) != 0) {
     return FromErrno(errno);
   }
-  info.isDirectory = S_ISDIR(found.st_mode);
-  if (!info.isDirectory && found.st_size > static_cast<off_t>(std::numeric_limits<std::uint32_t>::max())) {
+  info.isDirectory = found.isDirectory;
+  if (!info.isDirectory && found.size > kLargestFile) {
     return StorageStatus::kTooBig;
   }
-  info.size = info.isDirectory ? 0 : static_cast<std::uint32_t>(found.st_size);
-  info.modified = static_cast<std::uint32_t>(found.st_mtime);
+  info.size = info.isDirectory ? 0 : static_cast<std::uint32_t>(found.size);
+  info.modified = static_cast<std::uint32_t>(found.modified);
   return StorageStatus::kOk;
 }
 
@@ -282,11 +253,11 @@ StorageStatus FolderStorage::Remove(std::string_view path) noexcept {
   if (path.size() == 1 || IsOpen(path)) {
     return StorageStatus::kFailed;
   }
-  struct stat found = {};
-  if (::stat(hostPath.c_str(), &found) != 0) {
+  host::Entry found;
+  if (host::Describe(hostPath, found) != 0) {
     return FromErrno(errno);
   }
-  const int result = S_ISDIR(found.st_mode) ? ::rmdir(hostPath.c_str()) : ::unlink(hostPath.c_str());
+  const int result = found.isDirectory ? host::RemoveEmptyDirectory(hostPath) : host::RemoveFile(hostPath);
   if (result != 0) {
     // A directory that still has something in it.
     return errno == ENOTEMPTY || errno == EEXIST ? StorageStatus::kFailed : FromErrno(errno);
@@ -307,15 +278,15 @@ StorageStatus FolderStorage::Rename(std::string_view from, std::string_view to) 
   if (from.size() == 1 || to.size() == 1 || IsOpen(from)) {
     return StorageStatus::kFailed;
   }
-  struct stat found = {};
-  if (::stat(hostFrom.c_str(), &found) != 0) {
+  host::Entry found;
+  if (host::Describe(hostFrom, found) != 0) {
     return FromErrno(errno);
   }
   // The computer would replace what is at `to`; a card would not.
-  if (::stat(hostTo.c_str(), &found) == 0) {
+  if (host::Describe(hostTo, found) == 0) {
     return StorageStatus::kExists;
   }
-  return std::rename(hostFrom.c_str(), hostTo.c_str()) == 0 ? StorageStatus::kOk : FromErrno(errno);
+  return host::Rename(hostFrom, hostTo) == 0 ? StorageStatus::kOk : FromErrno(errno);
 }
 
 StorageStatus FolderStorage::MakeDirectory(std::string_view path) noexcept {
@@ -327,7 +298,7 @@ StorageStatus FolderStorage::MakeDirectory(std::string_view path) noexcept {
   if (path.size() == 1) {
     return StorageStatus::kExists;
   }
-  return ::mkdir(hostPath.c_str(), 0755) == 0 ? StorageStatus::kOk : FromErrno(errno);
+  return host::MakeDirectory(hostPath) == 0 ? StorageStatus::kOk : FromErrno(errno);
 }
 
 StorageStatus FolderStorage::OpenDirectory(std::string_view path, core::DirectoryHandle& directory) noexcept {
@@ -344,11 +315,11 @@ StorageStatus FolderStorage::OpenDirectory(std::string_view path, core::Director
   if (place == listed_.size() || OpenCount() >= kMaxOpen) {
     return StorageStatus::kTooManyOpen;
   }
-  DIR* stream = ::opendir(hostPath.c_str());
-  if (stream == nullptr) {
+  std::unique_ptr<host::Listing> listing = host::Listing::Open(hostPath);
+  if (listing == nullptr) {
     return FromErrno(errno);  // Among them: it is a file.
   }
-  listed_[place] = stream;
+  listed_[place] = std::move(listing);
   directory = static_cast<core::DirectoryHandle>(place);
   return StorageStatus::kOk;
 }
@@ -356,59 +327,44 @@ StorageStatus FolderStorage::OpenDirectory(std::string_view path, core::Director
 StorageStatus FolderStorage::NextInDirectory(core::DirectoryHandle directory, std::span<char> name, std::size_t& length,
                                              core::FileInfo& info) noexcept {
   length = 0;
-  DIR* stream = nullptr;
+  host::Listing* listing = nullptr;
   {
     const std::lock_guard lock(mutex_);
     if (directory >= 0 && static_cast<std::size_t>(directory) < listed_.size()) {
-      stream = listed_[static_cast<std::size_t>(directory)];
+      listing = listed_[static_cast<std::size_t>(directory)].get();
     }
   }
-  if (stream == nullptr) {
+  if (listing == nullptr) {
     return StorageStatus::kFailed;
   }
   // The listing is its one user's from here, like an open file.
-  const int descriptor = ::dirfd(stream);
-  if (descriptor < 0) {
-    return StorageStatus::kFailed;
-  }
-  for (;;) {
-    errno = 0;
-    // NOLINTNEXTLINE(concurrency-mt-unsafe): safe where each stream has one user, which this one has.
-    const struct dirent* item = ::readdir(stream);
-    if (item == nullptr) {
-      return errno == 0 ? StorageStatus::kOk : StorageStatus::kFailed;
-    }
+  std::string itemName;
+  host::Entry found;
+  while (listing->Next(itemName, found)) {
     // This drops "." and "..", with everything else a card could not hold.
-    const std::string_view itemName(static_cast<const char*>(item->d_name));
     if (itemName.size() > name.size() || !core::IsStorageName(itemName)) {
       continue;
     }
-    struct stat found = {};
-    if (::fstatat(descriptor, static_cast<const char*>(item->d_name), &found, 0) != 0) {
-      continue;  // Gone since, or a link to nothing.
-    }
-    if (S_ISDIR(found.st_mode)) {
-      info = {.size = 0, .isDirectory = true, .modified = static_cast<std::uint32_t>(found.st_mtime)};
-    } else if (S_ISREG(found.st_mode) &&
-               found.st_size <= static_cast<off_t>(std::numeric_limits<std::uint32_t>::max())) {
-      info = {.size = static_cast<std::uint32_t>(found.st_size),
+    if (found.isDirectory) {
+      info = {.size = 0, .isDirectory = true, .modified = static_cast<std::uint32_t>(found.modified)};
+    } else if (found.isFile && found.size <= kLargestFile) {
+      info = {.size = static_cast<std::uint32_t>(found.size),
               .isDirectory = false,
-              .modified = static_cast<std::uint32_t>(found.st_mtime)};
+              .modified = static_cast<std::uint32_t>(found.modified)};
     } else {
-      continue;  // Nothing Open() would open.
+      continue;  // Nothing Open() would open: gone since, a link to nothing, or no file of the plain kind.
     }
     std::memcpy(name.data(), itemName.data(), itemName.size());
     length = itemName.size();
     return StorageStatus::kOk;
   }
+  return errno == 0 ? StorageStatus::kOk : StorageStatus::kFailed;
 }
 
 void FolderStorage::CloseDirectory(core::DirectoryHandle directory) noexcept {
   const std::lock_guard lock(mutex_);
-  if (directory >= 0 && static_cast<std::size_t>(directory) < listed_.size() &&
-      listed_[static_cast<std::size_t>(directory)] != nullptr) {
-    ::closedir(listed_[static_cast<std::size_t>(directory)]);
-    listed_[static_cast<std::size_t>(directory)] = nullptr;
+  if (directory >= 0 && static_cast<std::size_t>(directory) < listed_.size()) {
+    listed_[static_cast<std::size_t>(directory)].reset();
   }
 }
 

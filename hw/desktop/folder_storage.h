@@ -1,16 +1,16 @@
 #pragma once
 
-#include <dirent.h>
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
 
 #include "core/storage.h"
+#include "desktop/host_files.h"
 
 // The desktop's stand-in for the SD card.
 
@@ -81,7 +81,7 @@ class FolderStorage final : public core::Storage {
   mutable std::mutex mutex_;  // Guards everything below.
   bool started_ = false;
   std::array<OpenFile, kMaxOpenFiles> open_;
-  std::array<DIR*, kMaxListed> listed_{};  // Null: this place is free.
+  std::array<std::unique_ptr<host::Listing>, kMaxListed> listed_;  // Null: this place is free.
 };
 
 }  // namespace bn::hw

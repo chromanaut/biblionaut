@@ -4,6 +4,21 @@
 # desktop port for the host build. Device support (hw/esp32c3, hw/xteink,
 # hw/x4 and hw/x3) needs ESP-IDF, so it is built as an ESP-IDF component by
 # app/firmware/components/bn_hw.
+
+# The computer's own files, reached one way on every system the desktop
+# builds for (desktop/host_files.h), each system's calls in a file of its
+# own. The desktop port's card is made of them, and so are the tools that
+# read a file as the firmware reads one from its card
+# (tools/support/one_file.h), which reach the header as
+# "desktop/host_files.h".
+if(WIN32)
+  add_library(bn_host_files STATIC desktop/host_files_windows.cpp)
+else()
+  add_library(bn_host_files STATIC desktop/host_files_posix.cpp)
+endif()
+target_include_directories(bn_host_files PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(bn_host_files PRIVATE bn_options)
+
 add_library(bn_hw STATIC
   desktop/crash.cpp
   desktop/device_layout.cpp
@@ -29,7 +44,7 @@ target_include_directories(bn_hw
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(bn_hw
   PUBLIC bn_core
-  PRIVATE bn_options)
+  PRIVATE bn_host_files bn_options)
 
 # The desktop application's window, apart from the rest so that only the
 # application links SDL. Without BN_DESKTOP_WINDOW there is no window, and

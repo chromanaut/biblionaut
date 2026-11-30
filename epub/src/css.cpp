@@ -986,7 +986,7 @@ bool TakeAttributeValue(std::span<char> text, std::size_t& at, CssAttribute& att
     attribute.test = CssAttributeTest::kEquals;
     ++at;
   } else {
-    const auto* asking = std::find_if(kAskings.begin(), kAskings.end(), [&text, at](const Asking& one) {
+    const auto asking = std::find_if(kAskings.begin(), kAskings.end(), [&text, at](const Asking& one) {
       return at + 1 < text.size() && text[at] == one.mark && text[at + 1] == '=';
     });
     if (asking == kAskings.end()) {

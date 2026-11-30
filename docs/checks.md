@@ -13,7 +13,7 @@ To run them locally:
 | The same tests in the optimised build, without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
 | Both as CI's Linux jobs run them: GCC 14 on Ubuntu, in Docker | `tools/linux-check.sh` (arguments go to `ctest`) |
 | The fuzz targets, over the inputs kept for them | Part of each of the three above; `ctest --preset host -R '^fuzz'` for those alone |
-| The desktop application with its window, and its end-to-end test (CI runs it on macOS) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
+| The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | Formatting | `tools/check-format.sh` (`--fix` to rewrite files) |
 | Constructs the portable parts may not use (`std::string`, `std::vector`, `std::function`, `std::shared_ptr`, iostreams, C stdio streams) | `tools/check-banned.py` |
 | Every Markdown file written a sentence to a line, so that changes to different sentences of a paragraph merge | `tools/check-docs.py` (`--fix` to rewrite files) |
@@ -22,7 +22,7 @@ To run them locally:
 | Firmware builds | `tools/idf build` |
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 
-The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version` (`brew install llvm@<version>` on macOS).
+The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`: `brew install llvm@<version>` on macOS, and on Ubuntu 24.04, in WSL among them, `tools/setup-ubuntu.sh` installs it.
 
 The Linux run keeps its two builds in Docker volumes, so that only the first run builds everything.
 They are named for the checkout's directory (`biblionaut-linux-build` and `biblionaut-linux-build-release` for a checkout in `biblionaut`), and a run says which they are; remove them with `docker volume rm` when a checkout is done with.
@@ -138,3 +138,20 @@ Its compiler and C library catch faults the macOS build cannot see, such as a nu
 On an arm64 computer, such as a Mac with Apple silicon, the Linux run leaves out one of AddressSanitizer's checks: for use of a function's stack after it has returned.
 GCC's runtime for arm64 Linux is slow enough at it to turn seconds of tests into minutes (`tests/CMakeLists.txt` has the figures).
 CI's Linux jobs run on x86-64, where it is not slow, and make that check.
+
+## On Windows
+
+On Windows ([On Windows](building.md#on-windows)), the tests and the checks written in Python run on Windows itself, in a Native Tools Command Prompt for VS; the rest are scripts for the shells of macOS and Linux, and run in WSL, in a clone of the repository of its own that `tools/setup-ubuntu.sh` has made ready.
+
+| Check | Where, and how |
+|---|---|
+| The tests, with AddressSanitizer and optimised, and the fuzz targets over the inputs kept for them | Windows: `cmake --build --preset host && ctest --preset host`, and the same with `host-release` |
+| The desktop application with its window, and its end-to-end test | Windows: `cmake --preset window && cmake --build --preset window && ctest --preset window` |
+| Both as CI's Linux jobs run them | WSL, where they are run directly, not in Docker: `cmake --preset host && cmake --build --preset host && ctest --preset host`, and the same with `host-release` |
+| Constructs the portable parts may not use, and Markdown a sentence to a line | Either: `python tools/check-banned.py`, `python tools/check-docs.py` |
+| Formatting, and clang-tidy on the host build | WSL: `tools/check-format.sh`, `tools/check-tidy.sh` |
+| The firmware's build, and the two checks after it | WSL: `tools/idf build`, then `tools/check-firmware-symbols.sh` and `tools/check-firmware-tidy.py` |
+| Fuzzing | WSL: `tools/fuzz.py` |
+
+A change made in one clone is checked in the other once it is a commit there ([In WSL](building.md#in-wsl)).
+WSL on a computer with an ARM processor is arm64 Linux, which, as above, leaves out the one check of AddressSanitizer's that CI's Linux jobs make.

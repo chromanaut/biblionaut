@@ -27,6 +27,7 @@ usage: css_tool.py BN_CSS WORK_DIR
 
 from __future__ import annotations
 
+import os
 import random
 import re
 import shutil
@@ -1325,6 +1326,14 @@ def family_lines(text: str, known: list[tuple[str, str, bool]]) -> list[bytes]:
     return [line.translate(ESCAPES).encode("latin-1") for line in out]
 
 
+def is_utf8(value: bytes) -> bool:
+    try:
+        value.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
 def random_families(rng: random.Random, known: list[tuple[str, str, bool]]) -> bytes:
     """A font-family value: names that are known written every way, names that are not, and things that are
     neither, in any order."""
@@ -1409,6 +1418,8 @@ def main() -> int:
             value = random_families(rng, known)
             if b"\0" in value or value.startswith(b"--"):
                 continue
+            if os.name == "nt" and not is_utf8(value):
+                continue  # Windows gives a program its arguments as text, which bytes that are not UTF-8 are not.
             result = subprocess.run([tool.encode(), b"family", value], capture_output=True, check=False)
             expected = family_lines(value.decode("latin-1"), known)
             got = result.stdout.split(b"\n")[:-1]

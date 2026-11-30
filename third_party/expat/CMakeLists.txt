@@ -29,6 +29,14 @@ add_library(bn_expat STATIC
 # its headers as a system's, so that their own warnings stop at the door.
 target_include_directories(bn_expat PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(bn_expat SYSTEM PUBLIC "${expat_SOURCE_DIR}/lib")
+if(WIN32)
+  # On Windows expat's header takes the library for a DLL unless told
+  # otherwise. And there expat salts its hash tables from the system's
+  # random numbers whatever it is told (the salt is set all the same:
+  # epub/xml.h), with a function that has a file of its own.
+  target_compile_definitions(bn_expat PUBLIC XML_STATIC)
+  target_sources(bn_expat PRIVATE "${expat_SOURCE_DIR}/lib/random_rand_s.c")
+endif()
 # It is not our code to tidy: its warnings are its maintainers' business.
 target_compile_options(bn_expat PRIVATE -w)
 set_target_properties(bn_expat PROPERTIES C_CLANG_TIDY "" C_STANDARD 99 C_EXTENSIONS ON)

@@ -560,7 +560,7 @@ std::string SomeWords(Dice& dice, std::size_t bytes) {
       "jumps ", "over ",  "well-known ", "a ",   "immeasurably ", "it\nwas ",      "WIDE  "};
   std::string text;
   while (text.size() < bytes) {
-    text += kWords.at(dice.Below(kWords.size()));
+    text += kWords.at(dice.Below(static_cast<std::uint32_t>(kWords.size())));
   }
   return text;
 }

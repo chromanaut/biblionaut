@@ -50,6 +50,9 @@ cmake --build --preset host        # debug, ASan + UBSan, warnings are errors
 ctest --preset host                # every unit and end-to-end test
 ```
 
+On Windows the host build is made with MSVC, from the x64 or ARM64 Native Tools Command Prompt for VS as the computer's processor is (a build for x64 on ARM runs emulated, where AddressSanitizer does not), with the same presets; `host-release` is what CI's Windows job runs, and MSVC has no undefined-behaviour sanitizer.
+The firmware, flashing, `tools/device-port`, `bn-symbolize`, `tools/queued` and the heavy checks are for macOS and Linux, and on Windows are run in WSL's Ubuntu 24.04 with GCC 14 (`CC=gcc-14 CXX=g++-14`; `tools/setup-ubuntu.sh` installs everything there), from a clone in Ubuntu's own file system, never from a Windows checkout through `/mnt/c`, where the tests are what CI's Linux jobs run (`docs/building.md`, On Windows).
+
 One test: run the test program directly, or name it to CTest.
 
 ```
@@ -86,7 +89,7 @@ CI runs all of them (`.github/workflows/ci.yml`), and all of them are run before
 | Nothing in the portable parts can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 | clang-tidy on what the firmware compiles | `tools/check-firmware-tidy.py` (after a firmware build) |
 | The tests again, optimised and without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
-| The desktop application with its window (CI: macOS only) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
+| The desktop application with its window (CI: macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | CI's Linux jobs: GCC 14, with sanitizers and without | `tools/linux-check.sh` (needs Docker running; arguments go to `ctest`) |
 
 A pull request that changes nothing but Markdown files has only the documents checked: CI skips the jobs that build and test.

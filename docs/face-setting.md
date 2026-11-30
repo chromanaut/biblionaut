@@ -84,6 +84,17 @@ The first block of an item of a list has in its record the marker that stands be
   The edge of a disc or a circle is shaded: each pixel is inked as much as the shape covers of it, to the nearest third, found from sixteen points of it.
 - **A face with no bullet** has the box of a disc half its x-height and a pixel across, its middle half the x-height above the baseline, with a quarter of its width on either side.
 
+## A rule's line
+
+A rule's record says whether the book shows it as a line or as space ([A document's blocks](document-blocks.md)), and the pager gives either an empty line of its own.
+`Rule()` says where a line goes, and the book viewer draws it ([A book on the panel](book-viewer.md)).
+
+- **It is drawn as a scene's break is**: across the middle of the rule's line, between the block's sides, with no first line's indent.
+- **It is as wide as the book centres it**, where the rule has a width and margins that are `auto` to either side, and no wider than the block's lines; otherwise a quarter as wide as them, in their middle.
+- **In a row of a table set side by side** the cell's columns, which the pager gives with the line, stand for the block's lines: the rule's line is a quarter as wide as they are, or as wide as the book centres it and no wider, in their middle.
+- **It is a CSS pixel thick**: a sixteenth of the reader's size, to the nearest pixel, and a pixel at the least.
+- **A rule the book shows as space** is its empty line, and nothing more.
+
 ## A capital that is dropped
 
 A capital that a block's record says is dropped ([A chapter in pages](chapter-pager.md)) is too large for any face of the image: one beside two lines of text is near three times the text's size, and one beside three near five.
@@ -104,7 +115,7 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 
 - **Memory**: 216 bytes on the device, and none of the caller's.
   The measure it sets the faces of is the caller's, and is 864 bytes there.
-- **Flash**: 9.6 KB, as compiled for the device, and 1.2 KB of a list's marker's text (`layout/list_marker`) and 0.3 KB of its shapes (`draw/marker`).
+- **Flash**: 10.2 KB, as compiled for the device, and 1.2 KB of a list's marker's text (`layout/list_marker`) and 0.3 KB of its shapes (`draw/marker`).
 - **One call's work**: what a block or a run comes to looks at each step and each number once, and finding a face looks at each face of the image once, 1,024 at the most.
   Taking the reader's choices looks at each face once for each step kept.
   What a dropped capital comes to goes through the outline of each of its characters once, three at the most and 1,024 points each.

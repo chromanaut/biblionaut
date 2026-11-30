@@ -73,6 +73,12 @@
 //     where it ends from right to left; as wide as its text measures, or a
 //     picture with a box, only of a disc, a circle or a square the face
 //     has no glyph for;
+//   - a block that is no rule has no rule's line; and each block asked
+//     again as a rule shown as a line, centred by its length after where it
+//     is read from right to left, has one if it has a width: within the
+//     block's sides and in their middle, a quarter of their width or the
+//     width the book centres it by and no more than theirs, a CSS pixel
+//     thick, and within its line;
 //   - a capital is dropped only where the rules allow: its size twice its
 //     block's or more, every character of it one with an outline in the
 //     face its style comes to, three at the most; and then it stands beside
@@ -477,6 +483,49 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a marker is drawn as a picture that should not be, or of nothing");
   };
 
+  // The line of a rule, of the block in hand, which is never one, and of
+  // the same block asked as a rule the book shows as a line: centred by the
+  // length of the space after it where it is read from right to left; and
+  // between its sides, and in a row of a table, in columns where the two
+  // numbers of the space before it say, any at all. Each seed asks it so
+  // without saying anything more.
+  const auto askRule = [&]() {
+    bn::layout::RuleLine line;
+    BN_FUZZ_CHECK(!setting.Rule(block, lineHeight, 0, 0, line), "a block that is no rule has a rule's line");
+    SegmentBlock rule = block;
+    rule.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kRule);
+    rule.style.breaking = bn::epub::kBreakRuleLine;
+    const bool centred = block.style.direction != 0;
+    if (centred) {
+      rule.style.has = static_cast<std::uint16_t>(rule.style.has | bn::epub::kBlockWidth);
+      rule.style.breaking = static_cast<std::uint16_t>(rule.style.breaking | bn::epub::kBreakCentred);
+      rule.style.width = block.style.spaceAfter;
+    }
+    const bn::layout::BlockPlace place = setting.PlaceOf(rule);
+    for (const bool inRow : {false, true}) {
+      const auto columnsAt = static_cast<std::uint16_t>(inRow ? block.style.spaceBefore.px : 0);
+      const auto columns = static_cast<std::uint16_t>(inRow ? block.style.spaceBefore.em : 0);
+      constexpr std::int64_t kUnit = bn::layout::FaceMeasure::kUnitsToAPixel;
+      const std::int64_t from = columns != 0 ? columnsAt / kUnit : place.restLeft;
+      const std::int64_t between = columns != 0 ? columns / kUnit : place.restWidth;
+      const std::int64_t wide =
+          centred ? std::min<std::int64_t>(setting.Pixels(rule.style.width), between) : between / 4;
+      const bool shown = setting.Rule(rule, lineHeight, columnsAt, columns, line);
+      BN_FUZZ_CHECK(shown == (wide > 0), "a rule shown as a line has none, or one of no width");
+      if (!shown) {
+        continue;
+      }
+      const std::int64_t left = std::int64_t{line.left} - from;
+      const std::int64_t right = between - left - line.width;
+      BN_FUZZ_CHECK(line.width == wide && left >= 0 && right >= 0 && (right - left == 0 || right - left == 1),
+                    "a rule's line is not as wide as it should be, or not in the middle of its sides or its cell's");
+      const std::int64_t thick = std::clamp<std::int64_t>(setting.Pixels({.em = 0, .px = 8, .percent = 0}), 1, 255);
+      BN_FUZZ_CHECK(line.thickness == thick, "a rule's line is not a CSS pixel thick");
+      BN_FUZZ_CHECK(lineHeight < line.thickness ? line.top == 0 : line.top + line.thickness <= lineHeight,
+                    "a rule's line is not within its line");
+    }
+  };
+
   // A block that says nothing, for whatever is asked before the first the
   // input has.
   BlockMeasures before;
@@ -589,6 +638,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         BN_FUZZ_CHECK(measures.hyphenPenalty == FaceSetting::kHyphenPenalty, "a block has another price for a hyphen");
         askRun(RunStyle{});
         askMarker();
+        askRule();
         break;
       }
       case 1: {

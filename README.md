@@ -170,13 +170,16 @@ Setting text:
 - [Trying faces on the panel](docs/text-viewer.md): the text viewer.
 - [A book on the panel](docs/book-viewer.md): the book viewer, which shows
   the chapters of a bundle a page at a time in an image's faces.
+- [The pictures of a book's pages](docs/page-pictures.md): a page's
+  pictures made from the book's EPUB, kept, and given to the panel.
 
 Drawing:
 
 - [Drawings](docs/svg.md): SVG, from path data to a whole file.
 - [Keeping a drawing](docs/drawing-spool.md): a drawing read once, and
   drawn from what was kept a band at a time.
-- [Pictures](docs/pictures.md): PNG, JPEG, scaling and dithering.
+- [Pictures](docs/pictures.md): PNG, JPEG, scaling and dithering, and
+  the four made into one.
 - [Keeping what is shown](docs/picture-cache.md): the cache of pictures on
   the card.
 - [Drawings and pictures on the panel](docs/drawing-viewer.md): the

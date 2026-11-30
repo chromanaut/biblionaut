@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -61,16 +62,31 @@ namespace bn::reader {
 // picture is, and these too have to stay as they are until the page is
 // shown or given up.
 //
+// A picture of the page that is no glyph, such as a book's, is placed as a
+// box (PlacePicture()) whose rows its owner gives as they are wanted
+// (PictureRows), each pixel's ink as a glyph's is; nothing of it is kept
+// here. Its rows are asked for in the order of the page's, from its first,
+// each once as the page is written in black and white, once more as its
+// grays are, and once more if the old-image plane is written again after
+// it. So a page with a picture is written in bands of the page's rows, from
+// its top: on a panel turned a quarter, such as the X4's, a band of
+// kBandRows of them is a window of the panel two bytes wide and its height,
+// which costs about 0.16 ms more to write than its bytes as part of whole
+// rows (core::Display::WriteWindow()); a page with none is written in bands
+// of the panel's rows, as they lie.
+//
 // Nothing here waits. Tick() writes bands until a time it is given and
 // returns, and says when the page is shown. The memory for the list and the
 // bands is taken from the heap at Start(): about 42 KB for the X4's panel,
-// most of it the list.
+// most of it the list, and a row of a picture as wide as the page.
 class GlyphPanel {
  public:
   // Rows of the panel made and written at a time.
   static constexpr std::size_t kBandRows = 16;
   // The most glyphs of a page that are placed.
   static constexpr std::size_t kMostGlyphs = 3072;
+  // The most pictures of a page that are placed.
+  static constexpr std::size_t kMostPictures = 8;
   // A panel still busy after this long is taken to have failed.
   static constexpr std::uint64_t kGiveUpUs = 20'000'000;
   // Of the pages turned, every one this many after a half or full refresh
@@ -89,6 +105,19 @@ class GlyphPanel {
   struct Press {
     std::uint64_t atUs = 0;
     core::Button button = core::Button::kDown;
+  };
+
+  // Gives the rows of the pictures placed on a page, as the bands are made.
+  class PictureRows {
+   public:
+    // Row `y` of picture `index`, as it was placed (PlacePicture()), from
+    // the picture's top: into `ink`, which is as wide as the picture, a
+    // byte a pixel, its ink from 0 (paper) to 3 (black). False if it cannot
+    // be had, and then the row is left paper.
+    [[nodiscard]] virtual bool Row(std::uint32_t index, std::uint32_t y, std::span<std::uint8_t> ink) noexcept = 0;
+
+   protected:
+    ~PictureRows() = default;  // Never destroyed through the interface.
   };
 
   // A glyph of the page: where its picture's top left corner goes, in the
@@ -143,6 +172,18 @@ class GlyphPanel {
   void PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,
                 std::int32_t top) noexcept;
   std::span<const Placed> Glyphs() const noexcept { return {placed_.get(), placedCount_}; }
+
+  // Who gives the rows of the pictures placed. It outlasts their use here.
+  void UsePictureRows(PictureRows* rows) noexcept { pictureRows_ = rows; }
+  // Places the picture its owner calls `index`, `width` by `height`, with
+  // its top left corner `left` pixels from the page's left edge and `top`
+  // down. False, keeping nothing, if no one gives pictures' rows, the page
+  // has kMostPictures already, or the picture has no pixels or is wider
+  // than the page; true, keeping nothing, if none of it is on the page.
+  [[nodiscard]] bool PlacePicture(std::uint32_t index, std::int32_t left, std::int32_t top, std::uint16_t width,
+                                  std::uint16_t height) noexcept;
+  // How many pictures are placed.
+  std::size_t Pictures() const noexcept { return pictureCount_; }
   // Glyphs there was no room in the list for.
   std::size_t LeftOut() const noexcept { return leftOut_; }
 
@@ -211,11 +252,36 @@ class GlyphPanel {
     kGrayMarks  // The marks of its grays, into both.
   };
 
+  // A picture placed on the page.
+  struct Box {
+    std::uint32_t index = 0;
+    std::int32_t left = 0;
+    std::int32_t top = 0;
+    std::uint16_t width = 0;
+    std::uint16_t height = 0;
+  };
+
+  // A band: the window of the panel it is, and the part of the page that
+  // window shows, from x0 to x1 across and y0 to y1 down.
+  struct Band {
+    core::DisplayWindow window;
+    std::int32_t x0 = 0;
+    std::int32_t x1 = 0;
+    std::int32_t y0 = 0;
+    std::int32_t y1 = 0;
+  };
+
   // Keeps a picture in the list, if any of it is on the page.
   void Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept;
-  // Makes the band of the panel's rows from `top`: the ink of each of its
-  // pixels, from the page's glyphs. Returns how many rows it is.
-  std::size_t MakeBand(std::size_t top) noexcept;
+  // How many bands the page is written in, and the one written `index`th.
+  std::size_t BandCount() const noexcept;
+  Band BandAt(std::size_t index) const noexcept;
+  // Makes `band`: the ink of each of its pixels, from the page's glyphs
+  // and pictures, a row of the window after another.
+  void MakeBand(const Band& band) noexcept;
+  // Puts `ink` at the pixel of the page `x` across and `y` down, which
+  // lies in `band`, where it is darker than what is there.
+  void PutInk(const Band& band, std::int32_t x, std::int32_t y, std::uint32_t ink) noexcept;
   // Writes bands as `bands` says until `until`. True when the last is
   // written; false, too, if the panel would not take one, and then it has
   // failed.
@@ -258,15 +324,20 @@ class GlyphPanel {
   std::size_t placedCount_ = 0;
   std::size_t leftOut_ = 0;
 
-  // The panel's rows: a band's ink, two bits a pixel, and the two planes'
-  // bits made from it.
+  PictureRows* pictureRows_ = nullptr;
+  std::array<Box, kMostPictures> boxes_{};
+  std::size_t pictureCount_ = 0;
+  std::unique_ptr<std::uint8_t[]> pictureRow_;  // A row of a picture's ink, as wide as the page.
+
+  // A band's ink, two bits a pixel, a row of its window after another, and
+  // the two planes' bits made from it.
   std::uint16_t pageWidth_ = 0;
   std::uint16_t pageHeight_ = 0;
-  std::size_t inkRowBytes_ = 0;
+  std::size_t inkRowBytes_ = 0;  // Of the band being made.
   std::unique_ptr<std::uint8_t[]> ink_;
   std::unique_ptr<std::uint8_t[]> bits_;
   std::unique_ptr<std::uint8_t[]> gray_;
-  std::size_t bandTop_ = 0;
+  std::size_t band_ = 0;  // The next band to be written.
 
   std::uint64_t planesUs_ = 0;
   std::uint64_t refreshUs_ = 0;

@@ -88,7 +88,12 @@ void BookViewer::Start() noexcept {
         {letterGray_.get(), draw::LetterPainter::GrayFor(kWidestLetter, draw::LetterPainter::kMostStripRows)}));
     panel_.UseOwnPictures({letters_.get(), kLetterBytes});
   }
-  if (!pager_ || !painter_) {
+  pictures_.reset(new (std::nothrow) PagePictures(storage_, clock_, kPictureCache,
+                                                  std::max<std::uint32_t>(display_.Levels(), 2), panel_.PageWidth()));
+  if (pictures_) {
+    panel_.UsePictureRows(pictures_.get());
+  }
+  if (!pager_ || !painter_ || !pictures_) {
     stream_.SendText("book: no memory to set it in");
     Fail();
     return;
@@ -124,6 +129,21 @@ void BookViewer::Start() noexcept {
 
 bool BookViewer::Choose() noexcept { return setting_.Choose(choices_); }
 
+namespace {
+
+// Whether a file's name ends in ".epub", in any case.
+bool IsEpubName(std::string_view name) noexcept {
+  constexpr std::string_view kEnding = ".epub";
+  if (name.size() < kEnding.size()) {
+    return false;
+  }
+  const std::string_view end = name.substr(name.size() - kEnding.size());
+  return std::equal(end.begin(), end.end(), kEnding.begin(),
+                    [](char a, char b) { return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b; });
+}
+
+}  // namespace
+
 void BookViewer::ListBooks() noexcept {
   // Every file of the folder, in the order of their names.
   core::DirectoryHandle directory = core::kNoDirectory;
@@ -137,8 +157,9 @@ void BookViewer::ListBooks() noexcept {
          storage_.NextInDirectory(directory, name, length, info) == core::StorageStatus::kOk && length > 0) {
     const std::string_view found(name.data(), std::min(length, name.size()));
     // A name that begins with a dot is hidden, as the `._` files a Mac
-    // writes beside each file it copies to a card are.
-    if (!info.isDirectory && !found.starts_with('.')) {
+    // writes beside each file it copies to a card are; and an EPUB is a
+    // book's, beside its bundle for its pictures.
+    if (!info.isDirectory && !found.starts_with('.') && !IsEpubName(found)) {
       names_.emplace_back(found);
     }
   }
@@ -148,6 +169,8 @@ void BookViewer::ListBooks() noexcept {
 
 void BookViewer::OpenBook(std::size_t index) noexcept {
   book_ = index;
+  pictures_->NoBook();
+  epubSaid_ = false;
   reader_.Close();
   bundle_.Close();
   file_.Close();
@@ -183,6 +206,10 @@ void BookViewer::BookOpened() noexcept {
     return;
   }
   chapters_ = bundle_.Book().documents;
+  std::string path(kFolder);
+  path += '/';
+  path += names_[book_];
+  pictures_->Book(bundle_, path);
   // What kind of face the book's text is mostly in decides which of the
   // image's kinds a run is set in, so the faces are chosen again.
   choices_.body = layout::BodyClassOf(bundle_.Totals());
@@ -425,8 +452,9 @@ bool BookViewer::TakeAsked() noexcept {
   // The page it leads to, if any, was asked for by its press.
   press_ = pressAsked_;
   pressAsked_ = {};
-  // A page whose rows are being written is given up for what was asked.
-  const bool writing = panel_.Writing();
+  // A page whose pictures are being made, or whose rows are being written,
+  // is given up for what was asked.
+  const bool writing = panel_.Writing() || phase_ == Phase::kPicturing;
   Goal goal;
   bool go = false;
   bool again = false;  // The page shown is set again, about where it began.
@@ -558,6 +586,7 @@ bool BookViewer::WorkWaiting() const noexcept {
     case Phase::kSeeking:
     case Phase::kPaging:
     case Phase::kDrawing:
+    case Phase::kPicturing:
       return true;
     case Phase::kShowing:
       return panel_.WorkWaiting();
@@ -634,6 +663,25 @@ void BookViewer::Tick() noexcept {
       drawnUs_ += after - now;
       if (done) {
         Drawn(after);
+      }
+      return;
+    }
+
+    case Phase::kPicturing: {
+      // Something else asked for while the page's pictures are being made:
+      // this page is given up for it.
+      if (asked_ != Asked::kNothing && TakeAsked()) {
+        return;
+      }
+      bool more = true;
+      do {
+        more = pictures_->Step();
+      } while (more && clock_.NowUs() < until);
+      const std::uint64_t after = clock_.NowUs();
+      picturedUs_ += after - now;
+      if (!more) {
+        SayPictures();
+        ShowDrawn(after);
       }
       return;
     }
@@ -890,6 +938,9 @@ void BookViewer::PagingDone() noexcept {
 
 void BookViewer::BeginDrawing() noexcept {
   panel_.Clear();
+  pictures_->Clear();
+  picturesLeftOut_ = 0;
+  picturedUs_ = 0;
   sourceKnown_ = false;
   lineAt_ = 0;
   lineOpen_ = false;
@@ -1021,6 +1072,7 @@ bool BookViewer::DrawStep() noexcept {
       switch (item.kind) {
         case ItemKind::kText:
           text_ = item.text;
+          blockSeen_ = blockSeen_ || !text_.empty();
           if (capital_.Gathering() && !text_.empty()) {
             // The capital's characters are drawn beside the lines, and not
             // in the first: they are gone past.
@@ -1052,7 +1104,14 @@ bool BookViewer::DrawStep() noexcept {
           if (capital_.Gathering()) {
             CapitalSettled();
           }
-          // As the pager gave it to the setter: one character.
+          // As the pager set it: as high as the picture, in a block that is
+          // one and where it comes first, and otherwise one character.
+          if (head_.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kPicture) && !blockSeen_) {
+            blockSeen_ = true;
+            PlacePicture(item);
+            break;
+          }
+          blockSeen_ = true;
           text_ = std::string_view(&kPictureByte, 1);
           GoOn(Draw::kText);
           break;
@@ -1102,6 +1161,7 @@ void BookViewer::BlockBegun() noexcept {
   ownStyle_ = run.style;
   characters_ = 0;
   lineOpen_ = false;
+  blockSeen_ = false;
   // Its capital is wanted only where the pager set lines of the page
   // beside it.
   dropped_ = false;
@@ -1300,11 +1360,145 @@ void BookViewer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_
 }
 
 void BookViewer::Drawn(std::uint64_t now) noexcept {
+  if (pictures_->Count() != 0) {
+    pictures_->BeginMaking();
+    phase_ = Phase::kPicturing;
+    return;
+  }
+  ShowDrawn(now);
+}
+
+void BookViewer::ShowDrawn(std::uint64_t now) noexcept {
   // A page of the chapter on the panel is turned to; one of another chapter
   // or book is shown anew.
   const bool turned = hasShown_ && shownBook_ == book_ && shownChapter_ == chapter_;
   panel_.Show(now, turned ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew, press_);
   phase_ = Phase::kShowing;
+}
+
+void BookViewer::PlacePicture(const epub::SegmentItem& item) noexcept {
+  // It is one character of the block, as the pager counted it.
+  const std::uint32_t at = characters_++;
+  if (lineAt_ >= lineCount_ || lines_[lineAt_].block != block_ || lines_[lineAt_].begin > at) {
+    return;  // Its line is above the page.
+  }
+  const ChapterLine& line = lines_[lineAt_];
+  if (!lineOpen_) {
+    OpenLine(line);
+  }
+  // As high as its line, which the pager made as high as the picture, and
+  // as wide as that makes it.
+  epub::SegmentPicture sized;
+  bool found = false;
+  const bool known = item.picture != epub::kSegmentNoPicture &&
+                     reader_.ReadPicture(item.picture, sized, found) == epub::SegmentStatus::kOk && found &&
+                     sized.sized && sized.width != 0 && sized.height != 0;
+  const bool first = line.Is(layout::kLineFirst);
+  const std::int32_t available = std::max<std::int32_t>(first ? place_.firstWidth : place_.restWidth, 1);
+  const std::int32_t left = kMargin + (first ? place_.firstLeft : place_.restLeft);
+  const std::uint32_t height = line.height;
+  std::uint32_t width = 0;
+  if (known) {
+    width = static_cast<std::uint32_t>(((std::uint64_t{sized.width} * height) + (sized.height / 2U)) / sized.height);
+    width = std::clamp<std::uint32_t>(width, 1, static_cast<std::uint32_t>(available));
+  }
+  if (!known || height == 0 || height > 65535) {
+    ++picturesLeftOut_;
+  } else {
+    // Across, as the block's lines stand; spread to both sides is where
+    // they start from.
+    const auto over = static_cast<std::int32_t>(static_cast<std::uint32_t>(available) - width);
+    std::int32_t x = left;
+    switch (place_.align) {
+      case layout::LineAlign::kLeft:
+        break;
+      case layout::LineAlign::kRight:
+        x += over;
+        break;
+      case layout::LineAlign::kCentre:
+        x += over / 2;
+        break;
+      case layout::LineAlign::kJustified:
+        x += head_.style.direction != 0 ? over : 0;
+        break;
+    }
+    const std::int32_t y = kMargin + static_cast<std::int32_t>(std::min<std::uint32_t>(line.top, choices_.pageHeight));
+    const std::uint32_t index =
+        pictures_->Add(item.picture, static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height));
+    if (index == PagePictures::kNone ||
+        !panel_.PlacePicture(index, x, y, static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height))) {
+      ++picturesLeftOut_;
+    }
+  }
+  if (characters_ >= line.end) {
+    CloseLine(line);
+  }
+}
+
+void BookViewer::SayPictures() noexcept {
+  if (pictures_->EpubFound() && !epubSaid_) {
+    epubSaid_ = true;
+    LogLine line;
+    line.Text("book: its EPUB, for its pictures: ").Text(pictures_->EpubPath());
+    stream_.SendText(line.View());
+  }
+  const std::uint32_t total = bundle_.Book().pictures;
+  for (std::uint32_t i = 0; i < pictures_->Count(); ++i) {
+    LogLine line;
+    line.Text("book: picture ")
+        .Number(pictures_->Number(i) + 1U)
+        .Text(" of ")
+        .Number(total)
+        .Text(", ")
+        .Number(pictures_->Width(i))
+        .Text("x")
+        .Number(pictures_->Height(i))
+        .Text(": ");
+    switch (pictures_->StateOf(i)) {
+      case PagePictures::State::kKept:
+        if (!pictures_->Made(i)) {
+          line.Text("from the cache");
+          break;
+        }
+        {
+          const draw::PictureMaker::Times& times = pictures_->Timing(i);
+          line.Text("made from a ")
+              .Text(pictures_->FileName(i))
+              .Text(", ")
+              .Text(pictures_->KindName(i))
+              .Text(", read at ")
+              .Number(pictures_->ReadWidth(i))
+              .Text("x")
+              .Number(pictures_->ReadHeight(i))
+              .Text(" in ")
+              .Number(pictures_->MakingUs(i) / 1000)
+              .Text(" ms: reading ")
+              .Number(times.reading / 1000)
+              .Text(" ms, scaling ")
+              .Number(times.scaling / 1000)
+              .Text(" ms, dithering ")
+              .Number(times.dithering / 1000)
+              .Text(" ms, keeping ")
+              .Number(pictures_->KeepingUs(i) / 1000)
+              .Text(" ms");
+        }
+        break;
+      case PagePictures::State::kWaiting:
+        line.Text("not shown, the page was given up");
+        break;
+      case PagePictures::State::kNotShown:
+        line.Text("not shown, ").Text(pictures_->Note(i) != nullptr ? pictures_->Note(i) : "?");
+        break;
+    }
+    stream_.SendText(line.View());
+  }
+  LogLine line;
+  line.Text("book: ")
+      .Count(pictures_->Count(), " picture", " pictures")
+      .Text(" on the page, ready in ")
+      .Number(picturedUs_ / 1000)
+      .Text(" ms");
+  stream_.SendText(line.View());
 }
 
 void BookViewer::Finished() noexcept {
@@ -1353,7 +1547,7 @@ void BookViewer::Finished() noexcept {
   stream_.SendText(line.View());
   // What did not fit has a line of its own, which the figures above leave
   // no room for.
-  if (panel_.LeftOut() > 0 || lettersLeftOut_ > 0 || markersLeftOut_ > 0) {
+  if (panel_.LeftOut() > 0 || lettersLeftOut_ > 0 || markersLeftOut_ > 0 || picturesLeftOut_ > 0) {
     LogLine notes;
     notes.Text("book: of that page, ");
     if (panel_.LeftOut() > 0) {
@@ -1368,6 +1562,11 @@ void BookViewer::Finished() noexcept {
       notes.Text(panel_.LeftOut() > 0 || lettersLeftOut_ > 0 ? "; " : "")
           .Count(markersLeftOut_, " marker", " markers")
           .Text(" not drawn, for want of room");
+    }
+    if (picturesLeftOut_ > 0) {
+      notes.Text(panel_.LeftOut() > 0 || lettersLeftOut_ > 0 || markersLeftOut_ > 0 ? "; " : "")
+          .Count(picturesLeftOut_, " picture", " pictures")
+          .Text(" not placed");
     }
     stream_.SendText(notes.View());
   }

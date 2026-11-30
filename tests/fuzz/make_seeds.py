@@ -2898,6 +2898,45 @@ def scale_seeds() -> None:
     seed("no-pixels", (19, 19), (7, 7), b"")
 
 
+# ---- picture_maker: byte 0 (JPEG or PNG, the levels, the piece), the size
+# made, byte 5 (the room for rows), then the file ----
+
+
+def picture_maker_seeds() -> None:
+    """The PNG and JPEG targets' seeds, made sizes of their own: larger and
+    smaller, in levels from two to all of them, through pieces of one byte
+    and of all, and with too little room for their rows."""
+    clear("picture_maker")
+    levels = {2: 0, 3: 1, 4: 2, 5: 3, 8: 4, 16: 5, 255: 6, 256: 7}
+    rooms = {16384: 0, 4096: 1, 512: 2, 0: 3}
+
+    def seed(name: str, file: bytes, *, jpeg: bool, width: int, height: int, level: int = 4, piece: int = 15,
+             room: int = 16384) -> None:
+        # Sizes as the target reads them: 1 to 96 come out one more than
+        # given, and 0 as it is.
+        first = int(jpeg) | (levels[level] << 1) | (piece << 4)
+        header = bytes([first]) + struct.pack("<2H", width, height) + bytes([rooms[room]])
+        write("picture_maker", name, header + file)
+
+    pngs = sorted((INPUTS / "png").glob("seed-*"))
+    jpegs = sorted((INPUTS / "jpeg").glob("seed-*"))
+    shapes = [(29, 19, 4), (95, 63, 2), (5, 80, 16), (0, 9, 4), (63, 0, 256), (40, 30, 3), (95, 95, 255), (11, 11, 5),
+              (1, 1, 8)]
+    for number, path in enumerate(pngs[:24]):
+        width, height, level = shapes[number % len(shapes)]
+        seed(f"png-{path.name[5:]}", path.read_bytes()[2:], jpeg=False, width=width, height=height, level=level,
+             piece=(0 if number % 5 == 0 else 15))
+    for number, path in enumerate(jpegs[:24]):
+        width, height, level = shapes[(number + 3) % len(shapes)]
+        seed(f"jpeg-{path.name[5:]}", path.read_bytes()[2:], jpeg=True, width=width, height=height, level=level,
+             piece=(0 if number % 5 == 0 else 15))
+    png = pngs[0].read_bytes()[2:]
+    seed("png-too-little-room", png, jpeg=False, width=29, height=29, room=0)
+    seed("png-a-little-room", png, jpeg=False, width=29, height=29, room=512)
+    seed("png-read-as-jpeg", png, jpeg=True, width=29, height=29)
+    seed("nothing", b"", jpeg=False, width=29, height=29)
+
+
 # ---- picture_cache: byte 0 (what is mended, how many rows a call), then a
 # file of the cache ----
 
@@ -4133,6 +4172,7 @@ def main() -> None:
     picture_size_seeds()
     scale_seeds()
     picture_cache_seeds()
+    picture_maker_seeds()
     bundle_seeds()
     book_bundle_seeds()
     place_file_seeds()

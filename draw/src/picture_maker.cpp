@@ -1,0 +1,217 @@
+#include "draw/picture_maker.h"
+
+#include <algorithm>
+
+namespace bn::draw {
+
+const char* PictureMakeStatusName(PictureMakeStatus status) noexcept {
+  switch (status) {
+    case PictureMakeStatus::kOk:
+      return "ok";
+    case PictureMakeStatus::kNotBegun:
+      return "not begun";
+    case PictureMakeStatus::kNotMade:
+      return "not made";
+    case PictureMakeStatus::kUnreadable:
+      return "unreadable";
+    case PictureMakeStatus::kInterlaced:
+      return "interlaced";
+    case PictureMakeStatus::kNoRoom:
+      return "no room";
+    case PictureMakeStatus::kBadSize:
+      return "bad size";
+  }
+  return "?";
+}
+
+PictureMaker::PictureMaker(const Memory& memory, core::Clock* clock) noexcept
+    : memory_(memory),
+      clock_(clock),
+      png_(memory.window, memory.rows),
+      jpeg_(memory.rows),
+      scaler_(memory.sums, memory.scaled),
+      taken_(*this),
+      dithered_(*this) {}
+
+void PictureMaker::BeginHeader(core::ByteSource& source, core::PictureKind kind) noexcept {
+  phase_ = Phase::kIdle;
+  headerKnown_ = false;
+  width_ = 0;
+  height_ = 0;
+  readWidth_ = 0;
+  readHeight_ = 0;
+  times_ = {};
+  sink_ = nullptr;
+  if (kind != core::PictureKind::kPng && kind != core::PictureKind::kJpeg) {
+    status_ = PictureMakeStatus::kNotMade;
+    return;
+  }
+  jpegKind_ = kind == core::PictureKind::kJpeg;
+  status_ = PictureMakeStatus::kOk;
+  // Without a sink, a reader stops once the header is read.
+  if (jpegKind_) {
+    jpeg_.Begin(source, nullptr);
+  } else {
+    png_.Begin(source, nullptr);
+  }
+  phase_ = Phase::kHeader;
+}
+
+const char* PictureMaker::KindName() const noexcept {
+  if (!headerKnown_) {
+    return "?";
+  }
+  return jpegKind_ ? JpegKindName(jpegHeader_) : PngColourName(pngHeader_.colour);
+}
+
+bool PictureMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint32_t height, std::uint32_t levels,
+                        RowSink& sink) noexcept {
+  phase_ = Phase::kIdle;
+  if (!headerKnown_ || status_ != PictureMakeStatus::kOk) {
+    if (status_ == PictureMakeStatus::kOk) {
+      status_ = PictureMakeStatus::kNotBegun;
+    }
+    return false;
+  }
+  if (width == 0 || height == 0 || width > memory_.row.size()) {
+    status_ = PictureMakeStatus::kBadSize;
+    return false;
+  }
+  std::uint64_t room = 0;
+  JpegReduction reduction = JpegReduction::kNone;
+  if (jpegKind_) {
+    // As small as it can be read and still be as large as it is made.
+    reduction = JpegReader::ReductionFor(jpegHeader_, width, height);
+    readWidth_ = JpegReader::WidthAt(jpegHeader_, reduction);
+    readHeight_ = JpegReader::HeightAt(jpegHeader_, reduction);
+    room = JpegReader::RowBytesFor(jpegHeader_, reduction);
+  } else {
+    readWidth_ = pngHeader_.width;
+    readHeight_ = pngHeader_.height;
+    room = PngReader::RowBytesFor(pngHeader_);
+  }
+  rowRoom_ = room;
+  if (room > memory_.rows.size()) {
+    status_ = PictureMakeStatus::kNoRoom;
+    return false;
+  }
+  if (scaler_.Begin(readWidth_, readHeight_, width, height, dithered_) != ScaleStatus::kOk ||
+      !ditherer_.Begin(width, levels, memory_.errors)) {
+    status_ = PictureMakeStatus::kBadSize;
+    return false;
+  }
+  newWidth_ = width;
+  sink_ = &sink;
+  times_ = {};
+  if (jpegKind_) {
+    jpeg_.Begin(source, &taken_, reduction);
+  } else {
+    png_.Begin(source, &taken_);
+  }
+  phase_ = Phase::kMaking;
+  return true;
+}
+
+bool PictureMaker::ReaderStep() noexcept { return jpegKind_ ? jpeg_.Step() : png_.Step(); }
+
+bool PictureMaker::ReaderOk() const noexcept {
+  return jpegKind_ ? jpeg_.Status() == JpegStatus::kOk : png_.Status() == PngStatus::kOk;
+}
+
+const char* PictureMaker::ReaderStatusName() const noexcept {
+  return jpegKind_ ? JpegStatusName(jpeg_.Status()) : PngStatusName(png_.Status());
+}
+
+bool PictureMaker::Finished() const noexcept {
+  return status_ == PictureMakeStatus::kOk && ReaderOk() && scaler_.Finished();
+}
+
+bool PictureMaker::Step() noexcept {
+  switch (phase_) {
+    case Phase::kIdle:
+      return false;
+
+    case Phase::kHeader: {
+      const bool more = ReaderStep();
+      if (more) {
+        return true;
+      }
+      phase_ = Phase::kIdle;
+      const bool known = jpegKind_ ? jpeg_.HeaderKnown() : png_.HeaderKnown();
+      if (!known || !ReaderOk()) {
+        status_ = PictureMakeStatus::kUnreadable;
+        return false;
+      }
+      if (jpegKind_) {
+        jpegHeader_ = jpeg_.Header();
+        width_ = jpegHeader_.width;
+        height_ = jpegHeader_.height;
+      } else {
+        pngHeader_ = png_.Header();
+        width_ = pngHeader_.width;
+        height_ = pngHeader_.height;
+        if (pngHeader_.interlaced) {
+          status_ = PictureMakeStatus::kInterlaced;
+        }
+      }
+      headerKnown_ = true;
+      return false;
+    }
+
+    case Phase::kMaking: {
+      const std::uint64_t started = Now();
+      sinkUs_ = 0;
+      if (scaler_.Ready()) {
+        // A new row, dithered and given out; the scaling is what is left
+        // once the dithering and the sink are taken out.
+        const std::uint64_t dithering = times_.dithering;
+        static_cast<void>(scaler_.Step());
+        times_.scaling += (Now() - started) - sinkUs_ - (times_.dithering - dithering);
+      } else {
+        // A step of the reader; what the scaler does with a row it gives
+        // is counted by Taken.
+        const std::uint64_t scaling = times_.scaling;
+        const bool more = ReaderStep();
+        times_.reading += (Now() - started) - (times_.scaling - scaling);
+        // Once its last row is given the reader reads on to the file's
+        // end, so that what comes after the rows is checked as well.
+        if (!more && !scaler_.Ready()) {
+          phase_ = Phase::kIdle;
+          if (!ReaderOk()) {
+            status_ = PictureMakeStatus::kUnreadable;
+          }
+          return false;
+        }
+      }
+      if (scaler_.Status() != ScaleStatus::kOk) {
+        phase_ = Phase::kIdle;
+        status_ = PictureMakeStatus::kBadSize;
+        return false;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+void PictureMaker::Taken::Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept {
+  const std::uint64_t started = maker_.Now();
+  maker_.scaler_.Row(y, gray);
+  maker_.times_.scaling += maker_.Now() - started;
+}
+
+void PictureMaker::Dithered::Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept {
+  const std::uint64_t started = maker_.Now();
+  // The ditherer works in place.
+  const std::span<std::uint8_t> row = maker_.memory_.row.first(gray.size());
+  std::copy(gray.begin(), gray.end(), row.begin());
+  if (!maker_.ditherer_.Row(row)) {
+    return;
+  }
+  const std::uint64_t dithered = maker_.Now();
+  maker_.times_.dithering += dithered - started;
+  maker_.sink_->Row(y, row);
+  maker_.sinkUs_ += maker_.Now() - dithered;
+}
+
+}  // namespace bn::draw

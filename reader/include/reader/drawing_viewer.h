@@ -19,6 +19,7 @@
 #include "draw/fill.h"
 #include "draw/jpeg.h"
 #include "draw/picture_cache.h"
+#include "draw/picture_maker.h"
 #include "draw/png.h"
 #include "draw/row_sink.h"
 #include "draw/scale.h"
@@ -208,22 +209,12 @@ class DrawingViewer final : public Screen {
     kGraying,     // A picture's grays read back from the cache and written to the planes.
   };
 
-  // Where a picture's rows go: made the panel's levels, kept, and written.
+  // Where a picture's rows go, made its size and the panel's levels: kept,
+  // and written.
   class PictureRows final : public draw::RowSink {
    public:
     explicit PictureRows(DrawingViewer& viewer) noexcept : viewer_(viewer) {}
     void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override { viewer_.TakeRow(y, gray); }
-
-   private:
-    DrawingViewer& viewer_;
-  };
-
-  // Between the reader and the scaler: times what the scaler does with
-  // each row it is given.
-  class Timed final : public draw::RowSink {
-   public:
-    explicit Timed(DrawingViewer& viewer) noexcept : viewer_(viewer) {}
-    void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override;
 
    private:
     DrawingViewer& viewer_;
@@ -280,19 +271,15 @@ class DrawingViewer final : public Screen {
   // begins reading it through. False if it cannot be shown.
   bool BeginPicture(std::size_t index) noexcept;
   bool PictureMemory() noexcept;
-  // Its header, a PNG's or a JPEG's, and the size it is read at once it is
-  // known how large it is shown. False, with a line saying why, if it
+  // Its header, a PNG's or a JPEG's. False, with a line saying why, if it
   // cannot be shown.
   bool ReadPictureHeader() noexcept;
-  bool SizePictureRead() noexcept;
-  // A step of whichever reader the picture has, and how its reading went.
-  [[nodiscard]] bool StepPicture() noexcept;
-  bool PictureReadWhole() const noexcept;
+  // How its reading went: its reader's status.
   const char* PictureStatusName() const noexcept;
   // Reads on until the time left: true when the picture has been read
   // through, or reading it failed.
   bool FeedPicture(std::uint64_t until) noexcept;
-  // A row of the picture at the size shown: made its levels, kept, and its
+  // A row of the picture at the size shown, in its levels: kept, and its
   // white put in its strip.
   void TakeRow(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept;
   // The rest of the picture's strips written, and the rest of its rows
@@ -450,14 +437,9 @@ class DrawingViewer final : public Screen {
   std::uint64_t turnsUs_ = 0;
   std::uint64_t turnsAtRefreshUs_ = 0;
 
-  // A picture: whether it is a JPEG, what its header says, its size as it
-  // is read (a JPEG's made smaller), and where it goes on the page.
+  // A picture: whether it is a JPEG, and where it goes on the page.
   bool picture_ = false;
   bool jpeg_ = false;
-  draw::PngHeader header_;
-  draw::JpegHeader jpegHeader_;
-  std::uint32_t readWidth_ = 0;
-  std::uint32_t readHeight_ = 0;
   std::uint32_t shownWidth_ = 0;
   std::uint32_t shownHeight_ = 0;
   std::size_t pageWidth_ = 0;
@@ -465,8 +447,6 @@ class DrawingViewer final : public Screen {
   std::size_t left_ = 0;
   std::size_t top_ = 0;
   std::size_t passes_ = 0;  // The bands a drawing was drawn in.
-  draw::PngStatus pictureStatus_ = draw::PngStatus::kOk;
-  draw::JpegStatus jpegStatus_ = draw::JpegStatus::kOk;
   bool graysSeen_ = false;  // What is in hand, drawing or picture, has a gray.
   // Its gray pass: next after the refresh, the planes being written, or
   // begun; and how long each took, or why there was none.
@@ -489,7 +469,8 @@ class DrawingViewer final : public Screen {
   std::uint64_t writingUs_ = 0;
   std::uint64_t waitingUs_ = 0;
   std::uint64_t bytesRead_ = 0;
-  std::uint64_t timedUs_ = 0;  // The scaler's share of the reader's last step.
+  // A picture's own share of its dithering: setting the panel's bits.
+  std::uint64_t packingUs_ = 0;
 
   // The strips of a picture: the next of the page's rows not yet reached,
   // the strip open and where it goes on the panel, whether it is the gray
@@ -522,18 +503,16 @@ class DrawingViewer final : public Screen {
   // The memory a picture takes, the first time one is shown. Its rows as
   // they are read are in definitions_ and its file is read through chunk_,
   // which a picture leaves idle; the scaler's sums are in definitions_ too,
-  // and in sums_ only on a panel too long for that.
+  // and in sums_ only on a panel too long for that; and a row is dithered
+  // in gray_.
   std::unique_ptr<std::uint8_t[]> window_;
   std::unique_ptr<std::uint32_t[]> sums_;
   std::unique_ptr<std::uint8_t[]> scaledRow_;
   std::unique_ptr<std::uint8_t[]> stripBits_;  // The strip being filled: two, for the gray pass.
   std::unique_ptr<std::uint8_t[]> rowBits_;    // A row of the picture, a bit a pixel.
   std::unique_ptr<core::BlockFile> pictureFile_;
-  std::unique_ptr<draw::PngReader> png_;
-  std::unique_ptr<draw::JpegReader> jpegReader_;  // Its rows where PNG's are: one picture is read at a time.
-  std::unique_ptr<draw::Scaler> scaler_;
+  std::unique_ptr<draw::PictureMaker> maker_;
   PictureRows pictureRows_{*this};
-  Timed timed_{*this};
 };
 
 }  // namespace bn::reader

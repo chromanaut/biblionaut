@@ -119,6 +119,7 @@ TARGETS = {
     "picture_size": 4096,
     "scale": 4096,
     "picture_cache": 4096,
+    "picture_maker": 8192,
     "font": 4096,
     "outline": 1024,
 }
@@ -137,6 +138,7 @@ JPEG_PIECES = ROOT / "tests" / "fuzz" / "jpeg.dict"
 DICTIONARIES = {
     "png": PNG_PIECES,
     "jpeg": JPEG_PIECES,
+    "picture_maker": PNG_PIECES,
     "xml": XML_PIECES,
     "package": XML_PIECES,
     "toc": XML_PIECES,

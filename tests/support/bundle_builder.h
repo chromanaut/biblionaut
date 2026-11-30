@@ -25,6 +25,11 @@ struct BookPiece {
   What what = What::kText;
   std::string text;
   epub::RunStyle run;
+  // A picture's number among the book's, and its size in pixels: none if
+  // either side is 0.
+  std::uint16_t picture = epub::kSegmentNoPicture;
+  std::uint16_t width = 0;
+  std::uint16_t height = 0;
 };
 
 struct BookBlock {
@@ -61,6 +66,25 @@ inline BookPiece BookPicture() {
   return piece;
 }
 
+// Picture `number` of the book, `width` by `height` pixels.
+inline BookPiece BookPicture(std::uint16_t number, std::uint16_t width, std::uint16_t height) {
+  BookPiece piece = BookPicture();
+  piece.picture = number;
+  piece.width = width;
+  piece.height = height;
+  return piece;
+}
+
+// A block that is nothing but picture `number`, `width` by `height`.
+inline BookBlock BookPictureBlock(std::uint16_t number, std::uint16_t width, std::uint16_t height,
+                                  const epub::BlockStyle& style = {}) {
+  BookBlock block;
+  block.kind = epub::SegmentBlockKind::kPicture;
+  block.style = style;
+  block.pieces.push_back(BookPicture(number, width, height));
+  return block;
+}
+
 // A paragraph of `text`, with `style`.
 inline BookBlock BookParagraph(std::string text, const epub::BlockStyle& style = {}) {
   BookBlock block;
@@ -73,9 +97,11 @@ inline BookBlock BookParagraph(std::string text, const epub::BlockStyle& style =
 // has been started. A chapter's text is given to the writer `cut` bytes at
 // a time, a character under way being finished first. The header page says
 // of the book what `about` does, with as many documents as there are
-// chapters. False if anything refused.
+// chapters, and as many pictures as `pictures`, which are the records of
+// its table of pictures. False if anything refused.
 inline bool WriteBundle(core::Storage& storage, std::string_view path, const std::vector<BookChapter>& chapters,
-                        std::size_t cut = 700, const epub::BundleBook& about = {}) {
+                        std::size_t cut = 700, const epub::BundleBook& about = {},
+                        const std::vector<epub::BundleFile>& pictures = {}) {
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page{};
   std::array<std::uint8_t, 4096> buffer{};
   core::BlockFile file(buffer);
@@ -92,8 +118,12 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     }
     epub::BundleBook book = about;
     book.documents = static_cast<std::uint16_t>(chapters.size());
-    ok = ok && maker.BeginTable(epub::BundleTable::kPictures) == epub::BundleStatus::kOk &&
-         maker.BeginTable(epub::BundleTable::kContents) == epub::BundleStatus::kOk &&
+    book.pictures = static_cast<std::uint16_t>(pictures.size());
+    ok = ok && maker.BeginTable(epub::BundleTable::kPictures) == epub::BundleStatus::kOk;
+    for (std::size_t i = 0; ok && i < pictures.size(); ++i) {
+      ok = maker.WriteFile(pictures[i]) == epub::BundleStatus::kOk;
+    }
+    ok = ok && maker.BeginTable(epub::BundleTable::kContents) == epub::BundleStatus::kOk &&
          maker.Finish(book) == epub::BundleStatus::kOk;
     if (!ok) {
       return false;
@@ -147,7 +177,7 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
             status = writer.Style(piece.run);
             break;
           case BookPiece::What::kPicture:
-            status = writer.Picture(epub::kSegmentNoPicture, 0, epub::StyleLength{}, epub::StyleLength{}, "a picture");
+            status = writer.Picture(piece.picture, 0, epub::StyleLength{}, epub::StyleLength{}, "a picture");
             break;
         }
         if (status != epub::SegmentStatus::kOk) {
@@ -162,6 +192,17 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
       return false;
     }
     while (writer.Step()) {
+    }
+    // The sizes of the pictures the chapter shows, where they are given.
+    for (std::size_t i = 0; i < writer.Pictures(); ++i) {
+      for (const BookBlock& block : chapter.blocks) {
+        for (const BookPiece& piece : block.pieces) {
+          if (piece.what == BookPiece::What::kPicture && piece.picture == writer.PictureNumber(i) && piece.width != 0 &&
+              piece.height != 0 && writer.SetPictureSize(i, piece.width, piece.height) != epub::SegmentStatus::kOk) {
+            return false;
+          }
+        }
+      }
     }
     if (writer.Status() != epub::SegmentStatus::kOk ||
         writer.BeginFinish(epub::ChapterState::kWhole, 0, 0) != epub::SegmentStatus::kOk) {

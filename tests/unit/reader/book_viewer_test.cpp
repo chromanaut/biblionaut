@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -25,6 +26,8 @@
 #include "font_image.h"
 #include "layout/face_setting.h"
 #include "outline_image.h"
+#include "picture_books.h"
+#include "png_builder.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
@@ -44,10 +47,12 @@ using bn::test::BookBlock;
 using bn::test::BookChapter;
 using bn::test::BookParagraph;
 using bn::test::BookPicture;
+using bn::test::BookPictureBlock;
 using bn::test::BookStyle;
 using bn::test::BookText;
 using bn::test::FakeDisplay;
 using bn::test::ImageFace;
+using bn::test::PictureFile;
 using Op = FakeDisplay::Op;
 using State = BookViewer::State;
 
@@ -1031,6 +1036,167 @@ TEST(BookViewer, DrawsAPictureAmongWordsAsTheMarkForWhatAFaceLacks) {
   EXPECT_EQ(glyphs[2].height, 12);
   EXPECT_EQ(glyphs[2].x, 24 + 30);
   EXPECT_EQ(glyphs[3].x, 24 + 30 + 10);
+}
+
+// The level of a test picture's pixel, one of four, and an 8-bit gray PNG
+// of such pixels: made its own size in the panel's four levels, it comes
+// out as it is.
+unsigned PictureLevel(std::uint32_t x, std::uint32_t y) { return (x + (2 * y)) % 4; }
+
+std::vector<std::uint8_t> LevelsPng(std::uint32_t width, std::uint32_t height) {
+  constexpr std::array<std::uint8_t, 4> kGrays = {0, 85, 170, 255};
+  bn::test::PngPicture picture;
+  picture.width = width;
+  picture.height = height;
+  for (std::uint32_t y = 0; y < height; ++y) {
+    for (std::uint32_t x = 0; x < width; ++x) {
+      picture.rows.push_back(kGrays[PictureLevel(x, y)]);
+    }
+  }
+  const std::vector<std::uint8_t> filters(height, 0);
+  return bn::test::PngFor(picture, filters);
+}
+
+// Where on the panel the top of a test picture `width` by `height` is
+// shown with its left edge at `left`, looked for down the page: -1 if it
+// is nowhere.
+int PictureTop(const Fixture& fixture, std::uint32_t left, std::uint32_t width, std::uint32_t height) {
+  for (std::uint32_t top = 0; top + height <= fixture.display.size.height; ++top) {
+    bool all = true;
+    for (std::uint32_t y = 0; all && y < height; ++y) {
+      for (std::uint32_t x = 0; all && x < width; ++x) {
+        all = fixture.display.LevelAt(left + x, top + y) == PictureLevel(x, y);
+      }
+    }
+    if (all) {
+      return static_cast<int>(top);
+    }
+  }
+  return -1;
+}
+
+// Whether the panel is white from `left` to `right` across and `top` to
+// `bottom` down.
+bool WhiteBetween(const Fixture& fixture, std::uint32_t left, std::uint32_t right, std::uint32_t top,
+                  std::uint32_t bottom) {
+  for (std::uint32_t y = top; y < bottom; ++y) {
+    for (std::uint32_t x = left; x < right; ++x) {
+      if (fixture.display.LevelAt(x, y) != 3) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+TEST(BookViewer, DrawsAPictureThatIsABlockInItsLineAtItsSizeAndAcrossAsTheBlockStands) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(40, 30)}};
+  const std::vector<BookChapter> chapters = {
+      {.imported = true,
+       .blocks = {BookParagraph("xx"), BookPictureBlock(0, 40, 30, Aligned(bn::epub::StyleAlign::kCenter)),
+                  BookPictureBlock(0, 40, 30, Aligned(bn::epub::StyleAlign::kRight)), BookPictureBlock(0, 40, 30)}}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  // The text is 192 wide from 24 in.
+  const int centred = PictureTop(fixture, 24 + ((192 - 40) / 2), 40, 30);
+  const int right = PictureTop(fixture, 24 + 192 - 40, 40, 30);
+  const int left = PictureTop(fixture, 24, 40, 30);
+  // Under the line of text, one under the other, each its line's height.
+  EXPECT_EQ(centred, 24 + 36) << fixture.AllLines();
+  EXPECT_EQ(right, centred + 30);
+  EXPECT_EQ(left, right + 30);
+  // Nothing else beside them.
+  EXPECT_TRUE(WhiteBetween(fixture, 0, 100, 60, 90));
+  EXPECT_TRUE(WhiteBetween(fixture, 140, 240, 60, 90));
+  EXPECT_TRUE(fixture.Said("book: its EPUB, for its pictures: /pages/book.epub")) << fixture.AllLines();
+  // Each said once, the first made and the others found made.
+  const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
+  ASSERT_EQ(said.size(), 3U) << fixture.AllLines();
+  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 40x30: made from a PNG, gray, read at 40x30 in ", 0), 0U) << said[0];
+  EXPECT_EQ(said[1], "book: picture 1 of 1, 40x30: from the cache");
+  EXPECT_EQ(said[2], "book: picture 1 of 1, 40x30: from the cache");
+  EXPECT_TRUE(fixture.Said("book: 3 pictures on the page, ready in ")) << fixture.AllLines();
+  // The EPUB beside the bundle is not taken for a book: the next book is
+  // this one again.
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.LinesThatBegin("book: book.epub").size(), 0U) << fixture.AllLines();
+  EXPECT_EQ(fixture.LinesThatBegin("book: book.bundle: ").size(), 2U) << fixture.AllLines();
+}
+
+TEST(BookViewer, MakesAPictureWiderThanThePageAsWideAsThePageAndShowsItFromTheCacheWhenItComesAgain) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(400, 100)}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookPictureBlock(0, 400, 100)}}, Short(1)};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
+  ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
+  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 192x48: made from a PNG, gray, read at 400x100 in ", 0), 0U)
+      << said[0];
+  // Its box has ink in it, and none is outside it.
+  EXPECT_FALSE(WhiteBetween(fixture, 24, 216, 24, 72));
+  EXPECT_TRUE(WhiteBetween(fixture, 0, 24, 0, 400));
+  EXPECT_TRUE(WhiteBetween(fixture, 216, 240, 0, 400));
+  EXPECT_TRUE(WhiteBetween(fixture, 24, 216, 72, 400));
+  // Gone on from, and back to.
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kUp);
+  said = fixture.LinesThatBegin("book: picture ");
+  ASSERT_EQ(said.size(), 2U) << fixture.AllLines();
+  EXPECT_EQ(said[1], "book: picture 1 of 1, 192x48: from the cache");
+  EXPECT_FALSE(WhiteBetween(fixture, 24, 216, 24, 72));
+}
+
+TEST(BookViewer, ShowsThePageWithoutAPictureItsEpubCannotBeFoundFor) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(40, 30)}};
+  const std::vector<BookChapter> chapters = {
+      {.imported = true, .blocks = {BookPictureBlock(0, 40, 30), BookParagraph("xx")}}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/somewhere/else.epub", "/pages/book", files, chapters));
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
+  ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
+  EXPECT_EQ(said[0], "book: picture 1 of 1, 40x30: not shown, its EPUB was not found");
+  EXPECT_TRUE(WhiteBetween(fixture, 24, 64, 24, 54));
+  // The text after it is shown, under where it would be.
+  ASSERT_EQ(fixture.PagesSaid().size(), 1U);
+  EXPECT_EQ(fixture.LeftsAt(24 + 30 + 26 - 15).size(), 2U) << fixture.AllLines();
+}
+
+TEST(BookViewer, GivesUpMakingAPagesPicturesForAPressAndMakesThemWhenThePageComesAgain) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(40, 30)}};
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookPictureBlock(0, 40, 30)}}, Short(1)};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, chapters));
+  fixture.Start();
+  // Asked for before the first page has been shown: it is given up for it.
+  fixture.Press(Button::kDown);
+  fixture.Settle();
+  EXPECT_EQ(fixture.PagesSaid(), std::vector<std::string>{"chapter 2 at 0+0"}) << fixture.AllLines();
+  EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty()) << fixture.AllLines();
+  // Nothing of the picture was kept, and it is made when it is come back to.
+  fixture.Go(Button::kUp);
+  const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
+  ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
+  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 40x30: made from ", 0), 0U) << said[0];
+  EXPECT_EQ(PictureTop(fixture, 24, 40, 30), 24);
+}
+
+TEST(BookViewer, CountsAPictureWhoseSizeTheChapterDoesNotKnowAsNotPlaced) {
+  Fixture fixture;
+  BookBlock unknown;
+  unknown.kind = bn::epub::SegmentBlockKind::kPicture;
+  unknown.pieces.push_back(BookPicture());
+  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {unknown, BookParagraph("After it.")}}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", {}, chapters));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty()) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: of that page, 1 picture not placed")) << fixture.AllLines();
 }
 
 TEST(BookViewer, GivesUpTheFacesHeldWhenAPageIsBegunWithMoreThanItKeeps) {

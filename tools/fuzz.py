@@ -115,6 +115,7 @@ TARGETS = {
     "svg": 8192,
     "png": 8192,
     "jpeg": 8192,
+    "picture_size": 4096,
     "scale": 4096,
     "picture_cache": 4096,
     "font": 4096,

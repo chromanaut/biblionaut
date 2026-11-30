@@ -8,6 +8,7 @@
 
 #include "core/block_file.h"
 #include "core/byte_source.h"
+#include "core/picture_size.h"
 #include "epub/book_bundle.h"
 #include "epub/book_files.h"
 #include "epub/book_path.h"
@@ -79,6 +80,11 @@
 //     pixels, with `px` or `%` after it or not. One that is no file of
 //     the book, or no picture by what the book's package says of the
 //     file, is written as one the book does not have.
+//   - Once the document is done, each picture the chapter shows has its
+//     size in pixels read from its file, as the PictureSizer the caller
+//     gives says it, the file opened by the BookPictures; a picture whose
+//     file cannot be opened, whose size cannot be read, or which is wider
+//     or taller than 65,535 pixels, has none in the chapter's directory.
 //   - A block that is a paragraph and has nothing in it but one picture
 //     is a picture standing by itself: a block of that kind, and its
 //     picture not in a line. White space before and after the picture,
@@ -189,31 +195,59 @@ class BookPictures {
   // within the book as ResolveBookPath() gives one; kSegmentNoPicture if
   // the file is no picture of the book's.
   [[nodiscard]] virtual std::uint16_t PictureNumber(std::string_view path) const noexcept = 0;
+  // Opens the file of the book's picture `number`, to be read from its
+  // first byte, and says what kind of picture it is. Null if it cannot be
+  // opened, the book having no such picture or no such file. The source is
+  // good until this is asked again.
+  [[nodiscard]] virtual core::ByteSource* OpenPicture(std::uint16_t number, core::PictureKind& kind) noexcept = 0;
 
  protected:
   ~BookPictures() = default;  // Never destroyed through the interface.
 };
 
 // A book's pictures as its package has them (Package::PictureOf()): the
-// numbers a bundle made from the package has for them.
+// numbers a bundle made from the package has for them. It opens no file.
 class PackagePictures final : public BookPictures {
  public:
   explicit PackagePictures(const Package& package) noexcept : package_(package) {}
 
   [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept override;
+  [[nodiscard]] core::ByteSource* OpenPicture(std::uint16_t number, core::PictureKind& kind) noexcept override;
 
  private:
   const Package& package_;
 };
 
+// The same, with each picture's file opened from where the bundle made from
+// the book says it is (Bundle::ReadPicture()), through the book's files.
+// The bundle and the files are the caller's and stay its: the bundle has
+// to be open on the bundle being added to, and the files on its book.
+class BundlePictures final : public BookPictures {
+ public:
+  BundlePictures(const Package& package, Bundle& bundle, ZipBookFiles& files) noexcept
+      : numbers_(package), bundle_(bundle), files_(files) {}
+
+  [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept override {
+    return numbers_.PictureNumber(path);
+  }
+  [[nodiscard]] core::ByteSource* OpenPicture(std::uint16_t number, core::PictureKind& kind) noexcept override;
+
+ private:
+  PackagePictures numbers_;
+  Bundle& bundle_;
+  ZipBookFiles& files_;
+  std::array<char, kMaxBookPath> path_{};
+};
+
 // The versions of importing's rules, for a bundle's header page
 // (BundleBook): the first is raised by a change that can move text within
 // a paragraph or change which paragraphs there are, and the second by one
-// that makes importing better without moving any. The second is 2 since
-// pictures were written with their numbers and their sizes, and a block
-// of one picture as a picture standing by itself.
+// that makes importing better without moving any. The second was 2 when
+// pictures were written with their numbers and their declared sizes, and
+// a block of one picture as a picture standing by itself; it is 3 since a
+// picture's size in pixels was read from its file.
 inline constexpr std::uint16_t kImportTextRules = 1;
-inline constexpr std::uint16_t kImportVersion = 2;
+inline constexpr std::uint16_t kImportVersion = 3;
 
 // What becomes of a document of the spine that is not imported at all, by
 // its record in the bundle's table: one whose file the book does not have
@@ -225,7 +259,7 @@ inline constexpr std::uint16_t kImportVersion = 2;
 // Imports one chapter.
 //
 //   Begin(document, sheets, parser, file, bundle.DataEnd(), language,
-//         pictures)
+//         pictures, sizer)
 //   Step() until it says there is no more
 //   bundle.Commit(chapter, importer.Chapter())
 //
@@ -233,14 +267,18 @@ inline constexpr std::uint16_t kImportVersion = 2;
 // book's sheets from one chapter to the next, so its BeginBook() is the
 // caller's to call, once for a book. The parser is the one the finder
 // reads heads with. The pictures are the book's too, and may be none
-// (null): every picture is then one the book does not have.
+// (null): every picture is then one the book does not have. The sizer
+// reads a picture's size from its file, and may be none too: no size is
+// then read.
 //
 // Its memory is kWorkBytes the caller gives. None of it grows with the
 // chapter or with a paragraph.
 //
 // A Step() opens the document, or has the finder of sheets do a step, or
 // has the parser read one piece of the document, and never two of those:
-// so it reads kMostBytesPerStep of the book at the most. And it writes
+// so it reads kMostBytesPerStep of the book at the most. Once the document
+// is done, a step opens one picture's file or has the sizer do one step,
+// and reads what the sizer's MostBytesPerStep() says at the most. And it writes
 // kMostPagesPerStep pages of the bundle at the most: a piece of the
 // document is 1,024 bytes, which can begin a block with every three
 // (`<hr/>a` is two); a rule and a block of one character are 235 bytes of
@@ -284,11 +322,11 @@ class ChapterImporter final : private XmlHandler {
   // `parser` reads the document. All are the caller's, in use until the
   // importing is over. `language` is the tag of the book's own language,
   // as its package gave it, which may be none: it is copied. `pictures`
-  // says which of the book's pictures a file is, or is null. Reads and
-  // writes nothing yet.
+  // says which of the book's pictures a file is and opens it, and `sizer`
+  // reads its size; either may be null. Reads and writes nothing yet.
   [[nodiscard]] ImportStatus Begin(ChapterDocument& document, DocumentSheets& sheets, XmlParser& parser,
                                    core::BlockFile& file, std::uint32_t offset, std::string_view language,
-                                   const BookPictures* pictures) noexcept;
+                                   BookPictures* pictures, core::PictureSizer* sizer) noexcept;
 
   // Does the next piece. Returns true if there is more to do, false once
   // the importing is over: Status() says how it ended, and if that is kOk,
@@ -315,6 +353,9 @@ class ChapterImporter final : private XmlHandler {
   std::uint32_t PicturesWritten() const noexcept { return hand_.pictures; }
   std::uint32_t PicturesUnknown() const noexcept { return hand_.picturesUnknown; }
   std::uint32_t PicturesAlone() const noexcept { return hand_.picturesAlone; }
+  // Of the chapter's pictures, as many as its directory has room for:
+  // those whose size was read.
+  std::uint32_t PicturesSized() const noexcept { return picturesSized_; }
   // Elements the cascade could not keep, for being too deep.
   std::uint32_t CascadeTooDeep() const noexcept { return cascade_.TooDeep(); }
 
@@ -325,6 +366,7 @@ class ChapterImporter final : private XmlHandler {
     kOpen,       // The document is to be opened again, to be read through.
     kDocument,   // It is being read.
     kEndBlocks,  // The blocks are ended: the writer's last pages.
+    kSizes,      // The pictures' sizes are read.
     kFinish,     // The directory.
     kDone,
   };
@@ -433,12 +475,17 @@ class ChapterImporter final : private XmlHandler {
   bool StepSheets() noexcept;
   bool StepOpen() noexcept;
   bool StepDocument() noexcept;
+  bool StepSizes() noexcept;
   void Refuse(ImportReason reason) noexcept;
 
   std::span<char> path_;
   std::size_t pathLength_ = 0;
   std::span<char> picturePath_;  // Where the path of a picture is worked out.
-  const BookPictures* pictures_ = nullptr;
+  BookPictures* pictures_ = nullptr;
+  core::PictureSizer* sizer_ = nullptr;
+  std::size_t sizing_ = 0;   // Which of the writer's pictures is being sized,
+  bool sizerBegun_ = false;  // and whether its file is open.
+  std::uint32_t picturesSized_ = 0;
   CssCascade cascade_;
   DocumentBlocks blocks_;
   SegmentWriter writer_;

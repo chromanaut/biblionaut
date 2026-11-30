@@ -2616,6 +2616,45 @@ def png_seeds() -> None:
 # header is read, whether the room for rows is a byte short), then a JPEG file ----
 
 
+def picture_size_seeds() -> None:
+    """Pictures of each kind whose size is read: the PNG and JPEG seeds' own files (made just before this), GIFs
+    of both versions and SVGs that give their size every way; each read as its kind, as another, and in pieces."""
+    clear("picture_size")
+    kinds = {"other": 0, "jpeg": 1, "png": 2, "gif": 3, "svg": 4}
+
+    def seed(name: str, file: bytes, kind: str, piece: int = 0) -> None:
+        write("picture_size", name, bytes([kinds[kind] | (piece << 3)]) + file)
+
+    for target, kind in (("png", "png"), ("jpeg", "jpeg")):
+        for path in sorted((INPUTS / target).glob("seed-*"))[:6]:
+            seed(f"{target}-{path.name[5:]}", path.read_bytes()[2:], kind, piece=len(path.name) % 8)
+    png = sorted((INPUTS / "png").glob("seed-*"))[0].read_bytes()[2:]
+    seed("png-read-as-jpeg", png, "jpeg")
+    seed("png-read-as-nothing", png, "other")
+    seed("png-cut-in-its-header", png[:20], "png", piece=0)
+    for version in (b"GIF87a", b"GIF89a"):
+        seed(f"gif-{version[3:5].decode()}a", version + struct.pack("<HH", 300, 2) + b"\x80\x00\x00", "gif", piece=0)
+    seed("gif-of-no-width", b"GIF89a" + struct.pack("<HH", 0, 2) + b"\x80\x00\x00", "gif")
+    seed("gif-of-another-version", b"GIF88a" + struct.pack("<HH", 4, 2), "gif")
+    seed("gif-cut-short", b"GIF89a\x03", "gif")
+    drawings = {
+        "svg-width-and-height": "<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg' width='600' height='800'>"
+                                "<rect width='10' height='10'/></svg>",
+        "svg-view-box": "<svg viewBox='0 0 120 90'/>",
+        "svg-width-and-box": "<svg width='240' viewBox='0 0 120 90'/>",
+        "svg-nothing-said": "<svg/>",
+        "svg-percentages": "<svg width='100%' height='50%' viewBox='0 0 7 3'/>",
+        "svg-units": "<svg width='3in' height='2cm'/>",
+        "svg-fractions": "<svg width='10.4' height='0.2'/>",
+        "svg-of-nothing": "<svg width='0' height='5'/>",
+        "svg-cut-in-its-tag": "<svg width='5",
+        "svg-long-before-its-tag": "<!-- " + "a comment " * 200 + "--><svg width='5' height='6'/>",
+    }
+    for number, (name, text) in enumerate(drawings.items()):
+        seed(name, text.encode(), "svg", piece=number % 8)
+    write("picture_size", "nothing", b"")
+
+
 def jpeg_seeds() -> None:
     """Pictures made by the encoder of tests/e2e/jpeg_tool.py, which the end-to-end test also makes its pictures
     with: small ones of every kind the reader reads, ones of the kinds it does not, and spoiled ones."""
@@ -4022,6 +4061,7 @@ def main() -> None:
     line_placer_seeds()
     png_seeds()
     jpeg_seeds()
+    picture_size_seeds()
     scale_seeds()
     picture_cache_seeds()
     bundle_seeds()

@@ -102,6 +102,7 @@ bn_add_unit_test(draw_tests
     unit/draw/letter_test.cpp
     unit/draw/outline_test.cpp
     unit/draw/picture_cache_test.cpp
+    unit/draw/picture_size_test.cpp
     unit/draw/png_test.cpp
     unit/draw/scale_test.cpp
     unit/draw/spool_test.cpp

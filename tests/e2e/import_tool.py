@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import html.entities
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +37,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
 
 import blocks_tool  # noqa: E402
+import jpeg_tool  # noqa: E402
+import png_tool  # noqa: E402
 import css_cascade_tool  # noqa: E402
 import css_tool  # noqa: E402
 import sheets_tool  # noqa: E402
@@ -109,6 +112,31 @@ def attribute_length(value: str) -> tuple[int, int, int]:
     return (0, 0, amount) if unit == "%" else (0, amount, 0)
 
 
+def picture_size(data: bytes | None, kind: str) -> tuple[int, int] | None:
+    """A picture's size in pixels, read here: a PNG's header and a JPEG's frame header by the second readings of
+    the end-to-end tests, a GIF's logical screen, and an SVG's `width` and `height` (the test's drawings give them as
+    plain numbers). None where there is no file, or no size can be read."""
+    if data is None:
+        return None
+    if kind == "image/png":
+        reading = png_tool.read_png(data, rows_wanted=False)
+        return reading.header[:2] if reading.header and all(reading.header[:2]) else None
+    if kind == "image/jpeg":
+        # A header that is read is a size, whether or not the picture is one the reader draws.
+        reading = jpeg_tool.read_jpeg(data, rows_wanted=False)
+        return reading.header[:2] if reading.header and all(reading.header[:2]) else None
+    if kind == "image/gif":
+        if len(data) < 10 or data[:6] not in (b"GIF87a", b"GIF89a"):
+            return None
+        width, height = int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
+        return (width, height) if width and height else None
+    if kind == "image/svg+xml":
+        found = re.search(rb'<svg[^>]*\bwidth="(\d+)"[^>]*\bheight="(\d+)"', data)
+        expect(found is not None, "a drawing of the test's that does not say its size plainly")
+        return int(found.group(1)), int(found.group(2))
+    return None
+
+
 def star(from_book: bool) -> str:
     return "*" if from_book else ""
 
@@ -117,12 +145,14 @@ class Chapter:
     """A document imported: the lines `bn-bundle chapter` prints for it, and what `bn-bundle import` counts."""
 
     def __init__(self, sheets: list[bytes], document: bytes, known: list, language: bytes, path: bytes = b"",
-                 pictures: dict[bytes, int] | None = None) -> None:
+                 pictures: dict[bytes, int] | None = None, sizes: dict[int, tuple[int, int]] | None = None) -> None:
         self.entities_left_out = 0
         # The document's folder, and the book's pictures by their paths.
         self.base = sheets_tool.folder_of(path)
         self.pictures = pictures or {}
         self.pictures_written = self.pictures_unknown = self.pictures_alone = 0
+        self.sizes = sizes or {}
+        self.numbers: set[int] = set()  # The book's pictures the chapter shows.
 
         def entity(name: str) -> str:
             # One of HTML's names is its character; any other is left out.
@@ -157,6 +187,10 @@ class Chapter:
                     named.append(item[1][4])
         self.lines = [f"chapter whole 0 {len(document)}"]
         self.lines += ["language " + printable(self.styles.languages[number - 1].encode("latin-1")) for number in named]
+        # The size of each of the book's pictures the chapter shows whose size can be read, in the order of
+        # their numbers.
+        self.lines += [f"size {number} {self.sizes[number][0]} {self.sizes[number][1]}" for number in sorted(self.numbers)
+                       if number in self.sizes and max(self.sizes[number]) <= 65535]
         for block, (head, items, ids) in zip(self.made, written):
             self.lines += self.tell(block, head, items, ids, named)
         self.lines += ["id " + printable(name) for name in self.after]
@@ -167,6 +201,7 @@ class Chapter:
                         "too_deep": left["styles_too_deep"], "languages": len(self.styles.languages),
                         "pictures": self.pictures_written, "pictures_unknown": self.pictures_unknown,
                         "pictures_alone": self.pictures_alone,
+                        "pictures_sized": len([number for number in self.numbers if number in self.sizes]),
                         "left_out": (self.entities_left_out + self.held_left_out + self.ids_left_out +
                                      left["styles_too_deep"] + left["languages_left_out"])}
 
@@ -417,6 +452,8 @@ class Chapter:
                 into += 1
                 self.pictures_written += 1
                 self.pictures_unknown += 1 if thing[2][0] == NO_PICTURE else 0
+                if thing[2][0] != NO_PICTURE:
+                    self.numbers.add(thing[2][0])
             elif thing[0] == "text":
                 if thing[1] is not None and thing[1] != run:
                     run = thing[1]
@@ -809,6 +846,12 @@ def main() -> int:
         for name, kind in items:
             if kind.startswith("image/") and name not in (b"text/absent.png", b"pictures/in-spine.png"):
                 files[name] = b"not looked at"
+        # Real pictures, of each kind whose size is read; the one in the spine is no picture at all.
+        drawing_rng = random.Random(4)
+        files[b"text/a.png"] = png_tool.made_up(drawing_rng)
+        files[b"pictures/b.jpg"] = jpeg_tool.made_up(drawing_rng)
+        files[b"text/pics x/c.svg"] = b'<svg xmlns="http://www.w3.org/2000/svg" width="45" height="12"><rect/></svg>'
+        files[b"d.gif"] = b"GIF89a" + (300).to_bytes(2, "little") + (2).to_bytes(2, "little") + b"\x80\x00\x00"
         manifest = "".join(f'<item id="i{number}" href="{quote(name.decode())}" media-type="{kind}"/>'
                            for number, (name, kind) in enumerate(items))
         ids = {name: number for number, (name, _) in reversed(list(enumerate(items)))}
@@ -818,6 +861,17 @@ def main() -> int:
         for name, kind in items:
             if kind in PICTURE_TYPES:
                 pictures.setdefault(name, place)
+                place += 1
+        # Each picture's size, by its number: of the file the first item of its number names, read as that item's
+        # kind.
+        sizes: dict[int, tuple[int, int]] = {}
+        place = 0
+        for name, kind in items:
+            if kind in PICTURE_TYPES:
+                if pictures[name] == place:
+                    size = picture_size(files.get(name), kind)
+                    if size is not None:
+                        sizes[place] = size
                 place += 1
         files[b"content.opf"] = (
             '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata '
@@ -855,7 +909,7 @@ def main() -> int:
             document, where = wrong.get(name, (files[name], None))
             listed, _, own = finder.sheets_of(name)
             sheets = [files[sheet] for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
-            chapter = Chapter(sheets, document, known, b"en-GB", name, pictures)
+            chapter = Chapter(sheets, document, known, b"en-GB", name, pictures, sizes)
             expected = chapter.lines
             if where is not None and not chapter.made:
                 # Nothing was read of it before it went wrong.
@@ -888,13 +942,14 @@ def main() -> int:
                        f"{chapter.said_not} times text of which a sheet said what it is not")
                 # It shows every picture the package numbers, and pictures each way they stand and are sized.
                 shown = [line.split(" ") for line in got if line.startswith("picture ")]
-                sizes = {" ".join(words[3:9]) for words in shown}
+                declared = {" ".join(words[3:9]) for words in shown}
                 expect({int(words[1]) for words in shown} - {NO_PICTURE} == set(pictures.values()) and
-                       {words[2] for words in shown} == {"0", "1"} and len(sizes) >= 9 and
-                       chapter.figures["pictures_alone"] >= 7 and chapter.figures["pictures_unknown"] >= 20,
+                       {words[2] for words in shown} == {"0", "1"} and len(declared) >= 9 and
+                       chapter.figures["pictures_alone"] >= 7 and chapter.figures["pictures_unknown"] >= 20 and
+                       chapter.figures["pictures_sized"] == len(sizes) == 4,
                        f"the document written for it has too little of its pictures: {chapter.figures}, the "
                        f"numbers {sorted({int(words[1]) for words in shown})} of {sorted(pictures.values())}, "
-                       f"{len(sizes)} sizes")
+                       f"{len(declared)} sizes declared")
         expect(states.get("whole") == len(whole) and states.get("cut-short", 0) > len(wrong) // 2 and
                states.get("not-a-document") == 1 and sum(states.values()) == len(spine),
                f"what became of the chapters: {states}")

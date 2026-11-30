@@ -6,7 +6,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -16,6 +18,7 @@
 #include "book_fakes.h"
 #include "core/block_file.h"
 #include "core/byte_source.h"
+#include "core/picture_size.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "epub/css.h"
@@ -92,8 +95,78 @@ class FakePictures final : public bn::epub::BookPictures {
     return found == numbers.end() ? bn::epub::kSegmentNoPicture : found->second;
   }
 
+  // A picture's file, by its number: its bytes and its kind. One with no
+  // file cannot be opened.
+  [[nodiscard]] bn::core::ByteSource* OpenPicture(std::uint16_t number, bn::core::PictureKind& kind) noexcept override {
+    opened.push_back(number);
+    const auto found = files.find(number);
+    if (found == files.end()) {
+      return nullptr;
+    }
+    kind = found->second.second;
+    source.emplace(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(found->second.first.data()),
+                                                 found->second.first.size()));
+    return &*source;
+  }
+
   std::map<std::string, std::uint16_t> numbers;
+  std::map<std::uint16_t, std::pair<std::string, bn::core::PictureKind>> files;
   mutable std::vector<std::string> asked;
+  std::vector<std::uint16_t> opened;
+  std::optional<bn::core::MemoryByteSource> source;
+};
+
+// Reads a made-up picture's size: a file that is its width and height as
+// "WxH", three bytes at a step, of the kind PNG and nothing else. It keeps
+// what it was asked.
+class FakeSizer final : public bn::core::PictureSizer {
+ public:
+  void Begin(bn::core::ByteSource& source, bn::core::PictureKind kind) noexcept override {
+    source_ = &source;
+    kind_ = kind;
+    text_.clear();
+    more_ = true;
+    ++begun;
+  }
+  [[nodiscard]] bool Step() noexcept override {
+    ++steps;
+    std::array<std::uint8_t, 3> bytes{};
+    const std::ptrdiff_t read = more_ ? source_->Read(bytes) : 0;
+    if (read <= 0) {
+      more_ = false;
+      return false;
+    }
+    text_.append(reinterpret_cast<const char*>(bytes.data()), static_cast<std::size_t>(read));
+    return true;
+  }
+  [[nodiscard]] bool Size(std::uint32_t& width, std::uint32_t& height) const noexcept override {
+    const std::size_t cross = text_.find('x');
+    if (more_ || kind_ != bn::core::PictureKind::kPng || cross == std::string::npos) {
+      return false;
+    }
+    char* end = nullptr;
+    const unsigned long long across = std::strtoull(text_.c_str(), &end, 10);
+    if (end != text_.c_str() + cross) {
+      return false;
+    }
+    const unsigned long long down = std::strtoull(text_.c_str() + cross + 1, &end, 10);
+    if (end != text_.c_str() + text_.size() || across == 0 || down == 0) {
+      return false;
+    }
+    width = static_cast<std::uint32_t>(across);
+    height = static_cast<std::uint32_t>(down);
+    return true;
+  }
+  std::size_t MostBytesPerStep() const noexcept override { return 3; }
+
+  int begun = 0;
+  int steps = 0;
+
+ private:
+  bn::core::ByteSource* source_ = nullptr;
+  bn::core::PictureKind kind_ = bn::core::PictureKind::kOther;
+  std::string text_;
+  bool more_ = false;
 };
 
 // A page of XHTML with this in its body, which asks for the sheet the
@@ -175,11 +248,12 @@ struct ImportFixture {
     blocks.clear();
     anchors.clear();
     languages.clear();
+    directory.clear();
     steps = 0;
     mostPages = 0;
     mostRead = 0;
     const std::size_t writesBefore = storage.written.size();
-    ImportStatus status = importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, pictures);
+    ImportStatus status = importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, pictures, sizer);
     for (bool more = status == ImportStatus::kOk; more;) {
       const std::size_t written = storage.written.size();
       const std::uint64_t read = book.bytesRead;
@@ -208,6 +282,11 @@ struct ImportFixture {
 
   void ReadBack() {
     ASSERT_EQ(reader.Open(file, chapter), SegmentStatus::kOk);
+    for (std::size_t index = 0; index < reader.Pictures(); ++index) {
+      bn::epub::SegmentPicture picture;
+      ASSERT_EQ(reader.ReadPictureAt(index, picture), SegmentStatus::kOk);
+      directory.push_back(picture);
+    }
     for (std::size_t number = 1; number <= reader.Languages(); ++number) {
       languages.emplace_back(reader.Language(number));
     }
@@ -326,12 +405,14 @@ struct ImportFixture {
   ChapterImporter importer{rules, work};
 
   std::string language = "en";
-  const bn::epub::BookPictures* pictures = nullptr;  // The book's, if it has any.
-  bool newBook = true;                               // Each document is of a book of its own: its sheet is read afresh.
+  bn::epub::BookPictures* pictures = nullptr;  // The book's, if it has any,
+  bn::core::PictureSizer* sizer = nullptr;     // and what reads their sizes.
+  bool newBook = true;                         // Each document is of a book of its own: its sheet is read afresh.
   BundleChapter chapter;
   std::vector<GotBlock> blocks;
   std::vector<std::string> anchors;  // "name block characters-into-it"
   std::vector<std::string> languages;
+  std::vector<bn::epub::SegmentPicture> directory;  // What the chapter's directory says of its pictures.
   std::size_t steps = 0;
   std::size_t mostPages = 0;
   std::size_t mostRead = 0;
@@ -699,6 +780,72 @@ TEST(ChapterImport, MakesAParagraphOfNothingButOnePictureAPictureStandingByItsel
   EXPECT_EQ(f.importer.PicturesWritten(), 18U);
   EXPECT_EQ(f.importer.PicturesAlone(), 7U);
   EXPECT_EQ(f.importer.PicturesUnknown(), 15U);
+}
+
+TEST(ChapterImport, ReadsEachPicturesSizeFromItsFileOnceTheDocumentIsDone) {
+  ImportFixture f;
+  FakePictures pictures;
+  pictures.numbers = {{"text/a.png", 3},  {"text/b.png", 7},  {"text/c.png", 9}, {"text/d.png", 11},
+                      {"text/e.svg", 12}, {"text/f.png", 14}, {"text/g.png", 15}};
+  using bn::core::PictureKind;
+  pictures.files = {{3, {"40x30", PictureKind::kPng}},      {7, {"70000x5", PictureKind::kPng}},
+                    {9, {"not a size", PictureKind::kPng}}, {12, {"5x5", PictureKind::kSvg}},
+                    {14, {"65535x1", PictureKind::kPng}},   {15, {"1x65536", PictureKind::kPng}}};
+  FakeSizer sizer;
+  f.pictures = &pictures;
+  f.sizer = &sizer;
+  ASSERT_EQ(f.Import(Page("<p>x<img src='a.png'/><img src='b.png'/><img src='c.png'/><img src='d.png'/>"
+                          "<img src='e.svg'/><img src='a.png'/><img src='missing.png'/><img src='g.png'/>"
+                          "<img src='f.png'/></p>")),
+            ImportStatus::kOk);
+  // Each picture of the directory once, in the order of its number; one
+  // whose size is read has it, and the rest none: no file, no size the
+  // sizer could read, or a side over 65,535.
+  EXPECT_EQ(pictures.opened, (std::vector<std::uint16_t>{3, 7, 9, 11, 12, 14, 15}));
+  EXPECT_EQ(sizer.begun, 6);
+  ASSERT_EQ(f.directory.size(), 7U);
+  std::vector<std::string> sizes;
+  sizes.reserve(f.directory.size());
+  for (const bn::epub::SegmentPicture& picture : f.directory) {
+    sizes.push_back(std::to_string(picture.number) +
+                    (picture.sized ? " " + std::to_string(picture.width) + "x" + std::to_string(picture.height)
+                                   : std::string(" -")));
+  }
+  EXPECT_EQ(sizes, Strings({"3 40x30", "7 -", "9 -", "11 -", "12 -", "14 65535x1", "15 -"}));
+  EXPECT_EQ(f.importer.PicturesSized(), 2U);
+  // A step does one step of the sizer at the most, and the fixture held
+  // each to what it may read and write.
+  EXPECT_GE(f.steps, static_cast<std::size_t>(sizer.steps));
+
+  // With no sizer, or no pictures, nothing is opened or sized.
+  ImportFixture g;
+  FakePictures only;
+  only.numbers = pictures.numbers;
+  only.files = pictures.files;
+  g.pictures = &only;
+  ASSERT_EQ(g.Import(Page("<p>x<img src='a.png'/></p>")), ImportStatus::kOk);
+  EXPECT_TRUE(only.opened.empty());
+  ASSERT_EQ(g.directory.size(), 1U);
+  EXPECT_FALSE(g.directory[0].sized);
+  ImportFixture h;
+  FakeSizer unused;
+  h.sizer = &unused;
+  ASSERT_EQ(h.Import(Page("<p>x<img src='a.png'/></p>")), ImportStatus::kOk);
+  EXPECT_EQ(unused.begun, 0);
+}
+
+TEST(ChapterImport, ReadsThePicturesSizesOfAChapterCutShort) {
+  ImportFixture f;
+  FakePictures pictures;
+  pictures.numbers = {{"text/a.png", 2}};
+  pictures.files = {{2, {"8x9", bn::core::PictureKind::kPng}}};
+  FakeSizer sizer;
+  f.pictures = &pictures;
+  f.sizer = &sizer;
+  ASSERT_EQ(f.Import(Page("<p>x<img src='a.png'/></p><p>and then <<< no more")), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kCutShort);
+  ASSERT_EQ(f.directory.size(), 1U);
+  EXPECT_TRUE(f.directory[0].sized && f.directory[0].width == 8 && f.directory[0].height == 9);
 }
 
 TEST(ChapterImport, TakesAPictureThatIsAFloatedCapitalAsBeforeAndNotAsAPictureByItself) {
@@ -1255,7 +1402,7 @@ TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedPartWay) {
     f.book.Put("text/book.css", kCapitals);
     FakeDocument document(f.book, kChapter);
     const std::size_t before = f.storage.written.size();
-    ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr),
+    ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr),
               ImportStatus::kOk);
     for (bool more = true; more;) {
       if (f.storage.written.size() - before == static_cast<std::size_t>(failing)) {
@@ -1297,7 +1444,8 @@ void FailAtEveryWrite(const std::string& document, std::uint32_t blocks) {
     f.book.Put(kChapter, document);
     f.book.Put("text/book.css", "");
     FakeDocument source(f.book, kChapter);
-    ASSERT_EQ(f.importer.Begin(source, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr), ImportStatus::kOk);
+    ASSERT_EQ(f.importer.Begin(source, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr),
+              ImportStatus::kOk);
     bool more = true;
     while (more) {
       if (f.storage.written.size() - before == static_cast<std::size_t>(failing)) {
@@ -1332,7 +1480,8 @@ TEST(ChapterImport, RefusesADocumentThatOpensOnceAndNotAgain) {
   f.book.Put("text/book.css", "");
   FakeDocument document(f.book, kChapter);
   document.failsAtOpen = 2;
-  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr), ImportStatus::kOk);
+  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr),
+            ImportStatus::kOk);
   while (f.importer.Step()) {
   }
   EXPECT_EQ(f.importer.Status(), ImportStatus::kOk);
@@ -1347,7 +1496,7 @@ TEST(ChapterImport, SaysItWasMisusedWhenGivenAPlaceThatIsNoSegments) {
   f.book.Put("text/book.css", "");
   FakeDocument document(f.book, kChapter);
   // Not where a sector begins.
-  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd() + 7, "en", nullptr),
+  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd() + 7, "en", nullptr, nullptr),
             ImportStatus::kOk);
   const std::size_t written = f.storage.written.size();
   while (f.importer.Step()) {
@@ -1362,7 +1511,7 @@ TEST(ChapterImport, RefusesToBeginWithMemoryOfTheWrongSize) {
   ChapterImporter importer(f.rules, small);
   f.book.Put(kChapter, Page("<p>Text</p>"));
   FakeDocument document(f.book, kChapter);
-  EXPECT_EQ(importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr),
+  EXPECT_EQ(importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr),
             ImportStatus::kMisused);
   EXPECT_FALSE(importer.Step());
   EXPECT_EQ(importer.Status(), ImportStatus::kMisused);
@@ -1442,7 +1591,8 @@ TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedWithABlockInHand) {
   f.book.Put("text/book.css", kCapitals);
   FakeDocument document(f.book, kChapter);
   const std::size_t before = f.storage.written.size();
-  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr), ImportStatus::kOk);
+  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr),
+            ImportStatus::kOk);
   for (bool more = true; more;) {
     if (f.storage.written.size() - before == 2) {
       f.storage.failWrites = StorageStatus::kFailed;

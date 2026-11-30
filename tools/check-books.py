@@ -49,7 +49,9 @@ compares, book by book:
     pictures, read from its segment a second way, which have to be in
     their order among those Python's expat finds in the document (each
     img by its src and each image by its href), each with the number
-    the manifest gives the file its address is to;
+    the manifest gives the file its address is to, and the size a second
+    reading of its file gives it (a drawing's only where its lengths are
+    whole numbers of pixels);
   - bn-pages walk with itself, on the first few chapters of each book
     that are not long (every chapter with --walk-all): each page going
     down from the chapter's first line, the page above each, and the
@@ -1045,12 +1047,96 @@ def pictures_in(document: bytes, base: bytes, numbers: dict[bytes, int]) -> list
     return found
 
 
+def svg_size(data: bytes) -> tuple[int, int] | None | str:
+    """A drawing's size in pixels as the drawing viewer has it, worked out here from its first element: its `width`
+    and `height` but for a percentage, one from the other and the view box's shape where one is missing, the view
+    box's where both are, and 300 by 150 where it says nothing; with the arithmetic the reader does, in 4096ths of a
+    pixel. None for a size of nothing, or no first element; "not compared" where a length has a unit other than
+    `px` or is not a whole number, which only the reader of lengths knows how to round."""
+    first: dict[str, str] = {}
+
+    def start(name: str, attributes: dict[str, str]) -> None:
+        if not first:
+            first.update(attributes)
+            first.setdefault("", "")  # So that an element with no attributes is one.
+            raise StopIteration
+
+    parser = xml.parsers.expat.ParserCreate()
+    parser.StartElementHandler = start
+    try:
+        parser.Parse(data, True)
+    except StopIteration:
+        pass
+    except xml.parsers.expat.ExpatError:
+        return "not compared" if first else None
+    if not first:
+        return None
+    one = 4096
+
+    def length(name: str) -> int | None | str:
+        text = first.get(name)
+        if text is None:
+            return None
+        text = text.strip()
+        if text.endswith("%"):
+            return None
+        match = re.fullmatch(r"(\d+)(px)?", text)
+        return int(match.group(1)) * one if match else "not compared"
+
+    across, down = length("width"), length("height")
+    if "not compared" in (across, down):
+        return "not compared"
+    box = None
+    if "viewBox" in first:
+        parts = re.split(r"[\s,]+", first["viewBox"].strip())
+        if len(parts) != 4 or not all(re.fullmatch(r"-?\d+", part) for part in parts):
+            return "not compared"
+        box = [int(part) * one for part in parts]
+    boxed = box is not None and box[2] > 0 and box[3] > 0
+    if (across is not None and across <= 0) or (down is not None and down <= 0):
+        return None
+    if across is None and down is None:
+        across, down = (box[2], box[3]) if boxed else (300 * one, 150 * one)
+    elif across is None:
+        across = down * box[2] // box[3] if boxed else 300 * one
+    elif down is None:
+        down = across * box[3] // box[2] if boxed else 150 * one
+
+    def pixels(side: int) -> int:
+        return max(1, (side + one // 2) // one) if side > 0 else 0
+
+    return (pixels(across), pixels(down)) if pixels(across) and pixels(down) else None
+
+
+def picture_size(data: bytes, kind: str) -> tuple[int, int] | None | str:
+    """A picture's size in pixels read a second way: a PNG's and a JPEG's headers by the second readings of those,
+    a GIF's logical screen, a drawing's as svg_size() works it out."""
+    if kind == "png":
+        reading = png_tool.read_png(data, rows_wanted=False)
+        return reading.header[:2] if reading.header and all(reading.header[:2]) else None
+    if kind == "jpeg":
+        # A header that is read is a size, whether or not the picture is one the reader draws.
+        reading = jpeg_tool.read_jpeg(data, rows_wanted=False)
+        return reading.header[:2] if reading.header and all(reading.header[:2]) else None
+    if kind == "gif":
+        if len(data) < 10 or data[:6] not in (b"GIF87a", b"GIF89a"):
+            return None
+        width, height = int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
+        return (width, height) if width and height else None
+    if kind == "svg":
+        return svg_size(data)
+    return None
+
+
 def check_pictures(path: Path, made: Path, chapters: list, expected: list, figures: dict) -> list[str]:
     """The pictures of each chapter imported whole, as the segment holds them (read by the second reading of a
     segment): in the order they come, they have to be among the pictures Python finds in the document, each with
     the number the manifest gives the file its address is to. Those it does not have are what is hidden, or in a
-    rule, which only the cascade knows."""
-    numbers = bundle_tool.book_says(path)["picture_numbers"]
+    rule, which only the cascade knows. And each picture the chapter's directory lists has the size a second
+    reading of its file gives it, or none where that gives none."""
+    said = bundle_tool.book_says(path)
+    numbers, picture_files = said["picture_numbers"], said["picture_files"]
+    read: dict[int, tuple[int, int] | None | str] = {}
     data = made.read_bytes()
     problems = []
     with zipfile.ZipFile(path) as archive:
@@ -1077,6 +1163,29 @@ def check_pictures(path: Path, made: Path, chapters: list, expected: list, figur
             figures["chapter pictures alone"] = figures.get("chapter pictures alone", 0) + alone
             figures["chapter pictures not written"] = figures.get("chapter pictures not written", 0) + \
                 len(wanted) - len(written)
+            for shown in chapter["shown"]:
+                if shown not in read:
+                    if shown in picture_files:
+                        file, kind = picture_files[shown]
+                        try:
+                            read[shown] = picture_size(archive.read(entries[file]), kind)
+                        except Exception:  # The entry cannot be read out of the ZIP file.
+                            read[shown] = "not compared"
+                    else:
+                        read[shown] = None
+                theirs = read[shown]
+                if isinstance(theirs, tuple) and max(theirs) > 65535:
+                    theirs = None
+                if theirs == "not compared":
+                    figures["chapter sizes not compared"] = figures.get("chapter sizes not compared", 0) + 1
+                    continue
+                mine = chapter["sizes"].get(shown)
+                if mine != theirs:
+                    problems.append(f"bn-bundle import: chapter {number} ({name}) has picture {shown} "
+                                    f"{'of no size' if mine is None else 'of %dx%d' % mine}; a second reading of its "
+                                    f"file says {'none' if theirs is None else '%dx%d' % theirs}")
+                key = "chapter sizes read" if mine is not None else "chapter sizes none"
+                figures[key] = figures.get(key, 0) + 1
     return problems
 
 
@@ -1494,6 +1603,10 @@ def main() -> int:
               "among those Python finds in the documents by their addresses; "
               f"{totals.get('chapter pictures not written', 0)} that Python finds are not written, being hidden or "
               "in a rule.")
+        print(f"The sizes of the pictures their directories list: {totals.get('chapter sizes read', 0)} read, "
+              f"{totals.get('chapter sizes none', 0)} of none, each as a second reading of the file has it; "
+              f"{totals.get('chapter sizes not compared', 0)} drawings not compared, whose lengths the second "
+              "reading does not round.")
         print(f"{totals.get('chapters walked', 0)} of the chapters walked, in {totals.get('pages walked', 0)} pages of "
               f"{totals.get('lines walked', 0)} lines: every page come to three ways, and all agree.")
     if totals.get("chapters short of memory"):

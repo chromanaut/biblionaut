@@ -61,26 +61,26 @@ book 1: bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff
 book 1: opened in 0 ms, reading 0 ms in 7 reads of 18 KB; the package took 696 bytes.
 book 1: made in 0 ms, reading 0 ms in 5 reads of 13 KB, writing 0 ms in 5 writes of 20 KB, 0 ms in 1 sync; 1 of its pictures in the book, found in 1 pass.
 book 1: its bundle is /imported/alice.bundle
-book 1: chapter 0: whole, 1 block, 1 character, 127 bytes, 0 left out, directory a531a1aa; 0 dropped, 25 steps, 0 ms, the card 0 ms of it.
-book 1: chapter 1: whole, 39 blocks, 1327 characters, 4073 bytes, 0 left out, directory 0df99bcd; 0 dropped, 41 steps, 0 ms, the card 0 ms of it.
-book 1: chapter 2: whole, 27 blocks, 11909 characters, 14232 bytes, 0 left out, directory 56339690; 0 dropped, 41 steps, 0 ms, the card 0 ms of it.
+book 1: chapter 0: whole, 1 block, 1 character, 127 bytes, 0 left out, directory 30224873; 0 dropped, 38 steps, 0 ms, the card 0 ms of it.
+book 1: chapter 1: whole, 39 blocks, 1327 characters, 4073 bytes, 0 left out, directory 0df99bcd; 0 dropped, 42 steps, 0 ms, the card 0 ms of it.
+book 1: chapter 2: whole, 27 blocks, 11909 characters, 14232 bytes, 0 left out, directory 56339690; 0 dropped, 42 steps, 0 ms, the card 0 ms of it.
 ...
-book 1: chapter 14: whole, 51 blocks, 18226 characters, 21611 bytes, 0 left out, directory 0a58abd5; 0 dropped, 48 steps, 0 ms, the card 0 ms of it.
+book 1: chapter 14: whole, 51 blocks, 18226 characters, 21611 bytes, 0 left out, directory 0a58abd5; 0 dropped, 49 steps, 0 ms, the card 0 ms of it.
 book 1: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 234828 bytes.
-book 1: 0 blocks begin with a dropped capital; the importer took 624 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves.
-book 1: imported in 8 ms, reading 0 ms in 78 reads of 312 KB, writing 0 ms in 94 writes of 292 KB, 2 ms in 30 syncs.
-book 1: the longest chapter, 5, took 0 ms; the longest step of the importer 71 us.
+book 1: 0 blocks begin with a dropped capital; the importer took 651 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
+book 1: imported in 9 ms, reading 0 ms in 79 reads of 316 KB, writing 1 ms in 94 writes of 292 KB, 2 ms in 30 syncs.
+book 1: the longest chapter, 13, took 0 ms; the longest step of the importer 94 us.
 book 1: memory: the parser 11488 bytes at the most, the table of rules 2207 (0 rules left out), the names of its sheets 38.
-book 1: read back: 253952 bytes; records d476f5d9, bundle d87f4c25.
+book 1: read back: 253952 bytes; records 3ac39d6c, bundle 96622e84.
 book 1: read back in 0 ms, reading 0 ms in 66 reads of 264 KB.
 book 2: 650898 bytes, /books/hamlet.epub
 ...
 import check: 2 books, 27 documents: 27 whole, 0 cut short, 0 refused, 0 no document; 5614 blocks, 345783 characters.
-import check: opened in 0 ms, made in 1 ms, imported in 26 ms, 966 us a chapter imported, the longest 3 ms; read back in 2 ms.
-import check: importing, the card: reading 0 ms in 156 reads of 623 KB, writing 2 ms in 243 writes of 818 KB, 3 ms in 54 syncs.
+import check: opened in 0 ms, made in 0 ms, imported in 27 ms, 1030 us a chapter imported, the longest 3 ms; read back in 2 ms.
+import check: importing, the card: reading 0 ms in 161 reads of 643 KB, writing 2 ms in 243 writes of 818 KB, 4 ms in 54 syncs.
 import check: memory: the parser 12176 bytes at the most, the table of rules 4041 (0 rules left out), the package reader 696; bundles of 742 KB.
 import check: passed.
-import check: the longest step: 537 us, making a bundle.
+import check: the longest step: 155 us, committing a chapter.
 ```
 
 Of each book it says, once the bundle is made, what the bundle's first
@@ -99,7 +99,8 @@ of its blocks begin with a dropped capital, how many steps the importer
 took, and how long it took with the card's share of that. Then the
 chapters together; the dropped capitals and the steps together, with the
 pictures the chapters show (all of them, those that are none of the
-book's, and those that stand by themselves); what importing cost; the chapter that took longest and the longest step of
+book's, those that stand by themselves, and those of the chapters'
+directories whose size was read from their files); what importing cost; the chapter that took longest and the longest step of
 the importer; how much the book used of the parser's memory, of the
 table of rules and of the room for the names of its sheets; and the
 bundle as it was read back: how long it is, the checksum of its
@@ -122,13 +123,13 @@ of those two books:
 
 ```
 bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff7b0c8, directory 82e8550c.
-chapter 0: whole, 1 block, 1 character, 127 bytes, 0 left out, directory a531a1aa
+chapter 0: whole, 1 block, 1 character, 127 bytes, 0 left out, directory 30224873
 chapter 1: whole, 39 blocks, 1327 characters, 4073 bytes, 0 left out, directory 0df99bcd
 chapter 2: whole, 27 blocks, 11909 characters, 14232 bytes, 0 left out, directory 56339690
 ...
 chapter 14: whole, 51 blocks, 18226 characters, 21611 bytes, 0 left out, directory 0a58abd5
 chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 234828 bytes.
-read back: 253952 bytes; records d476f5d9, bundle d87f4c25.
+read back: 253952 bytes; records 3ac39d6c, bundle 96622e84.
 ```
 
 Where the two checksums agree, the device's bundle is the computer's in
@@ -157,7 +158,10 @@ package reader, of the bundle's maker, of the importer or of a commit, a
 table checked, sixteen chapters' records or 4 KB of the bundle read
 back; or a line of what it found. The check is 168 KB on the device,
 most of it the inflater's window (32 KB), the parser's memory, the
-package reader's, the table of rules and what the importer works in.
+package reader's, the table of rules and what the importer works in; and
+what reads the pictures' sizes is 20 KB more, on the heap apart from it,
+so that the check takes no larger a block than it must. If that cannot
+be had, no size is read, and each book says none was.
 
 What it does not say: what a chapter's pages cost, which is the [pages
 check](pages-check.md)'s to say of the bundles this makes; nor what a

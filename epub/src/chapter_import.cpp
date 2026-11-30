@@ -231,6 +231,36 @@ std::uint16_t PackagePictures::PictureNumber(std::string_view path) const noexce
   return picture.index < kSegmentNoPicture ? static_cast<std::uint16_t>(picture.index) : kSegmentNoPicture;
 }
 
+core::ByteSource* PackagePictures::OpenPicture(std::uint16_t /*number*/, core::PictureKind& /*kind*/) noexcept {
+  return nullptr;
+}
+
+core::ByteSource* BundlePictures::OpenPicture(std::uint16_t number, core::PictureKind& kind) noexcept {
+  BundleFile file;
+  if (number >= bundle_.Book().pictures || bundle_.ReadPicture(number, file) != BundleStatus::kOk ||
+      (file.flags & kBundleFilePresent) == 0) {
+    return nullptr;
+  }
+  switch (static_cast<MediaType>(file.kind)) {
+    case MediaType::kJpeg:
+      kind = core::PictureKind::kJpeg;
+      break;
+    case MediaType::kPng:
+      kind = core::PictureKind::kPng;
+      break;
+    case MediaType::kGif:
+      kind = core::PictureKind::kGif;
+      break;
+    case MediaType::kSvg:
+      kind = core::PictureKind::kSvg;
+      break;
+    default:
+      return nullptr;
+  }
+  std::size_t length = 0;
+  return files_.OpenAt(file.entry, path_, length);
+}
+
 // The caller's memory: the writer's, then the cascade's, then the blocks',
 // then the document's path and a picture's.
 ChapterImporter::ChapterImporter(const CssRules& rules, std::span<std::uint8_t> work) noexcept
@@ -242,7 +272,7 @@ ChapterImporter::ChapterImporter(const CssRules& rules, std::span<std::uint8_t> 
 
 ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& sheets, XmlParser& parser,
                                     core::BlockFile& file, std::uint32_t offset, std::string_view language,
-                                    const BookPictures* pictures) noexcept {
+                                    BookPictures* pictures, core::PictureSizer* sizer) noexcept {
   stage_ = Stage::kIdle;
   if (path_.empty()) {
     status_ = ImportStatus::kMisused;
@@ -254,6 +284,10 @@ ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& s
   file_ = &file;
   offset_ = offset;
   pictures_ = pictures;
+  sizer_ = sizer;
+  sizing_ = 0;
+  sizerBegun_ = false;
+  picturesSized_ = 0;
   // A tag too long to be one is none.
   bookLanguageLength_ = language.size() <= bookLanguage_.size() ? language.size() : 0;
   std::copy_n(language.begin(), bookLanguageLength_, bookLanguage_.begin());
@@ -272,6 +306,43 @@ bool ChapterImporter::End(ImportStatus status) noexcept {
   status_ = status;
   stage_ = Stage::kDone;
   return false;
+}
+
+bool ChapterImporter::StepSizes() noexcept {
+  // One picture's file opened, or one step of reading its size.
+  if (pictures_ != nullptr && sizer_ != nullptr && sizing_ < writer_.Pictures()) {
+    if (!sizerBegun_) {
+      core::PictureKind kind = core::PictureKind::kOther;
+      core::ByteSource* const source = pictures_->OpenPicture(writer_.PictureNumber(sizing_), kind);
+      if (source == nullptr) {
+        ++sizing_;
+      } else {
+        sizer_->Begin(*source, kind);
+        sizerBegun_ = true;
+      }
+      return true;
+    }
+    if (sizer_->Step()) {
+      return true;
+    }
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    if (sizer_->Size(width, height) && width <= 65535 && height <= 65535) {
+      if (!Wrote(
+              writer_.SetPictureSize(sizing_, static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height)))) {
+        return End(status_);
+      }
+      ++picturesSized_;
+    }
+    sizerBegun_ = false;
+    ++sizing_;
+    return true;
+  }
+  if (!Wrote(writer_.BeginFinish(state_, static_cast<std::uint8_t>(reason_), parser_->ByteOffset()))) {
+    return End(status_);
+  }
+  stage_ = Stage::kFinish;
+  return true;
 }
 
 void ChapterImporter::Refuse(ImportReason reason) noexcept {
@@ -308,12 +379,13 @@ bool ChapterImporter::Step() noexcept {
       if (writer_.Step()) {
         return true;
       }
-      if (!Wrote(writer_.Status()) ||
-          !Wrote(writer_.BeginFinish(state_, static_cast<std::uint8_t>(reason_), parser_->ByteOffset()))) {
+      if (!Wrote(writer_.Status())) {
         return End(status_);
       }
-      stage_ = Stage::kFinish;
+      stage_ = Stage::kSizes;
       return true;
+    case Stage::kSizes:
+      return StepSizes();
     case Stage::kFinish:
       if (writer_.Step()) {
         return true;

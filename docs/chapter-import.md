@@ -13,15 +13,15 @@ the text ([A chapter's bytes](segment.md)), and what comes out is the
 chapter's record, to be committed.
 
 ```
-importer.Begin(document, sheets, parser, file, bundle.DataEnd(), language, &pictures)
+importer.Begin(document, sheets, parser, file, bundle.DataEnd(), language, &pictures, &sizer)
 while (importer.Step()) {}
 bundle.Commit(chapter, importer.Chapter())
 ```
 
 Blocks, their text, how the text is set, ids, languages and pictures are
-imported: which of the book's pictures each is, the size it declares, and
-whether it stands by itself. No link is written, nor where a cell is in
-its table, nor how large a picture's file says it is.
+imported: which of the book's pictures each is, the size it declares,
+whether it stands by itself, and how large its file says it is. No link
+is written, nor where a cell is in its table.
 
 ## What becomes of the text
 
@@ -94,8 +94,18 @@ none of their pictures.
   style stack's kind ([What each element comes to](element-styles.md));
   and otherwise as its `width` and `height` say: a number, with a
   fraction or not, of CSS pixels with `px` after it or not, or of a
-  percentage. Anything else says nothing (`auto`, `1e3`). Nothing is
-  read of the picture's file.
+  percentage. Anything else says nothing (`auto`, `1e3`).
+- **Its size in pixels**, as its file says: once the document is done,
+  each of the book's pictures the chapter shows, as many as the chapter's
+  directory has room for (512), has its file opened by the
+  `BookPictures` and its size read by the `core::PictureSizer` the
+  caller gives (`BundlePictures` opens it where the bundle's table of
+  pictures says, and `draw::PictureSizes` reads it: [Pictures](pictures.md#a-pictures-size)),
+  and the directory says it. A picture whose file cannot be opened, whose
+  size cannot be read, or which is wider or taller than 65,535 pixels,
+  has none there. It is read for a chapter cut short as for one whole;
+  for every chapter that shows it, since a chapter is imported by
+  itself.
 - **The text that stands for it**, its `alt`: 255 bytes at the most,
   ending where a character does.
 - **Standing by itself.** A block that is a paragraph and has nothing in
@@ -195,9 +205,10 @@ to](element-styles.md)).
 under (`kImportTextRules`, `kImportVersion`): the first is raised by a
 change that can move text within a paragraph or change which paragraphs
 there are, the second by one that makes importing better without moving
-any. The first is 1. The second is 2, since pictures were imported with
-their numbers and their sizes, and a paragraph of one picture as the
-picture standing by itself.
+any. The first is 1. The second is 3: it was 2 when pictures were
+imported with their numbers and their declared sizes, and a paragraph of
+one picture as the picture standing by itself, and is 3 since a picture's
+size was read from its file.
 
 ## What it costs
 
@@ -210,12 +221,16 @@ inflater's 32 KB window, a 4 KB buffer for each of the book's two files
 and for the bundle, the finder of sheets' 6 KB and the bundle's page.
 `bn-bundle import` gives the parser and the table 24 KB each, 129,616
 bytes in all, and says how much of those two the book used. It reads the
-book's package too, for its pictures, as a device would.
+book's package too, for its pictures, as a device would, and reads their
+sizes with `draw::PictureSizes`.
 
 **A step.** One `Step()` opens the document, or has the finder of sheets
 do a step, or has the parser read one piece of the document, and never
-two of those: so it reads 1,024 bytes of the book at the most. And it
-writes eleven pages of the bundle at the most. A piece of the document can
+two of those: so it reads 1,024 bytes of the book at the most. Once the
+document is done, a step opens one picture's file, or has the sizer do
+one step, which reads what its `MostBytesPerStep()` says at the most:
+1,540 bytes for `draw::PictureSizes`. And a step writes eleven pages of
+the bundle at the most. A piece of the document can
 begin a block with every three bytes (`<hr/>a` is two blocks); a rule and
 a block of one character are 235 bytes of the segment between them, with
 the longest records a block may have and their records in the index; that
@@ -238,9 +253,9 @@ For a book whose spine has a chapter, a picture, and a document the book
 has not got, `import` prints:
 
 ```
-chapter 0 whole reason=none blocks=5 characters=73 bytes=641 left_out=0 dropped=1 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=2 pictures=2 pictures_unknown=0 pictures_alone=1 steps=31 path=OEBPS/chapter.xhtml
-chapter 1 not-a-document reason=none blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 steps=0 path=-
-chapter 2 refused reason=no-file blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 steps=0 path=-
+chapter 0 whole reason=none blocks=5 characters=73 bytes=641 left_out=0 dropped=1 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=2 pictures=2 pictures_unknown=0 pictures_alone=1 pictures_sized=2 steps=38 path=OEBPS/chapter.xhtml
+chapter 1 not-a-document reason=none blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 steps=0 path=-
+chapter 2 refused reason=no-file blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 steps=0 path=-
 memory work=25168 parser=24576 parser_used=10672 rules=24576 rules_used=307 window=32768 buffers=12288 sheets=6144 page=4096 all=129616
 ```
 
@@ -249,14 +264,16 @@ characters, the bytes of its segment, what was left out (in all, and of
 that the names that are no character's, the white space not held, and the
 elements too deep for the `StyleStack` and for the cascade), how many
 blocks begin with a dropped capital, how many languages the document
-names, its pictures (all of them, those that are none of the book's, and
-those standing by themselves), how many steps it took, and the document's
+names, its pictures (all of them, those that are none of the book's,
+those standing by themselves, and those whose size was read), how many
+steps it took, and the document's
 path in the book. Then the memory importing was given, and how much of
 the parser's and of the table's was used at the most.
 
 The chapter is this document, with the sheet in [Style sheets](css.md),
-and the book's manifest lists three pictures, `images/plate.png` (the
-one in the spine), `images/harbour.jpg` and `images/lamp.png`:
+and the book's manifest lists three pictures: `images/plate.png` (the one
+in the spine, which is no picture), `images/harbour.png`, a PNG of 1,200
+by 800 pixels, and `images/lamp.gif`, a GIF of 32 by 48:
 
 ```
 <body>
@@ -264,8 +281,8 @@ one in the spine), `images/harbour.jpg` and `images/lamp.png`:
 <h2 id="one">One</h2>
 <p>It   began,
    as these things do, in a <span xml:lang="fr">caf&eacute;</span>.</p>
-<div><img src="images/harbour.jpg" alt="The harbour" width="600" height="400"/></div>
-<p class="first" style="margin-top: 1em">And went <i>on</i> <img src="images/lamp.png" alt="a lamp"/>,<br/> and on.</p>
+<div><img src="images/harbour.png" alt="The harbour" width="600" height="400"/></div>
+<p class="first" style="margin-top: 1em">And went <i>on</i> <img src="images/lamp.gif" alt="a lamp"/>,<br/> and on.</p>
 </body>
 ```
 
@@ -275,8 +292,8 @@ bytes](segment.md#the-tool) has what each line is):
 ```
 chapter whole 0 720
 language fr
-# picture 1 has no size
-# picture 2 has no size
+size 1 1200 800
+size 2 32 48
 block paragraph 0 365 align=2* indent=96,0,0* left=0,0,0* right=0,0,0* before=0,0,0*
 style 2 2 1* 0 1000
 text For A.
@@ -319,7 +336,8 @@ name a character; the French is the chapter's first language, and the
 book's own English has no number. The harbour stands by itself in its
 `div`: a block of the picture kind, its picture 1 (the book's second) not
 in a line (`0`), 600 by 400 pixels as declared (4,800 and 3,200 eighths
-of a pixel), and nothing yet known of its file's own size. The last
+of a pixel); its file says 1,200 by 800, which the `size` lines before
+the blocks give, as they give the lamp's. The last
 block's first letter is set three times the size, as its rule says, and
 the block says that one character is dropped (256 is one, in the two bits
 above the low byte); the lamp is in its line (`1`), after a space; its
@@ -333,7 +351,9 @@ face, which the book's sheet named for the whole body.
   chapter back with the segment's reader: white space of every kind, text
   as written, names, how text is set, languages, ids, pictures (which of
   the book's by every kind of address, their sizes as declared, and each
-  way a block of a picture stands by itself or does not), each thing of a
+  way a block of a picture stands by itself or does not, and their sizes
+  read once the document is done, from no file, an unreadable one, one
+  too large, in a chapter cut short, and with no sizer), each thing of a
   block's record, where a block began, and every way a capital
   is and is not dropped. And what goes wrong: a document that is not XML
   from somewhere on, one that cannot be read to its end, one of which
@@ -354,7 +374,9 @@ face, which the book's sheet named for the whole body.
   at random, documents cut short part way, and the documents that are
   refused. The book's manifest lists pictures of each kind, some twice,
   one the book has not got and a file that is no picture, and the test
-  works out each picture's number from the manifest by itself.
+  works out each picture's number from the manifest by itself, and each
+  size from the picture's file: a PNG's and a JPEG's by the second
+  readings of [Pictures](pictures.md), a GIF's and a drawing's by hand.
 - The fuzz target `chapter_import` imports whatever document and sheets
   it is given, with storage and the book failing where the input says,
   and reads the chapter back ([Fuzzing](fuzzing.md)).
@@ -364,4 +386,5 @@ face, which the book's sheet named for the whole body.
   it should; and each chapter's pictures, read from its segment a second
   way, have to be in their order among those Python finds in the
   document, each with the number the manifest gives the file its address
-  is to ([Real books](real-books.md)).
+  is to, and each the size a second reading of its file gives it ([Real
+  books](real-books.md)).

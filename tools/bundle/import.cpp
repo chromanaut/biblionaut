@@ -13,6 +13,7 @@
 #include "core/block_file.h"
 #include "core/inflate.h"
 #include "core/storage.h"
+#include "draw/picture_size.h"
 #include "epub/book_bundle.h"
 #include "epub/book_files.h"
 #include "epub/bundle.h"
@@ -110,7 +111,6 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), epub::PackageStatusName(status));
     return 1;
   }
-  const epub::PackagePictures pictures(package);
   std::vector<std::uint8_t> rulesMemory(kRulesBytes);
   epub::CssRules rules(rulesMemory);
   epub::CssReader css;
@@ -168,6 +168,11 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     at += length;
   }
 
+  // Which of the book's pictures a file is, each opened where the bundle
+  // says, and its size read by draw's readers.
+  epub::BundlePictures pictures(package, bundle, files);
+  static draw::PictureSizes sizer;
+
   alignas(4) static std::array<std::uint8_t, ChapterImporter::kWorkBytes> work{};
   ChapterImporter importer(rules, work);
   std::size_t mostParser = 0;
@@ -182,7 +187,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     std::string path = "-";
     if (!epub::ChapterWithoutDocument(spine, record)) {
       epub::ZipChapterDocument document(files, spine.entry);
-      ImportStatus status = importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, &pictures);
+      ImportStatus status = importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, &pictures, &sizer);
       while (status == ImportStatus::kOk && importer.Step()) {
         ++steps;
       }
@@ -203,7 +208,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     std::printf(
         "chapter %zu %s reason=%s blocks=%u characters=%u bytes=%u left_out=%u dropped=%u entities_left_out=%u "
         "held_left_out=%u too_deep=%u cascade_too_deep=%u languages=%zu pictures=%u pictures_unknown=%u "
-        "pictures_alone=%u steps=%zu path=%s\n",
+        "pictures_alone=%u pictures_sized=%u steps=%zu path=%s\n",
         number, StateName(record.state), ReasonWord(record.reason).c_str(), static_cast<unsigned>(record.blocks),
         static_cast<unsigned>(record.characters), static_cast<unsigned>(record.segmentBytes),
         static_cast<unsigned>(record.leftOut), static_cast<unsigned>(imported ? importer.Dropped() : 0),
@@ -214,7 +219,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
         imported ? importer.Blocks().Styles().Languages() : 0,
         static_cast<unsigned>(imported ? importer.PicturesWritten() : 0),
         static_cast<unsigned>(imported ? importer.PicturesUnknown() : 0),
-        static_cast<unsigned>(imported ? importer.PicturesAlone() : 0), steps, path.c_str());
+        static_cast<unsigned>(imported ? importer.PicturesAlone() : 0),
+        static_cast<unsigned>(imported ? importer.PicturesSized() : 0), steps, path.c_str());
   }
 
   // What importing was given to work in, and how much of the two that

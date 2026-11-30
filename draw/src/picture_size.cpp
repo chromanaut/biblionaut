@@ -1,0 +1,153 @@
+#include "draw/picture_size.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+#include "core/byte_source.h"
+#include "core/picture_size.h"
+#include "draw/fixed.h"
+#include "draw/jpeg.h"
+#include "draw/png.h"
+#include "draw/svg_render.h"
+
+namespace bn::draw {
+
+namespace {
+
+// A side of a drawing in pixels, from its fixed-point size: to the nearest,
+// and one at the least; nothing for nothing or less.
+std::uint32_t Pixels(Fixed side) noexcept {
+  if (side <= 0) {
+    return 0;
+  }
+  return std::max<std::uint32_t>(1, (static_cast<std::uint32_t>(side) + (kFixedOne / 2)) / kFixedOne);
+}
+
+}  // namespace
+
+PictureSizes::PictureSizes() noexcept : png_({}, {}), jpeg_({}) {}
+
+void PictureSizes::Begin(core::ByteSource& source, core::PictureKind kind) noexcept {
+  source_ = &source;
+  kind_ = kind;
+  more_ = true;
+  fill_ = 0;
+  at_ = 0;
+  ended_ = false;
+  switch (kind) {
+    case core::PictureKind::kPng:
+      png_.Begin(source, nullptr);
+      break;
+    case core::PictureKind::kJpeg:
+      jpeg_.Begin(source, nullptr);
+      break;
+    case core::PictureKind::kSvg:
+      svg_.Begin(nullptr, 0, 0);
+      break;
+    case core::PictureKind::kGif:
+      break;
+    case core::PictureKind::kOther:
+      static_cast<void>(Done(0, 0));  // A kind it does not read: no size, and nothing to read.
+      break;
+  }
+}
+
+bool PictureSizes::Done(std::uint32_t width, std::uint32_t height) noexcept {
+  more_ = false;
+  const bool sized = width != 0 && height != 0;
+  width_ = sized ? width : 0;
+  height_ = height;  // Of no use where the width is nothing.
+  return false;
+}
+
+bool PictureSizes::Step() noexcept {
+  if (!more_) {
+    return false;
+  }
+  switch (kind_) {
+    case core::PictureKind::kPng:
+      if (png_.Step()) {
+        return true;
+      }
+      return png_.HeaderKnown() ? Done(png_.Header().width, png_.Header().height) : Done(0, 0);
+    case core::PictureKind::kJpeg:
+      if (jpeg_.Step()) {
+        return true;
+      }
+      // Known, and checked, whether or not it is a picture the reader draws.
+      return jpeg_.HeaderKnown() ? Done(jpeg_.Header().width, jpeg_.Header().height) : Done(0, 0);
+    case core::PictureKind::kGif:
+      return StepGif();
+    case core::PictureKind::kSvg:
+      return StepSvg();
+    case core::PictureKind::kOther:
+      break;
+  }
+  return Done(0, 0);
+}
+
+bool PictureSizes::StepGif() noexcept {
+  // The signature and the logical screen's width and height, low byte
+  // first, all in the first kGifBytes; read here until they are in or the
+  // file ends.
+  const std::ptrdiff_t read = source_->Read(std::span<std::uint8_t>(bytes_).subspan(fill_, kGifBytes - fill_));
+  if (read <= 0) {
+    return Done(0, 0);
+  }
+  fill_ += static_cast<std::size_t>(read);
+  if (fill_ < kGifBytes) {
+    return true;
+  }
+  constexpr std::string_view kOld = "GIF87a";
+  constexpr std::string_view kNew = "GIF89a";
+  const bool gif =
+      std::equal(kOld.begin(), kOld.end(), bytes_.begin()) || std::equal(kNew.begin(), kNew.end(), bytes_.begin());
+  if (!gif) {
+    return Done(0, 0);
+  }
+  return Done(bytes_[6] | (std::uint32_t{bytes_[7]} << 8U), bytes_[8] | (std::uint32_t{bytes_[9]} << 8U));
+}
+
+bool PictureSizes::StepSvg() noexcept {
+  if (svg_.Size().known) {
+    Fixed width = 0;
+    Fixed height = 0;
+    svg_.Size().Natural(width, height);
+    return Done(Pixels(width), Pixels(height));
+  }
+  if (svg_.Status() != SvgStatus::kOk) {
+    return Done(0, 0);
+  }
+  if (at_ == fill_) {
+    if (ended_) {
+      return Done(0, 0);  // The file has ended before its first tag did.
+    }
+    const std::ptrdiff_t read = source_->Read(bytes_);
+    if (read < 0) {
+      return Done(0, 0);
+    }
+    fill_ = static_cast<std::size_t>(read);
+    at_ = 0;
+    ended_ = read == 0;
+    return true;
+  }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the file's bytes, as text.
+  const std::string_view text(reinterpret_cast<const char*>(bytes_.data()) + at_, fill_ - at_);
+  at_ += svg_.Step(text);
+  return true;
+}
+
+bool PictureSizes::Size(std::uint32_t& width, std::uint32_t& height) const noexcept {
+  // Done() gives both sides or neither.
+  if (more_ || width_ == 0) {
+    return false;
+  }
+  width = width_;
+  height = height_;
+  return true;
+}
+
+}  // namespace bn::draw

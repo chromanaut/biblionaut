@@ -513,6 +513,9 @@ class Chapter:
             lines = fact["item"].came["lines"]
             fields.append(f"marker={MARKERS.index(lines.marker)},{fact['number'] & 0xFFFFFFFF}"
                           f"{star(lines.marker_from_book)}")
+        if fact["cell"] is not None:
+            table, row, column, rows, columns, header, depth = fact["cell"]
+            fields.append(f"table={table},{row},{column},{rows},{columns},{1 if header else 0},{depth}")
         if fact["centred"]:
             fields.append(f"width={numbers(container.came['sizes']['width'])}*")
         kind, level = ("picture", 0) if alone else (fact["kind"], fact["level"])
@@ -702,7 +705,7 @@ def random_document(rng: random.Random) -> bytes:
     """A document for the sheets styles_tool.random_sheet() makes, with text that brings up importing's rules."""
     names = ["div", "p", "span", "h1", "h3", "ul", "ol", "li", "blockquote", "i", "b", "sup", "small", "u", "code",
              "pre", "pre", "td", "center", "dd", "hr", "br", "br", "img", "img", "a", "DIV", "section", "BR", "IMG",
-             "image"]
+             "image", "table", "tr", "th", "tbody"]
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n", "&nbsp;",
              "&ldquo;", "&ldquo;T", "A", " B", "&Eacute;", "9", "&nosuch;", "  indented\n   lines\n", "&mdash;",
              "&#937;", " \t ", "The quick brown fox", "caf&eacute;", "x" * 40, " " * 70 + "y"]
@@ -721,6 +724,8 @@ def random_document(rng: random.Random) -> bytes:
             text += f" id='{rng.choice(['n', 'id', '', 'a b'])}{count}'"
         if rng.random() < 0.1:
             text += " name='named'"
+        if name in ("td", "th") and rng.random() < 0.3:
+            text += " " + rng.choice(["rowspan", "colspan"]) + "='" + rng.choice(["2", "3", "0", "x", "300"]) + "'"
         if name in ("img", "IMG") and rng.random() < 0.7:
             text += " alt='" + rng.choice(["", "A", "a picture", "&#201;", "x" * 70]) + "'"
         if name in ("img", "IMG", "image") and rng.random() < 0.8:

@@ -178,6 +178,112 @@ void DocumentBlocks::Begin() noexcept {
   floatOpen_ = false;
   deepBlocks_ = 0;
   work_ = 0;
+  openTables_ = 0;
+  untrackedFrom_ = kNone;
+  tablesBegun_ = 0;
+  tablesLeftOut_ = 0;
+}
+
+void DocumentBlocks::BeginRow(OpenTable& table) noexcept {
+  table.rows = std::min<std::uint32_t>(table.rows + 1, 65536);
+  table.nextColumn = 0;
+}
+
+void DocumentBlocks::OpenTablePart(std::string_view name, const XmlAttributes& attributes, std::size_t index,
+                                   bool block) noexcept {
+  if (untrackedFrom_ != kNone) {
+    return;  // Inside a table deeper than are followed.
+  }
+  if (Is(name, "table")) {
+    if (openTables_ == kMostOpenTables) {
+      untrackedFrom_ = index;
+      ++tablesLeftOut_;
+      return;
+    }
+    OpenTable& table = tables_[openTables_++];
+    table = OpenTable{};
+    table.number = static_cast<std::uint16_t>(std::min<std::uint32_t>(tablesBegun_, 65535));
+    tablesBegun_ = std::min<std::uint32_t>(tablesBegun_ + 1, 65536);
+    table.at = index;
+    return;
+  }
+  if (openTables_ == 0) {
+    return;
+  }
+  OpenTable& table = tables_[openTables_ - 1];
+  if (Is(name, "thead") || Is(name, "tbody") || Is(name, "tfoot")) {
+    // The rowspans of the rows before end here.
+    table.heldThrough.fill(0);
+    work_ += kMostTableColumns;
+    table.groupAt = index;
+    return;
+  }
+  if (Is(name, "tr")) {
+    BeginRow(table);
+    return;
+  }
+  const bool header = Is(name, "th");
+  if (!block || !(header || Is(name, "td")) || table.cellAt != kNone) {
+    return;  // Not a cell; or one inside a cell of the same table, which is part of that one.
+  }
+  if (table.rows == 0) {
+    BeginRow(table);  // A cell outside any row is in the first.
+  }
+  const std::uint32_t row = table.rows - 1;
+  // The first column of the row that no cell of a row above holds.
+  std::uint32_t column = table.nextColumn;
+  while (column < kMostTableColumns && table.heldThrough[column] > row) {
+    ++column;
+    ++work_;
+  }
+  const auto spanOf = [&attributes, this](std::string_view wanted) {
+    std::int32_t asked = 0;
+    std::string_view value;
+    ++work_;
+    if (!attributes.Find(wanted, value) || !Number(value, asked) || asked < 1) {
+      return std::uint8_t{1};
+    }
+    return static_cast<std::uint8_t>(std::min<std::int32_t>(asked, 255));
+  };
+  const std::uint8_t rowSpan = spanOf("rowspan");
+  const std::uint8_t columnSpan = spanOf("colspan");
+  const auto through = static_cast<std::uint16_t>(std::min<std::uint32_t>(row + rowSpan, 65535));
+  for (std::uint32_t at = column; at < column + columnSpan && at < kMostTableColumns; ++at) {
+    ++work_;
+    table.heldThrough[at] = std::max(table.heldThrough[at], through);
+  }
+  if (rowSpan > 1 && column + columnSpan > kMostTableColumns) {
+    ++tablesLeftOut_;  // A rowspan past the columns followed holds nothing below.
+  }
+  table.nextColumn = std::min<std::uint32_t>(column + columnSpan, 65536);
+  table.cellAt = index;
+  table.row = static_cast<std::uint16_t>(std::min<std::uint32_t>(row, 65535));
+  table.column = static_cast<std::uint16_t>(std::min<std::uint32_t>(column, 65535));
+  table.rowSpan = rowSpan;
+  table.columnSpan = columnSpan;
+  table.header = header;
+}
+
+void DocumentBlocks::CloseTablePart(std::size_t index) noexcept {
+  if (untrackedFrom_ != kNone) {
+    if (index == untrackedFrom_) {
+      untrackedFrom_ = kNone;
+    }
+    return;
+  }
+  if (openTables_ == 0) {
+    return;
+  }
+  OpenTable& table = tables_[openTables_ - 1];
+  if (table.cellAt == index) {
+    table.cellAt = kNone;
+  } else if (table.groupAt == index) {
+    table.heldThrough.fill(0);
+    work_ += kMostTableColumns;
+    table.groupAt = kNone;
+  } else if (table.at == index) {
+    --openTables_;
+  }
 }
 
 DocumentBlocks::Level DocumentBlocks::Load(std::size_t index) const noexcept {
@@ -284,6 +390,23 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
     }
   }
 
+  // The cell it is in: of the innermost table with a cell open.
+  for (std::size_t i = openTables_; i-- > 0;) {
+    ++work_;
+    const OpenTable& table = tables_[i];
+    if (table.cellAt != kNone) {
+      record_.inCell = true;
+      record_.table = table.number;
+      record_.row = table.row;
+      record_.column = table.column;
+      record_.rowSpan = table.rowSpan;
+      record_.columnSpan = table.columnSpan;
+      record_.headerCell = table.header;
+      record_.tableDepth = static_cast<std::uint8_t>(i + 1);
+      break;
+    }
+  }
+
   // Its lines are as the nearest block around it has them.
   ElementStyle lines;
   if (inner.container != 0) {
@@ -383,6 +506,7 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
 
   const bool rule = Is(name, "hr");
   const bool block = said.display != StyleDisplay::kInline || rule;
+  OpenTablePart(name, attributes, index, block);
   if (block) {
     change.boundary = true;
     if (open_) {
@@ -492,6 +616,7 @@ BlockChange DocumentBlocks::Close() noexcept {
     }
     return change;
   }
+  CloseTablePart(index);
 
   if (index < levels_) {
     const Level level = Load(index);

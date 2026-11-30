@@ -168,6 +168,13 @@ Parts Record(const BlockRecord& record, const StyleStack& stack) {
   if (record.beginsFloated) {
     parts.emplace_back("begins", "floated");
   }
+  if (record.inCell) {
+    // Table, row, column, spans, a header cell, depth.
+    parts.emplace_back("cell", std::to_string(record.table) + " " + std::to_string(record.row) + " " +
+                                   std::to_string(record.column) + " " + std::to_string(record.rowSpan) + "x" +
+                                   std::to_string(record.columnSpan) + (record.headerCell ? " th" : "") + " d" +
+                                   std::to_string(record.tableDepth));
+  }
   return parts;
 }
 
@@ -183,6 +190,7 @@ struct Walked {
   std::uint32_t mostWork = 0;
   bool withinWork = true;
   std::size_t blocks = 0;
+  std::uint32_t tablesLeftOut = 0;
 };
 
 // Goes through `document` with a cascade over the rules of `sheet` and a
@@ -314,6 +322,7 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
   EXPECT_EQ(parser.Parse(source, walker), bn::epub::XmlStatus::kOk) << document;
   EXPECT_EQ(blocks.Depth(), 0U);
   EXPECT_TRUE(walked.withinWork);
+  walked.tablesLeftOut = blocks.TablesLeftOut();
   return walked;
 }
 
@@ -420,6 +429,115 @@ TEST(DocumentBlocks, TheFirstBlockBegunInsideACellIsATablesCell) {
             "heading 2: |.\n"
             // A cell the book makes part of a line is no cell: its text is in the row.
             "paragraph: |.\n");
+}
+
+TEST(DocumentBlocks, ABlockInACellSaysWhereTheCellIsInItsTable) {
+  // A cell's column is the first of its row that no cell of a row above
+  // holds by its rowspan.
+  EXPECT_EQ(Blocks("cell", "",
+                   "<body><table><tr><th colspan='2'>a</th><th rowspan='3'>b</th><td>c</td></tr>"
+                   "<tr><td rowspan='2'>d</td><td>e</td><td>f</td></tr>"
+                   "<tr><td>g<p>h</p></td><td>i</td></tr></table></body>"),
+            "table-cell: cell 0 0 0 1x2 th d1 |.\n"
+            "table-cell: cell 0 0 2 3x1 th d1 |.\n"
+            "table-cell: cell 0 0 3 1x1 d1 |.\n"
+            "table-cell: cell 0 1 0 2x1 d1 |.\n"
+            "table-cell: cell 0 1 1 1x1 d1 |.\n"
+            "table-cell: cell 0 1 3 1x1 d1 |.\n"
+            "table-cell: cell 0 2 1 1x1 d1 |.\n"
+            // Every block in a cell says it, not only the first.
+            "paragraph: cell 0 2 1 1x1 d1 |.\n"
+            "table-cell: cell 0 2 3 1x1 d1 |.\n");
+}
+
+TEST(DocumentBlocks, TablesAreCountedAndARowGroupEndsTheRowspansBeforeIt) {
+  EXPECT_EQ(Blocks("cell", "",
+                   "<body><p>before</p><table><tr><td>a</td></tr></table><p>between</p>"
+                   "<table><td>outside a row</td><tr><td rowspan='5'>b</td><td>c</td></tr>"
+                   "<tbody><tr><td rowspan='5'>d</td></tr></tbody><tr><td>e</td></tr></table></body>"),
+            "paragraph: |.\n"
+            "table-cell: cell 0 0 0 1x1 d1 |.\n"
+            "paragraph: |.\n"
+            "table-cell: cell 1 0 0 1x1 d1 |.\n"
+            "table-cell: cell 1 1 0 5x1 d1 |.\n"
+            "table-cell: cell 1 1 1 1x1 d1 |.\n"
+            // A group opened ends the spans of the rows before it,
+            "table-cell: cell 1 2 0 5x1 d1 |.\n"
+            // and closed, its own, though no other opens.
+            "table-cell: cell 1 3 0 1x1 d1 |.\n");
+}
+
+TEST(DocumentBlocks, ASpanIsOneUnlessItIsAWholeNumberFromOneAndIsHeldTo255) {
+  EXPECT_EQ(Blocks("cell", "",
+                   "<body><table><tr><td rowspan='0'>a</td><td colspan='x'>b</td><td rowspan='-2'>c</td>"
+                   "<td rowspan='+2' colspan='3000'>d</td><td colspan='1234567890'>e</td></tr></table></body>"),
+            "table-cell: cell 0 0 0 1x1 d1 |.\n"
+            "table-cell: cell 0 0 1 1x1 d1 |.\n"
+            "table-cell: cell 0 0 2 1x1 d1 |.\n"
+            "table-cell: cell 0 0 3 2x255 d1 |.\n"
+            "table-cell: cell 0 0 258 1x1 d1 |.\n");
+}
+
+TEST(DocumentBlocks, ABlockInATableInsideACellHasTheInnerCellAndOutsideItsCellsTheOuter) {
+  EXPECT_EQ(Blocks("cell", "",
+                   "<body><table><tr><td>a<table><caption>cap</caption><tr><td>b</td><th>c</th></tr></table>d</td>"
+                   "<td>e</td></tr></table></body>"),
+            "table-cell: cell 0 0 0 1x1 d1 |.\n"
+            // A caption of the inner table is in the outer cell.
+            "paragraph: cell 0 0 0 1x1 d1 |.\n"
+            "table-cell: cell 1 0 0 1x1 d2 |.\n"
+            "table-cell: cell 1 0 1 1x1 th d2 |.\n"
+            "paragraph: cell 0 0 0 1x1 d1 |.\n"
+            "table-cell: cell 0 0 1 1x1 d1 |.\n");
+}
+
+TEST(DocumentBlocks, ACellInsideACellOfItsTableIsPartOfItAndOnePartOfALineIsNone) {
+  EXPECT_EQ(Blocks("cell", "td.inline { display: inline }",
+                   "<body><table><tr><td>a<td>b</td>c</td><td>d</td><td class='inline'>e</td></tr></table>"
+                   "<td>no table</td></body>"),
+            "table-cell: cell 0 0 0 1x1 d1 |.\n"
+            // Its kind is a cell's, by its name; where it is, the outer one's.
+            "table-cell: cell 0 0 0 1x1 d1 |.\n"
+            "paragraph: cell 0 0 0 1x1 d1 |.\n"
+            "table-cell: cell 0 0 1 1x1 d1 |.\n"
+            // A cell that is part of a line opens no cell of its own.
+            "paragraph: |.\n"
+            "table-cell: |.\n");
+}
+
+TEST(DocumentBlocks, ATableDeeperThanAreFollowedIsTakenForNoneAndCounted) {
+  std::string document = "<body>";
+  for (int depth = 1; depth <= 6; ++depth) {
+    document += "<table><tr><td>" + std::to_string(depth);
+  }
+  for (int depth = 1; depth <= 6; ++depth) {
+    document += "</td></tr></table>";
+  }
+  // A rowspan past the columns followed holds nothing in the row below.
+  document += "<table><tr><td colspan='64'>w</td><td rowspan='2'>x</td></tr><tr><td>y</td></tr></table></body>";
+  const Walked walked = Walk("cell", "", document);
+  EXPECT_EQ(walked.lines,
+            "table-cell: cell 0 0 0 1x1 d1 |.\n"
+            "table-cell: cell 1 0 0 1x1 d2 |.\n"
+            "table-cell: cell 2 0 0 1x1 d3 |.\n"
+            "table-cell: cell 3 0 0 1x1 d4 |.\n"
+            "table-cell: cell 3 0 0 1x1 d4 |.\n"
+            "table-cell: cell 3 0 0 1x1 d4 |.\n"
+            "table-cell: cell 4 0 0 1x64 d1 |.\n"
+            "table-cell: cell 4 0 64 2x1 d1 |.\n"
+            "table-cell: cell 4 1 0 1x1 d1 |.\n");
+  // The fifth table deep, and the rowspan past the columns; not the
+  // sixth, inside one that is not followed.
+  EXPECT_EQ(walked.tablesLeftOut, 2U);
+  std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (32 * DocumentBlocks::kLevelBytes));
+  DocumentBlocks blocks(memory);
+  blocks.Begin();
+  const bn::epub::CssStyle nothing;
+  ElementStyle said;
+  for (std::size_t depth = 0; depth < DocumentBlocks::kMostOpenTables + 2; ++depth) {
+    blocks.Open("table", bn::epub::XmlAttributes(nullptr), nothing, nothing, said);
+  }
+  EXPECT_EQ(blocks.TablesLeftOut(), 1U);
 }
 
 TEST(DocumentBlocks, ARuleIsABlockByItself) {
@@ -885,8 +1003,11 @@ TEST(DocumentBlocks, ADocumentBegunStartsFromNothing) {
 
   // And with other things waiting: a space gathered, a margin that has
   // met nothing yet, a page to end, a first letter's style, floated text,
-  // something that is nothing.
+  // something that is nothing, a cell open in a table.
   blocks.Begin();
+  for (const std::string_view name : {"table", "tr", "td"}) {
+    open(name);
+  }
   blocks.Open("div", bn::epub::XmlAttributes(nullptr),
               Setting(bn::epub::CssProperty::kPaddingTop, 10000, bn::epub::CssUnit::kPx), nothing, said);
   blocks.Open("p", bn::epub::XmlAttributes(nullptr),
@@ -913,6 +1034,7 @@ TEST(DocumentBlocks, ADocumentBegunStartsFromNothing) {
   EXPECT_FALSE(blocks.Record().breakBefore);
   EXPECT_FALSE(blocks.Record().hasFirstLetter);
   EXPECT_FALSE(blocks.Record().beginsFloated);
+  EXPECT_FALSE(blocks.Record().inCell);
   EXPECT_EQ(blocks.Record().kind, BlockKind::kParagraph);
   // The third element is part of a line, and closing it ends nothing,
   // though the last document had a block that deep.
@@ -973,8 +1095,22 @@ TEST(DocumentBlocks, DoesNoMoreWorkThanItSaysItMay) {
   EXPECT_EQ(blocks.Work(), 0U);
   blocks.Picture();
   EXPECT_EQ(blocks.Work(), 2U);
-  EXPECT_EQ(DocumentBlocks::MostWorkFor(3, 0, 4), StyleStack::MostWorkFor(3) + 3 + 4);
-  EXPECT_EQ(DocumentBlocks::MostWorkFor(0, 7, 4), StyleStack::MostWorkFor(0) + 7 + 4);
+  // Of a table, a row group's columns, the columns a cell passes over
+  // and those it holds, and one for each span; and where a block begins,
+  // each open table.
+  blocks.Begin();
+  open("table", {});
+  EXPECT_EQ(open("tbody", {}), DocumentBlocks::kMostTableColumns);
+  open("tr", {});
+  EXPECT_EQ(open("td", {"colspan", "64", "rowspan", "2"}), 2U + 2U + DocumentBlocks::kMostTableColumns);
+  blocks.Close();
+  open("tr", {});
+  EXPECT_EQ(open("td", {}), DocumentBlocks::kMostTableColumns + 2U + 0U);
+  blocks.Text("x");
+  EXPECT_EQ(blocks.Work(), 1U + 4U + 1U);
+  const std::uint32_t tables = (2 * DocumentBlocks::kMostTableColumns) + DocumentBlocks::kMostOpenTables;
+  EXPECT_EQ(DocumentBlocks::MostWorkFor(3, 0, 4), StyleStack::MostWorkFor(3) + 3 + 4 + tables);
+  EXPECT_EQ(DocumentBlocks::MostWorkFor(0, 7, 4), StyleStack::MostWorkFor(0) + 7 + 4 + tables);
 }
 
 TEST(DocumentBlocks, NamesTheKindsOfBlock) {

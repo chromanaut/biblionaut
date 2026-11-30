@@ -1047,6 +1047,135 @@ def pictures_in(document: bytes, base: bytes, numbers: dict[bytes, int]) -> list
     return found
 
 
+def cells_in(document: bytes) -> list[tuple] | None:
+    """The cells of a document's tables, in its order, by Python's expat and HTML's way of laying a table out, each
+    as (table, row, column, rowspan, colspan, header, depth): tables numbered as they open, a row group ending the
+    rowspans before it, a cell's column the first of its row that no rowspan above holds, four tables inside one
+    another followed and rowspans over 64 columns, and a cell inside a cell of its table part of that cell. Every
+    `td` and `th` is a cell here, whatever a sheet makes of it; None if the document is not XML to its end."""
+    found: list[tuple] = []
+    tables: list[dict] = []
+    open_names: list[str] = []
+    untracked: list[int | None] = [None]
+    begun = [0]
+
+    def span(attributes: dict, name: str) -> int:
+        text = attributes.get(name, "")
+        if not blocks_tool.WHOLE_NUMBER.match(text) or int(text) < 1:
+            return 1
+        return min(int(text), 255)
+
+    def start(name: str, attributes: dict) -> None:
+        name = css_tool.lower(name)
+        depth = len(open_names)
+        open_names.append(name)
+        if untracked[0] is not None:
+            return
+        if name == "table":
+            if len(tables) == blocks_tool.MOST_OPEN_TABLES:
+                untracked[0] = depth
+                return
+            tables.append({"number": min(begun[0], 65535), "rows": 0, "next": 0, "at": depth, "group": None,
+                           "cell": None, "held": [0] * blocks_tool.MOST_TABLE_COLUMNS})
+            begun[0] = min(begun[0] + 1, 65536)
+            return
+        if not tables:
+            return
+        table = tables[-1]
+        if name in ("thead", "tbody", "tfoot"):
+            table["held"] = [0] * blocks_tool.MOST_TABLE_COLUMNS
+            table["group"] = depth
+        elif name == "tr":
+            table["rows"], table["next"] = min(table["rows"] + 1, 65536), 0
+        elif name in ("td", "th") and table["cell"] is None:
+            if table["rows"] == 0:
+                table["rows"], table["next"] = 1, 0
+            row = table["rows"] - 1
+            column = table["next"]
+            while column < blocks_tool.MOST_TABLE_COLUMNS and table["held"][column] > row:
+                column += 1
+            rows, columns = span(attributes, "rowspan"), span(attributes, "colspan")
+            for at in range(column, min(column + columns, blocks_tool.MOST_TABLE_COLUMNS)):
+                table["held"][at] = max(table["held"][at], min(row + rows, 65535))
+            table["next"] = min(column + columns, 65536)
+            table["cell"] = depth
+            found.append((table["number"], min(row, 65535), min(column, 65535), rows, columns, int(name == "th"),
+                          len(tables)))
+
+    def end(_: str) -> None:
+        depth = len(open_names) - 1
+        open_names.pop()
+        if untracked[0] is not None:
+            if depth == untracked[0]:
+                untracked[0] = None
+            return
+        if not tables:
+            return
+        table = tables[-1]
+        if table["cell"] == depth:
+            table["cell"] = None
+        elif table["group"] == depth:
+            table["held"] = [0] * blocks_tool.MOST_TABLE_COLUMNS
+            table["group"] = None
+        elif table["at"] == depth:
+            tables.pop()
+
+    parser = xml.parsers.expat.ParserCreate()
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.UseForeignDTD(True)
+    parser.SetParamEntityParsing(xml.parsers.expat.XML_PARAM_ENTITY_PARSING_NEVER)
+    try:
+        parser.Parse(document, True)
+    except xml.parsers.expat.ExpatError:
+        return None
+    return found
+
+
+def check_cells(path: Path, made: Path, chapters: list, expected: list, figures: dict) -> list[str]:
+    """The cells of each chapter imported whole, as the segment holds them: in the order their blocks come, each
+    has to be among the cells a plain reading of the document finds, in its order, each at its first block. Those
+    it does not have are cells with no block, what is hidden, and cells a sheet makes something else, which only
+    the cascade knows; a chapter where something hidden or made no cell moves the tables' numbers or the columns of
+    a row is counted as not compared."""
+    data = made.read_bytes()
+    problems = []
+    with zipfile.ZipFile(path) as archive:
+        entries: dict[str, zipfile.ZipInfo] = {}
+        for info in archive.infolist():
+            entries.setdefault(epub_tool.entry_name(info), info)
+        for number, ((state, _, _, _, _), (_, _, name)) in enumerate(zip(chapters, expected)):
+            if state != "whole":
+                continue
+            chapter = segment_tool.read_segment(data, segment_tool.record_of(data, number))
+            written: list[tuple] = []  # Each cell at its first block: one around a table comes again after it.
+            seen: set[tuple] = set()
+            for block in chapter["blocks"]:
+                if "table" in block["style"]:
+                    cell, from_book = block["style"]["table"]
+                    if from_book:
+                        problems.append(f"bn-bundle import: chapter {number} ({name}) has a cell the book's")
+                    if cell not in seen:
+                        seen.add(cell)
+                        written.append(cell)
+            if not written:
+                continue
+            wanted = cells_in(archive.read(entries[name]))
+            left = iter(wanted or [])
+            if wanted is None or not all(any(cell == there for there in left) for cell in written):
+                figures["chapter tables not compared"] = figures.get("chapter tables not compared", 0) + 1
+                continue
+            figures["chapter cells"] = figures.get("chapter cells", 0) + len(written)
+            figures["chapter cells not written"] = figures.get("chapter cells not written", 0) + \
+                len(wanted) - len(written)
+            figures["chapter tables"] = figures.get("chapter tables", 0) + len({cell[0] for cell in written})
+            figures["chapter cells spanning"] = figures.get("chapter cells spanning", 0) + sum(
+                1 for cell in written if cell[3] > 1 or cell[4] > 1)
+            figures["chapter cells nested"] = figures.get("chapter cells nested", 0) + sum(
+                1 for cell in written if cell[6] > 1)
+    return problems
+
+
 def svg_size(data: bytes) -> tuple[int, int] | None | str:
     """A drawing's size in pixels as the drawing viewer has it, worked out here from its first element: its `width`
     and `height` but for a percentage, one from the other and the view box's shape where one is missing, the view
@@ -1230,6 +1359,7 @@ def check_chapters(bundle: str, pages: str, walk_all: bool, path: Path, made: Pa
     if problems:
         return problems[:4]
     problems = check_pictures(path, made, chapters, expected, figures)
+    problems += check_cells(path, made, chapters, expected, figures)
     if problems:
         return problems[:4]
 
@@ -1409,7 +1539,9 @@ def print_css_report(totals: dict, books: int) -> None:
                             ("floated_letters", "of those, floated: a dropped capital"),
                             ("begin_floated", "a block that begins in floated text"),
                             ("floated", "a block in something floated"),
-                            ("centred", "a block centred by its margins")):
+                            ("centred", "a block centred by its margins"),
+                            ("in_cells", "a block in a table's cell, which says where the cell is"),
+                            ("tables_left_out", "a table deeper than are followed, or a rowspan past them")):
             print(f"  {counted(kind):8}  in {in_books(kind):4} books  {words}")
         print(f"  the most work for one call: {spread(totals['blocks most work'])}")
     print(f"\nWhat documents ask for: {totals.get('asked documents', 0)} documents are given "
@@ -1607,6 +1739,12 @@ def main() -> int:
               f"{totals.get('chapter sizes none', 0)} of none, each as a second reading of the file has it; "
               f"{totals.get('chapter sizes not compared', 0)} drawings not compared, whose lengths the second "
               "reading does not round.")
+        print(f"Their tables' cells: {totals.get('chapter cells', 0)} in {totals.get('chapter tables', 0)} tables, "
+              f"{totals.get('chapter cells spanning', 0)} spanning more than one row or column and "
+              f"{totals.get('chapter cells nested', 0)} in a table inside another, each in its order among those "
+              f"Python finds; {totals.get('chapter cells not written', 0)} that Python finds have no block, are "
+              f"hidden or are made no cell; {totals.get('chapter tables not compared', 0)} chapters not compared, "
+              "where something hidden or made no cell moves the cells after it.")
         print(f"{totals.get('chapters walked', 0)} of the chapters walked, in {totals.get('pages walked', 0)} pages of "
               f"{totals.get('lines walked', 0)} lines: every page come to three ways, and all agree.")
     if totals.get("chapters short of memory"):

@@ -1427,6 +1427,19 @@ STYLES_DEEP_DOCUMENT = (b"".join(b"<div|lang|l%d|class|%s\n" % (n, b"gone" if n 
                         b"<p\n>\n" + b">\n" * 40)
 
 
+# Where a document's cells are in its tables: spans, rows of a group and
+# outside any, a span that is no number, a cell inside a cell, a table in
+# a cell, tables deeper than are followed, and a rowspan past the columns
+# that are.
+TABLES_DOCUMENT = (
+    b"<body\n<table\n<td\n\"outside a row\n>\n<thead\n<tr\n<th|colspan|2\n\"two wide\n>\n"
+    b"<th|rowspan|3\n\"three high\n>\n>\n>\n<tbody\n<tr\n<td|rowspan|2\n\"two high\n>\n<td\n\"beside\n>\n>\n"
+    b"<tr\n<td|rowspan|x|colspan|300\n\"no number\n<td\n\"in a cell\n>\n>\n>\n>\n"
+    b"<tr\n<td\n<table\n<tr\n<td\n\"inner\n>\n>\n>\n\"after the inner\n>\n>\n>\n" +
+    b"<table\n<tr\n<td\n\"deep\n" * 6 + b">\n>\n>\n" * 6 +
+    b"<table\n<tr\n<td|colspan|64\n\"wide\n>\n<td|rowspan|2\n\"past\n>\n>\n<tr\n<td\n\"below\n>\n>\n>\n>\n")
+
+
 # A document's blocks: text straight in an element and beside blocks,
 # white space alone, line ends and rules and pictures, headings, lists with
 # their numbers, a table's cells, quotations, margins that meet and what
@@ -1758,6 +1771,8 @@ def css_rules_seeds() -> None:
     seed("the-blocks-of-a-document-with-no-sheet", 0, BLOCKS_DOCUMENT)
     seed("blocks-deeper-than-three-kept", 1 << 6, BLOCKS_SHEET, BLOCKS_DEEP_DOCUMENT)
     seed("blocks-deeper-than-one-kept", 2 << 6, BLOCKS_SHEET, BLOCKS_DEEP_DOCUMENT)
+    seed("the-cells-of-tables", 0, BLOCKS_SHEET, TABLES_DOCUMENT)
+    seed("the-cells-of-tables-with-three-kept", 1 << 6, BLOCKS_SHEET, TABLES_DOCUMENT)
     seed("a-document-and-no-sheet", 0, RULES_DOCUMENT)
     seed("a-sheet-and-no-document", 0, RULES_SHEET, b"")
     seed("nothing", 0)
@@ -3994,6 +4009,11 @@ def chapter_import_seeds() -> None:
     seed("what-text-is-not", is_not, sheets=not_sheet)
     seed("capitals", capitals)
     seed("blocks", blocks)
+    seed("tables", "<table><td>Outside a row</td><thead><tr><th colspan='2'>Two wide</th><th rowspan='3'>High</th></tr>"
+         "</thead><tbody><tr><td rowspan='2'>Two high<p>A paragraph</p></td><td>Beside</td></tr><tr><td colspan='x'>"
+         "No number<td>in a cell</td></td></tr></tbody><tr><td><table><tr><td>Inner</td></tr></table>After</td></tr>"
+         "</table>" + "<table><tr><td>Deep" * 6 + "</td></tr></table>" * 6 +
+         "<table><tr><td colspan='64'>Wide</td><td rowspan='2'>Past</td></tr><tr><td>Below</td></tr></table>")
     seed("a-byte-at-a-time", space + capitals[:1200], choices=3)
     seed("seven-bytes-at-a-time", written + set_as, choices=2 | (2 << 6))
     seed("three-hundred-bytes-at-a-time", ids, choices=1 | (3 << 6))

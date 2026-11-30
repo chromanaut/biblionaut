@@ -26,12 +26,15 @@
 //   then things asked, each a byte whose low two bits say what, and what
 //   that kind needs:
 //     0  a block's record: its size (2 bytes), which of its line height's
-//        two forms it has or neither, and whether it is a heading (1), the
-//        multiple (2), and six
-//        lengths of three bytes each (the line height, the indent, the
-//        two margins, the spaces before and after). The run that says
-//        nothing is asked of straight after it, as the pager asks. A block
-//        that says nothing is asked of before the first of these.
+//        two forms it has or neither, whether it is a heading, its marker,
+//        a number of four bits, 0 for none and the rest one more than the
+//        marker's, and whether it is read from right to left (1), the
+//        multiple (2), six lengths of three bytes each (the line height,
+//        the indent, the two margins, the spaces before and after), and
+//        for a block with a marker the item's number (4). The run that
+//        says nothing is asked of straight after it, as the pager asks,
+//        and then its marker. A block that says nothing is asked of before
+//        the first of these.
 //     1  a run of the block: its bits (1), its class (1), its size (2)
 //     2  a picture: the height declared (3), the picture's width and
 //        height (2 each), and whether it is known of and sized (1)
@@ -64,6 +67,12 @@
 //     text lowered, and a face that stands in two places is two faces of
 //     the block; and the runs so given up are counted;
 //   - a picture is a pixel high at the least and no higher than the page;
+//   - a block has a marker where its record says one that is known, and
+//     there are steps: its text, in the number its own run was given, a
+//     space of that face before where the first line begins, or after
+//     where it ends from right to left; as wide as its text measures, or a
+//     picture with a box, only of a disc, a circle or a square the face
+//     has no glyph for;
 //   - a capital is dropped only where the rules allow: its size twice its
 //     block's or more, every character of it one with an outline in the
 //     face its style comes to, three at the most; and then it stands beside
@@ -84,6 +93,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "byte_map_fakes.h"
@@ -97,6 +107,7 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
+#include "layout/list_marker.h"
 #include "outline_image.h"
 
 namespace {
@@ -110,6 +121,7 @@ using bn::layout::BlockMeasures;
 using bn::layout::BodyClass;
 using bn::layout::FaceMeasure;
 using bn::layout::FaceSetting;
+using bn::layout::ListMarker;
 using bn::layout::ReadingChoices;
 using bn::layout::RunMeasures;
 
@@ -380,10 +392,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   bool counted = known;
   std::uint32_t givenUp = 0;
 
+  std::uint16_t lastStyle = 0;  // The number the last run asked of was given.
   const auto askRun = [&](const RunStyle& run) {
     RunMeasures measures;
     measures.style = 0xFFFF;
     setting.MeasureRun(block, run, measures);
+    lastStyle = measures.style;
     BN_FUZZ_CHECK(measures.style < FaceSetting::kMostFaces, "a run has a number the measure has not");
     const bool heading = block.kind == static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
     BN_FUZZ_CHECK(measures.hyphenator == (heading ? nullptr : &hyphenator),
@@ -418,6 +432,49 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(static_cast<std::uint8_t>(said.kind) == rule.kind && said.style == rule.style &&
                       said.size == rule.size && said.rise == plain.RiseFor(block.style.size, run),
                   "the face a run is said to be wanted in is not the rules'");
+  };
+
+  // The marker of the block in hand, in the number its run that says
+  // nothing was given.
+  const auto askMarker = [&]() {
+    ListMarker marker;
+    const bool shown = setting.Marker(block, lastStyle, marker);
+    std::array<char, bn::layout::kMostMarkerBytes> textRoom{};
+    const std::string_view text = bn::layout::MarkerText(block.style.marker, block.style.markerNumber, textRoom);
+    BN_FUZZ_CHECK(shown == ((block.style.has & bn::epub::kBlockMarker) != 0 && !text.empty() && any),
+                  "a block has a marker otherwise than its record and the image say");
+    if (!shown) {
+      return;
+    }
+    BN_FUZZ_CHECK(marker.Text() == text && marker.style == lastStyle,
+                  "a marker is not its record's, or not in the block's own face");
+    // It ends a space of that face before where the first line begins, or
+    // begins a space after where the line ends.
+    const std::int32_t space = measure.SpaceWidth(lastStyle) / FaceMeasure::kUnitsToAPixel;
+    const bn::layout::BlockPlace place = setting.PlaceOf(block);
+    BN_FUZZ_CHECK(block.style.direction != 0 ? marker.pen == std::int32_t{place.firstLeft} + place.firstWidth + space
+                                             : marker.pen + marker.advance + space == std::int32_t{place.firstLeft},
+                  "a marker does not stand a space from the block's first line");
+    if (!marker.picture) {
+      // As wide as its text is measured.
+      const std::array<std::uint8_t, 1> ends{marker.size};
+      std::array<std::uint16_t, 1> widths{};
+      std::array<std::uint16_t, 1> hyphens{};
+      measure.Measure(text, lastStyle, ends, widths, hyphens);
+      BN_FUZZ_CHECK(marker.advance == widths[0] / FaceMeasure::kUnitsToAPixel, "a marker's text is not its width");
+      return;
+    }
+    // A picture of a shape, only for a shape the face has no glyph for;
+    // with a box.
+    const auto kind = static_cast<bn::epub::StyleMarker>(block.style.marker);
+    const std::uint32_t symbol = kind == bn::epub::StyleMarker::kDisc     ? 0x2022U
+                                 : kind == bn::epub::StyleMarker::kCircle ? 0x25E6U
+                                 : kind == bn::epub::StyleMarker::kSquare ? 0x25AAU
+                                                                          : 0U;
+    bn::draw::Glyph glyph;
+    const bool hasGlyph = measure.GlyphFor(lastStyle, symbol, glyph) && glyph.index != 0 && glyph.width != 0;
+    BN_FUZZ_CHECK(symbol != 0 && !hasGlyph && marker.width != 0 && marker.height != 0,
+                  "a marker is drawn as a picture that should not be, or of nothing");
   };
 
   // A block that says nothing, for whatever is asked before the first the
@@ -495,6 +552,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         block.style.marginRight = LengthFrom(input);
         block.style.spaceBefore = LengthFrom(input);
         block.style.spaceAfter = LengthFrom(input);
+        const std::uint32_t formBits = form;
+        block.style.direction = static_cast<std::uint8_t>(formBits >> 7U);
+        if (((formBits >> 3U) & 15U) != 0) {
+          block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockMarker);
+          block.style.marker = static_cast<std::uint8_t>(((formBits >> 3U) & 15U) - 1U);
+          block.style.markerNumber = input.Number16() | (input.Number16() << 16U);
+        }
         BlockMeasures measures;
         setting.MeasureBlock(block, measures);
         lineHeight = measures.lineHeight;
@@ -524,6 +588,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             "the space above or below a block is not its length");
         BN_FUZZ_CHECK(measures.hyphenPenalty == FaceSetting::kHyphenPenalty, "a block has another price for a hyphen");
         askRun(RunStyle{});
+        askMarker();
         break;
       }
       case 1: {

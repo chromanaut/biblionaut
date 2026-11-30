@@ -107,6 +107,7 @@ TARGETS = {
     "face_measure": 512,
     "face_setting": 1024,
     "line_placer": 1024,
+    "list_marker": 16,
     "chapter_pager": 16384,
     "svg_tags": 4096,
     "svg_sheet": 4096,

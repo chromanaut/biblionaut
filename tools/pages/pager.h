@@ -76,6 +76,10 @@ struct SetBlock {
   // How many of its first characters its record says are a capital that
   // is dropped.
   std::uint8_t dropped = 0;
+  // The marker before it, if it is the first block of an item of a list:
+  // an epub::StyleMarker, as its number, and the item's number.
+  std::uint8_t marker = 0;
+  std::uint32_t markerNumber = 0;
   std::uint32_t characters = 0;
   std::uint32_t charactersBefore = 0;
   std::vector<ChapterLine> lines;

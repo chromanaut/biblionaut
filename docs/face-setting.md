@@ -125,13 +125,54 @@ book viewer ([A book on the panel](book-viewer.md)) shows one.
   line placer tells whoever draws a glyph how far up it stands
   ([Where a line's glyphs go](line-placer.md)).
 
-What it does not do: small capitals; a list's marker; a block narrower
-than its place that stands in the middle of it; the order of text read
-from right to left; or a table of hyphenation for each language, a run's
-words being broken by the one hyphenator it is given.
+What it does not do: small capitals; a block narrower than its place that
+stands in the middle of it; the order of text read from right to left; or
+a table of hyphenation for each language, a run's words being broken by
+the one hyphenator it is given.
 A heading's words are not broken: a line of a heading ends only where a
 word does, but for a word wider than the line, which is broken as any
 such word is.
+
+## A list's marker
+
+The first block of an item of a list has in its record the marker that
+stands before it, which the importer took from the book's
+`list-style-type` or an `ol`'s `type`, and the item's number. `Marker()`
+says what it comes to and where it goes, and the book viewer draws it
+([A book on the panel](book-viewer.md)); `bn-pages lines` prints its text
+([A chapter in pages](pages.md)).
+
+- **Its text** (`layout/list_marker.h`, `MarkerText()`) is what CSS's
+  predefined counter styles write (CSS Counter Styles Level 3): for
+  `disc`, `circle` and `square` the characters •, ◦ and ▪; for `decimal`
+  the number in figures, and for `decimal-leading-zero` in two figures at
+  the least; for `lower-alpha` and `upper-alpha` letters from 1, z
+  followed by aa; for `lower-roman` and `upper-roman` roman numerals from
+  1 to 3999; and figures where a style has no way to write the number, 0
+  in letters or 4000 in roman numerals. A number is followed by a full
+  stop. A record with no marker, or one that is none of these, has none.
+- **It stands outside the item**, as CSS has a marker by default: it ends
+  a space of the block's own face before where the item's first line
+  begins, or in a block read from right to left begins a space after
+  where the line ends. So numbers of different lengths line up on their
+  full stops. A marker wider than the room the block leaves to its left
+  reaches past the page's text into its margin, and what is past the
+  panel's edge is not shown.
+- **It is its text** in the block's own face, which is the face of text of
+  the block that says nothing of how it is set: a number or letters, and
+  a disc, a circle or a square where the face, or its fallback, has the
+  character. Noto Serif, Noto Sans, Noto Sans Mono and Courier Prime have
+  the bullet; of them only Noto Sans Mono has ◦ and ▪.
+- **A shape the face has no character for is drawn** (`draw/marker.h`,
+  `PaintMarker()`): in the box of the face's bullet, a disc or a circle as
+  large as the bullet, the circle a ring a fifth of its width wide, and
+  the square seven eighths of it, in its middle; each goes on as far as
+  the bullet does. The edge of a disc or a circle is shaded: each pixel is
+  inked as much as the shape covers of it, to the nearest third, found
+  from sixteen points of it.
+- **A face with no bullet** has the box of a disc half its x-height and a
+  pixel across, its middle half the x-height above the baseline, with a
+  quarter of its width on either side.
 
 ## A capital that is dropped
 
@@ -181,7 +222,9 @@ page, again.
 
 - **Memory**: 216 bytes on the device, and none of the caller's. The
   measure it sets the faces of is the caller's, and is 864 bytes there.
-- **Flash**: 8.8 KB, as compiled for the device.
+- **Flash**: 9.6 KB, as compiled for the device, and 1.2 KB of a list's
+  marker's text (`layout/list_marker`) and 0.3 KB of its shapes
+  (`draw/marker`).
 - **One call's work**: what a block or a run comes to looks at each step
   and each number once, and finding a face looks at each face of the
   image once, 1,024 at the most. Taking the reader's choices looks at

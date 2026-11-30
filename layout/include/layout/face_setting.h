@@ -8,11 +8,13 @@
 
 #include "draw/fixed.h"
 #include "draw/font.h"
+#include "draw/marker.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/hyphenator.h"
+#include "layout/list_marker.h"
 
 // What a block of a chapter comes to on a page that is set in the faces of
 // a fonts image (draw/font.h): the answers the pager asks for
@@ -163,9 +165,25 @@
 // than 255 pixels across or down, or the lines beside it would be narrower
 // than a tenth of the page's text.
 //
-// What it does not do: small capitals; a list's marker; a block that is
-// narrower than its place and stands in the middle of it; or the order of
-// text read from right to left.
+// The marker before an item of a list (Marker()) stands outside the item, as
+// CSS has a marker by default: it ends a space of the block's own face
+// before where the item's first line begins, or, in a block read from right
+// to left, begins a space after where it ends. A marker is its text
+// (layout/list_marker.h) in the block's own face: a number or letters, and
+// a disc, a circle or a square where the face or its fallback has its
+// character, U+2022, U+25E6 or U+25AA. One it has no character for is
+// drawn (draw/marker.h): in the box of the face's bullet, the disc and the
+// circle as large as that and the square seven eighths of it, in its
+// middle, each going on as far as the bullet does. A
+// face with no bullet has the box of a disc half its x-height and a pixel
+// across, its middle half the x-height above the baseline, with a quarter
+// of its width on either side. A marker whose block leaves
+// less room to its left than it takes reaches past the page's text, into
+// its margin or beyond.
+//
+// What it does not do: small capitals; a block that is narrower than its
+// place and stands in the middle of it; or the order of text read from
+// right to left.
 //
 // What a dropped capital comes to goes through the outline of each of its
 // characters once, kMostDroppedGlyphs of them at the most
@@ -235,6 +253,31 @@ struct BlockPlace {
   std::uint16_t firstWidth = 0;
   std::uint16_t restWidth = 0;
   LineAlign align = LineAlign::kLeft;
+};
+
+// The marker before an item of a list, as it is drawn.
+struct ListMarker {
+  // Whether it is drawn as a picture of `shape` (draw::PaintMarker()), and
+  // not as its text.
+  bool picture = false;
+  draw::MarkerShape shape = draw::MarkerShape::kDisc;
+  // Its text (MarkerText()), and the measure's style it is in.
+  std::array<char, kMostMarkerBytes> bytes{};
+  std::uint8_t size = 0;
+  std::uint16_t style = 0;
+  // Pixels from the left edge of the page's text to where its pen begins,
+  // less than nothing where it stands left of that; and how far it goes on
+  // from there.
+  std::int32_t pen = 0;
+  std::uint16_t advance = 0;
+  // A picture's size, and where its top left corner goes: so many pixels on
+  // from the pen and up from the baseline, as a glyph's (draw::Glyph).
+  std::uint8_t width = 0;
+  std::uint8_t height = 0;
+  std::int8_t left = 0;
+  std::int8_t top = 0;
+
+  std::string_view Text() const noexcept { return {bytes.data(), size}; }
 };
 
 // The most characters a dropped capital has.
@@ -328,6 +371,14 @@ class FaceSetting final : public BlockSetting {
   // any time; it holds the letter's face of outlines, and the text's.
   [[nodiscard]] bool Dropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,
                              DroppedLetter& letter) noexcept;
+
+  // The marker that stands before the first line of a block that is the
+  // first of an item of a list, and where it goes: `style` is the
+  // measure's number the block's own face has, which the pager gave the run
+  // that says nothing. False, and no marker, for a block whose record has
+  // none, or none that is known, or with no steps. Gives the measure no
+  // face, and measures the marker's text.
+  [[nodiscard]] bool Marker(const epub::SegmentBlock& block, std::uint16_t style, ListMarker& marker) noexcept;
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;

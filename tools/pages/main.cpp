@@ -30,6 +30,7 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
+#include "layout/list_marker.h"
 #include "layout/made_up_face.h"
 #include "layout/made_up_setting.h"
 #include "layout/page_digest.h"
@@ -74,7 +75,8 @@ void PrintUsage(const char* program) {
                "\n"
                "lines prints the lines of COUNT blocks from the block FIRST (all of them from\n"
                "the first, if neither is given): for each block a line that says which it is,\n"
-               "its kind, its level and how many characters it is, and then its lines.\n"
+               "its kind, its level and how many characters it is, and the marker before it\n"
+               "for the first block of an item of a list, and then its lines.\n"
                "\n"
                "page prints the page a chapter entered at PLACE is shown: the one that begins\n"
                "with the line the place is on, or a little above it where that line is kept\n"
@@ -400,10 +402,12 @@ int Lines(OpenChapter& chapter, std::uint32_t first, std::uint32_t count) {
     if (!chapter.pager.Block(block, set)) {
       return Failed(chapter.pager);
     }
-    std::printf("block %u kind %u level %u characters %u before %u lines %zu\n", static_cast<unsigned>(block),
+    std::array<char, bn::layout::kMostMarkerBytes> room{};
+    const std::string_view marker = bn::layout::MarkerText(set->marker, set->markerNumber, room);
+    std::printf("block %u kind %u level %u characters %u before %u lines %zu%s%.*s\n", static_cast<unsigned>(block),
                 static_cast<unsigned>(set->kind), static_cast<unsigned>(set->level),
-                static_cast<unsigned>(set->characters), static_cast<unsigned>(set->charactersBefore),
-                set->lines.size());
+                static_cast<unsigned>(set->characters), static_cast<unsigned>(set->charactersBefore), set->lines.size(),
+                marker.empty() ? "" : " marker ", static_cast<int>(marker.size()), marker.data());
     for (const ChapterLine& line : set->lines) {
       PrintLine(block, line);
     }

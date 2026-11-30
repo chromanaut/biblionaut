@@ -103,6 +103,15 @@ the size nor the face is kept from one run to the next.
   took to fill. The pictures of a page's capitals take 16 KB at the
   most, one as large as a capital may be or several smaller; one there
   is no room left for is not drawn, and the page's line says so.
+- **The marker before an item of a list** is placed with the item's first
+  line, where that is on the page, as the setting says it comes to and
+  where it stands ([A book's blocks in an image's
+  faces](face-setting.md#a-lists-marker)): a space before where the line
+  begins, on its baseline. A number, letters, or a shape the face has a
+  character for are its glyphs; a circle or a square it has none for is
+  drawn as a picture in the 16 KB the capitals' pictures are in, which a
+  marker with no room left there is not drawn for, and the page's line
+  says so.
 - **It reads the image a face at a time**, as a device has to
   ([Reading the image](fonts.md#reading-the-image)). The setting holds
   each face a page asks for and gives none up; when a page is begun with
@@ -110,8 +119,8 @@ the size nor the face is kept from one run to the next.
   again. A line says what is held whenever that has changed.
 
 What it does not draw yet: a picture, whose place is left empty but for
-the mark a face has for a character it lacks; a rule; a list's marker;
-and anything under or through text.
+the mark a face has for a character it lacks; a rule; and anything under
+or through text.
 
 ## Where a book was left
 
@@ -288,7 +297,7 @@ shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is 17 KB on the device (17,520 bytes), most of
+- **Memory**: the viewer is 17 KB on the device (17,584 bytes), most of
   it the three pages a bundle's file, its records and a chapter are read
   through, and 632 bytes the file of a book's place is read and saved
   through; and it takes about 89 KB more from the heap for the X4's
@@ -296,12 +305,12 @@ shows for the same bundle.
   setter's nodes and records, the pager's entries and records for 128
   lines, and for dropped capitals 16 KB of their pictures and 12 KB that
   the painter fills them in.
-- **Flash**: 38.6 KB, as compiled for the device, and the 3.8 KB of the
+- **Flash**: 39.5 KB, as compiled for the device, and the 3.8 KB of the
   glyph panel, which the text viewer shares; what fills a dropped
   capital: the painter, the reader of an outline, and the flattener and
   the filler the drawings are made with ([Fonts](fonts.md), "Outlines,
   for letters larger than text"); and the 1.2 KB of the file of a book's
-  place. A firmware built with it is 451 KB.
+  place. A firmware built with it is 454 KB.
 - **What a book can do to it**: be shown wrong, and nothing worse. A
   chapter that cannot be opened or set is said and passed over, as one
   not imported is; one that cannot be read again to be drawn is shown as

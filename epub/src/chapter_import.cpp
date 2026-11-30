@@ -577,6 +577,16 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   style.markerNumber = static_cast<std::uint32_t>(record.number);
   field(kBlockWidth, record.centred, true);
   style.width = record.width;
+  // Where its cell is, which is the document's and none of the book's
+  // sheets'.
+  field(kBlockTable, record.inCell, false);
+  style.table = record.table;
+  style.row = record.row;
+  style.column = record.column;
+  style.rowSpan = record.rowSpan;
+  style.columnSpan = record.columnSpan;
+  style.tableBits = record.headerCell ? 1 : 0;
+  style.tableDepth = record.tableDepth;
   style.has = static_cast<std::uint16_t>(has);
   style.fromBook = static_cast<std::uint16_t>(fromBook);
   return style;

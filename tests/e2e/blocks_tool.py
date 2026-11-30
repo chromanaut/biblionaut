@@ -40,6 +40,8 @@ BLANK = " \t\n\r\f"
 KINDS = ("paragraphs", "headings", "list_items", "rules", "cells")
 KIND_NAMES = ("paragraph", "heading", "list-item", "rule", "table-cell")
 WHOLE_NUMBER = re.compile(r"^[+-]?[0-9]{1,9}$")
+MOST_OPEN_TABLES = 4      # Tables inside one another that are followed,
+MOST_TABLE_COLUMNS = 64   # and the columns of each that rowspans are followed over.
 NOTHING = (0, 0, 0)
 
 
@@ -153,10 +155,12 @@ class Blocks:
                 self.blocks.append([at])
 
         self.number_items()
+        self.place_cells()
         self.counts = {"blocks": len(self.blocks), **{kind: 0 for kind in KINDS},
                        "line_ends": sum(1 for place in places if place[0] == "br"),
                        "pictures": sum(1 for place in places if place[0] == "picture"), "markers": 0,
-                       "first_letters": 0, "floated_letters": 0, "begin_floated": 0, "floated": 0, "centred": 0}
+                       "first_letters": 0, "floated_letters": 0, "begin_floated": 0, "floated": 0, "centred": 0,
+                       "in_cells": 0, "tables_left_out": self.tables_left_out}
         self.lines = self.tell()
 
     def lay_out(self, element, around: tuple) -> None:
@@ -211,6 +215,81 @@ class Blocks:
                 self.numbers[id(element)] = number
                 if lists:
                     next_of[id(lists[-1])] = min(number + 1, 2**31 - 1)
+
+    def place_cells(self) -> None:
+        """Where each cell is in its table, as HTML lays a table out: tables numbered as they open, rows as
+        theirs do, a cell's column the first of its row that no cell of a row above holds by its rowspan, and a
+        row group ending the rowspans before it. Kept for each cell (a `td` or `th` that is a block) of a table
+        no deeper than are followed: (table, row, column, rowspan, colspan, header, depth)."""
+        self.cells: dict[int, tuple] = {}
+        self.tables_left_out = 0
+        tables: list[dict] = []
+        untracked = None  # The table deeper than are followed that is open.
+        begun = 0
+
+        def span(element, name: str) -> int:
+            text = element.attributes.get(name, "")
+            if not WHOLE_NUMBER.match(text) or int(text) < 1:
+                return 1
+            return min(int(text), 255)
+
+        def begin_row(table: dict) -> None:
+            table["rows"] = min(table["rows"] + 1, 65536)
+            table["next"] = 0
+
+        for what, element, _, _ in self.places:
+            if what not in ("open", "close"):
+                continue
+            name = name_of(element)
+            if untracked is not None:
+                if what == "close" and element is untracked:
+                    untracked = None
+                continue
+            if what == "close":
+                if not tables:
+                    continue
+                table = tables[-1]
+                if table["cell"] is element:
+                    table["cell"] = None
+                elif table["group"] is element:
+                    table["held"] = [0] * MOST_TABLE_COLUMNS
+                    table["group"] = None
+                elif table["element"] is element:
+                    tables.pop()
+                continue
+            if name == "table":
+                if len(tables) == MOST_OPEN_TABLES:
+                    untracked = element
+                    self.tables_left_out += 1
+                    continue
+                tables.append({"number": min(begun, 65535), "rows": 0, "next": 0, "held": [0] * MOST_TABLE_COLUMNS,
+                               "element": element, "group": None, "cell": None})
+                begun = min(begun + 1, 65536)
+                continue
+            if not tables:
+                continue
+            table = tables[-1]
+            if name in ("thead", "tbody", "tfoot"):
+                table["held"] = [0] * MOST_TABLE_COLUMNS
+                table["group"] = element
+            elif name == "tr":
+                begin_row(table)
+            elif name in ("td", "th") and blockish(element) and table["cell"] is None:
+                if table["rows"] == 0:
+                    begin_row(table)
+                row = table["rows"] - 1
+                column = table["next"]
+                while column < MOST_TABLE_COLUMNS and table["held"][column] > row:
+                    column += 1
+                rows, columns = span(element, "rowspan"), span(element, "colspan")
+                for at in range(column, min(column + columns, MOST_TABLE_COLUMNS)):
+                    table["held"][at] = max(table["held"][at], min(row + rows, 65535))
+                if rows > 1 and column + columns > MOST_TABLE_COLUMNS:
+                    self.tables_left_out += 1
+                table["next"] = min(column + columns, 65536)
+                table["cell"] = element
+                self.cells[id(element)] = (table["number"], min(row, 65535), min(column, 65535), rows, columns,
+                                           name == "th", len(tables))
 
     def is_item(self, element) -> bool:
         """An item of a list: by how it is shown, whatever it is called; but a list is not one, nor a `br`."""
@@ -364,11 +443,18 @@ class Blocks:
                 out.append("R begins-floated")
                 counts["begin_floated"] += 1
                 holder = floats[0]
+        # The cell it is in: the innermost around it that is followed.
+        cell = next((self.cells[id(element)] for element in reversed(around) if id(element) in self.cells), None)
+        if cell is not None:
+            table, row, column, rows, columns, header, depth = cell
+            out.append(f"R cell: table {table} row {row} column {column} spans {rows}x{columns}"
+                       f"{' header' if header else ''} depth {depth}")
+            counts["in_cells"] += 1
         self.facts.append({"kind": kind, "level": level, "container": container, "sides": sides, "space": space,
                            "breaks": breaks, "floated": floated, "centred": centred, "quotes": quotes,
                            "lists": around[-1].came["lines"].lists if around else 0, "item": item,
                            "number": self.numbers[id(item)] if item is not None else 0, "letter": letter,
-                           "holder": holder})
+                           "holder": holder, "cell": cell})
         return out, holder
 
     def tell(self) -> list[str]:
@@ -469,6 +555,14 @@ DOCUMENT = b"""<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><t
 <p class="item">An item by its display</p><li>An item in no list</li><li value="7">With a value</li>
 <table><caption>A table</caption><tr><th>Head</th><td>Cell <p>and a paragraph</p> and more</td></tr>
 <tr><td><ul><li>An item in a cell</li></ul></td><td></td><td class="inl">In line</td></tr></table>
+<table><td>Outside a row</td><thead><tr><th colspan="2">Two wide</th><th rowspan="3">Three high</th></tr></thead>
+<tbody><tr><td rowspan="2">Two high</td><td>Beside</td><td>After</td></tr><tr><TD>Under beside</TD><td>Last</td></tr>
+<tr><td rowspan="x">Bad</td><td colspan="0">Nothing</td><td rowspan="300" colspan="+2">Held at 255</td></tr></tbody>
+<tbody><tr><td>A new group</td><td>ends the spans</td></tr></tbody>
+<tr><td><table><tr><td>Inner</td></tr></table>After the inner table</td><td>Outer again</td></tr>
+<tr><td>A cell <td>in a cell</td> is part of it</td></tr></table>
+<table><tr><td>Depth 1<table><tr><td>Depth 2<table><tr><td>Depth 3<table><tr><td>Depth 4<table><tr><td>Depth 5</td></tr></table></td></tr></table></td></tr></table></td></tr></table></td></tr></table>
+<table><tr><td colspan="64">Wide</td><td rowspan="2">Past the columns</td></tr><tr><td>Below</td></tr></table>
 <hr/><hr class="gone"/><p>After the rules.</p>
 <pre>  kept
     as written
@@ -490,7 +584,7 @@ DOCUMENT = b"""<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><t
 def random_document(rng: random.Random) -> bytes:
     names = ["div", "p", "span", "h1", "h3", "ul", "ol", "li", "blockquote", "i", "b", "sup", "small", "u", "code",
              "pre", "table", "tr", "td", "th", "center", "dl", "dd", "hr", "br", "img", "a", "DIV", "menu", "rt",
-             "section", "nobody", "caption", "BR", "IMG", "H2"]
+             "section", "nobody", "caption", "BR", "IMG", "H2", "tbody", "thead", "tfoot", "TABLE", "td", "tr"]
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n"]
 
     def element(depth: int) -> str:
@@ -507,6 +601,9 @@ def random_document(rng: random.Random) -> bytes:
                                                                              "1234567890", "999999999"]) + "'"
         if rng.random() < 0.08:
             text += " type='" + rng.choice(["1", "a", "I", "disc", "square"]) + "'"
+        if rng.random() < 0.15:
+            text += " " + rng.choice(["rowspan", "colspan"]) + "='" + rng.choice(["2", "3", "0", "x", "70", "300",
+                                                                                "+2", " 2"]) + "'"
         if rng.random() < 0.03:
             text += " hidden=''"
         if rng.random() < 0.12:
@@ -587,7 +684,9 @@ def main() -> int:
             rounds += 1
             for key, value in counted.items():
                 seen[key] += value
-        expect(all(seen.values()), f"the documents made at random have none of something: {seen}")
+        # Tables five deep, or a rowspan past column 64, are left to the document written for it.
+        expect(all(value for key, value in seen.items() if key != "tables_left_out"),
+               f"the documents made at random have none of something: {seen}")
 
         expect(subprocess.run([tool, "cascade", "--blocks", str(work / "no-such-file.xhtml")], capture_output=True,
                               check=False).returncode == 1, "a missing file should be refused")

@@ -877,6 +877,31 @@ TEST(ChapterImport, TakesAPictureThatIsAFloatedCapitalAsBeforeAndNotAsAPictureBy
 
 // ---- Blocks.
 
+TEST(ChapterImport, SaysOfEachBlockInACellWhereTheCellIsInItsTable) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>Before</p><table><tr><th rowspan='2'>Head</th><td colspan='2'>Wide<p>More</p></td></tr>"
+                          "<tr><td><table><tr><td>Inner</td></tr></table></td></tr></table>"),
+                     ""),
+            ImportStatus::kOk);
+  ASSERT_EQ(f.blocks.size(), 5U);
+  const auto has = [&f](std::size_t block) { return Has(f.blocks.at(block).style.has, bn::epub::kBlockTable); };
+  const auto cell = [&f](std::size_t block) {
+    const bn::epub::BlockStyle& s = f.blocks.at(block).style;
+    return std::vector<int>{s.table, s.row, s.column, s.rowSpan, s.columnSpan, s.tableBits, s.tableDepth};
+  };
+  EXPECT_FALSE(has(0));
+  ASSERT_TRUE(has(1) && has(2) && has(3) && has(4));
+  // None of it is the book's sheets'.
+  for (std::size_t block = 1; block < 5; ++block) {
+    EXPECT_FALSE(Has(f.blocks[block].style.fromBook, bn::epub::kBlockTable)) << "block " << block;
+  }
+  EXPECT_EQ(cell(1), (std::vector<int>{0, 0, 0, 2, 1, 1, 1}));
+  EXPECT_EQ(cell(2), (std::vector<int>{0, 0, 1, 1, 2, 0, 1}));
+  EXPECT_EQ(cell(3), (std::vector<int>{0, 0, 1, 1, 2, 0, 1}));
+  EXPECT_EQ(f.blocks[3].kind, bn::epub::SegmentBlockKind::kParagraph);
+  EXPECT_EQ(cell(4), (std::vector<int>{1, 0, 0, 1, 1, 0, 2}));
+}
+
 TEST(ChapterImport, GivesEachBlockItsKindAndItsRecord) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<h2>Heading</h2><p class='c'>Centred</p><ol start='4'><li>Four</li><li><p>Five</p></li></ol>"

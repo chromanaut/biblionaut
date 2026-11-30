@@ -144,11 +144,12 @@ def main() -> int:
         said = ran.stdout.decode("utf-8", "replace")
         expect(ran.returncode == 0, f"check-books.py ended with {ran.returncode}:\n{said}{ran.stderr.decode()}")
         # The first line counts what the tools read, which is not this
-        # test's; nor are the four lines about the books' chapters and
-        # their pictures, which book_chapters.py and import_tool.py have.
+        # test's; nor are the five lines about the books' chapters, their
+        # pictures and their cells, which book_chapters.py and
+        # import_tool.py have.
         said = "".join(line for line in said.splitlines(keepends=True)
                        if not line.startswith(("The documents of their spines, imported", "Their pictures: ",
-                                               "The sizes of the pictures")) and
+                                               "The sizes of the pictures", "Their tables' cells: ")) and
                        " of the chapters walked, " not in line)
         expect(said.split("\n", 1)[1] == EXPECTED,
                f"what check-books.py said of the two books:\n{said}\nand what it should say after its first line:\n"

@@ -60,6 +60,26 @@
 //     is said of a space below a block.
 //   - "A page ends after this" is said as "a page ends before" of the
 //     block that follows.
+//   - A block begun inside a table's cell (a `td` or a `th` that is a
+//     block) says where the cell is: which table of the document it is
+//     in, from 0 in the order the tables open; its row, from 0 in the
+//     order the table's `tr`s open, whatever row group they are in; its
+//     column, the first of its row that no cell of a row above holds by
+//     its `rowspan`, as HTML has it; its `rowspan` and `colspan` (1 for
+//     anything but a number from 1 to 255, which is held at 255); whether
+//     it is a `th`; and how deep its table is in tables, 1 for one in
+//     none. A block in a cell of a table inside a cell has the inner
+//     cell's, and one in the inner table outside its cells the outer
+//     cell's. A row group (`thead`, `tbody`, `tfoot`) ends the rowspans
+//     of the rows before it. A cell outside any row is in the first, and
+//     one inside a cell of the same table is part of that cell.
+//     Tables are known by their elements' names, and a sheet that makes
+//     something else one (`display: table`) is not followed.
+//   - Of tables, kMostOpenTables inside one another are followed, and
+//     rowspans over the first kMostTableColumns columns: a table deeper
+//     than that is taken for none (its blocks have the cell around it),
+//     and a rowspan past those columns holds nothing in the rows below;
+//     each is counted (TablesLeftOut()).
 //   - A block has the first letter's style of the nearest element around
 //     it that has one and that it is the first block of; and it is said
 //     to begin floated if its first text stands in an element that is
@@ -67,8 +87,8 @@
 //     capital that is dropped.
 //
 // Not its to say: anything of the text itself, a link, a picture's size,
-// a table's rows and columns, and what an `svg` written in the document
-// is, which go with what writes a chapter down.
+// how wide a table's columns are, and what an `svg` written in the
+// document is, which go with what writes a chapter down.
 
 namespace bn::epub {
 
@@ -149,6 +169,18 @@ struct BlockRecord {
   TextStyle firstLetter;
   bool firstLetterFloated = false;
   bool beginsFloated = false;
+
+  // It is inside a table's cell: which table of the document, the cell's
+  // row and column, its spans, whether it is a header cell, and how deep
+  // its table is in tables.
+  bool inCell = false;
+  std::uint16_t table = 0;
+  std::uint16_t row = 0;
+  std::uint16_t column = 0;
+  std::uint8_t rowSpan = 1;
+  std::uint8_t columnSpan = 1;
+  bool headerCell = false;
+  std::uint8_t tableDepth = 0;
 };
 
 // What a call made of the document's blocks, in the order the things are
@@ -184,6 +216,10 @@ class DocumentBlocks final {
   static constexpr std::size_t kLevelBytes = StyleStack::kLevelBytes + kOwnLevelBytes;
   // The most open elements it keeps, however much memory it is given.
   static constexpr std::size_t kMaxLevels = 255;
+  // The most tables inside one another it follows, and the columns of
+  // each it follows rowspans over.
+  static constexpr std::size_t kMostOpenTables = 4;
+  static constexpr std::size_t kMostTableColumns = 64;
 
   // `memory` is for the elements that are open, kLevelBytes each, after
   // StyleStack::kLanguagesBytes for the languages' tags: Levels() of them
@@ -235,18 +271,44 @@ class DocumentBlocks final {
   // The most work one call does for an element with this many attributes,
   // or a text of this many bytes, with this many open elements kept. On
   // top of what the StyleStack counts, an attribute looked at for a
-  // list's first number or an item's own, a byte of text looked at, and
-  // an open element looked at where a block begins are one piece of work
-  // each.
+  // list's first number or an item's own, a byte of text looked at, an
+  // open element looked at where a block begins, and an open table or a
+  // column of one looked at are one piece of work each.
   static constexpr std::uint32_t MostWorkFor(std::size_t attributes, std::size_t textBytes,
                                              std::size_t levels) noexcept {
-    return static_cast<std::uint32_t>(StyleStack::MostWorkFor(attributes) + attributes + textBytes + levels);
+    return static_cast<std::uint32_t>(StyleStack::MostWorkFor(attributes) + attributes + textBytes + levels +
+                                      (2 * kMostTableColumns) + kMostOpenTables);
   }
   // The work the last call did.
   std::uint32_t Work() const noexcept { return work_; }
+  // Tables deeper than are followed, and rowspans past the columns that
+  // are, in the document so far.
+  std::uint32_t TablesLeftOut() const noexcept { return tablesLeftOut_; }
 
  private:
   struct Level;
+  // A table that is open: its number, its rows, where its next cell goes,
+  // and up to which row each column is held by a cell of a row above (the
+  // last row it holds and one, held to 65535; nothing for none); the
+  // elements that are it, its row group and its cell, by how deep each
+  // is; and of the cell that is open, where it is.
+  struct OpenTable {
+    std::uint32_t rows = 0;  // Rows begun.
+    std::uint32_t nextColumn = 0;
+    std::array<std::uint16_t, kMostTableColumns> heldThrough{};
+    std::size_t at = 0;
+    std::size_t groupAt = static_cast<std::size_t>(-1);
+    std::size_t cellAt = static_cast<std::size_t>(-1);
+    std::uint16_t number = 0;
+    std::uint16_t row = 0;
+    std::uint16_t column = 0;
+    std::uint8_t rowSpan = 1;
+    std::uint8_t columnSpan = 1;
+    bool header = false;
+  };
+  void OpenTablePart(std::string_view name, const XmlAttributes& attributes, std::size_t index, bool block) noexcept;
+  void CloseTablePart(std::size_t index) noexcept;
+  void BeginRow(OpenTable& table) noexcept;
 
   static std::span<std::uint8_t> ForStyles(std::span<std::uint8_t> memory) noexcept;
   Level Load(std::size_t index) const noexcept;
@@ -301,6 +363,14 @@ class DocumentBlocks final {
   // a block.
   std::uint64_t deepBlocks_ = 0;
   std::uint32_t work_ = 0;
+
+  // The tables that are open and followed, the first that is open and is
+  // not, and how many have opened in the document.
+  std::array<OpenTable, kMostOpenTables> tables_{};
+  std::size_t openTables_ = 0;
+  std::size_t untrackedFrom_ = kNone;
+  std::uint32_t tablesBegun_ = 0;
+  std::uint32_t tablesLeftOut_ = 0;
 };
 
 }  // namespace bn::epub

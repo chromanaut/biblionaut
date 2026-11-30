@@ -193,7 +193,7 @@ each state, and whether each table is what its checksum says:
 ```
 format: 1
 text rules: 1
-importer: 3
+importer: 4
 made by: bn-bundle
 epub: 2562 bytes, written 1795000000, directory cca5fb72
 package: 0b438ebd

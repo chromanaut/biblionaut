@@ -698,6 +698,7 @@ class Blocker final : public bn::epub::XmlHandler {
            " markers=" + std::to_string(markers) + " first_letters=" + std::to_string(firstLetters) +
            " floated_letters=" + std::to_string(floatedLetters) + " begin_floated=" + std::to_string(beginFloated) +
            " floated=" + std::to_string(floated) + " centred=" + std::to_string(centred) +
+           " in_cells=" + std::to_string(inCells) + " tables_left_out=" + std::to_string(blocks_.TablesLeftOut()) +
            " blocks_most_work=" + std::to_string(mostWork) + " work_over=" + std::to_string(workOver);
     return out;
   }
@@ -713,6 +714,7 @@ class Blocker final : public bn::epub::XmlHandler {
   std::uint32_t beginFloated = 0;
   std::uint32_t floated = 0;
   std::uint32_t centred = 0;
+  std::uint32_t inCells = 0;  // Blocks begun inside a table's cell.
   std::uint32_t mostWork = 0;
   std::uint32_t workOver = 0;  // Calls that did more work than the most they may.
 
@@ -827,6 +829,13 @@ class Blocker final : public bn::epub::XmlHandler {
     if (record.beginsFloated) {
       lines_.Add("R begins-floated");
       ++beginFloated;
+    }
+    if (record.inCell) {
+      lines_.Add("R cell: table " + std::to_string(record.table) + " row " + std::to_string(record.row) + " column " +
+                 std::to_string(record.column) + " spans " + std::to_string(record.rowSpan) + "x" +
+                 std::to_string(record.columnSpan) + (record.headerCell ? " header" : "") + " depth " +
+                 std::to_string(record.tableDepth));
+      ++inCells;
     }
   }
 

@@ -56,7 +56,9 @@
 //     nothing happens at all; a block's record is of kinds there are, a
 //     heading alone has a level, and a rule has no marker and no first
 //     letter; the floated text a block began with ends only for a block
-//     that began so; and no call does more work than the most it says.
+//     that began so; a block in a cell has spans of 1 to 255 and a table
+//     from 1 to kMostOpenTables deep, and one in none says nothing of a
+//     cell; and no call does more work than the most it says.
 
 #include <algorithm>
 #include <array>
@@ -300,6 +302,18 @@ void CheckRecord(const bn::epub::BlockRecord& record, const bn::epub::StyleStack
   BN_FUZZ_CHECK(
       record.kind != BlockKind::kRule || (!record.hasMarker && !record.hasFirstLetter && !record.beginsFloated),
       "a rule with a marker, a first letter or floated text");
+  if (record.inCell) {
+    BN_FUZZ_CHECK(record.rowSpan >= 1 && record.columnSpan >= 1 && record.tableDepth >= 1 &&
+                      record.tableDepth <= bn::epub::DocumentBlocks::kMostOpenTables,
+                  "a cell's span of nothing, or its table no depth or deeper than are followed");
+  } else {
+    BN_FUZZ_CHECK(record.table == 0 && record.row == 0 && record.column == 0 && record.rowSpan == 1 &&
+                      record.columnSpan == 1 && !record.headerCell && record.tableDepth == 0,
+                  "where a cell is, on a block in none");
+  }
+  said.Add(record.table + (std::uint32_t{record.row} << 16U));
+  said.Add(record.column + (std::uint32_t{record.rowSpan} << 16U) + (std::uint32_t{record.columnSpan} << 24U));
+  said.Add((record.inCell ? 1U : 0U) + (record.headerCell ? 2U : 0U) + (std::uint32_t{record.tableDepth} << 8U));
   said.Add(static_cast<std::uint32_t>(record.kind) + (std::uint32_t{record.headingLevel} << 4U) +
            (static_cast<std::uint32_t>(record.align) << 8U) + (static_cast<std::uint32_t>(record.marker) << 12U) +
            (static_cast<std::uint32_t>(record.lineHeight.kind) << 16U) + (std::uint32_t{record.quoteDepth} << 20U));

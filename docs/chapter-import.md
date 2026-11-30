@@ -20,8 +20,9 @@ bundle.Commit(chapter, importer.Chapter())
 
 Blocks, their text, how the text is set, ids, languages and pictures are
 imported: which of the book's pictures each is, the size it declares,
-whether it stands by itself, and how large its file says it is. No link
-is written, nor where a cell is in its table.
+whether it stands by itself, and how large its file says it is; and of
+a block in a table's cell, where the cell is in its table, as [A
+document's blocks](document-blocks.md) says. No link is written.
 
 ## What becomes of the text
 

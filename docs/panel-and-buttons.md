@@ -70,6 +70,17 @@ cmake --build --preset window
 ./build/window/app/desktop/biblionaut-desktop --window
 ```
 
+On macOS, SDL needs nothing more.
+On Linux it makes its drivers for X11 and Wayland, the two ways a Linux desktop shows windows, from headers that come in packages of their own; if one is missing, SDL's configure says which, and stops.
+On Ubuntu 24.04, as in CI:
+
+```
+sudo apt install -y pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+  libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev
+```
+
+A package installed after the build was configured without it is found by configuring again from the start: `cmake --fresh --preset window`.
+
 The buttons are where the device's profile puts them.
 On an X4 held for reading, that is Back, Confirm, Left and Right in a row under the panel, and Power, Up and Down down the right edge (`hw/desktop/device_layout.h`).
 An X3 has the same four under its panel, Power on the top edge at its right, and one button on each side toward the top: Up on the left edge, Down on the right.

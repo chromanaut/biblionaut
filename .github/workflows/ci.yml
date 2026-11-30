@@ -114,6 +114,7 @@ jobs:
           - name: Linux, GCC 14, optimised
             os: ubuntu-24.04
             preset: host-release
+            window: true
             cc: gcc-14
             cxx: g++-14
     env:
@@ -136,6 +137,14 @@ jobs:
           echo "CC=${{ matrix.cc }}" >> "$GITHUB_ENV"
           echo "CXX=${{ matrix.cxx }}" >> "$GITHUB_ENV"
 
+      # What SDL makes its X11 and Wayland drivers from: the list in
+      # docs/panel-and-buttons.md, which is checked by this.
+      - name: Install what the window needs (Linux)
+        if: runner.os == 'Linux' && matrix.window
+        run: |
+          sudo apt-get install -y pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev
+
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
 
@@ -151,9 +160,10 @@ jobs:
 
       # The desktop application with its window, which fetches and builds
       # SDL. Its test needs no screen: it uses SDL's stand-in for one. On
-      # macOS only, where SDL needs nothing more to be installed for it.
-      # This is a debug build with sanitizers, but it goes with the
-      # optimised tests, the shorter of the two macOS jobs.
+      # macOS, where SDL needs nothing more to be installed for it, and on
+      # Linux, with the packages above. This is a debug build with
+      # sanitizers, but it goes with the optimised tests, the shorter of
+      # each system's two jobs.
       - name: Window build and test
         if: matrix.window
         run: |

@@ -1,2 +1,10 @@
+# Text has a line feed at the end of each line, in the repository and in
+# every checkout, Windows' included: the scripts and the tests expect it.
+* text=auto eol=lf
+
+# The fuzz inputs are bytes, a carriage return as much as any other, and are
+# checked out as they were written. Their changes are still shown as text.
+tests/fuzz/inputs/** -text
+
 # The test books are kept byte for byte as they were fetched.
 corpus/**/*.epub binary

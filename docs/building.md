@@ -22,6 +22,30 @@ The `host` preset is a debug build with AddressSanitizer and UndefinedBehaviorSa
 How much timing trace is compiled in is set with `BN_TRACE_LEVEL`: `0` for none, `1` for top-level spans only, `2` (the default) for everything.
 Pass it when configuring, for example `cmake --preset host -DBN_TRACE_LEVEL=0` or `tools/idf -DBN_TRACE_LEVEL=1 build`.
 
+### On Windows
+
+On Windows the host build is made in Linux, in WSL 2, the Linux that Windows runs beside itself.
+The desktop's stand-in for the card, and some of the tools and tests, reach files the way Linux and macOS have them, which Windows does not.
+Ubuntu 24.04, the release CI runs on, is installed from a PowerShell run as administrator, and Windows restarted:
+
+```
+wsl --install -d Ubuntu-24.04
+```
+
+In Ubuntu, the build needs the compiler CI uses, GCC 14, and the rest of what is listed above:
+
+```
+sudo apt update
+sudo apt install -y cmake ninja-build g++-14 python3 zip zlib1g-dev
+echo 'export CC=gcc-14 CXX=g++-14' >> ~/.bashrc
+```
+
+Ubuntu's own compiler is GCC 13, and there is no `g++` or `c++` command until a package gives one, so without `CXX` CMake finds no C++ compiler.
+The window needs more packages, for SDL ([A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)), and opens on the Windows desktop as any other window does: Windows shows the windows of Linux programs itself.
+
+The repository is cloned inside Ubuntu's own file system, in `~/src/biblionaut` say, and not built from a Windows checkout through `/mnt/c`: Ubuntu reaches the Windows drive through a share, which is far slower over the thousands of small files a build reads and writes.
+A build there is what CI's Linux jobs make, GCC 14 on Ubuntu 24.04, so its tests stand for `tools/linux-check.sh`, which needs Docker.
+
 ## Device build
 
 The firmware builds with ESP-IDF.

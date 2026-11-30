@@ -68,7 +68,7 @@ ctest --preset host
 
 Working on it:
 
-- [Building](docs/building.md): the host build and its presets, the firmware, and the firmwares that check one thing.
+- [Building](docs/building.md): the host build and its presets, on Windows as well, the firmware, and the firmwares that check one thing.
 - [Checks](docs/checks.md): what CI runs, and how to run it here.
 - [Architecture](docs/architecture.md): the parts and what each may use, the rules the portable parts keep, and the loop.
 - [Diagnostics](docs/diagnostics.md): the stream a device sends, `bn-trace`, crash reports and the watchdog.

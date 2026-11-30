@@ -50,6 +50,9 @@ cmake --build --preset host        # debug, ASan + UBSan, warnings are errors
 ctest --preset host                # every unit and end-to-end test
 ```
 
+On Windows every host build is made in WSL's Ubuntu 24.04 with GCC 14 (`CC=gcc-14 CXX=g++-14`), from a clone in Ubuntu's own file system, never from a Windows checkout through `/mnt/c` (`docs/building.md`, On Windows).
+Its tests there are what CI's Linux jobs run.
+
 One test: run the test program directly, or name it to CTest.
 
 ```
@@ -86,7 +89,7 @@ CI runs all of them (`.github/workflows/ci.yml`), and all of them are run before
 | Nothing in the portable parts can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 | clang-tidy on what the firmware compiles | `tools/check-firmware-tidy.py` (after a firmware build) |
 | The tests again, optimised and without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
-| The desktop application with its window (CI: macOS only) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
+| The desktop application with its window (CI: macOS and Linux) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | CI's Linux jobs: GCC 14, with sanitizers and without | `tools/linux-check.sh` (needs Docker running; arguments go to `ctest`) |
 
 A pull request that changes nothing but Markdown files has only the documents checked: CI skips the jobs that build and test.

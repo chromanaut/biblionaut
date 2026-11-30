@@ -31,6 +31,7 @@ constexpr std::uint16_t kPage = 1U << 6U;          // `html` or `body`: its marg
 constexpr std::uint16_t kNoAlign = 1U << 7U;       // Its `align` is not of its lines.
 constexpr std::uint16_t kTerms = 1U << 8U;         // A list of terms and what they mean.
 constexpr std::uint16_t kNotShown = 1U << 9U;      // What a page of text cannot show: nothing, and counted.
+constexpr std::uint16_t kBordered = 1U << 10U;     // A line all round it, a pixel wide: an `hr`, `1px inset`.
 constexpr auto kItems = static_cast<std::uint16_t>(kBullets | kNumbers);  // A list of items.
 constexpr auto kAnyList = static_cast<std::uint16_t>(kItems | kTerms);    // A list of either kind.
 
@@ -122,7 +123,7 @@ constexpr auto kKinds = std::to_array<Kind>({
     {.name = "head", .display = kNone},
     {.name = "header", .display = kBlock},
     {.name = "hgroup", .display = kBlock},
-    {.name = "hr", .display = kBlock, .marginEm = 500, .flags = kNoAlign},
+    {.name = "hr", .display = kBlock, .marginEm = 500, .flags = static_cast<std::uint16_t>(kNoAlign | kBordered)},
     {.name = "html", .display = kBlock, .flags = kPage},
     {.name = "i", .bits = kTextItalic},
     {.name = "ins", .bits = kTextUnderline},
@@ -973,6 +974,40 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
         said.paddingFromBook = static_cast<std::uint8_t>(said.paddingFromBook | bit);
       }
     }
+  }
+
+  // The lines along its top and its bottom: a border whose style shows
+  // and whose width is above nothing. As the element is given them, an
+  // `hr`'s are a pixel's inset line and every other element's no line of
+  // a medium width; `initial` is no line, or a medium width.
+  for (const std::size_t side : {kStyleTop, kStyleBottom}) {
+    const bool top = side == kStyleTop;
+    const CssProperty lineProperty = top ? CssProperty::kBorderTopStyle : CssProperty::kBorderBottomStyle;
+    const CssProperty widthProperty = top ? CssProperty::kBorderTopWidth : CssProperty::kBorderBottomWidth;
+    bool shows = (kind.flags & kBordered) != 0;
+    bool wide = true;
+    bool book = false;
+    if (style.Has(lineProperty)) {
+      const CssKeyword keyword = style[lineProperty].keyword;
+      if (keyword == CssKeyword::kInherit) {
+        Count(StyleLeftOut::kInheritOfOwn);
+      } else {
+        shows = keyword != CssKeyword::kNone && keyword != CssKeyword::kHidden && keyword != CssKeyword::kInitial;
+        book = true;
+      }
+    }
+    if (style.Has(widthProperty)) {
+      const CssValue& value = style[widthProperty];
+      if (value.kind == CssValue::Kind::kKeyword && value.keyword == CssKeyword::kInherit) {
+        Count(StyleLeftOut::kInheritOfOwn);
+      } else {
+        wide = value.kind != CssValue::Kind::kLength || value.number > 0;
+        book = true;
+      }
+    }
+    const auto bit = static_cast<std::uint8_t>(1U << side);
+    said.borders = static_cast<std::uint8_t>(said.borders | (shows && wide ? bit : 0U));
+    said.bordersFromBook = static_cast<std::uint8_t>(said.bordersFromBook | (book ? bit : 0U));
   }
 
   // Its width and height, the side it is floated to, and where a page

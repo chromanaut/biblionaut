@@ -151,6 +151,9 @@ Parts Record(const BlockRecord& record, const StyleStack& stack) {
   if (record.centred) {
     parts.emplace_back("centred", Length(record.width));
   }
+  if (record.ruleLine || record.ruleLineFromBook) {
+    parts.emplace_back("line", std::string(record.ruleLine ? "yes" : "no") + (record.ruleLineFromBook ? "*" : ""));
+  }
   if (record.quoteDepth != 0) {
     parts.emplace_back("quotes", std::to_string(record.quoteDepth));
   }
@@ -554,6 +557,23 @@ TEST(DocumentBlocks, ARuleIsABlockByItself) {
             "rule: above 0.5em |.\n");
 }
 
+TEST(DocumentBlocks, ARuleHasALineWhereItsBorderShowsAlongItsTopOrItsBottom) {
+  EXPECT_EQ(Blocks("line",
+                   "hr.none { border: none } hr.top { border-bottom: none } hr.zero { border-width: 0 } "
+                   "hr.under { border: none; border-bottom: 1px solid } p { border-top: 1px solid }",
+                   "<body><hr/><hr class='none'/><hr class='top'/><hr class='zero'/><hr class='under'/><HR/>"
+                   "<p>one</p></body>"),
+            // HTML gives an `hr` a line, which the book may take away.
+            "rule: line yes |.\n"
+            "rule: line no* |.\n"
+            "rule: line yes* |.\n"
+            "rule: line no* |.\n"
+            "rule: line yes* |.\n"
+            "rule: line yes |.\n"
+            // A paragraph's line is not a rule's.
+            "paragraph: |.\n");
+}
+
 TEST(DocumentBlocks, AnItemHasTheNextNumberOfItsListOrWhatItsValueSays) {
   EXPECT_EQ(
       Blocks("marker", ".item { display: list-item } .gone { display: none }",
@@ -937,10 +957,11 @@ TEST(DocumentBlocks, WithNoMemoryBlocksStillBeginAndEndAndSayNothingOfThemselves
                              "<body><p>one</p><ul><li>two<br/>three</li></ul><hr/><h2>four</h2></body>", 0);
   EXPECT_EQ(walked.lines,
             // The first paragraph's top margin; the list's, the paragraph's bottom one not being kept; the
-            // rule's; and the heading's, which is not known to be one.
+            // rule's, with its line, which are its own as it opens; and the heading's, which is not known to
+            // be one.
             "paragraph: above 1em* | [plain].\n"
             "paragraph: above 1em | [plain] /.\n"
-            "rule: above 0.5em |.\n"
+            "rule: above 0.5em; line yes |.\n"
             "paragraph: above 1.25em | [plain].\n");
 }
 

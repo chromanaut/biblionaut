@@ -12,7 +12,8 @@ It keeps nothing of the text and writes nothing: that is for what gives a chapte
   One begins at the first text that is more than white space, or picture, or `br`, where none is open, and ends where an element that is a block opens or closes.
   So an element with only blocks inside makes none of its own; text standing straight in a `div`, an `li` or a `td` is a block; text beside blocks in one element is a block before them and one after; a line of verse written as a `span` the book makes a block is a block; and an element with nothing in it makes none.
 - **Its kind** is from the nearest thing around it that names one: a heading, with its level, inside `h1` to `h6`; a list item for the first block begun inside an item of a list, however deep, and a table's cell for the first begun inside a `td` or a `th`; and a paragraph otherwise, the later blocks of an item or a cell among them.
-  An `hr` is a block by itself, a rule.
+  An `hr` is a block by itself, a rule, which says whether the book shows it as a line: whether its `hr` has a line along its top or its bottom ([What an element comes to](element-styles.md)).
+  A book that takes the border away shows the rule as a space.
 - **An item's marker and number** go with the first block begun inside the item, whatever its kind: a heading in an item has them.
   An item's number is one more than that of the item before it in its list, the first being the list's `start` or 1, unless its own `value` says another.
   A rule takes no marker.

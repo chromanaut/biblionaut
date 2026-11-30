@@ -245,10 +245,11 @@ class BundlePictures final : public BookPictures {
 // that makes importing better without moving any. The second was 2 when
 // pictures were written with their numbers and their declared sizes, and
 // a block of one picture as a picture standing by itself; 3 when a
-// picture's size in pixels was read from its file; and it is 4 since a
-// block in a table's cell says where the cell is in its table.
+// picture's size in pixels was read from its file; 4 when a block in a
+// table's cell said where the cell is in its table; and it is 5 since a
+// rule says whether the book shows it as a line (kBreakRuleLine).
 inline constexpr std::uint16_t kImportTextRules = 1;
-inline constexpr std::uint16_t kImportVersion = 4;
+inline constexpr std::uint16_t kImportVersion = 5;
 
 // What becomes of a document of the spine that is not imported at all, by
 // its record in the bundle's table: one whose file the book does not have

@@ -18,8 +18,9 @@ Which rules apply to which element is not its business: that is the cascade's ([
   `[*|type]` is the name with any prefix, or none.
   Each thing asked counts in the rank as a class does.
   A selector may ask 8 things of attributes; none in those books asks more than 3.
-- **Properties**: `font-style`, `font-weight`, `font-variant`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, where a page may break (`page-break-*` and `break-*`, as one), and what stands before an item of a list (`list-style-type`: nothing, a disc, a circle, a square, numbers, with a zero before the first nine or not, or letters or Roman numbers in either case).
-  `margin`, `padding`, `font` and `list-style` are taken apart into those; of `list-style` that last is all that is kept, and where a marker stands and a picture for it are passed over.
+- **Properties**: `font-style`, `font-weight`, `font-variant`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, where a page may break (`page-break-*` and `break-*`, as one), and what stands before an item of a list (`list-style-type`: nothing, a disc, a circle, a square, numbers, with a zero before the first nine or not, or letters or Roman numbers in either case), and the line along a box's top and its bottom (`border-top-style` and `border-bottom-style`, `border-top-width` and `border-bottom-width`, the widths by name being 1, 3 and 5 pixels).
+  `margin`, `padding`, `font`, `list-style`, `border`, `border-top`, `border-bottom`, `border-style` and `border-width` are taken apart into those; of `list-style` that last is all that is kept, and where a marker stands and a picture for it are passed over; of a border, its colour, and its left and its right, are passed over.
+  A colour in `border` is anything written as one, a name of letters among them, which is not looked up.
   Any other property is dropped, and so is a value that is not understood.
   `!important` is told with the declaration.
 - **A `font-family`** is told with its names as they were written and with the kind of face they come to: serif, sans, monospace, script or other ([Kinds of face](css-families.md)).
@@ -124,12 +125,12 @@ Before what the sheets came to is a line for their `font-family` values and the 
 For Standard Ebooks' *Flatland*, which is in `corpus/`:
 
 ```
-ok 660f898c     38     89     53 epub/css/core.css
+ok dc96daf7     38     99     50 epub/css/core.css
 ok b1313d47      9     27     18 epub/css/local.css
 ok 4bbcc118     15     33     13 epub/css/se.css
 css_families=0 css_families_keyword=0 css_families_name=0 css_families_unclassed=0 css_families_serif=0 css_families_sans=0 css_families_mono=0 css_families_script=0 css_families_other=0
-css_sheets=3 css_failed=0 css_bytes=10955 css_rules=62 css_declarations=149 css_dropped=84
-css_table_bytes=3148 css_table_names=56 css_table_nodes=31 css_table_rules=55 css_table_selectors=95 css_table_left_out=0 css_table_sheets_left_out=0
+css_sheets=3 css_failed=0 css_bytes=10955 css_rules=62 css_declarations=159 css_dropped=81
+css_table_bytes=3192 css_table_names=56 css_table_nodes=31 css_table_rules=56 css_table_selectors=96 css_table_left_out=0 css_table_sheets_left_out=0
 ```
 
 The last line is what keeping all of those rules in one table takes ([A book's rules, and what they come to](css-cascade.md)).
@@ -143,8 +144,8 @@ Python has no reader of CSS of its own, so the second reading is written in the 
 Over `corpus/` it begins:
 
 ```
-Style sheets: 1406 rules read, with 3670 declarations; 953 things passed over, in 28 books:
-       594  in   28 books  property
+Style sheets: 1406 rules read, with 3882 declarations; 886 things passed over, in 28 books:
+       527  in   28 books  property
        134  in   15 books  pseudo-class
         78  in   26 books  at-rule
         76  in   17 books  rule
@@ -152,11 +153,11 @@ Style sheets: 1406 rules read, with 3670 declarations; 953 things passed over, i
         19  in    9 books  media block
         17  in   17 books  value
          2  in    1 books  sibling selector
-  property, the 30 passed over most of 38:
+  property, the 30 passed over most of 33:
           75  in   15 books  all
           57  in   19 books  color
-          39  in   24 books  border
           39  in   19 books  background-color
+          35  in   21 books  background
 ```
 
 and goes on to name the pseudo-classes, at-rules and media blocks.

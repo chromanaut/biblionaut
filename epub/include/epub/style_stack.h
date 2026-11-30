@@ -62,6 +62,12 @@
 //   - The margins and the padding of `html` and `body` are left out, and
 //     counted: they are the book's page margins, and a page's margins are
 //     the reader's.
+//   - A line is drawn along an element's top or its bottom where its
+//     border on that side has a style that shows and a width above
+//     nothing, as CSS has it: an `hr` has one along both, as HTML gives
+//     it, until the book takes it away. What colour a border is, and its
+//     left and right, are not read; nor a line drawn as a box's
+//     background.
 //
 // Where this is not what a browser does, each chosen: `body` has no
 // margin of its own; a link is not underlined for being one; a heading
@@ -157,6 +163,13 @@ struct ElementStyle {
   StyleLength width;
   bool hasHeight = false;
   StyleLength height;
+  // Whether a line is drawn along its top and along its bottom, a bit for
+  // each side as marginFromBook has them: a border whose style shows (not
+  // `none` or `hidden`) and whose width is above nothing. An `hr` is given
+  // both, as HTML gives it `1px inset`; the left and the right are not
+  // read. In bordersFromBook, a bit for a side the book said anything of.
+  std::uint8_t borders = 0;
+  std::uint8_t bordersFromBook = 0;
   StyleFloat floated = StyleFloat::kNone;
   bool breakBefore = false;   // A page ends before it.
   bool breakAfter = false;    // A page ends after it.

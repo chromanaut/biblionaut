@@ -21,7 +21,9 @@
 //   - a declaration is of a property and a keyword there are, a number is
 //     within kCssMaxNumber, and is not below zero where the property
 //     cannot be; what stands before an item of a list is one of the words
-//     for that, and those words are for nothing else;
+//     for that, and those words are for nothing else; a border's line is
+//     one of the words for a line, which are for nothing else, and its
+//     width a length that is no percentage;
 //   - a list of families comes to a kind of face, which is that of the
 //     first of its names that says, and `other` if none does;
 //   - the reader's counts are the counts of what it told;
@@ -161,6 +163,19 @@ class Listener final : public bn::epub::CssHandler {
         } else {
           BN_FUZZ_CHECK(!marker, "a word for what stands before an item of a list, for another property");
         }
+        const bool line = value.keyword >= CssKeyword::kHidden && value.keyword <= CssKeyword::kOutset;
+        const bool everywhere = value.keyword == CssKeyword::kInherit || value.keyword == CssKeyword::kInitial;
+        if (declaration.property == CssProperty::kBorderTopStyle ||
+            declaration.property == CssProperty::kBorderBottomStyle) {
+          BN_FUZZ_CHECK(line || value.keyword == CssKeyword::kNone || everywhere,
+                        "a border's line that is not a word for one");
+        } else {
+          BN_FUZZ_CHECK(!line, "a word for a border's line, for another property");
+        }
+        if (declaration.property == CssProperty::kBorderTopWidth ||
+            declaration.property == CssProperty::kBorderBottomWidth) {
+          BN_FUZZ_CHECK(everywhere, "a border's width that is a word, other than one every property takes");
+        }
         Add(static_cast<std::uint32_t>(value.keyword));
         break;
       }
@@ -172,6 +187,12 @@ class Listener final : public bn::epub::CssHandler {
         const bool mayBeBelow = property == CssProperty::kTextIndent || property == CssProperty::kVerticalAlign ||
                                 (property >= CssProperty::kMarginTop && property <= CssProperty::kMarginLeft);
         BN_FUZZ_CHECK(mayBeBelow || value.number >= 0, "a number below zero for a property that cannot be");
+        if (property == CssProperty::kBorderTopWidth || property == CssProperty::kBorderBottomWidth) {
+          BN_FUZZ_CHECK(value.unit != CssUnit::kPercent && value.unit != CssUnit::kNumber,
+                        "a border's width that is a percentage or a plain number");
+        }
+        BN_FUZZ_CHECK(property != CssProperty::kBorderTopStyle && property != CssProperty::kBorderBottomStyle,
+                      "a border's line that is a length");
         if (property == CssProperty::kFontWeight) {
           BN_FUZZ_CHECK(value.unit == CssUnit::kNumber && value.number >= 1000 && value.number <= 1'000'000 &&
                             value.number % 1000 == 0,

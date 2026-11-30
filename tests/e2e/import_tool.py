@@ -498,6 +498,11 @@ class Chapter:
             keep_from_book = came["keep_from_book"]
             # The bits are the book's unless one of them is the element's own.
             own = (came["keep"] and not keep_from_book) or lines.spaces_as_written
+            if fact["kind"] == "rule":
+                # A rule the book shows as a line; one it said nothing of is the `hr`'s own.
+                (top, top_book), (bottom, bottom_book) = came["borders"]["top"], came["borders"]["bottom"]
+                breaking |= 1024 if top or bottom else 0
+                own = own or ((top or bottom) and not (top_book or bottom_book))
         for side in ("left", "right"):
             total, from_book = fact["sides"][side]
             if any(total) or from_book:

@@ -158,6 +158,19 @@ Parts ComesTo(const ElementStyle& said, const StyleStack& stack) {
   if (said.hasHeight) {
     parts.emplace_back("height", Length(said.height));
   }
+  std::string borders;
+  for (const auto& [side, name] :
+       {std::pair{bn::epub::kStyleTop, "top"}, std::pair{bn::epub::kStyleBottom, "bottom"}}) {
+    const bool line = ((std::uint32_t{said.borders} >> side) & 1U) != 0;
+    const bool book = ((std::uint32_t{said.bordersFromBook} >> side) & 1U) != 0;
+    if (line || book) {
+      borders += std::string(line ? "" : "no-") + name + (book ? "* " : " ");
+    }
+  }
+  if (!borders.empty()) {
+    borders.pop_back();
+    parts.emplace_back("border", borders);
+  }
   if (said.floated != bn::epub::StyleFloat::kNone) {
     parts.emplace_back("float", said.floated == bn::epub::StyleFloat::kLeft ? "left" : "right");
   }
@@ -1020,6 +1033,34 @@ TEST(StyleStack, TellsOfAWidthAHeightAndTheSideAnElementIsFloatedTo) {
             " p\n"
             " i: width 0\n");
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 3U);
+}
+
+TEST(StyleStack, ALineIsDrawnAlongATopOrABottomWhoseBorderShows) {
+  const Walked walked = Walk(
+      "border",
+      ".none { border: none } .top { border: none; border-top: 1px solid } .zero { border-width: 0 } "
+      ".under { border-bottom: 2px dotted } .hidden { border-style: hidden } .same { border: inherit } "
+      ".start { border-top-style: initial } .medium { border-top-width: initial } .thin { border-bottom: 0.1em solid }",
+      "<d><hr/><p/><hr class='none'/><hr class='top'/><hr class='zero'/><p class='under'/><hr class='hidden'/>"
+      "<hr class='same'/><hr class='start'/><hr class='medium'/><p class='thin'/><i class='top'/></d>");
+  // An `hr` has a line all round, as HTML gives it, until the book takes
+  // it away; nothing else has one until the book gives it.
+  EXPECT_EQ(walked.lines,
+            "d\n"
+            " hr: border top bottom\n"
+            " p\n"
+            " hr: border no-top* no-bottom*\n"
+            " hr: border top* no-bottom*\n"
+            " hr: border no-top* no-bottom*\n"
+            " p: border bottom*\n"
+            " hr: border no-top* no-bottom*\n"
+            " hr: border top bottom\n"
+            " hr: border no-top* bottom\n"
+            " hr: border top* bottom\n"
+            " p: border bottom*\n"
+            " i: border top* no-bottom*\n");
+  // A border is an element's own: `inherit` is nothing said, and counted.
+  EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 4U);
 }
 
 TEST(StyleStack, TellsWhereAPageMayEndAndKeepsAHeadingWithWhatFollows) {

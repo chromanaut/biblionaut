@@ -570,6 +570,74 @@ TEST(CssReader, TakesOfListStyleWhatStandsBeforeAnItem) {
   EXPECT_EQ(Declared("list-style-image: none"), "X property: list-style-image\n");
 }
 
+TEST(CssReader, ReadsTheLineAlongABoxsTopAndBottom) {
+  EXPECT_EQ(Declared("border-top-style: solid"), "D border-top-style: solid\n");
+  EXPECT_EQ(Declared("border-bottom-style: Hidden"), "D border-bottom-style: hidden\n");
+  EXPECT_EQ(Declared("border-top-width: 2px"), "D border-top-width: 2px\n");
+  EXPECT_EQ(Declared("border-bottom-width: 0.1em"), "D border-bottom-width: 0.1em\n");
+  // The widths by name are 1, 3 and 5 pixels.
+  EXPECT_EQ(Declared("border-top-width: thin"), "D border-top-width: 1px\n");
+  EXPECT_EQ(Declared("border-top-width: MEDIUM"), "D border-top-width: 3px\n");
+  EXPECT_EQ(Declared("border-bottom-width: thick"), "D border-bottom-width: 5px\n");
+  EXPECT_EQ(Declared("border-top-width: inherit"), "D border-top-width: inherit\n");
+  // No width is a percentage, or below nothing; and a line of no kind CSS
+  // has is not one.
+  EXPECT_EQ(Declared("border-top-width: 10%"), "X value: border-top-width: 10%\n");
+  EXPECT_EQ(Declared("border-top-width: -1px"), "X value: border-top-width: -1px\n");
+  EXPECT_EQ(Declared("border-top-style: wavy"), "X value: border-top-style: wavy\n");
+  // The left and the right, and a colour, are not read.
+  EXPECT_EQ(Declared("border-left-style: solid"), "X property: border-left-style\n");
+  EXPECT_EQ(Declared("border-color: red"), "X property: border-color\n");
+  EXPECT_EQ(Declared("border-left: 1px solid"), "X property: border-left\n");
+}
+
+TEST(CssReader, TakesBorderApartIntoTheTopAndTheBottom) {
+  EXPECT_EQ(Declared("border: 1px solid #000"),
+            "D border-top-style: solid\nD border-bottom-style: solid\nD border-top-width: 1px\n"
+            "D border-bottom-width: 1px\n");
+  // In any order; and what is left out is no line, of a medium width.
+  EXPECT_EQ(Declared("border: red dotted"),
+            "D border-top-style: dotted\nD border-bottom-style: dotted\nD border-top-width: 3px\n"
+            "D border-bottom-width: 3px\n");
+  EXPECT_EQ(Declared("border: none"),
+            "D border-top-style: none\nD border-bottom-style: none\nD border-top-width: 3px\n"
+            "D border-bottom-width: 3px\n");
+  EXPECT_EQ(Declared("border: 0"),
+            "D border-top-style: none\nD border-bottom-style: none\nD border-top-width: 0px\n"
+            "D border-bottom-width: 0px\n");
+  EXPECT_EQ(Declared("border: inherit"),
+            "D border-top-style: inherit\nD border-bottom-style: inherit\nD border-top-width: inherit\n"
+            "D border-bottom-width: inherit\n");
+  // One side alone.
+  EXPECT_EQ(Declared("border-top: thin solid rgb(0, 0, 0)"), "D border-top-style: solid\nD border-top-width: 1px\n");
+  EXPECT_EQ(Declared("border-bottom: #abcd inset 2pt !important"),
+            "D border-bottom-style: inset !important\nD border-bottom-width: 2.667px !important\n");
+  EXPECT_EQ(Declared("border-top: currentColor"), "D border-top-style: none\nD border-top-width: 3px\n");
+  // Two of one thing, a colour that cannot be one, a word every property
+  // takes among others, or nothing at all: not a border.
+  EXPECT_EQ(Declared("border: solid dashed"), "X value: border: solid dashed\n");
+  EXPECT_EQ(Declared("border: 1px 2px"), "X value: border: 1px 2px\n");
+  EXPECT_EQ(Declared("border: red blue"), "X value: border: red blue\n");
+  EXPECT_EQ(Declared("border: #12 solid"), "X value: border: #12 solid\n");
+  EXPECT_EQ(Declared("border: 1px inherit"), "X value: border: 1px inherit\n");
+  EXPECT_EQ(Declared("border: solid 10%"), "X value: border: solid 10%\n");
+  EXPECT_EQ(Declared("border:"), "X value: border:\n");
+}
+
+TEST(CssReader, TakesOfBorderStyleAndWidthTheTopsAndTheBottoms) {
+  EXPECT_EQ(Declared("border-style: solid"), "D border-top-style: solid\nD border-bottom-style: solid\n");
+  EXPECT_EQ(Declared("border-style: solid none"), "D border-top-style: solid\nD border-bottom-style: solid\n");
+  EXPECT_EQ(Declared("border-style: none solid dotted"), "D border-top-style: none\nD border-bottom-style: dotted\n");
+  EXPECT_EQ(Declared("border-style: none solid double groove"),
+            "D border-top-style: none\nD border-bottom-style: double\n");
+  EXPECT_EQ(Declared("border-width: 1px 0 thick"), "D border-top-width: 1px\nD border-bottom-width: 5px\n");
+  EXPECT_EQ(Declared("border-width: initial"), "D border-top-width: initial\nD border-bottom-width: initial\n");
+  EXPECT_EQ(Declared("border-style: solid solid solid solid solid"),
+            "X value: border-style: solid solid solid solid solid\n");
+  EXPECT_EQ(Declared("border-width: 1px solid"), "X value: border-width: 1px solid\n");
+  EXPECT_EQ(Declared("border-style: solid inherit"), "X value: border-style: solid inherit\n");
+}
+
 TEST(CssReader, TakesFontApart) {
   EXPECT_EQ(Declared("font: 12px serif"),
             "D font-style: normal\nD font-variant: normal\nD font-weight: normal\nD font-size: 12px\n"

@@ -170,6 +170,9 @@ inline constexpr std::uint16_t kBreakCentred = 1U << 6U;  // By margins that are
 // as the style item they stand under says; a picture is one character.
 inline constexpr unsigned kBreakDroppedShift = 8;
 inline constexpr std::uint16_t kBreakDropped = 3U << kBreakDroppedShift;
+// A rule (SegmentBlockKind::kRule) that the book shows as a line: its
+// border along its top or its bottom shows. A rule without it is space.
+inline constexpr std::uint16_t kBreakRuleLine = 1U << 10U;
 
 // What a block's style record says. Only the fields whose bits are in
 // `has` are in the record, and the others here are as nothing said; a bit

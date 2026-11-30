@@ -886,6 +886,18 @@ li { list-style: inherit !important; list-style-position: inside; list-style-ima
 """
 
 
+# The lines along a box's top and bottom, by every property and shorthand
+# that sets them; and values that are not read.
+BORDERS_SHEET = rb"""hr { border: none; border-top: 1px solid #000; width: 25%; margin: 1.5em auto }
+hr.space { border: 0; height: 2em } hr.thin { border-style: inset none; border-width: thin 0 thick }
+p.box { border: thick double RGB(0, 0, 0); border-bottom: medium dashed currentColor }
+h2 { border-bottom-style: Groove; border-bottom-width: 0.1em; border-top-width: 2pt; border-top-style: hidden }
+.odd { border: solid solid; border: 1px 2px; border: red blue; border: #12 solid; border: solid 10% }
+.more { border-style: solid none dotted ridge outset; border-width: 1px inherit; border-top: inherit }
+.end { border: initial !important; border-left: 1px solid; border-color: red; border: ; border-top-width: -1px }
+"""
+
+
 def css_seeds() -> None:
     clear("css")
 
@@ -903,6 +915,8 @@ def css_seeds() -> None:
     seed("a-media-query", 0, b"only screen and (max-width: 420px), not amzn-mobi")
     seed("what-stands-before-an-item-of-a-list", 0, LISTS_SHEET)
     seed("what-stands-before-an-item-of-a-list-two-bytes-at-a-time", 2, LISTS_SHEET)
+    seed("the-lines-along-a-top-and-a-bottom", 0, BORDERS_SHEET)
+    seed("the-lines-along-a-top-and-a-bottom-two-bytes-at-a-time", 2, BORDERS_SHEET)
     seed("the-kinds-of-face", 0, FAMILIES_SHEET)
     seed("the-kinds-of-face-a-few-bytes-at-a-time", 3, FAMILIES_SHEET)
     seed("a-list-of-families", 0, b'"AGaramondPro-Italic-0855", Monotype Sorts, "Shift Light", Arial-R, sans-serif')
@@ -4053,6 +4067,12 @@ def chapter_import_seeds() -> None:
          "No number<td>in a cell</td></td></tr></tbody><tr><td><table><tr><td>Inner</td></tr></table>After</td></tr>"
          "</table>" + "<table><tr><td>Deep" * 6 + "</td></tr></table>" * 6 +
          "<table><tr><td colspan='64'>Wide</td><td rowspan='2'>Past</td></tr><tr><td>Below</td></tr></table>")
+    rules_sheet = ("hr.space { border: none; height: 2em } hr.break { border: none; border-top: 1px solid; width: 25%; "
+                   "margin: 1em auto } hr.under { border-style: none none solid } hr.zero { border-width: 0 } "
+                   "hr.same { border: inherit } .boxed { border-bottom: 2px dotted } HR.caps { border-top: thick }\n")
+    rules = ("<p>Before.</p><hr/><hr class='space'/><hr class='break'/><hr class='under'/><hr class='zero'/>"
+             "<hr class='same'/><p class='boxed'>A box.</p><HR class='caps'/><div class='boxed'><hr/></div><p>After.</p>")
+    seed("rules-as-lines-and-as-space", rules, sheets=rules_sheet)
     seed("a-byte-at-a-time", space + capitals[:1200], choices=3)
     seed("seven-bytes-at-a-time", written + set_as, choices=2 | (2 << 6))
     seed("three-hundred-bytes-at-a-time", ids, choices=1 | (3 << 6))

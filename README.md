@@ -80,6 +80,7 @@ The device:
 
 - [The panel and the buttons](docs/panel-and-buttons.md): the panel's planes, windows and grays, the buttons, the desktop's simulation and window, and sleep.
 - [Storage](docs/storage.md): files on the card, and the storage check.
+- [Power](docs/power.md): the battery, how idle time is spent, and the power check.
 
 Reading a book:
 

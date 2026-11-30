@@ -15,6 +15,7 @@ add_library(bn_reader STATIC
   src/page_pictures.cpp
   src/pages_check.cpp
   src/pattern_viewer.cpp
+  src/power_check.cpp
   src/storage_check.cpp
   src/storage_meter.cpp
   src/text_viewer.cpp)

@@ -184,6 +184,7 @@ The place file (`epub/place_file.h`, `docs/place-file.md`) is the one file on th
 
 The application is a single loop calling `App::Tick()`.
 Work that takes long is written to be done a piece at a time (`XmlParser::Step()`, `Package::Step()`, `TocReader::Step()`, `CssReader::Step()`, the checks' `Tick()` working about 20 ms and returning), so the panel and the buttons carry on around it.
+Between turns the loop pauses for as long as `App::PauseUs()` says, in `hw::WaitForTurn(app.Idle())`, which the hardware layer ends early when it has a button event or the panel has come to rest; a firmware built with power management waits longer, and may sleep, when the application is idle.
 A piece has a stated bound on its work that no input can stretch, and a test that holds it to that (`Inflater::MostInputFor()`, `Package::kEntriesPerStep`, `LineBreaker::MostWorkFor()`, `CssCascade::MostWorkFor()`, `StyleStack::MostWorkFor()`, `DocumentBlocks::MostWorkFor()`, `ChapterImporter::kMostPagesPerStep`).
 Where a piece calls others that have bounds of their own, it does so a stated number of times in one call, as `ParagraphSetter` gives the breaker one item at the most and a step of `ChapterPager` makes one call of the segment's reader or one of the setter.
 On the device the loop is watched: if no turn comes round for five seconds, the watchdog ends the firmware in a crash report.
@@ -207,6 +208,9 @@ Nothing catches a race yet: the desktop runs everything on one thread and there 
 
 A firmware can be built to check one thing on real hardware, or to show something in place of the test pattern, by a build switch: the checks (`-DBN_BOOK_CHECK=ON` and the rest) and the viewers of drawings, text and books (`-DBN_DRAWING_VIEWER=ON`, `-DBN_TEXT_VIEWER=ON`, `-DBN_BOOK_VIEWER=ON`, each with a tour that goes round by itself), all listed in `docs/building.md` (Firmwares that check one thing) with what each does and where it is described.
 The five that are `reader::DeviceCheck`s (book, storage, layout, pages, import) cannot be combined, and none is in a normal firmware.
+The power check (`-DBN_POWER_CHECK=awake`, `light` or `clock`, a record of the battery kept on the card) is a `reader::DeviceCheck` too, and goes with any of them.
+`light` and `clock` need ESP-IDF's power management (`app/firmware/sdkconfig.power`), so each kind of power check is built in a directory of its own: `tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" -DBN_POWER_CHECK=light build`.
+A firmware that sleeps cannot be reached over USB: the power check keeps the device awake while USB power is there and for a minute after each start, and anything else that lets the chip sleep has to see to the same.
 Flashing `-DBN_PARTITION_CHECK=ON` fills the fonts partition with a pattern in place of any fonts image, which has to be flashed again afterwards.
 The desktop application runs the same checks and viewers when the environment variable of the same name is set, with `BN_STORAGE` naming a folder that stands for the card and `BN_SERIAL_OUT` a file to capture the stream in.
 

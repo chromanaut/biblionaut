@@ -54,6 +54,7 @@ With it the card read 6% slower and the 34 books took 4% longer, so it is left a
 
 ESP-IDF keeps the settings a build was first made with in `app/firmware/sdkconfig`, which it writes itself.
 After a change to `sdkconfig.defaults`, delete that file and build again, or the change is not taken up.
+A firmware that needs other settings than those, as two kinds of the power check do ([Power](power.md#keeping-a-record-of-the-battery)), is built in a directory of its own, with its own copy of that file, and a build refuses to go on in a directory whose settings are not the ones it needs.
 
 Flashing replaces whatever firmware is on the device, including its bootloader and partition table.
 The table (`app/firmware/partitions.csv`) gives the firmware 4 MB and the 12 MB after it to the fonts image, which flashing a firmware does not write: `tools/idf --device x4 -DBN_FONTS_IMAGE=/a/fonts/image fonts-flash` does ([Fonts on a device](fonts.md#fonts-on-a-device)).
@@ -113,6 +114,7 @@ A firmware can be built to check one thing on a device, or to do one thing in pl
 | `-DBN_LAYOUT_CHECK=ON` | Times the layout code, and sets the text of real books | [Timing layout on a device](layout-check.md) |
 | `-DBN_PAGES_CHECK=ON` | Sets the chapters of the bundles on the card in pages, each way a reader comes to one, and times them | [Timing pages on a device](pages-check.md) |
 | `-DBN_IMPORT_CHECK=ON`, and `-DBN_IMPORT_CHECK_FOLDER=/pages` as well to have the bundles made in another folder than `/imported` | Makes a bundle of every book on the card and imports its chapters, writing each bundle to the card, and says what that cost | [Importing books on a device](import-check.md) |
+| `-DBN_POWER_CHECK=awake`, `light` or `clock`, each in a build directory of its own | Keeps a record on the card of what becomes of the battery, with idle time spent that way | [Power](power.md#keeping-a-record-of-the-battery) |
 | `-DBN_PLANE_CHECK=ON` | Reads the panel's two planes back whenever it comes to rest | [The panel's two planes](panel-and-buttons.md#the-panels-two-planes) |
 | `-DBN_WINDOW_CHECK=ON` | Writes windows of a plane, reads them back and times them | [Windows of a plane](panel-and-buttons.md#windows-of-a-plane) |
 | `-DBN_GRAY_CHECK=ON` | Shows a picture in the panel's four levels, to be looked at | [Grays](panel-and-buttons.md#grays) |
@@ -123,6 +125,7 @@ A firmware can be built to check one thing on a device, or to do one thing in pl
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack` or `hang` | Crashes on purpose, to show a crash report | [Diagnostics](diagnostics.md#crash-reports) |
 
 The book, storage, layout, pages and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`): no two go together, and the build refuses a pair, since each would get in the other's way on the card or in its timings.
+The power check is one too, and goes with any of them.
 None of them is in a normal firmware.
 The viewers are each a `reader::Screen` (`reader/screen.h`), shown in place of the test pattern.
 

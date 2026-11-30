@@ -1,6 +1,7 @@
 #include "hw/platform.h"
 
 #include <chrono>
+#include <thread>
 
 #include "desktop/device_profile.h"
 
@@ -27,6 +28,10 @@ core::Clock& SystemClock() noexcept {
 }
 
 core::StartCause WhyStarted() noexcept { return core::StartCause::kPowerOn; }
+
+// The desktop has nothing to save by waiting longer, and nothing here wakes
+// the loop early: every turn comes after the same short wait.
+void WaitForTurn(bool /*idle*/) noexcept { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
 
 const char* PortName() noexcept { return "desktop"; }
 

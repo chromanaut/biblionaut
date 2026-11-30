@@ -519,8 +519,10 @@ TEST(App, CanHaveTheLayoutCodeTimedAtStartAndAtEachPressOfPower) {
   fixture.app.Start();
   ASSERT_NE(fixture.app.LayoutChecker(), nullptr);
   EXPECT_EQ(fixture.app.LayoutChecker()->CurrentState(), LayoutState::kRunning);
+  EXPECT_FALSE(fixture.app.Idle()) << "the check is at work";
   fixture.RunFor(5'100'000);
   EXPECT_EQ(fixture.app.LayoutChecker()->CurrentState(), LayoutState::kPassed);
+  EXPECT_TRUE(fixture.app.Idle());
   EXPECT_EQ(fixture.app.LayoutChecker()->PassFigures(0).paragraphs, 2U);
   // With no table on the card, the check is given American English's.
   EXPECT_TRUE(fixture.app.LayoutChecker()->HyphenatingBuiltIn());
@@ -556,8 +558,10 @@ TEST(App, CanHaveTheBundlesOnTheCardSetInPagesAtStartAndAtEachPressOfPower) {
   fixture.app.Start();
   ASSERT_NE(fixture.app.PagesChecker(), nullptr);
   EXPECT_EQ(fixture.app.PagesChecker()->CurrentState(), PagesState::kRunning);
+  EXPECT_FALSE(fixture.app.Idle()) << "the check is at work";
   fixture.RunFor(5'100'000);
   EXPECT_EQ(fixture.app.PagesChecker()->CurrentState(), PagesState::kPassed);
+  EXPECT_TRUE(fixture.app.Idle());
   EXPECT_EQ(fixture.app.PagesChecker()->Bundles(), 1U);
   EXPECT_EQ(fixture.app.PagesChecker()->Totals().blocks, 12U);
   // The check is given American English's table.
@@ -644,6 +648,7 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsPressed) {
   EXPECT_EQ(fixture.display.Count(Op::kPowerOff), 1u);
   EXPECT_EQ(fixture.power.sleeps, 0);
   EXPECT_FALSE(fixture.app.Asleep());
+  EXPECT_FALSE(fixture.app.Idle()) << "going to sleep is work in hand";
 
   fixture.display.busy = false;
   fixture.RunFor(50'000);
@@ -651,6 +656,7 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsPressed) {
   EXPECT_EQ(fixture.app.Viewer().CurrentState(), bn::reader::PatternViewer::State::kAsleep);
   EXPECT_EQ(fixture.power.sleeps, 1);
   EXPECT_TRUE(fixture.app.Asleep());
+  EXPECT_TRUE(fixture.app.Idle());
   // The trace went out before it slept, the time from the press to sleep
   // among it.
   int traced = 0;
@@ -860,6 +866,143 @@ TEST(App, KeepsTraceWhileTheSerialLineIsBlockedAndSendsItLater) {
   ASSERT_EQ(records.size(), 5u);
   EXPECT_EQ(records[0].first, kStartId);
   EXPECT_EQ(records[4], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 3}));
+}
+
+TEST(App, IsIdleOnlyWhenNothingIsInHand) {
+  AppFixture fixture;
+  fixture.display.present = true;
+  EXPECT_TRUE(fixture.app.Idle()) << "not started";
+  fixture.app.Start();
+  EXPECT_FALSE(fixture.app.Idle()) << "the panel is busy with the first picture";
+  fixture.display.busy = false;
+  fixture.RunFor(200'000);
+  EXPECT_TRUE(fixture.app.Idle());
+
+  // A press is work until its refresh is over.
+  fixture.input.Press(bn::core::Button::kDown, fixture.clock.now);
+  fixture.app.Tick();
+  EXPECT_FALSE(fixture.app.Idle());
+  fixture.display.busy = false;
+  fixture.RunFor(200'000);
+  EXPECT_TRUE(fixture.app.Idle());
+
+  // A check at work keeps it from being idle.
+  AppFixture checking;
+  checking.app.CheckStorage();
+  checking.app.Start();
+  EXPECT_FALSE(checking.app.Idle());
+  checking.RunFor(5'000'000, 10'000);  // A piece of the check a turn.
+  ASSERT_NE(checking.app.StorageChecker(), nullptr);
+  ASSERT_EQ(checking.app.StorageChecker()->CurrentState(), bn::reader::StorageCheck::State::kPassed);
+  EXPECT_TRUE(checking.app.Idle());
+
+  // With a viewer in place of the test pattern it is never idle: a viewer
+  // does not say when the panel is at rest.
+  AppFixture viewing;
+  viewing.display.present = true;
+  viewing.app.ViewDrawings(bn::reader::DrawingViewer::kFolder);
+  viewing.app.Start();
+  viewing.display.busy = false;
+  viewing.RunFor(2'000'000);
+  EXPECT_FALSE(viewing.app.Idle());
+
+  // Asleep, nothing more is ever done, whatever had the panel.
+  AppFixture slept;  // The panel cannot be set up.
+  slept.power.canSleep = true;
+  slept.app.ViewDrawings(bn::reader::DrawingViewer::kFolder);
+  slept.app.Start();
+  slept.RunFor(100'000);
+  EXPECT_FALSE(slept.app.Idle());
+  slept.input.Press(bn::core::Button::kPower, slept.clock.now);
+  slept.RunFor(100'000);
+  ASSERT_TRUE(slept.app.Asleep());
+  EXPECT_TRUE(slept.app.Idle());
+
+  // A crash report that cannot go out, because nothing is listening on
+  // the serial line, does not: on its battery a device would never rest.
+  AppFixture crashed;
+  crashed.crash.report = bn::test::SampleCrashReport();
+  crashed.crash.hasReport = true;
+  crashed.sink.full = true;
+  crashed.app.Start();
+  crashed.RunFor(200'000);
+  EXPECT_TRUE(crashed.app.Idle());
+  // It still goes once something listens.
+  crashed.sink.full = false;
+  crashed.RunFor(2'000'000);
+  EXPECT_EQ(crashed.CrashBytes().size(), bn::core::EncodedCrashReportSize(crashed.crash.report));
+}
+
+TEST(App, CanKeepARecordOfTheBatteryAndTellsItOfEveryButtonEvent) {
+  AppFixture fixture;
+  fixture.power.external = false;
+  fixture.power.canSleep = true;
+  fixture.app.CheckPower({.mode = bn::core::PowerMode::kLightSleep, .awakeAtStartUs = 1'000'000});
+  ASSERT_NE(fixture.app.PowerChecker(), nullptr);
+  fixture.app.Start();
+  EXPECT_EQ(fixture.power.modesAsked, std::vector<bn::core::PowerMode>{bn::core::PowerMode::kLightSleep});
+  EXPECT_EQ(fixture.app.PowerChecker()->FileNumber(), 1U);
+  // The check holds the device awake at first, and then lets it be.
+  EXPECT_FALSE(fixture.app.Idle());
+  fixture.RunFor(1'100'000);
+  EXPECT_TRUE(fixture.app.Idle());
+
+  fixture.input.Press(bn::core::Button::kLeft, fixture.clock.now);
+  fixture.app.Tick();
+  const bn::test::FakeStorage::Bytes& file = fixture.storage.Contents("/biblionaut-power/0001.log");
+  const std::string text(file.begin(), file.end());
+  EXPECT_NE(text.find(" press left, with the loop "), std::string::npos) << text;
+
+  // A press of Power does not start the record again, and does not put
+  // the device to sleep where it could be: the button is the checks'.
+  fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
+  fixture.app.Tick();
+  EXPECT_EQ(fixture.app.PowerChecker()->FileNumber(), 1U);
+  EXPECT_EQ(fixture.power.starts, 1);
+  fixture.RunFor(200'000);
+  EXPECT_EQ(fixture.power.sleeps, 0);
+  EXPECT_FALSE(fixture.app.Asleep());
+
+  // With no card it runs all the same, and says what it finds on the stream.
+  AppFixture noCard;
+  noCard.storage.present = false;
+  noCard.app.CheckPower({});
+  noCard.app.Start();
+  ASSERT_NE(noCard.app.PowerChecker(), nullptr);
+  EXPECT_EQ(noCard.app.PowerChecker()->CurrentState(), bn::reader::PowerCheck::State::kRunning);
+  EXPECT_EQ(noCard.app.PowerChecker()->FileNumber(), 0U);
+  EXPECT_EQ(noCard.power.starts, 1);
+
+  // Without being told to, the application keeps no record.
+  AppFixture plain;
+  plain.app.Start();
+  plain.RunFor(1'000'000);
+  EXPECT_EQ(plain.app.PowerChecker(), nullptr);
+  EXPECT_EQ(plain.power.starts, 0);
+  EXPECT_EQ(plain.storage.entries.count("/biblionaut-power"), 0U);
+}
+
+TEST(App, KeepsEachCheckInAPlaceOfItsOwn) {
+  // Asked for all at once, as no build asks, each is begun: none has taken
+  // the place of another among the application's checks.
+  AppFixture fixture;
+  fixture.app.CheckStorage();
+  fixture.app.CheckBooks();
+  fixture.app.CheckLayout();
+  fixture.app.CheckPages();
+  fixture.app.CheckPower({});
+  fixture.app.Start();
+  fixture.RunFor(100'000, 10'000);
+  ASSERT_NE(fixture.app.StorageChecker(), nullptr);
+  ASSERT_NE(fixture.app.BookChecker(), nullptr);
+  ASSERT_NE(fixture.app.LayoutChecker(), nullptr);
+  ASSERT_NE(fixture.app.PagesChecker(), nullptr);
+  ASSERT_NE(fixture.app.PowerChecker(), nullptr);
+  EXPECT_NE(fixture.app.StorageChecker()->CurrentState(), bn::reader::StorageCheck::State::kIdle);
+  EXPECT_NE(fixture.app.BookChecker()->CurrentState(), bn::reader::BookCheck::State::kIdle);
+  EXPECT_NE(fixture.app.LayoutChecker()->CurrentState(), bn::reader::LayoutCheck::State::kIdle);
+  EXPECT_NE(fixture.app.PagesChecker()->CurrentState(), bn::reader::PagesCheck::State::kIdle);
+  EXPECT_EQ(fixture.app.PowerChecker()->CurrentState(), bn::reader::PowerCheck::State::kRunning);
 }
 
 TEST(App, DefaultServicesUseTheLinkedHardwarePort) {

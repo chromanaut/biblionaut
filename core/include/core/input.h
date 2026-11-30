@@ -79,6 +79,10 @@ class InputSampler {
   // The buttons believed to be down.
   ButtonSet Down() const noexcept { return down_; }
 
+  // Whether the latest reading showed what is believed. If not, a change
+  // may be on its way: the readings after it say.
+  bool Settled() const noexcept { return candidate_ == down_; }
+
  private:
   std::uint8_t debounceReadings_;
   std::uint64_t holdUs_;
@@ -88,6 +92,14 @@ class InputSampler {
   std::uint64_t candidateSinceUs_ = 0;  // and when the first of them was taken.
   std::array<std::uint64_t, kButtonCount> pressedAtUs_{};
   ButtonSet holdSent_ = 0;
+};
+
+// What a port can say of its own reading of the buttons, for finding out
+// how a device behaves.
+struct InputStats {
+  std::uint32_t readings = 0;      // Readings taken since the start.
+  std::uint32_t unsettled = 0;     // Changes a reading showed that the readings after it did not bear out.
+  std::uint32_t longestGapUs = 0;  // The longest time between two readings since this was last asked.
 };
 
 // The device's buttons, as events. Implemented by each hardware port, which
@@ -101,6 +113,9 @@ class Input {
   // Takes the oldest event not yet handed out. Returns false if there is
   // none waiting.
   [[nodiscard]] virtual bool Next(InputEvent& event) noexcept = 0;
+
+  // All zero from a port that keeps no count.
+  [[nodiscard]] virtual InputStats Stats() noexcept { return {}; }
 
  protected:
   ~Input() = default;  // Never destroyed through the interface.

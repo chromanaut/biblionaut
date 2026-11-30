@@ -131,6 +131,9 @@ void PatternViewer::Tick() noexcept {
       // switching off changes neither.)
       oldPlaneDue_ = true;
       inNewPlane_ = 0;
+    } else {
+      ++refreshes_;
+      lastRefreshUs_ = now - phaseStartedUs_;
     }
     phase_ = Phase::kIdle;
     phaseStartedUs_ = now;
@@ -210,6 +213,14 @@ void PatternViewer::GoToSleep() noexcept {
     return;
   }
   state_ = State::kAsleep;
+}
+
+bool PatternViewer::Idle() const noexcept {
+  if (state_ != State::kReady) {
+    return true;  // Nothing will ever be done.
+  }
+  return phase_ == Phase::kIdle && !sleepAsked_ && !request_.waiting && !oldPlaneDue_ &&
+         inNewPlane_ == NextPicture(picture_) && !checkDue_;
 }
 
 void PatternViewer::Act(const Request& request) noexcept {

@@ -63,8 +63,58 @@ void PrintUsage(const char* program) {
                "the next book and, held, justifies lines the next way; BN_BOOK_TOUR as well\n"
                "to have it go through some pages of each book by itself; and BN_BOOK_JUSTIFY\n"
                "as ragged, book or justified for how it justifies lines to begin with (as\n"
-               "the book says, for book; ragged unless it is set).\n",
+               "the book says, for book; ragged unless it is set).\n"
+               "Set BN_POWER_CHECK to awake, light or clock to have a record kept in that\n"
+               "folder of what is done with the battery (BN_BATTERY_MV, and BN_ON_BATTERY).\n"
+               "BN_POWER_CHECK_LINE_MS is how often it writes a line (60000),\n"
+               "BN_POWER_CHECK_AWAKE_MS how long it holds the device awake at the start\n"
+               "(60000), and BN_POWER_CHECK_STOP_MV the voltage it switches off under (3400).\n",
                program);
+}
+
+// The number an environment variable holds, or `otherwise` if it is not
+// set. False if it is set to something that is not a number.
+bool NumberFrom(const char* name, std::uint64_t otherwise, std::uint64_t& value) {
+  value = otherwise;
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): read before any other thread exists.
+  const char* text = std::getenv(name);
+  if (text == nullptr) {
+    return true;
+  }
+  char* end = nullptr;
+  const long long number = std::strtoll(text, &end, 10);
+  if (end == text || *end != '\0' || number < 0) {
+    return false;
+  }
+  value = static_cast<std::uint64_t>(number);
+  return true;
+}
+
+// What BN_POWER_CHECK and the variables that go with it ask for. False if
+// one of them cannot be understood.
+bool PowerCheckSettings(const char* mode, bn::reader::PowerCheck::Settings& settings) {
+  const std::string_view name(mode);
+  if (name == "awake") {
+    settings.mode = bn::core::PowerMode::kAwake;
+  } else if (name == "light") {
+    settings.mode = bn::core::PowerMode::kLightSleep;
+  } else if (name == "clock") {
+    settings.mode = bn::core::PowerMode::kLowClock;
+  } else {
+    return false;
+  }
+  std::uint64_t lineMs = 0;
+  std::uint64_t awakeMs = 0;
+  std::uint64_t stopMv = 0;
+  if (!NumberFrom("BN_POWER_CHECK_LINE_MS", 60'000, lineMs) || lineMs == 0 ||
+      !NumberFrom("BN_POWER_CHECK_AWAKE_MS", 60'000, awakeMs) || !NumberFrom("BN_POWER_CHECK_STOP_MV", 3400, stopMv) ||
+      stopMv > 10'000) {
+    return false;
+  }
+  settings.lineUs = lineMs * 1000;
+  settings.awakeAtStartUs = awakeMs * 1000;
+  settings.stopMillivolts = static_cast<std::uint32_t>(stopMv);
+  return true;
 }
 
 // The services of one run: `services` with other buttons, and begun for
@@ -106,6 +156,9 @@ struct Checks {
   bool book = false;
   bool bookTour = false;
   const char* justify = nullptr;  // How the book viewer justifies lines to begin with, or null.
+  // A record kept of what is done with the battery, and how.
+  bool power = false;
+  bn::reader::PowerCheck::Settings powerSettings;
 };
 
 // How long the application runs: until the window is closed, or until a
@@ -154,6 +207,9 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
     // The name was looked at before the run.
     static_cast<void>(app.ViewBook(checks.bookTour, checks.justify != nullptr ? checks.justify : ""));
   }
+  if (checks.power) {
+    app.CheckPower(checks.powerSettings);
+  }
   app.Start();
   while (!limit.Over()) {
     app.Tick();
@@ -164,10 +220,10 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
       break;
     }
     // As the device: a pause before each turn, none while there is work
-    // waiting but for one now and then.
-    const std::uint64_t pauseUs = app.PauseUs();
-    if (pauseUs > 0) {
-      std::this_thread::sleep_for(std::chrono::microseconds(pauseUs));
+    // waiting but for one now and then, and the pause the hardware layer's
+    // to make.
+    if (app.PauseUs() > 0) {
+      bn::hw::WaitForTurn(app.Idle());
     }
   }
   app.Tick();
@@ -221,24 +277,38 @@ int main(int argc, char** argv) {
 
   // NOLINTBEGIN(concurrency-mt-unsafe): read once, before any other thread exists.
   const char* importFolder = std::getenv("BN_IMPORT_CHECK_FOLDER");
-  const Checks checks{.planes = std::getenv("BN_PLANE_CHECK") != nullptr,
-                      .storage = std::getenv("BN_STORAGE_CHECK") != nullptr,
-                      .books = std::getenv("BN_BOOK_CHECK") != nullptr,
-                      .booksBrief = std::getenv("BN_BOOK_CHECK_BRIEF") != nullptr,
-                      .layout = std::getenv("BN_LAYOUT_CHECK") != nullptr,
-                      .pages = std::getenv("BN_PAGES_CHECK") != nullptr,
-                      .import = std::getenv("BN_IMPORT_CHECK") != nullptr,
-                      .importFolder = importFolder != nullptr ? std::string_view(importFolder) : std::string_view(),
-                      .drawings = std::getenv("BN_DRAWINGS") != nullptr,
-                      .drawingTour = std::getenv("BN_DRAWING_TOUR") != nullptr,
-                      .text = std::getenv("BN_TEXT") != nullptr,
-                      .textTour = std::getenv("BN_TEXT_TOUR") != nullptr,
-                      .book = std::getenv("BN_BOOK") != nullptr,
-                      .bookTour = std::getenv("BN_BOOK_TOUR") != nullptr,
-                      .justify = std::getenv("BN_BOOK_JUSTIFY")};
+  const char* powerMode = std::getenv("BN_POWER_CHECK");
+  Checks checks{.planes = std::getenv("BN_PLANE_CHECK") != nullptr,
+                .storage = std::getenv("BN_STORAGE_CHECK") != nullptr,
+                .books = std::getenv("BN_BOOK_CHECK") != nullptr,
+                .booksBrief = std::getenv("BN_BOOK_CHECK_BRIEF") != nullptr,
+                .layout = std::getenv("BN_LAYOUT_CHECK") != nullptr,
+                .pages = std::getenv("BN_PAGES_CHECK") != nullptr,
+                .import = std::getenv("BN_IMPORT_CHECK") != nullptr,
+                .importFolder = importFolder != nullptr ? std::string_view(importFolder) : std::string_view(),
+                .drawings = std::getenv("BN_DRAWINGS") != nullptr,
+                .drawingTour = std::getenv("BN_DRAWING_TOUR") != nullptr,
+                .text = std::getenv("BN_TEXT") != nullptr,
+                .textTour = std::getenv("BN_TEXT_TOUR") != nullptr,
+                .book = std::getenv("BN_BOOK") != nullptr,
+                .bookTour = std::getenv("BN_BOOK_TOUR") != nullptr,
+                .justify = std::getenv("BN_BOOK_JUSTIFY"),
+                .power = powerMode != nullptr,
+                .powerSettings = {}};
   const char* textImage = std::getenv("BN_TEXT");
   const char* bookImage = std::getenv("BN_BOOK");
   // NOLINTEND(concurrency-mt-unsafe)
+  if (checks.power) {
+    if (!PowerCheckSettings(powerMode, checks.powerSettings)) {
+      std::fprintf(stderr, "BN_POWER_CHECK must be awake, light or clock, and the numbers that go with it numbers.\n");
+      return 2;
+    }
+    if (checks.drawings || checks.text || checks.book) {
+      std::fprintf(stderr,
+                   "BN_POWER_CHECK records the test pattern's refreshes: not with BN_DRAWINGS, BN_TEXT or BN_BOOK.\n");
+      return 2;
+    }
+  }
   if (static_cast<int>(checks.storage) + static_cast<int>(checks.books) + static_cast<int>(checks.layout) +
           static_cast<int>(checks.pages) + static_cast<int>(checks.import) + static_cast<int>(checks.drawings) +
           static_cast<int>(checks.text) + static_cast<int>(checks.book) >

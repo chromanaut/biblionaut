@@ -20,6 +20,7 @@
 #include "core/trace_stream.h"
 #include "reader/device_check.h"
 #include "reader/pattern_viewer.h"
+#include "reader/power_check.h"
 #include "reader/storage_check.h"
 
 namespace bn::reader {
@@ -96,6 +97,17 @@ class App {
   std::uint64_t PauseUs() noexcept;
   // Whether there is work waiting that can be done now (Screen::WorkWaiting()).
   bool WorkWaiting() const noexcept;
+
+  // Whether the next Tick() has nothing to get on with: the panel is at
+  // rest and no check is at work. Whoever calls Tick() can then make the
+  // pause before the next a longer one, and a device that can sleep may
+  // sleep through it. Buttons do not come into it: a port wakes its caller
+  // when it has an event. Nor does what is waiting to go out on the serial
+  // line, which on a device with nothing listening never goes: it is sent
+  // at whatever rate the turns come. With a drawing or text viewer in place
+  // of the test pattern it is never idle: a Screen says when the device can
+  // sleep for good, and not when the panel is at rest between two pictures.
+  bool Idle() const noexcept;
 
   // Sends whatever trace is still buffered, for an orderly exit.
   void Flush() noexcept;
@@ -197,6 +209,15 @@ class App {
   // The viewer, if ViewBook() was called; null otherwise.
   const BookViewer* BooksViewer() const noexcept { return bookViewer_; }
 
+  // Has a record kept of what the device does with its battery
+  // (reader/power_check.h), from the start on. Call before Start(). It
+  // goes with any of the other checks, though a check that keeps the
+  // device at work leaves little to record; not with the viewers, since
+  // the refreshes it records are the test pattern's.
+  void CheckPower(const PowerCheck::Settings& settings) noexcept;
+  // The check, if CheckPower() was called; null otherwise.
+  const PowerCheck* PowerChecker() const noexcept { return powerCheck_; }
+
  private:
   void SampleMemory() noexcept;
   void SendCrashReport() noexcept;
@@ -212,17 +233,19 @@ class App {
   PatternViewer viewer_;
   // The checks, each on the heap and only when asked for: the storage
   // check is 9 KB, the book check 109 KB, the layout check 93 KB, the
-  // pages check 60 KB and the import check 168 KB (and 20 KB beside it). They are kept twice.
-  // These are for telling callers about them,
+  // pages check 60 KB, the import check 168 KB (and 20 KB beside it) and
+  // the power check 1.6 KB. They are kept twice. These are for telling
+  // callers about them,
   StorageCheck* storageCheck_ = nullptr;
   BookCheck* bookCheck_ = nullptr;
   LayoutCheck* layoutCheck_ = nullptr;
   PagesCheck* pagesCheck_ = nullptr;
   ImportCheck* importCheck_ = nullptr;
+  PowerCheck* powerCheck_ = nullptr;
   // and these are the same as the application uses them: it reaches a
   // check's code only through DeviceCheck, so that a build which asks for
   // none has none in it.
-  std::array<DeviceCheck*, 5> checks_{};
+  std::array<DeviceCheck*, 6> checks_{};
   // In place of the test pattern, if asked for: the drawing viewer, kept
   // twice for the same reason as the checks, and 94 KB of its own memory.
   DrawingViewer* drawingViewer_ = nullptr;

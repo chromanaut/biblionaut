@@ -188,6 +188,33 @@ set(BN_FONTS_IMAGE "" CACHE FILEPATH "The fonts image that the target fonts-flas
 # fonts image, which has to be flashed again afterwards (fonts-flash).
 option(BN_PARTITION_CHECK "Fill the fonts partition with a pattern when flashing, and check it at start" OFF)
 
+# For finding out, on a device, what its battery is used for
+# (reader/power_check.h says what is recorded): a firmware that keeps a
+# record on the SD card, in /biblionaut-power, and spends its idle time in
+# the way named. `awake` is the firmware as it otherwise is; `light` sleeps
+# between turns of its loop; `clock` lowers its clock instead.
+#
+#   tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" \
+#     -DBN_POWER_CHECK=light build flash
+#
+# `light` and `clock` need power management compiled in, which changes
+# ESP-IDF's settings (sdkconfig.power is added to sdkconfig.defaults), and
+# ESP-IDF keeps a build directory's settings once it has made them. So
+# each kind is built in a directory of its own, as above, and the ordinary
+# firmware's directory is left alone.
+#
+# The check switches the device off when the battery has read under
+# BN_POWER_CHECK_STOP_MV millivolts three minutes running.
+set(BN_POWER_CHECK "" CACHE STRING
+    "Keep a record of the battery on the SD card, spending idle time as named: awake, light or clock. Empty: no.")
+set_property(CACHE BN_POWER_CHECK PROPERTY STRINGS "" awake light clock)
+set(BN_POWER_CHECK_STOP_MV "3400" CACHE STRING
+    "With BN_POWER_CHECK: the battery voltage, in millivolts, under which the device is switched off.")
+if(BN_POWER_CHECK STREQUAL "light" OR BN_POWER_CHECK STREQUAL "clock")
+  set(SDKCONFIG_DEFAULTS
+      "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.power")
+endif()
+
 # Build only what main needs (directly or indirectly), not every ESP-IDF
 # component. Keeps WiFi, TLS and the rest out of the build entirely.
 set(COMPONENTS main)

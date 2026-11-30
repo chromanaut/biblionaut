@@ -4,8 +4,6 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#include <algorithm>
-#include <cstdint>
 #include <cstdio>
 
 #include "core/crash.h"
@@ -168,6 +166,18 @@ extern "C" void app_main() {
     esp_rom_printf("There is not the memory for the book viewer: it will not run.\n");
   }
 #endif
+#ifdef BN_POWER_CHECK
+  esp_rom_printf("Power check build (" BN_POWER_CHECK_NAME
+                 "): a record of what the battery is used for is kept in "
+                 "/biblionaut-power on the SD card.\n");
+  bn::reader::PowerCheck::Settings power;
+  power.mode = static_cast<bn::core::PowerMode>(BN_POWER_CHECK);
+  power.stopMillivolts = BN_POWER_CHECK_STOP_MV;
+  app.CheckPower(power);
+  if (app.PowerChecker() == nullptr) {
+    esp_rom_printf("There is not the memory for the power check: it will not run.\n");
+  }
+#endif
   app.Start();
 
   // From here on the loop is watched. Each turn reports to the watchdog,
@@ -181,12 +191,15 @@ extern "C" void app_main() {
     esp_rom_printf("The watchdog would not take the application's task: a hang will not be noticed.\n");
   }
   while (true) {
-    // A pause before each turn, as long as the application asks: none while
-    // it has work waiting, but for one now and then. (The buttons are read,
-    // and presses timed, by the hardware layer on its own schedule.)
-    const std::uint64_t pauseUs = app.PauseUs();
-    if (pauseUs > 0) {
-      vTaskDelay(std::max<TickType_t>(1, pdMS_TO_TICKS(pauseUs / 1000)));
+    // A pause before each turn, if the application asks for one: none
+    // while it has work waiting, but for one now and then. The pause is the
+    // hardware layer's to make: it ends sooner if that layer has something
+    // for the application, a button event or the panel coming to rest, and
+    // with nothing in hand it is the layer's to lengthen, and to sleep
+    // through, if this firmware can sleep. (The buttons are read, and
+    // presses timed, by the hardware layer on its own schedule.)
+    if (app.PauseUs() > 0) {
+      bn::hw::WaitForTurn(app.Idle());
     } else {
       taskYIELD();
     }

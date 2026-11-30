@@ -10,6 +10,7 @@ idf_component_register(
     "${bn_root}/hw/esp32c3/clock.cpp"
     "${bn_root}/hw/esp32c3/crash.cpp"
     "${bn_root}/hw/esp32c3/fonts.cpp"
+    "${bn_root}/hw/esp32c3/loop.cpp"
     "${bn_root}/hw/esp32c3/memory_probe.cpp"
     "${bn_root}/hw/esp32c3/sd_storage.cpp"
     "${bn_root}/hw/esp32c3/serial.cpp"
@@ -17,7 +18,10 @@ idf_component_register(
     "${bn_root}/hw/esp32c3/start.cpp"
     "${bn_root}/hw/esp32c3/trace_sync.cpp"
     "${bn_root}/hw/x3/display.cpp"
+    "${bn_root}/hw/x3/power.cpp"
     "${bn_root}/hw/x4/display.cpp"
+    "${bn_root}/hw/x4/power.cpp"
+    "${bn_root}/hw/xteink/adc.cpp"
     "${bn_root}/hw/xteink/display.cpp"
     "${bn_root}/hw/xteink/input.cpp"
     "${bn_root}/hw/xteink/platform.cpp"
@@ -27,7 +31,7 @@ idf_component_register(
   PRIV_INCLUDE_DIRS "${bn_root}/hw"
   PRIV_REQUIRES
     esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
-    esp_hw_support esp_partition esp_rom esp_system esp_timer fatfs freertos riscv sdmmc soc spi_flash)
+    esp_hw_support esp_partition esp_pm esp_rom esp_system esp_timer fatfs freertos riscv sdmmc soc spi_flash)
 
 # hw -> core. bn_core is defined by the project after components are
 # registered; CMake resolves the name when it generates.

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 #include "core/trace_stream.h"
@@ -38,6 +39,14 @@ class LogLine {
     constexpr std::string_view kDigits = "0123456789abcdef";
     for (int shift = 28; shift >= 0; shift -= 4) {
       Put(kDigits[(value >> static_cast<unsigned>(shift)) & 0xFU]);
+    }
+    return *this;
+  }
+  // Bytes read from somewhere, as text: anything that is not a printing
+  // character of ASCII becomes a '?'.
+  LogLine& Bytes(std::span<const std::uint8_t> bytes) noexcept {
+    for (const std::uint8_t byte : bytes) {
+      Put(byte >= 0x20 && byte < 0x7F ? static_cast<char>(byte) : '?');
     }
     return *this;
   }

@@ -189,3 +189,42 @@ if(BN_PARTITION_CHECK)
   target_sources(${COMPONENT_LIB} PRIVATE partition_check.cpp)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PARTITION_CHECK=1)
 endif()
+
+# A firmware that keeps a record of the battery (see BN_POWER_CHECK in the
+# project file).
+if(BN_POWER_CHECK)
+  set(bn_power_kinds awake light clock)
+  list(FIND bn_power_kinds "${BN_POWER_CHECK}" bn_power_kind)
+  if(bn_power_kind EQUAL -1)
+    message(FATAL_ERROR "BN_POWER_CHECK must be one of: ${bn_power_kinds} (or empty), not '${BN_POWER_CHECK}'")
+  endif()
+  if(NOT BN_POWER_CHECK_STOP_MV MATCHES "^[0-9]+$")
+    message(FATAL_ERROR "BN_POWER_CHECK_STOP_MV must be a number of millivolts, not '${BN_POWER_CHECK_STOP_MV}'")
+  endif()
+  if(BN_DRAWING_VIEWER OR BN_TEXT_VIEWER OR BN_BOOK_VIEWER)
+    message(FATAL_ERROR "BN_POWER_CHECK records the test pattern's refreshes, and a viewer takes the test pattern's "
+                        "place: configure with BN_DRAWING_VIEWER, BN_TEXT_VIEWER and BN_BOOK_VIEWER OFF.")
+  endif()
+  # The settings ESP-IDF made for this build directory have to be the ones
+  # this kind of firmware needs: it keeps them, whatever is asked for later.
+  if(BN_POWER_CHECK STREQUAL "awake" AND CONFIG_PM_ENABLE)
+    message(FATAL_ERROR "BN_POWER_CHECK=awake is the firmware without power management, and this build "
+                        "directory's settings have it. Build in a directory of its own (see BN_POWER_CHECK in "
+                        "app/firmware/CMakeLists.txt).")
+  endif()
+  if(NOT BN_POWER_CHECK STREQUAL "awake" AND NOT CONFIG_PM_ENABLE)
+    message(FATAL_ERROR "BN_POWER_CHECK=${BN_POWER_CHECK} needs power management, and this build directory's "
+                        "settings were made without it. Build in a directory of its own (see BN_POWER_CHECK in "
+                        "app/firmware/CMakeLists.txt).")
+  endif()
+  message(WARNING "This firmware keeps a record of the battery in /biblionaut-power on the SD card, and switches "
+                  "the device off under ${BN_POWER_CHECK_STOP_MV} mV. Configure with -DBN_POWER_CHECK= for a "
+                  "normal build.")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    BN_POWER_CHECK=${bn_power_kind} "BN_POWER_CHECK_NAME=\"${BN_POWER_CHECK}\""
+    BN_POWER_CHECK_STOP_MV=${BN_POWER_CHECK_STOP_MV})
+elseif(CONFIG_PM_ENABLE)
+  message(FATAL_ERROR "This build directory's settings have power management, which only the power check's "
+                      "builds use. Build the ordinary firmware in its own directory, or delete the settings "
+                      "file this one keeps.")
+endif()

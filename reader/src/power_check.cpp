@@ -1,0 +1,425 @@
+#include "reader/power_check.h"
+
+#include <algorithm>
+#include <span>
+
+#include "log_line.h"
+#include "reader/app.h"
+
+namespace bn::reader {
+
+namespace {
+
+// Under the stop voltage by this much, the device is switched off even
+// while USB power is said to be there: the saying may be wrong.
+constexpr std::uint32_t kStopWhateverUnderMv = 200;
+// Lines of the file before that go out on the stream in one Tick().
+constexpr int kTailLinesPerTick = 2;
+
+std::string_view ButtonName(core::Button button) noexcept {
+  switch (button) {
+    case core::Button::kBack:
+      return "back";
+    case core::Button::kConfirm:
+      return "confirm";
+    case core::Button::kLeft:
+      return "left";
+    case core::Button::kRight:
+      return "right";
+    case core::Button::kUp:
+      return "up";
+    case core::Button::kDown:
+      return "down";
+    case core::Button::kPower:
+      return "power";
+  }
+  return "?";
+}
+
+std::string_view KindName(core::InputEventKind kind) noexcept {
+  switch (kind) {
+    case core::InputEventKind::kPress:
+      return "press";
+    case core::InputEventKind::kRelease:
+      return "release";
+    case core::InputEventKind::kHold:
+      return "hold";
+  }
+  return "?";
+}
+
+// "/biblionaut-power/0007.log".
+class FilePath {
+ public:
+  explicit FilePath(std::uint32_t number) noexcept {
+    Add(PowerCheck::kFolder);
+    Add("/");
+    for (std::uint32_t place = 1000; place != 0; place /= 10) {
+      const char digit = static_cast<char>('0' + ((number / place) % 10));
+      Add(std::string_view(&digit, 1));
+    }
+    Add(".log");
+  }
+  std::string_view View() const noexcept { return {text_.data(), length_}; }
+
+ private:
+  void Add(std::string_view text) noexcept {
+    for (const char ch : text) {
+      if (length_ < text_.size()) {
+        text_[length_++] = ch;
+      }
+    }
+  }
+
+  std::array<char, 40> text_{};
+  std::size_t length_ = 0;
+};
+
+}  // namespace
+
+PowerCheck::PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input,
+                       const PatternViewer& viewer, core::TraceStream& stream, core::StartCause startCause,
+                       const Settings& settings) noexcept
+    : storage_(storage),
+      clock_(clock),
+      power_(power),
+      input_(input),
+      viewer_(viewer),
+      stream_(stream),
+      startCause_(startCause),
+      settings_(settings) {}
+
+PowerCheck::~PowerCheck() {
+  if (file_ != core::kNoFile) {
+    storage_.Close(file_);
+  }
+}
+
+void PowerCheck::Begin() noexcept {
+  if (state_ == State::kSwitchedOff) {
+    return;
+  }
+  const bool again = state_ == State::kRunning;
+  if (again && file_ != core::kNoFile) {
+    return;
+  }
+  const std::uint64_t now = clock_.NowUs();
+  bool started = true;
+  bool modeSet = true;
+  if (!again) {
+    state_ = State::kRunning;
+    beganUs_ = now;
+    lastLineUs_ = now;
+    nextLineUs_ = now + settings_.lineUs;
+    holdingAwake_ = true;
+    started = power_.Start();
+    modeSet = power_.SetMode(settings_.mode);
+    external_ = power_.ExternalPower();
+    sleepBefore_ = power_.Sleeping();
+    inputBefore_ = input_.Stats();
+    refreshesSeen_ = viewer_.Refreshes();
+  }
+  OpenFile();
+  if (again && file_ == core::kNoFile) {
+    return;  // Still no card: what there was to say of that has been said.
+  }
+
+  LogLine line;
+  line.Text("power check: version ")
+      .Text(Version())
+      .Text(", build ")
+      .Text(core::PowerModeName(settings_.mode))
+      .Text(", started by ")
+      .Text(core::StartCauseName(startCause_))
+      .Text(", a line every ")
+      .Number(settings_.lineUs / 1'000'000)
+      .Text(" s, off under ")
+      .Number(settings_.stopMillivolts)
+      .Text(" mV");
+  Put(line.View());
+  if (!started) {
+    Put("power check: this device says nothing of its power: the readings will be 0");
+  }
+  if (!modeSet) {
+    line.Clear();
+    line.Text("power check: this firmware cannot do \"")
+        .Text(core::PowerModeName(settings_.mode))
+        .Text("\": it was built without power management, and stays awake");
+    Put(line.View());
+  }
+}
+
+void PowerCheck::OpenFile() noexcept {
+  const auto complain = [this](std::string_view what, core::StorageStatus status) {
+    LogLine line;
+    line.Text("power check: no file on the card: ")
+        .Text(what)
+        .Text(" (")
+        .Text(core::StorageStatusName(status))
+        .Text("). Lines go to the stream only");
+    Say(line.View());
+  };
+
+  const core::StorageStatus made = storage_.MakeDirectory(kFolder);
+  if (made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
+    complain("its folder cannot be made", made);
+    return;
+  }
+
+  // A number not yet used, found in a few looks however many files there
+  // are: the numbers are tried at 1, 2, 4 and so on until one is free, and
+  // then the first free one between that and the last one taken is closed
+  // in on by halves.
+  core::StorageStatus failed = core::StorageStatus::kOk;
+  const auto taken = [this, &failed](std::uint32_t number) {
+    core::FileInfo info{};
+    const core::StorageStatus status = storage_.Stat(FilePath(number).View(), info);
+    if (status != core::StorageStatus::kOk && status != core::StorageStatus::kNotFound) {
+      failed = status;
+    }
+    return status == core::StorageStatus::kOk;
+  };
+  std::uint32_t used = 0;
+  std::uint32_t free = 1;
+  while (free <= kMaxFiles && taken(free)) {
+    used = free;
+    free *= 2;
+  }
+  free = std::min<std::uint32_t>(free, kMaxFiles + 1);
+  while (free - used > 1) {
+    const std::uint32_t middle = used + ((free - used) / 2);
+    if (taken(middle)) {
+      used = middle;
+    } else {
+      free = middle;
+    }
+  }
+  if (failed != core::StorageStatus::kOk) {
+    complain("its folder cannot be looked in", failed);
+    return;
+  }
+  if (free > kMaxFiles) {
+    complain("every number is taken", core::StorageStatus::kExists);
+    return;
+  }
+
+  if (used != 0) {
+    KeepTailOf(used);
+  }
+  const core::StorageStatus opened = storage_.Open(FilePath(free).View(), core::OpenMode::kCreate, file_);
+  if (opened != core::StorageStatus::kOk) {
+    file_ = core::kNoFile;
+    complain("it cannot be made", opened);
+    return;
+  }
+  number_ = free;
+  offset_ = 0;
+}
+
+void PowerCheck::KeepTailOf(std::uint32_t number) noexcept {
+  tailLength_ = 0;
+  tailSent_ = 0;
+  tailNumber_ = number;
+  core::FileHandle before = core::kNoFile;
+  if (storage_.Open(FilePath(number).View(), core::OpenMode::kRead, before) != core::StorageStatus::kOk) {
+    return;
+  }
+  std::uint32_t size = 0;
+  std::size_t read = 0;
+  if (storage_.Size(before, size) == core::StorageStatus::kOk) {
+    const std::uint32_t from = size > kTailBytes ? size - static_cast<std::uint32_t>(kTailBytes) : 0;
+    if (storage_.ReadAt(before, from, tail_, read) == core::StorageStatus::kOk) {
+      tailLength_ = std::min(read, tail_.size());
+      if (from != 0) {
+        // What is kept begins part of the way through a line: leave that
+        // line out.
+        const std::span<const std::uint8_t> kept = std::span(tail_).first(tailLength_);
+        const auto newline = std::find(kept.begin(), kept.end(), std::uint8_t{'\n'});
+        tailSent_ = newline == kept.end() ? tailLength_ : static_cast<std::size_t>(newline - kept.begin()) + 1;
+      }
+    }
+  }
+  storage_.Close(before);
+}
+
+void PowerCheck::SendSomeOfTheTail() noexcept {
+  for (int sent = 0; sent < kTailLinesPerTick && tailSent_ < tailLength_; ++sent) {
+    LogLine line;
+    if (sent == 0 && tailNumber_ != 0) {
+      line.Text("power check: the last lines of ").Text(FilePath(tailNumber_).View()).Text(":");
+      Say(line.View());
+      line.Clear();
+      tailNumber_ = 0;
+    }
+    const std::span<const std::uint8_t> rest = std::span(tail_).first(tailLength_).subspan(tailSent_);
+    const auto newline = std::find(rest.begin(), rest.end(), std::uint8_t{'\n'});
+    const auto length = static_cast<std::size_t>(newline - rest.begin());
+    line.Text("| ").Bytes(rest.first(length));
+    Say(line.View());
+    tailSent_ += newline == rest.end() ? length : length + 1;
+  }
+}
+
+void PowerCheck::OnInput(const core::InputEvent& event) noexcept {
+  if (state_ != State::kRunning) {
+    return;
+  }
+  ++events_;
+  // Kept for Tick() to write, so that writing to the card does not come
+  // between a press and what the application does about it.
+  if (pendingCount_ < pending_.size()) {
+    pending_[pendingCount_++] = Pending{.event = event, .seenUs = clock_.NowUs()};
+  }
+}
+
+void PowerCheck::Tick() noexcept {
+  if (state_ != State::kRunning) {
+    return;
+  }
+  const std::uint64_t now = clock_.NowUs();
+  if (lastTickUs_ != 0 && now > lastTickUs_) {
+    longestTurnGapUs_ = std::max(longestTurnGapUs_, now - lastTickUs_);
+  }
+  ++turns_;
+
+  LogLine line;
+  const bool external = power_.ExternalPower();
+  if (external != external_) {
+    external_ = external;
+    line.Text("t=").Number(Seconds(now)).Text(external ? " USB power came" : " USB power went");
+    Put(line.View());
+  }
+
+  for (std::size_t i = 0; i < pendingCount_; ++i) {
+    const Pending& pending = pending_[i];
+    line.Clear();
+    line.Text("t=")
+        .Number(Seconds(pending.seenUs))
+        .Text(" ")
+        .Text(KindName(pending.event.kind))
+        .Text(" ")
+        .Text(ButtonName(pending.event.button))
+        .Text(", with the loop ")
+        .Number(pending.seenUs > pending.event.timeUs ? pending.seenUs - pending.event.timeUs : 0)
+        .Text(" us after it was first read");
+    Put(line.View());
+  }
+  pendingCount_ = 0;
+
+  const std::uint32_t finished = viewer_.Refreshes();
+  if (finished != refreshesSeen_) {
+    refreshes_ += finished - refreshesSeen_;
+    refreshesSeen_ = finished;
+    line.Clear();
+    line.Text("t=").Number(Seconds(now)).Text(" refresh ").Number(finished).Text(" took ");
+    line.Number(viewer_.LastRefreshUs()).Text(" us");
+    Put(line.View());
+  }
+
+  SendSomeOfTheTail();
+  if (now >= nextLineUs_) {
+    WriteIntervalLine(now);
+  }
+
+  holdingAwake_ = external_ || now - beganUs_ < settings_.awakeAtStartUs || tailSent_ < tailLength_;
+  // The gap between turns is counted from the end of this one, so that it
+  // is the wait and not the writing above.
+  lastTickUs_ = clock_.NowUs();
+}
+
+void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
+  const core::BatteryReading battery = power_.Battery();
+  const core::SleepStats sleeping = power_.Sleeping();
+  const core::InputStats input = input_.Stats();
+  const std::uint64_t interval = now - lastLineUs_;
+  const std::uint64_t asleep = std::min(sleeping.asleepUs - sleepBefore_.asleepUs, interval);
+
+  LogLine line;
+  line.Text("t=").Number(Seconds(now)).Text(" usb=").Number(external_ ? 1 : 0);
+  line.Text(" mv=").Number(battery.millivolts).Text(" lo=").Number(battery.least).Text(" hi=").Number(battery.most);
+  line.Text(" asleep_ms=").Number(asleep / 1000).Text(" awake_ms=").Number((interval - asleep) / 1000);
+  line.Text(" sleeps=").Number(sleeping.sleeps - sleepBefore_.sleeps);
+  line.Text(" turns=").Number(turns_).Text(" turn_gap_us=").Number(longestTurnGapUs_);
+  line.Text(" reads=").Number(input.readings - inputBefore_.readings);
+  line.Text(" read_gap_us=").Number(input.longestGapUs);
+  line.Text(" unsettled=").Number(input.unsettled - inputBefore_.unsettled);
+  line.Text(" events=").Number(events_).Text(" refreshes=").Number(refreshes_);
+  if (!battery.ok) {
+    line.Text(" unread");
+  } else if (!battery.calibrated) {
+    line.Text(" uncalibrated");
+  }
+  Put(line.View());
+
+  ++lines_;
+  lastLineUs_ = now;
+  nextLineUs_ += settings_.lineUs;
+  if (nextLineUs_ <= now) {
+    nextLineUs_ = now + settings_.lineUs;  // Lines were missed: no making up for them.
+  }
+  sleepBefore_ = sleeping;
+  inputBefore_ = input;
+  turns_ = 0;
+  longestTurnGapUs_ = 0;
+  events_ = 0;
+  refreshes_ = 0;
+
+  // The battery is not to be emptied by a run nobody ends.
+  const std::uint32_t stop = settings_.stopMillivolts;
+  const bool low = battery.ok && stop != 0 &&
+                   (external_ ? battery.millivolts + kStopWhateverUnderMv < stop : battery.millivolts < stop);
+  lowLines_ = low ? lowLines_ + 1 : 0;
+  if (lowLines_ < kStopAfterLines) {
+    return;
+  }
+  line.Clear();
+  line.Text("t=").Number(Seconds(now)).Text(" the battery has read too low ").Number(kStopAfterLines);
+  line.Text(" lines running: switching off");
+  Put(line.View());
+  if (file_ != core::kNoFile) {
+    storage_.Close(file_);
+    file_ = core::kNoFile;
+  }
+  state_ = State::kSwitchedOff;
+  power_.SwitchOff();
+}
+
+void PowerCheck::Put(std::string_view line) noexcept {
+  if (file_ != core::kNoFile) {
+    std::array<std::uint8_t, core::kMaxTextLength + 1> bytes{};
+    const std::size_t length = std::min(line.size(), core::kMaxTextLength);
+    std::transform(line.begin(), line.begin() + static_cast<std::ptrdiff_t>(length), bytes.begin(),
+                   [](char ch) { return static_cast<std::uint8_t>(ch); });
+    bytes[length] = '\n';
+    core::StorageStatus status = storage_.WriteAt(file_, offset_, std::span(bytes).first(length + 1));
+    if (status == core::StorageStatus::kOk) {
+      status = storage_.Sync(file_);
+    }
+    if (status == core::StorageStatus::kOk) {
+      offset_ += static_cast<std::uint32_t>(length + 1);
+    } else {
+      storage_.Close(file_);
+      file_ = core::kNoFile;
+      LogLine lost;
+      lost.Text("power check: the file could not be written (")
+          .Text(core::StorageStatusName(status))
+          .Text("). Lines go to the stream only");
+      Say(lost.View());
+    }
+  }
+  Say(line);
+}
+
+void PowerCheck::Say(std::string_view line) noexcept {
+  // Lines of the record begin "t=": on the stream they are marked as this
+  // check's, as the others already are.
+  if (line.starts_with("t=") || line.starts_with("| ")) {
+    LogLine marked;
+    marked.Text("power: ").Text(line);
+    (void)stream_.SendText(marked.View());
+    return;
+  }
+  (void)stream_.SendText(line);
+}
+
+}  // namespace bn::reader

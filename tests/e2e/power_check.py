@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""End-to-end check of the power check, run by CTest.
+
+The power check (reader/power_check.h) is what a device runs to keep a
+record of what its battery is used for. Here the desktop application runs
+it over a folder standing for the card, with a battery that reads whatever
+the environment says, and the record it leaves is read back here, by
+nothing that shares its code: the file's lines are taken apart with
+regular expressions, and what the stream carried is set beside them.
+
+Three runs on the one card: a run with buttons pressed, which makes the
+first file; a second, which makes the next and sends the end of the first
+on the stream; and one with a battery that reads low, which switches
+itself off.
+
+usage: power_check.py APP BN_TRACE WORK_DIR
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+INTERVAL = re.compile(r"t=(\d+) usb=([01]) mv=(\d+) lo=(\d+) hi=(\d+) asleep_ms=(\d+) awake_ms=(\d+) sleeps=(\d+) "
+                      r"turns=(\d+) turn_gap_us=(\d+) reads=(\d+) read_gap_us=(\d+) unsettled=(\d+) events=(\d+) "
+                      r"refreshes=(\d+)$")
+EVENT = re.compile(r"t=(\d+) (press|release|hold) (back|confirm|left|right|up|down|power), with the loop (\d+) us "
+                   r"after it was first read$")
+REFRESH = re.compile(r"t=(\d+) refresh (\d+) took (\d+) us$")
+
+
+class Failure(Exception):
+    pass
+
+
+def expect(condition: bool, message: str) -> None:
+    if not condition:
+        raise Failure(message)
+
+
+def run_application(app: str, card: Path, capture: Path, milliseconds: int, **settings: str) -> tuple[int, float, str]:
+    """Runs the desktop application with the power check on. Returns how it ended, how long it took, and what it
+    printed."""
+    capture.unlink(missing_ok=True)
+    environment = dict(os.environ, BN_SERIAL_OUT=str(capture), BN_STORAGE=str(card), BN_DISPLAY_SPEED="20",
+                       BN_POWER_CHECK_LINE_MS="1000", BN_POWER_CHECK_AWAKE_MS="0", **settings)
+    for name in ("BN_STORAGE_CHECK", "BN_BOOK_CHECK", "BN_PLANE_CHECK", "BN_LAYOUT_CHECK", "BN_PAGES_CHECK",
+                 "BN_IMPORT_CHECK", "BN_DRAWINGS", "BN_TEXT", "BN_BOOK"):
+        environment.pop(name, None)
+    began = time.monotonic()
+    result = subprocess.run([app, "--run-ms", str(milliseconds)], env=environment, capture_output=True, check=False)
+    return result.returncode, time.monotonic() - began, result.stdout.decode("utf-8", "replace")
+
+
+def log_lines(trace_tool: str, capture: Path) -> list[str]:
+    """The lines of log text in a capture, as bn-trace prints them, without the time."""
+    result = subprocess.run([trace_tool, str(capture)], capture_output=True, check=False)
+    expect(result.returncode == 0, f"bn-trace ended with {result.returncode}: {result.stderr!r}")
+    lines = []
+    for line in result.stdout.decode("utf-8", "replace").splitlines():
+        match = re.match(r"\[\s*[\d.]+\] log  (.*)$", line)
+        if match:
+            lines.append(match.group(1))
+    return lines
+
+
+def file_lines(path: Path) -> list[str]:
+    data = path.read_bytes()
+    expect(data.endswith(b"\n"), f"{path.name} does not end with a whole line: {data[-80:]!r}")
+    return data.decode("ascii").splitlines()
+
+
+def main() -> int:
+    if len(sys.argv) != 4:
+        print(__doc__, file=sys.stderr)
+        return 2
+    app, trace_tool = (str(Path(argument).resolve()) for argument in sys.argv[1:3])
+    work = Path(sys.argv[3]).resolve()
+    shutil.rmtree(work, ignore_errors=True)
+    card = work / "card"
+    card.mkdir(parents=True)
+    capture = work / "capture.bin"
+    folder = card / "biblionaut-power"
+
+    try:
+        # The first run, on battery, with two buttons pressed. A line a second. How fast the application's turns
+        # come depends on the computer, so the run is given longer if it has not made its lines.
+        lines: list[str] = []
+        version = ""
+        for milliseconds in (4_500, 12_000, 40_000):
+            shutil.rmtree(folder, ignore_errors=True)
+            code, _, printed = run_application(app, card, capture, milliseconds, BN_POWER_CHECK="light",
+                                               BN_BATTERY_MV="3987", BN_ON_BATTERY="1",
+                                               BN_INPUT="400:down,1500:back:700")
+            expect(code == 0, f"the desktop application ended with {code}")
+            version = re.match(r"Biblionaut (\S+) \(desktop\)", printed)[1]
+            lines = file_lines(folder / "0001.log") if (folder / "0001.log").exists() else []
+            if sum(1 for line in lines if INTERVAL.match(line)) >= 3:
+                break
+        said = "\n".join(lines)
+        expect(sorted(path.name for path in folder.iterdir()) == ["0001.log"], f"the files made: {list(folder.iterdir())}")
+        expect(lines[0] == f"power check: version {version}, build light, started by power on, a line every 1 s, "
+                           "off under 3400 mV", f"the first line:\n{said}")
+
+        intervals = [INTERVAL.match(line) for line in lines if INTERVAL.match(line)]
+        expect(len(intervals) >= 3, f"a line a second for some seconds:\n{said}")
+        times = [int(line[1]) for line in intervals]
+        expect(times == sorted(set(times)) and times[0] >= 1, f"the lines' times should go up: {times}")
+        for line in intervals:
+            expect(line[2] == "0" and line[3] == line[4] == line[5] == "3987",
+                   f"on battery, at the voltage it was told: {line[0]}")
+            # The desktop does not sleep and reads no buttons of its own; its loop does turn.
+            expect(line[6] == "0" and line[8] == "0" and int(line[7]) > 0 and int(line[9]) > 0 and int(line[10]) > 0,
+                   f"awake throughout, and turning: {line[0]}")
+
+        events = [EVENT.match(line) for line in lines if EVENT.match(line)]
+        seen = [(event[2], event[3]) for event in events]
+        expect(seen == [("press", "down"), ("release", "down"), ("press", "back"), ("hold", "back"),
+                        ("release", "back")], f"the button events, in order: {seen}\n{said}")
+        expect(sum(int(line[14]) for line in intervals) <= len(events), f"events counted line by line:\n{said}")
+        refreshes = [REFRESH.match(line) for line in lines if REFRESH.match(line)]
+        expect(len(refreshes) >= 2 and [int(r[2]) for r in refreshes] == list(range(1, len(refreshes) + 1)) and
+               all(int(r[3]) > 0 for r in refreshes), f"the first picture's refresh and each press's:\n{said}")
+        for line in lines[1:]:
+            expect(bool(INTERVAL.match(line) or EVENT.match(line) or REFRESH.match(line)),
+                   f"a line that is not understood: {line!r}")
+
+        # What went out on the stream is the same lines, marked.
+        streamed = log_lines(trace_tool, capture)
+        expect(streamed[0] == lines[0], f"the stream's first line: {streamed[:2]}")
+        expect([line[len("power: "):] for line in streamed if line.startswith("power: t=")] == lines[1:],
+               "the stream should carry every line of the file")
+
+        # The second run makes the next file, and sends the end of the first on the stream.
+        code, _, _ = run_application(app, card, capture, 1_500, BN_POWER_CHECK="awake", BN_BATTERY_MV="4100")
+        expect(code == 0, f"the second run ended with {code}")
+        expect(sorted(path.name for path in folder.iterdir()) == ["0001.log", "0002.log"],
+               f"the files after a second run: {list(folder.iterdir())}")
+        expect(file_lines(folder / "0001.log") == lines, "the first file should be as it was")
+        second = file_lines(folder / "0002.log")
+        expect(second[0] == f"power check: version {version}, build awake, started by power on, a line every 1 s, "
+                            "off under 3400 mV", f"the second file's first line: {second[0]}")
+        streamed = log_lines(trace_tool, capture)
+        expect("power check: the last lines of /biblionaut-power/0001.log:" in streamed,
+               f"the stream should say whose lines follow:\n" + "\n".join(streamed))
+        kept = [line[len("power: | "):] for line in streamed if line.startswith("power: | ")]
+        expect(len(kept) >= 3 and kept == lines[len(lines) - len(kept):],
+               f"the stream should carry the end of the first file, whole lines only:\n{kept}\nof\n{said}")
+
+        # A battery that reads low: after three lines the check says so and switches off, which on the desktop
+        # ends the program, long before the time it was given.
+        code, took, _ = run_application(app, card, capture, 60_000, BN_POWER_CHECK="clock", BN_BATTERY_MV="3350",
+                                        BN_ON_BATTERY="1")
+        expect(code == 0, f"the run that switches itself off ended with {code}")
+        expect(took < 45, f"it should have switched off after three lines, not run for {took:.0f} s")
+        third = file_lines(folder / "0003.log")
+        low = [line for line in third if INTERVAL.match(line)]
+        expect(len(low) == 3 and all(INTERVAL.match(line)[3] == "3350" for line in low), f"three low lines:\n{third}")
+        expect(re.match(r"t=\d+ the battery has read too low 3 lines running: switching off$", third[-1]) is not None,
+               f"its last line: {third[-1]!r}")
+
+        # What cannot be understood is refused before anything is done.
+        code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="asleep")
+        expect(code == 2, f"a mode there is none of should be refused, not end with {code}")
+        code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="light", BN_POWER_CHECK_STOP_MV="low")
+        expect(code == 2, f"a stop voltage that is no number should be refused, not end with {code}")
+        expect(sorted(path.name for path in folder.iterdir()) == ["0001.log", "0002.log", "0003.log"],
+               "a refused run should make no file")
+    except Failure as failure:
+        print(f"FAILED: {failure}", file=sys.stderr)
+        return 1
+    print(f"the power check kept a record of {len(intervals)} lines, {len(events)} button events and "
+          f"{len(refreshes)} refreshes; sent the end of it on the stream at the next start; and switched off on a low "
+          "battery")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

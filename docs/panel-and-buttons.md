@@ -1,10 +1,11 @@
 # The panel and the buttons
 
 The e-ink panel's controller keeps two full images in its own memory, and the firmware keeps none: pictures are rendered a band of rows at a time and written straight to the controller (`core/display.h`), as whole rows or as a window narrower than them ("Windows of a plane", below).
-`hw/x4` drives the X4's panel.
+`hw/x4` drives the X4's panel, and `hw/x3` the X3's ("The X3's panel", below).
+One firmware runs on both: it finds at start which of the two it is in ([Which device](building.md#which-device)), and `hw/xteink` gives the panel of that one.
 
-The devices have seven buttons.
-Six of them share two analogue pins and cannot raise an interrupt, so `hw/x4` reads them every 5 ms and turns the readings into events: pressed, released, held (`core/input.h`).
+The devices have seven buttons, wired alike on both.
+Six of them share two analogue pins and cannot raise an interrupt, so `hw/xteink` reads them every 5 ms and turns the readings into events: pressed, released, held (`core/input.h`).
 An event carries the time the change was first seen.
 
 Until there are pages to show, the application shows a test pattern and the buttons step through its four pictures (`reader/pattern_viewer.h`):
@@ -53,7 +54,7 @@ What the desktop simulates of a device is described once, in a profile (`hw/desk
 A button wired to more than one spot, as Up and Down are where a device has them on both sides, is listed once for each: it is the same button whichever is pressed, and is lit at all of them.
 The simulated panel and the window take everything they need from it.
 It also says how the panel's controller keeps its two planes, swapping or copying ("The panel's two planes", below).
-Each device's times are as measured on one, the X3's with the tables its driver is to send, and the buttons' places along the edges are drawn near enough.
+Each device's times are as measured on one, the X3's with its driver, and the buttons' places along the edges are drawn near enough.
 A panel's grays are its own business: the drawing code draws in 256 and dithers to as many as a panel shows, which on the X4 is four, by a gray pass.
 The simulated panel keeps a level for each pixel and shows them in the window; it saves its picture at one bit a pixel while it shows only black and white, and at two once it shows grays.
 
@@ -182,6 +183,8 @@ tools/idf --device x4 -DBN_PLANE_CHECK=ON build flash
 tools/idf --device x4 -DBN_PLANE_CHECK=OFF build flash     # back to the normal firmware
 ```
 
+The X3's planes are not read back, so on an X3 the check stops at its first reading, with a `reader/plane_unreadable` instant.
+
 ## Windows of a plane
 
 Besides whole rows, a plane can be written a window at a time (`Display::WriteWindow()`): some rows, and in each of them a run of whole bytes, the rest of the plane left as it was.
@@ -216,6 +219,9 @@ tools/idf --device x4 -DBN_WINDOW_CHECK=ON build flash
 tools/idf --device x4 -DBN_WINDOW_CHECK=OFF build flash     # back to the normal firmware
 ```
 
+The check takes the panel's size, so it runs on the X3 too, but there the planes are not read back.
+It says of each write that it was taken, and how long it took, and nothing of whether it was right; and it still checks what is refused.
+
 ## Grays
 
 The X4's panel shows black and white, and two grays between them after a gray pass (`Display::StartGrayRefresh()`).
@@ -227,7 +233,7 @@ The next full or half refresh loads the panel's waveform again and shows black a
 A panel that shows no grays refuses the pass.
 The desktop's X4 takes it as the X4 does, the marked pixels moved one level towards white or two.
 
-A firmware built with `-DBN_GRAY_CHECK=ON` shows, at start, a picture made for looking at: four patches of the four levels, a ramp from black to white dithered to the four, and the same ramp dithered to black and white.
+A firmware built with `-DBN_GRAY_CHECK=ON` shows, at start, a picture made for looking at, at the panel's size: four patches of the four levels, a ramp from black to white dithered to the four, and the same ramp dithered to black and white.
 It shows it in black and white, then gives it the gray pass and holds it for 30 seconds; then shows large squares by a half refresh, in which any gray left behind would show; then the picture again with the drive voltages kept up from the half refresh to the gray pass.
 Each step is said on the console as it begins, with what it took.
 On the X4:
@@ -263,3 +269,57 @@ tools/idf --device x4 -DBN_GRAY_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace --seconds 150 | grep 'gray check'
 tools/idf --device x4 -DBN_GRAY_CHECK=OFF build flash     # back to the normal firmware
 ```
+
+## The X3's panel
+
+The X3's panel is 792 by 528, and its controller is a UC8253, of another kind from the X4's SSD1677 (`hw/x3/display.cpp`).
+The firmware drives it through the same interface; what sets it apart is under that.
+
+- **It has no waveform of its own.**
+  Each refresh is given one just before it: a bank of five tables, one for the common electrode and one for each of the four ways the two planes can mark a pixel (`hw/x3/waveforms.h`).
+  The tables are the OpenX4 SDK's (`THIRD_PARTY.md`).
+  It says it took the full and half refreshes' from Xteink's own firmware for the X3, the fast refresh's from papyrix-reader, and wrote the gray pass's itself.
+- **Every refresh copies the new image into the old,** so the planes are kept by copying ("The panel's two planes", above).
+- **The drive voltages are switched on and off by commands of their own.**
+  So a refresh is a chain of spells of BUSY, which is low while the controller works:
+  - the voltages on, if they are off;
+  - the refresh;
+  - the voltages off, if asked.
+
+  The first is sent at once, and each next one when `Busy()` finds the last over.
+  The trace shows each: `hw/panel_power_on`, the refresh, and `hw/panel_power_off`.
+- **A full refresh is two.**
+  The full table drives a pixel by both planes, so it is only right when the old-image plane holds what the panel shows.
+  That is not so after the caller has written it, after a gray pass, or after `Start()`.
+  The half table drives a pixel by the new-image plane alone.
+  So a full refresh begins with the half table (`hw/refresh_full_first`), which leaves the panel showing the new image and, by the copy, both planes holding it.
+  The full table's refresh follows (`hw/refresh_full`).
+- **Its rows land the other way across the panel from the X4's.**
+  The driver sends them in reverse, row y to the controller's row 527 − y, so that the panel turns to be read as the X4's does.
+  Whole rows and windows alike go through the controller's partial window, the last row first.
+- **A write ends without "data stop" (11h).**
+  Sent after a window of the old-image plane, written after the same window of the new, it held BUSY low for over a second with the voltages off, and the next write was refused.
+  The set-up sends it only after whole planes, where it does no harm.
+  Each write still waits, for at most a second, for BUSY to be high before it returns.
+- **The gray pass gives each of the SDK's gray tables to the pixels the interface marks for it.**
+  From black, the SDK's table for (old 0, new 1) makes a light gray, and its table for (1, 1) a dark gray.
+  The interface marks a light gray (1, 0) and a dark gray (1, 1), so the light gray's table goes to (1, 0), and the table that drives nothing to the other two.
+  The planes are then written for the X3 as for the X4.
+- **The bus runs at 26.7 MHz**, the chip's 80 MHz divided by three: the fastest below 40 MHz, at which the controller takes nothing.
+- **Its planes are not read back.**
+  Whether the controller can give them is not known.
+
+The times, measured on an X3 with this driver, each from its own spell of BUSY in the trace; the gray pass's, which the gray check makes before the trace begins, was timed with the same tables apart from the driver:
+
+| Step | Time |
+|---|---|
+| The voltages on | 126 ms |
+| A full refresh, its two | 456 and 929 ms |
+| A half refresh | 456 ms |
+| A fast refresh | 379 ms |
+| The gray pass | 226 ms |
+| The voltages off | 51 ms |
+| A band of 80 whole rows written | 2.7 ms |
+
+A full refresh takes 1.4 s against the X4's 3.6, and a half refresh 0.46 s against 1.6.
+The desktop's X3 takes as long (`hw/desktop/device_profile.cpp`).

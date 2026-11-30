@@ -1,6 +1,7 @@
 # ESP-IDF component wrapper for the device hardware layer. The sources live
-# under hw/ (esp32c3 for what the chip provides, then one directory per
-# device); this is the only place they meet ESP-IDF's build system.
+# under hw/ (esp32c3 for what the chip provides, xteink for what the X4 and
+# the X3 share beyond it, then one directory per device); this is the only
+# place they meet ESP-IDF's build system.
 get_filename_component(bn_root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
 idf_component_register(
@@ -15,11 +16,14 @@ idf_component_register(
     "${bn_root}/hw/esp32c3/spi_bus.cpp"
     "${bn_root}/hw/esp32c3/start.cpp"
     "${bn_root}/hw/esp32c3/trace_sync.cpp"
+    "${bn_root}/hw/x3/display.cpp"
     "${bn_root}/hw/x4/display.cpp"
-    "${bn_root}/hw/x4/input.cpp"
-    "${bn_root}/hw/x4/platform.cpp"
+    "${bn_root}/hw/xteink/display.cpp"
+    "${bn_root}/hw/xteink/input.cpp"
+    "${bn_root}/hw/xteink/platform.cpp"
   INCLUDE_DIRS "${bn_root}/hw/include"
-  # hw/ itself, for headers the device code shares, as "esp32c3/spi_bus.h".
+  # hw/ itself, for headers the device code shares, as "esp32c3/spi_bus.h"
+  # and "xteink/panels.h".
   PRIV_INCLUDE_DIRS "${bn_root}/hw"
   PRIV_REQUIRES
     esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag

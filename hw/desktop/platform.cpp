@@ -33,6 +33,4 @@ const char* PortName() noexcept { return "desktop"; }
 // The desktop simulates one device and draws its panel, so the two agree.
 const char* DeviceFound() noexcept { return ChosenDevice().name; }
 
-const char* DeviceBuiltFor() noexcept { return ChosenDevice().name; }
-
 }  // namespace bn::hw

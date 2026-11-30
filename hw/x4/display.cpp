@@ -21,6 +21,7 @@
 #include "esp32c3/spi_bus.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
+#include "xteink/panels.h"
 
 // The Xteink X4's panel: 800 x 480 pixels, black and white, with two grays
 // between them after a gray pass, driven by an SSD1677 controller over SPI.
@@ -852,7 +853,7 @@ class X4Display final : public core::Display {
 
 }  // namespace
 
-core::Display& SystemDisplay() noexcept {
+core::Display& X4Panel() noexcept {
   static X4Display instance;
   return instance;
 }

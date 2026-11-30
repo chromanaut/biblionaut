@@ -68,13 +68,17 @@ constexpr std::array<DeviceProfile, 2> kDevices = {{
      // Every refresh copies the new image into the old-image plane, and
      // switching off changes nothing: found by what an X3 drew.
      .planes = core::PlaneKeeping::kCopying,
-     // As measured on an X3, each from its own spell of BUSY, with the
-     // tables its driver sends.
-     .times = {.fullRefreshUs = 936'000,
-               .halfRefreshUs = 462'000,
-               .fastRefreshUs = 386'000,
+     // As measured on an X3 with its driver, each from its own spell of BUSY
+     // in the trace. The driver makes a full refresh in two, the half
+     // table's and then the full table's (hw/x3/display.cpp): 456 and
+     // 929 ms. The gray check's pass is not in the trace; this is the
+     // pass's own spell, timed with the same tables apart from the driver,
+     // which the check's 294 ms, with the switch-off after it, agrees with.
+     .times = {.fullRefreshUs = 1'385'000,
+               .halfRefreshUs = 456'000,
+               .fastRefreshUs = 379'000,
                .grayRefreshUs = 226'000,
-               .powerOffUs = 59'000},
+               .powerOffUs = 51'000},
      .buttons = kX3Buttons,
      // The same chip, and the same firmware, as the X4.
      .fontPages = 120},

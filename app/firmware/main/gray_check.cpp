@@ -5,6 +5,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -20,19 +21,22 @@ namespace bn::firmware {
 
 namespace {
 
-constexpr std::size_t kWidth = 800;  // The X4's panel; the check says so if it is given another.
-constexpr std::size_t kHeight = 480;
-constexpr std::size_t kRowBytes = kWidth / 8;
+// The widest panel the check is made for, the X4's. The X3's is 792.
+constexpr std::size_t kMostWidth = 800;
 constexpr std::size_t kBandRows = 16;
-// Where the picture's thirds begin: the patches, the ramp in four levels,
-// the ramp in two.
-constexpr std::size_t kFourRampRow = 160;
-constexpr std::size_t kTwoRampRow = 320;
 constexpr std::uint32_t kLevels = 4;
 
-alignas(4) std::array<std::uint8_t, kBandRows * kRowBytes> band{};
-std::array<std::uint8_t, kWidth> row{};
-std::array<std::int16_t, draw::Ditherer::ErrorsFor(kWidth)> errors{};
+alignas(4) std::array<std::uint8_t, kBandRows*(kMostWidth / 8)> band{};
+std::array<std::uint8_t, kMostWidth> row{};
+std::array<std::int16_t, draw::Ditherer::ErrorsFor(kMostWidth)> errors{};
+
+// The panel's, found as the check starts.
+std::size_t width = 0;
+std::size_t height = 0;
+// Where the picture's thirds begin: the patches, the ramp in four levels,
+// the ramp in two.
+std::size_t fourRampRow = 0;
+std::size_t twoRampRow = 0;
 
 // Lets the other tasks have a turn: the idle task is watched, and the
 // firmware is ended if it gets none for a few seconds.
@@ -75,19 +79,19 @@ bool dithering = false;
 // The levels of the picture's row `y`, into `row`; rows are asked for in
 // order from the top, so the ramps can be dithered as they go.
 void LevelsOf(std::size_t y) noexcept {
-  if (y < kFourRampRow) {
-    for (std::size_t x = 0; x < kWidth; ++x) {
-      row[x] = static_cast<std::uint8_t>(x / (kWidth / kLevels));
+  if (y < fourRampRow) {
+    for (std::size_t x = 0; x < width; ++x) {
+      row[x] = static_cast<std::uint8_t>(x / (width / kLevels));
     }
     return;
   }
-  if (y == kFourRampRow || y == kTwoRampRow) {
-    dithering = ditherer.Begin(kWidth, y == kFourRampRow ? kLevels : 2, errors);
+  if (y == fourRampRow || y == twoRampRow) {
+    dithering = ditherer.Begin(width, y == fourRampRow ? kLevels : 2, errors);
   }
-  for (std::size_t x = 0; x < kWidth; ++x) {
-    row[x] = static_cast<std::uint8_t>((x * 255) / (kWidth - 1));
+  for (std::size_t x = 0; x < width; ++x) {
+    row[x] = static_cast<std::uint8_t>((x * 255) / (width - 1));
   }
-  if (!dithering || !ditherer.Row(row)) {
+  if (!dithering || !ditherer.Row(std::span(row).first(width))) {
     row.fill(0);
     return;
   }
@@ -100,19 +104,22 @@ void LevelsOf(std::size_t y) noexcept {
 
 // Writes the whole plane: the picture, marked by `marks`; or the squares.
 bool WritePlane(core::Display& display, core::DisplayPlane plane, Marks marks, bool squares) noexcept {
-  for (std::size_t first = 0; first < kHeight; first += kBandRows) {
-    band.fill(0);
-    for (std::size_t r = 0; r < kBandRows; ++r) {
+  const std::size_t rowBytes = (width + 7) / 8;
+  for (std::size_t first = 0; first < height; first += kBandRows) {
+    const std::size_t rows = std::min(kBandRows, height - first);
+    const std::span<std::uint8_t> rowsOut = std::span(band).first(rows * rowBytes);
+    std::fill(rowsOut.begin(), rowsOut.end(), std::uint8_t{0});
+    for (std::size_t r = 0; r < rows; ++r) {
       const std::size_t y = first + r;
       LevelsOf(y);
-      for (std::size_t x = 0; x < kWidth; ++x) {
+      for (std::size_t x = 0; x < width; ++x) {
         if (squares ? Square(y, x) : marks(row[x])) {
-          band[(r * kRowBytes) + (x / 8)] =
-              static_cast<std::uint8_t>(band[(r * kRowBytes) + (x / 8)] | (0x80U >> (x % 8)));
+          rowsOut[(r * rowBytes) + (x / 8)] =
+              static_cast<std::uint8_t>(rowsOut[(r * rowBytes) + (x / 8)] | (0x80U >> (x % 8)));
         }
       }
     }
-    if (!display.WriteRows(plane, static_cast<std::uint16_t>(first), band)) {
+    if (!display.WriteRows(plane, static_cast<std::uint16_t>(first), rowsOut)) {
       return false;
     }
   }
@@ -168,12 +175,15 @@ void RunGrayCheck() noexcept {
     return;
   }
   const core::DisplaySize size = display.Size();
-  if (size.width != kWidth || size.height != kHeight) {
-    esp_rom_printf("gray check: made for a panel of %u by %u, not %u by %u\n", static_cast<unsigned>(kWidth),
-                   static_cast<unsigned>(kHeight), static_cast<unsigned>(size.width),
-                   static_cast<unsigned>(size.height));
+  if (size.width > kMostWidth || size.width < kLevels || size.height < 3) {
+    esp_rom_printf("gray check: made for a panel at most %u wide, not %u by %u\n", static_cast<unsigned>(kMostWidth),
+                   static_cast<unsigned>(size.width), static_cast<unsigned>(size.height));
     return;
   }
+  width = size.width;
+  height = size.height;
+  fourRampRow = height / 3;
+  twoRampRow = (height * 2) / 3;
   if (!Refreshed(display, display.StartRefresh(core::RefreshMode::kFull, core::AfterRefresh::kPowerOff),
                  "a full refresh to white") ||
       !ShowInGrays(display, core::AfterRefresh::kPowerOff, "the drive voltages off between the refreshes")) {

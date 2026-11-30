@@ -62,8 +62,8 @@ The table (`app/firmware/partitions.csv`) gives the firmware 4 MB and the 12 MB 
 
 An X4 and an X3 can be attached to the same computer at once.
 They have the same chip and appear as the same kind of USB serial device, and the port each is at can change from one day to the next.
-The firmware drives the X4's panel, whose controller is of another kind from the X3's: what it sends means other things there, and the firmware has no driver for the X3's panel.
-So two things keep a firmware from the wrong device.
+One firmware runs on both, but their panels' controllers are of different kinds: what is sent to the one means other things to the other.
+So two things keep each panel from what is meant for the other.
 
 **Flashing goes to a device named.**
 `tools/device-port` finds the port a device is at by its name, from a list kept outside the repository, since it names the builder's own hardware: `~/.config/biblionaut/devices`, or the file `$BN_DEVICES` names.
@@ -93,19 +93,14 @@ A `-p` and an `ESPPORT` that disagree are refused.
 Nothing opens a port to find out: on macOS the devices are read from the I/O registry, and on Linux from `/dev/serial/by-id`.
 CTest's `e2e.DevicePort` checks both forms, and the refusals.
 
-**A firmware in the wrong device leaves the panel alone.**
+**The firmware drives the panel of the device it is in.**
 At start, before anything can drive the panel, the firmware looks on the X3's I2C wires (GPIO 20 and 0) for the three chips the X3 has and the X4 has not: its fuel gauge, its clock and its motion sensor (`hw/esp32c3/board.h`).
 It looks twice, 2 ms apart, and each chip has to give a value that makes sense, not just answer.
 Two or more both times make it an X3; anything else is an X4, where those pins are the line that says USB is attached and the battery's voltage.
-In an X3 the firmware says so as it starts:
+The first line the firmware prints names what it found, `(x4)` or `(x3)` after its version, and the panel it drives is that device's (`hw/xteink/display.cpp`): the X4's driver in `hw/x4`, or the X3's in `hw/x3`.
 
-```
-This is an x3, and this firmware is for the x4: it leaves the panel alone.
-```
-
-The panel's `Start()` fails without sending the controller anything, and holds its select line high so that it takes no part in what the card is sent.
-The trace has a `hw/wrong_device` instant (1 for an X3).
-The rest runs, so the firmware can be flashed over as any other.
+Each driver checks again as its panel starts.
+In the other device its `Start()` fails without sending the controller anything, and holds its select line high so that it takes no part in what the card is sent; the trace has a `hw/wrong_device` instant (1 for an X3, 0 for an X4).
 
 ### Firmwares that check one thing
 

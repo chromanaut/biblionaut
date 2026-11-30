@@ -16,7 +16,8 @@ namespace bn::hw {
 
 // Implemented by the desktop port (hw/desktop) and by the device hardware
 // layer: hw/esp32c3 for what every supported device shares through its chip,
-// hw/x4 for what is specific to one device. Only code under hw/ may include
+// hw/xteink for what the X4 and the X3 share beyond it, and hw/x4 and hw/x3
+// for what is specific to one device. Only code under hw/ may include
 // ESP-IDF or FreeRTOS headers; everything else reaches the hardware through
 // interfaces declared in core and handed out here.
 
@@ -40,13 +41,14 @@ core::MemoryProbe& SystemMemoryProbe() noexcept;
 // environment variable is set, so the path a report takes can be exercised.
 core::CrashStore& SystemCrashStore() noexcept;
 
-// The e-ink panel. On the desktop it is a simulation that keeps the two
-// planes in memory and works out what a real panel would show; when the
-// BN_DISPLAY_OUT environment variable is set, it saves that picture at every
-// refresh as BN_DISPLAY_OUT-001.png, -002.png and so on. It is the panel of
-// the device BN_DEVICE names, an X4 by default (hw/desktop/device_profile.h),
-// and takes as long over a refresh as that device's does;
-// BN_DISPLAY_SPEED=20 makes it twenty times quicker.
+// The e-ink panel: on a device, the panel of the device the firmware finds
+// itself in, the X4's or the X3's. On the desktop it is a simulation that
+// keeps the two planes in memory and works out what a real panel would
+// show; when the BN_DISPLAY_OUT environment variable is set, it saves that
+// picture at every refresh as BN_DISPLAY_OUT-001.png, -002.png and so on.
+// It is the panel of the device BN_DEVICE names, an X4 by default
+// (hw/desktop/device_profile.h), and takes as long over a refresh as that
+// device's does; BN_DISPLAY_SPEED=20 makes it twenty times quicker.
 core::Display& SystemDisplay() noexcept;
 
 // The buttons. The desktop has none: there the BN_INPUT environment variable
@@ -79,17 +81,12 @@ core::StartCause WhyStarted() noexcept;
 // pressed, begins a new one as after a deep sleep (app/desktop/main.cpp).
 core::Power& SystemPower() noexcept;
 
-// Short name of the port, for the boot banner and diagnostics.
+// Short name of the port, for the boot banner and diagnostics: on a device,
+// the device found ("x4" or "x3").
 const char* PortName() noexcept;
 
 // The device this is running in, as found when first asked: "x4" or "x3"
 // on a device; on the desktop, the device it simulates (BN_DEVICE).
 const char* DeviceFound() noexcept;
-
-// The device this firmware's panel driver is for: "x4" on a device; on the
-// desktop, the device it simulates. Where it is not DeviceFound(), the
-// firmware is in a device it was not built for, and leaves the panel alone:
-// SystemDisplay().Start() fails.
-const char* DeviceBuiltFor() noexcept;
 
 }  // namespace bn::hw

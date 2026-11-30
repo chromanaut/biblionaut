@@ -5,6 +5,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -21,21 +22,30 @@ namespace {
 
 // Rows read back, or written as whole rows, at a time.
 constexpr std::size_t kBandRows = 80;
+// The most bytes a row of a supported panel takes: the X4's 100.
+constexpr std::size_t kMostRowBytes = 100;
+
+using Windows = std::array<core::DisplayWindow, 8>;
+
 // The odd windows, written over a plane already filled: each corner, one
 // across the middle of every row, one down the whole height, and a few in
 // between.
-constexpr std::array<core::DisplayWindow, 8> kOddWindows = {{
-    {.firstRow = 0, .rows = 1, .firstByte = 0, .bytes = 1},
-    {.firstRow = 0, .rows = 1, .firstByte = 99, .bytes = 1},
-    {.firstRow = 479, .rows = 1, .firstByte = 0, .bytes = 1},
-    {.firstRow = 479, .rows = 1, .firstByte = 99, .bytes = 1},
-    {.firstRow = 101, .rows = 37, .firstByte = 13, .bytes = 3},
-    {.firstRow = 200, .rows = 80, .firstByte = 50, .bytes = 50},
-    {.firstRow = 7, .rows = 9, .firstByte = 98, .bytes = 2},
-    {.firstRow = 0, .rows = 480, .firstByte = 57, .bytes = 1},
-}};
+Windows OddWindows(core::DisplaySize size) noexcept {
+  const auto lastRow = static_cast<std::uint16_t>(size.height - 1);
+  const auto lastByte = static_cast<std::uint16_t>(size.RowBytes() - 1);
+  return {{
+      {.firstRow = 0, .rows = 1, .firstByte = 0, .bytes = 1},
+      {.firstRow = 0, .rows = 1, .firstByte = lastByte, .bytes = 1},
+      {.firstRow = lastRow, .rows = 1, .firstByte = 0, .bytes = 1},
+      {.firstRow = lastRow, .rows = 1, .firstByte = lastByte, .bytes = 1},
+      {.firstRow = 101, .rows = 37, .firstByte = 13, .bytes = 3},
+      {.firstRow = 200, .rows = 80, .firstByte = 50, .bytes = static_cast<std::uint16_t>(lastByte + 1 - 50)},
+      {.firstRow = 7, .rows = 9, .firstByte = static_cast<std::uint16_t>(lastByte - 1), .bytes = 2},
+      {.firstRow = 0, .rows = size.height, .firstByte = 57, .bytes = 1},
+  }};
+}
 
-alignas(4) std::array<std::uint8_t, kBandRows * 100> buffer{};
+alignas(4) std::array<std::uint8_t, kBandRows * kMostRowBytes> buffer{};
 
 // The byte a pattern has at a place: every byte of a plane different from
 // its neighbours, and no two patterns alike.
@@ -84,8 +94,11 @@ bool FillByRows(core::Display& display, core::DisplayPlane plane, std::uint32_t 
   const core::DisplaySize size = display.Size();
   const std::size_t rowBytes = size.RowBytes();
   for (std::size_t first = 0; first < size.height; first += kBandRows) {
-    const std::span<std::uint8_t> band = std::span(buffer).first(kBandRows * rowBytes);
-    for (std::size_t row = 0; row < kBandRows; ++row) {
+    // The last band is shorter where the height is not a whole number of
+    // bands, as the X3's is not.
+    const std::size_t rows = std::min(kBandRows, size.height - first);
+    const std::span<std::uint8_t> band = std::span(buffer).first(rows * rowBytes);
+    for (std::size_t row = 0; row < rows; ++row) {
       for (std::size_t byte = 0; byte < rowBytes; ++byte) {
         band[(row * rowBytes) + byte] = PatternAt(seed, first + row, byte);
       }
@@ -134,6 +147,7 @@ void Check(core::Display& display, core::DisplayPlane plane, const char* how, st
            std::uint32_t oddSeed, std::int64_t writeUs) noexcept {
   const core::DisplaySize size = display.Size();
   const std::size_t rowBytes = size.RowBytes();
+  const Windows oddWindows = OddWindows(size);
   std::size_t wrong = 0;
   std::size_t firstRow = 0;
   std::size_t firstByte = 0;
@@ -141,13 +155,14 @@ void Check(core::Display& display, core::DisplayPlane plane, const char* how, st
   unsigned wanted = 0;
   bool read = true;
   for (std::size_t first = 0; read && first < size.height; first += kBandRows) {
-    const std::span<std::uint8_t> band = std::span(buffer).first(kBandRows * rowBytes);
+    const std::size_t rows = std::min(kBandRows, size.height - first);
+    const std::span<std::uint8_t> band = std::span(buffer).first(rows * rowBytes);
     LetOthersRun();
     read = display.ReadRows(plane, static_cast<std::uint16_t>(first), band);
-    for (std::size_t row = 0; read && row < kBandRows; ++row) {
+    for (std::size_t row = 0; read && row < rows; ++row) {
       for (std::size_t byte = 0; byte < rowBytes; ++byte) {
         bool inOdd = false;
-        for (const core::DisplayWindow& window : kOddWindows) {
+        for (const core::DisplayWindow& window : oddWindows) {
           inOdd = inOdd || (odd && Inside(window, first + row, byte));
         }
         const std::uint8_t expected = PatternAt(inOdd ? oddSeed : seed, first + row, byte);
@@ -165,7 +180,11 @@ void Check(core::Display& display, core::DisplayPlane plane, const char* how, st
     }
   }
   if (!read) {
-    esp_rom_printf("window check: %s plane, %s: the plane could not be read back\n", PlaneName(plane), how);
+    // As on the X3, whose controller's memory is not read back: what was
+    // written cannot be checked here, only that it was taken, and how long
+    // it took.
+    esp_rom_printf("window check: %s plane, %s: written in %u us; the plane could not be read back\n", PlaneName(plane),
+                   how, static_cast<unsigned>(writeUs));
     return;
   }
   if (wrong == 0) {
@@ -205,6 +224,11 @@ void RunWindowCheck() noexcept {
   const core::DisplaySize size = display.Size();
   esp_rom_printf("window check: a panel of %u by %u, %u bytes a row\n", static_cast<unsigned>(size.width),
                  static_cast<unsigned>(size.height), static_cast<unsigned>(size.RowBytes()));
+  if (size.RowBytes() > kMostRowBytes) {
+    esp_rom_printf("window check: made for rows of at most %u bytes\n", static_cast<unsigned>(kMostRowBytes));
+    return;
+  }
+  const Windows oddWindows = OddWindows(size);
   std::uint32_t seed = 1;
   for (const core::DisplayPlane plane : {core::DisplayPlane::kNew, core::DisplayPlane::kOld}) {
     // Each way twice, with another pattern, so that what one left behind
@@ -224,7 +248,7 @@ void RunWindowCheck() noexcept {
     }
     const std::int64_t began = esp_timer_get_time();
     bool written = true;
-    for (const core::DisplayWindow& window : kOddWindows) {
+    for (const core::DisplayWindow& window : oddWindows) {
       written = written && WriteWindow(display, plane, window, over);
     }
     const std::int64_t took = esp_timer_get_time() - began;
@@ -237,9 +261,11 @@ void RunWindowCheck() noexcept {
   // What a window refuses.
   const std::array<std::uint8_t, 2> two{};
   const bool refused =
-      !display.WriteWindow(core::DisplayPlane::kNew, {.firstRow = 0, .rows = 1, .firstByte = 100, .bytes = 1},
-                           std::span(two).first(1)) &&
-      !display.WriteWindow(core::DisplayPlane::kNew, {.firstRow = 480, .rows = 1, .firstByte = 0, .bytes = 1},
+      !display.WriteWindow(
+          core::DisplayPlane::kNew,
+          {.firstRow = 0, .rows = 1, .firstByte = static_cast<std::uint16_t>(size.RowBytes()), .bytes = 1},
+          std::span(two).first(1)) &&
+      !display.WriteWindow(core::DisplayPlane::kNew, {.firstRow = size.height, .rows = 1, .firstByte = 0, .bytes = 1},
                            std::span(two).first(1)) &&
       !display.WriteWindow(core::DisplayPlane::kNew, {.firstRow = 0, .rows = 1, .firstByte = 0, .bytes = 1}, two);
   esp_rom_printf("window check: windows outside the panel, or not filled exactly, %s\n",

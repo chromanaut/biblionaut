@@ -25,6 +25,7 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.files.outputs.code }}
+      mac: ${{ steps.mac.outputs.runner }}
     steps:
       - name: Files changed
         id: files
@@ -46,6 +47,28 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "Builds and tests: $([ "$code" = true ] && echo run || echo skipped, Markdown alone changed)"
 
+      # Where the jobs for macOS run: on the Mac kept for the project, when
+      # the repository variable MAC_RUNNER names it, for a push to main and a
+      # pull request from a branch of this repository; on GitHub's own
+      # otherwise, and always for a pull request from a fork. This keeps a
+      # fork off that Mac only while the pull request leaves this file alone:
+      # what holds is the repository's setting that a workflow from an
+      # outside contributor waits for approval (docs/checks.md, CI's Macs).
+      - name: Where the Mac jobs run
+        id: mac
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+        run: |
+          set -euo pipefail
+          runner=macos-latest
+          if [ -n "$MAC_RUNNER" ] && { [ "$EVENT" = push ] || [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; }; then
+            runner="$MAC_RUNNER"
+          fi
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+          echo "Mac jobs run on: $runner"
+
   docs:
     name: Documents
     runs-on: ubuntu-24.04
@@ -61,18 +84,29 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     # macOS so the tools and standard library match what developers run
     # locally: clang-tidy's findings depend on both.
-    runs-on: macos-latest
+    runs-on: ${{ needs.changes.outputs.mac }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v7
 
+      # The project's own Mac has its tools installed by whoever keeps it,
+      # and a job there cannot install them: it runs as an account that
+      # cannot change Homebrew. Looking a formula up only reads.
       - name: Install LLVM and Ninja
+        if: runner.environment == 'github-hosted'
+        run: brew install "llvm@$(cat tools/llvm-version)" ninja
+
+      - name: Find LLVM
         run: |
           llvm="llvm@$(cat tools/llvm-version)"
-          brew install "$llvm" ninja
-          echo "LLVM_BIN=$(brew --prefix "$llvm")/bin" >> "$GITHUB_ENV"
+          bin="$(brew --prefix "$llvm")/bin"
+          if [ ! -x "$bin/clang-format" ] || [ ! -x "$bin/clang-tidy" ]; then
+            echo "::error::$llvm is not installed on $RUNNER_NAME: brew install $llvm there."
+            exit 1
+          fi
+          echo "LLVM_BIN=$bin" >> "$GITHUB_ENV"
 
       - name: Formatting
         run: CLANG_FORMAT="$LLVM_BIN/clang-format" tools/check-format.sh
@@ -83,12 +117,14 @@ jobs:
       - name: clang-tidy
         run: tools/check-tidy.sh -DBN_CLANG_TIDY_EXE="$LLVM_BIN/clang-tidy"
 
-  # Each build is a job of its own, so that all five run at once.
+  # Each build is a job of its own, so that all five run at once; but the
+  # project's own Mac runs a job at a time, and the two for macOS take turns
+  # there. Those two run where the job What changed says.
   host:
     name: Host build and tests (${{ matrix.name }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && needs.changes.outputs.mac || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -132,8 +168,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Not on the project's own Mac, which has them already (as in lint).
       - name: Install build tools (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted'
         run: brew install ninja
 
       - name: Install build tools (Linux)

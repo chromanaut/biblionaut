@@ -23,6 +23,7 @@ To run them locally:
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`: `brew install llvm@<version>` on macOS, and on Ubuntu 24.04, in WSL among them, `tools/setup-ubuntu.sh` installs it.
+The project's own Mac, where CI's lint job runs, has it installed by hand, and needs the new one before that file changes ([CI's Macs](#cis-macs)).
 
 The Linux run keeps its two builds in Docker volumes, so that only the first run builds everything.
 They are named for the checkout's directory (`biblionaut-linux-build` and `biblionaut-linux-build-release` for a checkout in `biblionaut`), and a run says which they are; remove them with `docker volume rm` when a checkout is done with.
@@ -120,7 +121,7 @@ Setting `BN_QUEUE_OFF` runs a command at once and as it is, and `BN_QUEUE_CORES`
 A command is told how many its turn has, in `BN_QUEUE_TURN_CORES`, and can run that many things at once, as `tools/fuzz.py` does.
 CI is not changed by any of this: each of its jobs has a machine to itself, where there is nothing to wait for.
 
-CI gives each host build a job of its own, so that they run at the same time, and runs the tests one to a core, as `tools/linux-check.sh` does.
+CI gives each host build a job of its own, so that they run at the same time (but for the two for macOS on the project's own Mac, which take turns), and runs the tests one to a core, as `tools/linux-check.sh` does.
 A local run is much the same: the `host` and `host-release` test presets run eight tests at a time, where ctest left to itself runs one (`-j N` on the command line for another number).
 On a Mac with ten cores `ctest --preset host` takes about a minute, and the same tests one at a time take six.
 So that tests can run side by side, each writes only files no other test writes, in a directory or under names of its own.
@@ -138,6 +139,25 @@ Its compiler and C library catch faults the macOS build cannot see, such as a nu
 On an arm64 computer, such as a Mac with Apple silicon, the Linux run leaves out one of AddressSanitizer's checks: for use of a function's stack after it has returned.
 GCC's runtime for arm64 Linux is slow enough at it to turn seconds of tests into minutes (`tests/CMakeLists.txt` has the figures).
 CI's Linux jobs run on x86-64, where it is not slow, and make that check.
+
+## CI's Macs
+
+The jobs for macOS, lint and two of the host builds, run on a Mac kept for the project when the repository variable `MAC_RUNNER` names it, by its label (`mini`), and on GitHub's own (`macos-latest`) when the variable is not set.
+GitHub's are sometimes not to be had for long enough that a job waiting for one is cancelled, and the run fails with it.
+The project's Mac takes a push to `main` and a pull request from a branch of the repository; a pull request from a fork goes to GitHub's, whatever the variable says.
+The job What changed works that out, and says in its log where the Mac jobs run.
+
+That keeps a fork off the project's Mac only while its pull request leaves `ci.yml` alone, since a pull request runs the workflow as the pull request has it.
+What keeps a fork off is the repository's setting that a workflow from any outside contributor waits for approval (Settings, Actions, General), and such a run is approved only once what the pull request changes under `.github/` has been read.
+
+The project's Mac runs one job at a time, so its jobs take turns, where GitHub's run them at once.
+Each starts from a clean checkout, as on GitHub's.
+Its tools (CMake, Ninja, Python 3 and the LLVM that `tools/llvm-version` names) are installed on it by whoever keeps it, and a job cannot install them: it runs as an account that cannot change Homebrew.
+So a change to `tools/llvm-version` needs that LLVM installed there first, or the lint job fails, saying which is missing.
+
+When the project's Mac is off, its jobs wait for it, for up to a day.
+`gh variable delete MAC_RUNNER` sends the Mac jobs to GitHub's, and `gh variable set MAC_RUNNER --body mini` sends them back.
+A run already waiting is cancelled and all its jobs run again: re-running only the failed jobs keeps the answer What changed gave the first time.
 
 ## On Windows
 

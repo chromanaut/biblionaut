@@ -118,6 +118,7 @@ Say what it found; the pull request's run is the longer one, and is looked at be
 What it builds up and finds stays in `.fuzz/`, which git ignores.
 
 The format check and clang-tidy need the LLVM major version in `tools/llvm-version`.
+CI's lint job runs on the project's own Mac, which has that LLVM installed by hand: a change to the file needs the new one installed there first, or the job fails (`docs/checks.md`, CI's Macs).
 The Linux check catches what a macOS build does not, such as a header that libc++ pulls in by itself and libstdc++ does not, or code that only GCC parses differently.
 If Docker is not running, say that the check was not run.
 

@@ -41,7 +41,7 @@ tools/idf --device x4 -DBN_BOOK_VIEWER=ON build flash        # back to normal: -
 
 | Button | What it does |
 |---|---|
-| Down | The next page, by a half refresh |
+| Down | The next page, by a fast refresh (every fifteenth by a half refresh) |
 | Up | The page before |
 | Right | The chapter after, from its start |
 | Left | The chapter before, from its start |
@@ -155,9 +155,23 @@ at the most, from which the panel's rows are made a band of 16 at a time,
 first in black and white and then, on a panel of four levels, the marks
 for its gray pass ([Trying faces on the panel](text-viewer.md) says
 more). The faces a page's glyphs are of stay held until the page is shown.
+A page of the chapter on the panel is shown by a fast refresh, but every
+fifteenth by a half refresh; the first page of another chapter or of
+another book by a half refresh; and the first page of all by a full one.
+After the gray pass, or, on a panel that swaps its planes as the X4's
+does, the drive voltages switched off after a fast refresh, the
+old-image plane is written again with the page in black and
+white before the next page is begun, so that the next fast refresh leaves
+nothing of this one.
 
-For each page shown, a line says where it is and where the time went;
-for a book, what it is; and for a place saved, how long saving took.
+For each page shown, a line says where it is and where the time went
+(the refresh that showed it in black and white, and the old-image plane
+written again, if it was); for a page a button asked for, how long after
+the press its refresh began and the page was on the panel in black and
+white, as the viewer saw it, which can be a turn of the loop after the
+panel was done; for a book, what it is; and for a place saved, how long
+saving took. The trace has the same two times of a press as the spans
+`press_to_refresh` and `press_to_shown`.
 From the desktop, with two books of `corpus/` on a card with no place
 saved and the image of the `noto` preset: the first book's first page and
 the next, the first page of the chapter after and the one after that,
@@ -165,26 +179,31 @@ that page again in the next size, and the second book:
 
 ```
 book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
-book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 3598 ms, gray planes 2 ms, gray pass 221 ms
+book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, full refresh 3590 ms, gray planes 1 ms, gray pass 214 ms, old plane 5 ms
 book: 1 face held, 227 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 1 at 0+0, in 0 ms
-book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 0 ms, paged 2 ms, drawn 0 ms, planes 7 ms, refresh 1584 ms, gray planes 7 ms, gray pass 217 ms
+book: its place is saved, chapter 1 at 0+0, in 3 ms
+book: chapter 2 at 0+0, 13 lines, 227 glyphs: opened 0 ms, paged 6 ms, drawn 1 ms, planes 11 ms, half refresh 1584 ms, gray planes 14 ms, gray pass 215 ms, old plane 9 ms
+book: from the press, 22 ms to the refresh and 1607 ms to the page
 book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 2 at 0+0, in 0 ms
-book: chapter 3 at 0+0, 11 lines, 241 glyphs: opened 0 ms, paged 2 ms, drawn 1 ms, planes 7 ms, refresh 1586 ms, gray planes 7 ms, gray pass 223 ms
+book: its place is saved, chapter 2 at 0+0, in 1 ms
+book: chapter 3 at 0+0, 11 lines, 241 glyphs: opened 0 ms, paged 6 ms, drawn 1 ms, planes 10 ms, half refresh 1596 ms, gray planes 13 ms, gray pass 215 ms, old plane 17 ms
+book: from the press, 31 ms to the refresh and 1628 ms to the page
 book: 4 faces held, 1139 KB of the image; 1472 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 3 at 0+0, in 0 ms
-book: chapter 3 at 1+266, 17 lines, 360 glyphs: opened 0 ms, paged 7 ms, drawn 1 ms, planes 9 ms, refresh 1592 ms, gray planes 8 ms, gray pass 224 ms
+book: its place is saved, chapter 3 at 0+0, in 1 ms
+book: chapter 3 at 1+266, 17 lines, 360 glyphs: opened 0 ms, paged 15 ms, drawn 1 ms, planes 11 ms, fast refresh 436 ms, gray planes 17 ms, gray pass 215 ms, old plane 18 ms
+book: from the press, 29 ms to the refresh and 466 ms to the page
 book: 5 faces held, 1384 KB of the image; 1792 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 3 at 1+266, in 0 ms
+book: its place is saved, chapter 3 at 1+266, in 2 ms
 book: read in the serif at 34 px
-book: chapter 3 at 1+256, 15 lines, 285 glyphs: opened 0 ms, paged 8 ms, drawn 1 ms, planes 8 ms, refresh 1581 ms, gray planes 8 ms, gray pass 213 ms
+book: chapter 3 at 1+256, 15 lines, 285 glyphs: opened 0 ms, paged 14 ms, drawn 1 ms, planes 12 ms, fast refresh 429 ms, gray planes 19 ms, gray pass 225 ms, old plane 18 ms
+book: from the press, 32 ms to the refresh and 461 ms to the page
 book: 2 faces held, 579 KB of the image; 768 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 3 at 1+256, in 0 ms
+book: its place is saved, chapter 3 at 1+256, in 2 ms
 book: 2-jane-austen_pride-and-prejudice.bundle: 65 chapters, its body serif; read in the serif at 34 px
-book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 1 ms, refresh 1588 ms, gray planes 2 ms, gray pass 222 ms
+book: chapter 1 at 0+0, 1 line, 1 glyph: opened 0 ms, paged 0 ms, drawn 0 ms, planes 2 ms, half refresh 1585 ms, gray planes 6 ms, gray pass 222 ms, old plane 1 ms
+book: from the press, 13 ms to the refresh and 1599 ms to the page
 book: 1 face held, 279 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 1 at 0+0, in 0 ms
+book: its place is saved, chapter 1 at 0+0, in 2 ms
 ```
 
 And the next run, with nothing pressed: the first book where it was
@@ -194,7 +213,7 @@ the place, and that line's place saved:
 ```
 book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
 book: where it was left: chapter 3 at 1+256
-book: chapter 3 at 1+234, 17 lines, 365 glyphs: opened 0 ms, paged 4 ms, drawn 1 ms, planes 6 ms, refresh 3598 ms, gray planes 12 ms, gray pass 217 ms
+book: chapter 3 at 1+234, 17 lines, 365 glyphs: opened 0 ms, paged 5 ms, drawn 1 ms, planes 8 ms, full refresh 3594 ms, gray planes 19 ms, gray pass 218 ms, old plane 11 ms
 book: 2 faces held, 473 KB of the image; 704 KB mapped; 0 runs in another face for want of a number, 0 for want of room
 book: its place is saved, chapter 3 at 1+234, in 0 ms
 ```
@@ -214,27 +233,40 @@ its partition and the first of those books on its card as `alice.bundle`:
 
 ```
 book: alice.bundle: 15 chapters, its body serif; read in the serif at 30 px
-book: chapter 2 at 0+0, 14 lines, 268 glyphs: opened 19 ms, paged 22 ms, drawn 11 ms, planes 67 ms, refresh 4704 ms, gray planes 65 ms, gray pass 210 ms
+book: chapter 2 at 0+0, 13 lines, 227 glyphs: opened 19 ms, paged 21 ms, drawn 11 ms, planes 62 ms, full refresh 3577 ms, gray planes 61 ms, gray pass 207 ms, old plane 48 ms
 book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 1+261, 15 lines, 251 glyphs: opened 0 ms, paged 16 ms, drawn 12 ms, planes 61 ms, refresh 1577 ms, gray planes 60 ms, gray pass 209 ms
-book: chapter 2 at 5+56, 14 lines, 191 glyphs: opened 0 ms, paged 14 ms, drawn 11 ms, planes 58 ms, refresh 1573 ms, gray planes 57 ms, gray pass 201 ms
+book: chapter 2 at 1+214, 16 lines, 276 glyphs: opened 0 ms, paged 16 ms, drawn 11 ms, planes 50 ms, fast refresh 499 ms, gray planes 63 ms, gray pass 205 ms, old plane 50 ms
+book: chapter 2 at 5+40, 13 lines, 180 glyphs: opened 0 ms, paged 11 ms, drawn 12 ms, planes 41 ms, fast refresh 501 ms, gray planes 55 ms, gray pass 203 ms, old plane 41 ms
+book: chapter 2 at 9+49, 4 lines, 55 glyphs: opened 0 ms, paged 5 ms, drawn 10 ms, planes 29 ms, fast refresh 500 ms, gray planes 43 ms, gray pass 205 ms, old plane 28 ms
 book: 4 faces held, 1139 KB of the image; 1472 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 10+0, 2 lines, 29 glyphs: opened 0 ms, paged 3 ms, drawn 9 ms, planes 40 ms, refresh 1574 ms, gray planes 39 ms, gray pass 209 ms
-book: chapter 2 at 11+0, 4 lines, 45 glyphs: opened 0 ms, paged 5 ms, drawn 9 ms, planes 43 ms, refresh 1579 ms, gray planes 42 ms, gray pass 206 ms
-book: chapter 2 at 14+0, 12 lines, 140 glyphs: opened 0 ms, paged 16 ms, drawn 12 ms, planes 51 ms, refresh 1577 ms, gray planes 50 ms, gray pass 208 ms
-book: chapter 2 at 11+0, 4 lines, 45 glyphs: opened 0 ms, paged 9 ms, drawn 10 ms, planes 42 ms, refresh 1575 ms, gray planes 42 ms, gray pass 206 ms
-book: chapter 2 at 7+0, 13 lines, 187 glyphs: opened 0 ms, paged 23 ms, drawn 11 ms, planes 59 ms, refresh 1573 ms, gray planes 58 ms, gray pass 200 ms
+book: chapter 2 at 11+0, 4 lines, 44 glyphs: opened 0 ms, paged 3 ms, drawn 10 ms, planes 28 ms, fast refresh 506 ms, gray planes 42 ms, gray pass 206 ms, old plane 28 ms
+book: chapter 2 at 14+0, 12 lines, 140 glyphs: opened 0 ms, paged 15 ms, drawn 12 ms, planes 37 ms, fast refresh 503 ms, gray planes 51 ms, gray pass 208 ms, old plane 37 ms
+book: chapter 2 at 11+0, 4 lines, 44 glyphs: opened 0 ms, paged 6 ms, drawn 10 ms, planes 28 ms, fast refresh 504 ms, gray planes 42 ms, gray pass 207 ms, old plane 28 ms
+book: chapter 2 at 7+0, 13 lines, 187 glyphs: opened 0 ms, paged 20 ms, drawn 11 ms, planes 44 ms, fast refresh 501 ms, gray planes 57 ms, gray pass 201 ms, old plane 45 ms
 ```
 
-The pages are the ones the desktop shows for the same bundle. Over the
-tour's 24 pages of three books of `corpus/`, opening a chapter, choosing a
-page and placing its glyphs took 9 to 53 ms together; making the page's
-rows and writing them to the panel 35 to 77 ms, and as long again for the
-marks of its grays; and the rest of the 1.9 seconds from one page to the
-next is the panel's own, a half refresh of 1.58 seconds and a gray pass of
-0.2. A page up is set twice, up from its end to find where it begins and
-then down from there, and takes the pager up to twice as long: 9 to 41 ms
-above, against 1 to 24 below.
+The pages are the ones the desktop shows for the same bundle, and so are
+the refreshes. Over the tour's 24 pages of three books of `corpus/`,
+opening a chapter, choosing a page and placing its glyphs took 8 to 53 ms
+together; making the page's rows and writing them to the panel 26 to 77
+ms, and about as long again for the marks of its grays, and again for the
+old-image plane after them. The rest is the panel's own: a page of the
+chapter shown before by a fast refresh of 499 to 508 ms (longer than the
+panel's 417 ms by the drive voltages' coming on again, since they are
+switched off after each page), the first page of a chapter by a half
+refresh of 1.57 seconds, and a gray pass of 0.2. A page up is set twice,
+up from its end to find where it begins and then down from there, and
+takes the pager up to twice as long: 6 to 41 ms above, against 1 to 24
+below.
+
+With somebody at the buttons, on the same X4: a page turned in a chapter
+with the panel at rest (36 presses) had its refresh begun 54 to 172 ms
+after the press, most of them 83 to 134, and was on the panel in black
+and white 561 to 671 ms after it. A press that came while a page was
+still on its way waited for that page's refresh and its old-image plane,
+and its refresh began 0.24 to 0.59 seconds after it (1.7 behind a half
+refresh). The first page of another chapter or book, by a half refresh,
+was on the panel 1.7 to 2.8 seconds after the press.
 
 A dropped capital, on the same X4, in a book written for the purpose
 whose paragraphs float their first letters at five times their text and
@@ -242,21 +274,21 @@ at three (its bundle `capitals.bundle`, beside the others on the card):
 
 ```
 book: capitals.bundle: 1 chapter, its body serif; read in the serif at 30 px
-book: a capital dropped beside 3 lines, 150 pixels across at 144 to the em: filled in 12924 us
-book: chapter 1 at 0+0, 16 lines, 329 glyphs: opened 18 ms, paged 12 ms, drawn 17 ms, planes 75 ms, refresh 1577 ms, gray planes 73 ms, gray pass 205 ms
-book: a capital dropped beside 2 lines, 62 pixels across at 87 to the em: filled in 3880 us
-book: a capital dropped beside 2 lines, 100 pixels across at 87 to the em: filled in 5827 us
-book: chapter 1 at 1+404, 18 lines, 372 glyphs: opened 0 ms, paged 24 ms, drawn 16 ms, planes 78 ms, refresh 1579 ms, gray planes 76 ms, gray pass 203 ms
+book: a capital dropped beside 3 lines, 150 pixels across at 144 to the em: filled in 13001 us
+book: chapter 1 at 0+0, 16 lines, 329 glyphs: opened 18 ms, paged 12 ms, drawn 17 ms, planes 76 ms, half refresh 1571 ms, gray planes 74 ms, gray pass 204 ms, old plane 61 ms
+book: a capital dropped beside 2 lines, 62 pixels across at 87 to the em: filled in 3906 us
+book: a capital dropped beside 2 lines, 100 pixels across at 87 to the em: filled in 5870 us
+book: chapter 1 at 1+404, 18 lines, 372 glyphs: opened 0 ms, paged 23 ms, drawn 16 ms, planes 63 ms, fast refresh 503 ms, gray planes 76 ms, gray pass 202 ms, old plane 63 ms
 ```
 
-Filling a capital beside three lines of text at 30 pixels took 12.9 ms,
-and one beside two 3.7 to 5.8 ms; a page with one is drawn in 7 to 17 ms,
-where its like without is 2 to 4. The pages are the ones the desktop
+Filling a capital beside three lines of text at 30 pixels took 13.0 ms,
+and one beside two 3.9 to 5.9 ms; a page with one is drawn in 7 to 17 ms,
+where its like without is 1 to 4. The pages are the ones the desktop
 shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is 17 KB on the device (17,464 bytes), most of
+- **Memory**: the viewer is 17 KB on the device (17,520 bytes), most of
   it the three pages a bundle's file, its records and a chapter are read
   through, and 632 bytes the file of a book's place is read and saved
   through; and it takes about 89 KB more from the heap for the X4's
@@ -264,12 +296,12 @@ shows for the same bundle.
   setter's nodes and records, the pager's entries and records for 128
   lines, and for dropped capitals 16 KB of their pictures and 12 KB that
   the painter fills them in.
-- **Flash**: 36.9 KB, as compiled for the device, and the 3.0 KB of the
+- **Flash**: 38.6 KB, as compiled for the device, and the 3.8 KB of the
   glyph panel, which the text viewer shares; what fills a dropped
   capital: the painter, the reader of an outline, and the flattener and
   the filler the drawings are made with ([Fonts](fonts.md), "Outlines,
   for letters larger than text"); and the 1.2 KB of the file of a book's
-  place. A firmware built with it is 449 KB.
+  place. A firmware built with it is 451 KB.
 - **What a book can do to it**: be shown wrong, and nothing worse. A
   chapter that cannot be opened or set is said and passed over, as one
   not imported is; one that cannot be read again to be drawn is shown as
@@ -284,7 +316,9 @@ alignment and the line's top put them, by pens worked out in the test;
 each run in the face its style asks for; a page that begins part of the
 way down a block; pages on and back across chapters and over documents
 with nothing to show; the chapters, the sizes, the kinds and the books
-gone round; a page given up for what was asked meanwhile, and shown again
+gone round; a page of the chapter shown by a fast refresh, and the first
+of another chapter or book by a half one; the times from a press, and none
+on a tour; a page given up for what was asked meanwhile, and shown again
 when that came to nothing; faces given up and held again; a card that
 stops reading; and a tour. Of where a book was left: its place saved
 half a second after its page is shown and not before, none for the pages

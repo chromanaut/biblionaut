@@ -354,11 +354,13 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
         if (confirmDown_) {
           confirmHeld_ = true;
           asked_ = Asked::kKind;
+          pressAsked_ = {.atUs = event.timeUs, .button = event.button};
         }
         break;
       case core::InputEventKind::kRelease:
         if (confirmDown_ && !confirmHeld_) {
           asked_ = Asked::kSize;
+          pressAsked_ = {.atUs = event.timeUs, .button = event.button};
         }
         confirmDown_ = false;
         break;
@@ -377,11 +379,13 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
         if (backDown_) {
           backHeld_ = true;
           asked_ = Asked::kJustification;
+          pressAsked_ = {.atUs = event.timeUs, .button = event.button};
         }
         break;
       case core::InputEventKind::kRelease:
         if (backDown_ && !backHeld_) {
           asked_ = Asked::kBook;
+          pressAsked_ = {.atUs = event.timeUs, .button = event.button};
         }
         backDown_ = false;
         break;
@@ -405,8 +409,9 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
       asked_ = Asked::kPreviousChapter;
       break;
     default:
-      break;
+      return;
   }
+  pressAsked_ = {.atUs = event.timeUs, .button = event.button};
 }
 
 bool BookViewer::TakeAsked() noexcept {
@@ -415,6 +420,9 @@ bool BookViewer::TakeAsked() noexcept {
   if (asked == Asked::kNothing) {
     return false;
   }
+  // The page it leads to, if any, was asked for by its press.
+  press_ = pressAsked_;
+  pressAsked_ = {};
   // A page whose rows are being written is given up for what was asked.
   const bool writing = panel_.Writing();
   Goal goal;
@@ -803,7 +811,7 @@ void BookViewer::EmptyPage(std::string_view why) noexcept {
   needsShow_ = false;
   lineCount_ = 0;
   panel_.Clear();
-  panel_.Show(clock_.NowUs());
+  panel_.Show(clock_.NowUs(), GlyphPanel::Change::kAnew, press_);
   phase_ = Phase::kShowing;
 }
 
@@ -1262,7 +1270,10 @@ void BookViewer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_
 }
 
 void BookViewer::Drawn(std::uint64_t now) noexcept {
-  panel_.Show(now);
+  // A page of the chapter on the panel is turned to; one of another chapter
+  // or book is shown anew.
+  const bool turned = hasShown_ && shownBook_ == book_ && shownChapter_ == chapter_;
+  panel_.Show(now, turned ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew, press_);
   phase_ = Phase::kShowing;
 }
 
@@ -1290,23 +1301,54 @@ void BookViewer::Finished() noexcept {
   } else {
     line.Text("book: an empty page: planes ");
   }
-  line.Number(panel_.PlanesUs() / 1000).Text(" ms, refresh ").Number(panel_.RefreshUs() / 1000).Text(" ms");
+  line.Number(panel_.PlanesUs() / 1000)
+      .Text(" ms, ")
+      .Text(panel_.RefreshName())
+      .Text(" ")
+      .Number(panel_.RefreshUs() / 1000)
+      .Text(" ms");
   if (panel_.GrayShown()) {
     line.Text(", gray planes ")
         .Number(panel_.GrayPlanesUs() / 1000)
         .Text(" ms, gray pass ")
         .Number(panel_.GrayPassUs() / 1000)
         .Text(" ms");
-  } else if (panel_.GrayNote() != nullptr) {
+  }
+  if (panel_.OldPlaneWritten()) {
+    line.Text(", old plane ").Number(panel_.OldPlaneUs() / 1000).Text(" ms");
+  }
+  if (!panel_.GrayShown() && panel_.GrayNote() != nullptr) {
     line.Text("; no grays: ").Text(panel_.GrayNote());
   }
-  if (panel_.LeftOut() > 0) {
-    line.Text("; ").Count(panel_.LeftOut(), " glyph", " glyphs").Text(" left out");
-  }
-  if (lettersLeftOut_ > 0) {
-    line.Text("; ").Count(lettersLeftOut_, " letter", " letters").Text(" not drawn, for want of room");
-  }
   stream_.SendText(line.View());
+  // What did not fit has a line of its own, which the figures above leave
+  // no room for.
+  if (panel_.LeftOut() > 0 || lettersLeftOut_ > 0) {
+    LogLine notes;
+    notes.Text("book: of that page, ");
+    if (panel_.LeftOut() > 0) {
+      notes.Count(panel_.LeftOut(), " glyph", " glyphs").Text(" left out");
+    }
+    if (lettersLeftOut_ > 0) {
+      notes.Text(panel_.LeftOut() > 0 ? "; " : "")
+          .Count(lettersLeftOut_, " letter", " letters")
+          .Text(" not drawn, for want of room");
+    }
+    stream_.SendText(notes.View());
+  }
+  if (press_.atUs != 0) {
+    LogLine pressed;
+    pressed.Text("book: from the press, ")
+        .Number(panel_.PressToRefreshUs() / 1000)
+        .Text(" ms to the refresh and ")
+        .Number(panel_.PressToShownUs() / 1000)
+        .Text(" ms to the page");
+    stream_.SendText(pressed.View());
+  }
+  hasShown_ = hasPage_;
+  shownBook_ = book_;
+  shownChapter_ = chapter_;
+  press_ = {};
   SayFaces();
   KeepPlace();
   phase_ = Phase::kIdle;

@@ -345,6 +345,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   bool backDown_ = false;     // Back likewise.
   bool backHeld_ = false;
   bool sleepAsked_ = false;
+  GlyphPanel::Press pressAsked_;  // The press `asked_` came of, if any.
 
   // The faces, and what the reader chose.
   draw::FontImage fonts_;
@@ -382,6 +383,10 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   bool hasPage_ = false;
   bool needsShow_ = false;  // Its rows were given up before the panel showed them.
   std::size_t chapter_ = 0;
+  GlyphPanel::Press press_;       // The press it was asked for by, if any.
+  bool hasShown_ = false;         // The page on the panel is of a chapter:
+  std::size_t shownBook_ = 0;     // of this book,
+  std::size_t shownChapter_ = 0;  // and this chapter.
   layout::ChapterPage page_;
   std::size_t lineCount_ = 0;
   std::size_t shown_ = 0;

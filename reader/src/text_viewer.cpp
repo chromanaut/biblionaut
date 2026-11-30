@@ -500,7 +500,7 @@ void TextViewer::PageSet(std::uint64_t now) noexcept {
   if (!atEnd_ && page_ + 1 >= pages_.size()) {
     pages_.push_back(at_);
   }
-  panel_.Show(now);
+  panel_.Show(now, GlyphPanel::Change::kTurn);
   phase_ = Phase::kShowing;
 }
 
@@ -548,7 +548,9 @@ void TextViewer::Finished() noexcept {
       .Number(setUs_ / 1000)
       .Text(" ms, planes ")
       .Number(panel_.PlanesUs() / 1000)
-      .Text(" ms, refresh ")
+      .Text(" ms, ")
+      .Text(panel_.RefreshName())
+      .Text(" ")
       .Number(panel_.RefreshUs() / 1000)
       .Text(" ms");
   if (panel_.GrayShown()) {
@@ -557,7 +559,11 @@ void TextViewer::Finished() noexcept {
         .Text(" ms, gray pass ")
         .Number(panel_.GrayPassUs() / 1000)
         .Text(" ms");
-  } else if (panel_.GrayNote() != nullptr) {
+  }
+  if (panel_.OldPlaneWritten()) {
+    line.Text(", old plane ").Number(panel_.OldPlaneUs() / 1000).Text(" ms");
+  }
+  if (!panel_.GrayShown() && panel_.GrayNote() != nullptr) {
     line.Text("; no grays: ").Text(panel_.GrayNote());
   }
   if (panel_.LeftOut() > 0) {

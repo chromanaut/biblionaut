@@ -34,6 +34,7 @@ namespace {
 using bn::core::Button;
 using bn::core::InputEvent;
 using bn::core::InputEventKind;
+using bn::core::RefreshMode;
 using bn::epub::BlockStyle;
 using bn::epub::RunStyle;
 using bn::epub::SavedPlace;
@@ -271,6 +272,16 @@ struct Fixture {
       }
     }
     return said;
+  }
+  // The refreshes that showed pages in black and white, in turn.
+  std::vector<RefreshMode> Refreshes() const {
+    std::vector<RefreshMode> modes;
+    for (const FakeDisplay::Call& call : display.calls) {
+      if (call.op == Op::kRefresh) {
+        modes.push_back(call.mode);
+      }
+    }
+    return modes;
   }
   std::string Where() const {
     return "chapter " + std::to_string(viewer->Chapter() + 1) + " at " + std::to_string(viewer->First().block) + "+" +
@@ -678,8 +689,48 @@ TEST(BookViewer, TurnsThePageOnAndBackAcrossChaptersAndPassesOverThoseWithNothin
   EXPECT_TRUE(fixture.Said("book: nothing before chapter 1 to show"));
   EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 4 at 0+0",
                                                            "chapter 1 at 3+0", "chapter 1 at 0+0"}));
-  // Each after the first by a half refresh.
-  EXPECT_EQ(fixture.display.Count(Op::kRefresh), 5U);
+  // A page of the chapter shown before by a fast refresh, and the first of
+  // another by a half one.
+  EXPECT_EQ(fixture.Refreshes(), (std::vector<RefreshMode>{RefreshMode::kFull, RefreshMode::kFast, RefreshMode::kHalf,
+                                                           RefreshMode::kHalf, RefreshMode::kFast}));
+}
+
+TEST(BookViewer, ShowsTheFirstPageOfAnotherBookByAHalfRefresh) {
+  Fixture fixture;
+  fixture.Book("a-first", {Short(12)});
+  fixture.Book("b-second", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Refreshes(),
+            (std::vector<RefreshMode>{RefreshMode::kFull, RefreshMode::kFast, RefreshMode::kHalf, RefreshMode::kFast}));
+  // Each after the first asked for by its press, Back's among them.
+  EXPECT_EQ(fixture.LinesThatBegin("book: from the press").size(), 3U) << fixture.AllLines();
+}
+
+TEST(BookViewer, SaysHowLongAfterThePressItsPageWasOnThePanel) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // The first page was asked for by nobody.
+  EXPECT_TRUE(fixture.LinesThatBegin("book: from the press").empty());
+  fixture.Go(Button::kDown);
+  const std::vector<std::string> said = fixture.LinesThatBegin("book: from the press");
+  ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
+  EXPECT_NE(said[0].find(" ms to the refresh and "), std::string::npos) << said[0];
+  EXPECT_NE(said[0].find(" ms to the page"), std::string::npos) << said[0];
+  // Nor are the pages of a tour asked for by a press.
+  Fixture touring;
+  touring.tour = true;
+  touring.Book("book", {Short(30)});
+  touring.Start();
+  touring.Settle();
+  EXPECT_GT(touring.viewer->Shown(), 1U);
+  EXPECT_TRUE(touring.LinesThatBegin("book: from the press").empty());
 }
 
 TEST(BookViewer, GoesToTheStartOfTheChapterAfterAndOfTheOneBefore) {

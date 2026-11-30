@@ -79,7 +79,11 @@
   /* the importing of one book within it, each with whether it */              \
   /* passed (1) or failed (0). What was found is in the log text. */           \
   X(21, kSpanImportCheck, "import_check", "passed")                            \
-  X(22, kSpanImportCheckBook, "import_check_book", "passed")
+  X(22, kSpanImportCheckBook, "import_check_book", "passed")                   \
+  /* From a button going down to the page it led to being on the */            \
+  /* panel in black and white, as the reader saw the refresh over: */          \
+  /* at most a turn of the loop after the panel's BUSY line fell. */           \
+  X(23, kSpanPressToShown, "press_to_shown", "button")
 
 namespace bn::reader {
 

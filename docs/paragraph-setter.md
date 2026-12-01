@@ -19,6 +19,17 @@ How wide text is, is asked of a `TextMeasure` that the caller provides, in whate
   After a hyphen or a dash that is written in the word, at no price and with nothing more shown: but not after one the word begins with, between two of them, between a minus and a figure, or where a word joiner (U+2060) or U+FEFF comes straight after it.
   A book puts a joiner where no line is to end, on either side of the dash between two years for one; and after a dash is the only place a line could have ended that one keeps it from ending: a joiner beside a space does not hold the words on either side of the space together.
   And at a zero width space.
+- **Addresses** on the web and for e-mail are never broken with a hyphen shown, but at a soft hyphen the book put in one, and the hyphenator is not asked about them.
+  A line may end inside one where the Chicago Manual of Style says a URL or an e-mail address may be broken, with nothing more shown, at the price of a hyphen: to the breaker an address is a word whose breaks are there, and it is broken no more readily than a word is hyphenated.
+  That is after a colon, but not inside `://`, and after a double slash; before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a question mark, a number sign, a percent sign, a comma or an at sign, so that the next line begins with it and plainly carries the address on; and before or after an equals sign or an ampersand.
+  So `(www.gutenberg.org),` may come apart as `(www.gutenberg` and `.org),`, `www.gutenberg.org/contact` as `www.gutenberg.org` and `/contact`, an e-mail address before its `@`, and `http://` may end a line before the rest of its address.
+  A line never ends at either end of an address: there is address on both sides of a break, and more of it after a character a line ends before.
+  An address begins after the brackets and quotation marks that open its word, and ends before the punctuation its word ends with that closes a bracket or a quotation or ends a sentence (`. , ; : ! ? ) ] } > " '`, and `’`, `”` and `»`).
+  An address is a word with `://` that a letter comes before; one that begins `www.` and a letter or a figure; one with an `@` that has a letter or a figure on either side, and after it a dot that a letter follows; and one that is the name of a domain, from its start to its end or to a slash (`standardebooks.org`, `gutenberg.org/ebooks/11`): labels of letters, figures and hyphens with a dot between each two, the label before the last of two bytes or more, and the last of two to six letters, all small or all capitals.
+  Letters and figures are ASCII's, and but for the last label, either case will do.
+  Brackets and quotation marks may open the word before an address that has to be at its start, and punctuation with no letter or figure in it may follow a domain's name, a sentence's full stop among it.
+  The rules for a domain's last two labels keep out abbreviations run into a word, such as `e.g.`, `A.B.ish` or `St.John`; and a name with a letter after it (`Example.com’s`) is not taken for an address.
+  The rest of a run of bytes too long to be one word is an address if the part before it was, and a line may end where it begins by the same rule, with the last bytes of the part before.
 - **What it says of a line**: where its text begins and ends in the paragraph, how wide it is, how many places between words it has (which is what spreading it out to the full width needs), whether a hyphen is to be shown after it, and whether it ends the paragraph or ends where the text asked.
   A line begins with the first character of its first word and ends with the last of its last.
 - **Nothing runs off the end of a line.**
@@ -30,9 +41,10 @@ How wide text is, is asked of a `TextMeasure` that the caller provides, in whate
   The breaker's nodes, and a record of 4 bytes for each item that is not yet on a line given out: 768 of them (3 KB) go with 256 nodes.
   When the records run out, lines are given out early.
   The setter itself is about 1 KB, most of it the word it has in hand.
-- **Flash**: 5.7 KB, as compiled for the device.
+- **Flash**: 8.2 KB, as compiled for the device, of which knowing an address and where it may be broken is 2.5 KB.
 - **One call's work**: a paragraph takes many calls, and a call need not take all the text it is offered.
   Each looks at no more than a word's worth of bytes (255), asks the hyphenator about one word at the most, has the measure go over a word's worth of bytes at the most, and gives the breaker one item at the most (`ParagraphSetter::MostWorkFor`).
+  A word is looked over once, a byte at a time, for a soft hyphen and for whether it is an address, in the call that first cuts it into pieces.
   What the hyphenator and the breaker then do, they bound themselves.
 - **Not done**: anything on a line that is not text, such as a picture among the words; the spaces at the start of a line of text that is set just as it is written; the rules for ending lines in scripts written without spaces between words; and spreading a line out, which is for whoever draws it.
 
@@ -67,7 +79,8 @@ calls 98; the most work in one, by the setter 36 of 1533, by the breaker 17 of 3
 bytes measured 82; checksum of the lines 65aeed32
 ```
 
-Its tests set paragraphs written out by hand for each rule, and compare it with a second way of making a paragraph's items, written for the tests: the whole paragraph at once, every word found, cut and measured before the breaker is given anything, on 600 made-up paragraphs.
+Its tests set paragraphs written out by hand for each rule, and compare it with a second way of making a paragraph's items, written for the tests: the whole paragraph at once, every word found, cut and measured before the breaker is given anything, on 600 made-up paragraphs, half of them with addresses among their words, and 600 more made mostly of addresses and words like them, on lines that hold one or two.
+The second way knows an address by a reading of its own (`tests/support/address_reading.h`), which takes a word apart with the standard library's searches and shares nothing with the setter's one look over its bytes.
 Another 400, with lines as narrow as a letter, little memory, and the text offered a byte or a few at a time, have to come out as lines that hold all the text once and add up.
 Every call is held to what one call may do, on text made to be awkward as well: one run of 5,000 letters with every letter wider than the line, 500 soft hyphens end to end, 700 line feeds, a word in a new style at every other letter.
 

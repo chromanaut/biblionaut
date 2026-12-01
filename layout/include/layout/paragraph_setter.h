@@ -53,6 +53,37 @@
 //     else: one may still end at a space beside it.
 //   - A line may end at a zero width space (U+200B) the same way, which is
 //     on no line either.
+//   - An address on the web or for e-mail is never broken with a hyphen
+//     shown, but at a soft hyphen the book put in it: the hyphenator is not
+//     asked about it. A line may end in it where the Chicago Manual of
+//     Style says a URL or an e-mail address may be broken, at the price of
+//     a hyphen, with nothing more shown: after a colon, but not inside
+//     "://", and after a double slash; before a single slash, a dot, a
+//     hyphen-minus, an underscore, a tilde, a question mark, a number sign,
+//     a percent sign, a comma or an at sign, so that the next line begins
+//     with it and plainly carries the address on; and before or after an
+//     equals sign or an ampersand. Never at either end of the address:
+//     there is address on both sides of a break, and more of it after a
+//     character that a line ends before. An address begins after
+//     the brackets and quotation marks that open its word, and ends before
+//     the punctuation its word ends with that closes a bracket or a
+//     quotation or ends a sentence (. , ; : ! ? ) ] } > " ' and U+2019,
+//     U+201D, U+00BB).
+//     An address is a word that has "://" with a letter before it; one that
+//     begins "www." and a letter or a figure; one with an @ that has a
+//     letter or a figure on either side, and after it a dot that a letter
+//     follows; and one that is the name of a domain, from its start to its
+//     end or to a slash: labels of letters, figures and hyphens with a dot
+//     between each two, the one before the last of two bytes or more, and
+//     the last of two to six letters, all small or all capitals. Letters
+//     and figures are those of ASCII, and but for the last label, either
+//     case will do. Brackets and quotation marks may open the word before
+//     an address that has to be at its start, and punctuation with no
+//     letter or figure in it may follow the name of a domain, a sentence's
+//     full stop among it. The rest of a run of bytes too long to be one
+//     word is an address if the part before it was, and a line may end
+//     where it begins by the same rule, with the last bytes of the part
+//     before.
 //   - A stretch with nowhere to end a line that is wider than the
 //     paragraph's narrowest line may be ended between any two of its
 //     characters, as a last resort: the lines it runs over are then filled
@@ -172,7 +203,8 @@ const char* ParagraphStatusName(ParagraphStatus status) noexcept;
 struct ParagraphSettings {
   // How wide its lines may be.
   LineWidths widths;
-  // What it costs to end a line inside a word with a hyphen. A line costs
+  // What it costs to end a line inside a word with a hyphen, or inside an
+  // address. A line costs
   // the square of the space left on it, so this is the square of the gap at
   // the end of a line that is as bad as a hyphen: with 0 a word is broken
   // wherever that leaves the lines more even, and the larger it is the
@@ -297,6 +329,7 @@ class ParagraphSetter final : private LineSink {
     kNothing,     // The next piece, or the end of the word: no line ends here.
     kHyphen,      // A line may end here, at a price, and shows a hyphen if it does.
     kFree,        // A line may end here at no price, with nothing more shown.
+    kAddress,     // A line may end here at a hyphen's price, with nothing more shown.
     kLastResort,  // A line may end here if there is nothing else for it.
   };
 
@@ -328,13 +361,17 @@ class ParagraphSetter final : private LineSink {
   // The word in hand is whole: nothing more is added to it. `cut` if that is
   // because it could take no more, and not because it ended.
   void WordIsWhole(bool cut) noexcept;
-  // Asks the hyphenator about the word in hand, if it is one to ask about.
+  // Looks the word in hand over, for whether it is an address, and asks the
+  // hyphenator about it, if it is one to ask about.
   void AskHyphenator() noexcept;
   // Finds and measures the next pieces of the word in hand.
   void PreparePieces() noexcept;
   // Where the piece that begins at byte `from` of the word ends, where the
   // next begins, and what comes between.
   void NextCut(std::size_t from, std::size_t& end, std::size_t& next, After& after) noexcept;
+  // Whether the word in hand is an address that a line may end in before
+  // its byte `at`, by the Chicago Manual of Style's rule (see above).
+  bool AddressBreakAt(std::size_t at) const noexcept;
   // Has the measure give the widths of pieces `first` up to `end`, which are
   // one stretch of the word in one style.
   void MeasurePieces(std::size_t first, std::size_t end) noexcept;
@@ -398,6 +435,16 @@ class ParagraphSetter final : private LineSink {
   bool wordGoesOn_ = false;   // It is what follows such a cut: part of a longer run.
   bool wordAsked_ = false;    // The hyphenator has had its say.
   bool letterSeen_ = false;   // A character that is no hyphen or dash has come in it.
+  bool address_ = false;      // It is an address, or the rest of one that was cut.
+  bool breakFirst_ = false;   // It is the rest of an address, which a line may end before.
+  // Where the address begins and ends in it: after what opens the word, and
+  // before what ends a sentence after it; past its end, if more follows.
+  std::size_t addressStart_ = 0;
+  std::size_t addressEnd_ = 0;
+  // The last two bytes of the part before, if it is the rest of a run cut
+  // into parts.
+  char partLast_ = 0;
+  char partBeforeLast_ = 0;
   // Where its styles change: the first byte in each, and which style.
   std::array<std::uint8_t, kMaxStyles> styleFrom_{};
   std::array<std::uint16_t, kMaxStyles> styles_{};

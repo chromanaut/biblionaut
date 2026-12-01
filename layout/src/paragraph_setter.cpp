@@ -116,7 +116,6 @@ ParagraphStatus ParagraphSetter::Begin(const ParagraphSettings& settings, TextMe
   }
 
   at_ = 0;
-  textLeftOut_ = false;
   work_ = 0;
   mostWork_ = 0;
   linesCutShort_ = 0;
@@ -196,7 +195,6 @@ std::size_t ParagraphSetter::Gather(std::string_view text, std::uint16_t style) 
   while (taken < text.size() && taken < kWordBufferBytes) {
     if (at_ >= kMaxText) {
       // No more is taken. A word in hand ends here.
-      textLeftOut_ = true;
       if (wordSize_ != 0) {
         WordIsWhole(false);
         return taken;

@@ -207,7 +207,7 @@ class ParagraphSetter final : private LineSink {
   // word too long is.
   static constexpr std::size_t kMaxStyles = 8;
   // The most text a paragraph may have, in bytes. What comes after is left
-  // out, and TextLeftOut() says so.
+  // out.
   static constexpr std::uint32_t kMaxText = (1U << 30U) - 1U;
   // What ending a line at a cut made as a last resort costs: more than the
   // square of any gap on a line 4,000 wide.
@@ -268,8 +268,6 @@ class ParagraphSetter final : private LineSink {
   ParagraphStatus Status() const noexcept { return status_; }
   // How many bytes of text the paragraph has been given so far.
   std::uint32_t Text() const noexcept { return at_; }
-  // Text was given past kMaxText bytes, and left out.
-  bool TextLeftOut() const noexcept { return textLeftOut_; }
   // How many lines of this paragraph have been given out.
   std::uint32_t Lines() const noexcept { return breaker_.Lines(); }
   // How many of them were ended where they stood for want of records.
@@ -371,8 +369,7 @@ class ParagraphSetter final : private LineSink {
   std::uint32_t hyphenPenalty_ = 0;
   std::uint32_t narrowest_ = 0;  // The width of the paragraph's narrowest line.
 
-  std::uint32_t at_ = 0;  // Bytes of text taken so far.
-  bool textLeftOut_ = false;
+  std::uint32_t at_ = 0;    // Bytes of text taken so far.
   std::uint32_t work_ = 0;  // Of the call under way.
   std::uint32_t mostWork_ = 0;
   std::uint32_t linesCutShort_ = 0;

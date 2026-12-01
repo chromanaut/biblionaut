@@ -123,9 +123,6 @@ class App {
   // Microseconds since Start(); 0 before it.
   std::uint64_t UptimeUs() const noexcept;
 
-  // For sending log text.
-  core::TraceStream& Stream() noexcept { return stream_; }
-
   const PatternViewer& Viewer() const noexcept { return viewer_; }
 
   // Has the panel's planes read back and checked whenever it comes to rest

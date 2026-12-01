@@ -280,9 +280,12 @@ class GlyphPanel {
   // and pictures, a row of the band after another, and then each pixel's
   // level, which is its ink taken from 3.
   void MakeBand(const Band& band) noexcept;
-  // Puts `ink` at the pixel of the page `x` across and `y` down, which
-  // lies in `band`, where it is darker than what is there.
-  void PutInk(const Band& band, std::int32_t x, std::int32_t y, std::uint32_t ink) noexcept;
+  // Puts the ink of the page's pixels `y` down from `x0` across to before
+  // `x1`, all of which lie in `band`, inkAt(x) each, where it is darker
+  // than what is there. Where the first lies in the band is found once,
+  // and each after it is a step on from the one before.
+  template <typename InkAt>
+  void PutRow(const Band& band, std::int32_t x0, std::int32_t x1, std::int32_t y, InkAt inkAt) noexcept;
   // Gives the panel the page, if it is free.
   void Hand() noexcept;
   // The page is shown.
@@ -314,6 +317,9 @@ class GlyphPanel {
 
   // A band's ink, and then its levels, two bits a pixel, a row of it after
   // another.
+  // The panel's size and turn, as Start() found them.
+  core::DisplaySize size_{};
+  core::PanelTurn turn_ = core::PanelTurn::kNone;
   std::uint16_t pageWidth_ = 0;
   std::uint16_t pageHeight_ = 0;
   std::size_t inkRowBytes_ = 0;  // Of the band being made.

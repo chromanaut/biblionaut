@@ -29,7 +29,13 @@ PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::stri
       levels_(levels),
       pageWidth_(pageWidth),
       cache_(storage, cacheFolder),
-      keptSink_(*this) {}
+      keptSink_(*this) {
+  // A panel of one level shows no ink at all.
+  const std::uint32_t top = levels_ > 1 ? levels_ - 1 : 0;
+  for (std::uint32_t level = 0; level < inkOf_.size() && top != 0; ++level) {
+    inkOf_.at(level) = static_cast<std::uint8_t>((((top - std::min(level, top)) * 3U) + (top / 2)) / top);
+  }
+}
 
 void PagePictures::Book(epub::Bundle& bundle, std::string_view bundlePath) {
   Clear();
@@ -434,13 +440,11 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
     reading_ = kNone;  // The cache closes the file with its last row.
   }
   const unsigned bits = draw::PictureCache::BitsFor(levels_);
-  const unsigned top = levels_ - 1;
   const unsigned mask = (1U << bits) - 1U;
   for (std::size_t x = 0; x < ink.size(); ++x) {
     const std::size_t bit = x * bits;
     const unsigned level = (std::uint32_t{kept[bit / 8]} >> (8U - bits - (bit % 8))) & mask;
-    // Black, level 0, is the most ink.
-    ink[x] = static_cast<std::uint8_t>((((top - std::min(level, top)) * 3U) + (top / 2)) / top);
+    ink[x] = inkOf_.at(level);
   }
   return true;
 }

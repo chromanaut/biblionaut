@@ -2,19 +2,24 @@
 # (hw/desktop/panel_window.h). Only a build configured with
 # BN_DESKTOP_WINDOW comes here; nothing of SDL is in the firmware.
 #
-# None of SDL is in this repository. CMake downloads the release named
-# below when it configures, checks it against the hash, and builds it with
-# SDL's own CMake files: the library alone, static, and of it only what a
-# window needs, which is video, drawing and the events that come with them.
+# None of SDL is in this repository. The release named below is downloaded
+# when the build is configured (cmake/BnDownload.cmake) and checked against
+# the hash, and built with SDL's own CMake files: the library alone, static,
+# and of it only what a window needs, which is video, drawing and the events
+# that come with them.
 #
 # To move to another release: change the version and the hash together.
 # The hash is the SHA-256 of the .tar.gz on SDL's releases page.
+include(BnDownload)
 include(FetchContent)
 set(bn_sdl_version 3.4.18)
+set(bn_sdl_hash 9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3)
+bn_download("https://github.com/libsdl-org/SDL/releases/download/release-${bn_sdl_version}/SDL3-${bn_sdl_version}.tar.gz"
+            ${bn_sdl_hash} bn_sdl_archive)
 FetchContent_Declare(
   sdl
-  URL "https://github.com/libsdl-org/SDL/releases/download/release-${bn_sdl_version}/SDL3-${bn_sdl_version}.tar.gz"
-  URL_HASH SHA256=9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
+  URL "${bn_sdl_archive}"
+  URL_HASH SHA256=${bn_sdl_hash}
   # Those who use it see its headers as a system's, so that their own
   # warnings stop at the door.
   SYSTEM)

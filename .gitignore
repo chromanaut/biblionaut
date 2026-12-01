@@ -18,6 +18,9 @@
 # What a fuzzing run builds up and finds (tools/fuzz.py)
 /.fuzz/
 
+# The files the builds download, kept for all of them (cmake/BnDownload.cmake)
+/.downloads/
+
 # Captures of the diagnostic stream (bn-trace | tee books.log). One from a
 # device can name the books on its card.
 *.log

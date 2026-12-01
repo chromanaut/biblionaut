@@ -6,18 +6,23 @@
 # a build there uses that, and never comes here. Nothing of the firmware,
 # nor of the desktop application, uses zlib.
 #
-# None of zlib is in this repository. CMake downloads the release named
-# below when it configures, checks it against the hash, and compiles the
-# library's files into a static library; zlib's own build is not used.
+# None of zlib is in this repository. The release named below is
+# downloaded when the build is configured (cmake/BnDownload.cmake) and
+# checked against the hash, and the library's files are compiled into a
+# static library; zlib's own build is not used.
 #
 # To move to another release: change the version and the hash together.
 # The hash is the SHA-256 of the .tar.gz on zlib's releases page on GitHub.
+include(BnDownload)
 include(FetchContent)
 set(bn_zlib_version 1.3.2)
+set(bn_zlib_hash bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16)
+bn_download("https://github.com/madler/zlib/releases/download/v${bn_zlib_version}/zlib-${bn_zlib_version}.tar.gz"
+            ${bn_zlib_hash} bn_zlib_archive)
 FetchContent_Declare(
   zlib
-  URL "https://github.com/madler/zlib/releases/download/v${bn_zlib_version}/zlib-${bn_zlib_version}.tar.gz"
-  URL_HASH SHA256=bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
+  URL "${bn_zlib_archive}"
+  URL_HASH SHA256=${bn_zlib_hash}
   # zlib's own build is not used. Naming a directory that is not there
   # keeps FetchContent from running it.
   SOURCE_SUBDIR not-built-by-its-own-cmake)

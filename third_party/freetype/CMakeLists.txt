@@ -3,20 +3,25 @@
 # on the computer that builds, and nothing of it is in the firmware: the
 # image holds the glyphs it drew, not its code.
 #
-# None of FreeType is in this repository. CMake downloads the release named
-# below when it configures, checks it against the hash, and builds it with
-# FreeType's own CMake files: the library alone, static, with none of the
-# other libraries it can use (zlib, bzip2, libpng, HarfBuzz, Brotli), which
-# fonts of the kinds bn-font reads do not need.
+# None of FreeType is in this repository. The release named below is
+# downloaded when the build is configured (cmake/BnDownload.cmake) and
+# checked against the hash, and built with FreeType's own CMake files: the
+# library alone, static, with none of the other libraries it can use (zlib,
+# bzip2, libpng, HarfBuzz, Brotli), which fonts of the kinds bn-font reads
+# do not need.
 #
 # To move to another release: change the version and the hash together.
 # The hash is the SHA-256 of the .tar.xz on FreeType's download page.
+include(BnDownload)
 include(FetchContent)
 set(bn_freetype_version 2.15.0)
+set(bn_freetype_hash 93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5)
+bn_download("https://download.savannah.gnu.org/releases/freetype/freetype-${bn_freetype_version}.tar.xz"
+            ${bn_freetype_hash} bn_freetype_archive)
 FetchContent_Declare(
   freetype
-  URL "https://download.savannah.gnu.org/releases/freetype/freetype-${bn_freetype_version}.tar.xz"
-  URL_HASH SHA256=93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5
+  URL "${bn_freetype_archive}"
+  URL_HASH SHA256=${bn_freetype_hash}
   # Those who use it see its headers as a system's, so that their own
   # warnings stop at the door.
   SYSTEM

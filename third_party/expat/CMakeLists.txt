@@ -1,20 +1,24 @@
 # expat, the XML parser (https://libexpat.github.io), as Biblionaut builds it.
 #
-# None of expat is in this repository. CMake downloads the release named
-# below when it configures, checks it against the hash, and compiles the
-# four files of the library with the settings in expat_config.h, which is
-# ours. The host build and the firmware build both come through here, so
-# both have the same parser.
+# None of expat is in this repository. The release named below is
+# downloaded when the build is configured (cmake/BnDownload.cmake) and
+# checked against the hash, and the four files of the library are compiled
+# with the settings in expat_config.h, which is ours. The host build and the
+# firmware build both come through here, so both have the same parser.
 #
 # To move to another release: change the version and the hash together.
 # The hash is the SHA-256 of the .tar.xz on expat's releases page.
+include(BnDownload)
 include(FetchContent)
 set(bn_expat_version 2.10.0)
+set(bn_expat_hash c624ba2998fc65df1163a49641ff3f9ab73138b11641d92c86bee0fb01b1bc7f)
 string(REPLACE "." "_" bn_expat_tag "R_${bn_expat_version}")
+bn_download("https://github.com/libexpat/libexpat/releases/download/${bn_expat_tag}/expat-${bn_expat_version}.tar.xz"
+            ${bn_expat_hash} bn_expat_archive)
 FetchContent_Declare(
   expat
-  URL "https://github.com/libexpat/libexpat/releases/download/${bn_expat_tag}/expat-${bn_expat_version}.tar.xz"
-  URL_HASH SHA256=c624ba2998fc65df1163a49641ff3f9ab73138b11641d92c86bee0fb01b1bc7f
+  URL "${bn_expat_archive}"
+  URL_HASH SHA256=${bn_expat_hash}
   # expat's own build is not used. Naming a directory that is not there
   # keeps FetchContent from running it.
   SOURCE_SUBDIR not-built-by-its-own-cmake)

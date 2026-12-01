@@ -114,6 +114,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The files the build downloads (cmake/BnDownload.cmake), as the
+      # newest run that kept them left them; whatever is missing is
+      # downloaded as the build is configured.
+      - name: Restore downloads from cache
+        id: downloads
+        uses: actions/cache/restore@v6
+        with:
+          path: .downloads
+          key: downloads-${{ runner.os }}
+          restore-keys: downloads-${{ runner.os }}-
+
       # LLVM of the version the other checks use, from where the firmware
       # job has its clang-tidy, with the fuzzing engine and the sanitizers'
       # libraries; and GCC 14 for its standard library, which is the one the
@@ -165,6 +176,17 @@ jobs:
         with:
           path: .fuzz/corpus
           key: fuzz-kept-${{ matrix.number }}-${{ github.run_id }}
+
+      # Kept for the runs that come after, if this one downloaded anything
+      # (the key is the files' own hash), whether or not the job passed.
+      - name: Cache downloads
+        if: >-
+          !cancelled() && hashFiles('.downloads/**') != '' &&
+          steps.downloads.outputs.cache-matched-key != format('downloads-{0}-{1}', runner.os, hashFiles('.downloads/**'))
+        uses: actions/cache/save@v6
+        with:
+          path: .downloads
+          key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
       # An input that made a target fail, and what each run printed: to be
       # had from the run's page, or with `gh run download`.

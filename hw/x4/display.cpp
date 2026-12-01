@@ -35,7 +35,9 @@
 //
 // The panel's maker has set the controller to swap the roles of its two
 // memories after every fast refresh ("RAM ping-pong" in its datasheet), and
-// switching the drive voltages off was found to put them back. The driver
+// switching the drive voltages off was found to put them back, after fast
+// refreshes alone; with a half or full refresh among them they were found
+// elsewhere (hw/plane_controller.h). The driver
 // passes that on as it is: core/display.h says what it means for whoever
 // drives the panel. The commands to write and read a plane go by role, so
 // nothing here needs to know which memory is which.
@@ -257,8 +259,8 @@ class X4Display final : public hw::PlaneController {
   core::PanelTurn ReadingTurn() const noexcept override { return core::PanelTurn::kClockwise; }
   std::uint32_t Levels() const noexcept override { return 4; }
   // The panel's maker has set the controller to swap its memories after a
-  // fast refresh, and switching the voltages off puts them back (see the
-  // top of this file).
+  // fast refresh, and where switching the voltages off leaves them is not
+  // always known (see the top of this file).
   hw::PlaneKeeping PlanesKept() const noexcept override { return hw::PlaneKeeping::kSwapping; }
 
   [[nodiscard]] bool Start() noexcept override {

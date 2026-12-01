@@ -76,6 +76,10 @@ bool PlanePanel::Start() noexcept {
       blank += Sum(i, 0xFF);
     }
     memorySum_ = {blank, blank};
+    blankSum_ = blank;
+    shownKnown_ = false;
+    marksKnown_ = false;
+    aheadKnown_ = false;
     Changed();
   }
   return true;
@@ -298,8 +302,9 @@ void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
         }
         report_.grayPassUs = now - waitSinceUs_;
         report_.grays = true;
-        // Whether a panel that swaps its planes swaps them in a gray pass has
-        // not been read back from one; taken here not to.
+        // Whether a panel that swaps its planes swaps them in a gray pass is
+        // not known: taken here not to, and nothing is counted on once the
+        // voltages are off (PoweredOff()).
         if (controller_.PlanesKept() == PlaneKeeping::kCopying) {
           memory_.at(OldIs()) = memory_.at(newIs_);
           memorySum_.at(OldIs()) = memorySum_.at(newIs_);
@@ -498,6 +503,9 @@ void PlanePanel::EndPass(std::uint64_t now) noexcept {
       break;
     case Pass::kGrays: {
       report_.grayWriteUs = took;
+      darkSum_ = passSum_[0];
+      eitherSum_ = passSum_[1];
+      marksKnown_ = checking_;
       offAfterRefresh_ = restAfterUs_ == 0 || hurried_;
       if (!controller_.StartGrayRefresh(offAfterRefresh_ ? AfterRefresh::kPowerOff : AfterRefresh::kStayPowered)) {
         Fail();
@@ -515,6 +523,8 @@ void PlanePanel::EndPass(std::uint64_t now) noexcept {
     case Pass::kPrepare:
       preparedGrays_ = graysSeen_;
       graysSeen_ = false;
+      aheadSum_ = passSum_[0];
+      aheadKnown_ = checking_;
       phase_ = afterPrepare_;
       break;
   }
@@ -578,6 +588,9 @@ void PlanePanel::StartRefresh(std::uint64_t now) noexcept {
   report_.refreshAtUs = now;
   waitSinceUs_ = now;
   phase_ = Phase::kRefreshing;
+  // The new-image plane holds the picture, in black and white.
+  shownSum_ = memorySum_.at(newIs_);
+  shownKnown_ = checking_ && memory_.at(newIs_) >= kBlank;
   showing_->RefreshStarted();
 }
 
@@ -590,7 +603,13 @@ void PlanePanel::PowerOn() noexcept {
 
 void PlanePanel::PoweredOff() noexcept {
   if (powered_ && controller_.PlanesKept() == PlaneKeeping::kSwapping) {
+    // Switching off puts the planes back as they were when the voltages
+    // came on, after fast refreshes alone. With a half or full refresh
+    // among them, or a gray pass after one, the X4's planes were read back
+    // elsewhere. So nothing is counted on: both are taken to hold what is
+    // not known, and the picture shown is written again.
     newIs_ = newIsAtPowerOn_;
+    memory_ = {kUnknown, kUnknown};
   }
   powered_ = false;
 }
@@ -688,8 +707,31 @@ bool PlanePanel::CheckStep() noexcept {
       planesUnexpected.Add();
     }
     BN_TRACE_INSTANT(plane == 0 ? kInstantNewPlaneHeld : kInstantOldPlaneHeld, held);
+    if (held != 1) {
+      BN_TRACE_INSTANT(plane == 0 ? kInstantNewPlaneFound : kInstantOldPlaneFound,
+                       Found(readSum_.at(plane), plane == 0 ? OldIs() : newIs_));
+    }
   }
   return true;
+}
+
+std::uint32_t PlanePanel::Found(std::uint32_t sum, std::size_t other) const noexcept {
+  if (memory_.at(other) != kUnknown && sum == memorySum_.at(other)) {
+    return 2;
+  }
+  if (shownKnown_ && sum == shownSum_) {
+    return 3;
+  }
+  if (marksKnown_ && sum == darkSum_) {
+    return 4;
+  }
+  if (marksKnown_ && sum == eitherSum_) {
+    return 5;
+  }
+  if (sum == blankSum_) {
+    return 6;
+  }
+  return aheadKnown_ && sum == aheadSum_ ? 7 : 0;
 }
 
 std::uint32_t PlanePanel::Sum(std::size_t position, std::uint8_t value) noexcept {

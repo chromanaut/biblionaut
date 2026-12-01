@@ -162,6 +162,7 @@ What a refresh leaves in them is the controller's own, and each port says which 
 - **Swapping**, as the X4's controller does.
   The two change places by themselves after every fast refresh, and go back to their first places when the panel's drive voltages are switched off.
   This was found by reading the planes back out of a device.
+  It holds for fast refreshes alone: with a half or full refresh among them, or a gray pass after one, the X4's planes were read back after the switch-off where this does not put them, and what the controller does then is not known.
 - **Copying**, as the X3's controller does.
   Every refresh copies the new image into the old, so both hold what the panel shows, and switching the voltages off changes neither.
   This was found by what its refreshes drew: a fast refresh that was given only a new image cleared the picture before it completely, as it does only when the old image holds that picture.
@@ -169,7 +170,7 @@ What a refresh leaves in them is the controller's own, and each port says which 
 `hw/plane_controller.h` sets out both, and what each asks of whatever drives the planes.
 `hw::PlanePanel` follows them, so that nothing that draws needs to know them: it keeps track of which of the controller's memories is the new-image plane, what each holds, and what the panel shows.
 A fast refresh is right only if the old-image plane holds what the panel shows, and where it does not, a fast refresh asked for is made a half one.
-Once a picture is shown and the voltages are off, the panel takes the picture again and writes it into the old-image plane if that does not hold it: on a panel that swaps, after a switch-off that followed an odd number of fast refreshes; on any, after a gray pass.
+Once a picture is shown and the voltages are off, the panel takes the picture again and writes it into the old-image plane if that may not hold it: on a panel that swaps, after every switch-off, what either plane then holds being taken not to be known, and a picture written ahead is written again; on any, after a gray pass.
 Until then whoever drew the picture keeps it (`Display::Holding()`), or lets go of it sooner (`Display::Abandon()`), as the viewers do when a press asks for something else: a refresh under way is let finish, its grays and its being written again are left undone, and the next picture is shown by a half refresh where a fast one would not be right.
 A picture can be written ahead of time (`Display::Prepare()`), as the pattern viewer writes the next one, so that a fast refresh of it starts at once; the panel knows whether it is still where it was written.
 The simulated panel keeps its planes the way its device's do, so a mistake here shows in the tests.
@@ -183,6 +184,15 @@ hw/old_plane_held held=1
 ```
 
 1 is a plane that held what it should, 0 one that did not, and 2 one whose contents were not known, as after a picture given up part of the way through.
+Of a plane that did not hold what it should, or whose contents were not known, a second line says which of the other things it could hold it held (`hw/new_plane_found`, `hw/old_plane_found`): 2 what the other plane should hold, as if the two had changed places; 3 the picture last shown, in black and white; 4 the marks of the dark grays of the last gray pass, and 5 its marks of every gray; 6 white; 7 the picture last written ahead; 0 none of these.
+On the desktop's X4, at the pattern viewer's first switch-off, the old-image plane written again and the new-image plane, not known, found to hold the next picture written ahead, which is then written again:
+
+```
+hw/new_plane_held held=2
+hw/new_plane_found found=7
+hw/old_plane_held held=1
+```
+
 What a plane should hold is followed as a sum over its bytes and where each lies, and a plane read back is summed the same way, so the check works for any picture, not only the pattern's.
 The metrics count the readings and how many planes were found otherwise:
 

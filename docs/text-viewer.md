@@ -36,7 +36,7 @@ On a panel of two levels, a pixel with two or three levels of ink of the three i
 The first page is shown by a full refresh, and the pages after it by fast refreshes, for which only the new-image plane is written and only the pixels that change are driven; but every fifteenth by a half refresh, which clears the little ghosting each fast refresh leaves.
 (The book viewer shows the first page of another chapter or book by a half refresh as well.)
 A fast refresh is right only if the old-image plane holds what the panel shows, in black and white ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
-After the gray pass it holds the pass's marks instead, and on the X4's panel switching the drive voltages off after a fast refresh puts the planes back a page behind (the X3's keeps them as they are).
+After the gray pass it holds the pass's marks instead, and on the X4's panel what either plane holds once the drive voltages are switched off is not always known (the X3's keeps them as they are).
 So once a page is on the panel, the panel asks for its bands once more and writes it into the old-image plane wherever that may not hold it, from the page's list while that is still there, and only then is it free for the next page.
 A page that has to be shown before that is done is shown by a half refresh.
 

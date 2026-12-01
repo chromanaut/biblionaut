@@ -21,6 +21,7 @@ This file changes when a rule, a command or a check does.
 
 Every Markdown file is written a sentence to a line, and `tools/check-docs.py` holds it to that (`--fix` writes a file so).
 Git merges line by line, so two changes to different sentences of one paragraph then merge without a conflict.
+A row of a table is one line however long it is, so the check also refuses a row of more than 300 characters (a link counted by its text): a table holds short entries, and what is more goes after it, a sentence to a line, or the table becomes a list.
 
 Where to start:
 
@@ -261,7 +262,7 @@ No font is in the repository: the presets' fonts are fetched, each pinned by com
 - **A size in a document** (the RAM a class takes, the flash a piece takes) is the firmware compiler's, measured, not the desktop's: the desktop is 64-bit and the device 32.
   `app/firmware/build/compile_commands.json` gives the command a file is compiled with, and the toolchain's `riscv32-esp-elf-size -A` what an object takes.
 - **Third-party code** is not copied into the repository.
-  A dependency is fetched when a build is configured, through `cmake/BnDownload.cmake` (which keeps it for every build and tries again when a download fails), pinned by hash (see `third_party/expat/`), and gets a row in `THIRD_PARTY.md`, with its licence checked against its own licence file, before it lands.
+  A dependency is fetched when a build is configured, through `cmake/BnDownload.cmake` (which keeps it for every build and tries again when a download fails), pinned by hash (see `third_party/expat/`), and gets an entry in `THIRD_PARTY.md`, with its licence checked against its own licence file, before it lands.
   Where a method or a set of values came from somewhere else, a comment and `THIRD_PARTY.md` say so.
 - **The only real books in the repository are those in `corpus/`**, kept byte for byte as they were fetched, each listed in `corpus/README.md` with its authors, where it came from and its terms, and in `corpus/SHA256SUMS`.
   A book is added there only with both, and only on one of two grounds: it is in the public domain and everyone who wrote, translated or illustrated it died more than seventy years ago (the books from Project Gutenberg and Standard Ebooks); or the file itself states a licence that lets unchanged copies be passed on, such as CC BY-SA (the IDPF samples).

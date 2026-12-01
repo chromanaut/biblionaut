@@ -15,7 +15,11 @@ writes, and what is checked is what it promises:
     underlined and a paragraph whose lines end on purpose are left as
     they are;
   - a file written so passes, one that is not fails and is named, --fix
-    writes it so, and writing it again changes nothing.
+    writes it so, and writing it again changes nothing;
+  - a row of a table of more than 300 characters fails, named with its
+    line, and --fix leaves it and still fails; one of 300 passes however
+    long the addresses of its links, which are not counted, and so does a
+    longer line of code that begins as a row does.
 
   check_docs.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -109,6 +113,29 @@ Are left. As they are.
 """
 
 
+def row(characters: int) -> str:
+    """A row of a table of that many characters, a link's text among them
+    and its long address not."""
+    return f"| {'x' * (characters - 10)} | [a]({'y' * 200}) |"
+
+
+SHORT_ROWS = f"""\
+| A | B |
+|---|---|
+{row(300)}
+
+```
+| {'z' * 400} |
+```
+"""
+
+LONG_ROW = f"""\
+| A | B |
+|---|---|
+{row(301)}
+"""
+
+
 def run(tool: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(tool), *arguments], capture_output=True, text=True, check=False)
 
@@ -144,6 +171,21 @@ def main() -> int:
     again = run(tool, "--fix", str(given))
     if again.returncode != 0 or again.stdout or given.read_text(encoding="utf-8") != WRITTEN:
         failures.append(f"--fix a second time changed something: {again.stdout}")
+
+    short = work / "short.md"
+    short.write_text(SHORT_ROWS, encoding="utf-8")
+    checked = run(tool, str(short))
+    if checked.returncode != 0:
+        failures.append(f"rows of 300 characters, and code, failed: {checked.stdout}{checked.stderr}")
+
+    long = work / "long.md"
+    long.write_text(LONG_ROW, encoding="utf-8")
+    checked = run(tool, str(long))
+    if checked.returncode != 1 or "long.md:3: a row of a table of 301 characters" not in checked.stdout:
+        failures.append(f"a row of 301 characters was not refused and named with its line: {checked.returncode} {checked.stdout}")
+    fixed = run(tool, "--fix", str(long))
+    if fixed.returncode != 1 or long.read_text(encoding="utf-8") != LONG_ROW:
+        failures.append(f"--fix changed a long row, or passed it: {fixed.returncode} {fixed.stdout}")
 
     for failure in failures:
         print(f"FAIL: {failure}")

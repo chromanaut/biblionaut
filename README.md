@@ -39,8 +39,8 @@ The books it shows are imported on the desktop (`bn-bundle`); on a device, only 
 
 | Directory | Contents |
 |---|---|
-| `core/` | Shared foundation: arenas, a heap within a fixed block of memory, the timing trace, counters and gauges, the framed diagnostic stream, checksums, the inflater, the heap-failure hook, and the interfaces the portable parts use to reach the outside world (clock, byte source, byte sink, display, buttons, power) |
-| `hw/` | Hardware abstraction layer. `hw/include` is the interface. `hw/desktop` implements it for the host; on a device, `hw/esp32c3` holds what the chip provides, `hw/xteink` what the X4 and the X3 share beyond it, and `hw/x4` and `hw/x3` what is specific to each; `hw/panel`, in both, shows pictures on a panel whose controller keeps two planes |
+| `core/` | Shared foundation: arenas, a heap within a fixed block of memory, the timing trace, counters and gauges, the framed diagnostic stream, checksums, the inflater, the heap-failure hook, and the interfaces through which the portable parts reach the outside world |
+| `hw/` | Hardware abstraction layer: the interface (`hw/include`), the host's (`hw/desktop`), the chip's (`hw/esp32c3`), what the X4 and the X3 share (`hw/xteink`), each one's own (`hw/x4`, `hw/x3`), and `hw/panel`, which shows pictures on a panel whose controller keeps two planes |
 | `epub/` | Book parsing: zip, XML, OPF / TOC, CSS, the importer and the intermediate format |
 | `draw/` | Fonts and drawing: the fonts image's faces, glyphs, metrics, kerning, ligatures and outlines; SVG drawings, and PNG and JPEG pictures, scaled and dithered |
 | `layout/` | Book layout: hyphenation, line breaking, the lines of a paragraph, the pages of a chapter, and where each glyph of a line goes. Gives lines and glyphs, never pixels |

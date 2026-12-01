@@ -3,38 +3,350 @@
 Everything Biblionaut builds against or ships that it did not write.
 Add an entry, with the licence checked against the component's own licence file, before a new dependency lands.
 
-| Component | Used for | Licence | How it is obtained | Shipped in firmware |
-|---|---|---|---|---|
-| [ESP-IDF](https://github.com/espressif/esp-idf) 6.1 | Device SDK: RTOS, drivers, boot, flashing tools | Apache-2.0 | Installed separately; not in this repository | Yes (linked) |
-| [FatFs](http://elm-chan.org/fsw/ff/) R0.16, as ESP-IDF carries it | The file system on the SD card | FatFs licence: a one-clause BSD-style licence by ChaN (source must keep the copyright notice; no condition on binaries) | With ESP-IDF, in its `fatfs` component; not in this repository | Yes (linked) |
-| [Expat](https://libexpat.github.io) 2.10.0 | The XML parser: reads the files an EPUB describes itself with, and its chapters (`epub/xml.h`) | MIT. Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper; Copyright (c) 2001-2025 Expat maintainers | Downloaded by CMake when a build is configured, from expat's releases on GitHub, and checked against the SHA-256 in `third_party/expat/CMakeLists.txt`. Compiled as it comes, with our settings (`third_party/expat/expat_config.h`). Not in this repository | Yes (linked), once something in the firmware reads XML. Its licence asks that the notice go with every copy, so it has to go with a firmware that is given out |
-| [TeX's hyphenation patterns for American English](https://github.com/hyphenation/tex-hyphen) (`hyph-en-us`, from the hyph-utf8 package at commit `29e003ea`, tagged CTAN-2024.12.31): Gerard D.C. Kuiken's patterns, which hold Donald E. Knuth's from `hyphen.tex` | Where an English word may be broken: `bn-hyphen` makes them into the table that `layout/hyphenator.h` reads, as part of the build, and the table, which says it is of `en-US`, is compiled in among the built-in tables (`hyphenation/built_in.h`) | The file's own notice, read from the header of `hyph-en-us.tex` at that commit: "Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken. Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved." Knuth's patterns, which are the file's first 4,447 of 4,938, unchanged, come under the notice of `hyphen.tex`, which lets them be changed so long as the result is not called `hyphen.tex`, and has no copyright line | Downloaded by CMake when a build is configured: the plain-text form of the patterns and of the words written out with their breaks (`hyph-en-us.pat.txt`, `hyph-en-us.hyp.txt`), each checked against the SHA-256 in `third_party/hyph-en-us/CMakeLists.txt`. Not in this repository | Yes (as the table), in a firmware that uses it: so far one built with the layout check. The copyright line and notice are compiled in with the table |
-| [GoogleTest](https://github.com/google/googletest) 1.17.0 | Host unit tests | BSD-3-Clause | Downloaded by CMake when the tests are configured | No |
-| [FreeType](https://freetype.org) 2.15.0 | Draws the glyphs of font files for `bn-font` (`tools/font`), the program that makes the fonts image, on the computer that builds | The FreeType License (`docs/FTL.TXT`), the one chosen of the two its `LICENSE.TXT` offers: BSD-like, with a clause that a product's documentation credits the FreeType Project. Copyright 1996-2002, 2006 by David Turner, Robert Wilhelm, and Werner Lemberg | Downloaded by CMake when a host build is configured, from FreeType's own releases, and checked against the SHA-256 in `third_party/freetype/CMakeLists.txt`. Built by its own CMake files, as a static library with none of the libraries it can use besides. Not in this repository | No. A fonts image holds the glyphs FreeType drew and none of its code. Should `bn-font` itself ever be given out as a program, its documentation has to say it uses FreeType |
-| [Courier Prime](https://quoteunquoteapps.com/courierprime) 3.018, at commit `7fd585a2` of [quoteunquoteapps/CourierPrime](https://github.com/quoteunquoteapps/CourierPrime): the regular and the bold | The monospace face of the presets (`tools/font/presets/mono-courier-prime.preset`), unless a preset's own family's is asked for; and in the host tests, the real font the font builder is tried on (`tests/unit/tools/font_tool_test.cpp`, `tests/e2e/font_tool.py`, `tests/e2e/text_viewer.py`) | SIL Open Font License 1.1, read from `OFL.txt` at that commit and from the font files themselves. Copyright 2015 The Courier Prime Project Authors. No reserved font name | For the tests, downloaded by CMake when they are configured, each file checked against the SHA-256 in `third_party/courier-prime/CMakeLists.txt`. For a fonts image: downloaded by CMake when the `fonts` target is built with that preset, from the typeface's repository on GitHub, each file checked against the SHA-256 in `third_party/fonts/CMakeLists.txt`. Not in this repository | In a fonts image made with that preset, as the pictures of its glyphs and their measures, and so in a firmware given out with that image: see Fonts in a firmware, below |
-| [Noto Serif, Noto Sans](https://notofonts.github.io) 2.015 and Noto Sans Mono 2.014, at commit `d14cc173` of [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io): the unhinted TrueType files, four styles of the serif and the sans and two of the monospace | The preset a fonts image is made of unless another is asked for (`tools/font/presets/noto.preset`, `mono-noto.preset`); Noto Sans is the fallback face of the other presets; and in the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts the font builder's reading of kerning is tried on (`tests/e2e/font_kerning.py`) | SIL Open Font License 1.1, read from `fonts/LICENSE` at that commit and from the font files themselves. Copyright 2022 The Noto Project Authors. No reserved font name | Downloaded by CMake when the `fonts` target is built with that preset, and the two files the tests use when a build with tests is built, from the typeface's repository on GitHub, each file checked against the SHA-256 in `third_party/fonts/CMakeLists.txt`. Not in this repository | In a fonts image made with that preset, as the pictures of its glyphs and their measures, and so in a firmware given out with that image: see Fonts in a firmware, below |
-| [IBM Plex](https://github.com/IBM/plex) Serif and Sans 3.006 and Mono 2.005, at commit `ba3013d7` of that repository: four styles of the serif and the sans and two of the monospace | The `plex` preset (`tools/font/presets/plex.preset`, `mono-plex.preset`) | SIL Open Font License 1.1, read from `LICENSE.txt` at that commit and from the font files themselves. Copyright © 2017 IBM Corp. with Reserved Font Name "Plex" | Downloaded by CMake when the `fonts` target is built with that preset, from the typeface's repository on GitHub, each file checked against the SHA-256 in `third_party/fonts/CMakeLists.txt`. Not in this repository | In a fonts image made with that preset, as the pictures of its glyphs and their measures, and so in a firmware given out with that image: see Fonts in a firmware, below |
-| [Source Serif 4](https://github.com/adobe-fonts/source-serif) 4.005 (commit `80d3f889`), [Source Sans 3](https://github.com/adobe-fonts/source-sans) 3.052 (commit `87b37a2d`) and [Source Code Pro](https://github.com/adobe-fonts/source-code-pro) 2.042 (commit `803b7e23`), each from its repository's `release` branch: four styles of the serif and the sans and two of the monospace | The `source` preset (`tools/font/presets/source.preset`, `mono-source.preset`) | SIL Open Font License 1.1, read from each repository's `LICENSE.md` at that commit and from the font files themselves. Copyright Adobe (http://www.adobe.com/): 2014 - 2023 for the serif, 2010-2024 for the sans and 2023 for the monospace, each with Reserved Font Name 'Source'. Source is a trademark of Adobe | Downloaded by CMake when the `fonts` target is built with that preset, from the typeface's repository on GitHub, each file checked against the SHA-256 in `third_party/fonts/CMakeLists.txt`. Not in this repository | In a fonts image made with that preset, as the pictures of its glyphs and their measures, and so in a firmware given out with that image: see Fonts in a firmware, below |
-| [SDL](https://libsdl.org) 3.4.18 | The desktop application's window (`hw/desktop/panel_window_sdl.cpp`), in a build configured with `BN_DESKTOP_WINDOW` | zlib licence. Copyright (C) 1997-2026 Sam Lantinga | Downloaded by CMake when such a build is configured, from SDL's releases on GitHub, and checked against the SHA-256 in `third_party/sdl/CMakeLists.txt`. Built by its own CMake files, as a static library with only what a window needs. Not in this repository | No |
-| [zlib](https://zlib.net/) | On the computer that builds only. `bn-font sizes` (`tools/font`) compresses a fonts image's pictures with it, to say what they would take compressed. In the host tests, what our own inflater produces is compared with what zlib does, in the unit tests and in the inflater's fuzz target, and the tests' ZIP files are made with it; so are the PNG reader's test pictures, and its fuzz target reads each picture a second way with it | zlib licence, read from `LICENSE` in the 1.3.2 release: Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler. It asks that its origin not be misrepresented, that changed copies be marked as such, and that the notice stay with the source; nothing of a program built with it | The computer's own copy, whatever its version: macOS has one (1.2.12 when this was written), and on Linux it is the `zlib1g-dev` package (1.3 on Ubuntu 24.04). Windows has none, and there 1.3.2 is downloaded by CMake when a build with the tests or `bn-font` is configured, from zlib's releases on GitHub, checked against the SHA-256 in `third_party/zlib/CMakeLists.txt`, and compiled as it comes. Not in this repository | No |
-| [libFuzzer](https://llvm.org/docs/LibFuzzer.html), part of LLVM | The fuzzing engine: `tools/fuzz.py` links the fuzz targets (`tests/fuzz`) with it, on a developer's computer, to look for inputs that make a reader of books go wrong. No other build has it | Apache-2.0 with LLVM Exceptions | The computer's own LLVM, of the major version in `tools/llvm-version`, which the format and tidy checks need too. Not in this repository | No |
-| [OpenX4 E-Paper Community SDK](https://github.com/open-x4-epaper/community-sdk) | What it worked out about the X4: for the panel, the set-up sequence, the values sent in it, which refresh commands it takes, and the waveform and drive voltages of the gray pass (its own gray table, not the ones it says were taken from the maker's firmware); for the buttons, which pins they are on and the voltage each one gives; for the battery, which pin its voltage is on and that two resistors halve it there | MIT | Nothing is downloaded or copied. The values are written into `hw/x4/display.cpp`, `hw/xteink/input.cpp` and `hw/x4/power.cpp`, which are otherwise our own code | Yes (as those values) |
-| [OpenX4 E-Paper Community SDK](https://github.com/open-x4-epaper/community-sdk), as CrossPoint carries it (its `open-x4-sdk`, `libs/display/EInkDisplay/src/EInkDisplay.cpp`) | What it worked out about the X3's panel: the set-up sequence and the values sent in it, and the waveform tables of the full, half and fast refreshes and of the gray pass. The SDK says where each came from: the full and half refreshes' from Xteink's own firmware for the X3 (V5.6.21), the fast refresh's from [papyrix-reader](https://github.com/bigbag/papyrix-reader), and the gray pass's written by its community. The tables taken from the maker's firmware are used by the owner's decision, as CrossPoint uses them, with where they came from said here and in `hw/x3/waveforms.h` | MIT. Copyright (c) 2025 Open X4 E-Paper Contributors. papyrix-reader, where the fast refresh's tables came from: MIT, Copyright (c) 2025 Dave Allie | Nothing is downloaded or copied. The tables are written into `hw/x3/waveforms.h`, taken out of the SDK's source by a script, not retyped; the set-up into `hw/x3/display.cpp`, which is otherwise our own code | Yes (as those values) |
-| [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) | Two things about driving the X3's panel: that the gray pass's tables can be given to other pixels than the SDK gives them to, as FreeInk's own gray pass does, so that the planes are marked as `core/display.h` has them; and that switching the drive voltages on when they are already on gives no spell of BUSY | MIT. Copyright (c) 2026 FreeInk | Nothing is downloaded or copied. The method is written into `hw/x3/display.cpp`, which is our own code | Yes (as that method) |
-| [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) | How an X3 is told from an X4: that the X3 has a fuel gauge, a clock and a motion sensor on I2C (GPIO 20 and 0), at which addresses, which register of each is read and what it has to hold to count, and that two looks must each find two of them | MIT. Copyright (c) 2025 Dave Allie | Nothing is downloaded or copied. The method is written into `hw/esp32c3/board.cpp`, which is our own code | Yes (as that method) |
-| [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader), reader firmware for the same devices | What its source says of the X4's power: which pin reads high while USB power is there, which pin keeps the battery connected while it is high, and that the device is switched off by pulling that pin low, holding it there and going into deep sleep with the Power button set to wake it | MIT. Copyright (c) 2025 Dave Allie | Nothing is downloaded or copied. The two pins and that order of doing things are in `hw/x4/power.cpp`, which is otherwise our own code | Yes (as those values and that method) |
+## What it builds against, or ships
 
-| Granlund and Montgomery's division by multiplication (Torbjörn Granlund and Peter L. Montgomery, *Division by Invariant Integers using Multiplication*, PLDI 1994, figure 4.1) | How `draw/divide.h` divides every pixel of a row by the same number: a multiplier and two shifts worked out once, giving the quotient division gives | A published method. No code was taken | Nothing is downloaded or copied. `Divider` is our own code | Yes (as that method) |
-| The JPEG standard (ITU-T Recommendation T.81, *Digital compression and coding of continuous-tone still images*, 1992) | How `draw/jpeg.h` reads a JPEG picture: its markers, Huffman codes, scans and inverse transform. For the tests, the tables of its Annex K (tables K.1 and K.2 of quantization, K.3 to K.6 of Huffman codes) and the way its section K.2 makes a table of codes for a picture, with which `tests/support/jpeg_builder.h` and the encoder in `tests/e2e/jpeg_tool.py` write the tests' pictures | A published standard. No code was taken | Nothing is downloaded or copied. The reader and the tests' encoders are our own code, and the Annex K tables are written into them from the standard | Yes (as that method) |
-| The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering | What `epub/style_stack.h` gives an element by being the element it is, when a book says nothing: which elements are blocks and which are not shown, the sizes and the margins of headings, the 40 pixels a `blockquote` stands in and a list is padded, which elements are bold, italic, underlined, struck through, raised, lowered or monospace, and the line a pixel wide all round an `hr` (`border-style: inset; border-width: 1px`). The tests' second working-out has the same values (`tests/e2e/styles_tool.py`) | A published standard. Copyright © WHATWG (Apple, Google, Mozilla, Microsoft), under the Creative Commons Attribution 4.0 International License, and under the BSD 3-Clause License for what is taken into source code, as its section on intellectual property rights says. Its style sheet was not copied | Nothing is downloaded or copied. The values are written into a table of our own in `epub/src/style_stack.cpp`, and into the test | Yes (as those values) |
-| [CSS Backgrounds and Borders Module Level 3](https://www.w3.org/TR/css-backgrounds-3/) (W3C, the Candidate Recommendation Draft of 11 March 2024), its properties for borders | How wide a border is by name (`epub/css.h`): `thin`, `medium` and `thick` as 1, 3 and 5 pixels; and that a border left out of `border` is no line, of a medium width. The tests' second reading has the same (`tests/e2e/css_tool.py`) | A published standard. Copyright © 2024 World Wide Web Consortium; "W3C® liability, trademark and permissive document license rules apply", the licence being the W3C Software and Document License at https://www.w3.org/copyright/software-license/, as the page says | Nothing is downloaded or copied. The values are written into `epub/src/css.cpp`, which is otherwise our own code, and into the test | Yes (as those values) |
-| [CSS Counter Styles Level 3](https://www.w3.org/TR/css-counter-styles-3/) (W3C, the Candidate Recommendation Snapshot of 27 July 2021), its predefined counter styles | The text of the marker before an item of a list (`layout/list_marker.h`): the symbols of `disc`, `circle` and `square`; figures, and figures of two at the least; letters as the alphabetic system writes a number; roman numerals as the additive system does, from 1 to 3999; figures where a style has no way to write a number; and the full stop after a number. The tests' own working-outs have the same (`tests/e2e/pages_tool.py`, `tests/fuzz/list_marker_fuzz.cpp`) | A published standard. Copyright © 2021 W3C® (MIT, ERCIM, Keio, Beihang); "W3C liability, trademark and permissive document license rules apply", the licence being W3C's at https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document, as the page says | Nothing is downloaded or copied. The values are written into `layout/src/list_marker.cpp`, which is otherwise our own code, and into the tests | Yes (as those values) |
-| [Blink](https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/), Chromium's rendering engine: `InlineLayoutStateStack::ApplyBaselineShift()` in its `third_party/blink/renderer/core/layout/inline/inline_box_state.cc` | How far `layout/face_setting.h` has text that is raised or lowered stand from the baseline: a third of the size and a pixel above it, and a fifth and a pixel below, as Blink moves `vertical-align: super` and `sub` | BSD-3-Clause, as Chromium's `LICENSE` has it, which the file's header names. Copyright 2015 The Chromium Authors | Nothing is downloaded or copied. The values are written into `layout/src/face_setting.cpp`, which is otherwise our own code | Yes (as those values) |
-| The HTML 4.01 Specification (W3C Recommendation, 24 December 1999), its section 24, *Character entity references in HTML 4* | The names a document may write a character by, and the character each stands for: the 252 of its three sets (Latin-1, symbols, and markup and internationalization), in `epub/src/html_entities.cpp`, with `apos`, which XHTML 1.0 adds. The tests' second working-out has them from Python's own list, `html.entities` (`tests/e2e/import_tool.py`) | A published standard. Copyright © 1997-1999 W3C (MIT, INRIA, Keio). Its entity sets carry the notice of ISO 8879, from which their names come, which gives leave to copy them for use with conforming SGML systems and applications. Only the names and the numbers of the characters are taken, which are facts; none of its text is | Nothing is downloaded or copied. The names and numbers are written into a table of our own, made once from Python's list of the same names | Yes (as those names and numbers) |
-| ISO 639-2 (*Codes for the representation of names of languages, Part 2: Alpha-3 code*), as its registration authority, the Library of Congress, lists its codes with each one's ISO 639-1 code beside it (`https://www.loc.gov/standards/iso639-2/ISO-639-2_utf-8.txt`) | Which three-letter code of a language is read as which two-letter one, as some books name their language (`layout/src/chapter_hyphenators.cpp`): every code of the list that has a two-letter one, the bibliographic and the terminological forms both, 203 codes | A published standard, whose list the Library of Congress publishes for anyone to read. Only the codes are taken, which are facts; none of its text is | Nothing is downloaded or copied by the build. The codes are written into a table of our own, made once from the list | Yes (as those codes) |
-| The Unicode Character Database, version 17.0.0: the property `Default_Ignorable_Code_Point` of its `DerivedCoreProperties.txt` | Which characters are never drawn (`FaceMeasure::Drawn()` in `layout/src/face_measure.cpp`): the 4,174 with that property, as 17 runs of numbers. The tests and the measure's fuzz target have the same runs written out again | The Unicode License v3, which the file's header points to (`https://www.unicode.org/terms_of_use.html`). © 2025 Unicode, Inc. It lets the data be used and passed on with its notice kept with the data or in the documentation that goes with it. Only the numbers of the characters are taken, which are facts; none of the file's text is | Nothing is downloaded or copied. The numbers are written into a table of our own | Yes (as those numbers) |
-| Liang's hyphenation method (Franklin Mark Liang, *Word Hy-phen-a-tion by Com-put-er*, Stanford University, 1983), as TeX uses it | How `layout/hyphenator.h` finds where a word may be broken: patterns laid over the word, the largest number at each place deciding | A published method. No code and no patterns were taken | Nothing is downloaded or copied. The hyphenator, the form of its table and `bn-hyphen` are our own code | Yes (as that method) |
-| The Chicago Manual of Style (University of Chicago Press), its rule for breaking a URL or an e-mail address at the end of a line | Where `layout/paragraph_setter.h` lets a line end inside an address: after a colon, but not inside `://`, and after a double slash; before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a question mark, a number sign, a percent sign, a comma or an at sign; before or after an equals sign or an ampersand; and with no hyphen added. The tests' second reading has the same (`tests/support/address_reading.h`) | A published style guide. No text was taken | Nothing is downloaded or copied. The rule is written into `layout/src/paragraph_setter.cpp`, which is our own code | Yes (as that rule) |
+### ESP-IDF
+
+[ESP-IDF](https://github.com/espressif/esp-idf) 6.1.
+
+- **Used for**: Device SDK: RTOS, drivers, boot, flashing tools.
+- **Licence**: Apache-2.0.
+- **How it is obtained**: Installed separately; not in this repository.
+- **Shipped in firmware**: Yes (linked).
+
+### FatFs
+
+[FatFs](http://elm-chan.org/fsw/ff/) R0.16, as ESP-IDF carries it.
+
+- **Used for**: The file system on the SD card.
+- **Licence**: FatFs licence: a one-clause BSD-style licence by ChaN (source must keep the copyright notice; no condition on binaries).
+- **How it is obtained**: With ESP-IDF, in its `fatfs` component; not in this repository.
+- **Shipped in firmware**: Yes (linked).
+
+### Expat
+
+[Expat](https://libexpat.github.io) 2.10.0.
+
+- **Used for**: The XML parser: reads the files an EPUB describes itself with, and its chapters (`epub/xml.h`).
+- **Licence**: MIT.
+  Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper; Copyright (c) 2001-2025 Expat maintainers.
+- **How it is obtained**: Downloaded by CMake when a build is configured, from expat's releases on GitHub, and checked against the SHA-256 in `third_party/expat/CMakeLists.txt`.
+  Compiled as it comes, with our settings (`third_party/expat/expat_config.h`).
+  Not in this repository.
+- **Shipped in firmware**: Yes (linked), once something in the firmware reads XML.
+  Its licence asks that the notice go with every copy, so it has to go with a firmware that is given out.
+
+### TeX's hyphenation patterns for American English
+
+[TeX's hyphenation patterns for American English](https://github.com/hyphenation/tex-hyphen) (`hyph-en-us`, from the hyph-utf8 package at commit `29e003ea`, tagged CTAN-2024.12.31): Gerard D.C. Kuiken's patterns, which hold Donald E. Knuth's from `hyphen.tex`.
+
+- **Used for**: Where an English word may be broken: `bn-hyphen` makes them into the table that `layout/hyphenator.h` reads, as part of the build, and the table, which says it is of `en-US`, is compiled in among the built-in tables (`hyphenation/built_in.h`).
+- **Licence**: The file's own notice, read from the header of `hyph-en-us.tex` at that commit: "Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken.
+  Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved."
+  Knuth's patterns, which are the file's first 4,447 of 4,938, unchanged, come under the notice of `hyphen.tex`, which lets them be changed so long as the result is not called `hyphen.tex`, and has no copyright line.
+- **How it is obtained**: Downloaded by CMake when a build is configured: the plain-text form of the patterns and of the words written out with their breaks (`hyph-en-us.pat.txt`, `hyph-en-us.hyp.txt`), each checked against the SHA-256 in `third_party/hyph-en-us/CMakeLists.txt`.
+  Not in this repository.
+- **Shipped in firmware**: Yes (as the table), in a firmware that uses it: so far one built with the layout check.
+  The copyright line and notice are compiled in with the table.
+
+### GoogleTest
+
+[GoogleTest](https://github.com/google/googletest) 1.17.0.
+
+- **Used for**: Host unit tests.
+- **Licence**: BSD-3-Clause.
+- **How it is obtained**: Downloaded by CMake when the tests are configured.
+- **Shipped in firmware**: No.
+
+### FreeType
+
+[FreeType](https://freetype.org) 2.15.0.
+
+- **Used for**: Draws the glyphs of font files for `bn-font` (`tools/font`), the program that makes the fonts image, on the computer that builds.
+- **Licence**: The FreeType License (`docs/FTL.TXT`), the one chosen of the two its `LICENSE.TXT` offers: BSD-like, with a clause that a product's documentation credits the FreeType Project.
+  Copyright 1996-2002, 2006 by David Turner, Robert Wilhelm, and Werner Lemberg.
+- **How it is obtained**: Downloaded by CMake when a host build is configured, from FreeType's own releases, and checked against the SHA-256 in `third_party/freetype/CMakeLists.txt`.
+  Built by its own CMake files, as a static library with none of the libraries it can use besides.
+  Not in this repository.
+- **Shipped in firmware**: No.
+  A fonts image holds the glyphs FreeType drew and none of its code.
+  Should `bn-font` itself ever be given out as a program, its documentation has to say it uses FreeType.
+
+### Courier Prime
+
+[Courier Prime](https://quoteunquoteapps.com/courierprime) 3.018, at commit `7fd585a2` of [quoteunquoteapps/CourierPrime](https://github.com/quoteunquoteapps/CourierPrime): the regular and the bold.
+
+- **Used for**: The monospace face of the presets (`tools/font/presets/mono-courier-prime.preset`), unless a preset's own family's is asked for; and in the host tests, the real font the font builder is tried on (`tests/unit/tools/font_tool_test.cpp`, `tests/e2e/font_tool.py`, `tests/e2e/text_viewer.py`).
+- **Licence**: SIL Open Font License 1.1, read from `OFL.txt` at that commit and from the font files themselves.
+  Copyright 2015 The Courier Prime Project Authors.
+  No reserved font name.
+- **How it is obtained**: For the tests, downloaded by CMake when they are configured, each file checked against the SHA-256 in `third_party/courier-prime/CMakeLists.txt`.
+  For a fonts image: downloaded by CMake when the `fonts` target is built with that preset, from the typeface's repository on GitHub, each file checked against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
+  Not in this repository.
+- **Shipped in firmware**: In a fonts image made with that preset, as the pictures of its glyphs and their measures, and so in a firmware given out with that image: see Fonts in a firmware, below.
+
+### Noto
+
+[Noto Serif, Noto Sans](https://notofonts.github.io) 2.015 and Noto Sans Mono 2.014, at commit `d14cc173` of [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io): the unhinted TrueType files, four styles of the serif and the sans and two of the monospace.
+
+- **Used for**: The preset a fonts image is made of unless another is asked for (`tools/font/presets/noto.preset`, `mono-noto.preset`); Noto Sans is the fallback face of the other presets; and in the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts the font builder's reading of kerning is tried on (`tests/e2e/font_kerning.py`).
+- **Licence**: SIL Open Font License 1.1, read from `fonts/LICENSE` at that commit and from the font files themselves.
+  Copyright 2022 The Noto Project Authors.
+  No reserved font name.
+- **How it is obtained**: Downloaded by CMake when the `fonts` target is built with that preset, and the two files the tests use when a build with tests is built, from the typeface's repository on GitHub, each file checked against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
+  Not in this repository.
+- **Shipped in firmware**: In a fonts image made with that preset, as the pictures of its glyphs and their measures, and so in a firmware given out with that image: see Fonts in a firmware, below.
+
+### IBM Plex
+
+[IBM Plex](https://github.com/IBM/plex) Serif and Sans 3.006 and Mono 2.005, at commit `ba3013d7` of that repository: four styles of the serif and the sans and two of the monospace.
+
+- **Used for**: The `plex` preset (`tools/font/presets/plex.preset`, `mono-plex.preset`).
+- **Licence**: SIL Open Font License 1.1, read from `LICENSE.txt` at that commit and from the font files themselves.
+  Copyright © 2017 IBM Corp. with Reserved Font Name "Plex".
+- **How it is obtained**: Downloaded by CMake when the `fonts` target is built with that preset, from the typeface's repository on GitHub, each file checked against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
+  Not in this repository.
+- **Shipped in firmware**: In a fonts image made with that preset, as the pictures of its glyphs and their measures, and so in a firmware given out with that image: see Fonts in a firmware, below.
+
+### Source Serif, Sans and Code Pro
+
+[Source Serif 4](https://github.com/adobe-fonts/source-serif) 4.005 (commit `80d3f889`), [Source Sans 3](https://github.com/adobe-fonts/source-sans) 3.052 (commit `87b37a2d`) and [Source Code Pro](https://github.com/adobe-fonts/source-code-pro) 2.042 (commit `803b7e23`), each from its repository's `release` branch: four styles of the serif and the sans and two of the monospace.
+
+- **Used for**: The `source` preset (`tools/font/presets/source.preset`, `mono-source.preset`).
+- **Licence**: SIL Open Font License 1.1, read from each repository's `LICENSE.md` at that commit and from the font files themselves.
+  Copyright Adobe (http://www.adobe.com/): 2014 - 2023 for the serif, 2010-2024 for the sans and 2023 for the monospace, each with Reserved Font Name 'Source'.
+  Source is a trademark of Adobe.
+- **How it is obtained**: Downloaded by CMake when the `fonts` target is built with that preset, from the typeface's repository on GitHub, each file checked against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
+  Not in this repository.
+- **Shipped in firmware**: In a fonts image made with that preset, as the pictures of its glyphs and their measures, and so in a firmware given out with that image: see Fonts in a firmware, below.
+
+### SDL
+
+[SDL](https://libsdl.org) 3.4.18.
+
+- **Used for**: The desktop application's window (`hw/desktop/panel_window_sdl.cpp`), in a build configured with `BN_DESKTOP_WINDOW`.
+- **Licence**: zlib licence.
+  Copyright (C) 1997-2026 Sam Lantinga.
+- **How it is obtained**: Downloaded by CMake when such a build is configured, from SDL's releases on GitHub, and checked against the SHA-256 in `third_party/sdl/CMakeLists.txt`.
+  Built by its own CMake files, as a static library with only what a window needs.
+  Not in this repository.
+- **Shipped in firmware**: No.
+
+### zlib
+
+[zlib](https://zlib.net/).
+
+- **Used for**: On the computer that builds only.
+  `bn-font sizes` (`tools/font`) compresses a fonts image's pictures with it, to say what they would take compressed.
+  In the host tests, what our own inflater produces is compared with what zlib does, in the unit tests and in the inflater's fuzz target, and the tests' ZIP files are made with it; so are the PNG reader's test pictures, and its fuzz target reads each picture a second way with it.
+- **Licence**: zlib licence, read from `LICENSE` in the 1.3.2 release: Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler.
+  It asks that its origin not be misrepresented, that changed copies be marked as such, and that the notice stay with the source; nothing of a program built with it.
+- **How it is obtained**: The computer's own copy, whatever its version: macOS has one (1.2.12 when this was written), and on Linux it is the `zlib1g-dev` package (1.3 on Ubuntu 24.04).
+  Windows has none, and there 1.3.2 is downloaded by CMake when a build with the tests or `bn-font` is configured, from zlib's releases on GitHub, checked against the SHA-256 in `third_party/zlib/CMakeLists.txt`, and compiled as it comes.
+  Not in this repository.
+- **Shipped in firmware**: No.
+
+### libFuzzer
+
+[libFuzzer](https://llvm.org/docs/LibFuzzer.html), part of LLVM.
+
+- **Used for**: The fuzzing engine: `tools/fuzz.py` links the fuzz targets (`tests/fuzz`) with it, on a developer's computer, to look for inputs that make a reader of books go wrong.
+  No other build has it.
+- **Licence**: Apache-2.0 with LLVM Exceptions.
+- **How it is obtained**: The computer's own LLVM, of the major version in `tools/llvm-version`, which the format and tidy checks need too.
+  Not in this repository.
+- **Shipped in firmware**: No.
+
+### OpenX4 E-Paper Community SDK, for the X4
+
+[OpenX4 E-Paper Community SDK](https://github.com/open-x4-epaper/community-sdk).
+
+- **Used for**: What it worked out about the X4: for the panel, the set-up sequence, the values sent in it, which refresh commands it takes, and the waveform and drive voltages of the gray pass (its own gray table, not the ones it says were taken from the maker's firmware); for the buttons, which pins they are on and the voltage each one gives; for the battery, which pin its voltage is on and that two resistors halve it there.
+- **Licence**: MIT.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The values are written into `hw/x4/display.cpp`, `hw/xteink/input.cpp` and `hw/x4/power.cpp`, which are otherwise our own code.
+- **Shipped in firmware**: Yes (as those values).
+
+### OpenX4 E-Paper Community SDK, for the X3
+
+[OpenX4 E-Paper Community SDK](https://github.com/open-x4-epaper/community-sdk), as CrossPoint carries it (its `open-x4-sdk`, `libs/display/EInkDisplay/src/EInkDisplay.cpp`).
+
+- **Used for**: What it worked out about the X3's panel: the set-up sequence and the values sent in it, and the waveform tables of the full, half and fast refreshes and of the gray pass.
+  The SDK says where each came from: the full and half refreshes' from Xteink's own firmware for the X3 (V5.6.21), the fast refresh's from [papyrix-reader](https://github.com/bigbag/papyrix-reader), and the gray pass's written by its community.
+  The tables taken from the maker's firmware are used by the owner's decision, as CrossPoint uses them, with where they came from said here and in `hw/x3/waveforms.h`.
+- **Licence**: MIT.
+  Copyright (c) 2025 Open X4 E-Paper Contributors. papyrix-reader, where the fast refresh's tables came from: MIT, Copyright (c) 2025 Dave Allie.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The tables are written into `hw/x3/waveforms.h`, taken out of the SDK's source by a script, not retyped; the set-up into `hw/x3/display.cpp`, which is otherwise our own code.
+- **Shipped in firmware**: Yes (as those values).
+
+### FreeInk SDK
+
+[FreeInk SDK](https://github.com/Free-Ink/freeink-sdk).
+
+- **Used for**: Two things about driving the X3's panel: that the gray pass's tables can be given to other pixels than the SDK gives them to, as FreeInk's own gray pass does, so that the planes are marked as `core/display.h` has them; and that switching the drive voltages on when they are already on gives no spell of BUSY.
+- **Licence**: MIT.
+  Copyright (c) 2026 FreeInk.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The method is written into `hw/x3/display.cpp`, which is our own code.
+- **Shipped in firmware**: Yes (as that method).
+
+### CrossPoint, for telling an X3 from an X4
+
+[CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader).
+
+- **Used for**: How an X3 is told from an X4: that the X3 has a fuel gauge, a clock and a motion sensor on I2C (GPIO 20 and 0), at which addresses, which register of each is read and what it has to hold to count, and that two looks must each find two of them.
+- **Licence**: MIT.
+  Copyright (c) 2025 Dave Allie.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The method is written into `hw/esp32c3/board.cpp`, which is our own code.
+- **Shipped in firmware**: Yes (as that method).
+
+### CrossPoint, for the X4's power
+
+[CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader), reader firmware for the same devices.
+
+- **Used for**: What its source says of the X4's power: which pin reads high while USB power is there, which pin keeps the battery connected while it is high, and that the device is switched off by pulling that pin low, holding it there and going into deep sleep with the Power button set to wake it.
+- **Licence**: MIT.
+  Copyright (c) 2025 Dave Allie.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The two pins and that order of doing things are in `hw/x4/power.cpp`, which is otherwise our own code.
+- **Shipped in firmware**: Yes (as those values and that method).
+
+## Methods, standards and values taken from elsewhere
+
+### Granlund and Montgomery's division by multiplication
+
+Granlund and Montgomery's division by multiplication (Torbjörn Granlund and Peter L. Montgomery, *Division by Invariant Integers using Multiplication*, PLDI 1994, figure 4.1).
+
+- **Used for**: How `draw/divide.h` divides every pixel of a row by the same number: a multiplier and two shifts worked out once, giving the quotient division gives.
+- **Licence**: A published method.
+  No code was taken.
+- **How it is obtained**: Nothing is downloaded or copied.
+  `Divider` is our own code.
+- **Shipped in firmware**: Yes (as that method).
+
+### The JPEG standard
+
+The JPEG standard (ITU-T Recommendation T.81, *Digital compression and coding of continuous-tone still images*, 1992).
+
+- **Used for**: How `draw/jpeg.h` reads a JPEG picture: its markers, Huffman codes, scans and inverse transform.
+  For the tests, the tables of its Annex K (tables K.1 and K.2 of quantization, K.3 to K.6 of Huffman codes) and the way its section K.2 makes a table of codes for a picture, with which `tests/support/jpeg_builder.h` and the encoder in `tests/e2e/jpeg_tool.py` write the tests' pictures.
+- **Licence**: A published standard.
+  No code was taken.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The reader and the tests' encoders are our own code, and the Annex K tables are written into them from the standard.
+- **Shipped in firmware**: Yes (as that method).
+
+### The HTML Standard
+
+The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
+
+- **Used for**: What `epub/style_stack.h` gives an element by being the element it is, when a book says nothing: which elements are blocks and which are not shown, the sizes and the margins of headings, the 40 pixels a `blockquote` stands in and a list is padded, which elements are bold, italic, underlined, struck through, raised, lowered or monospace, and the line a pixel wide all round an `hr` (`border-style: inset; border-width: 1px`).
+  The tests' second working-out has the same values (`tests/e2e/styles_tool.py`).
+- **Licence**: A published standard.
+  Copyright © WHATWG (Apple, Google, Mozilla, Microsoft), under the Creative Commons Attribution 4.0 International License, and under the BSD 3-Clause License for what is taken into source code, as its section on intellectual property rights says.
+  Its style sheet was not copied.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The values are written into a table of our own in `epub/src/style_stack.cpp`, and into the test.
+- **Shipped in firmware**: Yes (as those values).
+
+### CSS Backgrounds and Borders Module Level 3
+
+[CSS Backgrounds and Borders Module Level 3](https://www.w3.org/TR/css-backgrounds-3/) (W3C, the Candidate Recommendation Draft of 11 March 2024), its properties for borders.
+
+- **Used for**: How wide a border is by name (`epub/css.h`): `thin`, `medium` and `thick` as 1, 3 and 5 pixels; and that a border left out of `border` is no line, of a medium width.
+  The tests' second reading has the same (`tests/e2e/css_tool.py`).
+- **Licence**: A published standard.
+  Copyright © 2024 World Wide Web Consortium; "W3C® liability, trademark and permissive document license rules apply", the licence being the W3C Software and Document License at https://www.w3.org/copyright/software-license/, as the page says.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The values are written into `epub/src/css.cpp`, which is otherwise our own code, and into the test.
+- **Shipped in firmware**: Yes (as those values).
+
+### CSS Counter Styles Level 3
+
+[CSS Counter Styles Level 3](https://www.w3.org/TR/css-counter-styles-3/) (W3C, the Candidate Recommendation Snapshot of 27 July 2021), its predefined counter styles.
+
+- **Used for**: The text of the marker before an item of a list (`layout/list_marker.h`): the symbols of `disc`, `circle` and `square`; figures, and figures of two at the least; letters as the alphabetic system writes a number; roman numerals as the additive system does, from 1 to 3999; figures where a style has no way to write a number; and the full stop after a number.
+  The tests' own working-outs have the same (`tests/e2e/pages_tool.py`, `tests/fuzz/list_marker_fuzz.cpp`).
+- **Licence**: A published standard.
+  Copyright © 2021 W3C® (MIT, ERCIM, Keio, Beihang); "W3C liability, trademark and permissive document license rules apply", the licence being W3C's at https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document, as the page says.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The values are written into `layout/src/list_marker.cpp`, which is otherwise our own code, and into the tests.
+- **Shipped in firmware**: Yes (as those values).
+
+### Blink
+
+[Blink](https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/), Chromium's rendering engine: `InlineLayoutStateStack::ApplyBaselineShift()` in its `third_party/blink/renderer/core/layout/inline/inline_box_state.cc`.
+
+- **Used for**: How far `layout/face_setting.h` has text that is raised or lowered stand from the baseline: a third of the size and a pixel above it, and a fifth and a pixel below, as Blink moves `vertical-align: super` and `sub`.
+- **Licence**: BSD-3-Clause, as Chromium's `LICENSE` has it, which the file's header names.
+  Copyright 2015 The Chromium Authors.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The values are written into `layout/src/face_setting.cpp`, which is otherwise our own code.
+- **Shipped in firmware**: Yes (as those values).
+
+### The HTML 4.01 Specification's character entities
+
+The HTML 4.01 Specification (W3C Recommendation, 24 December 1999), its section 24, *Character entity references in HTML 4*.
+
+- **Used for**: The names a document may write a character by, and the character each stands for: the 252 of its three sets (Latin-1, symbols, and markup and internationalization), in `epub/src/html_entities.cpp`, with `apos`, which XHTML 1.0 adds.
+  The tests' second working-out has them from Python's own list, `html.entities` (`tests/e2e/import_tool.py`).
+- **Licence**: A published standard.
+  Copyright © 1997-1999 W3C (MIT, INRIA, Keio).
+  Its entity sets carry the notice of ISO 8879, from which their names come, which gives leave to copy them for use with conforming SGML systems and applications.
+  Only the names and the numbers of the characters are taken, which are facts; none of its text is.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The names and numbers are written into a table of our own, made once from Python's list of the same names.
+- **Shipped in firmware**: Yes (as those names and numbers).
+
+### ISO 639-2
+
+ISO 639-2 (*Codes for the representation of names of languages, Part 2: Alpha-3 code*), as its registration authority, the Library of Congress, lists its codes with each one's ISO 639-1 code beside it (`https://www.loc.gov/standards/iso639-2/ISO-639-2_utf-8.txt`).
+
+- **Used for**: Which three-letter code of a language is read as which two-letter one, as some books name their language (`layout/src/chapter_hyphenators.cpp`): every code of the list that has a two-letter one, the bibliographic and the terminological forms both, 203 codes.
+- **Licence**: A published standard, whose list the Library of Congress publishes for anyone to read.
+  Only the codes are taken, which are facts; none of its text is.
+- **How it is obtained**: Nothing is downloaded or copied by the build.
+  The codes are written into a table of our own, made once from the list.
+- **Shipped in firmware**: Yes (as those codes).
+
+### The Unicode Character Database
+
+The Unicode Character Database, version 17.0.0: the property `Default_Ignorable_Code_Point` of its `DerivedCoreProperties.txt`.
+
+- **Used for**: Which characters are never drawn (`FaceMeasure::Drawn()` in `layout/src/face_measure.cpp`): the 4,174 with that property, as 17 runs of numbers.
+  The tests and the measure's fuzz target have the same runs written out again.
+- **Licence**: The Unicode License v3, which the file's header points to (`https://www.unicode.org/terms_of_use.html`). © 2025 Unicode, Inc.
+  It lets the data be used and passed on with its notice kept with the data or in the documentation that goes with it.
+  Only the numbers of the characters are taken, which are facts; none of the file's text is.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The numbers are written into a table of our own.
+- **Shipped in firmware**: Yes (as those numbers).
+
+### Liang's hyphenation method
+
+Liang's hyphenation method (Franklin Mark Liang, *Word Hy-phen-a-tion by Com-put-er*, Stanford University, 1983), as TeX uses it.
+
+- **Used for**: How `layout/hyphenator.h` finds where a word may be broken: patterns laid over the word, the largest number at each place deciding.
+- **Licence**: A published method.
+  No code and no patterns were taken.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The hyphenator, the form of its table and `bn-hyphen` are our own code.
+- **Shipped in firmware**: Yes (as that method).
+
+### The Chicago Manual of Style
+
+The Chicago Manual of Style (University of Chicago Press), its rule for breaking a URL or an e-mail address at the end of a line.
+
+- **Used for**: Where `layout/paragraph_setter.h` lets a line end inside an address: after a colon, but not inside `://`, and after a double slash; before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a question mark, a number sign, a percent sign, a comma or an at sign; before or after an equals sign or an ampersand; and with no hyphen added.
+  The tests' second reading has the same (`tests/support/address_reading.h`).
+- **Licence**: A published style guide.
+  No text was taken.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The rule is written into `layout/src/paragraph_setter.cpp`, which is our own code.
+- **Shipped in firmware**: Yes (as that rule).
+
 
 ESP-IDF bundles further components under their own licences; those that end up in the firmware image need their own entries here once the image contents settle.
 
@@ -46,7 +358,7 @@ As its text reads:
 
 - The fonts may be bundled and given out with any software, and are not to be sold by themselves.
 - Each copy has to carry the fonts' copyright notices and the licence.
-  So a firmware given out with an image made of a preset has to come with the notices of that preset's typefaces (the table above has each, and Noto's as well for a preset that falls back to it) and the licence's text.
+  So a firmware given out with an image made of a preset has to come with the notices of that preset's typefaces (the entries above have each, and Noto's as well for a preset that falls back to it) and the licence's text.
 - What is made from the fonts stays under the Open Font License.
   An image is such a thing: glyphs chosen from the fonts and drawn at a few sizes.
   It is not under this project's licence, though the firmware beside it is.

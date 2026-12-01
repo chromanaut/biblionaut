@@ -7,7 +7,7 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
 
 ## What it does
 
-- **The reader chooses** serif or sans, a size in pixels, and the page: how wide its text is and how high.
+- **The reader chooses** serif or sans, a size in pixels, and the page: how wide its text is and how high, and how much room the panel has beside it.
   The book's body class comes with them.
 - **A run's words are broken by the hyphenator of its language**, and a heading's never.
   Whoever opens a chapter works out which hyphenator each of its languages and the book's has, if any, and tells the setting (`HyphenateIn()`); a run in a language no hyphenator is of is given none ([Where a word may be broken](hyphenation.md), "Which text a table is for").
@@ -80,7 +80,10 @@ The first block of an item of a list has in its record the marker that stands be
   A record with no marker, or one that is none of these, has none.
 - **It stands outside the item**, as CSS has a marker by default: it ends a space of the block's own face before where the item's first line begins, or in a block read from right to left begins a space after where the line ends.
   So numbers of different lengths line up on their full stops.
-  A marker wider than the room the block leaves to its left reaches past the page's text into its margin, and what is past the panel's edge is not shown.
+  A marker wider than the room the block leaves to its left reaches past the page's text into the room the panel has beside it (`ReadingChoices::pageMargin`), and no further.
+  Where that room is too little, the item's lines are moved in by what it lacks, all of them, from the left, or in a block read from right to left from the right, as far as leaves them a tenth of the page's text: so on a panel with a narrow margin the item's text moves in and its marker begins at the panel's edge.
+  The setting works this out as the block's record is asked of (`MeasureBlock()`), measuring the marker in the block's own face, which it gives its number then, a step before the run that says nothing would; and where the lines of the block stand (`PlaceOf()`), its dropped capital and its marker are then as it moved them.
+  A page that says nothing of the room beside it, as `bn-pages --fonts` sets, has room for any marker, and an item's lines stay where the book has them.
 - **It is its text** in the block's own face, which is the face of text of the block that says nothing of how it is set: a number or letters, and a disc, a circle or a square where the face, or its fallback, has the character.
   Noto Serif, Noto Sans, Noto Sans Mono and Courier Prime have the bullet; of them only Noto Sans Mono has ◦ and ▪.
 - **A shape the face has no character for is drawn** (`draw/marker.h`, `PaintMarker()`): in the box of the face's bullet, a disc or a circle as large as the bullet, the circle a ring a fifth of its width wide, and the square seven eighths of it, in its middle; each goes on as far as the bullet does.
@@ -141,9 +144,9 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 ## Checked
 
 Its unit tests give it images written for them, with a serif in four styles at three sizes, a sans in two and a monospace face at two of the sizes, each face drawing a letter at a width of its own, so that how wide text is measured says which face a run was given.
-They hold it to each thing above: the steps and the nearest of them; each row of the table, and the body class from a book's counts; the nearest style and the kind that gives way; a number kept from block to block, the one used least lately given up, and a ninth face in a block; an image read a face at a time with room for one face, for none, and for a face without its fallback; lengths at their largest and below nothing; the hyphenator of a run's language given to it, none to a run in a language no hyphenator is of, and none to a heading's; and the widths, heights, spaces and pictures of blocks.
+They hold it to each thing above: the steps and the nearest of them; an item whose marker would reach past the room beside the page moved in by what it lacks, from the left and from the right, and no further than leaves its lines a tenth of the page; each row of the table, and the body class from a book's counts; the nearest style and the kind that gives way; a number kept from block to block, the one used least lately given up, and a ninth face in a block; an image read a face at a time with room for one face, for none, and for a face without its fallback; lengths at their largest and below nothing; the hyphenator of a run's language given to it, none to a run in a language no hyphenator is of, and none to a heading's; and the widths, heights, spaces and pictures of blocks.
 For a dropped capital they add outlines of boxes to the image, and hold it to the lines its size says, its height against the lines' and the text's capitals, its ink and the space after it, the pen of each character, its face, each reason it is not dropped, and the measure's numbers left as they were.
 
 `e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts` set chapters it makes up in an image `bn-font` makes of three real fonts, beside a second working-out in Python of the face each run is in, what each block comes to, and the pages ([A chapter in pages](pages.md)).
 
-Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) asks about records and styles that say anything at all, in the pager's order, in four images, with a chapter's languages and two hyphenators' told it as tags of any bytes, and holds every answer to a plain working-out of the rules; and asks what capitals of any bytes come to, in an image with outlines of a few of them, holding a capital dropped to the rules and to what is said of its lines, its ink and its glyphs.
+Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) asks about records and styles that say anything at all, in the pager's order, in four images, with a chapter's languages and two hyphenators' told it as tags of any bytes, on a page with room beside it for any marker, for none, or for 8 or 24 pixels, and holds every answer to a plain working-out of the rules; and asks what capitals of any bytes come to, in an image with outlines of a few of them, holding a capital dropped to the rules and to what is said of its lines, its ink and its glyphs.

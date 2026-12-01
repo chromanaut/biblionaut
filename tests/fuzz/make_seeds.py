@@ -2495,10 +2495,11 @@ def face_setting_seeds() -> None:
     clear("face_setting")
 
     def head(*, sans: bool = False, body: int = 1, image: int = 0, at_a_time: bool = False, size: int = 20,
-             width: int = 400, height: int = 75, room: int = 255) -> bytes:
+             width: int = 400, height: int = 75, room: int = 255, beside: int = 0) -> bytes:
         """`body` is 0 for a body class that is not known, 1 for serif and 2 for sans; `height` is an eighth of
-        the page's, and `room` so many times 256 bytes."""
-        choices = (1 if sans else 0) | (body << 1) | (image << 3) | (0x20 if at_a_time else 0)
+        the page's, `room` so many times 256 bytes, and `beside` the room beside the page's text: 0 for as much as
+        any marker takes, 1 for none, 2 for 8 pixels and 3 for 24."""
+        choices = (1 if sans else 0) | (body << 1) | (image << 3) | (0x20 if at_a_time else 0) | (beside << 6)
         return bytes([choices, size]) + struct.pack("<H", width) + bytes([height, room])
 
     def length(em: int = 0, px: int = 0, percent: int = 0) -> bytes:
@@ -2560,6 +2561,18 @@ def face_setting_seeds() -> None:
                                    for marker, number in ((1, 1), (2, 2), (3, 3), (4, 12), (5, 7), (6, 28), (7, 0),
                                                           (8, 1994), (9, 4000), (0, 5), (14, 5)))
           + block(marker=4, number=0xFFFFFFFF) + block(left=length(0, 40), marker=8, number=3888, from_right=True))
+    # Items whose markers would reach further past the page's text than the room beside it: with no margin, with
+    # some, with a hanging indent, read from right to left, and too narrow to be moved in as far as the marker
+    # would have them.
+    for beside, name in ((1, "none"), (2, "8-pixels"), (3, "24-pixels")):
+        write("face_setting", f"markers-with-room-beside-the-page-for-{name}",
+              head(size=30, beside=beside)
+              + b"".join(block(left=left, indent=indent, marker=marker, number=number) + run(0)
+                         for left, indent, marker, number in ((b"", b"", 4, 12), (length(0, 3), b"", 8, 3888),
+                                                              (length(0, 40), length(0, -40), 4, 7),
+                                                              (b"", b"", 1, 1), (b"", b"", 2, 1)))
+              + block(marker=8, number=1994, from_right=True) + run(0)
+              + block(right=length(0, 0, 95), marker=8, number=3888) + run(0))
     write("face_setting", "margins-and-an-indent",
           head() + block(left=length(1), right=length(0, 2), indent=length(0, 0, 3))
           + block(indent=length(-2)) + block(left=length(-9), right=length(0, 0, -90))

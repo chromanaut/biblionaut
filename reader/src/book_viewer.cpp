@@ -30,13 +30,14 @@ const char* KindName(draw::FaceRole kind) noexcept { return kind == draw::FaceRo
 }  // namespace
 
 BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-                       core::ByteMap& fonts, std::string_view defaultLanguage)
+                       core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin)
     : display_(display),
       clock_(clock),
       storage_(storage),
       stream_(stream),
       fontMap_(fonts),
       defaultLanguage_(defaultLanguage),
+      margin_(margin),
       setting_(fonts_, measure_),
       panel_(display, clock, fonts_),
       placer_(measure_) {
@@ -108,8 +109,10 @@ void BookViewer::Start() noexcept {
 
   choices_.kind = draw::FaceRole::kSerif;
   choices_.size = kFirstSize;
-  choices_.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * kMargin), 1));
-  choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageHeight() - (2 * kMargin), 1));
+  margin_ = std::min(margin_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
+  choices_.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * margin_), 1));
+  choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageHeight() - (2 * margin_), 1));
+  choices_.pageMargin = margin_;
   if (!Choose()) {
     choices_.kind = draw::FaceRole::kSans;
     if (!Choose()) {
@@ -1379,10 +1382,10 @@ void BookViewer::CapitalSettled() noexcept {
   const ChapterLine& first = lines_[lineAt_];
   // At the side of the block lines start from, as a book's floated first
   // letter is, where the first line would have begun but for its indent.
-  const std::int32_t left = kMargin + place_.restLeft;
+  const std::int32_t left = margin_ + place_.restLeft;
   letterLeft_ = head_.style.direction != 0 ? left + place_.restWidth - letter_.ink : left;
   const std::uint32_t top = std::min<std::uint32_t>(first.top, choices_.pageHeight);
-  letterBaseline_ = kMargin + static_cast<std::int32_t>(top) + setting_.Baseline(head_, lineHeight_) + letter_.below;
+  letterBaseline_ = margin_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, lineHeight_) + letter_.below;
   letterGlyph_ = 0;
   filling_ = false;
   fillUs_ = 0;
@@ -1483,21 +1486,21 @@ void BookViewer::OpenLine(const ChapterLine& line) noexcept {
   textLines_ = {};
   const bool first = line.Is(layout::kLineFirst);
   std::int32_t available = first ? place_.firstWidth : place_.restWidth;
-  std::int32_t pen = kMargin + (first ? place_.firstLeft : place_.restLeft);
+  std::int32_t pen = margin_ + (first ? place_.firstLeft : place_.restLeft);
   // A line beside a dropped capital is as wide as the block's lines after
   // its first less the capital, at the side lines start from: the first
   // line has no indent.
   const bool beside = line.beside != 0 && dropped_;
   if (beside) {
     available = std::max<std::int32_t>(place_.restWidth - letter_.width, 0);
-    pen = kMargin + place_.restLeft + (head_.style.direction != 0 ? 0 : letter_.width);
+    pen = margin_ + place_.restLeft + (head_.style.direction != 0 ? 0 : letter_.width);
   }
   if (line.room != 0) {
     // In a row of a table set side by side: in its cell's columns, the
     // first line as much narrower as the block's is.
     const std::int32_t indent = first ? std::max<std::int32_t>(place_.restWidth - place_.firstWidth, 0) : 0;
     available = std::max<std::int32_t>((line.room / layout::FaceMeasure::kUnitsToAPixel) - indent, 0);
-    pen = kMargin + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
+    pen = margin_ + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
   }
   const auto width = static_cast<std::int32_t>(line.width / layout::FaceMeasure::kUnitsToAPixel);
   const std::int32_t over = std::max<std::int32_t>(available - width, 0);
@@ -1522,7 +1525,7 @@ void BookViewer::OpenLine(const ChapterLine& line) noexcept {
   const std::uint32_t top = std::min<std::uint32_t>(line.top, choices_.pageHeight);
   // The last line beside a capital may be higher than the block's lines, its
   // text at the top of it.
-  baseline_ = kMargin + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height);
+  baseline_ = margin_ + static_cast<std::int32_t>(top) + setting_.Baseline(head_, beside ? lineHeight_ : line.height);
   if (first && line.room == 0 && (head_.style.has & epub::kBlockMarker) != 0) {
     PlaceMarker();
   }
@@ -1538,7 +1541,7 @@ void BookViewer::PlaceMarker() noexcept {
   if (!setting_.Marker(head_, ownStyle_, marker)) {
     return;
   }
-  const std::int32_t pen = kMargin + marker.pen;
+  const std::int32_t pen = margin_ + marker.pen;
   if (!marker.picture) {
     placer_.Begin(*this, pen, 0, 0);
     placer_.Add(marker.Text(), marker.style);
@@ -1561,7 +1564,7 @@ void BookViewer::PlaceRule(const ChapterLine& line, std::uint32_t top) noexcept 
   if (!setting_.Rule(head_, line.height, line.left, line.room, rule)) {
     return;
   }
-  if (!PlaceInk(kMargin + rule.left, kMargin + static_cast<std::int32_t>(top) + rule.top, rule.width, rule.thickness)) {
+  if (!PlaceInk(margin_ + rule.left, margin_ + static_cast<std::int32_t>(top) + rule.top, rule.width, rule.thickness)) {
     ++rulesLeftOut_;
   }
 }
@@ -1687,12 +1690,12 @@ void BookViewer::PlacePicture(const epub::SegmentItem& item) noexcept {
                      sized.sized && sized.width != 0 && sized.height != 0;
   const bool first = line.Is(layout::kLineFirst);
   std::int32_t available = std::max<std::int32_t>(first ? place_.firstWidth : place_.restWidth, 1);
-  std::int32_t left = kMargin + (first ? place_.firstLeft : place_.restLeft);
+  std::int32_t left = margin_ + (first ? place_.firstLeft : place_.restLeft);
   if (line.room != 0) {
     // In a row of a table set side by side: in its cell's columns.
     const std::int32_t indent = first ? std::max<std::int32_t>(place_.restWidth - place_.firstWidth, 0) : 0;
     available = std::max<std::int32_t>((line.room / layout::FaceMeasure::kUnitsToAPixel) - indent, 1);
-    left = kMargin + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
+    left = margin_ + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
   }
   std::uint32_t height = line.height;
   std::uint32_t width = 0;
@@ -1727,7 +1730,7 @@ void BookViewer::PlacePicture(const epub::SegmentItem& item) noexcept {
         x += head_.style.direction != 0 ? over : 0;
         break;
     }
-    const std::int32_t y = kMargin + static_cast<std::int32_t>(std::min<std::uint32_t>(line.top, choices_.pageHeight));
+    const std::int32_t y = margin_ + static_cast<std::int32_t>(std::min<std::uint32_t>(line.top, choices_.pageHeight));
     const std::uint32_t index =
         pictures_->Add(item.picture, static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height));
     if (index == PagePictures::kNone ||

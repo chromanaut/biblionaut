@@ -181,7 +181,13 @@
 // across, its middle half the x-height above the baseline, with a quarter
 // of its width on either side. A marker whose block leaves
 // less room to its left than it takes reaches past the page's text, into
-// its margin or beyond.
+// the room the panel has beside it (ReadingChoices::pageMargin) and no
+// further: where that is too little, the lines of the item's block are
+// moved in by what it lacks, as far as leaves them a tenth of the page's
+// text, from the left, or in a block read from right to left from the
+// right. MeasureBlock() works that out, measuring the marker in the
+// block's own face, which it gives its number then; and PlaceOf(),
+// Dropped() and Marker() have the block's lines where it moved them.
 //
 // A rule that the book shows as a line (epub::kBreakRuleLine) is drawn
 // (Rule()) as a scene's break is: a line a CSS pixel thick, which is a
@@ -243,6 +249,10 @@ enum class Justification : std::uint8_t {
 // "ragged", "as the book says" or "justified".
 const char* JustificationName(Justification justification) noexcept;
 
+// Room beside a page's text for any list's marker, as a page that is not
+// shown on a panel has (ReadingChoices::pageMargin).
+inline constexpr std::uint16_t kAnyMargin = 65535;
+
 struct ReadingChoices {
   // Serif or sans. Anything else is taken as serif.
   draw::FaceRole kind = draw::FaceRole::kSerif;
@@ -253,6 +263,10 @@ struct ReadingChoices {
   // to FaceMeasure::kMostPixels.
   std::uint16_t pageWidth = 0;
   std::uint16_t pageHeight = 0;
+  // How much room the panel has beside the page's text, to its left and to
+  // its right, in pixels: a list's marker reaches no further past the
+  // page's text, and the lines of an item whose marker would are moved in.
+  std::uint16_t pageMargin = kAnyMargin;
   // How lines stand that the book sets at the side lines start from, or
   // spreads to both sides.
   Justification justification = Justification::kAsTheBook;
@@ -392,7 +406,8 @@ class FaceSetting final : public BlockSetting {
   // Where the lines of a block stand; and how far down from the top of one
   // of its lines the baseline is, in a line `lineHeight` high. Neither
   // asks anything of the image's faces but their metrics, or changes
-  // anything.
+  // anything. The lines of a block with a marker stand where the block
+  // whose record was last asked of had them moved in for its marker.
   BlockPlace PlaceOf(const epub::SegmentBlock& block) const noexcept;
   std::int16_t Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight) const noexcept;
 
@@ -457,7 +472,12 @@ class FaceSetting final : public BlockSetting {
     std::int64_t first = 0;
     std::int64_t rest = 0;
   };
+  // A block's, the lines of a block with a marker where itemIn_ moves them.
   Sides SidesOf(const epub::BlockStyle& said) const noexcept;
+  // How far the lines of a block are to be moved in for its marker to stay
+  // within the page's margin, in pixels: none for a block with no marker.
+  // Gives the block's own face its number.
+  std::uint16_t ItemIn(const epub::SegmentBlock& block) noexcept;
   // How high a block's lines are, in pixels, and a pixel at the least.
   std::uint16_t LineHeightOf(const epub::BlockStyle& said) const noexcept;
 
@@ -480,6 +500,9 @@ class FaceSetting final : public BlockSetting {
   std::size_t stepCount_ = 0;
   std::uint16_t size_ = 0;
   std::array<Number, kMostFaces> numbers_{};
+  // How far the lines of the block whose record was last asked of are
+  // moved in for its marker.
+  std::uint16_t itemIn_ = 0;
   ChapterHyphenators hyphenators_;
   std::uint32_t clock_ = 0;
   std::uint32_t facesSet_ = 0;

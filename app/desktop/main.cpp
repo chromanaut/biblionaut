@@ -1,9 +1,11 @@
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <thread>
 
@@ -63,9 +65,11 @@ void PrintUsage(const char* program) {
                "Down and Up turn the page, Right and Left go to the chapter after and the\n"
                "one before, Confirm changes the size and, held, the face, and Back goes to\n"
                "the next book and, held, justifies lines the next way; BN_BOOK_TOUR as well\n"
-               "to have it go through some pages of each book by itself; and BN_BOOK_JUSTIFY\n"
+               "to have it go through some pages of each book by itself; BN_BOOK_JUSTIFY\n"
                "as ragged, book or justified for how it justifies lines to begin with (as\n"
-               "the book says, for book; ragged unless it is set).\n"
+               "the book says, for book; ragged unless it is set); and BN_BOOK_MARGIN as\n"
+               "the pixels it leaves round the text (8; a quarter of the panel's narrower\n"
+               "side at the most, 120).\n"
                "Set BN_POWER_CHECK to awake, light or clock to have a record kept in that\n"
                "folder of what is done with the battery (BN_BATTERY_MV, and BN_ON_BATTERY).\n"
                "BN_POWER_CHECK_LINE_MS is how often it writes a line (60000),\n"
@@ -157,7 +161,8 @@ struct Checks {
   // and whether the viewer goes through them by itself.
   bool book = false;
   bool bookTour = false;
-  const char* justify = nullptr;  // How the book viewer justifies lines to begin with, or null.
+  const char* justify = nullptr;        // How the book viewer justifies lines to begin with, or null.
+  std::optional<std::uint32_t> margin;  // The pixels it leaves round the text, if not the reader's.
   // A record kept of what is done with the battery, and how.
   bool power = false;
   bn::reader::PowerCheck::Settings powerSettings;
@@ -207,7 +212,7 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   }
   if (checks.book) {
     // The name was looked at before the run.
-    static_cast<void>(app.ViewBook(checks.bookTour, checks.justify != nullptr ? checks.justify : ""));
+    static_cast<void>(app.ViewBook(checks.bookTour, checks.justify != nullptr ? checks.justify : "", checks.margin));
   }
   if (checks.power) {
     app.CheckPower(checks.powerSettings);
@@ -295,10 +300,12 @@ int main(int argc, char** argv) {
                 .book = std::getenv("BN_BOOK") != nullptr,
                 .bookTour = std::getenv("BN_BOOK_TOUR") != nullptr,
                 .justify = std::getenv("BN_BOOK_JUSTIFY"),
+                .margin = {},
                 .power = powerMode != nullptr,
                 .powerSettings = {}};
   const char* textImage = std::getenv("BN_TEXT");
   const char* bookImage = std::getenv("BN_BOOK");
+  const char* bookMargin = std::getenv("BN_BOOK_MARGIN");
   // NOLINTEND(concurrency-mt-unsafe)
   if (checks.power) {
     if (!PowerCheckSettings(powerMode, checks.powerSettings)) {
@@ -324,6 +331,14 @@ int main(int argc, char** argv) {
       std::string_view(checks.justify) != "book" && std::string_view(checks.justify) != "justified") {
     std::fprintf(stderr, "BN_BOOK_JUSTIFY: %s is none of ragged, book and justified\n", checks.justify);
     return 2;
+  }
+  if (bookMargin != nullptr) {
+    std::uint64_t pixels = 0;
+    if (!NumberFrom("BN_BOOK_MARGIN", 0, pixels)) {
+      std::fprintf(stderr, "BN_BOOK_MARGIN: %s is no number of pixels\n", bookMargin);
+      return 2;
+    }
+    checks.margin = static_cast<std::uint32_t>(std::min<std::uint64_t>(pixels, UINT32_MAX));
   }
   // The hardware layer reads the image, as it has a device's partition.
   if ((checks.text || checks.book) && bn::hw::SystemFonts().Size() == 0) {

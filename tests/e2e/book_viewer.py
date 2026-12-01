@@ -27,7 +27,8 @@ What is held to:
     page's lines, in the regular or the bold as its block is, and of a
     hyphen for each line that ends with one, which `bn-font info` gives
     for each glyph; and the viewer says it placed as many glyphs;
-  - a page's two pictures agree, and the ink keeps to the page's margins;
+  - a page's two pictures agree, and the ink keeps to the page's margins,
+    the 8 pixels the application leaves round the text;
   - the heading stands in the middle of the page, and the lines of the
     paragraph spread to both sides reach the right margin but the last;
   - Down at the book's end shows nothing new, and says so; Up from the
@@ -41,14 +42,15 @@ What is held to:
     Power at once, the run woken from sleep opens it at the page last
     shown before the sleep;
   - with BN_BOOK_TOUR it goes through pages by itself and says when it is
-    done; and an image that cannot be read is said;
+    done; and an image that cannot be read is said, and so is a
+    BN_BOOK_MARGIN that is no number;
   - a book made and imported by `bn-bundle` from an EPUB written here, of a
     picture standing by itself in the middle of its page, a PNG of the
     panel's four grays also written here, has its picture shown from the
     EPUB beside the bundle: its own size, at the page's top margin and in
-    the middle across, each pixel the level it was and nothing else on the
-    page, and the viewer says it made it; and the next run shows it the
-    same from the cache, and says so.
+    the middle across, with the margin BN_BOOK_MARGIN gives, each pixel the
+    level it was and nothing else on the page, and the viewer says it made
+    it; and the next run shows it the same from the cache, and says so.
 
 The presses are timed by the clock, not by the application's turns, and a
 run that has not shown everything in time is run again with more.
@@ -77,9 +79,10 @@ import text_viewer  # noqa: E402
 from text_viewer import Failure, expect, page_of, read_png, run  # noqa: E402
 
 SIZES = (22, 30)
-MARGIN = 24
+MARGIN = 8  # What the application leaves round the text, BN_BOOK_MARGIN not being set.
 PAGE_WIDTH, PAGE_HEIGHT = text_viewer.PAGE_WIDTH, text_viewer.PAGE_HEIGHT
 TEXT_WIDTH, TEXT_HEIGHT = PAGE_WIDTH - 2 * MARGIN, PAGE_HEIGHT - 2 * MARGIN
+PICTURE_MARGIN = 20  # What BN_BOOK_MARGIN asks for, for the page with a picture.
 PAGE = re.compile(r"^book: chapter (\d+) at (\d+)\+(\d+), (\d+) lines?, (\d+) glyphs?: ")
 BOLD = 1
 CENTRE, JUSTIFIED = 2, 3
@@ -230,7 +233,7 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
     imported = pages_tool.run(bn_bundle, "import", book, bundle, "all")
     expect(imported.returncode == 0, f"importing the picture's book ended with {imported.returncode}")
     shutil.copyfile(book, card / "pages" / "picture.epub")
-    left = MARGIN + (TEXT_WIDTH - PICTURE_WIDTH) // 2
+    left = PICTURE_MARGIN + (PAGE_WIDTH - 2 * PICTURE_MARGIN - PICTURE_WIDTH) // 2
     said: list[list[str]] = []
     for time in ("first", "again"):
         lines: list[str] = []
@@ -239,7 +242,8 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
             for old in work.glob("picture-panel-*.png"):
                 old.unlink()
             environment = {**os.environ, "BN_STORAGE": str(card), "BN_BOOK": str(image), "BN_DISPLAY_SPEED": "10",
-                           "BN_DISPLAY_OUT": str(work / "picture-panel"), "BN_SERIAL_OUT": str(work / "picture.bin")}
+                           "BN_DISPLAY_OUT": str(work / "picture-panel"), "BN_SERIAL_OUT": str(work / "picture.bin"),
+                           "BN_BOOK_MARGIN": str(PICTURE_MARGIN)}
             for name in ("BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR"):
                 environment.pop(name, None)
             done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
@@ -262,7 +266,7 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
                 wanted = 3 - picture_level(x - left, y - top) if inside else 0
                 expect(page[y][x] == wanted, f"the page with a picture has ink {page[y][x]} at {x},{y}, "
                        f"not {wanted} ({time}; the picture from {left},{top})")
-        expect(top == MARGIN, f"the picture's top is at {top}, not at the page's margin")
+        expect(top == PICTURE_MARGIN, f"the picture's top is at {top}, not at the page's margin")
     expect(len(said[0]) == 1 and re.fullmatch(
         rf"book: picture 1 of 1, {PICTURE_WIDTH}x{PICTURE_HEIGHT}: made from a PNG, gray, read at "
         rf"{PICTURE_WIDTH}x{PICTURE_HEIGHT} in \d+ ms: reading \d+ ms, scaling \d+ ms, dithering \d+ ms, "
@@ -365,7 +369,8 @@ def main() -> int:
             environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
                            "BN_DISPLAY_OUT": str(work / "panel"), "BN_SERIAL_OUT": str(work / "serial.bin"),
                            "BN_DISPLAY_SPEED": "10", "BN_INPUT": presses}
-            environment.pop("BN_TEXT", None)
+            for name in ("BN_TEXT", "BN_BOOK_MARGIN"):
+                environment.pop(name, None)
             done = run([app, "--run-ms", str(apart * (len(buttons) + 1))], env=environment)
             expect(done.returncode == 0, f"the application ended with {done.returncode}: {done.stderr!r}")
             lines = log_lines(bn_trace, work / "serial.bin")
@@ -459,7 +464,7 @@ def main() -> int:
         # the size a run begins with.
         environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
                        "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "again.bin")}
-        for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR"):
+        for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN"):
             environment.pop(name, None)
         again: list[dict] = []
         for seconds in (2, 8, 30):
@@ -481,7 +486,7 @@ def main() -> int:
             presses = f"{apart}:down,{2 * apart}:down,{2 * apart + 50}:power,{3 * apart}:power"
             environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
                            "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "slept.bin"), "BN_INPUT": presses}
-            for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR"):
+            for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN"):
                 environment.pop(name, None)
             done = run([app, "--run-ms", str(4 * apart)], env=environment)
             expect(done.returncode == 0, f"the run with a sleep ended with {done.returncode}: {done.stderr!r}")
@@ -501,7 +506,7 @@ def main() -> int:
         for seconds in (8, 30, 120):
             environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
                            "BN_BOOK_TOUR": "1", "BN_DISPLAY_SPEED": "20", "BN_SERIAL_OUT": str(work / "tour.bin")}
-            for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT"):
+            for name in ("BN_DISPLAY_OUT", "BN_INPUT", "BN_TEXT", "BN_BOOK_MARGIN"):
                 environment.pop(name, None)
             done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
             expect(done.returncode == 0, f"the tour ended with {done.returncode}: {done.stderr!r}")
@@ -517,6 +522,12 @@ def main() -> int:
         done = run([app, "--run-ms", "100"], env=environment)
         expect(done.returncode == 2 and b"BN_BOOK: cannot read" in done.stderr,
                f"an image that is not there: {done.returncode} {done.stderr!r}")
+        # A margin that is no number.
+        environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_MARGIN": "wide"}
+        environment.pop("BN_TEXT", None)
+        done = run([app, "--run-ms", "100"], env=environment)
+        expect(done.returncode == 2 and b"BN_BOOK_MARGIN: wide is no number of pixels" in done.stderr,
+               f"a margin that is no number: {done.returncode} {done.stderr!r}")
 
         check_picture(app, bn_bundle, bn_trace, image, work)
     except Failure as failure:

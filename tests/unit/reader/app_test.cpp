@@ -1059,4 +1059,17 @@ TEST(App, ViewsBooksJustifiedAsItIsToldAndRefusesAWayItDoesNotKnow) {
   EXPECT_EQ(fixture.app.BooksViewer(), nullptr);
 }
 
+TEST(App, ViewsBooksWithTheReadersMarginUnlessItIsGivenAnother) {
+  {
+    AppFixture fixture;
+    ASSERT_TRUE(fixture.app.ViewBook());
+    ASSERT_NE(fixture.app.BooksViewer(), nullptr);
+    EXPECT_EQ(fixture.app.BooksViewer()->Margin(), 8);
+  }
+  AppFixture fixture;
+  ASSERT_TRUE(fixture.app.ViewBook(false, {}, 30));
+  ASSERT_NE(fixture.app.BooksViewer(), nullptr);
+  EXPECT_EQ(fixture.app.BooksViewer()->Margin(), 30);
+}
+
 }  // namespace

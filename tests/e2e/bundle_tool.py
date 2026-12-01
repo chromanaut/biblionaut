@@ -263,7 +263,7 @@ def info_lines(bundle: dict) -> list[str]:
               for depth, chapter, fragment, label in bundle["contents"]]
     lines += [f"slot: sequence 2, {bundle['slot_bytes']} bytes, segments from {bundle['data_begin']} to "
               f"{bundle['data_begin']}",
-              f"chapters: {len(bundle['spine'])} not imported, 0 whole, 0 cut short, 0 not documents, 0 refused",
+              f"chapters: {len(bundle['spine'])} not imported, 0 whole, 0 cut short, 0 no document, 0 refused",
               "tables: ok ok ok ok"]
     return lines
 

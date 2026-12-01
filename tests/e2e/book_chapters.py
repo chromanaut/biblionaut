@@ -40,7 +40,7 @@ NOTHING = b"This was never a document of any kind.\n"
 # What the script says of the chapters: the three paragraphs and the one
 # that was kept are each a line, and each chapter a page.
 EXPECTED = [
-    "The documents of their spines, imported: 1 whole, 1 cut-short, 2 refused, 1 not-a-document, by the tool and by "
+    "The documents of their spines, imported: 1 whole, 1 cut-short, 2 refused, 1 no-document, by the tool and by "
     "Python alike; the chapters have 4 blocks and 44 characters.",
     "2 of the chapters walked, in 2 pages of 4 lines: every page come to three ways, and all agree.",
 ]
@@ -114,10 +114,10 @@ def main() -> int:
              stand_in(work / "bundle-2", bundle, r"^chapter 1 cut-short reason=not-XML", "chapter 1 whole reason=none"),
              pages, "bn-bundle import: chapter 1 (OPS/broken.xhtml) is whole"),
             ("a picture said to be refused",
-             stand_in(work / "bundle-3", bundle, r"^chapter 3 not-a-document reason=none", "chapter 3 refused reason=no-file"),
+             stand_in(work / "bundle-3", bundle, r"^chapter 3 no-document reason=none", "chapter 3 refused reason=no-file"),
              pages, "bn-bundle import: chapter 3 (OPS/plate.bin) is refused"),
             ("a file the book has not said to be no document",
-             stand_in(work / "bundle-4", bundle, r"^chapter 4 refused reason=no-file", "chapter 4 not-a-document reason=none"),
+             stand_in(work / "bundle-4", bundle, r"^chapter 4 refused reason=no-file", "chapter 4 no-document reason=none"),
              pages, "bn-bundle import: chapter 4 "),
             ("a chapter of another document",
              stand_in(work / "bundle-5", bundle, r"path=OPS/whole\.xhtml$", "path=OPS/broken.xhtml"),

@@ -75,7 +75,7 @@ void PrintUsage(const char* program) {
                "import reads the chapter NUMBER of the EPUB BOOK, from 0, or every chapter, the\n"
                "way the firmware does, and writes each into BUNDLE, which make made of the book,\n"
                "committing it. It prints a line for each: what became of it (whole, cut-short,\n"
-               "refused, not-a-document), why if it was cut short or refused, its blocks and\n"
+               "refused, no-document), why if it was cut short or refused, its blocks and\n"
                "characters, the bytes of its segment, how many things were left out of it, how\n"
                "many of its blocks begin with a dropped capital, and how many steps it took.\n"
                "And then a line for the memory importing was given, and how much of the\n"
@@ -346,8 +346,12 @@ int Info(const std::string& path) {
     }
     ++states.at(static_cast<std::size_t>(chapter.state));
   }
-  std::printf("chapters: %u not imported, %u whole, %u cut short, %u not documents, %u refused\n", states[0], states[1],
-              states[2], states[3], states[4]);
+  std::printf("chapters:");
+  for (std::size_t state = 0; state < states.size(); ++state) {
+    std::printf("%s %u %s", state == 0 ? "" : ",", states[state],
+                bn::epub::ChapterStateName(static_cast<bn::epub::ChapterState>(state)));
+  }
+  std::printf("\n");
   // And a line for each that has a segment.
   for (std::size_t i = 0; i < book.documents; ++i) {
     BundleChapter chapter;
@@ -358,11 +362,11 @@ int Info(const std::string& path) {
     if (chapter.segmentBytes != 0) {
       std::printf(
           "chapter %zu: %s, %u blocks, %u characters, %u left out, %u bytes at %u, directory of %u at %u %08x\n", i,
-          chapter.state == bn::epub::ChapterState::kWhole ? "whole" : "cut short",
-          static_cast<unsigned>(chapter.blocks), static_cast<unsigned>(chapter.characters),
-          static_cast<unsigned>(chapter.leftOut), static_cast<unsigned>(chapter.segmentBytes),
-          static_cast<unsigned>(chapter.segmentOffset), static_cast<unsigned>(chapter.directoryBytes),
-          static_cast<unsigned>(chapter.directoryOffset), static_cast<unsigned>(chapter.directoryChecksum));
+          bn::epub::ChapterStateName(chapter.state), static_cast<unsigned>(chapter.blocks),
+          static_cast<unsigned>(chapter.characters), static_cast<unsigned>(chapter.leftOut),
+          static_cast<unsigned>(chapter.segmentBytes), static_cast<unsigned>(chapter.segmentOffset),
+          static_cast<unsigned>(chapter.directoryBytes), static_cast<unsigned>(chapter.directoryOffset),
+          static_cast<unsigned>(chapter.directoryChecksum));
     }
   }
   std::printf("tables:");
@@ -384,20 +388,13 @@ std::string Counted(std::uint64_t value, const char* one, const char* many) {
 
 // What became of a chapter, as the import check says it.
 std::string Became(const BundleChapter& chapter) {
-  const std::string why = bn::epub::ImportReasonName(static_cast<bn::epub::ImportReason>(chapter.reason));
-  switch (chapter.state) {
-    case bn::epub::ChapterState::kWhole:
-      return "whole";
-    case bn::epub::ChapterState::kCutShort:
-      return "cut short (" + why + ")";
-    case bn::epub::ChapterState::kRefused:
-      return "refused (" + why + ")";
-    case bn::epub::ChapterState::kNotDocument:
-      return "no document";
-    case bn::epub::ChapterState::kNotImported:
-      return "not imported";
+  std::string became = bn::epub::ChapterStateName(chapter.state);
+  if (chapter.state == bn::epub::ChapterState::kCutShort || chapter.state == bn::epub::ChapterState::kRefused) {
+    became += " (";
+    became += bn::epub::ImportReasonName(static_cast<bn::epub::ImportReason>(chapter.reason));
+    became += ')';
   }
-  return "?";
+  return became;
 }
 
 int Figures(const std::string& path) {
@@ -456,10 +453,18 @@ int Figures(const std::string& path) {
     }
     std::printf("\n");
   }
-  std::printf("chapters: %u whole, %u cut short, %u refused, %u no document", states[1], states[2], states[4],
-              states[3]);
-  if (states[0] != 0) {
-    std::printf(", %u not imported", states[0]);
+  // In the order the import check gives them, with those not imported last
+  // and only if there are any.
+  std::printf("chapters:");
+  const char* between = " ";
+  for (const bn::epub::ChapterState state :
+       {bn::epub::ChapterState::kWhole, bn::epub::ChapterState::kCutShort, bn::epub::ChapterState::kRefused,
+        bn::epub::ChapterState::kNotDocument, bn::epub::ChapterState::kNotImported}) {
+    const unsigned count = states.at(static_cast<std::size_t>(state));
+    if (state != bn::epub::ChapterState::kNotImported || count != 0) {
+      std::printf("%s%u %s", between, count, bn::epub::ChapterStateName(state));
+      between = ", ";
+    }
   }
   std::printf("; %s%s%llu left out; segments of %llu bytes.\n", Counted(blocks, " block, ", " blocks, ").c_str(),
               Counted(characters, " character, ", " characters, ").c_str(), static_cast<unsigned long long>(leftOut),

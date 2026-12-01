@@ -189,6 +189,14 @@ struct BundleFixture {
   Bundle bundle{page};
 };
 
+TEST(ChapterState, EveryStateHasAName) {
+  EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kNotImported), "not imported");
+  EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kWhole), "whole");
+  EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kCutShort), "cut short");
+  EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kNotDocument), "no document");
+  EXPECT_STREQ(bn::epub::ChapterStateName(ChapterState::kRefused), "refused");
+}
+
 TEST(Bundle, ANewBundleOpensAndSaysWhatItWasMadeOf) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(5, 3), BundleStatus::kOk);

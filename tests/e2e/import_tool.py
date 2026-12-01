@@ -909,7 +909,7 @@ def main() -> int:
                 expect((state, figures["reason"]) == ("refused", "no-file"), f"{what}: {said[number]!r}")
                 continue
             if name.endswith(b".png"):
-                expect((state, figures["reason"]) == ("not-a-document", "none"), f"{what}: {said[number]!r}")
+                expect((state, figures["reason"]) == ("no-document", "none"), f"{what}: {said[number]!r}")
                 continue
             if name in (b"text/not-xml.xhtml", b"text/wrong-at-once.xhtml"):
                 expect((state, figures["reason"]) == ("refused", "not-XML"), f"{what}: {said[number]!r}")
@@ -961,7 +961,7 @@ def main() -> int:
                        f"numbers {sorted({int(words[1]) for words in shown})} of {sorted(pictures.values())}, "
                        f"{len(declared)} sizes declared")
         expect(states.get("whole") == len(whole) and states.get("cut-short", 0) > len(wrong) // 2 and
-               states.get("not-a-document") == 1 and sum(states.values()) == len(spine),
+               states.get("no-document") == 1 and sum(states.values()) == len(spine),
                f"what became of the chapters: {states}")
         expect(dropped > 20 and left_out > 20, f"too little of something: {dropped} dropped, {left_out} left out")
 

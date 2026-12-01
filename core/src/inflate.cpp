@@ -743,4 +743,22 @@ std::size_t Inflater::Decompress(std::span<std::uint8_t> dst) noexcept {
   return done;
 }
 
+const char* InflaterStatusName(Inflater::Status status) noexcept {
+  switch (status) {
+    case Inflater::Status::kRunning:
+      return "running";
+    case Inflater::Status::kDone:
+      return "done";
+    case Inflater::Status::kBadData:
+      return "bad data";
+    case Inflater::Status::kTruncated:
+      return "truncated";
+    case Inflater::Status::kSourceFailed:
+      return "source failed";
+    case Inflater::Status::kNoWindow:
+      return "no window";
+  }
+  return "?";
+}
+
 }  // namespace bn::core

@@ -1007,7 +1007,7 @@ def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
             if name not in entries:
                 expected.append(("refused", ("no-file",), name))
             elif kind != "xhtml":
-                expected.append(("not-a-document", ("none",), name))
+                expected.append(("no-document", ("none",), name))
             else:
                 if name not in read:
                     try:
@@ -1729,7 +1729,7 @@ def main() -> int:
     if totals.get("bundle contents not compared"):
         print(f"{totals['bundle contents not compared']} bundles' contents were not compared: Python could not read "
               "the book's tables of contents.")
-    states = [(key, totals.get(f"chapters {key}", 0)) for key in ("whole", "cut-short", "refused", "not-a-document")]
+    states = [(key, totals.get(f"chapters {key}", 0)) for key in ("whole", "cut-short", "refused", "no-document")]
     if any(count for _, count in states):
         print("The documents of their spines, imported: " + ", ".join(f"{count} {key}" for key, count in states) +
               ", by the tool and by Python alike; the chapters have "

@@ -166,4 +166,8 @@ class Inflater final : public ByteSource {
   std::array<std::uint8_t, 256> input_{};
 };
 
+// The name of an inflater's status, for diagnostics: "running", "done",
+// "bad data", "truncated", "source failed", "no window".
+const char* InflaterStatusName(Inflater::Status status) noexcept;
+
 }  // namespace bn::core

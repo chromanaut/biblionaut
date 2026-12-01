@@ -7,12 +7,23 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ostream>
 #include <random>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "core/byte_source.h"
+
+namespace bn::core {
+
+// A status a test finds wrong is said by its name. GoogleTest finds this by
+// the status's namespace, which takes in nothing from an unnamed namespace
+// inside it: so it is static here, not in one.
+// NOLINTNEXTLINE(misc-use-anonymous-namespace)
+static void PrintTo(Inflater::Status status, std::ostream* out) { *out << InflaterStatusName(status); }
+
+}  // namespace bn::core
 
 namespace {
 
@@ -1267,6 +1278,17 @@ TEST(Inflater, SurvivesInputThatWasNeverAStream) {
     const Result result = Inflate(noise, sourcePiece, outputPiece, 1U << 14U);
     EXPECT_TRUE(result.status != Status::kRunning || result.out.size() >= (1U << 14U)) << "trial " << trial;
   }
+}
+
+TEST(Inflater, EveryStatusHasAName) {
+  EXPECT_STREQ(bn::core::InflaterStatusName(Status::kRunning), "running");
+  EXPECT_STREQ(bn::core::InflaterStatusName(Status::kDone), "done");
+  EXPECT_STREQ(bn::core::InflaterStatusName(Status::kBadData), "bad data");
+  EXPECT_STREQ(bn::core::InflaterStatusName(Status::kTruncated), "truncated");
+  EXPECT_STREQ(bn::core::InflaterStatusName(Status::kSourceFailed), "source failed");
+  EXPECT_STREQ(bn::core::InflaterStatusName(Status::kNoWindow), "no window");
+  // And a test that finds one wrong says it by that name.
+  EXPECT_EQ(testing::PrintToString(Status::kTruncated), "truncated");
 }
 
 }  // namespace

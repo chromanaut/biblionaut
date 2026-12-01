@@ -21,6 +21,7 @@ To run them locally:
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware builds | `tools/idf build` |
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
+| The firmware's app image, and the RAM it takes, within the limits kept for each build ([The firmware's size](#the-firmwares-size)) | `tools/check-firmware-size.py` (after a firmware build) |
 
 CI builds the firmware twice, at once: as it is, and with the book viewer (`tools/idf -DBN_BOOK_VIEWER=ON build`), which is how a book is read on a device and is otherwise compiled and linked by no check.
 Each build has the two checks after it, and a report of its size in the job's summary.
@@ -144,6 +145,49 @@ On an arm64 computer, such as a Mac with Apple silicon, the Linux run leaves out
 GCC's runtime for arm64 Linux is slow enough at it to turn seconds of tests into minutes (`tests/CMakeLists.txt` has the figures).
 CI's Linux jobs run on x86-64, where it is not slow, and make that check.
 
+## The firmware's size
+
+The firmware's flash and RAM grow a little with many changes, and nothing would say so until something no longer fitted.
+So after each firmware it builds, CI runs `tools/check-firmware-size.py`, which fails a build that takes more than the limits kept for it in `app/firmware/size-limits`.
+A pull request that needs more raises a limit there, and the growth is then a line of its diff, seen in review.
+
+It reads two of ESP-IDF's own figures, from the report that `idf.py size --format json2` writes for the build, which it has `tools/idf` make:
+
+- `image`, the app image (ESP-IDF's total image size), which goes in the app partition of `app/firmware/partitions.csv`;
+- `dram`, the RAM the image takes before anything runs (DRAM, used): code kept in RAM, and static data.
+  On the ESP32-C3 code and data share that memory, and the heap is what is left of it.
+
+Each build has limits of its own, named by the switches it is built with, as `tools/idf` is given them; the firmware with no switches has none named.
+The script finds a build's switches in its `CMakeCache.txt`: the `BN_` settings whose value is not the default that the firmware's `CMakeLists.txt` declares, where the place of a file or a folder is never a switch.
+So it is right for whichever build CI makes, and for one made by hand, in `app/firmware/build` or in a directory of its own (`tools/check-firmware-size.py build/fw-book-viewer`).
+The firmware with no switches has to have a limit for each figure; a build with switches that has no limits of its own, such as a device check, has its figures printed, and passes.
+
+A limit is the size rounded up to a whole step, and a step more: 32 KB for the image and 2 KB for RAM.
+So a build has between one and two steps to grow into before its limit is raised again.
+The app partition has nearly 4 MB, and a step of flash is a small part of an image; a step of RAM is under 1% of what the heap has, and the RAM a firmware takes moves little from one change to the next.
+Between any two limits in the file there is a line that is not one, a blank line or a comment, and the script refuses a file without: git takes changes to two lines next to each other as one, and two pull requests raising different limits would conflict.
+
+```
+$ tools/check-firmware-size.py build/fw-book-viewer
+The firmware built with -DBN_BOOK_VIEWER=ON is within its limits in app/firmware/size-limits:
+  image  545071 bytes, of 589824
+  dram    73509 bytes, of 75776
+```
+
+Over a limit, it fails, and gives the line that raises it; here the book viewer's image has a limit of 524288:
+
+```
+$ tools/check-firmware-size.py build/fw-book-viewer
+The firmware built with -DBN_BOOK_VIEWER=ON is over its limit for image in app/firmware/size-limits:
+  image  545071 bytes, over its limit of 524288 (line 24) by 20783
+  dram    73509 bytes, of 75776
+If the change needs more, raise the limit there, in the same pull request, so that the growth is seen in review. A limit is the size rounded up to a whole step and a step more (32768 bytes for image), on a line of its own:
+  image 589824 -DBN_BOOK_VIEWER=ON
+```
+
+`--report FILE` reads a report made already, and `--limits FILE` other limits.
+CTest's `e2e.CheckFirmwareSize` gives the script builds, reports and limits of the test's own making, and needs no ESP-IDF.
+
 ## CI's Macs
 
 The jobs for macOS, lint and two of the host builds, run on a Mac kept for the project when the repository variable `MAC_RUNNER` names it, by its label (`mini`), and on GitHub's own (`macos-latest`) when the variable is not set.
@@ -182,7 +226,7 @@ On Windows ([On Windows](building.md#on-windows)), the tests and the checks writ
 | Both as CI's Linux jobs run them | WSL, where they are run directly, not in Docker: `cmake --preset host && cmake --build --preset host && ctest --preset host`, and the same with `host-release` |
 | Constructs the portable parts may not use, and Markdown a sentence to a line | Either: `python tools/check-banned.py`, `python tools/check-docs.py` |
 | Formatting, and clang-tidy on the host build | WSL: `tools/check-format.sh`, `tools/check-tidy.sh` |
-| The firmware's build, and the two checks after it | WSL: `tools/idf build`, then `tools/check-firmware-symbols.sh` and `tools/check-firmware-tidy.py` |
+| The firmware's build, and the three checks after it | WSL: `tools/idf build`, then `tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py` and `tools/check-firmware-size.py` |
 | Fuzzing | WSL: `tools/fuzz.py` |
 
 A change made in one clone is checked in the other once it is a commit there ([In WSL](building.md#in-wsl)).

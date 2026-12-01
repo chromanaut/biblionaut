@@ -1,0 +1,26 @@
+# The most flash and RAM each firmware that CI builds may take, in bytes.
+# tools/check-firmware-size.py fails a build that takes more
+# (docs/checks.md, The firmware's size).
+#
+# A limit is a line: the figure, the limit, and the switches the build is
+# made with, as tools/idf is given them.
+#   image  the app image, which goes in the app partition (partitions.csv)
+#   dram   the RAM the image takes before anything runs, which the heap
+#          does not have
+# A pull request that needs more raises the limit, to the size rounded up
+# to a whole step and a step more: 32768 bytes for image, 2048 for dram.
+# The check's message gives the line.
+#
+# Between any two limits there is a line that is not one: git takes
+# changes to two lines next to each other as one, and two pull requests
+# raising different limits would conflict.
+
+# The firmware with no switches, which shows the test pattern.
+image 393216
+
+dram 75776
+
+# With the book viewer, which is how a book is read on a device.
+image 589824 -DBN_BOOK_VIEWER=ON
+
+dram 75776 -DBN_BOOK_VIEWER=ON

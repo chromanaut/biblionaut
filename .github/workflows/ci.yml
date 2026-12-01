@@ -361,6 +361,13 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The app image and the RAM it takes, against the limits kept for this
+      # build in app/firmware/size-limits: a pull request that takes the
+      # firmware past one raises it there, so that the growth is seen in
+      # review. A build is told by its switches, from its CMakeCache.txt.
+      - name: Size within its limits
+        run: tools/check-firmware-size.py
+
       # Kept for the runs that come after, if this one downloaded anything
       # (the key is the files' own hash), whether or not the job passed.
       - name: Cache downloads

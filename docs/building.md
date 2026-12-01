@@ -102,7 +102,7 @@ It takes the patterns the firmware build downloaded, and downloads nothing itsel
 The firmware is compiled for speed (`-O2`), with ESP-IDF's assertions left on: `app/firmware/sdkconfig.defaults` sets both.
 Every figure in these documents that was measured on a device is from such a build, and the level matters.
 On an X4 reading the same 34 books, a firmware at ESP-IDF's own default (`-Og`, for debugging) inflated at two thirds of the speed and parsed XML an eighth slower; one compiled for size (`-Os`) was hardly faster than that, and took three and a half times as long to draw a test pattern.
-The `-O2` firmware is 22 KB larger than the first and 74 KB larger than the second, of the megabyte it has.
+The `-O2` firmware is 22 KB larger than the first and 74 KB larger than the second, of the 4 MB it has.
 
 Three more settings there leave some of ESP-IDF's own code in flash that it would otherwise copy into RAM, and on this chip RAM that holds code is RAM the heap does not have.
 The driver for the chip's flash is taken from the chip's ROM; the ring buffer's functions for interrupt handlers and the C library's locks stay in flash.
@@ -120,6 +120,7 @@ A firmware that needs other settings than those, as two kinds of the power check
 
 Flashing replaces whatever firmware is on the device, including its bootloader and partition table.
 The table (`app/firmware/partitions.csv`) gives the firmware 4 MB and the 12 MB after it to the fonts image, which flashing a firmware does not write: `tools/idf --device x4 -DBN_FONTS_IMAGE=/a/fonts/image fonts-flash` does ([Fonts on a device](fonts.md#fonts-on-a-device)).
+How much of its 4 MB the firmware takes, and of the RAM, is held to limits kept in the repository, which CI checks ([The firmware's size](checks.md#the-firmwares-size)).
 
 ### Which device
 

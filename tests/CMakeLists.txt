@@ -352,6 +352,14 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_sdkconfig.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_sdkconfig)
 
+  # tools/check-firmware-size.py, which fails a firmware build that takes
+  # more flash or RAM than its limits, on builds, size reports and limits
+  # the test writes.
+  add_test(
+    NAME e2e.CheckFirmwareSize
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_firmware_size.py
+      ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_firmware_size)
+
   # bn-zip, and through it the ZIP reader, against ZIP files made by
   # something else: Python's zipfile module, and the zip command where
   # there is one.

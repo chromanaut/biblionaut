@@ -39,7 +39,9 @@ add_library(bn_hw STATIC
   desktop/window_input.cpp
   panel/drive_codes.cpp
   panel/frame_clock.cpp
+  panel/plane_frames.cpp
   panel/plane_panel.cpp
+  panel/soft_planes.cpp
   panel/system_display.cpp)
 # include/ is what the other parts see. A port's own headers are included
 # from this directory, as "desktop/sim_display.h".

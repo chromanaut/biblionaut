@@ -5,6 +5,7 @@ It says what kind of refresh it wants, and keeps the picture as it is until the 
 A picture made as it is read or drawn, over many turns of the loop, has its strips ready one at a time (`PanelPicture::StripReady()`), and the panel waits for each.
 The panel's controller keeps two full images in its own memory, and `hw::PlanePanel` (`hw/plane_panel.h`, in `hw/panel`) writes each picture into them, as whole rows or as windows narrower than them ("Windows of a plane", below), and makes the refreshes, through the controller's own interface (`hw/plane_controller.h`).
 `hw/x4` drives the X4's controller, and `hw/x3` the X3's ("The X3's panel", below).
+The T5's panel has no controller, and the firmware is one for it, in a firmware built for it to be ([The panel](t5.md#the-panel)): its planes in PSRAM, kept by copying, and every frame of a refresh sent by the processor.
 One firmware runs on both: it finds at start which of the two it is in ([Which device](building.md#which-device)), and `hw/xteink` gives the panel of that one.
 
 The devices have seven buttons, wired alike on both.
@@ -163,7 +164,7 @@ What a refresh leaves in them is the controller's own, and each port says which 
   The two change places by themselves after every fast refresh, and go back to their first places when the panel's drive voltages are switched off.
   This was found by reading the planes back out of a device.
   It holds for fast refreshes alone: with a half or full refresh among them, or a gray pass after one, the X4's planes were read back after the switch-off where this does not put them, and what the controller does then is not known.
-- **Copying**, as the X3's controller does.
+- **Copying**, as the X3's controller does, and the T5's, which is the firmware's own.
   Every refresh copies the new image into the old, so both hold what the panel shows, and switching the voltages off changes neither.
   This was found by what its refreshes drew: a fast refresh that was given only a new image cleared the picture before it completely, as it does only when the old image holds that picture.
 

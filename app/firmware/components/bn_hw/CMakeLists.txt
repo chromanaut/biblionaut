@@ -25,11 +25,14 @@ if(BN_BOARD STREQUAL "t5")
   list(APPEND bn_hw_sources
     "${bn_root}/hw/panel/drive_codes.cpp"
     "${bn_root}/hw/panel/frame_clock.cpp"
+    "${bn_root}/hw/panel/plane_frames.cpp"
+    "${bn_root}/hw/panel/soft_planes.cpp"
     "${bn_root}/hw/t5/board.cpp"
     "${bn_root}/hw/t5/card_bus.cpp"
     "${bn_root}/hw/t5/first_light.cpp"
     "${bn_root}/hw/t5/input.cpp"
     "${bn_root}/hw/t5/panel_bus.cpp"
+    "${bn_root}/hw/t5/panel_controller.cpp"
     "${bn_root}/hw/t5/panel_power.cpp"
     "${bn_root}/hw/t5/platform.cpp")
 else()
@@ -77,11 +80,12 @@ target_link_libraries(${COMPONENT_LIB} PUBLIC bn_core)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
   $<TARGET_PROPERTY:bn_options,INTERFACE_COMPILE_DEFINITIONS>)
 
-# The T5's first light on its panel, and the panel's VCOM
-# (app/firmware/CMakeLists.txt).
+# The T5's first light on its panel, its display driver, and the panel's
+# VCOM (app/firmware/CMakeLists.txt).
 if(BN_BOARD STREQUAL "t5")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE
-    BN_T5_FIRST_LIGHT=$<BOOL:${BN_T5_FIRST_LIGHT}> BN_T5_VCOM_MV=${BN_T5_VCOM_MV})
+    BN_T5_FIRST_LIGHT=$<BOOL:${BN_T5_FIRST_LIGHT}> BN_T5_PANEL=$<BOOL:${BN_T5_PANEL}>
+    BN_T5_VCOM_MV=${BN_T5_VCOM_MV})
 endif()
 
 # Crash reports: every call to ESP-IDF's panic handler goes to

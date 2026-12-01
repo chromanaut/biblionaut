@@ -4,14 +4,19 @@
 #include "hw/plane_controller.h"
 #include "t5/board.h"
 #include "t5/first_light.h"
+#include "t5/panel_controller.h"
+
+#ifndef BN_T5_PANEL
+#define BN_T5_PANEL 0
+#endif
 
 // What of the T5 is not yet driven, given as absent.
 //
 // Its panel has no controller: the processor makes every frame of a
-// refresh itself, which is the T5's own core::Display to be. Until then the
-// panel is a controller that is not there, so that whatever draws finds the
-// panel cannot be set up, and the rest (the card, the buttons, the checks)
-// runs as on any device.
+// refresh itself, which t5/panel_controller.h does, in a firmware built
+// with -DBN_T5_PANEL=ON. Without it the panel is a controller that is not
+// there, so that whatever draws finds the panel cannot be set up, and the
+// rest (the card, the buttons, the checks) runs as on any device.
 //
 // Its power: a BQ27220 gauge and a BQ25896 charger on I2C, read by nothing
 // yet but the report at start (t5/board.h). So it reads nothing, stays
@@ -61,8 +66,12 @@ class T5PowerPort final : public core::Power {
 }  // namespace
 
 PlaneController& SystemPlaneController() noexcept {
+#if BN_T5_PANEL
+  return T5Panel();
+#else
   static AbsentPanel instance;
   return instance;
+#endif
 }
 
 core::Power& SystemPower() noexcept {

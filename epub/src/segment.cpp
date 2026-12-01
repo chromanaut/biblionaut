@@ -52,7 +52,7 @@ std::size_t FieldBytes(std::uint16_t has) noexcept {
   bytes += (has & kBlockTable) != 0 ? 10U : 0U;
   bytes += (has & kBlockWidth) != 0 ? 6U : 0U;
   bytes += (has & kBlockHeight) != 0 ? 6U : 0U;
-  bytes += (has & kBlockTableStart) != 0 ? 4U : 0U;
+  bytes += (has & kBlockTableStart) != 0 ? 5U : 0U;
   return bytes;
 }
 
@@ -168,7 +168,8 @@ std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBl
   if ((has & kBlockTableStart) != 0) {
     Put16(bytes, at, style.rowStart);
     Put16(bytes, at + 2, style.tableStart);
-    at += 4;
+    bytes[at + 4] = style.tableColumns;
+    at += 5;
   }
   return at;
 }
@@ -261,6 +262,7 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
   if ((has & kBlockTableStart) != 0) {
     style.rowStart = Get16(in, at);
     style.tableStart = Get16(in, at + 2);
+    style.tableColumns = in[at + 4];
   }
   return true;
 }

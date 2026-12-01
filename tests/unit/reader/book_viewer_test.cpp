@@ -149,6 +149,7 @@ BlockStyle InCell(std::uint16_t row, std::uint16_t column, BlockStyle style = {}
   style.tableDepth = 1;
   style.rowStart = column;
   style.tableStart = static_cast<std::uint16_t>((2 * row) + column);
+  style.tableColumns = row == 0 ? 0 : 2;
   return style;
 }
 

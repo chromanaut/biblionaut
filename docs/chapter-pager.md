@@ -46,19 +46,20 @@ A place in a chapter is a block and so many characters into it, counted as the s
   - It is not dropped where the setting says it stands beside no line, or that it is as wide as the block's lines after its first: then it is set in the line with the rest, as the block's text has it.
     No more than eight lines stand beside one, which is as many first lines as the breaker takes widths for.
 - **A row of a table is set side by side.**
-  A block in a cell says which table, row and column it is in, how many columns it spans, how deep in tables it is, and how many blocks back its row of the outermost table begins, and that table ([A document's blocks](document-blocks.md), [A chapter's bytes](segment.md)).
+  A block in a cell says which table, row and column it is in, how many columns it spans, how deep in tables it is, how many blocks back its row of the outermost table begins, and that table, and, after the table's first row, how many columns that row reaches ([A document's blocks](document-blocks.md), [A chapter's bytes](segment.md)).
   - A row is the blocks one after another that say their row begins at the same block, those in tables inside its cells among them.
     The pager goes to a row's first block by the index from any block of it, sets the row from there, and knows it has ended when a block's head says it is in no cell or in another row: nothing is read twice to find a row.
   - A table has as many columns as the furthest any cell of its first row reaches, spans counted.
-    For that the heads of the first row's blocks are read, 32 at the most, and what they come to is remembered for two tables.
-    The columns share the width of the table's first block of a cell evenly, less the setting's gap between each two, and a cell further over than the last column is in the last.
+    A block after the first row says how many, and so a page entered anywhere in a table needs nothing of the table's start; the first row's own heads are read for it before that row is set, its blocks being the row's.
+    A row's columns share the width of its first block evenly, less the setting's gap between each two, and a cell further over than the last column is in the last.
     Each block is set as wide as its cell's columns, its first line narrower by its indent as before, and the blocks of a cell stand one below another in it, with the space between two of them above the second and none above the cell's first.
     A capital is not dropped in such a row.
   - To a page, the row is one line, as high as its highest cell, with the space above the row's first block and what is kept of its first line.
     A page breaks between rows, never inside one.
     A page's records hold every line of every cell of its rows, in the blocks' order: each says where its cell's columns begin and how wide they are (`ChapterLine::left`, `room`, in the measure's unit), its `top` is where it stands on the page, and each but the row's first is marked `kLineSameRow`.
-  - A row is set in order, a block below another as any blocks are, where its table's columns would be narrower than the setting allows, where a table is inside one of its cells, where it is higher than the page, or where it has more lines than a page has records.
-    Which way is decided by the table's first row and the row alone, so every way to a page agrees, and a row in order is remembered as one; the pager remembers four rows.
+  - A row is set in order, a block below another as any blocks are, where its columns would be narrower than the setting allows, where a table is inside one of its cells, where it is higher than the page, or where it has more lines than a page has records.
+    Which way is decided by the row alone, with what its blocks say of the table's first row, so every way to a page agrees, and a row in order is remembered as one; the pager remembers four rows.
+    A row found to be set in order once it has been set side by side is begun again from the block that came to it, gone to as it was the first time, though setting the row may have put it out of what the pager keeps.
     A block in a cell that does not say where its row begins, as in a bundle made before cells said so, is set as any block is.
   - A page going down from a place in a row begins with the row; one going up to a place part of the way through a row ends with the row, and says it ends after it; and a chapter entered in a row is shown from the row.
 
@@ -75,7 +76,7 @@ A place in a chapter is a block and so many characters into it, counted as the s
   A page that begins part of the way down a block has the block set from its start, and the lines above the page's first passed over; and no more of a block is set than a page needs.
   A page filled up is set twice: up from its end, to find where it begins, and then down from there for its lines.
   Where filling it up comes to a line that starts a page, it is that line's page filled down, as a reader going back to a chapter's start is shown the chapter's first page.
-- It counts what it does (`BlocksSet()`, `CharactersSet()`, `HeadsRead()`, `BlocksFound()`, `BlocksKnown()`, `BlocksPassed()`, `CapitalsDropped()`, `TablesFound()`, `RowsFound()`, `RowsSideBySide()`, `RowsInOrder()`), so that what keeping more would save can be measured: the characters the setter was given, beside those the pages hold, are what setting blocks from their start costs.
+- It counts what it does (`BlocksSet()`, `CharactersSet()`, `HeadsRead()`, `BlocksFound()`, `BlocksKnown()`, `BlocksPassed()`, `CapitalsDropped()`, `RowsFound()`, `RowsSideBySide()`, `RowsInOrder()`), so that what keeping more would save can be measured: the characters the setter was given, beside those the pages hold, are what setting blocks from their start costs.
 - The reader may be used for anything else between one piece of work and the next.
   If the reader is given another chapter, or the setting comes to say other things, `Forget()` has it forget what it remembered.
 
@@ -85,7 +86,7 @@ A place in a chapter is a block and so many characters into it, counted as the s
   The setter with its nodes and records; entries for the chooser that fills a page up (`PageFromBottom::kMinEntries` at the least); and the records for a page's lines, eight at the least.
   The pager itself is about 1.3 KB on the device.
   With the setter and what it usually has (256 nodes and 768 records, about 12 KB), 128 entries (about 1.5 KB) and records for 64 lines (about 2 KB), that is about 17 KB, besides the reader and its page.
-- **Flash**: about 14 KB, as compiled for the device.
+- **Flash**: about 15 KB, as compiled for the device.
 - **A page has no more lines than there are records.**
   One filled down ends where they run out, as it would where the page was full, lines that are kept together left for the next page together; one filled up begins with the first line there is a record for; and both say so (`ChapterPage::cutShort`), as a page filled up says when the chooser ran out of entries.
   Every line is still on a page.
@@ -116,6 +117,6 @@ Others hold it to what is said above: a paragraph's first two lines and its last
 
 For rows of tables, the tests mark each block in a cell with where its row and its table begin, as the importer does, and the second working-out finds the rows by those marks over the whole chapter and each table's columns by its first row, sets each block of a row side by side as wide as its cell, makes each such row one line as high as its highest cell, and sets a row in order where the rule says.
 Three made-up chapters with tables in them (rows of up to four columns, cells spanning two, cells of two blocks, blocks in a table inside a cell, and rows higher than the page) have every block's lines, every page down, the page above each and above eighty places in rows and out of them, and the page about 120 places and the page down from each compared so.
-Others hold it to a row's cells placed side by side, from the right in a row that reads from the right, a cell further over than the first row's columns, a page that breaks only between rows, a row set in order for each of the four reasons, a cell that does not say where its row begins, and twenty rows walked down and up with only the table's first row read through.
+Others hold it to a row's cells placed side by side, from the right in a row that reads from the right, a cell further over than the first row's columns, a page that breaks only between rows, a row set in order for each of the four reasons, a cell that does not say where its row begins, twenty rows walked down and up with only the table's first row read through, a page entered in each of them with nothing read through, and a row of sixty blocks begun again in order with no look in the index.
 
 Its fuzz target (`fuzz_chapter_pager`, [Fuzzing](fuzzing.md)) writes a chapter from the input and makes the same comparison, with the pager given as little memory as the input says; or takes the input's bytes as a segment, where every piece of work has to end in a status and every page given has to be lines that follow one another down it, the lines of a row set side by side being one.

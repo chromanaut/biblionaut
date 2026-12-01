@@ -115,9 +115,6 @@ def table_place(block: dict) -> tuple | None:
     return None if depth == 0 else (depth, table, row, column, max(span, 1))
 
 
-FIRST_ROW_READ = 32  # The most blocks of a table's first row the pager reads the heads of.
-
-
 def starts_of(block: dict) -> tuple | None:
     """Where a block in a cell says its row and its table begin, as how many blocks back."""
     if table_place(block) is None or "starts" not in block["style"]:
@@ -142,18 +139,17 @@ def rows_of(blocks: list[dict]) -> list[dict]:
     return rows
 
 
-def table_of(blocks: list[dict], first: int) -> tuple[int, int | None]:
+def table_of(blocks: list[dict], first: int) -> int:
     """How many columns a table's first row reaches to, spans counted, and its first block of a cell of the
     outermost table: the first row being the blocks from the table's first that say both begin there."""
-    columns, measured = 0, None
-    for number in range(first, min(len(blocks), first + FIRST_ROW_READ)):
-        if starts_of(blocks[number]) != (number - first, number - first):
+    columns = 0
+    for number in range(first, len(blocks)):
+        if (starts_of(blocks[number]) or ())[:2] != (number - first, number - first):
             break
         depth, _, _, column, span = table_place(blocks[number])
         if depth == 1:
             columns = max(columns, column + span)
-            measured = number if measured is None else measured
-    return columns, measured
+    return columns
 
 
 def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = frozenset()) -> list[dict]:
@@ -256,16 +252,16 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["capital"] = capital if beside else 0
         made["narrower"] = narrower if beside else 0
     gap = TEXT_SIZE * 2
-    # How wide each block's lines are before any is set in a cell: a table is as wide as its first block of a cell.
+    # How wide each block's lines are before any is set in a cell: a row's columns share its first block's width.
     unset = [block["rest"] for block in blocks]
     for row in rows_of(blocks):
         for number in range(row["first"], row["last"] + 1):
             blocks[number]["row"] = row
-        columns, measured = table_of(blocks, row["table"])
-        if row["deeper"] or measured is None or row["first"] in in_order or gap * (columns - 1) >= unset[measured]:
+        columns = table_of(blocks, row["table"])
+        if row["deeper"] or columns == 0 or row["first"] in in_order or gap * (columns - 1) >= unset[row["first"]]:
             continue
-        first = blocks[measured]
-        whole_width = unset[measured]
+        first = blocks[row["first"]]
+        whole_width = unset[row["first"]]
         column = (whole_width - gap * (columns - 1)) // columns
         if column < max(width // 10, 1):
             continue
@@ -477,7 +473,7 @@ def row_height(records: list[dict], blocks: list[dict], high=lambda line: line["
     """How high a row set side by side stands: its highest cell, the blocks of a cell one below another, with the
     space between two of them above the second and none above the cell's first. `high` says how high a line is."""
     row = blocks[records[0]["block"]]["row"]
-    columns = max(table_of(blocks, row["table"])[0], 1)  # A cell further over is in the last.
+    columns = max(table_of(blocks, row["table"]), 1)  # A cell further over is in the last.
     highest = cell = 0
     column = block = None
     for line in records:

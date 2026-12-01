@@ -292,9 +292,10 @@ class BundlePictures final : public BookPictures {
 // table's cell said where the cell is in its table; 5 when a rule said
 // whether the book shows it as a line (kBreakRuleLine); 6 when a block
 // in a cell said how far back its row and its table begin
-// (kBlockTableStart); and it is 7 since links are written.
+// (kBlockTableStart); 7 when links were written; and it is 8 since a block
+// in a cell says how many columns its table's first row reaches.
 inline constexpr std::uint16_t kImportTextRules = 1;
-inline constexpr std::uint16_t kImportVersion = 7;
+inline constexpr std::uint16_t kImportVersion = 8;
 
 // What becomes of a document of the spine that is not imported at all, by
 // its record in the bundle's table: one whose file the book does not have
@@ -502,6 +503,10 @@ class ChapterImporter final : private XmlHandler {
     std::uint16_t cellRow = 0;
     std::uint32_t rowFirst = 0;
     std::uint32_t tableFirst = 0;
+    // How many columns the table's first row reaches so far, and whether
+    // that row is over.
+    std::uint8_t firstRowColumns = 0;
+    bool firstRowOver = false;
 
     // The link in hand: an `a` with an `href`, open in the document (its
     // fields by their sizes, so that they leave no room between them).

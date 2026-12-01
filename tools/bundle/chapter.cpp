@@ -170,7 +170,7 @@ std::string Fields(const BlockStyle& style) {
         AddLength(out, style.height);
         break;
       default:
-        AddNumbers(out, {style.rowStart, style.tableStart});
+        AddNumbers(out, {style.rowStart, style.tableStart, style.tableColumns});
         break;
     }
     if ((style.fromBook & bit) != 0) {
@@ -297,7 +297,7 @@ bool ReadField(std::string_view word, BlockStyle& style) {
     value.remove_suffix(1);
   }
   std::vector<long long> numbers;
-  const std::array<std::size_t, 16> counts = {1, 1, 1, 4, 3, 3, 3, 3, 3, 1, 2, 2, 7, 3, 3, 2};
+  const std::array<std::size_t, 16> counts = {1, 1, 1, 4, 3, 3, 3, 3, 3, 1, 2, 2, 7, 3, 3, 3};
   if (!Numbers(value, numbers) || numbers.size() != counts.at(static_cast<std::size_t>(name - kFieldNames.begin()))) {
     return false;
   }
@@ -360,6 +360,7 @@ bool ReadField(std::string_view word, BlockStyle& style) {
     default:
       style.rowStart = static_cast<std::uint16_t>(numbers[0]);
       style.tableStart = static_cast<std::uint16_t>(numbers[1]);
+      style.tableColumns = static_cast<std::uint8_t>(numbers[2]);
       break;
   }
   return true;

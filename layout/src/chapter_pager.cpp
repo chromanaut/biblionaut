@@ -116,8 +116,6 @@ void ChapterPager::Forget() noexcept {
   keepNext_ = 0;
   rows_ = {};
   rowNext_ = 0;
-  tables_ = {};
-  tableNext_ = 0;
   placed_ = false;
 }
 
@@ -242,6 +240,21 @@ const ChapterPager::Kept* ChapterPager::PlaceOf(std::uint32_t block) const noexc
 }
 
 void ChapterPager::StartBlock(std::uint32_t block) noexcept {
+  ResetBlock(block);
+  if (block == 0) {
+    GoTo(block, Feed::kHead);
+    return;
+  }
+  if (const Remembered* before = Recall(block - 1); before != nullptr) {
+    keptWithBefore_ = before->keepWithNext;
+    spaceAbove_ = before->spaceAfter;
+    GoTo(block, Feed::kHead);
+    return;
+  }
+  GoTo(block - 1, Feed::kBeforeHead);
+}
+
+void ChapterPager::ResetBlock(std::uint32_t block) noexcept {
   block_ = block;
   stop_ = false;
   blockLines_ = 0;
@@ -256,17 +269,6 @@ void ChapterPager::StartBlock(std::uint32_t block) noexcept {
   droppedWidth_ = 0;
   droppedBytes_ = 0;
   hasHeld_ = false;
-  if (block == 0) {
-    GoTo(block, Feed::kHead);
-    return;
-  }
-  if (const Remembered* before = Recall(block - 1); before != nullptr) {
-    keptWithBefore_ = before->keepWithNext;
-    spaceAbove_ = before->spaceAfter;
-    GoTo(block, Feed::kHead);
-    return;
-  }
-  GoTo(block - 1, Feed::kBeforeHead);
 }
 
 void ChapterPager::GoTo(std::uint32_t block, Feed then) noexcept {
@@ -436,6 +438,10 @@ void ChapterPager::StepHead() noexcept {
     FailRead(status);
     return;
   }
+  TakeHead();
+}
+
+void ChapterPager::TakeHead() noexcept {
   placed_ = false;
   Keep(head_.index, head_.offset, head_.charactersBefore);
   if (inRow_ ? RowHead() : EnterRow()) {
@@ -449,7 +455,10 @@ void ChapterPager::StepHead() noexcept {
   // are is not known until the capital is: the setting is begun then. In a
   // row set side by side, none is dropped.
   if (inRow_) {
-    MeasureCell();
+    if (!MeasureCell()) {
+      RowInOrder();  // Its columns would be too narrow.
+      return;
+    }
   } else {
     capital_.Begin(head_);
   }
@@ -690,8 +699,8 @@ void ChapterPager::FeedStep() noexcept {
     case Feed::kRowGive:
       StepRowGive();
       return;
-    case Feed::kTableHead:
-      StepTableHead();
+    case Feed::kHeadInHand:
+      TakeHead();
       return;
     case Feed::kFinish:
       ++step_.setterCalls;
@@ -1091,9 +1100,9 @@ bool ChapterPager::InRowInHand(const SegmentBlock& head, std::uint32_t block) co
   return StartsOf(head, block, row, table) && row == row_.first;
 }
 
-const ChapterPager::Row* ChapterPager::RowOf(std::uint32_t block) const noexcept {
+const ChapterPager::Row* ChapterPager::RowAt(std::uint32_t first) const noexcept {
   for (const Row& row : rows_) {
-    if (row.Holds(block)) {
+    if (row.known && row.first == first) {
       return &row;
     }
   }
@@ -1109,15 +1118,6 @@ void ChapterPager::RememberRow(const Row& row) noexcept {
   }
   rows_[rowNext_] = row;
   rowNext_ = (rowNext_ + 1) % rows_.size();
-}
-
-const ChapterPager::Table* ChapterPager::TableAt(std::uint32_t first) const noexcept {
-  for (const Table& table : tables_) {
-    if (table.known && table.first == first) {
-      return &table;
-    }
-  }
-  return nullptr;
 }
 
 namespace {
@@ -1139,111 +1139,56 @@ bool ChapterPager::EnterRow() noexcept {
   if (!StartsOf(head_, block_, row, table)) {
     return false;  // In no cell, or in one whose row is not known: set as any other block is.
   }
-  const Table* known = TableAt(table);
-  if (known == nullptr) {
-    BeginTable(table);
-    return true;
-  }
-  if (!known->fits) {
+  const Row* kept = RowAt(row);
+  if (kept != nullptr && !kept->sideBySide) {
     return false;
   }
-  if (const Row* kept = RowOf(block_); kept != nullptr && !kept->sideBySide) {
-    return false;
+  // How many columns: as the row was set before; or as the block says of
+  // its table's first row; or, in the first row, as its cells reach.
+  const std::uint16_t columns = kept != nullptr ? kept->columns : head_.style.tableColumns;
+  if (columns == 0 && row != table) {
+    return false;  // A table whose first row has no cell of its own.
   }
-  rowTableAt_ = static_cast<std::size_t>(known - tables_.data());
-  StartRow(row);
-  return true;
+  // Come to by its first block, in a row whose columns are known, the row is
+  // set from the head in hand.
+  const bool inHand = row == block_ && columns != 0;
+  StartRow(row, columns, inHand);
+  return !inHand || RowHead();
 }
 
-void ChapterPager::BeginTable(std::uint32_t first) noexcept {
-  ++tablesFound_;
-  tableFrom_ = block_;
-  measured_ = Table{.known = true, .first = first};
-  tableFirstSeen_ = false;
-  tableAt_ = first;
-  GoTo(first, Feed::kTableHead);
-}
-
-void ChapterPager::StepTableHead() noexcept {
-  ++step_.readerCalls;
-  SegmentBlock head;
-  const SegmentStatus status = reader_.ReadBlock(head);
-  if (status == SegmentStatus::kMore) {
-    return;
-  }
-  if (status != SegmentStatus::kOk) {
-    FailRead(status);
-    return;
-  }
-  Keep(head.index, head.offset, head.charactersBefore);
-  placed_ = false;
-  // The table's first row: its blocks are those whose row and table both
-  // begin with the table's first block.
-  std::uint32_t row = 0;
-  std::uint32_t table = 0;
-  if (StartsOf(head, tableAt_, row, table) && row == measured_.first && table == measured_.first) {
-    if (PlaceInTable(head) == InTable::kOuter) {
-      measured_.columns = std::max(measured_.columns, Reach(head.style));
-      if (!tableFirstSeen_) {
-        tableFirstSeen_ = true;
-        BlockMeasures first;
-        setting_.MeasureBlock(head, first);
-        measured_.left = first.left;
-        measured_.width = first.restWidth;
-        measured_.gap = first.columnGap;
-        measured_.fromRight = head.style.direction != 0;
-        tableNarrowest_ = first.narrowestColumn;
-      }
-    }
-    if (tableAt_ + 1 < reader_.Blocks() && tableAt_ + 1 - measured_.first < kFirstRowRead) {
-      // On to the next block's head, through this one's items.
-      passing_ = tableAt_;
-      ++tableAt_;
-      goingTo_ = tableAt_;
-      then_ = Feed::kTableHead;
-      feed_ = Feed::kPassItems;
-      return;
-    }
-  }
-  FinishTable();
-}
-
-void ChapterPager::FinishTable() noexcept {
-  // Side by side, where its columns are not too narrow: they share the
-  // width of its first block of a cell of the table evenly, less the gaps.
-  Table table = measured_;
-  table.fits = false;
-  const std::uint32_t columns = table.columns;
-  if (tableFirstSeen_ && columns != 0) {
-    const std::uint64_t gaps = std::uint64_t{table.gap} * (columns - 1U);
-    if (gaps < table.width) {
-      const std::uint64_t column = (table.width - gaps) / columns;
-      if (column >= std::max<std::uint16_t>(tableNarrowest_, 1)) {
-        table.fits = true;
-        table.column = static_cast<std::uint16_t>(column);
-      }
-    }
-  }
-  tables_[tableNext_] = table;
-  tableNext_ = (tableNext_ + 1) % tables_.size();
-  StartBlock(tableFrom_);  // As far as it, the table now known.
-}
-
-void ChapterPager::StartRow(std::uint32_t first) noexcept {
-  const bool known = RowOf(block_) != nullptr;
-  rowsFound_ += known ? 0U : 1U;
+void ChapterPager::StartRow(std::uint32_t first, std::uint16_t columns, bool inHand) noexcept {
+  rowsFound_ += RowAt(first) != nullptr ? 0U : 1U;
   rowFrom_ = block_;
   rowSeeking_ = seeking_;
   rowGivenFirst_ = (job_ == Job::kUpFind || job_ == Job::kAboutFind) && block_ == firstGiven_;
+  // What the block that came to the row is begun from, kept apart, should
+  // the row be set in order: setting the row may push it out of what is
+  // remembered.
+  const Kept* place = PlaceOf(block_);
+  hasFromPlace_ = place != nullptr;
+  fromPlace_ = place != nullptr ? *place : Kept{};
+  const Remembered* before = block_ != 0 ? Recall(block_ - 1) : nullptr;
+  hasFromBefore_ = before != nullptr;
+  fromBefore_ = before != nullptr ? *before : Remembered{};
   inRow_ = true;
-  row_ = Row{.known = true, .sideBySide = true, .first = first, .last = first};
+  row_ = Row{.known = true, .sideBySide = true, .first = first, .last = first, .columns = columns};
   rowRecord_ = count_;
   rowLines_ = 0;
   rowHeight_ = 0;
   rowGap_ = 0;
   rowFlags_ = 0;
   cellHeight_ = 0;
-  StartBlock(first);
+  if (columns == 0) {
+    // The table's first row: its heads are read for how far its cells reach.
+    rowScanning_ = true;
+    rowAt_ = first;
+    GoTo(first, Feed::kRowHead);
+    return;
+  }
+  rowScanning_ = false;
+  if (!inHand) {
+    StartBlock(first);
+  }
 }
 
 bool ChapterPager::RowHead() noexcept {
@@ -1254,15 +1199,14 @@ bool ChapterPager::RowHead() noexcept {
     if (row_.last < rowFrom_) {
       RowInOrder();
     } else {
+      headAfterRow_ = true;
       RowOver();
+      headAfterRow_ = false;
     }
     return true;
   }
   if (PlaceInTable(head_) == InTable::kDeeper) {
-    // A table inside a cell: the row is set in order, once where it ends is
-    // known.
-    rowAt_ = block_;
-    PassRowBlock();
+    RowInOrder();  // A table inside a cell.
     return true;
   }
   return false;
@@ -1271,7 +1215,7 @@ bool ChapterPager::RowHead() noexcept {
 void ChapterPager::PassRowBlock() noexcept {
   row_.last = rowAt_;
   if (rowAt_ + 1 >= reader_.Blocks()) {
-    RowInOrder();
+    RowScanned();
     return;
   }
   passing_ = rowAt_;
@@ -1295,44 +1239,83 @@ void ChapterPager::StepRowHead() noexcept {
   Keep(head.index, head.offset, head.charactersBefore);
   placed_ = false;
   if (!InRowInHand(head, rowAt_)) {
+    row_.last = rowAt_ - 1;
+    RowScanned();
+    return;
+  }
+  if (PlaceInTable(head) != InTable::kOuter) {
+    RowInOrder();  // A table inside a cell.
+    return;
+  }
+  row_.columns = std::max(row_.columns, Reach(head.style));
+  PassRowBlock();
+}
+
+void ChapterPager::RowScanned() noexcept {
+  if (row_.columns == 0 || row_.last < rowFrom_) {
     RowInOrder();
     return;
   }
-  PassRowBlock();
+  rowScanning_ = false;
+  StartBlock(row_.first);
 }
 
 void ChapterPager::RowInOrder() noexcept {
   inRow_ = false;
+  rowScanning_ = false;
   Row row = row_;
   row.sideBySide = false;
-  row.last = std::max(row.last, rowFrom_);
   RememberRow(row);
   ++rowsInOrder_;
   seeking_ = rowSeeking_;
-  StartBlock(rowFrom_);  // As any other block, the row now known.
+  // As any other block, the row now known, from where it was before.
+  if (hasFromPlace_) {
+    Keep(fromPlace_.block, fromPlace_.offset, fromPlace_.charactersBefore);
+  }
+  if (hasFromBefore_) {
+    Remember(fromBefore_.block, fromBefore_.keepWithNext, fromBefore_.spaceAfter);
+  }
+  StartBlock(rowFrom_);
 }
 
-void ChapterPager::MeasureCell() noexcept {
-  // A cell further over than the table's columns is in its last.
+bool ChapterPager::MeasureCell() noexcept {
   const epub::BlockStyle& style = head_.style;
-  const Table& table = tables_[rowTableAt_];
-  const std::uint32_t column = std::min<std::uint32_t>(style.column, table.columns - 1U);
+  if (block_ == row_.first) {
+    // The columns share the width of the row's first block evenly, less
+    // the gaps between them, and are not to be too narrow.
+    const std::uint64_t gaps = std::uint64_t{measures_.columnGap} * (row_.columns - 1U);
+    if (gaps >= measures_.restWidth) {
+      return false;
+    }
+    const std::uint64_t column = (measures_.restWidth - gaps) / row_.columns;
+    if (column < std::max<std::uint16_t>(measures_.narrowestColumn, 1)) {
+      return false;
+    }
+    rowLeft_ = measures_.left;
+    rowWidth_ = measures_.restWidth;
+    rowColumnGap_ = measures_.columnGap;
+    rowColumn_ = static_cast<std::uint16_t>(column);
+    rowFromRight_ = style.direction != 0;
+  }
+  // A cell further over than the columns is in the last.
+  const std::uint32_t columns = row_.columns;
+  const std::uint32_t column = std::min<std::uint32_t>(style.column, columns - 1U);
   cellFirst_ = block_ == row_.first || column != cellColumn_;
   if (cellFirst_) {
     cellColumn_ = static_cast<std::uint16_t>(column);
     cellHeight_ = 0;
   }
-  const std::uint32_t span =
-      std::min<std::uint32_t>(style.columnSpan == 0 ? 1U : style.columnSpan, table.columns - column);
-  const std::uint32_t room = (span * table.column) + ((span - 1) * table.gap);
-  const std::uint32_t from = column * (std::uint32_t{table.column} + table.gap);
+  const std::uint32_t span = std::min<std::uint32_t>(style.columnSpan == 0 ? 1U : style.columnSpan, columns - column);
+  const std::uint32_t room = (span * rowColumn_) + ((span - 1) * rowColumnGap_);
+  const std::uint32_t from = column * (std::uint32_t{rowColumn_} + rowColumnGap_);
   cellRoom_ = static_cast<std::uint16_t>(room);
-  cellLeft_ = static_cast<std::uint16_t>(table.fromRight ? table.left + table.width - from - room : table.left + from);
+  cellLeft_ = static_cast<std::uint16_t>(rowFromRight_ ? rowLeft_ + rowWidth_ - from - room : rowLeft_ + from);
   // The block's first line is as much narrower than the rest as it was.
   const std::uint32_t indent =
       measures_.firstWidth < measures_.restWidth ? measures_.restWidth - measures_.firstWidth : 0U;
   measures_.restWidth = cellRoom_;
   measures_.firstWidth = static_cast<std::uint16_t>(indent < room ? room - indent : room);
+  return true;
 }
 
 void ChapterPager::RowLine(ChapterLine line) noexcept {
@@ -1376,6 +1359,25 @@ ChapterLine ChapterPager::RowAsLine() const noexcept {
   line.gap = rowGap_;
   line.flags = rowFlags_;
   return line;
+}
+
+void ChapterPager::GoOnAfterRow() noexcept {
+  // The head of the block after the row was read to find where the row
+  // ends: the block is begun from it, where what the row's last gives it is
+  // remembered, and not read again.
+  const std::uint32_t next = row_.last + 1;
+  const Remembered* before = Recall(row_.last);
+  if (!headAfterRow_ || head_.index != next || before == nullptr) {
+    StartBlock(next);
+    return;
+  }
+  headAfterRow_ = false;
+  const bool keptWithBefore = before->keepWithNext;
+  const std::uint16_t spaceAbove = before->spaceAfter;
+  ResetBlock(next);
+  keptWithBefore_ = keptWithBefore;
+  spaceAbove_ = spaceAbove;
+  feed_ = Feed::kHeadInHand;
 }
 
 void ChapterPager::RowOver() noexcept {
@@ -1428,7 +1430,7 @@ void ChapterPager::RowOver() noexcept {
       if (over_ || block_ + 1 >= reader_.Blocks()) {
         FinishDown();
       } else {
-        StartBlock(block_ + 1);
+        GoOnAfterRow();
       }
       return;
     }
@@ -1443,7 +1445,7 @@ void ChapterPager::RowOver() noexcept {
         // records, or it would be set in order.
         MakeRoom(rowLines_);
         block_ = row_.first;
-        StartRow(row_.first);
+        StartRow(row_.first, row_.columns, false);
         return;
       } else {
         const std::uint32_t top = count_ == 0 ? 0U : y_ + line.gap;
@@ -1463,7 +1465,7 @@ void ChapterPager::RowOver() noexcept {
           (block_ + 1 == asked_.block && asked_.into == 0)) {
         FinishUpFill();
       } else {
-        StartBlock(block_ + 1);
+        GoOnAfterRow();
       }
       return;
     }

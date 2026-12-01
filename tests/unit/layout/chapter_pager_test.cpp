@@ -661,7 +661,8 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
 // row of the same outermost table, a block in a table inside a cell going
 // with the row it comes in (the one before it, or, at a table's start, the
 // one after); a table is its rows one after another; a block in no cell
-// ends both.
+// ends both. A block after its table's first row says as well how far that
+// row's cells of the outermost table reach, spans counted.
 void MarkStarts(Chapter& chapter) {
   bool open = false;
   bool keyed = false;
@@ -669,6 +670,7 @@ void MarkStarts(Chapter& chapter) {
   std::uint16_t row = 0;
   std::uint32_t rowFirst = 0;
   std::uint32_t tableFirst = 0;
+  std::uint32_t firstRow = 0;  // How far the cells of the table's first row reach so far.
   for (std::uint32_t i = 0; i < chapter.size(); ++i) {
     BlockStyle& style = chapter[i].style;
     if ((style.has & bn::epub::kBlockTable) == 0 || style.tableDepth == 0) {
@@ -681,10 +683,12 @@ void MarkStarts(Chapter& chapter) {
       keyed = false;
       rowFirst = i;
       tableFirst = i;
+      firstRow = 0;
     } else if (outer && keyed && style.table != table) {
       keyed = false;
       rowFirst = i;
       tableFirst = i;
+      firstRow = 0;
     } else if (outer && keyed && style.row != row) {
       rowFirst = i;
     }
@@ -696,6 +700,14 @@ void MarkStarts(Chapter& chapter) {
     style.has = static_cast<std::uint16_t>(std::uint32_t{style.has} | std::uint32_t{bn::epub::kBlockTableStart});
     style.rowStart = static_cast<std::uint16_t>(i - rowFirst);
     style.tableStart = static_cast<std::uint16_t>(i - tableFirst);
+    if (rowFirst == tableFirst) {
+      if (outer) {
+        firstRow = std::max<std::uint32_t>(firstRow, style.column + std::max<std::uint32_t>(style.columnSpan, 1));
+      }
+      style.tableColumns = 0;
+    } else {
+      style.tableColumns = static_cast<std::uint8_t>(std::min<std::uint32_t>(firstRow, 255));
+    }
   }
 }
 
@@ -981,27 +993,21 @@ std::vector<HandRow> RowsByHand(const Chapter& chapter) {
   return rows;
 }
 
-// A table, from its first row: how many columns its cells there reach to,
-// spans counted, and its first block of a cell of the outermost table.
-struct HandTable {
+// How many columns a table has: as far as the cells of the outermost table
+// in its first row reach, spans counted.
+int ColumnsByHand(const Chapter& chapter, std::uint32_t first) {
   int columns = 0;
-  int measuredFrom = -1;
-};
-
-HandTable TableByHand(const Chapter& chapter, std::uint32_t first) {
-  HandTable table;
-  for (std::uint32_t i = first; i < chapter.size() && i - first < ChapterPager::kFirstRowRead; ++i) {
+  for (std::uint32_t i = first; i < chapter.size(); ++i) {
     const BlockStyle& style = chapter[i].style;
     if (!Marked(chapter[i]) || style.rowStart != i - first || style.tableStart != i - first) {
       break;
     }
     if (DepthOf(chapter[i]) == 1) {
       const int span = style.columnSpan == 0 ? 1 : style.columnSpan;
-      table.columns = std::max(table.columns, style.column + span);
-      table.measuredFrom = table.measuredFrom < 0 ? static_cast<int>(i) : table.measuredFrom;
+      columns = std::max(columns, style.column + span);
     }
   }
-  return table;
+  return columns;
 }
 
 // What a chapter's pages are made of, worked out over the whole of it: its
@@ -1034,27 +1040,28 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
   Cells cells;
   for (std::size_t r = 0; r < rows.size(); ++r) {
     const HandRow& row = rows[r];
-    const HandTable table = TableByHand(chapter, row.table);
-    if (row.deeper || table.columns == 0 || table.measuredFrom < 0) {
+    // The row's columns share the width of its first block.
+    const int columns = ColumnsByHand(chapter, row.table);
+    if (row.deeper || columns == 0) {
       continue;
     }
     SegmentBlock head;
-    head.style = chapter[static_cast<std::size_t>(table.measuredFrom)].style;
+    head.style = chapter[row.first].style;
     BlockMeasures first;
     rules.MeasureBlock(head, first);
-    const int gaps = first.columnGap * (table.columns - 1);
+    const int gaps = first.columnGap * (columns - 1);
     if (gaps >= first.restWidth) {
       continue;
     }
-    const int column = (first.restWidth - gaps) / table.columns;
+    const int column = (first.restWidth - gaps) / columns;
     if (column < std::max<int>(first.narrowestColumn, 1)) {
       continue;
     }
     side[r] = true;
     for (std::uint32_t b = row.first; b <= row.last; ++b) {
       const BlockStyle& style = chapter[b].style;
-      const int at = std::min<int>(style.column, table.columns - 1);
-      const int span = std::min<int>(style.columnSpan == 0 ? 1 : style.columnSpan, table.columns - at);
+      const int at = std::min<int>(style.column, columns - 1);
+      const int span = std::min<int>(style.columnSpan == 0 ? 1 : style.columnSpan, columns - at);
       const int room = (span * column) + ((span - 1) * first.columnGap);
       const int from = at * (column + first.columnGap);
       const int left = head.style.direction != 0 ? first.left + first.restWidth - from - room : first.left + from;
@@ -1079,7 +1086,7 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
   const auto lay = [&chapter](const Lines& all, const HandRow& row) {
     Laid laid;
     // A cell further over than the table's columns is in its last.
-    const int columns = std::max(TableByHand(chapter, row.table).columns, 1);
+    const int columns = std::max(ColumnsByHand(chapter, row.table), 1);
     std::uint32_t cell = 0;
     int column = -1;
     std::uint32_t block = 0xFFFFFFFFU;
@@ -2003,7 +2010,6 @@ TEST(ChapterPager, SetsACellThatDoesNotSayWhereItsRowBeginsInOrder) {
     EXPECT_EQ(got.lines[i].room, 0) << i;
     EXPECT_EQ(got.lines[i].top, 20U * i) << i;
   }
-  EXPECT_EQ(f.pager.TablesFound(), 0U);
   EXPECT_EQ(f.pager.RowsSideBySide(), 0U);
 }
 
@@ -2022,9 +2028,54 @@ TEST(ChapterPager, TakesATablesColumnsFromItsFirstRow) {
   EXPECT_EQ(got.lines[4].top, got.lines[3].top + 20);
 }
 
+TEST(ChapterPager, EntersAPageInATableWithoutGoingBackToItsFirstRow) {
+  // A paragraph, then twenty rows of two cells: a page entered in any row
+  // after the first, with all that was remembered forgotten, reads no block
+  // through on the way, and sets each row side by side.
+  PagerFixture f;
+  f.pageHeight = 100;
+  Chapter chapter = {Paragraph("Above.")};
+  for (std::uint16_t row = 0; row < 20; ++row) {
+    chapter.push_back(Cell("name", row, 0));
+    chapter.push_back(Cell(WordsFrom(row, 12), row, 1));
+  }
+  f.Write(chapter);
+  for (std::uint32_t block = 3; block < f.Blocks(); ++block) {
+    f.pager.Forget();
+    const PagerFixture::Got got = f.About({.block = block, .into = 0});
+    ASSERT_EQ(got.status, PagerStatus::kOk) << block;
+    EXPECT_NE(got.lines.front().room, 0) << block;
+  }
+  EXPECT_EQ(f.pager.BlocksPassed(), 0U);
+  EXPECT_EQ(f.pager.RowsInOrder(), 0U);
+}
+
+TEST(ChapterPager, BeginsARowSetInOrderAgainFromWhereItWasWithoutTheIndex) {
+  // A table's first row of two cells, then a row of a short cell and one of
+  // sixty blocks, higher than the page: come to by a block far into it, the
+  // second row is set side by side, found too high, and begun again in
+  // order from that block, which is gone to as it was the first time,
+  // though more heads than places are kept have been read since.
+  PagerFixture f;
+  f.pageHeight = 200;
+  Chapter chapter = {Paragraph("Above."), Cell("a", 0, 0), Cell("b", 0, 1), Cell("short", 1, 0)};
+  for (int i = 0; i < 60; ++i) {
+    chapter.push_back(Cell("a line of the long cell", 1, 1));
+  }
+  chapter.push_back(Paragraph("Below."));
+  f.Write(chapter);
+  const PagerFixture::Got got = f.Down({.block = 32, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  EXPECT_EQ(got.page.first, (ChapterPlace{.block = 32, .into = 0}));
+  EXPECT_EQ(got.lines.front().room, 0);
+  EXPECT_EQ(f.pager.RowsInOrder(), 1U);
+  EXPECT_EQ(f.pager.BlocksFound(), 1U);
+}
+
 TEST(ChapterPager, FindsRowsWithoutReadingBlocksThroughOrHeadsBack) {
   // Twenty rows of two cells, walked down and up: the two blocks of the
-  // table's first row are read through once for its columns, and nothing
+  // table's first row are read through for its columns, before that row is
+  // set (going up as well, it no longer being remembered), and nothing
   // else is.
   PagerFixture f;
   f.pageHeight = 100;
@@ -2043,7 +2094,6 @@ TEST(ChapterPager, FindsRowsWithoutReadingBlocksThroughOrHeadsBack) {
     first = got.page.next;
     ASSERT_LT(starts.size(), 40U);
   }
-  EXPECT_EQ(f.pager.TablesFound(), 1U);
   EXPECT_EQ(f.pager.BlocksPassed(), 2U);
   EXPECT_EQ(f.pager.RowsInOrder(), 0U);
   for (ChapterPlace before = f.pager.End(); before.block != 0 || before.into != 0;) {
@@ -2051,8 +2101,7 @@ TEST(ChapterPager, FindsRowsWithoutReadingBlocksThroughOrHeadsBack) {
     ASSERT_EQ(got.status, PagerStatus::kOk);
     before = got.page.first;
   }
-  EXPECT_EQ(f.pager.TablesFound(), 1U);
-  EXPECT_EQ(f.pager.BlocksPassed(), 2U);
+  EXPECT_EQ(f.pager.BlocksPassed(), 4U);
 }
 
 TEST(ChapterPager, SetsARowInOrderWhereItIsHigherThanThePageOrHasMoreLinesThanThereAreRecords) {
@@ -2713,7 +2762,7 @@ TEST(ChapterPager, CountsALineTheTextEndsAmongThoseBesideACapital) {
   // Words all one width: four letters and the space before them are 162,
   // so lines 1,080 wide hold six of them and lines 1,200 wide seven.
   std::string even;
-  for (int i = 0; i < 40; ++i) {
+  for (int i = 0; i < 60; ++i) {
     even += i == 0 ? "abcd" : " abcd";
   }
   f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words("he\n" + even)})});
@@ -2980,7 +3029,7 @@ TEST(ChapterPager, GivesALineNoHeightTheHeightOfOnePixel) {
   f.rules.usualLineHeight = 0;
   f.pageHeight = 10;
   Chapter chapter;
-  for (int i = 0; i < 40; ++i) {
+  for (int i = 0; i < 60; ++i) {
     chapter.push_back(Paragraph("x"));
   }
   f.Write(chapter);

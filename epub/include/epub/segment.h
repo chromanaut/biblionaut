@@ -217,14 +217,19 @@ struct BlockStyle {
   // one. A row is the blocks one after another in its cells, those in
   // tables inside them among them, and a table is its rows one after
   // another; a block in no cell ends both. 65535 is that far or further.
+  // And, of a block after the table's first row, how many columns that
+  // row's cells of the outermost table reach to, spans counted, held at
+  // 255; 0 in the first row, which is not over when its blocks are
+  // written, and where it has no such cell.
   std::uint16_t rowStart = 0;
   std::uint16_t tableStart = 0;
+  std::uint8_t tableColumns = 0;
 
   bool operator==(const BlockStyle& other) const noexcept = default;
 };
 
 // The most bytes a style record is.
-inline constexpr std::size_t kBlockStyleMostBytes = 81;
+inline constexpr std::size_t kBlockStyleMostBytes = 82;
 
 // Writes a style record, and says how long it is: nothing at all for a
 // style that has no field. Fields whose bits are not in `has` are not

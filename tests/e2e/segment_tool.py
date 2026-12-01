@@ -57,7 +57,7 @@ NO_PICTURE = 0xFFFF
 FIELDS = [("align", "<B"), ("direction", "<B"), ("size", "<H"), ("line", "<Hhhh"), ("indent", "<hhh"),
           ("left", "<hhh"), ("right", "<hhh"), ("before", "<hhh"), ("after", "<hhh"), ("breaking", "<H"),
           ("depths", "<BB"), ("marker", "<BI"), ("table", "<HHHBBBB"), ("width", "<hhh"), ("height", "<hhh"),
-          ("starts", "<HH")]
+          ("starts", "<HHB")]
 RECORD = "<BBHIIIIIII6I32s"  # A chapter's record in a slot.
 WORDS = ["the ", "quick ", "brown ", "fox ", "café ", "naïve ", "— ", "漢字 ", "\U0001f600 ",
          "jumps ", "αβγ ", "over ", "back\\slash ", "a\ttab "]
@@ -105,6 +105,11 @@ def style_of(rng: random.Random) -> dict:
             elif name == "table":
                 values = (rng.randrange(9), rng.randrange(700), rng.randrange(30), 1 + rng.randrange(3),
                           1 + rng.randrange(4), rng.randrange(2), 1 + rng.randrange(3))
+            elif name == "starts":
+                row = rng.randrange(40)
+                table = row + rng.randrange(400)
+                columns = rng.randrange(256)
+                values = (row, table, columns)
             elif packing == "<hhh":
                 values = length(rng)
             elif packing == "<H":
@@ -122,7 +127,7 @@ def with_starts(chapter: dict) -> dict:
     another; a block in no cell ends both."""
     things = chapter["things"]
     number = 0
-    open_row, key, row_first, table_first = False, None, 0, 0
+    open_row, key, row_first, table_first, first_row = False, None, 0, 0, 0
     for index, thing in enumerate(things):
         if thing[0] != "block":
             continue
@@ -133,14 +138,18 @@ def with_starts(chapter: dict) -> dict:
             open_row = False
         else:
             if not open_row:
-                open_row, key, row_first, table_first = True, None, number, number
+                open_row, key, row_first, table_first, first_row = True, None, number, number, 0
             elif depth == 1 and key is not None and key[0] != table:
-                key, row_first, table_first = None, number, number
+                key, row_first, table_first, first_row = None, number, number, 0
             elif depth == 1 and key is not None and key[1] != row:
                 row_first = number
             if depth == 1:
                 key = (table, row)
-            style["starts"] = ((min(number - row_first, 65535), min(number - table_first, 65535)), False)
+            # A block after the table's first row says how far that row's cells of the table in no cell reach.
+            if row_first == table_first and depth == 1:
+                first_row = max(first_row, style["table"][0][2] + max(style["table"][0][4], 1))
+            columns = 0 if row_first == table_first else min(first_row, 255)
+            style["starts"] = ((min(number - row_first, 65535), min(number - table_first, 65535), columns), False)
         things[index] = thing[:4] + (style,)
         number += 1
     return chapter

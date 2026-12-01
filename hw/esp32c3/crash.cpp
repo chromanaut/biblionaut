@@ -8,6 +8,7 @@
 #include <riscv/rvruntime-frames.h>
 #include <soc/soc.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -77,8 +78,10 @@ const char* firmwareVersion = nullptr;
 
 // The watchdog has found a task that did not report in time. When that is
 // set to end in the panic handler, ESP-IDF gets there by the way abort()
-// does, with no reason given: this is how the report knows better.
-volatile bool watchdogTimedOut = false;
+// does, with no reason given: this is how the report knows better. It is
+// set in the watchdog's interrupt and read in the panic handler, which on a
+// chip with two cores may run on the other one.
+std::atomic<bool> watchdogTimedOut{false};
 
 std::uint32_t ReportChecksum() noexcept {
   return core::Crc32({reinterpret_cast<const std::uint8_t*>(&saved.report), sizeof(saved.report)});
@@ -98,7 +101,8 @@ void SaveCrash(const panic_info_t& info) noexcept {
   // abort() and failed assertions arrive as a deliberate fault with the real
   // cause in a side variable; ESP-IDF's handler makes the same substitution.
   const char* reason = g_panic_abort ? g_panic_abort_details : info.reason;
-  if (watchdogTimedOut) {
+  const bool watchdog = watchdogTimedOut.load(std::memory_order_acquire);
+  if (watchdog) {
     // The task, the registers and the stack below are those of whatever
     // was running when the time ran out: the call that did not come back.
     reason = "watchdog: a watched task did not report in time";
@@ -122,7 +126,7 @@ void SaveCrash(const panic_info_t& info) noexcept {
     // on, which is the shorter kind: read to its full length, the last
     // four "registers" would be the first four words of that task's stack.
     // They are left as nothing, which is what is known of them.
-    const std::size_t held = watchdogTimedOut ? kInterruptFrameRegisters : kFrameRegisters;
+    const std::size_t held = watchdog ? kInterruptFrameRegisters : kFrameRegisters;
     std::memcpy(report.registers.data(), frame, held * sizeof(std::uint32_t));
     report.registerCount = kFrameRegisters;
 
@@ -182,15 +186,18 @@ core::CrashStore& SystemCrashStore() noexcept {
 
 }  // namespace bn::hw
 
-extern "C" void esp_task_wdt_isr_user_handler(void) { bn::hw::watchdogTimedOut = true; }
+extern "C" void esp_task_wdt_isr_user_handler(void) { bn::hw::watchdogTimedOut.store(true, std::memory_order_release); }
 
 extern "C" void __wrap_esp_panic_handler(panic_info_t* info) {
   // Only the first entry saves a report. If saving faults, or something
   // later in the handler does, the handler is entered again; that must
-  // neither loop nor replace the report of the original crash.
-  static bool entered = false;
-  if (!entered && info != nullptr) {
-    entered = true;
+  // neither loop nor replace the report of the original crash. On a chip
+  // with two cores both may panic at once, and only one of them saves: the
+  // flag is taken in one step, so the other finds it taken. (On this chip,
+  // which has no atomic instructions, ESP-IDF takes it with interrupts
+  // masked, as they already are here.)
+  static std::atomic<bool> entered{false};
+  if (info != nullptr && !entered.exchange(true, std::memory_order_acq_rel)) {
     bn::hw::SaveCrash(*info);
   }
   __real_esp_panic_handler(info);

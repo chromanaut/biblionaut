@@ -12,9 +12,11 @@
 //                   monospace face at two of them, and a fallback face at
 //                   two, and outlines of a T, a W and an opening quotation
 //                   mark for the serif in regular and italic and the sans
-//                   in regular; one with no regular serif; one with a serif at
-//                   more sizes than are kept as steps; and one with a
-//                   fallback face and nothing else
+//                   in regular; one with no regular serif, whose faces'
+//                   lines it says, some of them of no thickness and some
+//                   far too thick or too far from the baseline; one with a
+//                   serif at more sizes than are kept as steps; and one
+//                   with a fallback face and nothing else
 //            bit 5: the image is read a face at a time, with only so much
 //                   room for faces
 //   byte 1   the size the reader asked for, in pixels
@@ -89,6 +91,12 @@
 //     block's sides and in their middle, a quarter of their width or the
 //     width the book centres it by and no more than theirs, a CSS pixel
 //     thick, and within its line;
+//   - a run's number has the lines its face's font draws under and through
+//     text, where the image says them, and otherwise a tenth of the face's
+//     size below the baseline and three fifths of its x-height up, a CSS
+//     pixel thick; each held to a pixel thick at the least and a quarter of
+//     the size at the most, and no further from the baseline than the size;
+//     and none without a face;
 //   - a capital is dropped only where the rules allow: its size twice its
 //     block's or more, every character of it one with an outline in the
 //     face its style comes to, three at the most; and then it stands beside
@@ -205,7 +213,7 @@ std::vector<std::uint8_t> BoxOutline(int left, int bottom, int right, int top) {
   return bn::test::OutlineOf({bn::test::BoxContour(left, bottom, right, top)});
 }
 
-std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines) {
+std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines, bool lines = false) {
   std::vector<bn::test::ImageFace> made;
   made.reserve(faces.size());
   for (const Made& face : faces) {
@@ -213,6 +221,20 @@ std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines) {
     one.lineHeight = LineOf(face);
     one.glyphs['a'] = bn::test::Block(static_cast<std::uint16_t>(face.size * 2), 4, 4);
     made.push_back(one);
+  }
+  if (lines) {
+    // Lines of every kind a font may say: some each face's own, some of no
+    // thickness, which the image does not say, and some far too thick or
+    // far from the baseline.
+    std::vector<bn::test::ImageLines> said;
+    for (std::size_t i = 0; i < faces.size(); ++i) {
+      const auto n = static_cast<std::int32_t>(i);
+      said.push_back({.underline = static_cast<std::int16_t>(i % 9 == 4 ? -900 : -1 - (n % 6)),
+                      .underlineThickness = static_cast<std::uint16_t>(i % 7 == 3 ? 300 : 1 + (i % 3)),
+                      .strikeout = static_cast<std::int16_t>(i % 9 == 5 ? 700 : 3 + (n % 11)),
+                      .strikeoutThickness = static_cast<std::uint16_t>(i % 5 == 2 ? 0 : 1 + (i % 2))});
+    }
+    return bn::test::WithLines(bn::test::FontImageBytes(made), said);
   }
   if (!outlines) {
     return bn::test::FontImageBytes(made);
@@ -409,7 +431,7 @@ bool Is(const bn::draw::Face& face, const Made& made) {
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   static const std::array<Faces, 4> kFaces = {FacesOf(0), FacesOf(1), FacesOf(2), FacesOf(3)};
   static const std::array<std::vector<std::uint8_t>, 4> kImages = {
-      ImageOf(kFaces[0], true), ImageOf(kFaces[1], false), ImageOf(kFaces[2], false), ImageOf(kFaces[3], false)};
+      ImageOf(kFaces[0], true), ImageOf(kFaces[1], false, true), ImageOf(kFaces[2], false), ImageOf(kFaces[3], false)};
   bn::fuzz::Input input(data, size);
   const std::uint32_t choices = input.Byte();
   const std::size_t which = (choices >> 3U) & 3U;
@@ -481,6 +503,30 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(measures.hyphenator == (wanted == 2 ? nullptr : &hyphenators.at(wanted)),
                   "a run was not given the hyphenator of its language, or a heading's was given one");
     const bn::draw::Face face = measure.FaceOf(measures.style);
+    // Its lines: the face's, as the image says them or worked out from its
+    // size and x-height, held within its size; none without a face.
+    const bn::draw::FaceLines textLines = setting.Lines(measures.style);
+    if (face.Valid()) {
+      const std::int32_t sized = face.Size();
+      const std::int32_t thickest = std::max<std::int32_t>(sized / 4, 1);
+      const bn::draw::FaceLines fromImage = fonts.Lines(face);
+      const auto check = [&](std::int16_t top, std::uint16_t thickness, std::int16_t saidTop,
+                             std::uint16_t saidThickness, std::int32_t workedOut) {
+        const std::int32_t wantedTop =
+            std::clamp<std::int32_t>(saidThickness != 0 ? saidTop : workedOut, -sized, sized);
+        const std::int32_t wantedThickness =
+            std::clamp<std::int32_t>(saidThickness != 0 ? saidThickness : (sized + 8) / 16, 1, thickest);
+        BN_FUZZ_CHECK(top == wantedTop && thickness == wantedThickness,
+                      "a line under or through text is not its face's, or not held within its size");
+      };
+      check(textLines.underline, textLines.underlineThickness, fromImage.underline, fromImage.underlineThickness,
+            -((sized + 5) / 10));
+      check(textLines.strikeout, textLines.strikeoutThickness, fromImage.strikeout, fromImage.strikeoutThickness,
+            ((face.XHeight() * 3) + 2) / 5);
+    } else {
+      BN_FUZZ_CHECK(textLines.underlineThickness == 0 && textLines.strikeoutThickness == 0,
+                    "text with no face has a line under or through it");
+    }
     if (!any) {
       BN_FUZZ_CHECK(measures.style == 0 && !face.Valid(), "a run has a face in an image with none to read in");
       return;

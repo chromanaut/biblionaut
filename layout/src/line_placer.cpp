@@ -29,15 +29,19 @@ void LinePlacer::Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, 
   style_ = 0;
   keeping_ = false;
   keptStyle_ = 0;
+  keptMarks_ = 0;
+  lastMarks_ = 0;
 }
 
-void LinePlacer::Add(std::string_view text, std::uint16_t style) noexcept {
+void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t marks) noexcept {
   if (sink_ == nullptr) {
     return;
   }
+  marks &= kMarks;
   for (const char ch : text) {
     if (IsSpace(ch) || ch == '\n') {
       Flush(true);
+      std::int32_t by = 0;
       if (!inSpace_) {
         // The pixels left over are owed a share at each place, and a place
         // has one when what is owed has come to a whole pixel.
@@ -47,13 +51,16 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style) noexcept {
           owed_ -= spaces_;
           more = 1;
         }
-        pen_ += extra_ + more;
+        by += extra_ + more;
         inSpace_ = true;
       }
       draw::Glyph space;
       if (ch != '\n' && measure_->GlyphFor(style, ' ', space)) {
         // As wide as the measure says a space is (FaceMeasure::SpaceWidth()).
-        pen_ += FaceMeasure::PenStep(space);
+        by += FaceMeasure::PenStep(space);
+      }
+      if (by != 0) {
+        Move(by, style, marks, true);
       }
       continue;
     }
@@ -71,6 +78,8 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style) noexcept {
       style_ = style;
     }
     stretch_[stretchSize_] = ch;
+    SetMarks(stretchSize_, marks);
+    lastMarks_ = marks;
     ++stretchSize_;
   }
 }
@@ -86,8 +95,9 @@ std::int32_t LinePlacer::End(bool hyphen) noexcept {
   const bool shown = hyphen && measure_->HyphenGlyph(style_, mark);
   PlaceKept(shown ? &mark : nullptr);
   if (shown) {
+    // In the style and with the marks of the text before it.
     sink_->OnGlyph(mark, pen_, measure_->RiseOf(style_));
-    pen_ += FaceMeasure::PenStep(mark);
+    Move(FaceMeasure::PenStep(mark), style_, lastMarks_, false);
   }
   sink_ = nullptr;
   return pen_;
@@ -100,6 +110,7 @@ void LinePlacer::Flush(bool more) noexcept {
   GlyphRun run(*measure_, std::string_view(stretch_.data(), stretchSize_), style_);
   draw::Glyph glyph;
   bool drawn = false;
+  std::size_t at = run.At();
   while (run.Next(glyph, drawn)) {
     // What is not drawn comes between two glyphs as a space does.
     PlaceKept(drawn ? &glyph : nullptr);
@@ -107,7 +118,9 @@ void LinePlacer::Flush(bool more) noexcept {
       kept_ = glyph;
       keeping_ = true;
       keptStyle_ = style_;
+      keptMarks_ = MarksAt(at);
     }
+    at = run.At();
   }
   stretchSize_ = 0;
   if (more) {
@@ -120,8 +133,26 @@ void LinePlacer::PlaceKept(const draw::Glyph* next) noexcept {
     return;
   }
   sink_->OnGlyph(kept_, pen_, measure_->RiseOf(keptStyle_));
-  pen_ += next != nullptr ? measure_->PenStep(keptStyle_, kept_, *next) : FaceMeasure::PenStep(kept_);
+  Move(next != nullptr ? measure_->PenStep(keptStyle_, kept_, *next) : FaceMeasure::PenStep(kept_), keptStyle_,
+       keptMarks_, false);
   keeping_ = false;
+}
+
+void LinePlacer::Move(std::int32_t by, std::uint16_t style, std::uint8_t marks, bool space) noexcept {
+  const std::int32_t from = pen_;
+  pen_ += by;
+  sink_->OnStep(
+      {.from = from, .to = pen_, .rise = measure_->RiseOf(style), .style = style, .marks = marks, .space = space});
+}
+
+std::uint8_t LinePlacer::MarksAt(std::size_t at) const noexcept {
+  return static_cast<std::uint8_t>((unsigned{marks_[at / 4]} >> ((at % 4) * 2)) & unsigned{kMarks});
+}
+
+void LinePlacer::SetMarks(std::size_t at, std::uint8_t marks) noexcept {
+  const auto shift = static_cast<unsigned>((at % 4) * 2);
+  marks_[at / 4] =
+      static_cast<std::uint8_t>((marks_[at / 4] & ~(unsigned{kMarks} << shift)) | (unsigned{marks} << shift));
 }
 
 }  // namespace bn::layout

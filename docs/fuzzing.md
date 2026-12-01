@@ -147,12 +147,14 @@ For each target, what it reads its input with, and then what it holds the reader
   Each piece is as wide, and each piece's hyphen comes to as much, as that setting makes them: the text from a cut on set by itself, the text up to a cut with a hyphen after it, and the glyphs after a cut inside a ligature followed for as many glyphs as the header says and no further.
   Every width is a whole number of pixels, nothing is written past the pieces asked for, and the pieces of a stretch cut only between its glyphs add up to the whole.
 
-- `line_placer` reads its input with `layout::LinePlacer`, in faces made for the target that kern and join letters, with a line's text in three styles given in pieces, spread or not, with a hyphen shown or not, with the fallback face or without.
+- `line_placer` reads its input with `layout::LinePlacer`, in faces made for the target that kern and join letters, with a line's text in three styles given in pieces, with marks that change every few bytes, spread or not, with a hyphen shown or not, with the fallback face or without.
 
   A line ends where the measure says its text comes to: each stretch between spaces in one style as wide as the measure finds it set by itself, one longer than is drawn as one taken in the parts the header says; each space as wide as its style's; all of what the line is spread by, if it has a place between words; and what the measure says a hyphen comes to where one is shown.
   The pen never goes back, and no glyph is past the line's end.
   Each glyph is told of as standing where its style does.
   The same glyphs at the same places are told of however the text is cut into pieces.
+  Every move of the pen is told, each from where the one before ended, from the line's start to its end: a glyph's after the glyph, from where it was told the pen is; the moves over spaces as far as the spaces and the spread come to; each with its style's rise; and the same however the text is cut.
+  The marks change nothing of the glyphs or the moves, and a line given one mark throughout has it with every move.
   A line that is spread has the glyphs it has as it stands, each as far on or further, by no less than the glyph before it.
   Nothing is told of before a line is begun or after it is over.
 
@@ -162,7 +164,7 @@ For each target, what it reads its input with, and then what it holds the reader
   A shape is drawn where its box is not empty and there is room, and writes nothing past its picture, and nothing at all where it is not drawn.
   A square is all ink; a disc and a circle in a square box are the same turned over either way and about either diagonal, and the circle has no more ink anywhere than the disc.
 
-- `face_setting` reads its input with `layout::FaceSetting` and `layout::ChapterHyphenators`: records of blocks and styles of runs that say anything at all, asked about in the order the pager asks, with two hyphenators whose tables say languages, the reader's default language, the book's and a chapter's told as tags of any bytes, in one of four images made for the target (one with every kind of face, one with no regular serif, one of more sizes than are kept as steps, one of a fallback face alone), all held or read a face at a time with only so much room, for a reader of the serif or the sans.
+- `face_setting` reads its input with `layout::FaceSetting` and `layout::ChapterHyphenators`: records of blocks and styles of runs that say anything at all, asked about in the order the pager asks, with two hyphenators whose tables say languages, the reader's default language, the book's and a chapter's told as tags of any bytes, in one of four images made for the target (one with every kind of face, one with no regular serif that says its faces' lines, some of no thickness and some far too thick or too far out, one of more sizes than are kept as steps, one of a fallback face alone), all held or read a face at a time with only so much room, for a reader of the serif or the sans.
 
   The steps are the smallest sizes of the reader's kind of face, and the reader's size the nearest.
   A block's lines are no wider than the page and no narrower than a tenth of it, and as high as its record and the reader's face say.
@@ -171,6 +173,7 @@ For each target, what it reads its input with, and then what it holds the reader
   A run's number has the face a plain working-out of the rules gives it, or its block's own for a ninth face in a block, with the fallback face of its size, and stands where the rules have raised and lowered text stand, a face that stands in two places being two of the block's faces; and the runs so given up are counted.
   A block has a marker where its record says one that is known: its text, in its own run's number, a space of that face before its first line, as wide as it measures, or the picture of a shape the face has no glyph for.
   A block that is no rule has no rule's line; asked again as a rule shown as a line, between its sides and in any columns of a row of a table, it has one within them and in their middle, a quarter of their width or the width it is centred by and no wider, a CSS pixel thick and within its line.
+  A number's lines under and through text are its face's, as the image says them, or worked out from the face's size and x-height, and held within its size; and none without a face.
   A picture is no higher than the page.
   In an image read a face at a time, a number's face is one that is held, or none.
 

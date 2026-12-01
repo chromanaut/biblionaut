@@ -890,6 +890,182 @@ TEST(BookViewer, DrawsARulesLineInARowOfATableInItsCell) {
   EXPECT_EQ(own[0].y, lone[0].y);
 }
 
+// ---- Lines under and through text ----
+
+// Whether the panel shows ink at every pixel of the box from `left` to
+// `right` and from `top` to `bottom`, ends left out.
+bool AllInk(const Fixture& fixture, int left, int right, int top, int bottom) {
+  for (int y = top; y < bottom; ++y) {
+    for (int x = left; x < right; ++x) {
+      if (fixture.display.LevelAt(static_cast<std::size_t>(x), static_cast<std::size_t>(y)) != 0) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+TEST(BookViewer, DrawsALineUnderTheTextTheBookUnderlinesFromItsFirstGlyphToTheEndOfItsLast) {
+  Fixture fixture;
+  BookBlock block;
+  block.pieces = {BookText("x "), BookStyle(RunOf(bn::epub::kTextUnderline)), BookText("xx xx"), BookStyle(RunOf(0)),
+                  BookText(" x")};
+  fixture.Book("book", {{.imported = true, .blocks = {block}}});
+  fixture.Start();
+  fixture.Settle();
+  // Letters 15 apart and spaces of 8: the underlined text from 47 to 115,
+  // its space among it. The image says nothing of its faces' lines: at 30
+  // an underline is 3 pixels below the baseline, 26 down, and 2 thick.
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 47, 62, 85, 100, 123}));
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 1U);
+  EXPECT_EQ(own[0].x, 47);
+  EXPECT_EQ(own[0].width, 68);
+  EXPECT_EQ(own[0].y, kMargin + 26 + 3);
+  EXPECT_EQ(own[0].height, 2);
+  EXPECT_TRUE(AllInk(fixture, 47, 115, kMargin + 29, kMargin + 31));
+  EXPECT_FALSE(AllInk(fixture, 46, 47, kMargin + 29, kMargin + 31));
+  EXPECT_FALSE(AllInk(fixture, 115, 116, kMargin + 29, kMargin + 31));
+}
+
+TEST(BookViewer, TakesAnUnderlineOverNoSpaceAfterItsLastGlyph) {
+  Fixture fixture;
+  BookBlock block;
+  block.pieces = {BookStyle(RunOf(bn::epub::kTextUnderline)), BookText("xx  "), BookStyle(RunOf(0)), BookText("x")};
+  fixture.Book("book", {{.imported = true, .blocks = {block}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 1U);
+  EXPECT_EQ(own[0].x, kMargin);
+  EXPECT_EQ(own[0].width, 30);
+}
+
+TEST(BookViewer, BeginsAnUnderlineAtItsFirstGlyphAndNotASpaceBeforeIt) {
+  Fixture fixture;
+  BookBlock block;
+  block.pieces = {BookText("x"), BookStyle(RunOf(bn::epub::kTextUnderline)), BookText(" xx")};
+  fixture.Book("book", {{.imported = true, .blocks = {block}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 1U);
+  EXPECT_EQ(own[0].x, kMargin + 23);
+  EXPECT_EQ(own[0].width, 30);
+}
+
+TEST(BookViewer, UnderlinesNothingOfABlockAfterOneThatEndsUnderlined) {
+  Fixture fixture;
+  BookBlock block;
+  block.pieces = {BookText("x "), BookStyle(RunOf(bn::epub::kTextUnderline)), BookText("xx")};
+  fixture.Book("book", {{.imported = true, .blocks = {block, BookParagraph("xx")}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 1U);
+  EXPECT_EQ(own[0].y, kMargin + 29);
+}
+
+TEST(BookViewer, DrawsEveryPixelOfALineAsLongAsAPictureMayBeAllInk) {
+  Fixture fixture;
+  // A page of 752 for the text, and a rule the book centres as wide as it,
+  // a CSS pixel thick, which at 30 is 2: in pieces of 255 by 2.
+  fixture.display.Resize({.width = 800, .height = 1200});
+  fixture.Book("book", {{.imported = true, .blocks = {Rule(true, 100)}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 3U);
+  ASSERT_EQ(own[0].height, 2);
+  EXPECT_TRUE(AllInk(fixture, kMargin, kMargin + 752, own[0].y, own[0].y + 2));
+}
+
+TEST(BookViewer, DrawsALineThroughStruckTextAndOneUnderItTooIfItIsUnderlined) {
+  Fixture fixture;
+  BookBlock block;
+  block.pieces = {BookStyle(RunOf(bn::epub::kTextLineThrough)), BookText("xx "),
+                  BookStyle(RunOf(bn::epub::kTextLineThrough | bn::epub::kTextUnderline)), BookText("xx")};
+  fixture.Book("book", {{.imported = true, .blocks = {block}}});
+  fixture.Start();
+  fixture.Settle();
+  // Through it at three fifths of the x-height of 10, the whole stretch,
+  // and under the second word alone.
+  std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 2U);
+  std::sort(own.begin(), own.end(), [](const auto& a, const auto& b) { return a.y < b.y; });
+  EXPECT_EQ(own[0].x, kMargin);
+  EXPECT_EQ(own[0].width, 68);
+  EXPECT_EQ(own[0].y, kMargin + 26 - 6);
+  EXPECT_EQ(own[0].height, 2);
+  EXPECT_EQ(own[1].x, kMargin + 38);
+  EXPECT_EQ(own[1].width, 30);
+  EXPECT_EQ(own[1].y, kMargin + 26 + 3);
+}
+
+TEST(BookViewer, DrawsOneLineUnderUnderlinedTextOfTwoFaces) {
+  Fixture fixture;
+  BookBlock block;
+  block.pieces = {BookStyle(RunOf(bn::epub::kTextUnderline)), BookText("x "),
+                  BookStyle(RunOf(bn::epub::kTextUnderline | bn::epub::kTextBold)), BookText("x")};
+  fixture.Book("book", {{.imported = true, .blocks = {block}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 1U);
+  EXPECT_EQ(own[0].x, kMargin);
+  EXPECT_EQ(own[0].width, 38);
+}
+
+TEST(BookViewer, DrawsTheUnderlineOfEachLineOfUnderlinedTextUnderItAlone) {
+  Fixture fixture;
+  BookBlock block;
+  block.style = Aligned(bn::epub::StyleAlign::kJustify);
+  block.pieces = {BookStyle(RunOf(bn::epub::kTextUnderline)), BookText("xx xx xx xx xx xx xx")};
+  fixture.Book("book", {{.imported = true, .blocks = {block}}});
+  fixture.justification = bn::layout::Justification::kAsTheBook;
+  fixture.Start();
+  fixture.Settle();
+  // Five words on the first line, spread to its width of 192, and two on
+  // the second.
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 2U);
+  EXPECT_EQ(own[0].x, kMargin);
+  EXPECT_EQ(own[0].width, 192);
+  EXPECT_EQ(own[0].y, kMargin + 29);
+  EXPECT_EQ(own[1].x, kMargin);
+  EXPECT_EQ(own[1].width, 68);
+  EXPECT_EQ(own[1].y, kMargin + 36 + 29);
+  EXPECT_EQ(own[1].picture, own[0].picture);
+}
+
+TEST(BookViewer, RaisesTheLineUnderRaisedTextWithIt) {
+  Fixture fixture;
+  BookBlock block;
+  block.pieces = {BookStyle(RunOf(bn::epub::kTextUnderline | bn::epub::kTextRaised)), BookText("xx")};
+  fixture.Book("book", {{.imported = true, .blocks = {block}}});
+  fixture.Start();
+  fixture.Settle();
+  // Raised a third of the step and a pixel: 11.
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 1U);
+  EXPECT_EQ(own[0].y, kMargin + 26 - 11 + 3);
+}
+
+TEST(BookViewer, DrawsTheLinesOfRulesAndOfTextFromOneStripOfInk) {
+  Fixture fixture;
+  BookBlock block;
+  block.pieces = {BookStyle(RunOf(bn::epub::kTextUnderline)), BookText("xx")};
+  fixture.Book("book", {{.imported = true, .blocks = {Rule(true), block}}});
+  fixture.Start();
+  fixture.Settle();
+  // The rule's and the underline's, 2 thick each.
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 2U);
+  EXPECT_EQ(own[0].height, 2);
+  EXPECT_EQ(own[1].height, 2);
+  EXPECT_EQ(own[1].picture, own[0].picture);
+}
+
 TEST(BookViewer, PlacesNoMarkerWhereAnItemsFirstLineIsNotOnThePage) {
   // An item long enough for two pages, and the same paragraph that is no
   // item: they differ by the marker on the first page and not on the second.

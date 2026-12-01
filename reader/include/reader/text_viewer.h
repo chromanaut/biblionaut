@@ -217,6 +217,8 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   void PlaceLine(const layout::TextLine& line, std::int32_t baseline) noexcept;
   // A glyph of the line being placed.
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
+  // Plain text has nothing under or through it.
+  void OnStep(const layout::GlyphSink::Step& /*step*/) noexcept override {}
   void Finished() noexcept;
   void Fail() noexcept;
 

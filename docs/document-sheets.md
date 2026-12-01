@@ -45,7 +45,9 @@ Each thing that is passed over is counted by its kind, and told to whoever is li
 | A sheet whose file could not be read to its end; what was read of it is kept | `sheet not read to its end` |
 | A `<style>` whose text does not fit in what is left of the memory for it | `style too long` |
 | An `@import` inside a `<style>`, which is not followed | `import in a style` |
-| A head that could not be read through, the document not being XML or its file failing; the sheets named before that are still given. A file that fails just after its head may be counted too: the parser tells of a tag some bytes after reading it, so how the bytes came decides | `head not read through` |
+| A head that could not be read through, the document not being XML or its file failing; the sheets named before that are still given | `head not read through` |
+
+A file that fails just after its head may be counted as `head not read through` too: the parser tells of a tag some bytes after reading it, so how the bytes came decides.
 
 No book of the 548 it has been run on comes near a limit: a document is given 7 sheets at the most, a book has 18, imports go one down, and the largest `<style>` in a head is 2.0 KB.
 

@@ -17,7 +17,7 @@ To run them locally:
 | The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | Formatting | `tools/check-format.sh` (`--fix` to rewrite files) |
 | Constructs the portable parts may not use (`std::string`, `std::vector`, `std::function`, `std::shared_ptr`, iostreams, C stdio streams) | `tools/check-banned.py` |
-| Every Markdown file written a sentence to a line, so that changes to different sentences of a paragraph merge | `tools/check-docs.py` (`--fix` to rewrite files) |
+| Every Markdown file written a sentence to a line, and no row of a table over 300 characters, so that changes to different sentences of a paragraph merge | `tools/check-docs.py` (`--fix` to rewrite files) |
 | clang-tidy (rules in `.clang-tidy`) on everything the host build compiles | `tools/check-tidy.sh` |
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware builds | `tools/idf build` |

@@ -14,10 +14,12 @@ A block is its kind, a heading's level, a **style record**, and then **items**:
 | Item | What it is |
 |---|---|
 | Text | UTF-8, never ending part way through a character |
-| Style | How the text after it is set, until the next style or the block's end: bits for bold, italic, underline, line-through, small capitals, raised and lowered; the same bits for which the book's own style sheets asked for; the class of the font family, and whether the book named it; which of the chapter's languages; the size, of the block's |
+| Style | How the text after it is set, until the next style or the block's end (below) |
 | Link start, link end | The text between them is a link: inside the book, a note's reference, or out of the book; with the chapter it leads to and the name of the place there. Nothing is kept of where a link out of the book leads |
 | Picture | Its number among the book's pictures, whether it stands in a line of text, its width and height as the document declares them, and the text that stands for it |
 | End | How many characters the block is, and the checksum of the block |
+
+A style item has bits for bold, italic, underline, line-through, small capitals, raised and lowered; the same bits for which the book's own style sheets asked for; the class of the font family, and whether the book named it; which of the chapter's languages; and the size, of the block's.
 
 A style record has only the fields a block was given, and two masks: which fields are there, and which of them came from the book's own style sheets and not from what the element is, so that the book's styles can be set aside without importing again.
 The fields are the alignment, the direction, the size, the height of a line, the indent of the first line, the margins to left and right, the space before and after, bits for breaking (a page break before, keep with the next, keep together, white space as written, floated, a note's text, centred, in two bits how many of the block's first characters are a capital that is dropped, and, of a rule, that the book shows it as a line rather than a space), how deep in quotations and in lists, what stands before an item of a list, where a cell is in its table, a declared width and height, and, of a block in a cell, how many blocks back its row and its table begin.

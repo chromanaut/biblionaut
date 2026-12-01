@@ -23,9 +23,16 @@ emphasis. Not inside code (`find('.')`), not after an initial (H. G.), and
 not where the line after would begin as something else in Markdown (a
 list, a heading, a quote, a table, HTML).
 
+A row of a table is one line however long it is, so cells that hold
+paragraphs have the same fault: two changes to one row meet on its line.
+So a row, outside code, may be 300 characters at the most, a link counted
+by its text and not by where it leads. What is more than a short entry
+goes after the table, a sentence to a line, or the table becomes a list.
+--fix does not shorten a row.
+
 Usage: tools/check-docs.py [--fix] [FILE ...]
   With no FILE, every Markdown file git has. --fix rewrites the files that
-  are not written so.
+  are not written a sentence to a line.
 """
 
 from __future__ import annotations
@@ -52,6 +59,8 @@ NOT_A_START = re.compile(r"^([-*+](\s|$)|\d{1,9}[.)](\s|$)|#{1,6}(\s|$)|>|\||`{3
 ENDS = ".?!"
 CLOSERS = ")]\"'”’*_"
 OPENERS = "`*_([\"'“‘"
+MOST_IN_A_ROW = 300
+LINK_ADDRESS = re.compile(r"\]\([^)]*\)")
 
 
 def code_spans(text: str) -> list[tuple[int, int]]:
@@ -284,6 +293,27 @@ def reformat(text: str) -> str:
     return "\n".join(out)
 
 
+def long_rows(text: str) -> list[tuple[int, int]]:
+    """The rows of tables, outside fenced code, longer than MOST_IN_A_ROW,
+    a link counted by its text: each as its line's number and its length."""
+    found = []
+    fence = None
+    for number, line in enumerate(text.split("\n"), 1):
+        mark = FENCE.match(line)
+        if fence is not None:
+            if mark and mark.group(2)[0] == fence[0] and len(mark.group(2)) >= len(fence):
+                fence = None
+            continue
+        if mark:
+            fence = mark.group(2)
+            continue
+        if TABLE.match(line):
+            length = len(LINK_ADDRESS.sub("]", line.rstrip()))
+            if length > MOST_IN_A_ROW:
+                found.append((number, length))
+    return found
+
+
 def markdown_files(root: Path) -> list[Path]:
     listed = subprocess.run(
         ["git", "-C", str(root), "ls-files", "*.md"], check=True, capture_output=True, text=True
@@ -296,24 +326,30 @@ def main(arguments: list[str]) -> int:
     names = [a for a in arguments if a != "--fix"]
     root = Path(__file__).resolve().parent.parent
     files = [Path(n) for n in names] if names else markdown_files(root)
+
+    def shown(path: Path) -> Path:
+        return path.relative_to(root) if path.is_absolute() and path.is_relative_to(root) else path
+
     wrong = []
+    long = []
     for path in files:
         text = path.read_text(encoding="utf-8")
+        long += [(path, number, length) for number, length in long_rows(text)]
         written = reformat(text)
         if written == text:
             continue
         wrong.append(path)
         if fix:
             path.write_text(written, encoding="utf-8")
-    if not wrong:
-        return 0
     for path in wrong:
-        shown = path.relative_to(root) if path.is_absolute() and path.is_relative_to(root) else path
-        print(f"{shown}: {'rewritten' if fix else 'not written a sentence to a line'}")
-    if fix:
-        return 0
-    print("tools/check-docs.py --fix rewrites them.", file=sys.stderr)
-    return 1
+        print(f"{shown(path)}: {'rewritten' if fix else 'not written a sentence to a line'}")
+    for path, number, length in long:
+        print(f"{shown(path)}:{number}: a row of a table of {length} characters, more than {MOST_IN_A_ROW}")
+    if wrong and not fix:
+        print("tools/check-docs.py --fix rewrites them.", file=sys.stderr)
+    if long:
+        print("A table holds short entries: what is more goes after it, a sentence to a line, or the table becomes a list.", file=sys.stderr)
+    return 1 if long or (wrong and not fix) else 0
 
 
 if __name__ == "__main__":

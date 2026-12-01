@@ -84,6 +84,7 @@ Its text is written between the start of a link and its end ([A chapter's bytes]
   A link whose first text is a capital that is dropped, or whose picture stands by itself, is written about it as about any other.
 - **Where it leads.**
   The `href` is made a path within the book as a picture's is, and one that names no file (`#n1`, `?q`) is to the document itself.
+  Where the ZIP file names the document as no reference comes to, with a `/` in front, the chapter it is cannot be known, and such a link is out of the book.
   The caller's `BookChapters` says which chapter that file is: `PackageChapters` says it as the package does (`Package::SpineIndexOf()`), the file's first place in the spine, which is the number the bundle has for the chapter.
   The place is what follows the `#`, with `%XX` turned back into the byte it stands for, 255 bytes at the most; a name longer than that is left out and counted, and the link is to the chapter's start.
   A link to somewhere else (`https:`, `mailto:`), to a file that is no chapter of the book, or with no `BookChapters` given, is one out of the book, and nothing is kept of where.

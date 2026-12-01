@@ -949,6 +949,20 @@ TEST(ChapterImport, TakesAReferenceThatNamesNoFileToBeToItsOwnDocument) {
   EXPECT_EQ(f.Texts(), Strings({"<i0#top:up> <i0#top:up> <i0:start> <i0:start>"}));
 }
 
+TEST(ChapterImport, TakesALinkToItsOwnDocumentOutOfTheBookWhereNoReferenceComesToThatDocumentsPath) {
+  // The ZIP file names the document with a '/' in front, which no
+  // reference is made into: its chapter cannot be known, and the book's
+  // chapters are not asked of that path.
+  ImportFixture f;
+  FakeChapters chapters = BookOfChapters();
+  chapters.numbers["/odd.xhtml"] = 3;
+  f.chapters = &chapters;
+  f.book.Put("/odd.xhtml", Page("<p><a href='#x'>here</a> <a href='text/chapter.xhtml#y'>there</a></p>"));
+  ASSERT_EQ(f.ImportNamed("/odd.xhtml"), ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"<o0:here> <i0#y:there>"}));
+  EXPECT_EQ(chapters.asked, Strings({"text/chapter.xhtml"}));
+}
+
 TEST(ChapterImport, LeavesWhiteSpaceAtALinksEdgesOutsideIt) {
   ImportFixture f;
   const FakeChapters chapters = BookOfChapters();

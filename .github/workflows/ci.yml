@@ -276,10 +276,22 @@ jobs:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
+  # The firmware as it is, and built with the book viewer, which is how a
+  # book is read on a device. The viewer is a build switch, and nothing else
+  # would compile its part of the firmware or link it; each build has the
+  # checks and the report of its size. Another switch is another entry.
   firmware:
-    name: Firmware build
+    name: Firmware build (${{ matrix.name }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: as it is
+            options: ""
+          - name: book viewer
+            options: -DBN_BOOK_VIEWER=ON
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -314,7 +326,11 @@ jobs:
         run: tools/setup-idf.sh
 
       - name: Build
-        run: tools/idf build
+        env:
+          OPTIONS: ${{ matrix.options }}
+        run: |
+          read -ra options <<< "$OPTIONS"
+          tools/idf "${options[@]}" build
 
       - name: Portable parts call nothing that throws
         run: tools/check-firmware-symbols.sh
@@ -335,9 +351,11 @@ jobs:
         run: tools/check-firmware-tidy.py
 
       - name: Report image size
+        env:
+          NAME: ${{ matrix.name }}
         run: |
           {
-            echo '### Firmware size'
+            echo "### Firmware size ($NAME)"
             echo '```'
             tools/idf size | sed -n '/Memory Type Usage Summary/,$p'
             echo '```'

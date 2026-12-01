@@ -116,9 +116,9 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 
 ## Its limits
 
-- **Memory**: 272 bytes on the device, 64 of them the hyphenator of each of the chapter's languages, and none of the caller's.
-  The measure it sets the faces of is the caller's, and is 864 bytes there.
-- **Flash**: 10.2 KB, as compiled for the device, and 1.2 KB of a list's marker's text (`layout/list_marker`) and 0.3 KB of its shapes (`draw/marker`).
+- **Memory**: about 270 bytes on the device, 64 of them the hyphenator of each of the chapter's languages, and none of the caller's.
+  The measure it sets the faces of is the caller's, and is about 0.8 KB there.
+- **Flash**: about 10 KB, as compiled for the device, and about 1 KB of a list's marker's text (`layout/list_marker`) and about 0.3 KB of its shapes (`draw/marker`).
 - **One call's work**: what a block or a run comes to looks at each step and each number once, and finding a face looks at each face of the image once, 1,024 at the most.
   Taking the reader's choices looks at each face once for each step kept.
   What a dropped capital comes to goes through the outline of each of its characters once, three at the most and 1,024 points each.

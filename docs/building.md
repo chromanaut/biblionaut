@@ -106,7 +106,9 @@ A fourth setting, which moves the heap's own functions, would leave 17 KB more a
 With it the card read 6% slower and the 34 books took 4% longer, so it is left as it was.
 
 ESP-IDF keeps the settings a build was first made with in `app/firmware/sdkconfig`, which it writes itself.
-After a change to `sdkconfig.defaults`, delete that file and build again, or the change is not taken up.
+After a change to `sdkconfig.defaults`, or to the pinned ESP-IDF, delete that file and build again, or the change is not taken up.
+The build stops if that has not been done: `tools/check-sdkconfig.py` runs once ESP-IDF has made the settings, and fails if a setting the defaults name is not in them as named, or if they were made by another version of ESP-IDF, and says which.
+A firmware built from settings kept from before the fonts partition had no fonts partition, and 13 KB less heap.
 A firmware that needs other settings than those, as two kinds of the power check do ([Power](power.md#keeping-a-record-of-the-battery)), is built in a directory of its own, with its own copy of that file, and a build refuses to go on in a directory whose settings are not the ones it needs.
 
 Flashing replaces whatever firmware is on the device, including its bootloader and partition table.

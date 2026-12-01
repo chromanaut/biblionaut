@@ -209,6 +209,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
   std::uint32_t levels_;
   std::uint16_t pageWidth_;
   draw::PictureCache cache_;
+  // The ink of each level a kept row's pixel can have, the panel's levels
+  // made the four of a glyph's: black, level 0, the most. A level above
+  // the panel's top, which only a damaged row could have, is the top's.
+  std::array<std::uint8_t, 256> inkOf_{};
 
   epub::Bundle* bundle_ = nullptr;
   std::string bundlePath_;

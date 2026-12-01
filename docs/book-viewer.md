@@ -177,25 +177,29 @@ book: from the press, 53 ms to the refresh and 1635 ms to the page
 A page with a picture takes longer over its planes, its bands being windows and its picture's rows read from the cache as they are written.
 
 With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop) the viewer goes through the books by itself, for timing it with nobody at the buttons: in each book six pages forward from its start and two back, and a line when it is done.
-On an X4, with the image of the `noto` preset in its partition and the first of those books on its card as `alice.bundle`:
+On an X4, with the image of the `noto` preset in its partition, the first of those books on its card as `alice.bundle` with its EPUB beside it, and its cover kept in the cache:
 
 ```
 book: alice.bundle: 15 chapters, its body serif; read in the serif at 30 px
-book: chapter 2 at 0+0, 13 lines, 227 glyphs: opened 19 ms, paged 21 ms, drawn 11 ms, planes 62 ms, full refresh 3577 ms, gray planes 61 ms, gray pass 207 ms, old plane 48 ms
+book: picture 1 of 1, 432x596: from the cache
+book: 1 picture on the page, ready in 7 ms
+book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 19 ms, paged 1 ms, drawn 0 ms, planes 242 ms, full refresh 3575 ms, gray planes 254 ms, gray pass 200 ms, old plane 215 ms
+book: 1 face held, 227 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: chapter 2 at 0+0, 13 lines, 227 glyphs: opened 8 ms, paged 21 ms, drawn 11 ms, planes 68 ms, half refresh 1569 ms, gray planes 77 ms, gray pass 200 ms, old plane 52 ms
 book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 1+214, 16 lines, 276 glyphs: opened 0 ms, paged 16 ms, drawn 11 ms, planes 50 ms, fast refresh 499 ms, gray planes 63 ms, gray pass 205 ms, old plane 50 ms
-book: chapter 2 at 5+40, 13 lines, 180 glyphs: opened 0 ms, paged 11 ms, drawn 12 ms, planes 41 ms, fast refresh 501 ms, gray planes 55 ms, gray pass 203 ms, old plane 41 ms
-book: chapter 2 at 9+49, 4 lines, 55 glyphs: opened 0 ms, paged 5 ms, drawn 10 ms, planes 29 ms, fast refresh 500 ms, gray planes 43 ms, gray pass 205 ms, old plane 28 ms
+book: chapter 2 at 1+214, 16 lines, 276 glyphs: opened 0 ms, paged 17 ms, drawn 12 ms, planes 54 ms, fast refresh 498 ms, gray planes 78 ms, gray pass 200 ms, old plane 53 ms
+book: chapter 2 at 5+40, 13 lines, 180 glyphs: opened 0 ms, paged 12 ms, drawn 11 ms, planes 48 ms, fast refresh 498 ms, gray planes 73 ms, gray pass 200 ms, old plane 47 ms
+book: chapter 2 at 9+49, 4 lines, 55 glyphs: opened 0 ms, paged 6 ms, drawn 10 ms, planes 39 ms, fast refresh 498 ms, gray planes 65 ms, gray pass 200 ms, old plane 38 ms
 book: 4 faces held, 1139 KB of the image; 1472 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 11+0, 4 lines, 44 glyphs: opened 0 ms, paged 3 ms, drawn 10 ms, planes 28 ms, fast refresh 506 ms, gray planes 42 ms, gray pass 206 ms, old plane 28 ms
-book: chapter 2 at 14+0, 12 lines, 140 glyphs: opened 0 ms, paged 15 ms, drawn 12 ms, planes 37 ms, fast refresh 503 ms, gray planes 51 ms, gray pass 208 ms, old plane 37 ms
-book: chapter 2 at 11+0, 4 lines, 44 glyphs: opened 0 ms, paged 6 ms, drawn 10 ms, planes 28 ms, fast refresh 504 ms, gray planes 42 ms, gray pass 207 ms, old plane 28 ms
-book: chapter 2 at 7+0, 13 lines, 187 glyphs: opened 0 ms, paged 20 ms, drawn 11 ms, planes 44 ms, fast refresh 501 ms, gray planes 57 ms, gray pass 201 ms, old plane 45 ms
+book: chapter 2 at 11+0, 4 lines, 44 glyphs: opened 0 ms, paged 3 ms, drawn 10 ms, planes 39 ms, fast refresh 498 ms, gray planes 64 ms, gray pass 200 ms, old plane 38 ms
+book: chapter 2 at 7+0, 13 lines, 187 glyphs: opened 0 ms, paged 21 ms, drawn 11 ms, planes 51 ms, fast refresh 498 ms, gray planes 76 ms, gray pass 200 ms, old plane 49 ms
+book: chapter 2 at 1+334, 15 lines, 224 glyphs: opened 0 ms, paged 38 ms, drawn 12 ms, planes 50 ms, fast refresh 498 ms, gray planes 75 ms, gray pass 200 ms, old plane 49 ms
 ```
 
 The pages are the ones the desktop shows for the same bundle, and so are the refreshes.
-Over the tour's 24 pages of three books of `corpus/`, opening a chapter, choosing a page and placing its glyphs took 8 to 53 ms together; making the page's rows and writing them to the panel 26 to 77 ms, and about as long again for the marks of its grays, and again for the old-image plane after them.
-The rest is the panel's own: a page of the chapter shown before by a fast refresh of 499 to 508 ms (longer than the panel's 417 ms by the drive voltages' coming on again, since they are switched off after each page), the first page of a chapter by a half refresh of 1.57 seconds, and a gray pass of 0.2.
+Over the tour's 16 pages of the two books of `corpus/` on that card, opening a chapter, choosing a page and placing its glyphs took 10 to 54 ms together; the panel took 39 to 102 ms to write a page of text into its planes, 64 to 114 ms for the marks of its grays, and 38 to 82 ms for the old-image plane after them.
+A page with a picture takes longer, its rows read from the cache each time: Alice's cover, a picture across the page, 242 ms, and as long again for each of the other two.
+The rest is the panel's own: a page of the chapter shown before by a fast refresh of 498 ms (longer than the panel's 417 ms by the drive voltages' coming on again, since they are switched off after each page), the first page of a chapter by a half refresh of 1.57 seconds, and a gray pass of 0.2.
 A page up is set twice, up from its end to find where it begins and then down from there, and takes the pager up to twice as long: 6 to 41 ms above, against 1 to 24 below.
 
 With somebody at the buttons, on the same X4: a page turned in a chapter with the panel at rest (36 presses) had its refresh begun 54 to 172 ms after the press, most of them 83 to 134, and was on the panel in black and white 561 to 671 ms after it.

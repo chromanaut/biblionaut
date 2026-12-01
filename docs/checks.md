@@ -24,7 +24,7 @@ To run them locally:
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 | The firmware's app image, and the RAM it takes, within the limits kept for each build ([The firmware's size](#the-firmwares-size)) | `tools/check-firmware-size.py` (after a firmware build) |
 
-CI builds the firmware three times, at once: as it is, with the book viewer (`tools/idf -DBN_BOOK_VIEWER=ON build`), which is how a book is read on a device and is otherwise compiled and linked by no check, and for the T5 (`tools/idf --board t5 build`, [Other boards](building.md#other-boards)).
+CI builds the firmware three times, at once, each a job named for what it builds: for the X4 and the X3 with no build switch (`X4 and X3`), the same with the book viewer (`X4 and X3, book viewer`: `tools/idf -DBN_BOOK_VIEWER=ON build`), which is how a book is read on a device and is otherwise compiled and linked by no check, and for the T5 (`T5`: `tools/idf --board t5 build`, [Other boards](building.md#other-boards)).
 Each build has the three checks after it, given its build directory, and a report of its size in the job's summary.
 The firmware job is a matrix of the three, so that another of the build switches ([Building](building.md)), or another board, is built too by adding an entry.
 

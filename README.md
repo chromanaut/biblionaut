@@ -1,10 +1,10 @@
 # Biblionaut
 
-EPUB reader firmware for the Xteink X4 (ESP32-C3, 800x480 e-ink, SD card), written so that everything except the hardware layer also builds and runs on a desktop.
+EPUB reader firmware for Xteink's X4 and X3 (ESP32-C3, e-ink, SD card), and, begun, for LilyGo's T5 S3 Pro Lite (ESP32-S3), written so that everything except the hardware layer also builds and runs on a desktop.
 
 ## What it is for
 
-A reader of books, written from scratch for a small device: a processor with a few hundred kilobytes of RAM and no floating point, an e-ink panel that shows four grays, seven buttons and an SD card.
+A reader of books, written from scratch for a small device, as the X4 and the X3 are: a processor with a few hundred kilobytes of RAM and no floating point, an e-ink panel that shows four grays, seven buttons and an SD card.
 It is to read EPUB 2 and EPUB 3 books whose text flows, and to read them well:
 
 - Type set as a printed book's is: the lines of a paragraph chosen together, words broken by their language's own patterns, and text drawn in the panel's grays.
@@ -32,6 +32,7 @@ It reads EPUB and nothing else, and it has no wireless.
 
 There are the readers of a book's own files (ZIP, XML, its package, its table of contents, its style sheets and what their rules come to); the importing of a book into one file on the card, its chapters as blocks of text with how each is set; the pieces that set text (hyphenation, the lines of a paragraph, the pages of a chapter, the fonts); and the pieces that draw (SVG drawings, PNG and JPEG pictures, scaled and dithered to the panel's grays, and what was drawn kept on the card).
 The X4's panel, buttons and card are driven, and the X3's: one firmware runs on both, and drives the panel of the one it finds itself in.
+The T5 has a firmware of its own (`tools/idf --board t5`), which is begun; [The T5](docs/t5.md) says what of the board it drives.
 The application shows a test pattern; it can be built to show in its place the drawings and pictures on a card, the card's text set in the faces of a fonts image, which a device has in a partition of its flash, or books a page at a time, set in those faces and opened where each was left.
 The books it shows are imported on the desktop (`bn-bundle`); on a device, only the import check imports a book.
 
@@ -45,7 +46,8 @@ The books it shows are imported on the desktop (`bn-bundle`); on a device, only 
 | `draw/` | Fonts and drawing: the fonts image's faces, glyphs, metrics, kerning, ligatures and outlines; SVG drawings, and PNG and JPEG pictures, scaled and dithered |
 | `layout/` | Book layout: hyphenation, line breaking, the lines of a paragraph, the pages of a chapter, and where each glyph of a line goes. Gives lines and glyphs, never pixels |
 | `reader/` | The application: its screens (the test pattern, and the viewers of drawings, text and books), the showing of a page from the list of its glyphs and its pictures, and the device checks. The only part that knows about all the others |
-| `app/` | Entry points: `app/desktop` for the host, and `app/firmware`, the ESP-IDF project that builds the one firmware image for all supported devices |
+| `app/` | Entry points: `app/desktop` for the host, and `app/firmware`, the ESP-IDF project that builds one firmware for the X4 and the X3 and another for the T5 |
+| `cmake/` | What both builds share of CMake: the portable parts, defined once (`BnParts.cmake`), the compiler's rules and warnings, the version, every download (`BnDownload.cmake`), and what a Windows build needs |
 | `tools/` | Host programs that run the firmware's code on one file (`bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-svg` and others), and developer scripts ([Tools](docs/tools.md)) |
 | `third_party/` | How the code that is not ours is fetched and built: for each, a CMake file and its settings. The code itself is downloaded when a build is configured and is not in this repository (`THIRD_PARTY.md` lists it) |
 | `tests/` | Host tests, and the fuzz targets (`tests/fuzz`) |

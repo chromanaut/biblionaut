@@ -247,6 +247,7 @@ bn_add_unit_test(tools_tests
 if(BN_FONT_TOOL)
   add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/courier-prime ${CMAKE_BINARY_DIR}/third_party/courier-prime)
   target_sources(tools_tests PRIVATE unit/tools/font_kerning_test.cpp unit/tools/font_ligatures_test.cpp
+                                     unit/tools/font_small_capitals_test.cpp
                                      unit/tools/font_tool_test.cpp)
   # What bn-font says pictures compress to is checked against zlib.
   target_link_libraries(tools_tests PRIVATE bn_font_tool ZLIB::ZLIB)
@@ -573,6 +574,14 @@ if(Python3_Interpreter_FOUND)
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/font_ligatures.py
         $<TARGET_FILE:bn-font> ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/font_ligatures)
     set_tests_properties(e2e.FontLigatures PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
+    # And the small capitals it draws of a to z, against a second reading of
+    # the same two fonts' tables, and Courier Prime, which has none.
+    add_test(
+      NAME e2e.FontSmallCapitals
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/font_small_capitals.py
+        $<TARGET_FILE:bn-font> ${BN_COURIER_PRIME_DIR} ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/font_small_capitals)
+    set_tests_properties(e2e.FontSmallCapitals PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
     # The text viewer, run by the desktop application with a fonts image
     # bn-font makes of that font, against what must be so of its pages

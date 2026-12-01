@@ -134,7 +134,7 @@ TEST(FontPreset, SaysWhatIsWrongAndOnWhichLine) {
       {"sizes 20px\n", "line 1: a size"},
       {"sizes -20\n", "line 1: a size"},
       {"sizes 20\nserif regular a.ttf\nSerif regular b.ttf\n",
-       "line 3: a line begins with sizes, characters, outlines, or a role"},
+       "line 3: a line begins with sizes, characters, outlines, small-capitals, or a role"},
       {"sizes 20\nserif oblique a.ttf\n", "line 2: a style is regular, italic, bold or bold-italic, not 'oblique'"},
       {"sizes 20\nserif\n", "line 2: a style"},
       {"sizes 20\nserif bold\n", "line 2: no font file is named"},
@@ -751,6 +751,48 @@ TEST(FontPreset, ReadsTheOutlinesAPresetAsksFor) {
     EXPECT_FALSE(preset.ok) << wrong;
     EXPECT_EQ(preset.error.find("line 3: outlines are written capitals, U+0041 or U+0041-U+005A, not '"), 0U)
         << preset.error;
+  }
+}
+
+TEST(FontPreset, TheRepositorysPresetForSmallCapitalsAsksForThemAndNothingElse) {
+  std::ifstream file(std::string(BN_FONT_PRESETS_DIR) + "/small-capitals.preset");
+  ASSERT_TRUE(file.good());
+  const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  // Read after a preset of sizes and a face, as the build reads it with
+  // others: it adds nothing else.
+  const Preset preset = ReadPreset("sizes 20\nserif regular a.ttf\n" + text, BN_FONT_PRESETS_DIR);
+  ASSERT_TRUE(preset.ok) << preset.error;
+  EXPECT_TRUE(preset.smallCapitals);
+  EXPECT_EQ(preset.faces.size(), 1U);
+  EXPECT_TRUE(preset.characters.empty());
+  EXPECT_TRUE(preset.outlines.empty());
+}
+
+TEST(FontPreset, ReadsWhetherItAsksForSmallCapitals) {
+  const Preset none = ReadPreset("sizes 20\nserif regular a.ttf\n", "/p");
+  ASSERT_TRUE(none.ok);
+  EXPECT_FALSE(none.smallCapitals);
+  const Preset asked = ReadPreset("sizes 20\nsmall-capitals   # Of a to z.\nserif regular a.ttf\n", "/p");
+  ASSERT_TRUE(asked.ok) << asked.error;
+  EXPECT_TRUE(asked.smallCapitals);
+  const Preset wrong = ReadPreset("sizes 20\nserif regular a.ttf\nsmall-capitals U+0061\n", "/p");
+  EXPECT_FALSE(wrong.ok);
+  EXPECT_EQ(wrong.error, "line 3: small-capitals is a line by itself, with nothing after it");
+}
+
+TEST(FontBuild, DrawsNoSmallCapitalsOfAFontWithoutThemNorOfAMonospaceFace) {
+  // Courier Prime has none, as a serif or as the monospace face it is: the
+  // image is the one made without asking.
+  const std::string faces =
+      "sizes 16\ncharacters U+0020-U+007E\nserif regular CourierPrime-Regular.ttf\n"
+      "mono regular  CourierPrime-Regular.ttf\n";
+  const Built asked = BuildImage(ReadPreset(faces + "small-capitals\n", BN_COURIER_PRIME_DIR));
+  const Built plain = BuildImage(ReadPreset(faces, BN_COURIER_PRIME_DIR));
+  ASSERT_TRUE(asked.ok) << asked.error;
+  ASSERT_TRUE(plain.ok) << plain.error;
+  EXPECT_EQ(asked.image, plain.image);
+  for (const bn::font_tool::BuiltFace& face : asked.faces) {
+    EXPECT_EQ(face.smallCapitals, 0U);
   }
 }
 

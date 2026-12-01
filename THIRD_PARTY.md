@@ -89,7 +89,7 @@ Add an entry, with the licence checked against the component's own licence file,
 
 [Noto Serif, Noto Sans](https://notofonts.github.io) 2.015 and Noto Sans Mono 2.014, at commit `d14cc173` of [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io): the unhinted TrueType files, four styles of the serif and the sans and two of the monospace.
 
-- **Used for**: The preset a fonts image is made of unless another is asked for (`tools/font/presets/noto.preset`, `mono-noto.preset`); Noto Sans is the fallback face of the other presets; and in the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts the font builder's reading of kerning is tried on (`tests/e2e/font_kerning.py`).
+- **Used for**: The preset a fonts image is made of unless another is asked for (`tools/font/presets/noto.preset`, `mono-noto.preset`); Noto Sans is the fallback face of the other presets; and in the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts the font builder's reading of kerning, of ligatures and of small capitals is tried on (`tests/e2e/font_kerning.py`, `font_ligatures.py`, `font_small_capitals.py`).
 - **Licence**: SIL Open Font License 1.1, read from `fonts/LICENSE` at that commit and from the font files themselves.
   Copyright 2022 The Noto Project Authors.
   No reserved font name.
@@ -317,6 +317,18 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 - **How it is obtained**: Nothing is downloaded or copied.
   The values are written into `layout/src/list_marker.cpp`, which is otherwise our own code, and into the tests.
 - **Shipped in firmware**: Yes (as those values).
+
+### The Adobe Glyph List
+
+[The Adobe Glyph List](https://github.com/adobe-type-tools/agl-aglfn) (Adobe, `glyphlist.txt`, table version 2.0 of 20 September 2002), its names `Asmall` to `Zsmall`.
+
+- **Used for**: The characters a fonts image draws a face's small capitals of a to z as, U+F761 to U+F77A, where the list puts small capitals A to Z (`tools/font/small_capitals.h`).
+  The tests' own reading has the same (`tests/e2e/font_small_capitals.py`).
+- **Licence**: BSD-3-Clause, as the file's header has it.
+  Copyright 2002-2019 Adobe.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The first of the code points is written into `tools/font/small_capitals.h`, which is otherwise our own code, and into the test.
+- **Shipped in firmware**: Yes (as those code points, in a fonts image made with small capitals).
 
 ### Blink
 

@@ -19,6 +19,7 @@
 //   mono bold          Mono-Bold.ttf
 //   characters U+0020-U+007E U+00A0
 //   outlines capitals U+0061-U+007A
+//   small-capitals
 //
 // A face's line is its role (serif, sans, mono or fallback), its style
 // (regular, italic, bold or bold-italic) and the file, which is the rest of
@@ -33,7 +34,11 @@
 // that it has a face of, from the same file: written as characters are, or
 // `capitals` for the capitals a paragraph may begin with
 // (DefaultOutlines()). A monospace face has none. Without it an image has
-// no outlines.
+// no outlines. `small-capitals`, by itself on its line, has each face of
+// the serif and the sans draw its font's small capitals of the letters a
+// to z besides, those of them it draws and its font has, as the characters
+// U+F761 to U+F77A (font/small_capitals.h); a monospace face and the
+// fallback have none.
 //
 // `bn-font build` takes several presets and reads them as one
 // (ReadPresets()), and with `--fonts FOLDER` finds the files of all of them
@@ -58,6 +63,7 @@ struct Preset {
   std::vector<FaceFile> faces;
   std::vector<CodePoints> characters;
   std::vector<CodePoints> outlines;
+  bool smallCapitals = false;
 };
 
 // Reads code points as a preset writes them: U+0041 for one, or

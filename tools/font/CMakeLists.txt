@@ -18,7 +18,8 @@ add_library(bn_font_tool STATIC
   ligatures.cpp
   opentype.cpp
   preset.cpp
-  sizes.cpp)
+  sizes.cpp
+  small_capitals.cpp)
 # Sources include each other as "font/<file>.h".
 target_include_directories(bn_font_tool PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(bn_font_tool
@@ -42,7 +43,10 @@ target_link_libraries(bn-font PRIVATE bn_font_tool bn_options)
 #                   Nothing to a preset of one's own.
 #
 # A preset here is put together from three files: the sizes
-# (presets/ladder.preset), the family's faces, and a monospace face.
+# (presets/ladder.preset), the family's faces, and a monospace face; and a
+# fourth, which asks for small capitals (presets/small-capitals.preset), but
+# for Noto with Noto Sans Mono, whose image would then be larger than the
+# fonts partition (app/firmware/partitions.csv).
 set(BN_FONTS "noto" CACHE STRING "The fonts image's typefaces: noto, plex, source, or the path of a preset file")
 set(BN_FONTS_MONO "courier-prime" CACHE STRING "Its monospace face: courier-prime, or family for the preset's own")
 add_subdirectory("${BN_ROOT}/third_party/fonts" "${CMAKE_BINARY_DIR}/third_party/fonts")
@@ -59,6 +63,9 @@ if(BN_FONTS MATCHES "^(noto|plex|source)$")
   endif()
   set(bn_fonts_presets "${bn_presets}/ladder.preset" "${bn_presets}/${BN_FONTS}.preset"
       "${bn_presets}/mono-${bn_fonts_mono}.preset")
+  if(NOT (BN_FONTS STREQUAL "noto" AND bn_fonts_mono STREQUAL "noto"))
+    list(APPEND bn_fonts_presets "${bn_presets}/small-capitals.preset")
+  endif()
   # The family's files, the monospace face's, and Noto's, which has the
   # fallback face of the others.
   set(bn_fonts_files ${BN_FONT_FILES_${BN_FONTS}} ${BN_FONT_FILES_${bn_fonts_mono}} ${BN_FONT_FILES_noto})

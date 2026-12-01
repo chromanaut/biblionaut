@@ -31,6 +31,10 @@ A face says where its font draws an underline and a strike-out, a line through t
 The fonts put them in different places: at 30 pixels Noto's underline has its top 3 pixels below the baseline and is 1.5 thick, Source Serif 4's 1.5 below and 1.5 thick, and IBM Plex Serif's bold 1.5 below and nearly 2 thick.
 An image made before there were lines says none, and a face whose font says nothing of a line says none of it.
 
+A face of the serif or the sans may have its font's small capitals of the letters a to z: the capitals a font draws at about the height of its small letters, for text a book sets in small capitals.
+They are characters of the face like any other, U+F761 to U+F77A, which is where the Adobe Glyph List puts small capitals A to Z, so that a reader of the image finds one as it finds any character, and kerned with the rest.
+A face whose font has none, a monospace face and the fallback have none.
+
 ## Making the image
 
 `bn-font` (`tools/font`) makes the image from font files, drawing each glyph with FreeType, which the host build downloads (`third_party/freetype`) and which is no part of the firmware.
@@ -48,6 +52,7 @@ A line names a face's role (`serif`, `sans`, `mono`, `fallback`), its style (`re
 `characters U+0020-U+007E U+00A0 ...` chooses the characters that are drawn; without it they are Latin with its extensions, the phonetic alphabet, the marks set over letters, Greek, Cyrillic, punctuation, currency and letterlike symbols, number forms, arrows, mathematical operators, the Latin ligatures and the replacement character, U+FFFD.
 A character the font has no glyph for is left out and counted.
 `outlines capitals`, or `outlines` and characters written the same way, has the image keep those characters' outlines besides, for letters far larger than text (Outlines, below).
+`small-capitals`, a line by itself, has each face of the serif and the sans draw its font's small capitals of a to z besides.
 Anything from a `#` to the end of a line is passed over.
 
 ```
@@ -88,6 +93,13 @@ A face's underline and strike-out are its font's own: the top and the thickness 
 Each is put to the nearest pixel at the face's size, a half going up, the top and the thickness each by itself, and a line that is any thickness at all is a pixel thick at the least.
 So at 30 pixels Noto's underline, whose top is a tenth of an em below the baseline and which is a twentieth of an em thick, is 3 below and 2 thick, and its strike-out, 0.322 of an em up, is 10 up and 2 thick.
 A line the font says is nothing thick, or has no table for, is 0 thick in the image, which says nothing of it.
+
+A face's small capitals, where the preset asks for them, are those its font draws in place of the letters a to z it draws.
+A font says that in GSUB too, under the feature called `smcp`, which `bn-font` reads (`tools/font/small_capitals.h`): its lookups for the default language of every script the font names, of those the single substitutions in either of their two forms, a number added to each glyph or a glyph given for each, and each letter's glyph put through the lookups in turn, as a font puts it.
+A letter a font changes nothing of has no small capital.
+They are drawn and kerned as the face's other characters are, and are kerned with them: a capital before a small capital as the font kerns the two.
+Noto has small capitals of a to z in all eight of its faces and Source in the upright four, its italics having none; IBM Plex and Courier Prime have none.
+Of the small letters books set in small capitals, nearly all are a to z, which is why no others are drawn: an accented letter or another script's stays as it is written.
 
 `bn-font info` says what an image holds, reading it by the code the firmware reads it with; with `--glyphs` and some characters, what each face has for them: the glyph's number, its advance in quarters of a pixel, its picture's size and where its top left corner lies from the pen on the baseline, its levels of ink added up, and its two classes for kerning.
 A face's own line ends with how many classes of each kind its kerning has, and how many ligatures.
@@ -222,6 +234,7 @@ Which typefaces is chosen when the build is configured:
 | `-DBN_FONTS_MONO=family` | The family's own: Noto Sans Mono, IBM Plex Mono or Source Code Pro |
 
 A preset here is three files of `tools/font/presets` read as one: `ladder.preset`, which has the sizes; the family's faces; and a monospace face.
+A fourth, `small-capitals.preset`, asks for small capitals, and is read with every one of them but `noto` with Noto Sans Mono, whose image would then be larger than the partition.
 `bn-font build` takes any number of presets and reads them so, and with `--fonts FOLDER` finds their files from that folder, which is how the build points them at what it downloaded.
 The sizes are five, 22, 26, 30, 34 and 38 pixels to the em, each about an eighth larger than the one before, 30 being the size text is first read in: on the X4's panel, about 7, 8.5, 10, 11.5 and 12.5 points as printed.
 Plex and Source have fewer of the characters an image is made with than Noto has (about 900 and about 860 to 1,400 a face, against about 1,980), so their images have Noto Sans besides, as the fallback face, for what they lack.
@@ -229,29 +242,30 @@ As built, with the 12 MB (12.58 million bytes) of the `fonts` partition to fit i
 
 | Preset | Monospace face | Faces | Image | Of it kerning | Of it outlines |
 |---|---|---|---|---|---|
-| `noto` | Courier Prime | 50 | 10.65 MB | 0.49 MB | 0.45 MB |
+| `noto` | Courier Prime | 50 | 10.86 MB | 0.61 MB | 0.45 MB |
 | `noto` | Noto Sans Mono | 50 | 12.48 MB | 0.49 MB | 0.45 MB |
 | `plex` | Courier Prime | 55 | 7.33 MB | 1.43 MB | 0.30 MB |
 | `plex` | IBM Plex Mono | 55 | 7.83 MB | 1.43 MB | 0.30 MB |
-| `source` | Courier Prime | 55 | 7.44 MB | 1.03 MB | 0.29 MB |
-| `source` | Source Code Pro | 55 | 8.07 MB | 1.03 MB | 0.29 MB |
+| `source` | Courier Prime | 55 | 7.61 MB | 1.16 MB | 0.29 MB |
+| `source` | Source Code Pro | 55 | 8.24 MB | 1.16 MB | 0.29 MB |
 
-Each has the outlines of the capitals a paragraph may begin with, for every style of its serif, its sans and its fallback (`ladder.preset` asks for them: "Outlines, for letters larger than text", below).
-`noto` with its own monospace face is within 0.1 MB of the partition's size.
+Each has the outlines of the capitals a paragraph may begin with, for every style of its serif, its sans and its fallback (`ladder.preset` asks for them: "Outlines, for letters larger than text", below); and the small capitals of a to z of each face of its serif and its sans that has them (`ladder.preset` asks for those too).
+`noto` with its own monospace face is within 0.1 MB of the partition's size, and has no small capitals: they take 0.22 MB of a `noto` image, 0.12 MB of it in kerning, since a face's small capitals bring classes of their own to its table; and 0.17 MB of a `source`.
+`plex` has none to take.
 
 Ligatures are little of an image: eight bytes each, 2 KB of a `noto` image and under 1 KB of a `plex`; and 45 KB of a `source`, where the glyphs of most are drawn for them and kerned.
 
 ```
-$ bn-font build ladder.preset noto.preset mono-courier-prime.preset --fonts FOLDER --out fonts.bnfn
-serif    regular     22 px: 1982 glyphs (474 lacking), pictures  106959 bytes; ascent 24, descent 7, line 30, x-height 12; underline at -2, 1 thick, strike-out at 7, 1 thick; kerning 42240 pairs, 111 by 92; 5 ligatures
-serif    regular     26 px: 1982 glyphs (474 lacking), pictures  143543 bytes; ascent 28, descent 8, line 35, x-height 14; underline at -3, 1 thick, strike-out at 8, 1 thick; kerning 42270 pairs, 111 by 92; 5 ligatures
+$ bn-font build ladder.preset noto.preset mono-courier-prime.preset small-capitals.preset --fonts FOLDER --out fonts.bnfn
+serif    regular     22 px: 2008 glyphs (474 lacking), pictures  108027 bytes; ascent 24, descent 7, line 30, x-height 12; underline at -2, 1 thick, strike-out at 7, 1 thick; 26 small capitals; kerning 43335 pairs, 129 by 102; 5 ligatures
+serif    regular     26 px: 2008 glyphs (474 lacking), pictures  144971 bytes; ascent 28, descent 8, line 35, x-height 14; underline at -3, 1 thick, strike-out at 8, 1 thick; 26 small capitals; kerning 43366 pairs, 129 by 102; 5 ligatures
 ...
 mono     bold        34 px:  381 glyphs (2075 lacking), pictures   37570 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures
 mono     bold        38 px:  381 glyphs (2075 lacking), pictures   47138 bytes; ascent 30, descent 13, line 43, x-height 18; underline at -3, 2 thick, strike-out at 10, 2 thick; no kerning; no ligatures
 serif    regular     outlines:  451 glyphs (7 lacking, 0 left out), 22160 points, 63889 bytes; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 536
 ...
 faces of outlines 8, outlines 447073 bytes
-faces 50, pictures 8629148 bytes, kerning 494212 bytes, image 10647671 bytes
+faces 50, pictures 8712649 bytes, kerning 614183 bytes, image 10864095 bytes
 ```
 
 (which is what the `fonts` target runs.)
@@ -337,6 +351,7 @@ Each of those images is opened through a map as well, one that gives every stret
 Kerning has tests of its own besides: a face kerns the pairs it was given and no others, no glyph of another face, and nothing by a class its table has not.
 The builder's reading of a font's kerning is tried on tables written for it a number at a time, each thing it has to know of them by itself, and on tables cut short at every byte and with every byte changed; and `e2e.FontKerning` sets `bn-font` beside a second reading of two real fonts that kern, Noto Serif Italic and Noto Sans Regular, which shares none of its code: the fonts' tables are read there from the description of their layout, and every two characters of every face have to be kerned in the image by what the tables come to at the face's size, as `bn-font info --kerning` has to say too.
 Ligatures are tried in the same three ways: a face makes the first of its list that fits, of its own glyphs only, and none whose glyph it cannot give; the builder's reading of a font's ligatures is given tables written for it, cut short and changed as the kerning's are; and `e2e.FontLigatures` reads the same two fonts' tables a second way and holds an image's lists to them, once with the ligatures' own characters among those drawn and once without, when their glyphs are no character's, and `bn-font info --ligatures` to saying the same.
+So are small capitals: the builder's reading of `smcp` is given tables written for it, in both forms, through lookups in turn, cut short and changed; and `e2e.FontSmallCapitals` reads the same two fonts' `smcp` a second way and holds an image's small capitals to it: each as wide as the font's glyph for it, kerned with every other and after every capital as the fonts' tables come to, none in Courier Prime's face, and none in an image made without asking.
 The measure's tests give it faces written by hand that kern and join, and hold what it says of a word to figures worked out in the test; and then 3,000 words made at random of the letters those faces join and kern, cut at random, where every line a word could be broken into has to be as wide as a plain second setting of that line's text, by itself, makes it; and a paragraph of words the hyphenator breaks between two f's, set by the paragraph setter at many widths, every line of it held to the same.
 The measure has a fuzz target of its own (`face_measure`).
 The builder's tests, and `e2e.FontTool`, try `bn-font` on a real font, Courier Prime, which the build downloads for them (`third_party/courier-prime`): the test takes the image apart itself, and the font file as far as its tables of characters and widths and of its underline and strike-out, and holds the image to having a glyph for exactly the characters the font has, each moving the pen as far as the font's width for it comes to at that size, and each face to having the lines the font's tables come to at its size; `bn-font info --glyphs` to saying of every glyph what the image's bytes say; and `bn-font sizes` to the sizes the test works out again, the runs written out a second time and the compressing done by Python's zlib.

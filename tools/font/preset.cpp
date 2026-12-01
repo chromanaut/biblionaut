@@ -194,11 +194,19 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
       }
       continue;
     }
+    if (word == "small-capitals") {
+      if (!line.empty()) {
+        preset.error = At(lineNumber, "small-capitals is a line by itself, with nothing after it");
+        return false;
+      }
+      preset.smallCapitals = true;
+      continue;
+    }
     const auto role = std::find(kRoleNames.begin(), kRoleNames.end(), word);
     if (role == kRoleNames.end()) {
       preset.error = At(lineNumber,
-                        "a line begins with sizes, characters, outlines, or a role (serif, sans, mono, "
-                        "fallback), not '" +
+                        "a line begins with sizes, characters, outlines, small-capitals, or a role (serif, sans, "
+                        "mono, fallback), not '" +
                             std::string(word) + "'");
       return false;
     }

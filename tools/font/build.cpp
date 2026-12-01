@@ -14,6 +14,7 @@
 #include "draw/outline.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
+#include "font/small_capitals.h"
 
 namespace bn::font_tool {
 
@@ -347,8 +348,22 @@ void LinesOf(FT_Face face, std::uint16_t size, BuiltFace& built) {
 }
 
 // Draws one face of the preset at one size.
+// A character the image draws with a glyph its font has for no character,
+// and that glyph.
+using GlyphOf = std::pair<std::uint32_t, std::uint16_t>;
+
+// The small capitals of a to z the font `face` has, as the characters the
+// image draws them as (font/small_capitals.h): of those of the letters in
+// `characters` it has. A table that is cut short is said in `warnings`.
+std::vector<GlyphOf> SmallCapitalsOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters,
+                                     std::vector<std::string>& warnings);
+
+// Draws one face of the preset at one size: its characters, among which
+// `smallCapitals`, which are in order of their characters, are put in the
+// order of theirs; and then `others`.
 bool DrawFace(FT_Face face, const FaceFile& file, std::uint16_t size, const std::vector<CodePoints>& characters,
-              const std::vector<std::uint16_t>& others, DrawnFace& drawn, std::string& error) {
+              const std::vector<GlyphOf>& smallCapitals, const std::vector<std::uint16_t>& others, DrawnFace& drawn,
+              std::string& error) {
   if (FT_Set_Pixel_Sizes(face, 0, size) != 0) {
     error = file.path + ": FreeType could not set the size " + std::to_string(size);
     return false;
@@ -369,27 +384,50 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::uint16_t size, const std:
   drawn.built.pictureBytes = missing.bytes.size();
   drawn.glyphs.push_back(std::move(missing));
   drawn.fontGlyphs.push_back(0);
+  const auto drawOne = [&](std::uint32_t codePoint, FT_UInt index) {
+    Picture picture;
+    if (!Draw(face, index, picture, error)) {
+      error.insert(0, file.path + ": ");
+      return false;
+    }
+    if (codePoint == 'x') {
+      drawn.built.xHeight = static_cast<std::uint16_t>(std::max(0, static_cast<int>(picture.top)));
+    }
+    drawn.built.pictureBytes += picture.bytes.size();
+    drawn.glyphs.push_back(std::move(picture));
+    drawn.codePoints.push_back(codePoint);
+    drawn.fontGlyphs.push_back(index);
+    return true;
+  };
+  // A small capital comes where its character does among the rest, and
+  // takes the place of a character's own glyph there if there is one.
+  std::size_t small = 0;
   for (const auto& [first, last] : characters) {
     for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
+      for (; small < smallCapitals.size() && smallCapitals[small].first < codePoint; ++small) {
+        if (!drawOne(smallCapitals[small].first, smallCapitals[small].second)) {
+          return false;
+        }
+      }
+      if (small < smallCapitals.size() && smallCapitals[small].first == codePoint) {
+        continue;
+      }
       const FT_UInt index = FT_Get_Char_Index(face, codePoint);
       if (index == 0) {
         ++drawn.built.lacking;
         continue;
       }
-      Picture picture;
-      if (!Draw(face, index, picture, error)) {
-        error.insert(0, file.path + ": ");
+      if (!drawOne(codePoint, index)) {
         return false;
       }
-      if (codePoint == 'x') {
-        drawn.built.xHeight = static_cast<std::uint16_t>(std::max(0, static_cast<int>(picture.top)));
-      }
-      drawn.built.pictureBytes += picture.bytes.size();
-      drawn.glyphs.push_back(std::move(picture));
-      drawn.codePoints.push_back(codePoint);
-      drawn.fontGlyphs.push_back(index);
     }
   }
+  for (; small < smallCapitals.size(); ++small) {
+    if (!drawOne(smallCapitals[small].first, smallCapitals[small].second)) {
+      return false;
+    }
+  }
+  drawn.built.smallCapitals = smallCapitals.size();
   // The glyphs no character has, which stand for ligatures: after the rest.
   for (const std::uint16_t index : others) {
     Picture picture;
@@ -404,6 +442,34 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::uint16_t size, const std:
   drawn.built.glyphs = drawn.glyphs.size();
   drawn.built.ligatureGlyphs = others.size();
   return true;
+}
+
+std::vector<GlyphOf> SmallCapitalsOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters,
+                                     std::vector<std::string>& warnings) {
+  std::vector<std::uint32_t> letters;
+  std::vector<std::uint16_t> glyphs;
+  for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
+    const bool drawn = std::any_of(characters.begin(), characters.end(), [letter](const CodePoints& range) {
+      return range.first <= letter && letter <= range.second;
+    });
+    const FT_UInt index = drawn ? FT_Get_Char_Index(face, letter) : 0;
+    if (index != 0 && index <= 0xFFFFU) {
+      letters.push_back(letter);
+      glyphs.push_back(static_cast<std::uint16_t>(index));
+    }
+  }
+  const FontSmallCapitals found = ReadSmallCapitals(FontTable(face, 'G', 'S', 'U', 'B'), glyphs);
+  if (found.damaged) {
+    warnings.push_back(file.path + ": its table of small capitals is cut short, or points outside itself: " +
+                       "what could be read of it is what is used");
+  }
+  std::vector<GlyphOf> small;
+  for (std::size_t i = 0; i < letters.size(); ++i) {
+    if (found.glyphs[i] != 0) {
+      small.emplace_back(kFirstSmallCapital + (letters[i] - 'a'), found.glyphs[i]);
+    }
+  }
+  return small;
 }
 
 // The code points of `characters` in order, each once.
@@ -656,7 +722,18 @@ Built BuildImage(const Preset& preset) {
     // The font's ligatures and its kerning are read once each, in its own
     // numbers and units, and made each size's. A glyph that stands for a
     // ligature and is no character's is drawn with the face's, and kerned.
-    const std::vector<std::uint16_t> glyphs = GlyphsFor(font.Get(), characters);
+    // Its small capitals of a to z, where the preset asks for them, of a
+    // serif or a sans, are kerned as its other glyphs are.
+    std::vector<GlyphOf> smallCapitals;
+    if (preset.smallCapitals && (file.role == draw::FaceRole::kSerif || file.role == draw::FaceRole::kSans)) {
+      smallCapitals = SmallCapitalsOf(font.Get(), file, characters, built.warnings);
+    }
+    std::vector<std::uint16_t> glyphs = GlyphsFor(font.Get(), characters);
+    for (const GlyphOf& small : smallCapitals) {
+      glyphs.push_back(small.second);
+    }
+    std::sort(glyphs.begin(), glyphs.end());
+    glyphs.erase(std::unique(glyphs.begin(), glyphs.end()), glyphs.end());
     const FontLigatures ligatures = ReadLigatures(FontTable(font.Get(), 'G', 'S', 'U', 'B'), glyphs);
     if (ligatures.damaged) {
       built.warnings.push_back(file.path + ": its table of ligatures is cut short, or points outside itself: " +
@@ -679,7 +756,7 @@ Built BuildImage(const Preset& preset) {
     }
     for (const std::uint16_t size : preset.sizes) {
       DrawnFace drawn;
-      if (!DrawFace(font.Get(), file, size, characters, others, drawn, built.error)) {
+      if (!DrawFace(font.Get(), file, size, characters, smallCapitals, others, drawn, built.error)) {
         return built;
       }
       drawn.ligatures = FaceLigaturesOf(ligatures, drawn.fontGlyphs);

@@ -81,6 +81,8 @@ void PrintUsage(const char* program) {
                "         every role and style, the outlines of the capitals a paragraph\n"
                "         may begin with, for letters far larger than text;\n"
                "         `outlines U+0041-U+005A ...` those of the characters named.\n"
+               "         `small-capitals` has each face of the serif and the sans draw its\n"
+               "         font's small capitals of a to z besides, as U+F761 to U+F77A.\n"
                "\n"
                "  info   says what an image holds: its faces, and with --glyphs what each\n"
                "         has for the characters named: the glyph's number, how far it\n"
@@ -191,6 +193,9 @@ int RunBuild(const std::vector<std::string>& arguments) {
         static_cast<unsigned>(face.size), face.glyphs, face.lacking, face.pictureBytes, static_cast<int>(face.ascent),
         static_cast<int>(face.descent), static_cast<unsigned>(face.lineHeight), static_cast<unsigned>(face.xHeight),
         LinesText(face.underline, face.underlineThickness, face.strikeout, face.strikeoutThickness).c_str());
+    if (face.smallCapitals > 0) {
+      std::printf("%zu small capitals; ", face.smallCapitals);
+    }
     if (face.kerned) {
       std::printf("kerning %zu pairs, %zu by %zu", face.kernedPairs, face.kernFirsts, face.kernSeconds);
       kerning += face.kernFirsts * face.kernSeconds;

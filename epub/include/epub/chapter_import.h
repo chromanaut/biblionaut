@@ -503,10 +503,6 @@ class ChapterImporter final : private XmlHandler {
     std::uint16_t cellRow = 0;
     std::uint32_t rowFirst = 0;
     std::uint32_t tableFirst = 0;
-    // How many columns the table's first row reaches so far, and whether
-    // that row is over.
-    std::uint8_t firstRowColumns = 0;
-    bool firstRowOver = false;
 
     // The link in hand: an `a` with an `href`, open in the document (its
     // fields by their sizes, so that they leave no room between them).
@@ -527,6 +523,10 @@ class ChapterImporter final : private XmlHandler {
     bool linkWritten = false;                        // The writer has it begun, in the block in hand.
     bool linkRaised = false;                         // Its first text, held, is set raised.
     std::array<char, kSegmentMostName> linkPlace{};  // The name of the place it leads to.
+    // How many columns the table's first row reaches so far, and whether
+    // that row is over.
+    std::uint8_t firstRowColumns = 0;
+    bool firstRowOver = false;
   };
 
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override;

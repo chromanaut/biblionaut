@@ -148,8 +148,9 @@ hw                  ->  core
 ```
 
 Each part is a library with its own include directory (`<part>/include/<part>/`, sources in `<part>/src/`), so a part can only include what it links.
-`cmake/BnParts.cmake` defines the portable parts once for both builds: the host build (root `CMakeLists.txt`, with `hw/desktop`) and the firmware (`app/firmware`, an ESP-IDF project that adds `hw/esp32c3`, `hw/xteink`, `hw/x4` and `hw/x3` through the component `app/firmware/components/bn_hw`).
+`cmake/BnParts.cmake` defines the portable parts once for both builds: the host build (root `CMakeLists.txt`, with `hw/desktop` and `hw/panel`) and the firmware (`app/firmware`, an ESP-IDF project that adds `hw/esp32c3`, `hw/xteink`, `hw/x4`, `hw/x3` and `hw/panel` through the component `app/firmware/components/bn_hw`).
 One firmware runs on both the X4 and the X3: it finds at start which it is in (`hw/esp32c3/board.h`) and drives that one's panel, the X4's SSD1677 (`hw/x4`) or the X3's UC8253 (`hw/x3`, `docs/panel-and-buttons.md`).
+Whatever draws gives the panel pictures, a strip at a time (`core/display.h`); `hw::PlanePanel` (`hw/panel`) writes them into the planes of a controller that keeps two (`hw/plane_controller.h`), which the X4's, the X3's and the desktop's simulated panel are, and keeps what the planes hold in step with the controller's rules.
 Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
 `core` holds the interfaces everything else reaches the outside world through (`Clock`, `Storage`, `Display`, `Input`, `Power`, `ByteSource`, `ByteSink`, `ByteMap`, `CrashStore`, `MemoryProbe`).

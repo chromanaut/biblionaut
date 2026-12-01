@@ -3,6 +3,7 @@
 
 #include "desktop/device_profile.h"
 #include "desktop/sim_display.h"
+#include "hw/plane_controller.h"
 #include "hw/platform.h"
 
 namespace bn::hw {
@@ -19,6 +20,6 @@ SimDisplay& SystemSimDisplay() noexcept {
   return instance;
 }
 
-core::Display& SystemDisplay() noexcept { return SystemSimDisplay(); }
+hw::PlaneController& SystemPlaneController() noexcept { return SystemSimDisplay(); }
 
 }  // namespace bn::hw

@@ -11,6 +11,7 @@
 #include "core/start.h"
 #include "core/storage.h"
 #include "core/trace.h"
+#include "hw/plane_controller.h"
 
 namespace bn::hw {
 
@@ -41,15 +42,25 @@ core::MemoryProbe& SystemMemoryProbe() noexcept;
 // environment variable is set, so the path a report takes can be exercised.
 core::CrashStore& SystemCrashStore() noexcept;
 
-// The e-ink panel: on a device, the panel of the device the firmware finds
-// itself in, the X4's or the X3's. On the desktop it is a simulation that
-// keeps the two planes in memory and works out what a real panel would
-// show; when the BN_DISPLAY_OUT environment variable is set, it saves that
-// picture at every refresh as BN_DISPLAY_OUT-001.png, -002.png and so on.
-// It is the panel of the device BN_DEVICE names, an X4 by default
-// (hw/desktop/device_profile.h), and takes as long over a refresh as that
-// device's does; BN_DISPLAY_SPEED=20 makes it twenty times quicker.
+// The e-ink panel, shown pictures (core/display.h): the panel over the
+// controller below (hw/plane_panel.h). Whatever draws uses this.
 core::Display& SystemDisplay() noexcept;
+
+// Has the panel read its planes back whenever it comes to rest, and check
+// them (hw::PlanePanel::CheckPlanes()). Call before anything starts it.
+void CheckPanelPlanes() noexcept;
+
+// The panel's controller, with its two planes: on a device, the controller
+// of the device the firmware finds itself in, the X4's or the X3's. On the
+// desktop it is a simulation that keeps the two planes in memory and works
+// out what a real panel would show; when the BN_DISPLAY_OUT environment
+// variable is set, it saves that picture at every refresh as
+// BN_DISPLAY_OUT-001.png, -002.png and so on. It is the panel of the device
+// BN_DEVICE names, an X4 by default (hw/desktop/device_profile.h), and takes
+// as long over a refresh as that device's does; BN_DISPLAY_SPEED=20 makes it
+// twenty times quicker. Only what checks the controller itself drives it
+// directly; nothing is to use it and SystemDisplay() both.
+hw::PlaneController& SystemPlaneController() noexcept;
 
 // The buttons. The desktop has none: there the BN_INPUT environment variable
 // can script some, as presses at times in milliseconds after the start,

@@ -1,0 +1,599 @@
+#include "hw/plane_panel.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "core/display.h"
+#include "display_fakes.h"
+#include "hw/plane_controller.h"
+#include "trace_fakes.h"
+
+namespace bn::hw {
+namespace {
+
+using Op = test::FakeDisplay::Op;
+
+constexpr core::DisplaySize kSize{.width = 64, .height = 40};
+
+// A picture in `levels`, each pixel's level `level(x, y)`, given in strips
+// `across` rows high, or `across` columns wide.
+class Picture final : public core::PanelPicture {
+ public:
+  using Level = std::function<std::uint32_t(std::size_t, std::size_t)>;
+
+  Picture(std::uint32_t levels, Level level, std::uint16_t across = 16, bool columns = false)
+      : levels_(levels), level_(std::move(level)), across_(across), columns_(columns) {}
+
+  std::uint32_t Levels() const noexcept override { return levels_; }
+  std::size_t StripCount() const noexcept override {
+    const std::size_t extent = columns_ ? kSize.width : kSize.height;
+    return (extent + across_ - 1) / across_;
+  }
+  core::PanelRect StripRect(std::size_t index) const noexcept override {
+    const auto first = static_cast<std::uint16_t>(index * across_);
+    if (columns_) {
+      return {.firstRow = 0,
+              .rows = kSize.height,
+              .firstColumn = first,
+              .columns = static_cast<std::uint16_t>(std::min<std::size_t>(across_, kSize.width - first))};
+    }
+    return {.firstRow = first,
+            .rows = static_cast<std::uint16_t>(std::min<std::size_t>(across_, kSize.height - first)),
+            .firstColumn = 0,
+            .columns = kSize.width};
+  }
+  std::span<const std::uint8_t> Strip(std::size_t index) noexcept override {
+    ++asked;
+    if (index == failAt) {
+      return {};
+    }
+    const core::PanelRect rect = StripRect(index);
+    const std::size_t rowBytes = core::PixelRowBytes(rect.columns, levels_);
+    const std::uint32_t bits = core::BitsPerPixel(levels_);
+    pixels_.assign(rowBytes * rect.rows, 0);
+    for (std::size_t r = 0; r < rect.rows; ++r) {
+      for (std::size_t c = 0; c < rect.columns; ++c) {
+        const std::uint32_t level = level_(rect.firstColumn + c, rect.firstRow + r);
+        const std::size_t bit = c * bits;
+        pixels_[(r * rowBytes) + (bit / 8)] |= static_cast<std::uint8_t>(level << (8 - bits - (bit % 8)));
+      }
+    }
+    return pixels_;
+  }
+  void RefreshStarted() noexcept override { ++refreshes; }
+  void OnThePanel() noexcept override { ++shown; }
+
+  int asked = 0;      // Strips asked for.
+  int refreshes = 0;  // Refreshes started.
+  int shown = 0;      // Times it was on the panel.
+  std::size_t failAt = std::numeric_limits<std::size_t>::max();
+
+ private:
+  std::uint32_t levels_;
+  Level level_;
+  std::uint16_t across_;
+  bool columns_;
+  std::vector<std::uint8_t> pixels_;
+};
+
+// Two pictures in black and white, and one in all four levels: a band of
+// each level across the panel.
+std::uint32_t Squares(std::size_t x, std::size_t y) { return ((x / 8) + (y / 8)) % 2; }
+std::uint32_t Stripes(std::size_t x, std::size_t y) { return (x + y) % 3 == 0 ? 0 : 1; }
+std::uint32_t Bands(std::size_t x, std::size_t y) {
+  static_cast<void>(y);
+  return static_cast<std::uint32_t>(x / 16);
+}
+
+// The panel's level for a picture's, as the panel takes it: the nearest.
+std::uint32_t Nearest(std::uint32_t level, std::uint32_t levels, std::uint32_t panelLevels) {
+  return ((level * (panelLevels - 1) * 2) + (levels - 1)) / (2 * (levels - 1));
+}
+
+class PlanePanelTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    fake.present = true;
+    fake.Resize(kSize);
+  }
+
+ public:
+  void UseLevels(std::uint32_t levels) {
+    fake.levels = levels;
+    fake.Resize(kSize);
+  }
+
+  // Lets the panel do all it can, the controller finishing each thing at
+  // once, until it holds nothing and is not busy; the clock moved on by
+  // `step` each round.
+  void RunOut(std::uint64_t step = 10'000) {
+    for (int round = 0; round < 10'000 && (panel.Busy() || panel.Holding()); ++round) {
+      panel.Tick(clock.now + step);
+      fake.busy = false;
+      clock.now += step;
+    }
+  }
+
+  // The panel shows `picture`, every pixel.
+  ::testing::AssertionResult Shows(const std::function<std::uint32_t(std::size_t, std::size_t)>& level,
+                                   std::uint32_t levels) const {
+    for (std::size_t y = 0; y < kSize.height; ++y) {
+      for (std::size_t x = 0; x < kSize.width; ++x) {
+        const std::uint32_t want = Nearest(level(x, y), levels, fake.levels);
+        if (fake.LevelAt(x, y) != want) {
+          return ::testing::AssertionFailure()
+                 << "at (" << x << ", " << y << ") the panel shows " << int{fake.LevelAt(x, y)} << ", not " << want;
+        }
+      }
+    }
+    return ::testing::AssertionSuccess();
+  }
+
+  std::size_t Refreshes(core::RefreshMode mode) const {
+    return static_cast<std::size_t>(std::count_if(fake.calls.begin(), fake.calls.end(), [mode](const auto& call) {
+      return call.op == Op::kRefresh && call.mode == mode;
+    }));
+  }
+
+  test::FakeDisplay fake;
+  test::FakeClock clock;
+  PlanePanel panel{fake, clock};
+};
+
+TEST_F(PlanePanelTest, ShowsAPictureByTheRefreshAskedForAndLetsItGo) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  EXPECT_TRUE(panel.Holding());
+  RunOut();
+
+  EXPECT_TRUE(Shows(Squares, 2));
+  EXPECT_EQ(Refreshes(core::RefreshMode::kFull), 1U);
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFull);
+  EXPECT_EQ(squares.refreshes, 1);
+  EXPECT_EQ(squares.shown, 1);
+  EXPECT_FALSE(panel.Holding());
+  EXPECT_FALSE(panel.Busy());
+}
+
+TEST_F(PlanePanelTest, MakesAFastRefreshAHalfOneUntilItKnowsWhatThePanelShows) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+  EXPECT_EQ(Refreshes(core::RefreshMode::kHalf), 1U);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, WritesOnlyTheNewImagePlaneForAFastRefresh) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  fake.calls.clear();
+
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  RunOut();
+
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  for (const auto& call : fake.calls) {
+    if (call.op == Op::kWrite && call.plane == DisplayPlane::kOld) {
+      // Only after the refresh, to set the old-image plane right.
+      EXPECT_TRUE(panel.LastShow().settled);
+    }
+  }
+  EXPECT_TRUE(Shows(Stripes, 2));
+}
+
+TEST_F(PlanePanelTest, WritesThePictureAgainAfterASwitchOffThatFollowedAFastRefreshOnAPanelThatSwaps) {
+  fake.keeping = PlaneKeeping::kSwapping;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  RunOut();
+
+  EXPECT_TRUE(panel.LastShow().settled);
+  // So the next fast refresh is right: it is not made a half one, and the
+  // panel shows the picture, not what the planes would leave of it.
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, NeedsNothingMoreAfterAFastRefreshOnAPanelThatCopies) {
+  fake.keeping = PlaneKeeping::kCopying;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  RunOut();
+
+  EXPECT_FALSE(panel.LastShow().settled);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, KeepsTheVoltagesUpForTheTimeAskedAndShowsTheNextPictureMeanwhile) {
+  fake.keeping = PlaneKeeping::kSwapping;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 2'000'000));
+  // Until the refresh is over.
+  for (int round = 0; round < 100 && panel.Busy(); ++round) {
+    panel.Tick(clock.now);
+    fake.busy = false;
+  }
+  panel.Tick(clock.now);
+  EXPECT_FALSE(panel.Busy());
+  EXPECT_TRUE(panel.Holding());
+  EXPECT_TRUE(fake.powered);
+  EXPECT_EQ(fake.Count(Op::kPowerOff), 0U);
+
+  // Another before the time is up: shown at once, by a fast refresh, with
+  // nothing written again in between.
+  clock.now += 1'000'000;
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, SwitchesTheVoltagesOffWhenTheTimeIsUp) {
+  fake.keeping = PlaneKeeping::kSwapping;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 2'000'000));
+  RunOut(100'000);
+
+  EXPECT_FALSE(fake.powered);
+  EXPECT_EQ(fake.Count(Op::kPowerOff), 1U);
+  EXPECT_TRUE(panel.LastShow().settled);
+  EXPECT_GE(clock.now, 2'000'000U);
+}
+
+TEST_F(PlanePanelTest, ShowsGraysByAGrayPassOnAPanelOfFourLevels) {
+  UseLevels(4);
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  RunOut();
+
+  EXPECT_TRUE(panel.LastShow().grays);
+  EXPECT_EQ(fake.Count(Op::kGrayRefresh), 1U);
+  EXPECT_TRUE(Shows(Bands, 4));
+  // The old-image plane was written again, the grays black, for a fast
+  // refresh after it.
+  EXPECT_TRUE(panel.LastShow().settled);
+  Picture squares(4, [](std::size_t x, std::size_t y) { return Squares(x, y) * 3; });
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_TRUE(Shows([](std::size_t x, std::size_t y) { return Squares(x, y) * 3; }, 4));
+}
+
+TEST_F(PlanePanelTest, MakesNoGrayPassForAPictureWithNoGrays) {
+  UseLevels(4);
+  ASSERT_TRUE(panel.Start());
+  Picture squares(4, [](std::size_t x, std::size_t y) { return Squares(x, y) * 3; });
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  RunOut();
+
+  EXPECT_FALSE(panel.LastShow().grays);
+  EXPECT_EQ(fake.Count(Op::kGrayRefresh), 0U);
+  // Its refresh switched the voltages off itself.
+  ASSERT_EQ(fake.Count(Op::kRefresh), 1U);
+  EXPECT_EQ(fake.calls.back().after, AfterRefresh::kPowerOff);
+}
+
+TEST_F(PlanePanelTest, LeavesTheGraysOutWhenHurried) {
+  UseLevels(4);
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  panel.Hurry();
+  RunOut();
+
+  EXPECT_FALSE(panel.LastShow().grays);
+  EXPECT_TRUE(panel.LastShow().graysLeftOut);
+  EXPECT_EQ(fake.Count(Op::kGrayRefresh), 0U);
+  // Every gray black.
+  EXPECT_TRUE(Shows([](std::size_t x, std::size_t y) { return Bands(x, y) == 3 ? 3U : 0U; }, 4));
+}
+
+TEST_F(PlanePanelTest, ShowsAPictureOfFourLevelsOnAPanelOfTwoInTheNearest) {
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  RunOut();
+
+  EXPECT_TRUE(Shows(Bands, 4));
+  EXPECT_EQ(fake.Count(Op::kGrayRefresh), 0U);
+}
+
+TEST_F(PlanePanelTest, ShowsAPictureOfSixteenLevelsInTheNearestOfFour) {
+  UseLevels(4);
+  ASSERT_TRUE(panel.Start());
+  const auto sixteen = [](std::size_t x, std::size_t y) {
+    static_cast<void>(y);
+    return static_cast<std::uint32_t>(x / 4);
+  };
+  Picture picture(16, sixteen);
+  ASSERT_TRUE(panel.Show(picture, core::RefreshMode::kFull, 0));
+  RunOut();
+
+  EXPECT_TRUE(Shows(sixteen, 16));
+}
+
+TEST_F(PlanePanelTest, TakesStripsThatAreColumnsOfThePanel) {
+  UseLevels(4);
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands, 16, true);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  RunOut();
+
+  EXPECT_TRUE(Shows(Bands, 4));
+  const bool windows = std::any_of(fake.calls.begin(), fake.calls.end(),
+                                   [](const auto& call) { return call.op == Op::kWrite && call.window.bytes == 2; });
+  EXPECT_TRUE(windows);
+}
+
+TEST_F(PlanePanelTest, AsksForTheStripsInOrderOnceEachPass) {
+  UseLevels(4);
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  RunOut();
+
+  // Black and white, the grays, and written again after.
+  EXPECT_EQ(static_cast<std::size_t>(bands.asked), 3 * bands.StripCount());
+}
+
+TEST_F(PlanePanelTest, GivesThePictureUpWhenAStripCannotBeMade) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  squares.failAt = 1;
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  RunOut();
+
+  EXPECT_TRUE(panel.LastShow().givenUp);
+  EXPECT_EQ(fake.Count(Op::kRefresh), 0U);
+  EXPECT_FALSE(panel.Holding());
+  EXPECT_FALSE(panel.Failed());
+}
+
+TEST_F(PlanePanelTest, GivesUpAPictureWhoseRefreshHasNotStarted) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  EXPECT_TRUE(panel.Abandon());
+  EXPECT_FALSE(panel.Holding());
+  EXPECT_FALSE(panel.Busy());
+
+  // Its strips may have reached the new-image plane; a fast refresh is
+  // still right, as the old-image plane was not touched.
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, StartsTheRefreshOfAPreparedPictureAtOnce) {
+  fake.keeping = PlaneKeeping::kCopying;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  ASSERT_TRUE(panel.Prepare(stripes));
+  RunOut();
+  const int asked = stripes.asked;
+
+  const std::size_t refreshes = fake.Count(Op::kRefresh);
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  EXPECT_EQ(fake.Count(Op::kRefresh), refreshes + 1);
+  EXPECT_EQ(stripes.refreshes, 1);
+  RunOut();
+  EXPECT_EQ(stripes.asked, asked);
+  EXPECT_TRUE(Shows(Stripes, 2));
+}
+
+TEST_F(PlanePanelTest, WritesAPreparedPictureAgainOnceASwitchOffHasMovedThePlanes) {
+  fake.keeping = PlaneKeeping::kSwapping;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  // A fast refresh with the voltages kept up; the next picture prepared
+  // while they are; then they go off, which puts the planes back.
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 1'000'000));
+  for (int round = 0; round < 100 && panel.Busy(); ++round) {
+    panel.Tick(clock.now);
+    fake.busy = false;
+  }
+  ASSERT_TRUE(panel.Prepare(squares));
+  RunOut(100'000);
+
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, RefusesAPictureWhileBusy) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  EXPECT_TRUE(panel.Busy());
+  EXPECT_FALSE(panel.Show(stripes, core::RefreshMode::kFull, 0));
+}
+
+TEST_F(PlanePanelTest, FailsWhenTheControllerNeverFinishes) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  for (int round = 0; round < 100 && !panel.Failed(); ++round) {
+    panel.Tick(clock.now);
+    clock.now += PlanePanel::kGiveUpUs / 10;  // The controller stays busy.
+  }
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_FALSE(panel.Holding());
+}
+
+TEST_F(PlanePanelTest, ForgetsWhatThePlanesHoldWhenItSleeps) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  RunOut();
+  ASSERT_TRUE(panel.Sleep());
+  ASSERT_TRUE(panel.Start());
+
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+}
+
+// ---- Checking the planes ----
+
+TEST_F(PlanePanelTest, ReadsNothingBackUnlessToldTo) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  RunOut();
+  EXPECT_EQ(fake.reads, 0);
+  EXPECT_EQ(panel.PlanesChecked(), 0U);
+}
+
+void ShowSome(PlanePanel& panel, const std::function<void()>& runOut) {
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  runOut();
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  runOut();
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 1'000'000));
+  runOut();
+  ASSERT_TRUE(panel.Prepare(stripes));
+  runOut();
+}
+
+TEST_F(PlanePanelTest, FindsThePlanesHoldingWhatItBelievesOnAPanelThatSwaps) {
+  fake.keeping = PlaneKeeping::kSwapping;
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  ShowSome(panel, [this] { RunOut(100'000); });
+
+  EXPECT_GT(panel.PlanesChecked(), 3U);
+  EXPECT_EQ(panel.PlanesUnexpected(), 0U);
+}
+
+TEST_F(PlanePanelTest, FindsThePlanesHoldingWhatItBelievesOnAPanelThatCopies) {
+  fake.keeping = PlaneKeeping::kCopying;
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  ShowSome(panel, [this] { RunOut(100'000); });
+
+  EXPECT_GT(panel.PlanesChecked(), 3U);
+  EXPECT_EQ(panel.PlanesUnexpected(), 0U);
+}
+
+TEST_F(PlanePanelTest, FindsThePlanesHoldingWhatItBelievesAfterAGrayPass) {
+  UseLevels(4);
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  RunOut();
+
+  EXPECT_GT(panel.PlanesChecked(), 0U);
+  EXPECT_EQ(panel.PlanesUnexpected(), 0U);
+}
+
+TEST_F(PlanePanelTest, CountsAPlaneThatDoesNotHoldWhatItShould) {
+  fake.keeping = PlaneKeeping::kCopying;
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  ASSERT_EQ(panel.PlanesUnexpected(), 0U);
+
+  // The old-image plane changed behind the panel's back; the next reading
+  // finds it.
+  std::uint8_t& changed = fake.Plane(DisplayPlane::kOld)[17];
+  changed = static_cast<std::uint8_t>(changed ^ 0x0FU);
+  ASSERT_TRUE(panel.Prepare(stripes));
+  RunOut();
+  EXPECT_EQ(panel.PlanesUnexpected(), 1U);
+}
+
+TEST_F(PlanePanelTest, GivesUpReadingAControllerThatCannotBeRead) {
+  fake.readable = false;
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  RunOut();
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFull, 0));
+  RunOut();
+
+  EXPECT_EQ(panel.PlanesChecked(), 0U);
+  EXPECT_EQ(fake.reads, 0);
+  EXPECT_FALSE(panel.Failed());
+  EXPECT_TRUE(Shows(Stripes, 2));
+}
+
+TEST_F(PlanePanelTest, APictureShownPutsOffReadingThePlanes) {
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 1'000'000));
+  // A step at a time, until the planes have begun to be read.
+  for (int step = 0; step < 1000 && fake.reads == 0; ++step) {
+    panel.Tick(clock.now);
+    fake.busy = false;
+  }
+  ASSERT_GT(fake.reads, 0);
+  ASSERT_EQ(panel.PlanesChecked(), 0U);
+
+  // Shown at once, the reading put off.
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  RunOut(100'000);
+  EXPECT_TRUE(Shows(Stripes, 2));
+  EXPECT_GT(panel.PlanesChecked(), 0U);
+  EXPECT_EQ(panel.PlanesUnexpected(), 0U);
+}
+
+}  // namespace
+}  // namespace bn::hw

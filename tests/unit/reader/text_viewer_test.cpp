@@ -15,6 +15,7 @@
 #include "core/byte_map.h"
 #include "display_fakes.h"
 #include "font_image.h"
+#include "hw/plane_controller.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
@@ -335,8 +336,8 @@ TEST(TextViewer, ShowsAPageInBlackAndWhiteAndThenBringsOutItsGrays) {
   // A full refresh that leaves the voltages up, and the gray pass after it.
   EXPECT_EQ(fixture.PanelOps(), (std::vector<Op>{Op::kStart, Op::kRefresh, Op::kGrayRefresh}));
   EXPECT_EQ(fixture.Last(Op::kRefresh).mode, bn::core::RefreshMode::kFull);
-  EXPECT_EQ(fixture.Last(Op::kRefresh).after, bn::core::AfterRefresh::kStayPowered);
-  EXPECT_EQ(fixture.Last(Op::kGrayRefresh).after, bn::core::AfterRefresh::kPowerOff);
+  EXPECT_EQ(fixture.Last(Op::kRefresh).after, bn::hw::AfterRefresh::kStayPowered);
+  EXPECT_EQ(fixture.Last(Op::kGrayRefresh).after, bn::hw::AfterRefresh::kPowerOff);
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_TRUE(fixture.viewer->GrayShown());
   EXPECT_TRUE(fixture.viewer->AtEnd());
@@ -388,7 +389,7 @@ TEST(TextViewer, MakesTheDarkerInkBlackOnAPanelOfTwoLevels) {
   fixture.Settle();
   // One refresh, the voltages off after it, and no gray pass.
   EXPECT_EQ(fixture.PanelOps(), (std::vector<Op>{Op::kStart, Op::kRefresh}));
-  EXPECT_EQ(fixture.Last(Op::kRefresh).after, bn::core::AfterRefresh::kPowerOff);
+  EXPECT_EQ(fixture.Last(Op::kRefresh).after, bn::hw::AfterRefresh::kPowerOff);
   EXPECT_FALSE(fixture.viewer->GrayShown());
   const std::vector<std::uint8_t> ink = fixture.InkOfOneLine("abxyz", fixture.described[3]);
   // Two or three levels of ink are black, and one is paper.
@@ -402,7 +403,7 @@ TEST(TextViewer, GivesAPageWithNoGrayInItNoGrayPass) {
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.PanelOps(), (std::vector<Op>{Op::kStart, Op::kRefresh}));
-  EXPECT_EQ(fixture.Last(Op::kRefresh).after, bn::core::AfterRefresh::kPowerOff);
+  EXPECT_EQ(fixture.Last(Op::kRefresh).after, bn::hw::AfterRefresh::kPowerOff);
   EXPECT_FALSE(fixture.viewer->GrayShown());
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_EQ(fixture.LastLine().find("gray"), std::string::npos) << fixture.LastLine();

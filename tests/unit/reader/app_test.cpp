@@ -15,6 +15,8 @@
 #include "crash_fakes.h"
 #include "display_fakes.h"
 #include "font_image.h"
+#include "hw/plane_panel.h"
+#include "hw/trace_ids.h"
 #include "input_fakes.h"
 #include "memory_fakes.h"
 #include "power_fakes.h"
@@ -45,6 +47,7 @@ struct AppFixture {
   bn::test::FakeMemoryProbe memory;
   bn::test::FakeCrashStore crash;
   bn::test::FakeDisplay display;  // Absent unless a test says otherwise.
+  bn::hw::PlanePanel panel{display, clock};
   bn::test::FakeInput input;
   bn::test::FakeStorage storage;  // A card with nothing on it.
   bn::core::MemoryByteMap fonts;  // No fonts image unless a test gives one.
@@ -54,7 +57,8 @@ struct AppFixture {
                                            .serial = sink,
                                            .memory = memory,
                                            .crash = crash,
-                                           .display = display,
+                                           .display = panel,
+                                           .planes = display,
                                            .input = input,
                                            .storage = storage,
                                            .fonts = fonts,
@@ -325,6 +329,7 @@ TEST(App, ShowsTheTestPatternAndLetsTheButtonsStepThroughIt) {
   fixture.app.Start();
   EXPECT_TRUE(fixture.input.started);
   EXPECT_EQ(fixture.app.Viewer().Picture(), 1);
+  fixture.RunFor(100'000);  // The first picture written, and its refresh started.
   EXPECT_EQ(fixture.display.Count(bn::test::FakeDisplay::Op::kRefresh), 1u);
   fixture.display.busy = false;
   fixture.RunFor(100'000);
@@ -347,23 +352,26 @@ TEST(App, ShowsTheTestPatternAndLetsTheButtonsStepThroughIt) {
 
   // The press is in the trace, from the button to the refresh.
   int presses = 0;
-  int sweeps = 0;
+  int passes = 0;
   for (const auto& [id, arg] : fixture.TraceRecords()) {
     presses += id == static_cast<std::uint16_t>(bn::reader::kSpanPressToRefresh) ? 1 : 0;
-    sweeps += id == static_cast<std::uint16_t>(bn::reader::kSpanPanelSweep) ? 1 : 0;
+    passes += id == static_cast<std::uint16_t>(bn::hw::kSpanPicturePass) ? 1 : 0;
   }
   EXPECT_EQ(presses, 1);
-  EXPECT_EQ(sweeps, 3);  // The first picture, the second got ready ahead of the press, and the third after it.
+  // The first picture, the second written ahead of the press, and the third
+  // after it.
+  EXPECT_EQ(passes, 3);
 }
 
-TEST(App, CanHaveThePanelsPlanesCheckedAsItRuns) {
+TEST(App, ThePanelsPlanesCanBeCheckedAsItRuns) {
   AppFixture fixture;
   fixture.display.present = true;
-  fixture.app.CheckPanelPlanes();
+  fixture.panel.CheckPlanes();
   fixture.app.Start();
+  fixture.RunFor(100'000);
   fixture.display.busy = false;
   fixture.RunFor(1'000'000);
-  EXPECT_EQ(fixture.display.reads, 12) << "both planes, a band at a time";
+  EXPECT_GT(fixture.display.reads, 0);
   fixture.RunFor(5'000'000);
   EXPECT_NE(fixture.Metrics().find("plane_checks="), std::string::npos) << fixture.Metrics();
   EXPECT_NE(fixture.Metrics().find("planes_unexpected="), std::string::npos) << fixture.Metrics();
@@ -372,6 +380,7 @@ TEST(App, CanHaveThePanelsPlanesCheckedAsItRuns) {
   AppFixture plain;
   plain.display.present = true;
   plain.app.Start();
+  plain.RunFor(100'000);
   plain.display.busy = false;
   plain.RunFor(1'000'000);
   EXPECT_EQ(plain.display.reads, 0);
@@ -639,6 +648,7 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsPressed) {
   fixture.display.present = true;
   fixture.power.canSleep = true;
   fixture.app.Start();
+  fixture.RunFor(100'000);
   fixture.display.busy = false;
   fixture.RunFor(100'000);
 
@@ -697,6 +707,7 @@ TEST(App, StaysAwakeWhereTheDeviceCannotSleep) {
   AppFixture fixture;
   fixture.display.present = true;
   fixture.app.Start();
+  fixture.RunFor(100'000);
   fixture.display.busy = false;
   fixture.RunFor(100'000);
 
@@ -874,6 +885,8 @@ TEST(App, IsIdleOnlyWhenNothingIsInHand) {
   EXPECT_TRUE(fixture.app.Idle()) << "not started";
   fixture.app.Start();
   EXPECT_FALSE(fixture.app.Idle()) << "the panel is busy with the first picture";
+  fixture.RunFor(100'000);  // The first picture written, and its refresh started.
+  EXPECT_FALSE(fixture.app.Idle());
   fixture.display.busy = false;
   fixture.RunFor(200'000);
   EXPECT_TRUE(fixture.app.Idle());

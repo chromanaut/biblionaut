@@ -1,7 +1,7 @@
 #pragma once
 
 // The gray check: a firmware that shows, at start, a picture in the
-// panel's four levels through the gray pass (core::Display::
+// panel's four levels through the gray pass (hw::PlaneController::
 // StartGrayRefresh()), times it, and leaves each stage on the panel long
 // enough to be looked at.
 //

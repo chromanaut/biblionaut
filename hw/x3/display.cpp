@@ -19,6 +19,7 @@
 #include "core/trace.h"
 #include "esp32c3/board.h"
 #include "esp32c3/spi_bus.h"
+#include "hw/plane_controller.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 #include "x3/waveforms.h"
@@ -173,7 +174,7 @@ bool AwaitBusyHigh(std::int64_t maxUs) noexcept {
   return true;
 }
 
-class X3Display final : public core::Display {
+class X3Display final : public hw::PlaneController {
  public:
   core::DisplaySize Size() const noexcept override { return kSize; }
   // With its rows sent in reverse, the panel turns as the X4's does (see
@@ -182,7 +183,7 @@ class X3Display final : public core::Display {
   std::uint32_t Levels() const noexcept override { return 4; }
   // Every refresh copies the new image into the old (see the top of this
   // file).
-  core::PlaneKeeping PlanesKept() const noexcept override { return core::PlaneKeeping::kCopying; }
+  hw::PlaneKeeping PlanesKept() const noexcept override { return hw::PlaneKeeping::kCopying; }
 
   [[nodiscard]] bool Start() noexcept override {
     // In an X4 these pins reach another controller, of another kind, for
@@ -207,7 +208,7 @@ class X3Display final : public core::Display {
     return started_;
   }
 
-  [[nodiscard]] bool WriteRows(core::DisplayPlane plane, std::uint16_t firstRow,
+  [[nodiscard]] bool WriteRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                                std::span<const std::uint8_t> rows) noexcept override {
     const std::size_t rowBytes = kSize.RowBytes();
     // The controller takes nothing while it is busy: what is sent then is
@@ -232,7 +233,7 @@ class X3Display final : public core::Display {
     return sent && AwaitBusyHigh(kMaxSettleUs);
   }
 
-  [[nodiscard]] bool WriteWindow(core::DisplayPlane plane, core::DisplayWindow window,
+  [[nodiscard]] bool WriteWindow(hw::DisplayPlane plane, hw::DisplayWindow window,
                                  std::span<const std::uint8_t> data) noexcept override {
     if (!started_ || Busy() || !window.Fits(kSize, data.size())) {
       return false;
@@ -247,7 +248,7 @@ class X3Display final : public core::Display {
   }
 
   // The controller's memory is not read back.
-  [[nodiscard]] bool ReadRows(core::DisplayPlane plane, std::uint16_t firstRow,
+  [[nodiscard]] bool ReadRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                               std::span<std::uint8_t> rows) noexcept override {
     static_cast<void>(plane);
     static_cast<void>(firstRow);
@@ -255,11 +256,11 @@ class X3Display final : public core::Display {
     return false;
   }
 
-  [[nodiscard]] bool StartRefresh(core::RefreshMode mode, core::AfterRefresh after) noexcept override {
+  [[nodiscard]] bool StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) noexcept override {
     if (!started_ || Busy()) {
       return false;
     }
-    const bool powerOff = after == core::AfterRefresh::kPowerOff;
+    const bool powerOff = after == hw::AfterRefresh::kPowerOff;
     const std::uint32_t offAfter = powerOff ? 1U : 0U;
     BeginChain();
     switch (mode) {
@@ -281,11 +282,11 @@ class X3Display final : public core::Display {
     return SendNextStep();
   }
 
-  [[nodiscard]] bool StartGrayRefresh(core::AfterRefresh after) noexcept override {
+  [[nodiscard]] bool StartGrayRefresh(hw::AfterRefresh after) noexcept override {
     if (!started_ || Busy()) {
       return false;
     }
-    const bool powerOff = after == core::AfterRefresh::kPowerOff;
+    const bool powerOff = after == hw::AfterRefresh::kPowerOff;
     BeginChain();
     Add({.step = Step::kRefresh, .bank = &kGrayBank, .span = kSpanRefreshGray, .argument = powerOff ? 1U : 0U});
     if (powerOff) {
@@ -548,7 +549,7 @@ class X3Display final : public core::Display {
 
   // Writes `data`, the window's rows in order, into a plane, through the
   // controller's partial window. The bus must be held.
-  bool SendWindow(core::DisplayPlane plane, core::DisplayWindow window, std::span<const std::uint8_t> data) noexcept {
+  bool SendWindow(hw::DisplayPlane plane, hw::DisplayWindow window, std::span<const std::uint8_t> data) noexcept {
     // The rows are reversed (see the top of this file): the window's last
     // row is the controller's first, and is sent first.
     const auto lastRow = static_cast<std::uint16_t>(window.firstRow + window.rows - 1);
@@ -565,7 +566,7 @@ class X3Display final : public core::Display {
                       Command(kCmdPartialWindow, HighByte(firstColumn), LowByte(firstColumn), HighByte(lastColumn),
                               LowByte(lastColumn), HighByte(firstGate), LowByte(firstGate), HighByte(lastGate),
                               LowByte(lastGate), kWindowScan) &&
-                      SendCommand(plane == core::DisplayPlane::kOld ? kCmdWriteOldPlane : kCmdWriteNewPlane) &&
+                      SendCommand(plane == hw::DisplayPlane::kOld ? kCmdWriteOldPlane : kCmdWriteNewPlane) &&
                       SendRowsReversed(data, window.bytes);
     // Out of the window whatever happened, so that the next refresh is of
     // the whole panel.
@@ -786,7 +787,7 @@ class X3Display final : public core::Display {
 
 }  // namespace
 
-core::Display& X3Panel() noexcept {
+hw::PlaneController& X3Panel() noexcept {
   static X3Display instance;
   return instance;
 }

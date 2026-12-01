@@ -21,6 +21,7 @@
 #include "epub/bundle.h"
 #include "epub/place_file.h"
 #include "epub/segment.h"
+#include "hw/plane_controller.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
@@ -171,7 +172,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
 
   // `fonts` has the bytes of the fonts image (draw/font.h), and has to
   // outlast the viewer.
-  BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+  BookViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
              core::ByteMap& fonts);
   ~BookViewer() override;
   BookViewer(const BookViewer&) = delete;
@@ -361,7 +362,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   void SayFaces() noexcept;
   void Fail() noexcept;
 
-  core::Display& display_;
+  hw::PlaneController& display_;
   core::Clock& clock_;
   core::Storage& storage_;
   core::TraceStream& stream_;

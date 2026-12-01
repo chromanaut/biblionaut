@@ -21,26 +21,21 @@
   X(1, kInstantHeartbeat, "heartbeat", "uptime_s")                             \
   /* Reading heap and stack levels for the metrics line. */                    \
   X(2, kSpanSampleMemory, "sample_memory", "")                                 \
-  /* Rendering a whole picture, band by band, and sending it to */             \
-  /* the panel: one or both planes.                             */             \
+  /* Recorded by nothing: a picture written to the panel is the */             \
+  /* hardware layer's picture_pass. Kept so that no id is used */              \
+  /* again for something else.                                   */            \
   X(3, kSpanPanelSweep, "panel_sweep", "picture")                              \
   /* From a button going down to the refresh it led to being    */             \
   /* started. The panel's own time follows, as one of the       */             \
   /* hardware layer's refresh spans.                            */             \
   X(4, kSpanPressToRefresh, "press_to_refresh", "button")                      \
-  /* What each of the panel's planes was found to hold when read */            \
-  /* back. 1 to 4: that picture. 8: blank. 9: anything else. */                \
+  /* Recorded by nothing: the plane check is the hardware */                   \
+  /* layer's (new_plane_held, old_plane_held, planes_unreadable). */           \
+  /* Kept so that no id is used again for something else. */                   \
   X(5, kInstantNewPlaneHolds, "new_plane_holds", "picture")                    \
   X(6, kInstantOldPlaneHolds, "old_plane_holds", "picture")                    \
-  /* For a plane that held "anything else", the same for each */               \
-  /* band of 80 rows, top band first, a digit each. Where bands */             \
-  /* of several pictures are alike, the lowest is given: the */                \
-  /* pictures differ only in their fourth and fifth bands, and */              \
-  /* in the sixth only between odd and even. */                                \
   X(7, kInstantNewPlaneBands, "new_plane_bands", "bands")                      \
   X(8, kInstantOldPlaneBands, "old_plane_bands", "bands")                      \
-  /* A plane could not be read back (0: new image, 1: old), so */              \
-  /* no more are tried. */                                                     \
   X(9, kInstantPlaneUnreadable, "plane_unreadable", "plane")                   \
   /* Getting storage ready at start-up. The argument is how it */              \
   /* ended, a core::StorageStatus: 0 is ready, 1 no card. */                   \

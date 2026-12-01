@@ -12,6 +12,7 @@
 #include <span>
 
 #include "core/display.h"
+#include "hw/plane_controller.h"
 #include "hw/platform.h"
 
 // Only compiled into a build with BN_WINDOW_CHECK.
@@ -25,7 +26,7 @@ constexpr std::size_t kBandRows = 80;
 // The most bytes a row of a supported panel takes: the X4's 100.
 constexpr std::size_t kMostRowBytes = 100;
 
-using Windows = std::array<core::DisplayWindow, 8>;
+using Windows = std::array<hw::DisplayWindow, 8>;
 
 // The odd windows, written over a plane already filled: each corner, one
 // across the middle of every row, one down the whole height, and a few in
@@ -57,18 +58,18 @@ std::uint8_t PatternAt(std::uint32_t seed, std::size_t row, std::size_t byte) no
   return static_cast<std::uint8_t>(x >> 24U);
 }
 
-bool Inside(const core::DisplayWindow& window, std::size_t row, std::size_t byte) noexcept {
+bool Inside(const hw::DisplayWindow& window, std::size_t row, std::size_t byte) noexcept {
   return row >= window.firstRow && row < std::size_t{window.firstRow} + window.rows && byte >= window.firstByte &&
          byte < std::size_t{window.firstByte} + window.bytes;
 }
 
-const char* PlaneName(core::DisplayPlane plane) noexcept { return plane == core::DisplayPlane::kNew ? "new" : "old"; }
+const char* PlaneName(hw::DisplayPlane plane) noexcept { return plane == hw::DisplayPlane::kNew ? "new" : "old"; }
 
 // Lets the other tasks have a turn: the idle task is watched, and the
 // firmware is ended if it gets none for a few seconds.
 void LetOthersRun() noexcept { vTaskDelay(1); }
 
-void WaitForPanel(core::Display& display) noexcept {
+void WaitForPanel(hw::PlaneController& display) noexcept {
   const std::int64_t began = esp_timer_get_time();
   while (display.Busy() && esp_timer_get_time() - began < 10000000) {
     LetOthersRun();
@@ -78,7 +79,7 @@ void WaitForPanel(core::Display& display) noexcept {
 
 // Fills `window` of a plane with `seed`'s pattern. False if the panel would
 // not take it.
-bool WriteWindow(core::Display& display, core::DisplayPlane plane, core::DisplayWindow window,
+bool WriteWindow(hw::PlaneController& display, hw::DisplayPlane plane, hw::DisplayWindow window,
                  std::uint32_t seed) noexcept {
   const std::span<std::uint8_t> data = std::span(buffer).first(window.Size());
   for (std::size_t row = 0; row < window.rows; ++row) {
@@ -90,7 +91,7 @@ bool WriteWindow(core::Display& display, core::DisplayPlane plane, core::Display
 }
 
 // Fills a whole plane with `seed`'s pattern by whole rows, a band at a time.
-bool FillByRows(core::Display& display, core::DisplayPlane plane, std::uint32_t seed) noexcept {
+bool FillByRows(hw::PlaneController& display, hw::DisplayPlane plane, std::uint32_t seed) noexcept {
   const core::DisplaySize size = display.Size();
   const std::size_t rowBytes = size.RowBytes();
   for (std::size_t first = 0; first < size.height; first += kBandRows) {
@@ -112,7 +113,7 @@ bool FillByRows(core::Display& display, core::DisplayPlane plane, std::uint32_t 
 
 // Fills a whole plane with `seed`'s pattern by windows one byte wide and
 // the panel's height.
-bool FillByColumns(core::Display& display, core::DisplayPlane plane, std::uint32_t seed) noexcept {
+bool FillByColumns(hw::PlaneController& display, hw::DisplayPlane plane, std::uint32_t seed) noexcept {
   const core::DisplaySize size = display.Size();
   for (std::size_t byte = 0; byte < size.RowBytes(); ++byte) {
     if (!WriteWindow(display, plane,
@@ -126,7 +127,7 @@ bool FillByColumns(core::Display& display, core::DisplayPlane plane, std::uint32
 
 // Fills a whole plane with `seed`'s pattern by windows of eight rows the
 // panel's width.
-bool FillByEights(core::Display& display, core::DisplayPlane plane, std::uint32_t seed) noexcept {
+bool FillByEights(hw::PlaneController& display, hw::DisplayPlane plane, std::uint32_t seed) noexcept {
   const core::DisplaySize size = display.Size();
   for (std::size_t row = 0; row < size.height; row += 8) {
     if (!WriteWindow(display, plane,
@@ -143,7 +144,7 @@ bool FillByEights(core::Display& display, core::DisplayPlane plane, std::uint32_
 
 // Reads a plane back and says on the console whether it holds `seed`'s
 // pattern, with `oddSeed`'s in the odd windows if `odd`.
-void Check(core::Display& display, core::DisplayPlane plane, const char* how, std::uint32_t seed, bool odd,
+void Check(hw::PlaneController& display, hw::DisplayPlane plane, const char* how, std::uint32_t seed, bool odd,
            std::uint32_t oddSeed, std::int64_t writeUs) noexcept {
   const core::DisplaySize size = display.Size();
   const std::size_t rowBytes = size.RowBytes();
@@ -162,7 +163,7 @@ void Check(core::Display& display, core::DisplayPlane plane, const char* how, st
     for (std::size_t row = 0; read && row < rows; ++row) {
       for (std::size_t byte = 0; byte < rowBytes; ++byte) {
         bool inOdd = false;
-        for (const core::DisplayWindow& window : oddWindows) {
+        for (const hw::DisplayWindow& window : oddWindows) {
           inOdd = inOdd || (odd && Inside(window, first + row, byte));
         }
         const std::uint8_t expected = PatternAt(inOdd ? oddSeed : seed, first + row, byte);
@@ -199,9 +200,10 @@ void Check(core::Display& display, core::DisplayPlane plane, const char* how, st
   }
 }
 
-using Fill = bool (*)(core::Display&, core::DisplayPlane, std::uint32_t) noexcept;
+using Fill = bool (*)(hw::PlaneController&, hw::DisplayPlane, std::uint32_t) noexcept;
 
-void Try(core::Display& display, core::DisplayPlane plane, const char* how, Fill fill, std::uint32_t seed) noexcept {
+void Try(hw::PlaneController& display, hw::DisplayPlane plane, const char* how, Fill fill,
+         std::uint32_t seed) noexcept {
   WaitForPanel(display);
   const std::int64_t began = esp_timer_get_time();
   const bool written = fill(display, plane, seed);
@@ -216,7 +218,7 @@ void Try(core::Display& display, core::DisplayPlane plane, const char* how, Fill
 }  // namespace
 
 void RunWindowCheck() noexcept {
-  core::Display& display = hw::SystemDisplay();
+  hw::PlaneController& display = hw::SystemPlaneController();
   if (!display.Start()) {
     esp_rom_printf("window check: the panel did not start\n");
     return;
@@ -230,7 +232,7 @@ void RunWindowCheck() noexcept {
   }
   const Windows oddWindows = OddWindows(size);
   std::uint32_t seed = 1;
-  for (const core::DisplayPlane plane : {core::DisplayPlane::kNew, core::DisplayPlane::kOld}) {
+  for (const hw::DisplayPlane plane : {hw::DisplayPlane::kNew, hw::DisplayPlane::kOld}) {
     // Each way twice, with another pattern, so that what one left behind
     // cannot pass for what the next wrote.
     for (int round = 0; round < 2; ++round) {
@@ -248,7 +250,7 @@ void RunWindowCheck() noexcept {
     }
     const std::int64_t began = esp_timer_get_time();
     bool written = true;
-    for (const core::DisplayWindow& window : oddWindows) {
+    for (const hw::DisplayWindow& window : oddWindows) {
       written = written && WriteWindow(display, plane, window, over);
     }
     const std::int64_t took = esp_timer_get_time() - began;
@@ -262,12 +264,12 @@ void RunWindowCheck() noexcept {
   const std::array<std::uint8_t, 2> two{};
   const bool refused =
       !display.WriteWindow(
-          core::DisplayPlane::kNew,
+          hw::DisplayPlane::kNew,
           {.firstRow = 0, .rows = 1, .firstByte = static_cast<std::uint16_t>(size.RowBytes()), .bytes = 1},
           std::span(two).first(1)) &&
-      !display.WriteWindow(core::DisplayPlane::kNew, {.firstRow = size.height, .rows = 1, .firstByte = 0, .bytes = 1},
+      !display.WriteWindow(hw::DisplayPlane::kNew, {.firstRow = size.height, .rows = 1, .firstByte = 0, .bytes = 1},
                            std::span(two).first(1)) &&
-      !display.WriteWindow(core::DisplayPlane::kNew, {.firstRow = 0, .rows = 1, .firstByte = 0, .bytes = 1}, two);
+      !display.WriteWindow(hw::DisplayPlane::kNew, {.firstRow = 0, .rows = 1, .firstByte = 0, .bytes = 1}, two);
   esp_rom_printf("window check: windows outside the panel, or not filled exactly, %s\n",
                  refused ? "refused" : "NOT REFUSED");
   esp_rom_printf("window check: done\n");

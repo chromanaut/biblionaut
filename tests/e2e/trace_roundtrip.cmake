@@ -38,9 +38,9 @@ foreach(expected
     "reader/storage_start status=0"
     "reader/heartbeat uptime_s=1"
     "hw/panel_write bytes=8000"
-    "reader/panel_sweep picture=1"
+    "hw/picture_pass pass=0"
     "hw/refresh_full power_off_after=0"
-    "reader/panel_sweep picture=2"
+    "hw/picture_pass pass=3"
     "reader/press_to_refresh button=5"
     "hw/refresh_fast power_off_after=0")
   string(FIND "${tool_output}" "${expected}" found)

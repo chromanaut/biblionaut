@@ -18,6 +18,7 @@
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
+#include "hw/plane_controller.h"
 #include "layout/face_measure.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
@@ -116,7 +117,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
 
   // `fonts` has the bytes of the fonts image (draw/font.h), and has to
   // outlast the viewer.
-  TextViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+  TextViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
              core::ByteMap& fonts);
   ~TextViewer() override;
   TextViewer(const TextViewer&) = delete;
@@ -221,7 +222,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   void Finished() noexcept;
   void Fail() noexcept;
 
-  core::Display& display_;
+  hw::PlaneController& display_;
   core::Clock& clock_;
   core::Storage& storage_;
   core::TraceStream& stream_;

@@ -72,7 +72,7 @@ extern "C" void app_main() {
   static bn::reader::App app(bn::reader::DefaultServices());
 #ifdef BN_PLANE_CHECK
   esp_rom_printf("Plane check build: the panel's planes are read back whenever it comes to rest.\n");
-  app.CheckPanelPlanes();
+  bn::hw::CheckPanelPlanes();
 #endif
 #ifdef BN_STORAGE_CHECK
   esp_rom_printf("Storage check build: the SD card is written to at start and at each press of Power.\n");

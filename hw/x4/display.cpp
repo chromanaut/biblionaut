@@ -20,6 +20,7 @@
 #include "esp32c3/board.h"
 #include "esp32c3/loop.h"
 #include "esp32c3/spi_bus.h"
+#include "hw/plane_controller.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 #include "xteink/panels.h"
@@ -248,7 +249,7 @@ constexpr std::uint8_t HighByte(std::uint16_t value) noexcept { return static_ca
 // n - 1 tick periods away; hence the one extra.
 void SleepAtLeastMs(std::uint32_t milliseconds) noexcept { vTaskDelay((milliseconds / portTICK_PERIOD_MS) + 1); }
 
-class X4Display final : public core::Display {
+class X4Display final : public hw::PlaneController {
  public:
   core::DisplaySize Size() const noexcept override { return kSize; }
   // The panel's rows run across the device turned a quarter-turn
@@ -258,7 +259,7 @@ class X4Display final : public core::Display {
   // The panel's maker has set the controller to swap its memories after a
   // fast refresh, and switching the voltages off puts them back (see the
   // top of this file).
-  core::PlaneKeeping PlanesKept() const noexcept override { return core::PlaneKeeping::kSwapping; }
+  hw::PlaneKeeping PlanesKept() const noexcept override { return hw::PlaneKeeping::kSwapping; }
 
   [[nodiscard]] bool Start() noexcept override {
     // In an X3 these pins reach another controller, of another kind, for
@@ -283,7 +284,7 @@ class X4Display final : public core::Display {
     return started_;
   }
 
-  [[nodiscard]] bool WriteRows(core::DisplayPlane plane, std::uint16_t firstRow,
+  [[nodiscard]] bool WriteRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                                std::span<const std::uint8_t> rows) noexcept override {
     const std::size_t rowBytes = kSize.RowBytes();
     // The controller takes nothing while it is busy: what is sent then is
@@ -297,13 +298,13 @@ class X4Display final : public core::Display {
       return false;
     }
     const bool sent = SetRows(firstRow, static_cast<std::uint16_t>(rows.size() / rowBytes)) &&
-                      SendCommand(plane == core::DisplayPlane::kNew ? kCmdWriteNewPlane : kCmdWriteOldPlane) &&
+                      SendCommand(plane == hw::DisplayPlane::kNew ? kCmdWriteNewPlane : kCmdWriteOldPlane) &&
                       SendData(rows);
     spi_device_release_bus(device_);
     return sent;
   }
 
-  [[nodiscard]] bool WriteWindow(core::DisplayPlane plane, core::DisplayWindow window,
+  [[nodiscard]] bool WriteWindow(hw::DisplayPlane plane, hw::DisplayWindow window,
                                  std::span<const std::uint8_t> data) noexcept override {
     if (!started_ || Busy() || !window.Fits(kSize, data.size())) {
       return false;
@@ -313,13 +314,13 @@ class X4Display final : public core::Display {
       return false;
     }
     const bool sent = SetWindow(window) &&
-                      SendCommand(plane == core::DisplayPlane::kNew ? kCmdWriteNewPlane : kCmdWriteOldPlane) &&
+                      SendCommand(plane == hw::DisplayPlane::kNew ? kCmdWriteNewPlane : kCmdWriteOldPlane) &&
                       SendData(data);
     spi_device_release_bus(device_);
     return sent;
   }
 
-  [[nodiscard]] bool ReadRows(core::DisplayPlane plane, std::uint16_t firstRow,
+  [[nodiscard]] bool ReadRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                               std::span<std::uint8_t> rows) noexcept override {
     const std::size_t rowBytes = kSize.RowBytes();
     if (!started_ || Busy() || rows.empty() || rows.size() % rowBytes != 0 ||
@@ -339,14 +340,14 @@ class X4Display final : public core::Display {
     // The same rows, in the same order, as a write to them would cover. The
     // first byte the controller sends back means nothing.
     const bool read = SetRows(firstRow, static_cast<std::uint16_t>(rows.size() / rowBytes)) &&
-                      Command(kCmdPlaneToRead, static_cast<std::uint8_t>(plane == core::DisplayPlane::kNew ? 0 : 1)) &&
+                      Command(kCmdPlaneToRead, static_cast<std::uint8_t>(plane == hw::DisplayPlane::kNew ? 0 : 1)) &&
                       Receive(kCmdReadPlane, 1, rows);
     active_ = device_;
     spi_device_release_bus(reader_);
     return read;
   }
 
-  [[nodiscard]] bool StartRefresh(core::RefreshMode mode, core::AfterRefresh after) noexcept override {
+  [[nodiscard]] bool StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) noexcept override {
     if (!started_ || Busy()) {
       return false;
     }
@@ -368,7 +369,7 @@ class X4Display final : public core::Display {
     if (!analogOn_) {
       steps |= kStepClockOn | kStepAnalogOn;
     }
-    const bool powerOff = after == core::AfterRefresh::kPowerOff;
+    const bool powerOff = after == hw::AfterRefresh::kPowerOff;
     if (powerOff) {
       steps |= kStepAnalogOff | kStepClockOff;
     }
@@ -395,7 +396,7 @@ class X4Display final : public core::Display {
     return sent;
   }
 
-  [[nodiscard]] bool StartGrayRefresh(core::AfterRefresh after) noexcept override {
+  [[nodiscard]] bool StartGrayRefresh(hw::AfterRefresh after) noexcept override {
     if (!started_ || Busy()) {
       return false;
     }
@@ -405,7 +406,7 @@ class X4Display final : public core::Display {
     if (!analogOn_) {
       steps |= kStepClockOn | kStepAnalogOn;
     }
-    const bool powerOff = after == core::AfterRefresh::kPowerOff;
+    const bool powerOff = after == hw::AfterRefresh::kPowerOff;
     if (powerOff) {
       steps |= kStepAnalogOff | kStepClockOff;
     }
@@ -643,7 +644,7 @@ class X4Display final : public core::Display {
 
   // Points the controller at a window, so that the pixel data that follows
   // fills it row by row. Its addresses across are in pixels.
-  bool SetWindow(core::DisplayWindow window) noexcept {
+  bool SetWindow(hw::DisplayWindow window) noexcept {
     // The panel is mounted with its rows in the opposite order to the
     // controller's memory, so row 0 is the highest address and the address
     // counts down as rows are written.
@@ -862,7 +863,7 @@ class X4Display final : public core::Display {
 
 }  // namespace
 
-core::Display& X4Panel() noexcept {
+hw::PlaneController& X4Panel() noexcept {
   static X4Display instance;
   return instance;
 }

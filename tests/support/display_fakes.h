@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/display.h"
+#include "hw/plane_controller.h"
 
 namespace bn::test {
 
@@ -22,18 +23,18 @@ namespace bn::test {
 // a test of code that drives a panel can simply ask whether that is right.
 // Given four levels, it takes the gray pass as core/display.h sets it out,
 // and `shownLevels` is what it shows in them.
-class FakeDisplay final : public core::Display {
+class FakeDisplay final : public hw::PlaneController {
  public:
   enum class Op : std::uint8_t { kStart, kWrite, kRefresh, kPowerOff, kSleep, kGrayRefresh };
 
   struct Call {
     Op op;
-    core::DisplayPlane plane = core::DisplayPlane::kNew;          // kWrite.
-    std::uint16_t firstRow = 0;                                   // kWrite.
-    std::size_t rowCount = 0;                                     // kWrite.
-    core::RefreshMode mode = core::RefreshMode::kFull;            // kRefresh.
-    core::AfterRefresh after = core::AfterRefresh::kStayPowered;  // kRefresh, kGrayRefresh.
-    core::DisplayWindow window{};  // kWrite through WriteWindow(); all 0 for WriteRows().
+    hw::DisplayPlane plane = hw::DisplayPlane::kNew;          // kWrite.
+    std::uint16_t firstRow = 0;                               // kWrite.
+    std::size_t rowCount = 0;                                 // kWrite.
+    core::RefreshMode mode = core::RefreshMode::kFull;        // kRefresh.
+    hw::AfterRefresh after = hw::AfterRefresh::kStayPowered;  // kRefresh, kGrayRefresh.
+    hw::DisplayWindow window{};                               // kWrite through WriteWindow(); all 0 for WriteRows().
   };
 
   FakeDisplay() { Resize(size); }
@@ -52,7 +53,7 @@ class FakeDisplay final : public core::Display {
   core::DisplaySize Size() const noexcept override { return size; }
   core::PanelTurn ReadingTurn() const noexcept override { return turn; }
   std::uint32_t Levels() const noexcept override { return levels; }
-  core::PlaneKeeping PlanesKept() const noexcept override { return keeping; }
+  hw::PlaneKeeping PlanesKept() const noexcept override { return keeping; }
 
   [[nodiscard]] bool Start() noexcept override {
     calls.push_back({.op = Op::kStart});
@@ -68,7 +69,7 @@ class FakeDisplay final : public core::Display {
     return present;
   }
 
-  [[nodiscard]] bool WriteRows(core::DisplayPlane plane, std::uint16_t firstRow,
+  [[nodiscard]] bool WriteRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                                std::span<const std::uint8_t> rows) noexcept override {
     const std::size_t rowBytes = size.RowBytes();
     if (!started || busy || failWrites || rows.empty() || rows.size() % rowBytes != 0 ||
@@ -82,7 +83,7 @@ class FakeDisplay final : public core::Display {
   }
 
   // Recorded in `calls` as a write of its rows, with `window` set.
-  [[nodiscard]] bool WriteWindow(core::DisplayPlane plane, core::DisplayWindow window,
+  [[nodiscard]] bool WriteWindow(hw::DisplayPlane plane, hw::DisplayWindow window,
                                  std::span<const std::uint8_t> data) noexcept override {
     if (!started || busy || failWrites || !window.Fits(size, data.size())) {
       ++refused;
@@ -99,7 +100,7 @@ class FakeDisplay final : public core::Display {
   }
 
   // Not recorded in `calls`: reading changes nothing.
-  [[nodiscard]] bool ReadRows(core::DisplayPlane plane, std::uint16_t firstRow,
+  [[nodiscard]] bool ReadRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                               std::span<std::uint8_t> rows) noexcept override {
     const std::size_t rowBytes = size.RowBytes();
     if (!started || busy || !readable || rows.empty() || rows.size() % rowBytes != 0 ||
@@ -111,14 +112,14 @@ class FakeDisplay final : public core::Display {
     return true;
   }
 
-  [[nodiscard]] bool StartRefresh(core::RefreshMode mode, core::AfterRefresh after) noexcept override {
+  [[nodiscard]] bool StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) noexcept override {
     if (!started || busy) {
       ++refused;
       return false;
     }
     calls.push_back({.op = Op::kRefresh, .mode = mode, .after = after});
-    const std::vector<std::uint8_t>& newPlane = Plane(core::DisplayPlane::kNew);
-    const std::vector<std::uint8_t>& oldPlane = Plane(core::DisplayPlane::kOld);
+    const std::vector<std::uint8_t>& newPlane = Plane(hw::DisplayPlane::kNew);
+    const std::vector<std::uint8_t>& oldPlane = Plane(hw::DisplayPlane::kOld);
     oldAtRefresh.push_back(oldPlane);  // As it was when asked.
     if (mode == core::RefreshMode::kFast) {
       for (std::size_t i = 0; i < shown.size(); ++i) {
@@ -126,7 +127,7 @@ class FakeDisplay final : public core::Display {
         shown[i] = static_cast<std::uint8_t>((shown[i] & leftAlone) | (newPlane[i] & ~leftAlone));
         ShowLevels(i, newPlane[i], static_cast<std::uint8_t>(~leftAlone));
       }
-      if (keeping == core::PlaneKeeping::kSwapping) {
+      if (keeping == hw::PlaneKeeping::kSwapping) {
         newIs = 1 - newIs;
       }
     } else {
@@ -135,11 +136,11 @@ class FakeDisplay final : public core::Display {
         ShowLevels(i, newPlane[i], 0xFF);
       }
     }
-    if (keeping == core::PlaneKeeping::kCopying) {
-      Plane(core::DisplayPlane::kOld) = Plane(core::DisplayPlane::kNew);
+    if (keeping == hw::PlaneKeeping::kCopying) {
+      Plane(hw::DisplayPlane::kOld) = Plane(hw::DisplayPlane::kNew);
     }
-    powered = after == core::AfterRefresh::kStayPowered;
-    if (!powered && keeping == core::PlaneKeeping::kSwapping) {
+    powered = after == hw::AfterRefresh::kStayPowered;
+    if (!powered && keeping == hw::PlaneKeeping::kSwapping) {
       newIs = 0;
     }
     busy = true;
@@ -148,14 +149,14 @@ class FakeDisplay final : public core::Display {
 
   // Recorded in `calls`, with the planes as they were when asked in
   // `newAtGray` and `oldAtGray`.
-  [[nodiscard]] bool StartGrayRefresh(core::AfterRefresh after) noexcept override {
+  [[nodiscard]] bool StartGrayRefresh(hw::AfterRefresh after) noexcept override {
     if (levels != 4 || !started || busy) {
       ++refused;
       return false;
     }
     calls.push_back({.op = Op::kGrayRefresh, .after = after});
-    const std::vector<std::uint8_t>& newPlane = Plane(core::DisplayPlane::kNew);
-    const std::vector<std::uint8_t>& oldPlane = Plane(core::DisplayPlane::kOld);
+    const std::vector<std::uint8_t>& newPlane = Plane(hw::DisplayPlane::kNew);
+    const std::vector<std::uint8_t>& oldPlane = Plane(hw::DisplayPlane::kOld);
     newAtGray.push_back(newPlane);
     oldAtGray.push_back(oldPlane);
     const std::size_t rowBytes = size.RowBytes();
@@ -169,11 +170,11 @@ class FakeDisplay final : public core::Display {
         }
       }
     }
-    if (keeping == core::PlaneKeeping::kCopying) {
-      Plane(core::DisplayPlane::kOld) = Plane(core::DisplayPlane::kNew);
+    if (keeping == hw::PlaneKeeping::kCopying) {
+      Plane(hw::DisplayPlane::kOld) = Plane(hw::DisplayPlane::kNew);
     }
-    powered = after == core::AfterRefresh::kStayPowered;
-    if (!powered && keeping == core::PlaneKeeping::kSwapping) {
+    powered = after == hw::AfterRefresh::kStayPowered;
+    if (!powered && keeping == hw::PlaneKeeping::kSwapping) {
       newIs = 0;
     }
     busy = true;
@@ -189,7 +190,7 @@ class FakeDisplay final : public core::Display {
     }
     calls.push_back({.op = Op::kPowerOff});
     busy = powered;  // Switching off takes a moment; with nothing to switch off, none.
-    if (powered && keeping == core::PlaneKeeping::kSwapping) {
+    if (powered && keeping == hw::PlaneKeeping::kSwapping) {
       newIs = 0;
     }
     powered = false;
@@ -211,8 +212,8 @@ class FakeDisplay final : public core::Display {
   std::uint8_t LevelAt(std::size_t x, std::size_t y) const { return shownLevels[(y * size.width) + x]; }
 
   // What the plane now in that role holds.
-  std::vector<std::uint8_t>& Plane(core::DisplayPlane plane) noexcept {
-    return memory[plane == core::DisplayPlane::kNew ? newIs : 1 - newIs];
+  std::vector<std::uint8_t>& Plane(hw::DisplayPlane plane) noexcept {
+    return memory[plane == hw::DisplayPlane::kNew ? newIs : 1 - newIs];
   }
 
   std::size_t Count(Op op) const {
@@ -229,7 +230,7 @@ class FakeDisplay final : public core::Display {
   std::uint32_t levels = 2;                       // Set before Resize(); 4 takes the gray pass.
   // How it keeps its planes: swapping as the X4's does, or copying as the
   // X3's does (core/display.h).
-  core::PlaneKeeping keeping = core::PlaneKeeping::kSwapping;
+  hw::PlaneKeeping keeping = hw::PlaneKeeping::kSwapping;
   bool started = false;
   bool powered = false;  // The drive voltages are on.
   bool busy = false;

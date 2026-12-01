@@ -11,6 +11,7 @@
 #include "core/metrics.h"
 #include "core/trace.h"
 #include "draw/fixed.h"
+#include "hw/plane_controller.h"
 #include "log_line.h"
 #include "reader/gray_rows.h"
 #include "reader/trace_ids.h"
@@ -121,7 +122,7 @@ draw::Matrix Unturned(core::PanelTurn turn, draw::Fixed pageWidth, draw::Fixed p
 
 }  // namespace
 
-DrawingViewer::DrawingViewer(core::Display& display, core::Clock& clock, core::Storage& storage,
+DrawingViewer::DrawingViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage,
                              core::TraceStream& stream, std::string_view folder)
     : display_(display), clock_(clock), storage_(storage), stream_(stream), folder_(folder) {}
 
@@ -460,7 +461,7 @@ void DrawingViewer::TickSome() noexcept {
       if (phase_ != Phase::kGraying || !written) {
         return;  // Not yet; or given up, and the phase moved on.
       }
-      if (!display_.StartGrayRefresh(core::AfterRefresh::kPowerOff)) {
+      if (!display_.StartGrayRefresh(hw::AfterRefresh::kPowerOff)) {
         WithoutGrays("the panel would not start the gray pass", clock_.NowUs());
         return;
       }
@@ -516,7 +517,7 @@ void DrawingViewer::Refresh(std::uint64_t now) noexcept {
                                                  : core::RefreshMode::kHalf;
   // The voltages are kept up for a gray pass to follow.
   grayNext_ = GraysWanted();
-  if (!display_.StartRefresh(mode, grayNext_ ? core::AfterRefresh::kStayPowered : core::AfterRefresh::kPowerOff)) {
+  if (!display_.StartRefresh(mode, grayNext_ ? hw::AfterRefresh::kStayPowered : hw::AfterRefresh::kPowerOff)) {
     Fail();
     return;
   }
@@ -895,8 +896,8 @@ bool DrawingViewer::WriteBand() noexcept {
   ditheringUs_ += writing - dithering;
   const std::span<const std::uint8_t> bits(bits_.get(), rows * rowBytes);
   const auto top = static_cast<std::uint16_t>(bandTop_);
-  const bool written = display_.WriteRows(core::DisplayPlane::kNew, top, bits) &&
-                       display_.WriteRows(core::DisplayPlane::kOld, top, bits);
+  const bool written =
+      display_.WriteRows(hw::DisplayPlane::kNew, top, bits) && display_.WriteRows(hw::DisplayPlane::kOld, top, bits);
   writingUs_ += clock_.NowUs() - writing;
   ++passes_;
   CacheRows(std::span(gray_.get(), rows * width), bandTop_, rows);
@@ -1261,12 +1262,12 @@ void DrawingViewer::FlushStrip() noexcept {
   if (stripGrays_) {
     // The new-image plane's marks, and after them the old's.
     const std::span<const std::uint8_t> old(stripBits_.get() + stripWindow_.Size(), stripWindow_.Size());
-    stripFailed_ = !display_.WriteWindow(core::DisplayPlane::kNew, stripWindow_, bits) ||
-                   !display_.WriteWindow(core::DisplayPlane::kOld, stripWindow_, old);
+    stripFailed_ = !display_.WriteWindow(hw::DisplayPlane::kNew, stripWindow_, bits) ||
+                   !display_.WriteWindow(hw::DisplayPlane::kOld, stripWindow_, old);
     return;
   }
-  stripFailed_ = !display_.WriteWindow(core::DisplayPlane::kNew, stripWindow_, bits) ||
-                 !display_.WriteWindow(core::DisplayPlane::kOld, stripWindow_, bits);
+  stripFailed_ = !display_.WriteWindow(hw::DisplayPlane::kNew, stripWindow_, bits) ||
+                 !display_.WriteWindow(hw::DisplayPlane::kOld, stripWindow_, bits);
   writingUs_ += clock_.NowUs() - started;
   ++passes_;
 }
@@ -1514,8 +1515,8 @@ bool DrawingViewer::FromCache(std::uint64_t until) noexcept {
     }
     const std::uint64_t writing = clock_.NowUs();
     const auto top = static_cast<std::uint16_t>(bandTop_);
-    if (!display_.WriteRows(core::DisplayPlane::kNew, top, band) ||
-        !display_.WriteRows(core::DisplayPlane::kOld, top, band)) {
+    if (!display_.WriteRows(hw::DisplayPlane::kNew, top, band) ||
+        !display_.WriteRows(hw::DisplayPlane::kOld, top, band)) {
       Fail();
       return false;
     }
@@ -1697,8 +1698,8 @@ bool DrawingViewer::GrayBands(std::uint64_t until) noexcept {
       }
     }
     const auto top = static_cast<std::uint16_t>(bandTop_);
-    if (!display_.WriteRows(core::DisplayPlane::kNew, top, dark) ||
-        !display_.WriteRows(core::DisplayPlane::kOld, top, either)) {
+    if (!display_.WriteRows(hw::DisplayPlane::kNew, top, dark) ||
+        !display_.WriteRows(hw::DisplayPlane::kOld, top, either)) {
       cache_.Close();
       WithoutGrays("the panel would not take its planes", clock_.NowUs());
       return false;

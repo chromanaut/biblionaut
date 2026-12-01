@@ -13,14 +13,15 @@
 
 #include "core/checksum.h"
 #include "core/endian.h"
+#include "hw/plane_controller.h"
 #include "hw/trace_ids.h"
 #include "trace_fakes.h"
 
 namespace {
 
-using bn::core::AfterRefresh;
-using bn::core::DisplayPlane;
 using bn::core::RefreshMode;
+using bn::hw::AfterRefresh;
+using bn::hw::DisplayPlane;
 using bn::hw::SimDisplay;
 
 constexpr std::size_t kRowBytes = 100;
@@ -423,7 +424,7 @@ const bn::hw::DeviceProfile& CopyingX4() {
   static const bn::hw::DeviceProfile kDevice = [] {
     bn::hw::DeviceProfile device = bn::hw::X4();
     device.name = "copying";
-    device.planes = bn::core::PlaneKeeping::kCopying;
+    device.planes = bn::hw::PlaneKeeping::kCopying;
     return device;
   }();
   return kDevice;
@@ -431,7 +432,7 @@ const bn::hw::DeviceProfile& CopyingX4() {
 
 TEST(SimDisplay, AfterAFastRefreshThePlanesHaveChangedPlaces) {
   SimFixture fixture;
-  EXPECT_EQ(fixture.display.PlanesKept(), bn::core::PlaneKeeping::kSwapping);
+  EXPECT_EQ(fixture.display.PlanesKept(), bn::hw::PlaneKeeping::kSwapping);
   const std::vector<std::uint8_t> first = WithBlackRows(100, 50);
   const std::vector<std::uint8_t> second = WithBlackRows(200, 50);
   const std::vector<std::uint8_t> third = WithBlackRows(300, 50);
@@ -522,7 +523,7 @@ TEST(SimDisplay, SwitchingOffPutsThePlanesBackInTheirFirstPlaces) {
 
 TEST(SimDisplay, OnAPanelThatCopiesEveryRefreshLeavesBothPlanesHoldingWhatIsShown) {
   SimFixture fixture(CopyingX4());
-  EXPECT_EQ(fixture.display.PlanesKept(), bn::core::PlaneKeeping::kCopying);
+  EXPECT_EQ(fixture.display.PlanesKept(), bn::hw::PlaneKeeping::kCopying);
   const std::vector<std::uint8_t> first = WithBlackRows(100, 50);
   const std::vector<std::uint8_t> second = WithBlackRows(200, 50);
   const std::vector<std::uint8_t> third = WithBlackRows(300, 50);
@@ -584,7 +585,7 @@ TEST(SimDisplay, TheX3IsItsPanelsSizeCopiesItsPlanesAndTakesItsTimes) {
   EXPECT_EQ(display.Size().height, 528u);
   EXPECT_EQ(display.ReadingTurn(), bn::core::PanelTurn::kClockwise);
   EXPECT_EQ(display.Levels(), 4u);
-  EXPECT_EQ(display.PlanesKept(), bn::core::PlaneKeeping::kCopying);
+  EXPECT_EQ(display.PlanesKept(), bn::hw::PlaneKeeping::kCopying);
   ASSERT_TRUE(display.Start());
   ASSERT_TRUE(display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
   clock.now = bn::hw::X3().times.fullRefreshUs - 1;
@@ -657,7 +658,7 @@ TEST(SimDisplay, RefusesRowsThatDoNotFit) {
 TEST(SimDisplay, WritesAWindowAndLeavesTheRestOfThePlaneAsItWas) {
   SimFixture fixture;
   const std::vector<std::uint8_t> column(kRows, 0x5A);
-  const bn::core::DisplayWindow wholeColumn = {.firstRow = 0, .rows = kRows, .firstByte = 3, .bytes = 1};
+  const bn::hw::DisplayWindow wholeColumn = {.firstRow = 0, .rows = kRows, .firstByte = 3, .bytes = 1};
   EXPECT_FALSE(fixture.display.WriteWindow(DisplayPlane::kNew, wholeColumn, column)) << "before it is started";
   ASSERT_TRUE(fixture.display.Start());
 
@@ -691,7 +692,7 @@ TEST(SimDisplay, RefusesAWindowThatDoesNotFit) {
   SimFixture fixture;
   ASSERT_TRUE(fixture.display.Start());
   const std::vector<std::uint8_t> data(4, 0x00);
-  const auto refused = [&fixture, &data](bn::core::DisplayWindow window, std::size_t bytes) {
+  const auto refused = [&fixture, &data](bn::hw::DisplayWindow window, std::size_t bytes) {
     return !fixture.display.WriteWindow(DisplayPlane::kNew, window, std::span(data).first(bytes));
   };
   EXPECT_TRUE(refused({.firstRow = 0, .rows = 0, .firstByte = 0, .bytes = 1}, 0)) << "no rows";

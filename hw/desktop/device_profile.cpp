@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "hw/plane_controller.h"
+
 namespace bn::hw {
 
 namespace {
@@ -45,7 +47,7 @@ constexpr std::array<DeviceProfile, 2> kDevices = {{
      .levels = 4,
      // A fast refresh swaps the planes, and switching off puts them back:
      // found by reading an X4's planes back.
-     .planes = core::PlaneKeeping::kSwapping,
+     .planes = hw::PlaneKeeping::kSwapping,
      // As measured on an X4. The gray pass was timed only with the
      // switch-off after it, 208 ms; this is that less the switch-off.
      .times = {.fullRefreshUs = 3'579'000,
@@ -67,7 +69,7 @@ constexpr std::array<DeviceProfile, 2> kDevices = {{
      .levels = 4,
      // Every refresh copies the new image into the old-image plane, and
      // switching off changes nothing: found by what an X3 drew.
-     .planes = core::PlaneKeeping::kCopying,
+     .planes = hw::PlaneKeeping::kCopying,
      // As measured on an X3 with its driver, each from its own spell of BUSY
      // in the trace. The driver makes a full refresh in two, the half
      // table's and then the full table's (hw/x3/display.cpp): 456 and

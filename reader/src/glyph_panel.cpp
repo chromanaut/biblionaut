@@ -4,6 +4,7 @@
 #include <new>
 
 #include "core/trace.h"
+#include "hw/plane_controller.h"
 #include "reader/trace_ids.h"
 
 namespace bn::reader {
@@ -27,7 +28,7 @@ constexpr std::size_t kBandBytes = GlyphPanel::kBandRows / 8;
 
 }  // namespace
 
-GlyphPanel::GlyphPanel(core::Display& display, core::Clock& clock, const draw::FontImage& fonts) noexcept
+GlyphPanel::GlyphPanel(hw::PlaneController& display, core::Clock& clock, const draw::FontImage& fonts) noexcept
     : display_(display), clock_(clock), fonts_(fonts) {}
 
 bool GlyphPanel::Start() noexcept {
@@ -227,7 +228,7 @@ GlyphPanel::Turn GlyphPanel::Tick(std::uint64_t now, std::uint64_t until, bool h
       if (!written) {
         return Turn::kWorking;
       }
-      if (!display_.StartGrayRefresh(core::AfterRefresh::kPowerOff)) {
+      if (!display_.StartGrayRefresh(hw::AfterRefresh::kPowerOff)) {
         return WithoutGrays("the panel would not start the gray pass", after);
       }
       PoweringOff();
@@ -297,18 +298,17 @@ GlyphPanel::Band GlyphPanel::BandAt(std::size_t index) const noexcept {
   Band band;
   if (pictureCount_ != 0 && Quarter(turn)) {
     const std::size_t first = at * kBandBytes;
-    band.window =
-        core::DisplayWindow{.firstRow = 0,
-                            .rows = size.height,
-                            .firstByte = static_cast<std::uint16_t>(first),
-                            .bytes = static_cast<std::uint16_t>(std::min(kBandBytes, size.RowBytes() - first))};
+    band.window = hw::DisplayWindow{.firstRow = 0,
+                                    .rows = size.height,
+                                    .firstByte = static_cast<std::uint16_t>(first),
+                                    .bytes = static_cast<std::uint16_t>(std::min(kBandBytes, size.RowBytes() - first))};
   } else {
     const std::size_t first = at * kBandRows;
     band.window =
-        core::DisplayWindow{.firstRow = static_cast<std::uint16_t>(first),
-                            .rows = static_cast<std::uint16_t>(std::min<std::size_t>(kBandRows, size.height - first)),
-                            .firstByte = 0,
-                            .bytes = static_cast<std::uint16_t>(size.RowBytes())};
+        hw::DisplayWindow{.firstRow = static_cast<std::uint16_t>(first),
+                          .rows = static_cast<std::uint16_t>(std::min<std::size_t>(kBandRows, size.height - first)),
+                          .firstByte = 0,
+                          .bytes = static_cast<std::uint16_t>(size.RowBytes())};
   }
   // The part of the page the window shows, which way depending on how the
   // panel is turned.
@@ -494,11 +494,11 @@ bool GlyphPanel::WriteBands(Bands bands, std::uint64_t until) noexcept {
     const std::span<const std::uint8_t> old = grays ? either : bits;
     // A band of whole rows is written as rows, and a window of them as one.
     const bool whole = rowBytes == size.RowBytes();
-    const auto write = [&](core::DisplayPlane plane, std::span<const std::uint8_t> bytes) {
+    const auto write = [&](hw::DisplayPlane plane, std::span<const std::uint8_t> bytes) {
       return whole ? display_.WriteRows(plane, band.window.firstRow, bytes)
                    : display_.WriteWindow(plane, band.window, bytes);
     };
-    if ((toNew && !write(core::DisplayPlane::kNew, bits)) || (toOld && !write(core::DisplayPlane::kOld, old))) {
+    if ((toNew && !write(hw::DisplayPlane::kNew, bits)) || (toOld && !write(hw::DisplayPlane::kOld, old))) {
       phase_ = Phase::kFailed;
       return false;
     }
@@ -512,7 +512,7 @@ void GlyphPanel::StartRefresh(std::uint64_t now) noexcept {
   // The voltages are kept up for a gray pass to follow, which a page with
   // no gray in it has no need of.
   grayNext_ = grays_ && graySeen_;
-  const core::AfterRefresh after = grayNext_ ? core::AfterRefresh::kStayPowered : core::AfterRefresh::kPowerOff;
+  const hw::AfterRefresh after = grayNext_ ? hw::AfterRefresh::kStayPowered : hw::AfterRefresh::kPowerOff;
   if (!display_.StartRefresh(mode_, after)) {
     phase_ = Phase::kFailed;
     return;
@@ -532,7 +532,7 @@ void GlyphPanel::StartRefresh(std::uint64_t now) noexcept {
   } else {
     sinceHalf_ = 0;
   }
-  if (after == core::AfterRefresh::kPowerOff) {
+  if (after == hw::AfterRefresh::kPowerOff) {
     PoweringOff();
   }
   firstRefresh_ = false;
@@ -546,7 +546,7 @@ void GlyphPanel::PoweringOff() noexcept {
   // they were when the voltages came on: after a fast refresh, perhaps a
   // page behind. One that copies the new image into the old changes
   // neither.
-  if (fastPowered_ && display_.PlanesKept() == core::PlaneKeeping::kSwapping) {
+  if (fastPowered_ && display_.PlanesKept() == hw::PlaneKeeping::kSwapping) {
     oldKnown_ = false;
   }
   fastPowered_ = false;

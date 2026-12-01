@@ -12,11 +12,12 @@
 #include "display_fakes.h"
 #include "draw/font.h"
 #include "font_image.h"
+#include "hw/plane_controller.h"
 
 namespace {
 
-using bn::core::DisplayPlane;
 using bn::core::RefreshMode;
+using bn::hw::DisplayPlane;
 using bn::reader::GlyphPanel;
 using bn::test::FakeDisplay;
 using Change = GlyphPanel::Change;
@@ -327,7 +328,7 @@ TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnceSwitchedOffAfterAFastRefresh) {
 
 TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnAPanelThatCopiesItsPlanesOnlyAfterTheGrayPass) {
   Fixture fixture;
-  fixture.display.keeping = bn::core::PlaneKeeping::kCopying;
+  fixture.display.keeping = bn::hw::PlaneKeeping::kCopying;
   GlyphPanel& panel = fixture.panel;
   // Switched off at the end of each fast refresh, which on this panel
   // leaves the page in both planes.

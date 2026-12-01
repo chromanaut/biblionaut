@@ -1,7 +1,9 @@
 # The panel and the buttons
 
-The e-ink panel's controller keeps two full images in its own memory, and the firmware keeps none: pictures are rendered a band of rows at a time and written straight to the controller (`core/display.h`), as whole rows or as a window narrower than them ("Windows of a plane", below).
-`hw/x4` drives the X4's panel, and `hw/x3` the X3's ("The X3's panel", below).
+Whatever draws gives the panel a picture a strip at a time, as the panel asks for it, and keeps nothing of it but what it draws from (`core/display.h`): the firmware keeps no copy of the screen.
+It says what kind of refresh it wants, and keeps the picture as it is until the panel says it is done with it.
+The panel's controller keeps two full images in its own memory, and `hw::PlanePanel` (`hw/plane_panel.h`, in `hw/panel`) writes each picture into them, as whole rows or as windows narrower than them ("Windows of a plane", below), and makes the refreshes, through the controller's own interface (`hw/plane_controller.h`).
+`hw/x4` drives the X4's controller, and `hw/x3` the X3's ("The X3's panel", below).
 One firmware runs on both: it finds at start which of the two it is in ([Which device](building.md#which-device)), and `hw/xteink` gives the panel of that one.
 
 The devices have seven buttons, wired alike on both.
@@ -29,7 +31,7 @@ The trace of a press runs from the button to the panel:
 task 1  hw/button_press button=5          the button going down, first reading to settled
 task 0  reader/press_to_refresh button=5  from the button going down to the refresh being started
 interrupts  hw/refresh_fast               the panel's own time
-task 0  reader/panel_sweep picture=3      the picture after, rendered and sent ahead of the next press
+task 0  hw/picture_pass pass=3            the picture after, written ahead of the next press
 ```
 
 The picture a press asks for is usually in the panel already, written there after the last refresh, so the press has only to start the refresh.
@@ -154,7 +156,7 @@ The end-to-end test `e2e.PowerSleep` makes this run and checks the two runs in t
 ## The panel's two planes
 
 The panel's controller keeps two images, and a fast refresh works from both: the new image, and the old one it is to change from.
-What a refresh leaves in them is the controller's own, and each port says which of two ways its panel has (`Display::PlanesKept()`):
+What a refresh leaves in them is the controller's own, and each port says which of two ways its panel has (`hw::PlaneController::PlanesKept()`):
 
 - **Swapping**, as the X4's controller does.
   The two change places by themselves after every fast refresh, and go back to their first places when the panel's drive voltages are switched off.
@@ -163,29 +165,31 @@ What a refresh leaves in them is the controller's own, and each port says which 
   Every refresh copies the new image into the old, so both hold what the panel shows, and switching the voltages off changes neither.
   This was found by what its refreshes drew: a fast refresh that was given only a new image cleared the picture before it completely, as it does only when the old image holds that picture.
 
-`core/display.h` sets out both, and what each asks of whatever drives the panel.
-The pattern viewer follows them.
-It writes the next picture ahead of time and leaves the old image alone while the voltages are on.
-On a panel that swaps, it writes both again once they have been switched off; on one that copies, nothing.
+`hw/plane_controller.h` sets out both, and what each asks of whatever drives the planes.
+`hw::PlanePanel` follows them, so that nothing that draws needs to know them: it keeps track of which of the controller's memories is the new-image plane, what each holds, and what the panel shows.
+A fast refresh is right only if the old-image plane holds what the panel shows, and where it does not, a fast refresh asked for is made a half one.
+Once a picture is shown and the voltages are off, the panel takes the picture again and writes it into the old-image plane if that does not hold it: on a panel that swaps, after a switch-off that followed an odd number of fast refreshes; on any, after a gray pass.
+Until then whoever drew the picture keeps it (`Display::Holding()`).
+A picture can be written ahead of time (`Display::Prepare()`), as the pattern viewer writes the next one, so that a fast refresh of it starts at once; the panel knows whether it is still where it was written.
 The simulated panel keeps its planes the way its device's do, so a mistake here shows in the tests.
 
 A firmware built with `-DBN_PLANE_CHECK=ON` checks this on a device (on the desktop, set `BN_PLANE_CHECK`).
-Whenever the panel comes to rest, after a refresh and again after the voltages are switched off, both planes are read back and the trace says what was found:
+Whenever the panel is at rest after something has changed its planes, both are read back and checked against what `hw::PlanePanel` believes they hold, and the trace says what was found:
 
 ```
-reader/new_plane_holds picture=3
-reader/old_plane_holds picture=2
+hw/new_plane_held held=1
+hw/old_plane_held held=1
 ```
 
-1 to 4 is that picture, 8 a blank plane and 9 anything else, in which case a `new_plane_bands` or `old_plane_bands` line follows with a digit for each band of 80 rows.
-The new-image plane should hold the picture after the one on the panel, and the old-image plane the one on the panel.
-The metrics count the readings and how many found otherwise:
+1 is a plane that held what it should, 0 one that did not, and 2 one whose contents were not known, as after a picture given up part of the way through.
+What a plane should hold is followed as a sum over its bytes and where each lies, and a plane read back is summed the same way, so the check works for any picture, not only the pattern's.
+The metrics count the readings and how many planes were found otherwise:
 
 ```
-plane_checks=14 planes_unexpected=0
+plane_checks=11 planes_unexpected=0
 ```
 
-Reading back takes about a second, a band at a time; a press during it is acted on at once and the reading starts again when the panel is next at rest.
+Reading back takes about a second on the X4, some rows at a time; a picture shown or prepared puts it off, and it starts again when the panel is next at rest.
 The first time anything is read, the controller's status byte and display options are recorded too (`hw/panel_status`, `hw/panel_options`).
 
 ```
@@ -194,11 +198,11 @@ tools/idf --device x4 -DBN_PLANE_CHECK=ON build flash
 tools/idf --device x4 -DBN_PLANE_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-The X3's planes are not read back, so on an X3 the check stops at its first reading, with a `reader/plane_unreadable` instant.
+The X3's planes are not read back, so on an X3 the check says so once, with a `hw/planes_unreadable` instant, and reads nothing more.
 
 ## Windows of a plane
 
-Besides whole rows, a plane can be written a window at a time (`Display::WriteWindow()`): some rows, and in each of them a run of whole bytes, the rest of the plane left as it was.
+Besides whole rows, a plane can be written a window at a time (`hw::PlaneController::WriteWindow()`): some rows, and in each of them a run of whole bytes, the rest of the plane left as it was.
 On a panel turned a quarter, as the X4's is, a picture's rows run down the panel's columns, so eight of them, as they come, are a window one byte wide and the panel's height.
 Written so, a picture needs no copy of the whole panel.
 
@@ -235,8 +239,8 @@ It says of each write that it was taken, and how long it took, and nothing of wh
 
 ## Grays
 
-The X4's panel shows black and white, and two grays between them after a gray pass (`Display::StartGrayRefresh()`).
-A picture in four levels is first shown by a full or half refresh with each of its grays black.
+The X4's panel shows black and white, and two grays between them after a gray pass (`hw::PlaneController::StartGrayRefresh()`).
+Whatever draws gives a picture in its four levels, and `hw::PlanePanel` asks for it twice: it is first shown by a full or half refresh with each of its grays black.
 Then the two planes mark the grays, the old-image plane every gray pixel and the new-image plane the dark ones, and the gray pass drives the marked pixels from black towards white: a little for a dark gray, more for a light one.
 Pixels not marked are left as they are.
 The pass runs a waveform the driver gives the controller in place of the panel's own, with the drive voltages to run it at: the OpenX4 SDK's own gray table (`THIRD_PARTY.md`).

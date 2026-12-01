@@ -164,6 +164,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   // says, and its size read by draw's readers.
   epub::BundlePictures pictures(package, bundle, files);
   static draw::PictureSizes sizer;
+  // Which chapter a link leads to, as the package says.
+  const epub::PackageChapters chapters(package);
 
   alignas(4) static std::array<std::uint8_t, ChapterImporter::kWorkBytes> work{};
   ChapterImporter importer(rules, work);
@@ -179,7 +181,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     std::string path = "-";
     if (!epub::ChapterWithoutDocument(spine, record)) {
       epub::ZipChapterDocument document(files, spine.entry);
-      ImportStatus status = importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, &pictures, &sizer);
+      ImportStatus status =
+          importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, &pictures, &sizer, &chapters);
       while (status == ImportStatus::kOk && importer.Step()) {
         ++steps;
       }
@@ -200,7 +203,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     std::printf(
         "chapter %zu %s reason=%s blocks=%u characters=%u bytes=%u left_out=%u dropped=%u entities_left_out=%u "
         "held_left_out=%u too_deep=%u cascade_too_deep=%u languages=%zu pictures=%u pictures_unknown=%u "
-        "pictures_alone=%u pictures_sized=%u steps=%zu path=%s\n",
+        "pictures_alone=%u pictures_sized=%u links=%u links_to_notes=%u links_outside=%u steps=%zu path=%s\n",
         number, StateWord(record.state).c_str(), ReasonWord(record.reason).c_str(),
         static_cast<unsigned>(record.blocks), static_cast<unsigned>(record.characters),
         static_cast<unsigned>(record.segmentBytes), static_cast<unsigned>(record.leftOut),
@@ -213,7 +216,10 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
         static_cast<unsigned>(imported ? importer.PicturesWritten() : 0),
         static_cast<unsigned>(imported ? importer.PicturesUnknown() : 0),
         static_cast<unsigned>(imported ? importer.PicturesAlone() : 0),
-        static_cast<unsigned>(imported ? importer.PicturesSized() : 0), steps, path.c_str());
+        static_cast<unsigned>(imported ? importer.PicturesSized() : 0),
+        static_cast<unsigned>(imported ? importer.LinksWritten() : 0),
+        static_cast<unsigned>(imported ? importer.LinksToNotes() : 0),
+        static_cast<unsigned>(imported ? importer.LinksOutside() : 0), steps, path.c_str());
   }
 
   // What importing was given to work in, and how much of the two that

@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -116,6 +117,25 @@ class FakePictures final : public bn::epub::BookPictures {
   std::optional<bn::core::MemoryByteSource> source;
 };
 
+// The chapters of a made-up book, by their paths: each one's number, and
+// whether the spine sets it aside. It keeps what it was asked.
+class FakeChapters final : public bn::epub::BookChapters {
+ public:
+  [[nodiscard]] std::uint16_t ChapterNumber(std::string_view path, bool& linear) const noexcept override {
+    asked.emplace_back(path);
+    const auto found = numbers.find(std::string(path));
+    if (found == numbers.end()) {
+      return bn::epub::kNoChapterNumber;
+    }
+    linear = aside.count(found->second) == 0;
+    return found->second;
+  }
+
+  std::map<std::string, std::uint16_t> numbers;
+  std::set<std::uint16_t> aside;
+  mutable std::vector<std::string> asked;
+};
+
 // Reads a made-up picture's size: a file that is its width and height as
 // "WxH", three bytes at a step, of the kind PNG and nothing else. It keeps
 // what it was asked.
@@ -195,7 +215,9 @@ struct GotBlock {
   // item as {bits/the book's/family/language/size}, the family with a star
   // if the book named it; a picture as [the text that stands for it],
   // with = before it for one that stands by itself and #N for its number
-  // where the book has it.
+  // where the book has it; a link as <, a letter for its kind (i inside the
+  // book, n a note's reference, o out of it), the chapter, # and the place
+  // if it names one, a colon, its text, and >.
   std::string items;
   // Each picture's width and height, as declared.
   std::vector<std::pair<bn::epub::StyleLength, bn::epub::StyleLength>> sizes;
@@ -253,7 +275,8 @@ struct ImportFixture {
     mostPages = 0;
     mostRead = 0;
     const std::size_t writesBefore = storage.written.size();
-    ImportStatus status = importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, pictures, sizer);
+    ImportStatus status =
+        importer.Begin(document, sheets, xml, file, bundle.DataEnd(), language, pictures, sizer, chapters);
     for (bool more = status == ImportStatus::kOk; more;) {
       const std::size_t written = storage.written.size();
       const std::uint64_t read = book.bytesRead;
@@ -353,6 +376,16 @@ struct ImportFixture {
             read.items += std::string(item.text) + "]";
             read.sizes.emplace_back(item.width, item.height);
             break;
+          case ItemKind::kLinkStart:
+            read.items += std::string("<") +
+                          (item.link == bn::epub::LinkKind::kNote      ? "n"
+                           : item.link == bn::epub::LinkKind::kOutside ? "o"
+                                                                       : "i") +
+                          std::to_string(item.chapter) + (item.text.empty() ? "" : "#") + std::string(item.text) + ":";
+            break;
+          case ItemKind::kLinkEnd:
+            read.items += '>';
+            break;
           case ItemKind::kEnd:
             read.characters = item.characters;
             ended = true;
@@ -405,9 +438,10 @@ struct ImportFixture {
   ChapterImporter importer{rules, work};
 
   std::string language = "en";
-  bn::epub::BookPictures* pictures = nullptr;  // The book's, if it has any,
-  bn::core::PictureSizer* sizer = nullptr;     // and what reads their sizes.
-  bool newBook = true;                         // Each document is of a book of its own: its sheet is read afresh.
+  bn::epub::BookPictures* pictures = nullptr;        // The book's, if it has any,
+  bn::core::PictureSizer* sizer = nullptr;           // and what reads their sizes.
+  const bn::epub::BookChapters* chapters = nullptr;  // Which chapter a link leads to, if it says.
+  bool newBook = true;                               // Each document is of a book of its own: its sheet is read afresh.
   BundleChapter chapter;
   std::vector<GotBlock> blocks;
   std::vector<std::string> anchors;  // "name block characters-into-it"
@@ -873,6 +907,175 @@ TEST(ChapterImport, TakesAPictureThatIsAFloatedCapitalAsBeforeAndNotAsAPictureBy
             ImportStatus::kOk);
   EXPECT_EQ(g.Dropped(0), 1U);
   EXPECT_EQ(g.Dropped(1), 0U);
+}
+
+// ---- Links.
+
+// The chapters of the book the fixture's chapter is in: it is chapter 0,
+// its notes chapter 4, set aside in a book that has `aside`, and another
+// document chapter 2.
+FakeChapters BookOfChapters(bool aside = false) {
+  FakeChapters chapters;
+  chapters.numbers = {{kChapter, 0}, {"text/notes.xhtml", 4}, {"other.xhtml", 2}};
+  if (aside) {
+    chapters.aside = {4};
+  }
+  return chapters;
+}
+
+TEST(ChapterImport, WritesALinkAroundItsTextWithTheChapterAndThePlaceItLeadsTo) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p>See <a href='notes.xhtml#n1'>the note</a>, <a href='../other.xhtml'>another</a>"
+                          " and <a href='notes.xhtml#%6Ee'>a third</a>.</p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"See <i4#n1:the note>, <i2:another> and <i4#ne:a third>."}));
+  EXPECT_EQ(f.importer.LinksWritten(), 3U);
+  EXPECT_EQ(f.importer.LinksToNotes(), 0U);
+  EXPECT_EQ(f.importer.LinksOutside(), 0U);
+  // A link counts no characters.
+  EXPECT_EQ(f.blocks.at(0).characters, 34U);
+  EXPECT_EQ(chapters.asked, Strings({"text/notes.xhtml", "other.xhtml", "text/notes.xhtml"}));
+}
+
+TEST(ChapterImport, TakesAReferenceThatNamesNoFileToBeToItsOwnDocument) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p><a href='#top'>up</a> <a href='chapter.xhtml#top'>up</a> <a href='#'>start</a>"
+                          " <a href='?x'>start</a></p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"<i0#top:up> <i0#top:up> <i0:start> <i0:start>"}));
+}
+
+TEST(ChapterImport, LeavesWhiteSpaceAtALinksEdgesOutsideIt) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p>See<a href='#top'>  the \n top </a>now, <a href='#x'>\n<b>bold</b></a>.</p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"See <i0#top:the top> now, <i0#x:{1/0/0/0/1000}bold>{0/0/0/0/1000}."}));
+}
+
+TEST(ChapterImport, WritesALinkToAnywhereThatIsNoChapterOfTheBookAsOneOutOfIt) {
+  const std::string page = Page(
+      "<p><a href='https://example.com/a#b'>web</a> <a href='mailto:x@example.com'>mail</a>"
+      " <a href='../images/a.png'>picture</a> <a href='gone.xhtml#n'>gone</a> <a href='notes.xhtml#n'>note</a></p>");
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(page), ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"<o0:web> <o0:mail> <o0:picture> <o0:gone> <i4#n:note>"}));
+  EXPECT_EQ(f.importer.LinksOutside(), 4U);
+  // With no chapters given, every link is one out of the book.
+  ImportFixture none;
+  ASSERT_EQ(none.Import(page), ImportStatus::kOk);
+  EXPECT_EQ(none.Texts(), Strings({"<o0:web> <o0:mail> <o0:picture> <o0:gone> <o0:note>"}));
+}
+
+TEST(ChapterImport, CallsALinkANotesReferenceByItsTypeItsRoleItsRaisedTextOrTheChapterSetAside) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters(true);
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p>a<a epub:type='noteref' href='#n1'>1</a> b<a role='doc-noteref' href='#n2'>2</a>"
+                          " c<sup><a href='#n3'>3</a></sup> d<a href='#n4'><sup>4</sup></a>"
+                          " e<a href='#n5' class='r'>5</a> f<a href='notes.xhtml#n6'>6</a>"
+                          " g<a ops:type='biblioref noteref' href='#n7'>7</a></p>"
+                          "<p>Not: <a type='noteref' href='#x'>a type with no prefix</a>, <a role='doc-noterefs'"
+                          " href='#x'>another word</a>, <a href='#x'>raised <sup>later</sup></a>.</p>"),
+                     ".r { vertical-align: super }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"a<n0#n1:1> b<n0#n2:2> c<n0#n3:{32/0/0/0/833}3>{0/0/0/0/1000} d<n0#n4:{32/0/0/0/833}4>"
+                                "{0/0/0/0/1000} e<n0#n5:{32/32/0/0/1000}5>{0/0/0/0/1000} f<n4#n6:6> g<n0#n7:7>",
+                                "Not: <i0#x:a type with no prefix>, <i0#x:another word>, <i0#x:raised "
+                                "{32/0/0/0/833}later>{0/0/0/0/1000}."}));
+  EXPECT_EQ(f.importer.LinksWritten(), 10U);
+  EXPECT_EQ(f.importer.LinksToNotes(), 7U);
+}
+
+TEST(ChapterImport, EndsALinkWithTheBlockItBeganIn) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<a href='#x'><hr/><p>One<br/>line</p> <p>Two</p></a><p>After <a href='#y'>a</a></p>")),
+            ImportStatus::kOk);
+  // The rule has nothing in it, so the link begins with the next block.
+  EXPECT_EQ(f.Texts(), Strings({"", "<i0#x:One\\nline>", "Two", "After <i0#y:a>"}));
+  EXPECT_EQ(f.importer.LinksWritten(), 2U);
+}
+
+TEST(ChapterImport, WritesNoLinkInsideAnother) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p><a href='#a'>one <i>two</i> <a href='#b'>three</a> four</a> five</p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"<i0#a:one {2/0/0/0/1000}two{0/0/0/0/1000} three four> five"}));
+}
+
+TEST(ChapterImport, WritesNothingOfALinkWithNothingShownInIt) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p>a<a href='#x'></a>b<a href='#x'> </a>c<a href=''>d</a><a href=' '>e</a>"
+                          "<a name='n'>f</a><a href='#x' style='display: none'>g</a></p>")),
+            ImportStatus::kOk);
+  // An `href` of nothing, or of white space, is no link.
+  EXPECT_EQ(f.Texts(), Strings({"ab cdef"}));
+  EXPECT_EQ(f.importer.LinksWritten(), 0U);
+}
+
+TEST(ChapterImport, KeepsAPictureThatIsAllOfALinkStandingByItselfOrInItsLine) {
+  ImportFixture f;
+  FakePictures pictures;
+  pictures.numbers = {{"text/a.png", 2}};
+  f.pictures = &pictures;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p><a href='notes.xhtml#p'><img src='a.png' alt='A'/></a></p>"
+                          "<p> <a href='#q'> <img src='a.png' alt='B'/> </a> </p>"
+                          "<p>x <a href='#r'><img src='a.png' alt='C'/></a></p>"
+                          "<p><a href='#s'><img src='a.png' alt='D'/></a> and text</p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"<i4#p:[=#2 A]>", "<i0#q:[=#2 B]>", "x <i0#r:[#2 C]>", "<i0#s:[#2 D]> and text"}));
+  EXPECT_EQ(f.blocks.at(0).kind, SegmentBlockKind::kPicture);
+  EXPECT_EQ(f.blocks.at(1).kind, SegmentBlockKind::kPicture);
+  EXPECT_EQ(f.importer.PicturesAlone(), 2U);
+}
+
+TEST(ChapterImport, DropsACapitalThatIsALinkOrIsInOne) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p class='f'><a href='#x'>The first</a> words.</p>"
+                          "<p class='f'>\xE2\x80\x9C<a href='#y'>T</a>wo.\xE2\x80\x9D</p>"
+                          "<p><span class='d'><a href='#z'>A</a></span>nd floated.</p>"
+                          "<p class='f'><a href='#w'>\xE2\x80\x9C</a>Wait.</p>"),
+                     ".f::first-letter { float: left; font-size: 3em; font-weight: bold }"
+                     ".d { float: left; font-size: 3em }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"<i0#x:{1/1/0/0/3000}T{0/0/0/0/1000}he first> words.",
+                                "{1/1/0/0/3000}\xE2\x80\x9C<i0#y:T>{0/0/0/0/1000}wo.\xE2\x80\x9D",
+                                "<i0#z:{0/0/0/0/3000}A>{0/0/0/0/1000}nd floated.", "<i0#w:\xE2\x80\x9C>Wait."}));
+  EXPECT_EQ(f.Dropped(0), 1U);
+  EXPECT_EQ(f.Dropped(1), 2U);
+  EXPECT_EQ(f.Dropped(2), 1U);
+  // A capital whose mark alone is the link is not dropped: what is held
+  // after a link that has ended is not held.
+  EXPECT_EQ(f.Dropped(3), 0U);
+}
+
+TEST(ChapterImport, LeadsALinkWhosePlacesNameIsTooLongToKeepToItsChaptersStartAndCountsTheNameLeftOut) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  const std::string longest(bn::epub::kSegmentMostName, 'n');
+  ASSERT_EQ(f.Import(Page("<p><a href='notes.xhtml#" + longest + "'>kept</a> <a href='notes.xhtml#" + longest +
+                          "n'>too long</a></p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"<i4#" + longest + ":kept> <i4:too long>"}));
+  EXPECT_EQ(f.chapter.leftOut, 1U);
 }
 
 // ---- Blocks.
@@ -1483,7 +1686,7 @@ TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedPartWay) {
     f.book.Put("text/book.css", kCapitals);
     FakeDocument document(f.book, kChapter);
     const std::size_t before = f.storage.written.size();
-    ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr),
+    ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr, nullptr),
               ImportStatus::kOk);
     for (bool more = true; more;) {
       if (f.storage.written.size() - before == static_cast<std::size_t>(failing)) {
@@ -1525,7 +1728,7 @@ void FailAtEveryWrite(const std::string& document, std::uint32_t blocks) {
     f.book.Put(kChapter, document);
     f.book.Put("text/book.css", "");
     FakeDocument source(f.book, kChapter);
-    ASSERT_EQ(f.importer.Begin(source, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr),
+    ASSERT_EQ(f.importer.Begin(source, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr, nullptr),
               ImportStatus::kOk);
     bool more = true;
     while (more) {
@@ -1561,7 +1764,7 @@ TEST(ChapterImport, RefusesADocumentThatOpensOnceAndNotAgain) {
   f.book.Put("text/book.css", "");
   FakeDocument document(f.book, kChapter);
   document.failsAtOpen = 2;
-  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr),
+  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr, nullptr),
             ImportStatus::kOk);
   while (f.importer.Step()) {
   }
@@ -1577,8 +1780,9 @@ TEST(ChapterImport, SaysItWasMisusedWhenGivenAPlaceThatIsNoSegments) {
   f.book.Put("text/book.css", "");
   FakeDocument document(f.book, kChapter);
   // Not where a sector begins.
-  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd() + 7, "en", nullptr, nullptr),
-            ImportStatus::kOk);
+  ASSERT_EQ(
+      f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd() + 7, "en", nullptr, nullptr, nullptr),
+      ImportStatus::kOk);
   const std::size_t written = f.storage.written.size();
   while (f.importer.Step()) {
   }
@@ -1592,7 +1796,7 @@ TEST(ChapterImport, RefusesToBeginWithMemoryOfTheWrongSize) {
   ChapterImporter importer(f.rules, small);
   f.book.Put(kChapter, Page("<p>Text</p>"));
   FakeDocument document(f.book, kChapter);
-  EXPECT_EQ(importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr),
+  EXPECT_EQ(importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr, nullptr),
             ImportStatus::kMisused);
   EXPECT_FALSE(importer.Step());
   EXPECT_EQ(importer.Status(), ImportStatus::kMisused);
@@ -1672,7 +1876,7 @@ TEST(ChapterImport, BeginsAfreshAfterAnImportThatFailedWithABlockInHand) {
   f.book.Put("text/book.css", kCapitals);
   FakeDocument document(f.book, kChapter);
   const std::size_t before = f.storage.written.size();
-  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr),
+  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr, nullptr),
             ImportStatus::kOk);
   for (bool more = true; more;) {
     if (f.storage.written.size() - before == 2) {

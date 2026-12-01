@@ -388,7 +388,8 @@ class ImportCheck final : public DeviceCheck {
   epub::ZipBookFiles files_;
   epub::XmlParser xml_;
   epub::Package package_;
-  epub::BundlePictures pictures_;  // The book's, for the importer,
+  epub::PackageChapters chapters_;  // Which chapter a link leads to, for the importer.
+  epub::BundlePictures pictures_;   // The book's, for the importer,
   // and what reads their sizes: 20 KB of its own on the heap, apart from
   // the check, so that the check takes no larger a block than it must.
   // None if it could not be had, and then no size is read.

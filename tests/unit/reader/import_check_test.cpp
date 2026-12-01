@@ -234,8 +234,9 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
     if (!bn::epub::ChapterWithoutDocument(spine, record)) {
       bn::epub::ZipChapterDocument document(files, spine.entry);
       bn::epub::BundlePictures pictures(package, bundle, files);
+      const bn::epub::PackageChapters chapters(package);
       ImportStatus status = importer.Begin(document, sheets, xml, bundleFile, bundle.DataEnd(), package.Language(),
-                                           &pictures, sizer.get());
+                                           &pictures, sizer.get(), &chapters);
       while (status == ImportStatus::kOk && importer.Step()) {
         ++result.steps;
       }

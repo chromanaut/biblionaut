@@ -31,8 +31,16 @@
 //     blocks and characters are those its record counts, and where each
 //     block began is in the document and not before where the last did;
 //   - a block is of a kind importing writes, and a heading alone has a
-//     level; its items are text, style items and pictures; its characters
-//     are those of its items, or one if it has none;
+//     level; its items are text, style items, pictures and the starts and
+//     ends of links; its characters are those of its items, or one if it
+//     has none;
+//   - a link is begun inside no other, with text, a style item or a
+//     picture after its start, and ends before its block does; one out of
+//     the book says nothing of where, and any other is to one of the
+//     numbers the book's chapters gave for a path they were asked of, by
+//     a name no longer than kSegmentMostName;
+//   - every path the book's chapters are asked of is a path within the
+//     book, as the pictures' are;
 //   - text is whole characters of UTF-8, with no byte below a space but a
 //     tab, a line feed and a return;
 //   - a style item is followed by text, says something other than the one
@@ -152,6 +160,26 @@ class Pictures final : public bn::epub::BookPictures {
   mutable std::vector<std::uint16_t> given;
 };
 
+// The book's chapters: a number for most paths, by the path's own, none
+// for some, and some set aside. It keeps what it gave.
+class Chapters final : public bn::epub::BookChapters {
+ public:
+  [[nodiscard]] std::uint16_t ChapterNumber(std::string_view path, bool& linear) const noexcept override {
+    BN_FUZZ_CHECK(!path.empty() && path.size() <= bn::epub::kMaxBookPath && path.front() != '/',
+                  "the chapters asked of a path that is none within the book");
+    const std::uint64_t hash = bn::epub::NameHash(path);
+    if (hash % 7 == 0) {
+      return bn::epub::kNoChapterNumber;
+    }
+    linear = hash % 3 != 0;
+    const auto number = static_cast<std::uint16_t>((hash / 7) % 600);
+    given.push_back(number);
+    return number;
+  }
+
+  mutable std::vector<std::uint16_t> given;
+};
+
 // Whether text is whole characters of UTF-8, as far as their lengths go,
 // with no byte below a space but the three white space may be.
 bool IsText(std::string_view text) {
@@ -185,8 +213,8 @@ struct Outcome {
 };
 
 // Reads a chapter back, checking what any chapter has to be.
-std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documentBytes,
-                     const Pictures& pictures) {
+std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documentBytes, const Pictures& pictures,
+                     const Chapters& chapters) {
   alignas(4) static std::array<std::uint8_t, 4096> page{};
   SegmentReader reader(page);
   BN_FUZZ_CHECK(reader.Open(file, chapter) == SegmentStatus::kOk, "a chapter that was imported does not open");
@@ -241,6 +269,8 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
     std::uint32_t items = 0;
     RunStyle run;
     bool styled = false;  // The last item was a style item.
+    bool linked = false;  // The last item was a link's start.
+    bool inLink = false;  // A link is begun and not ended.
     bool first = true;
     for (bool ended = false; !ended;) {
       SegmentItem item;
@@ -250,12 +280,17 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
       }
       BN_FUZZ_CHECK(status == SegmentStatus::kOk, "an item does not read");
       BN_FUZZ_CHECK(!styled || item.kind == ItemKind::kText, "a style item with no text after it");
-      BN_FUZZ_CHECK(kind != SegmentBlockKind::kRule || item.kind == ItemKind::kEnd, "a rule with something in it");
       BN_FUZZ_CHECK(
-          kind != SegmentBlockKind::kPicture || item.kind == (items == 0 ? ItemKind::kPicture : ItemKind::kEnd),
+          !linked || item.kind == ItemKind::kText || item.kind == ItemKind::kStyle || item.kind == ItemKind::kPicture,
+          "a link that begins with neither text nor a picture");
+      BN_FUZZ_CHECK(kind != SegmentBlockKind::kRule || item.kind == ItemKind::kEnd, "a rule with something in it");
+      const bool link = item.kind == ItemKind::kLinkStart || item.kind == ItemKind::kLinkEnd;
+      BN_FUZZ_CHECK(
+          kind != SegmentBlockKind::kPicture || link || item.kind == (items == 0 ? ItemKind::kPicture : ItemKind::kEnd),
           "a picture standing by itself with something else in its block");
-      ++items;
+      items += link ? 0 : 1;
       styled = false;
+      linked = false;
       switch (item.kind) {
         case ItemKind::kText:
           BN_FUZZ_CHECK(!item.text.empty(), "an item of no text");
@@ -291,7 +326,29 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
                   std::to_string(item.height.px) + " " + std::to_string(item.height.percent) + " " +
                   std::string(item.text) + "\n";
           break;
+        case ItemKind::kLinkStart:
+          BN_FUZZ_CHECK(!inLink, "a link begun inside another");
+          BN_FUZZ_CHECK(item.text.size() <= bn::epub::kSegmentMostName, "a place's name longer than any kept");
+          if (item.link == bn::epub::LinkKind::kOutside) {
+            BN_FUZZ_CHECK(item.chapter == 0 && item.text.empty(), "a link out of the book that says where it leads");
+          } else {
+            BN_FUZZ_CHECK(item.link == bn::epub::LinkKind::kInside || item.link == bn::epub::LinkKind::kNote,
+                          "a link of a kind there is none of");
+            BN_FUZZ_CHECK(std::find(chapters.given.begin(), chapters.given.end(), item.chapter) != chapters.given.end(),
+                          "a link to a chapter the book's chapters did not give");
+          }
+          inLink = true;
+          linked = true;
+          told += "link " + std::to_string(static_cast<unsigned>(item.link)) + " " + std::to_string(item.chapter) +
+                  " " + std::string(item.text) + "\n";
+          break;
+        case ItemKind::kLinkEnd:
+          BN_FUZZ_CHECK(inLink, "a link ended that was not begun");
+          inLink = false;
+          told += "endlink\n";
+          break;
         case ItemKind::kEnd:
+          BN_FUZZ_CHECK(!inLink, "a block that ends inside a link");
           BN_FUZZ_CHECK(item.characters == std::max<std::uint32_t>(counted, 1),
                         "a block's characters are not those of its items");
           BN_FUZZ_CHECK(dropped <= counted, "more characters dropped than the block has");
@@ -302,9 +359,9 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
           break;
       }
       BN_FUZZ_CHECK(dropped == 0 || !first || item.kind == ItemKind::kStyle || item.kind == ItemKind::kPicture ||
-                        item.kind == ItemKind::kText,
+                        item.kind == ItemKind::kText || item.kind == ItemKind::kLinkStart,
                     "a block that says it begins with a capital and begins with nothing");
-      first = first && item.kind == ItemKind::kStyle;
+      first = first && (item.kind == ItemKind::kStyle || item.kind == ItemKind::kLinkStart);
     }
     lengths.push_back(std::max<std::uint32_t>(counted, 1));
     characters += lengths.back();
@@ -385,11 +442,12 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   ChapterImporter importer(rules, work);
   Document document(book, name);
   Pictures pictures;
+  Chapters chapters;
 
   Outcome outcome;
   const std::size_t writesBefore = storage.written.size();
-  BN_FUZZ_CHECK(importer.Begin(document, sheets, parser, file, bundle.DataEnd(), language, &pictures, nullptr) ==
-                    ImportStatus::kOk,
+  BN_FUZZ_CHECK(importer.Begin(document, sheets, parser, file, bundle.DataEnd(), language, &pictures, nullptr,
+                               &chapters) == ImportStatus::kOk,
                 "importing did not begin");
   bool ended = false;
   for (std::size_t steps = 0; steps < kMostSteps && !ended; ++steps) {
@@ -440,7 +498,7 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
     return outcome;
   }
   BN_FUZZ_CHECK(chapter.state == ChapterState::kWhole || chapter.blocks > 0, "a chapter cut short with nothing in it");
-  outcome.told = ReadBack(file, chapter, book.Contents(name).size(), pictures);
+  outcome.told = ReadBack(file, chapter, book.Contents(name).size(), pictures, chapters);
   return outcome;
 }
 

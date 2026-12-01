@@ -629,6 +629,34 @@ TEST(Package, GivesTheImporterAPicturesPlaceAsItsNumberUpToTheLastANumberCanBe) 
   EXPECT_EQ(pictures.PictureNumber("no-such.png"), bn::epub::kSegmentNoPicture);
 }
 
+TEST(Package, GivesTheImporterAChaptersPlaceInTheSpineAndWhetherTheSpineSetsItAside) {
+  PackageFixture f;
+  ASSERT_EQ(f.Read({{"META-INF/container.xml", Container("OEBPS/content.opf")},
+                    {"OEBPS/content.opf",
+                     Opf("",
+                         "<item id=\"a\" href=\"text/a.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                         "<item id=\"n\" href=\"text/notes.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                         "<item id=\"b\" href=\"text/b.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                         "<item id=\"p\" href=\"p.png\" media-type=\"image/png\"/>",
+                         "<itemref idref=\"a\"/><itemref idref=\"n\" linear=\"no\"/><itemref idref=\"b\"/>"
+                         "<itemref idref=\"a\"/>")},
+                    {"OEBPS/text/a.xhtml", "a"},
+                    {"OEBPS/text/notes.xhtml", "n"},
+                    {"OEBPS/text/b.xhtml", "b"},
+                    {"OEBPS/p.png", "p"}}),
+            PackageStatus::kOk);
+  const bn::epub::PackageChapters chapters(*f.package);
+  bool linear = false;
+  EXPECT_EQ(chapters.ChapterNumber("OEBPS/text/a.xhtml", linear), 0);  // The first of its two places.
+  EXPECT_TRUE(linear);
+  EXPECT_EQ(chapters.ChapterNumber("OEBPS/text/notes.xhtml", linear), 1);
+  EXPECT_FALSE(linear);
+  EXPECT_EQ(chapters.ChapterNumber("OEBPS/text/b.xhtml", linear), 2);
+  EXPECT_TRUE(linear);
+  EXPECT_EQ(chapters.ChapterNumber("OEBPS/p.png", linear), bn::epub::kNoChapterNumber);
+  EXPECT_EQ(chapters.ChapterNumber("OEBPS/text/c.xhtml", linear), bn::epub::kNoChapterNumber);
+}
+
 TEST(Package, ReadsTheOldWayOfWritingMetadata) {
   // As books made before EPUB wrote it: the names with capitals, inside
   // another element.

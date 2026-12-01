@@ -92,7 +92,22 @@
 //     picture do. A heading, an item of a list or a cell of a table that
 //     has nothing but a picture stays what it is, its picture in a line.
 //     An id after the picture in such a block is at the block's start.
-//   - Nor is a link written, nor where a cell is in its table.
+//   - A link is an `a` with an `href`, or an `href` with a prefix
+//     (`xlink:href`). Its text is between a link's start and its end
+//     (segment.h): it begins with the first text or picture in the
+//     element, so that white space before that is no part of it, and ends
+//     with the element, or with the block it began in if that ends first:
+//     so what a link writes is had from the document's bytes once, and no
+//     step writes more for it than they bound. A link inside another is
+//     none. Where it leads is the chapter the
+//     BookChapters the caller gives says the file is, from its path in
+//     the book, and the place there its fragment names, kSegmentMostName
+//     bytes at the most; a reference that names no file is to the
+//     document itself. A link to anywhere that is no chapter of the book
+//     is one out of it. A link is a note's reference if its `type` with a
+//     prefix (`epub:type`) has the word `noteref` or its `role` the word
+//     `doc-noteref`, if the first of its text is raised, or if the
+//     chapter it leads to is one the spine sets aside.
 //   - A capital that is dropped. A block whose first letter has a style of
 //     its own (document_blocks.h) has that letter, and the one or two
 //     quotation marks before it if they are set as it is, written as a run
@@ -188,6 +203,34 @@ class ZipChapterDocument final : public ChapterDocument {
   ZipEntry entry_;
 };
 
+// Which chapter of the book a file is, for the importer's links.
+class BookChapters {
+ public:
+  // The chapter the file at `path` is, a path within the book as
+  // ResolveBookPath() gives one: its place in the book's spine, the first
+  // if the spine has it twice; kNoChapterNumber if it is no document of
+  // the spine. `linear` is said false of a chapter the spine sets aside.
+  [[nodiscard]] virtual std::uint16_t ChapterNumber(std::string_view path, bool& linear) const noexcept = 0;
+
+ protected:
+  ~BookChapters() = default;  // Never destroyed through the interface.
+};
+
+// What ChapterNumber() says of a file that is no chapter.
+inline constexpr std::uint16_t kNoChapterNumber = 0xFFFF;
+
+// A book's chapters as its package has them (Package::SpineIndexOf()): the
+// numbers a bundle made from the package has for them.
+class PackageChapters final : public BookChapters {
+ public:
+  explicit PackageChapters(const Package& package) noexcept : package_(package) {}
+
+  [[nodiscard]] std::uint16_t ChapterNumber(std::string_view path, bool& linear) const noexcept override;
+
+ private:
+  const Package& package_;
+};
+
 // Which of the book's pictures a file is, for the importer.
 class BookPictures {
  public:
@@ -247,11 +290,11 @@ class BundlePictures final : public BookPictures {
 // a block of one picture as a picture standing by itself; 3 when a
 // picture's size in pixels was read from its file; 4 when a block in a
 // table's cell said where the cell is in its table; 5 when a rule said
-// whether the book shows it as a line (kBreakRuleLine); and it is 6 since a
-// block in a cell says how far back its row and its table begin
-// (kBlockTableStart).
+// whether the book shows it as a line (kBreakRuleLine); 6 when a block
+// in a cell said how far back its row and its table begin
+// (kBlockTableStart); and it is 7 since links are written.
 inline constexpr std::uint16_t kImportTextRules = 1;
-inline constexpr std::uint16_t kImportVersion = 6;
+inline constexpr std::uint16_t kImportVersion = 7;
 
 // What becomes of a document of the spine that is not imported at all, by
 // its record in the bundle's table: one whose file the book does not have
@@ -263,7 +306,7 @@ inline constexpr std::uint16_t kImportVersion = 6;
 // Imports one chapter.
 //
 //   Begin(document, sheets, parser, file, bundle.DataEnd(), language,
-//         pictures, sizer)
+//         pictures, sizer, chapters)
 //   Step() until it says there is no more
 //   bundle.Commit(chapter, importer.Chapter())
 //
@@ -273,7 +316,8 @@ inline constexpr std::uint16_t kImportVersion = 6;
 // reads heads with. The pictures are the book's too, and may be none
 // (null): every picture is then one the book does not have. The sizer
 // reads a picture's size from its file, and may be none too: no size is
-// then read.
+// then read. The chapters are the book's, and may be none: every link is
+// then one out of the book.
 //
 // Its memory is kWorkBytes the caller gives. None of it grows with the
 // chapter or with a paragraph.
@@ -327,10 +371,12 @@ class ChapterImporter final : private XmlHandler {
   // importing is over. `language` is the tag of the book's own language,
   // as its package gave it, which may be none: it is copied. `pictures`
   // says which of the book's pictures a file is and opens it, and `sizer`
-  // reads its size; either may be null. Reads and writes nothing yet.
+  // reads its size; `chapters` says which chapter of the book a file is,
+  // for links. Any of the three may be null. Reads and writes nothing yet.
   [[nodiscard]] ImportStatus Begin(ChapterDocument& document, DocumentSheets& sheets, XmlParser& parser,
                                    core::BlockFile& file, std::uint32_t offset, std::string_view language,
-                                   BookPictures* pictures, core::PictureSizer* sizer) noexcept;
+                                   BookPictures* pictures, core::PictureSizer* sizer,
+                                   const BookChapters* chapters) noexcept;
 
   // Does the next piece. Returns true if there is more to do, false once
   // the importing is over: Status() says how it ended, and if that is kOk,
@@ -362,6 +408,11 @@ class ChapterImporter final : private XmlHandler {
   std::uint32_t PicturesSized() const noexcept { return picturesSized_; }
   // Elements the cascade could not keep, for being too deep.
   std::uint32_t CascadeTooDeep() const noexcept { return cascade_.TooDeep(); }
+  // Links written, as many times as each was begun: of them, those that
+  // are notes' references, and those out of the book.
+  std::uint32_t LinksWritten() const noexcept { return hand_.links; }
+  std::uint32_t LinksToNotes() const noexcept { return hand_.linksToNotes; }
+  std::uint32_t LinksOutside() const noexcept { return hand_.linksOutside; }
 
  private:
   enum class Stage : std::uint8_t {
@@ -383,6 +434,10 @@ class ChapterImporter final : private XmlHandler {
     kFloated,  // For the end of the floated text it begins with.
     kAlone,    // For whether it is nothing but one picture: a paragraph.
   };
+
+  // What a link's place in the first characters of a block that waits is,
+  // while it has none there.
+  static constexpr std::size_t kNotHeld = static_cast<std::size_t>(-1);
 
   // A picture of the document, as it is written.
   struct HeldPicture {
@@ -440,6 +495,26 @@ class ChapterImporter final : private XmlHandler {
     std::uint16_t cellRow = 0;
     std::uint32_t rowFirst = 0;
     std::uint32_t tableFirst = 0;
+
+    // The link in hand: an `a` with an `href`, open in the document.
+    bool linkOpen = false;
+    std::uint32_t linkDepth = 0;                     // Elements open inside it.
+    bool linkOutside = false;                        // It leads out of the book;
+    bool linkNote = false;                           // or to a note, whatever its text;
+    std::uint16_t linkChapter = 0;                   // to this chapter,
+    std::array<char, kSegmentMostName> linkPlace{};  // to the place of this name,
+    std::size_t linkPlaceFill = 0;                   // which is so long.
+    bool linkWritten = false;                        // The writer has it begun, in the block in hand.
+    // Where it begins and ends among the first characters of the block that
+    // waits, held: before so many of their bytes and after so many, or for
+    // a picture held, 0 and 1.
+    std::size_t linkFrom = kNotHeld;
+    std::size_t linkTo = kNotHeld;
+    bool linkRaised = false;  // Its first text, held, is set raised.
+
+    std::uint32_t links = 0;         // Links begun in the writer,
+    std::uint32_t linksToNotes = 0;  // of them notes' references,
+    std::uint32_t linksOutside = 0;  // and out of the book.
   };
 
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override;
@@ -463,11 +538,23 @@ class ChapterImporter final : private XmlHandler {
   // written before it; and the text alone, to the writer or to the block
   // that waits.
   void Put(const RunStyle& run, std::string_view text) noexcept;
-  void Write(const RunStyle& run, std::string_view text) noexcept;
+  // `content` is false for white space that waited to be written, which
+  // begins no link.
+  void Write(const RunStyle& run, std::string_view text, bool content) noexcept;
   // A picture of the document, with what its element comes to.
   void PutPicture(std::string_view name, const XmlAttributes& attributes, const ElementStyle& said) noexcept;
   // A picture written: in a line, or standing by itself.
   void WritePicture(const HeldPicture& picture, std::uint16_t bits) noexcept;
+  // An `a` opened, which is a link if it has an `href`; the link's element
+  // closed.
+  void OpenLink(const XmlAttributes& attributes) noexcept;
+  void CloseLink() noexcept;
+  // The link in hand begun in the writer, before what is written next,
+  // unless it is already: `raised` if the first of its text is set
+  // raised. And begun, or ended, in the writer as it is.
+  void StartLink(bool raised) noexcept;
+  void WriteLinkStart(bool raised) noexcept;
+  void WriteLinkEnd() noexcept;
   // The block in hand is a rule.
   bool InRule() const noexcept { return hand_.inBlock && hand_.record.kind == BlockKind::kRule; }
   // The block that waits is begun in the writer, with so many of its
@@ -495,6 +582,7 @@ class ChapterImporter final : private XmlHandler {
   std::span<char> picturePath_;  // Where the path of a picture is worked out.
   BookPictures* pictures_ = nullptr;
   core::PictureSizer* sizer_ = nullptr;
+  const BookChapters* chapters_ = nullptr;
   std::size_t sizing_ = 0;   // Which of the writer's pictures is being sized,
   bool sizerBegun_ = false;  // and whether its file is open.
   std::uint32_t picturesSized_ = 0;

@@ -1281,18 +1281,18 @@ void ChapterPager::RowInOrder() noexcept {
 bool ChapterPager::MeasureCell() noexcept {
   const epub::BlockStyle& style = head_.style;
   if (block_ == row_.first) {
-    // The columns share the width of the row's first block evenly, less
-    // the gaps between them, and are not to be too narrow.
+    // The columns share the page's text evenly, less the gaps between them,
+    // and are not to be too narrow.
     const std::uint64_t gaps = std::uint64_t{measures_.columnGap} * (row_.columns - 1U);
-    if (gaps >= measures_.restWidth) {
+    if (gaps >= measures_.pageWidth) {
       return false;
     }
-    const std::uint64_t column = (measures_.restWidth - gaps) / row_.columns;
+    const std::uint64_t column = (measures_.pageWidth - gaps) / row_.columns;
     if (column < std::max<std::uint16_t>(measures_.narrowestColumn, 1)) {
       return false;
     }
-    rowLeft_ = measures_.left;
-    rowWidth_ = measures_.restWidth;
+    rowLeft_ = 0;
+    rowWidth_ = measures_.pageWidth;
     rowColumnGap_ = measures_.columnGap;
     rowColumn_ = static_cast<std::uint16_t>(column);
     rowFromRight_ = style.direction != 0;
@@ -1306,11 +1306,18 @@ bool ChapterPager::MeasureCell() noexcept {
     cellHeight_ = 0;
   }
   const std::uint32_t span = std::min<std::uint32_t>(style.columnSpan == 0 ? 1U : style.columnSpan, columns - column);
-  const std::uint32_t room = (span * rowColumn_) + ((span - 1) * rowColumnGap_);
+  const std::uint32_t cell = (span * rowColumn_) + ((span - 1) * rowColumnGap_);
   const std::uint32_t from = column * (std::uint32_t{rowColumn_} + rowColumnGap_);
+  const std::uint32_t cellLeft = rowFromRight_ ? rowLeft_ + rowWidth_ - from - cell : rowLeft_ + from;
+  // The block's own margins, its cell's padding among them, are taken inside
+  // its cell, unless they leave it no room; and its first line is as much
+  // narrower than the rest as it was.
+  const std::uint32_t margins =
+      measures_.pageWidth > measures_.restWidth ? std::uint32_t{measures_.pageWidth} - measures_.restWidth : 0U;
+  const bool inside = margins < cell;
+  const std::uint32_t room = inside ? cell - margins : cell;
+  cellLeft_ = static_cast<std::uint16_t>(cellLeft + (inside ? std::min<std::uint32_t>(measures_.left, margins) : 0U));
   cellRoom_ = static_cast<std::uint16_t>(room);
-  cellLeft_ = static_cast<std::uint16_t>(rowFromRight_ ? rowLeft_ + rowWidth_ - from - room : rowLeft_ + from);
-  // The block's first line is as much narrower than the rest as it was.
   const std::uint32_t indent =
       measures_.firstWidth < measures_.restWidth ? measures_.restWidth - measures_.firstWidth : 0U;
   measures_.restWidth = cellRoom_;

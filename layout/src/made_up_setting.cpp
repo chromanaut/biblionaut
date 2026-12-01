@@ -54,6 +54,7 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
   // narrower than the narrowest block.
   measures.columnGap = static_cast<std::uint16_t>(kTextSize * 2);
   measures.narrowestColumn = static_cast<std::uint16_t>(narrowest);
+  measures.pageWidth = static_cast<std::uint16_t>(pageWidth);
   std::int64_t lineHeight = (kTextSize * size * kUsualLineHeight) / 1000000;
   if ((said.has & epub::kBlockLineHeight) != 0) {
     lineHeight =

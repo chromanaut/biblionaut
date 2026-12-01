@@ -197,6 +197,7 @@ class Rules final : public BlockSetting {
     measures.left = static_cast<std::uint16_t>(std::clamp<int>(Pixels(block.style.marginLeft), 0, width - rest));
     measures.columnGap = columnGap;
     measures.narrowestColumn = narrowestColumn;
+    measures.pageWidth = static_cast<std::uint16_t>(width);
     if (badWidths) {
       measures.restWidth = 0;
     }
@@ -1040,7 +1041,7 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
   Cells cells;
   for (std::size_t r = 0; r < rows.size(); ++r) {
     const HandRow& row = rows[r];
-    // The row's columns share the width of its first block.
+    // The row's columns share the page's text.
     const int columns = ColumnsByHand(chapter, row.table);
     if (row.deeper || columns == 0) {
       continue;
@@ -1050,10 +1051,10 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
     BlockMeasures first;
     rules.MeasureBlock(head, first);
     const int gaps = first.columnGap * (columns - 1);
-    if (gaps >= first.restWidth) {
+    if (gaps >= rules.width) {
       continue;
     }
-    const int column = (first.restWidth - gaps) / columns;
+    const int column = (rules.width - gaps) / columns;
     if (column < std::max<int>(first.narrowestColumn, 1)) {
       continue;
     }
@@ -1062,9 +1063,18 @@ ByHand PagesByHand(const Chapter& chapter, const Sizes& sizes, Rules rules, std:
       const BlockStyle& style = chapter[b].style;
       const int at = std::min<int>(style.column, columns - 1);
       const int span = std::min<int>(style.columnSpan == 0 ? 1 : style.columnSpan, columns - at);
-      const int room = (span * column) + ((span - 1) * first.columnGap);
+      const int cell = (span * column) + ((span - 1) * first.columnGap);
       const int from = at * (column + first.columnGap);
-      const int left = head.style.direction != 0 ? first.left + first.restWidth - from - room : first.left + from;
+      const int cellLeft = head.style.direction != 0 ? rules.width - from - cell : from;
+      // The block's own margins inside its cell, unless they leave no room.
+      SegmentBlock own;
+      own.style = style;
+      BlockMeasures measures;
+      rules.MeasureBlock(own, measures);
+      const int margins = rules.width - measures.restWidth;
+      const bool inside = margins < cell;
+      const int left = cellLeft + (inside ? std::min<int>(measures.left, margins) : 0);
+      const int room = inside ? cell - margins : cell;
       cells[b] = {.left = static_cast<std::uint16_t>(left), .room = static_cast<std::uint16_t>(room)};
     }
   }
@@ -2026,6 +2036,27 @@ TEST(ChapterPager, TakesATablesColumnsFromItsFirstRow) {
   EXPECT_EQ(got.lines[4].left, 620);
   EXPECT_EQ(got.lines[4].room, 600);
   EXPECT_EQ(got.lines[4].top, got.lines[3].top + 20);
+}
+
+TEST(ChapterPager, TakesABlocksMarginsInsideItsCellSoThatColumnsLineUp) {
+  // As in a play: a first row with a cell in the second column only, padded
+  // on its left, and then rows of a name padded on its right and a speech
+  // padded on its left. The columns share the page's text whatever cell a
+  // row begins with, and each block's padding is inside its cell.
+  PagerFixture f;
+  f.rules.width = 1220;  // Two columns of 600 and a gap of 20.
+  const BlockStyle speech = StyleThat({.left = 32});
+  const BlockStyle name = StyleThat({.right = 32});
+  f.Write({Cell("Enter.", 0, 1, 1, speech), Cell("Olga", 1, 0, 1, name), Cell("A year.", 1, 1, 1, speech)});
+  const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  ASSERT_EQ(got.lines.size(), 3U);
+  EXPECT_EQ(got.lines[0].left, 652);
+  EXPECT_EQ(got.lines[0].room, 568);
+  EXPECT_EQ(got.lines[1].left, 0);
+  EXPECT_EQ(got.lines[1].room, 568);
+  EXPECT_EQ(got.lines[2].left, 652);
+  EXPECT_EQ(got.lines[2].room, 568);
 }
 
 TEST(ChapterPager, EntersAPageInATableWithoutGoingBackToItsFirstRow) {

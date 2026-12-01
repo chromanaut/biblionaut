@@ -155,9 +155,9 @@ def table_of(blocks: list[dict], first: int) -> int:
 def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = frozenset()) -> list[dict]:
     """Each block of a chapter: its characters, the style each byte is in, and what its record comes to on a
     page whose text is so wide and so high. A row of a table that the made-up rules would set side by side is,
-    but for those whose first blocks are `in_order`: each block of it as wide as its cell's columns, as many as
-    its table's first row has, sharing that row's first block of a cell's width evenly less 32 between each two,
-    none narrower than a tenth of the page, and with no capital dropped."""
+    but for those whose first blocks are `in_order`: each block of it in its cell's columns, as many as its table's
+    first row has, sharing the page's text evenly less 32 between each two, none narrower than a tenth of the page,
+    its own margins inside them unless they leave no room, and with no capital dropped."""
     blocks: list[dict] = []
     block = None
     style = 0
@@ -253,30 +253,31 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["narrower"] = narrower if beside else 0
     gap = TEXT_SIZE * 2
     # How wide each block's lines are before any is set in a cell: a row's columns share its first block's width.
-    unset = [block["rest"] for block in blocks]
     for row in rows_of(blocks):
         for number in range(row["first"], row["last"] + 1):
             blocks[number]["row"] = row
         columns = table_of(blocks, row["table"])
-        if row["deeper"] or columns == 0 or row["first"] in in_order or gap * (columns - 1) >= unset[row["first"]]:
+        if row["deeper"] or columns == 0 or row["first"] in in_order or gap * (columns - 1) >= width:
             continue
         first = blocks[row["first"]]
-        whole_width = unset[row["first"]]
-        column = (whole_width - gap * (columns - 1)) // columns
+        column = (width - gap * (columns - 1)) // columns
         if column < max(width // 10, 1):
             continue
         row["side"] = True
-        left = held(quarters(first["style"]["left"][0], width) if "left" in first["style"] else 0, 0,
-                    width - whole_width)
         from_right = "direction" in first["style"] and first["style"]["direction"][0][0] != 0
         for number in range(row["first"], row["last"] + 1):
             block = blocks[number]
             _, _, _, at, span = table_place(block)
             at = min(at, columns - 1)
             span = min(span, columns - at)
-            room = span * column + (span - 1) * gap
+            cell = span * column + (span - 1) * gap
             start = at * (column + gap)
-            block["cell"] = (left + whole_width - start - room if from_right else left + start, room)
+            cell_left = width - start - cell if from_right else start
+            # The block's own margins, its cell's padding among them, inside its cell unless they leave no room.
+            margins = width - block["rest"]
+            own_left = held(quarters(block["style"]["left"][0], width) if "left" in block["style"] else 0, 0, margins)
+            room = cell - margins if margins < cell else cell
+            block["cell"] = (cell_left + own_left if margins < cell else cell_left, room)
             indent = block["rest"] - block["first"] if block["first"] < block["rest"] else 0
             block["rest"] = room
             block["first"] = room - indent if indent < room else room

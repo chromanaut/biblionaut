@@ -63,7 +63,7 @@ A margin is held to a quarter of the panel's narrower side (`BookViewer::MostMar
   The pager says which lines are on a page and not their text.
   So the blocks the lines are of are read again, the first by the chapter's index and the rest on from it, each asked of the setting in the order the pager asked; and each line's text is given to the placer ([Where a line's glyphs go](line-placer.md)) with the pen at the block's margin, its baseline where the line's top and the block's line height put it, and what a line set to both sides has over to spread.
   A line stands to the left, to the right or in the middle as its block says.
-- **A row of a table set side by side** is drawn as the pager placed it: each line in its cell's columns, the pen where they begin (and as much further as its block's first line is indented), with as much room as they are wide, at its own top.
+- **A row of a table set side by side** is drawn as the pager placed it: each line in its cell, the pen where its block's lines begin there (and as much further as its block's first line is indented), with as much room as they are wide, at its own top.
   A picture in such a row is drawn in its cell's columns, and one wider than they are is made as wide as they are and as much less high, at the top of its line, whose height is still the picture's across the page.
   A rule's line in such a row is drawn in its cell's columns.
   A marker is not drawn before an item of a list in such a row.

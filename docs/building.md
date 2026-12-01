@@ -11,6 +11,7 @@ A build with the desktop application's window downloads a third thing, SDL (see 
 
 Whatever a build downloads is kept in `.downloads/` at the top of the checkout, which git ignores, in a folder named for each file's SHA-256 (`cmake/BnDownload.cmake`).
 Every build of the checkout, the firmware's among them, takes its files from there, so a file is downloaded once, and a build folder made afresh downloads nothing another build already has.
+The Linux check's builds in Docker do too: the folder is the one part of the checkout they write to.
 `BN_DOWNLOADS`, on CMake's command line or in the environment, names another folder, which several checkouts can share.
 A file is checked against its hash each time it is taken from there, and one that is not what it should be is downloaded again.
 A download that fails is tried again, five times in 30 seconds, before the build gives up and says why: now and then a server answers with an error, or a transfer is cut short.
@@ -74,7 +75,7 @@ It also sets `CC=gcc-14 CXX=g++-14` in `~/.bashrc`, for terminals opened afterwa
 It does the same on a computer of its own with Ubuntu 24.04.
 The window opens on the Windows desktop as any other window does: Windows shows the windows of Linux programs itself.
 
-A build in WSL is what CI's Linux jobs make, GCC 14 on Ubuntu 24.04, so there its tests stand for `tools/linux-check.sh`, which needs Docker.
+A build in WSL is what CI's Linux jobs make, GCC 14 on Ubuntu 24.04, so there it stands for `tools/linux-check.sh`, which needs Docker, and its tests for `tools/linux-check.sh --tests`.
 
 The two clones are two checkouts, and work goes from one to the other as commits: pushed from one and pulled into the other, or fetched across, as Ubuntu reaches the Windows clone directly (`git fetch /mnt/c/src/biblionaut BRANCH`).
 

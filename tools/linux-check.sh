@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Runs CI's two Linux host jobs here, in Docker, with GCC 14: the debug
-# build with the address and undefined-behaviour sanitizers and its tests,
-# then the optimised build without sanitizers and the same tests. As in CI,
-# the tests run one to a core.
+# Makes CI's two Linux host builds here, in Docker, with GCC 14: the debug
+# build with the address and undefined-behaviour sanitizers, then the
+# optimised build without sanitizers. What GCC and libstdc++ refuse, and
+# clang and libc++ let by, shows in the builds, which compile the tests too.
 #
-# Worth running before pushing anything that touches memory or arithmetic.
-# GCC and the Linux C library catch things that the macOS build cannot, such
-# as a null pointer handed to memset, and a finding fails the test.
+# With --tests, or with arguments for ctest, each build's tests are run
+# after it, one to a core, as CI's Linux jobs run them on every pull
+# request. They find what only GCC's sanitizers or the Linux C library
+# catch, such as a null pointer handed to memset, and a finding fails the
+# test.
 #
-#   tools/linux-check.sh                 # build and run every test
+#   tools/linux-check.sh                 # make both builds
+#   tools/linux-check.sh --tests         # and run every test in each
 #   tools/linux-check.sh -R TestPattern  # arguments go to ctest
 #
 # The source tree is mounted read-only. The builds live in two Docker
@@ -47,6 +50,15 @@ if [[ ":${BN_QUEUE_HELD:-}:" != *":heavy:"* ]]; then
   exec "$root/tools/queued" "$0" "$@"
 fi
 
+tests=0
+if [[ "${1:-}" == "--tests" ]]; then
+  tests=1
+  shift
+fi
+if [[ $# -gt 0 ]]; then
+  tests=1
+fi
+
 # The image is CI's Ubuntu release with the same compiler. Docker keeps it
 # after the first build.
 docker build --quiet --tag "$image" - >/dev/null <<'DOCKERFILE'
@@ -57,12 +69,21 @@ RUN apt-get update \
 ENV CC=gcc-14 CXX=g++-14
 DOCKERFILE
 
+# What the builds download is kept in the checkout's folder of downloads
+# (cmake/BnDownload.cmake), the one part of the tree the container writes
+# to: the Mac's builds and these share what is in it, and a checkout that
+# has had no build yet gets it from here.
+downloads="${BN_DOWNLOADS:-$root/.downloads}"
+mkdir -p "$downloads"
+
 echo "linux-check: the builds are in the Docker volumes $volume and $volume-release." >&2
 exec docker run --rm \
   --volume "$root":/src:ro \
+  --volume "$downloads":/src/.downloads \
   --volume "$volume":/build \
   --volume "$volume-release":/build-release \
   --env BN_CHECKOUT="$root" \
+  --env BN_TESTS="$tests" \
   --workdir /src \
   "$image" \
   bash -c 'for build in /build /build-release; do
@@ -70,8 +91,12 @@ exec docker run --rm \
         find "$build" -mindepth 1 -delete && printf "%s\n" "$BN_CHECKOUT" > "$build/.checkout" || exit 1
       fi
     done
-    cmake --preset host -B /build >/dev/null && cmake --build /build \
-    && ctest --test-dir /build --output-on-failure --parallel "$(nproc)" "$@" \
-    && cmake --preset host-release -B /build-release >/dev/null && cmake --build /build-release \
-    && ctest --test-dir /build-release --output-on-failure --parallel "$(nproc)" "$@"' \
+    tests() {
+      [ "$BN_TESTS" = 0 ] || ctest --test-dir "$1" --output-on-failure --parallel "$(nproc)" "${@:2}"
+    }
+    cmake --preset host -B /build >/dev/null && cmake --build /build && tests /build "$@" \
+    && cmake --preset host-release -B /build-release >/dev/null && cmake --build /build-release && tests /build-release "$@" \
+    && if [ "$BN_TESTS" = 0 ]; then
+      echo "linux-check: both builds made, and no tests run in them (--tests runs them)." >&2
+    fi' \
   linux-check "$@"

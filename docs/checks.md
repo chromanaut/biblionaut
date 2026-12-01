@@ -11,7 +11,7 @@ To run them locally:
 |---|---|
 | Unit tests, with AddressSanitizer and UndefinedBehaviorSanitizer | `cmake --build --preset host && ctest --preset host` |
 | The same tests in the optimised build, without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
-| Both as CI's Linux jobs run them: GCC 14 on Ubuntu, in Docker | `tools/linux-check.sh` (arguments go to `ctest`) |
+| Both as CI's Linux jobs build them: GCC 14 on Ubuntu, in Docker | `tools/linux-check.sh` (`--tests`, or arguments for `ctest`, runs their tests too) |
 | The fuzz targets, over the inputs kept for them | Part of each of the three above; `ctest --preset host -R '^fuzz'` for those alone |
 | The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | Formatting | `tools/check-format.sh` (`--fix` to rewrite files) |
@@ -29,6 +29,11 @@ The firmware job is a matrix of the two, so that another of the build switches (
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`: `brew install llvm@<version>` on macOS, and on Ubuntu 24.04, in WSL among them, `tools/setup-ubuntu.sh` installs it.
 The project's own Mac, where CI's lint job runs, has it installed by hand, and needs the new one before that file changes ([CI's Macs](#cis-macs)).
+
+The Linux run makes CI's two Linux builds and, unless it is asked to, runs no tests in them.
+What GCC 14 and libstdc++ refuse, and Apple's clang and libc++ let by, shows in the builds, which compile the tests too: a header one library pulls in by itself and the other does not, a line GCC reads as a function's declaration, a struct given some of its members by name and not the rest.
+The tests find what only GCC's sanitizers or the Linux C library catch, such as a null pointer handed to `fwrite`; CI's Linux jobs run them on every pull request, and `tools/linux-check.sh --tests` runs them here, as do arguments for `ctest` (`-R PATTERN`).
+On a Mac with ten processors they take about two and a half minutes: as long as the two builds the first time in a checkout, and nearly all of a run after that, when only what changed is built again; and for all that time the run has the whole machine.
 
 The Linux run keeps its two builds in Docker volumes, so that only the first run builds everything.
 They are named for the checkout's directory (`biblionaut-linux-build` and `biblionaut-linux-build-release` for a checkout in `biblionaut`), and a run says which they are; remove them with `docker volume rm` when a checkout is done with.
@@ -127,7 +132,7 @@ Setting `BN_QUEUE_OFF` runs a command at once and as it is, and `BN_QUEUE_CORES`
 A command is told how many its turn has, in `BN_QUEUE_TURN_CORES`, and can run that many things at once, as `tools/fuzz.py` does.
 CI is not changed by any of this: each of its jobs has a machine to itself, where there is nothing to wait for.
 
-CI gives each host build a job of its own, so that they run at the same time (but for the two for macOS on the project's own Mac, which take turns), and runs the tests one to a core, as `tools/linux-check.sh` does.
+CI gives each host build a job of its own, so that they run at the same time (but for the two for macOS on the project's own Mac, which take turns), and runs the tests one to a core, as `tools/linux-check.sh --tests` does.
 A local run is much the same: the `host` and `host-release` test presets run eight tests at a time, where ctest left to itself runs one (`-j N` on the command line for another number).
 On a Mac with ten cores `ctest --preset host` takes about a minute, and the same tests one at a time take six.
 So that tests can run side by side, each writes only files no other test writes, in a directory or under names of its own.

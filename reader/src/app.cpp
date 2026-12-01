@@ -37,6 +37,10 @@ constexpr std::size_t kPowerCheckSlot = 5;
 // a built-in table of the same language, where there is one.
 constexpr std::string_view kDefaultLanguage = "en";
 
+// The space the reader leaves round a book's page of text, in pixels, on
+// every side: narrow, since the X4's frame matches its paper.
+constexpr std::uint16_t kBookMargin = 8;
+
 core::Counter appTicks{"app_ticks"};
 // Trace records overwritten in the ring before they could be sent.
 core::Gauge traceDropped{"trace_dropped"};
@@ -151,7 +155,7 @@ void App::ViewText(bool tour) noexcept {
   }
 }
 
-bool App::ViewBook(bool tour, std::string_view justify) noexcept {
+bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint32_t> margin) noexcept {
   layout::Justification justification = layout::Justification::kRagged;
   if (justify == "book") {
     justification = layout::Justification::kAsTheBook;
@@ -161,8 +165,9 @@ bool App::ViewBook(bool tour, std::string_view justify) noexcept {
     return false;
   }
   if (screen_ == nullptr) {
-    bookViewer_ = new (std::nothrow)
-        BookViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts, kDefaultLanguage);
+    const auto pixels = static_cast<std::uint16_t>(std::min<std::uint32_t>(margin.value_or(kBookMargin), 65535));
+    bookViewer_ = new (std::nothrow) BookViewer(services_.display, services_.clock, services_.storage, stream_,
+                                                services_.fonts, kDefaultLanguage, pixels);
     if (bookViewer_ != nullptr && tour) {
       bookViewer_->Tour();
     }

@@ -120,6 +120,7 @@ bool FaceSetting::Choose(const ReadingChoices& choices) noexcept {
     choices_.kind = FaceRole::kSerif;
   }
   choices_.pageWidth = std::min<std::uint16_t>(choices_.pageWidth, FaceMeasure::kMostPixels);
+  itemIn_ = 0;
   Forget();
 
   // The smallest sizes the image has a regular face of the kind at: each
@@ -247,7 +248,36 @@ FaceSetting::Sides FaceSetting::SidesOf(const epub::BlockStyle& said) const noex
   // its left where it was in a block read from right to left.
   const std::int64_t firstLeft = said.direction != 0 ? sides.restLeft : sides.restLeft + indent;
   sides.firstLeft = std::clamp<std::int64_t>(firstLeft, 0, page - sides.first);
+  if ((said.has & epub::kBlockMarker) != 0 && itemIn_ != 0) {
+    // In from the side the marker stands at, which ItemIn() leaves a tenth
+    // of the page's text: the left, or in a block read from right to left
+    // the right.
+    sides.rest -= itemIn_;
+    sides.first -= itemIn_;
+    if (said.direction == 0) {
+      sides.restLeft += itemIn_;
+      sides.firstLeft += itemIn_;
+    }
+  }
   return sides;
+}
+
+std::uint16_t FaceSetting::ItemIn(const epub::SegmentBlock& block) noexcept {
+  itemIn_ = 0;
+  if ((block.style.has & epub::kBlockMarker) == 0 || choices_.pageMargin == kAnyMargin || stepCount_ == 0) {
+    return 0;
+  }
+  ListMarker marker;
+  if (!Marker(block, OwnNumber(block), marker)) {
+    return 0;
+  }
+  // How far the marker would reach past the room beside the page's text.
+  const std::int64_t past = block.style.direction != 0
+                                ? std::int64_t{marker.pen} + marker.advance - choices_.pageWidth - choices_.pageMargin
+                                : -std::int64_t{marker.pen} - choices_.pageMargin;
+  const Sides sides = SidesOf(block.style);
+  const std::int64_t most = std::min(sides.rest, sides.first) - (std::int64_t{choices_.pageWidth} / 10);
+  return static_cast<std::uint16_t>(std::clamp<std::int64_t>(std::min(past, most), 0, 65535));
 }
 
 BlockPlace FaceSetting::PlaceOf(const epub::SegmentBlock& block) const noexcept {
@@ -308,6 +338,7 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
   for (Number& number : numbers_) {
     number.taken = false;
   }
+  itemIn_ = ItemIn(block);
   const epub::BlockStyle& said = block.style;
   const Sides sides = SidesOf(said);
   measures.restWidth = static_cast<std::uint16_t>(sides.rest * FaceMeasure::kUnitsToAPixel);

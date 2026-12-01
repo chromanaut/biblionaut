@@ -1785,6 +1785,59 @@ TEST_F(MarkerTest, InABlockReadFromRightToLeftItBeginsASpaceAfterTheFirstLineEnd
   EXPECT_EQ(marker.pen, place.firstLeft + place.firstWidth + 5);
 }
 
+TEST_F(MarkerTest, ReachesAsFarPastThePagesTextAsItIsToldThereIsRoomAndMovesItsItemInForTheRest) {
+  Open(true);
+  // "12." and a space are 28 pixels, which an item the book gives no margin
+  // has none of: where the page says nothing of the room beside it, the
+  // marker reaches past it by all 28.
+  SegmentBlock item = Item(StyleMarker::kDecimal, 12);
+  item.style.marginLeft = {};
+  EXPECT_EQ(MarkerOf(item).pen, -28);
+  EXPECT_EQ(setting_.PlaceOf(item).firstLeft, 0);
+
+  // With 8 pixels beside the page's text, the item's lines are moved in by
+  // the other 20, and each is 20 narrower.
+  ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
+                               .size = 20,
+                               .body = BodyClass::kSerif,
+                               .pageWidth = 400,
+                               .pageHeight = 600,
+                               .pageMargin = 8}));
+  BlockMeasures measures;
+  setting_.MeasureBlock(item, measures);
+  EXPECT_EQ(measures.firstWidth, 380 * 4);
+  EXPECT_EQ(measures.restWidth, 380 * 4);
+  EXPECT_EQ(measures.left, 20 * 4);
+  EXPECT_EQ(MarkerOf(item).pen, -8);
+  bn::layout::BlockPlace place = setting_.PlaceOf(item);
+  EXPECT_EQ((std::array<int, 4>{place.firstLeft, place.restLeft, place.firstWidth, place.restWidth}),
+            (std::array<int, 4>{20, 20, 380, 380}));
+  // Not an item whose margin leaves its marker room.
+  EXPECT_EQ(MarkerOf(Item(StyleMarker::kDecimal, 12)).pen, 50 - 28);
+  EXPECT_EQ(setting_.PlaceOf(Item(StyleMarker::kDecimal, 12)).firstLeft, 50);
+
+  // Read from right to left, the marker begins a space after the first
+  // line ends, and would end 20 past the 8 beside the page: the lines end
+  // 20 short of the right, where they begin as they did.
+  SegmentBlock fromRight = Item(StyleMarker::kDecimal, 12, true);
+  fromRight.style.marginLeft = {};
+  const ListMarker marker = MarkerOf(fromRight);
+  place = setting_.PlaceOf(fromRight);
+  EXPECT_EQ((std::array<int, 4>{place.firstLeft, place.restLeft, place.firstWidth, place.restWidth}),
+            (std::array<int, 4>{0, 0, 380, 380}));
+  EXPECT_EQ(marker.pen + marker.advance, 400 + 8);
+
+  // Lines are left a tenth of the page's text: an item 50 wide is moved in
+  // by 10, and its marker still reaches 10 past the room beside the page.
+  SegmentBlock narrow = Item(StyleMarker::kDecimal, 12);
+  narrow.style.has = static_cast<std::uint16_t>(narrow.style.has | bn::epub::kBlockMarginRight);
+  narrow.style.marginLeft = {};
+  narrow.style.marginRight = {.em = 0, .px = 2240, .percent = 0};
+  setting_.MeasureBlock(narrow, measures);
+  EXPECT_EQ(measures.restWidth, 40 * 4);
+  EXPECT_EQ(MarkerOf(narrow).pen, -18);
+}
+
 TEST_F(MarkerTest, ABlockWithNoMarkerOrNoneThatIsKnownHasNone) {
   Open(true);
   SegmentBlock plain = Item(StyleMarker::kDecimal, 3);

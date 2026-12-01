@@ -70,7 +70,9 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t step = 10;
 };
 
-constexpr int kMargin = BookViewer::kMargin;
+// The margin most tests give the viewer, which the places they look for
+// were worked out with; the reader's own is the application's to give.
+constexpr int kMargin = 24;
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
 constexpr std::uint8_t kMono = 2;
@@ -173,7 +175,8 @@ struct Fixture {
     image = bn::test::FontImageBytes(TestFaces());
     display.present = true;
     display.levels = 4;
-    // A page of 192 by 352 for the text: nine lines of the serif at 30.
+    // A page of 192 by 352 for the text at the margin of 24: nine lines of
+    // the serif at 30.
     display.Resize({.width = 240, .height = 400});
     EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
     EXPECT_EQ(storage.MakeDirectory("/pages"), bn::core::StorageStatus::kOk);
@@ -211,7 +214,7 @@ struct Fixture {
   void Start() {
     map = pages == 0 ? std::make_unique<bn::core::MemoryByteMap>(image)
                      : std::make_unique<bn::core::MemoryByteMap>(image, kPageBytes, pages);
-    viewer = std::make_unique<BookViewer>(planes, clock, storage, stream, *map, defaultLanguage);
+    viewer = std::make_unique<BookViewer>(planes, clock, storage, stream, *map, defaultLanguage, margin);
     if (tour) {
       viewer->Tour();
     }
@@ -349,6 +352,8 @@ struct Fixture {
   std::optional<bn::layout::Justification> justification;  // How lines are justified, if not as the viewer begins.
   // The reader's default language, as the application has it.
   std::string_view defaultLanguage = "en";
+  // The space left round the page's text.
+  std::uint16_t margin = kMargin;
   std::unique_ptr<bn::core::MemoryByteMap> map;
   bn::test::TraceFixture<64> trace;
   bn::test::FakeSink sink;
@@ -361,10 +366,11 @@ struct Fixture {
 };
 
 // Where the top of a letter's picture is on line `line` of a page of the
-// serif at 30: the line's top, 36 pixels a line; the baseline 26 down from
-// it, which is the ascent of 24 and half of the 5 a line is higher than the
-// ascent and the descent of 7; and the picture 15 high above that.
-int TopOfLine(int line) { return kMargin + (36 * line) + 26 - 15; }
+// serif at 30 with `margin` round it: the line's top, 36 pixels a line;
+// the baseline 26 down from it, which is the ascent of 24 and half of the
+// 5 a line is higher than the ascent and the descent of 7; and the
+// picture 15 high above that.
+int TopOfLine(int line, int margin = kMargin) { return margin + (36 * line) + 26 - 15; }
 
 TEST(BookViewer, ShowsTheFirstPageOfTheFirstBookInTheFacesOfTheImage) {
   Fixture fixture;
@@ -400,6 +406,48 @@ TEST(BookViewer, ShowsTheFirstPageOfTheFirstBookInTheFacesOfTheImage) {
   // first letter's corner, and paper beside the margin.
   EXPECT_EQ(fixture.display.LevelAt(24, static_cast<std::size_t>(TopOfLine(0))), 0);
   EXPECT_EQ(fixture.display.LevelAt(23, static_cast<std::size_t>(TopOfLine(0))), 3);
+}
+
+TEST(BookViewer, SetsItsPagesAsFarInFromThePanelsEdgesAsItsMarginSays) {
+  // "xxxx xxxx xxxx" is 196 wide: two lines in the 192 that a margin of 24
+  // leaves of the panel's 240, and one in the 224 of a margin of 8 or the
+  // 240 of none. A page has as many lines of 36 as the panel's 400 less the
+  // margin above and below holds.
+  struct Wanted {
+    std::uint16_t margin = 0;
+    int lines = 0;            // Of the paragraph.
+    std::size_t perPage = 0;  // Of the page.
+  };
+  for (const Wanted& wanted : {Wanted{24, 2, 9}, Wanted{8, 1, 10}, Wanted{0, 1, 11}}) {
+    Fixture fixture;
+    fixture.margin = wanted.margin;
+    BookChapter chapter = Short(12);
+    chapter.blocks.insert(chapter.blocks.begin(), BookParagraph("xxxx xxxx xxxx"));
+    fixture.Book("book", {chapter});
+    fixture.Start();
+    fixture.Settle();
+    const int margin = wanted.margin;
+    EXPECT_EQ(fixture.viewer->Margin(), wanted.margin);
+    EXPECT_EQ(fixture.viewer->Lines().size(), wanted.perPage) << margin;
+    EXPECT_EQ(fixture.LeftsAt(TopOfLine(0, margin)).front(), margin) << margin;
+    EXPECT_EQ(fixture.LeftsAt(TopOfLine(wanted.lines, margin)), (std::vector<int>{margin, margin + 15})) << margin;
+    // Nothing on the panel in the margin above the text or to its left.
+    for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+      EXPECT_GE(placed.x, margin);
+      EXPECT_GE(placed.y, margin);
+    }
+  }
+}
+
+TEST(BookViewer, HoldsItsMarginToAQuarterOfThePanelsNarrowerSide) {
+  static_assert(BookViewer::MostMargin(480, 800) == 120);
+  Fixture fixture;
+  fixture.margin = 200;
+  fixture.Book("book", {Short(1)});
+  fixture.Start();
+  EXPECT_EQ(fixture.viewer->Margin(), 60);
+  fixture.Settle();
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0, 60)), (std::vector<int>{60, 75}));
 }
 
 TEST(BookViewer, BeginsALineWhereItsBlocksMarginAndItsFirstLinesIndentPutIt) {
@@ -712,6 +760,34 @@ TEST(BookViewer, PlacesAnItemsMarkerASpaceBeforeItsFirstLineOnItsBaseline) {
   EXPECT_EQ(glyphs[0].x, kMargin + 75 - 8 - 20);
   for (std::size_t i = 0; i < glyphs.size(); ++i) {
     EXPECT_EQ(glyphs[i].y + glyphs[i].height, kMargin + 26) << i;
+  }
+}
+
+TEST(BookViewer, KeepsAMarkerThatWouldPassThePanelsEdgeOnItByMovingItsItemIn) {
+  // "12.", three marks of 10, and a space of 8, before an item the book
+  // gives no margin: 38 pixels to the left of its lines, more than either
+  // margin has. The item's lines are moved in so that the marker begins at
+  // the panel's edge, whatever the margin: 38 in, two lines of what is then
+  // 194 or 178 wide. The paragraph after it begins at the margin.
+  BlockStyle item;
+  item.has = bn::epub::kBlockMarker;
+  item.marker = static_cast<std::uint8_t>(bn::epub::StyleMarker::kDecimal);
+  item.markerNumber = 12;
+  for (const int margin : {8, 24}) {
+    Fixture fixture;
+    fixture.margin = static_cast<std::uint16_t>(margin);
+    fixture.Book("book", {{.imported = true, .blocks = {BookParagraph("xxxx xxxx xxxx", item), BookParagraph("xx")}}});
+    fixture.Start();
+    fixture.Settle();
+    std::vector<int> lefts;
+    for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+      lefts.push_back(placed.x);
+    }
+    EXPECT_EQ(lefts,
+              (std::vector<int>{0, 10, 20, 38, 53, 68, 83, 106, 121, 136, 151, 38, 53, 68, 83, margin, margin + 15}))
+        << margin;
+    EXPECT_EQ(fixture.LeftsAt(TopOfLine(1, margin)), (std::vector<int>{38, 53, 68, 83})) << margin;
+    EXPECT_EQ(fixture.LeftsAt(TopOfLine(2, margin)), (std::vector<int>{margin, margin + 15})) << margin;
   }
 }
 

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -198,8 +199,12 @@ class App {
   // goes through some pages of each book by itself (BookViewer::Tour()). It
   // justifies lines as `justify` names to begin with: "ragged", "book" (as
   // the book says) or "justified", and ragged where it names nothing. False,
-  // and nothing is shown, for a name that is none of those.
-  [[nodiscard]] bool ViewBook(bool tour = false, std::string_view justify = {}) noexcept;
+  // and nothing is shown, for a name that is none of those. It leaves
+  // `margin` pixels round a page's text, held to a quarter of the panel's
+  // narrower side (BookViewer::MostMargin()), and where that is not given
+  // the reader's: 8.
+  [[nodiscard]] bool ViewBook(bool tour = false, std::string_view justify = {},
+                              std::optional<std::uint32_t> margin = {}) noexcept;
   // The viewer, if ViewBook() was called; null otherwise.
   const BookViewer* BooksViewer() const noexcept { return bookViewer_; }
 

@@ -73,13 +73,13 @@ namespace bn::reader {
 // not their text, so the blocks the lines are of are then read again from
 // the chapter, asked of the setting in the order the pager asked, and each
 // line's glyphs placed (layout/line_placer.h) where the block's place and
-// the line's top put them. The page's text is kMargin pixels in from each
-// edge of the panel, and a run's words are broken by the built-in table of
-// its language, and not at all where no table is of it
-// (layout/chapter_hyphenators.h): the book's own language is read from its
-// bundle when it is opened, the reader's default language standing for it
-// where it names none, and which table each of a chapter's languages has
-// is worked out when the chapter is.
+// the line's top put them. The page's text is as far in from each edge of
+// the panel as the margin the viewer is given, and a run's words are broken
+// by the built-in table of its language, and not at all where no table is
+// of it (layout/chapter_hyphenators.h): the book's own language is read
+// from its bundle when it is opened, the reader's default language standing
+// for it where it names none, and which table each of a chapter's languages
+// has is worked out when the chapter is.
 //
 // The fonts image is read through a core::ByteMap, as a device has it. The
 // setting holds the faces a page asks for; when more than kKeptFaces are
@@ -102,7 +102,10 @@ namespace bn::reader {
 // FaceSetting::Marker()): its text with the line's glyphs, on its baseline,
 // or the picture of a circle or a square (draw::PaintMarker()) made in the
 // bytes kept for the letters, which a marker for which there is no room
-// left is not drawn for, and the page's line says so.
+// left is not drawn for, and the page's line says so. The setting is told
+// the margin (layout::ReadingChoices::pageMargin), so that a marker reaches
+// into it as far as the panel's edge and no further: the lines of an item
+// whose marker would reach further are moved in by what it lacks.
 //
 // A rule that the book shows as a line has its line drawn in the rule's
 // empty line, as the setting says it comes to (layout::FaceSetting::Rule(),
@@ -187,8 +190,12 @@ class BookViewer final : public Screen, private layout::GlyphSink {
     kAsleep,
   };
 
-  // The space left round the text, in pixels.
-  static constexpr std::uint16_t kMargin = 24;
+  // The widest margin left round the text, on a panel whose page is `width`
+  // by `height`: a quarter of its narrower side, 120 pixels on an X4. A
+  // margin given wider is held to it.
+  static constexpr std::uint16_t MostMargin(std::uint16_t width, std::uint16_t height) noexcept {
+    return static_cast<std::uint16_t>((width < height ? width : height) / 4);
+  }
   // The size text is first read at, in pixels: the image's nearest.
   static constexpr std::uint16_t kFirstSize = 30;
   // The most books of the folder that are listed.
@@ -221,8 +228,10 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   // `fonts` has the bytes of the fonts image (draw/font.h), and
   // `defaultLanguage` is the tag of the reader's default language, which a
   // book that names none is taken to be in; both have to outlast the viewer.
+  // `margin` is the space left round the page's text, in pixels, on every
+  // side, held to MostMargin() at Start().
   BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-             core::ByteMap& fonts, std::string_view defaultLanguage);
+             core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin);
   ~BookViewer() override;
   BookViewer(const BookViewer&) = delete;
   BookViewer& operator=(const BookViewer&) = delete;
@@ -269,6 +278,9 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::span<const Placed> Glyphs() const noexcept { return panel_.Glyphs(); }
   std::uint16_t PageWidth() const noexcept { return panel_.PageWidth(); }
   std::uint16_t PageHeight() const noexcept { return panel_.PageHeight(); }
+  // The space left round the page's text: as given, and once started as
+  // held.
+  std::uint16_t Margin() const noexcept { return margin_; }
   // The setting, for what it counted.
   const layout::FaceSetting& Setting() const noexcept { return setting_; }
 
@@ -465,6 +477,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   core::TraceStream& stream_;
   core::ByteMap& fontMap_;
   std::string_view defaultLanguage_;
+  std::uint16_t margin_;
 
   bool tour_ = false;
   bool tourDone_ = false;

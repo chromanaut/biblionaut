@@ -24,6 +24,7 @@
 #include "epub/segment.h"
 #include "epub/style_values.h"
 #include "font_image.h"
+#include "hw/plane_panel.h"
 #include "layout/face_setting.h"
 #include "outline_image.h"
 #include "picture_books.h"
@@ -204,7 +205,7 @@ struct Fixture {
   void Start() {
     map = pages == 0 ? std::make_unique<bn::core::MemoryByteMap>(image)
                      : std::make_unique<bn::core::MemoryByteMap>(image, kPageBytes, pages);
-    viewer = std::make_unique<BookViewer>(display, clock, storage, stream, *map);
+    viewer = std::make_unique<BookViewer>(planes, clock, storage, stream, *map);
     if (tour) {
       viewer->Tour();
     }
@@ -328,6 +329,7 @@ struct Fixture {
   bn::test::FakeStorage storage;
   SteppingClock clock;
   FakeDisplay display;
+  bn::hw::PlanePanel planes{display, clock};
   std::unique_ptr<BookViewer> viewer;
 };
 

@@ -2,6 +2,7 @@
 
 Whatever draws gives the panel a picture a strip at a time, as the panel asks for it, and keeps nothing of it but what it draws from (`core/display.h`): the firmware keeps no copy of the screen.
 It says what kind of refresh it wants, and keeps the picture as it is until the panel says it is done with it.
+A picture made as it is read or drawn, over many turns of the loop, has its strips ready one at a time (`PanelPicture::StripReady()`), and the panel waits for each.
 The panel's controller keeps two full images in its own memory, and `hw::PlanePanel` (`hw/plane_panel.h`, in `hw/panel`) writes each picture into them, as whole rows or as windows narrower than them ("Windows of a plane", below), and makes the refreshes, through the controller's own interface (`hw/plane_controller.h`).
 `hw/x4` drives the X4's controller, and `hw/x3` the X3's ("The X3's panel", below).
 One firmware runs on both: it finds at start which of the two it is in ([Which device](building.md#which-device)), and `hw/xteink` gives the panel of that one.
@@ -169,7 +170,7 @@ What a refresh leaves in them is the controller's own, and each port says which 
 `hw::PlanePanel` follows them, so that nothing that draws needs to know them: it keeps track of which of the controller's memories is the new-image plane, what each holds, and what the panel shows.
 A fast refresh is right only if the old-image plane holds what the panel shows, and where it does not, a fast refresh asked for is made a half one.
 Once a picture is shown and the voltages are off, the panel takes the picture again and writes it into the old-image plane if that does not hold it: on a panel that swaps, after a switch-off that followed an odd number of fast refreshes; on any, after a gray pass.
-Until then whoever drew the picture keeps it (`Display::Holding()`).
+Until then whoever drew the picture keeps it (`Display::Holding()`), or lets go of it sooner (`Display::Abandon()`), as the viewers do when a press asks for something else: a refresh under way is let finish, its grays and its being written again are left undone, and the next picture is shown by a half refresh where a fast one would not be right.
 A picture can be written ahead of time (`Display::Prepare()`), as the pattern viewer writes the next one, so that a fast refresh of it starts at once; the panel knows whether it is still where it was written.
 The simulated panel keeps its planes the way its device's do, so a mistake here shows in the tests.
 

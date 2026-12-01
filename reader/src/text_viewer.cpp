@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <new>
 
-#include "hw/plane_controller.h"
 #include "hyphenation/american_english.h"
 #include "log_line.h"
 
@@ -22,8 +21,8 @@ void TextViewer::LineKeeper::OnLine(const layout::TextLine& line) noexcept {
   }
 }
 
-TextViewer::TextViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage,
-                       core::TraceStream& stream, core::ByteMap& fonts)
+TextViewer::TextViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+                       core::ByteMap& fonts)
     : display_(display),
       clock_(clock),
       storage_(storage),
@@ -267,11 +266,12 @@ void TextViewer::Tick() noexcept {
         return;
       }
       if (sleepAsked_) {
-        if (!display_.Sleep()) {
+        // The voltages, if they are up, go off first.
+        if (display_.Sleep()) {
+          state_ = State::kAsleep;
+        } else if (display_.Failed()) {
           Fail();
-          return;
         }
-        state_ = State::kAsleep;
         return;
       }
       if (TakeAsked()) {
@@ -287,7 +287,7 @@ void TextViewer::Tick() noexcept {
       const std::uint64_t after = clock_.NowUs();
       setUs_ += after - now;
       if (set) {
-        PageSet(after);
+        PageSet();
       }
       return;
     }
@@ -299,7 +299,7 @@ void TextViewer::Tick() noexcept {
         BeginPage();
         return;
       }
-      switch (panel_.Tick(now, now + kSliceUs, asked_ != Asked::kNothing || sleepAsked_)) {
+      switch (panel_.Tick(now + kSliceUs, asked_ != Asked::kNothing || sleepAsked_)) {
         case GlyphPanel::Turn::kShown:
           Finished();
           return;
@@ -497,11 +497,11 @@ bool TextViewer::FeedStep() noexcept {
   return false;
 }
 
-void TextViewer::PageSet(std::uint64_t now) noexcept {
+void TextViewer::PageSet() noexcept {
   if (!atEnd_ && page_ + 1 >= pages_.size()) {
     pages_.push_back(at_);
   }
-  panel_.Show(now, GlyphPanel::Change::kTurn);
+  panel_.Show(GlyphPanel::Change::kTurn);
   phase_ = Phase::kShowing;
 }
 

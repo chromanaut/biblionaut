@@ -127,25 +127,67 @@ bool PlanePanel::Prepare(core::PanelPicture& picture) noexcept {
   return true;
 }
 
-bool PlanePanel::Busy() noexcept { return phase_ != Phase::kIdle && phase_ != Phase::kResting; }
+bool PlanePanel::Busy() const noexcept { return phase_ != Phase::kIdle && phase_ != Phase::kResting; }
 
 bool PlanePanel::Abandon() noexcept {
-  if (phase_ != Phase::kWriting) {
+  if (showing_ == nullptr) {
     return false;
   }
-  report_.givenUp = true;
   showing_ = nullptr;
-  if (powered_) {
-    if (!controller_.PowerOff()) {
-      Fail();
-      return true;
-    }
-    waitSinceUs_ = clock_.NowUs();
-    phase_ = Phase::kPoweringOff;
-  } else {
-    phase_ = Phase::kIdle;
+  switch (phase_) {
+    case Phase::kWriting:
+      // Not shown: what was written of it leaves the planes holding neither
+      // it nor what they held.
+      report_.givenUp = true;
+      if (powered_) {
+        if (!controller_.PowerOff()) {
+          Fail();
+          return true;
+        }
+        waitSinceUs_ = clock_.NowUs();
+        phase_ = Phase::kPoweringOff;
+      } else {
+        phase_ = Phase::kIdle;
+      }
+      break;
+    case Phase::kRefreshing:
+    case Phase::kGrayRefreshing:
+      // The refresh goes on; at its end nothing more is done with the
+      // picture, and the voltages go off.
+      hurried_ = true;
+      break;
+    case Phase::kGrayWriting:
+      LeaveGraysOut(clock_.NowUs());
+      break;
+    case Phase::kSettling:
+      // The old-image plane, written in part, holds nothing known.
+      Done();
+      break;
+    case Phase::kResting:
+    case Phase::kPoweringOff:
+    case Phase::kPreparing:
+    case Phase::kIdle:
+    case Phase::kFailed:
+      // At rest nothing more is written of it.
+      break;
   }
   return true;
+}
+
+bool PlanePanel::WorkWaiting() const noexcept {
+  switch (phase_) {
+    case Phase::kWriting:
+    case Phase::kGrayWriting:
+    case Phase::kSettling:
+    case Phase::kPreparing:
+      return NextStripReady();
+    default:
+      return false;
+  }
+}
+
+bool PlanePanel::NextStripReady() const noexcept {
+  return pass_.picture == nullptr || pass_.next >= pass_.picture->StripCount() || pass_.picture->StripReady(pass_.next);
 }
 
 void PlanePanel::Hurry() noexcept {
@@ -201,24 +243,16 @@ void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
 
       case Phase::kGrayWriting:
         if (hurried_) {
-          // The grays are left out. Marks written so far leave the planes
-          // holding neither picture.
-          report_.graysLeftOut = true;
-          if (pass_.next > 0) {
-            memory_ = {kUnknown, kUnknown};
-          }
-          if (!controller_.PowerOff()) {
-            Fail();
-            return;
-          }
-          waitSinceUs_ = now;
-          phase_ = Phase::kPoweringOff;
+          LeaveGraysOut(now);
           break;
         }
         [[fallthrough]];
       case Phase::kWriting:
       case Phase::kSettling:
       case Phase::kPreparing:
+        if (!NextStripReady()) {
+          return;  // The picture's owner has the strip still to make.
+        }
         if (WriteNextStrip() && phase_ != Phase::kFailed) {
           EndPass(clock_.NowUs());
         }
@@ -243,8 +277,10 @@ void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
         }
         Changed();
         report_.shownAtUs = now;
-        showing_->OnThePanel();
-        if (graysSeen_ && panelLevels_ == 4 && !hurried_) {
+        if (showing_ != nullptr) {
+          showing_->OnThePanel();
+        }
+        if (showing_ != nullptr && graysSeen_ && panelLevels_ == 4 && !hurried_) {
           BeginPass(*showing_, Pass::kGrays, true, true);
           phase_ = Phase::kGrayWriting;
         } else {
@@ -484,6 +520,20 @@ void PlanePanel::EndPass(std::uint64_t now) noexcept {
   }
 }
 
+void PlanePanel::LeaveGraysOut(std::uint64_t now) noexcept {
+  report_.graysLeftOut = true;
+  // Marks written so far leave the planes holding neither picture.
+  if (pass_.next > 0) {
+    memory_ = {kUnknown, kUnknown};
+  }
+  if (!controller_.PowerOff()) {
+    Fail();
+    return;
+  }
+  waitSinceUs_ = now;
+  phase_ = Phase::kPoweringOff;
+}
+
 void PlanePanel::GiveUpPass(std::uint64_t now) noexcept {
   switch (pass_.pass) {
     case Pass::kRefresh:
@@ -501,17 +551,10 @@ void PlanePanel::GiveUpPass(std::uint64_t now) noexcept {
       }
       break;
     case Pass::kGrays:
-      // Shown without its grays, as if hurried.
-      report_.graysLeftOut = true;
-      memory_ = {kUnknown, kUnknown};
-      if (!controller_.PowerOff()) {
-        Fail();
-        return;
-      }
-      waitSinceUs_ = now;
-      phase_ = Phase::kPoweringOff;
-      // Nothing more is asked of a picture that could not give a strip.
+      // Shown without its grays, as if hurried; and nothing more is asked
+      // of a picture that could not give a strip.
       showing_ = nullptr;
+      LeaveGraysOut(now);
       break;
     case Pass::kSettle:
       Done();

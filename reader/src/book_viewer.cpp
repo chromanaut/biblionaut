@@ -5,7 +5,6 @@
 
 #include "draw/font.h"
 #include "draw/marker.h"
-#include "hw/plane_controller.h"
 #include "hyphenation/american_english.h"
 #include "log_line.h"
 
@@ -30,8 +29,8 @@ const char* KindName(draw::FaceRole kind) noexcept { return kind == draw::FaceRo
 
 }  // namespace
 
-BookViewer::BookViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage,
-                       core::TraceStream& stream, core::ByteMap& fonts)
+BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+                       core::ByteMap& fonts)
     : display_(display),
       clock_(clock),
       storage_(storage),
@@ -612,11 +611,12 @@ void BookViewer::Tick() noexcept {
       if (sleepAsked_) {
         // Where the book was left, before the device sleeps.
         SavePlace();
-        if (!display_.Sleep()) {
+        // The voltages, if they are up, go off first.
+        if (display_.Sleep()) {
+          state_ = State::kAsleep;
+        } else if (display_.Failed()) {
           Fail();
-          return;
         }
-        state_ = State::kAsleep;
         return;
       }
       if (!TakeAsked() && savePending_ && now >= saveAtUs_) {
@@ -663,7 +663,7 @@ void BookViewer::Tick() noexcept {
       const std::uint64_t after = clock_.NowUs();
       drawnUs_ += after - now;
       if (done) {
-        Drawn(after);
+        Drawn();
       }
       return;
     }
@@ -682,7 +682,7 @@ void BookViewer::Tick() noexcept {
       picturedUs_ += after - now;
       if (!more) {
         SayPictures();
-        ShowDrawn(after);
+        ShowDrawn();
       }
       return;
     }
@@ -693,7 +693,7 @@ void BookViewer::Tick() noexcept {
       if (panel_.Writing() && asked_ != Asked::kNothing && TakeAsked()) {
         return;
       }
-      switch (panel_.Tick(now, until, asked_ != Asked::kNothing || sleepAsked_)) {
+      switch (panel_.Tick(until, asked_ != Asked::kNothing || sleepAsked_)) {
         case GlyphPanel::Turn::kShown:
           Finished();
           return;
@@ -862,7 +862,7 @@ void BookViewer::EmptyPage(std::string_view why) noexcept {
   needsShow_ = false;
   lineCount_ = 0;
   panel_.Clear();
-  panel_.Show(clock_.NowUs(), GlyphPanel::Change::kAnew, press_);
+  panel_.Show(GlyphPanel::Change::kAnew, press_);
   phase_ = Phase::kShowing;
 }
 
@@ -1397,20 +1397,20 @@ void BookViewer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_
   panel_.Place(glyph, pen, baseline_ - rise);
 }
 
-void BookViewer::Drawn(std::uint64_t now) noexcept {
+void BookViewer::Drawn() noexcept {
   if (pictures_->Count() != 0) {
     pictures_->BeginMaking();
     phase_ = Phase::kPicturing;
     return;
   }
-  ShowDrawn(now);
+  ShowDrawn();
 }
 
-void BookViewer::ShowDrawn(std::uint64_t now) noexcept {
+void BookViewer::ShowDrawn() noexcept {
   // A page of the chapter on the panel is turned to; one of another chapter
   // or book is shown anew.
   const bool turned = hasShown_ && shownBook_ == book_ && shownChapter_ == chapter_;
-  panel_.Show(now, turned ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew, press_);
+  panel_.Show(turned ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew, press_);
   phase_ = Phase::kShowing;
 }
 

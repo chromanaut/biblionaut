@@ -127,7 +127,6 @@ bn::reader::Services ForRun(const bn::reader::Services& services, bn::core::Inpu
                               .memory = services.memory,
                               .crash = services.crash,
                               .display = services.display,
-                              .planes = services.planes,
                               .input = input,
                               .storage = services.storage,
                               .fonts = services.fonts,

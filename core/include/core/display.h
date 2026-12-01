@@ -92,6 +92,12 @@ constexpr std::size_t PixelRowBytes(std::uint32_t columns, std::uint32_t levels)
 // The panel asks for them from the first to the last, in that order, once
 // in each pass it makes, and a strip has to be the same each time it is
 // asked for.
+//
+// A picture made as it is read or drawn, over many turns of the loop, has
+// its strips ready one at a time (StripReady()): the panel waits for each.
+// Its owner, once it has made one, can give the panel a turn
+// (Display::Tick()) for it to be taken at once, and then make the next in
+// the same memory.
 class PanelPicture {
  public:
   // How many levels its pixels have: 2, 4 or 16.
@@ -99,10 +105,17 @@ class PanelPicture {
   // How many strips it is given in, and where strip `index` lies.
   virtual std::size_t StripCount() const noexcept = 0;
   virtual PanelRect StripRect(std::size_t index) const noexcept = 0;
+  // Whether strip `index` can be had now. The panel asks before it asks for
+  // each strip, and while the answer is no it waits, asking again at each
+  // Tick(). Yes, unless the picture says otherwise.
+  virtual bool StripReady(std::size_t index) const noexcept {
+    static_cast<void>(index);
+    return true;
+  }
   // The pixels of strip `index`: StripRect(index).rows rows of
-  // PixelRowBytes(StripRect(index).columns, Levels()) bytes each. They stay
-  // as they are until the next call. Empty if the strip could not be made,
-  // and then the panel gives the picture up.
+  // PixelRowBytes(StripRect(index).columns, Levels()) bytes each. The panel
+  // is done with them before it next asks the picture anything. Empty if
+  // the strip could not be made, and then the panel gives the picture up.
   virtual std::span<const std::uint8_t> Strip(std::size_t index) noexcept = 0;
 
   // Told at the moment the refresh that shows it is started, and when the
@@ -203,15 +216,25 @@ class Display {
   // refresh, refreshing, writing its grays or writing it again after it.
   // While the drive voltages are only kept up after a picture, it is not
   // busy, and the next picture is shown at once.
-  virtual bool Busy() noexcept = 0;
+  virtual bool Busy() const noexcept = 0;
+
+  // Whether Tick() has work it can do now, without waiting for the panel's
+  // controller, the clock or a strip that is not ready: strips to write.
+  virtual bool WorkWaiting() const noexcept = 0;
 
   // True while the picture last shown, or being shown, may still be asked
   // for its strips. Until then whoever drew it keeps it as it is.
   virtual bool Holding() const noexcept = 0;
 
-  // Gives up the picture being shown, if its refresh has not started yet:
-  // it is not shown, and is not asked for anything more. True if there was
-  // one to give up. The next picture is shown by a full or half refresh.
+  // Lets go of the picture being shown: nothing more is asked of it or told
+  // it, and its owner may do as it likes with it. If
+  // its refresh has not started, it is not shown (ShowReport::givenUp). If
+  // it has, a refresh under way is let finish, with the drive voltages
+  // switched off at its end, but what would have followed is not done: its
+  // grays, and its being written again for a fast refresh to follow. True
+  // if there was a picture held. The panel may still be busy, finishing the
+  // refresh or switching off. The next picture is shown by a full or half
+  // refresh where a fast one would not be right.
   virtual bool Abandon() noexcept = 0;
 
   // The picture being shown is wanted to be done with soon: its grays, if

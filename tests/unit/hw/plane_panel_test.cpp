@@ -50,6 +50,7 @@ class Picture final : public core::PanelPicture {
             .firstColumn = 0,
             .columns = kSize.width};
   }
+  bool StripReady(std::size_t index) const noexcept override { return index < ready; }
   std::span<const std::uint8_t> Strip(std::size_t index) noexcept override {
     ++asked;
     if (index == failAt) {
@@ -75,6 +76,7 @@ class Picture final : public core::PanelPicture {
   int refreshes = 0;  // Refreshes started.
   int shown = 0;      // Times it was on the panel.
   std::size_t failAt = std::numeric_limits<std::size_t>::max();
+  std::size_t ready = std::numeric_limits<std::size_t>::max();  // Strips below this are ready.
 
  private:
   std::uint32_t levels_;
@@ -402,6 +404,112 @@ TEST_F(PlanePanelTest, GivesUpAPictureWhoseRefreshHasNotStarted) {
   // still right, as the old-image plane was not touched.
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
   RunOut();
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, WaitsForEachStripUntilThePictureHasItReady) {
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  squares.ready = 0;
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+  panel.Tick(clock.now + 10'000);
+  EXPECT_EQ(squares.asked, 0);
+  EXPECT_TRUE(panel.Busy());
+  EXPECT_FALSE(panel.WorkWaiting());
+
+  // One made: it is work the panel can do, which it does at its next turn,
+  // and then it waits again.
+  squares.ready = 1;
+  EXPECT_TRUE(panel.WorkWaiting());
+  panel.Tick(clock.now + 10'000);
+  EXPECT_EQ(squares.asked, 1);
+  EXPECT_FALSE(panel.WorkWaiting());
+  EXPECT_EQ(fake.Count(Op::kRefresh), 0U);
+
+  squares.ready = squares.StripCount();
+  RunOut();
+  EXPECT_EQ(squares.asked, 3);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, LetsGoOfAPictureWhoseRefreshHasStartedAndLeavesItsGraysOut) {
+  UseLevels(4);
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  panel.Tick(clock.now + 10'000);
+  ASSERT_EQ(fake.Count(Op::kRefresh), 1U);
+  ASSERT_TRUE(fake.busy);
+  const int asked = bands.asked;
+
+  EXPECT_TRUE(panel.Abandon());
+  EXPECT_FALSE(panel.Holding());
+  EXPECT_TRUE(panel.Busy()) << "the refresh goes on";
+  RunOut();
+  EXPECT_EQ(bands.asked, asked);
+  EXPECT_EQ(bands.shown, 0) << "told nothing more";
+  EXPECT_FALSE(panel.LastShow().givenUp);
+  EXPECT_TRUE(panel.LastShow().graysLeftOut);
+  EXPECT_EQ(fake.Count(Op::kGrayRefresh), 0U);
+  EXPECT_EQ(fake.Count(Op::kPowerOff), 1U);
+  // Every gray black.
+  EXPECT_TRUE(Shows([](std::size_t x, std::size_t y) { return Bands(x, y) == 3 ? 3U : 0U; }, 4));
+  EXPECT_FALSE(panel.Abandon()) << "nothing held";
+}
+
+TEST_F(PlanePanelTest, LetsGoOfAPictureWhoseGraysAreBeingWritten) {
+  UseLevels(4);
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
+  panel.Tick(clock.now + 10'000);
+  ASSERT_EQ(bands.asked, 3);
+  // The refresh over, the first strip of its grays.
+  bands.ready = 1;
+  fake.busy = false;
+  panel.Tick(clock.now + 10'000);
+  ASSERT_EQ(bands.asked, 4);
+
+  EXPECT_TRUE(panel.Abandon());
+  EXPECT_FALSE(panel.Holding());
+  RunOut();
+  EXPECT_EQ(bands.asked, 4);
+  EXPECT_TRUE(panel.LastShow().graysLeftOut);
+  EXPECT_EQ(fake.Count(Op::kGrayRefresh), 0U);
+  // The marks written in part leave the planes holding nothing known: a
+  // fast refresh after it is made a half one.
+  Picture squares(2, Squares);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
+  EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, LetsGoOfAPictureBeingWrittenAgainAndMakesTheNextFastRefreshAHalfOne) {
+  fake.keeping = PlaneKeeping::kSwapping;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  panel.Tick(clock.now + 10'000);
+  ASSERT_EQ(stripes.asked, 3);
+  // The refresh over and the voltages off, the first strip written again.
+  stripes.ready = 1;
+  fake.busy = false;
+  panel.Tick(clock.now + 10'000);
+  ASSERT_EQ(stripes.asked, 4);
+
+  EXPECT_TRUE(panel.Abandon());
+  EXPECT_FALSE(panel.Holding());
+  EXPECT_FALSE(panel.Busy());
+  RunOut();
+  EXPECT_EQ(stripes.asked, 4);
+  EXPECT_FALSE(panel.LastShow().settled);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
   EXPECT_TRUE(Shows(Squares, 2));
 }
 

@@ -13,6 +13,7 @@
 
 #include "display_fakes.h"
 #include "hw/plane_controller.h"
+#include "hw/plane_panel.h"
 #include "jpeg_builder.h"
 #include "png_builder.h"
 #include "storage_fakes.h"
@@ -57,7 +58,7 @@ struct Fixture {
   }
   void Start(bool tour = false) {
     ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
-    viewer = std::make_unique<DrawingViewer>(display, clock, storage, stream, DrawingViewer::kFolder);
+    viewer = std::make_unique<DrawingViewer>(planes, clock, storage, stream, DrawingViewer::kFolder);
     if (tour) {
       viewer->Tour();
     }
@@ -145,6 +146,7 @@ struct Fixture {
   bn::test::FakeStorage storage;
   SteppingClock clock;
   FakeDisplay display;
+  bn::hw::PlanePanel planes{display, clock};
   std::unique_ptr<DrawingViewer> viewer;
 
  private:
@@ -629,6 +631,26 @@ std::vector<FakeDisplay::Call> Writes(const FakeDisplay& display) {
   return writes;
 }
 
+TEST(DrawingViewer, GivesThePanelNoBandBeforeItIsDrawn) {
+  // Two bands. The panel, given turns of its own while the second is still
+  // to be drawn, takes nothing more than the first.
+  Fixture fixture;
+  fixture.Put("a.svg", Svg(40, 24, "<rect width='20' height='24'/>"));
+  fixture.Start();
+  for (int turn = 0; turn < 1000 && Writes(fixture.display).size() < 2; ++turn) {
+    fixture.viewer->Tick();
+  }
+  ASSERT_EQ(Writes(fixture.display).size(), 2U) << "the first band, to both planes";
+  for (int turn = 0; turn < 10; ++turn) {
+    fixture.planes.Tick(fixture.clock.now + 100'000);
+  }
+  EXPECT_EQ(Writes(fixture.display).size(), 2U);
+  EXPECT_EQ(fixture.display.Count(Op::kRefresh), 0U);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_EQ(Writes(fixture.display).size(), 4U);
+}
+
 TEST(DrawingViewer, WritesAPictureEightRowsAtATimeToBothPlanes) {
   // A panel of 400 rows, black down to the middle and white below: from one
   // reading of the picture, written as it comes in strips of eight rows,
@@ -647,15 +669,13 @@ TEST(DrawingViewer, WritesAPictureEightRowsAtATimeToBothPlanes) {
       }
     }
   }
+  // Each strip is whole rows of the panel, written as rows.
   const std::vector<FakeDisplay::Call> writes = Writes(fixture.display);
   ASSERT_EQ(writes.size(), 100U);
   for (std::size_t at = 0; at < writes.size(); ++at) {
-    const bn::hw::DisplayWindow& window = writes[at].window;
     EXPECT_EQ(writes[at].plane, at % 2 == 0 ? bn::hw::DisplayPlane::kNew : bn::hw::DisplayPlane::kOld);
-    EXPECT_EQ(window.firstRow, (at / 2) * 8);
-    EXPECT_EQ(window.rows, 8U);
-    EXPECT_EQ(window.firstByte, 0U);
-    EXPECT_EQ(window.bytes, 5U);
+    EXPECT_EQ(writes[at].firstRow, (at / 2) * 8);
+    EXPECT_EQ(writes[at].rowCount, 8U);
   }
 }
 
@@ -1205,7 +1225,8 @@ TEST(DrawingViewer, HasNoGrayPassForAPictureWithNoGrays) {
 
 TEST(DrawingViewer, LeavesAPictureInBlackAndWhiteWhenItCouldNotBeKept) {
   // Its grays come back from the cache: with nothing kept, no gray pass,
-  // the voltages switched off, and a line saying why.
+  // the voltages switched off, and a line saying why. The panel kept them
+  // up for the grays it saw, until it asked for them.
   Fixture fixture;
   WithGrays(fixture);
   fixture.storage.Put("/drawings/p.png", GrayPng(40, 24, FourBands));
@@ -1213,7 +1234,8 @@ TEST(DrawingViewer, LeavesAPictureInBlackAndWhiteWhenItCouldNotBeKept) {
   fixture.Start();
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Shown(), 1U);
-  EXPECT_EQ(RefreshesAndAfters(fixture.display), "Fp");
+  EXPECT_EQ(RefreshesAndAfters(fixture.display), "Fs");
+  EXPECT_EQ(fixture.display.Count(Op::kPowerOff), 1U);
   EXPECT_EQ(fixture.display.LevelAt(15, 12), 0);  // Dark gray, left black.
   const std::vector<std::string> timed = fixture.Lines(true);
   ASSERT_EQ(timed.size(), 1U);

@@ -63,7 +63,8 @@ class PlanePanel final : public core::Display {
                           std::uint64_t restAfterUs) noexcept override;
   [[nodiscard]] bool Prepare(core::PanelPicture& picture) noexcept override;
   void Tick(std::uint64_t untilUs) noexcept override;
-  bool Busy() noexcept override;
+  bool Busy() const noexcept override;
+  bool WorkWaiting() const noexcept override;
   bool Holding() const noexcept override { return showing_ != nullptr; }
   bool Abandon() noexcept override;
   void Hurry() noexcept override;
@@ -136,6 +137,9 @@ class PlanePanel final : public core::Display {
   bool FastRight() const noexcept { return shown_ >= kBlank && memory_.at(OldIs()) == shown_; }
   // Starts a pass of `picture`'s strips.
   void BeginPass(core::PanelPicture& picture, Pass pass, bool toNew, bool toOld) noexcept;
+  // The pass's next strip can be written now: the picture has it ready, or
+  // the pass is over.
+  bool NextStripReady() const noexcept;
   // Writes the pass's next strip. True when the pass is over (or has
   // failed, or the picture was given up).
   bool WriteNextStrip() noexcept;
@@ -147,6 +151,9 @@ class PlanePanel final : public core::Display {
   void BuildTables(std::uint32_t levels) noexcept;
   // The pass is over: what the planes hold, and how long it took.
   void EndPass(std::uint64_t now) noexcept;
+  // The grays are left out, some of their marks perhaps written: the
+  // voltages switched off.
+  void LeaveGraysOut(std::uint64_t now) noexcept;
   // A strip could not be had, or did not fit: the pass is given up, and
   // with it the picture, its grays, or what it was being written for.
   void GiveUpPass(std::uint64_t now) noexcept;

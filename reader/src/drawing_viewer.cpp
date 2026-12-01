@@ -8,10 +8,10 @@
 #include <string>
 #include <string_view>
 
+#include "core/display.h"
 #include "core/metrics.h"
 #include "core/trace.h"
 #include "draw/fixed.h"
-#include "hw/plane_controller.h"
 #include "log_line.h"
 #include "reader/gray_rows.h"
 #include "reader/trace_ids.h"
@@ -75,30 +75,19 @@ unsigned KeptLevel(std::span<const std::uint8_t> kept, std::size_t x, unsigned b
   return (static_cast<unsigned>(kept[bit / 8]) >> (8U - bits - (bit % 8))) & ((1U << bits) - 1U);
 }
 
-// Whether any of the four pixels of a byte of a row kept at two bits a
-// pixel is one of the two grays (01 or 10): where its two bits differ.
-bool HasGray(std::uint8_t byte) noexcept {
-  const unsigned bits = byte;
-  return ((bits ^ (bits >> 1U)) & 0x55U) != 0;
+bool Quarter(core::PanelTurn turn) noexcept {
+  return turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
 }
 
-// Tells `dark` of each of the first `width` pixels of a row of a bit a
-// pixel whose bit is clear, by its place in the row. Eight white pixels
-// are a byte, and passed over as one.
-template <typename Dark>
-void ForEachDark(std::span<const std::uint8_t> bits, std::size_t width, Dark dark) noexcept {
-  for (std::size_t first = 0; first < width; first += 8) {
-    const unsigned byte = bits[first / 8];
-    if (byte == 0xFF) {
-      continue;
-    }
-    const std::size_t end = std::min(first + 8, width);
-    for (std::size_t x = first; x < end; ++x) {
-      if ((byte & (0x80U >> (x - first))) == 0) {
-        dark(x);
-      }
-    }
-  }
+// Sets the pixel at (x, y) of the panel, which lies in `strip`, a strip at
+// `rect` whose rows are `rowBytes` each, to `level`, of `bits` bits.
+void SetLevel(std::span<std::uint8_t> strip, const core::PanelRect& rect, std::size_t rowBytes, unsigned bits,
+              std::size_t x, std::size_t y, unsigned level) noexcept {
+  const std::size_t bit = (x - rect.firstColumn) * bits;
+  const std::size_t at = ((y - rect.firstRow) * rowBytes) + (bit / 8);
+  const unsigned shift = 8U - bits - static_cast<unsigned>(bit % 8);
+  const unsigned mask = ((1U << bits) - 1U) << shift;
+  strip[at] = static_cast<std::uint8_t>((strip[at] & ~mask) | (level << shift));
 }
 
 // From a page drawn the way the device is read, `page` across and down, to
@@ -122,7 +111,7 @@ draw::Matrix Unturned(core::PanelTurn turn, draw::Fixed pageWidth, draw::Fixed p
 
 }  // namespace
 
-DrawingViewer::DrawingViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage,
+DrawingViewer::DrawingViewer(core::Display& display, core::Clock& clock, core::Storage& storage,
                              core::TraceStream& stream, std::string_view folder)
     : display_(display), clock_(clock), storage_(storage), stream_(stream), folder_(folder) {}
 
@@ -143,22 +132,25 @@ void DrawingViewer::Start() noexcept {
   // across when the panel is turned a quarter: the ditherer's memory is for
   // the longer side.
   const std::size_t widest = std::max<std::size_t>(size.width, size.height);
+  // As many levels as the panel shows, if it is two or four.
+  levels_ = display_.Levels() == 4 ? 4 : 2;
+  const auto levels = static_cast<std::uint32_t>(levels_);
+  // A strip: a band of the panel's rows, or eight of its columns.
+  const std::size_t stripBytes = std::max(kBandRows * core::PixelRowBytes(size.width, levels),
+                                          std::size_t{size.height} * core::PixelRowBytes(8, levels));
   renderer_.reset(new (std::nothrow) draw::SvgRenderer());
   gray_.reset(new (std::nothrow) std::uint8_t[widest * kBandRows]);
   cells_.reset(new (std::nothrow) std::int16_t[draw::Filler::CellsFor(width, kBandRows)]);
   errors_.reset(new (std::nothrow) std::int16_t[draw::Ditherer::ErrorsFor(widest)]);
-  bits_.reset(new (std::nothrow) std::uint8_t[size.RowBytes() * kBandRows]);
+  stripPixels_.reset(new (std::nothrow) std::uint8_t[stripBytes]);
   definitions_.reset(new (std::nothrow) std::uint8_t[kDefinitionBytes]);
   chunk_.reset(new (std::nothrow) std::uint8_t[kReadBytes]);
-  // As many levels as the panel shows, if it is two or four: its grays
-  // come from a gray pass, which has two.
-  levels_ = display_.Levels() == 4 ? 4 : 2;
   // A band of a drawing as it lies on the panel, or of a picture's rows
   // across the page, in those levels.
   cacheRowsBytes_ = (((widest * draw::PictureCache::BitsFor(static_cast<std::uint32_t>(levels_))) + 7) / 8) * kBandRows;
   cacheRows_.reset(new (std::nothrow) std::uint8_t[cacheRowsBytes_]);
   cacheBuffer_.reset(new (std::nothrow) std::uint8_t[kCacheBufferBytes]);
-  if (!renderer_ || !gray_ || !cells_ || !errors_ || !bits_ || !definitions_ || !chunk_ || !cacheRows_ ||
+  if (!renderer_ || !gray_ || !cells_ || !errors_ || !stripPixels_ || !definitions_ || !chunk_ || !cacheRows_ ||
       !cacheBuffer_) {
     stream_.SendText("drawings: no memory to draw them in");
     Fail();
@@ -223,17 +215,14 @@ void DrawingViewer::OnInput(const core::InputEvent& event) noexcept {
       return;
   }
   drawingStartedUs_ = event.timeUs;
-  // One being drawn that is no longer wanted is given up, its grays too.
+  // One being drawn that is no longer wanted is given up; one being shown
+  // is let go of as its next turn begins.
   if ((phase_ == Phase::kSizing || phase_ == Phase::kRecording || phase_ == Phase::kDrawing ||
        phase_ == Phase::kReplaying || phase_ == Phase::kPicturing || phase_ == Phase::kWriting ||
-       phase_ == Phase::kFromCache || phase_ == Phase::kGraying) &&
+       phase_ == Phase::kFromCache) &&
       wanted_ != current_) {
-    if (phase_ == Phase::kGraying) {
-      // The voltages were kept up for the gray pass; the next refresh
-      // switches them off if this cannot.
-      static_cast<void>(display_.PowerOff());
-    }
     CloseFile();
+    static_cast<void>(display_.Abandon());
     phase_ = Phase::kIdle;
   }
 }
@@ -248,15 +237,13 @@ bool DrawingViewer::WorkWaiting() const noexcept {
     case Phase::kDrawing:
     case Phase::kReplaying:
     case Phase::kPicturing:
-    case Phase::kGraying:
-      return true;
     case Phase::kWriting:
+      return true;
     case Phase::kFromCache:
-      return !display_.Busy();
+    case Phase::kRefreshing:
+      return display_.WorkWaiting();
     case Phase::kIdle:
       return !sleepAsked_ && !names_.empty() && (wanted_ != current_ || redrawWanted_) && !display_.Busy();
-    case Phase::kRefreshing:
-      break;
   }
   return false;
 }
@@ -265,8 +252,9 @@ void DrawingViewer::Sleep() noexcept {
   sleepAsked_ = true;
   if (phase_ == Phase::kSizing || phase_ == Phase::kRecording || phase_ == Phase::kDrawing ||
       phase_ == Phase::kReplaying || phase_ == Phase::kPicturing || phase_ == Phase::kWriting ||
-      phase_ == Phase::kFromCache || phase_ == Phase::kGraying) {
+      phase_ == Phase::kFromCache) {
     CloseFile();
+    static_cast<void>(display_.Abandon());
     phase_ = Phase::kIdle;  // Sleep() switches the voltages off.
   }
 }
@@ -285,17 +273,20 @@ void DrawingViewer::TickSome() noexcept {
   switch (phase_) {
     case Phase::kIdle:
       if (display_.Busy()) {
-        if (now - phaseStartedUs_ > kGiveUpUs) {
+        // Finishing what was let go of.
+        display_.Tick(now + kSliceUs);
+        if (display_.Failed()) {
           Fail();
         }
         return;
       }
       if (sleepAsked_) {
-        if (!display_.Sleep()) {
+        // The voltages, if they are up, go off first.
+        if (display_.Sleep()) {
+          state_ = State::kAsleep;
+        } else if (display_.Failed()) {
           Fail();
-          return;
         }
-        state_ = State::kAsleep;
         return;
       }
       if (!names_.empty() && (wanted_ != current_ || redrawWanted_)) {
@@ -364,18 +355,12 @@ void DrawingViewer::TickSome() noexcept {
       [[fallthrough]];
 
     case Phase::kWriting: {
-      if (display_.Busy()) {
-        if (now - phaseStartedUs_ > kGiveUpUs) {
-          Fail();
-        }
-        return;
-      }
       if (picture_) {
-        if (!WritePicture()) {
+        if (!WritePicture() || !refreshBegun_) {
           Fail();
           return;
         }
-        Refresh(now);
+        Refreshing(now);
         return;
       }
       waitingUs_ += now - phaseStartedUs_;
@@ -391,19 +376,17 @@ void DrawingViewer::TickSome() noexcept {
         }
         return;
       }
-      // The whole drawing is in both planes.
-      Refresh(now);
+      // The panel has taken the whole drawing, and begun its refresh.
+      if (!refreshBegun_) {
+        Fail();
+        return;
+      }
+      Refreshing(now);
       return;
     }
 
     case Phase::kPicturing:
-      // Its strips are written as its rows come.
-      if (display_.Busy()) {
-        if (now - phaseStartedUs_ > kGiveUpUs) {
-          Fail();
-        }
-        return;
-      }
+      // Its strips are given to the panel as its rows come.
       if (!FeedPicture(now + kSliceUs)) {
         return;
       }
@@ -411,69 +394,53 @@ void DrawingViewer::TickSome() noexcept {
       phaseStartedUs_ = now;
       return;
 
-    case Phase::kFromCache:
-      if (display_.Busy()) {
-        if (now - phaseStartedUs_ > kGiveUpUs) {
-          Fail();
-        }
+    case Phase::kFromCache: {
+      // The panel takes the strips, read from the cache as it asks.
+      const std::uint64_t cacheBefore = cacheUs_;
+      display_.Tick(now + kSliceUs);
+      writingUs_ += (clock_.NowUs() - now) - (cacheUs_ - cacheBefore);
+      if (display_.Failed()) {
+        Fail();
         return;
       }
-      if (picture_ ? PictureFromCache(now + kSliceUs) : FromCache(now + kSliceUs)) {
-        Refresh(now);
-      }
-      return;
-
-    case Phase::kRefreshing:
-      if (display_.Busy()) {
-        if (now - phaseStartedUs_ > kGiveUpUs) {
-          Fail();
-        }
+      if (cacheFailed_) {
+        // What was kept is damaged: the panel gave it up, and it is drawn.
+        DrawInstead(cacheFailure_);
         return;
       }
-      if (grayPass_) {
-        grayPassUs_ = now - phaseStartedUs_;
-        grayPass_ = false;
-        grayShown_ = true;
-        Finished(now);
-        return;
+      if (refreshBegun_) {
+        Refreshing(now);
       }
-      refreshUs_ = now - phaseStartedUs_;
-      if (grayNext_) {
-        grayNext_ = false;
-        // Something else asked for while the refresh went on is not kept
-        // waiting for this one's grays.
-        if (wanted_ != current_ || sleepAsked_) {
-          WithoutGrays("something else was asked for", now);
-          return;
-        }
-        if (!StartGrays()) {
-          WithoutGrays(grayNote_, now);
-        }
-        return;
-      }
-      Finished(now);
-      return;
-
-    case Phase::kGraying: {
-      const std::uint64_t started = clock_.NowUs();
-      const bool written = picture_ ? GrayStrips(now + kSliceUs) : GrayBands(now + kSliceUs);
-      grayPlanesUs_ += clock_.NowUs() - started;
-      if (phase_ != Phase::kGraying || !written) {
-        return;  // Not yet; or given up, and the phase moved on.
-      }
-      if (!display_.StartGrayRefresh(hw::AfterRefresh::kPowerOff)) {
-        WithoutGrays("the panel would not start the gray pass", clock_.NowUs());
-        return;
-      }
-      grayPass_ = true;
-      phase_ = Phase::kRefreshing;
-      phaseStartedUs_ = clock_.NowUs();
       return;
     }
+
+    case Phase::kRefreshing:
+      if ((wanted_ != current_ || sleepAsked_) && display_.Holding()) {
+        // Something else asked for is not kept waiting for this one's
+        // grays.
+        static_cast<void>(display_.Abandon());
+      }
+      display_.Tick(now + kSliceUs);
+      if (display_.Failed()) {
+        Fail();
+        return;
+      }
+      if (!display_.Holding() && !display_.Busy()) {
+        Finished(now);
+      }
+      return;
   }
 }
 
 void DrawingViewer::Finished(std::uint64_t now) noexcept {
+  const core::ShowReport& report = display_.LastShow();
+  refreshUs_ = report.refreshUs;
+  grayShown_ = report.grays;
+  grayPlanesUs_ = report.grayWriteUs;
+  grayPassUs_ = report.grayPassUs;
+  if (!report.grays && report.graysLeftOut) {
+    grayNote_ = sheetNote_ != nullptr ? sheetNote_ : "something else was asked for";
+  }
   ++shown_;
   drawingsShown.Add();
   SayTimes(refreshUs_);
@@ -507,24 +474,19 @@ void DrawingViewer::TourOn(std::uint64_t now) noexcept {
   touring_ = false;
 }
 
-void DrawingViewer::Refresh(std::uint64_t now) noexcept {
-  FinishCaching();
-  pressToRefreshUs_ = clock_.NowUs() - drawingStartedUs_;
-  turnsAtRefreshUs_ = turnsUs_ + (clock_.NowUs() - tickStartedUs_);
-  CloseFile();
-  const core::RefreshMode mode = firstRefresh_   ? core::RefreshMode::kFull
-                                 : redrawWanted_ ? redrawMode_
-                                                 : core::RefreshMode::kHalf;
-  // The voltages are kept up for a gray pass to follow.
-  grayNext_ = GraysWanted();
-  if (!display_.StartRefresh(mode, grayNext_ ? hw::AfterRefresh::kStayPowered : hw::AfterRefresh::kPowerOff)) {
-    Fail();
-    return;
-  }
+void DrawingViewer::RefreshStarted() noexcept {
+  refreshBegun_ = true;
+  const std::uint64_t now = clock_.NowUs();
+  pressToRefreshUs_ = now - drawingStartedUs_;
+  turnsAtRefreshUs_ = turnsUs_ + (now - tickStartedUs_);
   BN_TRACE_TOP_SPAN_SINCE(kSpanDrawing, static_cast<std::uint32_t>(drawingStartedUs_),
                           static_cast<std::uint32_t>(current_ + 1));
-  drawingMs.Set(
-      static_cast<std::uint32_t>(std::min<std::uint64_t>((clock_.NowUs() - drawingStartedUs_) / 1000, UINT32_MAX)));
+  drawingMs.Set(static_cast<std::uint32_t>(std::min<std::uint64_t>((now - drawingStartedUs_) / 1000, UINT32_MAX)));
+}
+
+void DrawingViewer::Refreshing(std::uint64_t now) noexcept {
+  FinishCaching();
+  CloseFile();
   if (picture_) {
     SayPicture();
   } else {
@@ -532,9 +494,171 @@ void DrawingViewer::Refresh(std::uint64_t now) noexcept {
   }
   SayCache();
   firstRefresh_ = false;
-  redrawWanted_ = false;
   phase_ = Phase::kRefreshing;
   phaseStartedUs_ = now;
+}
+
+// ---- What the panel is given ----
+
+bool DrawingViewer::ShowSheet(bool made) noexcept {
+  madeFirst_ = made;
+  madeStrips_ = 0;
+  takenStrips_ = 0;
+  sheetPasses_ = 0;
+  refreshBegun_ = false;
+  sheetNote_ = nullptr;
+  cacheFailed_ = false;
+  // The voltages go off as soon as it is shown.
+  if (!display_.Show(sheet_, mode_, 0)) {
+    Fail();
+    return false;
+  }
+  return true;
+}
+
+std::size_t DrawingViewer::SheetStrips() const noexcept {
+  const core::DisplaySize size = display_.Size();
+  if (!picture_) {
+    return (std::size_t{size.height} + kBandRows - 1) / kBandRows;
+  }
+  return Quarter(display_.ReadingTurn()) ? (std::size_t{size.width} + 7) / 8 : (std::size_t{size.height} + 7) / 8;
+}
+
+core::PanelRect DrawingViewer::SheetRect(std::size_t index) const noexcept {
+  const core::DisplaySize size = display_.Size();
+  if (!picture_) {
+    const std::size_t first = index * kBandRows;
+    return {.firstRow = static_cast<std::uint16_t>(first),
+            .rows = static_cast<std::uint16_t>(std::min<std::size_t>(kBandRows, size.height - first)),
+            .firstColumn = 0,
+            .columns = size.width};
+  }
+  // From the page's top, which on a panel turned half way round or
+  // anticlockwise is the panel's last row or column.
+  const core::PanelTurn turn = display_.ReadingTurn();
+  const bool fromEnd = turn == core::PanelTurn::kHalf || turn == core::PanelTurn::kAnticlockwise;
+  const std::size_t first = (fromEnd ? SheetStrips() - 1 - index : index) * 8;
+  if (Quarter(turn)) {
+    return {.firstRow = 0,
+            .rows = size.height,
+            .firstColumn = static_cast<std::uint16_t>(first),
+            .columns = static_cast<std::uint16_t>(std::min<std::size_t>(8, size.width - first))};
+  }
+  return {.firstRow = static_cast<std::uint16_t>(first),
+          .rows = static_cast<std::uint16_t>(std::min<std::size_t>(8, size.height - first)),
+          .firstColumn = 0,
+          .columns = size.width};
+}
+
+bool DrawingViewer::SheetReady(std::size_t index) const noexcept {
+  // What was made is ready as it is made; what is read from the cache is
+  // read as it is asked for.
+  return !madeFirst_ || sheetPasses_ > 1 || index < madeStrips_;
+}
+
+std::span<const std::uint8_t> DrawingViewer::SheetStrip(std::size_t index) noexcept {
+  if (index == 0) {
+    ++sheetPasses_;
+  }
+  takenStrips_ = index + 1;
+  if (sheetPasses_ == 1 && madeFirst_) {
+    const core::PanelRect rect = SheetRect(index);
+    return {stripPixels_.get(),
+            std::size_t{rect.rows} * core::PixelRowBytes(rect.columns, static_cast<std::uint32_t>(levels_))};
+  }
+  return CacheStrip(index);
+}
+
+std::span<const std::uint8_t> DrawingViewer::CacheStrip(std::size_t index) noexcept {
+  const bool first = sheetPasses_ == 1;
+  if (index == 0 && !first) {
+    // Read from its start once more: for its grays, or to be written again.
+    if (!fromCache_ && !cacheKept_) {
+      sheetNote_ = "it was not kept in the cache";
+      return {};
+    }
+    if (cache_.BeginRead(key_) != draw::PictureCacheStatus::kOk) {
+      sheetNote_ = "it could not be read back from the cache";
+      return {};
+    }
+  }
+  const auto levels = static_cast<std::uint32_t>(levels_);
+  const unsigned bits = core::BitsPerPixel(levels);
+  const unsigned top = levels - 1U;
+  stripRect_ = SheetRect(index);
+  const std::size_t rowBytes = core::PixelRowBytes(stripRect_.columns, levels);
+  const std::span<std::uint8_t> strip(stripPixels_.get(), std::size_t{stripRect_.rows} * rowBytes);
+  std::fill(strip.begin(), strip.end(), KeptWhite(bits, top));
+  // The rows of what was kept that fall in the strip: rows of the panel for
+  // a drawing, of the page for a picture.
+  std::size_t from = 0;
+  std::size_t to = 0;
+  if (picture_) {
+    PageRowsOf(index, from, to);
+    from = std::max(from, top_);
+    to = std::min<std::size_t>(to, top_ + key_.height);
+  } else {
+    from = std::max<std::size_t>(stripRect_.firstRow, cacheY_);
+    to = std::min<std::size_t>(std::size_t{stripRect_.firstRow} + stripRect_.rows, cacheY_ + key_.height);
+  }
+  if (from < to) {
+    const std::size_t keptBytes = draw::PictureCache::RowBytesFor(key_);
+    const std::span<std::uint8_t> kept(cacheRows_.get(), (to - from) * keptBytes);
+    const std::uint64_t reading = clock_.NowUs();
+    const draw::PictureCacheStatus read = cache_.ReadRows(kept);
+    if (first) {
+      cacheUs_ += clock_.NowUs() - reading;
+    }
+    if (read != draw::PictureCacheStatus::kOk) {
+      if (first) {
+        cacheFailed_ = true;
+        cacheFailure_ = read;
+      } else {
+        sheetNote_ = "it could not be read back from the cache";
+      }
+      return {};
+    }
+    if (first) {
+      cacheBytes_ += kept.size();
+    }
+    // The pixels a kept byte holds, and such a byte of white ones, each
+    // passed over as one.
+    const std::size_t each = 8 / bits;
+    const std::uint8_t white = KeptWhite(bits, top);
+    for (std::size_t row = from; row < to; ++row) {
+      const std::span<const std::uint8_t> one = kept.subspan((row - from) * keptBytes, keptBytes);
+      if (picture_) {
+        PutPageRow(row, [one, bits](std::size_t x) { return KeptLevel(one, x, bits); });
+        continue;
+      }
+      for (std::size_t at = 0; at < one.size(); ++at) {
+        if (one[at] == white) {
+          continue;
+        }
+        const std::size_t end = std::min<std::size_t>((at + 1) * each, key_.width);
+        for (std::size_t x = at * each; x < end; ++x) {
+          const unsigned level = KeptLevel(one, x, bits);
+          if (level != top) {
+            SetLevel(strip, stripRect_, rowBytes, bits, cacheX_ + x, row, level);
+          }
+        }
+      }
+    }
+  }
+  if (first) {
+    ++passes_;
+  }
+  return strip;
+}
+
+bool DrawingViewer::HandStrip(std::size_t index) noexcept {
+  madeStrips_ = index + 1;
+  const std::uint64_t started = clock_.NowUs();
+  // A step of the panel's: it takes the strip, and after the last begins
+  // the refresh.
+  display_.Tick(started);
+  writingUs_ += clock_.NowUs() - started;
+  return takenStrips_ > index && !display_.Failed();
 }
 
 void DrawingViewer::Begin(std::size_t index) noexcept {
@@ -562,18 +686,16 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
     cacheUs_ = 0;
     cacheBytes_ = 0;
   }
-  graysSeen_ = false;
-  grayNext_ = false;
-  grayPass_ = false;
   grayShown_ = false;
   grayNote_ = nullptr;
   refreshUs_ = 0;
   grayPlanesUs_ = 0;
   grayPassUs_ = 0;
+  mode_ = firstRefresh_ ? core::RefreshMode::kFull : redrawWanted_ ? redrawMode_ : core::RefreshMode::kHalf;
+  redrawWanted_ = false;
   if (picture_) {
     if (!BeginPicture(index)) {
       CloseFile();
-      redrawWanted_ = false;
       phase_ = Phase::kIdle;
       TourOn(clock_.NowUs());
     }
@@ -586,7 +708,6 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
     line.Text("drawing ").Number(index + 1).Text(": cannot read ").Text(names_[index]);
     stream_.SendText(line.View());
     CloseFile();
-    redrawWanted_ = false;
     phase_ = Phase::kIdle;
     TourOn(clock_.NowUs());
     return;
@@ -617,7 +738,8 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
 bool DrawingViewer::StartBands() noexcept {
   bandTop_ = 0;
   if (!ditherer_.Begin(display_.Size().width, static_cast<std::uint32_t>(levels_),
-                       {errors_.get(), draw::Ditherer::ErrorsFor(display_.Size().width)})) {
+                       {errors_.get(), draw::Ditherer::ErrorsFor(display_.Size().width)}) ||
+      !ShowSheet(true)) {
     return false;
   }
   if (StartRecording()) {
@@ -878,30 +1000,23 @@ void DrawingViewer::Place() noexcept {
 bool DrawingViewer::WriteBand() noexcept {
   const core::DisplaySize size = display_.Size();
   const std::size_t width = size.width;
-  const std::size_t rowBytes = size.RowBytes();
   const std::size_t rows = std::min<std::size_t>(kBandRows, size.height - bandTop_);
+  const auto levels = static_cast<std::uint32_t>(levels_);
+  const std::size_t rowBytes = core::PixelRowBytes(size.width, levels);
   const std::uint64_t dithering = clock_.NowUs();
   for (std::size_t row = 0; row < rows; ++row) {
     const std::span<std::uint8_t> grays(gray_.get() + (row * width), width);
     if (!ditherer_.Row(grays)) {
       return false;
     }
-    // In black and white, each gray black: a set bit is white, the
-    // leftmost pixel the top bit of the first byte. Only the drawing's own
-    // part can have a gray: the page around it is white.
-    const bool seen = PackWhite(grays, std::span(bits_.get() + (row * rowBytes), rowBytes));
-    graysSeen_ = graysSeen_ || seen;
+    // Each pixel its level, the leftmost in the top bits of the first byte.
+    PackLevels(grays, core::BitsPerPixel(levels), levels - 1U,
+               std::span(stripPixels_.get() + (row * rowBytes), rowBytes));
   }
-  const std::uint64_t writing = clock_.NowUs();
-  ditheringUs_ += writing - dithering;
-  const std::span<const std::uint8_t> bits(bits_.get(), rows * rowBytes);
-  const auto top = static_cast<std::uint16_t>(bandTop_);
-  const bool written =
-      display_.WriteRows(hw::DisplayPlane::kNew, top, bits) && display_.WriteRows(hw::DisplayPlane::kOld, top, bits);
-  writingUs_ += clock_.NowUs() - writing;
+  ditheringUs_ += clock_.NowUs() - dithering;
   ++passes_;
   CacheRows(std::span(gray_.get(), rows * width), bandTop_, rows);
-  return written;
+  return HandStrip(bandTop_ / kBandRows);
 }
 
 void DrawingViewer::Say() noexcept {
@@ -1036,11 +1151,7 @@ bool DrawingViewer::PictureMemory() noexcept {
   // The largest first, while the heap has the most room in one piece.
   window_.reset(new (std::nothrow) std::uint8_t[draw::PngReader::kWindowBytes]);
   scaledRow_.reset(new (std::nothrow) std::uint8_t[widest]);
-  // A strip: one byte of each of the panel's rows, or eight of its rows;
-  // two, for the gray pass's two planes. And two rows of a bit a pixel.
-  stripBits_.reset(new (std::nothrow) std::uint8_t[2 * std::max<std::size_t>(size.height, 8 * size.RowBytes())]);
-  rowBits_.reset(new (std::nothrow) std::uint8_t[(static_cast<std::size_t>(widest) + 7) / 8]);
-  if (window_ && !sums.empty() && scaledRow_ && stripBits_ && rowBits_) {
+  if (window_ && !sums.empty() && scaledRow_) {
     pictureFile_.reset(new (std::nothrow) core::BlockFile(fileBuffer));
     const draw::PictureMaker::Memory memory{
         .window = {window_.get(), draw::PngReader::kWindowBytes},
@@ -1059,8 +1170,6 @@ bool DrawingViewer::PictureMemory() noexcept {
     window_.reset();
     sums_.reset();
     scaledRow_.reset();
-    stripBits_.reset();
-    rowBits_.reset();
     return false;
   }
   return true;
@@ -1160,14 +1269,13 @@ bool DrawingViewer::StartPictureRead() noexcept {
   // its first.
   ResetStrips();
   cachedRows_ = 0;
-  graysSeen_ = false;
   if (!pictureFile_->Seek(0) ||
       !maker_->Make(*pictureFile_, shownWidth_, shownHeight_, static_cast<std::uint32_t>(levels_), pictureRows_)) {
     return false;
   }
   phase_ = Phase::kPicturing;
   phaseStartedUs_ = clock_.NowUs();
-  return true;
+  return ShowSheet(true);
 }
 
 bool DrawingViewer::FeedPicture(std::uint64_t until) noexcept {
@@ -1188,13 +1296,14 @@ bool DrawingViewer::FeedPicture(std::uint64_t until) noexcept {
 void DrawingViewer::TakeRow(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept {
   const std::uint64_t started = clock_.NowUs();
   const std::uint64_t others = writingUs_ + cacheUs_;
-  // In black and white, each gray black: a set bit is white, the leftmost
-  // pixel the top bit of the first byte.
-  const std::span<std::uint8_t> bits(rowBits_.get(), (gray.size() + 7) / 8);
-  const bool grays = PackWhite(gray, bits);
-  graysSeen_ = graysSeen_ || grays;
   CachePictureRow(gray);
-  PutRow(top_ + y, bits);
+  const std::size_t pageRow = top_ + y;
+  ReachRow(pageRow);
+  // Rows come in order; one whose strip is gone is passed over.
+  if (pageRow < pageHeight_ && stripOpen_ && StripOf(pageRow) == stripIndex_) {
+    const unsigned top = static_cast<unsigned>(levels_) - 1U;
+    PutPageRow(pageRow, [gray, top](std::size_t x) { return x < gray.size() ? LevelOf(gray[x], top) : top; });
+  }
   packingUs_ += (clock_.NowUs() - started) - ((writingUs_ + cacheUs_) - others);
 }
 
@@ -1215,37 +1324,40 @@ std::size_t DrawingViewer::StripOf(std::size_t pageRow) const noexcept {
   const core::PanelTurn turn = display_.ReadingTurn();
   const PanelPixel at = OnPanel(turn, pageWidth_, pageHeight_, 0, pageRow);
   // Turned a quarter, a row of the page is a column of the panel's.
-  const bool quarter = turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
-  return quarter ? at.x / 8 : at.y / 8;
+  const std::size_t onPanel = Quarter(turn) ? at.x / 8 : at.y / 8;
+  const bool fromEnd = turn == core::PanelTurn::kHalf || turn == core::PanelTurn::kAnticlockwise;
+  return fromEnd ? SheetStrips() - 1 - onPanel : onPanel;
+}
+
+void DrawingViewer::PageRowsOf(std::size_t index, std::size_t& first, std::size_t& end) const noexcept {
+  const core::PanelRect rect = SheetRect(index);
+  const core::PanelTurn turn = display_.ReadingTurn();
+  // The panel's rows the strip spans, or its columns turned a quarter.
+  const std::size_t from = Quarter(turn) ? rect.firstColumn : rect.firstRow;
+  const std::size_t across = Quarter(turn) ? rect.columns : rect.rows;
+  if (turn == core::PanelTurn::kHalf || turn == core::PanelTurn::kAnticlockwise) {
+    first = pageHeight_ - (from + across);
+    end = pageHeight_ - from;
+    return;
+  }
+  first = from;
+  end = from + across;
 }
 
 void DrawingViewer::ResetStrips() noexcept {
   nextRow_ = 0;
   stripOpen_ = false;
-  stripGrays_ = false;
   stripFailed_ = false;
 }
 
-void DrawingViewer::OpenStrip(std::size_t pageRow) noexcept {
-  const core::DisplaySize size = display_.Size();
-  const core::PanelTurn turn = display_.ReadingTurn();
-  const bool quarter = turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
-  strip_ = StripOf(pageRow);
-  if (quarter) {
-    stripWindow_ = {.firstRow = 0, .rows = size.height, .firstByte = static_cast<std::uint16_t>(strip_), .bytes = 1};
-  } else {
-    const std::size_t first = strip_ * 8;
-    stripWindow_ = {.firstRow = static_cast<std::uint16_t>(first),
-                    .rows = static_cast<std::uint16_t>(std::min<std::size_t>(8, size.height - first)),
-                    .firstByte = 0,
-                    .bytes = static_cast<std::uint16_t>(size.RowBytes())};
-  }
-  // White for a picture; nothing marked for the gray pass.
-  if (stripGrays_) {
-    std::fill_n(stripBits_.get(), 2 * stripWindow_.Size(), std::uint8_t{0x00});
-  } else {
-    std::fill_n(stripBits_.get(), stripWindow_.Size(), std::uint8_t{0xFF});
-  }
+void DrawingViewer::OpenStrip(std::size_t index) noexcept {
+  stripIndex_ = index;
+  stripRect_ = SheetRect(index);
+  // White, as a picture's page is around it.
+  std::fill_n(
+      stripPixels_.get(),
+      std::size_t{stripRect_.rows} * core::PixelRowBytes(stripRect_.columns, static_cast<std::uint32_t>(levels_)),
+      std::uint8_t{0xFF});
   stripOpen_ = true;
 }
 
@@ -1257,103 +1369,45 @@ void DrawingViewer::FlushStrip() noexcept {
   if (stripFailed_) {
     return;
   }
-  const std::uint64_t started = clock_.NowUs();
-  const std::span<std::uint8_t> bits(stripBits_.get(), stripWindow_.Size());
-  if (stripGrays_) {
-    // The new-image plane's marks, and after them the old's.
-    const std::span<const std::uint8_t> old(stripBits_.get() + stripWindow_.Size(), stripWindow_.Size());
-    stripFailed_ = !display_.WriteWindow(hw::DisplayPlane::kNew, stripWindow_, bits) ||
-                   !display_.WriteWindow(hw::DisplayPlane::kOld, stripWindow_, old);
-    return;
-  }
-  stripFailed_ = !display_.WriteWindow(hw::DisplayPlane::kNew, stripWindow_, bits) ||
-                 !display_.WriteWindow(hw::DisplayPlane::kOld, stripWindow_, bits);
-  writingUs_ += clock_.NowUs() - started;
+  stripFailed_ = !HandStrip(stripIndex_);
   ++passes_;
 }
 
 void DrawingViewer::ReachRow(std::size_t pageRow) noexcept {
   for (; nextRow_ <= pageRow && nextRow_ < pageHeight_; ++nextRow_) {
-    if (stripOpen_ && StripOf(nextRow_) != strip_) {
+    const std::size_t index = StripOf(nextRow_);
+    if (stripOpen_ && index != stripIndex_) {
       FlushStrip();
     }
     if (!stripOpen_) {
-      OpenStrip(nextRow_);
+      OpenStrip(index);
     }
   }
 }
 
-void DrawingViewer::PutRow(std::size_t pageRow, std::span<const std::uint8_t> bits) noexcept {
-  ReachRow(pageRow);
-  // Rows come in order; one whose strip is gone is passed over.
-  if (pageRow >= pageHeight_ || !stripOpen_ || StripOf(pageRow) != strip_) {
-    return;
-  }
+template <typename LevelAt>
+void DrawingViewer::PutPageRow(std::size_t pageRow, LevelAt levelAt) noexcept {
+  const auto levels = static_cast<std::uint32_t>(levels_);
+  const unsigned bits = core::BitsPerPixel(levels);
+  const unsigned top = levels - 1U;
+  const std::size_t rowBytes = core::PixelRowBytes(stripRect_.columns, levels);
+  const std::span<std::uint8_t> strip(stripPixels_.get(), std::size_t{stripRect_.rows} * rowBytes);
   const core::PanelTurn turn = display_.ReadingTurn();
-  const std::span<std::uint8_t> strip(stripBits_.get(), stripWindow_.Size());
   // Along a row of the page, the panel's pixel moves one place a pixel: up
   // or down a column of the panel's when it is turned a quarter, along a
   // row of it otherwise. So where the row's first pixel falls is found
   // once, and the rest from it.
   const PanelPixel first = OnPanel(turn, pageWidth_, pageHeight_, left_, pageRow);
-  const bool quarter = turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
-  if (quarter) {
-    // The strip is one byte of each of the panel's rows, the row's pixels
-    // all the same bit of it.
-    const auto keep = static_cast<std::uint8_t>(~(0x80U >> (first.x % 8)));
-    const bool down = turn == core::PanelTurn::kAnticlockwise;
-    ForEachDark(bits, shownWidth_, [strip, first, keep, down](std::size_t x) {
-      std::uint8_t& byte = strip[down ? first.y + x : first.y - x];
-      byte = static_cast<std::uint8_t>(byte & keep);
-    });
-    return;
-  }
-  const std::span<std::uint8_t> row =
-      strip.subspan((first.y - stripWindow_.firstRow) * stripWindow_.bytes, stripWindow_.bytes);
-  const bool right = turn == core::PanelTurn::kNone;
-  ForEachDark(bits, shownWidth_, [row, first, right](std::size_t x) {
-    const std::size_t at = right ? first.x + x : first.x - x;
-    row[at / 8] = static_cast<std::uint8_t>(row[at / 8] & ~(0x80U >> (at % 8)));
-  });
-}
-
-void DrawingViewer::PutGrayRow(std::size_t pageRow, std::span<const std::uint8_t> kept) noexcept {
-  ReachRow(pageRow);
-  if (pageRow >= pageHeight_ || !stripOpen_ || StripOf(pageRow) != strip_) {
-    return;
-  }
-  const core::PanelTurn turn = display_.ReadingTurn();
-  const std::size_t size = stripWindow_.Size();
-  const std::span<std::uint8_t> dark(stripBits_.get(), size);
-  const std::span<std::uint8_t> either(stripBits_.get() + size, size);
-  // Where each pixel falls, as in PutRow(): turned a quarter, a byte down
-  // or up the strip and the same bit of it; else along a row of it.
-  const PanelPixel first = OnPanel(turn, pageWidth_, pageHeight_, left_, pageRow);
-  const bool quarter = turn == core::PanelTurn::kClockwise || turn == core::PanelTurn::kAnticlockwise;
-  const bool forward = turn == core::PanelTurn::kAnticlockwise || turn == core::PanelTurn::kNone;
-  const std::size_t rowAt = quarter ? 0 : (first.y - stripWindow_.firstRow) * stripWindow_.bytes;
+  const bool quarter = Quarter(turn);
+  const bool forward = turn == core::PanelTurn::kNone || turn == core::PanelTurn::kAnticlockwise;
   const std::size_t along = quarter ? first.y : first.x;
-  const auto columnBit = static_cast<std::uint8_t>(0x80U >> (first.x % 8));
-  // Four pixels a byte; most bytes hold no gray and are passed over whole.
-  for (std::size_t at = 0; at < kept.size(); ++at) {
-    const std::uint8_t byte = kept[at];
-    if (!HasGray(byte)) {
-      continue;
+  for (std::size_t x = 0; x < shownWidth_; ++x) {
+    const unsigned level = levelAt(x);
+    if (level == top) {
+      continue;  // White, as the strip is.
     }
-    for (unsigned pixel = 0; pixel < 4; ++pixel) {
-      const std::size_t x = (at * 4) + pixel;
-      const unsigned level = (static_cast<unsigned>(byte) >> (6U - (2U * pixel))) & 3U;
-      if (x >= shownWidth_ || (level != 1 && level != 2)) {
-        continue;
-      }
-      const std::size_t place = forward ? along + x : along - x;
-      const std::size_t index = quarter ? place : rowAt + (place / 8);
-      const auto mask = quarter ? columnBit : static_cast<std::uint8_t>(0x80U >> (place % 8));
-      either[index] = static_cast<std::uint8_t>(either[index] | mask);
-      if (level == 1) {
-        dark[index] = static_cast<std::uint8_t>(dark[index] | mask);
-      }
-    }
+    const std::size_t place = forward ? along + x : along - x;
+    SetLevel(strip, stripRect_, rowBytes, bits, quarter ? first.x : place, quarter ? place : first.y, level);
   }
 }
 
@@ -1449,6 +1503,7 @@ bool DrawingViewer::FindInCache() noexcept {
     ResetStrips();
     phase_ = Phase::kFromCache;
     phaseStartedUs_ = clock_.NowUs();
+    static_cast<void>(ShowSheet(false));
     return true;
   }
   // Not there, or not as it should be: it is drawn, and kept as it is.
@@ -1463,262 +1518,6 @@ bool DrawingViewer::FindInCache() noexcept {
     cacheNote_ = draw::PictureCacheStatusName(begun);
   }
   return false;
-}
-
-bool DrawingViewer::FromCache(std::uint64_t until) noexcept {
-  const core::DisplaySize size = display_.Size();
-  const std::size_t rowBytes = size.RowBytes();
-  const std::size_t keptBytes = draw::PictureCache::RowBytesFor(key_);
-  for (;;) {
-    const std::size_t rows = std::min<std::size_t>(kBandRows, size.height - bandTop_);
-    const std::span<std::uint8_t> band(bits_.get(), rows * rowBytes);
-    std::fill(band.begin(), band.end(), std::uint8_t{0xFF});
-    // The rows of it in this band.
-    const std::size_t first = std::max(bandTop_, cacheY_);
-    const std::size_t last = std::min(bandTop_ + rows, cacheY_ + key_.height);
-    if (first < last) {
-      const std::span<std::uint8_t> kept(cacheRows_.get(), (last - first) * keptBytes);
-      const std::uint64_t reading = clock_.NowUs();
-      const draw::PictureCacheStatus read = cache_.ReadRows(kept);
-      cacheUs_ += clock_.NowUs() - reading;
-      if (read != draw::PictureCacheStatus::kOk) {
-        DrawInstead(read);
-        return false;
-      }
-      cacheBytes_ += kept.size();
-      // In black and white, each gray black.
-      const unsigned bits = draw::PictureCache::BitsFor(key_.levels);
-      const unsigned top = key_.levels - 1U;
-      // The pixels a kept byte holds, and such a byte of white ones.
-      const std::size_t each = bits == 0 ? 0 : 8 / bits;
-      const std::uint8_t white = KeptWhite(bits, top);
-      for (std::size_t row = first; row < last; ++row) {
-        const std::span<const std::uint8_t> one = kept.subspan((row - first) * keptBytes, keptBytes);
-        const std::span<std::uint8_t> out = band.subspan((row - bandTop_) * rowBytes, rowBytes);
-        // The band is white, and so are most bytes of a kept row, each
-        // passed over as one.
-        for (std::size_t at = 0; at < one.size(); ++at) {
-          if (one[at] == white) {
-            continue;
-          }
-          const std::size_t end = std::min<std::size_t>((at + 1) * each, key_.width);
-          for (std::size_t x = at * each; x < end; ++x) {
-            const unsigned level = KeptLevel(one, x, bits);
-            graysSeen_ = graysSeen_ || (level != 0 && level != top);
-            if (level != top) {
-              const std::size_t place = cacheX_ + x;
-              out[place / 8] = static_cast<std::uint8_t>(out[place / 8] & ~(0x80U >> (place % 8)));
-            }
-          }
-        }
-      }
-    }
-    const std::uint64_t writing = clock_.NowUs();
-    const auto top = static_cast<std::uint16_t>(bandTop_);
-    if (!display_.WriteRows(hw::DisplayPlane::kNew, top, band) ||
-        !display_.WriteRows(hw::DisplayPlane::kOld, top, band)) {
-      Fail();
-      return false;
-    }
-    writingUs_ += clock_.NowUs() - writing;
-    ++passes_;
-    bandTop_ += kBandRows;
-    if (bandTop_ >= size.height) {
-      return true;
-    }
-    if (clock_.NowUs() >= until) {
-      return false;
-    }
-  }
-}
-
-bool DrawingViewer::PictureFromCache(std::uint64_t until) noexcept {
-  const std::size_t keptBytes = draw::PictureCache::RowBytesFor(key_);
-  for (;;) {
-    if (bandTop_ >= key_.height) {
-      if (!FinishStrips()) {
-        Fail();
-        return false;
-      }
-      return true;
-    }
-    // As many rows as the buffer holds: at two bits a pixel, fewer than a
-    // band's.
-    const std::size_t rows =
-        std::min<std::size_t>(cacheRowsBytes_ / std::max<std::size_t>(keptBytes, 1), key_.height - bandTop_);
-    const std::span<std::uint8_t> kept(cacheRows_.get(), rows * keptBytes);
-    const std::uint64_t reading = clock_.NowUs();
-    const draw::PictureCacheStatus read = cache_.ReadRows(kept);
-    cacheUs_ += clock_.NowUs() - reading;
-    if (read != draw::PictureCacheStatus::kOk) {
-      DrawInstead(read);
-      return false;
-    }
-    cacheBytes_ += kept.size();
-    // In black and white, each gray black.
-    const unsigned bits = draw::PictureCache::BitsFor(key_.levels);
-    const unsigned top = key_.levels - 1U;
-    const std::span<std::uint8_t> white(rowBits_.get(), (key_.width + 7) / 8);
-    for (std::size_t row = 0; row < rows; ++row) {
-      const bool grays = UnpackWhite(kept.subspan(row * keptBytes, keptBytes), key_.width, bits, top, white);
-      graysSeen_ = graysSeen_ || grays;
-      PutRow(top_ + bandTop_ + row, white);
-    }
-    if (stripFailed_) {
-      Fail();
-      return false;
-    }
-    bandTop_ += rows;
-    if (clock_.NowUs() >= until) {
-      return false;
-    }
-  }
-}
-
-bool DrawingViewer::GraysWanted() noexcept {
-  if (levels_ != 4 || !graysSeen_) {
-    return false;
-  }
-  // Its grays are read back from the cache.
-  if (!fromCache_ && !cacheKept_) {
-    grayNote_ = "it was not kept in the cache";
-    return false;
-  }
-  return true;
-}
-
-bool DrawingViewer::StartGrays() noexcept {
-  const std::uint64_t started = clock_.NowUs();
-  const draw::PictureCacheStatus found = cache_.BeginRead(key_);
-  grayPlanesUs_ += clock_.NowUs() - started;
-  if (found != draw::PictureCacheStatus::kOk) {
-    grayNote_ = "it could not be read back from the cache";
-    return false;
-  }
-  bandTop_ = 0;
-  ResetStrips();
-  stripGrays_ = picture_;
-  phase_ = Phase::kGraying;
-  phaseStartedUs_ = clock_.NowUs();
-  return true;
-}
-
-bool DrawingViewer::GrayStrips(std::uint64_t until) noexcept {
-  const std::size_t keptBytes = draw::PictureCache::RowBytesFor(key_);
-  for (;;) {
-    if (bandTop_ >= key_.height) {
-      cache_.Close();
-      if (!FinishStrips()) {
-        WithoutGrays("the panel would not take its planes", clock_.NowUs());
-        return false;
-      }
-      return true;
-    }
-    // As many rows as the buffer holds: at two bits a pixel, fewer than a
-    // band's.
-    const std::size_t rows =
-        std::min<std::size_t>(cacheRowsBytes_ / std::max<std::size_t>(keptBytes, 1), key_.height - bandTop_);
-    const std::span<std::uint8_t> kept(cacheRows_.get(), rows * keptBytes);
-    if (cache_.ReadRows(kept) != draw::PictureCacheStatus::kOk) {
-      cache_.Close();
-      WithoutGrays("it could not be read back from the cache", clock_.NowUs());
-      return false;
-    }
-    for (std::size_t row = 0; row < rows; ++row) {
-      PutGrayRow(top_ + bandTop_ + row, kept.subspan(row * keptBytes, keptBytes));
-    }
-    if (stripFailed_) {
-      cache_.Close();
-      WithoutGrays("the panel would not take its planes", clock_.NowUs());
-      return false;
-    }
-    bandTop_ += rows;
-    if (clock_.NowUs() >= until) {
-      return false;
-    }
-  }
-}
-
-bool DrawingViewer::GrayBands(std::uint64_t until) noexcept {
-  const core::DisplaySize size = display_.Size();
-  const std::size_t rowBytes = size.RowBytes();
-  const std::size_t keptBytes = draw::PictureCache::RowBytesFor(key_);
-  const unsigned bits = draw::PictureCache::BitsFor(key_.levels);
-  for (;;) {
-    if (bandTop_ >= size.height) {
-      cache_.Close();
-      return true;
-    }
-    // A band of the panel, ending where the rows of the drawing read at
-    // once do; the rows outside the drawing mark nothing.
-    std::size_t rows = std::min<std::size_t>(kBandRows, size.height - bandTop_);
-    const std::size_t first = std::max(bandTop_, cacheY_);
-    std::size_t keptRows = 0;
-    if (first < std::min(bandTop_ + rows, cacheY_ + key_.height)) {
-      keptRows = std::min(std::min(bandTop_ + rows, cacheY_ + key_.height) - first,
-                          cacheRowsBytes_ / std::max<std::size_t>(keptBytes, 1));
-      rows = (first - bandTop_) + keptRows;
-      if (cache_.ReadRows(std::span(cacheRows_.get(), keptRows * keptBytes)) != draw::PictureCacheStatus::kOk) {
-        cache_.Close();
-        WithoutGrays("it could not be read back from the cache", clock_.NowUs());
-        return false;
-      }
-    }
-    // In the new-image plane the dark grays, in the old every gray: both
-    // made in one pass, the old's in the band of grays, which the drawing
-    // is done with.
-    const std::span<std::uint8_t> dark(bits_.get(), rows * rowBytes);
-    const std::span<std::uint8_t> either(gray_.get(), rows * rowBytes);
-    std::fill(dark.begin(), dark.end(), std::uint8_t{0});
-    std::fill(either.begin(), either.end(), std::uint8_t{0});
-    for (std::size_t row = 0; row < keptRows; ++row) {
-      const std::span<const std::uint8_t> one(cacheRows_.get() + (row * keptBytes), keptBytes);
-      const std::size_t rowAt = (first - bandTop_ + row) * rowBytes;
-      // Four pixels a byte; most bytes hold no gray and are passed over.
-      for (std::size_t at = 0; at < one.size(); ++at) {
-        if (!HasGray(one[at])) {
-          continue;
-        }
-        for (unsigned pixel = 0; pixel < 4; ++pixel) {
-          const std::size_t x = (at * 4) + pixel;
-          if (x >= key_.width) {
-            continue;
-          }
-          const unsigned level = KeptLevel(one, x, bits);
-          if (level != 1 && level != 2) {
-            continue;
-          }
-          const std::size_t place = cacheX_ + x;
-          const auto mask = static_cast<std::uint8_t>(0x80U >> (place % 8));
-          either[rowAt + (place / 8)] = static_cast<std::uint8_t>(either[rowAt + (place / 8)] | mask);
-          if (level == 1) {
-            dark[rowAt + (place / 8)] = static_cast<std::uint8_t>(dark[rowAt + (place / 8)] | mask);
-          }
-        }
-      }
-    }
-    const auto top = static_cast<std::uint16_t>(bandTop_);
-    if (!display_.WriteRows(hw::DisplayPlane::kNew, top, dark) ||
-        !display_.WriteRows(hw::DisplayPlane::kOld, top, either)) {
-      cache_.Close();
-      WithoutGrays("the panel would not take its planes", clock_.NowUs());
-      return false;
-    }
-    bandTop_ += rows;
-    if (clock_.NowUs() >= until) {
-      return false;
-    }
-  }
-}
-
-void DrawingViewer::WithoutGrays(const char* why, std::uint64_t now) noexcept {
-  grayNote_ = why;
-  // The voltages were kept up for the gray pass.
-  if (!display_.PowerOff()) {
-    Fail();
-    return;
-  }
-  Finished(now);
 }
 
 void DrawingViewer::DrawInstead(draw::PictureCacheStatus read) noexcept {

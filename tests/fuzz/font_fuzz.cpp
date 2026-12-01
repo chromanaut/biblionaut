@@ -16,6 +16,9 @@
 //     refused has no faces;
 //   - a face is one of the four roles and the four styles, and is found by
 //     its own role, style and size;
+//   - an image has records of lines for none of its faces or for all of
+//     them, and a face's lines are what its record's bytes say, read here
+//     the plain way, or 0 thick and nowhere if the image has none;
 //   - the nearest face to each style, of a face's role at its size, is of
 //     the first style the image has among the style itself, its bold, its
 //     italic and regular, found here by going through the faces;
@@ -39,8 +42,9 @@
 //     gives for one is as much inside the image as any; and it makes none
 //     of a glyph that says it is another face's;
 //   - opened through a map (core/byte_map.h), an image that opens as a span
-//     opens, unless the map has not room for its table of faces, and has
-//     only that table mapped; a face has the same numbers, and no glyph
+//     opens, unless the map has not room for its tables of faces and of
+//     their lines, and has only those mapped; a face has the same numbers
+//     and lines, and no glyph
 //     until it is held; it is held exactly when there is room for its
 //     stretch of the image, from the first of its tables to the end of the
 //     last, its kerning and its ligatures among them, and that stretch is
@@ -90,6 +94,7 @@ constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kFaceBytes = 48;
 constexpr std::size_t kOutlineFaceBytes = 36;
 constexpr std::size_t kOutlineGlyphBytes = 8;
+constexpr std::size_t kLinesBytes = 8;
 constexpr std::size_t kRangeBytes = 12;
 constexpr std::size_t kGlyphBytes = 12;
 // Faces looked into: an image may have a thousand, all the same few bytes.
@@ -316,6 +321,23 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
   static_cast<void>(face.Ascent());
   static_cast<void>(face.Descent());
 
+  // Its lines: what the record of them says, after those of the faces of
+  // outlines; or none.
+  const bn::draw::FaceLines lines = fonts.Lines(face);
+  if (fonts.HasLines()) {
+    const std::size_t at = kHeaderBytes + (fonts.Faces() * kFaceBytes) + (fonts.OutlineFaces() * kOutlineFaceBytes) +
+                           (number * kLinesBytes);
+    BN_FUZZ_CHECK(lines.underline == static_cast<std::int16_t>(Get16(image, at)) &&
+                      lines.underlineThickness == Get16(image, at + 2) &&
+                      lines.strikeout == static_cast<std::int16_t>(Get16(image, at + 4)) &&
+                      lines.strikeoutThickness == Get16(image, at + 6),
+                  "a face's lines are not what the image says");
+  } else {
+    BN_FUZZ_CHECK(
+        lines.underline == 0 && lines.underlineThickness == 0 && lines.strikeout == 0 && lines.strikeoutThickness == 0,
+        "a face of an image with no lines has some");
+  }
+
   // It is found by what it is: the first such face, which is like it.
   const Face found = fonts.Find(face.Role(), face.Style(), face.Size());
   BN_FUZZ_CHECK(
@@ -520,16 +542,19 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
   {
     FontImage fonts;
     const FontStatus status = fonts.Open(map);
-    const std::size_t head = kHeaderBytes + (whole.Faces() * kFaceBytes) + (whole.OutlineFaces() * kOutlineFaceBytes);
+    const std::size_t head = kHeaderBytes + (whole.Faces() * kFaceBytes) + (whole.OutlineFaces() * kOutlineFaceBytes) +
+                             (whole.HasLines() ? whole.Faces() * kLinesBytes : 0);
     if (status == FontStatus::kNoRoom) {
-      BN_FUZZ_CHECK(room < head, "there was room for the tables of faces, and it was not had");
+      BN_FUZZ_CHECK(room < head, "there was room for the tables of faces and their lines, and it was not had");
       BN_FUZZ_CHECK(fonts.Faces() == 0 && map.Stretches() == 0, "an image that was refused has faces, or bytes mapped");
       return;
     }
     BN_FUZZ_CHECK(status == FontStatus::kOk, "an image that opens whole does not open through a map");
     BN_FUZZ_CHECK(fonts.Faces() == whole.Faces(), "not the faces the whole image has");
     BN_FUZZ_CHECK(map.Stretches() == 1 && map.MappedBytes() == head,
-                  "more is mapped at first than the header and the tables of faces");
+                  "more is mapped at first than the header and the tables of faces and their lines");
+    BN_FUZZ_CHECK(fonts.HasLines() == whole.HasLines(),
+                  "an image has lines through a map and not whole, or the other way");
     CheckOutlinesThroughAMap(fonts, map, whole, asked);
     for (std::size_t number = 0; number < fonts.Faces() && number < kFacesTried; ++number) {
       const Face one = whole.FaceAt(number);
@@ -541,6 +566,13 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
                         one.Ligatures() == other.Ligatures() && one.KernFirsts() == other.KernFirsts() &&
                         one.KernSeconds() == other.KernSeconds(),
                     "a face has other numbers through a map");
+      const bn::draw::FaceLines wholeLines = whole.Lines(one);
+      const bn::draw::FaceLines mappedLines = fonts.Lines(other);
+      BN_FUZZ_CHECK(mappedLines.underline == wholeLines.underline &&
+                        mappedLines.underlineThickness == wholeLines.underlineThickness &&
+                        mappedLines.strikeout == wholeLines.strikeout &&
+                        mappedLines.strikeoutThickness == wholeLines.strikeoutThickness,
+                    "a face has other lines through a map");
       Glyph glyph;
       Glyph same;
       BN_FUZZ_CHECK(!other.Held() && !other.Missing(glyph) && !other.Find(asked[0], glyph) && other.LastSteps() == 0,
@@ -689,6 +721,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   BN_FUZZ_CHECK(fonts.OutlineFaces() <= FontImage::kMostOutlineFaces && fonts.OutlineFaces() == Get16(image, 12),
                 "not as many faces of outlines as the image says, or more than it may have");
+  BN_FUZZ_CHECK(
+      fonts.HasLines() == (Get16(image, 14) != 0) && (Get16(image, 14) == 0 || Get16(image, 14) == fonts.Faces()),
+      "an image opened whose records of lines are not for none of its faces or all");
   BN_FUZZ_CHECK(!fonts.OutlinesAt(fonts.OutlineFaces()).Valid(), "a face of outlines past the last");
   for (std::size_t number = 0; number < fonts.OutlineFaces() && number < kFacesTried; ++number) {
     CheckOutlines(image, fonts, number, asked);

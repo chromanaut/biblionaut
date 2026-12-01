@@ -155,6 +155,29 @@ TEST(FontOutlines, LeaveTheFacesAsTheyWere) {
   EXPECT_EQ(with.FaceAt(1).Size(), 30);
 }
 
+TEST(FontOutlines, AreReadWithTheRecordsOfTheFacesLinesAfterTheirs) {
+  const std::vector<std::uint8_t> image =
+      bn::test::WithLines(ImageOfTwo(), {bn::test::ImageLines{.underline = -2}, bn::test::ImageLines{.underline = -6}});
+  for (const bool mapped : {false, true}) {
+    CopyingByteMap map(image);
+    FontImage fonts;
+    ASSERT_EQ(mapped ? fonts.Open(map) : fonts.Open(image), FontStatus::kOk) << mapped;
+    EXPECT_EQ(fonts.Lines(fonts.FaceAt(0)).underline, -2) << mapped;
+    EXPECT_EQ(fonts.Lines(fonts.FaceAt(1)).underline, -6) << mapped;
+    OutlineFace sans = fonts.OutlinesAt(1);
+    ASSERT_TRUE(fonts.Hold(sans)) << mapped;
+    EXPECT_EQ(sans.Units(), 1300);
+    OutlineGlyph glyph;
+    ASSERT_TRUE(sans.Find('D', glyph)) << mapped;
+    const std::vector<std::uint8_t> wanted = OutlineOf({BoxContour(0, 0, 300, 900)});
+    EXPECT_EQ(std::vector<std::uint8_t>(glyph.outline.begin(), glyph.outline.end()), wanted) << mapped;
+    Face face = fonts.FaceAt(0);
+    ASSERT_TRUE(fonts.Hold(face)) << mapped;
+    Glyph letter;
+    EXPECT_TRUE(face.Find('A', letter)) << mapped;
+  }
+}
+
 TEST(FontOutlines, AreHeldLikeFacesInAnImageOpenedThroughAMap) {
   std::vector<ImageOutlinePlaces> places;
   const std::vector<std::uint8_t> image = ImageOfTwo(&places);

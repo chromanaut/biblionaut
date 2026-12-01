@@ -18,7 +18,10 @@ build downloads.
     characters (`cmap`) and of widths (`hmtx`): a character has a glyph in
     the image exactly when the font has one for it, and the glyph moves the
     pen as far as the font's width for it comes to at the face's size, in
-    quarters of a pixel.
+    quarters of a pixel. And as far as its underline (`post`) and its
+    strike-out (`OS/2`): each face's record of its lines has their tops
+    and thicknesses at its size, to the nearest pixel, a half going up, and
+    a pixel thick at the least.
   - `bn-font info --glyphs`, which reads the image by the code the firmware
     reads it with, has to say of every character what the image's bytes say
     here: its glyph, its advance, its picture's size and place, and its ink
@@ -47,6 +50,7 @@ usage: font_tool.py BN_FONT FONT_DIR WORK_DIR SOURCE_DIR
 
 from __future__ import annotations
 
+import math
 import re
 import shutil
 import struct
@@ -93,6 +97,10 @@ class FontFile:
         widths_given = struct.unpack_from(">H", tables["hhea"], 34)[0]
         hmtx = tables["hmtx"]
         self.widths = [struct.unpack_from(">H", hmtx, 4 * i)[0] for i in range(widths_given)]
+        # Each line's top, up from the baseline, and its thickness, in units.
+        self.underline = struct.unpack_from(">hh", tables["post"], 8)
+        size, top = struct.unpack_from(">hh", tables["OS/2"], 26)
+        self.strikeout = (top, size)
         self.glyphs: dict[int, int] = {}
         self.read_cmap(tables["cmap"])
 
@@ -140,6 +148,14 @@ class FontFile:
     def has(self, code: int) -> bool:
         return self.glyphs.get(code, 0) != 0
 
+    def line_at(self, line: tuple[int, int], size: int) -> tuple[int, int]:
+        """A line of the font, its top and its thickness, in pixels at `size`."""
+        top, thickness = line
+        if thickness <= 0:
+            return (0, 0)
+        return (math.floor(top * size / self.units_per_em + 0.5),
+                max(1, math.floor(thickness * size / self.units_per_em + 0.5)))
+
     def width(self, code: int) -> int:
         """In the font's units. Glyphs past the last width given have the last."""
         glyph = self.glyphs.get(code, 0)
@@ -185,6 +201,8 @@ class ImageFace:
         expect(glyphs_at + 12 * self.glyph_count <= len(image), f"{what}: its glyphs run outside the image")
         expect(pictures_at + picture_bytes <= len(image), f"{what}: its pictures run outside the image")
         self.picture_bytes = picture_bytes
+        self.first_table = min(ranges_at, glyphs_at, pictures_at)
+        self.lines = (0, 0, 0, 0)
 
         # Glyphs: each picture follows the one before, and the last ends
         # where the face's pictures do.
@@ -258,16 +276,27 @@ class ImageFace:
 
 def read_image(image: bytes) -> list[ImageFace]:
     expect(image[:4] == b"BNFN" and image[4] == 1 and image[5] == 0, "the image does not begin as one")
-    faces, length, kept = struct.unpack_from("<HII", image, 6)
+    faces, length, outlines, lines = struct.unpack_from("<HIHH", image, 6)
     expect(length == len(image), f"the image says it is {length} bytes and is {len(image)}")
-    expect(kept == 0, "the header's last four bytes are not nothing")
-    return [ImageFace(image, number) for number in range(faces)]
+    expect(outlines == 0, "the image has faces of outlines, and the preset asks for none")
+    expect(lines == faces, f"the image has {lines} records of lines for {faces} faces")
+    read = [ImageFace(image, number) for number in range(faces)]
+    # The records of the faces' lines, after the faces' own, and before
+    # anything of a face's.
+    lines_at = 16 + 48 * faces
+    for number, face in enumerate(read):
+        face.lines = struct.unpack_from("<hHhH", image, lines_at + 8 * number)
+    expect(all(lines_at + 8 * faces <= face.first_table for face in read),
+           "a face's tables begin before the records of the lines end")
+    return read
 
 
+LINES = r"underline at (-?\d+), (\d+) thick, strike-out at (-?\d+), (\d+) thick"
 BUILD_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs \((\d+) lacking\), pictures +(\d+) bytes; "
-                        r"ascent (-?\d+), descent (-?\d+), line (\d+), x-height (\d+); no kerning; no ligatures$")
+                        r"ascent (-?\d+), descent (-?\d+), line (\d+), x-height (\d+); " + LINES +
+                        r"; no kerning; no ligatures$")
 INFO_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs; ascent (-?\d+), descent (-?\d+), line (\d+), "
-                       r"x-height (\d+); kerning 0 by 0; ligatures 0$")
+                       r"x-height (\d+); " + LINES + r"; kerning 0 by 0; ligatures 0$")
 GLYPH_LINE = re.compile(r"^  U\+([0-9A-F]{4,6}): (?:no glyph|glyph (\d+), advance (\d+), (\d+) by (\d+) at (-?\d+), "
                         r"(-?\d+), ink (\d+), kerns as 0 and 0)$")
 STYLES = ("regular", "bold", "italic", "bold-italic")
@@ -378,15 +407,19 @@ def main() -> int:
                 expect(line.group(1, 2) == ("mono", style_name) and
                        [int(n) for n in line.groups()[2:]] == [size, len(has) + 1, len(asked) - len(has),
                                                               face.picture_bytes, face.ascent, face.descent,
-                                                              face.line, face.x_height],
+                                                              face.line, face.x_height, *face.lines],
                        f"{what}: build said {said[number]!r}")
                 at = 1 + number * (1 + len(asked))
                 line = INFO_LINE.match(info[at])
                 expect(line is not None, f"{what}: info's line: {info[at]!r}")
                 expect(line.group(1, 2) == ("mono", style_name) and
                        [int(n) for n in line.groups()[2:]] == [size, face.glyph_count, face.ascent, face.descent,
-                                                              face.line, face.x_height],
+                                                              face.line, face.x_height, *face.lines],
                        f"{what}: info said {info[at]!r}")
+
+                # Its lines are the font's at that size.
+                wanted = (*font.line_at(font.underline, size), *font.line_at(font.strikeout, size))
+                expect(face.lines == wanted, f"{what}: its lines are {face.lines}, and the font's come to {wanted}")
 
                 # Its numbers are a typeface's at that size.
                 expect(size / 2 < face.ascent <= size * 3 / 2 and 0 < face.descent < size and face.line >= size,

@@ -15,6 +15,7 @@ constexpr std::size_t kGlyphBytes = 12;
 constexpr std::size_t kLigatureBytes = 8;
 constexpr std::size_t kOutlineFaceBytes = 36;
 constexpr std::size_t kOutlineGlyphBytes = 8;
+constexpr std::size_t kLinesBytes = 8;
 constexpr std::uint8_t kVersion = 1;
 constexpr std::uint8_t kLastRole = 3;
 constexpr std::uint8_t kLastStyle = kBold | kItalic;
@@ -32,10 +33,18 @@ bool Inside(std::uint64_t at, std::uint64_t count, std::uint64_t each, std::uint
   return at <= size && count * each <= size - at;
 }
 
+// How long the header and the tables of faces are, and the records of
+// their lines.
+constexpr std::size_t HeadBytes(std::size_t faces, std::size_t outlines, std::size_t lines = 0) noexcept {
+  return kHeaderBytes + (faces * kFaceBytes) + (outlines * kOutlineFaceBytes) + (lines * kLinesBytes);
+}
+
 // What an image's first bytes say of it: how many faces it has, how many
-// faces of outlines, and how long it is. False if they are not a fonts
-// image's, or the tables of faces would not be inside it.
-bool ReadHeader(std::span<const std::uint8_t> header, std::size_t& faces, std::size_t& outlines,
+// faces of outlines, how many records of lines, and how long it is. False
+// if they are not a fonts image's, the tables of faces or the records of
+// lines would not be inside it, or there are records of lines and not one
+// for each face.
+bool ReadHeader(std::span<const std::uint8_t> header, std::size_t& faces, std::size_t& outlines, std::size_t& lines,
                 std::uint32_t& bytes) noexcept {
   if (header.size() < kHeaderBytes || header[0] != 'B' || header[1] != 'N' || header[2] != 'F' || header[3] != 'N' ||
       header[4] != kVersion) {
@@ -44,14 +53,11 @@ bool ReadHeader(std::span<const std::uint8_t> header, std::size_t& faces, std::s
   faces = Read16(header, 6);
   bytes = Read32(header, 8);
   outlines = Read16(header, 12);
-  return faces <= FontImage::kMostFaces && outlines <= FontImage::kMostOutlineFaces &&
+  lines = Read16(header, 14);
+  return faces <= FontImage::kMostFaces && outlines <= FontImage::kMostOutlineFaces && (lines == 0 || lines == faces) &&
          Inside(kHeaderBytes, faces, kFaceBytes, bytes) &&
-         Inside(kHeaderBytes + (faces * kFaceBytes), outlines, kOutlineFaceBytes, bytes);
-}
-
-// How long the header and the tables of faces are.
-constexpr std::size_t HeadBytes(std::size_t faces, std::size_t outlines) noexcept {
-  return kHeaderBytes + (faces * kFaceBytes) + (outlines * kOutlineFaceBytes);
+         Inside(HeadBytes(faces, 0), outlines, kOutlineFaceBytes, bytes) &&
+         Inside(HeadBytes(faces, outlines), lines, kLinesBytes, bytes);
 }
 
 // The number of the glyph that `count` ranges, which begin at the start of
@@ -284,14 +290,16 @@ FontStatus FontImage::Open(std::span<const std::uint8_t> image) noexcept {
   status_ = FontStatus::kBadImage;
   std::size_t faces = 0;
   std::size_t outlines = 0;
+  std::size_t lines = 0;
   std::uint32_t bytes = 0;
-  if (!ReadHeader(image, faces, outlines, bytes) || bytes > image.size() ||
+  if (!ReadHeader(image, faces, outlines, lines, bytes) || bytes > image.size() ||
       !RecordsGood(image, faces, outlines, bytes)) {
     return status_;
   }
   head_ = image.first(bytes);
   faces_ = faces;
   outlineFaces_ = outlines;
+  lines_ = lines != 0;
   status_ = FontStatus::kOk;
   return status_;
 }
@@ -311,13 +319,14 @@ FontStatus FontImage::Open(core::ByteMap& map) noexcept {
   }
   std::size_t faces = 0;
   std::size_t outlines = 0;
+  std::size_t lines = 0;
   std::uint32_t bytes = 0;
-  const bool good = ReadHeader(header, faces, outlines, bytes);
+  const bool good = ReadHeader(header, faces, outlines, lines, bytes);
   map.Unmap(header);
   if (!good || bytes > size) {
     return status_;
   }
-  const std::span<const std::uint8_t> head = map.Map(0, HeadBytes(faces, outlines));
+  const std::span<const std::uint8_t> head = map.Map(0, HeadBytes(faces, outlines, lines));
   if (head.empty()) {
     status_ = FontStatus::kNoRoom;
     return status_;
@@ -330,6 +339,7 @@ FontStatus FontImage::Open(core::ByteMap& map) noexcept {
   head_ = head;
   faces_ = faces;
   outlineFaces_ = outlines;
+  lines_ = lines != 0;
   status_ = FontStatus::kOk;
   return status_;
 }
@@ -343,13 +353,18 @@ void FontImage::Close() noexcept {
   head_ = {};
   faces_ = 0;
   outlineFaces_ = 0;
+  lines_ = false;
   status_ = FontStatus::kNotOpen;
 }
 
-bool FontImage::Hold(Face& face) noexcept {
+bool FontImage::Owns(const Face& face) const noexcept {
   // A face of this image has the record the image has at its number.
-  if (!face.Valid() || face.index_ >= faces_ ||
-      face.record_.data() != head_.subspan(kHeaderBytes + (face.index_ * kFaceBytes)).data()) {
+  return face.Valid() && face.index_ < faces_ &&
+         face.record_.data() == head_.subspan(kHeaderBytes + (face.index_ * kFaceBytes)).data();
+}
+
+bool FontImage::Hold(Face& face) noexcept {
+  if (!Owns(face)) {
     return false;
   }
   if (map_ == nullptr) {
@@ -480,6 +495,19 @@ Face FontImage::FaceAt(std::size_t index) const noexcept {
     }
   }
   return face;
+}
+
+FaceLines FontImage::Lines(const Face& face) const noexcept {
+  if (!lines_ || !Owns(face)) {
+    return {};
+  }
+  // Opening the image saw that every face's record of lines is inside it.
+  const std::span<const std::uint8_t> record =
+      head_.subspan(HeadBytes(faces_, outlineFaces_) + (face.index_ * kLinesBytes), kLinesBytes);
+  return {.underline = static_cast<std::int16_t>(Read16(record, 0)),
+          .underlineThickness = Read16(record, 2),
+          .strikeout = static_cast<std::int16_t>(Read16(record, 4)),
+          .strikeoutThickness = Read16(record, 6)};
 }
 
 std::span<const std::uint8_t> FontImage::OutlineRecord(std::size_t index) const noexcept {

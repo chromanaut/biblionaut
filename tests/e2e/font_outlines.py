@@ -372,7 +372,7 @@ def main() -> int:
         result = run(tool, "build", str(plain), "--out", str(work / "plain.bnfn"))
         expect(result.returncode == 0 and b"outlines" not in result.stdout, "an image with no outlines asked for")
         without = (work / "plain.bnfn").read_bytes()
-        expect(read_outline_faces(without) == [] and without[12:16] == bytes(4), "an image with no outlines has some")
+        expect(read_outline_faces(without) == [] and without[12:14] == bytes(2), "an image with no outlines has some")
         result = run(tool, "info", str(work / "plain.bnfn"))
         expect(result.returncode == 0 and b"outlines" not in result.stdout, "info of an image with no outlines")
     except Failure as failure:

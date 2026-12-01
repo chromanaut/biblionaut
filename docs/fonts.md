@@ -27,6 +27,10 @@ The glyph that stands for a ligature is a glyph of the face like any other, with
 It may be a character's own, as Noto's ligature of an f and an i is its glyph for U+FB01; or one no character has, as Source Serif 4's of an f and a j is, and then its number is after those of all the characters' glyphs.
 The measure that sets text (below) draws a ligature in its letters' place.
 
+A face says where its font draws an underline and a strike-out, a line through the text: the top of each, in pixels up from the baseline (an underline's is below it, and less than nothing), and how many pixels thick it is.
+The fonts put them in different places: at 30 pixels Noto's underline has its top 3 pixels below the baseline and is 1.5 thick, Source Serif 4's 1.5 below and 1.5 thick, and IBM Plex Serif's bold 1.5 below and nearly 2 thick.
+An image made before there were lines says none, and a face whose font says nothing of a line says none of it.
+
 ## Making the image
 
 `bn-font` (`tools/font`) makes the image from font files, drawing each glyph with FreeType, which the host build downloads (`third_party/freetype`) and which is no part of the firmware.
@@ -48,13 +52,13 @@ Anything from a `#` to the end of a line is passed over.
 
 ```
 $ bn-font build courier.preset --out courier.bnfn
-mono     regular     26 px:  381 glyphs (2075 lacking), pictures   20833 bytes; ascent 21, descent 9, line 29, x-height 12; no kerning; no ligatures
-mono     regular     30 px:  381 glyphs (2075 lacking), pictures   27877 bytes; ascent 24, descent 11, line 34, x-height 14; no kerning; no ligatures
-mono     regular     34 px:  381 glyphs (2075 lacking), pictures   35732 bytes; ascent 27, descent 12, line 38, x-height 16; no kerning; no ligatures
-mono     bold        26 px:  381 glyphs (2075 lacking), pictures   22159 bytes; ascent 21, descent 9, line 29, x-height 12; no kerning; no ligatures
-mono     bold        30 px:  381 glyphs (2075 lacking), pictures   29667 bytes; ascent 24, descent 11, line 34, x-height 14; no kerning; no ligatures
-mono     bold        34 px:  381 glyphs (2075 lacking), pictures   37570 bytes; ascent 27, descent 12, line 38, x-height 16; no kerning; no ligatures
-faces 6, pictures 173838 bytes, kerning 0 bytes, image 204534 bytes
+mono     regular     26 px:  381 glyphs (2075 lacking), pictures   20833 bytes; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; no kerning; no ligatures
+mono     regular     30 px:  381 glyphs (2075 lacking), pictures   27877 bytes; ascent 24, descent 11, line 34, x-height 14; underline at -3, 2 thick, strike-out at 8, 2 thick; no kerning; no ligatures
+mono     regular     34 px:  381 glyphs (2075 lacking), pictures   35732 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures
+mono     bold        26 px:  381 glyphs (2075 lacking), pictures   22159 bytes; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; no kerning; no ligatures
+mono     bold        30 px:  381 glyphs (2075 lacking), pictures   29667 bytes; ascent 24, descent 11, line 34, x-height 14; underline at -2, 2 thick, strike-out at 8, 2 thick; no kerning; no ligatures
+mono     bold        34 px:  381 glyphs (2075 lacking), pictures   37570 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures
+faces 6, pictures 173838 bytes, kerning 0 bytes, image 204582 bytes
 ```
 
 Glyphs are drawn with FreeType's light hinting, which moves an outline up and down to the pixels and not across, and its 256 grays are made the four levels.
@@ -80,18 +84,23 @@ A font goes through a line with one lookup and then, through what that made of i
 No font of the presets has more than one lookup of ligatures.)
 A lookup that passes over marks is read as one that does not, so letters with a mark between them are not joined.
 
+A face's underline and strike-out are its font's own: the top and the thickness of the underline from the table called `post`, and of the strike-out from the table called `OS/2`, both of which OpenType gives as the top of the line from the baseline, in the font's units (OpenType 1.9.1).
+Each is put to the nearest pixel at the face's size, a half going up, the top and the thickness each by itself, and a line that is any thickness at all is a pixel thick at the least.
+So at 30 pixels Noto's underline, whose top is a tenth of an em below the baseline and which is a twentieth of an em thick, is 3 below and 2 thick, and its strike-out, 0.322 of an em up, is 10 up and 2 thick.
+A line the font says is nothing thick, or has no table for, is 0 thick in the image, which says nothing of it.
+
 `bn-font info` says what an image holds, reading it by the code the firmware reads it with; with `--glyphs` and some characters, what each face has for them: the glyph's number, its advance in quarters of a pixel, its picture's size and where its top left corner lies from the pen on the baseline, its levels of ink added up, and its two classes for kerning.
 A face's own line ends with how many classes of each kind its kerning has, and how many ligatures.
 
 ```
 $ bn-font info courier.bnfn --glyphs U+0041 U+0067 U+0020 U+03B1
-image 204534 bytes, faces 6
-mono     regular     26 px:  381 glyphs; ascent 21, descent 9, line 29, x-height 12; kerning 0 by 0; ligatures 0
+image 204582 bytes, faces 6
+mono     regular     26 px:  381 glyphs; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; kerning 0 by 0; ligatures 0
   U+0041: glyph 34, advance 62, 16 by 15 at 0, 15, ink 249, kerns as 0 and 0
   U+0067: glyph 72, advance 62, 14 by 17 at 1, 12, ink 288, kerns as 0 and 0
   U+0020: glyph 1, advance 62, 0 by 0 at 0, 0, ink 0, kerns as 0 and 0
   U+03B1: no glyph
-mono     regular     30 px:  381 glyphs; ascent 24, descent 11, line 34, x-height 14; kerning 0 by 0; ligatures 0
+mono     regular     30 px:  381 glyphs; ascent 24, descent 11, line 34, x-height 14; underline at -3, 2 thick, strike-out at 8, 2 thick; kerning 0 by 0; ligatures 0
   U+0041: glyph 34, advance 72, 18 by 18 at 0, 18, ink 340, kerns as 0 and 0
   U+0067: glyph 72, advance 72, 17 by 20 at 1, 14, ink 385, kerns as 0 and 0
 ```
@@ -103,9 +112,9 @@ Of the image of the `noto` preset (below), an A, a V, an r, a comma and an o in 
 
 ```
 $ bn-font info fonts.bnfn --kerning U+0041 U+0056 U+0072 U+002C U+006F
-image 10144822 bytes, faces 50
+image 10647671 bytes, faces 50
 ...
-serif    regular     30 px: 1982 glyphs; ascent 33, descent 9, line 41, x-height 17; kerning 111 by 92; ligatures 5
+serif    regular     30 px: 1982 glyphs; ascent 33, descent 9, line 41, x-height 17; underline at -3, 2 thick, strike-out at 10, 2 thick; kerning 111 by 92; ligatures 5
   U+0041 U+0056: -10
   U+0041 U+006F: -2
   U+0056 U+0041: -10
@@ -121,9 +130,9 @@ Of the same image, an f, an i and an l in the serif at 30 pixels:
 
 ```
 $ bn-font info fonts.bnfn --ligatures U+0066 U+0069 U+006C
-image 10144822 bytes, faces 50
+image 10647671 bytes, faces 50
 ...
-serif    regular     30 px: 1982 glyphs; ascent 33, descent 9, line 41, x-height 17; kerning 111 by 92; ligatures 5
+serif    regular     30 px: 1982 glyphs; ascent 33, descent 9, line 41, x-height 17; underline at -3, 2 thick, strike-out at 10, 2 thick; kerning 111 by 92; ligatures 5
   U+0066 U+0066: glyph 1974, advance 85
   U+0066 U+0066 U+0069: glyph 1977, advance 120
   U+0066 U+0066 U+006C: glyph 1978, advance 120
@@ -135,9 +144,9 @@ And of an image of the `source` preset, in the serif's italic, where the last gl
 
 ```
 $ bn-font info source.bnfn --ligatures U+0066 U+0069 U+006C U+006A U+0074
-image 7111217 bytes, faces 55
+image 7437286 bytes, faces 55
 ...
-serif    italic      30 px:  871 glyphs; ascent 32, descent 11, line 41, x-height 15; kerning 161 by 145; ligatures 16
+serif    italic      30 px:  871 glyphs; ascent 32, descent 11, line 41, x-height 15; underline at -1, 2 thick, strike-out at 9, 2 thick; kerning 161 by 145; ligatures 16
   U+0066 U+0066: glyph 855, advance 68
   U+0066 U+0066 U+0066: glyph 861, advance 101
   U+0066 U+0066 U+0069: glyph 858, advance 100
@@ -161,7 +170,7 @@ For the faces of each size, and for all of them:
 
 ```
 $ bn-font sizes courier.bnfn
-image 204534 bytes: tables 30696, pictures 173838
+image 204582 bytes: tables 30744, pictures 173838
 26 px: 2 faces, 762 glyphs
   as they are                42992 bytes  100%
   run-length, a glyph        63138 bytes  147%
@@ -234,12 +243,15 @@ Ligatures are little of an image: eight bytes each, 2 KB of a `noto` image and u
 
 ```
 $ bn-font build ladder.preset noto.preset mono-courier-prime.preset --fonts FOLDER --out fonts.bnfn
-serif    regular     22 px: 1982 glyphs (474 lacking), pictures  106959 bytes; ascent 24, descent 7, line 30, x-height 12; kerning 42240 pairs, 111 by 92; 5 ligatures
-serif    regular     26 px: 1982 glyphs (474 lacking), pictures  143543 bytes; ascent 28, descent 8, line 35, x-height 14; kerning 42270 pairs, 111 by 92; 5 ligatures
+serif    regular     22 px: 1982 glyphs (474 lacking), pictures  106959 bytes; ascent 24, descent 7, line 30, x-height 12; underline at -2, 1 thick, strike-out at 7, 1 thick; kerning 42240 pairs, 111 by 92; 5 ligatures
+serif    regular     26 px: 1982 glyphs (474 lacking), pictures  143543 bytes; ascent 28, descent 8, line 35, x-height 14; underline at -3, 1 thick, strike-out at 8, 1 thick; kerning 42270 pairs, 111 by 92; 5 ligatures
 ...
-mono     bold        34 px:  381 glyphs (2075 lacking), pictures   37570 bytes; ascent 27, descent 12, line 38, x-height 16; no kerning; no ligatures
-mono     bold        38 px:  381 glyphs (2075 lacking), pictures   47138 bytes; ascent 30, descent 13, line 43, x-height 18; no kerning; no ligatures
-faces 50, pictures 8629148 bytes, kerning 494212 bytes, image 10144822 bytes
+mono     bold        34 px:  381 glyphs (2075 lacking), pictures   37570 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures
+mono     bold        38 px:  381 glyphs (2075 lacking), pictures   47138 bytes; ascent 30, descent 13, line 43, x-height 18; underline at -3, 2 thick, strike-out at 10, 2 thick; no kerning; no ligatures
+serif    regular     outlines:  451 glyphs (7 lacking, 0 left out), 22160 points, 63889 bytes; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 536
+...
+faces of outlines 8, outlines 447073 bytes
+faces 50, pictures 8629148 bytes, kerning 494212 bytes, image 10647671 bytes
 ```
 
 (which is what the `fonts` target runs.)
@@ -255,10 +267,11 @@ A `draw::Face` gives a glyph for a code point, with its picture as a span of the
 `Face::Kern()` says how much further on a glyph is set after another of the same face, in quarters of a pixel: a glyph says which face gave it, and one face's glyph is not kerned with another's.
 `Face::Ligature()` is given glyphs that follow one another and says whether the face draws one glyph in place of the first two or three, and which: the first in its list that is made of them.
 It joins only its own glyphs.
+`FontImage::Lines()` says where a face's font draws its underline and its strike-out, from a record of them the image keeps for each face after the faces' own records, counted by two bytes of the header that were nothing before: so an image made before there were lines has none, and says nothing of them, and a firmware that knows nothing of them opens an image that has them as it would without.
 
 The image is not trusted, though the firmware's own build made it: a partition can hold anything.
 
-- **Opening** looks at the header and at each face's record, 1,024 faces at the most, and refuses an image in which any face's tables run outside it.
+- **Opening** looks at the header and at each face's record, 1,024 faces at the most, and refuses an image in which any face's tables run outside it, or that has records of lines for some of its faces and not all.
   It reads only as many bytes as the image says it is long, so a partition larger than its image is no trouble.
 - **Finding a glyph** halves the face's ranges of code points: 33 steps at the most (`Face::kMostSteps`), whatever the tables hold, and `LastSteps()` says how many.
   A glyph whose picture would run outside its face's pictures is not given.
@@ -267,12 +280,12 @@ The image is not trusted, though the firmware's own build made it: a partition c
   One whose glyph the face cannot give is not made.
   So that not every glyph of a text has the list gone through for it, a face gives a mark for the glyphs that begin a ligature (`Face::LigatureFirsts()`: 64 bits, one for each of what a glyph's number can leave over 64), and a glyph whose mark is not set begins none.
 - **RAM**: none but the objects themselves: under 300 bytes for an image, most of it the list of the faces it holds (below), and 0.6 KB in the device's hardware layer for the list of what it has mapped.
-  **Flash**: 5.1 KB for the reader, 4.8 KB for the measure below and 0.7 KB for the partition's mapping, as compiled for the device, besides the image itself.
+  **Flash**: 5.2 KB for the reader, 4.7 KB for the measure below and 0.7 KB for the partition's mapping, as compiled for the device, besides the image itself.
 
 An image is opened in one of two ways.
 Given a span of bytes, all of it is there to be read, and every face has its glyphs from the first: so the tools open one, and the tests.
-A device has not the address space to map the whole of an image ([Fonts on a device](#fonts-on-a-device)), so there an image is opened through a `core::ByteMap` (`core/byte_map.h`), which gives a stretch of bytes when asked and takes it back, and only the header and the table of faces are kept readable, 49 KB of them at the most.
-A face then says its role, style, size and metrics, and is found by them, but has no glyphs until it is held (`FontImage::Hold()`): that maps the one stretch of the image from the first of the face's tables to the end of the last, which is the face and nothing else in an image `bn-font` made, since it writes a face's tables and pictures together.
+A device has not the address space to map the whole of an image ([Fonts on a device](#fonts-on-a-device)), so there an image is opened through a `core::ByteMap` (`core/byte_map.h`), which gives a stretch of bytes when asked and takes it back, and only the header and the tables of faces and of their lines are kept readable, 58 KB of them at the most.
+A face then says its role, style, size, metrics and lines, and is found by them, but has no glyphs until it is held (`FontImage::Hold()`): that maps the one stretch of the image from the first of the face's tables to the end of the last, which is the face and nothing else in an image `bn-font` made, since it writes a face's tables and pictures together.
 Sixteen faces are held at the most, and `ReleaseFaces()` gives them all up: whoever sets a page holds the faces the page is set in, and gives them up for the next page's.
 A face there is no room to map is not held, and has no glyphs.
 A glyph says where in the image its picture is, and `FontImage::Bytes()` gives the picture again from that while its face is held, which is how a page keeps a glyph in four bytes.
@@ -319,14 +332,14 @@ The hyphen shown at a line's end is the style's U+2010, or its hyphen-minus.
 It is found once for a style, as are the marks of the glyphs that begin a ligature, and kept until the measure is given a face: so it is given its faces once they are held, and again when they have been given up and held anew.
 Reading UTF-8 a character at a time, strictly, is `core/utf8.h`, which the hyphenator shares.
 
-The reader's tests write their images by hand from the description of the layout (`tests/support/font_image.h`): what is found and what is not, an image cut short at every byte, and one with every byte changed three ways, from which nothing may be given that lies outside it.
+The reader's tests write their images by hand from the description of the layout (`tests/support/font_image.h`): what is found and what is not, an image cut short at every byte, and one with every byte changed three ways, from which nothing may be given that lies outside it; with records of lines and without.
 Each of those images is opened through a map as well, one that gives every stretch as a copy of exactly its size and frees it when it is given up, so that a byte read outside a face's own stretch, or after the face was given up, is seen: it has to go as the image opened whole goes, and every face, once held, to give the same glyphs and to kern them alike.
 Kerning has tests of its own besides: a face kerns the pairs it was given and no others, no glyph of another face, and nothing by a class its table has not.
 The builder's reading of a font's kerning is tried on tables written for it a number at a time, each thing it has to know of them by itself, and on tables cut short at every byte and with every byte changed; and `e2e.FontKerning` sets `bn-font` beside a second reading of two real fonts that kern, Noto Serif Italic and Noto Sans Regular, which shares none of its code: the fonts' tables are read there from the description of their layout, and every two characters of every face have to be kerned in the image by what the tables come to at the face's size, as `bn-font info --kerning` has to say too.
 Ligatures are tried in the same three ways: a face makes the first of its list that fits, of its own glyphs only, and none whose glyph it cannot give; the builder's reading of a font's ligatures is given tables written for it, cut short and changed as the kerning's are; and `e2e.FontLigatures` reads the same two fonts' tables a second way and holds an image's lists to them, once with the ligatures' own characters among those drawn and once without, when their glyphs are no character's, and `bn-font info --ligatures` to saying the same.
 The measure's tests give it faces written by hand that kern and join, and hold what it says of a word to figures worked out in the test; and then 3,000 words made at random of the letters those faces join and kern, cut at random, where every line a word could be broken into has to be as wide as a plain second setting of that line's text, by itself, makes it; and a paragraph of words the hyphenator breaks between two f's, set by the paragraph setter at many widths, every line of it held to the same.
 The measure has a fuzz target of its own (`face_measure`).
-The builder's tests, and `e2e.FontTool`, try `bn-font` on a real font, Courier Prime, which the build downloads for them (`third_party/courier-prime`): the test takes the image apart itself, and the font file as far as its tables of characters and widths, and holds the image to having a glyph for exactly the characters the font has, each moving the pen as far as the font's width for it comes to at that size; `bn-font info --glyphs` to saying of every glyph what the image's bytes say; and `bn-font sizes` to the sizes the test works out again, the runs written out a second time and the compressing done by Python's zlib.
+The builder's tests, and `e2e.FontTool`, try `bn-font` on a real font, Courier Prime, which the build downloads for them (`third_party/courier-prime`): the test takes the image apart itself, and the font file as far as its tables of characters and widths and of its underline and strike-out, and holds the image to having a glyph for exactly the characters the font has, each moving the pen as far as the font's width for it comes to at that size, and each face to having the lines the font's tables come to at its size; `bn-font info --glyphs` to saying of every glyph what the image's bytes say; and `bn-font sizes` to the sizes the test works out again, the runs written out a second time and the compressing done by Python's zlib.
 Nothing draws a glyph a second way: that a picture is its letter is for whoever looks at it.
 The reader has a fuzz target as well (`font`, see [Fuzzing](fuzzing.md)).
 
@@ -373,7 +386,7 @@ serif    regular     outlines:  451 glyphs (7 lacking, 0 left out), 22160 points
 ...
 sans     bold-italic outlines:  451 glyphs (7 lacking, 0 left out), 13991 points, 45427 bytes; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 546
 faces of outlines 8, outlines 447073 bytes
-faces 50, pictures 8629148 bytes, kerning 494212 bytes, image 10647271 bytes
+faces 50, pictures 8629148 bytes, kerning 494212 bytes, image 10647671 bytes
 ```
 
 `bn-font info` lists an image's faces of outlines after its faces, and with `--outlines` says what each has for the characters named: the glyph's number, how far it moves the pen in units, how long its outline is, how many points it has and the box round them.

@@ -28,6 +28,13 @@
 // for one is drawn with the face's others if no character has it, after
 // all of those, and is kerned as the font kerns it.
 //
+// A face has its font's underline and strike-out: where the top of each is
+// and how thick, as the font's tables `post` and `OS/2` say in its units,
+// each put to the nearest pixel at the face's size, a half going up, and a
+// line that is thick at all a pixel thick at the least. A line the font
+// says is nothing thick, or has no table for, is 0 thick: the image says
+// nothing of it.
+//
 // Where the preset asks for outlines, each style of the serif, the sans and
 // the fallback has a face of them besides, and a monospace face none, from
 // the same file: the font's own outline of each
@@ -52,6 +59,11 @@ struct BuiltFace {
   std::int16_t descent = 0;
   std::uint16_t lineHeight = 0;
   std::uint16_t xHeight = 0;
+  // Its lines, as the image has them (draw::FaceLines).
+  std::int16_t underline = 0;
+  std::uint16_t underlineThickness = 0;
+  std::int16_t strikeout = 0;
+  std::uint16_t strikeoutThickness = 0;
   // Its kerning: whether it has any in the image, how many pairs of its
   // glyphs are kerned, and how many classes its glyphs are in as the first
   // of two and as the second. A face with more classes than an image holds

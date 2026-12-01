@@ -321,6 +321,43 @@ TEST(FontBuild, DrawsEachFaceAtEachSizeIntoAnImageTheReaderOpens) {
   EXPECT_FALSE(fonts.Find(FaceRole::kMono, kItalic, 28).Valid());
 }
 
+TEST(FontBuild, GivesEachFaceItsFontsUnderlineAndStrikeOutInWholePixels) {
+  const Built built = BuildImage(CourierPreset("sizes 6 16 28\ncharacters U+0020-U+007E\n"));
+  ASSERT_TRUE(built.ok) << built.error;
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(built.image), FontStatus::kOk);
+  EXPECT_TRUE(fonts.HasLines());
+  // Courier Prime's em is 2048 units. Its regular's underline has its top
+  // 185 below the baseline and is 130 thick, its bold's 155 below and as
+  // thick; and both strike out 554 up, 130 thick. Each in pixels at the
+  // size, to the nearest, a half going up: at 16, the regular's top is
+  // 1.45 below, the bold's 1.21, the strike's 4.33 up and 1.02 thick; at
+  // 28, 2.53 and 2.12 below, 7.57 up and 1.78 thick. At 6 the lines are
+  // 0.38 thick, and a pixel: the regular's top 0.54 below, the bold's 0.45,
+  // which is on the baseline, and the strike's 1.62 up.
+  struct Wanted {
+    std::int16_t underline;
+    std::uint16_t thickness;
+    std::int16_t strikeout;
+    std::uint16_t strikeoutThickness;
+  };
+  const std::vector<Wanted> wanted = {{-1, 1, 2, 1}, {-1, 1, 4, 1}, {-3, 2, 8, 2},
+                                      {0, 1, 2, 1},  {-1, 1, 4, 1}, {-2, 2, 8, 2}};
+  ASSERT_EQ(fonts.Faces(), wanted.size());
+  for (std::size_t i = 0; i < wanted.size(); ++i) {
+    const bn::draw::FaceLines lines = fonts.Lines(fonts.FaceAt(i));
+    EXPECT_EQ(lines.underline, wanted[i].underline) << i;
+    EXPECT_EQ(lines.underlineThickness, wanted[i].thickness) << i;
+    EXPECT_EQ(lines.strikeout, wanted[i].strikeout) << i;
+    EXPECT_EQ(lines.strikeoutThickness, wanted[i].strikeoutThickness) << i;
+    // And the build says what it put in the image.
+    EXPECT_EQ(built.faces[i].underline, lines.underline) << i;
+    EXPECT_EQ(built.faces[i].underlineThickness, lines.underlineThickness) << i;
+    EXPECT_EQ(built.faces[i].strikeout, lines.strikeout) << i;
+    EXPECT_EQ(built.faces[i].strikeoutThickness, lines.strikeoutThickness) << i;
+  }
+}
+
 TEST(FontBuild, GivesEveryGlyphOfAMonospaceFaceTheSameAdvance) {
   const Built built = BuildImage(CourierPreset("sizes 20 40\ncharacters U+0020-U+007E\n"));
   ASSERT_TRUE(built.ok) << built.error;

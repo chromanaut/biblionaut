@@ -29,6 +29,7 @@ using bn::test::FontImageBytes;
 using bn::test::ImageFace;
 using bn::test::ImageFacePlaces;
 using bn::test::ImageGlyph;
+using bn::test::ImageLines;
 using bn::test::PutLe16;
 using bn::test::PutLe32;
 
@@ -85,6 +86,7 @@ bool EverythingLiesInside(const FontImage& fonts, std::span<const std::uint8_t> 
     static_cast<void>(face.Descent());
     static_cast<void>(face.LineHeight());
     static_cast<void>(face.XHeight());
+    static_cast<void>(fonts.Lines(face));
     Glyph glyph;
     for (std::uint32_t codePoint = 0; codePoint < 0x200; ++codePoint) {
       if (face.Find(codePoint, glyph) && !inside(glyph)) {
@@ -898,12 +900,14 @@ TEST(FontImage, RefusesAFaceWhoseTablesLieOutsideIt) {
 }
 
 TEST(FontImage, CutShortAnywhereIsRefused) {
-  const std::vector<std::uint8_t> good = FontImageBytes({SmallFace(), SmallFace(2, kBold, 30)});
+  const std::vector<std::uint8_t> plain = FontImageBytes({SmallFace(), SmallFace(2, kBold, 30)});
   FontImage fonts;
-  for (std::size_t length = 0; length < good.size(); ++length) {
-    // In memory of its own, so that a byte read past the cut is seen.
-    const std::vector<std::uint8_t> cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(length));
-    ASSERT_EQ(fonts.Open(cut), FontStatus::kBadImage) << length;
+  for (const std::vector<std::uint8_t>& good : {plain, bn::test::WithLines(plain, {ImageLines{}, ImageLines{}})}) {
+    for (std::size_t length = 0; length < good.size(); ++length) {
+      // In memory of its own, so that a byte read past the cut is seen.
+      const std::vector<std::uint8_t> cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(length));
+      ASSERT_EQ(fonts.Open(cut), FontStatus::kBadImage) << length;
+    }
   }
 }
 
@@ -912,7 +916,8 @@ TEST(FontImage, WithAnyByteChangedGivesNothingFromOutsideIt) {
   for (std::uint32_t i = 0; i < 40; ++i) {
     many.glyphs[0x100 + (i * 3)] = Block(static_cast<std::uint16_t>(30 + i), 5, 6, 2);
   }
-  const std::vector<std::uint8_t> good = FontImageBytes({SmallFace(), many});
+  const std::vector<std::uint8_t> good =
+      bn::test::WithLines(FontImageBytes({SmallFace(), many}), {ImageLines{}, ImageLines{.underline = -4}});
   FontImage fonts;
   std::size_t opened = 0;
   for (std::size_t at = 0; at < good.size(); ++at) {
@@ -929,6 +934,124 @@ TEST(FontImage, WithAnyByteChangedGivesNothingFromOutsideIt) {
   }
   // Most changes are to glyphs and pictures, which opening does not look at.
   EXPECT_GT(opened, good.size());
+}
+
+// ---- Where a face's font draws its lines ----
+
+TEST(FontImage, SaysWhereEachFacesFontDrawsItsLines) {
+  // The second face's font says nothing of a strike-out.
+  const std::vector<std::uint8_t> image = bn::test::WithLines(
+      FontImageBytes({SmallFace(), SmallFace(1, kBold, 26)}),
+      {ImageLines{.underline = -3, .underlineThickness = 2, .strikeout = 8, .strikeoutThickness = 2},
+       ImageLines{.underline = -5, .underlineThickness = 1, .strikeout = 0, .strikeoutThickness = 0}});
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  EXPECT_TRUE(fonts.HasLines());
+  const bn::draw::FaceLines first = fonts.Lines(fonts.FaceAt(0));
+  EXPECT_EQ(first.underline, -3);
+  EXPECT_EQ(first.underlineThickness, 2);
+  EXPECT_EQ(first.strikeout, 8);
+  EXPECT_EQ(first.strikeoutThickness, 2);
+  const bn::draw::FaceLines second = fonts.Lines(fonts.Find(FaceRole::kSans, kBold, 26));
+  EXPECT_EQ(second.underline, -5);
+  EXPECT_EQ(second.underlineThickness, 1);
+  EXPECT_EQ(second.strikeout, 0);
+  EXPECT_EQ(second.strikeoutThickness, 0);
+  // Its faces are as they were, their tables after the lines.
+  Glyph glyph;
+  EXPECT_TRUE(fonts.FaceAt(1).Find('a', glyph));
+  EXPECT_EQ(glyph.width, 9);
+  EXPECT_TRUE(EverythingLiesInside(fonts, image));
+}
+
+TEST(FontImage, SaysNoLinesOfAnImageMadeBeforeThereWereAnyNorOfAFaceNotItsOwn) {
+  const std::vector<std::uint8_t> before = FontImageBytes({SmallFace()});
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(before), FontStatus::kOk);
+  EXPECT_FALSE(fonts.HasLines());
+  const bn::draw::FaceLines none = fonts.Lines(fonts.FaceAt(0));
+  EXPECT_EQ(none.underline, 0);
+  EXPECT_EQ(none.underlineThickness, 0);
+  EXPECT_EQ(none.strikeout, 0);
+  EXPECT_EQ(none.strikeoutThickness, 0);
+
+  // A face that is not one, a face of another image, and one of an image
+  // since closed.
+  const std::vector<std::uint8_t> image = bn::test::WithLines(before, {ImageLines{}});
+  FontImage other;
+  ASSERT_EQ(other.Open(image), FontStatus::kOk);
+  EXPECT_EQ(other.Lines(Face{}).underlineThickness, 0);
+  EXPECT_EQ(other.Lines(fonts.FaceAt(0)).underlineThickness, 0);
+  const Face stale = other.FaceAt(0);
+  EXPECT_EQ(other.Lines(stale).underlineThickness, 2);
+  other.Close();
+  EXPECT_FALSE(other.HasLines());
+  EXPECT_EQ(other.Lines(stale).underlineThickness, 0);
+}
+
+// An image of `faces` faces with nothing but their records, and `lines`
+// records of lines after them, as many as are written of `written`.
+std::vector<std::uint8_t> BareImage(std::size_t faces, std::size_t lines, std::size_t written) {
+  std::vector<std::uint8_t> image(16 + (faces * 48) + (written * 8), 0);
+  image[0] = 'B';
+  image[1] = 'N';
+  image[2] = 'F';
+  image[3] = 'N';
+  image[4] = 1;
+  PutLe16(image, 6, static_cast<std::uint32_t>(faces));
+  PutLe16(image, 14, static_cast<std::uint32_t>(lines));
+  PutLe32(image, 8, static_cast<std::uint32_t>(image.size()));
+  for (std::size_t face = 0; face < faces; ++face) {
+    PutLe16(image, 16 + (face * 48) + 2, static_cast<std::uint32_t>(face + 1));  // Each its own size.
+  }
+  return image;
+}
+
+TEST(FontImage, RefusesRecordsOfLinesThatAreNotOneForEachFaceOrRunOutsideIt) {
+  const std::vector<std::uint8_t> plain = FontImageBytes({SmallFace(), SmallFace(1)});
+  FontImage fonts;
+  EXPECT_EQ(fonts.Open(bn::test::WithLines(plain, {ImageLines{}})), FontStatus::kBadImage);
+  EXPECT_EQ(fonts.Open(bn::test::WithLines(plain, {ImageLines{}, ImageLines{}, ImageLines{}})), FontStatus::kBadImage);
+  std::vector<std::uint8_t> image = bn::test::WithLines(plain, {ImageLines{}, ImageLines{}});
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  PutLe16(image, 14, 1);
+  EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
+  EXPECT_FALSE(fonts.HasLines());
+
+  // Records said and not there, and there.
+  EXPECT_EQ(fonts.Open(BareImage(2, 2, 0)), FontStatus::kBadImage);
+  EXPECT_EQ(fonts.Open(BareImage(2, 2, 1)), FontStatus::kBadImage);
+  const std::vector<std::uint8_t> two = BareImage(2, 2, 2);
+  ASSERT_EQ(fonts.Open(two), FontStatus::kOk);
+  EXPECT_TRUE(fonts.HasLines());
+  // And as many as an image may have faces.
+  const std::vector<std::uint8_t> most = BareImage(FontImage::kMostFaces, FontImage::kMostFaces, FontImage::kMostFaces);
+  ASSERT_EQ(fonts.Open(most), FontStatus::kOk);
+  EXPECT_EQ(fonts.Lines(fonts.Find(FaceRole::kSerif, 0, 1024)).underlineThickness, 0);
+  EXPECT_TRUE(EverythingLiesInside(fonts, most));
+}
+
+TEST(FontImage, OpenedThroughAMapKeepsItsFacesLinesReadable) {
+  const std::vector<std::uint8_t> image =
+      bn::test::WithLines(FontImageBytes({SmallFace(), SmallFace(1, kBold, 30)}),
+                          {ImageLines{}, ImageLines{.underline = -4, .underlineThickness = 3}});
+  bn::core::MemoryByteMap map(image);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
+  EXPECT_EQ(map.Stretches(), 1U);
+  EXPECT_EQ(map.MappedBytes(), 16U + (2 * 48U) + (2 * 8U));
+  // A face that is not held has its lines, and nothing more is mapped.
+  const Face bold = fonts.FaceAt(1);
+  EXPECT_FALSE(bold.Held());
+  EXPECT_EQ(fonts.Lines(bold).underline, -4);
+  EXPECT_EQ(fonts.Lines(bold).underlineThickness, 3);
+  EXPECT_EQ(fonts.Held(), 0U);
+  EXPECT_EQ(map.Stretches(), 1U);
+
+  // Room for the header and the faces, and not for their lines as well.
+  bn::test::CopyingByteMap small(image, 16 + (2 * 48) + 8);
+  EXPECT_EQ(fonts.Open(small), FontStatus::kNoRoom);
+  EXPECT_EQ(small.Stretches(), 0U);
 }
 
 // ---- An image opened through a map ----
@@ -975,6 +1098,14 @@ bool SameGlyph(const Glyph& one, const Glyph& other) {
           one.Glyphs() != other.Glyphs() || one.Ligatures() != other.Ligatures() ||
           one.KernFirsts() != other.KernFirsts() || one.KernSeconds() != other.KernSeconds()) {
         return ::testing::AssertionFailure() << "face " << i << " has other numbers";
+      }
+      const bn::draw::FaceLines wholeLines = whole.Lines(one);
+      const bn::draw::FaceLines mappedLines = mapped.Lines(other);
+      if (mapped.HasLines() != whole.HasLines() || mappedLines.underline != wholeLines.underline ||
+          mappedLines.underlineThickness != wholeLines.underlineThickness ||
+          mappedLines.strikeout != wholeLines.strikeout ||
+          mappedLines.strikeoutThickness != wholeLines.strikeoutThickness) {
+        return ::testing::AssertionFailure() << "face " << i << " has other lines";
       }
       Glyph glyph;
       Glyph same;
@@ -1087,7 +1218,9 @@ TEST(FontImage, GivesAHeldFacesGlyphsAsTheImageOpenedWholeGivesThem) {
   std::vector<ImageFacePlaces> places;
   const std::vector<std::uint8_t> image = FontImageBytes({SmallFace(), many, SmallFace(3)}, &places);
   EXPECT_TRUE(SameThroughAMap(image));
-  // An image with no faces, and one whose faces have nothing in them.
+  // With its faces' lines, an image with no faces, and one whose faces
+  // have nothing in them.
+  EXPECT_TRUE(SameThroughAMap(bn::test::WithLines(image, {ImageLines{}, ImageLines{.strikeout = 9}, ImageLines{}})));
   EXPECT_TRUE(SameThroughAMap(FontImageBytes({})));
   ImageFace nothing = bn::test::EmptyFace(2, 0, 16);
   EXPECT_TRUE(SameThroughAMap(FontImageBytes({nothing, nothing})));

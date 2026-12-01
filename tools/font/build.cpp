@@ -26,6 +26,7 @@ constexpr std::size_t kGlyphBytes = 12;
 constexpr std::size_t kLigatureBytes = 8;
 constexpr std::size_t kOutlineFaceBytes = 36;
 constexpr std::size_t kOutlineGlyphBytes = 8;
+constexpr std::size_t kLinesBytes = 8;
 constexpr std::uint8_t kVersion = 1;
 
 void Put16(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) {
@@ -306,6 +307,45 @@ bool Draw(FT_Face face, FT_UInt index, Picture& picture, std::string& error) {
   return true;
 }
 
+// `units` of a font whose em is `unitsToTheEm`, in pixels at `size`: to the
+// nearest, a half going up.
+std::int32_t PixelsOf(std::int32_t units, std::uint16_t size, std::uint32_t unitsToTheEm) {
+  return static_cast<std::int32_t>(
+      std::floor((static_cast<double>(units) * size / static_cast<double>(unitsToTheEm)) + 0.5));
+}
+
+// A line of a font at `size`, whose top is `top` and which is `thickness`
+// thick in its units, as a face has it: 0 thick, and nowhere, if the font
+// says it is nothing thick, and a pixel thick at the least otherwise.
+void LineOf(std::int32_t top, std::int32_t thickness, std::uint16_t size, std::uint32_t unitsToTheEm,
+            std::int16_t& faceTop, std::uint16_t& faceThickness) {
+  if (thickness <= 0 || unitsToTheEm == 0) {
+    faceTop = 0;
+    faceThickness = 0;
+    return;
+  }
+  faceTop = static_cast<std::int16_t>(std::clamp<std::int32_t>(PixelsOf(top, size, unitsToTheEm), -32768, 32767));
+  faceThickness =
+      static_cast<std::uint16_t>(std::clamp<std::int32_t>(PixelsOf(thickness, size, unitsToTheEm), 1, 65535));
+}
+
+// The underline and the strike-out of `face` at `size`, into `built`: the
+// top of each from the baseline, which is what the tables say (OpenType's
+// `post` and `OS/2`, which FreeType gives as they are), and its thickness.
+void LinesOf(FT_Face face, std::uint16_t size, BuiltFace& built) {
+  const auto* post = static_cast<const TT_Postscript*>(FT_Get_Sfnt_Table(face, FT_SFNT_POST));
+  if (post != nullptr) {
+    LineOf(post->underlinePosition, post->underlineThickness, size, face->units_per_EM, built.underline,
+           built.underlineThickness);
+  }
+  // FreeType gives a version of 0xFFFF for a font with no table OS/2.
+  const auto* os2 = static_cast<const TT_OS2*>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
+  if (os2 != nullptr && os2->version != 0xFFFFU) {
+    LineOf(os2->yStrikeoutPosition, os2->yStrikeoutSize, size, face->units_per_EM, built.strikeout,
+           built.strikeoutThickness);
+  }
+}
+
 // Draws one face of the preset at one size.
 bool DrawFace(FT_Face face, const FaceFile& file, std::uint16_t size, const std::vector<CodePoints>& characters,
               const std::vector<std::uint16_t>& others, DrawnFace& drawn, std::string& error) {
@@ -320,6 +360,7 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::uint16_t size, const std:
                           .ascent = static_cast<std::int16_t>((metrics.ascender + 63) / 64),
                           .descent = static_cast<std::int16_t>((-metrics.descender + 63) / 64),
                           .lineHeight = static_cast<std::uint16_t>((metrics.height + 32) / 64)};
+  LinesOf(face, size, drawn.built);
   Picture missing;
   if (!Draw(face, 0, missing, error)) {
     error.insert(0, file.path + ": ");
@@ -442,7 +483,10 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
             std::to_string(draw::FontImage::kMostOutlineFaces);
     return false;
   }
-  image.assign(kHeaderBytes + (faces.size() * kFaceBytes) + (outlines.size() * kOutlineFaceBytes), 0);
+  // The faces' records, those of the faces of outlines, and the records of
+  // the faces' lines.
+  const std::size_t linesAt = kHeaderBytes + (faces.size() * kFaceBytes) + (outlines.size() * kOutlineFaceBytes);
+  image.assign(linesAt + (faces.size() * kLinesBytes), 0);
   image[0] = 'B';
   image[1] = 'N';
   image[2] = 'F';
@@ -450,8 +494,14 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
   image[4] = kVersion;
   Put16(image, 6, static_cast<std::uint32_t>(faces.size()));
   Put16(image, 12, static_cast<std::uint32_t>(outlines.size()));
+  Put16(image, 14, static_cast<std::uint32_t>(faces.size()));
   for (std::size_t i = 0; i < faces.size(); ++i) {
     const DrawnFace& face = faces[i];
+    const std::size_t lines = linesAt + (i * kLinesBytes);
+    Put16(image, lines, static_cast<std::uint16_t>(face.built.underline));
+    Put16(image, lines + 2, face.built.underlineThickness);
+    Put16(image, lines + 4, static_cast<std::uint16_t>(face.built.strikeout));
+    Put16(image, lines + 6, face.built.strikeoutThickness);
     // The ranges: code points that follow one another, with glyphs that do.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges;  // First code point, count.
     for (const std::uint32_t codePoint : face.codePoints) {

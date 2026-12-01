@@ -3981,6 +3981,33 @@ def font_seeds() -> None:
     struct.pack_into("<H", spoiled, glyphs_at + 16 + 2, 0xFFFF)
     seed("with-an-outline-outside-its-face", bytes(spoiled))
 
+    # Records of the faces' lines: after the records of faces and of faces
+    # of outlines, the header counting them, everything after moved on.
+    def with_lines(image: bytes, lines: list[tuple[int, int, int, int]]) -> bytes:
+        count, outlines = struct.unpack_from("<H", image, 6)[0], struct.unpack_from("<H", image, 12)[0]
+        records = 16 + count * 48 + outlines * 36
+        moved = len(lines) * 8
+        out = bytearray(image[:records] + b"".join(struct.pack("<hHhH", *line) for line in lines) + image[records:])
+        for face in range(count):
+            for field in (16, 24, 28, 36, 44):
+                at = 16 + face * 48 + field
+                struct.pack_into("<I", out, at, struct.unpack_from("<I", out, at)[0] + moved)
+        for face in range(outlines):
+            for field in (16, 24, 28):
+                at = 16 + count * 48 + face * 36 + field
+                struct.pack_into("<I", out, at, struct.unpack_from("<I", out, at)[0] + moved)
+        struct.pack_into("<H", out, 14, len(lines))
+        struct.pack_into("<I", out, 8, len(out))
+        return bytes(out)
+
+    two_sizes = font_image([{"role": 1, "style": 1, "size": size, "glyphs": letters} for size in (16, 30)])
+    lined = with_lines(two_sizes, [(-3, 2, 8, 2), (-40, 0, 300, 0)])
+    seed("with-lines", lined)
+    seed("with-lines-through-a-small-map", lined, choices=2 | (1 << 2))
+    seed("with-lines-and-outlines", with_lines(outlined, [(-2, 1, 9, 2)]))
+    seed("with-lines-for-fewer-faces", with_lines(two_sizes, [(-3, 2, 8, 2)]))
+    seed("with-lines-cut-short", lined[:16 + 2 * 48 + 4], mended=True)
+
 
 # ---- chapter_import: byte 0 (how a file is read, and how much memory the
 # ---- parser and the table of rules have, and the book's own language),

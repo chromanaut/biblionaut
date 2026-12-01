@@ -270,4 +270,53 @@ inline std::vector<std::uint8_t> FontImageBytes(const std::vector<ImageFace>& fa
   return out;
 }
 
+// Where a face's font draws its lines, as a record of them has it.
+struct ImageLines {
+  std::int16_t underline = -3;
+  std::uint16_t underlineThickness = 2;
+  std::int16_t strikeout = 8;
+  std::uint16_t strikeoutThickness = 2;
+};
+
+// `image`, which FontImageBytes() made, and WithOutlines() (outline_image.h)
+// perhaps, with these records of lines, as many as there are, whatever the
+// faces: after the records of faces and of faces of outlines, the header
+// counting them, and everything after them moved on by as much.
+inline std::vector<std::uint8_t> WithLines(std::vector<std::uint8_t> image, const std::vector<ImageLines>& lines) {
+  constexpr std::size_t kHeader = 16;
+  constexpr std::size_t kFace = 48;
+  constexpr std::size_t kOutlineFace = 36;
+  constexpr std::size_t kLines = 8;
+  const std::size_t faces = image[6] | (std::size_t{image[7]} << 8U);
+  const std::size_t outlines = image[12] | (std::size_t{image[13]} << 8U);
+  const std::size_t records = kHeader + (faces * kFace) + (outlines * kOutlineFace);
+  const std::size_t moved = lines.size() * kLines;
+  image.insert(image.begin() + static_cast<std::ptrdiff_t>(records), moved, 0);
+  const auto get32 = [&image](std::size_t at) {
+    return std::uint32_t{image[at]} | (std::uint32_t{image[at + 1]} << 8U) | (std::uint32_t{image[at + 2]} << 16U) |
+           (std::uint32_t{image[at + 3]} << 24U);
+  };
+  const auto moveOn = [&](std::size_t at) { PutLe32(image, at, get32(at) + static_cast<std::uint32_t>(moved)); };
+  for (std::size_t f = 0; f < faces; ++f) {
+    for (const std::size_t field : {16U, 24U, 28U, 36U, 44U}) {
+      moveOn(kHeader + (f * kFace) + field);
+    }
+  }
+  for (std::size_t f = 0; f < outlines; ++f) {
+    for (const std::size_t field : {16U, 24U, 28U}) {
+      moveOn(kHeader + (faces * kFace) + (f * kOutlineFace) + field);
+    }
+  }
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    const std::size_t at = records + (i * kLines);
+    PutLe16(image, at, static_cast<std::uint16_t>(lines[i].underline));
+    PutLe16(image, at + 2, lines[i].underlineThickness);
+    PutLe16(image, at + 4, static_cast<std::uint16_t>(lines[i].strikeout));
+    PutLe16(image, at + 6, lines[i].strikeoutThickness);
+  }
+  PutLe16(image, 14, static_cast<std::uint32_t>(lines.size()));
+  PutLe32(image, 8, static_cast<std::uint32_t>(image.size()));
+  return image;
+}
+
 }  // namespace bn::test

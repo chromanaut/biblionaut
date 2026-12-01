@@ -31,6 +31,20 @@ using bn::font_tool::Preset;
 using bn::font_tool::RoleName;
 using bn::font_tool::StyleName;
 
+// What a face's lines are, as `build` and `info` say it: "underline at -3,
+// 2 thick, strike-out at 10, 2 thick", either "no underline" or "no
+// strike-out" for one that is nothing thick.
+std::string LinesText(std::int16_t underline, std::uint16_t underlineThickness, std::int16_t strikeout,
+                      std::uint16_t strikeoutThickness) {
+  const auto line = [](const char* name, std::int16_t top, std::uint16_t thickness) {
+    if (thickness == 0) {
+      return std::string("no ") + name;
+    }
+    return std::string(name) + " at " + std::to_string(top) + ", " + std::to_string(thickness) + " thick";
+  };
+  return line("underline", underline, underlineThickness) + ", " + line("strike-out", strikeout, strikeoutThickness);
+}
+
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
                "usage: %s build PRESET... --out IMAGE [--fonts FOLDER]\n"
@@ -61,10 +75,12 @@ void PrintUsage(const char* program) {
                "         its glyphs are as the first of two and as the second. A face has\n"
                "         the ligatures its font makes by itself, of two letters or three;\n"
                "         those of its glyphs that only stand for one are counted with the\n"
-               "         rest. `outlines capitals` has the image keep, for every role and\n"
-               "         style, the outlines of the capitals a paragraph may begin with,\n"
-               "         for letters far larger than text; `outlines U+0041-U+005A ...`\n"
-               "         those of the characters named.\n"
+               "         rest. A face has its font's underline and strike-out: where the\n"
+               "         top of each is from the baseline, below it less than nothing, and\n"
+               "         how thick, in pixels. `outlines capitals` has the image keep, for\n"
+               "         every role and style, the outlines of the capitals a paragraph\n"
+               "         may begin with, for letters far larger than text;\n"
+               "         `outlines U+0041-U+005A ...` those of the characters named.\n"
                "\n"
                "  info   says what an image holds: its faces, and with --glyphs what each\n"
                "         has for the characters named: the glyph's number, how far it\n"
@@ -170,10 +186,11 @@ int RunBuild(const std::vector<std::string>& arguments) {
   for (const BuiltFace& face : built.faces) {
     std::printf(
         "%-8s %-11s %2u px: %4zu glyphs (%zu lacking), pictures %7zu bytes; ascent %d, descent %d, line %u, "
-        "x-height %u; ",
+        "x-height %u; %s; ",
         std::string(RoleName(face.role)).c_str(), std::string(StyleName(face.style)).c_str(),
         static_cast<unsigned>(face.size), face.glyphs, face.lacking, face.pictureBytes, static_cast<int>(face.ascent),
-        static_cast<int>(face.descent), static_cast<unsigned>(face.lineHeight), static_cast<unsigned>(face.xHeight));
+        static_cast<int>(face.descent), static_cast<unsigned>(face.lineHeight), static_cast<unsigned>(face.xHeight),
+        LinesText(face.underline, face.underlineThickness, face.strikeout, face.strikeoutThickness).c_str());
     if (face.kerned) {
       std::printf("kerning %zu pairs, %zu by %zu", face.kernedPairs, face.kernFirsts, face.kernSeconds);
       kerning += face.kernFirsts * face.kernSeconds;
@@ -519,14 +536,17 @@ int RunInfo(const std::vector<std::string>& arguments) {
   std::printf("image %zu bytes, faces %zu\n", bytes.size(), fonts.Faces());
   for (std::size_t i = 0; i < fonts.Faces(); ++i) {
     const bn::draw::Face face = fonts.FaceAt(i);
+    const bn::draw::FaceLines lines = fonts.Lines(face);
     std::printf(
-        "%-8s %-11s %2u px: %4u glyphs; ascent %d, descent %d, line %u, x-height %u; kerning %u by %u; "
+        "%-8s %-11s %2u px: %4u glyphs; ascent %d, descent %d, line %u, x-height %u; %s; kerning %u by %u; "
         "ligatures %u\n",
         std::string(RoleName(face.Role())).c_str(), std::string(StyleName(face.Style())).c_str(),
         static_cast<unsigned>(face.Size()), static_cast<unsigned>(face.Glyphs()), static_cast<int>(face.Ascent()),
         static_cast<int>(face.Descent()), static_cast<unsigned>(face.LineHeight()),
-        static_cast<unsigned>(face.XHeight()), static_cast<unsigned>(face.KernFirsts()),
-        static_cast<unsigned>(face.KernSeconds()), static_cast<unsigned>(face.Ligatures()));
+        static_cast<unsigned>(face.XHeight()),
+        LinesText(lines.underline, lines.underlineThickness, lines.strikeout, lines.strikeoutThickness).c_str(),
+        static_cast<unsigned>(face.KernFirsts()), static_cast<unsigned>(face.KernSeconds()),
+        static_cast<unsigned>(face.Ligatures()));
     PrintGlyphs(face, characters);
     PrintKerning(face, kerned);
     PrintLigatures(face, joined);

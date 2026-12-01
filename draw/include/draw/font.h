@@ -55,11 +55,19 @@
 // An image made before there were any has none, and a reader that knows
 // nothing of them reads an image that has them as it would without.
 //
+// An image may say where each face's font draws an underline and a line
+// through its text, a strike-out, in pixels at the face's size: the top of
+// each line, from the OpenType font's tables `post` and `OS/2`, and how
+// thick it is, as `bn-font` put them to whole pixels. An image made before
+// there were any has none, and a reader that knows nothing of them reads an
+// image that has them as it would without.
+//
 // An image can be opened where all of it can be read at once, as a span of
 // bytes, or through a core::ByteMap, for a device that has not the address
 // space to map the whole of an image. Opened so, only its header and its
-// tables of faces, of both kinds, are kept readable. A face says its role, style, size and
-// metrics from the first, and has glyphs once it is held
+// tables of faces, of both kinds, and of their lines are kept readable. A
+// face says its role, style, size, metrics and lines from the first, and has
+// glyphs once it is held
 // (FontImage::Hold()), which makes readable the one stretch of the image
 // that has its tables, kerning and ligatures among them, and its pictures:
 // `bn-font` writes a face's together, and an image that scatters them asks
@@ -75,7 +83,8 @@
 //     faces     (2)   how many faces there are
 //     bytes     (4)   how long the image is
 //     outlines  (2)   how many faces of outlines there are
-//     0         (2)
+//     lines     (2)   how many faces have a record of their lines: all of
+//                     them, or none
 //   a record for each face, 48 bytes, in no particular order:
 //     role            0 serif, 1 sans, 2 monospace, 3 fallback
 //     style           bit 0: bold; bit 1: italic
@@ -155,6 +164,15 @@
 //     bytes     (2)   how long its outline is: none, for a glyph with
 //                     nothing to draw
 //     outline   (4)   where its outline begins, from the face's outlines
+//   after the records of faces of outlines, a record of the lines of each
+//   face, in the order of the faces, 8 bytes:
+//     underline (2)   pixels from the baseline up to the top of the
+//                     underline, signed: less than nothing is below it
+//     thickness (2)   how many pixels thick it is: 0 for a face whose font
+//                     says nothing of one
+//     strike    (2)   pixels from the baseline up to the top of the
+//                     strike-out, signed
+//     thickness (2)   likewise
 
 namespace bn::draw {
 
@@ -209,6 +227,19 @@ struct Glyph {
 constexpr std::size_t PictureBytes(std::uint32_t width, std::uint32_t height) noexcept {
   return ((std::size_t{width} * height * 2) + 7) / 8;
 }
+
+// Where a face's font draws an underline and a strike-out, in pixels at the
+// face's size: the top of each line, up from the baseline (an underline's
+// is below it, and so less than nothing), and how thick it is. A line 0
+// thick is one the image does not say: an image made before there were
+// lines says none, and a font may say nothing of one. The image is not
+// trusted: the numbers are what its bytes say, whatever they are.
+struct FaceLines {
+  std::int16_t underline = 0;
+  std::uint16_t underlineThickness = 0;
+  std::int16_t strikeout = 0;
+  std::uint16_t strikeoutThickness = 0;
+};
 
 // One glyph of a face of outlines.
 struct OutlineGlyph {
@@ -376,8 +407,8 @@ class FontImage {
   // is held from the first.
   [[nodiscard]] FontStatus Open(std::span<const std::uint8_t> image) noexcept;
   // Takes the bytes of `map` as the fonts image, and keeps readable only
-  // its header and its tables of faces: 51,472 bytes at the most. `map` has
-  // to outlast the image, or its Close().
+  // its header and its tables of faces and of their lines: 59,664 bytes at
+  // the most. `map` has to outlast the image, or its Close().
   [[nodiscard]] FontStatus Open(core::ByteMap& map) noexcept;
   // Gives up everything the image has readable. It is then not open.
   void Close() noexcept;
@@ -416,6 +447,12 @@ class FontImage {
   // of `role` at `size`.
   Face Nearest(FaceRole role, std::uint8_t style, std::uint16_t size) const noexcept;
 
+  // Whether the image says where its faces' fonts draw their lines.
+  bool HasLines() const noexcept { return lines_; }
+  // Where `face`'s font draws its lines, held or not. Lines 0 thick if the
+  // image says nothing of them, or `face` is not a face of this image.
+  FaceLines Lines(const Face& face) const noexcept;
+
   // How many faces of outlines the image has, and face `index` of them.
   std::size_t OutlineFaces() const noexcept { return outlineFaces_; }
   OutlineFace OutlinesAt(std::size_t index) const noexcept;
@@ -441,9 +478,11 @@ class FontImage {
                    std::size_t& base) noexcept;
   // The record of face of outlines `index`.
   std::span<const std::uint8_t> OutlineRecord(std::size_t index) const noexcept;
+  // Whether `face` is face `face.index_` of this image.
+  bool Owns(const Face& face) const noexcept;
 
-  // The header and the tables of faces; in an image opened as a span, all
-  // of the image.
+  // The header and the tables of faces and of their lines; in an image
+  // opened as a span, all of the image.
   std::span<const std::uint8_t> head_;
   core::ByteMap* map_ = nullptr;  // Null in an image opened as a span.
   std::array<HeldFace, kMostHeld> heldFaces_{};
@@ -451,6 +490,7 @@ class FontImage {
   std::size_t faces_ = 0;
   std::size_t outlineFaces_ = 0;
   FontStatus status_ = FontStatus::kNotOpen;
+  bool lines_ = false;
 };
 
 }  // namespace bn::draw

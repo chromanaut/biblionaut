@@ -134,7 +134,7 @@ The firmware is compiled at `-O2` (`app/firmware/sdkconfig.defaults`), and a tim
 Nor is a difference of up to a fifth between two builds a change's: where the linker places code moves the time of code that did not change by 12 to 20% from one build to the next.
 A change's effect on the device is a count made exactly on the desktop times a rate measured on the device, a slope within one build (the same code given more to do), or both versions built into one firmware and chosen as it runs; and a figure says which it is, and whether it was measured on the device, measured on the desktop or worked out.
 ESP-IDF writes a build's settings to `app/firmware/sdkconfig` the first time and keeps them, so after a change to `sdkconfig.defaults`, or to the pinned ESP-IDF, that file has to be deleted before the change is taken up (`grep OPTIMIZATION app/firmware/sdkconfig` says what a build is using).
-Nothing says when it is stale: one kept from before the fonts partition builds a firmware without it (`grep PARTITION_TABLE_CUSTOM app/firmware/sdkconfig`).
+The build stops until it is, saying which settings disagree (`tools/check-sdkconfig.py`): every setting a file of defaults names is held to it, so a setting one build alone wants goes in a file of defaults of its own, as `sdkconfig.power` does, not into `sdkconfig` by `menuconfig`.
 
 ## Architecture
 

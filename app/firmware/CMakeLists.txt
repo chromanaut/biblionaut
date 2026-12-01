@@ -222,6 +222,22 @@ set(COMPONENTS main)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(biblionaut)
 
+# ESP-IDF made this build's settings (sdkconfig) from the defaults the first
+# time it built here, and keeps them: a change to the defaults, or another
+# version of ESP-IDF, is not taken up until the file is deleted. So the build
+# stops when they are not what the defaults say.
+idf_build_get_property(bn_python PYTHON)
+idf_build_get_property(bn_sdkconfig SDKCONFIG)
+idf_build_get_property(bn_sdkconfig_defaults SDKCONFIG_DEFAULTS)
+execute_process(
+  COMMAND ${bn_python} "${BN_ROOT}/tools/check-sdkconfig.py" "${bn_sdkconfig}"
+          "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}.${IDF_VERSION_PATCH}" ${bn_sdkconfig_defaults}
+  RESULT_VARIABLE bn_sdkconfig_result)
+if(NOT bn_sdkconfig_result EQUAL 0)
+  message(FATAL_ERROR "This build's ESP-IDF settings are not what the defaults say (above): "
+                      "delete ${bn_sdkconfig} and build again.")
+endif()
+
 # The portable parts get ESP-IDF's code generation flags (optimisation level,
 # section flags, libc selection) but none of its include directories.
 idf_build_get_property(bn_idf_compile_options COMPILE_OPTIONS GENERATOR_EXPRESSION)

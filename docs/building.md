@@ -9,6 +9,13 @@ The tests also link zlib, to check the inflater against and to make their ZIP fi
 Most of the end-to-end tests are run only if Python 3 is found, and one of them makes more of its test files if there is a `zip` command.
 A build with the desktop application's window downloads a third thing, SDL (see [A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)).
 
+Whatever a build downloads is kept in `.downloads/` at the top of the checkout, which git ignores, in a folder named for each file's SHA-256 (`cmake/BnDownload.cmake`).
+Every build of the checkout, the firmware's among them, takes its files from there, so a file is downloaded once, and a build folder made afresh downloads nothing another build already has.
+`BN_DOWNLOADS`, on CMake's command line or in the environment, names another folder, which several checkouts can share.
+A file is checked against its hash each time it is taken from there, and one that is not what it should be is downloaded again.
+A download that fails is tried again, five times in 30 seconds, before the build gives up and says why: now and then a server answers with an error, or a transfer is cut short.
+CI keeps the folder from one run to the next ([CI's downloads](checks.md#cis-downloads)).
+
 ```
 cmake --preset host
 cmake --build --preset host

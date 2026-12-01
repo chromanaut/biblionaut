@@ -37,11 +37,17 @@ if(BN_FUZZ)
   return()
 endif()
 
+# GoogleTest's release, downloaded when the build is configured
+# (cmake/BnDownload.cmake) and checked against the hash.
+include(BnDownload)
 include(FetchContent)
+set(bn_googletest_hash 65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c)
+bn_download(https://github.com/google/googletest/releases/download/v1.17.0/googletest-1.17.0.tar.gz
+            ${bn_googletest_hash} bn_googletest_archive)
 FetchContent_Declare(
   googletest
-  URL https://github.com/google/googletest/releases/download/v1.17.0/googletest-1.17.0.tar.gz
-  URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c
+  URL "${bn_googletest_archive}"
+  URL_HASH SHA256=${bn_googletest_hash}
   SYSTEM)
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)

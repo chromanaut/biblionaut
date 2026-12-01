@@ -91,6 +91,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The files the build downloads (cmake/BnDownload.cmake), as the
+      # newest run that kept them left them; whatever is missing is
+      # downloaded as the build is configured.
+      - name: Restore downloads from cache
+        id: downloads
+        uses: actions/cache/restore@v6
+        with:
+          path: .downloads
+          key: downloads-${{ runner.os }}
+          restore-keys: downloads-${{ runner.os }}-
+
       # The project's own Mac has its tools installed by whoever keeps it,
       # and a job there cannot install them: it runs as an account that
       # cannot change Homebrew. Looking a formula up only reads.
@@ -116,6 +127,17 @@ jobs:
 
       - name: clang-tidy
         run: tools/check-tidy.sh -DBN_CLANG_TIDY_EXE="$LLVM_BIN/clang-tidy"
+
+      # Kept for the runs that come after, if this one downloaded anything
+      # (the key is the files' own hash), whether or not the job passed.
+      - name: Cache downloads
+        if: >-
+          !cancelled() && hashFiles('.downloads/**') != '' &&
+          steps.downloads.outputs.cache-matched-key != format('downloads-{0}-{1}', runner.os, hashFiles('.downloads/**'))
+        uses: actions/cache/save@v6
+        with:
+          path: .downloads
+          key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
   # Each build is a job of its own, so that all five run at once; but the
   # project's own Mac runs a job at a time, and the two for macOS take turns
@@ -167,6 +189,17 @@ jobs:
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v7
+
+      # The files the build downloads (cmake/BnDownload.cmake), as the
+      # newest run that kept them left them; whatever is missing is
+      # downloaded as the build is configured.
+      - name: Restore downloads from cache
+        id: downloads
+        uses: actions/cache/restore@v6
+        with:
+          path: .downloads
+          key: downloads-${{ runner.os }}
+          restore-keys: downloads-${{ runner.os }}-
 
       # Not on the project's own Mac, which has them already (as in lint).
       - name: Install build tools (macOS)
@@ -232,6 +265,17 @@ jobs:
           cmake --build --preset window
           ctest --preset window
 
+      # Kept for the runs that come after, if this one downloaded anything
+      # (the key is the files' own hash), whether or not the job passed.
+      - name: Cache downloads
+        if: >-
+          !cancelled() && hashFiles('.downloads/**') != '' &&
+          steps.downloads.outputs.cache-matched-key != format('downloads-{0}-{1}', runner.os, hashFiles('.downloads/**'))
+        uses: actions/cache/save@v6
+        with:
+          path: .downloads
+          key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
+
   firmware:
     name: Firmware build
     needs: changes
@@ -239,6 +283,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+
+      # The files the build downloads (cmake/BnDownload.cmake), as the
+      # newest run that kept them left them; whatever is missing is
+      # downloaded as the build is configured.
+      - name: Restore downloads from cache
+        id: downloads
+        uses: actions/cache/restore@v6
+        with:
+          path: .downloads
+          key: downloads-${{ runner.os }}
+          restore-keys: downloads-${{ runner.os }}-
 
       - name: Install ESP-IDF prerequisites
         run: |
@@ -287,6 +342,17 @@ jobs:
             tools/idf size | sed -n '/Memory Type Usage Summary/,$p'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Kept for the runs that come after, if this one downloaded anything
+      # (the key is the files' own hash), whether or not the job passed.
+      - name: Cache downloads
+        if: >-
+          !cancelled() && hashFiles('.downloads/**') != '' &&
+          steps.downloads.outputs.cache-matched-key != format('downloads-{0}-{1}', runner.os, hashFiles('.downloads/**'))
+        uses: actions/cache/save@v6
+        with:
+          path: .downloads
+          key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
   # The one check a pull request needs before it can be merged: the rules
   # for main require it and nothing else, so a job can be added, renamed or

@@ -6,10 +6,12 @@
 # None of them is in this repository, and none is downloaded when a build is
 # configured: a file is downloaded when something that needs it is built
 # (the `fonts` target, tools/font/CMakeLists.txt), from its typeface's own
-# repository at the commit named, and checked against its hash.
+# repository at the commit named, into the folder of downloads every build
+# of the checkout shares (cmake/BnDownload.cmake), and checked against its
+# hash.
 #
-# BN_FONTS_DIR is where they are kept, each family in a folder of its own. A
-# build that has them already can point another at them.
+# BN_FONTS_DIR is the folder they are copied to, each family in a folder of
+# its own. A build that has them there already can point another at them.
 #
 # What this gives whoever adds it: for each family below, a list of its
 # files as they are once downloaded, BN_FONT_FILES_<family>.
@@ -17,17 +19,18 @@
 # To move a family to another commit: change the commit and the hashes of
 # its files together. The hashes are the SHA-256 of the files as they are
 # at that commit.
-set(BN_FONTS_DIR "${CMAKE_BINARY_DIR}/_deps/fonts" CACHE PATH "Where the presets' font files are downloaded to")
+include(BnDownload)
+set(BN_FONTS_DIR "${CMAKE_BINARY_DIR}/_deps/fonts" CACHE PATH "The folder the presets' font files are copied to")
 
-# One file of `family`, downloaded to its folder when it is needed.
+# One file of `family`, copied to its folder when it is needed.
 function(bn_font_file family url hash)
   get_filename_component(name "${url}" NAME)
   set(path "${BN_FONTS_DIR}/${family}/${name}")
   add_custom_command(
     OUTPUT "${path}"
-    COMMAND ${CMAKE_COMMAND} "-DURL=${url}" "-DOUT=${path}" "-DHASH=${hash}"
+    COMMAND ${CMAKE_COMMAND} "-DURL=${url}" "-DOUT=${path}" "-DHASH=${hash}" "-DBN_DOWNLOADS=${BN_DOWNLOADS}"
             -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/fetch.cmake"
-    DEPENDS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/fetch.cmake"
+    DEPENDS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/fetch.cmake" "${BN_ROOT}/cmake/BnDownload.cmake"
     COMMENT "Downloading ${family}/${name}"
     VERBATIM)
   set(files ${BN_FONT_FILES_${family}})

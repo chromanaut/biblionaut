@@ -42,7 +42,7 @@ Where to start:
 
 ## Commands
 
-Host build (needs CMake 3.25+, Ninja, a C++20 compiler; expat, TeX's American English hyphenation patterns, FreeType, GoogleTest and, for the tests of `bn-font`, the font files of Courier Prime are downloaded at configure time):
+Host build (needs CMake 3.25+, Ninja, a C++20 compiler; expat, TeX's American English hyphenation patterns, FreeType, GoogleTest and, for the tests of `bn-font`, the font files of Courier Prime are downloaded at configure time, once for all of a checkout's builds, into `.downloads/`):
 
 ```
 cmake --preset host                # once, and after changes to CMake files
@@ -255,7 +255,7 @@ No font is in the repository: the presets' fonts are fetched, each pinned by com
 - **A size in a document** (the RAM a class takes, the flash a piece takes) is the firmware compiler's, measured, not the desktop's: the desktop is 64-bit and the device 32.
   `app/firmware/build/compile_commands.json` gives the command a file is compiled with, and the toolchain's `riscv32-esp-elf-size -A` what an object takes.
 - **Third-party code** is not copied into the repository.
-  A dependency is fetched when a build is configured, pinned by hash (see `third_party/expat/`), and gets a row in `THIRD_PARTY.md`, with its licence checked against its own licence file, before it lands.
+  A dependency is fetched when a build is configured, through `cmake/BnDownload.cmake` (which keeps it for every build and tries again when a download fails), pinned by hash (see `third_party/expat/`), and gets a row in `THIRD_PARTY.md`, with its licence checked against its own licence file, before it lands.
   Where a method or a set of values came from somewhere else, a comment and `THIRD_PARTY.md` say so.
 - **The only real books in the repository are those in `corpus/`**, kept byte for byte as they were fetched, each listed in `corpus/README.md` with its authors, where it came from and its terms, and in `corpus/SHA256SUMS`.
   A book is added there only with both, and only on one of two grounds: it is in the public domain and everyone who wrote, translated or illustrated it died more than seventy years ago (the books from Project Gutenberg and Standard Ebooks); or the file itself states a licence that lets unchanged copies be passed on, such as CC BY-SA (the IDPF samples).

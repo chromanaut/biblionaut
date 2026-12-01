@@ -3,37 +3,25 @@
 # give bn-font (tools/font) to draw, so that the font builder is tried on a
 # real font.
 #
-# None of it is in this repository. CMake downloads the files below when it
-# configures, from the typeface's own repository at the commit named, and
-# checks each against its hash: the regular and the bold.
+# None of it is in this repository. The files below are downloaded when the
+# build is configured (cmake/BnDownload.cmake), from the typeface's own
+# repository at the commit named, and each is checked against its hash: the
+# regular and the bold.
 #
-# BN_COURIER_PRIME_DIR is where the files are kept. A build that has them
-# already can point another at them, which then downloads nothing.
+# BN_COURIER_PRIME_DIR is the folder the files are copied to, under their
+# own names, for the tests to read.
 #
 # To move to another commit: change it and the hashes together. The hashes
 # are the SHA-256 of the files as they are at that commit.
+include(BnDownload)
 set(bn_courier_commit 7fd585a2dd4c1612c79b3308e300923d1c13df93)
 set(bn_courier_url "https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/${bn_courier_commit}")
 set(BN_COURIER_PRIME_DIR "${CMAKE_BINARY_DIR}/_deps/courier-prime" CACHE PATH
-    "Where the Courier Prime font files are downloaded to")
+    "The folder the Courier Prime font files are copied to")
 
-# Downloads `from`, as `name`, unless it is there already with the hash it
-# should have.
+# The file `from` of the typeface's repository, as `name`.
 function(bn_courier_fetch from name hash)
-  set(path "${BN_COURIER_PRIME_DIR}/${name}")
-  if(EXISTS "${path}")
-    file(SHA256 "${path}" have)
-    if(have STREQUAL hash)
-      return()
-    endif()
-  endif()
-  message(STATUS "Downloading ${name} (Courier Prime at ${bn_courier_commit})")
-  file(DOWNLOAD "${bn_courier_url}/${from}" "${path}" EXPECTED_HASH SHA256=${hash} STATUS status)
-  list(GET status 0 code)
-  if(NOT code EQUAL 0)
-    list(GET status 1 why)
-    message(FATAL_ERROR "Could not download ${bn_courier_url}/${from}: ${why}")
-  endif()
+  bn_download_to("${bn_courier_url}/${from}" "${hash}" "${BN_COURIER_PRIME_DIR}/${name}")
 endfunction()
 
 bn_courier_fetch(fonts/ttf/CourierPrime-Regular.ttf CourierPrime-Regular.ttf

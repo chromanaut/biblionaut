@@ -159,6 +159,14 @@ When the project's Mac is off, its jobs wait for it, for up to a day.
 `gh variable delete MAC_RUNNER` sends the Mac jobs to GitHub's, and `gh variable set MAC_RUNNER --body mini` sends them back.
 A run already waiting is cancelled and all its jobs run again: re-running only the failed jobs keeps the answer What changed gave the first time.
 
+## CI's downloads
+
+Each job that builds, in `ci.yml` and in `fuzz.yml`, first brings back the folder of downloads ([Building](building.md)) as the newest run that kept it left it, from GitHub's cache for the repository.
+At its end, whether it passed or not, it keeps the folder again if it downloaded anything, under a key made of the files' own hash (`downloads-` and the system and the hash).
+So a job downloads only what a change to a pinned version has added since, and a server that answers with an error now and then fails no job that has what it needs.
+What a pull request's run keeps is that pull request's alone, and what a run for `main` keeps is there for every run.
+The folder only grows, since a file whose version has moved on stays in it; deleting the repository's caches whose names begin with `downloads-` (`gh cache list`, `gh cache delete`) starts it afresh.
+
 ## On Windows
 
 On Windows ([On Windows](building.md#on-windows)), the tests and the checks written in Python run on Windows itself, in a Native Tools Command Prompt for VS; the rest are scripts for the shells of macOS and Linux, and run in WSL, in a clone of the repository of its own that `tools/setup-ubuntu.sh` has made ready.

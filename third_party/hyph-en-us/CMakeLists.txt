@@ -1,9 +1,10 @@
 # TeX's hyphenation patterns for American English, made into the table that
 # layout/hyphenator.h reads, and compiled in (hyphenation/american_english.h).
 #
-# None of the patterns are in this repository. CMake downloads the two files
-# below when it configures, from the sources of the hyph-utf8 package at the
-# commit named, and checks each against its hash. They are the package's
+# None of the patterns are in this repository. The two files below are
+# downloaded when the build is configured (cmake/BnDownload.cmake), from
+# the sources of the hyph-utf8 package at the commit named, and each is
+# checked against its hash. They are the package's
 # plain-text form of hyph-en-us.tex, whose header gives the terms: the
 # patterns, and the words written out with their breaks. bn-hyphen packs
 # them into a table as part of the build, bytes.cmake writes the table out
@@ -15,8 +16,9 @@
 # the firmware build compiles one for the computer it is building on
 # (app/firmware/CMakeLists.txt).
 #
-# BN_HYPH_EN_US_DIR is where the two files are kept. A build that has them
-# already can point another at them, which then downloads nothing.
+# BN_HYPH_EN_US_DIR is the folder the two files are copied to, under their
+# own names. A build that has them there already can point another at
+# them, as the firmware build points the build of bn-hyphen it makes.
 #
 # To move to another commit: change it and both hashes together. The
 # hashes are the SHA-256 of the files as they are at that commit.
@@ -24,29 +26,17 @@ if(NOT BN_HYPHEN)
   message(FATAL_ERROR "third_party/hyph-en-us needs BN_HYPHEN: the bn-hyphen that packs the patterns.")
 endif()
 
+include(BnDownload)
 # Tagged CTAN-2024.12.31.
 set(bn_hyph_commit 29e003ea905f6740a0d66e114db9f60b26d07516)
 set(bn_hyph_url
     "https://raw.githubusercontent.com/hyphenation/tex-hyphen/${bn_hyph_commit}/hyph-utf8/tex/generic/hyph-utf8/patterns/txt")
 set(BN_HYPH_EN_US_DIR "${CMAKE_BINARY_DIR}/_deps/hyph-en-us" CACHE PATH
-    "Where the American English hyphenation patterns are downloaded to")
+    "The folder the American English hyphenation patterns are copied to")
 
-# Downloads `name` unless it is there already with the hash it should have.
+# The file `name` of the package's patterns.
 function(bn_hyph_fetch name hash)
-  set(path "${BN_HYPH_EN_US_DIR}/${name}")
-  if(EXISTS "${path}")
-    file(SHA256 "${path}" have)
-    if(have STREQUAL hash)
-      return()
-    endif()
-  endif()
-  message(STATUS "Downloading ${name} (hyph-utf8 at ${bn_hyph_commit})")
-  file(DOWNLOAD "${bn_hyph_url}/${name}" "${path}" EXPECTED_HASH SHA256=${hash} STATUS status)
-  list(GET status 0 code)
-  if(NOT code EQUAL 0)
-    list(GET status 1 why)
-    message(FATAL_ERROR "Could not download ${bn_hyph_url}/${name}: ${why}")
-  endif()
+  bn_download_to("${bn_hyph_url}/${name}" "${hash}" "${BN_HYPH_EN_US_DIR}/${name}")
 endfunction()
 
 bn_hyph_fetch(hyph-en-us.pat.txt 0f57318b878b132547ae92db39a6e1d1cf2a05d9008874955d6ecb910007a463)

@@ -10,7 +10,7 @@ CONFIG_PM_ENABLE=y
 # Lets the chip go into light sleep when no task has anything to do for a
 # while: for this many ticks or more, of 10 ms each. Two is the least there
 # is, and the application's loop waits three when it is idle
-# (hw/esp32c3/loop.cpp), so that its waits are always long enough.
+# (hw/esp32/loop.cpp), so that its waits are always long enough.
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=2
 
@@ -32,4 +32,4 @@ CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP=y
 # told otherwise: an input left on can restart the chip as it wakes. The
 # pins that drive something outside it, the one that keeps the X4's
 # battery connected among them, are taken out of that one by one
-# (KeepPinThroughSleep() in hw/esp32c3/loop.h).
+# (KeepPinThroughSleep() in hw/esp32/loop.h).

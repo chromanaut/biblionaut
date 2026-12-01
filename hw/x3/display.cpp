@@ -17,13 +17,13 @@
 #include <span>
 
 #include "core/trace.h"
-#include "esp32c3/board.h"
-#include "esp32c3/spi_bus.h"
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 #include "x3/waveforms.h"
+#include "xteink/board.h"
 #include "xteink/panels.h"
+#include "xteink/spi_bus.h"
 
 // The Xteink X3's panel: 792 x 528 pixels, black and white, with two grays
 // between them after a gray pass, driven by a UC8253 controller over SPI.

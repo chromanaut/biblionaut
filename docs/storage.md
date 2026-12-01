@@ -14,7 +14,7 @@ Files are reached through three things in `core`:
 - `core/file_replacement.h` writes a file so that it is never found half written, whenever the power goes.
   An SD card cannot put one file in the place of another in one step, so it takes several, and `RecoverReplacement()` finishes or undoes whatever was cut short.
 
-On a device the card is on the wires it shares with the panel, driven by ESP-IDF's SD driver and FatFS, which is called directly (`hw/esp32c3/sd_storage.cpp`).
+On a device the card is driven by ESP-IDF's SD driver and FatFS, which is called directly (`hw/esp32/sd_storage.cpp`), on an SPI bus that each board wires its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share theirs with the panel, and the T5 has one for the card alone.
 Only FAT file systems are understood, which is what cards of up to 32 GB are sold with; a bigger card comes with exFAT and has to be formatted as FAT32 first.
 
 When the card is mounted, the firmware says on the console which card it is, from the card's identification register as the SD specification lays it out: the maker's number and its OEM's two letters, the product's name and revision, the card's serial number, the year and month it was made, and its size.
@@ -35,7 +35,7 @@ A table has room for a file in 63 pieces, and is half a kilobyte; there are four
 A file in more pieces, and one opened while all four are in use, goes without a map and is only slower.
 The metrics say how many files were given a map (`sd_maps`), how many were in too many pieces (`sd_maps_refused`), how many found no table free (`sd_maps_none_free`), the most numbers a file's map needed (`sd_map_items`, two for each piece and two more), and the size of the card's clusters (`sd_cluster_bytes`).
 
-The card is clocked at 20 MHz, which is the driver's own choice (`sd_clock_khz` in the metrics says what it was set to), though the panel on the same wires is sent to at 40.
+The card is clocked at 20 MHz, which is the driver's own choice (`sd_clock_khz` in the metrics says what it was set to), though an X4's panel on the same wires is sent to at 40.
 A card may only be clocked faster once it has been switched to its high speed, and the 16 GB card in the X4 this was tried with offers none over these wires: asked which speeds it has, it names the ordinary one alone, and told to switch, it refuses.
 So no card is asked.
 

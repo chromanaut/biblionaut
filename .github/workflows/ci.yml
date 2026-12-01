@@ -279,7 +279,9 @@ jobs:
   # The firmware as it is, and built with the book viewer, which is how a
   # book is read on a device. The viewer is a build switch, and nothing else
   # would compile its part of the firmware or link it; each build has the
-  # checks and the report of its size. Another switch is another entry.
+  # checks and the report of its size. Another switch is another entry. The
+  # T5's firmware is built for a chip of its own, in a directory of its own
+  # (tools/idf --board t5), and each step is told which.
   firmware:
     name: Firmware build (${{ matrix.name }})
     needs: changes
@@ -290,9 +292,17 @@ jobs:
         include:
           - name: as it is
             options: ""
+            board: ""
           - name: book viewer
             options: -DBN_BOOK_VIEWER=ON
+            board: ""
+          - name: T5
+            options: ""
+            board: t5
     runs-on: ubuntu-24.04
+    env:
+      BOARD_OPTIONS: ${{ matrix.board && format('--board {0}', matrix.board) || '' }}
+      BUILD: ${{ matrix.board && format('app/firmware/build-{0}', matrix.board) || 'app/firmware/build' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -329,11 +339,11 @@ jobs:
         env:
           OPTIONS: ${{ matrix.options }}
         run: |
-          read -ra options <<< "$OPTIONS"
+          read -ra options <<< "$BOARD_OPTIONS $OPTIONS"
           tools/idf "${options[@]}" build
 
       - name: Portable parts call nothing that throws
-        run: tools/check-firmware-symbols.sh
+        run: tools/check-firmware-symbols.sh "$BUILD"
 
       # clang-tidy for our code as this build compiles it: the device code,
       # which the lint job's host build never sees, and the portable parts
@@ -348,16 +358,17 @@ jobs:
           sudo apt-get install -y "clang-tidy-$version"
 
       - name: clang-tidy on the firmware's sources
-        run: tools/check-firmware-tidy.py
+        run: tools/check-firmware-tidy.py "$BUILD"
 
       - name: Report image size
         env:
           NAME: ${{ matrix.name }}
         run: |
+          read -ra board <<< "$BOARD_OPTIONS"
           {
             echo "### Firmware size ($NAME)"
             echo '```'
-            tools/idf size | sed -n '/Memory Type Usage Summary/,$p'
+            tools/idf "${board[@]}" size | sed -n '/Memory Type Usage Summary/,$p'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -366,7 +377,7 @@ jobs:
       # firmware past one raises it there, so that the growth is seen in
       # review. A build is told by its switches, from its CMakeCache.txt.
       - name: Size within its limits
-        run: tools/check-firmware-size.py
+        run: tools/check-firmware-size.py "$BUILD"
 
       # Kept for the runs that come after, if this one downloaded anything
       # (the key is the files' own hash), whether or not the job passed.

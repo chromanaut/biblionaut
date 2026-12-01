@@ -1,6 +1,6 @@
 #include "hw/platform.h"
 
-#include "esp32c3/board.h"
+#include "xteink/board.h"
 #include "xteink/power.h"
 
 namespace bn::hw {
@@ -12,5 +12,7 @@ namespace bn::hw {
 core::Power& SystemPower() noexcept { return FindBoard() == Board::kX3 ? X3Power() : X4Power(); }
 
 const char* PortName() noexcept { return BoardName(FindBoard()); }
+
+void BringUpBoard() noexcept {}
 
 }  // namespace bn::hw

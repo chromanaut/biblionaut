@@ -17,13 +17,13 @@
 #include <span>
 
 #include "core/trace.h"
-#include "esp32c3/board.h"
-#include "esp32c3/loop.h"
-#include "esp32c3/spi_bus.h"
+#include "esp32/loop.h"
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
+#include "xteink/board.h"
 #include "xteink/panels.h"
+#include "xteink/spi_bus.h"
 
 // The Xteink X4's panel: 800 x 480 pixels, black and white, with two grays
 // between them after a gray pass, driven by an SSD1677 controller over SPI.

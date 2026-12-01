@@ -1,4 +1,6 @@
-CONFIG_IDF_TARGET="esp32c3"
+# The settings of every chip the firmware is built for. Each chip's own
+# are in sdkconfig.defaults.<chip>, which the build reads after these
+# (app/firmware/CMakeLists.txt, BN_BOARD).
 
 # Supported devices have 16 MB of flash.
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
@@ -56,7 +58,7 @@ CONFIG_LIBC_LOCKS_PLACE_IN_IRAM=n
 # every block of data: on an X4 the card read 6% slower, and the 34 books
 # took 4% longer.
 
-# The SD card's file system (hw/esp32c3/sd_storage.cpp).
+# The SD card's file system (hw/esp32/sd_storage.cpp).
 #   One card. File names as long as a card allows, in UTF-8.
 CONFIG_FATFS_VOLUME_COUNT=1
 CONFIG_FATFS_LFN_STACK=y
@@ -77,7 +79,7 @@ CONFIG_WL_SECTOR_SIZE_512=y
 # FatFS is built able to keep a map of where a file's pieces are on the
 # card, so that going to a place in the file needs no reading of the card.
 # It keeps one only for a file it is given a table for, which the card's
-# driver does for a large file opened to be read (hw/esp32c3/sd_storage.cpp).
+# driver does for a large file opened to be read (hw/esp32/sd_storage.cpp).
 CONFIG_FATFS_USE_FASTSEEK=y
 
 # The watchdog. The task the application's loop runs on is watched

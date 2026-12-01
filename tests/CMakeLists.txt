@@ -192,7 +192,9 @@ bn_add_unit_test(hw_tests
   SOURCES
     unit/hw/device_layout_test.cpp
     unit/hw/device_profile_test.cpp
+    unit/hw/drive_codes_test.cpp
     unit/hw/folder_storage_test.cpp
+    unit/hw/frame_clock_test.cpp
     unit/hw/panel_view_test.cpp
     unit/hw/plane_panel_test.cpp
     unit/hw/scripted_input_test.cpp

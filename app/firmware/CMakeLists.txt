@@ -1,7 +1,8 @@
-# Device build: the ESP-IDF project for the firmware image. One image serves
-# every supported device (ESP32-C3); device-specific code lives under hw/.
+# Device build: the ESP-IDF project for the firmware image, built for one
+# board at a time (BN_BOARD, below); device-specific code lives under hw/.
 #
 #   idf.py -C app/firmware build
+#   tools/idf --board t5 build          (in app/firmware/build-t5)
 #
 # ESP-IDF components live under this directory (main, components/bn_hw). The
 # portable parts are the same plain CMake libraries the host build uses,
@@ -210,9 +211,58 @@ set(BN_POWER_CHECK "" CACHE STRING
 set_property(CACHE BN_POWER_CHECK PROPERTY STRINGS "" awake light clock)
 set(BN_POWER_CHECK_STOP_MV "3400" CACHE STRING
     "With BN_POWER_CHECK: the battery voltage, in millivolts, under which the device is switched off.")
+
+# The board the firmware is built for, which chooses the chip and the
+# hardware layer's code (app/firmware/components/bn_hw):
+#
+#   xteink  the Xteink X4 and X3: one image for both, which finds at start
+#           which it is in (an ESP32-C3). The default.
+#   t5      LilyGo's T5 S3 Pro Lite (an ESP32-S3).
+#
+# A board other than xteink is built in a directory of its own and keeps
+# its ESP-IDF settings there (tools/idf --board NAME does both): ESP-IDF
+# keeps one chip's settings in a build, and refuses another's.
+set(BN_BOARD "xteink" CACHE STRING "The board the firmware is built for: xteink (the X4 and the X3) or t5")
+set_property(CACHE BN_BOARD PROPERTY STRINGS xteink t5)
+if(BN_BOARD STREQUAL "xteink")
+  set(bn_board_target esp32c3)
+elseif(BN_BOARD STREQUAL "t5")
+  set(bn_board_target esp32s3)
+else()
+  message(FATAL_ERROR "BN_BOARD must be xteink or t5, not '${BN_BOARD}'")
+endif()
+if(DEFINED ENV{IDF_TARGET} AND NOT "$ENV{IDF_TARGET}" STREQUAL "${bn_board_target}")
+  message(FATAL_ERROR "The board ${BN_BOARD} is an ${bn_board_target}, and IDF_TARGET says $ENV{IDF_TARGET}")
+endif()
+set(IDF_TARGET ${bn_board_target})
+if(NOT BN_BOARD STREQUAL "xteink" AND NOT SDKCONFIG)
+  set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
+endif()
+
+# The T5's first light: at start, before the application, the panel's
+# voltages, then frames, then test pictures, a step at a time, each on a
+# press of the user key (docs/t5.md, First light). It switches on the
+# panel's high voltages, and is flashed only with its owner watching. VCOM
+# is the panel's, in millivolts below 0, as printed on its flex; LilyGo's
+# code for the board gives 1600.
+#
+#   tools/idf --board t5 -DBN_T5_FIRST_LIGHT=ON build
+option(BN_T5_FIRST_LIGHT "T5: first light on the panel, a step at a time, at start" OFF)
+set(BN_T5_VCOM_MV "1600" CACHE STRING "T5: the panel's VCOM, in millivolts below 0")
+if(BN_T5_FIRST_LIGHT AND NOT BN_BOARD STREQUAL "t5")
+  message(FATAL_ERROR "BN_T5_FIRST_LIGHT is for the T5 (BN_BOARD=t5) alone")
+endif()
+if(NOT BN_T5_VCOM_MV MATCHES "^[0-9]+$" OR BN_T5_VCOM_MV GREATER 5110)
+  message(FATAL_ERROR "BN_T5_VCOM_MV is millivolts below 0, from 0 to 5110, not '${BN_T5_VCOM_MV}'")
+endif()
+
+# The settings: those of every chip, and for a power check that sleeps the
+# power management's. ESP-IDF reads a chip's own settings after each file
+# it is given, from the file of the same name with the chip's after it, as
+# sdkconfig.defaults.esp32s3, where there is one.
+set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
 if(BN_POWER_CHECK STREQUAL "light" OR BN_POWER_CHECK STREQUAL "clock")
-  set(SDKCONFIG_DEFAULTS
-      "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.power")
+  list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.power")
 endif()
 
 # Build only what main needs (directly or indirectly), not every ESP-IDF
@@ -228,7 +278,16 @@ project(biblionaut)
 # stops when they are not what the defaults say.
 idf_build_get_property(bn_python PYTHON)
 idf_build_get_property(bn_sdkconfig SDKCONFIG)
-idf_build_get_property(bn_sdkconfig_defaults SDKCONFIG_DEFAULTS)
+idf_build_get_property(bn_sdkconfig_defaults_given SDKCONFIG_DEFAULTS)
+# Every file of settings, in the order ESP-IDF reads them: each one given,
+# then the chip's own beside it.
+set(bn_sdkconfig_defaults "")
+foreach(bn_defaults IN LISTS bn_sdkconfig_defaults_given)
+  list(APPEND bn_sdkconfig_defaults "${bn_defaults}")
+  if(EXISTS "${bn_defaults}.${IDF_TARGET}")
+    list(APPEND bn_sdkconfig_defaults "${bn_defaults}.${IDF_TARGET}")
+  endif()
+endforeach()
 execute_process(
   COMMAND ${bn_python} "${BN_ROOT}/tools/check-sdkconfig.py" "${bn_sdkconfig}"
           "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}.${IDF_VERSION_PATCH}" ${bn_sdkconfig_defaults}

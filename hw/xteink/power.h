@@ -4,7 +4,7 @@
 
 // The power of the two Xteink devices, each with a port of its own. One
 // firmware runs on both: SystemPower() gives the one for the device it
-// finds itself in (hw/xteink/platform.cpp, by esp32c3/board.h).
+// finds itself in (hw/xteink/platform.cpp, by xteink/board.h).
 
 namespace bn::hw {
 

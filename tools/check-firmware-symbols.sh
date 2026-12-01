@@ -14,14 +14,16 @@
 # throw there is still a crash, but that code may use the constructs above.
 #
 #   tools/idf build && tools/check-firmware-symbols.sh
+#   tools/idf --board t5 build && tools/check-firmware-symbols.sh app/firmware/build-t5
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 build="${1:-$root/app/firmware/build}"
 
-nm="$(find "$root/.esp/tools/tools/riscv32-esp-elf" -name 'riscv32-esp-elf-nm' -type f 2>/dev/null | head -n 1)"
-if [ -z "$nm" ]; then
-  echo "error: the ESP-IDF toolchain is not installed. Run tools/setup-idf.sh first." >&2
+# The build's own nm, for its processor, as its CMake cache names it.
+nm="$(sed -n 's/^CMAKE_NM:FILEPATH=//p' "$build/CMakeCache.txt" 2>/dev/null | head -n 1)"
+if [ -z "$nm" ] || [ ! -x "$nm" ]; then
+  echo "error: $build names no nm that is there. Run tools/setup-idf.sh, then tools/idf build." >&2
   exit 1
 fi
 

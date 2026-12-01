@@ -5,7 +5,11 @@
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#if defined(__riscv)
 #include <riscv/rvruntime-frames.h>
+#elif defined(__XTENSA__)
+#include <xtensa_context.h>
+#endif
 #include <soc/soc.h>
 
 #include <atomic>
@@ -18,7 +22,7 @@
 #include "core/trace.h"
 #include "hw/platform.h"
 
-// Crash reports on the ESP32-C3.
+// Crash reports on the ESP32-C3 and the ESP32-S3.
 //
 // Every fatal error on this chip (a processor fault, abort(), a failed
 // assertion, a watchdog, a stack overflow) ends in ESP-IDF's panic handler,
@@ -46,10 +50,14 @@ namespace {
 // layout does, so a report left by other firmware is never misread.
 constexpr std::uint32_t kMagic = 0x31434E42;  // "BNC1"
 
+#if defined(__riscv)
+// The C3's exception frame.
+using Frame = RvExcFrame;
+constexpr core::CrashArch kArch = core::CrashArch::kEsp32C3;
 // Registers of ESP-IDF's exception frame that go into a report: everything
-// up to and including mtval, in the frame's own order.
+// up to and including mtval, in the frame's own order, from the first.
 constexpr std::size_t kFrameRegisters = 36;
-static_assert(kFrameRegisters <= core::kCrashMaxRegisters);
+constexpr std::size_t kFirstRegister = 0;
 static_assert(offsetof(RvExcFrame, mepc) == 0);
 static_assert(offsetof(RvExcFrame, mtval) == (kFrameRegisters - 1) * sizeof(std::uint32_t));
 // What a frame holds that an interrupt saved, and not a fault: the program
@@ -58,6 +66,34 @@ static_assert(offsetof(RvExcFrame, mtval) == (kFrameRegisters - 1) * sizeof(std:
 // entry that a fault comes in by.
 constexpr std::size_t kInterruptFrameRegisters = 32;
 static_assert(offsetof(RvExcFrame, mstatus) == kInterruptFrameRegisters * sizeof(std::uint32_t));
+// The stack pointer, as the frame keeps it.
+std::uint32_t StackPointer(const Frame& frame) noexcept { return static_cast<std::uint32_t>(frame.sp); }
+// The stack is saved from the stack pointer up.
+constexpr std::uint32_t kStackBelowPointer = 0;
+#elif defined(__XTENSA__)
+// The S3's exception frame. Its first word is where the handler returns to,
+// which is the handler's own and left out; the report has the rest from pc
+// to lcount, in the frame's order: pc, ps, a0 to a15, sar, exccause,
+// excvaddr, lbeg, lend and lcount.
+using Frame = XtExcFrame;
+constexpr core::CrashArch kArch = core::CrashArch::kEsp32S3;
+constexpr std::size_t kFrameRegisters = 24;
+constexpr std::size_t kFirstRegister = 1;
+static_assert(offsetof(XtExcFrame, pc) == kFirstRegister * sizeof(std::uint32_t));
+static_assert(offsetof(XtExcFrame, lcount) == (kFirstRegister + kFrameRegisters - 1) * sizeof(std::uint32_t));
+// An interrupt saves all of them as a fault does.
+constexpr std::size_t kInterruptFrameRegisters = kFrameRegisters;
+// The stack pointer, a1.
+std::uint32_t StackPointer(const Frame& frame) noexcept { return static_cast<std::uint32_t>(frame.a1); }
+// The stack is saved from 16 bytes under the stack pointer: a call through
+// the register window keeps the caller's caller's return address and stack
+// pointer there, where ESP-IDF's own backtrace starts from. (Its panic
+// handler has written every window out to the stack before this runs.)
+constexpr std::uint32_t kStackBelowPointer = 16;
+#else
+#error "Crash reports are made for the ESP32-C3 and the ESP32-S3 only."
+#endif
+static_assert(kFrameRegisters <= core::kCrashMaxRegisters);
 
 struct SavedCrash {
   std::uint32_t magic;
@@ -95,7 +131,7 @@ void SaveCrash(const panic_info_t& info) noexcept {
   core::CrashReport& report = saved.report;
   std::memset(&report, 0, sizeof(report));
 
-  report.arch = core::CrashArch::kEsp32C3;
+  report.arch = kArch;
   report.timeUs = static_cast<std::uint64_t>(esp_timer_get_time());
 
   // abort() and failed assertions arrive as a deliberate fault with the real
@@ -121,20 +157,22 @@ void SaveCrash(const panic_info_t& info) noexcept {
   }
   core::SetCrashText(report.buildId, esp_app_get_elf_sha256_str());
 
-  if (const auto* frame = static_cast<const RvExcFrame*>(info.frame)) {
+  if (const auto* frame = static_cast<const Frame*>(info.frame)) {
     // The watchdog hands over the frame of the task its interrupt broke in
-    // on, which is the shorter kind: read to its full length, the last
-    // four "registers" would be the first four words of that task's stack.
-    // They are left as nothing, which is what is known of them.
+    // on, which on the C3 is the shorter kind: read to its full length, the
+    // last four "registers" would be the first four words of that task's
+    // stack. They are left as nothing, which is what is known of them.
     const std::size_t held = watchdog ? kInterruptFrameRegisters : kFrameRegisters;
-    std::memcpy(report.registers.data(), frame, held * sizeof(std::uint32_t));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the frame's words, as the report keeps them.
+    const auto* words = reinterpret_cast<const std::uint32_t*>(frame);
+    std::memcpy(report.registers.data(), words + kFirstRegister, held * sizeof(std::uint32_t));
     report.registerCount = kFrameRegisters;
 
-    // The stack, upwards from the stack pointer: return addresses and local
-    // variables of the functions that were running. The stack pointer itself
-    // may be what went wrong, so it is only followed if it points into RAM,
-    // and never past the end of RAM.
-    const auto sp = static_cast<std::uint32_t>(frame->sp);
+    // The stack, upwards from the stack pointer (on the S3, a little under
+    // it): return addresses and local variables of the functions that were
+    // running. The stack pointer itself may be what went wrong, so it is only
+    // followed if it points into RAM, and never past the end of RAM.
+    const std::uint32_t sp = StackPointer(*frame) - kStackBelowPointer;
     // The stack pointer is a number in the saved registers; reading the
     // stack means treating it as an address.
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
@@ -193,9 +231,10 @@ extern "C" void __wrap_esp_panic_handler(panic_info_t* info) {
   // later in the handler does, the handler is entered again; that must
   // neither loop nor replace the report of the original crash. On a chip
   // with two cores both may panic at once, and only one of them saves: the
-  // flag is taken in one step, so the other finds it taken. (On this chip,
+  // flag is taken in one step, so the other finds it taken. (On the C3,
   // which has no atomic instructions, ESP-IDF takes it with interrupts
-  // masked, as they already are here.)
+  // masked, as they already are here; the S3's two cores take it with an
+  // atomic instruction.)
   static std::atomic<bool> entered{false};
   if (info != nullptr && !entered.exchange(true, std::memory_order_acq_rel)) {
     bn::hw::SaveCrash(*info);

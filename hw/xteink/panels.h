@@ -5,7 +5,7 @@
 
 // The panels of the two Xteink devices, each driven by its own driver. One
 // firmware runs on both: SystemPlaneController() gives the one for the device it
-// finds itself in (hw/xteink/display.cpp, by esp32c3/board.h).
+// finds itself in (hw/xteink/display.cpp, by xteink/board.h).
 //
 // Each driver also checks for itself, as its panel starts, that it is in
 // its own device, and leaves the panel alone if not: a controller of the

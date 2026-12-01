@@ -63,6 +63,7 @@ extern "C" void app_main() {
   // The port's name is the device found, an X4 or an X3, before anything
   // can drive the panel: which panel driver is used goes by it.
   esp_rom_printf("Biblionaut %s (%s)\n", bn::reader::Version(), bn::hw::PortName());
+  bn::hw::BringUpBoard();
   AnnounceSavedCrash();
   bn::firmware::AnnounceCrashTest();
   bn::firmware::RunPartitionCheck();

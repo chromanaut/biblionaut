@@ -6,7 +6,8 @@ or RAM than its limits. Here it is given builds, size reports and limits
 the test writes, as CMake, ESP-IDF and the repository write them, and what
 is checked is what it promises:
 
-  - a build within its limits passes, and says its figures and limits;
+  - a build within its limits passes, and says its figures and limits,
+    the RAM read from an ESP32-S3's report as from an ESP32-C3's;
   - a build over a limit, of either figure, fails, naming the figure, its
     size and its limit, and giving the line that would raise it;
   - which limits are a build's comes from its switches: settings in its
@@ -278,10 +279,16 @@ def main() -> int:
         size=report(338185, 73305).replace('"1.2"', '"2.0"'),
     )
     expect(
+        "an ESP32-S3's report, whose DRAM is DIRAM",
+        True,
+        ["The firmware is within its limits", "dram    73305 bytes, of 75776"],
+        size=report(338185, 73305).replace('"DRAM"', '"DIRAM"'),
+    )
+    expect(
         "a report with no DRAM",
         False,
         ["it has no DRAM used"],
-        size=report(338185, 73305).replace('"DRAM"', '"DIRAM"'),
+        size=report(338185, 73305).replace('"DRAM"', '"IRAM"'),
     )
     expect(
         "a report with no image size",

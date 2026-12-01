@@ -1,4 +1,4 @@
-#include "esp32c3/board.h"
+#include "xteink/board.h"
 
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>

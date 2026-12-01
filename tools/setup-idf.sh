@@ -27,7 +27,7 @@ else
     https://github.com/espressif/esp-idf.git "$idf_dir"
 fi
 
-"$idf_dir/install.sh" esp32c3
+"$idf_dir/install.sh" esp32c3,esp32s3
 
 echo
 echo "Done. Build the firmware with: tools/idf build"

@@ -763,6 +763,40 @@ TEST(FormatEvent, WritesOneReadableLinePerEvent) {
   EXPECT_EQ(FormatEvent(event), "[     5.017809] !! 3 trace records were lost on the device before this point");
 }
 
+TEST(FormatEvent, NamesAnEsp32S3sRegistersAndFindsItsWindowedReturnAddresses) {
+  bn::core::CrashReport report = SmallCrashReport();
+  report.arch = bn::core::CrashArch::kEsp32S3;
+  report.registers = {};
+  report.registerCount = 24;
+  report.registers[0] = 0x4200C3CB;  // pc
+  report.registers[2] = 0x8200C373;  // a0
+  report.registers[3] = 0x3FC9F150;  // a1
+  report.registers[19] = 0x1C;       // exccause
+  report.stackAddress = 0x3FC9F140;  // 16 under a1.
+  report.stackSize = 24;
+  // The caller's caller's return address, as a call through the window
+  // leaves it, under the stack pointer; and one at sp+4.
+  const std::array<std::uint32_t, 6> words = {0x82007F05, 0x3FC9F1C0, 0, 0, 0x3FC9F040, 0xC2001237};
+  for (std::size_t i = 0; i < words.size(); ++i) {
+    bn::core::StoreLe32(std::span(report.stack).subspan(i * 4).first<4>(), words[i]);
+  }
+  Device<> device;
+  device.stream.SendHello("0.1.0-test");
+  device.SendCrash(report);
+  const std::vector<Event> events = Decode(device.sink.received);
+  ASSERT_EQ(events.size(), 2u);
+  const std::string text = bn::trace_tool::FormatEvent(events[1]);
+  const auto has = [&text](std::string_view piece) { return text.find(piece) != std::string::npos; };
+  EXPECT_TRUE(has("  registers  pc      0x4200c3cb  ps      0x00000000  a0      0x8200c373  a1      0x3fc9f150\n"))
+      << text;
+  EXPECT_TRUE(has("exccause 0x0000001c")) << text;
+  EXPECT_TRUE(
+      has("  stack      24 bytes saved from 0x3fc9f140; values in them that could be return addresses:\n"
+          "             sp-0x010  0x42007f05\n"
+          "             sp+0x004  0x42001237\n"))
+      << text;
+}
+
 TEST(FormatEvent, WritesACrashReportAsABlockOfLines) {
   Device<> device;
   device.stream.SendHello("0.1.0-test");
@@ -851,8 +885,26 @@ TEST(IsCodeAddress, KnowsWhereAnEsp32C3RunsCodeFrom) {
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32C3, 0x42000021));  // Odd.
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32C3, 0x3FC90000));  // Data.
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32C3, 0x42800000));  // Past the end of flash.
+  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S3, 0x42000021));   // Flash, at any byte.
+  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S3, 0x40370000));   // Code in RAM.
+  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S3, 0x43FFFFFF));   // The last of flash's space.
+  EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S3, 0x3FC90000));  // Data.
+  EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S3, 0x82001234));  // A windowed call's return.
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32C3, 0));
   EXPECT_FALSE(IsCodeAddress(CrashArch::kUnknown, 0x42000020));
+}
+
+TEST(ReturnAddressOf, TakesTheCallSizeOutOfAnEsp32S3sWindowedReturnAddress) {
+  using bn::core::CrashArch;
+  using bn::trace_tool::ReturnAddressOf;
+  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x8200C373), 0x4200C373U);  // A CALL8's.
+  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0xC2001234), 0x42001234U);  // A CALL12's.
+  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x42001235), 0x42001235U);  // As it is.
+  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x3FC9F150), 0U);           // Data.
+  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x8FC9F150), 0U);           // Not code with its bits back.
+  // Only the S3's calls do so: on the C3 such a value is no address.
+  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32C3, 0x8200C372), 0U);
+  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32C3, 0x4200C372), 0x4200C372U);
 }
 
 TEST(JsonEscape, EscapesWhatJsonRequires) {

@@ -1,0 +1,24 @@
+# The ESP32-S3's own settings, after those of every chip (sdkconfig.defaults):
+# LilyGo's T5 S3 Pro Lite, whose module is an ESP32-S3-WROOM-1-N16R8 (16 MB
+# of quad flash, 8 MB of octal PSRAM).
+
+# Both cores at their full speed.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# The flash: four data lines at 80 MHz, as the module's flash takes.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# The PSRAM: in the module, on eight data lines, at 80 MHz, and given to the
+# heap. What asks for more than 16 KB at once is given PSRAM; what asks for
+# less, internal RAM (ESP-IDF's default line, stated so a change in defaults
+# cannot go unnoticed). The panel's frames are to live there.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
+
+# The watchdog watches the idle task of the second core too (the first is in
+# sdkconfig.defaults).
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=y

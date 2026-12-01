@@ -113,6 +113,7 @@ Reading the same 34 books took as long with them as without (108.5 s and 108.6 s
 A fourth setting, which moves the heap's own functions, would leave 17 KB more again; but ESP-IDF then moves the SPI driver's interrupt handler out of RAM with them, and the card's driver uses that for every block of data.
 With it the card read 6% slower and the 34 books took 4% longer, so it is left as it was.
 
+The settings every chip has are in `app/firmware/sdkconfig.defaults`, and those of one chip in a file of its own beside it, `sdkconfig.defaults.esp32c3` or `sdkconfig.defaults.esp32s3`, which ESP-IDF reads after it.
 ESP-IDF keeps the settings a build was first made with in `app/firmware/sdkconfig`, which it writes itself.
 After a change to `sdkconfig.defaults`, or to the pinned ESP-IDF, delete that file and build again, or the change is not taken up.
 The build stops if that has not been done: `tools/check-sdkconfig.py` runs once ESP-IDF has made the settings, and fails if a setting the defaults name is not in them as named, or if they were made by another version of ESP-IDF, and says which.
@@ -159,13 +160,40 @@ Nothing opens a port to find out: on macOS the devices are read from the I/O reg
 CTest's `e2e.DevicePort` checks both forms, and the refusals.
 
 **The firmware drives the panel of the device it is in.**
-At start, before anything can drive the panel, the firmware looks on the X3's I2C wires (GPIO 20 and 0) for the three chips the X3 has and the X4 has not: its fuel gauge, its clock and its motion sensor (`hw/esp32c3/board.h`).
+At start, before anything can drive the panel, the firmware looks on the X3's I2C wires (GPIO 20 and 0) for the three chips the X3 has and the X4 has not: its fuel gauge, its clock and its motion sensor (`hw/xteink/board.h`).
 It looks twice, 2 ms apart, and each chip has to give a value that makes sense, not just answer.
 Two or more both times make it an X3; anything else is an X4, where those pins are the line that says USB is attached and the battery's voltage.
 The first line the firmware prints names what it found, `(x4)` or `(x3)` after its version, and the panel it drives is that device's (`hw/xteink/display.cpp`): the X4's driver in `hw/x4`, or the X3's in `hw/x3`.
 
 Each driver checks again as its panel starts.
 In the other device its `Start()` fails without sending the controller anything, and holds its select line high so that it takes no part in what the card is sent; the trace has a `hw/wrong_device` instant (1 for an X3, 0 for an X4).
+
+### Other boards
+
+The firmware is built for one board at a time, which `BN_BOARD` names: `xteink`, the X4 and the X3 (an ESP32-C3), unless it says otherwise, or `t5`, LilyGo's T5 S3 Pro Lite (an ESP32-S3, [The T5](t5.md)).
+The board chooses the chip, and which of the hardware layer's directories the firmware has (`app/firmware/components/bn_hw`).
+`tools/idf --board t5` builds it in a directory of its own, `app/firmware/build-t5`, and keeps its settings there, since ESP-IDF keeps one chip's settings in a build and refuses another's:
+
+```
+tools/idf --board t5 build
+tools/idf --board t5 --device t5 flash
+tools/check-firmware-size.py app/firmware/build-t5
+```
+
+The board says which build, and the device which port.
+The checks that read a build (`tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-size.py`) are given its directory, and a build switch goes after `--board` as it would without it.
+`tools/setup-idf.sh` installs both chips' compilers.
+A T5 firmware built with `-DBN_T5_FIRST_LIGHT=ON` drives its panel at start, a step at a time, and is flashed only with its owner watching ([First light](t5.md#first-light)).
+
+An ESP32-S3 that was put into its download mode by hand, with its BOOT button held while its reset button was pressed, can go on starting in that mode after every restart over USB, flashing's included, whatever the restart asks for: the ROM's first line ends `boot:0x21 (DOWNLOAD(USB/UART0))`, and nothing else comes.
+The chip keeps the level its BOOT pin had then, and a restart over USB does not read it again.
+A restart by the chip's watchdog does, and esptool can make one:
+
+```
+.esp/tools/python_env/*/bin/python -m esptool --chip esp32s3 -p PORT --after watchdog-reset read-mac
+```
+
+After that the restarts over USB start the firmware, `bn-trace`'s and flashing's alike (`boot:0x9 (SPI_FAST_FLASH_BOOT)`).
 
 ### Firmwares that check one thing
 

@@ -24,3 +24,8 @@ dram 75776
 image 589824 -DBN_BOOK_VIEWER=ON
 
 dram 75776 -DBN_BOOK_VIEWER=ON
+
+# The T5's firmware (tools/idf --board t5), for a chip of its own.
+image 360448 -DBN_BOARD=t5
+
+dram 77824 -DBN_BOARD=t5

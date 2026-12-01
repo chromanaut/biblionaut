@@ -1,6 +1,6 @@
-#include "esp32c3/board.h"
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
+#include "xteink/board.h"
 #include "xteink/panels.h"
 
 namespace bn::hw {

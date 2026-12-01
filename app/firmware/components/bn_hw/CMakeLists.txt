@@ -1,39 +1,70 @@
 # ESP-IDF component wrapper for the device hardware layer. The sources live
-# under hw/ (esp32c3 for what the chip provides, xteink for what the X4 and
-# the X3 share beyond it, then one directory per device); this is the only
-# place they meet ESP-IDF's build system.
+# under hw/ (esp32 for what every supported chip provides through ESP-IDF,
+# xteink for what the X4 and the X3 share beyond it, then one directory per
+# device or board); this is the only place they meet ESP-IDF's build system.
+# Which of them a firmware has goes by the board it is built for
+# (BN_BOARD, app/firmware/CMakeLists.txt).
 get_filename_component(bn_root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
-idf_component_register(
-  SRCS
-    "${bn_root}/hw/esp32c3/board.cpp"
-    "${bn_root}/hw/esp32c3/clock.cpp"
-    "${bn_root}/hw/esp32c3/crash.cpp"
-    "${bn_root}/hw/esp32c3/fonts.cpp"
-    "${bn_root}/hw/esp32c3/loop.cpp"
-    "${bn_root}/hw/esp32c3/memory_probe.cpp"
-    "${bn_root}/hw/esp32c3/sd_storage.cpp"
-    "${bn_root}/hw/esp32c3/serial.cpp"
-    "${bn_root}/hw/esp32c3/spi_bus.cpp"
-    "${bn_root}/hw/esp32c3/start.cpp"
-    "${bn_root}/hw/esp32c3/trace_sync.cpp"
-    "${bn_root}/hw/panel/plane_panel.cpp"
-    "${bn_root}/hw/panel/system_display.cpp"
+set(bn_hw_sources
+  "${bn_root}/hw/esp32/clock.cpp"
+  "${bn_root}/hw/esp32/crash.cpp"
+  "${bn_root}/hw/esp32/fonts.cpp"
+  "${bn_root}/hw/esp32/loop.cpp"
+  "${bn_root}/hw/esp32/memory_probe.cpp"
+  "${bn_root}/hw/esp32/sd_storage.cpp"
+  "${bn_root}/hw/esp32/serial.cpp"
+  "${bn_root}/hw/esp32/start.cpp"
+  "${bn_root}/hw/esp32/trace_sync.cpp"
+  "${bn_root}/hw/panel/plane_panel.cpp"
+  "${bn_root}/hw/panel/system_display.cpp")
+set(bn_hw_requires
+  esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
+  esp_hw_support esp_partition esp_pm esp_rom esp_system esp_timer fatfs freertos sdmmc soc spi_flash)
+if(BN_BOARD STREQUAL "t5")
+  list(APPEND bn_hw_sources
+    "${bn_root}/hw/panel/drive_codes.cpp"
+    "${bn_root}/hw/panel/frame_clock.cpp"
+    "${bn_root}/hw/t5/board.cpp"
+    "${bn_root}/hw/t5/card_bus.cpp"
+    "${bn_root}/hw/t5/first_light.cpp"
+    "${bn_root}/hw/t5/input.cpp"
+    "${bn_root}/hw/t5/panel_bus.cpp"
+    "${bn_root}/hw/t5/panel_power.cpp"
+    "${bn_root}/hw/t5/platform.cpp")
+else()
+  # The X4 and the X3: one image for both.
+  list(APPEND bn_hw_sources
     "${bn_root}/hw/x3/display.cpp"
     "${bn_root}/hw/x3/power.cpp"
     "${bn_root}/hw/x4/display.cpp"
     "${bn_root}/hw/x4/power.cpp"
     "${bn_root}/hw/xteink/adc.cpp"
+    "${bn_root}/hw/xteink/board.cpp"
+    "${bn_root}/hw/xteink/card_bus.cpp"
     "${bn_root}/hw/xteink/display.cpp"
     "${bn_root}/hw/xteink/input.cpp"
     "${bn_root}/hw/xteink/platform.cpp"
+    "${bn_root}/hw/xteink/spi_bus.cpp")
+endif()
+
+# The crash handler reads the processor's own exception frame, and the T5's
+# panel is on the S3's LCD unit. These go by the chip, not the board:
+# ESP-IDF works out what components require before the project's own
+# settings are read.
+if(IDF_TARGET STREQUAL "esp32s3")
+  set(bn_hw_arch xtensa esp_lcd)
+else()
+  set(bn_hw_arch riscv)
+endif()
+
+idf_component_register(
+  SRCS ${bn_hw_sources}
   INCLUDE_DIRS "${bn_root}/hw/include"
-  # hw/ itself, for headers the device code shares, as "esp32c3/spi_bus.h"
-  # and "xteink/panels.h".
+  # hw/ itself, for headers the device code shares, as "esp32/loop.h" and
+  # "xteink/panels.h".
   PRIV_INCLUDE_DIRS "${bn_root}/hw"
-  PRIV_REQUIRES
-    esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
-    esp_hw_support esp_partition esp_pm esp_rom esp_system esp_timer fatfs freertos riscv sdmmc soc spi_flash)
+  PRIV_REQUIRES ${bn_hw_requires} ${bn_hw_arch})
 
 # hw -> core. bn_core is defined by the project after components are
 # registered; CMake resolves the name when it generates.
@@ -46,7 +77,14 @@ target_link_libraries(${COMPONENT_LIB} PUBLIC bn_core)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
   $<TARGET_PROPERTY:bn_options,INTERFACE_COMPILE_DEFINITIONS>)
 
+# The T5's first light on its panel, and the panel's VCOM
+# (app/firmware/CMakeLists.txt).
+if(BN_BOARD STREQUAL "t5")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    BN_T5_FIRST_LIGHT=$<BOOL:${BN_T5_FIRST_LIGHT}> BN_T5_VCOM_MV=${BN_T5_VCOM_MV})
+endif()
+
 # Crash reports: every call to ESP-IDF's panic handler goes to
-# __wrap_esp_panic_handler in hw/esp32c3/crash.cpp first, which saves a
+# __wrap_esp_panic_handler in hw/esp32/crash.cpp first, which saves a
 # report and then calls the real handler.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")

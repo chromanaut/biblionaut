@@ -16,9 +16,10 @@
 namespace bn::hw {
 
 // Implemented by the desktop port (hw/desktop) and by the device hardware
-// layer: hw/esp32c3 for what every supported device shares through its chip,
-// hw/xteink for what the X4 and the X3 share beyond it, and hw/x4 and hw/x3
-// for what is specific to one device. Only code under hw/ may include
+// layer: hw/esp32 for what every supported device shares through ESP-IDF,
+// hw/xteink for what the X4 and the X3 share beyond it, hw/x4 and hw/x3 for
+// what is specific to one of them, and hw/t5 for LilyGo's T5 S3 Pro Lite,
+// built as a firmware of its own. Only code under hw/ may include
 // ESP-IDF or FreeRTOS headers; everything else reaches the hardware through
 // interfaces declared in core and handed out here.
 
@@ -110,11 +111,17 @@ core::Power& SystemPower() noexcept;
 void WaitForTurn(bool idle) noexcept;
 
 // Short name of the port, for the boot banner and diagnostics: on a device,
-// the device found ("x4" or "x3").
+// the device found ("x4", "x3" or "t5").
 const char* PortName() noexcept;
 
-// The device this is running in, as found when first asked: "x4" or "x3"
-// on a device; on the desktop, the device it simulates (BN_DEVICE).
+// The device this is running in, as found when first asked: "x4", "x3" or
+// "t5" on a device; on the desktop, the device it simulates (BN_DEVICE).
 const char* DeviceFound() noexcept;
+
+// At start, before the application, what bringing a board up asks: the
+// T5 says on the console what of its parts it found and what they read,
+// and a T5 firmware built for first light runs it (docs/t5.md); nothing on
+// the others.
+void BringUpBoard() noexcept;
 
 }  // namespace bn::hw

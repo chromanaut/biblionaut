@@ -51,8 +51,13 @@ hw/sd_card megabytes=30436          the card's size
 hw/sd_file_system kind=3            1: FAT12, 2: FAT16, 3: FAT32
 hw/sd_start status=0  312.5 ms      0: ready, 1: no card, 8: a card that cannot be used
 hw/sd_card_error code=263           the card did not answer
+hw/sd_card_restarted answered=1     so it was told to stop a transfer and started again, and answered
 hw/sd_mount_error code=13           no file system FatFS knows: exFAT, most likely
 ```
+
+A card keeps its power when the processor is reset, by a crash, the watchdog or a flashing, and one reset in the middle of a transfer can be left waiting in it: it then takes no notice of the command that starting a card begins with (CMD0), and is never found again until it loses its power, which on a device means taking it out.
+Told first to stop the transfer (CMD12, after some clocks with it selected), it answers as a card should.
+So when a card does not answer within half a second, it is told so and started once more (`hw/sd_card_restarted`, 1 if it then answered and 0 if not, as for an empty slot); one that takes longer to fail is not, so that a start that fails slowly is not repeated past the watchdog's five seconds.
 
 ## The storage check
 

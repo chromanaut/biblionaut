@@ -31,23 +31,23 @@ What it finds goes out as log text.
 Over the text of the 28 books in `corpus/`, on a desktop (`tools/layout-text.py corpus`, and no table on the card, so the one built in):
 
 ```
-layout check: the made-up face alone, 65536 bytes in 449 us (142538 KB/s).
-layout check: breaker, 64 nodes: the dearest call 6 us, 2146 of 3328 work; 388 calls in 28 us.
-layout check: breaker, 256 nodes: the dearest call 63 us, 33154 of 37888 work; 1540 calls in 279 us.
-layout check: breaker, 1024 nodes: the dearest call 912 us, 525826 of 544768 work; 6148 calls in 3789 us.
+layout check: the made-up face alone, 65536 bytes in 484 us (132231 KB/s).
+layout check: breaker, 64 nodes: the dearest call 7 us, 2146 of 3328 work; 388 calls in 31 us.
+layout check: breaker, 256 nodes: the dearest call 66 us, 33154 of 37888 work; 1540 calls in 278 us.
+layout check: breaker, 1024 nodes: the dearest call 943 us, 525826 of 544768 work; 6148 calls in 3936 us.
 layout check: no table at /layout/hyphenation.bnhy (not found): the built-in table, 38049 bytes; no break before 2 letters or after 3 letters.
-layout check: setter, awkward text: the dearest call 28 us, the most work 504 of 1533, the breaker's 11361 of 37888; 35666 calls in 5080 us.
-layout check: hyphenator, 8 long words: the dearest 109 us for 64 (1703 ns a word), 1653 of 81915 work.
+layout check: setter, awkward text: the dearest call 26 us, the most work 756 of 1533, the breaker's 11361 of 37888; 35666 calls in 4723 us.
+layout check: hyphenator, 8 long words: the dearest 98 us for 64 (1531 ns a word), 1653 of 81915 work.
 layout check: text: 17350039 bytes in /layout/paragraphs.txt.
-layout check: hyphenated: 50313 paragraphs, 17233557 bytes, 329876 lines (30747 with a hyphen, 0 too wide); checksum 8ee4f78b.
-layout check: hyphenated: setting 873 ms (19258 KB/s), 79 us for 30 lines; the face about 100 ms of it; card 5 ms.
-layout check: hyphenated: the longest paragraph 1750 us, 141354 bytes in 1585 lines; the most work in a call: setter 494, breaker 3242, hyphenator 1064.
-layout check: hyphenated: 2435592 words asked about, 104 last resort, 76811 lines early in 2397, 0 cut short; 256 nodes; 14704031 bytes measured.
-layout check: hyphenated: 13872034 calls.
+layout check: hyphenated: 50313 paragraphs, 17233557 bytes, 329877 lines (30698 with a hyphen, 0 too wide); checksum ac38c370.
+layout check: hyphenated: setting 944 ms (17818 KB/s), 85 us for 30 lines; the face about 108 ms of it; card 7 ms.
+layout check: hyphenated: the longest paragraph 2415 us, 141354 bytes in 1585 lines; the most work in a call: setter 494, breaker 3242, hyphenator 1064.
+layout check: hyphenated: 2435315 words asked about, 104 last resort, 76811 lines early in 2397, 0 cut short; 256 nodes; 14704031 bytes measured.
+layout check: hyphenated: 13872350 calls.
 ...
-layout check: hyphenated, every call timed: 50313 paragraphs, 17233557 bytes, 329876 lines (30747 with a hyphen, 0 too wide); checksum 8ee4f78b.
+layout check: hyphenated, every call timed: 50313 paragraphs, 17233557 bytes, 329877 lines (30698 with a hyphen, 0 too wide); checksum ac38c370.
 layout check: passed.
-layout check: the longest step: 939 us, breaking the dearest paragraph.
+layout check: the longest step: 1227 us, setting the text.
 ```
 
 The lines for each setting say what it came to, with the checksum of its lines; how long setting it took, and so a page of 30 lines, beside the card's time in reading it and the face's share, worked out from the bytes measured at the rate found first; the paragraph that took longest, from its start; the counts `bn-lines --figures` prints; and how many calls it took.

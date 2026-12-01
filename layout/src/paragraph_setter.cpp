@@ -77,6 +77,163 @@ std::string_view Part(std::string_view text, std::size_t from, std::size_t end) 
   return {text.data() + from, end - from};
 }
 
+// ---- Addresses ----
+
+// Letters and figures are those of ASCII.
+constexpr bool IsSmall(char ch) noexcept { return ch >= 'a' && ch <= 'z'; }
+constexpr bool IsCapital(char ch) noexcept { return ch >= 'A' && ch <= 'Z'; }
+constexpr bool IsLetter(char ch) noexcept { return IsSmall(ch) || IsCapital(ch); }
+constexpr bool IsLetterOrFigure(char ch) noexcept { return IsLetter(ch) || (ch >= '0' && ch <= '9'); }
+constexpr char Small(char ch) noexcept { return IsCapital(ch) ? static_cast<char>(ch - 'A' + 'a') : ch; }
+
+// How many bytes of punctuation that ends a sentence, or closes a bracket or
+// a quotation, begin `text`: . , ; : ! ? ) ] } > " ' or U+2019, U+201D,
+// U+00BB. 0 if none does. What a word that is an address ends with of these
+// is not of the address.
+std::size_t ClosingAt(std::string_view text) noexcept {
+  if (text.empty()) {
+    return 0;
+  }
+  const char ch = text[0];
+  if (ch == '.' || ch == ',' || ch == ';' || ch == ':' || ch == '!' || ch == '?' || ch == ')' || ch == ']' ||
+      ch == '}' || ch == '>' || ch == '"' || ch == '\'') {
+    return 1;
+  }
+  if (text.size() >= 2 && Byte(text[0]) == 0xC2 && Byte(text[1]) == 0xBB) {
+    return 2;
+  }
+  if (text.size() >= 3 && Byte(text[0]) == 0xE2 && Byte(text[1]) == 0x80 &&
+      (Byte(text[2]) == 0x99 || Byte(text[2]) == 0x9D)) {
+    return 3;
+  }
+  return 0;
+}
+
+// How many bytes of a bracket or a quotation mark that opens a word begin
+// `text`: ( [ < " ' or U+2018, U+201C, U+00AB. 0 if none does.
+std::size_t OpeningAt(std::string_view text) noexcept {
+  if (text.empty()) {
+    return 0;
+  }
+  const char ch = text[0];
+  if (ch == '(' || ch == '[' || ch == '<' || ch == '"' || ch == '\'') {
+    return 1;
+  }
+  if (text.size() >= 2 && Byte(text[0]) == 0xC2 && Byte(text[1]) == 0xAB) {
+    return 2;
+  }
+  if (text.size() >= 3 && Byte(text[0]) == 0xE2 && Byte(text[1]) == 0x80 &&
+      (Byte(text[2]) == 0x98 || Byte(text[2]) == 0x9C)) {
+    return 3;
+  }
+  return 0;
+}
+
+// One label of a domain's name, as far as it has come.
+struct Label {
+  std::size_t bytes = 0;
+  bool small = true;     // All its bytes are small letters.
+  bool capitals = true;  // All its bytes are capitals.
+
+  void Take(char ch) noexcept {
+    ++bytes;
+    small = small && IsSmall(ch);
+    capitals = capitals && IsCapital(ch);
+  }
+  // Whether it can be the last label of a name: two to six letters, all
+  // small or all capitals.
+  bool CanBeLast() const noexcept { return bytes >= 2 && bytes <= 6 && (small || capitals); }
+};
+
+// What one look over a word finds.
+struct WordLook {
+  bool softHyphen = false;
+  bool address = false;
+  // Where an address in it would begin and end: after the brackets and
+  // quotation marks that open the word, and before the punctuation that
+  // ends it.
+  std::size_t start = 0;
+  std::size_t end = 0;
+};
+
+// Looks `word` over once, a byte at a time, for a soft hyphen and for
+// whether it is an address (see the header). `begins` is false for a part
+// of a run of bytes too long to be one word that is not its first: then
+// what has to be at the start of the word is not looked for.
+WordLook LookAt(std::string_view word, bool begins) noexcept {
+  WordLook look;
+  const std::size_t size = word.size();
+  std::size_t from = 0;
+  if (begins) {
+    for (std::size_t opening = OpeningAt(word); opening != 0; opening = OpeningAt(Part(word, from, size))) {
+      from += opening;
+    }
+  }
+  look.start = from;
+  look.end = from;
+  std::size_t closingLeft = 0;  // Bytes of a closing character still to come.
+  const std::string_view rest = Part(word, from, size);
+  look.address = begins && rest.size() > 4 && Small(rest[0]) == 'w' && Small(rest[1]) == 'w' && Small(rest[2]) == 'w' &&
+                 rest[3] == '.' && IsLetterOrFigure(rest[4]);
+
+  // The name of a domain the word begins with, if it does: the labels go on
+  // until a byte that is no letter, figure, hyphen or dot, and are not
+  // changed after that.
+  bool inName = begins;
+  bool slashAfter = false;    // A slash follows the name.
+  bool moreAfter = false;     // A letter or a figure follows it, and not after a slash straight after it.
+  bool labelMissing = false;  // A dot has come with no label before it.
+  std::size_t dots = 0;
+  Label label;
+  Label previous;              // The label before the one in hand.
+  std::size_t beforeThat = 0;  // The bytes of the one before that.
+
+  bool atSeen = false;  // An @ with a letter or a figure on either side.
+  for (std::size_t i = from; i < size; ++i) {
+    const char ch = word[i];
+    if (closingLeft != 0) {
+      --closingLeft;
+    } else if (const std::size_t closing = ClosingAt(Part(word, i, size)); closing != 0) {
+      closingLeft = closing - 1;
+    } else {
+      look.end = i + 1;
+    }
+    if (inName) {
+      if (IsLetterOrFigure(ch) || ch == '-') {
+        label.Take(ch);
+        continue;
+      }
+      if (ch == '.') {
+        labelMissing = labelMissing || label.bytes == 0;
+        beforeThat = previous.bytes;
+        previous = label;
+        label = {};
+        ++dots;
+        continue;
+      }
+      inName = false;
+      slashAfter = ch == '/';
+    } else {
+      moreAfter = moreAfter || (!slashAfter && IsLetterOrFigure(ch));
+    }
+    const char before = i > 0 ? word[i - 1] : ' ';
+    const char after = i + 1 < size ? word[i + 1] : ' ';
+    look.softHyphen = look.softHyphen || (Byte(ch) == 0xC2 && Byte(after) == 0xAD);
+    atSeen = atSeen || (ch == '@' && IsLetterOrFigure(before) && IsLetterOrFigure(after));
+    // "://" after a letter, or a dot that a letter follows after such an @.
+    const bool scheme = ch == ':' && IsLetter(before) && after == '/' && i + 2 < size && word[i + 2] == '/';
+    look.address = look.address || scheme || (ch == '.' && atSeen && IsLetter(after));
+  }
+  // A dot the name ends with is a sentence's, and not the name's.
+  const bool endsWithDot = label.bytes == 0;
+  const Label& last = endsWithDot ? previous : label;
+  const std::size_t lastButOne = endsWithDot ? beforeThat : previous.bytes;
+  const bool named =
+      !labelMissing && !moreAfter && dots >= (endsWithDot ? 2U : 1U) && last.CanBeLast() && lastButOne >= 2;
+  look.address = look.address || named;
+  return look;
+}
+
 }  // namespace
 
 const char* ParagraphStatusName(ParagraphStatus status) noexcept {
@@ -132,6 +289,8 @@ ParagraphStatus ParagraphSetter::Begin(const ParagraphSettings& settings, TextMe
   wordWhole_ = false;
   wordCut_ = false;
   wordGoesOn_ = false;
+  address_ = false;
+  breakFirst_ = false;
   status_ = ParagraphStatus::kOk;
   return status_;
 }
@@ -276,6 +435,7 @@ void ParagraphSetter::WordIsWhole(bool cut) noexcept {
   pieceBoxed_ = false;
   breakBeforeRest_ = false;
   byCharacters_ = false;
+  breakFirst_ = false;
 }
 
 // ---- The word in hand ----
@@ -297,7 +457,12 @@ bool ParagraphSetter::Step() noexcept {
     PreparePieces();
     return true;
   }
-  // All of it has gone to the breaker.
+  // All of it has gone to the breaker. What the next part follows on from
+  // is kept.
+  if (wordCut_) {
+    partLast_ = word_[wordSize_ - 1];
+    partBeforeLast_ = wordSize_ >= 2 ? word_[wordSize_ - 2] : '\0';
+  }
   wordGoesOn_ = wordCut_;
   wordSize_ = 0;
   wordWhole_ = false;
@@ -307,17 +472,21 @@ bool ParagraphSetter::Step() noexcept {
 
 void ParagraphSetter::AskHyphenator() noexcept {
   wordAsked_ = true;
-  // Not about a piece of something longer than a word.
-  if (hyphenator_ == nullptr || wordCut_ || wordGoesOn_) {
-    return;
-  }
-  // Nor about a word whose breaks the book has given.
   const std::string_view word(word_.data(), wordSize_);
   work_ += static_cast<std::uint32_t>(wordSize_);
-  for (std::size_t i = 0; i + 1 < wordSize_; ++i) {
-    if (Byte(word[i]) == 0xC2 && Byte(word[i + 1]) == 0xAD) {
-      return;
-    }
+  const WordLook look = LookAt(word, !wordGoesOn_);
+  const bool wasAddress = wordGoesOn_ && address_;
+  address_ = look.address || wasAddress;
+  addressStart_ = look.start;
+  // A part that more follows goes on to its end and past it.
+  addressEnd_ = wordCut_ ? wordSize_ + 1 : look.end;
+  // Where the rest of an address begins, by its first bytes and the last
+  // of the part before.
+  breakFirst_ = wasAddress && AddressBreakAt(0);
+  // Not about a piece of something longer than a word, nor about an
+  // address, nor about a word whose breaks the book has given.
+  if (hyphenator_ == nullptr || wordCut_ || wordGoesOn_ || address_ || look.softHyphen) {
+    return;
   }
   breakCount_ = hyphenator_->Find(word, breaks_);
   ++wordsAsked_;
@@ -358,6 +527,13 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
   std::size_t i = from;
   while (i < stop) {
     ++work_;
+    if (i > from && AddressBreakAt(i)) {
+      // Inside an address, where a line may end before this byte.
+      end = i;
+      next = i;
+      after = After::kAddress;
+      return;
+    }
     const std::uint8_t byte = Byte(word[i]);
     if (byte == 0xC2 && i + 1 < wordSize_ && Byte(word[i + 1]) == 0xAD) {
       // A soft hyphen: the piece ends before it and the next begins after.
@@ -384,12 +560,12 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
       break;
     }
     // A line may end after it, if the word has begun, something follows
-    // that is neither another nor a joiner, and it is not a minus before a
-    // figure.
+    // that is neither another nor a joiner, it is not a minus before a
+    // figure, and it is not a hyphen-minus in an address.
     const bool minusBeforeFigure = dash == 1 && past < wordSize_ && word[past] >= '0' && word[past] <= '9';
     const std::string_view rest = Part(word, past, wordSize_);
     const bool follows = past < wordSize_ && DashAt(rest) == 0 && !JoinerAt(rest);
-    if (letterSeen_ && follows && !minusBeforeFigure) {
+    if (letterSeen_ && follows && !minusBeforeFigure && (!address_ || dash != 1)) {
       end = past;
       next = past;
       after = After::kFree;
@@ -399,7 +575,40 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
   }
   end = stop;
   next = stop;
-  after = stopIsBreak ? After::kHyphen : After::kNothing;
+  if (stopIsBreak) {
+    after = After::kHyphen;
+  } else {
+    // Where the style changes, an address may have a place to end a line.
+    after = AddressBreakAt(stop) ? After::kAddress : After::kNothing;
+  }
+}
+
+bool ParagraphSetter::AddressBreakAt(std::size_t at) const noexcept {
+  // Address on both sides of it. Only the rest of an address that was cut
+  // is asked about its first byte.
+  if (!address_ || at >= wordSize_ || at >= addressEnd_ || (at != 0 && at <= addressStart_)) {
+    return false;
+  }
+  const char ch = word_[at];
+  const char next = at + 1 < wordSize_ ? word_[at + 1] : '\0';
+  // Before the first bytes of the rest of a run, the last of the part before.
+  const char last = wordGoesOn_ ? partLast_ : '\0';
+  const char lastButOne = wordGoesOn_ ? partBeforeLast_ : '\0';
+  const char before = at >= 1 ? word_[at - 1] : last;
+  const char beforeThat = at >= 2 ? word_[at - 2] : (at == 1 ? last : lastButOne);
+  // Before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a
+  // question mark, a number sign, a percent sign, a comma, an at sign, an
+  // equals sign or an ampersand, where more of the address follows it.
+  const bool single = ch == '/' && before != '/' && next != '/';
+  const bool beforeIt = single || ch == '.' || ch == '-' || ch == '_' || ch == '~' || ch == '?' || ch == '#' ||
+                        ch == '%' || ch == ',' || ch == '@' || ch == '=' || ch == '&';
+  if (beforeIt && at + 1 < addressEnd_) {
+    return true;
+  }
+  // After a colon that is not of "://", after a double slash, and after an
+  // equals sign or an ampersand.
+  const bool slashes = before == '/' && beforeThat == '/' && ch != '/';
+  return (before == ':' && (ch != '/' || next != '/')) || slashes || before == '=' || before == '&';
 }
 
 void ParagraphSetter::PreparePieces() noexcept {
@@ -470,6 +679,15 @@ void ParagraphSetter::FeedWord() noexcept {
   while (pieceNext_ < pieceCount_) {
     Piece& piece = pieces_[pieceNext_];
     const std::uint32_t begins = wordAt_ + piece.begin;
+
+    if (breakFirst_) {
+      // The rest of an address may begin a line.
+      if (Ready()) {
+        GiveBreak(After::kAddress, 0, begins);
+        breakFirst_ = false;
+      }
+      return;
+    }
 
     if (breakBeforeRest_) {
       // The piece is going a character at a time. A line may end before
@@ -658,6 +876,10 @@ void ParagraphSetter::GiveBreak(After after, std::uint16_t hyphen, std::uint32_t
     case After::kFree:
       Remember(Kind::kOther, at);
       breaker_.AddBreak(0, 0);
+      break;
+    case After::kAddress:
+      Remember(Kind::kOther, at);
+      breaker_.AddBreak(0, hyphenPenalty_);
       break;
     case After::kLastResort:
       Remember(Kind::kOther, at);

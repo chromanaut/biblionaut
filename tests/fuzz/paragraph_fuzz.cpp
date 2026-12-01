@@ -47,6 +47,16 @@
 //     (a stretch too wide for a line, or too little memory). A joiner that
 //     a line end is asked for among the bytes of is none: its word ends
 //     there;
+//   - no line that ends inside an address shows a hyphen, but at a soft
+//     hyphen; and where every word is one the setter takes whole and no
+//     line was ended where nothing lets one end, a line ends inside an
+//     address only where the Chicago Manual of Style lets one be broken,
+//     after a dash that is no hyphen-minus, or at a soft hyphen or a zero
+//     width space, and one that ends inside a word that is no address with
+//     no hyphen shown ends at one of those two or after a hyphen or a dash.
+//     Which words are addresses, and where they may be broken, is worked
+//     out by a reading of its own (tests/support/address_reading.h), the
+//     words being parted where a line end is asked for;
 //   - the lines are the same when all the text is offered at once.
 
 #include <algorithm>
@@ -58,6 +68,7 @@
 #include <string_view>
 #include <vector>
 
+#include "address_reading.h"
 #include "fuzz_support.h"
 #include "hyphen_patterns.h"
 #include "layout/hyphenator.h"
@@ -319,6 +330,83 @@ void CheckJoiners(const std::vector<TextLine>& lines, const std::string& text, c
   }
 }
 
+// A word of the text, as the setter takes words when it takes them whole:
+// the bytes between spaces and line feeds, parted where a line end is
+// asked for.
+struct WordOf {
+  std::size_t begin = 0;
+  std::size_t end = 0;
+  bool address = false;
+};
+
+// The word each byte of `text` is in. A byte between words is in none,
+// which is a word that begins and ends where it is. `breaks` is given
+// whether a line may end before each byte inside an address.
+std::vector<WordOf> WordsOf(const std::string& text, const std::vector<std::size_t>& asked, std::vector<bool>& breaks) {
+  breaks.assign(text.size() + 1, false);
+  std::vector<bool> parted(text.size() + 1, false);
+  for (const std::size_t at : asked) {
+    parted[at] = true;
+  }
+  std::vector<WordOf> words(text.size());
+  std::size_t at = 0;
+  while (at < text.size()) {
+    if (IsBetweenWords(text[at])) {
+      words[at] = {.begin = at, .end = at, .address = false};
+      ++at;
+      continue;
+    }
+    std::size_t end = at + 1;
+    while (end < text.size() && !IsBetweenWords(text[end]) && !parted[end]) {
+      ++end;
+    }
+    const std::string_view word = std::string_view(text).substr(at, end - at);
+    const bool address = bn::test::IsAddress(word);
+    for (std::size_t i = at; i < end; ++i) {
+      words[i] = {.begin = at, .end = end, .address = address};
+    }
+    if (address) {
+      for (const std::size_t place : bn::test::AddressBreaks(word)) {
+        breaks[at + place] = true;
+      }
+    }
+    at = end;
+  }
+  return words;
+}
+
+// Holds the lines that end inside a word to what an address is. `where` is
+// whether to hold them to where a line ends inside one, which only words
+// taken whole and lines ended only where something lets them end are.
+void CheckAddresses(const std::vector<TextLine>& lines, const std::string& text, const std::vector<WordOf>& words,
+                    const std::vector<bool>& breaks, bool where) {
+  for (const TextLine& line : lines) {
+    if (line.last || line.end <= line.begin || line.end >= text.size()) {
+      continue;
+    }
+    const WordOf& word = words[line.end - 1U];
+    if (word.end <= line.end) {
+      continue;  // It ends with its word.
+    }
+    const std::string_view on(text.data() + line.begin, line.end - line.begin);
+    const std::string_view after(text.data() + line.end, text.size() - line.end);
+    const bool atMark = after.starts_with(kSoftHyphen) || after.starts_with(kZeroWidthSpace);
+    BN_FUZZ_CHECK(!word.address || !line.hyphen || after.starts_with(kSoftHyphen),
+                  "a line that ends inside an address shows a hyphen");
+    if (!where) {
+      continue;
+    }
+    const bool dash = on.ends_with("\xE2\x80\x90") || on.ends_with("\xE2\x80\x92") || on.ends_with("\xE2\x80\x93") ||
+                      on.ends_with("\xE2\x80\x94");
+    if (word.address) {
+      BN_FUZZ_CHECK(atMark || dash || breaks[line.end], "a line ends inside an address where no line may end in one");
+    } else {
+      BN_FUZZ_CHECK(line.hyphen || atMark || dash || on.ends_with('-'),
+                    "a line ends inside a word that is no address where no line may end in one");
+    }
+  }
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -388,9 +476,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(!wholeCharacters || !measure.cutInsideACharacter,
                 "the measure was given a piece that begins inside a character");
   CheckLines(lines, text, styles, how, measure);
-  if (!forced && WordsAreTakenWhole(text, styles)) {
+  const bool takenWhole = !forced && WordsAreTakenWhole(text, styles);
+  if (takenWhole) {
     CheckJoiners(lines, text, asked);
   }
+  std::vector<bool> breaks;
+  const std::vector<WordOf> words = WordsOf(text, asked, breaks);
+  CheckAddresses(lines, text, words, breaks, takenWhole);
 
   // And with all the text of each part offered at once, if it was not.
   if (atATime != 0) {

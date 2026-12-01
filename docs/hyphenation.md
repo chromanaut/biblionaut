@@ -18,6 +18,7 @@ So one pattern can allow a break and a longer one forbid it again.
   Capitals count as their small letters.
   A character the language has no letter for divides the word, and each side is looked at by itself; so do bytes that are not UTF-8.
   A word of more than 63 characters is given no places.
+  The paragraph setter does not ask about an address on the web or for e-mail, which it breaks where the Chicago Manual of Style says and never with a hyphen ([Setting a paragraph's text in lines](paragraph-setter.md)).
 - **Words written out** with their breaks, as a language's exceptions are, go into the table as patterns of their own that no other pattern can change.
 - **A table is not trusted.**
   Whatever its bytes are, nothing outside it is read, and a word is answered within the work the table's own header allows: no more starts than the word has letters, no further from each than the longest pattern, no more edges at a step than the widest state has (`Hyphenator::MostWorkFor`).

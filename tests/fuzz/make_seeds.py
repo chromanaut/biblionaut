@@ -2307,6 +2307,19 @@ def paragraph_seeds() -> None:
         "the lamp­lighter of the har­bour​side, ­ and ​ un­happy­ one​­two".encode(),
     )
     seed("words-the-hyphenator-breaks", 3, b"hyphenation unhappy lamp cabbage abba Unhappy HYPHENATION abab " * 3)
+    # Addresses on the web and for e-mail, which show no hyphen and may end
+    # a line where the Chicago Manual of Style says, with punctuation round
+    # them; words that are nearly addresses; and an address longer than a
+    # word is taken whole.
+    addresses = (
+        "Write to keeper@harbour.test, or mailto:the_keeper@harbour.test, or see "
+        "http://www.harbour-lights.test/lamps/lighter.html?lamp=lit&quay=dark#evening "
+        "(and HTTPS://Lamp.Test/evening//late/~keeper/). The quay is at “www.quay.test”; harbour.test/lamplighter "
+        "is not far, nor e.g. this, and/or that, 1.5/2 of it, U.S.lamps, or the lamplighter’s www."
+    ).encode()
+    seed("addresses", 4, addresses)
+    seed("addresses-on-narrow-lines", 3, addresses, at_a_time=2)
+    seed("an-address-too-long-for-a-word", 4, b"see http://lamp.test/" + b"harbour/" * 50 + b"evening and on")
 
     # Runs of bytes with no space in them: longer than is taken as a word,
     # of characters of several bytes, and with marks set over letters.

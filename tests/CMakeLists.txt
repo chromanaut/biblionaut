@@ -216,8 +216,10 @@ bn_add_unit_test(reader_tests
     unit/reader/power_check_test.cpp
     unit/reader/storage_check_test.cpp
     unit/reader/text_viewer_test.cpp
-  LIBS bn_reader)
-# The pattern viewer's tests compare what reaches the panel with the picture
+  LIBS bn_reader bn_hw)
+# The screens' tests show what they draw through the hardware layer's panel
+# of two planes (hw::PlanePanel), over the fake controller, which the reader
+# links but does not pass on. The pattern viewer's tests compare what reaches the panel with the picture
 # from draw, which the reader links but does not pass on. The book check's
 # tests are in the same position with the ZIP reader from epub, and make
 # their ZIP files with zlib; the layout check's with the setter from

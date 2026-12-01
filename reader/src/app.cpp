@@ -4,7 +4,6 @@
 #include <new>
 
 #include "core/metrics.h"
-#include "hw/plane_controller.h"
 #include "hw/platform.h"
 #include "hyphenation/american_english.h"
 #include "reader/book_check.h"
@@ -61,7 +60,6 @@ Services DefaultServices() noexcept {
                   .memory = hw::SystemMemoryProbe(),
                   .crash = hw::SystemCrashStore(),
                   .display = hw::SystemDisplay(),
-                  .planes = hw::SystemPlaneController(),
                   .input = hw::SystemInput(),
                   .storage = hw::SystemStorage(),
                   .fonts = hw::SystemFonts(),
@@ -127,7 +125,7 @@ void App::CheckImport(std::string_view folder) noexcept {
 void App::ViewDrawings(std::string_view folder, bool tour) noexcept {
   if (screen_ == nullptr) {
     drawingViewer_ =
-        new (std::nothrow) DrawingViewer(services_.planes, services_.clock, services_.storage, stream_, folder);
+        new (std::nothrow) DrawingViewer(services_.display, services_.clock, services_.storage, stream_, folder);
     if (drawingViewer_ != nullptr && tour) {
       drawingViewer_->Tour();
     }
@@ -138,7 +136,7 @@ void App::ViewDrawings(std::string_view folder, bool tour) noexcept {
 void App::ViewText(bool tour) noexcept {
   if (screen_ == nullptr) {
     textViewer_ =
-        new (std::nothrow) TextViewer(services_.planes, services_.clock, services_.storage, stream_, services_.fonts);
+        new (std::nothrow) TextViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts);
     if (textViewer_ != nullptr && tour) {
       textViewer_->Tour();
     }
@@ -157,7 +155,7 @@ bool App::ViewBook(bool tour, std::string_view justify) noexcept {
   }
   if (screen_ == nullptr) {
     bookViewer_ =
-        new (std::nothrow) BookViewer(services_.planes, services_.clock, services_.storage, stream_, services_.fonts);
+        new (std::nothrow) BookViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts);
     if (bookViewer_ != nullptr && tour) {
       bookViewer_->Tour();
     }

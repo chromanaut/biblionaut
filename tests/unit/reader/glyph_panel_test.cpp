@@ -13,6 +13,7 @@
 #include "draw/font.h"
 #include "font_image.h"
 #include "hw/plane_controller.h"
+#include "hw/plane_panel.h"
 
 namespace {
 
@@ -37,7 +38,8 @@ class SteppingClock final : public bn::core::Clock {
 };
 
 // A panel 64 wide and 48 high, of three bands, turned and of the levels
-// given, and a letter 8 wide and 10 high in full ink, which stands on its
+// given (bn::hw::PlanePanel, over a controller that finishes whatever it is
+// asked to as soon as the test lets it), and a letter 8 wide and 10 high in full ink, which stands on its
 // baseline with its left edge at the pen; and one as large in one level of
 // ink of three, which the gray pass makes light gray.
 struct Fixture {
@@ -59,7 +61,7 @@ struct Fixture {
   // One turn in which a single band is written, if there is one to write.
   Turn OneBand() {
     const std::uint64_t now = clock.NowUs();
-    return panel.Tick(now, now, false);
+    return panel.Tick(now, false);
   }
   // Turns until the page is shown, with the panel finishing each refresh
   // at once; `hurried`, with something else wanted all the while.
@@ -67,7 +69,7 @@ struct Fixture {
     for (int turn = 0; turn < 1000; ++turn) {
       display.busy = false;
       const std::uint64_t now = clock.NowUs();
-      const Turn came = panel.Tick(now, now + 1000, hurried);
+      const Turn came = panel.Tick(now + 1000, hurried);
       if (came != Turn::kWorking && came != Turn::kWaiting) {
         return came;
       }
@@ -79,7 +81,7 @@ struct Fixture {
   void ShowAt(std::int32_t pen, const bn::draw::Glyph& glyph, Change change, GlyphPanel::Press press = {}) {
     panel.Clear();
     panel.Place(glyph, pen, 20);
-    panel.Show(clock.NowUs(), change, press);
+    panel.Show(change, press);
   }
   // The bands written into `plane` from call `from` on, before the refresh
   // that shows them.
@@ -97,7 +99,8 @@ struct Fixture {
   bn::draw::Glyph gray;
   SteppingClock clock;
   FakeDisplay display;
-  GlyphPanel panel{display, clock, fonts};
+  bn::hw::PlanePanel planes{display, clock};
+  GlyphPanel panel{planes, clock, fonts};
 };
 
 TEST(GlyphPanel, KeepsAGlyphWithAnyOfItOnThePageAndNoneThatIsWhollyOffIt) {
@@ -124,7 +127,7 @@ TEST(GlyphPanel, KeepsAGlyphWithAnyOfItOnThePageAndNoneThatIsWhollyOffIt) {
   EXPECT_EQ(panel.Glyphs()[2].y, height - 1);
   EXPECT_EQ(panel.Glyphs()[3].y, -9);
   // And those are shown, as much of each as is on the page.
-  panel.Show(fixture.clock.NowUs(), GlyphPanel::Change::kAnew);
+  panel.Show(GlyphPanel::Change::kAnew);
   EXPECT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(fixture.display.LevelAt(63, 10), 0);
   EXPECT_EQ(fixture.display.LevelAt(0, 10), 0);
@@ -154,7 +157,7 @@ TEST(GlyphPanel, WritesNoMoreOfAPageGivenUpAndShowsItAgainFromItsList) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   panel.Place(fixture.letter, 5, 20);
-  panel.Show(fixture.clock.NowUs(), GlyphPanel::Change::kAnew);
+  panel.Show(GlyphPanel::Change::kAnew);
   EXPECT_EQ(fixture.OneBand(), Turn::kWorking);
   EXPECT_TRUE(panel.Writing());
   const std::size_t written = fixture.display.Count(Op::kWrite);
@@ -169,7 +172,7 @@ TEST(GlyphPanel, WritesNoMoreOfAPageGivenUpAndShowsItAgainFromItsList) {
   EXPECT_EQ(panel.Glyphs().size(), 1U);
 
   // Shown again, it is written from its first row.
-  panel.Show(fixture.clock.NowUs(), GlyphPanel::Change::kAnew);
+  panel.Show(GlyphPanel::Change::kAnew);
   EXPECT_EQ(fixture.OneBand(), Turn::kWorking);
   ASSERT_EQ(fixture.display.calls.size(), 5U);  // The start, and four writes.
   EXPECT_EQ(fixture.display.calls[3].firstRow, 0);
@@ -183,14 +186,14 @@ TEST(GlyphPanel, TimesEachPageByItself) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   panel.Place(fixture.letter, 5, 20);
-  panel.Show(fixture.clock.NowUs(), GlyphPanel::Change::kAnew);
+  panel.Show(GlyphPanel::Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   const std::uint64_t planes = panel.PlanesUs();
   const std::uint64_t refresh = panel.RefreshUs();
   EXPECT_GT(planes, 0U);
   EXPECT_GT(refresh, 0U);
   // The same page again takes the same turns of this clock.
-  panel.Show(fixture.clock.NowUs(), GlyphPanel::Change::kAnew);
+  panel.Show(GlyphPanel::Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.PlanesUs(), planes);
   EXPECT_EQ(panel.RefreshUs(), refresh);
@@ -218,7 +221,7 @@ TEST(GlyphPanel, DrawsAPictureItsOwnerKeepsAsAGlyphsIsDrawn) {
   // Beside a glyph of the image.
   panel.Place(fixture.letter, 50, 30);
   EXPECT_FALSE(panel.Glyphs()[2].own);
-  panel.Show(fixture.clock.NowUs(), GlyphPanel::Change::kAnew);
+  panel.Show(GlyphPanel::Change::kAnew);
   EXPECT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(fixture.display.LevelAt(10, 20), 0);
   EXPECT_EQ(fixture.display.LevelAt(13, 20), 0);
@@ -406,7 +409,7 @@ TEST(GlyphPanel, WritesTheOldImagePlaneAgainWithNothingButThePageShown) {
     EXPECT_EQ(fixture.OneBand(), Turn::kIdle) << emptied;
     EXPECT_FALSE(panel.WorkWaiting()) << emptied;
     EXPECT_EQ(fixture.display.Count(Op::kWrite), writes) << emptied;
-    panel.Show(fixture.clock.NowUs(), Change::kTurn);
+    panel.Show(Change::kTurn);
     ASSERT_EQ(fixture.Finish(), Turn::kShown);
     EXPECT_EQ(panel.Mode(), RefreshMode::kHalf) << emptied;
   }
@@ -445,13 +448,13 @@ TEST(GlyphPanel, WritesTheOldImagePlaneOnlyOnceTheVoltagesAreOff) {
   for (int turn = 0; turn < 1000 && fixture.display.Count(Op::kPowerOff) == offs; ++turn) {
     fixture.display.busy = false;
     const std::uint64_t now = fixture.clock.NowUs();
-    static_cast<void>(panel.Tick(now, now + 1000, true));
+    static_cast<void>(panel.Tick(now + 1000, true));
   }
   ASSERT_EQ(fixture.display.Count(Op::kPowerOff), offs + 1);
   ASSERT_TRUE(fixture.display.busy);
   const std::size_t writes = fixture.display.Count(Op::kWrite);
   const std::uint64_t now = fixture.clock.NowUs();
-  EXPECT_EQ(panel.Tick(now, now + 1000, true), Turn::kWaiting);
+  EXPECT_EQ(panel.Tick(now + 1000, true), Turn::kWaiting);
   EXPECT_EQ(fixture.display.Count(Op::kWrite), writes);
   EXPECT_EQ(fixture.display.refused, 0);
   ASSERT_EQ(fixture.Finish(true), Turn::kShown);
@@ -533,7 +536,7 @@ TEST(GlyphPanel, DrawsAPicturesRowsWhereItWasPlacedWhicheverWayThePanelIsTurned)
     // Across a band's edge and a byte's, and a letter beside it.
     ASSERT_TRUE(panel.PlacePicture(5, 3, 13, 11, 22));
     panel.Place(fixture.letter, 20, 12);
-    panel.Show(fixture.clock.NowUs(), Change::kAnew);
+    panel.Show(Change::kAnew);
     ASSERT_EQ(fixture.Finish(), Turn::kShown) << static_cast<int>(turn);
     EXPECT_TRUE(panel.GrayShown());
     for (std::size_t y = 0; y < pageHeight; ++y) {
@@ -563,7 +566,7 @@ TEST(GlyphPanel, AsksForAPicturesRowsInTheOrderOfThePagesEachOnceAPass) {
     // ends in.
     ASSERT_TRUE(panel.PlacePicture(0, 2, 3, 30, 10));
     ASSERT_TRUE(panel.PlacePicture(1, 2, 13, 30, 7));
-    panel.Show(fixture.clock.NowUs(), Change::kAnew);
+    panel.Show(Change::kAnew);
     ASSERT_EQ(fixture.Finish(), Turn::kShown);
     // In black and white, again for the grays, and again for the old-image
     // plane after the gray pass: each picture's rows from its first, one
@@ -593,7 +596,7 @@ TEST(GlyphPanel, WritesAPageWithAPictureInWindowsOfThePagesRowsOnAPanelTurnedAQu
   Pictures pictures;
   panel.UsePictureRows(&pictures);
   ASSERT_TRUE(panel.PlacePicture(0, 0, 0, 4, 4));
-  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  panel.Show(Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   // The panel is 8 bytes a row: four windows of two bytes and its height,
   // to each plane, once in black and white and once for the grays; and to
@@ -612,7 +615,7 @@ TEST(GlyphPanel, WritesAPageWithAPictureInWindowsOfThePagesRowsOnAPanelTurnedAQu
   panel.Clear();
   EXPECT_EQ(panel.Pictures(), 0U);
   panel.Place(fixture.letter, 20, 12);
-  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  panel.Show(Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   for (const FakeDisplay::Call& call : fixture.display.calls) {
     if (call.op == Op::kWrite) {
@@ -629,13 +632,13 @@ TEST(GlyphPanel, WritesAPageWithAPictureTurnedToIntoTheNewImagePlaneOnlyAndShows
   panel.UsePictureRows(&pictures);
   panel.Clear();
   ASSERT_TRUE(panel.PlacePicture(1, 4, 6, 9, 12));
-  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  panel.Show(Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   // The page after, the picture lower down and further across.
   panel.Clear();
   ASSERT_TRUE(panel.PlacePicture(2, 30, 20, 9, 12));
   const std::size_t from = fixture.display.calls.size();
-  panel.Show(fixture.clock.NowUs(), Change::kTurn);
+  panel.Show(Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
   // Four windows, the panel being 8 bytes a row, into the new-image plane.
@@ -662,7 +665,7 @@ TEST(GlyphPanel, LeavesARowOfAPictureItCannotHavePaper) {
   pictures.refused = 2;
   panel.UsePictureRows(&pictures);
   ASSERT_TRUE(panel.PlacePicture(0, 10, 10, 8, 4));
-  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  panel.Show(Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   for (std::size_t x = 10; x < 18; ++x) {
     EXPECT_EQ(fixture.display.LevelAt(x, 12), 3) << x;
@@ -676,7 +679,7 @@ TEST(GlyphPanel, MakesAPicturesGraysBlackOrWhiteOnAPanelOfTwoLevels) {
   Pictures pictures;
   panel.UsePictureRows(&pictures);
   ASSERT_TRUE(panel.PlacePicture(0, 10, 10, 8, 4));
-  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  panel.Show(Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_FALSE(panel.GrayShown());
   EXPECT_EQ(fixture.display.Count(Op::kGrayRefresh), 0U);
@@ -715,7 +718,7 @@ TEST(GlyphPanel, PlacesNoPictureItCannotDrawAndKeepsNoneWhollyOffThePage) {
   // Part of one off the page: only its rows on the page are asked for.
   panel.Clear();
   EXPECT_TRUE(panel.PlacePicture(3, -2, -3, 8, 6));
-  panel.Show(fixture.clock.NowUs(), Change::kAnew);
+  panel.Show(Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   ASSERT_FALSE(pictures.asked.empty());
   EXPECT_EQ(pictures.asked.front().y, 3U);

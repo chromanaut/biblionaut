@@ -18,7 +18,6 @@
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
-#include "hw/plane_controller.h"
 #include "layout/face_measure.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
@@ -69,15 +68,15 @@ namespace bn::reader {
 // a time, its lines are placed one at a time, and the panel is written a
 // band at a time; so a long paragraph takes many turns of the loop, and the
 // buttons go on around it. What a button asks for is done when the page
-// under way is set and the panel is free: while the planes are being
-// written the page is given up for the one asked for, and so are its grays.
+// under way is set and the panel is free: while its refresh has not begun
+// the page is given up for the one asked for, and so are its grays.
 // Going back goes over the pages already shown: changing the size or the
 // face begins again from the page shown, which is then the first that can
 // be gone back to. For each page shown, a line of log text says what it
 // was and how long each part of showing it took.
 //
-// The memory for the glyphs of a page, the bands, the breaker and the
-// setter is taken from the heap at Start(): about 54 KB for the X4's
+// The memory for the glyphs of a page, a band, the breaker and the
+// setter is taken from the heap at Start(): about 51 KB for the X4's
 // panel, most of it the glyphs. A paragraph being set is kept as well, its
 // text and its lines.
 class TextViewer final : public Screen, private layout::GlyphSink {
@@ -105,9 +104,6 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   static constexpr std::uint32_t kHyphenPenalty = 12100;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
-  // As the other viewers: a panel still busy after this long is taken to
-  // have failed.
-  static constexpr std::uint64_t kGiveUpUs = GlyphPanel::kGiveUpUs;
 
   // A glyph of the page.
   using Placed = GlyphPanel::Placed;
@@ -117,7 +113,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
 
   // `fonts` has the bytes of the fonts image (draw/font.h), and has to
   // outlast the viewer.
-  TextViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+  TextViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
              core::ByteMap& fonts);
   ~TextViewer() override;
   TextViewer(const TextViewer&) = delete;
@@ -214,7 +210,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   bool SetStep() noexcept;
   bool ReadStep() noexcept;  // True when the paragraph is read, or there is none.
   bool FeedStep() noexcept;  // True when it has all been given to the setter.
-  void PageSet(std::uint64_t now) noexcept;
+  void PageSet() noexcept;
   // Places `line` of the paragraph with its baseline `baseline` pixels down.
   void PlaceLine(const layout::TextLine& line, std::int32_t baseline) noexcept;
   // A glyph of the line being placed.
@@ -222,7 +218,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   void Finished() noexcept;
   void Fail() noexcept;
 
-  hw::PlaneController& display_;
+  core::Display& display_;
   core::Clock& clock_;
   core::Storage& storage_;
   core::TraceStream& stream_;

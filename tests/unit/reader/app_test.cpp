@@ -58,7 +58,6 @@ struct AppFixture {
                                            .memory = memory,
                                            .crash = crash,
                                            .display = panel,
-                                           .planes = display,
                                            .input = input,
                                            .storage = storage,
                                            .fonts = fonts,

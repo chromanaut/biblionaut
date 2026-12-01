@@ -16,6 +16,7 @@
 #include "display_fakes.h"
 #include "font_image.h"
 #include "hw/plane_controller.h"
+#include "hw/plane_panel.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
@@ -140,7 +141,7 @@ struct Fixture {
     // test has said how many pages of kPageBytes there are.
     map = pages == 0 ? std::make_unique<bn::core::MemoryByteMap>(image)
                      : std::make_unique<bn::core::MemoryByteMap>(image, kPageBytes, pages);
-    viewer = std::make_unique<TextViewer>(display, clock, storage, stream, *map);
+    viewer = std::make_unique<TextViewer>(planes, clock, storage, stream, *map);
     if (tour) {
       viewer->Tour();
     }
@@ -319,6 +320,7 @@ struct Fixture {
   bn::test::FakeStorage storage;
   SteppingClock clock;
   FakeDisplay display;
+  bn::hw::PlanePanel planes{display, clock};
   std::unique_ptr<TextViewer> viewer;
 };
 
@@ -676,7 +678,11 @@ TEST(TextViewer, GivesUpAPagesGraysForWhatIsAskedMeanwhile) {
   }
   ASSERT_EQ(fixture.display.Count(Op::kRefresh), 1U);
   fixture.display.busy = false;
-  fixture.viewer->Tick();  // The gray marks are begun.
+  // A turn whose time is up as soon as the gray marks are begun.
+  const std::uint64_t step = fixture.clock.step;
+  fixture.clock.step = TextViewer::kSliceUs;
+  fixture.viewer->Tick();
+  fixture.clock.step = step;
   EXPECT_TRUE(fixture.viewer->WorkWaiting());
   fixture.Press(Button::kRight);
   fixture.Settle();

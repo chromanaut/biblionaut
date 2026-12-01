@@ -101,17 +101,17 @@ On a tour no place is read or saved, so that a tour is the same every time.
 ## How it works a turn at a time
 
 Nothing in it waits.
-A turn of the loop works for about 20 ms: a bundle and a chapter are opened a step at a turn's worth, the pager stepped, a block read an item at a step and its text given to the placer 512 bytes at a step, and the panel's rows written a band at a step.
-What a button asks for is done once the page under way is on its way to the panel: a page whose rows are still being written is given up for what was asked, and one already shown gives up its grays.
+A turn of the loop works for about 20 ms: a bundle and a chapter are opened a step at a turn's worth, the pager stepped, a block read an item at a step and its text given to the placer 512 bytes at a step, and the panel given a band of the page at a step.
+What a button asks for is done once the page under way is on its way to the panel: a page whose refresh has not begun is given up for what was asked, and one already shown gives up its grays.
 If what was asked comes to nothing (the page after a book's last), a page given up for it is made and shown again.
 
-The page is kept as the text viewer keeps one, and shown the same way (`reader/glyph_panel.h`): a list of its glyphs, 12 bytes each and 3,072 at the most, from which the panel's rows are made a band of 16 at a time, first in black and white and then, on a panel of four levels, the marks for its gray pass ([Trying faces on the panel](text-viewer.md) says more).
+The page is kept as the text viewer keeps one, and shown the same way (`reader/glyph_panel.h`): a list of its glyphs, 12 bytes each and 3,072 at the most, from which the bands of the panel are made, 16 rows at a time as the panel asks for them: once for its refresh in black and white, and on a panel of four levels once more for its gray pass ([Trying faces on the panel](text-viewer.md) says more).
 The faces a page's glyphs are of stay held until the page is shown.
 A page of the chapter on the panel is shown by a fast refresh, but every fifteenth by a half refresh; the first page of another chapter or of another book by a half refresh; and the first page of all by a full one.
-After the gray pass, or, on a panel that swaps its planes as the X4's does, the drive voltages switched off after a fast refresh, the old-image plane is written again with the page in black and white before the next page is begun, so that the next fast refresh leaves nothing of this one.
+After the gray pass, or, on a panel that swaps its planes as the X4's does, the drive voltages switched off after a fast refresh, the panel asks for the page once more and writes it into the old-image plane in black and white before the next page is begun, so that the next fast refresh leaves nothing of this one.
 
-A page with a picture is written in bands of the page's rows, from its top, so that each picture's rows are read from the cache once a pass, in order: on a panel turned a quarter, as the X4's is, a band of 16 of the page's rows is a window two bytes wide and the panel's height, which costs about 0.16 ms more to write than its bytes as part of whole rows ([Windows of a plane](panel-and-buttons.md#windows-of-a-plane)); a page with none is written as before.
-A page's pictures are written once more if the old-image plane is.
+A page with a picture is given in bands of the page's rows, from its top, so that each picture's rows are read from the cache once a pass, in order: on a panel turned a quarter, as the X4's is, a band of 16 of the page's rows is 16 of the panel's columns, its height, which the X4's panel writes as a window two bytes wide, at about 0.16 ms more than its bytes as part of whole rows ([Windows of a plane](panel-and-buttons.md#windows-of-a-plane)); a page with none is given in bands of the panel's rows.
+A page's pictures are read once more if the panel asks for the page again.
 
 For each page shown, a line says where it is and where the time went (the refresh that showed it in black and white, and the old-image plane written again, if it was); for a page a button asked for, how long after the press its refresh began and the page was on the panel in black and white, as the viewer saw it, which can be a turn of the loop after the panel was done; for a book, what it is; for a picture, what became of it; and for a place saved, how long saving took.
 The trace has the same two times of a press as the spans `press_to_refresh` and `press_to_shown`.
@@ -218,10 +218,10 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is 17 KB on the device (17,736 bytes), most of it the three pages a bundle's file, its records and a chapter are read through, and 632 bytes the file of a book's place is read and saved through; and it takes about 91 KB more from the heap for the X4's panel: the list of glyphs and the bands, which are 42 KB of it, the setter's nodes and records, the pager's entries and records for 128 lines, for dropped capitals 16 KB of their pictures and 12 KB that the painter fills them in, and 1.7 KB for a page's pictures and a row of one.
+- **Memory**: the viewer is 17 KB on the device (17,736 bytes), most of it the three pages a bundle's file, its records and a chapter are read through, and 632 bytes the file of a book's place is read and saved through; and it takes about 88 KB more from the heap for the X4's panel: the list of glyphs and a band, which are 40 KB of it, the setter's nodes and records, the pager's entries and records for 128 lines, for dropped capitals 16 KB of their pictures and 12 KB that the painter fills them in, and 1.7 KB for a page's pictures and a row of one.
   A page's pictures take about 4.5 KB more the first time one is shown, and about 106 KB more the first time one is made, which are kept ([The pictures of a book's pages](page-pictures.md)).
-- **Flash**: 46.7 KB, as compiled for the device, and the 4.9 KB of the glyph panel, which the text viewer shares; what fills a dropped capital: the painter, the reader of an outline, and the flattener and the filler the drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text"); the 1.2 KB of the file of a book's place; and the 8.7 KB of a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
-  A firmware built with it and its tour is 528 KB.
+- **Flash**: 46.6 KB, as compiled for the device, and the 4.0 KB of the glyph panel, which the text viewer shares; what fills a dropped capital: the painter, the reader of an outline, and the flattener and the filler the drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text"); the 1.2 KB of the file of a book's place; and the 8.7 KB of a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
+  A firmware built with it and its tour is 532 KB.
 - **What a book can do to it**: be shown wrong, and nothing worse.
   A chapter that cannot be opened or set is said and passed over, as one not imported is; one that cannot be read again to be drawn is shown as far as it could be; a page of more glyphs than the list holds has the rest left out, which the page's line says.
 

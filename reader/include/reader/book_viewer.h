@@ -21,7 +21,6 @@
 #include "epub/bundle.h"
 #include "epub/place_file.h"
 #include "epub/segment.h"
-#include "hw/plane_controller.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
@@ -180,7 +179,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
 
   // `fonts` has the bytes of the fonts image (draw/font.h), and has to
   // outlast the viewer.
-  BookViewer(hw::PlaneController& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+  BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
              core::ByteMap& fonts);
   ~BookViewer() override;
   BookViewer(const BookViewer&) = delete;
@@ -366,15 +365,15 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   // The page's glyphs are placed: its pictures are made, if it has any,
   // and then it is shown.
-  void Drawn(std::uint64_t now) noexcept;
-  void ShowDrawn(std::uint64_t now) noexcept;
+  void Drawn() noexcept;
+  void ShowDrawn() noexcept;
   void Finished() noexcept;
   // What a tour does when what it asked for has been done.
   void TourOn() noexcept;
   void SayFaces() noexcept;
   void Fail() noexcept;
 
-  hw::PlaneController& display_;
+  core::Display& display_;
   core::Clock& clock_;
   core::Storage& storage_;
   core::TraceStream& stream_;

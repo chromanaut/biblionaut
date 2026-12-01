@@ -28,8 +28,8 @@ A line is drawn by what the book viewer draws one with ([Where a line's glyphs g
 What a spread line has over goes between its words in whole pixels: the same to each place, and one more to as many places as there are pixels still left, taken evenly along the line.
 
 No picture of the page is kept.
-Setting a page leaves a list of its glyphs, each with where its picture goes (12 bytes a glyph, 3,072 of them at the most), and the panel's rows are made from the list (`reader/glyph_panel.h`, which the book viewer shows its pages with as well) a band of 16 at a time, turned the way the device is held to be read, with the darker ink where two glyphs meet.
-On a panel that shows four levels, as the X4's does, a page is shown first with every pixel that has any ink black; then the bands are made again as the marks of the pixels with one level of ink and with two, and the gray pass (see [Grays](panel-and-buttons.md#grays)) makes those light and dark gray, the drive voltages kept up between the two.
+Setting a page leaves a list of its glyphs, each with where its picture goes (12 bytes a glyph, 3,072 of them at the most), and the panel is given the page as a picture of its four levels of ink, whose strips are made from the list (`reader/glyph_panel.h`, which the book viewer shows its pages with as well) a band of 16 rows at a time as the panel asks for them, turned the way the device is held to be read, with the darker ink where two glyphs meet.
+On a panel that shows four levels, as the X4's does, a page is shown first with every pixel that has any ink black; then the panel asks for the bands again, marks the pixels with one level of ink and with two, and the gray pass (see [Grays](panel-and-buttons.md#grays)) makes those light and dark gray, the drive voltages kept up between the two.
 A page with no gray in it has no gray pass.
 On a panel of two levels, a pixel with two or three levels of ink of the three is black.
 
@@ -37,12 +37,12 @@ The first page is shown by a full refresh, and the pages after it by fast refres
 (The book viewer shows the first page of another chapter or book by a half refresh as well.)
 A fast refresh is right only if the old-image plane holds what the panel shows, in black and white ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
 After the gray pass it holds the pass's marks instead, and on the X4's panel switching the drive voltages off after a fast refresh puts the planes back a page behind (the X3's keeps them as they are).
-So once a page is on the panel, the old-image plane is written again with the page in black and white wherever it may not hold it, from the page's list while that is still there, and only then is the panel free for the next page.
+So once a page is on the panel, the panel asks for its bands once more and writes it into the old-image plane wherever that may not hold it, from the page's list while that is still there, and only then is it free for the next page.
 A page that has to be shown before that is done is shown by a half refresh.
 
 Nothing in it waits.
 A turn of the loop works for about 20 ms: a paragraph is read 256 bytes at a step and given to the setter a call at a step, its lines are placed one at a step and the bands written one at a step, so a paragraph of any length leaves the buttons answering.
-What a button asks for is done once the page under way is set and the panel is free: a page whose rows are still being written is given up for the one asked for, and one already shown gives up its grays.
+What a button asks for is done once the page under way is set and the panel is free: a page whose refresh has not begun is given up for the one asked for, and one already shown gives up its grays.
 For each page shown, a line says what it was and where the time went:
 
 ```
@@ -53,7 +53,7 @@ text: page 1, sans 34 px, 15 lines, 292 glyphs: set 3 ms, planes 7 ms, fast refr
 ```
 
 (From the desktop, in a build with the sanitizers: the refreshes are the simulated panel's, and the rest is no measure of a device.)
-It takes about 54 KB from the heap for the X4's panel, most of it the list of glyphs, and keeps the paragraph being set, 64 KB of text at the most.
+It takes about 51 KB from the heap for the X4's panel, most of it the list of glyphs, and keeps the paragraph being set, 64 KB of text at the most.
 
 The image is read a face at a time ([Reading the image](fonts.md#reading-the-image)), since a device cannot map the whole of one: the viewer holds the regular and the italic of the serif or the sans at the size text is set in, and the fallback face of that size if the image has one, and gives them up for the next when the size or the face is changed.
 A line says what it holds then: how many faces, how much of the image they are, and how much is mapped, which is more, since flash is mapped in pages of 64 KB and the table of faces takes one.
@@ -92,4 +92,4 @@ Its tests give it images written by hand, on panels turned each of the four ways
 It then gives the application an image of a font that joins letters, Noto Sans, and a page of words with f's in them, which has to have as many glyphs as the words come to when joined by what `bn-font info --ligatures` says the image joins.
 In the unit tests a face that joins letters has each of its lines end on the margin to the pixel, whole words, joined words and words broken inside a ligature alike.
 
-The tests of the glyph panel take its refreshes on a simulated panel that keeps its planes as the X4's does, and fails to show what a plane wrongly holds as the X4's would: a page turned by a fast refresh with only the new-image plane written; one shown anew, and every fifteenth turned, by a half refresh with both written; and a page turned that leaves nothing of the one before, after its gray pass, after the drive voltages were switched off at the end of a fast refresh, and after one whose grays were given up; a page shown by a half refresh where the old-image plane was emptied before it was written again; and the times from a press.
+The tests of the glyph panel take its refreshes through `hw::PlanePanel`, on a simulated panel that keeps its planes as the X4's does, and fails to show what a plane wrongly holds as the X4's would: a page turned by a fast refresh with only the new-image plane written; one shown anew, and every fifteenth turned, by a half refresh with both written; and a page turned that leaves nothing of the one before, after its gray pass, after the drive voltages were switched off at the end of a fast refresh, and after one whose grays were given up; a page shown by a half refresh where the old-image plane was emptied before it was written again; and the times from a press.

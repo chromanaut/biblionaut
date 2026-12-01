@@ -18,7 +18,6 @@
 #include "core/storage.h"
 #include "core/trace.h"
 #include "core/trace_stream.h"
-#include "hw/plane_controller.h"
 #include "reader/device_check.h"
 #include "reader/pattern_viewer.h"
 #include "reader/power_check.h"
@@ -45,9 +44,6 @@ struct Services {
   core::CrashStore& crash;
   // The panel, shown pictures.
   core::Display& display;
-  // Its controller, for the screens that still drive its planes
-  // themselves: the drawing viewer, and the text and book viewers.
-  hw::PlaneController& planes;
   core::Input& input;
   core::Storage& storage;
   // The bytes of the fonts image (draw/font.h); none where there is none.

@@ -95,3 +95,4 @@ The check is 63 KB on the device, most of it the records of a page's lines and w
 
 What it does not say: what a real face's measuring costs, which the made-up face does not stand for ([Trying faces on the panel](text-viewer.md) times one); what drawing a page costs; nor what a block's record would come to by a reader's own rules.
 `e2e.PagesCheck` runs the check in the desktop application over bundles the test makes, one written chapter by chapter and one imported from a book, against `bn-pages figures`; and `e2e.PagesTool` holds `bn-pages figures` to pages chosen by a second working-out in Python.
+What the check counts of the books in `corpus/`, the times left out, is kept in a baseline that `e2e.CorpusCosts` holds every change to ([What the real books cost](costs.md)).

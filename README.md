@@ -77,6 +77,7 @@ Working on it:
 - [Tools](docs/tools.md): the host programs and scripts, and where each is described.
 - [Fuzzing](docs/fuzzing.md): the fuzz targets, what each holds its reader to, and `tools/fuzz.py`.
 - [Real books](docs/real-books.md): the books in `corpus/`, and `tools/check-books.py`.
+- [What the real books cost](docs/costs.md): what importing the books in `corpus/` and setting them in pages costs a device, kept in a baseline the tests hold every change to, and `tools/check-costs.py`.
 
 The device:
 

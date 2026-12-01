@@ -676,6 +676,23 @@ if(Python3_Interpreter_FOUND)
       --bundle $<TARGET_FILE:bn-bundle> --pages $<TARGET_FILE:bn-pages> ${PROJECT_SOURCE_DIR}/corpus)
   set_tests_properties(e2e.Corpus PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
+  # What importing the books in corpus/ and setting them in pages costs, as
+  # the import check and the pages check count it in the desktop
+  # application, against the baseline in tests/corpus-costs.txt: every book
+  # in an optimised build, and the few the script names in any other, which
+  # sets pages many times slower.
+  if(BN_SANITIZE OR NOT CMAKE_BUILD_TYPE MATCHES "^Rel")
+    set(bn_costs_books --few)
+  else()
+    set(bn_costs_books)
+  endif()
+  add_test(
+    NAME e2e.CorpusCosts
+    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/check-costs.py ${bn_costs_books}
+      --app $<TARGET_FILE:biblionaut-desktop> --trace $<TARGET_FILE:bn-trace>
+      --work ${CMAKE_CURRENT_BINARY_DIR}/corpus_costs)
+  set_tests_properties(e2e.CorpusCosts PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
   # What the same script counts in the documents of a spine, their
   # paragraphs and their ids, which it compares with no tool: against two
   # books made by the test, counted by hand as they were written.

@@ -100,3 +100,4 @@ If that cannot be had, no size is read, and each book says none was.
 
 What it does not say: what a chapter's pages cost, which is the [pages check](pages-check.md)'s to say of the bundles this makes; nor what a picture's size costs to read, or a link to follow, which importing does not yet do.
 `e2e.ImportCheck` runs the check in the desktop application over books the test makes, among them one whose documents end in each way a document can and one whose table of contents goes wrong part of the way through, and holds each bundle to the one `bn-bundle make` and `bn-bundle import` make of the same book, byte for byte after its first page, and each line the check said to `bn-bundle figures` and to what `bn-bundle import` printed.
+What the check counts of the books in `corpus/`, the times and the memory used left out, is kept in a baseline that `e2e.CorpusCosts` holds every change to ([What the real books cost](costs.md)).

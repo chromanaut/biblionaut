@@ -71,7 +71,8 @@ The settings are in `app/firmware/sdkconfig.defaults`.
 
 The loop pauses before each turn for as long as the application asks (`App::PauseUs()`): 10 ms, which is as long as a press can wait before it is acted on, unless there is work waiting that can be done now, such as a drawing being read or drawn (`Screen::WorkWaiting()`).
 Then it does not pause, but for once at least every 250 ms, so that the idle task, which the watchdog also watches, has its turn.
-The desktop's loop does the same.
+The desktop's loop does the same, with a pause of 10 ms unless `BN_TURN_PAUSE_MS` gives another length in milliseconds.
+0 has the turns come one after another, for a run that wants only the work done ([What the real books cost](costs.md)); a longer pause stands for a slower machine, which gives the application fewer turns a second, as CI's machines do.
 The 10 ms pauses had come to about 4 s of the 31 s the largest drawing took to be drawn and kept, and to half of what a small one took.
 
 The pause itself is the hardware layer's to make (`hw::WaitForTurn()`): it ends early when that layer has a button event for the application or the panel has come to rest, and a firmware that can sleep makes it longer when the application is idle ([Power](power.md#idle-time)).

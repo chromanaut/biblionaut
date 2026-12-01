@@ -248,7 +248,6 @@ class LayoutCheck final : public DeviceCheck {
   void Fail(std::string_view why) noexcept;
   void MoveTo(Step step) noexcept;
   void Finish() noexcept;
-  void SayDearest() noexcept;
   void SayPass(const Pass& pass) noexcept;
   const char* PassName(const Pass& pass) const noexcept;
 
@@ -289,7 +288,6 @@ class LayoutCheck final : public DeviceCheck {
   std::size_t passCount_ = 0;
   std::size_t passIndex_ = 0;  // Which of passes_ is under way, or was last.
   Pass& Current() noexcept { return passes_[passIndex_]; }
-  bool textOpen_ = false;
   std::size_t chunkLength_ = 0;  // What chunk_ holds of the text,
   std::size_t chunkAt_ = 0;      // and how much of that has been set.
   bool textEnded_ = false;

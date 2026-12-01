@@ -1,6 +1,7 @@
 #include "hw/platform.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <thread>
 
 #include "desktop/device_profile.h"
@@ -30,8 +31,21 @@ core::Clock& SystemClock() noexcept {
 core::StartCause WhyStarted() noexcept { return core::StartCause::kPowerOn; }
 
 // The desktop has nothing to save by waiting longer, and nothing here wakes
-// the loop early: every turn comes after the same short wait.
-void WaitForTurn(bool /*idle*/) noexcept { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+// the loop early: every turn comes after the same short wait, 10 ms or as
+// many as BN_TURN_PAUSE_MS says. None at all has the turns come one after
+// another, for a run that wants only the work done; a longer one stands
+// for a slower machine.
+void WaitForTurn(bool /*idle*/) noexcept {
+  static const long kPauseMs = [] {
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): read once; nothing sets the environment as the loop runs.
+    const char* text = std::getenv("BN_TURN_PAUSE_MS");
+    const long given = text != nullptr ? std::strtol(text, nullptr, 10) : 10;
+    return given >= 0 ? given : 10;
+  }();
+  if (kPauseMs > 0) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(kPauseMs));
+  }
+}
 
 const char* PortName() noexcept { return "desktop"; }
 

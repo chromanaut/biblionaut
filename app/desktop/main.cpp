@@ -31,6 +31,8 @@ void PrintUsage(const char* program) {
                "               keyboard as well as from BN_INPUT (a build configured with\n"
                "               -DBN_DESKTOP_WINDOW=ON)\n"
                "Set BN_SERIAL_OUT to a file name to capture the diagnostic stream.\n"
+               "Set BN_TURN_PAUSE_MS to how long the loop waits before each turn, in\n"
+               "milliseconds (10): 0 has the turns come one after another.\n"
                "Set BN_PLANE_CHECK to have the panel's planes read back and checked\n"
                "whenever it comes to rest.\n"
                "Set BN_STORAGE to a folder to stand for the SD card, and BN_STORAGE_CHECK\n"

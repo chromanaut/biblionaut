@@ -38,7 +38,7 @@ Where to start:
 | The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
 | The device checks and their desktop twins | `docs/building.md` (Firmwares that check one thing), `docs/book-check.md`, `docs/layout-check.md`, `docs/pages-check.md`, `docs/import-check.md` |
 | Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md` |
-| The real books the tests read | `docs/real-books.md` |
+| The real books the tests read, and what they cost | `docs/real-books.md`, `docs/costs.md` |
 
 ## Commands
 
@@ -75,6 +75,8 @@ Opening the window puts it on the screen of whoever is at the computer; the test
 
 `tools/check-books.py FOLDER` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-jpeg`, `bn-bundle` and `bn-pages` over every EPUB under a folder and compares each with a reading of the same book by Python; it imports every chapter of each book, and walks the pages of the first few short ones (`--walk-all` for every chapter, with the `host-release` tools).
 CTest runs it over `corpus/` as `e2e.Corpus`; run it over any larger collection of books a change could affect, with the `host-release` tools.
+`e2e.CorpusCosts` holds what importing and setting the books in `corpus/` costs, as the import check and the pages check count it, to the baseline `tests/corpus-costs.txt`.
+A change that moves a count rewrites the baseline in the same change, `tools/check-costs.py --rewrite`, and its diff is what review reads (`docs/costs.md`).
 
 The other checks.
 CI runs all of them (`.github/workflows/ci.yml`), and all of them are run before work is handed over:

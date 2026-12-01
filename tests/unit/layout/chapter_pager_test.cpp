@@ -17,7 +17,7 @@
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
-#include "hyphenation/american_english.h"
+#include "hyphenation/built_in.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
 #include "layout/made_up_face.h"
@@ -1482,7 +1482,7 @@ TEST(ChapterPager, AsksOfABlocksRecordBeforeAnyOfItsRunsAndOfNoOtherBlocksUntilI
 
 TEST(ChapterPager, BreaksAWordWithTheHyphenatorTheSettingGivesForItsRun) {
   bn::layout::Hyphenator hyphenator;
-  ASSERT_EQ(hyphenator.Open(bn::hyphenation::AmericanEnglish().table), bn::layout::HyphenStatus::kOk);
+  ASSERT_EQ(hyphenator.Open(bn::hyphenation::BuiltIn().front().table), bn::layout::HyphenStatus::kOk);
   // Lines that hold one long word and part of the next, in a block whose
   // second half is in a language of the chapter's: only that half's words
   // go to the hyphenator the setting has for it.

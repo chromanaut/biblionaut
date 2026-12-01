@@ -29,7 +29,10 @@ the reader's kind are taken in their places.
     chapter not imported, whose body class is not known yet; and what
     `bn-pages walk` says the body class is, against a count made here;
   - with a hyphenation table, TABLE, words are broken, and a line that
-    ends inside one is as wide as its letters and the face's hyphen.
+    ends inside one is as wide as its letters and the face's hyphen; in the
+    book's own English and in English written as another country's or by
+    its three-letter code, and not in German or in Middle English, of which
+    the table is not.
 
 usage: pages_in_faces.py BN_PAGES BN_BUNDLE BN_FONT NOTO_DIR COURIER_DIR TABLE WORK_DIR
 """
@@ -338,6 +341,18 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
             broken += 1 if line["hyphen"] else 0
         expect((broken > 5) == with_table, f"{broken} lines end inside a word, {'with' if with_table else 'without'} "
                "a table")
+
+    # The same words in a language of the chapter's: broken where it is the
+    # table's, by any tag of it.
+    for tag, wanted in ((b"de", False), (b"EN-gb", True), (b"enm", False), (b"eng", True)):
+        chapter = {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [tag], "sizes": {},
+                   "things": [("block", 1, 0, 10, {}), ("style", 0, 0, 0, False, 1, 1000), ("text", words), ("end",)]}
+        described.write_bytes(segment_tool.to_text(chapter))
+        wrote = run(bundle_tool, "write-chapter", bundle, number, described)
+        expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: {wrote.stderr.decode()!r}")
+        lines = pages_tool.lines_printed(tool, bundle, number, geometry + ["--table", table])[0][1]
+        some = sum(1 for line in lines if line["hyphen"])
+        expect((some > 5) == wanted, f"{some} lines end inside a word of text in {tag.decode()}")
     return broken
 
 

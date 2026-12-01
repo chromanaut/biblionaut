@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -179,8 +180,8 @@ struct Fixture {
   }
 
   void Book(const std::string& name, const std::vector<BookChapter>& chapters, std::size_t cut = 700,
-            const bn::epub::BundleBook& about = {}) {
-    ASSERT_TRUE(bn::test::WriteBundle(storage, "/pages/" + name, chapters, cut, about));
+            const bn::epub::BundleBook& about = {}, std::string_view language = {}) {
+    ASSERT_TRUE(bn::test::WriteBundle(storage, "/pages/" + name, chapters, cut, about, {}, language));
   }
   // Time goes by, and the loop turns until nothing more is asked.
   void Wait(std::uint64_t us) {
@@ -210,7 +211,7 @@ struct Fixture {
   void Start() {
     map = pages == 0 ? std::make_unique<bn::core::MemoryByteMap>(image)
                      : std::make_unique<bn::core::MemoryByteMap>(image, kPageBytes, pages);
-    viewer = std::make_unique<BookViewer>(planes, clock, storage, stream, *map);
+    viewer = std::make_unique<BookViewer>(planes, clock, storage, stream, *map, defaultLanguage);
     if (tour) {
       viewer->Tour();
     }
@@ -327,6 +328,8 @@ struct Fixture {
   std::size_t pages = 0;
   bool tour = false;
   std::optional<bn::layout::Justification> justification;  // How lines are justified, if not as the viewer begins.
+  // The reader's default language, as the application has it.
+  std::string_view defaultLanguage = "en";
   std::unique_ptr<bn::core::MemoryByteMap> map;
   bn::test::TraceFixture<64> trace;
   bn::test::FakeSink sink;
@@ -528,6 +531,39 @@ TEST(BookViewer, ShowsAHyphenWhereALineEndsInsideAWord) {
   EXPECT_EQ(glyphs[10].y + glyphs[10].height, kMargin + 26);
   EXPECT_EQ(glyphs[11].x, 24);
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)).size(), 5U);
+}
+
+TEST(BookViewer, BreaksTheWordsOfTextInTheLanguageOfABuiltInTableAndOfNoOther) {
+  // Whether the first line ends inside a word, of a paragraph whose first
+  // line has room for a word of four letters and six more letters with a
+  // hyphen after them, and not for all eleven; in the language the book
+  // says is its own, or in the chapter's language `tag` where it is given.
+  const auto broken = [](std::string_view book, std::string_view tag, std::string_view fallback = "en") {
+    Fixture fixture;
+    fixture.defaultLanguage = fallback;
+    BookChapter chapter;
+    BookBlock block;
+    if (!tag.empty()) {
+      chapter.languages.emplace_back(tag);
+      block.pieces.push_back(BookStyle(RunStyle{.language = 1}));
+    }
+    block.pieces.push_back(BookText("xxxx hyphenation"));
+    chapter.blocks.push_back(block);
+    fixture.Book("book", {chapter}, 700, {}, book);
+    fixture.Start();
+    fixture.Settle();
+    EXPECT_EQ(fixture.viewer->Lines().size(), 2U) << book << " " << tag;
+    return !fixture.viewer->Lines().empty() && fixture.viewer->Lines()[0].Is(bn::layout::kLineHyphen);
+  };
+  EXPECT_TRUE(broken("en-GB", ""));
+  EXPECT_TRUE(broken("EN", ""));
+  EXPECT_FALSE(broken("de", ""));
+  EXPECT_TRUE(broken("", "")) << "a book that names no language, in the default one";
+  EXPECT_FALSE(broken("", "", "de")) << "a book that names no language, with German the default";
+  EXPECT_TRUE(broken("eng", "")) << "the three-letter code";
+  EXPECT_TRUE(broken("de", "en-us"));
+  EXPECT_FALSE(broken("en", "fr"));
+  EXPECT_FALSE(broken("", "la"));
 }
 
 TEST(BookViewer, GivesEachRunItsFaceAgainOnAPageOfMoreFacesThanAreSetAtOnce) {

@@ -68,9 +68,10 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
 void MadeUpSetting::MeasureRun(const SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept {
   measures.style = static_cast<std::uint16_t>(((run.bits & epub::kTextBold) != 0 ? 1U : 0U) |
                                               ((run.bits & epub::kTextItalic) != 0 ? 2U : 0U));
-  // A heading's words are not broken.
-  measures.hyphenator =
-      block.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kHeading) ? nullptr : hyphenator_;
+  // A heading's words are not broken, and a run's are broken by its
+  // language's hyphenator.
+  const bool heading = block.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kHeading);
+  measures.hyphenator = heading ? nullptr : hyphenators_.For(run.language);
 }
 
 void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,

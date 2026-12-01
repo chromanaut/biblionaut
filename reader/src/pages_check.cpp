@@ -1,6 +1,7 @@
 #include "reader/pages_check.h"
 
 #include <algorithm>
+#include <new>
 
 #include "core/metrics.h"
 #include "core/trace.h"
@@ -102,12 +103,13 @@ const char* StatusOf(const layout::ChapterPager& pager) noexcept {
 }  // namespace
 
 PagesCheck::PagesCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream,
-                       std::span<const std::uint8_t> builtIn) noexcept
+                       std::span<const hyphenation::Patterns> tables, std::string_view defaultLanguage) noexcept
     : meter_(storage, clock),
       clock_(clock),
       stream_(stream),
-      builtIn_(builtIn),
-      setting_(layout::PageGeometry{.width = kWidth, .height = kHeight}, nullptr),
+      tables_(tables),
+      defaultLanguage_(defaultLanguage),
+      setting_(layout::PageGeometry{.width = kWidth, .height = kHeight}),
       setter_(nodes_, records_),
       file_(fileBuffer_),
       book_(bundlePage_),
@@ -150,7 +152,7 @@ void PagesCheck::Begin() noexcept {
   openingUs_ = 0;
   pageBegun_ = false;
   tableOpen_ = false;
-  setting_.UseHyphenator(nullptr);
+  setting_.HyphenateIn({});
   pager_.Forget();
   beganTrace_ = BN_TRACE_NOW();
   MoveTo(Step::kOpenTable);
@@ -266,16 +268,33 @@ void PagesCheck::OpenTable() noexcept {
       .Text(" quarter pixels wide and ")
       .Number(kHeight)
       .Text(" pixels high, in the made-up face; ");
-  if (builtIn_.empty()) {
+  if (!hyphenators_) {
+    hyphenators_.reset(new (std::nothrow) layout::Hyphenator[tables_.size()]);
+    hyphenatorCount_ = hyphenators_ ? tables_.size() : 0;
+  }
+  std::size_t opened = 0;
+  std::size_t bytes = 0;
+  layout::HyphenStatus refused = layout::HyphenStatus::kOk;
+  for (std::size_t i = 0; i < hyphenatorCount_; ++i) {
+    const layout::HyphenStatus status = hyphenators_[i].Open(tables_[i].table);
+    if (status == layout::HyphenStatus::kOk) {
+      ++opened;
+      bytes += tables_[i].table.size();
+    } else {
+      refused = status;
+    }
+  }
+  tableOpen_ = opened != 0;
+  if (tables_.empty()) {
     line.Text("words are not broken.");
-  } else if (const layout::HyphenStatus status = hyphenator_.Open(builtIn_); status != layout::HyphenStatus::kOk) {
-    line.Text("the built-in table is not one (")
-        .Text(layout::HyphenStatusName(status))
+  } else if (opened == 0) {
+    line.Text(tables_.size() == 1 ? "the built-in table is not one (" : "no built-in table is one (")
+        .Text(layout::HyphenStatusName(refused))
         .Text("): words are not broken.");
   } else {
-    tableOpen_ = true;
-    setting_.UseHyphenator(&hyphenator_);
-    line.Text("words broken by the built-in table, ").Number(builtIn_.size()).Text(" bytes.");
+    line.Text(opened == 1 ? "words broken by the built-in table, " : "words broken by the built-in tables, ")
+        .Number(bytes)
+        .Text(" bytes.");
   }
   (void)stream_.SendText(line.View());
   MoveTo(Step::kOpenFolder);
@@ -374,6 +393,8 @@ void PagesCheck::OpenBundle() noexcept {
     return;
   }
   bundle_.documents = book_.Book().documents;
+  // A language that cannot be read is taken as none named.
+  static_cast<void>(book_.ReadString(epub::BundleString::kLanguage, bookLanguageRoom_, bookLanguage_));
   chapter_ = 0;
   MoveTo(Step::kNextChapter);
 }
@@ -427,6 +448,8 @@ void PagesCheck::OpenChapter() noexcept {
   ++bundle_.chapters;
   bundle_.blocks += reader_.Blocks();
   bundle_.characters += reader_.Characters();
+  setting_.HyphenateIn(
+      layout::ChapterHyphenators({hyphenators_.get(), hyphenatorCount_}, defaultLanguage_, bookLanguage_, reader_));
   if (reader_.Blocks() == 0) {
     // Nothing to set.
     reader_.Close();

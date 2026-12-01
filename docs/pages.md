@@ -47,7 +47,7 @@ The page is still given in quarters of a pixel across and pixels down.
 What the pager makes of the answers (the space above a block, what starts a page, what is kept with what) is as above.
 A capital is dropped in an image's faces as [A book's blocks in an image's faces](face-setting.md) says, beside lines narrower by its ink and the space after it.
 
-What it does not do, either way: set text as written where a block asks for its white space to be kept, which the setter does not do either; show a link or a list's marker as anything but text; or break words, unless it is given a hyphenation table, and then by the one table whatever language a run is in, and never a heading's.
+What it does not do, either way: set text as written where a block asks for its white space to be kept, which the setter does not do either; show a link or a list's marker as anything but text; or break words, unless it is given a hyphenation table, and then only those of text in the language the table says it is of, and never a heading's.
 
 ## Running it
 
@@ -64,6 +64,8 @@ What it does not do, either way: set text as written where a block asks for its 
 ```
 
 `--width` and `--height` set the page (in quarters of a pixel, and in pixels), and `--table` gives a hyphenation table, the output of `bn-hyphen make`.
+The table says which language it is of, and a run's words are broken by it only where the run is in that language ([Where a word may be broken](hyphenation.md), "Which text a table is for").
+`--default-language` gives the language a book that names none is taken to be in, as the reader's default language stands for it on a device; unless it is given, the table's own.
 `--fonts` gives a fonts image to set the text in, the output of `bn-font build`; with it `--face serif` or `--face sans` is the kind of face the book's own text is read in, and `--size` the size in pixels, of which the nearest the image has is taken.
 
 A page is printed as a line that says the chapter, where the page begins and where it ends (a block and a character of it, or `end`), how many lines it has, how high they stand, and whether it was filled `down` or `up`.
@@ -193,9 +195,9 @@ And `walk` over the whole book, which says first what the text was set in, how m
 set in the serif at 30 px, the book's body serif: a number was given a face 7 times,
 and 0 runs were set in their block's own face for want of a number, 0 for want of room
 capitals dropped 0, of 0 blocks that say they begin with one
-chapters 15, pages 386, lines 6390, blocks 879, characters 168838
-pages above a page 386, and places entered at 4114: all agree with the pages
-checksum of where the pages begin 93a637f0
+chapters 15, pages 386, lines 6404, blocks 879, characters 168838
+pages above a page 386, and places entered at 4120: all agree with the pages
+checksum of where the pages begin c01786c0
 ```
 
 ## Checked
@@ -218,6 +220,6 @@ Its second working-out has:
   The text is of letters no face of the image kerns or joins, which the test looks at first;
 - what each block's record comes to in pixels of the reader's size, and the pages chosen by adding the lines' heights up;
 - a book whose body is serif, one whose body is sans and one with a chapter not imported, read in the serif and in the sans at three sizes; and what `walk` says the body class is, against a count made in the test;
-- words broken with a hyphenation table, where a line that ends inside a word is as wide as its letters and the face's hyphen.
+- words broken with a hyphenation table, where a line that ends inside a word is as wide as its letters and the face's hyphen; in the book's own English and in English written as another country's or by its three-letter code, and not in German or in Middle English, of which the table is not.
 
 `tools/check-books.py` has `walk` go through chapters imported from real books, the first short ones of each or with `--walk-all` every one ([Real books](real-books.md)).

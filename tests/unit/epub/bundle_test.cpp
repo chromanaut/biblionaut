@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/block_file.h"
@@ -28,6 +29,7 @@ using bn::epub::BundleFile;
 using bn::epub::BundleMaker;
 using bn::epub::BundleSlotBytes;
 using bn::epub::BundleStatus;
+using bn::epub::BundleString;
 using bn::epub::BundleTable;
 using bn::epub::BundleTotals;
 using bn::epub::ChapterState;
@@ -234,6 +236,87 @@ TEST(Bundle, ANewBundleOpensAndSaysWhatItWasMadeOf) {
   ASSERT_EQ(fixture.bundle.ReadTable(BundleTable::kStrings, 50, got), BundleStatus::kOk);
   EXPECT_EQ(got, Part(Pattern(70, 1), 50, 20));
   EXPECT_EQ(fixture.bundle.ReadTable(BundleTable::kStrings, 51, got), BundleStatus::kMisused) << "past its end";
+}
+
+// A table of strings: each its length in two bytes, the low one first, and
+// then its bytes.
+Bytes StringsOf(const std::vector<std::string>& strings) {
+  Bytes table;
+  for (const std::string& text : strings) {
+    table.push_back(static_cast<std::uint8_t>(text.size() & 0xFFU));
+    table.push_back(static_cast<std::uint8_t>(text.size() >> 8U));
+    table.insert(table.end(), text.begin(), text.end());
+  }
+  return table;
+}
+
+TEST(Bundle, ReadsEachOfTheBooksStringsByItself) {
+  BundleFixture fixture;
+  ASSERT_EQ(fixture.Make(2, 0, StringsOf({"A Title", "", "en-GB", std::string(300, 'u')})), BundleStatus::kOk);
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  std::array<std::uint8_t, 400> room{};
+  std::string_view text = "not read";
+  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kTitle, room, text), BundleStatus::kOk);
+  EXPECT_EQ(text, "A Title");
+  EXPECT_EQ(static_cast<const void*>(text.data()), static_cast<const void*>(room.data())) << "it is in the room";
+  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kAuthor, room, text), BundleStatus::kOk);
+  EXPECT_EQ(text, "");
+  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kOk);
+  EXPECT_EQ(text, "en-GB");
+  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kIdentifier, room, text), BundleStatus::kOk);
+  EXPECT_EQ(text, std::string(300, 'u'));
+
+  // As much of a string as the room holds.
+  std::array<std::uint8_t, 3> small{};
+  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kTitle, small, text), BundleStatus::kOk);
+  EXPECT_EQ(text, "A T");
+  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, std::span<std::uint8_t>(), text), BundleStatus::kOk);
+  EXPECT_EQ(text, "");
+}
+
+TEST(Bundle, FindsATableOfStringsDamagedWhereALengthGoesPastItsEnd) {
+  for (const Bytes& strings : {Bytes{}, Bytes{7}, StringsOf({"A Title"}), StringsOf({"A Title", "x", "en"}),
+                               Part(StringsOf({"A Title", "", "en-GB", "id"}), 0, 18)}) {
+    BundleFixture fixture;
+    ASSERT_EQ(fixture.Make(1, 0, strings), BundleStatus::kOk);
+    ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+    std::array<std::uint8_t, 23> room{};
+    std::string_view text = "not read";
+    EXPECT_EQ(fixture.bundle.ReadString(BundleString::kIdentifier, room, text), BundleStatus::kDamaged)
+        << strings.size();
+    EXPECT_EQ(text, "");
+    EXPECT_TRUE(fixture.bundle.IsOpen());
+  }
+  // A string that lies wholly within the table is read, whatever the
+  // lengths after it say.
+  BundleFixture fixture;
+  Bytes strings = StringsOf({"A Title", "x"});
+  strings.push_back(0xFF);
+  strings.push_back(0xFF);
+  ASSERT_EQ(fixture.Make(1, 0, strings), BundleStatus::kOk);
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  std::array<std::uint8_t, 23> room{};
+  std::string_view text;
+  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kAuthor, room, text), BundleStatus::kOk);
+  EXPECT_EQ(text, "x");
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kDamaged);
+}
+
+TEST(Bundle, ReadsNoStringOfABundleNotOpenOrWhileWorkIsUnderWay) {
+  BundleFixture fixture;
+  ASSERT_EQ(fixture.Make(1, 0, StringsOf({"A Title", "", "en", ""})), BundleStatus::kOk);
+  std::array<std::uint8_t, 23> room{};
+  std::string_view text = "not read";
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kMisused);
+  EXPECT_EQ(text, "");
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  EXPECT_EQ(fixture.bundle.ReadString(static_cast<BundleString>(4), room, text), BundleStatus::kMisused);
+  ASSERT_EQ(fixture.bundle.BeginCheck(BundleTable::kStrings), BundleStatus::kOk);
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kMisused);
+  while (fixture.bundle.Step()) {
+  }
+  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kOk);
+  EXPECT_EQ(text, "en");
 }
 
 TEST(Bundle, IsLaidOutAsTheFormatSays) {

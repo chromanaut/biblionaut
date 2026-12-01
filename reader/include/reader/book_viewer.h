@@ -21,6 +21,7 @@
 #include "epub/bundle.h"
 #include "epub/place_file.h"
 #include "epub/segment.h"
+#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
@@ -73,8 +74,12 @@ namespace bn::reader {
 // the chapter, asked of the setting in the order the pager asked, and each
 // line's glyphs placed (layout/line_placer.h) where the block's place and
 // the line's top put them. The page's text is kMargin pixels in from each
-// edge of the panel, and words are broken by the built-in table for
-// American English, whatever a book's language.
+// edge of the panel, and a run's words are broken by the built-in table of
+// its language, and not at all where no table is of it
+// (layout/chapter_hyphenators.h): the book's own language is read from its
+// bundle when it is opened, the reader's default language standing for it
+// where it names none, and which table each of a chapter's languages has
+// is worked out when the chapter is.
 //
 // The fonts image is read through a core::ByteMap, as a device has it. The
 // setting holds the faces a page asks for; when more than kKeptFaces are
@@ -177,10 +182,11 @@ class BookViewer final : public Screen, private layout::GlyphSink {
 
   using Placed = GlyphPanel::Placed;
 
-  // `fonts` has the bytes of the fonts image (draw/font.h), and has to
-  // outlast the viewer.
+  // `fonts` has the bytes of the fonts image (draw/font.h), and
+  // `defaultLanguage` is the tag of the reader's default language, which a
+  // book that names none is taken to be in; both have to outlast the viewer.
   BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-             core::ByteMap& fonts);
+             core::ByteMap& fonts, std::string_view defaultLanguage);
   ~BookViewer() override;
   BookViewer(const BookViewer&) = delete;
   BookViewer& operator=(const BookViewer&) = delete;
@@ -378,6 +384,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   core::Storage& storage_;
   core::TraceStream& stream_;
   core::ByteMap& fontMap_;
+  std::string_view defaultLanguage_;
 
   bool tour_ = false;
   bool tourDone_ = false;
@@ -397,7 +404,9 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   draw::FontImage fonts_;
   layout::FaceMeasure measure_;
   layout::FaceSetting setting_;
-  layout::Hyphenator hyphenator_;
+  // A hyphenator for each built-in table.
+  std::unique_ptr<layout::Hyphenator[]> hyphenators_;
+  std::size_t hyphenatorCount_ = 0;
   layout::ReadingChoices choices_;
   std::size_t facesSaid_ = 0;  // How many were held when a line last said.
 
@@ -408,6 +417,9 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   core::BlockFile file_{fileBuffer_};
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> bundlePage_{};
   epub::Bundle bundle_{bundlePage_};
+  // The open book's own language, as its bundle has it.
+  std::array<std::uint8_t, epub::kSegmentMostLanguage> bookLanguageRoom_{};
+  std::string_view bookLanguage_;
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> readerPage_{};
   epub::SegmentReader reader_{readerPage_};
   std::size_t chapters_ = 0;

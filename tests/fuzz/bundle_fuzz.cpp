@@ -35,8 +35,11 @@
 //     and end, on a sector, within the file; every chapter's record is
 //     one, with its segment among the segments and its directory inside
 //     it; the first and last records of the spine and of the pictures can
-//     be read; and each table checks as whole or as damaged, a page of the
-//     file a step;
+//     be read; each of the book's strings is read as a plain reading of
+//     the table of strings has it, as much of it as there is room for, or
+//     is found damaged where a length goes past the table's end, with no
+//     more than ten reads of storage; and each table checks as whole or as
+//     damaged, a page of the file a step;
 //   - a chapter committed to it is found again when the file is opened
 //     afresh, with the next sequence number, the segments ending where
 //     that chapter's last sector does, every other record as it was, and
@@ -52,6 +55,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/block_file.h"
@@ -70,6 +74,7 @@ using bn::epub::Bundle;
 using bn::epub::BundleChapter;
 using bn::epub::BundleFile;
 using bn::epub::BundleStatus;
+using bn::epub::BundleString;
 using bn::epub::BundleTable;
 using bn::epub::BundleTotals;
 using bn::epub::ChapterState;
@@ -252,6 +257,40 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                       BundleStatus::kMisused,
                   "a byte past a table's end was read");
   }
+
+  // The book's strings, each a length in two bytes and then its bytes, as
+  // much of each as a room of 23 bytes holds.
+  const Bundle::Place strings = bundle.Table(BundleTable::kStrings);
+  std::uint64_t stringAt = 0;  // Where the next string's length is.
+  bool past = false;           // A length has gone past the table's end.
+  for (std::size_t which = 0; which < bn::epub::kBundleStrings; ++which) {
+    std::uint64_t length = 0;
+    past = past || stringAt + 2 > strings.bytes;
+    if (!past) {
+      length = Get16(given, static_cast<std::size_t>(strings.offset + stringAt));
+      stringAt += 2;
+      past = stringAt + length > strings.bytes;
+    }
+    std::array<std::uint8_t, 23> room{};
+    std::string_view text = "not read";
+    const std::size_t reads = storage.reads.size();
+    const BundleStatus read = bundle.ReadString(static_cast<BundleString>(which), room, text);
+    BN_FUZZ_CHECK(storage.reads.size() <= reads + 10, "a string took more than ten reads of storage");
+    if (past) {
+      BN_FUZZ_CHECK(read == BundleStatus::kDamaged && text.empty(), "a string past the table's end was read");
+      continue;
+    }
+    const std::size_t kept = std::min<std::size_t>(length, room.size());
+    BN_FUZZ_CHECK(read == BundleStatus::kOk && text.size() == kept &&
+                      static_cast<const void*>(text.data()) == static_cast<const void*>(room.data()),
+                  "a string was not read, or not as much of it as there is room for");
+    BN_FUZZ_CHECK(
+        std::equal(text.begin(), text.end(), given.begin() + static_cast<std::ptrdiff_t>(strings.offset + stringAt),
+                   [](char got, std::uint8_t held) { return static_cast<std::uint8_t>(got) == held; }),
+        "a string is not what the table holds");
+    stringAt += length;
+  }
+  BN_FUZZ_CHECK(bundle.IsOpen(), "reading the strings closed the bundle");
 
   // The records.
   std::vector<BundleChapter> before;

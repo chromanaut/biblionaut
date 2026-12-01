@@ -16,7 +16,7 @@
 
 #include "draw/font.h"
 #include "font_image.h"
-#include "hyphenation/american_english.h"
+#include "hyphenation/built_in.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
 #include "layout/paragraph_setter.h"
@@ -1014,7 +1014,7 @@ TEST_F(FaceMeasureTest, SetsAParagraphOfJoinedLettersInLinesAsWideAsTheyAreDrawn
   // too narrow for the longest of them: every line is as wide as its text
   // is set the plain way, by itself, with its hyphen if it has one.
   bn::layout::Hyphenator hyphenator;
-  ASSERT_EQ(hyphenator.Open(bn::hyphenation::AmericanEnglish().table), bn::layout::HyphenStatus::kOk);
+  ASSERT_EQ(hyphenator.Open(bn::hyphenation::BuiltIn().front().table), bn::layout::HyphenStatus::kOk);
   std::string text;
   for (int times = 0; times < 6; ++times) {
     text +=

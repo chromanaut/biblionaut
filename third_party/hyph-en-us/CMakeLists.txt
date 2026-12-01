@@ -1,5 +1,6 @@
 # TeX's hyphenation patterns for American English, made into the table that
-# layout/hyphenator.h reads, and compiled in (hyphenation/american_english.h).
+# layout/hyphenator.h reads, saying it is of `en-US`, and compiled in among
+# the built-in tables (hyphenation/built_in.h).
 #
 # None of the patterns are in this repository. The two files below are
 # downloaded when the build is configured (cmake/BnDownload.cmake), from
@@ -48,7 +49,7 @@ set(bn_hyph_table "${CMAKE_CURRENT_BINARY_DIR}/american_english.bnhy")
 set(bn_hyph_bytes "${CMAKE_CURRENT_BINARY_DIR}/american_english_bytes.inc")
 add_custom_command(
   OUTPUT "${bn_hyph_table}" "${bn_hyph_bytes}"
-  COMMAND ${BN_HYPHEN} pack "${BN_HYPH_EN_US_DIR}/hyph-en-us.pat.txt"
+  COMMAND ${BN_HYPHEN} pack "${BN_HYPH_EN_US_DIR}/hyph-en-us.pat.txt" --language en-US
           --exceptions "${BN_HYPH_EN_US_DIR}/hyph-en-us.hyp.txt" --left 2 --right 3 --out "${bn_hyph_table}"
   COMMAND ${CMAKE_COMMAND} "-DIN=${bn_hyph_table}" "-DOUT=${bn_hyph_bytes}"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/bytes.cmake"

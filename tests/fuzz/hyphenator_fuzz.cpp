@@ -11,7 +11,8 @@
 //
 //   then, for a table: the table as it stands. The first 16 bytes are taken
 //   for its header, and after them as many bytes as that header says its
-//   three pieces come to, or all there are if there are not so many.
+//   language's tag and its three pieces come to, or all there are if there
+//   are not so many.
 //
 //   for patterns: one byte, bits 0 to 2 one less than the fewest letters
 //   before a break and bits 3 to 5 one less than the fewest after; then the
@@ -27,8 +28,10 @@
 // What has to hold, whatever the bytes are:
 //
 //   - a table is opened or refused, and a refused one gives no word a
-//     place; one that is opened is a header and its three pieces and
-//     nothing more;
+//     place and has no language; one that is opened is a header, its
+//     language's tag and its three pieces and nothing more, of the version
+//     this code reads, and its language is the tag where it lies in the
+//     table; one of another version is said to be so;
 //   - nothing outside the table or the word is read, and nothing is written
 //     outside the room for places: each is in memory of exactly its size,
 //     where the sanitizer sees it;
@@ -98,9 +101,9 @@ std::span<const std::uint8_t> TakeLine(std::span<const std::uint8_t>& bytes) {
   return line;
 }
 
-// The letter list of a table that was opened.
+// The letter list of a table that was opened, after its language's tag.
 std::span<const std::uint8_t> LetterListOf(std::span<const std::uint8_t> table) {
-  return table.subspan(kHeaderBytes, Number16(table, 8) * kListedBytes);
+  return table.subspan(kHeaderBytes + table[15], Number16(table, 8) * kListedBytes);
 }
 
 // Which letter a letter list says `codePoint` is, and 0 if it names no such
@@ -252,26 +255,39 @@ void ReadTable(bn::fuzz::Input& input, std::size_t room) {
   const std::span<const std::uint8_t> header = ahead.Take(kHeaderBytes);
   std::size_t stated = kHeaderBytes;
   if (header.size() == kHeaderBytes) {
-    stated += (Number16(header, 8) * kListedBytes) + (Number16(header, 10) * kEdgeBytes) + Number16(header, 12);
+    stated +=
+        header[15] + (Number16(header, 8) * kListedBytes) + (Number16(header, 10) * kEdgeBytes) + Number16(header, 12);
   }
   Language language(input.Take(stated));
 
   const HyphenStatus status = language.hyphenator.Open(language.table);
   BN_FUZZ_CHECK(
-      status == language.hyphenator.Status() && (status == HyphenStatus::kOk || status == HyphenStatus::kBadTable),
+      status == language.hyphenator.Status() &&
+          (status == HyphenStatus::kOk || status == HyphenStatus::kBadTable || status == HyphenStatus::kOtherVersion),
       "opening a table ended with a status it cannot give");
+  const bool begunAsATable = language.table.size() >= kHeaderBytes && language.table[0] == 'B' &&
+                             language.table[1] == 'N' && language.table[2] == 'H' && language.table[3] == 'Y';
+  BN_FUZZ_CHECK((status == HyphenStatus::kOtherVersion) == (begunAsATable && language.table[4] != 2),
+                "a table of another version was not said to be one, or one of this version was");
   BN_FUZZ_CHECK(language.elsewhere.Open(language.copy) == status,
                 "the same table somewhere else in memory was not taken the same way");
   const bool opened = status == HyphenStatus::kOk;
   if (opened) {
-    BN_FUZZ_CHECK(language.table.size() == stated, "a table was opened that is not a header and its three pieces");
+    BN_FUZZ_CHECK(language.table.size() == stated && language.table[15] <= Hyphenator::kMaxLanguageBytes,
+                  "a table was opened that is not a header, its language and its three pieces");
+    const std::string_view tag = language.hyphenator.Language();
+    BN_FUZZ_CHECK(
+        static_cast<const void*>(tag.data()) == static_cast<const void*>(language.table.data() + kHeaderBytes) &&
+            tag.size() == language.table[15],
+        "a table's language is not the tag where it lies in the table");
     BN_FUZZ_CHECK(language.hyphenator.LeftMin() != 0 && language.hyphenator.LeftMin() == language.table[5] &&
                       language.hyphenator.RightMin() != 0 && language.hyphenator.RightMin() == language.table[6],
                   "the fewest letters on each side of a break are not the ones the table gives");
     language.listed = LetterListOf(language.table);
   } else {
-    BN_FUZZ_CHECK(language.hyphenator.MostWorkFor(Hyphenator::kMaxLetters) == 0,
-                  "a table that was refused says how much work a word takes");
+    BN_FUZZ_CHECK(
+        language.hyphenator.MostWorkFor(Hyphenator::kMaxLetters) == 0 && language.hyphenator.Language().empty(),
+        "a table that was refused says how much work a word takes, or has a language");
   }
 
   std::span<const std::uint8_t> rest = input.Rest();

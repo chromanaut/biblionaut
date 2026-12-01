@@ -12,12 +12,15 @@
 #include <string_view>
 #include <vector>
 
+#include "bundle_builder.h"
 #include "core/block_file.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
 #include "hyphen_patterns.h"
+#include "hyphenation/built_in.h"
+#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
@@ -74,8 +77,11 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t step = 50;
 };
 
-// A table in which a word may be broken between an a and a b.
-Bytes BetweenAAndB() { return bn::test::PlainHyphenTable({"a1b"}, 1, 1); }
+// A table of English in which a word may be broken between an a and a b.
+Bytes BetweenAAndB() { return bn::test::PlainHyphenTable({"a1b"}, 1, 1, {}, "en-US"); }
+
+// The reader's default language, as the application has it.
+constexpr std::string_view kDefaultLanguage = "en";
 
 // ---- The pages of a bundle, come to with a pager of the test's own ----
 
@@ -98,11 +104,16 @@ std::array<Walked, 3> WalkByHand(FakeStorage& storage, const std::string& path, 
   EXPECT_EQ(file.Open(storage, path, OpenMode::kRead), StorageStatus::kOk);
   EXPECT_EQ(bundle.Open(file), BundleStatus::kOk);
   Hyphenator hyphenator;
+  std::span<Hyphenator> hyphenators;
   if (!table.empty()) {
     EXPECT_EQ(hyphenator.Open(table), bn::layout::HyphenStatus::kOk);
+    hyphenators = {&hyphenator, 1};
   }
+  std::array<std::uint8_t, 23> room{};
+  std::string_view book;
+  static_cast<void>(bundle.ReadString(bn::epub::BundleString::kLanguage, room, book));
   bn::layout::MadeUpFace face;
-  bn::layout::MadeUpSetting setting({}, table.empty() ? nullptr : &hyphenator);
+  bn::layout::MadeUpSetting setting({});
   std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
   std::vector<ParagraphSetter::Record> records(ParagraphSetter::kUsualRecords);
   ParagraphSetter setter(nodes, records);
@@ -116,6 +127,7 @@ std::array<Walked, 3> WalkByHand(FakeStorage& storage, const std::string& path, 
       continue;
     }
     EXPECT_EQ(reader.Open(file, record), SegmentStatus::kOk);
+    setting.HyphenateIn(bn::layout::ChapterHyphenators(hyphenators, kDefaultLanguage, book, reader));
     ChapterPager pager(reader, setter, face, setting, entries, lines);
     const auto finish = [&pager](PagerStatus begun) {
       EXPECT_EQ(begun, PagerStatus::kOk);
@@ -154,10 +166,11 @@ std::array<Walked, 3> WalkByHand(FakeStorage& storage, const std::string& path, 
 struct CheckFixture {
   CheckFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
 
-  // Makes the check afresh, given `table` as its built-in one.
+  // Makes the check afresh, given `table` as its one built-in table.
   void GiveBuiltIn(const Bytes& table) {
     builtIn = table;
-    check = std::make_unique<PagesCheck>(storage, clock, stream, builtIn);
+    tables = {bn::hyphenation::Patterns{.table = builtIn, .notice = {}}};
+    check = std::make_unique<PagesCheck>(storage, clock, stream, tables, kDefaultLanguage);
   }
 
   // Turns until the check is no longer running. Returns how many it took.
@@ -219,6 +232,7 @@ struct CheckFixture {
   FakeStorage storage;
   SteppingClock clock;
   Bytes builtIn;
+  std::array<bn::hyphenation::Patterns, 1> tables{};
   // On the heap, where the application keeps it.
   std::unique_ptr<PagesCheck> check = std::make_unique<PagesCheck>(storage, clock, stream);
 };
@@ -372,6 +386,43 @@ TEST(PagesCheck, BreaksWordsByTheTableItWasGiven) {
   EXPECT_FALSE(bad.check->Hyphenating());
   EXPECT_NE(bad.LineWith("the built-in table is not one"), "") << bad.AllLines();
   EXPECT_EQ(bad.Figures(Way::kDown).checksum, plain.Figures(Way::kDown).checksum);
+}
+
+TEST(PagesCheck, BreaksTheWordsOfTextInTheTablesLanguageAndOfNoOther) {
+  // The checksum of the pages going down of a chapter of words that break
+  // between an a and a b, in a book whose own language is `book`, or in
+  // the chapter's language `tag` where it is given; set with the table, of
+  // English, or with none.
+  const auto checksum = [](std::string_view book, std::string_view tag, bool table) {
+    CheckFixture fixture;
+    if (table) {
+      fixture.GiveBuiltIn(BetweenAAndB());
+    }
+    bn::test::BookChapter chapter;
+    if (!tag.empty()) {
+      chapter.languages.emplace_back(tag);
+    }
+    for (const std::string& text : MadeUpChapter(5, 60).blocks) {
+      bn::test::BookBlock block;
+      if (!tag.empty()) {
+        block.pieces.push_back(bn::test::BookStyle(bn::epub::RunStyle{.language = 1}));
+      }
+      block.pieces.push_back(bn::test::BookText(text));
+      chapter.blocks.push_back(block);
+    }
+    EXPECT_EQ(fixture.storage.MakeDirectory("/pages"), StorageStatus::kOk);
+    EXPECT_TRUE(bn::test::WriteBundle(fixture.storage, "/pages/a.bundle", {chapter}, 700, {}, {}, book));
+    fixture.check->Begin();
+    fixture.RunToTheEnd();
+    EXPECT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+    return fixture.Figures(Way::kDown).checksum;
+  };
+  const std::uint32_t plain = checksum("en", "", false);
+  EXPECT_NE(checksum("en-GB", "", true), plain);
+  EXPECT_NE(checksum("", "", true), plain) << "a book that names no language";
+  EXPECT_EQ(checksum("de", "", true), plain);
+  EXPECT_NE(checksum("de", "EN", true), checksum("de", "EN", false));
+  EXPECT_EQ(checksum("en", "fr-CA", true), checksum("en", "fr-CA", false));
 }
 
 TEST(PagesCheck, GoesThroughEveryBundleOfTheFolderAndPassesOverWhatIsNotOne) {

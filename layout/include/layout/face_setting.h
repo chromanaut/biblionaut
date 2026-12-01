@@ -11,9 +11,9 @@
 #include "draw/marker.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
+#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
-#include "layout/hyphenator.h"
 #include "layout/list_marker.h"
 
 // What a block of a chapter comes to on a page that is set in the faces of
@@ -109,9 +109,11 @@
 // high as the document declares it, where its size is not known; and
 // kUnknownPicture pixels where neither is said.
 //
-// A run's words are broken by the one hyphenator given, whatever its
-// language; a heading's are not broken, and a line of one ends only where
-// a word does, but for a word wider than the line.
+// A run's words are broken by the hyphenator of its language, as whoever
+// opened the chapter worked out (layout/chapter_hyphenators.h,
+// HyphenateIn()), and not at all where no hyphenator is of it; a heading's
+// are not broken, and a line of one ends only where a word does, but for a
+// word wider than the line.
 //
 // Raised and lowered text. A run its style says is raised stands above the
 // baseline by a third of its block's step and a pixel, and one that is
@@ -242,8 +244,6 @@ struct ReadingChoices {
   // to FaceMeasure::kMostPixels.
   std::uint16_t pageWidth = 0;
   std::uint16_t pageHeight = 0;
-  // What breaks words, or null.
-  Hyphenator* hyphenator = nullptr;
   // How lines stand that the book sets at the side lines start from, or
   // spreads to both sides.
   Justification justification = Justification::kAsTheBook;
@@ -363,6 +363,11 @@ class FaceSetting final : public BlockSetting {
   // The image's faces were given up: no number has a face any more.
   void Forget() noexcept;
 
+  // Which hyphenator breaks the words of each of the languages of the
+  // chapter in hand: none for any, until this is told. Choose() leaves it
+  // as it is.
+  void HyphenateIn(const ChapterHyphenators& hyphenators) noexcept { hyphenators_ = hyphenators; }
+
   // The step text is set at that is wanted at so many thousandths of the
   // reader's size, by so many thousandths again.
   std::uint16_t StepFor(std::uint16_t blockSize, std::uint16_t runSize) const noexcept;
@@ -460,6 +465,7 @@ class FaceSetting final : public BlockSetting {
   std::size_t stepCount_ = 0;
   std::uint16_t size_ = 0;
   std::array<Number, kMostFaces> numbers_{};
+  ChapterHyphenators hyphenators_;
   std::uint32_t clock_ = 0;
   std::uint32_t facesSet_ = 0;
   std::uint32_t runsGivenUp_ = 0;

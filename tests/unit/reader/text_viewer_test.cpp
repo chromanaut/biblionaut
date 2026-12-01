@@ -141,7 +141,7 @@ struct Fixture {
     // test has said how many pages of kPageBytes there are.
     map = pages == 0 ? std::make_unique<bn::core::MemoryByteMap>(image)
                      : std::make_unique<bn::core::MemoryByteMap>(image, kPageBytes, pages);
-    viewer = std::make_unique<TextViewer>(planes, clock, storage, stream, *map);
+    viewer = std::make_unique<TextViewer>(planes, clock, storage, stream, *map, "en");
     if (tour) {
       viewer->Tour();
     }

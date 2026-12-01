@@ -10,15 +10,18 @@ For each language, made up at random, with letters of one byte and of
 several, patterns of every shape, words written out with their breaks, and
 sometimes a list of the letters' other forms:
 
-  - `bn-hyphen pack` has to make a table of it, and say how much went in;
+  - `bn-hyphen pack` has to make a table of it, saying which language it
+    is of, and say how much went in;
   - `bn-hyphen words` has to break every word as the second way does: words
     of the language's letters, in capitals and small letters, with other
     characters among them, and longer than it looks at;
   - `bn-hyphen words --count` has to count what it broke;
-  - `bn-hyphen info` has to say what the table was made with.
+  - `bn-hyphen info` has to say what the table was made with, its language
+    among it.
 
 It also checks a word whose breaks are known, and that what is not a set of
-patterns, and what is not a table, are refused.
+patterns, a language's tag longer than a table holds, what is not a table,
+and a table of the format's first version, are refused.
 
 usage: hyphen_tool.py BN_HYPHEN WORK_DIR
 """
@@ -177,6 +180,11 @@ def run(tool: str, *arguments: str, given: str | None = None) -> subprocess.Comp
                           capture_output=True, check=False)
 
 
+def tag_of(name: str) -> str:
+    """The tag a made-up language's table says it is of: a private use one, as BCP 47 has them."""
+    return f"x-{name}"
+
+
 def pack(tool: str, work: Path, name: str, language: Language) -> Path:
     patterns = work / f"{name}.pat.txt"
     lines = [f"% Patterns of {name}, made up."]
@@ -185,7 +193,8 @@ def pack(tool: str, work: Path, name: str, language: Language) -> Path:
         lines.append(pattern + (" % not a pattern" if i % 7 == 3 else ""))
     patterns.write_text("\n".join(lines[:1]) + "\n" + " ".join(lines[1:3]) + "\n" + "\n".join(lines[3:]) + "\n",
                         encoding="utf-8")
-    arguments = ["pack", str(patterns), "--left", str(language.left), "--right", str(language.right)]
+    arguments = ["pack", str(patterns), "--language", tag_of(name), "--left", str(language.left), "--right",
+                 str(language.right)]
     if language.exception_text:
         exceptions = work / f"{name}.hyp.txt"
         exceptions.write_text("\n".join(language.exception_text) + "\n", encoding="utf-8")
@@ -224,7 +233,7 @@ def main() -> int:
         known = work / "known.pat.txt"
         known.write_text("hy3ph he2n hena4 hen5at\n1na n2at 1tio 2io o2n\n", encoding="utf-8")
         table = work / "known.bnhy"
-        result = run(tool, "pack", str(known), "--out", str(table))
+        result = run(tool, "pack", str(known), "--out", str(table), "--language", "en")
         expect(result.returncode == 0, f"known: pack ended with {result.returncode}: {result.stderr!r}")
         result = run(tool, "words", str(table), given="hyphenation\nHyphenation\nhyphen\n")
         expect(result.stdout.decode("utf-8") == "hy-phen-ation\nHy-phen-ation\nhy-phen\n",
@@ -262,12 +271,13 @@ def main() -> int:
 
             result = run(tool, "info", str(table))
             said = result.stdout.decode("utf-8").splitlines()
-            expect(result.returncode == 0 and said[0] == f"table {table.stat().st_size} bytes, version 1",
+            expect(result.returncode == 0 and said[0] == f"table {table.stat().st_size} bytes, version 2",
                    f"{name}: bn-hyphen info says {result.stdout!r}")
-            expect(said[1] == f"letters before a break {language.left}, after one {language.right}",
-                   f"{name}: bn-hyphen info says {said[1]!r}")
-            expect(said[2] == f"characters that are letters {len(language.forms)}",
+            expect(said[1] == f"language {tag_of(name)}", f"{name}: bn-hyphen info says {said[1]!r}")
+            expect(said[2] == f"letters before a break {language.left}, after one {language.right}",
                    f"{name}: bn-hyphen info says {said[2]!r}")
+            expect(said[3] == f"characters that are letters {len(language.forms)}",
+                   f"{name}: bn-hyphen info says {said[3]!r}")
 
             languages += 1
             words_in_all += len(words)
@@ -282,7 +292,7 @@ def main() -> int:
         ]:
             path = work / f"{name}.pat.txt"
             path.write_bytes(b"1a \xff\n" if text is None else text.encode("utf-8"))
-            result = run(tool, "pack", str(path), "--out", str(work / f"{name}.bnhy"))
+            result = run(tool, "pack", str(path), "--out", str(work / f"{name}.bnhy"), "--language", "x-not")
             expect(result.returncode == 1 and result.stderr.decode("utf-8").strip() == f"bn-hyphen: {complaint}",
                    f"{name}: bn-hyphen pack ended with {result.returncode} and said {result.stderr!r}")
             expect(not (work / f"{name}.bnhy").exists(), f"{name}: a table was written all the same")
@@ -297,12 +307,31 @@ def main() -> int:
             result = run(tool, command, str(short), given="hyphenation\n")
             expect(result.returncode == 1 and result.stderr.decode("utf-8").strip().endswith(": bad table"),
                    f"a table cut short, {command}: ended with {result.returncode} and said {result.stderr!r}")
+        # A table of the first version, which had no language: the header as
+        # it was, and nothing between it and the letters.
+        first = bytearray((work / "known.bnhy").read_bytes())
+        language_bytes = first[15]
+        first[4] = 1
+        first[15] = 0
+        del first[16:16 + language_bytes]
+        older = work / "first-version.bnhy"
+        older.write_bytes(bytes(first))
+        result = run(tool, "words", str(older), given="hyphenation\n")
+        expect(result.returncode == 1 and result.stderr.decode("utf-8").strip().endswith(": another version"),
+               f"a table of the first version: ended with {result.returncode} and said {result.stderr!r}")
+        # A language's tag longer than a table holds.
+        result = run(tool, "pack", str(known), "--out", str(work / "long.bnhy"), "--language", "x-" + "a" * 31)
+        expect(result.returncode == 1 and result.stderr.decode("utf-8").strip() ==
+               "bn-hyphen: a language's tag of 33 bytes, and a table holds 32",
+               f"a tag of 33 bytes: ended with {result.returncode} and said {result.stderr!r}")
+        expect(not (work / "long.bnhy").exists(), "a table with too long a tag was written all the same")
 
         # And what it is asked that it does not do.
         expect(run(tool).returncode == 1, "with nothing asked of it")
-        expect(run(tool, "pack", str(known)).returncode == 1, "pack with nowhere to write")
-        expect(run(tool, "pack", str(known), "--out", str(work / "x.bnhy"), "--left", "0").returncode == 1,
-               "pack with no letters before a break")
+        expect(run(tool, "pack", str(known), "--language", "en").returncode == 1, "pack with nowhere to write")
+        expect(run(tool, "pack", str(known), "--out", str(work / "x.bnhy")).returncode == 1, "pack with no language")
+        expect(run(tool, "pack", str(known), "--out", str(work / "x.bnhy"), "--language", "en", "--left",
+                   "0").returncode == 1, "pack with no letters before a break")
         expect(run(tool, "words", str(work / "no-such-table.bnhy")).returncode == 1, "a table that is not there")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)

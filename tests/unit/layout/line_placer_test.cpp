@@ -13,7 +13,7 @@
 
 #include "draw/font.h"
 #include "font_image.h"
-#include "hyphenation/american_english.h"
+#include "hyphenation/built_in.h"
 #include "layout/face_measure.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
@@ -329,7 +329,7 @@ class Gathered final : public bn::layout::TextLineSink {
 
 TEST_F(LinePlacerTest, EndsEveryLineOfASetParagraphWhereTheSetterWasToldItWould) {
   bn::layout::Hyphenator hyphenator;
-  ASSERT_EQ(hyphenator.Open(bn::hyphenation::AmericanEnglish().table), bn::layout::HyphenStatus::kOk);
+  ASSERT_EQ(hyphenator.Open(bn::hyphenation::BuiltIn().front().table), bn::layout::HyphenStatus::kOk);
   std::vector<bn::layout::LineBreaker::Node> nodes(bn::layout::LineBreaker::kUsualNodes);
   std::vector<bn::layout::ParagraphSetter::Record> records(bn::layout::ParagraphSetter::kUsualRecords);
   bn::layout::ParagraphSetter setter(nodes, records);

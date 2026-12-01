@@ -1,5 +1,3 @@
-#include "hyphenation/american_english.h"
-
 #include <gtest/gtest.h>
 
 #include <array>
@@ -12,13 +10,19 @@
 #include <string_view>
 #include <vector>
 
+#include "hyphenation/built_in.h"
 #include "layout/hyphenator.h"
 
 namespace {
 
-using bn::hyphenation::AmericanEnglish;
 using bn::layout::Hyphenator;
 using bn::layout::HyphenStatus;
+
+// The built-in table for American English: the only one there is.
+const bn::hyphenation::Patterns& AmericanEnglish() {
+  EXPECT_EQ(bn::hyphenation::BuiltIn().size(), 1U);
+  return bn::hyphenation::BuiltIn().front();
+}
 
 // `word` with a - at every place the table lets it be broken.
 std::string Broken(Hyphenator& hyphenator, std::string_view word) {
@@ -59,6 +63,12 @@ TEST(AmericanEnglish, BreaksWordsAsTeXDoes) {
   EXPECT_EQ(Broken(hyphenator, "associate"), "as-so-ciate");
   EXPECT_EQ(Broken(hyphenator, "table"), "ta-ble");
   EXPECT_EQ(Broken(hyphenator, "present"), "present");
+}
+
+TEST(AmericanEnglish, SaysItIsOfAmericanEnglish) {
+  Hyphenator hyphenator;
+  ASSERT_EQ(hyphenator.Open(AmericanEnglish().table), HyphenStatus::kOk);
+  EXPECT_EQ(hyphenator.Language(), "en-US");
 }
 
 TEST(AmericanEnglish, LeavesTwoLettersBeforeABreakAndThreeAfterOne) {

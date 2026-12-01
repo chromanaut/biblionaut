@@ -104,7 +104,7 @@ Reading a book:
 
 Setting text:
 
-- [Where a word may be broken](docs/hyphenation.md): the hyphenator.
+- [Where a word may be broken](docs/hyphenation.md): the hyphenator, its tables, each of a language, and which text of a chapter each breaks.
 - [Breaking paragraphs into lines](docs/line-breaker.md): the line breaker.
 - [Setting a paragraph's text in lines](docs/paragraph-setter.md): the paragraph setter, and `bn-lines`.
 - [Choosing the lines of a page](docs/page-chooser.md): the page chooser.

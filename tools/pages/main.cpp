@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,6 +27,7 @@
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
+#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
@@ -115,8 +117,12 @@ void PrintUsage(const char* program) {
                "  --width N           how wide the page's text is, in quarters of a pixel\n"
                "                      (default: 1760)\n"
                "  --height N          how high it is, in pixels (default: 760)\n"
-               "  --table TABLE       the hyphenation table to break words by: the output of\n"
-               "                      bn-hyphen make (default: words are not broken)\n"
+               "  --table TABLE       the hyphenation table to break words by, of the language\n"
+               "                      it says: the output of bn-hyphen pack (default: words\n"
+               "                      are not broken)\n"
+               "  --default-language TAG\n"
+               "                      the language a book that names none is taken to be in\n"
+               "                      (default: the language of TABLE)\n"
                "  --fonts IMAGE       the fonts image to set the text in: the output of\n"
                "                      bn-font build (default: the made-up face)\n"
                "  --face KIND         serif or sans: the kind of face the book's own text is\n"
@@ -166,6 +172,7 @@ bool Number(const std::string& word, std::uint64_t most, std::uint32_t& value) {
 struct Options {
   PageGeometry geometry;
   std::string tablePath;
+  std::optional<std::string> defaultLanguage;
   std::string fontsPath;
   bn::draw::FaceRole kind = bn::draw::FaceRole::kSerif;
   std::uint16_t size = 30;
@@ -186,6 +193,8 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
       options.geometry.height = static_cast<std::uint16_t>(number);
     } else if (argument == "--table" && hasValue) {
       options.tablePath = arguments[++i];
+    } else if (argument == "--default-language" && hasValue) {
+      options.defaultLanguage = arguments[++i];
     } else if (argument == "--fonts" && hasValue) {
       options.fontsPath = arguments[++i];
     } else if (argument == "--face" && hasValue && (arguments[i + 1] == "serif" || arguments[i + 1] == "sans")) {
@@ -214,6 +223,9 @@ class OpenBundle {
       std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::BundleStatusName(status));
       return;
     }
+    // A language that cannot be read is taken as none named, as the
+    // firmware takes it.
+    static_cast<void>(bundle.ReadString(bn::epub::BundleString::kLanguage, languageRoom_, language));
     ok = true;
   }
 
@@ -221,10 +233,13 @@ class OpenBundle {
   bn::tools::OneFile storage_;
   std::vector<std::uint8_t> buffer_ = std::vector<std::uint8_t>(bn::epub::kBundlePageBytes);
   std::vector<std::uint8_t> page_ = std::vector<std::uint8_t>(bn::epub::kBundlePageBytes);
+  std::array<std::uint8_t, bn::epub::kSegmentMostLanguage> languageRoom_{};
 
  public:
   bn::core::BlockFile file{buffer_};
   Bundle bundle{page_};
+  // The book's own language.
+  std::string_view language;
   bool ok = false;
 };
 
@@ -234,7 +249,11 @@ class OpenBundle {
 class Setting {
  public:
   Setting(const Options& options, Hyphenator* hyphenator, const bn::epub::BundleTotals& totals)
-      : madeUp_(options.geometry, hyphenator), inFaces_(!options.fontsPath.empty()) {
+      : madeUp_(options.geometry),
+        inFaces_(!options.fontsPath.empty()),
+        hyphenators_(hyphenator, hyphenator != nullptr ? 1 : 0),
+        defaultLanguage_(options.defaultLanguage.value_or(
+            std::string(hyphenator != nullptr ? hyphenator->Language() : std::string_view()))) {
     if (!inFaces_) {
       ok = true;
       return;
@@ -257,8 +276,7 @@ class Setting {
         .size = options.size,
         .body = body_,
         .pageWidth = static_cast<std::uint16_t>(options.geometry.width / bn::layout::FaceMeasure::kUnitsToAPixel),
-        .pageHeight = options.geometry.height,
-        .hyphenator = hyphenator};
+        .pageHeight = options.geometry.height};
     if (!faces_.Choose(choices)) {
       std::fprintf(stderr, "error: %s has no regular %s face\n", options.fontsPath.c_str(),
                    options.kind == bn::draw::FaceRole::kSans ? "sans" : "serif");
@@ -269,6 +287,13 @@ class Setting {
   }
 
   bn::layout::BlockSetting& Blocks() { return inFaces_ ? static_cast<bn::layout::BlockSetting&>(faces_) : madeUp_; }
+  // The chapter `chapter` of a book whose own language is `book` is in
+  // hand: which hyphenator each of its languages has.
+  void Chapter(std::string_view book, const SegmentReader& chapter) {
+    const bn::layout::ChapterHyphenators hyphenators(hyphenators_, defaultLanguage_, book, chapter);
+    madeUp_.HyphenateIn(hyphenators);
+    faces_.HyphenateIn(hyphenators);
+  }
   bn::layout::TextMeasure& Measure() {
     return inFaces_ ? static_cast<bn::layout::TextMeasure&>(measure_) : madeUpFace_;
   }
@@ -298,6 +323,8 @@ class Setting {
   bn::layout::FaceSetting faces_{fonts_, measure_};
   bn::layout::BodyClass body_ = bn::layout::BodyClass::kUndetermined;
   bn::draw::FaceRole kind_ = bn::draw::FaceRole::kSerif;
+  std::span<Hyphenator> hyphenators_;
+  std::string defaultLanguage_;
 };
 
 // A chapter of a bundle, open to be set in pages.
@@ -317,6 +344,7 @@ class OpenChapter {
       std::fprintf(stderr, "error: chapter %zu: %s\n", number, bn::epub::SegmentStatusName(status));
       return;
     }
+    setting.Chapter(opened.language, reader);
     ok = true;
   }
 

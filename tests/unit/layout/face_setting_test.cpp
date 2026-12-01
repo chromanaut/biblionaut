@@ -17,6 +17,8 @@
 #include "epub/segment.h"
 #include "epub/style_values.h"
 #include "font_image.h"
+#include "hyphen_patterns.h"
+#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/hyphenator.h"
@@ -40,6 +42,7 @@ using bn::epub::StyleMarker;
 using bn::layout::BlockMeasures;
 using bn::layout::BodyClass;
 using bn::layout::BodyClassOf;
+using bn::layout::ChapterHyphenators;
 using bn::layout::DroppedLetter;
 using bn::layout::FaceMeasure;
 using bn::layout::FaceSetting;
@@ -132,7 +135,7 @@ class FaceSettingTest : public testing::Test {
   void SetUp() override { ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk); }
 
   ReadingChoices Choices(FaceRole kind, std::uint16_t size, BodyClass body = BodyClass::kSerif) {
-    return {.kind = kind, .size = size, .body = body, .pageWidth = 400, .pageHeight = 600, .hyphenator = nullptr};
+    return {.kind = kind, .size = size, .body = body, .pageWidth = 400, .pageHeight = 600};
   }
 
   // How wide `text` is measured in a style number, in pixels.
@@ -1014,12 +1017,8 @@ class DroppedCapitalTest : public testing::Test {
   void SetUp() override {
     ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
     // The serif at 20: lines 30 apart.
-    ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
-                                 .size = 20,
-                                 .body = BodyClass::kSerif,
-                                 .pageWidth = 400,
-                                 .pageHeight = 600,
-                                 .hyphenator = nullptr}));
+    ASSERT_TRUE(setting_.Choose(
+        {.kind = FaceRole::kSerif, .size = 20, .body = BodyClass::kSerif, .pageWidth = 400, .pageHeight = 600}));
   }
 
   static RunStyle Sized(std::uint16_t size, std::uint16_t bits = 0,
@@ -1163,33 +1162,45 @@ TEST_F(DroppedCapitalTest, AsksNothingOfTheMeasuresNumbers) {
   EXPECT_EQ(again.style, run.style);
 }
 
-TEST_F(FaceSettingTest, EveryRunIsGivenTheHyphenator) {
-  Hyphenator hyphenator;
-  ReadingChoices choices = Choices(FaceRole::kSerif, 20);
-  choices.hyphenator = &hyphenator;
-  ASSERT_TRUE(setting_.Choose(choices));
+// Hyphenators of two languages, each with a table that says which.
+struct TwoLanguages {
+  TwoLanguages() {
+    EXPECT_EQ(hyphenators[0].Open(english), bn::layout::HyphenStatus::kOk);
+    EXPECT_EQ(hyphenators[1].Open(german), bn::layout::HyphenStatus::kOk);
+  }
+  std::vector<std::uint8_t> english = bn::test::PlainHyphenTable({"1a"}, 1, 1, {}, "en-US");
+  std::vector<std::uint8_t> german = bn::test::PlainHyphenTable({"1b"}, 1, 1, {}, "de");
+  std::array<Hyphenator, 2> hyphenators;
+};
+
+TEST_F(FaceSettingTest, GivesARunNoHyphenatorUntilTheChaptersAreTold) {
+  TwoLanguages two;
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   const SegmentBlock block = BlockOfSize(1000);
   BlockOf(block);
   RunMeasures run;
+  run.hyphenator = &two.hyphenators[0];
   setting_.MeasureRun(block, RunOf(CssFamilyClass::kMono), run);
-  EXPECT_EQ(run.hyphenator, &hyphenator);
-  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  EXPECT_EQ(run.hyphenator, nullptr);
+  setting_.HyphenateIn(ChapterHyphenators(two.hyphenators, "en", "en", {}));
+  setting_.MeasureRun(block, RunOf(CssFamilyClass::kMono), run);
+  EXPECT_EQ(run.hyphenator, &two.hyphenators[0]);
+  setting_.HyphenateIn(ChapterHyphenators());
   setting_.MeasureRun(block, RunOf(CssFamilyClass::kMono), run);
   EXPECT_EQ(run.hyphenator, nullptr);
 }
 
 TEST_F(FaceSettingTest, GivesTheRunsOfAHeadingNoHyphenator) {
-  Hyphenator hyphenator;
-  ReadingChoices choices = Choices(FaceRole::kSerif, 20);
-  choices.hyphenator = &hyphenator;
-  ASSERT_TRUE(setting_.Choose(choices));
+  TwoLanguages two;
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  setting_.HyphenateIn(ChapterHyphenators(two.hyphenators, "en", "en", {}));
   for (std::uint8_t level = 1; level <= 6; ++level) {
     SegmentBlock heading = BlockOfSize(1000);
     heading.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
     heading.level = level;
     BlockOf(heading);
     RunMeasures run;
-    run.hyphenator = &hyphenator;
+    run.hyphenator = &two.hyphenators[0];
     setting_.MeasureRun(heading, RunStyle{}, run);
     EXPECT_EQ(run.hyphenator, nullptr) << int{level};
     setting_.MeasureRun(heading, RunOf(CssFamilyClass::kSerif, bn::epub::kTextItalic), run);
@@ -1203,8 +1214,49 @@ TEST_F(FaceSettingTest, GivesTheRunsOfAHeadingNoHyphenator) {
     BlockOf(block);
     RunMeasures run;
     setting_.MeasureRun(block, RunStyle{}, run);
-    EXPECT_EQ(run.hyphenator, &hyphenator) << static_cast<int>(kind);
+    EXPECT_EQ(run.hyphenator, &two.hyphenators[0]) << static_cast<int>(kind);
   }
+}
+
+TEST_F(FaceSettingTest, GivesEachRunTheHyphenatorOfItsLanguage) {
+  TwoLanguages two;
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  SegmentBlock heading = BlockOfSize(1000);
+  heading.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+  heading.level = 1;
+  RunStyle own = RunOf(CssFamilyClass::kSerif);
+  RunStyle german = own;
+  german.language = 1;
+  RunStyle english = own;
+  english.language = 2;
+  RunStyle french = own;
+  french.language = 3;
+  const auto given = [this](const SegmentBlock& in, const RunStyle& run) {
+    BlockOf(in);
+    RunMeasures measures;
+    setting_.MeasureRun(in, run, measures);
+    return measures.hyphenator;
+  };
+
+  // An English book with a passage in German, one in English of England
+  // and one in French, of which there is no table.
+  const std::array<std::string_view, 3> tags = {"de", "en-GB", "fr"};
+  setting_.HyphenateIn(ChapterHyphenators(two.hyphenators, "en", "en", tags));
+  EXPECT_EQ(given(block, own), &two.hyphenators[0]);
+  EXPECT_EQ(given(block, german), &two.hyphenators[1]);
+  EXPECT_EQ(given(block, english), &two.hyphenators[0]);
+  EXPECT_EQ(given(block, french), nullptr);
+  EXPECT_EQ(given(heading, german), nullptr);
+  // Choosing again leaves the hyphenators as they were.
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSans, 20)));
+  EXPECT_EQ(given(block, german), &two.hyphenators[1]);
+  EXPECT_EQ(given(block, english), &two.hyphenators[0]);
+
+  // A German book with the same passages in it, by the three-letter code.
+  setting_.HyphenateIn(ChapterHyphenators(two.hyphenators, "en", "ger", tags));
+  EXPECT_EQ(given(block, own), &two.hyphenators[1]);
+  EXPECT_EQ(given(block, english), &two.hyphenators[0]);
 }
 
 // ---- A rule's line ----

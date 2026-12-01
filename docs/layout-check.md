@@ -8,7 +8,7 @@ It writes nothing to the card, and goes with neither the storage check nor the b
 The text is a file of paragraphs at `/layout/paragraphs.txt`, made from books on a computer by `tools/layout-text.py`.
 It reads each book's documents in the order of its spine, takes a paragraph to be the text of a block element (`p`, `div`, a heading, a list item, a cell), and writes them as `bn-lines` reads a file: a `br` is a line end inside a paragraph, and `i`, `em`, `b`, `strong` and `cite` are the second style.
 It is a plain reading of a book's text and not the importer.
-The text is hyphenated by the table for American English that is built in, unless there is a table on the card, at `/layout/hyphenation.bnhy`, as `bn-hyphen pack` makes them: that one is taken instead, which is how another language's table, or another version of English's, is timed.
+The text is hyphenated by the built-in table of the reader's default language, which plain text is taken to be in, unless there is a table on the card, at `/layout/hyphenation.bnhy`, as `bn-hyphen pack --language` makes them ([Where a word may be broken](hyphenation.md)): that one is taken instead, whatever language it says, which is how another language's table, or another version of one that is built in, is timed.
 
 ```
 tools/layout-text.py ~/Books/card/books --out paragraphs.txt
@@ -35,7 +35,7 @@ layout check: the made-up face alone, 65536 bytes in 484 us (132231 KB/s).
 layout check: breaker, 64 nodes: the dearest call 7 us, 2146 of 3328 work; 388 calls in 31 us.
 layout check: breaker, 256 nodes: the dearest call 66 us, 33154 of 37888 work; 1540 calls in 278 us.
 layout check: breaker, 1024 nodes: the dearest call 943 us, 525826 of 544768 work; 6148 calls in 3936 us.
-layout check: no table at /layout/hyphenation.bnhy (not found): the built-in table, 38049 bytes; no break before 2 letters or after 3 letters.
+layout check: no table at /layout/hyphenation.bnhy (not found): the built-in table, 38054 bytes; no break before 2 letters or after 3 letters.
 layout check: setter, awkward text: the dearest call 26 us, the most work 756 of 1533, the breaker's 11361 of 37888; 35666 calls in 4723 us.
 layout check: hyphenator, 8 long words: the dearest 98 us for 64 (1531 ns a word), 1653 of 81915 work.
 layout check: text: 17350039 bytes in /layout/paragraphs.txt.

@@ -19,16 +19,16 @@
 //
 // The patterns come to this code as a table, made from a language's
 // patterns by the bn-hyphen tool and read in place, wherever its bytes are:
-// nothing is copied out of it and nothing is allocated. The table is not
-// trusted. Whatever its bytes are, a word is answered within a bound the
-// table itself states (MostWorkFor()), and nothing outside the table is
-// read.
+// nothing is copied out of it and nothing is allocated. The table says
+// which language it is of, as a tag (Language()). The table is not trusted.
+// Whatever its bytes are, a word is answered within a bound the table
+// itself states (MostWorkFor()), and nothing outside the table is read.
 //
 // The table, whose numbers are little-endian:
 //
 //   header, 16 bytes:
 //     "BNHY"
-//     version         1
+//     version         2
 //     left            the fewest letters before a break
 //     right           the fewest letters after one
 //     deepest         the most letters in a pattern, a word's ends counted
@@ -36,7 +36,10 @@
 //     edges     (2)   how many edges there are
 //     values    (2)   how many bytes of values there are
 //     widest          the most edges that leave one state
-//     0
+//     language        how many bytes the language's tag has, up to
+//                     kMaxLanguageBytes
+//   the language's tag, as BCP 47 writes one (`de-1996`): bytes that are
+//     only ever compared, whatever they are
 //   the letter list, 4 bytes an entry, in order of code point:
 //     code point (3)  a character that counts as a letter
 //     letter          which letter: 1 to 254. Capitals are entries of their
@@ -66,8 +69,9 @@ namespace bn::layout {
 // How opening a table has gone.
 enum class HyphenStatus : std::uint8_t {
   kOk = 0,
-  kNotOpen,   // Open() has not been called.
-  kBadTable,  // The bytes are not a table.
+  kNotOpen,       // Open() has not been called.
+  kBadTable,      // The bytes are not a table.
+  kOtherVersion,  // They begin as a table of another version of the format does.
 };
 
 // The name of a status, for diagnostics: "ok", "not open", ...
@@ -85,6 +89,8 @@ class Hyphenator final {
   // pattern may: a table that says more is refused.
   static constexpr std::size_t kMaxListed = 1024;
   static constexpr std::size_t kMaxDeepest = kMaxLetters + 2;
+  // The longest language's tag a table may have.
+  static constexpr std::size_t kMaxLanguageBytes = 32;
 
   Hyphenator() noexcept = default;
 
@@ -97,6 +103,10 @@ class Hyphenator final {
   [[nodiscard]] HyphenStatus Open(std::span<const std::uint8_t> table) noexcept;
 
   HyphenStatus Status() const noexcept { return status_; }
+
+  // The tag of the language the open table is of, where it lies in the
+  // table; nothing if none is open, or if the table names none.
+  std::string_view Language() const noexcept;
 
   // Finds where `word` may be broken. `word` is UTF-8: a run of characters
   // with no space in it. Each place is written to `places` as the number of
@@ -139,9 +149,10 @@ class Hyphenator final {
   std::uint8_t LetterOf(std::uint32_t codePoint) const noexcept;
 
   HyphenStatus status_ = HyphenStatus::kNotOpen;
-  std::span<const std::uint8_t> listed_;  // The letter list,
-  std::span<const std::uint8_t> edges_;   // the edges,
-  std::span<const std::uint8_t> values_;  // and the values, each where it lies in the table.
+  std::span<const std::uint8_t> language_;  // The language's tag,
+  std::span<const std::uint8_t> listed_;    // the letter list,
+  std::span<const std::uint8_t> edges_;     // the edges,
+  std::span<const std::uint8_t> values_;    // and the values, each where it lies in the table.
   std::uint8_t leftMin_ = 0;
   std::uint8_t rightMin_ = 0;
   std::uint8_t deepest_ = 0;

@@ -2,12 +2,16 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <string_view>
+#include <vector>
 
 #include "epub/segment.h"
 #include "epub/style_values.h"
+#include "hyphen_patterns.h"
+#include "layout/chapter_hyphenators.h"
 #include "layout/hyphenator.h"
 
 namespace {
@@ -24,7 +28,7 @@ using bn::layout::PageGeometry;
 using bn::layout::RunMeasures;
 
 BlockMeasures MeasuresOf(const BlockStyle& style, const PageGeometry& geometry = {}) {
-  MadeUpSetting setting(geometry, nullptr);
+  MadeUpSetting setting(geometry);
   SegmentBlock block;
   block.style = style;
   BlockMeasures measures;
@@ -118,47 +122,83 @@ TEST(MadeUpSetting, HoldsWhateverABlockSaysToWhatAPageCanShow) {
   }
 }
 
-TEST(MadeUpSetting, NumbersARunsStyleByItsWeightAndSlantAndGivesItTheOneTable) {
-  bn::layout::Hyphenator table;
-  MadeUpSetting setting({}, &table);
+// A hyphenator whose table is of `language`.
+struct OneLanguage {
+  explicit OneLanguage(std::string_view language) : table(bn::test::PlainHyphenTable({"1a"}, 1, 1, {}, language)) {
+    EXPECT_EQ(hyphenator.Open(table), bn::layout::HyphenStatus::kOk);
+  }
+  std::vector<std::uint8_t> table;
+  bn::layout::Hyphenator hyphenator;
+};
+
+TEST(MadeUpSetting, NumbersARunsStyleByItsWeightAndSlant) {
+  MadeUpSetting setting({});
   const SegmentBlock block;
   RunMeasures measures;
   setting.MeasureRun(block, RunStyle{}, measures);
   EXPECT_EQ(measures.style, 0);
-  EXPECT_EQ(measures.hyphenator, &table);
+  EXPECT_EQ(measures.hyphenator, nullptr) << "none, until a chapter's are told";
   setting.MeasureRun(block, RunStyle{.bits = bn::epub::kTextBold}, measures);
   EXPECT_EQ(measures.style, 1);
   setting.MeasureRun(block, RunStyle{.bits = bn::epub::kTextItalic, .language = 3}, measures);
   EXPECT_EQ(measures.style, 2);
-  EXPECT_EQ(measures.hyphenator, &table);
   setting.MeasureRun(block, RunStyle{.bits = static_cast<std::uint16_t>(bn::epub::kTextBold | bn::epub::kTextItalic)},
                      measures);
   EXPECT_EQ(measures.style, 3);
-
-  setting.UseHyphenator(nullptr);
-  setting.MeasureRun(block, RunStyle{}, measures);
-  EXPECT_EQ(measures.hyphenator, nullptr);
 }
 
-TEST(MadeUpSetting, GivesTheRunsOfAHeadingNoTable) {
-  bn::layout::Hyphenator table;
-  MadeUpSetting setting({}, &table);
+TEST(MadeUpSetting, GivesTheRunsOfAHeadingNoHyphenator) {
+  OneLanguage english("en");
+  MadeUpSetting setting({});
+  setting.HyphenateIn(bn::layout::ChapterHyphenators({&english.hyphenator, 1}, "en", "en", {}));
   SegmentBlock heading;
   heading.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
   heading.level = 2;
   RunMeasures measures;
-  measures.hyphenator = &table;
+  measures.hyphenator = &english.hyphenator;
   setting.MeasureRun(heading, RunStyle{}, measures);
   EXPECT_EQ(measures.hyphenator, nullptr);
   SegmentBlock paragraph;
   paragraph.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kParagraph);
   setting.MeasureRun(paragraph, RunStyle{}, measures);
-  EXPECT_EQ(measures.hyphenator, &table);
+  EXPECT_EQ(measures.hyphenator, &english.hyphenator);
+}
+
+TEST(MadeUpSetting, GivesEachRunTheHyphenatorOfItsLanguage) {
+  OneLanguage english("EN-us");
+  MadeUpSetting setting({});
+  SegmentBlock heading;
+  heading.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+  heading.level = 1;
+  const SegmentBlock paragraph;
+  const auto given = [&setting](const SegmentBlock& block, std::uint8_t language) {
+    RunMeasures measures;
+    setting.MeasureRun(block, RunStyle{.language = language}, measures);
+    return measures.hyphenator;
+  };
+  // A German book with a passage in English, and one in French.
+  const std::array<std::string_view, 2> tags = {"EN", "fr"};
+  setting.HyphenateIn(bn::layout::ChapterHyphenators({&english.hyphenator, 1}, "en", "de", tags));
+  EXPECT_EQ(given(paragraph, 0), nullptr);
+  EXPECT_EQ(given(paragraph, 1), &english.hyphenator);
+  EXPECT_EQ(given(paragraph, 2), nullptr);
+  EXPECT_EQ(given(paragraph, 3), nullptr);
+  EXPECT_EQ(given(heading, 1), nullptr);
+  // A book that names no language, read with English as the default and
+  // then with German.
+  setting.HyphenateIn(bn::layout::ChapterHyphenators({&english.hyphenator, 1}, "en", "", tags));
+  EXPECT_EQ(given(paragraph, 0), &english.hyphenator);
+  EXPECT_EQ(given(paragraph, 2), nullptr);
+  setting.HyphenateIn(bn::layout::ChapterHyphenators({&english.hyphenator, 1}, "de", "", tags));
+  EXPECT_EQ(given(paragraph, 0), nullptr);
+  // With no hyphenators, nothing is broken.
+  setting.HyphenateIn(bn::layout::ChapterHyphenators({}, "en", "en", tags));
+  EXPECT_EQ(given(paragraph, 0), nullptr);
 }
 
 DroppedMeasures DroppedOf(std::uint16_t size, std::string_view capital, const BlockStyle& style = {},
                           std::uint16_t bits = 0) {
-  MadeUpSetting setting({}, nullptr);
+  MadeUpSetting setting({});
   SegmentBlock block;
   block.style = style;
   DroppedMeasures measures{.lines = 9, .width = 9};
@@ -209,7 +249,7 @@ TEST(MadeUpSetting, DoesNotDropACapitalThatWouldLeaveALineNarrowerThanATenthOfTh
 }
 
 TEST(MadeUpSetting, MakesAPictureFitThePageOrTakesItAsItIsDeclared) {
-  MadeUpSetting setting({}, nullptr);  // A page 440 pixels wide and 760 high.
+  MadeUpSetting setting({});  // A page 440 pixels wide and 760 high.
   const SegmentBlock block;
   const StyleLength none;
   // Narrower than the page: as high as it is.

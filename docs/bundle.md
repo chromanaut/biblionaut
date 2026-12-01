@@ -46,6 +46,9 @@ A bundle of another version is refused (`kOtherVersion`), to be made again from 
   A step reads one page of the file at the most, writes one at the most and syncs once at the most, however many documents the book has: a slot is 4 KB for a book of up to 46 documents and 180 KB for one of 2,014, and is read through when the bundle is opened and written through at every commit.
 - **Memory**: one page of 4,096 bytes, the caller's, beginning at a multiple of four so that a card's driver takes it as it is; used only while a piece of work is under way.
   Nothing of the book is kept: a record asked for is read from the file.
+- **The book's strings** are read one at a time (`ReadString()`), into room the caller gives, as much of the string as the room holds: the length of each string before it, and then its bytes, five records at the most.
+  A length that goes past the table's end is found damaged.
+  The book viewer, the pages check and `bn-pages` read the book's language so, which says which of its text is hyphenated ([Where a word may be broken](hyphenation.md), "Which text a table is for").
 - **What opening checks, and what it does not.**
   The header page and the slot it takes are checked against their checksums, and then against what a header and a slot can say: tables that follow one another, slots of the length their records come to, segments that lie among the segments, a directory inside its segment.
   Opening also adds up what the chapters come to (`Totals()`), since it reads every record anyway.
@@ -61,8 +64,8 @@ After each, the file is either no bundle, which only a making that had not retur
 A second test cuts the power twice: once with a segment on the card and its chapter not recorded, and again while another segment is written over that one, the card keeping only its last write.
 A chapter that is then recorded has its own segment, which is what the sync between a segment and its slot is for.
 
-**Checked** in `tests/unit/epub/bundle_test.cpp`: beside that, the bytes of a bundle against the layout above, read with nothing of the code under test; any one byte of the header page or of the slot in force changed; headers and slots that pass their checksums and say what none should; records that lie across two pages of a slot; and a step held to a page of work for a book of 2,014 documents.
-The fuzz target `bundle` opens a file, reads its records, checks its tables, commits a chapter to it and opens it again ([Fuzzing](fuzzing.md)); its seeds are bundles written out by `tests/fuzz/make_seeds.py`, which shares none of this code, and they open as what they were written to be.
+**Checked** in `tests/unit/epub/bundle_test.cpp`: beside that, the bytes of a bundle against the layout above, read with nothing of the code under test; the book's strings read each by itself, cut to the room given, and found damaged where a length goes past the table's end; any one byte of the header page or of the slot in force changed; headers and slots that pass their checksums and say what none should; records that lie across two pages of a slot; and a step held to a page of work for a book of 2,014 documents.
+The fuzz target `bundle` opens a file, reads its records and the book's strings, checks its tables, commits a chapter to it and opens it again ([Fuzzing](fuzzing.md)); its seeds are bundles written out by `tests/fuzz/make_seeds.py`, which shares none of this code, and they open as what they were written to be.
 
 ## A bundle made from a book
 

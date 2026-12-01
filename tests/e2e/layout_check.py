@@ -247,7 +247,7 @@ def main() -> int:
         patterns = work / "patterns.txt"
         patterns.write_text(PATTERNS)
         table = layout / "hyphenation.bnhy"
-        packed = run([hyphen_tool, "pack", patterns, "--out", table, "--left", 2, "--right", 2])
+        packed = run([hyphen_tool, "pack", patterns, "--out", table, "--language", "x-made-up", "--left", 2, "--right", 2])
         expect(packed.returncode == 0, f"bn-hyphen would not pack the patterns: {packed.stderr.decode()}")
 
         lines = run_check(app, trace_tool, card, capture)

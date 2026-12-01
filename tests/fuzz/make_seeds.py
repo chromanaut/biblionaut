@@ -638,14 +638,16 @@ class HyphenTable:
             if len(letter.upper()) == 1:
                 listed[ord(letter.upper())] = which
         self.listed = sorted(listed.items())  # Each: the code point, which letter.
-        self.version = 1
+        self.version = 2
+        self.language = b"en-US"
         self.left = left
         self.right = right
         self.widest = max([len(leading) for leading in children if leading], default=1)
 
     def data(self) -> bytes:
         header = b"BNHY" + bytes([self.version, self.left, self.right, self.deepest])
-        header += struct.pack("<HHH", len(self.listed), len(self.edges), len(self.values)) + bytes([self.widest, 0])
+        header += struct.pack("<HHH", len(self.listed), len(self.edges), len(self.values))
+        header += bytes([self.widest, len(self.language)]) + self.language
         listed = b"".join(struct.pack("<I", code_point)[:3] + bytes([which]) for code_point, which in self.listed)
         edges = b"".join(struct.pack("<BHH", *edge) for edge in self.edges)
         return header + listed + edges + self.values
@@ -780,8 +782,18 @@ def hyphenator_seeds() -> None:
     unordered.listed[3], unordered.listed[4] = unordered.listed[4], unordered.listed[3]
     table("letters-out-of-order", 7, unordered)
     other = HyphenTable(PATTERNS, 2, 3)
-    other.version = 2
+    other.version = 1
+    other.language = b""
     table("another-version", 7, other)
+    unnamed = HyphenTable(PATTERNS, 2, 3)
+    unnamed.language = b""
+    table("a-language-that-names-none", 7, unnamed)
+    odd = HyphenTable(PATTERNS, 2, 3)
+    odd.language = bytes(range(0xFF, 0xFF - 32, -1))
+    table("a-language-of-any-bytes-as-long-as-may-be", 7, odd)
+    too_long = HyphenTable(PATTERNS, 2, 3)
+    too_long.language = b"x" * 33
+    table("a-language-longer-than-may-be", 7, too_long)
     none_before = HyphenTable(PATTERNS, 2, 3)
     none_before.left = 0
     table("no-letters-before-a-break", 7, none_before)
@@ -2601,6 +2613,34 @@ def face_setting_seeds() -> None:
           + bytes([7]) + capital(b"T") + capital(quote + b"T", 3000, 0, 1))
     write("face_setting", "capitals-in-images-with-no-outlines",
           head(image=2, size=40) + block() + capital(b"T") + capital(b"W", 5000))
+    def told(tables: tuple[bytes, bytes], fallback: bytes, book: bytes, chapter: list[bytes]) -> bytes:
+        """The languages of a chapter told: the tags of the two hyphenators' tables, the reader's default
+        language's, the book's, and the chapter's."""
+        tags = [*tables, fallback, book] + chapter
+        return bytes([0x13, len(chapter)]) + b"".join(bytes([len(tag)]) + tag for tag in tags)
+
+    def run_in(language: int, bits: int = 0) -> bytes:
+        """A run in the chapter's language with this number, 0 for the book's own."""
+        return bytes([1 | (language << 2), bits, 0]) + struct.pack("<H", 1000)
+
+    every_language = b"".join(run_in(number) for number in range(9)) + run_in(63)
+    write("face_setting", "an-english-book-with-german-in-it",
+          head() + told((b"en-US", b"de-1996"), b"en", b"en", [b"de", b"EN-gb", b"enm", b"en_AU", b"", b"-en", b"ENG"])
+          + block() + every_language
+          + block(heading=True) + run_in(0) + run_in(2))
+    write("face_setting", "a-german-book-with-english-in-it",
+          head() + told((b"en-US", b"ger"), b"en", b"de-DE", [b"En", b"fr", b"deu"]) + block() + every_language)
+    write("face_setting", "a-book-that-names-no-language",
+          head() + told((b"en", b"de"), b"en", b"", [b"de", b"en"]) + block() + every_language
+          + told((b"en", b"de"), b"ger", b"", [b"de", b"en"]) + block() + every_language
+          + told((b"en", b"de"), b"", b"", [b"de"]) + block() + every_language)
+    write("face_setting", "more-languages-than-a-chapter-has",
+          head() + told((b"en-US", b"fr"), b"en", b"en", [b"en"] * 17) + block()
+          + b"".join(run_in(number) for number in range(20)))
+    write("face_setting", "languages-told-again",
+          head() + block() + run_in(5) + told((b"en-US", b"fre"), b"en", b"fr", [b"en"]) + block() + every_language
+          + told((b"", b"en"), b"en", b"en", [b"en"]) + every_language
+          + told((b"x" * 31, b"en"), b"", b"x" * 31, [b"X" * 31]) + every_language)
     write("face_setting", "a-page-of-no-width", head(width=0, height=0) + block(left=length(1)) + run()
           + picture(length(), 5, 5, 3) + bytes([3]) + length(0, 0, 50))
     write("face_setting", "the-widest-page", head(width=65535, height=255) + block(left=length(0, 0, 10)) + run()

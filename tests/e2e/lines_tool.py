@@ -506,8 +506,8 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
         patterns = work / f"patterns-{seed}.txt"
         table = work / f"table-{seed}.bnhy"
         patterns.write_text("\n".join(language.written) + "\n", encoding="utf-8")
-        packed = run([hyphen_tool, "pack", patterns, "--out", table, "--left", language.left, "--right",
-                      language.right])
+        packed = run([hyphen_tool, "pack", patterns, "--out", table, "--language", "x-made-up", "--left",
+                      language.left, "--right", language.right])
         expect(packed.returncode == 0, f"seed {seed}: bn-hyphen would not pack the patterns: {packed.stderr.decode()}")
         options += ["--table", table]
 
@@ -585,9 +585,14 @@ def check_refusals(tool: Path, work: Path) -> None:
     missing = run([tool, work / "no-such-file.txt"])
     expect(missing.returncode == 1 and b"cannot read" in missing.stderr, "a missing file was not refused")
     not_a_table = work / "not-a-table.bnhy"
-    not_a_table.write_bytes(b"BNHY and then nothing a table has")
+    not_a_table.write_bytes(b"BNHY\x02 and then nothing a table has")
     refused = run([tool, file, "--table", not_a_table])
     expect(refused.returncode == 1 and b"bad table" in refused.stderr, "what is not a table was not refused")
+    older = work / "first-version.bnhy"
+    older.write_bytes(b"BNHY\x01" + bytes(11))
+    refused = run([tool, file, "--table", older])
+    expect(refused.returncode == 1 and b"another version" in refused.stderr,
+           "a table of another version was not refused as one")
     no_width = run([tool, file, "--width", 0])
     expect(no_width.returncode == 1 and b"bad widths" in no_width.stderr, "a width of nothing was not refused")
     no_memory = run([tool, file, "--nodes", 8])

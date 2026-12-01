@@ -37,6 +37,7 @@ const Patterns kBeforeEach = {"1a", "1b", "1c", "1d", "1e"};
 
 // Where the pieces of a table are: see the header.
 constexpr std::size_t kHeaderBytes = 16;
+constexpr std::size_t kLanguageBytes = 15;
 constexpr std::size_t kListedCount = 8;
 constexpr std::size_t kEdgeCount = 10;
 constexpr std::size_t kListedBytes = 4;
@@ -283,9 +284,9 @@ TEST(Hyphenator, RefusesBytesThatAreNotATable) {
     table[at] = byte;
     return hyphenator.Open(table);
   };
-  EXPECT_EQ(with(0, 'X'), HyphenStatus::kBadTable);            // Not its four letters,
-  EXPECT_EQ(with(4, 2), HyphenStatus::kBadTable);              // nor a version this code knows.
-  EXPECT_EQ(with(15, 1), HyphenStatus::kBadTable);             // The byte that is nothing.
+  EXPECT_EQ(with(0, 'X'), HyphenStatus::kBadTable);            // Not its four letters.
+  EXPECT_EQ(with(15, 1), HyphenStatus::kBadTable);             // A language that is not as long as it is,
+  EXPECT_EQ(with(15, 33), HyphenStatus::kBadTable);            // or longer than one may be.
   EXPECT_EQ(with(5, 0), HyphenStatus::kBadTable);              // No letter before a break,
   EXPECT_EQ(with(6, 0), HyphenStatus::kBadTable);              // or none after.
   EXPECT_EQ(with(7, 0), HyphenStatus::kBadTable);              // Patterns of no letters,
@@ -298,12 +299,13 @@ TEST(Hyphenator, RefusesBytesThatAreNotATable) {
 
   // The letter list out of order, with a character twice, naming the end of
   // a word or no letter, or with a character past the last there is.
-  const std::size_t second = kHeaderBytes + kListedBytes;
+  const std::size_t listedAt = kHeaderBytes + good[kLanguageBytes];
+  const std::size_t second = listedAt + kListedBytes;
   EXPECT_EQ(with(second, 0x7F), HyphenStatus::kBadTable);
-  EXPECT_EQ(with(second, good[kHeaderBytes]), HyphenStatus::kBadTable);
+  EXPECT_EQ(with(second, good[listedAt]), HyphenStatus::kBadTable);
   EXPECT_EQ(with(second + 3, 0), HyphenStatus::kBadTable);
   EXPECT_EQ(with(second + 3, 0xFF), HyphenStatus::kBadTable);
-  const std::size_t last = kHeaderBytes + (51 * kListedBytes);
+  const std::size_t last = listedAt + (51 * kListedBytes);
   EXPECT_EQ(with(last + 2, 0x11), HyphenStatus::kBadTable);
   EXPECT_EQ(with(last + 2, 0x10), HyphenStatus::kOk);
 
@@ -311,6 +313,48 @@ TEST(Hyphenator, RefusesBytesThatAreNotATable) {
   EXPECT_EQ(with(0, 'X'), HyphenStatus::kBadTable);
   EXPECT_EQ(hyphenator.Status(), HyphenStatus::kBadTable);
   EXPECT_TRUE(PlacesByTable(hyphenator, "hyphenation").empty());
+}
+
+TEST(Hyphenator, RefusesATableOfAnotherVersionAndSaysSo) {
+  Table table = PlainHyphenTable(kHyphenation, 2, 3);
+  Hyphenator hyphenator;
+  for (const std::uint8_t version : {std::uint8_t{0}, std::uint8_t{1}, std::uint8_t{3}, std::uint8_t{0xFF}}) {
+    table[4] = version;
+    EXPECT_EQ(hyphenator.Open(table), HyphenStatus::kOtherVersion) << int{version};
+    EXPECT_EQ(hyphenator.Language(), "");
+    EXPECT_TRUE(PlacesByTable(hyphenator, "hyphenation").empty());
+  }
+  // A table of the first version, as it was written, with no language.
+  table = PlainHyphenTable(kHyphenation, 2, 3, {}, "");
+  table[4] = 1;
+  EXPECT_EQ(hyphenator.Open(table), HyphenStatus::kOtherVersion);
+}
+
+TEST(Hyphenator, SaysTheLanguageItsTableIsOfWhereItLiesInTheTable) {
+  Hyphenator hyphenator;
+  EXPECT_EQ(hyphenator.Language(), "") << "no table open";
+  const Table table = PlainHyphenTable(kHyphenation, 2, 3, {}, "de-1996");
+  ASSERT_EQ(hyphenator.Open(table), HyphenStatus::kOk);
+  EXPECT_EQ(hyphenator.Language(), "de-1996");
+  EXPECT_EQ(static_cast<const void*>(hyphenator.Language().data()), static_cast<const void*>(table.data() + 16));
+  EXPECT_EQ(BrokenByTable(table, "hyphenation"), "hy-phen-ation");
+
+  // A table that names no language, and one whose tag is as long as may be
+  // and of any bytes: it is only ever compared.
+  const Table none = PlainHyphenTable(kHyphenation, 2, 3, {}, "");
+  ASSERT_EQ(hyphenator.Open(none), HyphenStatus::kOk);
+  EXPECT_EQ(hyphenator.Language(), "");
+  std::string anyBytes(Hyphenator::kMaxLanguageBytes, '\0');
+  for (std::size_t i = 0; i < anyBytes.size(); ++i) {
+    anyBytes[i] = static_cast<char>(0xFF - (i * 7));
+  }
+  const Table longest = PlainHyphenTable(kHyphenation, 2, 3, {}, anyBytes);
+  ASSERT_EQ(hyphenator.Open(longest), HyphenStatus::kOk);
+  EXPECT_EQ(hyphenator.Language(), anyBytes);
+  EXPECT_EQ(BrokenByTable(longest, "hyphenation"), "hy-phen-ation");
+  const Table tooLong = PlainHyphenTable(kHyphenation, 2, 3, {}, anyBytes + "x");
+  EXPECT_EQ(hyphenator.Open(tooLong), HyphenStatus::kBadTable);
+  EXPECT_EQ(hyphenator.Language(), "") << "a table refused leaves no language";
 }
 
 TEST(Hyphenator, RefusesALetterListLongerThanItWillGoOver) {
@@ -321,7 +365,7 @@ TEST(Hyphenator, RefusesALetterListLongerThanItWillGoOver) {
                    'N',
                    'H',
                    'Y',
-                   1,
+                   2,
                    2,
                    3,
                    1,
@@ -350,6 +394,7 @@ TEST(Hyphenator, HasANameForEachStatus) {
   EXPECT_EQ(std::string(HyphenStatusName(HyphenStatus::kOk)), "ok");
   EXPECT_EQ(std::string(HyphenStatusName(HyphenStatus::kNotOpen)), "not open");
   EXPECT_EQ(std::string(HyphenStatusName(HyphenStatus::kBadTable)), "bad table");
+  EXPECT_EQ(std::string(HyphenStatusName(HyphenStatus::kOtherVersion)), "another version");
 }
 
 TEST(Hyphenator, AgreesWithLayingEveryPatternOverEveryPlace) {
@@ -405,7 +450,8 @@ TEST(Hyphenator, ReadsItsFirstStateAsItReadsEveryOther) {
     patterns.push_back(MadeUpPattern(dice, 5));
   }
   const Table good = PlainHyphenTable(patterns, 1, 1);
-  const std::size_t edges = kHeaderBytes + ((std::size_t{good[8]} | (std::size_t{good[9]} << 8U)) * kListedBytes);
+  const std::size_t edges =
+      kHeaderBytes + good[kLanguageBytes] + ((std::size_t{good[8]} | (std::size_t{good[9]} << 8U)) * kListedBytes);
   const std::size_t edgeCount = std::size_t{good[10]} | (std::size_t{good[11]} << 8U);
   // How many edges the first state has.
   std::size_t first = 1;
@@ -504,7 +550,7 @@ TEST(Hyphenator, TakesAnotherTableWithNothingLeftOfTheOneBefore) {
   }
   // And a table that is refused leaves nothing of the one before either.
   Table refused = manyTable;
-  refused[4] ^= 0xFFU;
+  refused[0] ^= 0xFFU;
   ASSERT_EQ(hyphenator.Open(refused), HyphenStatus::kBadTable);
   EXPECT_TRUE(PlacesByTable(hyphenator, "hyphenation").empty());
 }
@@ -588,7 +634,7 @@ TEST(Hyphenator, IsNotLedAstrayByATableOfAnyBytesAtAll) {
                    'N',
                    'H',
                    'Y',
-                   1,
+                   2,
                    static_cast<std::uint8_t>(dice.Between(1, 3)),
                    static_cast<std::uint8_t>(dice.Between(1, 3)),
                    static_cast<std::uint8_t>(dice.Between(1, 65)),

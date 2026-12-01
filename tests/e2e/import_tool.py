@@ -323,6 +323,8 @@ class Chapter:
         note = any(":" in name and name.rpartition(":")[2] == "type" and "noteref" in words(value)
                    for name, value in attributes.items()) or "doc-noteref" in words(attributes.get("role", ""))
         path = self.path if href[0] in "#?" else sheets_tool.resolved(self.base, href)
+        if path is not None and path.startswith(b"/"):
+            path = None  # A name the ZIP file gives that no reference comes to.
         chapter = self.chapters.get(path) if path else None
         if chapter is None:
             return (True, 0, b"", False, False)

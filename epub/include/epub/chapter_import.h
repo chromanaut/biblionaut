@@ -99,15 +99,17 @@
 //     with the element, or with the block it began in if that ends first:
 //     so what a link writes is had from the document's bytes once, and no
 //     step writes more for it than they bound. A link inside another is
-//     none. Where it leads is the chapter the
-//     BookChapters the caller gives says the file is, from its path in
-//     the book, and the place there its fragment names, kSegmentMostName
-//     bytes at the most; a reference that names no file is to the
-//     document itself. A link to anywhere that is no chapter of the book
-//     is one out of it. A link is a note's reference if its `type` with a
-//     prefix (`epub:type`) has the word `noteref` or its `role` the word
-//     `doc-noteref`, if the first of its text is raised, or if the
-//     chapter it leads to is one the spine sets aside.
+//     none. Where it leads is the chapter the BookChapters the caller
+//     gives says the file is, from its path in the book, and the place
+//     there its fragment names, kSegmentMostName bytes at the most; a
+//     reference that names no file is to the document itself. A link to
+//     anywhere that is no chapter of the book is one out of it, and so is
+//     one to the document itself where the ZIP file names it as no
+//     reference comes to (with a '/' in front). A link is a note's
+//     reference if its `type` with a prefix (`epub:type`) has the word
+//     `noteref` or its `role` the word `doc-noteref`, if the first of its
+//     text is raised, or if the chapter it leads to is one the spine sets
+//     aside.
 //   - A capital that is dropped. A block whose first letter has a style of
 //     its own (document_blocks.h) has that letter, and the one or two
 //     quotation marks before it if they are set as it is, written as a run

@@ -1071,11 +1071,16 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
       hand_.linkNote = true;
     }
   }
-  // Which file: a reference that names none is to this document.
+  // Which file: a reference that names none is to this document. Its path
+  // is the name the book's ZIP file gives it, which may be one that no
+  // reference comes to, as one that begins with '/': then the chapter it is
+  // cannot be known, and the link is out of the book.
   std::string_view path = Path();
   if (href.front() != '#' && href.front() != '?') {
     const std::size_t length = ResolveBookPath(BookDirectory(Path()), href, picturePath_);
     path = {picturePath_.data(), length};
+  } else if (!path.empty() && path.front() == '/') {
+    path = {};
   }
   bool linear = true;
   const std::uint16_t chapter =

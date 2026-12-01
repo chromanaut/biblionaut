@@ -5,7 +5,8 @@ It holds the rules, the commands and what catches people out; how each piece wor
 
 ## What this is
 
-Biblionaut is EPUB reader firmware for the Xteink X4 (ESP32-C3, no PSRAM, 800x480 e-ink, SD card), written from scratch in C++20 with exceptions and RTTI off.
+Biblionaut is EPUB reader firmware for the Xteink X4 and X3 (ESP32-C3, no PSRAM, e-ink, SD card), written from scratch in C++20 with exceptions and RTTI off.
+A firmware for LilyGo's T5 S3 Pro Lite (ESP32-S3, with PSRAM) is begun (`docs/t5.md`).
 Everything except the hardware layer also builds and runs on a desktop, which is where nearly all testing happens.
 
 ## The documents
@@ -111,7 +112,7 @@ A run on a device, flashing and capturing as one command, can take turns in the 
 What is in no hurry and is not being timed has its turn in the background, `tools/queued --background COMMAND`: a queue of its own, which nothing in the other waits for, at the lowest priority the machine has (on a Mac, its efficiency cores), where it gets much less done in a minute, about a ninth on a Mac that is busy.
 `tools/fuzz.py` runs its targets so, after a turn with the whole machine to build them; started in a turn of the ordinary kind (`tools/queued --cores 4 tools/fuzz.py ...`), it does all of its work there, at the ordinary priority.
 
-CI builds the firmware as it is and with the book viewer (`-DBN_BOOK_VIEWER=ON`), which is how a book is read on a device, and no other build switch (below), the device checks and the other viewers alike.
+CI builds the X4's and X3's firmware with no build switch and with the book viewer (`-DBN_BOOK_VIEWER=ON`), which is how a book is read on a device, and the T5's; and no other build switch (below), the device checks and the other viewers alike.
 Build and test such a switch here when a change touches what it builds; one CI is to build too is an entry in the matrix of its firmware job.
 
 Nor do CI's checks fuzz: they only take the fuzz targets through their kept inputs.

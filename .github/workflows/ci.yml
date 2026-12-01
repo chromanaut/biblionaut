@@ -276,8 +276,9 @@ jobs:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
-  # The firmware as it is, and built with the book viewer, which is how a
-  # book is read on a device. The viewer is a build switch, and nothing else
+  # The X4's and X3's firmware with no build switch, and built with the book
+  # viewer, which is how a book is read on a device; each entry is named for
+  # what it builds. The viewer is a build switch, and nothing else
   # would compile its part of the firmware or link it; each build has the
   # checks and the report of its size. Another switch is another entry. The
   # T5's firmware is built for a chip of its own, in a directory of its own
@@ -290,10 +291,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: as it is
+          - name: X4 and X3
             options: ""
             board: ""
-          - name: book viewer
+          - name: X4 and X3, book viewer
             options: -DBN_BOOK_VIEWER=ON
             board: ""
           - name: T5

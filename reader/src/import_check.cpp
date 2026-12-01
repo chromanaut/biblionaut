@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <memory>
 #include <new>
+#include <span>
 
 #include "core/checksum.h"
 #include "core/metrics.h"
@@ -115,24 +116,20 @@ void AddCard(LogLine& line, const ImportCheck::Cost& cost) noexcept {
 // What became of a chapter, as `bn-bundle figures` says it: "whole", "cut
 // short (not XML)", "refused (no file)", "no document".
 void AddState(LogLine& line, const BundleChapter& record) noexcept {
-  switch (record.state) {
-    case ChapterState::kWhole:
-      line.Text("whole");
-      return;
-    case ChapterState::kCutShort:
-      line.Text("cut short (");
-      break;
-    case ChapterState::kRefused:
-      line.Text("refused (");
-      break;
-    case ChapterState::kNotDocument:
-      line.Text("no document");
-      return;
-    case ChapterState::kNotImported:
-      line.Text("not imported");
-      return;
+  line.Text(epub::ChapterStateName(record.state));
+  if (record.state == ChapterState::kCutShort || record.state == ChapterState::kRefused) {
+    line.Text(" (").Text(epub::ImportReasonName(static_cast<epub::ImportReason>(record.reason))).Text(")");
   }
-  line.Text(epub::ImportReasonName(static_cast<epub::ImportReason>(record.reason))).Text(")");
+}
+
+// How many chapters became what, as `bn-bundle figures` says it: "15 whole,
+// 0 cut short, 0 refused, 0 no document".
+void AddStates(LogLine& line, std::span<const std::uint32_t, 5> states) noexcept {
+  const char* between = "";
+  for (const std::size_t state : {kWhole, kCutShort, kRefused, kNotDocument}) {
+    line.Text(between).Number(states[state]).Text(" ").Text(epub::ChapterStateName(static_cast<ChapterState>(state)));
+    between = ", ";
+  }
 }
 
 }  // namespace
@@ -905,15 +902,9 @@ bool ImportCheck::BookLine(std::size_t index, LogLine& line) const noexcept {
   line.Text("book ").Number(books_).Text(": ");
   switch (index) {
     case 0:
-      line.Text("chapters: ")
-          .Number(book_.states[kWhole])
-          .Text(" whole, ")
-          .Number(book_.states[kCutShort])
-          .Text(" cut short, ")
-          .Number(book_.states[kRefused])
-          .Text(" refused, ")
-          .Number(book_.states[kNotDocument])
-          .Text(" no document; ")
+      line.Text("chapters: ");
+      AddStates(line, book_.states);
+      line.Text("; ")
           .Count(book_.blocks, " block, ", " blocks, ")
           .Count(book_.characters, " character, ", " characters, ")
           .Number(book_.leftOut)
@@ -1083,15 +1074,9 @@ void ImportCheck::Finish() noexcept {
   if (books_ != 0) {
     line.Text("import check: ")
         .Count(books_, " book, ", " books, ")
-        .Count(totals_.documents, " document: ", " documents: ")
-        .Number(totals_.states[kWhole])
-        .Text(" whole, ")
-        .Number(totals_.states[kCutShort])
-        .Text(" cut short, ")
-        .Number(totals_.states[kRefused])
-        .Text(" refused, ")
-        .Number(totals_.states[kNotDocument])
-        .Text(" no document; ")
+        .Count(totals_.documents, " document: ", " documents: ");
+    AddStates(line, totals_.states);
+    line.Text("; ")
         .Count(totals_.blocks, " block, ", " blocks, ")
         .Count(totals_.characters, " character.", " characters.");
     (void)stream_.SendText(line.View());

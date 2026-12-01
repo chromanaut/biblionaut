@@ -55,20 +55,12 @@ std::string ReasonWord(std::uint8_t reason) {
   return word;
 }
 
-const char* StateName(ChapterState state) {
-  switch (state) {
-    case ChapterState::kNotImported:
-      return "not-imported";
-    case ChapterState::kWhole:
-      return "whole";
-    case ChapterState::kCutShort:
-      return "cut-short";
-    case ChapterState::kNotDocument:
-      return "not-a-document";
-    case ChapterState::kRefused:
-      return "refused";
-  }
-  return "?";
+// What became of a chapter, as one word: its name with hyphens for spaces,
+// "cut-short".
+std::string StateWord(ChapterState state) {
+  std::string word = epub::ChapterStateName(state);
+  std::replace(word.begin(), word.end(), ' ', '-');
+  return word;
 }
 
 }  // namespace
@@ -209,9 +201,10 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
         "chapter %zu %s reason=%s blocks=%u characters=%u bytes=%u left_out=%u dropped=%u entities_left_out=%u "
         "held_left_out=%u too_deep=%u cascade_too_deep=%u languages=%zu pictures=%u pictures_unknown=%u "
         "pictures_alone=%u pictures_sized=%u steps=%zu path=%s\n",
-        number, StateName(record.state), ReasonWord(record.reason).c_str(), static_cast<unsigned>(record.blocks),
-        static_cast<unsigned>(record.characters), static_cast<unsigned>(record.segmentBytes),
-        static_cast<unsigned>(record.leftOut), static_cast<unsigned>(imported ? importer.Dropped() : 0),
+        number, StateWord(record.state).c_str(), ReasonWord(record.reason).c_str(),
+        static_cast<unsigned>(record.blocks), static_cast<unsigned>(record.characters),
+        static_cast<unsigned>(record.segmentBytes), static_cast<unsigned>(record.leftOut),
+        static_cast<unsigned>(imported ? importer.Dropped() : 0),
         static_cast<unsigned>(imported ? importer.LeftOut(epub::ImportLeftOut::kEntity) : 0),
         static_cast<unsigned>(imported ? importer.LeftOut(epub::ImportLeftOut::kHeld) : 0),
         static_cast<unsigned>(imported ? importer.Blocks().Styles().LeftOut(epub::StyleLeftOut::kTooDeep) : 0),

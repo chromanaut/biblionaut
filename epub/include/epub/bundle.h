@@ -150,6 +150,11 @@ enum class ChapterState : std::uint8_t {
   kRefused,      // It could not be read at all.
 };
 
+// What has become of a document, in words, for diagnostics: "not imported",
+// "whole", "cut short", "no document", "refused". The import check and the
+// tools say it so, and a tool that wants one word joins them with hyphens.
+const char* ChapterStateName(ChapterState state) noexcept;
+
 // A chapter's record.
 struct BundleChapter {
   ChapterState state = ChapterState::kNotImported;

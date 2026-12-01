@@ -150,7 +150,7 @@ For a book whose spine has a chapter, a picture, and a document the book has not
 
 ```
 chapter 0 whole reason=none blocks=5 characters=73 bytes=641 left_out=0 dropped=1 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=2 pictures=2 pictures_unknown=0 pictures_alone=1 pictures_sized=2 steps=38 path=OEBPS/chapter.xhtml
-chapter 1 not-a-document reason=none blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 steps=0 path=-
+chapter 1 no-document reason=none blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 steps=0 path=-
 chapter 2 refused reason=no-file blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 steps=0 path=-
 memory work=25168 parser=24576 parser_used=10672 rules=24576 rules_used=307 window=32768 buffers=12288 sheets=6144 page=4096 all=129616
 ```

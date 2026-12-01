@@ -149,6 +149,22 @@ const char* BundleStatusName(BundleStatus status) noexcept {
   return "?";
 }
 
+const char* ChapterStateName(ChapterState state) noexcept {
+  switch (state) {
+    case ChapterState::kNotImported:
+      return "not imported";
+    case ChapterState::kWhole:
+      return "whole";
+    case ChapterState::kCutShort:
+      return "cut short";
+    case ChapterState::kNotDocument:
+      return "no document";
+    case ChapterState::kRefused:
+      return "refused";
+  }
+  return "?";
+}
+
 void StoreBundleFile(const BundleFile& file, std::span<std::uint8_t, kBundleFileBytes> out) noexcept {
   const std::span<std::uint8_t> bytes = out;
   Put32(bytes, 0, file.entry.headerOffset);

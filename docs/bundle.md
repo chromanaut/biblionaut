@@ -129,7 +129,7 @@ contents: 3
 1	0	part-2	A part of it
 0	1	-	Two
 slot: sequence 2, 4096 bytes, segments from 16384 to 16384
-chapters: 3 not imported, 0 whole, 0 cut short, 0 not documents, 0 refused
+chapters: 3 not imported, 0 whole, 0 cut short, 0 no document, 0 refused
 tables: ok ok ok ok
 ```
 

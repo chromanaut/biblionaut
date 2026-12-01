@@ -88,6 +88,7 @@ CI runs all of them (`.github/workflows/ci.yml`), and all of them are run before
 | Firmware build | `tools/idf build` |
 | Nothing in the portable parts can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 | clang-tidy on what the firmware compiles | `tools/check-firmware-tidy.py` (after a firmware build) |
+| The firmware's flash and RAM within the limits in `app/firmware/size-limits`, which a change that needs more raises, as the check says | `tools/check-firmware-size.py` (after a firmware build; the build's directory, if not the usual one) |
 | The tests again, optimised and without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
 | The desktop application with its window (CI: macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | CI's Linux jobs: GCC 14, with sanitizers and without | `tools/linux-check.sh` (needs Docker running; arguments go to `ctest`) |

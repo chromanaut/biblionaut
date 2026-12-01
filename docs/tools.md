@@ -32,4 +32,5 @@ And the scripts:
 | `tools/setup-ubuntu.sh` | Installs what the repository needs on Ubuntu 24.04, in WSL or not: the build's packages, the window's, ESP-IDF's, and the pinned LLVM | [Building](building.md#in-wsl) |
 | `tools/setup-idf.sh`, `tools/idf` | Installs the pinned ESP-IDF, and runs `idf.py` with it | [Building](building.md#device-build) |
 | `tools/check-sdkconfig.py` | Stops a firmware build whose ESP-IDF settings are not what the defaults say | [Building](building.md#device-build) |
+| `tools/check-firmware-size.py` | Fails a firmware build that takes more flash or RAM than the limits kept for it | [Checks](checks.md#the-firmwares-size) |
 | `tools/check-format.sh`, `tools/check-banned.py`, `tools/check-docs.py`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-symbols.sh`, `tools/linux-check.sh` | The checks CI runs | [Checks](checks.md) |

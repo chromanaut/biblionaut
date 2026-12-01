@@ -73,15 +73,16 @@ void BookViewer::Start() noexcept {
   nodes_.reset(new (std::nothrow) layout::LineBreaker::Node[layout::LineBreaker::kUsualNodes]);
   records_.reset(new (std::nothrow) layout::ParagraphSetter::Record[layout::ParagraphSetter::kUsualRecords]);
   entries_.reset(new (std::nothrow) layout::PageFromBottom::Entry[layout::PageFromBottom::kUsualEntries]);
+  pagerLines_.reset(new (std::nothrow) ChapterLine[kMostLines]);
   lines_.reset(new (std::nothrow) ChapterLine[kMostLines]);
-  if (nodes_ && records_ && entries_ && lines_) {
+  if (nodes_ && records_ && entries_ && pagerLines_ && lines_) {
     setter_.reset(new (std::nothrow) layout::ParagraphSetter({nodes_.get(), layout::LineBreaker::kUsualNodes},
                                                              {records_.get(), layout::ParagraphSetter::kUsualRecords}));
   }
   if (setter_) {
     pager_.reset(new (std::nothrow) layout::ChapterPager(reader_, *setter_, measure_, setting_,
                                                          {entries_.get(), layout::PageFromBottom::kUsualEntries},
-                                                         {lines_.get(), kMostLines}));
+                                                         {pagerLines_.get(), kMostLines}));
   }
   cells_.reset(new (std::nothrow)
                    std::int16_t[draw::LetterPainter::CellsFor(kWidestLetter, draw::LetterPainter::kMostStripRows)]);
@@ -180,6 +181,7 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
   bundle_.Close();
   file_.Close();
   chapterOpen_ = false;
+  DropAhead();
   hasPage_ = false;
   needsShow_ = false;
   sourceKnown_ = false;
@@ -222,7 +224,7 @@ void BookViewer::BookOpened() noexcept {
   choices_.body = layout::BodyClassOf(bundle_.Totals());
   fonts_.ReleaseFaces();
   static_cast<void>(Choose());
-  pager_->Forget();
+  ForgetBlocks();
   LogLine line;
   line.Text("book: ")
       .Text(names_[book_])
@@ -459,9 +461,10 @@ bool BookViewer::TakeAsked() noexcept {
   // The page it leads to, if any, was asked for by its press.
   press_ = pressAsked_;
   pressAsked_ = {};
-  // A page whose pictures are being made, or whose rows are being written,
-  // is given up for what was asked.
+  // A page that is being drawn, whose pictures are being made, or whose
+  // rows are being written, is given up for what was asked.
   const bool writing = panel_.Writing() || phase_ == Phase::kPicturing;
+  const bool drawing = phase_ == Phase::kDrawing;
   Goal goal;
   bool go = false;
   bool again = false;  // The page shown is set again, about where it began.
@@ -529,7 +532,7 @@ bool BookViewer::TakeAsked() noexcept {
           : choices_.justification == layout::Justification::kAsTheBook ? layout::Justification::kJustified
                                                                         : layout::Justification::kRagged;
       static_cast<void>(Choose());
-      pager_->Forget();
+      ForgetBlocks();
       LogLine line;
       line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
       stream_.SendText(line.View());
@@ -547,6 +550,7 @@ bool BookViewer::TakeAsked() noexcept {
         // The page last shown is where this book was left, if it was not
         // saved yet.
         SavePlace();
+        flight_ = asked;
         OpenBook((book_ + 1) % names_.size());
         return true;
       }
@@ -556,7 +560,7 @@ bool BookViewer::TakeAsked() noexcept {
     // Every face held is of the size or the kind left behind.
     fonts_.ReleaseFaces();
     static_cast<void>(Choose());
-    pager_->Forget();
+    ForgetBlocks();
     LogLine line;
     line.Text("book: read in the ").Text(KindName(choices_.kind)).Text(" at ").Number(setting_.Size()).Text(" px");
     stream_.SendText(line.View());
@@ -573,13 +577,168 @@ bool BookViewer::TakeAsked() noexcept {
   }
   if (writing) {
     panel_.GiveUp();
+  }
+  if (writing || drawing) {
     needsShow_ = true;
   }
   openUs_ = 0;
   pagedUs_ = 0;
   drawnUs_ = 0;
+  cameAhead_ = false;
+  flight_ = asked;
+  if (asked == Asked::kNextPage && TakeAhead(goal)) {
+    return true;
+  }
   Go(goal);
   return true;
+}
+
+bool BookViewer::SameWay(Asked asked, Asked before) noexcept {
+  return asked == before && (asked == Asked::kNextPage || asked == Asked::kPreviousPage ||
+                             asked == Asked::kNextChapter || asked == Asked::kPreviousChapter);
+}
+
+bool BookViewer::OtherWay(Asked asked, Asked before) noexcept {
+  return (asked == Asked::kNextPage && before == Asked::kPreviousPage) ||
+         (asked == Asked::kPreviousPage && before == Asked::kNextPage) ||
+         (asked == Asked::kNextChapter && before == Asked::kPreviousChapter) ||
+         (asked == Asked::kPreviousChapter && before == Asked::kNextChapter);
+}
+
+bool BookViewer::FromShown() const noexcept {
+  // A book's first page was asked for from no page of it, even where the
+  // book is the one on the panel again.
+  return hasShown_ && shownBook_ == book_ && flight_ != Asked::kBook;
+}
+
+bool BookViewer::TakeOver() noexcept {
+  // Drawn, and its pictures being made or its rows written.
+  const bool drawn = phase_ == Phase::kPicturing || phase_ == Phase::kShowing;
+  if (!FromShown()) {
+    // There is no page of the book to come back to: the book after is
+    // gone to at once, and anything else is done from the page on its way
+    // once it is drawn.
+    return (asked_ == Asked::kBook || drawn) && TakeAsked();
+  }
+  if (SameWay(asked_, flight_) && (phase_ == Phase::kSeeking || phase_ == Phase::kPaging)) {
+    // Where the page after the one on its way begins is known once that
+    // one is set; it is then gone past, at the turn that would have begun
+    // drawing it.
+    return false;
+  }
+  if (OtherWay(asked_, flight_)) {
+    asked_ = Asked::kNothing;
+    pressAsked_ = {};
+    BackToShown();
+    // The page that stays is the one whose line was said last.
+    stream_.SendText("book: the page on its way is given up for the press the other way");
+    return true;
+  }
+  // From the page on its way if it is set, and from the page shown if not,
+  // which is what page_ is.
+  return TakeAsked();
+}
+
+void BookViewer::BackToShown() noexcept {
+  // Nothing of it is on the panel.
+  panel_.GiveUp();
+  pictures_->Clear();
+  page_ = shownPage_;
+  chapter_ = shownChapter_;
+  hasPage_ = true;
+  needsShow_ = false;
+  lineCount_ = 0;
+  press_ = {};
+  flight_ = Asked::kNothing;
+  phase_ = Phase::kIdle;
+}
+
+// ---- Setting the page after the one shown ahead ----
+
+bool BookViewer::AheadWanted() const noexcept {
+  if ((ahead_ != Ahead::kNone && ahead_ != Ahead::kSetting) || !hasPage_ || needsShow_ || sleepAsked_ ||
+      !chapterOpen_ || openChapter_ != chapter_ || (asked_ != Asked::kNothing && asked_ != Asked::kNextPage)) {
+    return false;
+  }
+  switch (phase_) {
+    case Phase::kIdle:
+      return true;
+    case Phase::kShowing:
+      // Faces are given up only once the panel has let go of the page
+      // shown, which may be drawn from them until then.
+      return ahead_ == Ahead::kSetting || fonts_.Held() <= kKeptFaces;
+    case Phase::kOpeningBook:
+    case Phase::kSeeking:
+    case Phase::kPaging:
+    case Phase::kDrawing:
+    case Phase::kPicturing:
+      break;
+  }
+  return false;
+}
+
+void BookViewer::AheadStep(std::uint64_t until) noexcept {
+  const std::uint64_t began = clock_.NowUs();
+  if (ahead_ == Ahead::kNone) {
+    // The page after a chapter's last is the first of another chapter,
+    // which is not opened ahead.
+    if (page_.next == pager_->End()) {
+      ahead_ = Ahead::kDone;
+      return;
+    }
+    // As BeginPaging() does, so that the page is set as it would be after
+    // the press.
+    KeepFewFaces();
+    if (pager_->BeginDown(page_.next, choices_.pageHeight) != PagerStatus::kOk) {
+      ahead_ = Ahead::kDone;
+      return;
+    }
+    ahead_ = Ahead::kSetting;
+    aheadChapter_ = chapter_;
+    aheadFrom_ = page_.next;
+    aheadUs_ = 0;
+  }
+  bool more = true;
+  do {
+    more = pager_->Step();
+  } while (more && clock_.NowUs() < until);
+  aheadUs_ += clock_.NowUs() - began;
+  if (!more) {
+    // One that could not be set is set again when it is asked for, and
+    // what became of it said then.
+    ahead_ = pager_->Status() == PagerStatus::kOk ? Ahead::kSet : Ahead::kDone;
+  }
+}
+
+bool BookViewer::TakeAhead(const Goal& goal) noexcept {
+  if ((ahead_ != Ahead::kSetting && ahead_ != Ahead::kSet) || aheadChapter_ != goal.chapter ||
+      aheadFrom_ != goal.place || !chapterOpen_ || openChapter_ != goal.chapter) {
+    return false;
+  }
+  const bool set = ahead_ == Ahead::kSet;
+  DropAhead();
+  goal_ = goal;
+  cameAhead_ = true;
+  cameAheadUs_ = aheadUs_;
+  phase_ = Phase::kPaging;
+  if (set) {
+    PagingDone();
+  }
+  return true;
+}
+
+void BookViewer::KeepFewFaces() noexcept {
+  // The setting holds each face a page asks for and gives none up. The
+  // page before has been shown, or is to be made again.
+  if (fonts_.Held() > kKeptFaces) {
+    fonts_.ReleaseFaces();
+    setting_.Forget();
+  }
+}
+
+void BookViewer::ForgetBlocks() noexcept {
+  pager_->Forget();
+  DropAhead();
 }
 
 bool BookViewer::WorkWaiting() const noexcept {
@@ -588,7 +747,7 @@ bool BookViewer::WorkWaiting() const noexcept {
   }
   switch (phase_) {
     case Phase::kIdle:
-      return asked_ != Asked::kNothing;
+      return asked_ != Asked::kNothing || AheadWanted();
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
@@ -596,7 +755,7 @@ bool BookViewer::WorkWaiting() const noexcept {
     case Phase::kPicturing:
       return true;
     case Phase::kShowing:
-      return panel_.WorkWaiting();
+      return panel_.WorkWaiting() || AheadWanted();
   }
   return false;
 }
@@ -607,29 +766,44 @@ void BookViewer::Tick() noexcept {
   }
   const std::uint64_t now = clock_.NowUs();
   const std::uint64_t until = now + kSliceUs;
+  // A press while a page is on its way is done at once where it can be.
+  if (asked_ != Asked::kNothing &&
+      (phase_ == Phase::kOpeningBook || phase_ == Phase::kSeeking || phase_ == Phase::kPaging ||
+       phase_ == Phase::kDrawing || phase_ == Phase::kPicturing || (phase_ == Phase::kShowing && panel_.Writing())) &&
+      TakeOver()) {
+    return;
+  }
   switch (phase_) {
-    case Phase::kIdle:
-      if (panel_.Busy(now)) {
-        if (panel_.Failed()) {
-          Fail();
-        }
+    case Phase::kIdle: {
+      const bool busy = panel_.Busy(now);
+      if (busy && panel_.Failed()) {
+        Fail();
         return;
       }
-      if (sleepAsked_) {
-        // Where the book was left, before the device sleeps.
-        SavePlace();
-        // The voltages, if they are up, go off first.
-        if (display_.Sleep()) {
-          state_ = State::kAsleep;
-        } else if (display_.Failed()) {
-          Fail();
+      if (!busy) {
+        if (sleepAsked_) {
+          // Where the book was left, before the device sleeps.
+          SavePlace();
+          // The voltages, if they are up, go off first.
+          if (display_.Sleep()) {
+            state_ = State::kAsleep;
+          } else if (display_.Failed()) {
+            Fail();
+          }
+          return;
         }
-        return;
+        if (TakeAsked()) {
+          return;
+        }
+        if (savePending_ && now >= saveAtUs_) {
+          SavePlace();
+        }
       }
-      if (!TakeAsked() && savePending_ && now >= saveAtUs_) {
-        SavePlace();
+      if (AheadWanted()) {
+        AheadStep(clock_.NowUs() + kAheadSliceUs);
       }
       return;
+    }
 
     case Phase::kOpeningBook: {
       bool more = true;
@@ -676,11 +850,6 @@ void BookViewer::Tick() noexcept {
     }
 
     case Phase::kPicturing: {
-      // Something else asked for while the page's pictures are being made:
-      // this page is given up for it.
-      if (asked_ != Asked::kNothing && TakeAsked()) {
-        return;
-      }
       bool more = true;
       do {
         more = pictures_->Step();
@@ -695,11 +864,6 @@ void BookViewer::Tick() noexcept {
     }
 
     case Phase::kShowing:
-      // Something else asked for while the page's rows are being written:
-      // this page is given up for it.
-      if (panel_.Writing() && asked_ != Asked::kNothing && TakeAsked()) {
-        return;
-      }
       switch (panel_.Tick(until, asked_ != Asked::kNothing || sleepAsked_)) {
         case GlyphPanel::Turn::kShown:
           Finished();
@@ -707,9 +871,15 @@ void BookViewer::Tick() noexcept {
         case GlyphPanel::Turn::kFailed:
           Fail();
           return;
+        case GlyphPanel::Turn::kWaiting:
+          // The panel is busy with nothing to be written now: the page
+          // after is set ahead meanwhile.
+          if (AheadWanted()) {
+            AheadStep(std::min(until, clock_.NowUs() + kAheadSliceUs));
+          }
+          return;
         case GlyphPanel::Turn::kIdle:
         case GlyphPanel::Turn::kWorking:
-        case GlyphPanel::Turn::kWaiting:
           return;
       }
       return;
@@ -725,6 +895,8 @@ void BookViewer::Sleep() noexcept {
 // ---- Looking for a page ----
 
 void BookViewer::Go(const Goal& goal) noexcept {
+  // The pager is given other work.
+  DropAhead();
   goal_ = goal;
   seek_ = Seek::kRecord;
   phase_ = Phase::kSeeking;
@@ -797,7 +969,7 @@ void BookViewer::SeekStep() noexcept {
       openChapter_ = goal_.chapter;
       setting_.HyphenateIn(
           layout::ChapterHyphenators({hyphenators_.get(), hyphenatorCount_}, defaultLanguage_, bookLanguage_, reader_));
-      pager_->Forget();
+      ForgetBlocks();
       seek_ = Seek::kBegin;
       return;
 
@@ -836,6 +1008,8 @@ void BookViewer::Advance() noexcept {
   goal_.chapter = goal_.direction > 0 ? goal_.chapter + 1 : goal_.chapter - 1;
   goal_.place = {};
   goal_.left = false;
+  // A page set ahead that came to nothing: the page now looked for is not.
+  cameAhead_ = false;
   seek_ = Seek::kRecord;
   phase_ = Phase::kSeeking;
 }
@@ -853,7 +1027,9 @@ void BookViewer::Stay() noexcept {
       .Text(" to show");
   stream_.SendText(line.View());
   if (needsShow_) {
-    // The page shown was given up for what was asked: it is made again.
+    // The page was given up, or gone past, for what was asked: it is made
+    // again, asked for by nothing.
+    flight_ = Asked::kNothing;
     Go({.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0});
     return;
   }
@@ -876,12 +1052,7 @@ void BookViewer::EmptyPage(std::string_view why) noexcept {
 }
 
 void BookViewer::BeginPaging() noexcept {
-  // The setting holds each face a page asks for and gives none up. The
-  // page before has been shown, or is to be made again.
-  if (fonts_.Held() > kKeptFaces) {
-    fonts_.ReleaseFaces();
-    setting_.Forget();
-  }
+  KeepFewFaces();
   lineCount_ = 0;
   const std::uint16_t height = choices_.pageHeight;
   PagerStatus begun = PagerStatus::kOk;
@@ -939,8 +1110,16 @@ void BookViewer::PagingDone() noexcept {
   }
   page_ = page;
   chapter_ = goal_.chapter;
-  lineCount_ = page.lines;
+  // Drawn from a copy, so that the pager can set the page after while this
+  // one is drawn and shown.
+  const std::span<const ChapterLine> lines = pager_->Lines();
+  std::copy(lines.begin(), lines.end(), lines_.get());
+  lineCount_ = lines.size();
   hasPage_ = true;
+  DropAhead();
+  // A press the same way as the one this page was asked for by, waiting
+  // for where it ends, goes past it before anything of it is drawn: the
+  // next turn begins with it (TakeOver()).
   BeginDrawing();
 }
 
@@ -1579,9 +1758,11 @@ void BookViewer::Finished() noexcept {
         .Number(openUs_ / 1000)
         .Text(" ms, paged ")
         .Number(pagedUs_ / 1000)
-        .Text(" ms, drawn ")
-        .Number(drawnUs_ / 1000)
-        .Text(" ms, planes ");
+        .Text(" ms");
+    if (cameAhead_) {
+      line.Text(" (set ahead in ").Number(cameAheadUs_ / 1000).Text(" ms)");
+    }
+    line.Text(", drawn ").Number(drawnUs_ / 1000).Text(" ms, planes ");
   } else {
     line.Text("book: an empty page: planes ");
   }
@@ -1636,7 +1817,10 @@ void BookViewer::Finished() noexcept {
   hasShown_ = hasPage_;
   shownBook_ = book_;
   shownChapter_ = chapter_;
+  shownPage_ = page_;
   press_ = {};
+  flight_ = Asked::kNothing;
+  cameAhead_ = false;
   SayFaces();
   KeepPlace();
   phase_ = Phase::kIdle;

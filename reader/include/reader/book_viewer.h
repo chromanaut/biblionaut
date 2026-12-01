@@ -126,17 +126,37 @@ namespace bn::reader {
 //
 // Nothing here waits. Tick() works for about kSliceUs and returns: a book
 // and a chapter are opened, a page chosen, its blocks read and the panel
-// written a piece at a time, and the buttons go on around it. What a
-// button asks for is done when the page under way is on its way to the
-// panel: while the planes are being written the page is given up for what
-// was asked, and so are its grays. For each page shown, a line of log text
-// says where it is and how long each part of showing it took.
+// written a piece at a time, and the buttons go on around it.
+//
+// While nothing else is asked, and the panel is refreshing or has the page
+// shown, the page after it is set ahead, in turns of kAheadSliceUs: Down
+// then has only to draw it, and the setting is done while the page shown
+// is read. Anything else asked leaves what was set ahead, and so does
+// anything that changes how pages are set. It is set as it would be after
+// the press, faces and all: a page begun with more faces held than
+// kKeptFaces gives them up first, which waits for the panel to let go of
+// the page shown.
+//
+// What a button asks for while a page is on its way is done at once:
+//   - a press the same way as the one that asked for the page (Down after
+//     Down) has the page set, if it is not yet, and gone past without
+//     being drawn or shown;
+//   - a press the other way (Up after Down, Left after Right) gives it up,
+//     and the page shown stays, with nothing done to the panel;
+//   - anything else is done from the page on its way if that is set, and
+//     from the page shown if it is not.
+// A refresh that has begun is let finish, but for its grays. While a
+// book's first page is on its way there is no page of the book to come
+// back to: Back is done at once, and anything else once the page is
+// drawn. For each page shown, a line of log text says where it is and how
+// long each part of showing it took.
 //
 // The memory for the glyphs of a page, the bands, the breaker, the setter,
-// the pager's records and the letters is taken from the heap at Start():
-// about 91 KB for the X4's panel. What a page's pictures need is taken the
-// first time it is wanted, and kept: about 4.5 KB to show one the cache has,
-// and about 106 KB more to make one (reader/page_pictures.h).
+// the pager's records, the lines of the page drawn and the letters is taken
+// from the heap at Start(): about 92 KB for the X4's panel. What a page's
+// pictures need is taken the first time it is wanted, and kept: about 4.5
+// KB to show one the cache has, and about 106 KB more to make one
+// (reader/page_pictures.h).
 class BookViewer final : public Screen, private layout::GlyphSink {
  public:
   static constexpr std::string_view kFolder = "/pages";
@@ -173,6 +193,9 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   static constexpr std::size_t kWidestLetter = 255;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
+  // How long a turn of setting the page after the one shown ahead works:
+  // a press waits behind it for no longer, and one step of the pager.
+  static constexpr std::uint64_t kAheadSliceUs = 5'000;
   // How long a page is shown before its place is saved: pages gone through
   // one after another are not each saved, and the page stopped at is.
   static constexpr std::uint64_t kSaveAfterUs = 500'000;
@@ -227,8 +250,8 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   draw::FaceRole Role() const noexcept { return choices_.kind; }
   // Whether the page last shown had its gray pass.
   bool GrayShown() const noexcept { return panel_.GrayShown(); }
-  // The page last drawn: its lines, until another page is looked for, its
-  // glyphs, and its size.
+  // The page last drawn, or being drawn: its lines, until another is to be
+  // drawn, its glyphs, and its size.
   std::span<const layout::ChapterLine> Lines() const noexcept { return {lines_.get(), lineCount_}; }
   std::span<const Placed> Glyphs() const noexcept { return panel_.Glyphs(); }
   std::uint16_t PageWidth() const noexcept { return panel_.PageWidth(); }
@@ -301,6 +324,19 @@ class BookViewer final : public Screen, private layout::GlyphSink {
     kLetter,     // Its dropped capital's picture is being filled.
   };
 
+  // How far the page after the one shown has been set ahead.
+  enum class Ahead : std::uint8_t {
+    kNone,     // Not begun.
+    kSetting,  // The pager is setting it.
+    kSet,      // The pager has it, or has found that there is none there.
+    kDone,     // It is the next chapter's, or could not be set: not tried again.
+  };
+
+  // Whether a press goes the same way as the one before it (Down after
+  // Down), or the other way (Up after Down, Left after Right).
+  static bool SameWay(Asked asked, Asked before) noexcept;
+  static bool OtherWay(Asked asked, Asked before) noexcept;
+
   void ListBooks() noexcept;
   void OpenBook(std::size_t index) noexcept;
   // The bundle is open, or would not open.
@@ -319,9 +355,31 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   // Takes what the reader chose to the setting. False if the image has no
   // face to read in.
   bool Choose() noexcept;
-  // Does what a button asked for, if it can be done from the page shown.
-  // True if a page is now being looked for.
+  // Does what a button asked for, if it can be done from the page shown or
+  // on its way. True if a page is now being looked for.
   bool TakeAsked() noexcept;
+  // Whether the page on its way was asked for from a page of the book that
+  // is on the panel, which it can be given up for.
+  bool FromShown() const noexcept;
+  // A press while a page is on its way: done now, if it can be. True if it
+  // was, and the turn is over.
+  bool TakeOver() noexcept;
+  // What was on its way is given up, and the page on the panel stays.
+  void BackToShown() noexcept;
+  // Whether the page after the one shown is to be set ahead now; a turn of
+  // setting it, until `until`; and what was set ahead given up.
+  bool AheadWanted() const noexcept;
+  void AheadStep(std::uint64_t until) noexcept;
+  void DropAhead() noexcept { ahead_ = Ahead::kNone; }
+  // Takes what was set ahead as the page for `goal`, if it is that page.
+  // True if it did.
+  bool TakeAhead(const Goal& goal) noexcept;
+  // When a page is begun with more faces held than kKeptFaces, all are
+  // given up.
+  void KeepFewFaces() noexcept;
+  // What the pager remembered of blocks is forgotten, and what was set
+  // ahead with it.
+  void ForgetBlocks() noexcept;
   void Go(const Goal& goal) noexcept;
   void SeekStep() noexcept;
   // The chapter looked at has nothing to show: on to the next, or none.
@@ -439,12 +497,14 @@ class BookViewer final : public Screen, private layout::GlyphSink {
 
   // The page shown or on its way.
   bool hasPage_ = false;
-  bool needsShow_ = false;  // Its rows were given up before the panel showed them.
+  bool needsShow_ = false;  // It was given up, or gone past, before the panel showed it.
   std::size_t chapter_ = 0;
-  GlyphPanel::Press press_;       // The press it was asked for by, if any.
-  bool hasShown_ = false;         // The page on the panel is of a chapter:
-  std::size_t shownBook_ = 0;     // of this book,
-  std::size_t shownChapter_ = 0;  // and this chapter.
+  GlyphPanel::Press press_;         // The press it was asked for by, if any,
+  Asked flight_ = Asked::kNothing;  // and what that press asked for.
+  bool hasShown_ = false;           // The page on the panel is of a chapter:
+  std::size_t shownBook_ = 0;       // of this book,
+  std::size_t shownChapter_ = 0;    // this chapter,
+  layout::ChapterPage shownPage_;   // and where in it.
   layout::ChapterPage page_;
   std::size_t lineCount_ = 0;
   std::size_t shown_ = 0;
@@ -457,6 +517,17 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   Goal goal_;
   Seek seek_ = Seek::kRecord;
   epub::BundleChapter record_;
+
+  // The page after the one shown, set ahead: of which chapter, from where,
+  // and how long setting it has taken.
+  Ahead ahead_ = Ahead::kNone;
+  std::size_t aheadChapter_ = 0;
+  layout::ChapterPlace aheadFrom_;
+  std::uint64_t aheadUs_ = 0;
+  // The page being made came set ahead, in part or wholly, which took this
+  // long before it was asked for.
+  bool cameAhead_ = false;
+  std::uint64_t cameAheadUs_ = 0;
 
   // The page being drawn.
   Draw draw_ = Draw::kGo;
@@ -496,11 +567,14 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::size_t markersLeftOut_ = 0;   // Markers drawn as pictures there was no room for.
   std::size_t rulesLeftOut_ = 0;     // Rules' lines there was no room for.
 
-  // The setter, the pager and what they work in.
+  // The setter, the pager and what they work in. The pager gives a page's
+  // lines in records of its own, and they are copied for the page to be
+  // drawn from, so that the page after can be set while it is shown.
   std::unique_ptr<layout::LineBreaker::Node[]> nodes_;
   std::unique_ptr<layout::ParagraphSetter::Record[]> records_;
   std::unique_ptr<layout::ParagraphSetter> setter_;
   std::unique_ptr<layout::PageFromBottom::Entry[]> entries_;
+  std::unique_ptr<layout::ChapterLine[]> pagerLines_;
   std::unique_ptr<layout::ChapterLine[]> lines_;
   std::unique_ptr<layout::ChapterPager> pager_;
   // The painter of letters, what it works in, and the pictures it fills.

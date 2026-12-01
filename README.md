@@ -40,7 +40,7 @@ The books it shows are imported on the desktop (`bn-bundle`); on a device, only 
 | Directory | Contents |
 |---|---|
 | `core/` | Shared foundation: arenas, a heap within a fixed block of memory, the timing trace, counters and gauges, the framed diagnostic stream, checksums, the inflater, the heap-failure hook, and the interfaces through which the portable parts reach the outside world |
-| `hw/` | Hardware abstraction layer: the interface (`hw/include`), the host's (`hw/desktop`), the chip's (`hw/esp32c3`), what the X4 and the X3 share (`hw/xteink`), each one's own (`hw/x4`, `hw/x3`), and `hw/panel`, which shows pictures on a panel whose controller keeps two planes |
+| `hw/` | Hardware abstraction layer: the interface (`hw/include`), the host's (`hw/desktop`), every ESP32's (`hw/esp32`), the X4's and the X3's (`hw/xteink`, `hw/x4`, `hw/x3`), the T5's (`hw/t5`), and `hw/panel`, which shows pictures on a panel whose controller keeps two planes |
 | `epub/` | Book parsing: zip, XML, OPF / TOC, CSS, the importer and the intermediate format |
 | `draw/` | Fonts and drawing: the fonts image's faces, glyphs, metrics, kerning, ligatures and outlines; SVG drawings, and PNG and JPEG pictures, scaled and dithered |
 | `layout/` | Book layout: hyphenation, line breaking, the lines of a paragraph, the pages of a chapter, and where each glyph of a line goes. Gives lines and glyphs, never pixels |
@@ -84,6 +84,7 @@ The device:
 - [The panel and the buttons](docs/panel-and-buttons.md): the panel's planes, windows and grays, the buttons, the desktop's simulation and window, and sleep.
 - [Storage](docs/storage.md): files on the card, and the storage check.
 - [Power](docs/power.md): the battery, how idle time is spent, and the power check.
+- [The T5](docs/t5.md): LilyGo's T5 S3 Pro Lite, its parts, and what of it the firmware drives.
 
 Reading a book:
 

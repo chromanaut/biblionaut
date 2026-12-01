@@ -5,6 +5,12 @@
 #   tools/idf build
 #   tools/idf --device x4 flash monitor
 #   tools/idf menuconfig
+#   tools/idf --board t5 build
+#
+# --board NAME builds for a board other than the X4 and the X3 (BN_BOARD in
+# app/firmware/CMakeLists.txt), in a directory of its own,
+# app/firmware/build-NAME, or the one given with -B, where its ESP-IDF
+# settings are kept as well.
 #
 # What reaches a device (flashing, the monitor, erasing) goes to the one
 # named by --device NAME, which tools/device-port finds by its MAC, or to a
@@ -25,9 +31,19 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 idf_dir="$root/.esp/esp-idf"
 
 device=""
+board=""
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --board)
+      [ $# -ge 2 ] || { echo "error: --board needs a name, as --board t5" >&2; exit 1; }
+      board="$2"
+      shift 2
+      ;;
+    --board=*)
+      board="${1#--board=}"
+      shift
+      ;;
     --device)
       [ $# -ge 2 ] || { echo "error: --device needs a name, as --device x4" >&2; exit 1; }
       device="$2"
@@ -43,6 +59,37 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+# A board of its own: its own build directory and settings, before the
+# rest, since idf.py takes its options first. A build directory given with
+# -B is taken instead, and the settings kept in it.
+if [ -n "$board" ] && [ "$board" != "xteink" ]; then
+  build_dir=""
+  settings_given=0
+  after_b=0
+  for arg in ${args[@]+"${args[@]}"}; do
+    if [ $after_b -eq 1 ]; then
+      build_dir="$arg"
+      after_b=0
+      continue
+    fi
+    case "$arg" in
+      -B | --build-dir) after_b=1 ;;
+      --build-dir=*) build_dir="${arg#--build-dir=}" ;;
+      -B?*) build_dir="${arg#-B}" ;;
+      -DSDKCONFIG=*) settings_given=1 ;;
+    esac
+  done
+  board_args=("-DBN_BOARD=$board")
+  if [ -z "$build_dir" ]; then
+    build_dir="$root/app/firmware/build-$board"
+    board_args=(-B "$build_dir" ${board_args[@]+"${board_args[@]}"})
+  fi
+  if [ $settings_given -eq 0 ]; then
+    board_args+=("-DSDKCONFIG=$build_dir/sdkconfig")
+  fi
+  args=(${board_args[@]+"${board_args[@]}"} ${args[@]+"${args[@]}"})
+fi
 
 # The port given with -p, in any of its forms, and whether anything given
 # reaches a device.

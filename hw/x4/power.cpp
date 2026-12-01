@@ -16,7 +16,7 @@
 #include <climits>
 #include <cstdint>
 
-#include "esp32c3/loop.h"
+#include "esp32/loop.h"
 #include "xteink/adc.h"
 
 // The Xteink X4's power.
@@ -103,7 +103,7 @@ class X4PowerPort final : public core::Power {
     if (config.light_sleep_enable) {
       // The pin that keeps the battery's power on is to stay as it is
       // while the chip sleeps, where other pins are switched off
-      // (esp32c3/loop.h): without this the device would switch itself off
+      // (esp32/loop.h): without this the device would switch itself off
       // at its first sleep. That is all it needs: this chip keeps its
       // pins powered in light sleep. A pad hold would do more than that,
       // and outlive a restart, keeping the pin from the next firmware.

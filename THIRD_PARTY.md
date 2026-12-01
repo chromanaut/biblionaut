@@ -199,7 +199,7 @@ Add an entry, with the licence checked against the component's own licence file,
 - **Licence**: MIT.
   Copyright (c) 2025 Dave Allie.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The method is written into `hw/esp32c3/board.cpp`, which is our own code.
+  The method is written into `hw/xteink/board.cpp`, which is our own code.
 - **Shipped in firmware**: Yes (as that method).
 
 ### CrossPoint, for the X4's power
@@ -212,6 +212,49 @@ Add an entry, with the licence checked against the component's own licence file,
 - **How it is obtained**: Nothing is downloaded or copied.
   The two pins and that order of doing things are in `hw/x4/power.cpp`, which is otherwise our own code.
 - **Shipped in firmware**: Yes (as those values and that method).
+
+### LilyGo's T5 S3 Pro repository, for the T5's wiring
+
+[LilyGo's T5 S3 Pro repository](https://github.com/Xinyuan-LilyGO/T5S3-4.7-e-paper-PRO): its pin map (`docs/pinmap.md`) and the schematic of board H752-01.
+
+- **Used for**: Which pins and I2C addresses the T5's parts are on: the card's SPI bus, BOOT, the I2C bus and the addresses on it, the PCA9535's lines (the panel's OE and MODE, the user key, the TPS65185's PWRUP, VCOM_CTRL, WAKEUP, PWR_GOOD and INT, the radio's rail), and the panel's bus.
+- **Licence**: The repository states no licence.
+  What is taken is how the board is wired.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The pins and addresses are written into `hw/t5`, which is our own code.
+- **Shipped in firmware**: Yes (as those values).
+
+### epdiy, for driving the T5's panel
+
+[epdiy](https://github.com/vroland/epdiy), as LilyGo's repository above carries it for the T5 (`lib/epdiy`: the board `src/board/epd_board_v7.c`, the S3's output `src/output_lcd/lcd_driver.c`, and `src/waveforms/epdiy_ED047TC1.h`).
+
+- **Used for**: How the T5's panel is driven: the order the expander's lines are raised in to bring the TPS65185 up, and that its power-good register is waited on for every rail (0xFA); VCOM 1600 mV, as the board's code gives it; the codes a pixel is driven with in a frame (01 toward black, 10 toward white, 00 nothing), four pixels a byte, the first in the lowest bits as it reads there, which on the T5 turns a line a pixel wide into dots; the order of a frame's lines (the gate driver started by STV low at a rising CKV, each row shifted while the one before is driven and latched by LE before its own clock, one latch more after the last, STH low while a row is shifted); and that its two-level mode for the ED047TC1 is five frames of 100 us a row, which the first light's frame counts start from.
+- **Licence**: LGPL-3.0.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The method and those values are written into `hw/t5/panel_power.cpp`, `hw/t5/panel_bus.cpp`, `hw/t5/first_light.cpp`, `hw/include/hw/drive_codes.h` and `hw/panel/frame_clock.cpp`, which are our own code.
+- **Shipped in firmware**: Yes (as that method and those values), in a firmware built for the T5's first light.
+
+### M5GFX, for driving the T5's panel
+
+[M5GFX](https://github.com/m5stack/M5GFX).
+
+- **Used for**: How its `Bus_EPD` drives the ED047TC1 on an ESP32-S3: the LCD unit's i80 bus with the source driver's start line (STH) as the bus's select, a row's order of LE and CKV around the bus's transfer, a frame begun by STV low over one rising edge of CKV and three more before the first row, the data pins made outputs before the bus is made (from ESP-IDF 5.4), and a byte's first pixel in its top two bits, which first light found right on the T5.
+- **Licence**: MIT.
+  Copyright (c) 2021 M5Stack.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The method is written into `hw/t5/panel_bus.cpp`, `hw/panel/frame_clock.cpp`, `hw/include/hw/drive_codes.h` and `hw/t5/first_light.cpp`, which are our own code.
+- **Shipped in firmware**: Yes (as that method), in a firmware built for the T5's first light.
+
+### T5S3-Reader, for driving the T5's panel
+
+[T5S3-Reader](https://github.com/ShallowGreen123/T5S3-Reader), CrossPoint for the T5.
+
+- **Used for**: How it drives this board's panel with M5GFX: the bus's data-or-command line put on GPIO 46, the radio socket's select; eight bytes that drive nothing after each row; the source driver's clock at 16 MHz; and ENABLE `0x3F` written after PWRUP.
+- **Licence**: MIT.
+  Copyright (c) 2025 Dave Allie.
+- **How it is obtained**: Nothing is downloaded or copied.
+  The values are written into `hw/t5/panel_bus.h`, `hw/t5/panel_bus.cpp`, `hw/t5/panel_power.cpp` and `hw/t5/first_light.cpp`, which are our own code.
+- **Shipped in firmware**: Yes (as those values), in a firmware built for the T5's first light.
 
 ## Methods, standards and values taken from elsewhere
 

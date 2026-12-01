@@ -25,6 +25,9 @@ enum class CrashArch : std::uint8_t {
   // RISC-V. Registers: mepc, ra, sp, gp, tp, t0-t2, s0, s1, a0-a7, s2-s11,
   // t3-t6, mstatus, mtvec, mcause, mtval.
   kEsp32C3 = 1,
+  // Xtensa. Registers: pc, ps, a0-a15, sar, exccause, excvaddr, lbeg, lend,
+  // lcount.
+  kEsp32S3 = 2,
 };
 
 inline constexpr std::size_t kCrashMaxRegisters = 36;
@@ -37,7 +40,7 @@ inline constexpr std::size_t kCrashMaxTraceRecords = 32;
 struct CrashReport {
   std::uint64_t timeUs;        // The clock when it crashed: time since that boot.
   std::uint32_t bootsSince;    // Restarts since the crash: 1 on the first start after it.
-  std::uint32_t stackAddress;  // Address of stack[0]: the stack pointer at the crash.
+  std::uint32_t stackAddress;  // Address of stack[0]: the stack pointer at the crash (16 under it on the S3).
   std::uint16_t stackSize;     // Bytes of `stack` in use.
   CrashArch arch;
   std::uint8_t registerCount;  // Entries of `registers` in use.

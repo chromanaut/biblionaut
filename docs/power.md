@@ -40,7 +40,7 @@ Two things it does are there for a firmware that can:
   The Power button wakes the chip by itself.
 
 While the chip is in light sleep ESP-IDF switches its pins off, as it has to on this chip.
-The pins that drive something outside it are kept as they are instead (`KeepPinThroughSleep()` in `hw/esp32c3/loop.h`): the bus's clock and data-out wires, the card's and the panel's select lines, the panel's reset and data-or-command lines, and the pin that keeps the battery connected, without which the device would switch itself off at its first sleep.
+The pins that drive something outside it are kept as they are instead (`KeepPinThroughSleep()` in `hw/esp32/loop.h`): the bus's clock and data-out wires, the card's and the panel's select lines, the panel's reset and data-or-command lines, and the pin that keeps the battery connected, without which the device would switch itself off at its first sleep.
 
 ## Keeping a record of the battery
 

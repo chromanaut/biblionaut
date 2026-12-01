@@ -1,9 +1,9 @@
 # hw: hardware abstraction layer. Depends on core only.
 #
 # hw/include is the interface every port implements. This file builds the
-# desktop port for the host build. Device support (hw/esp32c3, hw/xteink,
-# hw/x4 and hw/x3) needs ESP-IDF, so it is built as an ESP-IDF component by
-# app/firmware/components/bn_hw.
+# desktop port for the host build. Device support (hw/esp32, hw/xteink,
+# hw/x4, hw/x3 and hw/t5) needs ESP-IDF, so it is built as an ESP-IDF
+# component by app/firmware/components/bn_hw.
 
 # The computer's own files, reached one way on every system the desktop
 # builds for (desktop/host_files.h), each system's calls in a file of its
@@ -37,6 +37,8 @@ add_library(bn_hw STATIC
   desktop/storage.cpp
   desktop/trace_sync.cpp
   desktop/window_input.cpp
+  panel/drive_codes.cpp
+  panel/frame_clock.cpp
   panel/plane_panel.cpp
   panel/system_display.cpp)
 # include/ is what the other parts see. A port's own headers are included

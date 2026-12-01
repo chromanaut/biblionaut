@@ -6,7 +6,7 @@ portable parts, the desktop port, the tools and the tests, compiled for the
 machine it runs on. This covers what that leaves out, by the same rules
 (.clang-tidy):
 
-  - the device code, which only the firmware build compiles: hw/esp32c3, the
+  - the device code, which only the firmware build compiles: hw/esp32, the
     per-device directories next to it, and the firmware's entry point under
     app/firmware;
   - the portable parts once more, this time as the firmware has them: for a
@@ -16,10 +16,12 @@ It needs a configured firmware build, for the list of how each file is
 compiled, and the clang-tidy version named in tools/llvm-version:
 
     tools/idf build && tools/check-firmware-tidy.py
+    tools/idf --board t5 build && tools/check-firmware-tidy.py app/firmware/build-t5
 
-The firmware is compiled by GCC for RISC-V; clang-tidy is clang. So each
-compile command is translated first: the options only GCC knows are dropped,
-clang is told the processor, and it is pointed at the C and C++ library
+The firmware is compiled by GCC, for RISC-V (the X4 and the X3) or for
+Xtensa (the T5); clang-tidy is clang. So each compile command is translated
+first: the options only GCC knows are dropped, clang is told the processor
+(by the name of the build's compiler), and it is pointed at the C and C++ library
 headers that GCC uses (GCC is asked where they are). ESP-IDF's and the
 toolchain's headers are marked as system headers, so findings are reported
 for our code only.
@@ -59,7 +61,7 @@ OPTIONAL_SOURCES = {
 
 # Options GCC takes and clang does not.
 GCC_ONLY_OPTIONS = {"-fno-shrink-wrap", "-fstrict-volatile-bitfields", "-fno-tree-switch-conversion"}
-GCC_ONLY_PREFIXES = ("-specs=", "--specs=", "-mtune=")
+GCC_ONLY_PREFIXES = ("-specs=", "--specs=", "-mtune=", "-mlongcalls", "-mdisable-hardware-atomics")
 # The firmware build's own choices about which compiler warnings are errors.
 # clang-tidy's rules decide that here.
 WARNING_POLICY_PREFIXES = ("-Werror", "-Wno-error")
@@ -156,7 +158,8 @@ def translate(entry: dict, build: Path, cache: dict, extra: list[str] | None = N
     original_source = entry["file"]
     # clang would otherwise add the C++ library it was installed with; the
     # firmware's is GCC's, added below.
-    translated = ["clang++", "--target=riscv32-esp-elf", "-nostdinc++"]
+    target = "xtensa" if "xtensa" in Path(compiler).name else "riscv32-esp-elf"
+    translated = ["clang++", f"--target={target}", "-nostdinc++"]
     skip_next = False
     for argument in arguments[1:]:
         if skip_next:

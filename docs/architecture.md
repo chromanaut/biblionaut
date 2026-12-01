@@ -13,7 +13,7 @@ hw                  ->  core
 
 Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
-`cmake/BnParts.cmake` defines the portable parts once, for both builds: the host build (the root `CMakeLists.txt`, with `hw/desktop` and `hw/panel`), and the firmware (`app/firmware`, an ESP-IDF project that adds `hw/esp32c3`, `hw/xteink`, `hw/x4`, `hw/x3` and `hw/panel` through its component `app/firmware/components/bn_hw`).
+`cmake/BnParts.cmake` defines the portable parts once, for both builds: the host build (the root `CMakeLists.txt`, with `hw/desktop` and `hw/panel`), and the firmware (`app/firmware`, an ESP-IDF project that adds `hw/esp32`, `hw/panel` and the board's own code through its component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and the X3, or `hw/t5` for the T5).
 One firmware runs on both the X4 and the X3, and drives the panel of the one it finds itself in.
 Whatever draws gives the panel pictures, a strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).
 

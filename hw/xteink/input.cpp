@@ -17,7 +17,7 @@
 
 #include "core/metrics.h"
 #include "core/trace.h"
-#include "esp32c3/loop.h"
+#include "esp32/loop.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 #include "xteink/adc.h"

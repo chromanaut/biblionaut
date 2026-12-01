@@ -1,4 +1,4 @@
-#include "esp32c3/spi_bus.h"
+#include "xteink/spi_bus.h"
 
 #include <driver/gpio.h>
 #include <esp_err.h>
@@ -8,7 +8,7 @@
 #include <cstdint>
 
 #include "core/trace.h"
-#include "esp32c3/loop.h"
+#include "esp32/loop.h"
 #include "hw/trace_ids.h"
 
 namespace bn::hw {

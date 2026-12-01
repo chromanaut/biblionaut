@@ -29,6 +29,7 @@ Where to start:
 |---|---|
 | The parts, what each may use, the loop | `docs/architecture.md` |
 | Building, flashing, which device a firmware finds itself in | `docs/building.md` |
+| The T5, a board of its own | `docs/t5.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
 | Style sheets and what each element comes to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
@@ -134,6 +135,8 @@ Flash a device by its name, `tools/idf --device x4 flash`: `tools/device-port` f
 While more than one device is attached, `tools/idf` refuses to flash, monitor or erase without `--device` or `-p`: an X4 and an X3 can be attached at once, and the port each is at changes.
 One firmware runs on both: it finds at start which device it is in, and drives that one's panel (`docs/building.md`, Which device).
 Never run an X4's firmware on an X3 to see what happens: their panels' controllers take different commands.
+LilyGo's T5 S3 Pro Lite, an ESP32-S3, has a firmware of its own: `tools/idf --board t5 build` builds it in `app/firmware/build-t5`, with its settings there, and every check that reads a build is given that directory (`docs/building.md`, Other boards; `docs/t5.md`).
+Its panel's power chip makes the panel's high voltages: no firmware wakes it, or drives the panel, without its owner watching.
 
 The firmware is compiled at `-O2` (`app/firmware/sdkconfig.defaults`), and a timing from a device is only worth recording from such a build: ESP-IDF's default is `-Og`, at which the inflater runs a third slower.
 Nor is a difference of up to a fifth between two builds a change's: where the linker places code moves the time of code that did not change by 12 to 20% from one build to the next.
@@ -153,8 +156,8 @@ hw                  ->  core
 ```
 
 Each part is a library with its own include directory (`<part>/include/<part>/`, sources in `<part>/src/`), so a part can only include what it links.
-`cmake/BnParts.cmake` defines the portable parts once for both builds: the host build (root `CMakeLists.txt`, with `hw/desktop` and `hw/panel`) and the firmware (`app/firmware`, an ESP-IDF project that adds `hw/esp32c3`, `hw/xteink`, `hw/x4`, `hw/x3` and `hw/panel` through the component `app/firmware/components/bn_hw`).
-One firmware runs on both the X4 and the X3: it finds at start which it is in (`hw/esp32c3/board.h`) and drives that one's panel, the X4's SSD1677 (`hw/x4`) or the X3's UC8253 (`hw/x3`, `docs/panel-and-buttons.md`).
+`cmake/BnParts.cmake` defines the portable parts once for both builds: the host build (root `CMakeLists.txt`, with `hw/desktop` and `hw/panel`) and the firmware (`app/firmware`, an ESP-IDF project that adds `hw/esp32`, `hw/panel` and the board's own code through the component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and the X3, or `hw/t5` for the T5).
+One firmware runs on both the X4 and the X3: it finds at start which it is in (`hw/xteink/board.h`) and drives that one's panel, the X4's SSD1677 (`hw/x4`) or the X3's UC8253 (`hw/x3`, `docs/panel-and-buttons.md`).
 Whatever draws gives the panel pictures, a strip at a time (`core/display.h`); `hw::PlanePanel` (`hw/panel`) writes them into the planes of a controller that keeps two (`hw/plane_controller.h`), which the X4's, the X3's and the desktop's simulated panel are, and keeps what the planes hold in step with the controller's rules.
 Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 

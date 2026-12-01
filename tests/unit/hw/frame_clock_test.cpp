@@ -1,0 +1,240 @@
+#include "hw/frame_clock.h"
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace {
+
+using bn::hw::ClockFrame;
+using bn::hw::FrameRows;
+using bn::hw::FrameTiming;
+using bn::hw::PanelLines;
+
+constexpr std::size_t kRowBytes = 6;
+constexpr std::uint64_t kShiftUs = 3;  // A row's shifting, in the model.
+
+// What a row of the panel was driven with, and for how long.
+struct Driven {
+  int output = 0;  // The gate driver's output.
+  std::vector<std::uint8_t> codes;
+  std::uint64_t us = 0;
+};
+
+// A model of the two drivers, as frame_clock.h describes them, on a clock
+// that moves only when it is waited on. What breaks the description goes in
+// `faults`.
+class DriverModel final : public PanelLines {
+ public:
+  explicit DriverModel(int outputs) : gate_(static_cast<std::size_t>(outputs), false) {}
+
+  void SetStart(bool high) noexcept override { start_ = high; }
+
+  void SetGateClock(bool high) noexcept override {
+    if (high && !clock_) {
+      // The rising edge: the start goes in at the first output, and the
+      // rest move on by one.
+      for (std::size_t output = gate_.size() - 1; output > 0; --output) {
+        gate_[output] = gate_[output - 1];
+      }
+      gate_[0] = !start_;
+      rose_ = now_;
+      for (std::size_t output = 0; output < gate_.size(); ++output) {
+        if (gate_[output]) {
+          driving_.push_back(static_cast<int>(output));
+        }
+      }
+    } else if (!high && clock_) {
+      for (const int output : driving_) {
+        driven.push_back({output, latched_, now_ - rose_});
+      }
+      driving_.clear();
+    }
+    clock_ = high;
+  }
+
+  void Latch() noexcept override {
+    if (shifting_) {
+      faults.push_back("latched while a row was shifting");
+    }
+    if (clock_) {
+      faults.push_back("latched while a row was driven");
+    }
+    latched_ = shifted_;
+  }
+
+  void ShiftRow(std::span<const std::uint8_t> codes) noexcept override {
+    if (shifting_) {
+      faults.push_back("a row shifted before the last was in");
+    }
+    source_ = codes;
+    copy_.assign(codes.begin(), codes.end());
+    shifting_ = true;
+    shiftEnds_ = now_ + kShiftUs;
+  }
+
+  void WaitShifted() noexcept override {
+    if (!shifting_) {
+      return;
+    }
+    if (std::vector<std::uint8_t>(source_.begin(), source_.end()) != copy_) {
+      faults.push_back("a row's codes changed while it was shifting");
+    }
+    now_ = std::max(now_, shiftEnds_);
+    shifted_ = copy_;
+    shifting_ = false;
+  }
+
+  std::uint64_t NowUs() noexcept override { return now_; }
+  void WaitUntil(std::uint64_t us) noexcept override { now_ = std::max(now_, us); }
+
+  std::vector<Driven> driven;
+  std::vector<std::string> faults;
+
+ private:
+  std::vector<bool> gate_;
+  std::vector<int> driving_;
+  bool start_ = true;
+  bool clock_ = false;
+  std::uint64_t now_ = 0;
+  std::uint64_t rose_ = 0;
+  std::span<const std::uint8_t> source_;
+  std::vector<std::uint8_t> copy_;
+  std::vector<std::uint8_t> shifted_ = std::vector<std::uint8_t>(kRowBytes, 0xEE);  // Whatever was there.
+  std::vector<std::uint8_t> latched_ = std::vector<std::uint8_t>(kRowBytes, 0xEE);
+  bool shifting_ = false;
+  std::uint64_t shiftEnds_ = 0;
+};
+
+// Row `row`'s codes: its number, in every byte.
+std::vector<std::uint8_t> CodesOf(std::uint16_t row) {
+  return std::vector<std::uint8_t>(kRowBytes, static_cast<std::uint8_t>(0x10 + row));
+}
+
+class NumberedRows final : public FrameRows {
+ public:
+  void Row(std::uint16_t row, std::span<std::uint8_t> codes) noexcept override {
+    asked.push_back(row);
+    const std::vector<std::uint8_t> made = CodesOf(row);
+    std::copy(made.begin(), made.end(), codes.begin());
+  }
+  std::vector<std::uint16_t> asked;
+};
+
+struct Frame {
+  DriverModel model;
+  NumberedRows rows;
+  std::vector<std::uint8_t> first = std::vector<std::uint8_t>(kRowBytes, 0);
+  std::vector<std::uint8_t> second = std::vector<std::uint8_t>(kRowBytes, 0);
+  std::vector<std::uint8_t> idle = std::vector<std::uint8_t>(kRowBytes, 0);
+
+  explicit Frame(int outputs) : model(outputs) {}
+
+  std::uint32_t Clock(std::uint16_t rowCount, const FrameTiming& timing) {
+    return ClockFrame(model, rows, rowCount, first, second, idle, timing);
+  }
+};
+
+// Rows that take `us` to make, on the model's clock.
+class SlowRows final : public FrameRows {
+ public:
+  SlowRows(DriverModel& model, std::uint64_t us) : model_(model), us_(us) {}
+  void Row(std::uint16_t row, std::span<std::uint8_t> codes) noexcept override {
+    model_.WaitUntil(model_.NowUs() + us_);
+    const std::vector<std::uint8_t> made = CodesOf(row);
+    std::copy(made.begin(), made.end(), codes.begin());
+  }
+
+ private:
+  DriverModel& model_;
+  std::uint64_t us_;
+};
+
+TEST(FrameClock, DrivesEveryRowOnceWithItsOwnCodesForTheRowsTime) {
+  Frame frame(8);
+  const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 0};
+  EXPECT_EQ(frame.Clock(5, timing), 0U);
+  EXPECT_TRUE(frame.model.faults.empty()) << frame.model.faults.front();
+  std::vector<Driven> rows;
+  for (const Driven& driven : frame.model.driven) {
+    if (driven.codes != frame.idle) {
+      rows.push_back(driven);
+    }
+  }
+  ASSERT_EQ(rows.size(), 5U);
+  for (std::uint16_t row = 0; row < 5; ++row) {
+    EXPECT_EQ(rows[row].output, row);
+    EXPECT_EQ(rows[row].codes, CodesOf(row));
+    EXPECT_EQ(rows[row].us, timing.rowUs);
+  }
+  EXPECT_EQ(frame.rows.asked, (std::vector<std::uint16_t>{0, 1, 2, 3, 4}));
+}
+
+TEST(FrameClock, DrivesTheOutputsBeforeTheFirstRowWithNothing) {
+  Frame frame(10);
+  EXPECT_EQ(frame.Clock(4, {.rowUs = 20, .gapUs = 2, .rowsBeforeFirst = 3}), 0U);
+  EXPECT_TRUE(frame.model.faults.empty()) << frame.model.faults.front();
+  for (const Driven& driven : frame.model.driven) {
+    if (driven.output < 3) {
+      EXPECT_EQ(driven.codes, frame.idle) << "output " << driven.output;
+    } else if (driven.output < 7) {
+      EXPECT_EQ(driven.codes, CodesOf(static_cast<std::uint16_t>(driven.output - 3))) << "output " << driven.output;
+      EXPECT_EQ(driven.us, 20U);
+    } else {
+      EXPECT_EQ(driven.codes, frame.idle) << "output " << driven.output;
+    }
+  }
+}
+
+TEST(FrameClock, DrivesNothingPastTheLastRow) {
+  Frame frame(8);
+  EXPECT_EQ(frame.Clock(3, {.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 0}), 0U);
+  ASSERT_FALSE(frame.model.driven.empty());
+  const Driven& last = frame.model.driven.back();
+  EXPECT_EQ(last.output, 3);
+  EXPECT_EQ(last.codes, frame.idle);
+}
+
+TEST(FrameClock, NeverLatchesWhileARowIsShiftingOrDrivenNorChangesARowBeingShifted) {
+  for (std::uint16_t before = 0; before < 3; ++before) {
+    for (std::uint16_t rows = 0; rows < 6; ++rows) {
+      Frame frame(12);
+      EXPECT_EQ(frame.Clock(rows, {.rowUs = 4, .gapUs = 1, .rowsBeforeFirst = before}), 0U);
+      EXPECT_TRUE(frame.model.faults.empty()) << rows << " rows: " << frame.model.faults.front();
+    }
+  }
+}
+
+TEST(FrameClock, CountsTheRowsDrivenLongerBecauseTheNextTookLongerToMake) {
+  // Each row is driven while the next is made: with rows that take 15 us to
+  // make and 10 us to drive, every row but the last is driven too long.
+  Frame frame(8);
+  SlowRows slow(frame.model, 15);
+  const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 0};
+  EXPECT_EQ(ClockFrame(frame.model, slow, 5, frame.first, frame.second, frame.idle, timing), 4U);
+  ASSERT_GE(frame.model.driven.size(), 5U);
+  EXPECT_EQ(frame.model.driven[0].us, 15U);
+  EXPECT_EQ(frame.model.driven[4].us, 10U);
+  // Made in time, none is.
+  Frame quick(8);
+  SlowRows enough(quick.model, 9);
+  EXPECT_EQ(ClockFrame(quick.model, enough, 5, quick.first, quick.second, quick.idle, timing), 0U);
+}
+
+TEST(FrameClock, AFrameTakesItsRowsTimesWithAGapAndAShiftAround) {
+  Frame frame(600);
+  const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 0};
+  EXPECT_EQ(frame.Clock(540, timing), 0U);
+  // Each row its time and its gap; and before the first, a row of nothing
+  // shifted, and the first row shifted.
+  const std::uint64_t ends = frame.model.NowUs();
+  const std::uint64_t rows = std::uint64_t{540} * (timing.rowUs + timing.gapUs);
+  EXPECT_GE(ends, rows);
+  EXPECT_LE(ends, rows + (4 * kShiftUs) + (std::uint64_t{2} * timing.gapUs));
+}
+
+}  // namespace

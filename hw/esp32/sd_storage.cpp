@@ -21,7 +21,7 @@
 #include "core/metrics.h"
 #include "core/storage.h"
 #include "core/trace.h"
-#include "esp32c3/spi_bus.h"
+#include "esp32/card_bus.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 
@@ -548,13 +548,13 @@ class SdCardStorage final : public core::Storage {
     bool inUse = false;
   };
 
-  // Starts the card, as a device on the bus the panel is on. On failure no
-  // device is left on the bus, and `busRefused` says whether the bus would
-  // not take one at all, where there may still be a card.
-  esp_err_t StartCard(sdspi_dev_handle_t& device, bool& busRefused) noexcept {
+  // Starts the card, as a device on its board's bus. On failure no device
+  // is left on the bus, and `busRefused` says whether the bus would not
+  // take one at all, where there may still be a card.
+  esp_err_t StartCard(const CardBus& bus, sdspi_dev_handle_t& device, bool& busRefused) noexcept {
     sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
-    slot.host_id = kSharedSpiHost;
-    slot.gpio_cs = kPinSdCardSelect;
+    slot.host_id = bus.host;
+    slot.gpio_cs = bus.select;
     esp_err_t error = sdspi_host_init_device(&slot, &device);
     if (error != ESP_OK) {
       BN_TRACE_INSTANT(kInstantSdCardError, static_cast<std::uint32_t>(error));
@@ -562,7 +562,7 @@ class SdCardStorage final : public core::Storage {
       return error;
     }
     // The card is run at the driver's own choice of clock, 20 MHz, though
-    // the panel on the same wires is sent to at 40. A card may only be
+    // an X4's panel on the same wires is sent to at 40. A card may only be
     // clocked faster once it has been switched to its high speed, and the
     // card this was tried with (16 GB, in an X4) offers none on these
     // wires: asked which speeds it has, it names the ordinary one alone,
@@ -581,14 +581,15 @@ class SdCardStorage final : public core::Storage {
 
   // Finds the card and the file system on it.
   StorageStatus Mount() noexcept {
-    if (!StartSharedSpiBus()) {
+    CardBus bus;
+    if (!StartCardBus(bus)) {
       return StorageStatus::kFailed;
     }
     if (lock_ == nullptr) {
       lock_ = xSemaphoreCreateMutexStatic(&lockStorage_);
     }
 
-    // The card, as a device on the bus the panel is on.
+    // The card, as a device on its board's bus.
     if (!hostReady_) {
       if (sdspi_host_init() != ESP_OK) {
         return StorageStatus::kFailed;
@@ -598,10 +599,10 @@ class SdCardStorage final : public core::Storage {
     sdspi_dev_handle_t device = 0;
     bool busRefused = false;
     const std::int64_t began = esp_timer_get_time();
-    esp_err_t error = StartCard(device, busRefused);
+    esp_err_t error = StartCard(bus, device, busRefused);
     if (error != ESP_OK && !busRefused && esp_timer_get_time() - began < kRestartWithinUs &&
-        StopTransfer(kSharedSpiHost, kPinSdCardSelect)) {
-      error = StartCard(device, busRefused);
+        StopTransfer(bus.host, bus.select)) {
+      error = StartCard(bus, device, busRefused);
       BN_TRACE_INSTANT(kInstantSdCardRestarted, error == ESP_OK ? 1U : 0U);
     }
     if (error != ESP_OK) {

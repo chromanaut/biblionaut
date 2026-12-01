@@ -14,7 +14,8 @@ It reads two of ESP-IDF's own figures for the build, from the report
          partition (app/firmware/partitions.csv);
   dram   the RAM the image takes before anything runs (DRAM, used): code
          kept in RAM, and static data. On the ESP32-C3 code and data share
-         that memory, and the heap is what is left of it.
+         that memory, and the heap is what is left of it. The ESP32-S3's
+         report calls the memory they share DIRAM, and that is read there.
 
 Each build has limits of its own. Which build it is, it finds in the
 build's CMakeCache.txt: the firmware's switches (BN_ settings) whose value
@@ -188,9 +189,11 @@ def read_report(text: str, name: str) -> dict[str, int]:
     dram = None
     layout = report.get("layout")
     if isinstance(layout, list):
-        for memory in layout:
-            if isinstance(memory, dict) and memory.get("name") == "DRAM":
-                dram = memory.get("used")
+        # The C3's DRAM, or the S3's DIRAM, where the other is not.
+        for called in ("DRAM", "DIRAM"):
+            for memory in layout:
+                if dram is None and isinstance(memory, dict) and memory.get("name") == called:
+                    dram = memory.get("used")
     figures = {}
     for figure, value, called in (("image", report.get("total_size"), "total_size"), ("dram", dram, "DRAM used")):
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:

@@ -61,11 +61,13 @@ tools/bn-symbolize 0x4200614a
 Addresses only mean something for the exact build that crashed.
 Every firmware build keeps a copy of its ELF file in `.elf-archive/` (ignored by git, the newest 40 are kept), named by its SHA-256; a report carries the start of that hash, and `bn-symbolize` uses it to pick the right file.
 If a report comes from a build that is not in the archive, its addresses are left alone; `--elf FILE` names a file to use regardless.
+It looks addresses up with the RISC-V tools, and so is for the X4's and the X3's reports: a report from the T5 has its registers named by `bn-trace` (`pc`, `ps`, `a0` to `a15`, `sar`, `exccause`, `excvaddr`, `lbeg`, `lend` and `lcount`, the ESP32-S3's), and its addresses are looked up by hand, with `xtensa-esp32s3-elf-addr2line -pfiaC -e app/firmware/build-t5/biblionaut.elf ADDRESS`.
 
 The watchdog is what turns a hang into a crash.
 The application is one loop, and each turn of it reports to ESP-IDF's task watchdog.
 If no turn does for five seconds, because something a turn called has not come back, the firmware stops as it does for any other fatal error, and the report says `watchdog: a watched task did not report in time`, with the registers and the stack of whatever was running: the call that did not come back.
-(The last four registers of such a report, `mstatus` to `mtval`, are zero: they are of the machine's state at a fault, and nothing saves them when the watchdog breaks in.)
+(On an X4 or an X3, the last four registers of such a report, `mstatus` to `mtval`, are zero: they are of the machine's state at a fault, and nothing saves them when the watchdog breaks in.
+The T5's chip saves all of its registers either way.)
 (Left as ESP-IDF sets it up, the watchdog watches only the idle task, and prints a warning on the console every five seconds while the device stays hung.)
 The settings are in `app/firmware/sdkconfig.defaults`.
 

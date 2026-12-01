@@ -16,6 +16,13 @@ std::string FormatEvent(const Event& event);
 // makes a value found on the stack a possible return address.
 bool IsCodeAddress(core::CrashArch arch, std::uint32_t address) noexcept;
 
+// The address a value found on the stack would return to, if it could be a
+// return address, and 0 if not. On the ESP32-S3 a call through the register
+// window keeps the size of the call in the top two bits of the address it
+// returns to, in place of the address's own: such a value is given back
+// with those bits as the code's (0x8200c373 is 0x4200c373).
+std::uint32_t ReturnAddressOf(core::CrashArch arch, std::uint32_t value) noexcept;
+
 // Collects events and writes them as a Chrome trace-event JSON file, which
 // ui.perfetto.dev and chrome://tracing open as a timeline.
 //

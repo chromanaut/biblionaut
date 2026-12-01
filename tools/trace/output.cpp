@@ -87,8 +87,18 @@ std::span<const std::string_view> RegisterNames(core::CrashArch arch) {
       "mepc", "ra", "sp",  "gp",  "tp", "t0", "t1", "t2", "s0",      "s1",    "a0",     "a1",
       "a2",   "a3", "a4",  "a5",  "a6", "a7", "s2", "s3", "s4",      "s5",    "s6",     "s7",
       "s8",   "s9", "s10", "s11", "t3", "t4", "t5", "t6", "mstatus", "mtvec", "mcause", "mtval"};
-  return arch == core::CrashArch::kEsp32C3 ? std::span<const std::string_view>(kEsp32C3)
-                                           : std::span<const std::string_view>();
+  static constexpr std::array<std::string_view, 24> kEsp32S3 = {
+      "pc",  "ps",  "a0",  "a1",  "a2",  "a3",  "a4",  "a5",       "a6",       "a7",   "a8",   "a9",
+      "a10", "a11", "a12", "a13", "a14", "a15", "sar", "exccause", "excvaddr", "lbeg", "lend", "lcount"};
+  switch (arch) {
+    case core::CrashArch::kEsp32C3:
+      return kEsp32C3;
+    case core::CrashArch::kEsp32S3:
+      return kEsp32S3;
+    case core::CrashArch::kUnknown:
+      break;
+  }
+  return {};
 }
 
 std::string RegisterName(std::span<const std::string_view> names, std::size_t index) {
@@ -109,8 +119,8 @@ std::vector<std::pair<std::size_t, std::uint32_t>> ReturnAddressCandidates(const
   const std::size_t size = std::min<std::size_t>(report.stackSize, report.stack.size());
   for (std::size_t at = 0; at + 4 <= size; at += 4) {
     const std::uint32_t word = core::LoadLe32(std::span(report.stack).subspan(at).first<4>());
-    if (IsCodeAddress(report.arch, word)) {
-      found.emplace_back(at, word);
+    if (const std::uint32_t address = ReturnAddressOf(report.arch, word); address != 0) {
+      found.emplace_back(at, address);
     }
   }
   return found;
@@ -172,9 +182,16 @@ std::string FormatCrash(const Event& event) {
     out += "; nothing in them looks like a return address\n";
   } else {
     out += "; values in them that could be return addresses:\n";
+    // Where each is, from the stack pointer: the S3's stack is saved from
+    // 16 bytes under it (hw/esp32/crash.cpp).
+    const std::size_t below = report.arch == core::CrashArch::kEsp32S3 ? 16 : 0;
     for (const auto& [at, address] : candidates) {
       std::array<char, 48> line{};
-      std::snprintf(line.data(), line.size(), "             sp+0x%03zx  ", at);
+      if (at < below) {
+        std::snprintf(line.data(), line.size(), "             sp-0x%03zx  ", below - at);
+      } else {
+        std::snprintf(line.data(), line.size(), "             sp+0x%03zx  ", at - below);
+      }
       out += line.data() + Hex(address) + "\n";
     }
   }
@@ -238,15 +255,38 @@ std::string JsonEscape(std::string_view text) {
 }
 
 bool IsCodeAddress(core::CrashArch arch, std::uint32_t address) noexcept {
-  if (arch != core::CrashArch::kEsp32C3) {
-    return false;
+  switch (arch) {
+    case core::CrashArch::kEsp32C3: {
+      // The chip's ROM, code kept in RAM, and code run from flash.
+      const bool rom = address >= 0x40000000 && address < 0x40060000;
+      const bool ram = address >= 0x40380000 && address < 0x403E0000;
+      const bool flash = address >= 0x42000000 && address < 0x42800000;
+      // Instructions are 2 or 4 bytes long, so an odd value is not one's address.
+      return (rom || ram || flash) && (address & 1U) == 0;
+    }
+    case core::CrashArch::kEsp32S3: {
+      // The same three, where the S3 has them. Its instructions are 2 or 3
+      // bytes long, so any address may be one's. A return address that a
+      // windowed call left in a register has the size of the call in its
+      // top two bits in place of the address's own, and is not taken here.
+      const bool rom = address >= 0x40000000 && address < 0x40060000;
+      const bool ram = address >= 0x40370000 && address < 0x403E0000;
+      const bool flash = address >= 0x42000000 && address < 0x44000000;
+      return rom || ram || flash;
+    }
+    case core::CrashArch::kUnknown:
+      break;
   }
-  // The chip's ROM, code kept in RAM, and code run from flash.
-  const bool rom = address >= 0x40000000 && address < 0x40060000;
-  const bool ram = address >= 0x40380000 && address < 0x403E0000;
-  const bool flash = address >= 0x42000000 && address < 0x42800000;
-  // Instructions are 2 or 4 bytes long, so an odd value is not one's address.
-  return (rom || ram || flash) && (address & 1U) == 0;
+  return false;
+}
+
+std::uint32_t ReturnAddressOf(core::CrashArch arch, std::uint32_t value) noexcept {
+  if (arch == core::CrashArch::kEsp32S3 && (value >> 30U) != 0) {
+    // The window's call size in the top two bits; the code is at 0x4...
+    const std::uint32_t address = (value & 0x3FFFFFFFU) | 0x40000000U;
+    return IsCodeAddress(arch, address) ? address : 0;
+  }
+  return IsCodeAddress(arch, value) ? value : 0;
 }
 
 std::string FormatEvent(const Event& event) {

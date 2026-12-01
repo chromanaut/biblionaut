@@ -6,8 +6,9 @@
 
 # ESP-IDF build output and generated configuration
 /app/firmware/build/
-# and the partition check's, which keeps its settings apart (app/firmware/CMakeLists.txt)
-/app/firmware/build-partition-check/
+# and the partition check's, which keeps its settings apart (app/firmware/CMakeLists.txt),
+# and each other board's, with its settings (tools/idf --board NAME)
+/app/firmware/build-*/
 /app/firmware/sdkconfig
 /app/firmware/sdkconfig.old
 /app/firmware/managed_components/

@@ -49,6 +49,8 @@ void WaitForTurn(bool /*idle*/) noexcept {
 
 const char* PortName() noexcept { return "desktop"; }
 
+void BringUpBoard() noexcept {}
+
 // The desktop simulates one device and draws its panel, so the two agree.
 const char* DeviceFound() noexcept { return ChosenDevice().name; }
 

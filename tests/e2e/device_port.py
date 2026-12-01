@@ -219,6 +219,32 @@ def idf_gives_the_port_to_every_target_as_espport(tools: Path, work: Path) -> No
           f"a build is given no port: {build.stdout!r}")
 
 
+def idf_builds_another_board_in_a_directory_of_its_own(tools: Path, work: Path) -> None:
+    bench = Bench(work, "idf-board")
+    bench.attach(device("00100000", ESPRESSIF, X4, "/dev/cu.usbmodem101"))
+    show = {"BN_IDF_SHOW": "1"}
+    for words in (["--board", "t5", "build"], ["--board=t5", "--device", "x4", "flash"]):
+        result = bench.run(tools / "idf", *words, env=show)
+        command = result.stdout.splitlines()[1:2]
+        build = str(tools.parent / "app" / "firmware" / "build-t5")
+        check(result.returncode == 0 and len(command) == 1, f"tools/idf {' '.join(words)} runs: {result.stderr!r}")
+        if command:
+            check(f"-B {build} -DBN_BOARD=t5 -DSDKCONFIG={build}/sdkconfig" in command[0],
+                  f"and builds in {build}, with its settings there: {command[0]!r}")
+            check(command[0].endswith(words[-1]), f"and passes on the rest: {command[0]!r}")
+    for words in (["--board", "xteink", "build"], ["build"]):
+        result = bench.run(tools / "idf", *words, env=show)
+        check(result.returncode == 0 and "-B" not in result.stdout and "BN_BOARD" not in result.stdout,
+              f"tools/idf {' '.join(words)} builds the X4 and the X3 where it always has: {result.stdout!r}")
+    elsewhere = bench.run(tools / "idf", "--board", "t5", "-B", "/a/light", "-DBN_T5_FIRST_LIGHT=ON", "build", env=show)
+    check(elsewhere.returncode == 0 and "-DBN_BOARD=t5 -DSDKCONFIG=/a/light/sdkconfig -B /a/light" in elsewhere.stdout
+          and "build-t5" not in elsewhere.stdout,
+          f"a build directory given with -B is taken, its settings kept in it: {elsewhere.stdout!r}")
+    missing = bench.run(tools / "idf", "--board", env=show)
+    check(missing.returncode == 1 and "--board needs a name" in missing.stderr,
+          f"--board without a name is refused: {missing.stderr!r}")
+
+
 def idf_leaves_alone_what_reaches_no_device(tools: Path, work: Path) -> None:
     # With two attached, a command that reaches no device is not refused for
     # it: it goes on to ESP-IDF, which here is made absent, so that nothing
@@ -255,6 +281,7 @@ def main() -> int:
         idf_refuses_a_device_and_a_port_together,
         idf_refuses_a_name_not_in_the_list,
         idf_gives_the_port_to_every_target_as_espport,
+        idf_builds_another_board_in_a_directory_of_its_own,
         idf_leaves_alone_what_reaches_no_device,
     ):
         before = failures

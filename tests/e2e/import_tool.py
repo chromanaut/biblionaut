@@ -10,13 +10,15 @@ back only a space, a few bytes of white space and a block's first characters. Th
 the second workings-out of what each element comes to and of where its blocks are left it (styles_tool.py,
 blocks_tool.py), gathers everything that lies in a block into one list, and answers from the list: which white
 space becomes a space is settled by what lies to either side of it in its line, whether a block begins with a
-dropped capital by what its first things are, and where an id stands by what was written before it.
+dropped capital by what its first things are, where an id stands by what was written before it, and where a link
+begins by the first thing in it that is written.
 
 The book is one the test makes: a document written to bring up every rule of importing, the one the test of
 blocks was written for, documents and sheets made at random, a document that goes wrong part way, one that is
 not XML at all, one with nothing in it, a file the book has not got, and a picture standing in the spine. Its
 package lists pictures besides, of each kind and some twice, one that the book has not got and a file that is no
-picture, so that a document's pictures are found among them by their paths, or not.
+picture, so that a document's pictures are found among them by their paths, or not; and its spine sets two
+documents aside, so that a link to either is a note's reference.
 
 usage: import_tool.py BN_BUNDLE BN_CSS WORK_DIR
 """
@@ -145,14 +147,22 @@ class Chapter:
     """A document imported: the lines `bn-bundle chapter` prints for it, and what `bn-bundle import` counts."""
 
     def __init__(self, sheets: list[bytes], document: bytes, known: list, language: bytes, path: bytes = b"",
-                 pictures: dict[bytes, int] | None = None, sizes: dict[int, tuple[int, int]] | None = None) -> None:
+                 pictures: dict[bytes, int] | None = None, sizes: dict[int, tuple[int, int]] | None = None,
+                 chapters: dict[bytes, tuple[int, bool]] | None = None) -> None:
         self.entities_left_out = 0
-        # The document's folder, and the book's pictures by their paths.
+        # The document's path and folder, the book's pictures by their paths, and its chapters by theirs, each
+        # with whether the spine sets it aside.
+        self.path = path
         self.base = sheets_tool.folder_of(path)
         self.pictures = pictures or {}
         self.pictures_written = self.pictures_unknown = self.pictures_alone = 0
         self.sizes = sizes or {}
         self.numbers: set[int] = set()  # The book's pictures the chapter shows.
+        self.chapters = chapters or {}
+        self.links = self.links_to_notes = self.links_outside = self.places_left_out = 0
+        # The link open as one block ends and the next begins: one whose element opened and has not yet been
+        # written, as {"element": which, "to": what link_of() said, "begun": False}; or None.
+        self.link: dict | None = None
 
         def entity(name: str) -> str:
             # One of HTML's names is its character; any other is left out.
@@ -199,6 +209,10 @@ class Chapter:
         for block, (head, items, ids) in zip(self.made, written):
             self.lines += self.tell(block, head, items, ids, named)
         self.lines += ["id " + printable(name) for name in self.after]
+        # Links opened after the last block are written nowhere, but a place's name too long to keep is left out
+        # all the same.
+        for event in self.trailing:
+            self.follow_link(event)
 
         left = self.styles.left_out
         self.figures = {"blocks": len(self.made), "characters": self.characters, "dropped": self.dropped,
@@ -207,8 +221,10 @@ class Chapter:
                         "pictures": self.pictures_written, "pictures_unknown": self.pictures_unknown,
                         "pictures_alone": self.pictures_alone,
                         "pictures_sized": len([number for number in self.numbers if number in self.sizes]),
+                        "links": self.links, "links_to_notes": self.links_to_notes,
+                        "links_outside": self.links_outside,
                         "left_out": (self.entities_left_out + self.held_left_out + self.ids_left_out +
-                                     left["styles_too_deep"] + left["languages_left_out"])}
+                                     self.places_left_out + left["styles_too_deep"] + left["languages_left_out"])}
 
     def go(self, element, hidden: bool) -> None:
         """One element and all inside it, as events. The places are those the second working-out of blocks laid
@@ -226,10 +242,16 @@ class Chapter:
         name = attributes["id"] if "id" in attributes else attributes.get("name", "") if name_of(element) == "a" else ""
         if name:
             events.append(("id", name.encode("utf-8")))
+        # Every `a`, shown or not, and what it leads to if it is a link.
+        link = name_of(element) == "a"
+        if link:
+            events.append(("a", id(element), self.link_of(attributes)))
         if hidden:
             for child in element.children:
                 self.go(child, True)
             events.append(("tag", element.end_at))
+            if link:
+                events.append(("/a", id(element)))
             return
 
         at += 1
@@ -257,6 +279,8 @@ class Chapter:
                     at = blocks.closes_at[id(part)] + 1
         expect(at == blocks.closes_at[id(element)], "the places of the two workings-out do not agree")
         events.append(("tag", element.end_at))
+        if link:
+            events.append(("/a", id(element)))
         if at in blocks.float_ends:
             events.append(("float ends",))
         if at in blocks.ends:
@@ -283,6 +307,65 @@ class Chapter:
             if "height" in attributes else NO_SIZE
         return number, width, height
 
+    def link_of(self, attributes: dict) -> tuple | None:
+        """What an `a` leads to, if it is a link: (out of the book, the chapter, the place's name, a note's
+        reference whatever its text, the name too long to keep). None if it is no link."""
+        href = attributes.get("href")
+        if href is None:
+            href = next((value for name, value in attributes.items() if name.rpartition(":")[2] == "href"), None)
+        href = (href or "").strip(" \t\n\r")
+        if not href:
+            return None
+
+        def words(value: str) -> list[str]:
+            return re.split("[ \t\n\r]+", value)
+
+        note = any(":" in name and name.rpartition(":")[2] == "type" and "noteref" in words(value)
+                   for name, value in attributes.items()) or "doc-noteref" in words(attributes.get("role", ""))
+        path = self.path if href[0] in "#?" else sheets_tool.resolved(self.base, href)
+        chapter = self.chapters.get(path) if path else None
+        if chapter is None:
+            return (True, 0, b"", False, False)
+        number, linear = chapter
+        # The place: what follows the first '#', each %XX of two hex digits made the byte it stands for.
+        raw = href.partition("#")[2].encode("utf-8")
+        place = bytearray()
+        at = 0
+        while at < len(raw):
+            pair = raw[at + 1:at + 3]
+            if raw[at] == ord("%") and len(pair) == 2 and all(chr(ch) in "0123456789abcdefABCDEF" for ch in pair):
+                place.append(int(pair, 16))
+                at += 3
+            else:
+                place.append(raw[at])
+                at += 1
+        too_long = len(place) > MOST_NAME
+        return (False, number, b"" if too_long else bytes(place), note or not linear, too_long)
+
+    def follow_link(self, event: tuple) -> bool:
+        """An `a` opened or closed, as the link open goes: it opens a link if none is open and it is one, and the
+        link's own element closing ends it. True if it ended a link that was written."""
+        if event[0] == "a":
+            if self.link is None and event[2] is not None:
+                self.link = {"element": event[1], "to": event[2], "begun": False}
+                self.places_left_out += 1 if event[2][4] else 0
+            return False
+        if self.link is not None and self.link["element"] == event[1]:
+            begun = self.link["begun"]
+            self.link = None
+            return begun
+        return False
+
+    def link_item(self, raised: bool) -> tuple:
+        """The link open, begun before text set raised or not: the item that begins it."""
+        outside, chapter, place, note, _ = self.link["to"]
+        kind = "outside" if outside else "note" if note or raised else "inside"
+        self.link["begun"] = True
+        self.links += 1
+        self.links_to_notes += 1 if kind == "note" else 0
+        self.links_outside += 1 if outside else 0
+        return ("link", kind, chapter, place)
+
     def gather(self) -> None:
         """Puts what lies in each block into its list: its characters, each with whether white space is as
         written where it stands and the element whose text it is; line ends, pictures, ids, and the end of the
@@ -291,6 +374,7 @@ class Chapter:
         tag = 0
         before: list[str] = []   # White space as written since the last block or boundary.
         waiting: list[bytes] = []  # Ids met between blocks: they are at the start of the next.
+        links: list[tuple] = []  # `a`s opened and closed between blocks: the first things of the next.
         for event in self.events:
             what = event[0]
             if what == "tag":
@@ -302,9 +386,11 @@ class Chapter:
                 before = []
             elif what == "begin":
                 block = {"fact": self.blocks.facts[event[1]], "source": tag, "before": before, "ids": waiting,
-                         "things": []}
+                         "things": links}
                 self.made.append(block)
-                before, waiting = [], []
+                before, waiting, links = [], [], []
+            elif what in ("a", "/a"):
+                (links if block is None else block["things"]).append(event)
             elif what == "id":
                 if len(event[1]) > MOST_NAME:
                     self.ids_left_out += 1
@@ -324,6 +410,7 @@ class Chapter:
             elif block is not None:
                 block["things"].append(event)
         self.after = waiting
+        self.trailing = links
 
     def run_of(self, text, size: int) -> tuple:
         """How text is set, as a style item says it: its size as so much of its block's, and its language as
@@ -361,19 +448,21 @@ class Chapter:
         kept, over = self.held(block["before"] + [thing[1] for thing in things[:first]
                                                   if thing[0] == "character" and thing[2]])
 
-        # What is written, in the order it is: ("text", how it is set, its bytes), ("picture", the text that
-        # stands for it), ("id", its name), ("float ends",). White space that is combined becomes a space where
-        # something is written before it in its line and something after, and is written when that is.
+        # What is written, in the order it is: ("text", how it is set, its bytes, whether a link may begin with
+        # it), ("picture", the text that stands for it), ("id", its name), ("float ends",), and each `a` opened
+        # and closed. White space that is combined becomes a space where something is written before it in its
+        # line and something after, and is written when that is; it, white space held and a line end begin no
+        # link.
         out: list[tuple] = []
         space = None
         begun = False  # Something has been written in this line.
         for at, thing in enumerate(things):
             what = thing[0]
-            if what in ("id", "float ends"):
+            if what in ("id", "float ends", "a", "/a"):
                 out.append(thing)
                 continue
             if what == "br":
-                out.append(("text", None, b"\n"))
+                out.append(("text", None, b"\n", False))
                 space, begun, kept, over = None, False, [], 0
                 continue
             if at < first:
@@ -384,28 +473,47 @@ class Chapter:
                 continue
             run = self.run_of(thing[2 if what == "picture" else 3].came["text"], size)
             if space is not None:
-                out.append(("text", space, b" "))
+                out.append(("text", space, b" ", False))
                 space = None
             # What was held is written with the first thing that is, and what there was no room to hold is
             # then left out.
-            out += [("text", run, blank.encode()) for blank in kept]
+            out += [("text", run, blank.encode(), False) for blank in kept]
             self.held_left_out += over
             kept, over = [], 0
             out.append(("picture", thing[1], thing[3]) if what == "picture" else
-                       ("text", run, thing[1].encode("utf-8")))
+                       ("text", run, thing[1].encode("utf-8"), True))
             begun = True
+        # How each thing was set before a first letter is set in its own style: a link is a note's reference by
+        # the first, whatever the second.
+        first_runs = [thing[1] if thing[0] == "text" else None for thing in out]
 
         # A capital that is dropped: the block's first characters, by the first things written.
         settled, dropped = 0, 0
         alone = False
         written = [at for at, thing in enumerate(out) if thing[0] != "id"]
         marks: list[int] = []
+        # A link may begin with what a block holds back while it waits to know what its first things are. Once
+        # such a link has ended, nothing more is held; and another link opened then has the block settled first.
+        link = None if self.link is None else dict(self.link)
+        held_link = held_link_ended = False
         if fact["kind"] != "rule" and (fact["holder"] is not None or fact["letter"] is not None):
             floated = fact["holder"] is not None
             settled = len(out)
             picture = letter = False
             for at in written:
                 thing = out[at]
+                if thing[0] == "a":
+                    if link is None and thing[2] is not None:
+                        if held_link:
+                            settled = at
+                            break
+                        link = {"element": thing[1], "begun": False}
+                    continue
+                if thing[0] == "/a":
+                    if link is not None and link["element"] == thing[1]:
+                        held_link_ended = held_link_ended or link["begun"]
+                        link = None
+                    continue
                 if thing[0] == "float ends":
                     if floated:
                         dropped = 1 if picture else len(marks) if letter else 0
@@ -413,7 +521,8 @@ class Chapter:
                         break
                     continue
                 fits = False
-                if thing[0] == "text" and thing[1] is not None and not picture and not letter:
+                if thing[0] == "text" and thing[1] is not None and not picture and not letter and \
+                        not held_link_ended:
                     ch = thing[2].decode("utf-8")
                     is_one = is_letter(ch) or (not floated and "0" <= ch <= "9")
                     if (is_one or (ord(ch) in MARKS and len(marks) < 2)) and \
@@ -426,30 +535,54 @@ class Chapter:
                 if not fits:
                     settled = at
                     break
+                if link is not None and not link["begun"]:
+                    link["begun"] = held_link = True
                 if letter and not floated:
                     # The first letter, with the marks before it, in the style its rule gives.
                     own, rule_floats = fact["letter"]
                     run = self.run_of(own, size)
                     for mark in marks:
-                        out[mark] = ("text", run, out[mark][2])
+                        out[mark] = ("text", run, out[mark][2], out[mark][3])
                     dropped = len(marks) if rule_floats else 0
                     settled = at + 1
                     break
         elif fact["kind"] == "paragraph":
             # A paragraph that begins with a picture waits for what comes after it, and is a picture standing by
             # itself if nothing does; until then an id is at its start.
-            things_written = [at for at in written if out[at][0] != "float ends"]
+            things_written = [at for at in written if out[at][0] not in ("float ends", "a", "/a")]
             if things_written and out[things_written[0]][0] == "picture":
                 settled = things_written[1] if len(things_written) > 1 else len(out)
                 alone = len(things_written) == 1
+                for at in written:
+                    if at >= settled:
+                        break
+                    thing = out[at]
+                    if thing[0] == "picture" and link is not None and not link["begun"]:
+                        link["begun"] = held_link = True
+                    elif thing[0] == "/a" and link is not None and link["element"] == thing[1]:
+                        link = None
+                    elif thing[0] == "a" and link is None and thing[2] is not None:
+                        if held_link:
+                            settled, alone = at, False
+                            break
+                        link = {"element": thing[1], "begun": False}
         self.dropped += 1 if dropped else 0
 
-        # The items, and where each id stands: at the block's start until its first characters are settled.
+        # The items, and where each id stands: at the block's start until its first characters are settled. A
+        # link begins before the first text or picture in it that may begin one, before that text's style, and
+        # ends where its element does, or with the block if that is first.
         items: list[tuple] = []
         ids: list[tuple] = [(0, name) for name in block["ids"]]
         into = 0
         run = PLAIN
         for at, thing in enumerate(out):
+            if thing[0] in ("a", "/a"):
+                if self.follow_link(thing):
+                    items.append(("endlink",))
+                continue
+            if self.link is not None and not self.link["begun"] and \
+                    (thing[0] == "picture" or (thing[0] == "text" and thing[3])):
+                items.append(self.link_item(thing[0] == "text" and first_runs[at][0] & 32 != 0))
             if thing[0] == "id":
                 ids.append((into if at >= settled else 0, thing[1]))
             elif thing[0] == "picture":
@@ -468,6 +601,9 @@ class Chapter:
                 else:
                     items.append(("text", thing[2]))
                 into += len(thing[2])
+        if self.link is not None and self.link["begun"]:
+            items.append(("endlink",))
+            self.link = None
         self.characters += into or 1
         self.pictures_alone += 1 if alone else 0
         return self.head(block, dropped, alone), items, ids
@@ -573,6 +709,11 @@ class Chapter:
                 bits, from_book, family, family_from_book, language, size = item[1]
                 number = named.index(language) + 1 if language else 0
                 out.append(f"style {bits} {from_book} {family}{star(family_from_book)} {number} {size}")
+            elif item[0] == "link":
+                _, kind, chapter, place = item
+                out.append(f"link {kind} {chapter}" + (" " + printable(place) if place else ""))
+            elif item[0] == "endlink":
+                out.append("endlink")
             else:
                 _, alt, (number, width, height), bits = item
                 out.append(f"picture {number} {bits} {' '.join(str(part) for part in width + height)}" +
@@ -590,7 +731,7 @@ SHEET = b"""p { margin: 0; text-indent: 1em } .first::first-letter { float: left
 .gone { display: none } .inl { display: inline } .sc { font-variant: small-caps } .big { font-size: 1.5em }
 code { font-family: monospace } h2 { font-size: 2em } .u { text-decoration: underline }
 .not { font-weight: normal; font-style: normal; font-variant: normal } .level { vertical-align: baseline }
-.sized { width: 20px; height: 50% } .half { height: 3em }
+.sized { width: 20px; height: 50% } .half { height: 3em } .up { vertical-align: super }
 """
 
 LONG_ID = "i" * 255
@@ -711,6 +852,43 @@ x<sup class="level">2</sup>, <b>and bold all the same</b>.</p><h2 class="not">No
 <p><span class="drop gone">X</span><span class="drop">Y</span>After something hidden.</p>
 <p><span class="drop">&Auml;</span>hnlich, <span class="drop">Z</span> not at the start.</p>
 <p><span class="drop">&#7842;</span> and <span class="drop">&#7944;</span>: further alphabets.</p>
+<h2>Links</h2>
+<p>To <a href="blocks.xhtml#b1">another chapter</a>, <a href="#one">this one</a>, <a href="written.xhtml">its start</a>,
+<a href="?q=1">itself</a>, <a href="#">its start again</a>, <a href="../text/no-such-chapter.xhtml#x">a chapter the
+book has not got</a>, <a href="%2E/blocks.xhtml#%62%3">escapes</a>, <a href=" #one ">white space round it</a>,
+<a xlink:href="#one">a prefix</a>, <A HREF="#one">capitals</A>.</p>
+<p>Out: <a href="https://example.com/#x">the web</a>, <a href="mailto:a@example.com">mail</a>, <a href="a.png">a
+picture</a>, <a href="gone.xhtml#x">nothing</a>, <a href="//host/a">another host</a>.</p>
+<p>Notes<a epub:type="noteref" href="#n1">1</a>, <sup><a href="#n2">2</a></sup>, <a href="#n3"><sup>3</sup></a>,
+<a role="doc-noteref" href="#n4">4</a>, <a href="empty.xhtml#n5">5</a>, <a class="up" href="#n6">6</a>,
+<a ops:type="biblioref noteref" href="#n7">7</a>; not: <a type="noteref" href="#x">no prefix</a>, <a href="#x">raised
+<sup>later</sup></a>, <a epub:type="noterefs" href="#x">another word</a>.</p>
+<p>Edges: <a href="#one">  spaced  </a>out, <a href="#one">outer <a href="#p1">inner</a> on</a>, <a href="#one"></a>
+<a href="#one"> </a>, <a href="">none</a>, <a href="  ">blank</a>, <a name="named-link">named</a>,
+<a class="gone" href="#one">hidden</a>, <a href="#one"><b>bold</b> first</a>, <a href="#one">a<br/>line end</a>,
+<a href="#one"><br/>after a line end</a>.</p>
+<a href="#one"><p>A link around blocks.</p><p>The second is none.</p></a>
+<div><a href="#one"><img src="a.png" alt="a linked picture, alone"/></a></div>
+<p><a href="#one"> <img src="a.png" alt="linked, with white space"/> </a> </p>
+<p>In a line <a href="#one"><img src="a.png" alt="linked"/></a>.</p>
+<p><a href="#one"><img src="a.png" alt="first"/></a><a href="#p1"> </a></p>
+<p><a href="#one"><img src="a.png" alt="then"/></a><a href="#p1">text</a></p>
+<p class="first"><a href="#one">The</a> letter in a link.</p>
+<p class="first">&ldquo;<a href="#one">T</a>he mark before it.</p>
+<p class="first"><a href="#one">&ldquo;</a>The mark alone in it.</p>
+<p class="first"><a href="#one">&ldquo;</a><a href="#p1">A</a>nother link after.</p>
+<p><span class="drop"><a href="#one">A</a></span>nd floated.</p>
+<p><span class="drop"><a href="#one">&ldquo;</a>B</span>ut the mark alone.</p>
+<p><span class="drop"><a href="#one"><img src="a.png" alt="P"/></a></span>icture.</p>
+<pre>  <a href="#one">  in pre  </a>  </pre>
+<h3><a href="blocks.xhtml">A heading</a></h3>
+<p><a href="#"""
+    + "p" * 255
+    + """">the longest place kept</a>, <a href="#"""
+    + "p" * 256
+    + """">one too long</a>, <a href="https://example.com/#"""
+    + "p" * 300
+    + """">and out of the book</a>.</p>
 <h2>What is nothing</h2>
 <p class="gone">Nothing <b>at all</b> &nosuchname; <img src="q.png" alt="q"/><br/></p><p hidden="">Nor this.</p>
 <p>Before <span class="gone"> hidden </span> after.</p>
@@ -746,6 +924,13 @@ def random_document(rng: random.Random) -> bytes:
             text += f" id='{rng.choice(['n', 'id', '', 'a b'])}{count}'"
         if rng.random() < 0.1:
             text += " name='named'"
+        if name == "a" and rng.random() < 0.7:
+            text += " href='" + rng.choice(["#n1", "#", "", " ", "written.xhtml#one", "random-3.xhtml#x", "?q",
+                                            "https://example.com/", "a.png", "gone.xhtml", "#%41b", "empty.xhtml",
+                                            "blocks.xhtml#" + "q" * 256]) + "'"
+        if name == "a" and rng.random() < 0.3:
+            text += " " + rng.choice(["epub:type='noteref'", "role='doc-noteref'", "epub:type='other'",
+                                      "type='noteref'"])
         if name in ("td", "th") and rng.random() < 0.3:
             text += " " + rng.choice(["rowspan", "colspan"]) + "='" + rng.choice(["2", "3", "0", "x", "300"]) + "'"
         if name in ("img", "IMG") and rng.random() < 0.7:
@@ -900,11 +1085,18 @@ def main() -> int:
                     if size is not None:
                         sizes[place] = size
                 place += 1
+        # Two documents the spine sets aside, so that a link to either is a note's reference; and each chapter's
+        # number, which a link gives, with whether it is one of them.
+        aside = {b"text/empty.xhtml", b"text/own-style.xhtml"}
+        chapters: dict[bytes, tuple[int, bool]] = {}
+        for number, name in enumerate(spine):
+            chapters.setdefault(name, (number, name not in aside))
         files[b"content.opf"] = (
             '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata '
             'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A book to import</dc:title>'
             '<dc:language>en-GB</dc:language></metadata><manifest>' + manifest + '</manifest><spine>' +
-            "".join(f'<itemref idref="i{ids[name]}"/>' for name in spine) + '</spine></package>').encode()
+            "".join(f'<itemref idref="i{ids[name]}"' + (' linear="no"' if name in aside else '') + '/>'
+                    for name in spine) + '</spine></package>').encode()
         book = work / "book.epub"
         sheets_tool.write_book(book, files, rng)
 
@@ -936,7 +1128,7 @@ def main() -> int:
             document, where = wrong.get(name, (files[name], None))
             listed, _, own = finder.sheets_of(name)
             sheets = [files[sheet] for sheet in listed if sheet != sheets_tool.OWN_STYLE] + own
-            chapter = Chapter(sheets, document, known, b"en-GB", name, pictures, sizes)
+            chapter = Chapter(sheets, document, known, b"en-GB", name, pictures, sizes, chapters)
             expected = chapter.lines
             if where is not None and not chapter.made:
                 # Nothing was read of it before it went wrong.
@@ -977,6 +1169,14 @@ def main() -> int:
                        f"the document written for it has too little of its pictures: {chapter.figures}, the "
                        f"numbers {sorted({int(words[1]) for words in shown})} of {sorted(pictures.values())}, "
                        f"{len(declared)} sizes declared")
+                # And links of every kind, some to places and some not, a place too long among them.
+                linked = [line for line in got if line.startswith("link ")]
+                expect(chapter.figures["links"] >= 40 and chapter.figures["links_to_notes"] >= 7 and
+                       chapter.figures["links_outside"] >= 6 and chapter.places_left_out == 1 and
+                       len({line.split(" ")[2] for line in linked}) >= 4 and
+                       any(len(line.split(" ")) == 3 for line in linked),
+                       f"the document written for it has too little of its links: {chapter.figures}, "
+                       f"{chapter.places_left_out} places too long")
         expect(states.get("whole") == len(whole) and states.get("cut-short", 0) > len(wrong) // 2 and
                states.get("no-document") == 1 and sum(states.values()) == len(spine),
                f"what became of the chapters: {states}")

@@ -145,6 +145,7 @@ ImportCheck::ImportCheck(core::Storage& storage, core::Clock& clock, core::Trace
       files_(archive_, entriesFile_, entryReader_),
       xml_(xmlMemory_),
       package_(packageMemory_),
+      chapters_(package_),
       pictures_(package_, bundle_, files_),
       sizer_(new (std::nothrow) draw::PictureSizes()),
       bundler_(page_, records_),
@@ -711,7 +712,7 @@ void ImportCheck::NextChapter() noexcept {
   }
   document_.Set(spine.entry);
   if (const ImportStatus began = importer_.Begin(document_, sheets_, xml_, bundleFile_, bundle_.DataEnd(),
-                                                 package_.Language(), &pictures_, sizer_.get());
+                                                 package_.Language(), &pictures_, sizer_.get(), &chapters_);
       began != ImportStatus::kOk) {
     FailBook("a chapter could not be imported", epub::ImportStatusName(began));
     return;

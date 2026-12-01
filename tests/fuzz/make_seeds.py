@@ -4162,7 +4162,19 @@ def chapter_import_seeds() -> None:
                 "<pre>  <img src='a.png'/></pre><p class='f'><img src='a.png'/></p>"
                 "<p><span class='d'><img src='a.png'/></span></p><div><img src='a.png'/><span class='gone'>x</span></div>")
 
+    links = ("<p>See <a href='notes.xhtml#n1'>a note</a>, <a href='#one'>this one</a>, <a href='https://example.com/'>"
+             "out</a>, <a href='../other.xhtml'>another</a>, <a href=''>none</a>, <a href=' #x '>spaced</a>.</p>"
+             "<p>a<a epub:type='noteref' href='#n1'>1</a> b<a role='doc-noteref' href='#n2'>2</a> c<sup><a href='#n3'>"
+             "3</a></sup> <a href='#x'>outer <a href='#y'>inner</a> on</a> <a href='#x'></a></p>"
+             "<a href='#one'><p>Around blocks.</p><p>The second.</p></a>"
+             "<div><a href='#p'><img src='a.png' alt='alone'/></a></div><p>In a line <a href='#q'><img src='a.png'/>"
+             "</a>.</p><p class='f'><a href='#c'>The</a> letter.</p><p class='f'>&ldquo;<a href='#c'>T</a>he mark.</p>"
+             "<p class='f'><a href='#c'>&ldquo;</a><a href='#d'>A</a>nother.</p><p><span class='d'><a href='#e'>A</a>"
+             "</span>nd.</p><p><a href='#" + "p" * 256 + "'>too long</a> <a href='#" + "p" * 255 + "'>kept</a></p>")
+
     seed("white-space-and-names", space)
+    seed("links", links)
+    seed("a-link-around-many-blocks", "<a href='#" + "n" * 255 + "'>" + "<hr/>a" * 1200 + "</a>")
     seed("pictures", pictures)
     seed("pictures-a-byte-at-a-time", pictures, choices=3)
     seed("as-written", written)

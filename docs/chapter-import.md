@@ -11,8 +11,7 @@ while (importer.Step()) {}
 bundle.Commit(chapter, importer.Chapter())
 ```
 
-Blocks, their text, how the text is set, ids, languages and pictures are imported: which of the book's pictures each is, the size it declares, whether it stands by itself, and how large its file says it is; and of a block in a table's cell, where the cell is in its table, as [A document's blocks](document-blocks.md) says.
-No link is written.
+Blocks, their text, how the text is set, ids, languages, pictures and links are imported: which of the book's pictures each picture is, the size it declares, whether it stands by itself, and how large its file says it is; where each link leads, and whether it is a note's reference; and of a block in a table's cell, where the cell is in its table, as [A document's blocks](document-blocks.md) says.
 
 ## What becomes of the text
 
@@ -72,6 +71,26 @@ To know a paragraph is nothing but its picture, the importer holds the picture b
 An `id` of any element, and the `name` of an `a` that has no `id`, is an anchor where the element opens: in the block that is open, so many characters into it; between two blocks, at the start of the next; and in what is not shown, the same.
 An id stands before white space that has not yet become a space, at the start of a block whose first characters may yet be a capital that is dropped, and at the start of a paragraph whose first picture may yet be all it holds.
 
+## Links
+
+A link is an `a` with an `href`, or with an `href` that has a prefix (`xlink:href`); one whose `href` is nothing, or white space, is none.
+Its text is written between the start of a link and its end ([A chapter's bytes](segment.md)).
+
+- **Where it begins and ends.**
+  It begins with the first text or picture in its element, so that white space before that, and a line end, are outside it; and it ends with its element, or with the block it began in if that ends first.
+  So a link around two paragraphs is a link in the first.
+  That way what a link writes is had once from the bytes of the document that say it, and no step writes more for links than those bytes bound.
+  A link inside another is none.
+  A link whose first text is a capital that is dropped, or whose picture stands by itself, is written about it as about any other.
+- **Where it leads.**
+  The `href` is made a path within the book as a picture's is, and one that names no file (`#n1`, `?q`) is to the document itself.
+  The caller's `BookChapters` says which chapter that file is: `PackageChapters` says it as the package does (`Package::SpineIndexOf()`), the file's first place in the spine, which is the number the bundle has for the chapter.
+  The place is what follows the `#`, with `%XX` turned back into the byte it stands for, 255 bytes at the most; a name longer than that is left out and counted, and the link is to the chapter's start.
+  A link to somewhere else (`https:`, `mailto:`), to a file that is no chapter of the book, or with no `BookChapters` given, is one out of the book, and nothing is kept of where.
+- **A note's reference.**
+  A link is one if its `type` with a prefix (`epub:type`) has the word `noteref`, or its `role` the word `doc-noteref`; if the first of its text is raised, as in a `sup` or by a sheet's `vertical-align`; or if the chapter it leads to is one the spine sets aside (`linear="no"`).
+  Raised text is there for the many books that mark a reference in no other way than by setting it in a `sup`.
+
 ## A capital that is dropped
 
 A book writes one in two ways, and `DocumentBlocks` says which blocks may have one.
@@ -119,7 +138,7 @@ The chapter's record has one count of what was left out for a limit: what the wr
 **The versions.**
 A bundle's header page says which rules it was made under (`kImportTextRules`, `kImportVersion`): the first is raised by a change that can move text within a paragraph or change which paragraphs there are, the second by one that makes importing better without moving any.
 The first is 1.
-The second is 6: it was 2 when pictures were imported with their numbers and their declared sizes, and a paragraph of one picture as the picture standing by itself, 3 when a picture's size was read from its file, 4 when a block in a table's cell said where the cell is in its table, 5 when a rule said whether the book shows it as a line, and is 6 since a block in a cell says how many blocks back its row and its table begin.
+The second is 7: it was 2 when pictures were imported with their numbers and their declared sizes, and a paragraph of one picture as the picture standing by itself, 3 when a picture's size was read from its file, 4 when a block in a table's cell said where the cell is in its table, 5 when a rule said whether the book shows it as a line, 6 when a block in a cell said how many blocks back its row and its table begin, and is 7 since links are written.
 
 **Where a cell's row and table begin.**
 Each block in a cell says how many blocks back its row of the outermost table begins, and that table, so that the pager can go to them by the chapter's index ([A chapter in pages, on a device](chapter-pager.md)).
@@ -157,13 +176,13 @@ A chapter of ordinary prose writes a page for about every four pieces it reads.
 For a book whose spine has a chapter, a picture, and a document the book has not got, `import` prints:
 
 ```
-chapter 0 whole reason=none blocks=5 characters=73 bytes=641 left_out=0 dropped=1 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=2 pictures=2 pictures_unknown=0 pictures_alone=1 pictures_sized=2 steps=38 path=OEBPS/chapter.xhtml
-chapter 1 no-document reason=none blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 steps=0 path=-
-chapter 2 refused reason=no-file blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 steps=0 path=-
-memory work=25168 parser=24576 parser_used=10672 rules=24576 rules_used=307 window=32768 buffers=12288 sheets=6144 page=4096 all=129616
+chapter 0 whole reason=none blocks=5 characters=74 bytes=672 left_out=0 dropped=1 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=2 pictures=2 pictures_unknown=0 pictures_alone=1 pictures_sized=2 links=1 links_to_notes=1 links_outside=0 steps=38 path=OEBPS/chapter.xhtml
+chapter 1 no-document reason=none blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 links=0 links_to_notes=0 links_outside=0 steps=0 path=-
+chapter 2 refused reason=no-file blocks=0 characters=0 bytes=0 left_out=0 dropped=0 entities_left_out=0 held_left_out=0 too_deep=0 cascade_too_deep=0 languages=0 pictures=0 pictures_unknown=0 pictures_alone=0 pictures_sized=0 links=0 links_to_notes=0 links_outside=0 steps=0 path=-
+memory work=25168 parser=24576 parser_used=11040 rules=24576 rules_used=307 window=32768 buffers=12288 sheets=6144 page=4096 all=129616
 ```
 
-A line for each chapter: what became of it and why, its blocks and characters, the bytes of its segment, what was left out (in all, and of that the names that are no character's, the white space not held, and the elements too deep for the `StyleStack` and for the cascade), how many blocks begin with a dropped capital, how many languages the document names, its pictures (all of them, those that are none of the book's, those standing by themselves, and those whose size was read), how many steps it took, and the document's path in the book.
+A line for each chapter: what became of it and why, its blocks and characters, the bytes of its segment, what was left out (in all, and of that the names that are no character's, the white space not held, and the elements too deep for the `StyleStack` and for the cascade), how many blocks begin with a dropped capital, how many languages the document names, its pictures (all of them, those that are none of the book's, those standing by themselves, and those whose size was read), its links (all of them, those that are notes' references, and those out of the book), how many steps it took, and the document's path in the book.
 Then the memory importing was given, and how much of the parser's and of the table's was used at the most.
 
 The chapter is this document, with the sheet in [Style sheets](css.md), and the book's manifest lists three pictures: `images/plate.png` (the one in the spine, which is no picture), `images/harbour.png`, a PNG of 1,200 by 800 pixels, and `images/lamp.gif`, a GIF of 32 by 48:
@@ -173,7 +192,7 @@ The chapter is this document, with the sheet in [Style sheets](css.md), and the 
 <section epub:type="dedication"><p>For A.</p></section>
 <h2 id="one">One</h2>
 <p>It   began,
-   as these things do, in a <span xml:lang="fr">caf&eacute;</span>.</p>
+   as these things do, in a <span xml:lang="fr">caf&eacute;</span>.<sup><a href="#one">1</a></sup></p>
 <div><img src="images/harbour.png" alt="The harbour" width="600" height="400"/></div>
 <p class="first" style="margin-top: 1em">And went <i>on</i> <img src="images/lamp.gif" alt="a lamp"/>,<br/> and on.</p>
 </body>
@@ -182,31 +201,35 @@ The chapter is this document, with the sheet in [Style sheets](css.md), and the 
 and `chapter` prints what was made of it ([A chapter's bytes](segment.md#the-tool) has what each line is):
 
 ```
-chapter whole 0 720
+chapter whole 0 747
 language fr
 size 1 1200 800
 size 2 32 48
-block paragraph 0 365 align=2* indent=96,0,0* left=0,0,0* right=0,0,0* before=0,0,0*
+block paragraph 0 363 align=2* indent=96,0,0* left=0,0,0* right=0,0,0* before=0,0,0*
 style 2 2 1* 0 1000
 text For A.
 end
 id one
-block heading 2 389 align=2* size=1500 left=0,0,0* right=0,0,0* before=192,0,0* breaking=3
+block heading 2 387 align=2* size=1500 left=0,0,0* right=0,0,0* before=192,0,0* breaking=3
 style 1 0 1* 0 1000
 text One
 end
-block paragraph 0 411 indent=0,0,0* left=0,0,0* right=0,0,0* before=96,0,0*
+block paragraph 0 409 indent=0,0,0* left=0,0,0* right=0,0,0* before=96,0,0*
 style 0 0 1* 0 1000
 text It began, as these things do, in a 
 style 0 0 1* 1 1000
 text café
 style 0 0 1* 0 1000
 text .
+link note 0 one
+style 32 0 1* 0 833
+text 1
+endlink
 end
-block picture 0 503 before=0,0,0*
+block picture 0 532 before=0,0,0*
 picture 1 0 0 4800 0 0 3200 0 The harbour
 end
-block paragraph 0 584 indent=0,0,0* left=0,0,0* right=0,0,0* before=64,0,0* breaking=256*
+block paragraph 0 613 indent=0,0,0* left=0,0,0* right=0,0,0* before=64,0,0* breaking=256*
 style 0 0 1* 0 3000
 text A
 style 0 0 1* 0 1000
@@ -218,12 +241,13 @@ text
 picture 2 1 0 0 0 0 0 0 a lamp
 text ,\x0Aand on.
 end
-# 5 blocks, 73 characters, 0 left out, 1 index pages, 1 anchor pages, 1 ids, 0 items of no kind known
-# text by class: 0 68 0 0 0 0
+# 5 blocks, 74 characters, 0 left out, 1 index pages, 1 anchor pages, 1 ids, 0 items of no kind known
+# text by class: 0 69 0 0 0 0
 # rows of characters: 00
 ```
 
 The white space of the third block is one space at each place, and its name a character; the French is the chapter's first language, and the book's own English has no number.
+Its last character is a link to the heading's id in the same chapter, 0, and a note's reference since its text is raised (32), as a `sup` sets it, and smaller (833 thousandths); the link begins before the style its text is set in.
 The harbour stands by itself in its `div`: a block of the picture kind, its picture 1 (the book's second) not in a line (`0`), 600 by 400 pixels as declared (4,800 and 3,200 eighths of a pixel); its file says 1,200 by 800, which the `size` lines before the blocks give, as they give the lamp's.
 The last block's first letter is set three times the size, as its rule says, and the block says that one character is dropped (256 is one, in the two bits above the low byte); the lamp is in its line (`1`), after a space; its `br` is a line feed, with no space after it.
 Every run is of a serif face, which the book's sheet named for the whole body.
@@ -231,6 +255,7 @@ Every run is of a serif face, which the book's sheet named for the whole body.
 ## Checked
 
 - `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test holds, and reads the chapter back with the segment's reader: white space of every kind, text as written, names, how text is set, languages, ids, pictures (which of the book's by every kind of address, their sizes as declared, and each way a block of a picture stands by itself or does not, and their sizes read once the document is done, from no file, an unreadable one, one too large, in a chapter cut short, and with no sizer), each thing of a block's record, where a block began, and every way a capital is and is not dropped.
+  Links: to other chapters, to places in their own document, out of the book and to files that are no chapter, with no chapters given; each way a link is a note's reference and some that are not; white space at a link's edges, a link around blocks, inside another, with nothing shown in it, around a picture standing by itself or in a line, and around or inside a capital that is dropped; and a place's name too long to keep.
   And what goes wrong: a document that is not XML from somewhere on, one that cannot be read to its end, one of which nothing is read, a parser with too little memory, storage failing at each of a chapter's first writes.
   Every step of every import is held to what a step may read and write, and one document is written to come as near the most as importing can.
   A document read a byte at a time comes to the chapter it does read whole.

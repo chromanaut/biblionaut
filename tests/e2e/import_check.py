@@ -166,7 +166,7 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
     pictures = [0, 0, 0, 0]
     for line in imported:
         match = re.match(r"chapter (\d+) \S+ .* dropped=(\d+) .* pictures=(\d+) pictures_unknown=(\d+) "
-                         r"pictures_alone=(\d+) pictures_sized=(\d+) steps=(\d+) ", line)
+                         r"pictures_alone=(\d+) pictures_sized=(\d+) .*steps=(\d+) ", line)
         if match:
             tool_costs[int(match.group(1))] = (int(match.group(2)), int(match.group(7)))
             pictures = [had + int(match.group(at)) for at, had in zip((3, 4, 5, 6), pictures)]

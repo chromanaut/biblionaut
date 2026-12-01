@@ -145,6 +145,40 @@ std::string_view Unprefixed(std::string_view name) noexcept {
   return colon == std::string_view::npos ? name : Mid(name, colon + 1, name.size() - colon - 1);
 }
 
+// Whether `list`, words with white space between them, has `word`.
+bool HasWord(std::string_view list, std::string_view word) noexcept {
+  std::size_t at = 0;
+  while (at < list.size()) {
+    while (at < list.size() && IsBlank(list[at])) {
+      ++at;
+    }
+    std::size_t end = at;
+    while (end < list.size() && !IsBlank(list[end])) {
+      ++end;
+    }
+    if (Mid(list, at, end - at) == word) {
+      return true;
+    }
+    at = end;
+  }
+  return false;
+}
+
+// The value of an `href`, or of one with a prefix (`xlink:href`). False if
+// the element has none.
+bool FindHref(const XmlAttributes& attributes, std::string_view& value) noexcept {
+  if (attributes.Find("href", value)) {
+    return true;
+  }
+  for (std::size_t i = 0; i < attributes.Count(); ++i) {
+    if (Unprefixed(attributes.Name(i)) == "href") {
+      value = attributes.Value(i);
+      return true;
+    }
+  }
+  return false;
+}
+
 // What a picture's `width` or `height` says: a number of CSS pixels, with
 // `px` after it or not, or a percentage, each with a fraction or not, and
 // white space around it. False for anything else. As much of a number as
@@ -263,6 +297,16 @@ bool ChapterWithoutDocument(const BundleFile& file, BundleChapter& chapter) noex
   return false;
 }
 
+std::uint16_t PackageChapters::ChapterNumber(std::string_view path, bool& linear) const noexcept {
+  const std::size_t index = package_.SpineIndexOf(path);
+  // Package::kNotInSpine is past any number a chapter can have.
+  if (index >= kNoChapterNumber) {
+    return kNoChapterNumber;
+  }
+  linear = package_.Spine()[index].linear;
+  return static_cast<std::uint16_t>(index);
+}
+
 std::uint16_t PackagePictures::PictureNumber(std::string_view path) const noexcept {
   const Package::Picture picture = package_.PictureOf(path);
   return picture.index < kSegmentNoPicture ? static_cast<std::uint16_t>(picture.index) : kSegmentNoPicture;
@@ -309,7 +353,8 @@ ChapterImporter::ChapterImporter(const CssRules& rules, std::span<std::uint8_t> 
 
 ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& sheets, XmlParser& parser,
                                     core::BlockFile& file, std::uint32_t offset, std::string_view language,
-                                    BookPictures* pictures, core::PictureSizer* sizer) noexcept {
+                                    BookPictures* pictures, core::PictureSizer* sizer,
+                                    const BookChapters* chapters) noexcept {
   stage_ = Stage::kIdle;
   if (path_.empty()) {
     status_ = ImportStatus::kMisused;
@@ -322,6 +367,7 @@ ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& s
   offset_ = offset;
   pictures_ = pictures;
   sizer_ = sizer;
+  chapters_ = chapters;
   sizing_ = 0;
   sizerBegun_ = false;
   picturesSized_ = 0;
@@ -681,16 +727,48 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
   hand_.inBlock = true;
   hand_.dropped += said != 0 ? 1 : 0;
   // What it waited with: a picture; or its first characters, the letter in
-  // its own style or as they were set.
+  // its own style or as they were set. A link may begin and end among
+  // them.
+  const std::size_t from = hand_.linkFrom;
+  const std::size_t to = hand_.linkTo;
+  hand_.linkFrom = kNotHeld;
+  hand_.linkTo = kNotHeld;
   if (hand_.firstPicture) {
+    if (from != kNotHeld) {
+      WriteLinkStart(false);
+    }
     WritePicture(hand_.picture, alone ? std::uint16_t{0} : kPictureInLine);
     hand_.picturesAlone += alone ? 1 : 0;
+    if (from != kNotHeld && to != kNotHeld) {
+      WriteLinkEnd();
+    }
   } else if (hand_.firstFill != 0) {
     const RunStyle run = was == Waiting::kLetter && letter ? RunOf(hand_.record.firstLetter) : hand_.firstRun;
+    // A link begun with the first of them begins before their style, which
+    // is always followed by text.
+    if (from == 0) {
+      WriteLinkStart(hand_.linkRaised);
+    }
     if (!(run == hand_.run)) {
       static_cast<void>(Emit(run));
     }
-    static_cast<void>(Wrote(writer_.Text({hand_.first.data(), hand_.firstFill})));
+    const std::string_view first(hand_.first.data(), hand_.firstFill);
+    if (from == kNotHeld) {
+      static_cast<void>(Wrote(writer_.Text(first)));
+    } else {
+      const std::size_t end = to == kNotHeld ? first.size() : to;
+      if (from != 0) {
+        static_cast<void>(Wrote(writer_.Text(Mid(first, 0, from))));
+        WriteLinkStart(hand_.linkRaised);
+      }
+      static_cast<void>(Wrote(writer_.Text(Mid(first, from, end - from))));
+      if (to != kNotHeld) {
+        WriteLinkEnd();
+        if (end != first.size()) {
+          static_cast<void>(Wrote(writer_.Text(Mid(first, end, first.size() - end))));
+        }
+      }
+    }
   }
   hand_.firstPicture = false;
   hand_.firstFill = 0;
@@ -715,13 +793,20 @@ void ChapterImporter::Ended() noexcept {
   hand_.spaced = false;
   hand_.atStart = true;
   hand_.fresh = true;
+  // A link ends with the block it began in, though its element goes on: so
+  // what a link writes is had from the document's bytes once, and a step
+  // writes no more for it than they bound.
+  if (hand_.linkWritten) {
+    WriteLinkEnd();
+    hand_.linkOpen = false;
+  }
   if (hand_.inBlock) {
     hand_.inBlock = false;
     static_cast<void>(Wrote(writer_.EndBlock()));
   }
 }
 
-void ChapterImporter::Write(const RunStyle& run, std::string_view text) noexcept {
+void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool content) noexcept {
   while (hand_.waiting != Waiting::kNothing && !text.empty()) {
     if (hand_.waiting == Waiting::kAlone) {
       Settle(0, false);  // Text: it is not a picture by itself.
@@ -731,11 +816,16 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text) noexcept
     const std::size_t bytes = std::min(CharacterBytes(text.front()), text.size());
     const std::uint32_t character = CharacterOf(text);
     const bool letter = IsLetter(character) || (hand_.waiting == Waiting::kLetter && IsDigit(character));
+    // Nothing is held after a link that has ended among what is held.
     const bool fits = !hand_.firstPicture && !hand_.firstLetter && (hand_.firstFill == 0 || run == hand_.firstRun) &&
-                      (letter || (IsMark(character) && hand_.firstCount < 2));
+                      (letter || (IsMark(character) && hand_.firstCount < 2)) && hand_.linkTo == kNotHeld;
     if (!fits) {
       Settle(0, false);
       break;
+    }
+    if (content && hand_.linkOpen && !hand_.linkWritten && hand_.linkFrom == kNotHeld) {
+      hand_.linkFrom = hand_.firstFill;  // The link begins with this character.
+      hand_.linkRaised = (run.bits & kTextRaised) != 0;
     }
     hand_.firstRun = run;
     std::copy_n(text.begin(), bytes, hand_.first.begin() + static_cast<std::ptrdiff_t>(hand_.firstFill));
@@ -749,6 +839,9 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text) noexcept
   }
   if (text.empty() || status_ != ImportStatus::kOk) {
     return;
+  }
+  if (content) {
+    StartLink((run.bits & kTextRaised) != 0);
   }
   if (!(run == hand_.run) && !Emit(run)) {
     return;
@@ -773,7 +866,7 @@ void ChapterImporter::Put(const RunStyle& run, std::string_view text) noexcept {
   // set as this is. There is never both.
   if (hand_.spaced) {
     hand_.spaced = false;
-    Write(hand_.spaceStyle, " ");
+    Write(hand_.spaceStyle, " ", false);
   }
   if (hand_.heldFill != 0) {
     const std::size_t bytes = hand_.heldFill;
@@ -782,9 +875,9 @@ void ChapterImporter::Put(const RunStyle& run, std::string_view text) noexcept {
     hand_.leftOut[static_cast<std::size_t>(ImportLeftOut::kHeld)] += hand_.heldOver;
     writer_.CountLeftOut(hand_.heldOver);
     hand_.heldOver = 0;
-    Write(run, {hand_.held.data(), bytes});
+    Write(run, {hand_.held.data(), bytes}, false);
   }
-  Write(run, text);
+  Write(run, text, true);
   hand_.atStart = false;
   hand_.fresh = false;
 }
@@ -870,13 +963,8 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
   std::string_view source;
   if (Is(name, "img")) {
     static_cast<void>(attributes.Find("src", source));
-  } else if (!attributes.Find("href", source)) {
-    for (std::size_t i = 0; i < attributes.Count(); ++i) {
-      if (Unprefixed(attributes.Name(i)) == "href") {
-        source = attributes.Value(i);
-        break;
-      }
-    }
+  } else {
+    static_cast<void>(FindHref(attributes, source));
   }
   if (pictures_ != nullptr) {
     const std::size_t length = ResolveBookPath(BookDirectory(Path()), source, picturePath_);
@@ -914,6 +1002,10 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
                      ((hand_.waiting == Waiting::kFloated && hand_.firstFill == 0 && bytes <= kMostFirst) ||
                       hand_.waiting == Waiting::kAlone);
   if (first) {
+    if (hand_.linkOpen && !hand_.linkWritten && hand_.linkFrom == kNotHeld) {
+      hand_.linkFrom = 0;  // The link begins with the picture.
+      hand_.linkRaised = false;
+    }
     hand_.picture = picture;
     hand_.firstPicture = true;
     hand_.atStart = false;
@@ -924,12 +1016,106 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
   if (hand_.waiting != Waiting::kNothing) {
     Settle(0, false);
   }
+  StartLink(false);
   WritePicture(picture, kPictureInLine);
 }
 
 void ChapterImporter::WritePicture(const HeldPicture& picture, std::uint16_t bits) noexcept {
   static_cast<void>(Wrote(
       writer_.Picture(picture.number, bits, picture.width, picture.height, {picture.alt.data(), picture.altFill})));
+}
+
+void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
+  std::string_view href;
+  if (!FindHref(attributes, href)) {
+    return;
+  }
+  while (!href.empty() && IsBlank(href.front())) {
+    href.remove_prefix(1);
+  }
+  while (!href.empty() && IsBlank(href.back())) {
+    href.remove_suffix(1);
+  }
+  if (href.empty()) {
+    return;
+  }
+  // A link whose first things are still held by a block that waits is
+  // written before another is begun.
+  if (hand_.linkFrom != kNotHeld && hand_.waiting != Waiting::kNothing) {
+    Settle(0, false);
+  }
+  hand_.linkOpen = true;
+  hand_.linkDepth = 0;
+  hand_.linkOutside = true;
+  hand_.linkNote = false;
+  hand_.linkChapter = 0;
+  hand_.linkPlaceFill = 0;
+  hand_.linkFrom = kNotHeld;
+  hand_.linkTo = kNotHeld;
+  for (std::size_t i = 0; i < attributes.Count(); ++i) {
+    const std::string_view name = attributes.Name(i);
+    // A `type` with no prefix is the kind of file the link is to.
+    const bool type = name.size() > 4 && Unprefixed(name) == "type";
+    if ((type && HasWord(attributes.Value(i), "noteref")) ||
+        (name == "role" && HasWord(attributes.Value(i), "doc-noteref"))) {
+      hand_.linkNote = true;
+    }
+  }
+  // Which file: a reference that names none is to this document.
+  std::string_view path = Path();
+  if (href.front() != '#' && href.front() != '?') {
+    const std::size_t length = ResolveBookPath(BookDirectory(Path()), href, picturePath_);
+    path = {picturePath_.data(), length};
+  }
+  bool linear = true;
+  const std::uint16_t chapter =
+      chapters_ == nullptr || path.empty() ? kNoChapterNumber : chapters_->ChapterNumber(path, linear);
+  if (chapter == kNoChapterNumber) {
+    return;  // Out of the book.
+  }
+  hand_.linkOutside = false;
+  hand_.linkChapter = chapter;
+  hand_.linkNote = hand_.linkNote || !linear;
+  hand_.linkPlaceFill = ReferenceFragment(href, hand_.linkPlace);
+  // A place whose name is too long to keep: the link is to the chapter's
+  // start, and the name is left out.
+  const std::size_t hash = href.find('#');
+  if (hand_.linkPlaceFill == 0 && hash != std::string_view::npos && hash + 1 < href.size()) {
+    writer_.CountLeftOut(1);
+  }
+}
+
+void ChapterImporter::CloseLink() noexcept {
+  hand_.linkOpen = false;
+  if (hand_.linkWritten) {
+    WriteLinkEnd();
+  } else if (hand_.linkFrom != kNotHeld && hand_.linkTo == kNotHeld) {
+    hand_.linkTo = hand_.firstPicture ? 1 : hand_.firstFill;  // It ends among what is held.
+  }
+}
+
+void ChapterImporter::StartLink(bool raised) noexcept {
+  if (hand_.linkOpen && !hand_.linkWritten && hand_.inBlock) {
+    WriteLinkStart(raised);
+  }
+}
+
+void ChapterImporter::WriteLinkStart(bool raised) noexcept {
+  const LinkKind kind = hand_.linkOutside          ? LinkKind::kOutside
+                        : hand_.linkNote || raised ? LinkKind::kNote
+                                                   : LinkKind::kInside;
+  if (!Wrote(writer_.LinkStart(kind, hand_.linkChapter, {hand_.linkPlace.data(), hand_.linkPlaceFill}))) {
+    return;
+  }
+  hand_.linkWritten = true;
+  ++hand_.links;
+  hand_.linksToNotes += kind == LinkKind::kNote ? 1 : 0;
+  hand_.linksOutside += kind == LinkKind::kOutside ? 1 : 0;
+}
+
+void ChapterImporter::WriteLinkEnd() noexcept {
+  hand_.linkWritten = false;
+  static_cast<void>(Wrote(writer_.LinkEnd()));
 }
 
 void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept {
@@ -957,6 +1143,12 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   }
   if (change.begins) {
     Began();
+  }
+  // An element inside the link in hand; or an `a`, which may be a link.
+  if (hand_.linkOpen) {
+    ++hand_.linkDepth;
+  } else if (Is(name, "a")) {
+    OpenLink(attributes);
   }
   if (change.lineEnds && !InRule()) {
     // No white space stands before a line's end, and none that is not as
@@ -989,6 +1181,14 @@ void ChapterImporter::OnEndElement(std::string_view /*name*/) noexcept {
   hand_.tag = parser_->ByteOffset();
   cascade_.Close();
   const BlockChange change = blocks_.Close();
+  // The link's own element closed ends it, before whatever ends with it.
+  if (hand_.linkOpen) {
+    if (hand_.linkDepth == 0) {
+      CloseLink();
+    } else {
+      --hand_.linkDepth;
+    }
+  }
   if (change.floatEnds) {
     SettleFloated();
   }

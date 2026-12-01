@@ -19,10 +19,47 @@
 #include "epub/segment.h"
 #include "epub/style_stack.h"
 #include "epub/xml.h"
+#include "segment_format.h"
 
 namespace bn::epub {
 
 namespace {
+
+// The most pages a step may write (ChapterImporter::kMostPagesPerStep),
+// worked out from the sizes of the segment's records, so that a record
+// that grows is caught here and not by a book.
+namespace step_pages {
+
+using segment_format::kEndBytes;
+using segment_format::kHead;
+using segment_format::kIndexRecord;
+using segment_format::kPage;
+using segment_format::kStyleBytes;
+
+// A rule and a block of one character after it (`<hr/>a`, six bytes of the
+// document), each with the longest style record a block may have: a head
+// and the style, and the end; and for the character, a style item and the
+// text item before the end.
+constexpr std::size_t kRuleBytes = kHead + kBlockStyleMostBytes + kHead + kEndBytes;
+constexpr std::size_t kCharacterBytes =
+    kHead + kBlockStyleMostBytes + kHead + kStyleBytes + kHead + 1 + kHead + kEndBytes;
+// As many as a piece holds, one more that the tag the piece finishes ends,
+// and one more for what is left at the piece's end.
+constexpr std::size_t kMostPairs = (XmlParser::kChunkBytes / 6) + 2;
+// Their records in the index, a page at a time; and a page of ids.
+constexpr std::size_t kIndexPageBytes = kHead + (kSegmentBlocksInPage * kIndexRecord);
+constexpr std::size_t kMostIndexPages = (kSegmentBlocksInPage - 1 + (2 * kMostPairs)) / kSegmentBlocksInPage;
+constexpr std::size_t kAnchorPageBytes = kHead + kPage;
+constexpr std::size_t kMostBytes =
+    (kMostPairs * (kRuleBytes + kCharacterBytes)) + (kMostIndexPages * kIndexPageBytes) + kAnchorPageBytes;
+// A page is written when it is full, the first with what the step before
+// left of it.
+static_assert((kPage - 1 + kMostBytes) / kPage <= ChapterImporter::kMostPagesPerStep,
+              "a step can write more pages than ChapterImporter::kMostPagesPerStep");
+// And the bound chapter_import.h and docs/chapter-import.md give for it.
+static_assert(kMostBytes < 49'152, "a step can add 48 KB or more, which chapter_import.h and the documents say not");
+
+}  // namespace step_pages
 
 // White space, as XML has it: a document cannot hold a form feed.
 bool IsBlank(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'; }

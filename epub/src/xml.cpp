@@ -167,6 +167,16 @@ XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler) noexce
     return status_;
   }
   XML_SetHashSalt16Bytes(parser_, salt_.data());
+  // expat keeps what it could not finish, such as a tag or a comment longer
+  // than the piece it was given, and parses it again with the next piece.
+  // By itself it then waits until twice as much has come before it tries
+  // again, so that a long one is not looked over at every piece, and tells
+  // of everything that came meanwhile at once: a document could have one
+  // step tell of many pieces. With the waiting off, a step tells of its own
+  // piece and of the one thing that piece finishes, and an unfinished one
+  // is looked over again at each step, which is no more than the parser's
+  // memory holds.
+  static_cast<void>(XML_SetReparseDeferralEnabled(parser_, XML_FALSE));
   XML_SetUserData(parser_, this);
   XML_SetElementHandler(parser_, HandleStart, HandleEnd);
   XML_SetCharacterDataHandler(parser_, HandleText);

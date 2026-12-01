@@ -150,6 +150,14 @@ class XmlParser {
   // it. Returns true if there is more to do, false once the document has
   // ended or parsing has failed: Status() says which. From inside one of
   // the parser's own handlers it does nothing, and returns false.
+  //
+  // What a step tells of is in the piece it reads, but for the one thing
+  // (a tag, a comment, a declaration) that an earlier piece began and this
+  // one finishes: nothing that could be told is kept for a later step. So a
+  // step begins kChunkBytes / 3 + 1 elements at the most, a tag being three
+  // bytes at the least. A thing longer than a piece is looked over again at
+  // each step until it is finished, which is no more than the parser's
+  // memory holds.
   [[nodiscard]] bool Step() noexcept;
 
   // Begin(), and Step() until there is no more.

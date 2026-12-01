@@ -283,12 +283,19 @@ inline constexpr std::uint16_t kImportVersion = 6;
 // so it reads kMostBytesPerStep of the book at the most. Once the document
 // is done, a step opens one picture's file or has the sizer do one step,
 // and reads what the sizer's MostBytesPerStep() says at the most. And it writes
-// kMostPagesPerStep pages of the bundle at the most: a piece of the
-// document is 1,024 bytes, which can begin a block with every three
-// (`<hr/>a` is two); a rule and a block of one character are 235 bytes of
-// the segment between them, with the longest records a block may have and
-// with their records in the index; that is 40 KB, which is ten pages, and
-// one more for what the step before left of a page.
+// kMostPagesPerStep pages of the bundle at the most. The parser tells a
+// step of one piece of the document, 1,024 bytes, and of the one tag that
+// an earlier piece began and it finishes (XmlParser::Step()); a block can
+// begin with every three bytes of those (`<hr/>a` is two), which comes to
+// about 170 rules and blocks of one character. With the longest records a
+// block may have, those are about 210 bytes of the segment a pair. Their
+// records in the index go into the segment a page at a time, when a page
+// has 256, and the step can finish two such pages, of 4 KB; and an id in
+// it can finish a page of the ids that earlier steps filled, 4 KB more.
+// That is under 48 KB, and a page is written when it is full: with what
+// the step before left of one, twelve pages. (chapter_import.cpp works
+// the figures out from the sizes of the segment's records, and the build
+// fails if they come to more.)
 //
 // Used by one task.
 class ChapterImporter final : private XmlHandler {
@@ -309,7 +316,7 @@ class ChapterImporter final : private XmlHandler {
   // may be such a capital.
   static constexpr std::size_t kMostFirst = 64;
   static constexpr std::size_t kMostBytesPerStep = DocumentSheets::kMostBytesPerStep;
-  static constexpr std::size_t kMostPagesPerStep = 11;
+  static constexpr std::size_t kMostPagesPerStep = 12;
 
   // `rules` is the table the book's sheets are read into, and `work`
   // kWorkBytes that begin at a multiple of four: both the caller's, alive

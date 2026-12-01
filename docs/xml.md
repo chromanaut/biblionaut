@@ -5,6 +5,8 @@ The parsing is done by [expat](https://libexpat.github.io); `XmlParser` is what 
 
 - A document is read from a `ByteSource`, 1 KB at each `Step()`, and never held whole, so a chapter can be parsed as it comes out of the ZIP file and the inflater.
   What is found is told to an `XmlHandler` as it is found: an element beginning, with its attributes; an element ending; text; an entity that was not expanded.
+  A step tells of what is in its own kilobyte, and of the one tag, comment or declaration that an earlier kilobyte began and it finishes, so that it begins 342 elements at the most (`<a>` is three bytes).
+  By itself expat would, after something too long to finish, wait to parse again until twice as much had come, and then tell of all of it in one step; that waiting is turned off, and what is unfinished is looked over again at each step until it ends, which is no more than the parser's memory a step.
 - **Memory**: the parser is given a block of memory when it is made, and everything expat needs comes out of that, through a small heap of our own that lives inside the block (`core/region_heap.h`).
   Nothing comes from the general heap.
   That heap checks every piece it is handed back by going along its own records to it, so a mistake of the library's with a pointer (one given back twice, or kept from an earlier document, or pointing into the middle of something) is turned away and counted, and cannot make the heap give out memory outside the block.

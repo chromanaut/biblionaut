@@ -138,12 +138,13 @@ The chapter's record has one count of what was left out for a limit: what the wr
 **The versions.**
 A bundle's header page says which rules it was made under (`kImportTextRules`, `kImportVersion`): the first is raised by a change that can move text within a paragraph or change which paragraphs there are, the second by one that makes importing better without moving any.
 The first is 1.
-The second is 7: it was 2 when pictures were imported with their numbers and their declared sizes, and a paragraph of one picture as the picture standing by itself, 3 when a picture's size was read from its file, 4 when a block in a table's cell said where the cell is in its table, 5 when a rule said whether the book shows it as a line, 6 when a block in a cell said how many blocks back its row and its table begin, and is 7 since links are written.
+The second is 8: it was 2 when pictures were imported with their numbers and their declared sizes, and a paragraph of one picture as the picture standing by itself, 3 when a picture's size was read from its file, 4 when a block in a table's cell said where the cell is in its table, 5 when a rule said whether the book shows it as a line, 6 when a block in a cell said how many blocks back its row and its table begin, 7 when links were written, and is 8 since a block in a cell says how many columns its table's first row reaches.
 
 **Where a cell's row and table begin.**
 Each block in a cell says how many blocks back its row of the outermost table begins, and that table, so that the pager can go to them by the chapter's index ([A chapter in pages, on a device](chapter-pager.md)).
 A row is the blocks one after another in the cells of one row of the outermost table with a cell open, those in tables inside its cells among them, and a table is its rows one after another; a block in no cell ends both.
 Each is counted from 0 and held at 65,535.
+A block after its table's first row says as well how far the cells of the outermost table in that row reach, spans counted, held at 255; the first row's blocks say 0, as the row is not over when they are written.
 
 ## What it costs
 

@@ -387,7 +387,8 @@ def main() -> int:
                 if chapter is None:
                     continue
                 described = work / f"{name}-{number}.txt"
-                described.write_bytes(segment_tool.to_text(chapter))
+                # Its cells, if any, say where their rows and tables begin as the importer would have them.
+                described.write_bytes(segment_tool.to_text(segment_tool.with_starts(chapter)))
                 wrote = run(bundle_tool, "write-chapter", bundle, number, described)
                 expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: "
                        f"{wrote.stderr.decode()!r}")

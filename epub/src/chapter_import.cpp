@@ -678,6 +678,7 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   const std::uint32_t number = writer_.Blocks();
   style.rowStart = static_cast<std::uint16_t>(std::min<std::uint32_t>(number - hand_.rowFirst, 65535));
   style.tableStart = static_cast<std::uint16_t>(std::min<std::uint32_t>(number - hand_.tableFirst, 65535));
+  style.tableColumns = hand_.firstRowOver ? hand_.firstRowColumns : std::uint8_t{0};
   style.has = static_cast<std::uint16_t>(has);
   style.fromBook = static_cast<std::uint16_t>(fromBook);
   return style;
@@ -710,12 +711,21 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
     const bool sameTable = hand_.inCell && hand_.cellTable == record.outerTable;
     if (!sameTable) {
       hand_.tableFirst = writer_.Blocks();
+      hand_.firstRowColumns = 0;
+      hand_.firstRowOver = false;
     }
     if (!sameTable || hand_.cellRow != record.outerRow) {
       hand_.rowFirst = writer_.Blocks();
+      hand_.firstRowOver = hand_.rowFirst != hand_.tableFirst;
     }
     hand_.cellTable = record.outerTable;
     hand_.cellRow = record.outerRow;
+    // The first row's cells of the outermost table: how far over they reach.
+    if (!hand_.firstRowOver && record.tableDepth == 1) {
+      const std::uint32_t reach = std::uint32_t{record.column} + std::max<std::uint32_t>(record.columnSpan, 1);
+      hand_.firstRowColumns = static_cast<std::uint8_t>(
+          std::max<std::uint32_t>(hand_.firstRowColumns, std::min<std::uint32_t>(reach, 255)));
+    }
   }
   hand_.inCell = record.inCell;
   // The block began at the last tag before whatever began it.

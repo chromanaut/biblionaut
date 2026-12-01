@@ -191,7 +191,7 @@ class Chapter:
         # blocks that began that row and that table.
         self.headed = 0
         self.in_cell: tuple | None = None
-        self.row_first = self.table_first = 0
+        self.row_first = self.table_first = self.first_row = 0
         written = [self.write(block) for block in self.made]
 
         # The languages, in the order a style item first names each.
@@ -671,10 +671,15 @@ class Chapter:
         if fact["cell"] is not None:
             same_table = self.in_cell is not None and self.in_cell[0] == fact["outer"][0]
             if not same_table:
-                self.table_first = number
+                self.table_first, self.first_row = number, 0
             if not same_table or self.in_cell[1] != fact["outer"][1]:
                 self.row_first = number
-            fields.append(f"starts={min(number - self.row_first, 65535)},{min(number - self.table_first, 65535)}")
+            # After the table's first row: how far that row's cells of the outermost table reach.
+            if self.row_first == self.table_first and fact["cell"][6] == 1:
+                self.first_row = max(self.first_row, fact["cell"][2] + fact["cell"][4])
+            columns = 0 if self.row_first == self.table_first else min(self.first_row, 255)
+            fields.append(f"starts={min(number - self.row_first, 65535)},{min(number - self.table_first, 65535)},"
+                          f"{columns}")
         self.in_cell = fact["outer"] if fact["cell"] is not None else None
         kind, level = ("picture", 0) if alone else (fact["kind"], fact["level"])
         return " ".join([f"block {kind} {level} {block['source']}"] + fields)

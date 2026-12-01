@@ -1137,8 +1137,10 @@ def starts_problems(blocks: list[dict]) -> list[str]:
     block in a cell says it and no other block does; along blocks in cells one after another each count goes on by
     one or begins again at 0, a table's beginning again being a row's too, and a run's first block begins both; and
     of two blocks of the outermost table in a run with no table begun between them, the two are of one table, and of
-    one row unless a row is begun between them."""
+    one row unless a row is begun between them. And a block of a table's first row says nothing of how many columns
+    it has, and one after says how far the first row's cells of the outermost table reach, spans counted."""
     problems: list[str] = []
+    first_row = 0  # How far the cells of the table's first row reach so far.
     before = None  # The block before, if it is in a cell: its number and its two counts.
     outer = None  # The last block of the outermost table in the run: its table, its row and its two counts.
     for number, block in enumerate(blocks):
@@ -1153,7 +1155,7 @@ def starts_problems(blocks: list[dict]) -> list[str]:
             problems.append(f"block {number} is in a cell, and does not say where its row begins")
             before = outer = None
             continue
-        row_start, table_start = starts
+        row_start, table_start, columns = starts
         if before is None:
             fits = (row_start, table_start) == (0, 0)
         else:
@@ -1163,6 +1165,14 @@ def starts_problems(blocks: list[dict]) -> list[str]:
             problems.append(f"block {number} says its row and table begin {starts} back, after {before}")
         if table_start == 0:
             outer = None
+            first_row = 0
+        if row_start == table_start:
+            first_row = max(first_row, cell[2] + max(cell[4], 1)) if cell[6] == 1 else first_row
+            if columns != 0:
+                problems.append(f"block {number} is of its table's first row, and says it has {columns} columns")
+        elif columns != min(first_row, 255):
+            problems.append(f"block {number} says its table's first row reaches {columns} columns, and it reaches "
+                            f"{first_row}")
         if cell[6] == 1:
             if outer is not None and outer[0] != cell[0]:
                 problems.append(f"block {number} is of table {cell[0]}, with no table begun since one of {outer[0]}")

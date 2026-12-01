@@ -292,9 +292,10 @@ class BundlePictures final : public BookPictures {
 // table's cell said where the cell is in its table; 5 when a rule said
 // whether the book shows it as a line (kBreakRuleLine); 6 when a block
 // in a cell said how far back its row and its table begin
-// (kBlockTableStart); and it is 7 since links are written.
+// (kBlockTableStart); 7 when links were written; and it is 8 since a block
+// in a cell says how many columns its table's first row reaches.
 inline constexpr std::uint16_t kImportTextRules = 1;
-inline constexpr std::uint16_t kImportVersion = 7;
+inline constexpr std::uint16_t kImportVersion = 8;
 
 // What becomes of a document of the spine that is not imported at all, by
 // its record in the bundle's table: one whose file the book does not have
@@ -522,6 +523,10 @@ class ChapterImporter final : private XmlHandler {
     bool linkWritten = false;                        // The writer has it begun, in the block in hand.
     bool linkRaised = false;                         // Its first text, held, is set raised.
     std::array<char, kSegmentMostName> linkPlace{};  // The name of the place it leads to.
+    // How many columns the table's first row reaches so far, and whether
+    // that row is over.
+    std::uint8_t firstRowColumns = 0;
+    bool firstRowOver = false;
   };
 
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override;

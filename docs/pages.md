@@ -40,7 +40,7 @@ Without a fonts image, these are rules made up for the purpose, in the made-up f
 - A capital that a block's record says is dropped is read by the size its style item gives it, of the block's text: under 1.8 times, it is not dropped, and stays in its line; up to four times, it stands beside two of the block's lines; over that, beside three.
   Those lines are narrower by its characters' widths in the made-up face, once for each line it stands beside, and by 16 quarters more.
   It is not dropped where that would leave a line narrower than a tenth of the page.
-- A row of a table is set side by side as the pager sets one ([A chapter in pages, on a device](chapter-pager.md)): its columns share the width of its first block's lines, less 32 quarters (half the reader's text size) between each two, and none may be narrower than a tenth of the page, or the row is set in order.
+- A row of a table is set side by side as the pager sets one ([A chapter in pages, on a device](chapter-pager.md)): its table's columns, as many as its first row has, share the width of that row's first block's lines, less 32 quarters (half the reader's text size) between each two, and none may be narrower than a tenth of the page, or the table is set in order.
 
 With `--fonts`, a block's widths, heights and spaces and each run's face are `layout::FaceSetting`'s, in real pixels of the size text is read at, and its text is measured in the image's faces, kerned and with its letters joined ([Fonts](fonts.md)).
 The page is still given in quarters of a pixel across and pixels down.

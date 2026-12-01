@@ -96,29 +96,36 @@
 //     wide as the block's lines after its first, it is set in the line with
 //     the rest, as the block's text has it.
 //   - A line is a pixel high at the least, whatever the setting says.
-//   - A row of a table is set side by side. A row is the blocks one after
-//     another that are in a cell (epub::kBlockTable) of the same row of the
-//     same outermost table; a block in a table inside a cell goes with the
-//     row before it. The row has as many columns as the furthest any of
-//     its cells reaches, spans counted, and they share the width of the
-//     row's first block evenly, less a gap between each two (BlockMeasures::
-//     columnGap). Each block is set as wide as its cell's columns, and the
-//     blocks of a cell are one below another in it. To a page, a row is one
-//     line, as high as its highest cell, with the space above and what is
-//     kept of its first block's first line: a page breaks between rows, and
-//     a page's records hold every line of every cell of the rows on it,
-//     each saying where its cell is (ChapterLine::left, room), each but the
-//     row's first marked kLineSameRow. A capital is not dropped in a row
-//     set side by side.
+//   - A row of a table is set side by side. A block in a cell
+//     (epub::kBlockTable) says how many blocks back its row of the outermost
+//     table begins, and that table (epub::kBlockTableStart): a row is the
+//     blocks one after another that say it begins at the same block, those
+//     in tables inside its cells among them, and is gone to from any of
+//     them by the index. It is set from its first block on, and ends where
+//     a block's head says it is of no cell or of another row.
 //
-//     A row is set in order, a block below another as any other blocks are,
-//     where a table is inside one of its cells, where its columns would be
-//     narrower than the setting's narrowestColumn, where it is higher than
-//     the page, or where it has more lines than there are records for a
-//     page. Which way a row is set is decided by the row alone, so that
-//     every way to a page agrees. To find a row's first block and how many
-//     columns it has, the heads of its blocks are read, and the setting is
-//     asked of its first block's record before that block is set.
+//     A table has as many columns as the furthest any cell of its first row
+//     reaches, spans counted (the heads of that row's blocks are read for
+//     it, kFirstRowRead at the most, and what they come to is remembered
+//     for kTablesRemembered tables); they share the width of its first
+//     block of a cell evenly, less a gap between each two (BlockMeasures::
+//     columnGap), and a cell further over is in the last. Each block is set
+//     as wide as its cell's columns, and the blocks of a cell are one below
+//     another in it. To a page, a row is one line, as high as its highest
+//     cell, with the space above and what is kept of its first block's
+//     first line: a page breaks between rows, and a page's records hold
+//     every line of every cell of the rows on it, each saying where its
+//     cell is (ChapterLine::left, room), each but the row's first marked
+//     kLineSameRow. A capital is not dropped in a row set side by side.
+//
+//     A table is set in order, a block below another as any other blocks
+//     are, where its columns would be narrower than the setting's
+//     narrowestColumn, and so is a block in a cell that does not say where
+//     its row begins (a bundle made before cells said so). A row is, where
+//     a table is inside one of its cells, where it is higher than the page,
+//     or where it has more lines than there are records for a page. Which
+//     way a row is set is decided by its table's first row and the row
+//     alone, so that every way to a page agrees.
 //
 // A page is given as its lines, in records the caller provides, and not as
 // their text: whoever draws the page reads the text again. A page has no
@@ -281,8 +288,8 @@ struct RunMeasures {
 // other block's is asked of until the block has been set. The record of the
 // block before may be asked of first, for the space after it, and none of
 // that block's runs then is; and so may the record of the first block of a
-// row of a table, for the row's width. Of a block whose record says it begins with a
-// dropped capital, the capital is asked of once its characters are known:
+// cell of a table, for how wide its columns are. Of a block whose record
+// says it begins with a dropped capital, the capital is asked of once its characters are known:
 // after the run that says nothing and a style item that comes before the
 // capital, and before any run that comes after it.
 class BlockSetting {
@@ -370,8 +377,12 @@ class ChapterPager final : private TextLineSink {
   static constexpr std::size_t kBlocksRemembered = 4;
   // How many blocks it keeps the places of.
   static constexpr std::size_t kPlacesKept = 32;
-  // How many rows of tables it remembers the extent and the setting of.
+  // How many rows of tables it remembers the extent and the setting of;
+  // how many tables how many columns they have; and the most blocks of a
+  // table's first row it reads the heads of for that.
   static constexpr std::size_t kRowsRemembered = 4;
+  static constexpr std::size_t kTablesRemembered = 2;
+  static constexpr std::uint32_t kFirstRowRead = 32;
   // The most lines that stand beside a dropped capital, and the most bytes
   // a capital has: three characters of four.
   static constexpr std::size_t kMostBeside = LineBreaker::kMaxFirstLines;
@@ -454,8 +465,10 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t BlocksKnown() const noexcept { return blocksKnown_; }
   std::uint32_t BlocksPassed() const noexcept { return blocksPassed_; }
   std::uint32_t CapitalsDropped() const noexcept { return capitalsDropped_; }
-  // Rows of tables whose extent was found from their heads; and rows set
-  // side by side and in order, each time one is set.
+  // Tables whose first row was read for their columns; rows of tables set
+  // that were not remembered; and rows set side by side and in order, each
+  // time one is set.
+  std::uint32_t TablesFound() const noexcept { return tablesFound_; }
   std::uint32_t RowsFound() const noexcept { return rowsFound_; }
   std::uint32_t RowsSideBySide() const noexcept { return rowsSideBySide_; }
   std::uint32_t RowsInOrder() const noexcept { return rowsInOrder_; }
@@ -482,9 +495,10 @@ class ChapterPager final : private TextLineSink {
     kText,        // Text of it is going to the setter.
     kPictureSize,
     kPictureByte,
-    kFinish,   // The setter is giving out the last lines.
-    kRowHead,  // The head of a block near a cell, for where the cell's row begins and ends.
-    kRowGive,  // Going up: a row's blocks after its first, each given to the chooser with no line.
+    kFinish,     // The setter is giving out the last lines.
+    kRowHead,    // The head of a block of a row that is to be set in order, for where the row ends.
+    kRowGive,    // Going up: a row's blocks after its first, each given to the chooser with no line.
+    kTableHead,  // The head of a block of a table's first row, for how many columns it has.
   };
   // What a block gives the one after it.
   struct Remembered {
@@ -498,16 +512,22 @@ class ChapterPager final : private TextLineSink {
   struct Row {
     bool known = false;
     bool sideBySide = false;  // Set side by side; false, in order.
-    bool fromRight = false;   // Its columns go from the right.
-    std::uint16_t columns = 0;
     std::uint32_t first = 0;
     std::uint32_t last = 0;
-    std::uint16_t left = 0;    // Where it begins, and how wide all its columns are with the
-    std::uint16_t width = 0;   // gaps between them, in the measure's unit;
-    std::uint16_t gap = 0;     // the gap,
-    std::uint16_t column = 0;  // and how wide one column is.
 
     bool Holds(std::uint32_t block) const noexcept { return known && block >= first && block <= last; }
+  };
+  // A table, by its first block: how its rows are set.
+  struct Table {
+    bool known = false;
+    bool fits = false;       // Its rows may be set side by side.
+    bool fromRight = false;  // Its columns go from the right.
+    std::uint16_t columns = 0;
+    std::uint32_t first = 0;
+    std::uint16_t left = 0;    // Where its columns begin, and how wide all of them are with
+    std::uint16_t width = 0;   // the gaps between them, in the measure's unit;
+    std::uint16_t gap = 0;     // the gap,
+    std::uint16_t column = 0;  // and how wide one column is.
   };
   // Where a block is, as far as rows go: in no cell, in a cell of a table
   // in no cell, or in one deeper.
@@ -560,18 +580,36 @@ class ChapterPager final : private TextLineSink {
 
   // Rows of tables.
   static InTable PlaceInTable(const epub::SegmentBlock& head) noexcept;
+  // Where the row and the table of the block whose head this is begin;
+  // false for a block in no cell, or one that does not say, or says what
+  // cannot be.
+  static bool StartsOf(const epub::SegmentBlock& head, std::uint32_t block, std::uint32_t& row,
+                       std::uint32_t& table) noexcept;
+  // The block whose head this is, is of the row being set side by side.
+  bool InRowInHand(const epub::SegmentBlock& head, std::uint32_t block) const noexcept;
   const Row* RowOf(std::uint32_t block) const noexcept;
   void RememberRow(const Row& row) noexcept;
+  const Table* TableAt(std::uint32_t first) const noexcept;
   // The head of the block in hand has been read: false if it is set as
-  // any other block is, true if the work goes another way (finding the row
-  // it is in, or setting that row from its first block).
+  // any other block is, true if the work goes another way (reading its
+  // table's first row, or setting its row from its first block).
   bool EnterRow() noexcept;
-  void StepRowHead() noexcept;
-  // The row's extent is known: how it is set is decided as far as its heads
-  // say, and the work goes on with it.
-  void RowFound() noexcept;
+  // The table that begins with a block: its first row's heads are read, and
+  // the work goes on from the block that came to it.
+  void BeginTable(std::uint32_t first) noexcept;
+  void StepTableHead() noexcept;
+  void FinishTable() noexcept;
   // Sets a row side by side, from its first block.
-  void StartRow(const Row& row) noexcept;
+  void StartRow(std::uint32_t first) noexcept;
+  // The head of a block has been read while a row is set side by side:
+  // false if it is set as a cell of the row, true if the row ended before
+  // it or is to be set in order.
+  bool RowHead() noexcept;
+  // The row has a table inside a cell: the heads after are read to where it
+  // ends, and it is set in order.
+  void PassRowBlock() noexcept;
+  void StepRowHead() noexcept;
+  void RowInOrder() noexcept;
   // The block in hand is of the row being set side by side: how wide its
   // lines are, and where.
   void MeasureCell() noexcept;
@@ -623,6 +661,7 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t blocksKnown_ = 0;
   std::uint32_t blocksPassed_ = 0;
   std::uint32_t capitalsDropped_ = 0;
+  std::uint32_t tablesFound_ = 0;
   std::uint32_t rowsFound_ = 0;
   std::uint32_t rowsSideBySide_ = 0;
   std::uint32_t rowsInOrder_ = 0;
@@ -673,23 +712,23 @@ class ChapterPager final : private TextLineSink {
   bool hasHeld_ = false;
   ChapterLine held_;
 
-  // Rows of tables: those remembered, and the one whose extent is being
-  // found, by reading heads back from the block that came to it, then on.
+  // Rows of tables, and tables, remembered; and the table whose first row
+  // is being read, from the block that came to it.
   std::array<Row, kRowsRemembered> rows_{};
   std::size_t rowNext_ = 0;
-  std::uint32_t rowFrom_ = 0;   // The block whose head came to the row.
-  std::uint32_t rowAt_ = 0;     // The block whose head is being read,
-  bool rowBack_ = false;        // going back, or on.
-  bool rowKeyed_ = false;       // The row's table and row are known:
-  std::uint16_t rowTable_ = 0;  //
-  std::uint16_t rowRow_ = 0;    //
-  bool rowDeeper_ = false;      // A block of the row is in a table inside a cell;
-  bool deeperAbove_ = false;    // and one above the row's first found so far, which may be another row's.
-  Row found_;                   // The row, as far as it is known,
-  BlockMeasures rowFirst_;      // and what its first block comes to.
-  // The row set side by side that the block in hand is of.
+  std::array<Table, kTablesRemembered> tables_{};
+  std::size_t tableNext_ = 0;
+  Table measured_;
+  bool tableFirstSeen_ = false;       // Its first block of a cell has been read,
+  std::uint16_t tableNarrowest_ = 0;  // which says how narrow a column may be.
+  std::uint32_t tableFrom_ = 0;
+  std::uint32_t tableAt_ = 0;  // The block whose head is being read.
+  // The row set side by side that the block in hand is of, and its table.
   bool inRow_ = false;
   Row row_;
+  std::size_t rowTableAt_ = 0;
+  std::uint32_t rowFrom_ = 0;     // The block whose head came to it,
+  std::uint32_t rowAt_ = 0;       // and the block whose head is being read on the way to its end.
   std::uint32_t rowRecord_ = 0;   // The record its first line is in, and how many lines it has.
   std::uint32_t rowLines_ = 0;    //
   std::uint32_t rowHeight_ = 0;   // How high its highest cell is so far,

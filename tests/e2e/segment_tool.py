@@ -56,7 +56,8 @@ NO_PICTURE = 0xFFFF
 # each, and how its values are packed.
 FIELDS = [("align", "<B"), ("direction", "<B"), ("size", "<H"), ("line", "<Hhhh"), ("indent", "<hhh"),
           ("left", "<hhh"), ("right", "<hhh"), ("before", "<hhh"), ("after", "<hhh"), ("breaking", "<H"),
-          ("depths", "<BB"), ("marker", "<BI"), ("table", "<HHHBBBB"), ("width", "<hhh"), ("height", "<hhh")]
+          ("depths", "<BB"), ("marker", "<BI"), ("table", "<HHHBBBB"), ("width", "<hhh"), ("height", "<hhh"),
+          ("starts", "<HH")]
 RECORD = "<BBHIIIIIII6I32s"  # A chapter's record in a slot.
 WORDS = ["the ", "quick ", "brown ", "fox ", "café ", "naïve ", "— ", "漢字 ", "\U0001f600 ",
          "jumps ", "αβγ ", "over ", "back\\slash ", "a\ttab "]
@@ -112,6 +113,37 @@ def style_of(rng: random.Random) -> dict:
                 values = (rng.randrange(4), rng.randrange(5))
             style[name] = (values, rng.random() < 0.5)
     return style
+
+
+def with_starts(chapter: dict) -> dict:
+    """The chapter with each block in a cell saying how far back its row and its table begin, as the importer has
+    them, and no other block saying so: a row is the blocks one after another of the same row of the same table in
+    no cell, a block in a table inside a cell going with the row it comes in; a table is its rows one after
+    another; a block in no cell ends both."""
+    things = chapter["things"]
+    number = 0
+    open_row, key, row_first, table_first = False, None, 0, 0
+    for index, thing in enumerate(things):
+        if thing[0] != "block":
+            continue
+        style = dict(thing[4])
+        style.pop("starts", None)
+        table, row, _, _, _, _, depth = style["table"][0] if "table" in style else (0, 0, 0, 0, 0, 0, 0)
+        if depth == 0:
+            open_row = False
+        else:
+            if not open_row:
+                open_row, key, row_first, table_first = True, None, number, number
+            elif depth == 1 and key is not None and key[0] != table:
+                key, row_first, table_first = None, number, number
+            elif depth == 1 and key is not None and key[1] != row:
+                row_first = number
+            if depth == 1:
+                key = (table, row)
+            style["starts"] = ((min(number - row_first, 65535), min(number - table_first, 65535)), False)
+        things[index] = thing[:4] + (style,)
+        number += 1
+    return chapter
 
 
 def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool) -> dict:
@@ -438,7 +470,7 @@ def unpack_style(data: bytes) -> dict:
     if not data:
         return {}
     has, book = struct.unpack_from("<HH", data, 0)
-    expect(has != 0 and has < 0x8000 and book | has == has, f"a style record's masks are {has:#x} and {book:#x}")
+    expect(has != 0 and book | has == has, f"a style record's masks are {has:#x} and {book:#x}")
     style = {}
     at = 4
     for bit, (name, packing) in enumerate(FIELDS):

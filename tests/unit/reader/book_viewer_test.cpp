@@ -135,14 +135,19 @@ BlockStyle Aligned(bn::epub::StyleAlign align) {
   return style;
 }
 
-// A style that puts its block in a cell of the first table of a chapter.
+// A style that puts its block in a cell of a table of two columns that a
+// chapter begins with, a block to each cell: where its row and its table
+// begin follow.
 BlockStyle InCell(std::uint16_t row, std::uint16_t column, BlockStyle style = {}) {
-  style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockTable);
+  style.has = static_cast<std::uint16_t>(std::uint32_t{style.has} | std::uint32_t{bn::epub::kBlockTable} |
+                                         std::uint32_t{bn::epub::kBlockTableStart});
   style.row = row;
   style.column = column;
   style.rowSpan = 1;
   style.columnSpan = 1;
   style.tableDepth = 1;
+  style.rowStart = column;
+  style.tableStart = static_cast<std::uint16_t>((2 * row) + column);
   return style;
 }
 

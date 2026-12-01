@@ -153,7 +153,8 @@ inline constexpr std::uint16_t kBlockMarker = 1U << 11U;
 inline constexpr std::uint16_t kBlockTable = 1U << 12U;
 inline constexpr std::uint16_t kBlockWidth = 1U << 13U;
 inline constexpr std::uint16_t kBlockHeight = 1U << 14U;
-inline constexpr std::uint16_t kBlockFields = 0x7FFFU;
+inline constexpr std::uint16_t kBlockTableStart = 1U << 15U;
+inline constexpr std::uint16_t kBlockFields = 0xFFFFU;
 
 // The bits of "breaking and the rest". The low byte is what a block's
 // record in the index has, so that a page can be chosen without reading
@@ -211,20 +212,27 @@ struct BlockStyle {
   // As declared, for a picture.
   StyleLength width;
   StyleLength height;
+  // Of a block in a cell: how many blocks back the row of the outermost
+  // table it is in begins, and that table, each 0 for a block that begins
+  // one. A row is the blocks one after another in its cells, those in
+  // tables inside them among them, and a table is its rows one after
+  // another; a block in no cell ends both. 65535 is that far or further.
+  std::uint16_t rowStart = 0;
+  std::uint16_t tableStart = 0;
 
   bool operator==(const BlockStyle& other) const noexcept = default;
 };
 
 // The most bytes a style record is.
-inline constexpr std::size_t kBlockStyleMostBytes = 77;
+inline constexpr std::size_t kBlockStyleMostBytes = 81;
 
 // Writes a style record, and says how long it is: nothing at all for a
 // style that has no field. Fields whose bits are not in `has` are not
 // written, and a bit of `fromBook` for such a field is dropped.
 std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBlockStyleMostBytes> out) noexcept;
-// Reads one. False if `in` is not a style record from end to end: a field
-// there is none of, a length that is not what its fields come to, an
-// alignment or a direction there is none of.
+// Reads one. False if `in` is not a style record from end to end: a length
+// that is not what its fields come to, a field marked as the book's that
+// is not there, an alignment or a direction there is none of.
 [[nodiscard]] bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcept;
 
 // A style item: how the text after it is set, until the next style item

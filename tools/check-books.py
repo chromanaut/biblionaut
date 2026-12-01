@@ -1132,6 +1132,48 @@ def cells_in(document: bytes) -> list[tuple] | None:
     return found
 
 
+def starts_problems(blocks: list[dict]) -> list[str]:
+    """What is wrong with where a chapter's blocks in cells say their rows and tables begin, by the cells alone: each
+    block in a cell says it and no other block does; along blocks in cells one after another each count goes on by
+    one or begins again at 0, a table's beginning again being a row's too, and a run's first block begins both; and
+    of two blocks of the outermost table in a run with no table begun between them, the two are of one table, and of
+    one row unless a row is begun between them."""
+    problems: list[str] = []
+    before = None  # The block before, if it is in a cell: its number and its two counts.
+    outer = None  # The last block of the outermost table in the run: its table, its row and its two counts.
+    for number, block in enumerate(blocks):
+        cell = block["style"].get("table", ((0, 0, 0, 0, 0, 0, 0), False))[0]
+        starts = block["style"].get("starts", (None, False))[0]
+        if cell[6] == 0:
+            if starts is not None:
+                problems.append(f"block {number} is in no cell, and says where its row begins")
+            before = outer = None
+            continue
+        if starts is None:
+            problems.append(f"block {number} is in a cell, and does not say where its row begins")
+            before = outer = None
+            continue
+        row_start, table_start = starts
+        if before is None:
+            fits = (row_start, table_start) == (0, 0)
+        else:
+            fits = (row_start in (0, before[0] + 1) and table_start in (0, before[1] + 1) and
+                    (table_start != 0 or row_start == 0))
+        if not fits:
+            problems.append(f"block {number} says its row and table begin {starts} back, after {before}")
+        if table_start == 0:
+            outer = None
+        if cell[6] == 1:
+            if outer is not None and outer[0] != cell[0]:
+                problems.append(f"block {number} is of table {cell[0]}, with no table begun since one of {outer[0]}")
+            elif outer is not None and (outer[1] == cell[1]) != (row_start == outer[2] + number - outer[3]):
+                problems.append(f"block {number} is of row {cell[1]}, after one of row {outer[1]}, and says its row "
+                                f"begins {row_start} back")
+            outer = (cell[0], cell[1], row_start, number)
+        before = (row_start, table_start)
+    return problems
+
+
 def check_cells(path: Path, made: Path, chapters: list, expected: list, figures: dict) -> list[str]:
     """The cells of each chapter imported whole, as the segment holds them: in the order their blocks come, each
     has to be among the cells a plain reading of the document finds, in its order, each at its first block. Those
@@ -1148,6 +1190,8 @@ def check_cells(path: Path, made: Path, chapters: list, expected: list, figures:
             if state != "whole":
                 continue
             chapter = segment_tool.read_segment(data, segment_tool.record_of(data, number))
+            problems += [f"bn-bundle import: chapter {number} ({name}): {problem}"
+                         for problem in starts_problems(chapter["blocks"])]
             written: list[tuple] = []  # Each cell at its first block: one around a table comes again after it.
             seen: set[tuple] = set()
             for block in chapter["blocks"]:

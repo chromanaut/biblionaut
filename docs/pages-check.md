@@ -34,39 +34,39 @@ Over bundles of two of the books in `corpus/` (Hamlet and Alice's Adventures in 
 pages check: pages 1760 quarter pixels wide and 760 pixels high, in the made-up face; words broken by the built-in table, 38049 bytes.
 pages check: bundle 1 is /pages/hamlet.bundle.
 pages check: bundle 1: 12 chapters of 12 documents, 4735 blocks, 176945 characters.
-pages check: bundle 1: opened in 277 us, 4 reads; its chapters in 3593 us, 24 reads, the longest 1327 us.
-pages check: bundle 1: down: 253 pages, 8099 lines, 0 cut short, 42 lines at the most; checksum 6fb0376a.
-pages check: bundle 1: down: 40 ms, 160 us a page; the card 5 ms of it, in 4356 reads of 17423 KB.
-pages check: bundle 1: down: 6798 blocks set, 126 heads read, 1340 found by the index, 2957 by a place kept, 3407 read through.
-pages check: bundle 1: down: 270483 characters set for 174133 shown, 227266 bytes measured.
-pages check: bundle 1: down: 315420 steps, 41325 calls of the reader and 274095 of the setter, 12454 lines taken in.
-pages check: bundle 1: down: the longest page 511 us, chapter 8 at 247+0: 25 blocks set, 694 characters, 24 reads.
+pages check: bundle 1: opened in 181 us, 4 reads; its chapters in 1397 us, 24 reads, the longest 259 us.
+pages check: bundle 1: down: 253 pages, 8098 lines, 0 cut short, 42 lines at the most; checksum 82cdcd48.
+pages check: bundle 1: down: 19 ms, 75 us a page; the card 1 ms of it, in 367 reads of 1466 KB.
+pages check: bundle 1: down: 6799 blocks set, 126 heads read, 27 found by the index, 3052 by a place kept, 20 read through.
+pages check: bundle 1: down: 270490 characters set for 174135 shown, 227273 bytes measured.
+pages check: bundle 1: down: 301176 steps, 27069 calls of the reader and 274107 of the setter, 12453 lines taken in.
+pages check: bundle 1: down: the longest page 289 us, chapter 4 at 254+0: 64 blocks set, 2662 characters, 6 reads.
 pages check: bundle 1: down: pages within 10 ms 253, 25 ms 0, 50 ms 0, 100 ms 0, 250 ms 0, 500 ms 0, 1000 ms 0; longer 0.
-pages check: bundle 1: up: 253 pages, 8212 lines, 0 cut short, 41 lines at the most; checksum cc81c786.
-pages check: bundle 1: up: 56 ms, 222 us a page; the card 3 ms of it, in 4159 reads of 16634 KB.
-pages check: bundle 1: up: 12079 blocks set, 3627 heads read, 977 found by the index, 15274 by a place kept, 1576 read through.
-pages check: bundle 1: up: 474125 characters set for 177002 shown, 398499 bytes measured.
-pages check: bundle 1: up: 546755 steps, 63262 calls of the reader and 480881 of the setter, 21725 lines taken in.
-pages check: bundle 1: up: the longest page 1282 us, chapter 6 at 555+0: 54 blocks set, 1386 characters, 22 reads.
+pages check: bundle 1: up: 253 pages, 8211 lines, 0 cut short, 41 lines at the most; checksum 7f932d3d.
+pages check: bundle 1: up: 36 ms, 144 us a page; the card 1 ms of it, in 2159 reads of 8628 KB.
+pages check: bundle 1: up: 12079 blocks set, 3627 heads read, 446 found by the index, 9508 by a place kept, 20 read through.
+pages check: bundle 1: up: 474125 characters set for 177004 shown, 398499 bytes measured.
+pages check: bundle 1: up: 536043 steps, 52528 calls of the reader and 480903 of the setter, 21722 lines taken in.
+pages check: bundle 1: up: the longest page 399 us, chapter 4 at 1037+0: 146 blocks set, 5754 characters, 20 reads.
 pages check: bundle 1: up: pages within 10 ms 253, 25 ms 0, 50 ms 0, 100 ms 0, 250 ms 0, 500 ms 0, 1000 ms 0; longer 0.
-pages check: bundle 1: entered: 253 pages, 8099 lines, 0 cut short, 42 lines at the most; checksum 6fb0376a.
-pages check: bundle 1: entered: 68 ms, 270 us a page; the card 5 ms of it, in 6767 reads of 27065 KB.
-pages check: bundle 1: entered: 8904 blocks set, 415 heads read, 2135 found by the index, 3781 by a place kept, 4884 read through.
-pages check: bundle 1: entered: 364536 characters set for 174133 shown, 306008 bytes measured.
-pages check: bundle 1: entered: 425011 steps, 55866 calls of the reader and 369145 of the setter, 16854 lines taken in.
-pages check: bundle 1: entered: the longest page 2934 us, chapter 8 at 537+0: 28 blocks set, 1516 characters, 17 reads.
+pages check: bundle 1: entered: 253 pages, 8098 lines, 0 cut short, 42 lines at the most; checksum 82cdcd48.
+pages check: bundle 1: entered: 33 ms, 130 us a page; the card 1 ms of it, in 2718 reads of 10868 KB.
+pages check: bundle 1: entered: 8906 blocks set, 415 heads read, 812 found by the index, 3539 by a place kept, 255 read through.
+pages check: bundle 1: entered: 364550 characters set for 174135 shown, 306022 bytes measured.
+pages check: bundle 1: entered: 409538 steps, 40379 calls of the reader and 369159 of the setter, 16853 lines taken in.
+pages check: bundle 1: entered: the longest page 396 us, chapter 5 at 616+565: 75 blocks set, 5407 characters, 21 reads.
 pages check: bundle 1: entered: pages within 10 ms 253, 25 ms 0, 50 ms 0, 100 ms 0, 250 ms 0, 500 ms 0, 1000 ms 0; longer 0.
-pages check: bundle 1: down again, every step timed: 253 pages, 8099 lines; checksum 6fb0376a; 70 ms.
-pages check: bundle 1: down again, every step timed: the longest step 6771 us, a call of the reader that gave 0 lines; 315420 steps.
+pages check: bundle 1: down again, every step timed: 253 pages, 8098 lines; checksum 82cdcd48; 26 ms.
+pages check: bundle 1: down again, every step timed: the longest step 24 us, a call of the reader that gave 0 lines; 301176 steps.
 pages check: bundle 2 is /pages/alice.bundle.
 ...
 pages check: 2 bundles, 27 chapters, 5614 blocks, 345783 characters.
-pages check: down: 364 pages in 54 ms, 150 us a page, the card 14 us of it; the longest 511 us.
-pages check: up: 364 pages in 85 ms, 234 us a page, the card 10 us of it; the longest 1282 us.
-pages check: entered: 364 pages in 86 ms, 237 us a page, the card 17 us of it; the longest 2934 us.
-pages check: the longest step of the pager 6771 us, a call of the reader.
+pages check: down: 364 pages in 31 ms, 85 us a page, the card 3 us of it; the longest 289 us.
+pages check: up: 364 pages in 59 ms, 162 us a page, the card 5 us of it; the longest 399 us.
+pages check: entered: 364 pages in 45 ms, 126 us a page, the card 5 us of it; the longest 396 us.
+pages check: the longest step of the pager 41 us, a call of the setter.
 pages check: passed.
-pages check: the longest step: 6780 us, setting a page.
+pages check: the longest step: 488 us, opening a chapter.
 ```
 
 Of each bundle it says how many of the spine's documents are chapters that were imported, with their blocks and characters, and how long opening the bundle took and opening its chapters (each its record and its segment's directory).
@@ -93,9 +93,9 @@ The table is the one the build makes of American English; for the first of those
 
 ```
 chapters 12 of 12, blocks 4735, characters 176945
-down: pages 253, lines 8099, checksum 6fb0376a
-up: pages 253, lines 8212, checksum cc81c786
-entered: pages 253, lines 8099, checksum 6fb0376a
+down: pages 253, lines 8098, checksum 82cdcd48
+up: pages 253, lines 8211, checksum 7f932d3d
+entered: pages 253, lines 8098, checksum 82cdcd48
 ```
 
 The run passes if every chapter of every bundle could be set every way, and the two ways down, which differ only in the one's being timed step by step, came to the same pages.

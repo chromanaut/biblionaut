@@ -91,7 +91,7 @@ CI runs all of them (`.github/workflows/ci.yml`), and all of them are run before
 | The firmware's flash and RAM within the limits in `app/firmware/size-limits`, which a change that needs more raises, as the check says | `tools/check-firmware-size.py` (after a firmware build; the build's directory, if not the usual one) |
 | The tests again, optimised and without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
 | The desktop application with its window (CI: macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
-| CI's Linux jobs: GCC 14, with sanitizers and without | `tools/linux-check.sh` (needs Docker running; arguments go to `ctest`) |
+| CI's Linux builds: GCC 14, with sanitizers and without | `tools/linux-check.sh` (needs Docker running; `--tests`, or arguments for `ctest`, runs their tests too) |
 
 A pull request that changes nothing but Markdown files has only the documents checked: CI skips the jobs that build and test.
 The one check a pull request needs to be merged is `CI passed`, the last job, which waits for all the others; a new job in `ci.yml` goes in its `needs`, or nothing waits for it (`docs/checks.md`).
@@ -121,6 +121,7 @@ What it builds up and finds stays in `.fuzz/`, which git ignores.
 The format check and clang-tidy need the LLVM major version in `tools/llvm-version`.
 CI's lint job runs on the project's own Mac, which has that LLVM installed by hand: a change to the file needs the new one installed there first, or the job fails (`docs/checks.md`, CI's Macs).
 The Linux check catches what a macOS build does not, such as a header that libc++ pulls in by itself and libstdc++ does not, or code that only GCC parses differently.
+Before work is handed over its builds are what is run: the tests in them are run by CI's Linux jobs on every pull request, and here with `--tests`, as when those jobs have failed.
 If Docker is not running, say that the check was not run.
 
 Firmware: `tools/setup-idf.sh` once installs the pinned ESP-IDF into `.esp/`; `tools/idf` runs `idf.py` on `app/firmware` with it and passes its arguments through, so build options go first: `tools/idf -DBN_BOOK_CHECK=ON build`.

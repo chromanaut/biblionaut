@@ -242,13 +242,18 @@ endif()
 # The T5's first light: at start, before the application, the panel's
 # voltages, then frames, then test pictures, a step at a time, each on a
 # press of the user key (docs/t5.md, First light). It switches on the
-# panel's high voltages, and is flashed only with its owner watching. VCOM
-# is the panel's, in millivolts below 0, as printed on its flex; LilyGo's
-# code for the board gives 1600.
+# panel's high voltages, and is flashed only with its owner watching.
+#
+# VCOM is the panel's, in millivolts below 0. Its default is the value the
+# power chip measured on the panel of the T5 this was written on (first
+# light's step 2); a panel's own is printed on its flex, which is inside the
+# case, and LilyGo's code for the board gives 1600. A build keeps the value
+# it was first set up with, so a change to the default reaches a build
+# directory only with -DBN_T5_VCOM_MV given, or made afresh.
 #
 #   tools/idf --board t5 -DBN_T5_FIRST_LIGHT=ON build
 option(BN_T5_FIRST_LIGHT "T5: first light on the panel, a step at a time, at start" OFF)
-set(BN_T5_VCOM_MV "1600" CACHE STRING "T5: the panel's VCOM, in millivolts below 0")
+set(BN_T5_VCOM_MV "1380" CACHE STRING "T5: the panel's VCOM, in millivolts below 0")
 if(BN_T5_FIRST_LIGHT AND NOT BN_BOARD STREQUAL "t5")
   message(FATAL_ERROR "BN_T5_FIRST_LIGHT is for the T5 (BN_BOARD=t5) alone")
 endif()

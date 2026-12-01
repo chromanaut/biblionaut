@@ -20,7 +20,7 @@
 #include "t5/panel_power.h"
 
 #ifndef BN_T5_VCOM_MV
-#define BN_T5_VCOM_MV 1600
+#define BN_T5_VCOM_MV 1380
 #endif
 
 namespace bn::hw {

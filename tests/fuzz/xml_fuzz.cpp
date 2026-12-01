@@ -25,6 +25,9 @@
 //   - an attribute is found by its name, with the value it has;
 //   - it tells of no more text than twice the bytes it has read (the most
 //     a change of encoding can make of them): nothing expands;
+//   - a step begins no more elements than its piece and the one thing it
+//     finishes can hold (kChunkBytes / 3 + 1): nothing read at earlier
+//     steps is kept to be told of later;
 //   - where it says it has got to is not past what it has read;
 //   - a handler that stops it is told nothing more, and one that tries to
 //     begin or step it from inside is refused and changes nothing;
@@ -91,6 +94,7 @@ class Listener final : public bn::epub::XmlHandler {
     }
     BN_FUZZ_CHECK(attributes.Name(attributes.Count()).empty() && attributes.Value(attributes.Count()).empty(),
                   "there was an attribute past the last");
+    ++begun;
     Told();
   }
 
@@ -113,6 +117,7 @@ class Listener final : public bn::epub::XmlHandler {
   }
 
   std::uint32_t told = 0;      // How many things it has been told.
+  std::size_t begun = 0;       // How many elements it has been told began.
   std::size_t textBytes = 0;   // How much text.
   bool stoppedParser = false;  // It has stopped the parser.
 
@@ -188,10 +193,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   while (more) {
     const std::size_t takenBefore = source.Taken();
     const std::size_t callsBefore = source.Calls();
+    const std::size_t begunBefore = listener.begun;
     more = parser.Step();
     ++steps;
     BN_FUZZ_CHECK(source.Calls() - callsBefore <= 1 && source.Taken() - takenBefore <= XmlParser::kChunkBytes,
                   "a step took more from its source than one piece");
+    BN_FUZZ_CHECK(listener.begun - begunBefore <= (XmlParser::kChunkBytes / 3) + 1,
+                  "a step began more elements than its piece and the one thing it finished can hold");
     CheckMemory(parser);
     BN_FUZZ_CHECK(parser.ByteOffset() <= source.Taken(), "the parser says it has got past what it has read");
     BN_FUZZ_CHECK(listener.textBytes <= 2 * source.Taken(), "more text came out than twice what went in");

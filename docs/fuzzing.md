@@ -21,6 +21,7 @@ For each target, what it reads its input with, and then what it holds the reader
 - `xml` reads its input with `epub::XmlParser`, with more or less memory, and a handler that may stop it or try to use it from inside.
 
   A step asks its source once, for 1 KB.
+  It begins no more elements than that kilobyte and the one thing it finishes hold, 342: nothing read at an earlier step is kept to be told of at a later one.
   The parser's heap is in order after every step.
   Text comes in whole characters, and never more of it than twice the bytes read, which is the most a change of encoding makes of them.
   A handler that stops the parser is told nothing more.

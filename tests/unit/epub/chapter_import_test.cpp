@@ -1631,6 +1631,29 @@ TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysWhateverTheDocument) {
   EXPECT_LE(f.mostRead, ChapterImporter::kMostBytesPerStep);
 }
 
+TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysAfterADeclarationLongerThanAPiece) {
+  // A doctype whose name of a file runs on for kilobytes, which the parser
+  // holds whole until it ends, and after it blocks as close together as a
+  // document can have them: a step is told of no more of them than one
+  // piece holds, however much came while the doctype was unfinished.
+  std::string page = "<!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.1//EN' '";
+  page.append(6'000, 'x');
+  page += "'><html><head><title>A title</title><link rel='stylesheet' href='book.css'/></head><body><div class='all'>";
+  for (int i = 0; i < 3'000; ++i) {
+    page += "<hr/>a";
+  }
+  page += "</div></body></html>";
+  ImportFixture f;
+  ASSERT_EQ(f.Import(page,
+                     ".all { text-align: right; direction: rtl; font-size: 3em; line-height: 2em; text-indent: 1em;"
+                     " margin: 1em 2em; padding: 0 1em; page-break-inside: avoid; float: left; width: 50%;"
+                     " font-style: italic } hr { margin: 1em auto; width: 50%; page-break-before: always }"),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.blocks, 6000U);
+  EXPECT_LE(f.mostPages, ChapterImporter::kMostPagesPerStep);
+  EXPECT_LE(f.mostRead, ChapterImporter::kMostBytesPerStep);
+}
+
 TEST(ChapterImport, WritesAParagraphLongerThanAnyBufferItHas) {
   std::string text;
   while (text.size() < 200000) {

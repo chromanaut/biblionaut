@@ -478,16 +478,29 @@ TEST(DocumentSheets, AFileThatFailsIsCountedUnlessTheBodyHadBeenToldOf) {
   EXPECT_EQ(whole.Find("page.xhtml"), (Paths{"a.css"}));
   EXPECT_EQ(whole.LeftOutInAll(), 0U);
 
-  // A byte at a time, the parser has not looked again at the tag by the
-  // time the file fails, three bytes after it: the head was not read
-  // through, as far as anything could tell.
+  // A byte at a time it is the same: the parser tells of the tag as soon as
+  // it has the tag's last byte.
   Fixture bytes;
   bytes.book = whole.book;
   bytes.book.FailAfter("page.xhtml", body + 3);
   bytes.book.pieceBytes = 1;
-  static_cast<void>(bytes.Find("page.xhtml"));
-  EXPECT_EQ(bytes.told.leftOut.back(), "head not read through: source failed");
-  EXPECT_EQ(bytes.LeftOutInAll(), 1U);
+  EXPECT_EQ(bytes.Find("page.xhtml"), (Paths{"a.css"}));
+  EXPECT_EQ(bytes.LeftOutInAll(), 0U);
+
+  // A file that fails inside the tag, however its bytes come: the head was
+  // not read through, as far as anything could tell.
+  for (const bool byteAtATime : {false, true}) {
+    Fixture inside;
+    inside.book = whole.book;
+    inside.book.FailAfter("page.xhtml", body - 2);
+    if (byteAtATime) {
+      inside.book.pieceBytes = 1;
+    }
+    EXPECT_EQ(inside.Find("page.xhtml"), (Paths{"a.css"})) << byteAtATime;
+    ASSERT_FALSE(inside.told.leftOut.empty()) << byteAtATime;
+    EXPECT_EQ(inside.told.leftOut.back(), "head not read through: source failed") << byteAtATime;
+    EXPECT_EQ(inside.LeftOutInAll(), 1U) << byteAtATime;
+  }
 
   // And a file that fails well after its head is not counted, however its
   // bytes come.

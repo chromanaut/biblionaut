@@ -516,6 +516,37 @@ TEST(XmlParser, ReadsADocumentAPieceAtATime) {
   EXPECT_LT(f.parser.Memory().HighWater(), 12'288u);
 }
 
+TEST(XmlParser, TellsOfNoMoreAtAStepThanItsPieceAndWhatThatFinishes) {
+  // A declaration far longer than a piece, which expat has to hold whole
+  // until it ends, and after it elements as close together as they come.
+  std::string document = "<!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.1//EN' '";
+  document.append(5'000, 'x');
+  document += "'><html><body>";
+  for (int i = 0; i < 3'000; ++i) {
+    document += "<a/>";
+  }
+  document += "</body></html>";
+  XmlFixture f(65'536);
+  PiecewiseSource source(document, XmlParser::kChunkBytes);
+  Recorder recorder;
+  ASSERT_EQ(f.parser.Begin(source, recorder), XmlStatus::kOk);
+  std::size_t most = 0;
+  std::size_t told = 0;
+  bool more = true;
+  while (more) {
+    more = f.parser.Step();
+    const auto begun = static_cast<std::size_t>(std::count(recorder.events.begin(), recorder.events.end(), '('));
+    most = std::max(most, begun - told);
+    told = begun;
+  }
+  EXPECT_EQ(f.parser.Status(), XmlStatus::kOk);
+  EXPECT_EQ(told, 3'002U);
+  // A piece's worth of elements, four bytes each; not those of the pieces
+  // that came while the declaration was unfinished.
+  EXPECT_LE(most, XmlParser::kChunkBytes / 3 + 1);
+  EXPECT_LE(most, XmlParser::kChunkBytes / 4 + 2);
+}
+
 TEST(XmlParser, DoesNothingUntilItIsBegun) {
   XmlFixture f;
   EXPECT_EQ(f.parser.Status(), XmlStatus::kNotStarted);

@@ -137,8 +137,11 @@ It reads the book's package too, for its pictures, as a device would, and reads 
 **A step.**
 One `Step()` opens the document, or has the finder of sheets do a step, or has the parser read one piece of the document, and never two of those: so it reads 1,024 bytes of the book at the most.
 Once the document is done, a step opens one picture's file, or has the sizer do one step, which reads what its `MostBytesPerStep()` says at the most: 1,540 bytes for `draw::PictureSizes`.
-And a step writes eleven pages of the bundle at the most.
-A piece of the document can begin a block with every three bytes (`<hr/>a` is two blocks); a rule and a block of one character are 235 bytes of the segment between them, with the longest records a block may have and their records in the index; that is 40 KB, ten pages, and one more for what the step before left of a page.
+And a step writes twelve pages of the bundle at the most.
+The parser tells a step of its own piece of the document and of the one tag an earlier piece began and it finishes ([XML](xml.md)), and those can begin a block with every three bytes (`<hr/>a` is two blocks): about 170 rules and blocks of one character, about 210 bytes of the segment a pair with the longest records a block may have.
+Their records in the index go into the segment a page at a time, when a page has 256, and the step can finish two such pages, of 4 KB; an id in it can finish a page of ids that earlier steps filled, 4 KB more.
+That is under 48 KB, and a page is written when it is full: with what the step before left of one, twelve pages.
+`epub/src/chapter_import.cpp` works the figures out from the sizes of the segment's records, and the build fails if they come to more than twelve pages or to 48 KB.
 A chapter of ordinary prose writes a page for about every four pieces it reads.
 
 ## The tool

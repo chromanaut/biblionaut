@@ -98,6 +98,16 @@ A rule's record says whether the book shows it as a line or as space ([A documen
 - **It is a CSS pixel thick**: a sixteenth of the reader's size, to the nearest pixel, and a pixel at the least.
 - **A rule the book shows as space** is its empty line, and nothing more.
 
+## Lines under and through text
+
+A run's style says whether the book underlines its text and whether it strikes it through ([A chapter's bytes](segment.md)).
+`Lines()` says, of a run's number, where those lines go, and the book viewer draws them ([A book on the panel](book-viewer.md)).
+
+- **They are the face's own**: where the fonts image says the face's font draws an underline and a strike-out ([Fonts](fonts.md)), the top of each in pixels from the baseline and how thick.
+- **Where the image says nothing of one**, it is worked out from the face: an underline a tenth of its size below the baseline, a line through it at three fifths of its x-height, which is where the presets' fonts all put theirs, and each a CSS pixel thick, a sixteenth of the size, to the nearest pixel.
+  An image made before there were lines in it has none, and neither has a face whose font says nothing of one.
+- **Each is held** to a pixel thick at the least and a quarter of the size at the most, and to no further from the baseline than the size: the image is not trusted.
+
 ## A capital that is dropped
 
 A capital that a block's record says is dropped ([A chapter in pages](chapter-pager.md)) is too large for any face of the image: one beside two lines of text is near three times the text's size, and one beside three near five.

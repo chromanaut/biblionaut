@@ -1141,6 +1141,9 @@ void BookViewer::BeginDrawing() noexcept {
   lettersLeftOut_ = 0;
   markersLeftOut_ = 0;
   rulesLeftOut_ = 0;
+  linesLeftOut_ = 0;
+  inkAt_ = 0;
+  inkThickness_ = 0;
   phase_ = Phase::kDrawing;
 }
 
@@ -1285,6 +1288,8 @@ bool BookViewer::DrawStep() noexcept {
           layout::RunMeasures run;
           setting_.MeasureRun(head_, item.style, run);
           style_ = run.style;
+          marks_ = static_cast<std::uint8_t>(((item.style.bits & epub::kTextUnderline) != 0 ? kUnderlined : 0U) |
+                                             ((item.style.bits & epub::kTextLineThrough) != 0 ? kStruck : 0U));
           if (capital_.Gathering()) {
             capital_.Under(item.style);
           }
@@ -1349,6 +1354,7 @@ void BookViewer::BlockBegun() noexcept {
   setting_.MeasureRun(head_, epub::RunStyle{}, run);
   style_ = run.style;
   ownStyle_ = run.style;
+  marks_ = 0;
   characters_ = 0;
   lineOpen_ = false;
   blockSeen_ = false;
@@ -1451,7 +1457,7 @@ void BookViewer::Feed(std::string_view text) noexcept {
       OpenLine(line);
     }
     const std::size_t take = line.end > characters_ ? std::min<std::size_t>(text.size(), line.end - characters_) : 0;
-    placer_.Add(text.substr(0, take), style_);
+    placer_.Add(text.substr(0, take), style_, marks_);
     text.remove_prefix(take);
     characters_ += static_cast<std::uint32_t>(take);
     if (characters_ >= line.end) {
@@ -1474,6 +1480,7 @@ void BookViewer::BlockOver() noexcept {
 }
 
 void BookViewer::OpenLine(const ChapterLine& line) noexcept {
+  textLines_ = {};
   const bool first = line.Is(layout::kLineFirst);
   std::int32_t available = first ? place_.firstWidth : place_.restWidth;
   std::int32_t pen = kMargin + (first ? place_.firstLeft : place_.restLeft);
@@ -1554,31 +1561,90 @@ void BookViewer::PlaceRule(const ChapterLine& line, std::uint32_t top) noexcept 
   if (!setting_.Rule(head_, line.height, line.left, line.room, rule)) {
     return;
   }
-  // A strip all ink, as the square of a marker is, no wider than a picture
-  // may be, placed again along the line as many times as it takes; the
-  // last where the line ends, over the one before.
-  const auto piece = static_cast<std::uint8_t>(std::min<std::uint32_t>(rule.width, UINT8_MAX));
-  const std::size_t bytes = draw::PictureBytes(piece, rule.thickness);
-  if (letterAt_ + bytes > kLetterBytes) {
+  if (!PlaceInk(kMargin + rule.left, kMargin + static_cast<std::int32_t>(top) + rule.top, rule.width, rule.thickness)) {
     ++rulesLeftOut_;
-    return;
   }
-  if (!draw::PaintMarker(draw::MarkerShape::kSquare, piece, rule.thickness, {letters_.get() + letterAt_, bytes})) {
-    return;
+}
+
+bool BookViewer::PlaceInk(std::int32_t left, std::int32_t top, std::uint32_t width, std::uint8_t thickness) noexcept {
+  if (width == 0 || thickness == 0) {
+    return true;
   }
-  const std::int32_t left = kMargin + rule.left;
-  const std::int32_t y = kMargin + static_cast<std::int32_t>(top) + rule.top;
-  for (std::uint32_t done = 0; done < rule.width; done += piece) {
-    const std::uint32_t at = std::min<std::uint32_t>(done, std::uint32_t{rule.width} - piece);
-    panel_.PlaceOwn(letterAt_, piece, rule.thickness, left + static_cast<std::int32_t>(at), y);
+  // The page's strip: all ink, as wide as a picture may be, and as thick as
+  // the thickest line asked for so far; a thinner or shorter piece of it is
+  // as much ink, its first bytes read as a picture of that size.
+  if (thickness > inkThickness_) {
+    const std::size_t bytes = draw::PictureBytes(UINT8_MAX, thickness);
+    if (letterAt_ + bytes > kLetterBytes) {
+      return false;
+    }
+    std::fill_n(letters_.get() + letterAt_, bytes, std::uint8_t{0xFF});
+    inkAt_ = letterAt_;
+    inkThickness_ = thickness;
+    letterAt_ += static_cast<std::uint32_t>(bytes);
   }
-  letterAt_ += static_cast<std::uint32_t>(bytes);
+  // Placed again along the line as many times as it takes; the last where
+  // the line ends, over the one before.
+  const auto piece = static_cast<std::uint8_t>(std::min<std::uint32_t>(width, UINT8_MAX));
+  for (std::uint32_t done = 0; done < width; done += piece) {
+    const std::uint32_t at = std::min<std::uint32_t>(done, width - piece);
+    panel_.PlaceOwn(inkAt_, piece, thickness, left + static_cast<std::int32_t>(at), top);
+  }
+  return true;
 }
 
 void BookViewer::CloseLine(const ChapterLine& line) noexcept {
   placer_.End(line.Is(layout::kLineHyphen));
+  EndTextLine(0);
+  EndTextLine(1);
   lineOpen_ = false;
   ++lineAt_;
+}
+
+void BookViewer::OnStep(const layout::GlyphSink::Step& step) noexcept {
+  for (std::size_t kind = 0; kind < textLines_.size(); ++kind) {
+    TextLine& line = textLines_[kind];
+    if ((step.marks & (kind == 0 ? kUnderlined : kStruck)) == 0) {
+      // Text without it ends the stretch that has it.
+      if (step.to != step.from) {
+        EndTextLine(kind);
+      }
+      continue;
+    }
+    if (line.open && step.from == line.spaced) {
+      // It goes on: past a glyph, or past a space that a glyph after it
+      // would take it over.
+      line.spaced = step.to;
+      if (!step.space) {
+        line.to = step.to;
+      }
+      continue;
+    }
+    EndTextLine(kind);
+    // A stretch begins with a glyph, not a space.
+    if (!step.space) {
+      line = {
+          .open = true, .from = step.from, .to = step.to, .spaced = step.to, .style = step.style, .rise = step.rise};
+    }
+  }
+}
+
+void BookViewer::EndTextLine(std::size_t kind) noexcept {
+  TextLine& line = textLines_[kind];
+  if (!line.open) {
+    return;
+  }
+  line.open = false;
+  const draw::FaceLines lines = setting_.Lines(line.style);
+  const std::int16_t top = kind == 0 ? lines.underline : lines.strikeout;
+  const std::uint16_t thickness = kind == 0 ? lines.underlineThickness : lines.strikeoutThickness;
+  if (line.to <= line.from || thickness == 0) {
+    return;
+  }
+  if (!PlaceInk(line.from, baseline_ - line.rise - top, static_cast<std::uint32_t>(line.to - line.from),
+                static_cast<std::uint8_t>(std::min<std::uint16_t>(thickness, UINT8_MAX)))) {
+    ++linesLeftOut_;
+  }
 }
 
 void BookViewer::OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept {
@@ -1788,7 +1854,8 @@ void BookViewer::Finished() noexcept {
   stream_.SendText(line.View());
   // What did not fit has a line of its own, which the figures above leave
   // no room for.
-  if (panel_.LeftOut() > 0 || lettersLeftOut_ > 0 || markersLeftOut_ > 0 || rulesLeftOut_ > 0 || picturesLeftOut_ > 0) {
+  if (panel_.LeftOut() > 0 || lettersLeftOut_ > 0 || markersLeftOut_ > 0 || rulesLeftOut_ > 0 || linesLeftOut_ > 0 ||
+      picturesLeftOut_ > 0) {
     LogLine notes;
     notes.Text("book: of that page, ");
     bool first = true;
@@ -1802,6 +1869,7 @@ void BookViewer::Finished() noexcept {
     note(lettersLeftOut_, " letter", " letters", " not drawn, for want of room");
     note(markersLeftOut_, " marker", " markers", " not drawn, for want of room");
     note(rulesLeftOut_, " rule", " rules", " not drawn, for want of room");
+    note(linesLeftOut_, " line under or through text", " lines under or through text", " not drawn, for want of room");
     note(picturesLeftOut_, " picture", " pictures", " not placed");
     stream_.SendText(notes.View());
   }

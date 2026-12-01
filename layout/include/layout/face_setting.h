@@ -192,6 +192,15 @@
 // set side by side, the cell's columns stand for the block's lines. A rule
 // the book shows as space is that empty line and nothing more.
 //
+// Text that is underlined or struck through has its line where its face's
+// font puts it (Lines()), as the fonts image says (draw::FontImage::
+// Lines()). Where the image says nothing of a line, it is worked out from
+// the face: an underline a tenth of its size below the baseline, a line
+// through the text at three fifths of its x-height, which is where the
+// presets' fonts all put theirs, and each a CSS pixel thick, a sixteenth of
+// the size. A line is held to a pixel thick at the least and a quarter of
+// the size at the most, and to no further from the baseline than the size.
+//
 // What it does not do: small capitals; a block that is narrower than its
 // place and stands in the middle of it; or the order of text read from
 // right to left.
@@ -411,6 +420,12 @@ class FaceSetting final : public BlockSetting {
   // space, or one with no width. Asks nothing of the image's faces.
   [[nodiscard]] bool Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight, std::uint16_t left,
                           std::uint16_t room, RuleLine& rule) const noexcept;
+
+  // Where text in `style`, a number MeasureRun() gave, has an underline and
+  // a line through it: the top of each, in pixels up from the text's
+  // baseline, and how thick. Both 0 thick for a style whose face is none.
+  // Asks the image of the style's face, and nothing more.
+  draw::FaceLines Lines(std::uint16_t style) const noexcept;
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;

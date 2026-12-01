@@ -42,6 +42,17 @@
 // for it as for any other: text raised or lowered moves nothing along the
 // line.
 //
+// Text may be given with two marks of the caller's own, which the placer
+// keeps with each of its bytes and tells back with every move of the pen
+// (GlyphSink::OnStep()): over a glyph, as far as its step; over a space, by
+// its width and the share of the spread its place has; and over the
+// hyphen. A glyph has the marks of the first byte it stands for, and the
+// hyphen those of the last byte of text before it. So whoever
+// draws a line under or through some of its text knows how far that text
+// goes, its spaces and its kerning among it, and whether a move was over a
+// space; and the moves told from a line's start to its end follow on from
+// one another, as the pen goes.
+//
 // A stretch longer than kMostStretchBytes is drawn in parts of that many
 // bytes, a character under way being finished first, and nothing is kerned
 // from one part to the next. The setter takes so long a word in parts too,
@@ -64,6 +75,18 @@ class GlyphSink {
   // pixels on from the pen, and its top Glyph::top pixels above where it
   // stands. It must not call the placer.
   virtual void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept = 0;
+  // The pen moved over text: from `from` to `to`, over what was given in
+  // `style` with `marks`, which stands `rise` pixels above the baseline; a
+  // glyph's move is told after the glyph. It must not call the placer.
+  struct Step {
+    std::int32_t from = 0;
+    std::int32_t to = 0;
+    std::int16_t rise = 0;
+    std::uint16_t style = 0;
+    std::uint8_t marks = 0;
+    bool space = false;  // Over a space, a tab or what ends a line, and not a glyph.
+  };
+  virtual void OnStep(const Step& step) noexcept = 0;
 
  protected:
   ~GlyphSink() = default;  // Never destroyed through the interface.
@@ -74,6 +97,8 @@ class LinePlacer {
   // The most bytes of a stretch that are drawn as one: as many as the
   // setter takes as one word.
   static constexpr std::size_t kMostStretchBytes = ParagraphSetter::kMaxWordBytes;
+  // The marks text may be given with (GlyphSink::Step): two bits.
+  static constexpr std::uint8_t kMarks = 3;
 
   // `measure` is what the line was set with, and has the faces it had then.
   // It outlasts this.
@@ -83,8 +108,9 @@ class LinePlacer {
   // among the line's `spaces` places between words; with no places they go
   // nowhere. `sink` is told the glyphs, and stays alive until End().
   void Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, std::uint16_t spaces) noexcept;
-  // More of the line's text, in the style `style`.
-  void Add(std::string_view text, std::uint16_t style) noexcept;
+  // More of the line's text, in the style `style`, with `marks` (of which
+  // only kMarks are kept).
+  void Add(std::string_view text, std::uint16_t style, std::uint8_t marks = 0) noexcept;
   // The line is over; `hyphen` if a hyphen is shown after it. Returns where
   // the pen is left: after the last glyph, and the hyphen.
   std::int32_t End(bool hyphen) noexcept;
@@ -103,6 +129,12 @@ class LinePlacer {
   // Tells the sink of the glyph that is kept, and moves the pen past it: by
   // its step before `next`, if `next` follows it, and by its own otherwise.
   void PlaceKept(const draw::Glyph* next) noexcept;
+  // Moves the pen `by`, over text in `style` with `marks`, and tells the
+  // sink.
+  void Move(std::int32_t by, std::uint16_t style, std::uint8_t marks, bool space) noexcept;
+  // The marks of byte `at` of the stretch, and setting them.
+  std::uint8_t MarksAt(std::size_t at) const noexcept;
+  void SetMarks(std::size_t at, std::uint8_t marks) noexcept;
 
   const FaceMeasure* measure_;
   GlyphSink* sink_ = nullptr;
@@ -115,15 +147,19 @@ class LinePlacer {
   std::int32_t spaces_ = 0;
   std::int32_t owed_ = 0;
   bool inSpace_ = false;
-  // The stretch being gathered, and its style.
+  // The stretch being gathered, and its style; and the marks of its bytes,
+  // two bits each, four to a byte.
   std::array<char, kStretchBufferBytes> stretch_{};
+  std::array<std::uint8_t, (kStretchBufferBytes + 3) / 4> marks_{};
   std::size_t stretchSize_ = 0;
   std::uint16_t style_ = 0;
   // The last glyph gone through, which is told of once what follows it is
-  // known; and the style it is in.
+  // known; the style it is in and its marks.
   draw::Glyph kept_;
   bool keeping_ = false;
   std::uint16_t keptStyle_ = 0;
+  std::uint8_t keptMarks_ = 0;
+  std::uint8_t lastMarks_ = 0;  // Of the last byte of text, which a hyphen has.
 };
 
 }  // namespace bn::layout

@@ -106,11 +106,24 @@ namespace bn::reader {
 //
 // A rule that the book shows as a line has its line drawn in the rule's
 // empty line, as the setting says it comes to (layout::FaceSetting::Rule(),
-// in its cell's columns in a row of a table set side by side): a strip all
-// ink made in the same bytes, placed along the line as many times as it
-// takes, since a picture is 255 pixels wide at the most. A rule for which
-// there is no room left there is not drawn, and the page's line says so. A
-// rule the book shows as space is its empty line.
+// in its cell's columns in a row of a table set side by side). A rule the
+// book shows as space is its empty line.
+//
+// Text the book underlines, or strikes through, has its line drawn under or
+// through it, where the setting says the face of its text puts one
+// (layout::FaceSetting::Lines()): a line of the page's text has one line of
+// each kind for each stretch of it that is so, from the stretch's first
+// glyph to the end of its last, with the spaces between its words and what
+// they are spread by, and nothing past its last glyph; at the height its
+// first text gives it, and as thick, the line's baseline raised or lowered
+// as that text is. The placer tells where its text goes (layout::LinePlacer
+// and its marks).
+//
+// The lines of rules and of text are strips all ink, made in the same bytes
+// as the letters and the markers: one picture of a page's thickest, 255
+// pixels wide, which any of them is a part of, placed along each as many
+// times as it takes. A line for which there is no room left there is not
+// drawn, and the page's line says so.
 //
 // A block that is a picture has its picture drawn in its line, as high as
 // the line and as wide as that makes it, kept within the line's width, and
@@ -121,8 +134,8 @@ namespace bn::reader {
 //
 // What it does not draw yet: a picture among the words of a line, whose
 // place is left empty but for the mark a face has for a character it
-// lacks; a drawing, which is left empty; and anything under or through
-// text.
+// lacks; a drawing, which is left empty; and the line under or through a
+// dropped capital.
 //
 // Nothing here waits. Tick() works for about kSliceUs and returns: a book
 // and a chapter are opened, a page chosen, its blocks read and the panel
@@ -425,8 +438,17 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   // top is `top` pixels down the page's text: in a row of a table set side
   // by side, in its cell's columns.
   void PlaceRule(const layout::ChapterLine& line, std::uint32_t top) noexcept;
+  // Places a line all ink, `width` pixels long and `thickness` thick, its
+  // left end at `left` and its top at `top` on the panel: in as many pieces
+  // as it takes of the page's strip of ink, made now if the page has none
+  // so thick. False if there is no room left for the strip.
+  bool PlaceInk(std::int32_t left, std::int32_t top, std::uint32_t width, std::uint8_t thickness) noexcept;
   void CloseLine(const layout::ChapterLine& line) noexcept;
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
+  void OnStep(const layout::GlyphSink::Step& step) noexcept override;
+  // Draws the line under, or through, the stretch of the line being placed
+  // that has one, if it has: of `kind`, 0 for under and 1 through.
+  void EndTextLine(std::size_t kind) noexcept;
   // The page's glyphs are placed: its pictures are made, if it has any,
   // and then it is shown.
   void Drawn() noexcept;
@@ -541,6 +563,7 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   layout::BlockPlace place_;      // where its lines stand,
   std::uint16_t style_ = 0;       // the style its text is in now, and its own,
   std::uint16_t ownStyle_ = 0;    // the one of text that says nothing,
+  std::uint8_t marks_ = 0;        // whether it is underlined and struck through (kUnderlined, kStruck),
   std::uint32_t characters_ = 0;  // and how many of its characters have gone by.
   std::string_view text_;         // What is left of the text item in hand: it lies in the reader's page.
   std::int32_t baseline_ = 0;     // Of the line being placed.
@@ -566,6 +589,25 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::size_t lettersLeftOut_ = 0;   // Glyphs of them there was no room for.
   std::size_t markersLeftOut_ = 0;   // Markers drawn as pictures there was no room for.
   std::size_t rulesLeftOut_ = 0;     // Rules' lines there was no room for.
+  std::size_t linesLeftOut_ = 0;     // Lines under or through text there was no room for.
+  std::uint32_t inkAt_ = 0;          // Where among them the page's strip all ink is,
+  std::uint8_t inkThickness_ = 0;    // and how thick: 0 for none yet.
+
+  // The marks text is given to the placer with.
+  static constexpr std::uint8_t kUnderlined = 1;
+  static constexpr std::uint8_t kStruck = 2;
+  // A stretch of the line being placed that is underlined, or struck
+  // through: where it begins, where its last glyph ends, where it ends with
+  // the spaces after that, and the style and the rise of its first text.
+  struct TextLine {
+    bool open = false;
+    std::int32_t from = 0;
+    std::int32_t to = 0;
+    std::int32_t spaced = 0;
+    std::uint16_t style = 0;
+    std::int16_t rise = 0;
+  };
+  std::array<TextLine, 2> textLines_{};
 
   // The setter, the pager and what they work in. The pager gives a page's
   // lines in records of its own, and they are copied for the page to be

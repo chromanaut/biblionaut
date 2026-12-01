@@ -20,17 +20,22 @@ It is what both viewers draw with ([Trying faces on the panel](text-viewer.md), 
   The pen moves for it as for any other glyph, so nothing raised or lowered moves anything along the line.
 - **The text comes in pieces**, as a chapter's does from a card, and a stretch may lie across several: a piece's bytes are kept only until the call that gave them returns.
   A byte that goes on with a character is in the style its character began in.
+- **Every move of the pen is told** (`GlyphSink::OnStep()`), from the line's start to its end, each from where the one before ended: over a glyph, as far as its step, after the glyph itself; over a space, by its width and the share of the spread its place has; and over the hyphen.
+  Each is told with its text's style and how far that stands above the baseline.
+- **Text may be given two marks of the caller's own**, which are kept with each of its bytes and told with each move: a glyph has the marks of the first byte it stands for, and the hyphen those of the last byte of text before it.
+  The book viewer marks the text a book underlines and the text it strikes through, and so knows how far each goes, its spaces and its kerning among it, and which moves were over spaces ([A book on the panel](book-viewer.md)).
+  The marks change nothing of where a glyph goes, and a stretch is not cut where they change: a stretch whose letters are marked two ways is kerned and joined as one.
 
 ## Its limits
 
 - **A stretch longer than 252 bytes** (as much as the setter takes as one word) is drawn in parts of that many, a character under way being finished first, and nothing is kerned from one part to the next.
   The setter takes so long a word in parts too, and one wider than a line a character at a time, where it kerns nothing: so such a word may be drawn a few pixels narrower or wider than it was counted.
-- **Memory**: 324 bytes on the device, most of it the stretch being gathered; and none of the caller's.
-- **Flash**: 1.0 KB, as compiled for the device.
+- **Memory**: 392 bytes on the device, most of it the stretch being gathered and the marks of its bytes; and none of the caller's.
+- **Flash**: 1.4 KB, as compiled for the device.
 - **One call's work**: a call goes through the bytes it is given once, and looks up a glyph for each character of them at the most once more.
 
 ## Checked
 
-Its unit tests give it faces written for them, with letters that are kerned and joined, and hold the pen to where the faces put it: for each glyph, across spaces, styles and what is not drawn, in pieces, with a hyphen, spread by every amount over every number of places, and in a stretch too long to be one.
+Its unit tests give it faces written for them, with letters that are kerned and joined, and hold the pen to where the faces put it: for each glyph, across spaces, styles and what is not drawn, in pieces, with a hyphen, spread by every amount over every number of places, and in a stretch too long to be one; and the moves it tells to where the pen goes, with their styles, rises and marks, a joined glyph's and the hyphen's among them.
 One sets two hundred paragraphs of words that are kerned, joined and broken, in two styles, with the paragraph setter, and has every line's glyphs end where the setter said the line would.
 The fuzz target `line_placer` ([Fuzzing](fuzzing.md)) holds it to the measure for any bytes at all.

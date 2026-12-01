@@ -591,6 +591,26 @@ bool FaceSetting::Marker(const epub::SegmentBlock& block, std::uint16_t style, L
   return true;
 }
 
+draw::FaceLines FaceSetting::Lines(std::uint16_t style) const noexcept {
+  const draw::Face face = measure_.FaceOf(style);
+  if (!face.Valid()) {
+    return {};
+  }
+  const std::int32_t size = face.Size();
+  const draw::FaceLines given = image_.Lines(face);
+  // A CSS pixel, a sixteenth of the size, to the nearest, a half going up.
+  const std::int32_t cssPixel = (size + 8) / 16;
+  const std::int32_t thickest = std::max<std::int32_t>(size / 4, 1);
+  const auto thickness = [&](std::uint16_t said) {
+    return static_cast<std::uint16_t>(std::clamp<std::int32_t>(said != 0 ? said : cssPixel, 1, thickest));
+  };
+  const auto top = [&](std::int32_t said) { return static_cast<std::int16_t>(std::clamp(said, -size, size)); };
+  return {.underline = top(given.underlineThickness != 0 ? given.underline : -((size + 5) / 10)),
+          .underlineThickness = thickness(given.underlineThickness),
+          .strikeout = top(given.strikeoutThickness != 0 ? given.strikeout : ((face.XHeight() * 3) + 2) / 5),
+          .strikeoutThickness = thickness(given.strikeoutThickness)};
+}
+
 bool FaceSetting::Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight, std::uint16_t left,
                        std::uint16_t room, RuleLine& rule) const noexcept {
   rule = {};

@@ -70,8 +70,14 @@ Neither the way chosen nor the size nor the face is kept from one run to the nex
 - **The marker before an item of a list** is placed with the item's first line, where that is on the page, as the setting says it comes to and where it stands ([A book's blocks in an image's faces](face-setting.md#a-lists-marker)): a space before where the line begins, on its baseline.
   A number, letters, or a shape the face has a character for are its glyphs; a circle or a square it has none for is drawn as a picture in the 16 KB the capitals' pictures are in, which a marker with no room left there is not drawn for, and the page's line says so.
 - **A rule the book shows as a line** has its line drawn in the rule's empty line, as the setting says it comes to ([A book's blocks in an image's faces](face-setting.md#a-rules-line)).
-  The line is a strip all ink made in the same 16 KB, placed along the line as many times as it takes, since a picture is 255 pixels wide at the most; a rule with no room left there is not drawn, and the page's line says so.
+  The line is a strip all ink (below); a rule with no room left for that is not drawn, and the page's line says so.
   A rule the book shows as space is its empty line, and so is every rule of a bundle made by an importer older than the fifth (`kImportVersion`), which did not read whether a rule is a line.
+- **Text the book underlines or strikes through** has its line drawn under or through it, where the setting says the face of the text puts it ([A book's blocks in an image's faces](face-setting.md#lines-under-and-through-text)): the face's font's own line, as the fonts image says it, or one worked out from the face where the image says nothing of it.
+  The placer tells where the text goes ([Where a line's glyphs go](line-placer.md)), and each stretch of a line that is underlined, or struck through, has one line of that kind: from its first glyph to the end of its last, its kerning, its spaces and what they are spread by among it, and no space after its last glyph, so a line of text ends at its last word.
+  Text of two faces in one stretch has one line, as high and as thick as the face of the stretch's first text gives it, raised or lowered as that text is.
+  As a book's sheets ask: Project Gutenberg's newer books underline every link, their tables of contents and their web addresses among them, as a browser shows them.
+- **The lines of rules and of text are a strip all ink**, made in the same 16 KB as the capitals' pictures and the markers': one picture of the page's thickest line, 255 pixels wide, made again only for a thicker one, of which every line drawn is a part, placed along it as many times as it takes.
+  A line with no room left for it is not drawn, and the page's line says so.
 - **A picture standing by itself is drawn in its line**, which the pager made as high as the picture, or as the page's width or height makes it: as wide as that makes it, kept within the line's width, and across as the block's lines stand, spread to both sides being where they start from.
   Once its glyphs are placed, the page's pictures that the picture cache does not have are made from the book's EPUB, a step at a time, and the page is shown with them, their rows going into its bands as they are made ([The pictures of a book's pages](page-pictures.md)).
   A press while they are being made is done as one while the page is on its way is ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
@@ -81,7 +87,7 @@ Neither the way chosen nor the size nor the face is kept from one run to the nex
   The setting holds each face a page asks for and gives none up; when a page is begun with more than eight held, all are given up, and the page holds its own again.
   A line says what is held whenever that has changed.
 
-What it does not draw yet: a picture among the words of a line, whose place is left empty but for the mark a face has for a character it lacks; a drawing (SVG) or a GIF, whose place is left empty; and anything under or through text.
+What it does not draw yet: a picture among the words of a line, whose place is left empty but for the mark a face has for a character it lacks; a drawing (SVG) or a GIF, whose place is left empty; a line under or through a dropped capital, which is drawn as its picture alone; and small capitals, which are drawn as the text is written.
 
 ## Where a book was left
 

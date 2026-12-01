@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1362,6 +1363,84 @@ TEST_F(FaceSettingTest, ARuleShownAsSpaceAndABlockThatIsNoRuleHaveNoLine) {
   SegmentBlock paragraph = RuleShownAsALine();
   paragraph.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kParagraph);
   EXPECT_FALSE(setting_.Rule(paragraph, 30, 0, 0, rule));
+}
+
+// ---- Lines under and through text ----
+
+// The test image with lines for its 20 faces: the serif's at 30 its own in
+// its regular and its bold, at 20 an underline and no line through, and
+// the rest alike.
+std::vector<std::uint8_t> ImageWithLines() {
+  std::vector<bn::test::ImageLines> lines(
+      20, {.underline = -2, .underlineThickness = 1, .strikeout = 5, .strikeoutThickness = 1});
+  lines[0] = {.underline = -3, .underlineThickness = 2, .strikeout = 10, .strikeoutThickness = 2};
+  lines[2] = {.underline = -4, .underlineThickness = 3, .strikeout = 11, .strikeoutThickness = 2};
+  lines[4] = {.underline = -1, .underlineThickness = 1, .strikeout = 0, .strikeoutThickness = 0};
+  return bn::test::WithLines(TestImage(), lines);
+}
+
+TEST_F(FaceSettingTest, TextHasItsLinesWhereItsFacesFontDrawsThem) {
+  image_ = ImageWithLines();
+  ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 30)));
+  const SegmentBlock block = BlockOfSize(1000);
+  static_cast<void>(BlockOf(block));
+  const bn::draw::FaceLines regular = setting_.Lines(NumberFor(block, RunOf(CssFamilyClass::kUnset)));
+  EXPECT_EQ(regular.underline, -3);
+  EXPECT_EQ(regular.underlineThickness, 2);
+  EXPECT_EQ(regular.strikeout, 10);
+  EXPECT_EQ(regular.strikeoutThickness, 2);
+  const bn::draw::FaceLines bold = setting_.Lines(NumberFor(block, RunOf(CssFamilyClass::kUnset, kBold)));
+  EXPECT_EQ(bold.underline, -4);
+  EXPECT_EQ(bold.underlineThickness, 3);
+  EXPECT_EQ(bold.strikeout, 11);
+
+  // At 20 the font says nothing of a line through: three fifths of the
+  // x-height of 10, and a CSS pixel thick, which at 20 is a pixel.
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  static_cast<void>(BlockOf(block));
+  const bn::draw::FaceLines small = setting_.Lines(NumberFor(block, RunOf(CssFamilyClass::kUnset)));
+  EXPECT_EQ(small.underline, -1);
+  EXPECT_EQ(small.underlineThickness, 1);
+  EXPECT_EQ(small.strikeout, 6);
+  EXPECT_EQ(small.strikeoutThickness, 1);
+}
+
+TEST_F(FaceSettingTest, TextHasLinesWorkedOutFromItsFaceWhereTheImageSaysNothingOfThem) {
+  // A tenth of the size below the baseline, three fifths of the x-height of
+  // 10 up, and a sixteenth of the size thick, to the nearest pixel.
+  const SegmentBlock block = BlockOfSize(1000);
+  for (const auto& [size, under, thick] : {std::tuple{30, -3, 2}, std::tuple{24, -2, 2}, std::tuple{20, -2, 1}}) {
+    ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, static_cast<std::uint16_t>(size))));
+    static_cast<void>(BlockOf(block));
+    const bn::draw::FaceLines lines = setting_.Lines(NumberFor(block, RunOf(CssFamilyClass::kUnset)));
+    EXPECT_EQ(lines.underline, under) << size;
+    EXPECT_EQ(lines.underlineThickness, thick) << size;
+    EXPECT_EQ(lines.strikeout, 6) << size;
+    EXPECT_EQ(lines.strikeoutThickness, thick) << size;
+  }
+  // A style whose face is none has none.
+  FaceMeasure measure;
+  const FaceSetting unchosen(fonts_, measure);
+  EXPECT_EQ(unchosen.Lines(0).underlineThickness, 0);
+  EXPECT_EQ(unchosen.Lines(0).strikeoutThickness, 0);
+}
+
+TEST_F(FaceSettingTest, ALineIsHeldWithinItsFacesSize) {
+  const std::vector<bn::test::ImageLines> lines(
+      20, {.underline = -500, .underlineThickness = 40, .strikeout = 300, .strikeoutThickness = 9});
+  image_ = bn::test::WithLines(TestImage(), lines);
+  ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 30)));
+  const SegmentBlock block = BlockOfSize(1000);
+  static_cast<void>(BlockOf(block));
+  // No further from the baseline than the size, and a quarter of it thick
+  // at the most.
+  const bn::draw::FaceLines held = setting_.Lines(NumberFor(block, RunOf(CssFamilyClass::kUnset)));
+  EXPECT_EQ(held.underline, -30);
+  EXPECT_EQ(held.underlineThickness, 7);
+  EXPECT_EQ(held.strikeout, 30);
+  EXPECT_EQ(held.strikeoutThickness, 7);
 }
 
 // ---- Where a block's lines stand ----

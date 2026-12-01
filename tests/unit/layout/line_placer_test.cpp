@@ -75,6 +75,17 @@ class Teller final : public bn::layout::GlyphSink {
   void OnGlyph(const Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override {
     told.push_back({.width = glyph.width, .advance = glyph.advance, .pen = pen, .rise = rise});
   }
+  void OnStep(const Step& step) noexcept override { steps.push_back(step); }
+  // Each step as "from-to", then "s" for a space and ":" and the marks if
+  // it has any, for a line of them to be held to at once.
+  std::string Steps() const {
+    std::string said;
+    for (const Step& step : steps) {
+      said += (said.empty() ? "" : " ") + std::to_string(step.from) + "-" + std::to_string(step.to) +
+              (step.space ? "s" : "") + (step.marks != 0 ? ":" + std::to_string(step.marks) : "");
+    }
+    return said;
+  }
   std::vector<int> Rises() const {
     std::vector<int> rises;
     rises.reserve(told.size());
@@ -92,6 +103,7 @@ class Teller final : public bn::layout::GlyphSink {
     return pens;
   }
   std::vector<Told> told;
+  std::vector<Step> steps;
 };
 
 class LinePlacerTest : public testing::Test {
@@ -107,6 +119,7 @@ class LinePlacerTest : public testing::Test {
   int Place(std::string_view text, bool hyphen = false, std::int32_t pen = 0, std::uint32_t spread = 0,
             std::uint16_t spaces = 0) {
     teller_.told.clear();
+    teller_.steps.clear();
     placer_.Begin(teller_, pen, spread, spaces);
     placer_.Add(text, kSerif);
     return placer_.End(hyphen);
@@ -304,6 +317,79 @@ TEST_F(LinePlacerTest, DrawsAStretchLongerThanIsTakenAsOneInPartsAndKernsNothing
   // Many times as long.
   text = std::string(most * 5, 'b');
   EXPECT_EQ(Place(text), static_cast<int>(most * 50));
+}
+
+TEST_F(LinePlacerTest, TellsEveryMoveOfThePenFromTheLinesStartToItsEnd) {
+  // Glyphs, a space, a glyph kerned with the one after it, and the hyphen,
+  // kerned with the o before it.
+  EXPECT_EQ(Place("bc quo", true, 7), 65);
+  EXPECT_EQ(teller_.Steps(), "7-17 17-27 27-32s 32-40 40-50 50-59 59-65");
+  // What a line is spread by goes with the space its place has; a run of
+  // spaces is a move each, and what is not drawn moves nothing.
+  EXPECT_EQ(Place("b \t c\xC2\xAD"
+                  "d",
+                  false, 0, 4, 1),
+            49);
+  EXPECT_EQ(teller_.Steps(), "0-10 10-19s 19-24s 24-29s 29-39 39-49");
+  // Each step follows on from the one before, and the last ends at the end.
+  for (std::size_t i = 1; i < teller_.steps.size(); ++i) {
+    EXPECT_EQ(teller_.steps[i].from, teller_.steps[i - 1].to) << i;
+  }
+}
+
+TEST_F(LinePlacerTest, TellsEachMoveWithTheStyleRiseAndMarksOfItsText) {
+  measure_.SetRise(kItalic, 5);
+  teller_.steps.clear();
+  placer_.Begin(teller_, 0, 0, 1);
+  placer_.Add("b", kSerif, 1);
+  placer_.Add("c ", kSerif, 2);
+  placer_.Add("d", kItalic, 3);
+  // Only two marks are kept.
+  placer_.Add("e", kItalic, 0xFC);
+  EXPECT_EQ(placer_.End(true), 55);
+  EXPECT_EQ(teller_.Steps(), "0-10:1 10-20:2 20-25s:2 25-37:3 37-49 49-55");
+  ASSERT_EQ(teller_.steps.size(), 6U);
+  const std::vector<int> marks = {1, 2, 2, 3, 0, 0};
+  const std::vector<int> styles = {kSerif, kSerif, kSerif, kItalic, kItalic, kItalic};
+  const std::vector<int> rises = {0, 0, 0, 5, 5, 5};
+  for (std::size_t i = 0; i < teller_.steps.size(); ++i) {
+    EXPECT_EQ(teller_.steps[i].marks, marks[i]) << i;
+    EXPECT_EQ(teller_.steps[i].style, styles[i]) << i;
+    EXPECT_EQ(teller_.steps[i].rise, rises[i]) << i;
+  }
+}
+
+TEST_F(LinePlacerTest, TellsAGlyphWithTheMarksOfTheFirstByteItStandsFor) {
+  // The glyph for an f and an i, the f marked and the i not; and the other
+  // way round; and a character whose bytes are marked two ways.
+  teller_.steps.clear();
+  placer_.Begin(teller_, 0, 0, 2);
+  placer_.Add("f", kSerif, 1);
+  placer_.Add("i ", kSerif, 0);
+  placer_.Add("f", kSerif, 0);
+  placer_.Add("i ", kSerif, 2);
+  placer_.Add("\xC3", kSerif, 2);
+  placer_.Add("\xA9", kSerif, 1);
+  EXPECT_EQ(placer_.End(false), 51);
+  EXPECT_EQ(teller_.Steps(), "0-15:1 15-20s 20-35 35-40s:2 40-51:2");
+  ASSERT_EQ(teller_.steps.size(), 5U);
+  EXPECT_EQ(teller_.steps[0].marks, 1);
+  EXPECT_EQ(teller_.steps[2].marks, 0);
+  EXPECT_EQ(teller_.steps[4].marks, 2);
+
+  // A hyphen has the marks of the last byte of text before it: of the i
+  // the glyph for an f and an i stands for, and of what is not drawn.
+  teller_.steps.clear();
+  placer_.Begin(teller_, 0, 0, 0);
+  placer_.Add("f", kSerif, 1);
+  placer_.Add("i", kSerif, 2);
+  EXPECT_EQ(placer_.End(true), 21);
+  EXPECT_EQ(teller_.Steps(), "0-15:1 15-21:2");
+  teller_.steps.clear();
+  placer_.Begin(teller_, 0, 0, 0);
+  placer_.Add("\xC2\xAD", kSerif, 3);
+  EXPECT_EQ(placer_.End(true), 6);
+  EXPECT_EQ(teller_.Steps(), "0-6:3");
 }
 
 TEST_F(LinePlacerTest, DoesNothingUntilALineIsBegunOrOnceItIsOver) {

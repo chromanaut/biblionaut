@@ -1,8 +1,11 @@
 #include <diskio_impl.h>
 #include <diskio_sdmmc.h>
+#include <driver/gpio.h>
 #include <driver/sdspi_host.h>
+#include <driver/spi_master.h>
 #include <esp_err.h>
 #include <esp_rom_sys.h>
+#include <esp_timer.h>
 #include <ff.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -127,6 +130,62 @@ void SayCard(const sdmmc_card_t& card, std::uint64_t bytes) noexcept {
                  static_cast<unsigned>(id.mfg_id) & 0xFFU, oemLetters.data(), name.data(), (revision >> 4U) & 0xFU,
                  revision & 0xFU, static_cast<unsigned>(id.serial), 2000U + ((made >> 4U) & 0xFFU), made & 0xFU,
                  static_cast<unsigned>(bytes >> 20U));
+}
+
+// A card that a reset of the processor left in the middle of a transfer
+// keeps its power through the reset, and takes no notice of the command
+// that starting it begins with (CMD0), so that it is never found again
+// until it loses its power: a reader would have to take it out. Told to
+// stop the transfer first, it answers as a card should. A first attempt
+// that failed within this long is taken for such a card (or no card at
+// all), and the card is told and started once more; a card that took
+// longer to fail is not, so that one start that fails slowly is not
+// repeated past the watchdog's time.
+constexpr std::int64_t kRestartWithinUs = 500'000;
+
+// Bytes of 0xFF clocked to the card before it is told to stop, with it
+// selected: whatever it still had to send, it can send.
+constexpr std::size_t kStopClockBytes = 640;
+
+// Tells the card on `host`, selected by `select`, to stop the transfer it
+// is in the middle of (CMD12, "stop transmission"), at the clock a card is
+// first spoken to at, by a device on the bus of its own that sets no select
+// line. Then deselects it, with a few more bytes clocked. Nothing it
+// answers is looked at: starting it again says whether it worked. False if
+// the bus would not take the device.
+bool StopTransfer(spi_host_device_t host, gpio_num_t select) noexcept {
+  spi_device_interface_config_t config = {};
+  config.clock_speed_hz = 400'000;
+  config.mode = 0;
+  config.spics_io_num = -1;
+  config.queue_size = 1;
+  spi_device_handle_t device = nullptr;
+  if (spi_bus_add_device(host, &config, &device) != ESP_OK) {
+    return false;
+  }
+  const auto send = [device](std::span<const std::uint8_t> bytes) noexcept {
+    spi_transaction_t transfer = {};
+    transfer.length = bytes.size() * 8;
+    transfer.tx_buffer = bytes.data();
+    (void)spi_device_polling_transmit(device, &transfer);
+  };
+  std::array<std::uint8_t, 64> ones{};
+  ones.fill(0xFF);
+  // The driver that tried last let the select line go as an input; it is
+  // set and driven here.
+  gpio_set_level(select, 0);
+  gpio_set_direction(select, GPIO_MODE_OUTPUT);
+  for (std::size_t sent = 0; sent < kStopClockBytes; sent += ones.size()) {
+    send(ones);
+  }
+  // CMD12 with its checksum, then room for its answer and its busy.
+  const std::array<std::uint8_t, 6> stop = {0x4C, 0x00, 0x00, 0x00, 0x00, 0x61};
+  send(stop);
+  send(std::span<const std::uint8_t>(ones).first(16));
+  gpio_set_level(select, 1);
+  send(std::span<const std::uint8_t>(ones).first(2));
+  spi_bus_remove_device(device);
+  return true;
 }
 
 // The size of a cluster of a mounted file system, in bytes.
@@ -489,6 +548,37 @@ class SdCardStorage final : public core::Storage {
     bool inUse = false;
   };
 
+  // Starts the card, as a device on the bus the panel is on. On failure no
+  // device is left on the bus, and `busRefused` says whether the bus would
+  // not take one at all, where there may still be a card.
+  esp_err_t StartCard(sdspi_dev_handle_t& device, bool& busRefused) noexcept {
+    sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
+    slot.host_id = kSharedSpiHost;
+    slot.gpio_cs = kPinSdCardSelect;
+    esp_err_t error = sdspi_host_init_device(&slot, &device);
+    if (error != ESP_OK) {
+      BN_TRACE_INSTANT(kInstantSdCardError, static_cast<std::uint32_t>(error));
+      busRefused = true;
+      return error;
+    }
+    // The card is run at the driver's own choice of clock, 20 MHz, though
+    // the panel on the same wires is sent to at 40. A card may only be
+    // clocked faster once it has been switched to its high speed, and the
+    // card this was tried with (16 GB, in an X4) offers none on these
+    // wires: asked which speeds it has, it names the ordinary one alone,
+    // and told to switch it refuses. So nothing is asked for. A card that
+    // did switch would be untried at 40 MHz here.
+    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+    host.slot = device;
+    error = sdmmc_card_init(&host, &card_);
+    if (error != ESP_OK) {
+      // Nothing in the slot, or nothing that answers as a card should.
+      BN_TRACE_INSTANT(kInstantSdCardError, static_cast<std::uint32_t>(error));
+      sdspi_host_remove_device(device);
+    }
+    return error;
+  }
+
   // Finds the card and the file system on it.
   StorageStatus Mount() noexcept {
     if (!StartSharedSpiBus()) {
@@ -505,30 +595,17 @@ class SdCardStorage final : public core::Storage {
       }
       hostReady_ = true;
     }
-    sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
-    slot.host_id = kSharedSpiHost;
-    slot.gpio_cs = kPinSdCardSelect;
     sdspi_dev_handle_t device = 0;
-    esp_err_t error = sdspi_host_init_device(&slot, &device);
-    if (error != ESP_OK) {
-      BN_TRACE_INSTANT(kInstantSdCardError, static_cast<std::uint32_t>(error));
-      return StorageStatus::kFailed;
+    bool busRefused = false;
+    const std::int64_t began = esp_timer_get_time();
+    esp_err_t error = StartCard(device, busRefused);
+    if (error != ESP_OK && !busRefused && esp_timer_get_time() - began < kRestartWithinUs &&
+        StopTransfer(kSharedSpiHost, kPinSdCardSelect)) {
+      error = StartCard(device, busRefused);
+      BN_TRACE_INSTANT(kInstantSdCardRestarted, error == ESP_OK ? 1U : 0U);
     }
-    // The card is run at the driver's own choice of clock, 20 MHz, though
-    // the panel on the same wires is sent to at 40. A card may only be
-    // clocked faster once it has been switched to its high speed, and the
-    // card this was tried with (16 GB, in an X4) offers none on these
-    // wires: asked which speeds it has, it names the ordinary one alone,
-    // and told to switch it refuses. So nothing is asked for. A card that
-    // did switch would be untried at 40 MHz here.
-    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-    host.slot = device;
-    error = sdmmc_card_init(&host, &card_);
     if (error != ESP_OK) {
-      // Nothing in the slot, or nothing that answers as a card should.
-      BN_TRACE_INSTANT(kInstantSdCardError, static_cast<std::uint32_t>(error));
-      sdspi_host_remove_device(device);
-      return StorageStatus::kAbsent;
+      return busRefused ? StorageStatus::kFailed : StorageStatus::kAbsent;
     }
     sdClockKhz.Set(static_cast<std::uint32_t>(card_.real_freq_khz));
     const std::uint64_t bytes = static_cast<std::uint64_t>(card_.csd.capacity) * card_.csd.sector_size;

@@ -12,87 +12,90 @@
 //   argument  what the record's number means, or "" if it carries none.
 //
 // The names are only compiled into the trace tool, never into the firmware.
-#define BN_HW_TRACE_IDS(X)                                                    \
-  /* Setting the panel up, from reset to both planes cleared. */              \
-  X(0, kSpanPanelStart, "panel_start", "busy_cycles")                         \
-  /* Sending rows of pixels to one of the panel's planes. */                  \
-  X(1, kSpanPanelWrite, "panel_write", "bytes")                               \
-  /* The spans below run from a command being sent to the panel reporting  */ \
-  /* that it has finished. On a device they are recorded by the interrupt  */ \
-  /* on the panel's BUSY line, so they show under "interrupts".            */ \
-  X(2, kSpanPanelReset, "panel_reset", "")                                    \
-  X(3, kSpanPanelClear, "panel_clear", "")                                    \
-  X(4, kSpanRefreshFull, "refresh_full", "power_off_after")                   \
-  X(5, kSpanRefreshHalf, "refresh_half", "power_off_after")                   \
-  X(6, kSpanRefreshFast, "refresh_fast", "power_off_after")                   \
-  X(7, kSpanPanelPowerOff, "panel_power_off", "")                             \
-  /* The SD card, which shares the panel's wires, told to keep off them:   */ \
-  /* the argument is its reply (1: done; 255: no card answered).           */ \
-  X(8, kInstantSdCardParked, "sd_card_parked", "reply")                       \
-  /* A button going down, or coming up: from the reading that first showed */ \
-  /* it to the reading that settled it. The argument is the button's       */ \
-  /* number (core/input.h). The start of the span is the moment to measure */ \
-  /* the device's response from.                                           */ \
-  X(9, kSpanButtonPress, "button_press", "button")                            \
-  X(10, kSpanButtonRelease, "button_release", "button")                       \
-  /* Reading rows of pixels back out of one of the panel's planes. */         \
-  X(11, kSpanPanelRead, "panel_read", "bytes")                                \
-  /* What the panel's controller says of itself, the first time it is read */ \
-  /* from: its status byte, and then the twelve bytes of its display       */ \
-  /* options four to a record, the first of each four in the top byte.     */ \
-  X(12, kInstantPanelStatus, "panel_status", "byte")                          \
-  X(13, kInstantPanelOptions, "panel_options", "bytes")                       \
-  /* Getting storage ready: on a device, finding the SD card and the file  */ \
-  /* system on it. The argument is how it ended, a core::StorageStatus     */ \
-  /* (0: ready; 1: no card; 8: a card, but no file system that can be      */ \
-  /* used).                                                                */ \
-  X(14, kSpanSdStart, "sd_start", "status")                                   \
-  /* One read, write or sync of the card. */                                  \
-  X(15, kSpanSdRead, "sd_read", "bytes")                                      \
-  X(16, kSpanSdWrite, "sd_write", "bytes")                                    \
-  X(17, kSpanSdSync, "sd_sync", "")                                           \
-  /* The card that was found: its size, and which kind of file system it  */  \
-  /* holds (1: FAT12, 2: FAT16, 3: FAT32).                                 */ \
-  X(18, kInstantSdCard, "sd_card", "megabytes")                               \
-  X(19, kInstantSdFileSystem, "sd_file_system", "kind")                       \
-  /* Why storage could not be got ready: the error the card driver gave    */ \
-  /* (an esp_err_t; 263 is "no answer"), or the one the file system gave   */ \
-  /* (a FatFS FRESULT; 13 is "no file system it knows").                   */ \
-  X(20, kInstantSdCardError, "sd_card_error", "code")                         \
-  X(21, kInstantSdMountError, "sd_mount_error", "code")                       \
-  /* Sending a window of pixels, narrower than whole rows, to one of the   */ \
-  /* panel's planes.                                                       */ \
-  X(22, kSpanPanelWindow, "panel_window", "bytes")                            \
-  /* The gray pass, from its command to the panel reporting that it has    */ \
-  /* finished, as the refreshes above.                                     */ \
-  X(23, kSpanRefreshGray, "refresh_gray", "power_off_after")                  \
-  /* The panel was not started: the panel driver is for another device    */  \
-  /* than the one it found itself in (0 for an X4, 1 for an X3).           */ \
-  X(24, kInstantWrongDevice, "wrong_device", "found")                         \
-  /* Switching the panel's drive voltages on, where that is a command of  */  \
-  /* its own (the X3), as the refreshes above.                             */ \
-  X(25, kSpanPanelPowerOn, "panel_power_on", "")                              \
-  /* The first of a full refresh's two, where it is made in two (the X3):  */ \
-  /* every pixel driven to the new image whatever the old-image plane      */ \
-  /* holds. refresh_full is then the second.                               */ \
-  X(26, kSpanRefreshFullFirst, "refresh_full_first", "")                      \
-  /* A picture given to a panel of two planes and written into them, a    */  \
-  /* pass of its strips (hw/plane_panel.h): 0 for its refresh, 1 for its   */ \
-  /* grays, 2 written again after it, 3 written ahead.                     */ \
-  X(27, kSpanPicturePass, "picture_pass", "pass")                             \
-  /* A plane read back by the plane check (hw/plane_panel.h), and whether  */ \
-  /* it held what it should: 1 it did, 0 it did not, 2 not known.          */ \
-  X(28, kInstantNewPlaneHeld, "new_plane_held", "held")                       \
-  X(29, kInstantOldPlaneHeld, "old_plane_held", "held")                       \
-  /* The plane check found the controller's planes cannot be read back.   */  \
-  X(30, kInstantPlanesUnreadable, "planes_unreadable", "")                    \
-  /* A plane the plane check found not to hold what it should, or whose    */ \
-  /* contents were not known: which of these it held. 0 none of them; 2    */ \
-  /* what the other plane should hold; 3 the picture last shown, in black  */ \
-  /* and white; 4 the marks of the dark grays of the last gray pass; 5 its */ \
-  /* marks of every gray; 6 white; 7 the picture last written ahead.       */ \
-  X(31, kInstantNewPlaneFound, "new_plane_found", "found")                    \
-  X(32, kInstantOldPlaneFound, "old_plane_found", "found")
+#define BN_HW_TRACE_IDS(X)                                                     \
+  /* Setting the panel up, from reset to both planes cleared. */               \
+  X(0, kSpanPanelStart, "panel_start", "busy_cycles")                          \
+  /* Sending rows of pixels to one of the panel's planes. */                   \
+  X(1, kSpanPanelWrite, "panel_write", "bytes")                                \
+  /* The spans below run from a command being sent to the panel reporting  */  \
+  /* that it has finished. On a device they are recorded by the interrupt  */  \
+  /* on the panel's BUSY line, so they show under "interrupts".            */  \
+  X(2, kSpanPanelReset, "panel_reset", "")                                     \
+  X(3, kSpanPanelClear, "panel_clear", "")                                     \
+  X(4, kSpanRefreshFull, "refresh_full", "power_off_after")                    \
+  X(5, kSpanRefreshHalf, "refresh_half", "power_off_after")                    \
+  X(6, kSpanRefreshFast, "refresh_fast", "power_off_after")                    \
+  X(7, kSpanPanelPowerOff, "panel_power_off", "")                              \
+  /* The SD card, which shares the panel's wires, told to keep off them:   */  \
+  /* the argument is its reply (1: done; 255: no card answered).           */  \
+  X(8, kInstantSdCardParked, "sd_card_parked", "reply")                        \
+  /* A button going down, or coming up: from the reading that first showed */  \
+  /* it to the reading that settled it. The argument is the button's       */  \
+  /* number (core/input.h). The start of the span is the moment to measure */  \
+  /* the device's response from.                                           */  \
+  X(9, kSpanButtonPress, "button_press", "button")                             \
+  X(10, kSpanButtonRelease, "button_release", "button")                        \
+  /* Reading rows of pixels back out of one of the panel's planes. */          \
+  X(11, kSpanPanelRead, "panel_read", "bytes")                                 \
+  /* What the panel's controller says of itself, the first time it is read */  \
+  /* from: its status byte, and then the twelve bytes of its display       */  \
+  /* options four to a record, the first of each four in the top byte.     */  \
+  X(12, kInstantPanelStatus, "panel_status", "byte")                           \
+  X(13, kInstantPanelOptions, "panel_options", "bytes")                        \
+  /* Getting storage ready: on a device, finding the SD card and the file  */  \
+  /* system on it. The argument is how it ended, a core::StorageStatus     */  \
+  /* (0: ready; 1: no card; 8: a card, but no file system that can be      */  \
+  /* used).                                                                */  \
+  X(14, kSpanSdStart, "sd_start", "status")                                    \
+  /* One read, write or sync of the card. */                                   \
+  X(15, kSpanSdRead, "sd_read", "bytes")                                       \
+  X(16, kSpanSdWrite, "sd_write", "bytes")                                     \
+  X(17, kSpanSdSync, "sd_sync", "")                                            \
+  /* The card that was found: its size, and which kind of file system it  */   \
+  /* holds (1: FAT12, 2: FAT16, 3: FAT32).                                 */  \
+  X(18, kInstantSdCard, "sd_card", "megabytes")                                \
+  X(19, kInstantSdFileSystem, "sd_file_system", "kind")                        \
+  /* Why storage could not be got ready: the error the card driver gave    */  \
+  /* (an esp_err_t; 263 is "no answer"), or the one the file system gave   */  \
+  /* (a FatFS FRESULT; 13 is "no file system it knows").                   */  \
+  X(20, kInstantSdCardError, "sd_card_error", "code")                          \
+  X(21, kInstantSdMountError, "sd_mount_error", "code")                        \
+  /* Sending a window of pixels, narrower than whole rows, to one of the   */  \
+  /* panel's planes.                                                       */  \
+  X(22, kSpanPanelWindow, "panel_window", "bytes")                             \
+  /* The gray pass, from its command to the panel reporting that it has    */  \
+  /* finished, as the refreshes above.                                     */  \
+  X(23, kSpanRefreshGray, "refresh_gray", "power_off_after")                   \
+  /* The panel was not started: the panel driver is for another device    */   \
+  /* than the one it found itself in (0 for an X4, 1 for an X3).           */  \
+  X(24, kInstantWrongDevice, "wrong_device", "found")                          \
+  /* Switching the panel's drive voltages on, where that is a command of  */   \
+  /* its own (the X3), as the refreshes above.                             */  \
+  X(25, kSpanPanelPowerOn, "panel_power_on", "")                               \
+  /* The first of a full refresh's two, where it is made in two (the X3):  */  \
+  /* every pixel driven to the new image whatever the old-image plane      */  \
+  /* holds. refresh_full is then the second.                               */  \
+  X(26, kSpanRefreshFullFirst, "refresh_full_first", "")                       \
+  /* A picture given to a panel of two planes and written into them, a    */   \
+  /* pass of its strips (hw/plane_panel.h): 0 for its refresh, 1 for its   */  \
+  /* grays, 2 written again after it, 3 written ahead.                     */  \
+  X(27, kSpanPicturePass, "picture_pass", "pass")                              \
+  /* A plane read back by the plane check (hw/plane_panel.h), and whether  */  \
+  /* it held what it should: 1 it did, 0 it did not, 2 not known.          */  \
+  X(28, kInstantNewPlaneHeld, "new_plane_held", "held")                        \
+  X(29, kInstantOldPlaneHeld, "old_plane_held", "held")                        \
+  /* The plane check found the controller's planes cannot be read back.   */   \
+  X(30, kInstantPlanesUnreadable, "planes_unreadable", "")                     \
+  /* A plane the plane check found not to hold what it should, or whose    */  \
+  /* contents were not known: which of these it held. 0 none of them; 2    */  \
+  /* what the other plane should hold; 3 the picture last shown, in black  */  \
+  /* and white; 4 the marks of the dark grays of the last gray pass; 5 its */  \
+  /* marks of every gray; 6 white; 7 the picture last written ahead.       */  \
+  X(31, kInstantNewPlaneFound, "new_plane_found", "found")                     \
+  X(32, kInstantOldPlaneFound, "old_plane_found", "found")                     \
+  /* A card that did not answer, told to stop whatever transfer it was in   */ \
+  /* the middle of and started again: 1 if it then answered, 0 if not.     */  \
+  X(33, kInstantSdCardRestarted, "sd_card_restarted", "answered")
 
 namespace bn::hw {
 

@@ -129,6 +129,12 @@ void PrintUsage(const char* program) {
                "                      read in, with --fonts (default: serif)\n"
                "  --size N            the size text is read at, in pixels, with --fonts: the\n"
                "                      nearest size the image has is taken (default: 30)\n"
+               "  --spacing M,I,S,L,X the limits a book's spacing is held to, each in\n"
+               "                      thousandths or none: a margin, of the page's width; an\n"
+               "                      indent, of it; the space above or below a block, of the\n"
+               "                      page's height; and the least and the most a line's\n"
+               "                      height may be, of its text's size (default: the\n"
+               "                      reader's, layout::SpacingLimits)\n"
                "\n"
                "A page is printed as a line that says the chapter, where the page begins and\n"
                "ends (a block and a character of it, or \"end\"), how many lines it has, how\n"
@@ -171,6 +177,7 @@ bool Number(const std::string& word, std::uint64_t most, std::uint32_t& value) {
 
 struct Options {
   PageGeometry geometry;
+  bn::layout::SpacingLimits spacing;
   std::string tablePath;
   std::optional<std::string> defaultLanguage;
   std::string fontsPath;
@@ -179,6 +186,36 @@ struct Options {
   bool pages = false;
   std::vector<std::string> words;  // What is not an option, after the command.
 };
+
+// Limits as --spacing gives them: five, apart by commas, each a number of
+// thousandths or "none".
+bool Limits(const std::string& word, bn::layout::SpacingLimits& limits) {
+  std::array<std::uint16_t, 5> values{};
+  std::size_t at = 0;
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    const std::size_t comma = std::min(word.find(',', at), word.size());
+    const std::string value = word.substr(at, comma - at);
+    std::uint32_t number = 0;
+    // No least line height is a least of nothing.
+    if (value == "none") {
+      values.at(i) = i == 3 ? 0 : bn::layout::kNoSpacingLimit;
+    } else if (Number(value, bn::layout::kNoSpacingLimit - 1, number)) {
+      values.at(i) = static_cast<std::uint16_t>(number);
+    } else {
+      return false;
+    }
+    if ((comma == word.size()) != (i + 1 == values.size())) {
+      return false;
+    }
+    at = comma + 1;
+  }
+  limits = {.mostMargin = values[0],
+            .mostIndent = values[1],
+            .mostSpace = values[2],
+            .leastLineHeight = values[3],
+            .mostLineHeight = values[4]};
+  return true;
+}
 
 bool Parse(const std::vector<std::string>& arguments, Options& options) {
   for (std::size_t i = 0; i < arguments.size(); ++i) {
@@ -201,6 +238,7 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
       options.kind = arguments[++i] == "sans" ? bn::draw::FaceRole::kSans : bn::draw::FaceRole::kSerif;
     } else if (argument == "--size" && hasValue && Number(arguments[++i], 65535, number) && number >= 1) {
       options.size = static_cast<std::uint16_t>(number);
+    } else if (argument == "--spacing" && hasValue && Limits(arguments[++i], options.spacing)) {
     } else if (argument.starts_with("--")) {
       return false;
     } else {
@@ -249,7 +287,7 @@ class OpenBundle {
 class Setting {
  public:
   Setting(const Options& options, Hyphenator* hyphenator, const bn::epub::BundleTotals& totals)
-      : madeUp_(options.geometry),
+      : madeUp_(options.geometry, options.spacing),
         inFaces_(!options.fontsPath.empty()),
         hyphenators_(hyphenator, hyphenator != nullptr ? 1 : 0),
         defaultLanguage_(options.defaultLanguage.value_or(
@@ -276,7 +314,8 @@ class Setting {
         .size = options.size,
         .body = body_,
         .pageWidth = static_cast<std::uint16_t>(options.geometry.width / bn::layout::FaceMeasure::kUnitsToAPixel),
-        .pageHeight = options.geometry.height};
+        .pageHeight = options.geometry.height,
+        .spacing = options.spacing};
     if (!faces_.Choose(choices)) {
       std::fprintf(stderr, "error: %s has no regular %s face\n", options.fontsPath.c_str(),
                    options.kind == bn::draw::FaceRole::kSans ? "sans" : "serif");

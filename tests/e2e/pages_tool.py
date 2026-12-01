@@ -62,6 +62,11 @@ from epub_tool import Failure, expect  # noqa: E402
 
 PICTURE = 0x1A  # The byte a picture is among a block's characters.
 TEXT_SIZE = 16
+# The limits bn-pages is told to hold a book's spacing to, this test's own and not the reader's defaults: the most a
+# margin, an indent and a space may be, in thousandths of the page's width or height, and the least and the most a
+# line's height may be, in thousandths of its text's size; None for none.
+LIMITS = (200, 120, 300, 900, 2000)
+NO_LIMITS = (None, None, None, None, None)
 NARROW = b"iljtf.,;:'!|"
 WIDE = b"mwMW"
 
@@ -75,6 +80,16 @@ def whole(value: int, by: int) -> int:
 
 def held(value: int, least: int, most: int) -> int:
     return max(least, min(most, value))
+
+
+def spacing(limits: tuple) -> list:
+    """The option that tells bn-pages the limits."""
+    return ["--spacing", ",".join("none" if value is None else str(value) for value in limits)]
+
+
+def share(thousandths: int | None, of: int, none: int) -> int:
+    """So many thousandths of a whole, what is left over dropped; `none` for no limit."""
+    return none if thousandths is None else of * thousandths // 1000
 
 
 def quarters(length: tuple, width: int) -> int:
@@ -152,7 +167,8 @@ def table_of(blocks: list[dict], first: int) -> int:
     return columns
 
 
-def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = frozenset()) -> list[dict]:
+def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = frozenset(),
+              limits: tuple = LIMITS) -> list[dict]:
     """Each block of a chapter: its characters, the style each byte is in, and what its record comes to on a
     page whose text is so wide and so high. A row of a table that the made-up rules would set side by side is,
     but for those whose first blocks are `in_order`: each block of it in its cell's columns, as many as its table's
@@ -203,12 +219,29 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         said = made["style"]
         size = said["size"][0][0] if "size" in said else 1000
         length = lambda name: quarters(said[name][0], width) if name in said else 0  # noqa: E731
-        made["rest"] = held(width - length("left") - length("right"), width // 10, width)
-        made["first"] = held(made["rest"] - length("indent"), width // 10, width)
-        line = whole(TEXT_SIZE * size * 1250, 1_000_000)
-        if "line" in said:
+        # Each margin between nothing and its limit, and the indent held to its own and added to the margin on the
+        # side lines start from, back to the page's edge at the most; and no line narrower than a tenth of the page,
+        # the margin at the left and the first line's at the side it starts from kept as far as that allows.
+        most_margin, most_indent, most_space, least_line, most_line = limits
+        room = width - width // 10
+        most = min(share(most_margin, width, width), room)
+        left = held(length("left"), 0, most)
+        right = held(length("right"), 0, min(most, room - left))
+        indent = held(length("indent"), -share(most_indent, width, width), share(most_indent, width, width))
+        from_right = "direction" in said and said["direction"][0][0] != 0
+        start = held((right if from_right else left) + indent, 0, room - (left if from_right else right))
+        made["left"] = left
+        made["rest"] = width - left - right
+        made["first"] = width - start - (left if from_right else right)
+        # A line and a quarter of the text's size apart where the block says nothing, or nothing apart, which is
+        # `line-height: normal`; and otherwise as it says, held to its limits of the text's size, the least where
+        # the two cross.
+        of_size = lambda thousandths: whole(TEXT_SIZE * size * thousandths, 1_000_000)  # noqa: E731
+        line = of_size(1250)
+        if "line" in said and any(said["line"][0]):
             multiple, *amounts = said["line"][0]
-            line = whole(TEXT_SIZE * size * multiple, 1_000_000) if multiple else pixels(tuple(amounts), width)
+            line = of_size(multiple) if multiple else pixels(tuple(amounts), width)
+            line = max(line if most_line is None else min(line, of_size(most_line)), of_size(least_line or 0))
         # A block that is a picture, where the picture comes before any text.
         if made["kind"] == 4 and made["pictures"] and made["pictures"][0][2] == 0:
             picture, declared, _ = made["pictures"][0]
@@ -219,13 +252,14 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
                 line = whole(high * (width // 4), wide) if wide > width // 4 else high
             line = min(line, height)
         made["line"] = held(line, 1, 65535)
-        space = held(pixels(said["before"][0], width), 0, 65535) if "before" in said else 0
+        most_space = min(share(most_space, height, 65535), 65535)
+        space = held(pixels(said["before"][0], width), 0, most_space) if "before" in said else 0
         made["gap"] = held(space + after_before, 0, 65535)
         breaking = said["breaking"][0][0] if "breaking" in said else 0
         made["kept"] = kept
         made["together"] = bool(breaking & 4)
         made["starts"] = number == 0 or bool(breaking & 1)
-        after_before = held(pixels(said["after"][0], width), 0, 65535) if "after" in said else 0
+        after_before = held(pixels(said["after"][0], width), 0, most_space) if "after" in said else 0
         kept = bool(breaking & 2)
         # The capital: as many of the block's first characters as its record says, a character being a byte and
         # the bytes after it that go on with it, as many as it says it has. By its size it stands beside two
@@ -275,7 +309,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             cell_left = width - start - cell if from_right else start
             # The block's own margins, its cell's padding among them, inside its cell unless they leave no room.
             margins = width - block["rest"]
-            own_left = held(quarters(block["style"]["left"][0], width) if "left" in block["style"] else 0, 0, margins)
+            own_left = held(block["left"], 0, margins)
             room = cell - margins if margins < cell else cell
             block["cell"] = (cell_left + own_left if margins < cell else cell_left, room)
             indent = block["rest"] - block["first"] if block["first"] < block["rest"] else 0
@@ -513,18 +547,18 @@ def units_of(lines: list[dict], blocks: list[dict]) -> list[dict]:
 
 
 def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, width: int, height: int,
-            what: str) -> list[dict]:
+            what: str, limits: tuple = LIMITS) -> list[dict]:
     """The chapter's blocks, with the rows bn-pages set in order that the made-up rules would set side by side:
     each of those has to be higher than the page, or of more lines than bn-pages has records for a page. That is
     seen from the row's lines on a page as high as there may be, where it is side by side, and its lines are
     the same characters; each made as high as its block's lines are on this page."""
-    blocks = blocks_of(chapter, width, height)
+    blocks = blocks_of(chapter, width, height, limits=limits)
     rows = {block["row"]["first"]: block["row"] for block in blocks if "row" in block and block["row"]["side"]}
     in_order = frozenset(first for first in rows if printed[first][1][0]["cell"] == (0, 0))
     if not in_order:
         return blocks
-    tall_printed = lines_printed(tool, bundle, number, ["--width", width, "--height", TALLEST])
-    tall_blocks = blocks_of(chapter, width, TALLEST)
+    tall_printed = lines_printed(tool, bundle, number, ["--width", width, "--height", TALLEST, *spacing(limits)])
+    tall_blocks = blocks_of(chapter, width, TALLEST, limits=limits)
     too_tall = frozenset(first for first in in_order if tall_printed[first][1][0]["cell"] == (0, 0))
     for first in sorted(too_tall):
         # In order on the highest page as well: each block of it has at least as many lines as the widths of its
@@ -543,7 +577,7 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
         expect(high > height or least_lines > max(8, height + 1),
                f"{what}: the row from block {first} is set in order, and side by side it is at least {high} high "
                f"on a page of {height}, in at least {least_lines} lines")
-    tall_blocks = blocks_of(chapter, width, TALLEST, too_tall)
+    tall_blocks = blocks_of(chapter, width, TALLEST, too_tall, limits)
     tall = check_lines(f"{what} on a page as high as there may be", tall_printed, tall_blocks)
     for first in sorted(in_order - too_tall):
         row = rows[first]
@@ -552,7 +586,7 @@ def settled(tool: str, bundle: Path, number: int, chapter: dict, printed: list, 
         expect(high > height or len(records) > max(8, height + 1),
                f"{what}: the row from block {first} is set in order, and side by side it is {high} high on a page "
                f"of {height}, in {len(records)} lines")
-    return blocks_of(chapter, width, height, in_order)
+    return blocks_of(chapter, width, height, in_order, limits)
 
 
 # ---- Pages, chosen by adding heights up over the whole chapter ----
@@ -997,12 +1031,15 @@ def main() -> int:
         capitals = [0, 0]  # Blocks that say they begin with a dropped capital, and those it is dropped for.
         rows = [0, 0]  # Rows set side by side, and those of more than one line.
         for number, chapter in chapters.items():
-            for geometry, (width, height) in (([], (1760, 760)), (["--width", 1200, "--height", 400], (1200, 400))):
-                if geometry and number != 0:
+            # The smaller page holds nothing of a book's spacing.
+            for smaller, geometry, (width, height), limits in (
+                    (False, spacing(LIMITS), (1760, 760), LIMITS),
+                    (True, ["--width", 1200, "--height", 400, *spacing(NO_LIMITS)], (1200, 400), NO_LIMITS)):
+                if smaller and number != 0:
                     continue
-                what = f"chapter {number}" + (" on a smaller page" if geometry else "")
+                what = f"chapter {number}" + (" on a smaller page" if smaller else "")
                 printed = lines_printed(tool, bundle, number, geometry)
-                blocks = settled(tool, bundle, number, chapter, printed, width, height, what)
+                blocks = settled(tool, bundle, number, chapter, printed, width, height, what, limits)
                 lines = check_lines(what, printed, blocks)
                 units = units_of(lines, blocks)
                 for unit in units:
@@ -1017,7 +1054,7 @@ def main() -> int:
                 set_lines += len(lines)
                 checked += check_pages(tool, bundle, number, chapter, units, blocks, geometry, height, number,
                                        12 if number != 1 else 30)
-                if not geometry:
+                if not smaller:
                     for way, (pages, on_them) in enumerate(ways_through(units, height)):
                         figures[way][0] += pages
                         figures[way][1] += on_them
@@ -1025,7 +1062,7 @@ def main() -> int:
                     capitals[1] += sum(1 for block in blocks if block["beside"])
 
         # The whole book: every chapter that was imported, and none other.
-        ran = run(tool, "walk", bundle)
+        ran = run(tool, "walk", bundle, *spacing(LIMITS))
         expect(capitals[1] >= 6, f"only {capitals[1]} capitals are dropped in the chapters written for this")
         expect(ran.returncode == 0 and ran.stdout.startswith(
             b"capitals dropped %d, of %d blocks that say they begin with one\nchapters 4, pages " % (capitals[1],
@@ -1035,7 +1072,7 @@ def main() -> int:
 
         # The whole book three ways, as the device check for pages goes
         # through one.
-        ran = run(tool, "figures", bundle)
+        ran = run(tool, "figures", bundle, *spacing(LIMITS))
         said = ran.stdout.decode().split("\n")
         expect(ran.returncode == 0 and len(said) == 5 and said[0].startswith("chapters 4 of "),
                f"bn-pages figures: {ran.returncode} {ran.stdout!r} {ran.stderr!r}")
@@ -1050,28 +1087,28 @@ def main() -> int:
 
         # The entry of the table of contents: the page entered at its id.
         what = "the chapter an entry leads to"
-        printed = lines_printed(tool, bundle, document, [])
+        printed = lines_printed(tool, bundle, document, spacing(LIMITS))
         blocks = settled(tool, bundle, document, led_to, printed, 1760, 760, what)
         units = units_of(check_lines(what, printed, blocks), blocks)
         block = next(number for number, made in enumerate(blocks) if any(name == fragment for name, _ in made["ids"]))
         began = holding(units, unit_holding(units, block, 0), 760)
-        got = page_printed(run(tool, "contents", bundle, entry), "contents")
+        got = page_printed(run(tool, "contents", bundle, entry, *spacing(LIMITS)), "contents")
         same_page(f"entry {entry} of the table of contents", got, units, began, down(units, began, 760), "down",
                   document)
         # An entry whose chapter has no such place leads to the chapter's start.
         other = next((number for number, found in enumerate(entries)
                       if found[0] == document and found[1] and found[1] != fragment), None)
         if other is not None:
-            got = page_printed(run(tool, "contents", bundle, other), "contents")
+            got = page_printed(run(tool, "contents", bundle, other, *spacing(LIMITS)), "contents")
             same_page("an entry that names a place the chapter has not", got, units, 0, down(units, 0, 760), "down",
                       document)
 
         # Above a chapter's first line is the last page of the chapter
         # before that was imported: chapter 2 was not.
         blocks = blocks_of(chapters[1], 1760, 760)
-        before = units_of(check_lines("chapter 1", lines_printed(tool, bundle, 1, []), blocks), blocks)
+        before = units_of(check_lines("chapter 1", lines_printed(tool, bundle, 1, spacing(LIMITS)), blocks), blocks)
         began = up(before, len(before), 760)
-        got = page_printed(run(tool, "back", bundle, 3, 0, 0), "back from a chapter's first line")
+        got = page_printed(run(tool, "back", bundle, 3, 0, 0, *spacing(LIMITS)), "back from a chapter's first line")
         same_page("the page above chapter 3's first line", got, before, began,
                   down(before, began, 760) if before[began]["starts"] else len(before),
                   "down" if before[began]["starts"] else "up", 1)

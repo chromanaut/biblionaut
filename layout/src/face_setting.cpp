@@ -238,16 +238,15 @@ std::int32_t FaceSetting::Pixels(const epub::StyleLength& length) const noexcept
 
 FaceSetting::Sides FaceSetting::SidesOf(const epub::BlockStyle& said) const noexcept {
   const std::int64_t page = choices_.pageWidth;
-  const std::int64_t narrowest = page / 10;
-  const std::int64_t indent = Pixels(said.indent);
-  Sides sides;
-  sides.rest = std::clamp<std::int64_t>(page - Pixels(said.marginLeft) - Pixels(said.marginRight), narrowest, page);
-  sides.first = std::clamp<std::int64_t>(sides.rest - indent, narrowest, page);
-  sides.restLeft = std::clamp<std::int64_t>(Pixels(said.marginLeft), 0, page - sides.rest);
   // The first line is moved in from the side lines start at, which leaves
   // its left where it was in a block read from right to left.
-  const std::int64_t firstLeft = said.direction != 0 ? sides.restLeft : sides.restLeft + indent;
-  sides.firstLeft = std::clamp<std::int64_t>(firstLeft, 0, page - sides.first);
+  const BlockSides held = HeldSides(Pixels(said.marginLeft), Pixels(said.marginRight), Pixels(said.indent),
+                                    said.direction != 0, page, choices_.spacing);
+  Sides sides;
+  sides.restLeft = held.left;
+  sides.rest = page - held.left - held.right;
+  sides.firstLeft = held.firstLeft;
+  sides.first = page - held.firstLeft - held.firstRight;
   if ((said.has & epub::kBlockMarker) != 0 && itemIn_ != 0) {
     // In from the side the marker stands at, which ItemIn() leaves a tenth
     // of the page's text: the left, or in a block read from right to left
@@ -353,8 +352,10 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
   measures.pageWidth = static_cast<std::uint16_t>(choices_.pageWidth * FaceMeasure::kUnitsToAPixel);
 
   measures.lineHeight = LineHeightOf(said);
-  measures.spaceBefore = Held(Pixels(said.spaceBefore), 0, 65535);
-  measures.spaceAfter = Held(Pixels(said.spaceAfter), 0, 65535);
+  measures.spaceBefore =
+      static_cast<std::uint16_t>(HeldSpace(Pixels(said.spaceBefore), choices_.pageHeight, choices_.spacing));
+  measures.spaceAfter =
+      static_cast<std::uint16_t>(HeldSpace(Pixels(said.spaceAfter), choices_.pageHeight, choices_.spacing));
   measures.hyphenPenalty = kHyphenPenalty;
 }
 
@@ -456,15 +457,14 @@ void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunSty
 
 std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noexcept {
   const std::uint16_t step = StepFor(said.size, 1000);
-  std::int64_t lineHeight = 0;
-  if ((said.has & epub::kBlockLineHeight) == 0) {
-    lineHeight = image_.Nearest(choices_.kind, 0, step).LineHeight();
-  } else if (said.lineMultiple != 0) {
-    lineHeight = ((std::int64_t{step} * said.lineMultiple) + 500) / 1000;
-  } else {
-    lineHeight = Pixels(said.lineHeight);
+  if (!SaysLineHeight(said)) {
+    return Held(image_.Nearest(choices_.kind, 0, step).LineHeight(), 1, 65535);
   }
-  return Held(lineHeight, 1, 65535);
+  // So many thousandths of the step, to the nearest pixel.
+  const auto ofStep = [step](std::int64_t thousandths) { return ((std::int64_t{step} * thousandths) + 500) / 1000; };
+  const std::int64_t lineHeight =
+      said.lineMultiple != 0 ? ofStep(said.lineMultiple) : std::int64_t{Pixels(said.lineHeight)};
+  return Held(HeldLineHeight(lineHeight, choices_.spacing, ofStep), 1, 65535);
 }
 
 bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle& run, std::string_view capital,

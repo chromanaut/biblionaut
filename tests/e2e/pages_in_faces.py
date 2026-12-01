@@ -146,10 +146,10 @@ def held(value: int, least: int, most: int) -> int:
     return max(least, min(most, value))
 
 
-def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | None) -> list[dict]:
+def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | None, limits: tuple) -> list[dict]:
     """Each block of a chapter as pages_tool.py has it, with what its record comes to in the image's faces, and
     the face each of its characters is in."""
-    blocks = pages_tool.blocks_of(chapter, *PAGE)
+    blocks = pages_tool.blocks_of(chapter, *PAGE, limits=limits)
     page = PAGE[0] // 4
     number = -1
     taken: list[tuple] = []
@@ -183,14 +183,29 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
     for block in blocks:
         said = block["style"]
         length = lambda name: pixels(said[name][0], size, page) if name in said else 0  # noqa: E731
-        rest = held(page - length("left") - length("right"), page // 10, page)
-        block["rest"] = rest * 4
-        block["first"] = held(rest - length("indent"), page // 10, page) * 4
+        # Each margin between nothing and its limit, and the indent held to its own and added to the margin on the
+        # side lines start from, back to the page's edge at the most; and no line narrower than a tenth of the page.
+        most_margin, most_indent, most_space, least_line, most_line = limits
+        room = page - page // 10
+        most = min(pages_tool.share(most_margin, page, page), room)
+        left = held(length("left"), 0, most)
+        right = held(length("right"), 0, min(most, room - left))
+        indent = held(length("indent"), -pages_tool.share(most_indent, page, page),
+                      pages_tool.share(most_indent, page, page))
+        from_right = "direction" in said and said["direction"][0][0] != 0
+        start = held((right if from_right else left) + indent, 0, room - (left if from_right else right))
+        block["rest"] = (page - left - right) * 4
+        block["first"] = (page - start - (left if from_right else right)) * 4
+        # The reader's face's own at the step where the block says nothing, or nothing apart, which is
+        # `line-height: normal`; and otherwise as it says, held to its limits of the step, the least where the two
+        # cross.
         step = step_for(size, block["size"], 1000)
+        of_step = lambda thousandths: (step * thousandths + 500) // 1000  # noqa: E731
         line = faces[(reader, "regular", step)]["line"]
-        if "line" in said:
+        if "line" in said and any(said["line"][0]):
             multiple, *amounts = said["line"][0]
-            line = (step * multiple + 500) // 1000 if multiple else pixels(tuple(amounts), size, page)
+            line = of_step(multiple) if multiple else pixels(tuple(amounts), size, page)
+            line = max(line if most_line is None else min(line, of_step(most_line)), of_step(least_line or 0))
         if block["kind"] == PICTURE_BLOCK and block["pictures"] and block["pictures"][0][2] == 0:
             picture, declared, _ = block["pictures"][0]
             line = pixels(declared, size, page)
@@ -200,8 +215,9 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
                 line = high * page // wide if wide > page else high
             line = min(line, PAGE[1])
         block["line"] = held(line, 1, 65535)
-        block["gap"] = held(held(length("before"), 0, 65535) + after_before, 0, 65535)
-        after_before = held(length("after"), 0, 65535)
+        most_space = min(pages_tool.share(most_space, PAGE[1], 65535), 65535)
+        block["gap"] = held(held(length("before"), 0, most_space) + after_before, 0, 65535)
+        after_before = held(length("after"), 0, most_space)
     return blocks
 
 
@@ -399,10 +415,12 @@ def main() -> int:
             readers = (("serif", 26), ("sans", 20)) if name == "serif" else \
                       (("sans", 34), ("serif", 20)) if name == "sans" else (("serif", 34),)
             for reader, size in readers:
+                # The test's own limits, and at 20 none.
+                limits = pages_tool.NO_LIMITS if size == 20 else pages_tool.LIMITS
                 geometry = ["--fonts", image, "--face", reader, "--size", size, "--width", PAGE[0], "--height",
-                            PAGE[1]]
+                            PAGE[1], *pages_tool.spacing(limits)]
                 for number in (0, 1, 2):
-                    blocks = blocks_of(chapters[number], faces, reader, size, body)
+                    blocks = blocks_of(chapters[number], faces, reader, size, body, limits)
                     what = f"the {name} book read in the {reader} at {size}, chapter {number}"
                     lines = pages_tool.check_lines(what, pages_tool.lines_printed(tool, bundle, number, geometry),
                                                    blocks, width_in(faces))

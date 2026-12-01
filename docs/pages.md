@@ -28,10 +28,11 @@ Without a fonts image, these are rules made up for the purpose, in the made-up f
   The page's text is 440 pixels wide and 760 high unless told otherwise, and the reader's text size is 16 pixels.
 - A length is its three amounts added: so much of the reader's text size, so many pixels, and so much of the page's width.
   What a book wrote in em is of the reader's size by the time a block is written, whatever the size of the block's own text.
-- A block's lines are as wide as the page's text less its margins, and its first line less its indent as well; never wider than the page's text and never narrower than a tenth of it.
-- A line is as high as the block's line height says (a multiple of its text size, or a length), and one and a quarter times its text size where the block says nothing.
+- A block's lines are as wide as the page's text less its margins, and its first line less its indent as well.
+  Each margin, and the indent, is held to its limit, as in an image's faces ([A book's blocks in an image's faces](face-setting.md), "A book's spacing on a small page").
+- A line is as high as the block's line height says (a multiple of its text size, or a length), held to its limits; and one and a quarter times its text size where the block says nothing, or says `line-height: normal`.
   In a block that is a picture, where the picture comes before any text, a line is as high as the picture made to fit the page's width and at the most its height; as high as it is declared, where its size is not known; and 100 pixels where neither is said.
-- Above a block's first line is the block's space before and the space after of the block before it.
+- Above a block's first line is the block's space before and the space after of the block before it, each held to its limit.
 - A block's first line starts a page if the block asks for a page to end before it, and so does a chapter's first line.
   It is kept with the line before if the block before asks to be kept with the next, and every other line of a block that asks to be kept together is kept with the line before it.
   Whatever a block asks, its second line and its last are kept with the line before ([A chapter in pages, on a device](chapter-pager.md)): no page ends after a block's first line nor begins with its last.
@@ -61,12 +62,14 @@ What it does not do, either way: set text as written where a block asks for its 
 ./build/host/tools/pages/bn-pages lines book.bundle 0
 ./build/host/tools/pages/bn-pages contents book.bundle 3
 ./build/host/tools/pages/bn-pages walk book.bundle --fonts build/host/fonts/fonts.bnfn --face sans --size 26
+./build/host/tools/pages/bn-pages figures book.bundle --spacing 200,none,300,none,none
 ```
 
 `--width` and `--height` set the page (in quarters of a pixel, and in pixels), and `--table` gives a hyphenation table, the output of `bn-hyphen make`.
 The table says which language it is of, and a run's words are broken by it only where the run is in that language ([Where a word may be broken](hyphenation.md), "Which text a table is for").
 `--default-language` gives the language a book that names none is taken to be in, as the reader's default language stands for it on a device; unless it is given, the table's own.
 `--fonts` gives a fonts image to set the text in, the output of `bn-font build`; with it `--face serif` or `--face sans` is the kind of face the book's own text is read in, and `--size` the size in pixels, of which the nearest the image has is taken.
+`--spacing M,I,S,L,X` gives the limits a book's spacing is held to, in the made-up face and in an image's faces alike, each a number of thousandths or `none`: the most a margin and an indent may be, of the page's width; the most the space above or below a block may be, of its height; and the least and the most a line's height may be, of its text's size; unless it is given, the reader's ([A book's blocks in an image's faces](face-setting.md), "A book's spacing on a small page").
 
 A page is printed as a line that says the chapter, where the page begins and where it ends (a block and a character of it, or `end`), how many lines it has, how high they stand, and whether it was filled `down` or `up`.
 Then its lines: the block, the characters of the block that are on the line (from, and up to), how wide they are, how high the line is, the space above it, letters for what it is (`k` kept with the line before, `s` starts a page, `h` a hyphen is shown at its end, `l` the last of its paragraph, a figure for how many lines beside a dropped capital there are from it down, `r` one line with the line before as pages are chosen, being of the same row of a table, or `-`), for a line of a row of a table set side by side `cell` and where its block's lines begin in its cell and how wide they may be (`left+width`, in quarters of a pixel), and after a bar its text.

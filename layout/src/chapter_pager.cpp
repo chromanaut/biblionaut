@@ -507,6 +507,42 @@ std::uint8_t DroppedLines(std::uint16_t size) noexcept {
   return size < kDroppedFrom ? 0 : size <= kThreeAbove ? 2 : 3;
 }
 
+namespace {
+
+// A limit's share of `whole`, in thousandths, a whole unit less where it does
+// not come out whole; or `none` where the limit holds nothing.
+std::int64_t ShareOf(std::uint16_t thousandths, std::int64_t whole, std::int64_t none) noexcept {
+  return thousandths == kNoSpacingLimit ? none : (whole * thousandths) / 1000;
+}
+
+}  // namespace
+
+BlockSides HeldSides(std::int64_t left, std::int64_t right, std::int64_t indent, bool fromRight, std::int64_t pageWidth,
+                     const SpacingLimits& limits) noexcept {
+  const std::int64_t page = std::max<std::int64_t>(pageWidth, 0);
+  const std::int64_t room = page - (page / 10);  // What the margins may take of the page at the most.
+  const std::int64_t mostMargin = std::min(ShareOf(limits.mostMargin, page, page), room);
+  const std::int64_t mostIndent = ShareOf(limits.mostIndent, page, page);
+  BlockSides sides;
+  sides.left = std::clamp<std::int64_t>(left, 0, mostMargin);
+  sides.right = std::clamp<std::int64_t>(right, 0, std::min(mostMargin, room - sides.left));
+  sides.firstLeft = sides.left;
+  sides.firstRight = sides.right;
+  std::int64_t& start = fromRight ? sides.firstRight : sides.firstLeft;
+  const std::int64_t other = fromRight ? sides.left : sides.right;
+  start = std::clamp<std::int64_t>(start + std::clamp<std::int64_t>(indent, -mostIndent, mostIndent), 0, room - other);
+  return sides;
+}
+
+std::int64_t HeldSpace(std::int64_t space, std::int64_t pageHeight, const SpacingLimits& limits) noexcept {
+  return std::clamp<std::int64_t>(
+      space, 0, std::min<std::int64_t>(ShareOf(limits.mostSpace, std::max<std::int64_t>(pageHeight, 0), 65535), 65535));
+}
+
+bool SaysLineHeight(const epub::BlockStyle& said) noexcept {
+  return (said.has & epub::kBlockLineHeight) != 0 && (said.lineMultiple != 0 || !said.lineHeight.IsZero());
+}
+
 void CapitalGatherer::Begin(const epub::SegmentBlock& head) noexcept {
   *this = CapitalGatherer{};
   wanted_ = static_cast<std::uint8_t>((std::uint32_t{head.style.breaking} & std::uint32_t{epub::kBreakDropped}) >>

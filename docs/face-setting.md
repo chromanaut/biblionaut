@@ -45,11 +45,11 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
   A pixel as a book writes one is a sixteenth of the reader's size: a book that asks for 16 pixels is asking for the size text is read in, whatever that is on the panel.
   A percentage is of how wide the page's text is.
   The three are added and put to the nearest pixel.
-- **A block's lines** are as wide as the page's text less its margins, and its first line less its indent as well; never wider than the page's text and never narrower than a tenth of it.
+- **A block's lines** are as wide as the page's text less its margins, and its first line less its indent as well, each held as below.
 - **A row of a table** that the pager sets side by side ([A chapter in pages, on a device](chapter-pager.md)) has half the reader's size between its columns, and none of them may be narrower than twice the reader's size, or the table is set in order.
-- **A line is as high as its block says**: a multiple of the step its own text is set at, or a length.
-  Where the block says nothing it is what the regular face of the reader's kind gives from one baseline to the next at that step, so that a paragraph the book sets in the other kind of face has lines as far apart as the rest.
-- **The space above a block and the space after it** are the lengths its record gives, and never less than nothing.
+- **A line is as high as its block says**: a multiple of the step its own text is set at, or a length, held as below.
+  Where the block says nothing, or says `line-height: normal`, it is what the regular face of the reader's kind gives from one baseline to the next at that step, so that a paragraph the book sets in the other kind of face has lines as far apart as the rest.
+- **The space above a block and the space after it** are the lengths its record gives, never less than nothing, and held as below.
 - **A block that is a picture** has lines as high as the picture, made smaller to fit the page's width and held to its height; as high as the document declares it where its size is not known; and 100 pixels where neither is said.
 
 - **Where a block's lines stand**, for whoever draws them.
@@ -59,7 +59,7 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
   Under all three a block the book sets in the middle, at the right or at the end stays so, and a heading is never spread for the reader, since a heading of two lines spread to both sides gapes.
   Where lines break is the same whichever is chosen: only what is left over on a line is spread, so a change of it changes no page.
 - **A line's baseline** is where the regular face of the reader's kind at the block's step would have it in a line that high: the face's ascent down from the line's top, and half of what the line is higher than the face's ascent and descent together, the odd pixel below.
-  Where a book asks for lines lower than the face is high, that is less than nothing, and letters stand above their line's top by half of what is lacking.
+  Where a line is lower than the face is high, that is less than nothing, and letters stand above their line's top by half of what is lacking.
 - **Raised and lowered text** stands above the baseline by a third of its block's step and a pixel, or below it by a fifth of the step and a pixel, each third or fifth to the nearest pixel: at a step of 30, 11 pixels up or 7 down.
   Text said to be both, as text lowered inside text that is raised is, stands as far as the two come to together.
   Those are the amounts Blink, Chromium's engine, moves `vertical-align: super` and `sub` by, of the size of the text the run is inside; here they are of the block's step, since a run's record does not say what it is inside.
@@ -69,6 +69,39 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
 
 What it does not do: small capitals; a block narrower than its place that stands in the middle of it; or the order of text read from right to left.
 A heading's words are not broken: a line of a heading ends only where a word does, but for a word wider than the line, which is broken as any such word is.
+
+## A book's spacing on a small page
+
+A book's style sheets are written for screens wider and higher than a reader's page.
+At text of 30 pixels, a quotation that a browser sets in by 40 pixels a side is in by 75 of the panel's on each side of the X4's 432, and quotations or lists one inside another leave a few words a line.
+A chapter that opens 10 ems down opens 300 pixels down at that size, two fifths of the X4's page.
+And lines three times their text apart, or closer than its letters are high, are as the book set them for a face of its own choosing.
+So a block's record is held to what a small page can give, by limits the reader chooses (`ReadingChoices::spacing`, a `layout::SpacingLimits` in `layout/chapter_pager.h`).
+Every setting holds a book's spacing by the same arithmetic there (`HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), the made-up rules ([A chapter in pages](pages.md)) as well, each given its limits as it is made or chosen.
+
+- **Each margin** is between nothing and its limit, a share of the page's text width.
+  A block's margins are those of every block it is inside added up, so blocks one inside another are held together: a list three deep stands no further in than one whose margin is at the limit.
+  A margin less than nothing is nothing, and takes no width from the other side.
+- **The first line's indent** is held to a limit of its own, either way, and taken from the margin as held, on the side lines start from (the right, in a block read from right to left).
+  So a paragraph in a quotation whose margin is at its limit keeps its indent, and an indent that hangs out goes back as far as the edge of the page's text at the most.
+- **The space above a block, and the space after it**, are each held to a share of the page's text height.
+- **A line** is no closer to the next, nor further from it, than its limits, multiples of the step the block's text is set at; where the least is further apart than the most, the least.
+  A record that says lines are nothing apart says `line-height: normal`, as the importer writes it, and its lines are as far apart as the reader's face has them, as where the record says nothing; neither is held.
+  A picture's line is as high as the picture, as above, and is not held.
+- **Whatever the limits**, no line is narrower than a tenth of the page's text: the margin at the left, and the first line's on the side it starts from, are kept as far as that allows.
+
+The limits are the reader's to change, and each can be switched off (`kNoSpacingLimit`, and 0 for the least a line may be; `kNoSpacingLimits` switches every one off).
+Their defaults are choices, which nothing in the code counts on:
+
+| Limit | By default |
+|---|---|
+| A margin, each side | 15% of the page's text width |
+| An indent, either way | 10% of it |
+| The space above a block, and below it | a quarter of the page's text height |
+| How close lines are | the size their text is set at, so that they do not overlap |
+| How far apart | twice that size |
+
+Nothing else of a book's is held here: text is set at the image's sizes, a picture is held to the page, a table too narrow for its columns is set in order, a width the book gives text is passed over, and the book's own page margins are left out as it is imported ([What each element comes to](element-styles.md)).
 
 ## A list's marker
 
@@ -144,7 +177,7 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 ## Checked
 
 Its unit tests give it images written for them, with a serif in four styles at three sizes, a sans in two and a monospace face at two of the sizes, each face drawing a letter at a width of its own, so that how wide text is measured says which face a run was given.
-They hold it to each thing above: the steps and the nearest of them; an item whose marker would reach past the room beside the page moved in by what it lacks, from the left and from the right, and no further than leaves its lines a tenth of the page; each row of the table, and the body class from a book's counts; the nearest style and the kind that gives way; a number kept from block to block, the one used least lately given up, and a ninth face in a block; an image read a face at a time with room for one face, for none, and for a face without its fallback; lengths at their largest and below nothing; the hyphenator of a run's language given to it, none to a run in a language no hyphenator is of, and none to a heading's; and the widths, heights, spaces and pictures of blocks.
+They hold it to each thing above: the steps and the nearest of them; an item whose marker would reach past the room beside the page moved in by what it lacks, from the left and from the right, and no further than leaves its lines a tenth of the page; each row of the table, and the body class from a book's counts; the nearest style and the kind that gives way; a number kept from block to block, the one used least lately given up, and a ninth face in a block; an image read a face at a time with room for one face, for none, and for a face without its fallback; lengths at their largest and below nothing; the hyphenator of a run's language given to it, none to a run in a language no hyphenator is of, and none to a heading's; the widths, heights, spaces and pictures of blocks; and each margin, an indent, a hanging indent, margins of blocks one inside another, the spaces and a line's height held to their limits, or to none, in a block read from either side, and a line height of nothing taken as normal.
 For a dropped capital they add outlines of boxes to the image, and hold it to the lines its size says, its height against the lines' and the text's capitals, its ink and the space after it, the pen of each character, its face, each reason it is not dropped, and the measure's numbers left as they were.
 
 `e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts` set chapters it makes up in an image `bn-font` makes of three real fonts, beside a second working-out in Python of the face each run is in, what each block comes to, and the pages ([A chapter in pages](pages.md)).

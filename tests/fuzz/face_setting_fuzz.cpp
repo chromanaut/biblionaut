@@ -51,7 +51,11 @@
 //        a chapter told: how many tags it has (1, 31 at the most), and then
 //        the tags of the languages of two hyphenators' tables, of the
 //        reader's default language, of the book's and of each of the
-//        chapter's, each its length (1, 31 at the most) and its bytes
+//        chapter's, each its length (1, 31 at the most) and its bytes; or,
+//        if none of those three is and its top three are, other limits for
+//        a book's spacing, chosen again (1): the reader's own, none, and
+//        two of the target's, which hold from then on in place of the
+//        reader's own that hold until then
 //
 // What has to hold:
 //
@@ -62,13 +66,15 @@
 //     which has no face;
 //   - a block's lines are no wider than the page and no narrower than a
 //     tenth of it, a whole number of pixels, and what the page less the
-//     block's margins and indent comes to, and less, for an item whose
-//     marker would reach further past the page's text than the room beside
-//     it, what it lacks, as far as leaves them a tenth of the page, the
-//     marker measured in the number its own run was given; its lines are a
-//     pixel high at the least, and as high as the block's multiple of its
-//     step, or its length, or what the reader's kind of face gives at the
-//     step;
+//     block's margins and indent comes to, each held to its limit, and
+//     less, for an item whose marker would reach further past the page's
+//     text than the room beside it, what it lacks, as far as leaves them a
+//     tenth of the page, the marker measured in the number its own run was
+//     given; its lines are a pixel high at the least, and as high as the
+//     block's multiple of its step, or its length, held to their limits of
+//     the step, or what the reader's kind of face gives at the step where
+//     it says nothing or that they are nothing apart; and the spaces above
+//     and below it are its lengths, held to their limit of the page;
 //   - a length in pixels is within half a pixel of its three amounts added;
 //   - a run is given one of the measure's numbers, and no hyphenator in a
 //     heading or before a chapter's languages are told; otherwise the first
@@ -158,6 +164,7 @@ using bn::layout::FaceSetting;
 using bn::layout::ListMarker;
 using bn::layout::ReadingChoices;
 using bn::layout::RunMeasures;
+using bn::layout::SpacingLimits;
 
 // The most things an input asks.
 constexpr std::size_t kMostThings = 2048;
@@ -360,6 +367,54 @@ struct Plain {
   }
 };
 
+// The limits a book's spacing is held to, as byte 0 chooses: the reader's
+// own; none; ones whose least line height is further apart than their most;
+// and ones that hold some things and not others, an indent to nothing.
+constexpr std::array<SpacingLimits, 4> kSpacings = {
+    SpacingLimits{}, bn::layout::kNoSpacingLimits,
+    SpacingLimits{
+        .mostMargin = 80, .mostIndent = 30, .mostSpace = 100, .leastLineHeight = 1300, .mostLineHeight = 1200},
+    SpacingLimits{.mostMargin = bn::layout::kNoSpacingLimit,
+                  .mostIndent = 0,
+                  .mostSpace = 900,
+                  .leastLineHeight = 0,
+                  .mostLineHeight = 3000}};
+
+// So many thousandths of `whole`, what is left over dropped; or `none` for
+// a limit that holds nothing.
+std::int64_t Share(std::uint16_t thousandths, std::int64_t whole, std::int64_t none) {
+  return thousandths == bn::layout::kNoSpacingLimit ? none : (whole * thousandths) / 1000;
+}
+
+// Where a block's lines stand on a page `page` pixels wide, its margins
+// and indent in pixels: each margin between nothing and its limit, the
+// indent held to its own and added to the margin on the side lines start
+// from, back to the page's edge at the most; and no line narrower than a
+// tenth of the page, the margin at the left and the first line's at the
+// side it starts from kept as far as that allows.
+struct PlainSides {
+  std::int64_t rest = 0;
+  std::int64_t first = 0;
+  std::int64_t restLeft = 0;
+  std::int64_t firstLeft = 0;
+};
+
+PlainSides SidesOf(std::int64_t page, std::int64_t left, std::int64_t right, std::int64_t indent, bool fromRight,
+                   const SpacingLimits& limits) {
+  const std::int64_t room = page - (page / 10);
+  const std::int64_t most = std::min(Share(limits.mostMargin, page, page), room);
+  const std::int64_t heldLeft = std::clamp<std::int64_t>(left, 0, most);
+  const std::int64_t heldRight = std::clamp<std::int64_t>(right, 0, std::min(most, room - heldLeft));
+  const std::int64_t mostIndent = Share(limits.mostIndent, page, page);
+  const std::int64_t heldIndent = std::clamp<std::int64_t>(indent, -mostIndent, mostIndent);
+  const std::int64_t start = std::clamp<std::int64_t>((fromRight ? heldRight : heldLeft) + heldIndent, 0,
+                                                      room - (fromRight ? heldLeft : heldRight));
+  return {.rest = page - heldLeft - heldRight,
+          .first = page - start - (fromRight ? heldLeft : heldRight),
+          .restLeft = heldLeft,
+          .firstLeft = fromRight ? heldLeft : start};
+}
+
 std::int16_t Amount(std::uint8_t byte) {
   return static_cast<std::int16_t>(std::clamp(static_cast<int>(static_cast<std::int8_t>(byte)) * 257, -32768, 32767));
 }
@@ -443,6 +498,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::uint32_t choices = input.Byte();
   const std::size_t which = (choices >> 3U) & 3U;
   const bool aFaceAtATime = (choices & 0x20U) != 0;
+  // The reader's own limits, until a thing asked chooses others.
+  SpacingLimits spacing = kSpacings[0];
   const std::uint16_t asked = input.Byte();
   const auto pageWidth = static_cast<std::uint16_t>(input.Number16());
   const auto pageHeight = static_cast<std::uint16_t>(input.Byte() * 8U);
@@ -469,14 +526,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // chapter's languages are told.
   std::array<std::vector<std::uint8_t>, 2> tables;
   std::array<bn::layout::Hyphenator, 2> hyphenators;
-  const ReadingChoices chosen{.kind = plain.reader == 1 ? FaceRole::kSans : FaceRole::kSerif,
-                              .size = asked,
-                              .body = plain.body == 0   ? BodyClass::kUndetermined
-                                      : plain.body == 1 ? BodyClass::kSerif
-                                                        : BodyClass::kSans,
-                              .pageWidth = pageWidth,
-                              .pageHeight = pageHeight,
-                              .pageMargin = margin};
+  ReadingChoices chosen{.kind = plain.reader == 1 ? FaceRole::kSans : FaceRole::kSerif,
+                        .size = asked,
+                        .body = plain.body == 0   ? BodyClass::kUndetermined
+                                : plain.body == 1 ? BodyClass::kSerif
+                                                  : BodyClass::kSans,
+                        .pageWidth = pageWidth,
+                        .pageHeight = pageHeight,
+                        .pageMargin = margin,
+                        .spacing = spacing};
   const bool any = setting.Choose(chosen);
   BN_FUZZ_CHECK(any == !plain.steps.empty(), "an image was refused that has a face to read in, or the other way");
   BN_FUZZ_CHECK(setting.Steps().size() == plain.steps.size() &&
@@ -572,20 +630,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // the marker, measured in the number its run that says nothing was
   // given, lacks of the room beside the page, as far as leaves them a
   // tenth of the page.
-  const auto movedIn = [&](std::int64_t rest, std::int64_t first) -> std::int64_t {
+  const auto movedIn = [&](const PlainSides& sides) -> std::int64_t {
     ListMarker marker;
     if (margin == bn::layout::kAnyMargin || (block.style.has & bn::epub::kBlockMarker) == 0 ||
         !setting.Marker(block, lastStyle, marker)) {
       return 0;
     }
     const std::int64_t space = measure.SpaceWidth(lastStyle) / FaceMeasure::kUnitsToAPixel;
-    const std::int64_t restLeft = std::clamp<std::int64_t>(setting.Pixels(block.style.marginLeft), 0, page - rest);
     const bool fromRight = block.style.direction != 0;
-    const std::int64_t firstLeft =
-        std::clamp<std::int64_t>(fromRight ? restLeft : restLeft + setting.Pixels(block.style.indent), 0, page - first);
-    const std::int64_t lacks = fromRight ? firstLeft + first + space + marker.advance - page - margin
-                                         : marker.advance + space - firstLeft - margin;
-    return std::clamp<std::int64_t>(std::min(lacks, std::min(rest, first) - (page / 10)), 0, page);
+    const std::int64_t lacks = fromRight ? sides.firstLeft + sides.first + space + marker.advance - page - margin
+                                         : marker.advance + space - sides.firstLeft - margin;
+    return std::clamp<std::int64_t>(std::min(lacks, std::min(sides.rest, sides.first) - (page / 10)), 0, page);
   };
 
   // The marker of the block in hand, in the number its run that says
@@ -718,8 +773,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(letter.ink > 0 && letter.width == letter.ink + ((step + 1) / 3),
                   "the lines beside a capital are not narrower by its ink and a third of the step");
     const std::int64_t narrowest = page / 10;
-    const std::int64_t rest = std::clamp<std::int64_t>(
-        page - setting.Pixels(block.style.marginLeft) - setting.Pixels(block.style.marginRight), narrowest, page);
+    const std::int64_t rest = SidesOf(page, setting.Pixels(block.style.marginLeft),
+                                      setting.Pixels(block.style.marginRight), 0, false, spacing)
+                                  .rest;
     BN_FUZZ_CHECK(rest >= narrowest + letter.width, "the lines beside a capital are narrower than a tenth of the page");
     BN_FUZZ_CHECK(letter.size > 0 && letter.size <= bn::draw::LetterPainter::kMostSize && letter.face.Valid(),
                   "a capital has no size, or no face");
@@ -768,31 +824,45 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         taken.clear();
         known = !aFaceAtATime;
 
-        const std::int64_t narrowest = page / 10;
-        const std::int64_t rest = std::clamp<std::int64_t>(
-            page - setting.Pixels(block.style.marginLeft) - setting.Pixels(block.style.marginRight), narrowest, page);
-        const std::int64_t first = std::clamp<std::int64_t>(rest - setting.Pixels(block.style.indent), narrowest, page);
-        std::int64_t high = 0;
+        const PlainSides sides =
+            SidesOf(page, setting.Pixels(block.style.marginLeft), setting.Pixels(block.style.marginRight),
+                    setting.Pixels(block.style.indent), block.style.direction != 0, spacing);
+        // As the record says, held to its limits of the step, the least the
+        // further apart where the two cross; and the reader's face's own at
+        // the step where it says nothing, or nothing apart, which is normal.
         const std::uint16_t step = any ? plain.StepFor(block.style.size, 1000) : 0;
-        if ((form & 1U) == 0) {
-          high = any ? LineOf({.kind = plain.reader, .style = 0, .size = step}) : 0;
-        } else if (block.style.lineMultiple != 0) {
-          high = ((std::int64_t{step} * block.style.lineMultiple) + 500) / 1000;
-        } else {
-          high = setting.Pixels(block.style.lineHeight);
+        const auto ofStep = [step](std::int64_t thousandths) {
+          return ((std::int64_t{step} * thousandths) + 500) / 1000;
+        };
+        std::int64_t high = any ? LineOf({.kind = plain.reader, .style = 0, .size = step}) : 0;
+        if ((form & 1U) != 0 && (block.style.lineMultiple != 0 || !block.style.lineHeight.IsZero())) {
+          high = block.style.lineMultiple != 0 ? ofStep(block.style.lineMultiple)
+                                               : std::int64_t{setting.Pixels(block.style.lineHeight)};
+          if (spacing.mostLineHeight != bn::layout::kNoSpacingLimit) {
+            high = std::min(high, ofStep(spacing.mostLineHeight));
+          }
+          high = std::max(high, ofStep(spacing.leastLineHeight));
         }
         BN_FUZZ_CHECK(measures.lineHeight >= 1 && measures.lineHeight == std::clamp<std::int64_t>(high, 1, 65535),
-                      "a block's lines are not as high as its record and the reader's face say");
+                      "a block's lines are not as high as its record, the reader's face and the limits say");
+        const std::int64_t mostSpace = std::min<std::int64_t>(Share(spacing.mostSpace, pageHeight, 65535), 65535);
         BN_FUZZ_CHECK(
-            measures.spaceBefore == std::clamp<std::int64_t>(setting.Pixels(block.style.spaceBefore), 0, 65535) &&
-                measures.spaceAfter == std::clamp<std::int64_t>(setting.Pixels(block.style.spaceAfter), 0, 65535),
-            "the space above or below a block is not its length");
+            measures.spaceBefore == std::clamp<std::int64_t>(setting.Pixels(block.style.spaceBefore), 0, mostSpace) &&
+                measures.spaceAfter == std::clamp<std::int64_t>(setting.Pixels(block.style.spaceAfter), 0, mostSpace),
+            "the space above or below a block is not its length, held to its limit");
         BN_FUZZ_CHECK(measures.hyphenPenalty == FaceSetting::kHyphenPenalty, "a block has another price for a hyphen");
         askRun(RunStyle{});
-        const std::int64_t in = movedIn(rest, first);
-        BN_FUZZ_CHECK(measures.restWidth == (rest - in) * 4 && measures.firstWidth == (first - in) * 4,
-                      "a block's lines are not as wide as the page less its margins and indent, and less what an "
-                      "item's marker lacks of the room beside it");
+        const std::int64_t in = movedIn(sides);
+        const std::int64_t leftIn = block.style.direction != 0 ? 0 : in;
+        BN_FUZZ_CHECK(measures.restWidth == (sides.rest - in) * 4 && measures.firstWidth == (sides.first - in) * 4 &&
+                          measures.left == (sides.restLeft + leftIn) * 4,
+                      "a block's lines are not as wide as the page less its margins and indent, as they are held, "
+                      "and less what an item's marker lacks of the room beside it");
+        const bn::layout::BlockPlace place = setting.PlaceOf(block);
+        BN_FUZZ_CHECK(place.restLeft == sides.restLeft + leftIn && place.firstLeft == sides.firstLeft + leftIn &&
+                          place.restWidth == sides.rest - in && place.firstWidth == sides.first - in,
+                      "a block's lines do not stand where its margins and indent, as they are held, and its marker "
+                      "say");
         askMarker();
         askRule();
         break;
@@ -854,6 +924,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           }
           // The numbers a block's runs took are free again part of the
           // way through it, which the plain working-out does not follow.
+          known = false;
+          counted = false;
+        } else if ((what & 0xE0U) == 0xE0U) {
+          // Other limits: the reader chooses again, which forgets the
+          // faces, as the plain working-out does not follow.
+          spacing = kSpacings.at(input.Byte() & 3U);
+          chosen.spacing = spacing;
+          fonts.ReleaseFaces();
+          BN_FUZZ_CHECK(setting.Choose(chosen) == any, "choosing other limits changed what could be read");
           known = false;
           counted = false;
         } else {

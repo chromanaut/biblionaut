@@ -41,6 +41,22 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t step = 10;
 };
 
+// The writes the panel was given for the first refresh, in order: what
+// it writes after it, such as the old-image plane again once the voltages
+// are off, left out.
+std::vector<FakeDisplay::Call> Writes(const FakeDisplay& display) {
+  std::vector<FakeDisplay::Call> writes;
+  for (const FakeDisplay::Call& call : display.calls) {
+    if (call.op == Op::kRefresh) {
+      break;
+    }
+    if (call.op == Op::kWrite) {
+      writes.push_back(call);
+    }
+  }
+  return writes;
+}
+
 // A drawing `width` by `height` holding `body`.
 std::string Svg(int width, int height, const std::string& body) {
   return "<svg xmlns='http://www.w3.org/2000/svg' width='" + std::to_string(width) + "' height='" +
@@ -185,12 +201,11 @@ TEST(DrawingViewer, WritesEachBandToBothPlanes) {
   fixture.Put("a.svg", Svg(40, 24, "<rect width='20' height='24'/>"));
   fixture.Start();
   fixture.Settle();
-  // Two bands of 16 rows and 8, each to the new-image plane and the old.
+  // Two bands of 16 rows and 8, each to the new-image plane and the old,
+  // for the refresh.
   std::vector<std::pair<bn::hw::DisplayPlane, std::uint16_t>> writes;
-  for (const FakeDisplay::Call& call : fixture.display.calls) {
-    if (call.op == Op::kWrite) {
-      writes.emplace_back(call.plane, call.firstRow);
-    }
+  for (const FakeDisplay::Call& call : Writes(fixture.display)) {
+    writes.emplace_back(call.plane, call.firstRow);
   }
   const std::vector<std::pair<bn::hw::DisplayPlane, std::uint16_t>> expected = {{bn::hw::DisplayPlane::kNew, 0},
                                                                                 {bn::hw::DisplayPlane::kOld, 0},
@@ -618,17 +633,6 @@ TEST(DrawingViewer, TurnsAPictureTheWayThePanelIsTurnedToBeRead) {
       EXPECT_EQ(fixture.Black(x, y), x < 20) << x << "," << y;
     }
   }
-}
-
-// The writes the panel was given, in order.
-std::vector<FakeDisplay::Call> Writes(const FakeDisplay& display) {
-  std::vector<FakeDisplay::Call> writes;
-  for (const FakeDisplay::Call& call : display.calls) {
-    if (call.op == Op::kWrite) {
-      writes.push_back(call);
-    }
-  }
-  return writes;
 }
 
 TEST(DrawingViewer, GivesThePanelNoBandBeforeItIsDrawn) {

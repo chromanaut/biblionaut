@@ -32,6 +32,11 @@
 //    undoes the last swap: the old-image plane is then one image behind the
 //    panel, and anything written to the new-image plane for later is in the
 //    wrong one.
+//  - That holds for fast refreshes alone. With a full or half refresh among
+//    them, or a gray pass after one, the X4's planes were read back after
+//    the switch-off where it does not put them, and what the controller
+//    does then is not known: after a switch-off, what either plane holds
+//    is not to be counted on.
 //
 // Copying, as the X3's controller does (found by what its refreshes drew):
 //
@@ -66,7 +71,7 @@ enum class DisplayPlane : std::uint8_t {
 // How a panel's controller keeps its two planes through refreshes and
 // switch-offs: the two ways at the top of this file.
 enum class PlaneKeeping : std::uint8_t {
-  kSwapping = 0,  // A fast refresh swaps them; switching off puts them back.
+  kSwapping = 0,  // A fast refresh swaps them; after switching off, not known.
   kCopying = 1,   // Every refresh copies the new image into the old.
 };
 

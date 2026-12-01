@@ -14,6 +14,7 @@
 #include "core/display.h"
 #include "display_fakes.h"
 #include "hw/plane_controller.h"
+#include "hw/trace_ids.h"
 #include "trace_fakes.h"
 
 namespace bn::hw {
@@ -121,6 +122,15 @@ class PlanePanelTest : public ::testing::Test {
       panel.Tick(clock.now + step);
       fake.busy = false;
       clock.now += step;
+    }
+  }
+
+  // Gives the panel a step at a time, the controller finishing each thing
+  // at once, while `more` says so.
+  void StepWhile(const std::function<bool()>& more) {
+    for (int step = 0; step < 10'000 && more(); ++step) {
+      panel.Tick(clock.now);
+      fake.busy = false;
     }
   }
 
@@ -310,7 +320,9 @@ TEST_F(PlanePanelTest, MakesNoGrayPassForAPictureWithNoGrays) {
   EXPECT_EQ(fake.Count(Op::kGrayRefresh), 0U);
   // Its refresh switched the voltages off itself.
   ASSERT_EQ(fake.Count(Op::kRefresh), 1U);
-  EXPECT_EQ(fake.calls.back().after, AfterRefresh::kPowerOff);
+  const auto refresh =
+      std::find_if(fake.calls.begin(), fake.calls.end(), [](const auto& call) { return call.op == Op::kRefresh; });
+  EXPECT_EQ(refresh->after, AfterRefresh::kPowerOff);
 }
 
 TEST_F(PlanePanelTest, LeavesTheGraysOutWhenHurried) {
@@ -428,7 +440,9 @@ TEST_F(PlanePanelTest, WaitsForEachStripUntilThePictureHasItReady) {
 
   squares.ready = squares.StripCount();
   RunOut();
-  EXPECT_EQ(squares.asked, 3);
+  // Its three strips, and the three again once the voltages were off, for
+  // the old-image plane of a panel that swaps its planes.
+  EXPECT_EQ(squares.asked, 6);
   EXPECT_TRUE(Shows(Squares, 2));
 }
 
@@ -511,6 +525,35 @@ TEST_F(PlanePanelTest, LetsGoOfAPictureBeingWrittenAgainAndMakesTheNextFastRefre
   RunOut();
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
   EXPECT_TRUE(Shows(Squares, 2));
+}
+
+TEST_F(PlanePanelTest, ShowsAPictureWrittenAheadRightWhereverASwitchOffLeavesThePlanes) {
+  // The X4's planes, after a half refresh and a fast one in one spell of
+  // the voltages, were read back the other way round from its rule once
+  // they were off. Here the planes change places behind the panel's back as
+  // the voltages go off; the panel writes both again, and the picture
+  // written ahead is shown right by a fast refresh.
+  fake.keeping = PlaneKeeping::kSwapping;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 1'000'000));
+  StepWhile([this] { return panel.Busy(); });
+  ASSERT_TRUE(panel.Prepare(stripes));
+  StepWhile([this] { return panel.Busy(); });
+  clock.now += 2'000'000;
+  StepWhile([this] { return fake.Count(Op::kPowerOff) == 0; });
+  ASSERT_EQ(fake.Count(Op::kPowerOff), 1U);
+  std::swap(fake.Plane(DisplayPlane::kNew), fake.Plane(DisplayPlane::kOld));
+  RunOut();
+  EXPECT_TRUE(panel.LastShow().settled);
+
+  ASSERT_TRUE(panel.Prepare(stripes));
+  RunOut();
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  RunOut();
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_TRUE(Shows(Stripes, 2));
 }
 
 TEST_F(PlanePanelTest, StartsTheRefreshOfAPreparedPictureAtOnce) {
@@ -662,6 +705,131 @@ TEST_F(PlanePanelTest, CountsAPlaneThatDoesNotHoldWhatItShould) {
   ASSERT_TRUE(panel.Prepare(stripes));
   RunOut();
   EXPECT_EQ(panel.PlanesUnexpected(), 1U);
+}
+
+// What the plane check said the new-image plane and the old held, where
+// they did not hold what they should: the arguments of the trace's
+// new_plane_found and old_plane_found, in order.
+struct Found {
+  std::vector<std::uint32_t> newPlane;
+  std::vector<std::uint32_t> oldPlane;
+};
+template <std::size_t Capacity>
+Found FoundIn(test::TraceFixture<Capacity>& trace) {
+  std::array<core::TraceRecord, Capacity> records{};
+  const std::size_t count = trace.tracer.Drain(records);
+  Found found;
+  for (std::size_t i = 0; i < count; ++i) {
+    if (records.at(i).id == kInstantNewPlaneFound) {
+      found.newPlane.push_back(records.at(i).arg);
+    } else if (records.at(i).id == kInstantOldPlaneFound) {
+      found.oldPlane.push_back(records.at(i).arg);
+    }
+  }
+  return found;
+}
+
+TEST_F(PlanePanelTest, SaysAPlaneHeldWhatTheOtherShouldWhenTheyChangedPlaces) {
+  test::TraceFixture<512> trace;
+  fake.keeping = PlaneKeeping::kSwapping;
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  // The voltages kept up after a fast refresh: the planes differ, the new
+  // one still holding the picture before.
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 1'000'000));
+  StepWhile([this] { return panel.Busy(); });
+  ASSERT_EQ(panel.PlanesUnexpected(), 0U);
+  static_cast<void>(FoundIn(trace));
+
+  std::swap(fake.Plane(DisplayPlane::kNew), fake.Plane(DisplayPlane::kOld));
+  panel.Tick(clock.now + 1);
+  EXPECT_EQ(panel.PlanesUnexpected(), 2U);
+  const Found found = FoundIn(trace);
+  EXPECT_EQ(found.newPlane, std::vector<std::uint32_t>{2});
+  EXPECT_EQ(found.oldPlane, std::vector<std::uint32_t>{2});
+}
+
+TEST_F(PlanePanelTest, SaysAPlaneHeldTheMarksOfTheGrayPassOrWhite) {
+  test::TraceFixture<512> trace;
+  UseLevels(4);
+  fake.keeping = PlaneKeeping::kSwapping;
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture bands(4, Bands);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  // A fast refresh and a gray pass, the voltages switched off after it,
+  // and the picture written again into the old-image plane. What the new
+  // one holds is then not known, and is said: here, the marks of every
+  // gray.
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFast, 0));
+  StepWhile([this] { return panel.Holding() || panel.Busy(); });
+  ASSERT_EQ(fake.newAtGray.size(), 1U);
+  const std::vector<std::uint8_t> dark = fake.newAtGray.back();
+  ASSERT_TRUE(panel.LastShow().settled);
+  ASSERT_EQ(panel.PlanesUnexpected(), 0U);
+  static_cast<void>(FoundIn(trace));
+
+  fake.Plane(DisplayPlane::kNew) = dark;
+  std::fill(fake.Plane(DisplayPlane::kOld).begin(), fake.Plane(DisplayPlane::kOld).end(), std::uint8_t{0xFF});
+  panel.Tick(clock.now + 1);
+  EXPECT_EQ(panel.PlanesUnexpected(), 1U) << "the old-image plane; the new one's is not known";
+  const Found found = FoundIn(trace);
+  EXPECT_EQ(found.newPlane, std::vector<std::uint32_t>{4});
+  EXPECT_EQ(found.oldPlane, std::vector<std::uint32_t>{6});
+}
+
+TEST_F(PlanePanelTest, SaysAPlaneHeldThePictureShownOrNothingItKnows) {
+  test::TraceFixture<512> trace;
+  UseLevels(4);
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  Picture bands(4, Bands);
+  // The voltages kept up after the gray pass: the planes hold its marks.
+  ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 1'000'000));
+  StepWhile([this] { return fake.Count(Op::kRefresh) == 0; });
+  const std::vector<std::uint8_t> picture = fake.Plane(DisplayPlane::kNew);
+  StepWhile([this] { return fake.Count(Op::kGrayRefresh) == 0 || panel.Busy(); });
+  ASSERT_TRUE(panel.LastShow().grays);
+  ASSERT_EQ(panel.PlanesUnexpected(), 0U);
+  static_cast<void>(FoundIn(trace));
+
+  fake.Plane(DisplayPlane::kNew) = picture;
+  std::fill(fake.Plane(DisplayPlane::kOld).begin(), fake.Plane(DisplayPlane::kOld).end(), std::uint8_t{0x5A});
+  panel.Tick(clock.now + 1);
+  EXPECT_EQ(panel.PlanesUnexpected(), 2U);
+  const Found found = FoundIn(trace);
+  EXPECT_EQ(found.newPlane, std::vector<std::uint32_t>{3});
+  EXPECT_EQ(found.oldPlane, std::vector<std::uint32_t>{0});
+}
+
+TEST_F(PlanePanelTest, SaysANewImagePlaneNotKnownAfterASwitchOffHeldThePictureWrittenAhead) {
+  test::TraceFixture<512> trace;
+  fake.keeping = PlaneKeeping::kSwapping;
+  panel.CheckPlanes();
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 1'000'000));
+  StepWhile([this] { return panel.Busy(); });
+  ASSERT_TRUE(panel.Prepare(stripes));
+  StepWhile([this] { return panel.Busy(); });
+  static_cast<void>(FoundIn(trace));
+
+  // The voltages go off; the picture shown is written again, and the
+  // planes read back.
+  clock.now += 2'000'000;
+  RunOut();
+  EXPECT_EQ(panel.PlanesUnexpected(), 0U);
+  const Found found = FoundIn(trace);
+  ASSERT_FALSE(found.newPlane.empty());
+  EXPECT_EQ(found.newPlane.front(), 7U);
+  EXPECT_TRUE(found.oldPlane.empty());
 }
 
 TEST_F(PlanePanelTest, GivesUpReadingAControllerThatCannotBeRead) {

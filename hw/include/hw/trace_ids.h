@@ -85,7 +85,14 @@
   X(28, kInstantNewPlaneHeld, "new_plane_held", "held")                       \
   X(29, kInstantOldPlaneHeld, "old_plane_held", "held")                       \
   /* The plane check found the controller's planes cannot be read back.   */  \
-  X(30, kInstantPlanesUnreadable, "planes_unreadable", "")
+  X(30, kInstantPlanesUnreadable, "planes_unreadable", "")                    \
+  /* A plane the plane check found not to hold what it should, or whose    */ \
+  /* contents were not known: which of these it held. 0 none of them; 2    */ \
+  /* what the other plane should hold; 3 the picture last shown, in black  */ \
+  /* and white; 4 the marks of the dark grays of the last gray pass; 5 its */ \
+  /* marks of every gray; 6 white; 7 the picture last written ahead.       */ \
+  X(31, kInstantNewPlaneFound, "new_plane_found", "found")                    \
+  X(32, kInstantOldPlaneFound, "old_plane_found", "found")
 
 namespace bn::hw {
 

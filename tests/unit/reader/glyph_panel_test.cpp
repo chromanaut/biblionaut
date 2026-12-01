@@ -309,14 +309,15 @@ TEST(GlyphPanel, LeavesNoGrayOfThePageBeforeOnAPageTurnedByAFastRefresh) {
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
 }
 
-TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnceSwitchedOffAfterAFastRefresh) {
+TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnceSwitchedOffOnAPanelThatSwapsItsPlanes) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   // Pages with no gray, so the voltages are switched off at the end of each
-  // refresh; and this panel then puts its planes back as they were.
+  // refresh; and this panel then moves its planes, so the page is written
+  // into the old-image plane again each time, after a full refresh too.
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
-  EXPECT_FALSE(panel.OldPlaneWritten());  // Both were written for the full refresh.
+  EXPECT_TRUE(panel.OldPlaneWritten());
   fixture.ShowAt(30, fixture.letter, Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
@@ -376,11 +377,13 @@ TEST(GlyphPanel, ShowsAPageByAHalfRefreshWhereTheOldImagePlaneWasNotWrittenAgain
   ASSERT_TRUE(panel.WorkWaiting());
 
   // The page is emptied before that is done.
-  const std::size_t writes = fixture.display.Count(Op::kWrite);
+  const std::size_t from = fixture.display.calls.size();
   fixture.ShowAt(30, fixture.letter, Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.Mode(), RefreshMode::kHalf);
-  EXPECT_EQ(fixture.display.Count(Op::kWrite), writes + 6);  // Three bands into each plane.
+  // Three bands into each plane.
+  EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, from), 3U);
+  EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kOld, from), 3U);
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
 }

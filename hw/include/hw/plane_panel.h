@@ -30,11 +30,16 @@ namespace bn::hw {
 //    with grays in it is then written again as the marks of its grays, and
 //    the gray pass shows them (PlaneController::StartGrayRefresh()).
 //  - Once the picture is shown and the drive voltages are switched off, if
-//    the old-image plane does not hold the picture in black and white (on a
-//    panel that swaps its planes, after a switch-off that followed an odd
-//    number of fast refreshes; on any, after a gray pass), the picture is
-//    written into it once more, so that the next picture can be shown by a
-//    fast refresh. Until then the picture is held (Holding()).
+//    the old-image plane may not hold the picture in black and white, the
+//    picture is written into it once more, so that the next picture can be
+//    shown by a fast refresh. Until then the picture is held (Holding()).
+//    On any panel that is after a gray pass, which leaves its marks in the
+//    planes. On a panel that swaps its planes it is after every switch-off:
+//    where the X4's planes are left then follows its rule (as they were when
+//    the voltages came on) after fast refreshes alone, and was read back
+//    otherwise with a half or full refresh among them; so what either holds
+//    is taken not to be known, and a picture written ahead is written
+//    again.
 //
 // A picture's pixels, in any of its levels, are turned into the planes'
 // bits through a table for each byte, kChunkBytes of each plane at a time;
@@ -80,7 +85,12 @@ class PlanePanel final : public core::Display {
   // not known), with the counts in the metrics (plane_checks,
   // planes_unexpected). What each plane holds is followed as a sum over its
   // bytes and where they are, which a plane read back is summed the same
-  // way to; written in any order, a plane comes to the same sum. Reading is
+  // way to; written in any order, a plane comes to the same sum. A plane
+  // that does not hold what it should, or whose contents are not known, is
+  // compared with what else it could hold, and the trace says which it
+  // matched (hw/new_plane_found, hw/old_plane_found): what the other plane
+  // should hold, the picture last shown, the marks of the last gray pass,
+  // white, or the picture last written ahead. Reading is
   // slow, a chunk of rows each step of Tick(), and a picture shown or
   // prepared puts it off until the panel is next at rest. A controller
   // that cannot be read is said once (hw/planes_unreadable), and nothing
@@ -178,6 +188,10 @@ class PlanePanel final : public core::Display {
   // Reads the next chunk of a plane back, if a check is due; after the
   // last, records what was found. False if there was nothing to read.
   bool CheckStep() noexcept;
+  // Which of the other things a plane could hold the sum `sum` of a plane
+  // read back is, the other plane's memory being `other`: as the trace has
+  // it (hw/trace_ids.h, new_plane_found).
+  std::uint32_t Found(std::uint32_t sum, std::size_t other) const noexcept;
   // What a byte at `position` of a plane adds to the plane's sum.
   static std::uint32_t Sum(std::size_t position, std::uint8_t value) noexcept;
 
@@ -244,6 +258,17 @@ class PlanePanel final : public core::Display {
   std::array<std::uint32_t, 2> readSum_{};
   std::uint32_t planesChecked_ = 0;
   std::uint32_t planesUnexpected_ = 0;
+  // What else a plane read back may be found to hold, as sums: white, the
+  // picture last shown in black and white, the two kinds of marks of the
+  // last gray pass, and the picture last written ahead.
+  std::uint32_t blankSum_ = 0;
+  std::uint32_t shownSum_ = 0;
+  std::uint32_t darkSum_ = 0;
+  std::uint32_t eitherSum_ = 0;
+  std::uint32_t aheadSum_ = 0;
+  bool shownKnown_ = false;
+  bool marksKnown_ = false;
+  bool aheadKnown_ = false;
 };
 
 }  // namespace bn::hw

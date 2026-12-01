@@ -106,8 +106,8 @@ A run on a device, flashing and capturing as one command, can take turns in the 
 What is in no hurry and is not being timed has its turn in the background, `tools/queued --background COMMAND`: a queue of its own, which nothing in the other waits for, at the lowest priority the machine has (on a Mac, its efficiency cores), where it gets much less done in a minute, about a ninth on a Mac that is busy.
 `tools/fuzz.py` runs its targets so, after a turn with the whole machine to build them; started in a turn of the ordinary kind (`tools/queued --cores 4 tools/fuzz.py ...`), it does all of its work there, at the ordinary priority.
 
-CI builds no firmware with one of the build switches on (below), the device checks and the viewers alike: the book viewer, which is how a book is read on a device, is compiled by the device's compiler only when someone builds it (`tools/idf -DBN_BOOK_VIEWER=ON build`).
-Build and test a switch here when a change touches what it builds.
+CI builds the firmware as it is and with the book viewer (`-DBN_BOOK_VIEWER=ON`), which is how a book is read on a device, and no other build switch (below), the device checks and the other viewers alike.
+Build and test such a switch here when a change touches what it builds; one CI is to build too is an entry in the matrix of its firmware job.
 
 Nor do CI's checks fuzz: they only take the fuzz targets through their kept inputs.
 Fuzzing is a workflow of its own (`.github/workflows/fuzz.yml`), which no pull request waits for: a pull request that changes anything a target is built from gets five minutes a target in each build, main gets half an hour every night, and `gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'` starts it for any length on the targets named.

@@ -22,6 +22,10 @@ To run them locally:
 | Firmware builds | `tools/idf build` |
 | The portable parts (`core`, `epub`, `draw`, `layout`) call nothing that can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
 
+CI builds the firmware twice, at once: as it is, and with the book viewer (`tools/idf -DBN_BOOK_VIEWER=ON build`), which is how a book is read on a device and is otherwise compiled and linked by no check.
+Each build has the two checks after it, and a report of its size in the job's summary.
+The firmware job is a matrix of the two, so that another of the build switches ([Building](building.md)) is built too by adding an entry.
+
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`: `brew install llvm@<version>` on macOS, and on Ubuntu 24.04, in WSL among them, `tools/setup-ubuntu.sh` installs it.
 The project's own Mac, where CI's lint job runs, has it installed by hand, and needs the new one before that file changes ([CI's Macs](#cis-macs)).
 

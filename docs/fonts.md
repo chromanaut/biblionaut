@@ -279,8 +279,8 @@ The image is not trusted, though the firmware's own build made it: a partition c
 - **Finding a ligature** goes through the face's list, which opening the image saw to be inside it, once: 255 ligatures at the most.
   One whose glyph the face cannot give is not made.
   So that not every glyph of a text has the list gone through for it, a face gives a mark for the glyphs that begin a ligature (`Face::LigatureFirsts()`: 64 bits, one for each of what a glyph's number can leave over 64), and a glyph whose mark is not set begins none.
-- **RAM**: none but the objects themselves: under 300 bytes for an image, most of it the list of the faces it holds (below), and 0.6 KB in the device's hardware layer for the list of what it has mapped.
-  **Flash**: 5.2 KB for the reader, 4.7 KB for the measure below and 0.7 KB for the partition's mapping, as compiled for the device, besides the image itself.
+- **RAM**: none but the objects themselves: under 300 bytes for an image, most of it the list of the faces it holds (below), and about 0.6 KB in the device's hardware layer for the list of what it has mapped.
+  **Flash**: about 5 KB for the reader, about 5 KB for the measure below and under 1 KB for the partition's mapping, as compiled for the device, besides the image itself.
 
 An image is opened in one of two ways.
 Given a span of bytes, all of it is there to be read, and every face has its glyphs from the first: so the tools open one, and the tests.

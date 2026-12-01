@@ -43,9 +43,7 @@ book 1: made in 0 ms, reading 0 ms in 5 reads of 13 KB, writing 0 ms in 5 writes
 book 1: its bundle is /imported/alice.bundle
 book 1: chapter 0: whole, 1 block, 1 character, 127 bytes, 0 left out, directory 30224873; 0 dropped, 38 steps, 0 ms, the card 0 ms of it.
 book 1: chapter 1: whole, 39 blocks, 1327 characters, 4073 bytes, 0 left out, directory 0df99bcd; 0 dropped, 42 steps, 0 ms, the card 0 ms of it.
-book 1: chapter 2: whole, 27 blocks, 11909 characters, 14232 bytes, 0 left out, directory 56339690; 0 dropped, 42 steps, 0 ms, the card 0 ms of it.
 ...
-book 1: chapter 14: whole, 51 blocks, 18226 characters, 21611 bytes, 0 left out, directory 0a58abd5; 0 dropped, 49 steps, 0 ms, the card 0 ms of it.
 book 1: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 234828 bytes.
 book 1: 0 blocks begin with a dropped capital; the importer took 651 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 book 1: imported in 9 ms, reading 0 ms in 79 reads of 316 KB, writing 1 ms in 94 writes of 292 KB, 2 ms in 30 syncs.
@@ -82,9 +80,7 @@ For the first of those two books:
 bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff7b0c8, directory 82e8550c.
 chapter 0: whole, 1 block, 1 character, 127 bytes, 0 left out, directory 30224873
 chapter 1: whole, 39 blocks, 1327 characters, 4073 bytes, 0 left out, directory 0df99bcd
-chapter 2: whole, 27 blocks, 11909 characters, 14232 bytes, 0 left out, directory 56339690
 ...
-chapter 14: whole, 51 blocks, 18226 characters, 21611 bytes, 0 left out, directory 0a58abd5
 chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 234828 bytes.
 read back: 253952 bytes; records 3ac39d6c, bundle 96622e84.
 ```

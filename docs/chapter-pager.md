@@ -83,9 +83,9 @@ A place in a chapter is a block and so many characters into it, counted as the s
 
 - **Memory**: all of it the caller's.
   The setter with its nodes and records; entries for the chooser that fills a page up (`PageFromBottom::kMinEntries` at the least); and the records for a page's lines, eight at the least.
-  The pager itself is 1,368 bytes on the device.
-  With the setter and what it usually has (256 nodes and 768 records, 12.4 KB), 128 entries (1.5 KB) and records for 64 lines (2 KB), that is 17.3 KB, besides the reader and its page.
-- **Flash**: 14,819 bytes, as compiled for the device.
+  The pager itself is about 1.3 KB on the device.
+  With the setter and what it usually has (256 nodes and 768 records, about 12 KB), 128 entries (about 1.5 KB) and records for 64 lines (about 2 KB), that is about 17 KB, besides the reader and its page.
+- **Flash**: about 14 KB, as compiled for the device.
 - **A page has no more lines than there are records.**
   One filled down ends where they run out, as it would where the page was full, lines that are kept together left for the next page together; one filled up begins with the first line there is a record for; and both say so (`ChapterPage::cutShort`), as a page filled up says when the chooser ran out of entries.
   Every line is still on a page.

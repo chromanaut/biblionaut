@@ -252,7 +252,10 @@ No font is in the repository: the presets' fonts are fetched, each pinned by com
 - **Tests run side by side.**
   CI runs them one to a core, and a local run can do the same (`ctest --preset host -j 8`: under a minute on a ten-core Mac, against four one at a time).
   A test writes only files no other test writes: in a directory, or under names, of its own.
-- **Output shown in the documents is real output** of the tools, regenerated when it changes, not written by hand.
+- **Output shown in the documents is real output** of the tools, not written by hand, cut to a line of each kind it has (`...` where lines are left out).
+  It is taken again when its form changes, a line or a field added, changed or taken out, and not when only its figures do: its timings, counts and checksums are one run's, so a change that only moves them leaves it as it is, and pull requests open at once do not each rewrite the same lines.
+  Prose that quotes a sample's figures is taken again with it.
+  A figure the prose relies on is stated there, rounded or as a bound, not left to a sample, and is corrected when the sentence stops being true.
   Only a name that would be a real book's is replaced with a made-up one.
   A run of `tools/fuzz.py` is not shown there: its figures are different every run, and every change to a reader would rewrite them.
 - **A size in a document** (the RAM a class takes, the flash a piece takes) is the firmware compiler's, measured, not the desktop's: the desktop is 64-bit and the device 32.

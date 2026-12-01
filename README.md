@@ -66,6 +66,8 @@ ctest --preset host
 
 ## Documentation
 
+What a document shows of a tool's or a check's output is real output from one run: its timings, counts and checksums are that run's, and are not taken again each time a change moves them.
+
 Working on it:
 
 - [Building](docs/building.md): the host build and its presets, the firmware, and the firmwares that check one thing.

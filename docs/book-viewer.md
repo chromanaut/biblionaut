@@ -195,7 +195,7 @@ book: from the press, 39 ms to the refresh and 1622 ms to the page
 A page with a picture takes longer over its planes, its bands being windows and its picture's rows read from the cache as they are written.
 
 With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop) the viewer goes through the books by itself, for timing it with nobody at the buttons: in each book six pages forward from its start and two back, and a line when it is done.
-On an X4, with the image of the `noto` preset in its partition, the first of those books on its card as `alice.bundle` with its EPUB beside it, and its cover kept in the cache:
+On an X4, with the image of the `noto` preset in its partition, the first of those books on its card as `alice.bundle` with its EPUB beside it, and its cover kept in the cache, as far as the first page shown by a fast refresh (the rest of its pages are said in the same lines):
 
 ```
 book: alice.bundle: 15 chapters, its body serif; read in the serif at 30 px
@@ -206,12 +206,7 @@ book: 1 face held, 227 KB of the image; 384 KB mapped; 0 runs in another face fo
 book: chapter 2 at 0+0, 13 lines, 227 glyphs: opened 8 ms, paged 21 ms, drawn 11 ms, planes 68 ms, half refresh 1569 ms, gray planes 77 ms, gray pass 200 ms, old plane 52 ms
 book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
 book: chapter 2 at 1+214, 16 lines, 276 glyphs: opened 0 ms, paged 17 ms, drawn 12 ms, planes 54 ms, fast refresh 498 ms, gray planes 78 ms, gray pass 200 ms, old plane 53 ms
-book: chapter 2 at 5+40, 13 lines, 180 glyphs: opened 0 ms, paged 12 ms, drawn 11 ms, planes 48 ms, fast refresh 498 ms, gray planes 73 ms, gray pass 200 ms, old plane 47 ms
-book: chapter 2 at 9+49, 4 lines, 55 glyphs: opened 0 ms, paged 6 ms, drawn 10 ms, planes 39 ms, fast refresh 498 ms, gray planes 65 ms, gray pass 200 ms, old plane 38 ms
-book: 4 faces held, 1139 KB of the image; 1472 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 11+0, 4 lines, 44 glyphs: opened 0 ms, paged 3 ms, drawn 10 ms, planes 39 ms, fast refresh 498 ms, gray planes 64 ms, gray pass 200 ms, old plane 38 ms
-book: chapter 2 at 7+0, 13 lines, 187 glyphs: opened 0 ms, paged 21 ms, drawn 11 ms, planes 51 ms, fast refresh 498 ms, gray planes 76 ms, gray pass 200 ms, old plane 49 ms
-book: chapter 2 at 1+334, 15 lines, 224 glyphs: opened 0 ms, paged 38 ms, drawn 12 ms, planes 50 ms, fast refresh 498 ms, gray planes 75 ms, gray pass 200 ms, old plane 49 ms
+...
 ```
 
 The pages are the ones the desktop shows for the same bundle, and so are the refreshes.
@@ -240,10 +235,10 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is 17 KB on the device (17,368 bytes), most of it the three pages a bundle's file, its records and a chapter are read through, and 632 bytes the file of a book's place is read and saved through; and it takes about 92 KB more from the heap for the X4's panel: the list of glyphs and a band, which are 40 KB of it, the setter's nodes and records, the pager's entries, records for 128 lines twice (the pager's, and the page drawn's), for dropped capitals 16 KB of their pictures and 12 KB that the painter fills them in, and 1.7 KB for a page's pictures and a row of one; and 556 bytes besides for the hyphenator of each built-in table.
+- **Memory**: the viewer is about 17 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, and about 0.6 KB the file of a book's place is read and saved through; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, the setter's nodes and records, the pager's entries, records for 128 lines twice (the pager's, and the page drawn's), for dropped capitals 16 KB of their pictures and 12 KB that the painter fills them in, and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
   A page's pictures take about 4.5 KB more the first time one is shown, and about 106 KB more the first time one is made, which are kept ([The pictures of a book's pages](page-pictures.md)).
-- **Flash**: 49.8 KB, as compiled for the device, and the 4.0 KB of the glyph panel, which the text viewer shares; what fills a dropped capital: the painter, the reader of an outline, and the flattener and the filler the drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text"); the 1.2 KB of the file of a book's place; and the 8.7 KB of a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
-  A firmware built with it and its tour is 540 KB.
+- **Flash**: about 50 KB, as compiled for the device, and the 4 KB or so of the glyph panel, which the text viewer shares; what fills a dropped capital: the painter, the reader of an outline, and the flattener and the filler the drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text"); about 1 KB for the file of a book's place; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
+  A firmware built with it and its tour is a little over half a megabyte.
 - **What a book can do to it**: be shown wrong, and nothing worse.
   A chapter that cannot be opened or set is said and passed over, as one not imported is; one that cannot be read again to be drawn is shown as far as it could be; a page of more glyphs than the list holds has the rest left out, which the page's line says.
 

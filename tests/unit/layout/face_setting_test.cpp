@@ -1207,6 +1207,111 @@ TEST_F(FaceSettingTest, GivesTheRunsOfAHeadingNoHyphenator) {
   }
 }
 
+// ---- A rule's line ----
+
+// A rule the book shows as a line, its margin to the left 20 pixels at 20
+// and its first line set in 30, which a rule has no use for.
+SegmentBlock RuleShownAsALine() {
+  SegmentBlock block;
+  block.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kRule);
+  block.style.has = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBlockBreaking} | bn::epub::kBlockMarginLeft |
+                                               bn::epub::kBlockIndent);
+  block.style.breaking = bn::epub::kBreakRuleLine;
+  block.style.marginLeft = Em(64);
+  block.style.indent = Em(96);
+  return block;
+}
+
+TEST_F(FaceSettingTest, ARulesLineIsAQuarterOfTheBlocksWidthAcrossTheMiddleOfItsLine) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  bn::layout::RuleLine rule;
+  ASSERT_TRUE(setting_.Rule(RuleShownAsALine(), 30, 0, 0, rule));
+  // 380 pixels between the sides, with no indent: a quarter of them, in
+  // the middle; a CSS pixel thick, which at 20 is a pixel and a quarter, so
+  // one; and in the middle of the line, the odd pixel below.
+  EXPECT_EQ(rule.width, 95);
+  EXPECT_EQ(rule.left, 20 + 142);
+  EXPECT_EQ(rule.thickness, 1);
+  EXPECT_EQ(rule.top, 14);
+}
+
+TEST_F(FaceSettingTest, ARulesLineIsACssPixelThickAtTheReadersSize) {
+  // A sixteenth of 20, 24 and 30, to the nearest pixel, a half going up.
+  for (const auto& [size, thick] : {std::pair{20, 1}, std::pair{24, 2}, std::pair{30, 2}}) {
+    ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, static_cast<std::uint16_t>(size))));
+    ASSERT_EQ(setting_.Size(), size);
+    bn::layout::RuleLine rule;
+    ASSERT_TRUE(setting_.Rule(RuleShownAsALine(), 30, 0, 0, rule));
+    EXPECT_EQ(rule.thickness, thick) << size;
+    EXPECT_EQ(rule.top, (30 - thick) / 2) << size;
+  }
+}
+
+TEST_F(FaceSettingTest, ARulesLineIsAsWideAsTheBookCentresIt) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  SegmentBlock block = RuleShownAsALine();
+  block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockWidth);
+  block.style.breaking = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBreakRuleLine} | bn::epub::kBreakCentred);
+  block.style.width = Percent(25);
+  bn::layout::RuleLine rule;
+  // A quarter of the page's 400, in the middle of the 380 to the right of
+  // the margin.
+  ASSERT_TRUE(setting_.Rule(block, 30, 0, 0, rule));
+  EXPECT_EQ(rule.width, 100);
+  EXPECT_EQ(rule.left, 20 + 140);
+  // No wider than the block's lines.
+  block.style.width = Percent(150);
+  ASSERT_TRUE(setting_.Rule(block, 30, 0, 0, rule));
+  EXPECT_EQ(rule.width, 380);
+  EXPECT_EQ(rule.left, 20);
+  // A width the book does not centre the block by is not the rule's.
+  block.style.breaking = bn::epub::kBreakRuleLine;
+  ASSERT_TRUE(setting_.Rule(block, 30, 0, 0, rule));
+  EXPECT_EQ(rule.width, 95);
+  // And one of nothing is no line.
+  block.style.breaking = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBreakRuleLine} | bn::epub::kBreakCentred);
+  block.style.width = Percent(0);
+  EXPECT_FALSE(setting_.Rule(block, 30, 0, 0, rule));
+}
+
+TEST_F(FaceSettingTest, ARulesLineInARowOfATableIsInItsCellsColumns) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  constexpr std::uint16_t kUnit = bn::layout::FaceMeasure::kUnitsToAPixel;
+  bn::layout::RuleLine rule;
+  // Columns 200 wide, 150 from the left of the page's text: a quarter of
+  // them, in their middle, the block's sides and indent left aside.
+  ASSERT_TRUE(setting_.Rule(RuleShownAsALine(), 30, 150 * kUnit, 200 * kUnit, rule));
+  EXPECT_EQ(rule.width, 50);
+  EXPECT_EQ(rule.left, 150 + 75);
+  EXPECT_EQ(rule.top, 14);
+  // As wide as the book centres it, of the page's text, in the middle of
+  // the columns, and no wider than they are.
+  SegmentBlock block = RuleShownAsALine();
+  block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockWidth);
+  block.style.breaking = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBreakRuleLine} | bn::epub::kBreakCentred);
+  block.style.width = Percent(25);
+  ASSERT_TRUE(setting_.Rule(block, 30, 150 * kUnit, 200 * kUnit, rule));
+  EXPECT_EQ(rule.width, 100);
+  EXPECT_EQ(rule.left, 150 + 50);
+  block.style.width = Percent(75);
+  ASSERT_TRUE(setting_.Rule(block, 30, 150 * kUnit, 200 * kUnit, rule));
+  EXPECT_EQ(rule.width, 200);
+  EXPECT_EQ(rule.left, 150);
+  // Columns of less than a pixel have no room for a line.
+  EXPECT_FALSE(setting_.Rule(RuleShownAsALine(), 30, 150 * kUnit, kUnit - 1, rule));
+}
+
+TEST_F(FaceSettingTest, ARuleShownAsSpaceAndABlockThatIsNoRuleHaveNoLine) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  SegmentBlock space = RuleShownAsALine();
+  space.style.breaking = 0;
+  bn::layout::RuleLine rule;
+  EXPECT_FALSE(setting_.Rule(space, 30, 0, 0, rule));
+  SegmentBlock paragraph = RuleShownAsALine();
+  paragraph.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kParagraph);
+  EXPECT_FALSE(setting_.Rule(paragraph, 30, 0, 0, rule));
+}
+
 // ---- Where a block's lines stand ----
 
 TEST_F(FaceSettingTest, ABlocksLinesBeginAtItsLeftMarginAndItsFirstAtItsIndentFromThere) {

@@ -590,6 +590,33 @@ bool FaceSetting::Marker(const epub::SegmentBlock& block, std::uint16_t style, L
   return true;
 }
 
+bool FaceSetting::Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight, std::uint16_t left,
+                       std::uint16_t room, RuleLine& rule) const noexcept {
+  rule = {};
+  if (block.kind != static_cast<std::uint8_t>(epub::SegmentBlockKind::kRule) ||
+      (block.style.breaking & epub::kBreakRuleLine) == 0) {
+    return false;
+  }
+  // Between the block's sides, with no first line's indent: a rule has no
+  // text to set in. In a row of a table, between its cell's.
+  const BlockPlace place = PlaceOf(block);
+  const std::int32_t from = room != 0 ? left / FaceMeasure::kUnitsToAPixel : place.restLeft;
+  const std::int32_t across = room != 0 ? room / FaceMeasure::kUnitsToAPixel : place.restWidth;
+  const bool centred = (block.style.breaking & epub::kBreakCentred) != 0 && (block.style.has & epub::kBlockWidth) != 0;
+  const std::int32_t width = centred ? std::min<std::int32_t>(Pixels(block.style.width), across) : across / 4;
+  if (width <= 0) {
+    return false;
+  }
+  // A CSS pixel, which is a sixteenth of the reader's size.
+  constexpr epub::StyleLength kCssPixel{.em = 0, .px = 8, .percent = 0};
+  const std::int32_t thickness = std::clamp<std::int32_t>(Pixels(kCssPixel), 1, UINT8_MAX);
+  rule.left = static_cast<std::uint16_t>(from + ((across - width) / 2));
+  rule.width = static_cast<std::uint16_t>(width);
+  rule.thickness = static_cast<std::uint8_t>(thickness);
+  rule.top = static_cast<std::uint16_t>(std::max<std::int32_t>(std::int32_t{lineHeight} - thickness, 0) / 2);
+  return true;
+}
+
 std::uint16_t FaceSetting::PictureHeight(const epub::SegmentBlock& /*block*/, const epub::StyleLength& /*width*/,
                                          const epub::StyleLength& height,
                                          const epub::SegmentPicture* picture) noexcept {

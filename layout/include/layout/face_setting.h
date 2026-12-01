@@ -181,6 +181,15 @@
 // less room to its left than it takes reaches past the page's text, into
 // its margin or beyond.
 //
+// A rule that the book shows as a line (epub::kBreakRuleLine) is drawn
+// (Rule()) as a scene's break is: a line a CSS pixel thick, which is a
+// sixteenth of the reader's size and a pixel at the least, across the
+// middle of the empty line the pager gave the rule; as wide as the book
+// says where it centres the rule with a width, and otherwise a quarter as
+// wide as the block's lines, in the middle of them. In a row of a table
+// set side by side, the cell's columns stand for the block's lines. A rule
+// the book shows as space is that empty line and nothing more.
+//
 // What it does not do: small capitals; a block that is narrower than its
 // place and stands in the middle of it; or the order of text read from
 // right to left.
@@ -278,6 +287,15 @@ struct ListMarker {
   std::int8_t top = 0;
 
   std::string_view Text() const noexcept { return {bytes.data(), size}; }
+};
+
+// The line a rule is drawn as (Rule()), in pixels: from the left edge of
+// the page's text, and down from the top of the rule's line.
+struct RuleLine {
+  std::uint16_t left = 0;
+  std::uint16_t width = 0;
+  std::uint16_t top = 0;
+  std::uint8_t thickness = 0;
 };
 
 // The most characters a dropped capital has.
@@ -379,6 +397,15 @@ class FaceSetting final : public BlockSetting {
   // none, or none that is known, or with no steps. Gives the measure no
   // face, and measures the marker's text.
   [[nodiscard]] bool Marker(const epub::SegmentBlock& block, std::uint16_t style, ListMarker& marker) noexcept;
+
+  // The line a rule is drawn as, in the rule's line `lineHeight` high,
+  // whose `left` and `room` are its ChapterLine's: in a row of a table set
+  // side by side, where its cell's columns begin and how wide they are, in
+  // the measure's unit, and a room of 0 for a line of no such row. False,
+  // and no line, for a block that is no rule, a rule the book shows as
+  // space, or one with no width. Asks nothing of the image's faces.
+  [[nodiscard]] bool Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight, std::uint16_t left,
+                          std::uint16_t room, RuleLine& rule) const noexcept;
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;

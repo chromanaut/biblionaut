@@ -690,6 +690,144 @@ TEST(BookViewer, DrawsACircleASquareAndADiscTheFaceHasNoBulletForAsPicturesOfIts
   }
 }
 
+// A rule, which the book shows as a line or as space, and, if it is
+// `centred`, as wide as that.
+BookBlock Rule(bool line, std::int16_t centred = 0) {
+  BookBlock rule;
+  rule.kind = bn::epub::SegmentBlockKind::kRule;
+  rule.style.has = bn::epub::kBlockBreaking;
+  rule.style.breaking = line ? bn::epub::kBreakRuleLine : std::uint16_t{0};
+  if (centred != 0) {
+    rule.style.has = static_cast<std::uint16_t>(rule.style.has | bn::epub::kBlockWidth);
+    rule.style.breaking = static_cast<std::uint16_t>(rule.style.breaking | bn::epub::kBreakCentred);
+    rule.style.width.percent = static_cast<std::int16_t>(centred * 64);
+  }
+  return rule;
+}
+
+// The pictures of a page that are the viewer's own.
+std::vector<BookViewer::Placed> OwnPictures(const BookViewer& viewer) {
+  std::vector<BookViewer::Placed> own;
+  for (const BookViewer::Placed& placed : viewer.Glyphs()) {
+    if (placed.own) {
+      own.push_back(placed);
+    }
+  }
+  return own;
+}
+
+TEST(BookViewer, DrawsARulesLineAQuarterOfTheTextWideAcrossTheMiddleOfItsLine) {
+  Fixture fixture;
+  fixture.Book("book", {{.imported = true, .blocks = {Rule(true), BookParagraph("x")}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 1U);
+  // How high the rule's line is: the paragraph after it begins where it
+  // ends, its baseline 26 down.
+  const BookViewer::Placed* letter = nullptr;
+  for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+    letter = placed.own ? letter : &placed;
+  }
+  ASSERT_NE(letter, nullptr);
+  const int height = letter->y + letter->height - kMargin - 26;
+  // A quarter of the page's 192, in the middle; two pixels at 30, in the
+  // middle of the line.
+  EXPECT_EQ(own[0].width, 48);
+  EXPECT_EQ(own[0].x, kMargin + 72);
+  EXPECT_EQ(own[0].height, 2);
+  EXPECT_EQ(own[0].y, kMargin + ((height - 2) / 2));
+  // On the panel, all of it black, and nothing either side.
+  const auto black = [&fixture](int x, int y) {
+    const std::size_t rowBytes = fixture.display.size.RowBytes();
+    return (fixture.display.shown[(static_cast<std::size_t>(y) * rowBytes) + (static_cast<std::size_t>(x) / 8)] &
+            (0x80U >> (static_cast<unsigned>(x) % 8))) == 0;
+  };
+  for (int y = own[0].y; y < own[0].y + 2; ++y) {
+    EXPECT_FALSE(black(own[0].x - 1, y)) << y;
+    for (int x = own[0].x; x < own[0].x + 48; ++x) {
+      EXPECT_TRUE(black(x, y)) << x << "," << y;
+    }
+    EXPECT_FALSE(black(own[0].x + 48, y)) << y;
+  }
+}
+
+TEST(BookViewer, KeepsARulesLineWhenAPictureOfItsOwnIsDrawnAfterIt) {
+  Fixture fixture;
+  fixture.Book("book", {{.imported = true,
+                         .blocks = {Rule(true), BookParagraph("xx", ItemStyle(bn::epub::StyleMarker::kCircle, 1))}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  // The rule's line, and then the circle, in bytes of their own.
+  ASSERT_EQ(own.size(), 2U);
+  EXPECT_NE(own[0].picture, own[1].picture);
+  const std::size_t rowBytes = fixture.display.size.RowBytes();
+  for (int y = own[0].y; y < own[0].y + own[0].height; ++y) {
+    for (int x = own[0].x; x < own[0].x + own[0].width; ++x) {
+      EXPECT_EQ(fixture.display.shown[(static_cast<std::size_t>(y) * rowBytes) + (static_cast<std::size_t>(x) / 8)] &
+                    (0x80U >> (static_cast<unsigned>(x) % 8)),
+                0U)
+          << x << "," << y;
+    }
+  }
+}
+
+TEST(BookViewer, DrawsNoLineForARuleTheBookShowsAsSpace) {
+  Fixture fixture;
+  fixture.Book("book", {{.imported = true, .blocks = {Rule(false), BookParagraph("x")}}});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_TRUE(OwnPictures(*fixture.viewer).empty());
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 1U);
+}
+
+TEST(BookViewer, DrawsALineWiderThanAPictureMayBeInPiecesSideBySide) {
+  Fixture fixture;
+  // A page of 752 for the text, and a rule the book centres as wide as it.
+  fixture.display.Resize({.width = 800, .height = 1200});
+  fixture.Book("book", {{.imported = true, .blocks = {Rule(true, 100)}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  // Pictures of 255 at the most: three, the last where the line ends, over
+  // the one before; all in one row.
+  ASSERT_EQ(own.size(), 3U);
+  EXPECT_EQ(own[0].x, kMargin);
+  EXPECT_EQ(own[1].x, kMargin + 255);
+  EXPECT_EQ(own[2].x, kMargin + 752 - 255);
+  for (const BookViewer::Placed& piece : own) {
+    EXPECT_EQ(piece.width, 255);
+    EXPECT_EQ(piece.y, own[0].y);
+    EXPECT_EQ(piece.picture, own[0].picture);
+  }
+}
+
+TEST(BookViewer, DrawsARulesLineInARowOfATableInItsCell) {
+  // Where a rule's line is when it is alone on the page.
+  Fixture alone;
+  alone.Book("book", {{.imported = true, .blocks = {Rule(true)}}});
+  alone.Start();
+  alone.Settle();
+  const std::vector<BookViewer::Placed> lone = OwnPictures(*alone.viewer);
+  ASSERT_EQ(lone.size(), 1U);
+  // Two columns of 88 pixels, the second 103 in: a quarter of the second,
+  // in its middle, as far down as when it is alone.
+  Fixture fixture;
+  BookBlock rule = Rule(true);
+  rule.style = InCell(0, 1, rule.style);
+  fixture.Book("book", {{.imported = true, .blocks = {BookParagraph("xx", InCell(0, 0)), rule}}});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 39}));
+  const std::vector<BookViewer::Placed> own = OwnPictures(*fixture.viewer);
+  ASSERT_EQ(own.size(), 1U);
+  EXPECT_EQ(own[0].width, 22);
+  EXPECT_EQ(own[0].x, kMargin + 103 + 33);
+  EXPECT_EQ(own[0].height, 2);
+  EXPECT_EQ(own[0].y, lone[0].y);
+}
+
 TEST(BookViewer, PlacesNoMarkerWhereAnItemsFirstLineIsNotOnThePage) {
   // An item long enough for two pages, and the same paragraph that is no
   // item: they differ by the marker on the first page and not on the second.

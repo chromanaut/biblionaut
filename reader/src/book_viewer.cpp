@@ -952,6 +952,7 @@ void BookViewer::BeginDrawing() noexcept {
   letterAt_ = 0;
   lettersLeftOut_ = 0;
   markersLeftOut_ = 0;
+  rulesLeftOut_ = 0;
   phase_ = Phase::kDrawing;
 }
 
@@ -1330,6 +1331,9 @@ void BookViewer::OpenLine(const ChapterLine& line) noexcept {
   if (first && line.room == 0 && (head_.style.has & epub::kBlockMarker) != 0) {
     PlaceMarker();
   }
+  if (head_.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kRule)) {
+    PlaceRule(line, top);
+  }
   placer_.Begin(*this, pen, spread, line.spaces);
   lineOpen_ = true;
 }
@@ -1355,6 +1359,32 @@ void BookViewer::PlaceMarker() noexcept {
     panel_.PlaceOwn(letterAt_, marker.width, marker.height, pen + marker.left, baseline_ - marker.top);
     letterAt_ += static_cast<std::uint32_t>(bytes);
   }
+}
+
+void BookViewer::PlaceRule(const ChapterLine& line, std::uint32_t top) noexcept {
+  layout::RuleLine rule;
+  if (!setting_.Rule(head_, line.height, line.left, line.room, rule)) {
+    return;
+  }
+  // A strip all ink, as the square of a marker is, no wider than a picture
+  // may be, placed again along the line as many times as it takes; the
+  // last where the line ends, over the one before.
+  const auto piece = static_cast<std::uint8_t>(std::min<std::uint32_t>(rule.width, UINT8_MAX));
+  const std::size_t bytes = draw::PictureBytes(piece, rule.thickness);
+  if (letterAt_ + bytes > kLetterBytes) {
+    ++rulesLeftOut_;
+    return;
+  }
+  if (!draw::PaintMarker(draw::MarkerShape::kSquare, piece, rule.thickness, {letters_.get() + letterAt_, bytes})) {
+    return;
+  }
+  const std::int32_t left = kMargin + rule.left;
+  const std::int32_t y = kMargin + static_cast<std::int32_t>(top) + rule.top;
+  for (std::uint32_t done = 0; done < rule.width; done += piece) {
+    const std::uint32_t at = std::min<std::uint32_t>(done, std::uint32_t{rule.width} - piece);
+    panel_.PlaceOwn(letterAt_, piece, rule.thickness, left + static_cast<std::int32_t>(at), y);
+  }
+  letterAt_ += static_cast<std::uint32_t>(bytes);
 }
 
 void BookViewer::CloseLine(const ChapterLine& line) noexcept {
@@ -1568,27 +1598,21 @@ void BookViewer::Finished() noexcept {
   stream_.SendText(line.View());
   // What did not fit has a line of its own, which the figures above leave
   // no room for.
-  if (panel_.LeftOut() > 0 || lettersLeftOut_ > 0 || markersLeftOut_ > 0 || picturesLeftOut_ > 0) {
+  if (panel_.LeftOut() > 0 || lettersLeftOut_ > 0 || markersLeftOut_ > 0 || rulesLeftOut_ > 0 || picturesLeftOut_ > 0) {
     LogLine notes;
     notes.Text("book: of that page, ");
-    if (panel_.LeftOut() > 0) {
-      notes.Count(panel_.LeftOut(), " glyph", " glyphs").Text(" left out");
-    }
-    if (lettersLeftOut_ > 0) {
-      notes.Text(panel_.LeftOut() > 0 ? "; " : "")
-          .Count(lettersLeftOut_, " letter", " letters")
-          .Text(" not drawn, for want of room");
-    }
-    if (markersLeftOut_ > 0) {
-      notes.Text(panel_.LeftOut() > 0 || lettersLeftOut_ > 0 ? "; " : "")
-          .Count(markersLeftOut_, " marker", " markers")
-          .Text(" not drawn, for want of room");
-    }
-    if (picturesLeftOut_ > 0) {
-      notes.Text(panel_.LeftOut() > 0 || lettersLeftOut_ > 0 || markersLeftOut_ > 0 ? "; " : "")
-          .Count(picturesLeftOut_, " picture", " pictures")
-          .Text(" not placed");
-    }
+    bool first = true;
+    const auto note = [&notes, &first](std::size_t count, const char* one, const char* many, const char* what) {
+      if (count > 0) {
+        notes.Text(first ? "" : "; ").Count(count, one, many).Text(what);
+        first = false;
+      }
+    };
+    note(panel_.LeftOut(), " glyph", " glyphs", " left out");
+    note(lettersLeftOut_, " letter", " letters", " not drawn, for want of room");
+    note(markersLeftOut_, " marker", " markers", " not drawn, for want of room");
+    note(rulesLeftOut_, " rule", " rules", " not drawn, for want of room");
+    note(picturesLeftOut_, " picture", " pictures", " not placed");
     stream_.SendText(notes.View());
   }
   if (press_.atUs != 0) {

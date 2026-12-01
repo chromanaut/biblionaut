@@ -100,6 +100,14 @@ namespace bn::reader {
 // bytes kept for the letters, which a marker for which there is no room
 // left is not drawn for, and the page's line says so.
 //
+// A rule that the book shows as a line has its line drawn in the rule's
+// empty line, as the setting says it comes to (layout::FaceSetting::Rule(),
+// in its cell's columns in a row of a table set side by side): a strip all
+// ink made in the same bytes, placed along the line as many times as it
+// takes, since a picture is 255 pixels wide at the most. A rule for which
+// there is no room left there is not drawn, and the page's line says so. A
+// rule the book shows as space is its empty line.
+//
 // A block that is a picture has its picture drawn in its line, as high as
 // the line and as wide as that makes it, kept within the line's width, and
 // placed across as the block's lines stand: each of the page's pictures is
@@ -109,8 +117,8 @@ namespace bn::reader {
 //
 // What it does not draw yet: a picture among the words of a line, whose
 // place is left empty but for the mark a face has for a character it
-// lacks; a drawing, which is left empty; a rule; and anything under or
-// through text.
+// lacks; a drawing, which is left empty; and anything under or through
+// text.
 //
 // Nothing here waits. Tick() works for about kSliceUs and returns: a book
 // and a chapter are opened, a page chosen, its blocks read and the panel
@@ -350,6 +358,10 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   // Places the marker of an item of a list, before its first line, which
   // is being opened.
   void PlaceMarker() noexcept;
+  // Draws the line of a rule the book shows as one, in its `line`, whose
+  // top is `top` pixels down the page's text: in a row of a table set side
+  // by side, in its cell's columns.
+  void PlaceRule(const layout::ChapterLine& line, std::uint32_t top) noexcept;
   void CloseLine(const layout::ChapterLine& line) noexcept;
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   // The page's glyphs are placed: its pictures are made, if it has any,
@@ -468,9 +480,10 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::int32_t letterLeft_ = 0;      // Where its ink begins on the page,
   std::int32_t letterBaseline_ = 0;  // and its baseline.
   std::uint64_t fillUs_ = 0;         // How long it has taken to fill.
-  std::uint32_t letterAt_ = 0;       // Bytes the page's letters and markers take of the pictures.
+  std::uint32_t letterAt_ = 0;       // Bytes the page's letters, markers and rules take of the pictures.
   std::size_t lettersLeftOut_ = 0;   // Glyphs of them there was no room for.
   std::size_t markersLeftOut_ = 0;   // Markers drawn as pictures there was no room for.
+  std::size_t rulesLeftOut_ = 0;     // Rules' lines there was no room for.
 
   // The setter, the pager and what they work in.
   std::unique_ptr<layout::LineBreaker::Node[]> nodes_;

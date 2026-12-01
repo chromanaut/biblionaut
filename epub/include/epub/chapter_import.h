@@ -496,25 +496,25 @@ class ChapterImporter final : private XmlHandler {
     std::uint32_t rowFirst = 0;
     std::uint32_t tableFirst = 0;
 
-    // The link in hand: an `a` with an `href`, open in the document.
-    bool linkOpen = false;
-    std::uint32_t linkDepth = 0;                     // Elements open inside it.
-    bool linkOutside = false;                        // It leads out of the book;
-    bool linkNote = false;                           // or to a note, whatever its text;
-    std::uint16_t linkChapter = 0;                   // to this chapter,
-    std::array<char, kSegmentMostName> linkPlace{};  // to the place of this name,
-    std::size_t linkPlaceFill = 0;                   // which is so long.
-    bool linkWritten = false;                        // The writer has it begun, in the block in hand.
+    // The link in hand: an `a` with an `href`, open in the document (its
+    // fields by their sizes, so that they leave no room between them).
+    std::uint32_t linkDepth = 0;  // Elements open inside it.
     // Where it begins and ends among the first characters of the block that
     // waits, held: before so many of their bytes and after so many, or for
     // a picture held, 0 and 1.
     std::size_t linkFrom = kNotHeld;
     std::size_t linkTo = kNotHeld;
-    bool linkRaised = false;  // Its first text, held, is set raised.
-
+    std::size_t linkPlaceFill = 0;   // How long the name of the place it leads to is.
     std::uint32_t links = 0;         // Links begun in the writer,
     std::uint32_t linksToNotes = 0;  // of them notes' references,
     std::uint32_t linksOutside = 0;  // and out of the book.
+    std::uint16_t linkChapter = 0;   // The chapter it leads to.
+    bool linkOpen = false;
+    bool linkOutside = false;                        // It leads out of the book;
+    bool linkNote = false;                           // or to a note, whatever its text.
+    bool linkWritten = false;                        // The writer has it begun, in the block in hand.
+    bool linkRaised = false;                         // Its first text, held, is set raised.
+    std::array<char, kSegmentMostName> linkPlace{};  // The name of the place it leads to.
   };
 
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override;

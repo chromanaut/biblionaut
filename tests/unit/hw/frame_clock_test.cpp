@@ -71,6 +71,9 @@ class DriverModel final : public PanelLines {
     if (shifting_) {
       faults.push_back("a row shifted before the last was in");
     }
+    if (clock_) {
+      shiftsAfterRise.push_back(now_ - rose_);
+    }
     source_ = codes;
     copy_.assign(codes.begin(), codes.end());
     shifting_ = true;
@@ -94,6 +97,9 @@ class DriverModel final : public PanelLines {
 
   std::vector<Driven> driven;
   std::vector<std::string> faults;
+  // For each row begun to be sent while a row was driven, how long after
+  // that row's rise.
+  std::vector<std::uint64_t> shiftsAfterRise;
 
  private:
   std::vector<bool> gate_;
@@ -209,20 +215,38 @@ TEST(FrameClock, NeverLatchesWhileARowIsShiftingOrDrivenNorChangesARowBeingShift
   }
 }
 
-TEST(FrameClock, CountsTheRowsDrivenLongerBecauseTheNextTookLongerToMake) {
-  // Each row is driven while the next is made: with rows that take 15 us to
-  // make and 10 us to drive, every row but the last is driven too long.
+TEST(FrameClock, CountsTheRowsDrivenLongerBecauseTheOneAfterNextTookLongerToMake) {
+  // Each row is driven while the row two after it is made: with rows that
+  // take 15 us to make and 10 us to drive, every row but the last two is
+  // driven too long.
   Frame frame(8);
   SlowRows slow(frame.model, 15);
   const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 0};
-  EXPECT_EQ(ClockFrame(frame.model, slow, 5, frame.first, frame.second, frame.idle, timing), 4U);
+  EXPECT_EQ(ClockFrame(frame.model, slow, 5, frame.first, frame.second, frame.idle, timing), 3U);
   ASSERT_GE(frame.model.driven.size(), 5U);
   EXPECT_EQ(frame.model.driven[0].us, 15U);
+  EXPECT_EQ(frame.model.driven[2].us, 15U);
+  EXPECT_EQ(frame.model.driven[3].us, 10U);
   EXPECT_EQ(frame.model.driven[4].us, 10U);
   // Made in time, none is.
   Frame quick(8);
   SlowRows enough(quick.model, 9);
   EXPECT_EQ(ClockFrame(quick.model, enough, 5, quick.first, quick.second, quick.idle, timing), 0U);
+}
+
+TEST(FrameClock, BeginsSendingTheNextRowAsSoonAsARowIsDrivenHoweverLongMakingTakes) {
+  // Rows that take most of a row's time to make: each next row is still
+  // begun at its row before's rise, so the port's word that it is in comes
+  // at the same point of every row.
+  Frame frame(8);
+  SlowRows slow(frame.model, 7);
+  const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 2};
+  EXPECT_EQ(ClockFrame(frame.model, slow, 6, frame.first, frame.second, frame.idle, timing), 0U);
+  EXPECT_TRUE(frame.model.faults.empty()) << frame.model.faults.front();
+  ASSERT_EQ(frame.model.shiftsAfterRise.size(), 6U);
+  for (const std::uint64_t after : frame.model.shiftsAfterRise) {
+    EXPECT_EQ(after, 0U);
+  }
 }
 
 TEST(FrameClock, AFrameTakesItsRowsTimesWithAGapAndAShiftAround) {

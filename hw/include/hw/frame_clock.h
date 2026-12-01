@@ -54,10 +54,13 @@ class PanelLines {
 };
 
 // Where a frame's rows come from: the codes for row `row`, made into `codes`
-// (as many bytes as a row takes), which the clock sends at once. It is asked
-// while the row before is driven, and has to be done well inside the time a
-// row is driven (FrameTiming::rowUs): a row it keeps longer is driven
-// longer.
+// (as many bytes as a row takes). Rows 0 and 1 are asked for before the
+// frame begins, and each row after while the row two before it is driven,
+// once the row between has begun to be sent: so a row's sending always
+// begins as the row before it begins to be driven, however long making
+// takes, and its port's word that it is in comes at the same point of every
+// row. Making has to be done well inside the time a row is driven
+// (FrameTiming::rowUs): a row it keeps longer is driven longer.
 class FrameRows {
  public:
   virtual void Row(std::uint16_t row, std::span<std::uint8_t> codes) noexcept = 0;
@@ -77,12 +80,12 @@ struct FrameTiming {
 };
 
 // Sends one frame of `rows` rows, the codes of each from `source`, through
-// `lines`. `first` and `second` hold a row of codes each and are used in
-// turn, one shifted while the other is made; `idle` holds a row of codes
-// that drive nothing. Each is as long as a row; the caller sees they are.
-// Returns how many rows were driven longer than their time, because making
-// the next row or shifting it took longer: 0 unless the source or the lines
-// are too slow for the timing.
+// `lines`. `first` and `second` hold a row of codes each, the even rows' and
+// the odd rows', one sent while the other waits or is made; `idle` holds a
+// row of codes that drive nothing. Each is as long as a row; the caller sees
+// they are. Returns how many rows were driven longer than their time,
+// because beginning to send the next row or making the one after took
+// longer: 0 unless the source or the lines are too slow for the timing.
 [[nodiscard]] std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t rows,
                                        std::span<std::uint8_t> first, std::span<std::uint8_t> second,
                                        std::span<const std::uint8_t> idle, const FrameTiming& timing) noexcept;

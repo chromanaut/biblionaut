@@ -107,15 +107,16 @@
 //     A table has as many columns as the furthest any cell of its first row
 //     reaches, spans counted: a block after the first row says how many
 //     (epub::BlockStyle::tableColumns), and the first row's heads are read
-//     for it before that row is set. A row's columns share the width of
-//     its first block evenly, less a gap between each two (BlockMeasures::
-//     columnGap), and a cell further over is in the last. Each block is set
-//     as wide as its cell's columns, and the blocks of a cell are one below
-//     another in it. To a page, a row is one line, as high as its highest
+//     for it before that row is set. The columns share the page's text
+//     (BlockMeasures::pageWidth) evenly, less a gap between each two
+//     (BlockMeasures::columnGap), and a cell further over is in the last.
+//     Each block is set in its cell's columns, its own margins (its cell's
+//     padding among them) taken inside them unless they leave no room, and
+//     the blocks of a cell are one below another in it. To a page, a row is one line, as high as its highest
 //     cell, with the space above and what is kept of its first block's
 //     first line: a page breaks between rows, and a page's records hold
 //     every line of every cell of the rows on it, each saying where its
-//     cell is (ChapterLine::left, room), each but the row's first marked
+//     block's lines are in its cell (ChapterLine::left, room), each but the row's first marked
 //     kLineSameRow. A capital is not dropped in a row set side by side.
 //
 //     A row is set in order, a block below another as any other blocks
@@ -208,10 +209,10 @@ struct ChapterLine {
   // rest. The last of them may be higher than the block's lines are, by
   // one line for each that the block lacks: its text is at the top.
   std::uint8_t beside = 0;
-  // In a row of a table set side by side: where its cell's columns begin,
-  // from the side of the page lines are measured from, and how wide they
-  // are, in the measure's unit. A room of 0 is a line of no such row, which
-  // is as wide as its block's lines may be.
+  // In a row of a table set side by side: where its block's lines begin in
+  // its cell, from the side of the page lines are measured from, and how
+  // wide they may be, in the measure's unit. A room of 0 is a line of no
+  // such row, which is as wide as its block's lines may be.
   std::uint16_t left = 0;
   std::uint16_t room = 0;
 
@@ -256,6 +257,9 @@ struct BlockMeasures {
   std::uint16_t left = 0;
   std::uint16_t columnGap = 0;
   std::uint16_t narrowestColumn = 0;
+  // How wide the page's text is, which the lines of a block with no
+  // margins are: what a table's columns share.
+  std::uint16_t pageWidth = 0;
 };
 
 // What a block's dropped capital comes to.

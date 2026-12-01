@@ -51,12 +51,14 @@ A place in a chapter is a block and so many characters into it, counted as the s
     The pager goes to a row's first block by the index from any block of it, sets the row from there, and knows it has ended when a block's head says it is in no cell or in another row: nothing is read twice to find a row.
   - A table has as many columns as the furthest any cell of its first row reaches, spans counted.
     A block after the first row says how many, and so a page entered anywhere in a table needs nothing of the table's start; the first row's own heads are read for it before that row is set, its blocks being the row's.
-    A row's columns share the width of its first block evenly, less the setting's gap between each two, and a cell further over than the last column is in the last.
-    Each block is set as wide as its cell's columns, its first line narrower by its indent as before, and the blocks of a cell stand one below another in it, with the space between two of them above the second and none above the cell's first.
+    The columns share the page's text evenly (`BlockMeasures::pageWidth`), less the setting's gap between each two, whatever cell a row begins with, and a cell further over than the last column is in the last.
+    Each block is set in its cell's columns, its own margins taken inside them (a cell's padding is among a block's margins, as a book's sheets give it) unless they leave no room, and its first line narrower by its indent as before.
+    A margin outside the table, as of a quotation around it, is taken inside each cell too.
+    The blocks of a cell stand one below another in it, with the space between two of them above the second and none above the cell's first.
     A capital is not dropped in such a row.
   - To a page, the row is one line, as high as its highest cell, with the space above the row's first block and what is kept of its first line.
     A page breaks between rows, never inside one.
-    A page's records hold every line of every cell of its rows, in the blocks' order: each says where its cell's columns begin and how wide they are (`ChapterLine::left`, `room`, in the measure's unit), its `top` is where it stands on the page, and each but the row's first is marked `kLineSameRow`.
+    A page's records hold every line of every cell of its rows, in the blocks' order: each says where its block's lines begin in its cell and how wide they may be (`ChapterLine::left`, `room`, in the measure's unit), its `top` is where it stands on the page, and each but the row's first is marked `kLineSameRow`.
   - A row is set in order, a block below another as any blocks are, where its columns would be narrower than the setting allows, where a table is inside one of its cells, where it is higher than the page, or where it has more lines than a page has records.
     Which way is decided by the row alone, with what its blocks say of the table's first row, so every way to a page agrees, and a row in order is remembered as one; the pager remembers four rows.
     A row found to be set in order once it has been set side by side is begun again from the block that came to it, gone to as it was the first time, though setting the row may have put it out of what the pager keeps.

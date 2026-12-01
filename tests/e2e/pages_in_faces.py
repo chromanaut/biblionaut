@@ -251,15 +251,16 @@ def some_words(rng: random.Random, size: int, letters: str) -> bytes:
 
 def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
     """A chapter as segment_tool.py makes one up, with its text of the letters the image neither kerns nor
-    joins, no picture among its words, and sizes near the reader's. In a book whose body is to be sans, most
-    of its text is under a style that names a sans."""
+    joins, no picture among its words, no block in a cell, and sizes near the reader's. In a book whose body is
+    to be sans, most of its text is under a style that names a sans."""
     rng = random.Random(seed)
     chapter = segment_tool.make_chapter(seed, blocks, [], False)
     things: list[tuple] = []
     for thing in chapter["things"]:
         what = thing[0]
         if what == "block":
-            style = dict(thing[4])
+            # No block is in a cell: setting rows side by side is e2e.PagesTool's to hold, in the made-up face.
+            style = {name: value for name, value in thing[4].items() if name not in ("table", "starts")}
             if "size" in style:
                 wanted = rng.choice([500, 700, 800, 1000, 1100, 1150, 1300, 1310, 1500, 2000])
                 style["size"] = ((wanted,), style["size"][1])

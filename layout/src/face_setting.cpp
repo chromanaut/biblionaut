@@ -319,6 +319,7 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
       static_cast<std::uint16_t>(std::min<std::int64_t>(size_ / 2, 1000) * FaceMeasure::kUnitsToAPixel);
   measures.narrowestColumn =
       static_cast<std::uint16_t>(std::min<std::int64_t>(std::int64_t{size_} * 2, 1000) * FaceMeasure::kUnitsToAPixel);
+  measures.pageWidth = static_cast<std::uint16_t>(choices_.pageWidth * FaceMeasure::kUnitsToAPixel);
 
   measures.lineHeight = LineHeightOf(said);
   measures.spaceBefore = Held(Pixels(said.spaceBefore), 0, 65535);

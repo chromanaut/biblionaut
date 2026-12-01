@@ -509,13 +509,19 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   packed.valueBytes = values.size();
 
   // The table itself.
+  if (options.language.size() > layout::Hyphenator::kMaxLanguageBytes) {
+    packed.error = "a language's tag of " + std::to_string(options.language.size()) + " bytes, and a table holds " +
+                   std::to_string(layout::Hyphenator::kMaxLanguageBytes);
+    return packed;
+  }
   std::vector<std::uint8_t>& table = packed.table;
-  table = {'B', 'N', 'H', 'Y', 1, options.leftMin, options.rightMin, static_cast<std::uint8_t>(packed.deepest)};
+  table = {'B', 'N', 'H', 'Y', 2, options.leftMin, options.rightMin, static_cast<std::uint8_t>(packed.deepest)};
   Put16(table, packed.listed);
   Put16(table, packed.edges);
   Put16(table, packed.valueBytes);
   table.push_back(static_cast<std::uint8_t>(packed.widest));
-  table.push_back(0);
+  table.push_back(static_cast<std::uint8_t>(options.language.size()));
+  table.insert(table.end(), options.language.begin(), options.language.end());
   for (const auto& [character, symbol] : listed) {
     table.push_back(static_cast<std::uint8_t>(character & 0xFFU));
     table.push_back(static_cast<std::uint8_t>((character >> 8U) & 0xFFU));

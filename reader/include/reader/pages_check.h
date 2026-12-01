@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string_view>
 
@@ -12,6 +13,8 @@
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
+#include "hyphenation/built_in.h"
+#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
@@ -52,9 +55,12 @@ class LogLine;
 // (layout/made_up_setting.h) in the made-up face, on a page kWidth wide and
 // kHeight high, with kNodes nodes and kRecords records for the setter and
 // a record and an entry for every line a page could hold, so that no page
-// is cut short for want of them. Words are broken by the table the check
-// was given, if it was given one (the application gives it the table for
-// American English that is built in). So `bn-pages figures` prints, for
+// is cut short for want of them. A run's words are broken by the table of
+// its language among those the check was given (the application gives it
+// the built-in ones), and not at all where none is of it
+// (layout/chapter_hyphenators.h): the book's own language is read when its
+// bundle is opened, the reader's default language standing for it where it
+// names none. So `bn-pages figures` prints, for
 // the same bundle and table, the pages, the lines and the checksum
 // (layout/page_digest.h) this prints for each of the first three ways, and
 // a device can be shown to come to the pages the desktop does.
@@ -174,10 +180,12 @@ class PagesCheck final : public DeviceCheck {
     std::array<WayFigures, kWays> ways{};
   };
 
-  // `builtIn` is the hyphenation table words are broken by, or nothing
-  // for none. It has to stay where it is for as long as the check does.
+  // `tables` are the hyphenation tables words are broken by, none for no
+  // breaking, and `defaultLanguage` the tag of the reader's default
+  // language, which a book that names none is taken to be in. Both have to
+  // stay where they are for as long as the check does.
   PagesCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream,
-             std::span<const std::uint8_t> builtIn = {}) noexcept;
+             std::span<const hyphenation::Patterns> tables = {}, std::string_view defaultLanguage = {}) noexcept;
 
   PagesCheck(const PagesCheck&) = delete;
   PagesCheck& operator=(const PagesCheck&) = delete;
@@ -274,7 +282,8 @@ class PagesCheck final : public DeviceCheck {
   StorageMeter meter_;
   core::Clock& clock_;
   core::TraceStream& stream_;
-  std::span<const std::uint8_t> builtIn_;
+  std::span<const hyphenation::Patterns> tables_;
+  std::string_view defaultLanguage_;
 
   State state_ = State::kIdle;
   Step step_ = Step::kNone;
@@ -300,6 +309,9 @@ class PagesCheck final : public DeviceCheck {
   std::array<layout::PageDigest, kWays> digests_{};
   std::uint32_t chapter_ = 0;  // The document of the spine in hand.
   epub::BundleChapter record_;
+  // The book's own language, as its bundle has it.
+  std::array<std::uint8_t, epub::kSegmentMostLanguage> bookLanguageRoom_{};
+  std::string_view bookLanguage_;
   bool bundleAgrees_ = true;  // Its two ways down came to the same pages.
   // What is being opened, what the card had done when that began, and how
   // long it has taken.
@@ -316,7 +328,9 @@ class PagesCheck final : public DeviceCheck {
 
   // What sets the pages.
   bool tableOpen_ = false;
-  layout::Hyphenator hyphenator_;
+  // A hyphenator for each table.
+  std::unique_ptr<layout::Hyphenator[]> hyphenators_;
+  std::size_t hyphenatorCount_ = 0;
   layout::MadeUpFace face_;
   layout::MadeUpSetting setting_;
   std::array<layout::LineBreaker::Node, kNodes> nodes_{};

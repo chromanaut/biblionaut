@@ -43,7 +43,8 @@ namespace bn::reader {
 // paragraph, a line end inside one is a line the text ends, and what is
 // between two asterisks is in italic. Each paragraph is set by the
 // paragraph setter in the faces (layout/face_measure.h), hyphenated by the
-// built-in table for American English, with lines spread to the full width
+// built-in table of the reader's default language, which plain text is taken
+// to be in, if there is one; with lines spread to the full width
 // but the last; a paragraph longer than kMostParagraphBytes is cut there.
 // Paragraphs are a third of a line apart.
 //
@@ -111,10 +112,11 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   // The pages a tour shows in each face at each size.
   static constexpr std::size_t kTourPages = 2;
 
-  // `fonts` has the bytes of the fonts image (draw/font.h), and has to
-  // outlast the viewer.
+  // `fonts` has the bytes of the fonts image (draw/font.h), and
+  // `defaultLanguage` is the tag of the reader's default language; both
+  // have to outlast the viewer.
   TextViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-             core::ByteMap& fonts);
+             core::ByteMap& fonts, std::string_view defaultLanguage);
   ~TextViewer() override;
   TextViewer(const TextViewer&) = delete;
   TextViewer& operator=(const TextViewer&) = delete;
@@ -223,6 +225,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   core::Storage& storage_;
   core::TraceStream& stream_;
   core::ByteMap& fontMap_;
+  std::string_view defaultLanguage_;
 
   // A tour: how many pages of its face and size have been shown, whether
   // the other face has had its turn at this size, and how many sizes are

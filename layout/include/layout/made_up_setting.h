@@ -5,8 +5,8 @@
 
 #include "epub/segment.h"
 #include "epub/style_values.h"
+#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
-#include "layout/hyphenator.h"
 
 // What a block's record comes to on a page, by rules made up for the
 // purpose: the answers a ChapterPager asks for (BlockSetting) where there
@@ -33,8 +33,9 @@
 //   - The space above a block and the space after it are the lengths the
 //     block gives, and never less than nothing.
 //   - A run's style, to the made-up face, is 1 if it is bold, 2 if it is
-//     italic and 3 if both; and its words are broken by the one table this
-//     was given, whatever its language, but a heading's, which are not.
+//     italic and 3 if both; and its words are broken by the hyphenator of
+//     its language (layout/chapter_hyphenators.h, HyphenateIn()), but a
+//     heading's, which are not.
 //   - Ending a line inside a word costs nothing.
 //   - A capital that a block's record says is dropped is read by its size,
 //     which its style item gives as so much of the block's: under 1.8
@@ -57,9 +58,7 @@ struct PageGeometry {
 
 class MadeUpSetting final : public BlockSetting {
  public:
-  // `hyphenator` may be null: words are then not broken.
-  MadeUpSetting(const PageGeometry& geometry, Hyphenator* hyphenator) noexcept
-      : geometry_(geometry), hyphenator_(hyphenator) {}
+  explicit MadeUpSetting(const PageGeometry& geometry) noexcept : geometry_(geometry) {}
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
@@ -68,14 +67,14 @@ class MadeUpSetting final : public BlockSetting {
   std::uint16_t PictureHeight(const epub::SegmentBlock& block, const epub::StyleLength& width,
                               const epub::StyleLength& height, const epub::SegmentPicture* picture) noexcept override;
 
-  // The table words are broken by from now on, or null for none. Whoever
-  // has a pager over this tells it that the setting has changed
-  // (ChapterPager::Forget()).
-  void UseHyphenator(Hyphenator* hyphenator) noexcept { hyphenator_ = hyphenator; }
+  // Which hyphenator breaks the words of each of the languages of the
+  // chapter in hand: none for any, until this is told. Whoever has a pager
+  // over this tells it that the setting has changed (ChapterPager::Forget()).
+  void HyphenateIn(const ChapterHyphenators& hyphenators) noexcept { hyphenators_ = hyphenators; }
 
  private:
   PageGeometry geometry_;
-  Hyphenator* hyphenator_;
+  ChapterHyphenators hyphenators_;
 };
 
 }  // namespace bn::layout

@@ -13,7 +13,7 @@
 
 #include "address_reading.h"
 #include "hyphen_patterns.h"
-#include "hyphenation/american_english.h"
+#include "hyphenation/built_in.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
 #include "text_measure.h"
@@ -210,10 +210,10 @@ class BetweenAAndB {
   Hyphenator hyphenator_;
 };
 
-// TeX's American English, as the firmware has it built in.
+// TeX's American English, the table the firmware has built in.
 class AmericanEnglish {
  public:
-  AmericanEnglish() { EXPECT_EQ(hyphenator_.Open(bn::hyphenation::AmericanEnglish().table), HyphenStatus::kOk); }
+  AmericanEnglish() { EXPECT_EQ(hyphenator_.Open(bn::hyphenation::BuiltIn().front().table), HyphenStatus::kOk); }
   Hyphenator* Get() noexcept { return &hyphenator_; }
 
  private:

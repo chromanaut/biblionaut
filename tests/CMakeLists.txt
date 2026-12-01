@@ -168,6 +168,7 @@ target_link_libraries(epub_tests PRIVATE ZLIB::ZLIB)
 bn_add_unit_test(layout_tests
   SOURCES
     unit/layout/american_english_test.cpp
+    unit/layout/chapter_hyphenators_test.cpp
     unit/layout/chapter_pager_test.cpp
     unit/layout/face_measure_test.cpp
     unit/layout/face_setting_test.cpp
@@ -224,11 +225,13 @@ bn_add_unit_test(reader_tests
 # tests are in the same position with the ZIP reader from epub, and make
 # their ZIP files with zlib; the layout check's with the setter from
 # layout, which they set the text with a second time; and the book viewer's
-# with the writers of a bundle and of a chapter's segment from epub.
+# with the writers of a bundle and of a chapter's segment from epub. The
+# pages check is given its tables as the built-in ones are listed.
 target_include_directories(reader_tests PRIVATE
   $<TARGET_PROPERTY:bn_draw,INTERFACE_INCLUDE_DIRECTORIES>
   $<TARGET_PROPERTY:bn_epub,INTERFACE_INCLUDE_DIRECTORIES>
-  $<TARGET_PROPERTY:bn_layout,INTERFACE_INCLUDE_DIRECTORIES>)
+  $<TARGET_PROPERTY:bn_layout,INTERFACE_INCLUDE_DIRECTORIES>
+  $<TARGET_PROPERTY:bn_hyph_en_us,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB)
 
 bn_add_unit_test(tools_tests

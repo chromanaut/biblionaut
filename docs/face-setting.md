@@ -8,7 +8,10 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
 ## What it does
 
 - **The reader chooses** serif or sans, a size in pixels, and the page: how wide its text is and how high.
-  The book's body class comes with them, and what breaks words.
+  The book's body class comes with them.
+- **A run's words are broken by the hyphenator of its language**, and a heading's never.
+  Whoever opens a chapter works out which hyphenator each of its languages and the book's has, if any, and tells the setting (`HyphenateIn()`); a run in a language no hyphenator is of is given none ([Where a word may be broken](hyphenation.md), "Which text a table is for").
+  A setting told nothing of a chapter has no hyphenator for any language, and choosing again leaves what it was told as it was.
 - **Sizes are the image's.**
   The sizes at which the image has a regular face of the kind the reader chose are the steps text is set at, the 16 smallest if there are more.
   The reader's size is the step nearest what was asked for.
@@ -64,7 +67,7 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
   Its number is of its face and of where it stands (`FaceMeasure::SetRise()`), so raised text has a number of its own even where it comes to the same face as the text beside it, and is never kerned or joined with that.
   Lines are as high and as far apart as they would be without it; the line placer tells whoever draws a glyph how far up it stands ([Where a line's glyphs go](line-placer.md)).
 
-What it does not do: small capitals; a block narrower than its place that stands in the middle of it; the order of text read from right to left; or a table of hyphenation for each language, a run's words being broken by the one hyphenator it is given.
+What it does not do: small capitals; a block narrower than its place that stands in the middle of it; or the order of text read from right to left.
 A heading's words are not broken: a line of a heading ends only where a word does, but for a word wider than the line, which is broken as any such word is.
 
 ## A list's marker
@@ -113,7 +116,7 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 
 ## Its limits
 
-- **Memory**: 216 bytes on the device, and none of the caller's.
+- **Memory**: 272 bytes on the device, 64 of them the hyphenator of each of the chapter's languages, and none of the caller's.
   The measure it sets the faces of is the caller's, and is 864 bytes there.
 - **Flash**: 10.2 KB, as compiled for the device, and 1.2 KB of a list's marker's text (`layout/list_marker`) and 0.3 KB of its shapes (`draw/marker`).
 - **One call's work**: what a block or a run comes to looks at each step and each number once, and finding a face looks at each face of the image once, 1,024 at the most.
@@ -128,9 +131,9 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 ## Checked
 
 Its unit tests give it images written for them, with a serif in four styles at three sizes, a sans in two and a monospace face at two of the sizes, each face drawing a letter at a width of its own, so that how wide text is measured says which face a run was given.
-They hold it to each thing above: the steps and the nearest of them; each row of the table, and the body class from a book's counts; the nearest style and the kind that gives way; a number kept from block to block, the one used least lately given up, and a ninth face in a block; an image read a face at a time with room for one face, for none, and for a face without its fallback; lengths at their largest and below nothing; and the widths, heights, spaces and pictures of blocks.
+They hold it to each thing above: the steps and the nearest of them; each row of the table, and the body class from a book's counts; the nearest style and the kind that gives way; a number kept from block to block, the one used least lately given up, and a ninth face in a block; an image read a face at a time with room for one face, for none, and for a face without its fallback; lengths at their largest and below nothing; the hyphenator of a run's language given to it, none to a run in a language no hyphenator is of, and none to a heading's; and the widths, heights, spaces and pictures of blocks.
 For a dropped capital they add outlines of boxes to the image, and hold it to the lines its size says, its height against the lines' and the text's capitals, its ink and the space after it, the pen of each character, its face, each reason it is not dropped, and the measure's numbers left as they were.
 
 `e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts` set chapters it makes up in an image `bn-font` makes of three real fonts, beside a second working-out in Python of the face each run is in, what each block comes to, and the pages ([A chapter in pages](pages.md)).
 
-Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) asks about records and styles that say anything at all, in the pager's order, in four images, and holds every answer to a plain working-out of the rules; and asks what capitals of any bytes come to, in an image with outlines of a few of them, holding a capital dropped to the rules and to what is said of its lines, its ink and its glyphs.
+Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) asks about records and styles that say anything at all, in the pager's order, in four images, with a chapter's languages and two hyphenators' told it as tags of any bytes, and holds every answer to a plain working-out of the rules; and asks what capitals of any bytes come to, in an image with outlines of a few of them, holding a capital dropped to the rules and to what is said of its lines, its ink and its glyphs.

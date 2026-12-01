@@ -76,9 +76,11 @@ struct OtherForm {
 
 // A table of the patterns, written the plain way: the tree as it stands,
 // a state for every branching, nothing kept once that occurs twice. The
-// letters a to z are the letters 1 to 26, capital or small.
+// letters a to z are the letters 1 to 26, capital or small. The table says
+// it is of the language `language`.
 inline std::vector<std::uint8_t> PlainHyphenTable(const std::vector<std::string>& patterns, std::uint8_t leftMin,
-                                                  std::uint8_t rightMin, const std::vector<OtherForm>& others = {}) {
+                                                  std::uint8_t rightMin, const std::vector<OtherForm>& others = {},
+                                                  std::string_view language = "en") {
   struct Node {
     std::map<std::uint8_t, std::size_t> children;
     std::vector<std::uint8_t> value;  // As it goes into the table; empty if no pattern ends here.
@@ -174,7 +176,7 @@ inline std::vector<std::uint8_t> PlainHyphenTable(const std::vector<std::string>
     listed[other.codePoint] = symbolOf(other.letter);
   }
 
-  std::vector<std::uint8_t> table = {'B', 'N', 'H', 'Y', 1, leftMin, rightMin, static_cast<std::uint8_t>(deepest)};
+  std::vector<std::uint8_t> table = {'B', 'N', 'H', 'Y', 2, leftMin, rightMin, static_cast<std::uint8_t>(deepest)};
   const auto put16 = [&](std::size_t value) {
     table.push_back(static_cast<std::uint8_t>(value & 0xFFU));
     table.push_back(static_cast<std::uint8_t>(value >> 8U));
@@ -183,7 +185,8 @@ inline std::vector<std::uint8_t> PlainHyphenTable(const std::vector<std::string>
   put16(edgeCount);
   put16(values.size());
   table.push_back(static_cast<std::uint8_t>(widest));
-  table.push_back(0);
+  table.push_back(static_cast<std::uint8_t>(language.size()));
+  table.insert(table.end(), language.begin(), language.end());
   for (const auto& [codePoint, symbol] : listed) {
     table.push_back(static_cast<std::uint8_t>(codePoint & 0xFFU));
     table.push_back(static_cast<std::uint8_t>((codePoint >> 8U) & 0xFFU));
@@ -214,7 +217,7 @@ inline std::vector<std::size_t> PlacesByReadingTable(std::span<const std::uint8_
   const std::size_t edgeCount = number16(10);
   const std::size_t valueCount = number16(12);
   const std::size_t widest = table[14];
-  const std::size_t edges = 16 + (number16(8) * 4);
+  const std::size_t edges = 16 + table[15] + (number16(8) * 4);
   const std::size_t values = edges + (edgeCount * 5);
 
   std::vector<std::uint8_t> symbols = {0};

@@ -35,14 +35,19 @@
 //        says nothing is asked of straight after it, as the pager asks,
 //        and then its marker. A block that says nothing is asked of before
 //        the first of these.
-//     1  a run of the block: its bits (1), its class (1), its size (2)
+//     1  a run of the block: its bits (1), its class (1), its size (2);
+//        and its language, the number the byte's upper six bits make
 //     2  a picture: the height declared (3), the picture's width and
 //        height (2 each), and whether it is known of and sized (1)
 //     3  a length in pixels (3); or, if the byte's third bit is set, the
 //        image's faces given up and forgotten; or, if its fourth is, a
 //        capital of the block that is dropped: the style it stands under,
 //        as a run's (4), how many bytes it is (1, twelve at the most), and
-//        those bytes
+//        those bytes; or, if neither is and its fifth is, the languages of
+//        a chapter told: how many tags it has (1, 31 at the most), and then
+//        the tags of the languages of two hyphenators' tables, of the
+//        reader's default language, of the book's and of each of the
+//        chapter's, each its length (1, 31 at the most) and its bytes
 //
 // What has to hold:
 //
@@ -57,8 +62,13 @@
 //     the least, and as high as the block's multiple of its step, or its
 //     length, or what the reader's kind of face gives at the step;
 //   - a length in pixels is within half a pixel of its three amounts added;
-//   - a run is given one of the measure's numbers, and the hyphenator but
-//     in a heading; the
+//   - a run is given one of the measure's numbers, and no hyphenator in a
+//     heading or before a chapter's languages are told; otherwise the first
+//     of the two whose table's tag has the primary subtag of the run's
+//     tag, the book's for the book's own language or the default one where
+//     the book names none, in letters of either case and a three-letter
+//     code of ISO 639-2 being its two-letter one, as a plain working-out of
+//     the tags has it, or none if neither does; the
 //     number's face is the face a plain working-out of the rules gives the
 //     run, or the block's own for a run that would be the block's ninth
 //     face, with the image's fallback face of the same size; the number
@@ -99,6 +109,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -109,6 +120,8 @@
 #include "epub/style_values.h"
 #include "font_image.h"
 #include "fuzz_support.h"
+#include "hyphen_patterns.h"
+#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
@@ -330,6 +343,61 @@ StyleLength LengthFrom(bn::fuzz::Input& input) {
   return length;
 }
 
+// Which hyphenator each run is to have, by a plain working-out of the
+// languages told.
+struct PlainLanguages {
+  bool told = false;
+  std::array<std::string, 2> tables;  // The tags the hyphenators' tables say.
+  std::string fallback;
+  std::string book;
+  std::vector<std::string> chapter;
+
+  // A tag's primary subtag in small letters, what comes before its first
+  // hyphen or underscore; as its two-letter code where it is a three-letter
+  // one that has one, looked for in the list a code at a time.
+  static std::string PrimaryOf(const std::string& tag) {
+    std::string primary;
+    for (const char ch : tag) {
+      if (ch == '-' || ch == '_') {
+        break;
+      }
+      primary += ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch + ('a' - 'A')) : ch;
+    }
+    for (std::size_t i = 0; i < bn::layout::LanguageCodeCount(); ++i) {
+      const bn::layout::LanguageCode code = bn::layout::LanguageCodeAt(i);
+      if (primary == code.three) {
+        return std::string(code.two);
+      }
+    }
+    return primary;
+  }
+
+  // Which of the two hyphenators, or none (2).
+  std::size_t Which(std::uint8_t language) const {
+    if (!told) {
+      return 2;
+    }
+    std::string tag;
+    if (language == 0) {
+      tag = book.empty() ? fallback : book;
+    } else if (language <= chapter.size() && language <= bn::epub::kSegmentLanguages) {
+      tag = chapter[language - 1U];
+    }
+    const std::string primary = PrimaryOf(tag);
+    for (std::size_t i = 0; i < tables.size(); ++i) {
+      if (!primary.empty() && primary == PrimaryOf(tables[i])) {
+        return i;
+      }
+    }
+    return 2;
+  }
+};
+
+std::string TagFrom(bn::fuzz::Input& input) {
+  const std::span<const std::uint8_t> bytes = input.Take(input.Byte() & 31U);
+  return {bytes.begin(), bytes.end()};
+}
+
 bool Is(const bn::draw::Face& face, const Made& made) {
   return face.Valid() && static_cast<std::uint8_t>(face.Role()) == made.kind && face.Style() == made.style &&
          face.Size() == made.size;
@@ -367,15 +435,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   FaceMeasure measure;
   FaceSetting setting(fonts, measure);
-  bn::layout::Hyphenator hyphenator;
+  // Two hyphenators, whose tables say what languages they are of when a
+  // chapter's languages are told.
+  std::array<std::vector<std::uint8_t>, 2> tables;
+  std::array<bn::layout::Hyphenator, 2> hyphenators;
   const ReadingChoices chosen{.kind = plain.reader == 1 ? FaceRole::kSans : FaceRole::kSerif,
                               .size = asked,
                               .body = plain.body == 0   ? BodyClass::kUndetermined
                                       : plain.body == 1 ? BodyClass::kSerif
                                                         : BodyClass::kSans,
                               .pageWidth = pageWidth,
-                              .pageHeight = pageHeight,
-                              .hyphenator = &hyphenator};
+                              .pageHeight = pageHeight};
   const bool any = setting.Choose(chosen);
   BN_FUZZ_CHECK(any == !plain.steps.empty(), "an image was refused that has a face to read in, or the other way");
   BN_FUZZ_CHECK(setting.Steps().size() == plain.steps.size() &&
@@ -398,6 +468,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   bool counted = known;
   std::uint32_t givenUp = 0;
 
+  PlainLanguages languages;
   std::uint16_t lastStyle = 0;  // The number the last run asked of was given.
   const auto askRun = [&](const RunStyle& run) {
     RunMeasures measures;
@@ -406,8 +477,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     lastStyle = measures.style;
     BN_FUZZ_CHECK(measures.style < FaceSetting::kMostFaces, "a run has a number the measure has not");
     const bool heading = block.kind == static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
-    BN_FUZZ_CHECK(measures.hyphenator == (heading ? nullptr : &hyphenator),
-                  "a run was not given the hyphenator, or a heading's was");
+    const std::size_t wanted = heading ? 2 : languages.Which(run.language);
+    BN_FUZZ_CHECK(measures.hyphenator == (wanted == 2 ? nullptr : &hyphenators.at(wanted)),
+                  "a run was not given the hyphenator of its language, or a heading's was given one");
     const bn::draw::Face face = measure.FaceOf(measures.style);
     if (!any) {
       BN_FUZZ_CHECK(measures.style == 0 && !face.Valid(), "a run has a face in an image with none to read in");
@@ -646,6 +718,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         run.bits = static_cast<std::uint16_t>(input.Byte() & bn::epub::kTextBits);
         run.familyClass = input.Byte() & 7U;
         run.size = static_cast<std::uint16_t>(input.Number16());
+        run.language = static_cast<std::uint8_t>(what >> 2U);
         askRun(run);
         break;
       }
@@ -671,6 +744,24 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           const std::span<const std::uint8_t> capital =
               input.Take(std::min<std::size_t>(input.Byte(), bn::layout::ChapterPager::kMostCapitalBytes));
           askCapital(run, capital);
+        } else if ((what & 0x14U) == 0x10U) {
+          const std::size_t count = input.Byte() & 31U;
+          languages.told = true;
+          for (std::size_t i = 0; i < tables.size(); ++i) {
+            languages.tables.at(i) = TagFrom(input);
+            tables.at(i) = bn::test::PlainHyphenTable({"1a"}, 1, 1, {}, languages.tables.at(i));
+            BN_FUZZ_CHECK(hyphenators.at(i).Open(tables.at(i)) == bn::layout::HyphenStatus::kOk &&
+                              hyphenators.at(i).Language() == languages.tables.at(i),
+                          "a table made here would not open, or says another language");
+          }
+          languages.fallback = TagFrom(input);
+          languages.book = TagFrom(input);
+          languages.chapter.clear();
+          for (std::size_t i = 0; i < count; ++i) {
+            languages.chapter.push_back(TagFrom(input));
+          }
+          const std::vector<std::string_view> tags(languages.chapter.begin(), languages.chapter.end());
+          setting.HyphenateIn(bn::layout::ChapterHyphenators(hyphenators, languages.fallback, languages.book, tags));
         } else if ((what & 4U) != 0) {
           fonts.ReleaseFaces();
           setting.Forget();

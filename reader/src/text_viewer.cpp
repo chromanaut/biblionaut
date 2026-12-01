@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <new>
 
-#include "hyphenation/american_english.h"
+#include "built_in_tables.h"
 #include "log_line.h"
 
 namespace bn::reader {
@@ -22,12 +22,13 @@ void TextViewer::LineKeeper::OnLine(const layout::TextLine& line) noexcept {
 }
 
 TextViewer::TextViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-                       core::ByteMap& fonts)
+                       core::ByteMap& fonts, std::string_view defaultLanguage)
     : display_(display),
       clock_(clock),
       storage_(storage),
       stream_(stream),
       fontMap_(fonts),
+      defaultLanguage_(defaultLanguage),
       panel_(display, clock, fonts_),
       placer_(measure_) {}
 
@@ -65,8 +66,9 @@ void TextViewer::Start() noexcept {
   if (!fonts_.Find(draw::FaceRole::kSerif, 0, sizes_[sizeIndex_]).Valid()) {
     role_ = draw::FaceRole::kSans;
   }
-  if (hyphenator_.Open(hyphenation::AmericanEnglish().table) != layout::HyphenStatus::kOk) {
-    stream_.SendText("text: the built-in hyphenation table would not open.");
+  // Plain text is in the default language.
+  if (hyphenator_.Open(BuiltInTableOf(defaultLanguage_)) != layout::HyphenStatus::kOk) {
+    stream_.SendText("text: no built-in hyphenation table of the default language opens.");
   }
 
   if (!panel_.Start()) {

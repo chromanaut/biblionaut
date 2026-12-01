@@ -25,16 +25,16 @@ What it does (`reader/pages_check.h`): for each bundle, in the order the card li
 4. **Down again**, with the clock read round every step of the pager, which costs it something and finds the longest step.
 
 The pages are set as [`bn-pages`](pages.md) sets them: by the made-up rules (`layout/made_up_setting.h`) in the made-up face, on a page 1,760 quarter pixels wide and 760 pixels high, with 256 nodes and 768 records for the setter, and a record and an entry for every line a page could hold (761, a line being a pixel high at the least), so that no page is cut short for want of them.
-Words are broken by the table for American English that is built in, whatever a run's language.
+A run's words are broken by the built-in table of its language, and not at all where none is of it, as `bn-pages` breaks them with that table ([Where a word may be broken](hyphenation.md), "Which text a table is for"): the book's own language is read as its bundle is opened, the reader's default language standing for it where the book names none.
 
 What it finds goes out as log text, a line at a turn so that the serial line is not given more than it holds.
 Over bundles of two of the books in `corpus/` (Hamlet and Alice's Adventures in Wonderland), on a desktop:
 
 ```
-pages check: pages 1760 quarter pixels wide and 760 pixels high, in the made-up face; words broken by the built-in table, 38049 bytes.
+pages check: pages 1760 quarter pixels wide and 760 pixels high, in the made-up face; words broken by the built-in table, 38054 bytes.
 pages check: bundle 1 is /pages/hamlet.bundle.
 pages check: bundle 1: 12 chapters of 12 documents, 4735 blocks, 176945 characters.
-pages check: bundle 1: opened in 181 us, 4 reads; its chapters in 1397 us, 24 reads, the longest 259 us.
+pages check: bundle 1: opened in 181 us, 5 reads; its chapters in 1397 us, 24 reads, the longest 259 us.
 pages check: bundle 1: down: 253 pages, 8098 lines, 0 cut short, 42 lines at the most; checksum 82cdcd48.
 pages check: bundle 1: down: 19 ms, 75 us a page; the card 1 ms of it, in 367 reads of 1466 KB.
 pages check: bundle 1: down: 6799 blocks set, 126 heads read, 27 found by the index, 3052 by a place kept, 20 read through.
@@ -84,7 +84,7 @@ For the fourth way it says the pages again, and the longest step with whether it
 Last come the bundles together: a page each way, the card's share of it, and the longest.
 
 `bn-pages figures` prints the pages, the lines and the checksum of each of the first three ways for the same bundle and table, so a device's pages can be shown to be the desktop's.
-The table is the one the build makes of American English; for the first of those two bundles:
+The table is the one the build makes, which is built in; for the first of those two bundles:
 
 ```
 ./build/host-release/tools/pages/bn-pages figures hamlet.bundle \

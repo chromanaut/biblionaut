@@ -34,8 +34,8 @@ class LogLine;
 //      nodes, timing every call;
 //   3. reads the hyphenation table at kTablePath, if there is one, and
 //      otherwise takes the one it was given, if it was given one (the
-//      application gives it the table for American English that is built
-//      in);
+//      application gives it the built-in table of the reader's default
+//      language, which plain text is taken to be in);
 //   4. sets text made to be awkward for the setter, timing every call, and
 //      has the hyphenator find the places in some long words;
 //   5. sets the text at kTextPath (paragraphs.txt, made from books on a
@@ -82,7 +82,7 @@ class LayoutCheck final : public DeviceCheck {
   // Where the text and the table are on the card.
   static constexpr std::string_view kTextPath = "/layout/paragraphs.txt";
   static constexpr std::string_view kTablePath = "/layout/hyphenation.bnhy";
-  // The largest table there is room for. American English's is 38 KB.
+  // The largest table there is room for. The one built in is 38 KB.
   static constexpr std::size_t kTableBytes = 49152;
   // How the text is set: as `bn-lines` sets it by default.
   static constexpr std::uint16_t kWidth = 1760;

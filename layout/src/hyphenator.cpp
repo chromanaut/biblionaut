@@ -1,6 +1,7 @@
 #include "layout/hyphenator.h"
 
 #include <algorithm>
+#include <string_view>
 
 #include "core/utf8.h"
 
@@ -13,7 +14,7 @@ constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kListedBytes = 4;
 constexpr std::size_t kEdgeBytes = 5;
 
-constexpr std::uint8_t kVersion = 1;
+constexpr std::uint8_t kVersion = 2;
 constexpr std::uint32_t kNoNext = 0xFFFF;    // In an edge's `next`: no pattern goes on.
 constexpr std::uint32_t kLastEdge = 0x8000;  // In an edge's `value`: the last edge of its state.
 constexpr std::uint32_t kValueMask = 0x7FFF;
@@ -41,12 +42,15 @@ const char* HyphenStatusName(HyphenStatus status) noexcept {
       return "not open";
     case HyphenStatus::kBadTable:
       return "bad table";
+    case HyphenStatus::kOtherVersion:
+      return "another version";
   }
   return "unknown";
 }
 
 HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
   status_ = HyphenStatus::kBadTable;
+  language_ = {};
   listed_ = {};
   edges_ = {};
   values_ = {};
@@ -54,10 +58,14 @@ HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
   if (table.size() < kHeaderBytes) {
     return status_;
   }
-  if (table[0] != 'B' || table[1] != 'N' || table[2] != 'H' || table[3] != 'Y' || table[4] != kVersion ||
-      table[15] != 0) {
+  if (table[0] != 'B' || table[1] != 'N' || table[2] != 'H' || table[3] != 'Y') {
     return status_;
   }
+  if (table[4] != kVersion) {
+    status_ = HyphenStatus::kOtherVersion;
+    return status_;
+  }
+  const std::size_t languageBytes = table[15];
   const std::uint8_t left = table[5];
   const std::uint8_t right = table[6];
   const std::uint8_t deepest = table[7];
@@ -65,16 +73,18 @@ HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
   const std::size_t edges = Read16(table, 10);
   const std::size_t values = Read16(table, 12);
   const std::uint8_t widest = table[14];
-  if (left == 0 || right == 0 || deepest == 0 || deepest > kMaxDeepest || widest == 0 || listed > kMaxListed) {
+  if (left == 0 || right == 0 || deepest == 0 || deepest > kMaxDeepest || widest == 0 || listed > kMaxListed ||
+      languageBytes > kMaxLanguageBytes) {
     return status_;
   }
   // The table is its pieces and nothing more.
+  const std::size_t listedAt = kHeaderBytes + languageBytes;
   const std::size_t listedBytes = listed * kListedBytes;
   const std::size_t edgeBytes = edges * kEdgeBytes;
-  if (table.size() != kHeaderBytes + listedBytes + edgeBytes + values) {
+  if (table.size() != listedAt + listedBytes + edgeBytes + values) {
     return status_;
   }
-  const std::span<const std::uint8_t> list = table.subspan(kHeaderBytes, listedBytes);
+  const std::span<const std::uint8_t> list = table.subspan(listedAt, listedBytes);
   // The letter list has to be in order, or a character could not be found
   // in it by halving; and it names only letters.
   std::uint32_t before = 0;
@@ -88,9 +98,10 @@ HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
     before = codePoint;
   }
 
+  language_ = table.subspan(kHeaderBytes, languageBytes);
   listed_ = list;
-  edges_ = table.subspan(kHeaderBytes + listedBytes, edgeBytes);
-  values_ = table.subspan(kHeaderBytes + listedBytes + edgeBytes, values);
+  edges_ = table.subspan(listedAt + listedBytes, edgeBytes);
+  values_ = table.subspan(listedAt + listedBytes + edgeBytes, values);
   leftMin_ = left;
   rightMin_ = right;
   deepest_ = deepest;
@@ -114,6 +125,14 @@ HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
   }
   status_ = HyphenStatus::kOk;
   return status_;
+}
+
+std::string_view Hyphenator::Language() const noexcept {
+  if (status_ != HyphenStatus::kOk) {
+    return {};
+  }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes, as the characters they are.
+  return {reinterpret_cast<const char*>(language_.data()), language_.size()};
 }
 
 std::uint32_t Hyphenator::MostWorkFor(std::size_t letters) const noexcept {

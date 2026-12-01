@@ -33,7 +33,8 @@ std::string Lines(const std::vector<std::string>& patterns) {
 
 Packed PackOf(std::string_view patterns, std::string_view exceptions = {}, std::string_view letters = {},
               std::uint8_t leftMin = 2, std::uint8_t rightMin = 3) {
-  return Pack(patterns, exceptions, letters, PackOptions{.leftMin = leftMin, .rightMin = rightMin});
+  return Pack(patterns, exceptions, letters,
+              PackOptions{.leftMin = leftMin, .rightMin = rightMin, .language = "x-test"});
 }
 
 // Numbers that come out the same on every machine, which the standard
@@ -93,6 +94,22 @@ TEST(HyphenPack, MakesATableThatBreaksWordsAsThePatternsSay) {
   EXPECT_EQ(packed.deepest, 5U);
   EXPECT_EQ(BrokenByTable(packed.table, "hyphenation"), "hy-phen-ation");
   EXPECT_EQ(BrokenByTable(packed.table, "Hyphenation"), "Hy-phen-ation");
+}
+
+TEST(HyphenPack, WritesTheLanguageItIsGivenIntoTheTable) {
+  for (const std::string_view language : {"de-1996", "", "x-a-tag-of-thirty-two-bytes-long"}) {
+    const Packed packed =
+        Pack("hy3ph he2n", {}, {}, PackOptions{.leftMin = 2, .rightMin = 3, .language = std::string(language)});
+    ASSERT_TRUE(packed.ok) << packed.error;
+    Hyphenator hyphenator;
+    ASSERT_EQ(hyphenator.Open(packed.table), HyphenStatus::kOk) << language;
+    EXPECT_EQ(hyphenator.Language(), language);
+    EXPECT_EQ(packed.table[4], 2) << "the version";
+  }
+  const Packed tooLong =
+      Pack("hy3ph", {}, {}, PackOptions{.leftMin = 2, .rightMin = 3, .language = std::string(33, 'x')});
+  EXPECT_FALSE(tooLong.ok);
+  EXPECT_EQ(tooLong.error, "a language's tag of 33 bytes, and a table holds 32");
 }
 
 TEST(HyphenPack, PutsTheFewestLettersOnEachSideIntoTheTable) {
@@ -248,7 +265,7 @@ TEST(HyphenPack, MakesATableOfNoPatterns) {
   ASSERT_TRUE(packed.ok) << packed.error;
   EXPECT_EQ(packed.patterns, 0U);
   EXPECT_EQ(packed.edges, 0U);
-  EXPECT_EQ(packed.table.size(), 16U);
+  EXPECT_EQ(packed.table.size(), 16U + 6U);  // The header and the language's tag, x-test.
   EXPECT_EQ(BrokenByTable(packed.table, "hyphenation"), "hyphenation");
 }
 
@@ -289,7 +306,7 @@ TEST(HyphenPack, SaysWhatIsWrongWithPatternsItCannotPack) {
   // A pattern longer than a word that is looked at.
   EXPECT_EQ(errorOf(std::string(66, 'a')), "a pattern of 66 letters, and the longest a table takes is 65");
 
-  const Packed noLeft = Pack("1a", {}, {}, PackOptions{.leftMin = 0, .rightMin = 1});
+  const Packed noLeft = Pack("1a", {}, {}, PackOptions{.leftMin = 0, .rightMin = 1, .language = "x-test"});
   EXPECT_FALSE(noLeft.ok);
   EXPECT_EQ(noLeft.error, "a break needs a letter before it and a letter after it at the least");
 }

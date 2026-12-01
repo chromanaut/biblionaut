@@ -41,10 +41,14 @@ struct BookBlock {
   std::uint32_t source = 0;
 };
 
-// A chapter: its blocks, or a document that was not imported.
+// A chapter: its blocks, or a document that was not imported; and the tags
+// of the languages its style items name, the first being the language 1.
 struct BookChapter {
   bool imported = true;
   std::vector<BookBlock> blocks;
+  // The compilers want every member that a list of named ones leaves out
+  // to have a value here, and clang-tidy calls this one redundant.
+  std::vector<std::string> languages = {};  // NOLINT(readability-redundant-member-init)
 };
 
 inline BookPiece BookText(std::string text) {
@@ -98,10 +102,11 @@ inline BookBlock BookParagraph(std::string text, const epub::BlockStyle& style =
 // a time, a character under way being finished first. The header page says
 // of the book what `about` does, with as many documents as there are
 // chapters, and as many pictures as `pictures`, which are the records of
-// its table of pictures. False if anything refused.
+// its table of pictures. Of the strings, the book's language is `language`
+// and the rest are empty. False if anything refused.
 inline bool WriteBundle(core::Storage& storage, std::string_view path, const std::vector<BookChapter>& chapters,
                         std::size_t cut = 700, const epub::BundleBook& about = {},
-                        const std::vector<epub::BundleFile>& pictures = {}) {
+                        const std::vector<epub::BundleFile>& pictures = {}, std::string_view language = {}) {
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page{};
   std::array<std::uint8_t, 4096> buffer{};
   core::BlockFile file(buffer);
@@ -111,8 +116,16 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
   {
     epub::BundleMaker maker(page);
     bool ok = maker.Begin(file) == epub::BundleStatus::kOk &&
-              maker.BeginTable(epub::BundleTable::kStrings) == epub::BundleStatus::kOk &&
-              maker.BeginTable(epub::BundleTable::kSpine) == epub::BundleStatus::kOk;
+              maker.BeginTable(epub::BundleTable::kStrings) == epub::BundleStatus::kOk;
+    // The title, the author, the language and the identifier, each its
+    // length in two bytes and then its bytes.
+    for (const std::string_view text : {std::string_view(), std::string_view(), language, std::string_view()}) {
+      const std::array<std::uint8_t, 2> length = {static_cast<std::uint8_t>(text.size() & 0xFFU),
+                                                  static_cast<std::uint8_t>(text.size() >> 8U)};
+      const std::vector<std::uint8_t> bytes(text.begin(), text.end());
+      ok = ok && maker.Write(length) == epub::BundleStatus::kOk && maker.Write(bytes) == epub::BundleStatus::kOk;
+    }
+    ok = ok && maker.BeginTable(epub::BundleTable::kSpine) == epub::BundleStatus::kOk;
     for (std::size_t i = 0; ok && i < chapters.size(); ++i) {
       ok = maker.WriteFile(epub::BundleFile{}) == epub::BundleStatus::kOk;
     }
@@ -152,6 +165,11 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     epub::SegmentWriter writer(std::span<std::uint8_t>(memory).first(epub::kSegmentWriterBytes));
     if (writer.Begin(file, bundle.DataEnd()) != epub::SegmentStatus::kOk) {
       return false;
+    }
+    for (std::size_t i = 0; i < chapter.languages.size(); ++i) {
+      if (writer.Language(chapter.languages[i]) != i + 1) {
+        return false;
+      }
     }
     std::uint32_t source = 0;
     for (const BookBlock& block : chapter.blocks) {

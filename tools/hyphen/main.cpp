@@ -28,8 +28,8 @@ using bn::layout::HyphenStatus;
 
 void PrintUsage(const char* program) {
   std::fprintf(stderr,
-               "usage: %s pack PATTERNS --out TABLE [--exceptions FILE] [--letters FILE]\n"
-               "                 [--left N] [--right N]\n"
+               "usage: %s pack PATTERNS --out TABLE --language TAG [--exceptions FILE]\n"
+               "                 [--letters FILE] [--left N] [--right N]\n"
                "       %s words TABLE [FILE] [--count]\n"
                "       %s info TABLE\n"
                "\n"
@@ -40,6 +40,8 @@ void PrintUsage(const char* program) {
                "        .un1, 4m1p. Anything from a %% to the end of its line is passed over.\n"
                "\n"
                "  --out TABLE         where the table is written\n"
+               "  --language TAG      the language the patterns are of, as BCP 47 writes it:\n"
+               "                      de-1996. Only text in it is hyphenated with the table\n"
                "  --exceptions FILE   words written out with a - wherever they may be broken,\n"
                "                      which no pattern is then let change: ta-ble\n"
                "  --letters FILE      a line for each letter that has other forms: the letter\n"
@@ -95,6 +97,8 @@ int RunPack(const std::vector<std::string>& arguments) {
     const bool hasValue = i + 1 < arguments.size();
     if (argument == "--out" && hasValue) {
       outPath = arguments[++i];
+    } else if (argument == "--language" && hasValue) {
+      options.language = arguments[++i];
     } else if (argument == "--exceptions" && hasValue) {
       exceptionsPath = arguments[++i];
     } else if (argument == "--letters" && hasValue) {
@@ -109,7 +113,7 @@ int RunPack(const std::vector<std::string>& arguments) {
       return -1;
     }
   }
-  if (patternsPath.empty() || outPath.empty()) {
+  if (patternsPath.empty() || outPath.empty() || options.language.empty()) {
     return -1;
   }
 
@@ -241,6 +245,7 @@ int RunInfo(const std::vector<std::string>& arguments) {
   const auto byte = [&](std::size_t at) { return static_cast<unsigned>(static_cast<std::uint8_t>(bytes[at])); };
   const auto pair = [&](std::size_t at) { return byte(at) | (byte(at + 1) << 8U); };
   std::printf("table %zu bytes, version %u\n", bytes.size(), byte(4));
+  std::printf("language %.*s\n", static_cast<int>(hyphenator.Language().size()), hyphenator.Language().data());
   std::printf("letters before a break %u, after one %u\n", byte(5), byte(6));
   std::printf("characters that are letters %u\n", pair(8));
   std::printf("edges %u, widest state %u, longest pattern %u\n", pair(10), byte(14), byte(7));

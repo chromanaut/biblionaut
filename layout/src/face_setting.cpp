@@ -396,9 +396,10 @@ std::uint16_t FaceSetting::OwnNumber(const epub::SegmentBlock& block) noexcept {
 
 void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run,
                              RunMeasures& measures) noexcept {
-  // A heading's words are not broken.
-  measures.hyphenator =
-      block.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kHeading) ? nullptr : choices_.hyphenator;
+  // A heading's words are not broken, and a run's are broken by its
+  // language's hyphenator.
+  const bool heading = block.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kHeading);
+  measures.hyphenator = heading ? nullptr : hyphenators_.For(run.language);
   measures.style = 0;
   const Which which = FaceFor(block, run);
   if (which.size == 0) {

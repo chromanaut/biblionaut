@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <string_view>
 
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -772,6 +773,44 @@ BundleStatus Bundle::ReadTable(BundleTable table, std::uint32_t at, std::span<st
     return BundleStatus::kMisused;
   }
   return dst.empty() ? BundleStatus::kOk : ReadRecord(tables_[index].offset + at, dst);
+}
+
+BundleStatus Bundle::ReadString(BundleString which, std::span<std::uint8_t> room, std::string_view& text) noexcept {
+  text = {};
+  const auto number = static_cast<std::size_t>(which);
+  if (!Idle() || number >= kBundleStrings) {
+    return BundleStatus::kMisused;
+  }
+  // Each string is its length, in two bytes, and then its bytes.
+  const Place& table = tables_[static_cast<std::size_t>(BundleTable::kStrings)];
+  std::uint64_t at = 0;
+  std::uint32_t length = 0;
+  for (std::size_t i = 0; i <= number; ++i) {
+    at += length;
+    std::array<std::uint8_t, 2> said{};
+    if (at + said.size() > table.bytes) {
+      return BundleStatus::kDamaged;
+    }
+    if (const BundleStatus status = ReadRecord(table.offset + static_cast<std::uint32_t>(at), said);
+        status != BundleStatus::kOk) {
+      return status;
+    }
+    at += said.size();
+    length = core::LoadLe16(said);
+  }
+  if (at + length > table.bytes) {
+    return BundleStatus::kDamaged;
+  }
+  const std::span<std::uint8_t> kept = room.first(std::min<std::size_t>(length, room.size()));
+  if (!kept.empty()) {
+    if (const BundleStatus status = ReadRecord(table.offset + static_cast<std::uint32_t>(at), kept);
+        status != BundleStatus::kOk) {
+      return status;
+    }
+  }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes, as the characters they are.
+  text = {reinterpret_cast<const char*>(kept.data()), kept.size()};
+  return BundleStatus::kOk;
 }
 
 BundleStatus Bundle::BeginCheck(BundleTable table) noexcept {

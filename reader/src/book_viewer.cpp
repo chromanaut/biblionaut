@@ -5,7 +5,7 @@
 
 #include "draw/font.h"
 #include "draw/marker.h"
-#include "hyphenation/american_english.h"
+#include "hyphenation/built_in.h"
 #include "log_line.h"
 
 namespace bn::reader {
@@ -30,12 +30,13 @@ const char* KindName(draw::FaceRole kind) noexcept { return kind == draw::FaceRo
 }  // namespace
 
 BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-                       core::ByteMap& fonts)
+                       core::ByteMap& fonts, std::string_view defaultLanguage)
     : display_(display),
       clock_(clock),
       storage_(storage),
       stream_(stream),
       fontMap_(fonts),
+      defaultLanguage_(defaultLanguage),
       setting_(fonts_, measure_),
       panel_(display, clock, fonts_),
       placer_(measure_) {
@@ -56,8 +57,13 @@ void BookViewer::Start() noexcept {
     Fail();
     return;
   }
-  if (hyphenator_.Open(hyphenation::AmericanEnglish().table) != layout::HyphenStatus::kOk) {
-    stream_.SendText("book: the built-in hyphenation table would not open.");
+  const std::span<const hyphenation::Patterns> tables = hyphenation::BuiltIn();
+  hyphenators_.reset(new (std::nothrow) layout::Hyphenator[tables.size()]);
+  hyphenatorCount_ = hyphenators_ ? tables.size() : 0;
+  for (std::size_t i = 0; i < hyphenatorCount_; ++i) {
+    if (hyphenators_[i].Open(tables[i].table) != layout::HyphenStatus::kOk) {
+      stream_.SendText("book: a built-in hyphenation table would not open.");
+    }
   }
   if (!panel_.Start()) {
     stream_.SendText("book: the panel would not start, or there is no memory for a page");
@@ -103,7 +109,6 @@ void BookViewer::Start() noexcept {
   choices_.size = kFirstSize;
   choices_.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * kMargin), 1));
   choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageHeight() - (2 * kMargin), 1));
-  choices_.hyphenator = hyphenator_.Status() == layout::HyphenStatus::kOk ? &hyphenator_ : nullptr;
   if (!Choose()) {
     choices_.kind = draw::FaceRole::kSans;
     if (!Choose()) {
@@ -206,6 +211,8 @@ void BookViewer::BookOpened() noexcept {
     return;
   }
   chapters_ = bundle_.Book().documents;
+  // A language that cannot be read is taken as none named.
+  static_cast<void>(bundle_.ReadString(epub::BundleString::kLanguage, bookLanguageRoom_, bookLanguage_));
   std::string path(kFolder);
   path += '/';
   path += names_[book_];
@@ -788,6 +795,8 @@ void BookViewer::SeekStep() noexcept {
       }
       chapterOpen_ = true;
       openChapter_ = goal_.chapter;
+      setting_.HyphenateIn(
+          layout::ChapterHyphenators({hyphenators_.get(), hyphenatorCount_}, defaultLanguage_, bookLanguage_, reader_));
       pager_->Forget();
       seek_ = Seek::kBegin;
       return;

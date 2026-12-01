@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 #include "core/block_file.h"
 #include "epub/zip.h"
@@ -101,6 +102,15 @@ enum class BundleTable : std::uint8_t {
   kContents,     // The entries of the table of contents.
 };
 inline constexpr std::size_t kBundleTables = 4;
+
+// The strings of the table of strings, in their order.
+enum class BundleString : std::uint8_t {
+  kTitle = 0,
+  kAuthor,
+  kLanguage,
+  kIdentifier,
+};
+inline constexpr std::size_t kBundleStrings = 4;
 
 // What the header page says of the book and of the bundle's making.
 struct BundleBook {
@@ -370,6 +380,13 @@ class Bundle {
   [[nodiscard]] BundleStatus ReadChapter(std::size_t index, BundleChapter& chapter) noexcept;
   // dst.size() bytes of a table, from `at` bytes into it.
   [[nodiscard]] BundleStatus ReadTable(BundleTable table, std::uint32_t at, std::span<std::uint8_t> dst) noexcept;
+  // A string of the table of strings, as much of it as `room` holds, from
+  // its start: `text` is left viewing it there, and is nothing where it
+  // cannot be read. It reads the length of each string up to it, and then
+  // its bytes: no more than five records. kDamaged where a length goes
+  // past the table's end.
+  [[nodiscard]] BundleStatus ReadString(BundleString which, std::span<std::uint8_t> room,
+                                        std::string_view& text) noexcept;
 
   // Begins checking a table against its checksum; then Step(). It ends
   // kOk, or kDamaged if the table is not what was written.

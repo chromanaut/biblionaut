@@ -16,6 +16,9 @@ struct PackOptions {
   // into the table as the language's own.
   std::uint8_t leftMin = 2;
   std::uint8_t rightMin = 3;
+  // The tag of the language the patterns are of, as BCP 47 writes one
+  // (`de-1996`): no longer than layout::Hyphenator::kMaxLanguageBytes.
+  std::string language;
 };
 
 struct Packed {

@@ -3,9 +3,10 @@
 #include <algorithm>
 #include <new>
 
+#include "built_in_tables.h"
 #include "core/metrics.h"
 #include "hw/platform.h"
-#include "hyphenation/american_english.h"
+#include "hyphenation/built_in.h"
 #include "reader/book_check.h"
 #include "reader/book_viewer.h"
 #include "reader/drawing_viewer.h"
@@ -30,6 +31,11 @@ constexpr int kMaxCrashPiecesPerTick = 4;
 constexpr int kMaxInputEventsPerTick = 16;
 // Where the power check is kept among the checks.
 constexpr std::size_t kPowerCheckSlot = 5;
+
+// The reader's default language: the one a book that names none is taken to
+// be in, and plain text, which has none, as well. Its text is hyphenated by
+// a built-in table of the same language, where there is one.
+constexpr std::string_view kDefaultLanguage = "en";
 
 core::Counter appTicks{"app_ticks"};
 // Trace records overwritten in the ring before they could be sent.
@@ -99,18 +105,19 @@ void App::CheckBooks(bool brief) noexcept {
 
 void App::CheckLayout() noexcept {
   if (layoutCheck_ == nullptr) {
-    // Without a table on the card, the check uses the one that is built in.
-    layoutCheck_ = new (std::nothrow)
-        LayoutCheck(services_.storage, services_.clock, stream_, hyphenation::AmericanEnglish().table);
+    // Without a table on the card, the check uses the built-in one of the
+    // default language, its text having none of its own.
+    layoutCheck_ =
+        new (std::nothrow) LayoutCheck(services_.storage, services_.clock, stream_, BuiltInTableOf(kDefaultLanguage));
     checks_[2] = layoutCheck_;
   }
 }
 
 void App::CheckPages() noexcept {
   if (pagesCheck_ == nullptr) {
-    // Words are broken by the table that is built in.
+    // Words are broken by the tables that are built in.
     pagesCheck_ = new (std::nothrow)
-        PagesCheck(services_.storage, services_.clock, stream_, hyphenation::AmericanEnglish().table);
+        PagesCheck(services_.storage, services_.clock, stream_, hyphenation::BuiltIn(), kDefaultLanguage);
     checks_[3] = pagesCheck_;
   }
 }
@@ -135,8 +142,8 @@ void App::ViewDrawings(std::string_view folder, bool tour) noexcept {
 
 void App::ViewText(bool tour) noexcept {
   if (screen_ == nullptr) {
-    textViewer_ =
-        new (std::nothrow) TextViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts);
+    textViewer_ = new (std::nothrow)
+        TextViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts, kDefaultLanguage);
     if (textViewer_ != nullptr && tour) {
       textViewer_->Tour();
     }
@@ -154,8 +161,8 @@ bool App::ViewBook(bool tour, std::string_view justify) noexcept {
     return false;
   }
   if (screen_ == nullptr) {
-    bookViewer_ =
-        new (std::nothrow) BookViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts);
+    bookViewer_ = new (std::nothrow)
+        BookViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts, kDefaultLanguage);
     if (bookViewer_ != nullptr && tour) {
       bookViewer_->Tour();
     }

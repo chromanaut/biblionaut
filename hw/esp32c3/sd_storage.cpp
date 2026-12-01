@@ -2,6 +2,7 @@
 #include <diskio_sdmmc.h>
 #include <driver/sdspi_host.h>
 #include <esp_err.h>
+#include <esp_rom_sys.h>
 #include <ff.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -100,6 +101,33 @@ core::Gauge sdMapItems{"sd_map_items"};
 core::Gauge sdClusterBytes{"sd_cluster_bytes"};
 // The clock the card is run at, in kHz, as the driver set it.
 core::Gauge sdClockKhz{"sd_clock_khz"};
+
+// A byte of the card's identity as a character to print: itself if it is
+// one, a question mark if not.
+char Printable(int byte) noexcept { return byte >= 0x20 && byte < 0x7F ? static_cast<char>(byte) : '?'; }
+
+// Says on the console which card this is, from its identification
+// register (CID), as the SD specification lays it out: the maker's number
+// and the two letters of its OEM, the product's name and revision, its
+// serial number and the year and month it was made; and its size. A capture
+// then says which card a run was on, where cards that look alike are told
+// apart only by their serial numbers.
+void SayCard(const sdmmc_card_t& card, std::uint64_t bytes) noexcept {
+  const sdmmc_cid_t& id = card.cid;
+  std::array<char, sizeof(id.name) + 1> name{};
+  for (std::size_t i = 0; i < sizeof(id.name) && id.name[i] != '\0'; ++i) {
+    name[i] = Printable(id.name[i]);
+  }
+  const auto oem = static_cast<unsigned>(id.oem_id);
+  const std::array<char, 3> oemLetters = {Printable(static_cast<int>((oem >> 8U) & 0xFFU)),
+                                          Printable(static_cast<int>(oem & 0xFFU)), '\0'};
+  const auto revision = static_cast<unsigned>(id.revision);
+  const auto made = static_cast<unsigned>(id.date);
+  esp_rom_printf("SD card: maker 0x%02X \"%s\", product \"%s\" revision %u.%u, serial %08X, made %u-%02u; %u MB\n",
+                 static_cast<unsigned>(id.mfg_id) & 0xFFU, oemLetters.data(), name.data(), (revision >> 4U) & 0xFU,
+                 revision & 0xFU, static_cast<unsigned>(id.serial), 2000U + ((made >> 4U) & 0xFFU), made & 0xFU,
+                 static_cast<unsigned>(bytes >> 20U));
+}
 
 // The size of a cluster of a mounted file system, in bytes.
 std::uint32_t ClusterBytes(const FATFS& fileSystem) noexcept {
@@ -505,6 +533,7 @@ class SdCardStorage final : public core::Storage {
     sdClockKhz.Set(static_cast<std::uint32_t>(card_.real_freq_khz));
     const std::uint64_t bytes = static_cast<std::uint64_t>(card_.csd.capacity) * card_.csd.sector_size;
     BN_TRACE_INSTANT(kInstantSdCard, static_cast<std::uint32_t>(bytes >> 20U));
+    SayCard(card_, bytes);
 
     // The file system on it.
     BYTE drive = FF_DRV_NOT_USED;

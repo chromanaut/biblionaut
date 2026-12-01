@@ -17,6 +17,9 @@ Files are reached through three things in `core`:
 On a device the card is on the wires it shares with the panel, driven by ESP-IDF's SD driver and FatFS, which is called directly (`hw/esp32c3/sd_storage.cpp`).
 Only FAT file systems are understood, which is what cards of up to 32 GB are sold with; a bigger card comes with exFAT and has to be formatted as FAT32 first.
 
+When the card is mounted, the firmware says on the console which card it is, from the card's identification register as the SD specification lays it out: the maker's number and its OEM's two letters, the product's name and revision, the card's serial number, the year and month it was made, and its size.
+`bn-trace` keeps the line among the console's, so a capture says which card a run was on: cards of one model can only be told apart by their serial numbers, and how fast a card answers is as much the card's as the device's.
+
 The driver moves whole sectors straight between the card and the caller's memory only if that memory begins at a multiple of four.
 If it does not, it takes a block as large as the sectors from the heap, goes by way of that, and gives it back: memory nobody here asked for, at a moment nobody chose.
 FatFS hands the driver the whole sectors of a read or a write where they fall in the caller's memory, so that happens when a read or write begins part way through a sector, at a place in the file that is no multiple of four, and goes on over a whole sector or more.

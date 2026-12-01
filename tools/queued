@@ -173,6 +173,7 @@ from typing import NamedTuple
 
 HELD = "BN_QUEUE_HELD"  # The queues a command's ancestors are having their turn in.
 TURN_CORES = "BN_QUEUE_TURN_CORES"  # How many processors the command's turn has.
+WITNESS_HOLD = "BN_QUEUE_WITNESS_HOLD"  # A file a witness waits for before it goes on, for its test.
 BACKGROUND = "background"  # The queue of what is run at the lowest priority.
 TASKPOLICY = "/usr/sbin/taskpolicy"
 POLL_SECONDS = 0.5
@@ -576,15 +577,27 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
     the end is when the last process to hold the turn's locks has gone,
     which may be long after the command. The witness holds none of them: it
     asks for the lock on the turn's own file, which it is given when
-    everything else has let go."""
+    everything else has let go.
+
+    The file is opened here, before the fork, so the witness has it before
+    the command can begin. A busy machine may give the witness no processor
+    for a while; had it opened the file by its name, it could find the
+    command already over and the file taken away by whoever looked at the
+    queue meanwhile (owned()), and the turn would not be written down."""
     when = datetime.datetime.fromtimestamp(turn.began).strftime("%Y-%m-%d %H:%M:%S")
     before = f"{when}\t{name}\t{turn.cores}\t{turn.waited:.0f}"
     after = re.sub(r"\s", " ", from_home(os.getcwd())) + "\t" + re.sub(r"\s", " ", shlex.join(command))
     try:
-        child = os.fork()
+        mark = os.open(turn.mark, os.O_RDWR)
     except OSError:
         return
+    try:
+        child = os.fork()
+    except OSError:
+        os.close(mark)
+        return
     if child:
+        os.close(mark)
         os.waitpid(child, 0)
         return
     try:
@@ -598,8 +611,15 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
         null = os.open(os.devnull, os.O_RDWR)
         for standard in (0, 1, 2):
             os.dup2(null, standard)
-        os.closerange(3, 256)
-        mark = os.open(turn.mark, os.O_RDWR)
+        os.closerange(3, mark)
+        os.closerange(mark + 1, 256)
+        hold = os.environ.get(WITNESS_HOLD)
+        if hold:
+            # Its test holds it here, as a busy machine might, for a minute
+            # at the most.
+            until = time.monotonic() + 60
+            while not os.path.exists(hold) and time.monotonic() < until:
+                time.sleep(0.02)
         at_its_start = processor_ticks()
         # Shared, so that the turn is not taken to be going on while this
         # writes it down (is_held()).

@@ -15,7 +15,9 @@ when the test lets them, and what is checked is what it promises:
     has, waits for those that share and is waited for by them;
   - each turn is written down when it ends, however it ends, with how
     many of the machine's processors were at work in it, which is worked
-    out rightly from what the machine counts;
+    out rightly from what the machine counts; and by a witness that the
+    machine gave no processor until the turn was over and its file taken
+    away;
   - a command that has been short goes ahead of what waits, while
     something that is not short is running, and not otherwise;
   - a turn is over once its command and what that started have ended,
@@ -123,7 +125,7 @@ class Bench:
         self.environment = {**os.environ, "BN_QUEUE_DIR": str(self.queue), "BN_QUEUE_CORES": "4", "BN_QUEUE_BRIEF": "0"}
         # The test may itself be run by a command that is having a turn:
         # nothing of that turn is passed on.
-        for inherited in ("BN_QUEUE_HELD", "BN_QUEUE_OFF", "BN_QUEUE_TURN_CORES", "BN_QUEUE_BACKGROUND_CORES", "BN_QUEUE_KEEP_PRIORITY"):
+        for inherited in ("BN_QUEUE_HELD", "BN_QUEUE_OFF", "BN_QUEUE_TURN_CORES", "BN_QUEUE_BACKGROUND_CORES", "BN_QUEUE_KEEP_PRIORITY", "BN_QUEUE_WITNESS_HOLD"):
             self.environment.pop(inherited, None)
         self.started: list[subprocess.Popen] = []
         self.jobs: set[str] = set()
@@ -706,6 +708,30 @@ def a_turn_is_over_while_it_is_written_down(queued: Path, work: Path) -> None:
         bench.finish()
 
 
+def a_witness_late_to_begin_still_writes_the_turn_down(queued: Path, work: Path) -> None:
+    bench = Bench(queued, work, "late")
+    may_go = bench.folder / "witness-may-go"
+    bench.environment["BN_QUEUE_WITNESS_HOLD"] = str(may_go)
+    try:
+        # The witness is held before it does anything, as a busy machine may
+        # hold it, while the job begins and ends. Then a look at the queue
+        # finds the turn's own file held by nobody, and takes it away.
+        job = bench.start("A")
+        wait_for(lambda: bench.begun("A"), "the job to begin")
+        bench.let_end("A")
+        check(job.wait(timeout=60) == 0, "the job ends well")
+        wait_for(lambda: "heavy: nothing running." in bench.listed(), "the queue to say that nothing is running")
+        check(not any((bench.queue / "heavy.running").iterdir()), "the turn's own file is gone")
+        check(bench.turns() == [], "and the turn is not written down yet")
+
+        may_go.write_text("")
+        if wait_for(lambda: len(bench.turns()) == 1, "the turn to be written down all the same"):
+            check(bench.turns()[0][6].split()[-2:-1] == ["A"], f"as the job's turn ({bench.turns()})")
+    finally:
+        may_go.write_text("")
+        bench.finish()
+
+
 def commands_running() -> str:
     """The command of every process on the machine, with its arguments."""
     return subprocess.run(["ps", "-A", "-ww", "-o", "args"], capture_output=True, text=True).stdout
@@ -1099,6 +1125,7 @@ def main() -> int:
         works_out_the_processors_at_work,
         what_has_been_short_goes_ahead_while_something_long_runs,
         a_turn_is_over_while_it_is_written_down,
+        a_witness_late_to_begin_still_writes_the_turn_down,
         a_command_is_held_to_the_limit_it_gives,
         watching_says_each_change,
         a_killed_job_gives_up_its_turn,

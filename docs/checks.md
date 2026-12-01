@@ -119,6 +119,7 @@ A turn that was over in a second or so has nothing there, since a Mac brings tha
 The machine's load is not what is written, though it is easier to come by: where the work is many short processes it runs far above the processors there are, and says nothing of whether they were all busy.
 
 `tools/queued` has become the command by then, so the line is written by a process it leaves behind for that, which holds no part of the turn and is given the turn's own file when everything else has let go of it.
+It opens that file before the command begins: a busy machine may give it no processor until the turn is over, and by then whatever looked at the queue has taken the file away, as it takes away any file nobody holds.
 The command locks that file for itself alone, and the process that writes the line locks it along with others, as whatever only looks at it does; so the turn is over for every other command as soon as its own command and whatever that started have ended, and nothing counts it as running, nor goes ahead of what waits because of it, while it is written down.
 
 `tools/queued COMMAND` gives any other command a turn in the same queue, and `--name` another queue, which a run on a device with one cable can use (`tools/queued --help`).

@@ -39,6 +39,7 @@ It keeps nothing of the text and writes nothing: that is for what gives a chapte
   A row group (`thead`, `tbody`, `tfoot`) ends the rowspans of the rows before it, opening and closing.
   A cell outside any row is in the first, and a cell inside a cell of the same table is part of that cell.
   A block in a table that is inside a cell has the inner table's cell, and one in the inner table outside its cells, or after it, has the outer one's.
+  It says as well which is the outermost table with a cell open, and that cell's row, for where its row begins ([Importing a chapter](chapter-import.md)).
   Tables are known by their elements' names: an element a sheet makes `display: table` is not followed, nor is a `td` a sheet makes part of a line a cell.
   Four tables inside one another are followed, and the rowspans of 64 columns of each: a table deeper than that is taken for none, so that its blocks have the cell around it, and a rowspan past those columns holds nothing in the rows below; each is counted (`TablesLeftOut()`).
   How wide the columns are is for whatever sets the table.

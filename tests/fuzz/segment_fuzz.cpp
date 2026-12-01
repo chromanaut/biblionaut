@@ -355,6 +355,10 @@ BlockStyle StyleFrom(std::uint32_t mask, std::uint32_t seed) {
   }
   style.width = has(bn::epub::kBlockWidth) ? LengthFrom(seed + 7) : StyleLength{};
   style.height = has(bn::epub::kBlockHeight) ? LengthFrom(seed + 8) : StyleLength{};
+  if (has(bn::epub::kBlockTableStart)) {
+    style.rowStart = static_cast<std::uint16_t>(seed * 23U);
+    style.tableStart = static_cast<std::uint16_t>(seed * 31U);
+  }
   return style;
 }
 

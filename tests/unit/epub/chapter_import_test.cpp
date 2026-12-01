@@ -902,6 +902,32 @@ TEST(ChapterImport, SaysOfEachBlockInACellWhereTheCellIsInItsTable) {
   EXPECT_EQ(cell(4), (std::vector<int>{1, 0, 0, 1, 1, 0, 2}));
 }
 
+TEST(ChapterImport, SaysOfEachBlockInACellHowFarBackItsRowAndItsTableBegin) {
+  ImportFixture f;
+  // A row of three blocks, then one of a table inside a cell; then another
+  // table straight after, of two rows; then a paragraph.
+  ASSERT_EQ(f.Import(Page("<p>Before</p><table><tr><th>Head</th><td>Wide<p>More</p></td></tr>"
+                          "<tr><td><table><tr><td>Inner</td></tr></table></td></tr></table>"
+                          "<table><tr><td>A</td></tr><tr><td>B</td></tr></table><p>After</p>"),
+                     ""),
+            ImportStatus::kOk);
+  ASSERT_EQ(f.blocks.size(), 8U);
+  const auto starts = [&f](std::size_t block) {
+    const bn::epub::BlockStyle& s = f.blocks.at(block).style;
+    return Has(s.has, bn::epub::kBlockTableStart) ? std::vector<int>{s.rowStart, s.tableStart} : std::vector<int>{};
+  };
+  EXPECT_EQ(starts(0), (std::vector<int>{}));
+  EXPECT_EQ(starts(1), (std::vector<int>{0, 0}));
+  EXPECT_EQ(starts(2), (std::vector<int>{1, 1}));
+  EXPECT_EQ(starts(3), (std::vector<int>{2, 2}));
+  // In the outer table's second row, though in a table of its own.
+  EXPECT_EQ(starts(4), (std::vector<int>{0, 3}));
+  EXPECT_EQ(starts(5), (std::vector<int>{0, 0}));
+  EXPECT_EQ(starts(6), (std::vector<int>{0, 1}));
+  EXPECT_EQ(starts(7), (std::vector<int>{}));
+  EXPECT_FALSE(Has(f.blocks[1].style.fromBook, bn::epub::kBlockTableStart));
+}
+
 TEST(ChapterImport, GivesEachBlockItsKindAndItsRecord) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<h2>Heading</h2><p class='c'>Centred</p><ol start='4'><li>Four</li><li><p>Five</p></li></ol>"

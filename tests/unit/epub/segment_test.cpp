@@ -354,6 +354,10 @@ BlockStyle SomeStyle(Random& random) {
   }
   style.width = has(bn::epub::kBlockWidth) ? Length(random) : StyleLength{};
   style.height = has(bn::epub::kBlockHeight) ? Length(random) : StyleLength{};
+  if (has(bn::epub::kBlockTableStart)) {
+    style.rowStart = static_cast<std::uint16_t>(random.Below(40));
+    style.tableStart = static_cast<std::uint16_t>(style.rowStart + random.Below(400));
+  }
   return style;
 }
 
@@ -672,6 +676,11 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
         }
         style.width = has(1U << 13U) ? length6() : StyleLength{};
         style.height = has(1U << 14U) ? length6() : StyleLength{};
+        if (has(1U << 15U)) {
+          style.rowStart = static_cast<std::uint16_t>(U16(bytes, in));
+          style.tableStart = static_cast<std::uint16_t>(U16(bytes, in + 2));
+          in += 4;
+        }
       }
       if (in != at + 4 + length) {
         wrong("a style record is not as long as its fields");
@@ -1083,7 +1092,7 @@ TEST(BlockStyle, IsWrittenAsOnlyTheFieldsItHasAndReadBackTheSame) {
   EXPECT_TRUE(read == BlockStyle{});
 
   // Each field alone is as long as the format says, after the two masks.
-  const std::array<std::size_t, 15> lengths = {1, 1, 2, 8, 6, 6, 6, 6, 6, 2, 2, 5, 10, 6, 6};
+  const std::array<std::size_t, 16> lengths = {1, 1, 2, 8, 6, 6, 6, 6, 6, 2, 2, 5, 10, 6, 6, 4};
   Random random(7);
   for (std::size_t field = 0; field < lengths.size(); ++field) {
     BlockStyle style = SomeStyle(random);
@@ -1129,16 +1138,20 @@ TEST(BlockStyle, IsWrittenAsOnlyTheFieldsItHasAndReadBackTheSame) {
   all.tableDepth = 1;
   all.width = {.em = 0, .px = 2400, .percent = 0};
   all.height = {.em = 640, .px = 0, .percent = 0};
+  all.rowStart = 3;
+  all.tableStart = 700;
   ASSERT_EQ(bn::epub::StoreBlockStyle(all, bytes), bn::epub::kBlockStyleMostBytes);
   ASSERT_TRUE(bn::epub::LoadBlockStyle(bytes, read));
   EXPECT_TRUE(read == all);
   // The fields are in the order the format gives: the alignment first,
-  // the height last.
+  // then the height, and where a cell's row and table begin last.
   EXPECT_EQ(bytes[4], 5);
   EXPECT_EQ(bytes[5], 1);
   EXPECT_EQ(Pair(bytes, 6), 1234U);
   EXPECT_EQ(Pair(bytes, 8), 1500U);
   EXPECT_EQ(Pair(bytes, 71), 640U) << "the height's first amount";
+  EXPECT_EQ(Pair(bytes, 77), 3U) << "where the row begins";
+  EXPECT_EQ(Pair(bytes, 79), 700U) << "where the table begins";
   for (int i = 0; i < 400; ++i) {
     BlockStyle style = SomeStyle(random);
     const std::size_t length = bn::epub::StoreBlockStyle(style, bytes);
@@ -1147,9 +1160,8 @@ TEST(BlockStyle, IsWrittenAsOnlyTheFieldsItHasAndReadBackTheSame) {
     EXPECT_TRUE(read == style) << i;
   }
 
-  // What is no record: a field there is none of, a field marked the
-  // book's that is not there, an alignment or a direction there is none
-  // of, and masks with no field.
+  // What is no record: a field marked the book's that is not there, an
+  // alignment or a direction there is none of, and masks with no field.
   ASSERT_EQ(bn::epub::StoreBlockStyle(all, bytes), bn::epub::kBlockStyleMostBytes);
   const auto spoiled = [&bytes, &read](std::size_t at, std::uint8_t value, std::size_t length) {
     std::array<std::uint8_t, bn::epub::kBlockStyleMostBytes + 4> copy{};
@@ -1157,7 +1169,6 @@ TEST(BlockStyle, IsWrittenAsOnlyTheFieldsItHasAndReadBackTheSame) {
     copy.at(at) = value;
     return !bn::epub::LoadBlockStyle(std::span(copy).first(length), read);
   };
-  EXPECT_TRUE(spoiled(1, 0xFF, bn::epub::kBlockStyleMostBytes)) << "a field there is none of";
   EXPECT_TRUE(spoiled(4, 6, bn::epub::kBlockStyleMostBytes)) << "an alignment there is none of";
   EXPECT_TRUE(spoiled(5, 2, bn::epub::kBlockStyleMostBytes)) << "a direction there is none of";
   BlockStyle one;

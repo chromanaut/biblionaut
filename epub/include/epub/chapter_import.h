@@ -246,10 +246,12 @@ class BundlePictures final : public BookPictures {
 // pictures were written with their numbers and their declared sizes, and
 // a block of one picture as a picture standing by itself; 3 when a
 // picture's size in pixels was read from its file; 4 when a block in a
-// table's cell said where the cell is in its table; and it is 5 since a
-// rule says whether the book shows it as a line (kBreakRuleLine).
+// table's cell said where the cell is in its table; 5 when a rule said
+// whether the book shows it as a line (kBreakRuleLine); and it is 6 since a
+// block in a cell says how far back its row and its table begin
+// (kBlockTableStart).
 inline constexpr std::uint16_t kImportTextRules = 1;
-inline constexpr std::uint16_t kImportVersion = 5;
+inline constexpr std::uint16_t kImportVersion = 6;
 
 // What becomes of a document of the spine that is not imported at all, by
 // its record in the bundle's table: one whose file the book does not have
@@ -430,6 +432,14 @@ class ChapterImporter final : private XmlHandler {
     std::uint32_t pictures = 0;         // Pictures written,
     std::uint32_t picturesUnknown = 0;  // of them none of the book's,
     std::uint32_t picturesAlone = 0;    // and standing by themselves.
+
+    // The last block written was in a cell, of this row of this outermost
+    // table; and the blocks that began that row and that table.
+    bool inCell = false;
+    std::uint16_t cellTable = 0;
+    std::uint16_t cellRow = 0;
+    std::uint32_t rowFirst = 0;
+    std::uint32_t tableFirst = 0;
   };
 
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override;

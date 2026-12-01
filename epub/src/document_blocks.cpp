@@ -390,11 +390,15 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
     }
   }
 
-  // The cell it is in: of the innermost table with a cell open.
+  // The cell it is in: of the innermost table with a cell open; and the
+  // row of the outermost.
   for (std::size_t i = openTables_; i-- > 0;) {
     ++work_;
     const OpenTable& table = tables_[i];
-    if (table.cellAt != kNone) {
+    if (table.cellAt == kNone) {
+      continue;
+    }
+    if (!record_.inCell) {
       record_.inCell = true;
       record_.table = table.number;
       record_.row = table.row;
@@ -403,8 +407,9 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
       record_.columnSpan = table.columnSpan;
       record_.headerCell = table.header;
       record_.tableDepth = static_cast<std::uint8_t>(i + 1);
-      break;
     }
+    record_.outerTable = table.number;
+    record_.outerRow = table.row;
   }
 
   // Its lines are as the nearest block around it has them.

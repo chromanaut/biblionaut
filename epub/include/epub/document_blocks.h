@@ -188,6 +188,10 @@ struct BlockRecord {
   std::uint8_t columnSpan = 1;
   bool headerCell = false;
   std::uint8_t tableDepth = 0;
+  // Of the outermost table with a cell open, which is that table where
+  // tableDepth is 1: which table of the document, and the row of the cell.
+  std::uint16_t outerTable = 0;
+  std::uint16_t outerRow = 0;
 };
 
 // What a call made of the document's blocks, in the order the things are

@@ -590,6 +590,11 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   style.columnSpan = record.columnSpan;
   style.tableBits = record.headerCell ? 1 : 0;
   style.tableDepth = record.tableDepth;
+  // How far back its row and its table begin, by the block it is.
+  field(kBlockTableStart, record.inCell, false);
+  const std::uint32_t number = writer_.Blocks();
+  style.rowStart = static_cast<std::uint16_t>(std::min<std::uint32_t>(number - hand_.rowFirst, 65535));
+  style.tableStart = static_cast<std::uint16_t>(std::min<std::uint32_t>(number - hand_.tableFirst, 65535));
   style.has = static_cast<std::uint16_t>(has);
   style.fromBook = static_cast<std::uint16_t>(fromBook);
   return style;
@@ -615,6 +620,21 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
   hand_.waiting = Waiting::kNothing;
   // A first letter is dropped only if its rule floats it.
   const unsigned said = was == Waiting::kLetter && !hand_.record.firstLetterFloated ? 0 : dropped;
+  // A block in a cell begins a table where the block before is in none or
+  // in another table, and a row there or where it is of another row.
+  const BlockRecord& record = hand_.record;
+  if (record.inCell) {
+    const bool sameTable = hand_.inCell && hand_.cellTable == record.outerTable;
+    if (!sameTable) {
+      hand_.tableFirst = writer_.Blocks();
+    }
+    if (!sameTable || hand_.cellRow != record.outerRow) {
+      hand_.rowFirst = writer_.Blocks();
+    }
+    hand_.cellTable = record.outerTable;
+    hand_.cellRow = record.outerRow;
+  }
+  hand_.inCell = record.inCell;
   // The block began at the last tag before whatever began it.
   if (!Wrote(writer_.BeginBlock(alone ? SegmentBlockKind::kPicture : KindOf(hand_.record.kind),
                                 alone ? std::uint8_t{0} : hand_.record.headingLevel, StyleOf(hand_.record, said),

@@ -177,6 +177,11 @@ class Chapter:
         # Each block as what lies in it; then what is written of each.
         self.made: list[dict] = []
         self.gather()
+        # The blocks headed so far; of the last, if it was in a cell, its outermost cell's table and row; and the
+        # blocks that began that row and that table.
+        self.headed = 0
+        self.in_cell: tuple | None = None
+        self.row_first = self.table_first = 0
         written = [self.write(block) for block in self.made]
 
         # The languages, in the order a style item first names each.
@@ -523,6 +528,18 @@ class Chapter:
             fields.append(f"table={table},{row},{column},{rows},{columns},{1 if header else 0},{depth}")
         if fact["centred"]:
             fields.append(f"width={numbers(container.came['sizes']['width'])}*")
+        # How far back its row and its table begin: a block in a cell begins a table where the block before is in
+        # none or in another outermost table, and a row there or where its outermost cell is of another row.
+        number = self.headed
+        self.headed += 1
+        if fact["cell"] is not None:
+            same_table = self.in_cell is not None and self.in_cell[0] == fact["outer"][0]
+            if not same_table:
+                self.table_first = number
+            if not same_table or self.in_cell[1] != fact["outer"][1]:
+                self.row_first = number
+            fields.append(f"starts={min(number - self.row_first, 65535)},{min(number - self.table_first, 65535)}")
+        self.in_cell = fact["outer"] if fact["cell"] is not None else None
         kind, level = ("picture", 0) if alone else (fact["kind"], fact["level"])
         return " ".join([f"block {kind} {level} {block['source']}"] + fields)
 

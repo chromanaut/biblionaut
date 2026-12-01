@@ -115,39 +115,53 @@ def table_place(block: dict) -> tuple | None:
     return None if depth == 0 else (depth, table, row, column, max(span, 1))
 
 
+FIRST_ROW_READ = 32  # The most blocks of a table's first row the pager reads the heads of.
+
+
+def starts_of(block: dict) -> tuple | None:
+    """Where a block in a cell says its row and its table begin, as how many blocks back."""
+    if table_place(block) is None or "starts" not in block["style"]:
+        return None
+    return block["style"]["starts"][0]
+
+
 def rows_of(blocks: list[dict]) -> list[dict]:
-    """The rows of tables: the blocks one after another that are in cells, a row ending where a cell of a table
-    in no cell is of another row than the last such cell was. Of each, whether a block of it is in a table inside
-    a cell, and how many columns its cells reach to."""
+    """The rows of tables: the blocks one after another that say their row begins at the same block. Of each, its
+    table's first block, and whether a block of it is in a table inside a cell."""
     rows: list[dict] = []
-    open_row = False
     for number, block in enumerate(blocks):
-        place = table_place(block)
-        if place is None:
-            open_row = False
+        starts = starts_of(block)
+        if starts is None:
             continue
-        depth, table, row, column, span = place
-        if open_row and depth == 1 and rows[-1]["key"] is not None and rows[-1]["key"] != (table, row):
-            open_row = False
-        if not open_row:
-            rows.append({"first": number, "last": number, "deeper": False, "key": None, "columns": 0, "side": False})
-            open_row = True
-        made = rows[-1]
-        made["last"] = number
-        if depth > 1:
-            made["deeper"] = True
-        else:
-            made["key"] = made["key"] or (table, row)
-            made["columns"] = max(made["columns"], column + span)
+        first = number - starts[0]
+        if not rows or rows[-1]["first"] != first or rows[-1]["last"] + 1 != number:
+            rows.append({"first": first, "last": number, "table": number - starts[1], "deeper": False,
+                         "side": False})
+        rows[-1]["last"] = number
+        rows[-1]["deeper"] = rows[-1]["deeper"] or table_place(block)[0] > 1
     return rows
+
+
+def table_of(blocks: list[dict], first: int) -> tuple[int, int | None]:
+    """How many columns a table's first row reaches to, spans counted, and its first block of a cell of the
+    outermost table: the first row being the blocks from the table's first that say both begin there."""
+    columns, measured = 0, None
+    for number in range(first, min(len(blocks), first + FIRST_ROW_READ)):
+        if starts_of(blocks[number]) != (number - first, number - first):
+            break
+        depth, _, _, column, span = table_place(blocks[number])
+        if depth == 1:
+            columns = max(columns, column + span)
+            measured = number if measured is None else measured
+    return columns, measured
 
 
 def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = frozenset()) -> list[dict]:
     """Each block of a chapter: its characters, the style each byte is in, and what its record comes to on a
     page whose text is so wide and so high. A row of a table that the made-up rules would set side by side is,
-    but for those whose first blocks are `in_order`: each block of it as wide as its cell's columns, the columns
-    sharing the row's first block's width evenly less 32 between each two, none narrower than a tenth of the
-    page, and with no capital dropped."""
+    but for those whose first blocks are `in_order`: each block of it as wide as its cell's columns, as many as
+    its table's first row has, sharing that row's first block of a cell's width evenly less 32 between each two,
+    none narrower than a tenth of the page, and with no capital dropped."""
     blocks: list[dict] = []
     block = None
     style = 0
@@ -242,18 +256,20 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["capital"] = capital if beside else 0
         made["narrower"] = narrower if beside else 0
     gap = TEXT_SIZE * 2
+    # How wide each block's lines are before any is set in a cell: a table is as wide as its first block of a cell.
+    unset = [block["rest"] for block in blocks]
     for row in rows_of(blocks):
         for number in range(row["first"], row["last"] + 1):
             blocks[number]["row"] = row
-        first = blocks[row["first"]]
-        columns = row["columns"]
-        if row["deeper"] or row["key"] is None or row["first"] in in_order or gap * (columns - 1) >= first["rest"]:
+        columns, measured = table_of(blocks, row["table"])
+        if row["deeper"] or measured is None or row["first"] in in_order or gap * (columns - 1) >= unset[measured]:
             continue
-        column = (first["rest"] - gap * (columns - 1)) // columns
+        first = blocks[measured]
+        whole_width = unset[measured]
+        column = (whole_width - gap * (columns - 1)) // columns
         if column < max(width // 10, 1):
             continue
         row["side"] = True
-        whole_width = first["rest"]
         left = held(quarters(first["style"]["left"][0], width) if "left" in first["style"] else 0, 0,
                     width - whole_width)
         from_right = "direction" in first["style"] and first["style"]["direction"][0][0] != 0
@@ -461,13 +477,14 @@ def row_height(records: list[dict], blocks: list[dict], high=lambda line: line["
     """How high a row set side by side stands: its highest cell, the blocks of a cell one below another, with the
     space between two of them above the second and none above the cell's first. `high` says how high a line is."""
     row = blocks[records[0]["block"]]["row"]
+    columns = max(table_of(blocks, row["table"])[0], 1)  # A cell further over is in the last.
     highest = cell = 0
     column = block = None
     for line in records:
         top = cell
         if line["block"] != block:
             block = line["block"]
-            now = table_place(blocks[block])[3]
+            now = min(table_place(blocks[block])[3], columns - 1)
             cell_first = block == row["first"] or now != column
             if cell_first:
                 column = now
@@ -976,7 +993,7 @@ def main() -> int:
         led_to["things"][ends[20] + 1:ends[20] + 1] = [("id", fragment)]
         chapters[document] = led_to
         for number, chapter in chapters.items():
-            write(number, chapter)
+            write(number, segment_tool.with_starts(chapter))
 
         checked = set_lines = 0
         figures = [[0, 0], [0, 0], [0, 0]]

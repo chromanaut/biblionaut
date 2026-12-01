@@ -3474,13 +3474,15 @@ def chapter_pager_seeds() -> None:
         things += cell(b"and more", 0, row, 1) if row == 2 else []
         things += cell(words, 0, row, 2) if row != 3 else cell(b"wide " * 20, 0, row, 1, 2)
     things += cell(b"One cell alone", 1, 0, 0) + plain(words * 4)
-    table = {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {}, "things": things}
+    table = segment_tool.with_starts({"state": "whole", "reason": 0, "source_bytes": 500, "languages": [],
+                                      "sizes": {}, "things": things})
     segment, record = segment_tool.write_segment(table, 1)
     given("rows-of-a-table", segment, record["directory_bytes"], height=400, places=0x0503)
     given("rows-of-a-table-on-short-pages", segment, record["directory_bytes"], height=61, width=520, places=0x1122)
     things = (cell(b"outer", 0, 0, 0) + cell(b"inner", 1, 0, 0, depth=2) + cell(b"outer again", 0, 0, 1)
               + cell(words, 0, 1, 0) + cell(words, 0, 1, 1))
-    inside = {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {}, "things": things}
+    inside = segment_tool.with_starts({"state": "whole", "reason": 0, "source_bytes": 500, "languages": [],
+                                       "sizes": {}, "things": things})
     segment, record = segment_tool.write_segment(inside, 1)
     given("a-table-inside-a-cell", segment, record["directory_bytes"], places=0x0201)
 

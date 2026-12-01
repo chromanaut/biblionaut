@@ -52,6 +52,7 @@ std::size_t FieldBytes(std::uint16_t has) noexcept {
   bytes += (has & kBlockTable) != 0 ? 10U : 0U;
   bytes += (has & kBlockWidth) != 0 ? 6U : 0U;
   bytes += (has & kBlockHeight) != 0 ? 6U : 0U;
+  bytes += (has & kBlockTableStart) != 0 ? 4U : 0U;
   return bytes;
 }
 
@@ -164,6 +165,11 @@ std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBl
   if ((has & kBlockHeight) != 0) {
     PutLength(bytes, at, style.height);
   }
+  if ((has & kBlockTableStart) != 0) {
+    Put16(bytes, at, style.rowStart);
+    Put16(bytes, at + 2, style.tableStart);
+    at += 4;
+  }
   return at;
 }
 
@@ -177,10 +183,11 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
   }
   const std::uint16_t has = Get16(in, 0);
   const std::uint16_t fromBook = Get16(in, 2);
-  // A record with no field is not written; a field there is none of; a
-  // field marked as the book's that is not there; a length that is not
-  // what the fields come to.
-  if (has == 0 || has > kBlockFields || (fromBook | has) != has || in.size() != kMasks + FieldBytes(has)) {
+  // A record with no field is not written; a field marked as the book's
+  // that is not there; a length that is not what the fields come to. Every
+  // bit of the mask is a field.
+  static_assert(kBlockFields == 0xFFFFU);
+  if (has == 0 || (fromBook | has) != has || in.size() != kMasks + FieldBytes(has)) {
     return false;
   }
   style.has = has;
@@ -250,6 +257,10 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
   }
   if ((has & kBlockHeight) != 0) {
     style.height = GetLength(in, at);
+  }
+  if ((has & kBlockTableStart) != 0) {
+    style.rowStart = Get16(in, at);
+    style.tableStart = Get16(in, at + 2);
   }
   return true;
 }

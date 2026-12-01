@@ -451,6 +451,8 @@ class Blocks:
                 holder = floats[0]
         # The cell it is in: the innermost around it that is followed.
         cell = next((self.cells[id(element)] for element in reversed(around) if id(element) in self.cells), None)
+        # And the outermost: its table and its row, which say where the block's row begins.
+        outer = next((self.cells[id(element)][:2] for element in around if id(element) in self.cells), None)
         if cell is not None:
             table, row, column, rows, columns, header, depth = cell
             out.append(f"R cell: table {table} row {row} column {column} spans {rows}x{columns}"
@@ -460,7 +462,7 @@ class Blocks:
                            "breaks": breaks, "floated": floated, "centred": centred, "quotes": quotes,
                            "lists": around[-1].came["lines"].lists if around else 0, "item": item,
                            "number": self.numbers[id(item)] if item is not None else 0, "letter": letter,
-                           "holder": holder, "cell": cell})
+                           "holder": holder, "cell": cell, "outer": outer})
         return out, holder
 
     def tell(self) -> list[str]:

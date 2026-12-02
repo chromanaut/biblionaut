@@ -48,6 +48,13 @@ class T5PanelBus final : public PanelLines {
   // has it for this panel and first light showed: the other order turns a
   // line a pixel wide into dots.
   static constexpr PixelOrder kPixelOrder = PixelOrder::kFirstHighest;
+  // The source driver's clock, as the T5S3-Reader runs it on this board.
+  static constexpr std::uint32_t kClockHz = 16'000'000;
+  // Each row driven 50 us a frame, the gate clock low 2 us between rows,
+  // and the gate driver's four outputs before the panel's first row passed
+  // at the start of a frame, as M5GFX starts one on this panel
+  // (THIRD_PARTY.md).
+  static constexpr FrameTiming kTiming{.rowUs = 50, .gapUs = 2, .rowsBeforeFirst = 4};
 
   // What the lines' timing came to since Measure(), as the clock read it
   // at each: how many times the gate clock was raised, the longest it was

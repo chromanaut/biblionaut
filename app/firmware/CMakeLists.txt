@@ -253,9 +253,19 @@ endif()
 #
 #   tools/idf --board t5 -DBN_T5_FIRST_LIGHT=ON build
 option(BN_T5_FIRST_LIGHT "T5: first light on the panel, a step at a time, at start" OFF)
+# The T5's display driver (docs/t5.md, The panel): without it the T5's
+# panel is a controller that is not there, and nothing drives it. It
+# switches on the panel's high voltages at every refresh, and is flashed
+# only with its owner watching until the owner says otherwise.
+#
+#   tools/idf --board t5 -DBN_T5_PANEL=ON build
+option(BN_T5_PANEL "T5: drive the panel, as the display" OFF)
 set(BN_T5_VCOM_MV "1380" CACHE STRING "T5: the panel's VCOM, in millivolts below 0")
 if(BN_T5_FIRST_LIGHT AND NOT BN_BOARD STREQUAL "t5")
   message(FATAL_ERROR "BN_T5_FIRST_LIGHT is for the T5 (BN_BOARD=t5) alone")
+endif()
+if(BN_T5_PANEL AND NOT BN_BOARD STREQUAL "t5")
+  message(FATAL_ERROR "BN_T5_PANEL is for the T5 (BN_BOARD=t5) alone")
 endif()
 if(NOT BN_T5_VCOM_MV MATCHES "^[0-9]+$" OR BN_T5_VCOM_MV GREATER 5110)
   message(FATAL_ERROR "BN_T5_VCOM_MV is millivolts below 0, from 0 to 5110, not '${BN_T5_VCOM_MV}'")

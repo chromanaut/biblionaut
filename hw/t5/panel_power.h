@@ -4,6 +4,10 @@
 
 #include <cstdint>
 
+#ifndef BN_T5_VCOM_MV
+#define BN_T5_VCOM_MV 1380
+#endif
+
 // The T5's panel power: a TPS65185, which makes the panel's voltages (about
 // +15 V and -15 V for its columns, +22 V and -20 V for its rows, and VCOM)
 // and switches its 3.3 V supply. Its WAKEUP, PWRUP and VCOM_CTRL are on the
@@ -42,6 +46,10 @@ struct PanelPowerReport {
   std::uint32_t railsDownUs = 0;  // From PWRUP low to every rail off.
   const char* failed = nullptr;   // The step that failed, or none.
 };
+
+// The panel's VCOM in millivolts below 0, as the build gives it
+// (app/firmware/CMakeLists.txt, docs/t5.md).
+inline constexpr std::uint16_t kT5VcomMv = BN_T5_VCOM_MV;
 
 class T5PanelPower {
  public:

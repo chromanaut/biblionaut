@@ -19,10 +19,6 @@
 #include "t5/panel_bus.h"
 #include "t5/panel_power.h"
 
-#ifndef BN_T5_VCOM_MV
-#define BN_T5_VCOM_MV 1380
-#endif
-
 namespace bn::hw {
 
 namespace {
@@ -32,15 +28,11 @@ constexpr std::uint16_t kRows = T5PanelBus::kRows;
 constexpr std::size_t kRowBytes = T5PanelBus::kRowBytes;
 constexpr std::size_t kSentBytes = T5PanelBus::kSentBytes;
 constexpr std::size_t kPictureRowBytes = kColumns / 8;
-// The source driver's clock, as the T5S3-Reader runs it on this board.
-constexpr std::uint32_t kClockHz = 16'000'000;
-
-// Each row driven 50 us a frame. epdiy's two-level mode for this panel is
-// five frames of 100 us a row (THIRD_PARTY.md); the pictures below are
-// tried at five frames and three. The gate driver passes four outputs
-// before the panel's first row, as M5GFX starts a frame on this panel
-// (THIRD_PARTY.md).
-constexpr FrameTiming kTiming{.rowUs = 50, .gapUs = 2, .rowsBeforeFirst = 4};
+constexpr std::uint32_t kClockHz = T5PanelBus::kClockHz;
+// The panel's row timing. epdiy's two-level mode for this panel is five
+// frames of 100 us a row (THIRD_PARTY.md); the pictures below are four
+// frames of 50 us.
+constexpr FrameTiming kTiming = T5PanelBus::kTiming;
 constexpr int kClearFrames = 10;
 // A row driven longer than its time by more than this is counted as over.
 constexpr std::uint32_t kDriveSlackUs = 2;
@@ -554,7 +546,7 @@ class FirstLight {
     return true;
   }
 
-  T5PanelPower power_{BN_T5_VCOM_MV};
+  T5PanelPower power_{kT5VcomMv};
   T5PanelBus bus_;
   RowBuffers buffers_;
   Pictures pictures_;

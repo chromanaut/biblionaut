@@ -198,6 +198,14 @@ enum class FaceRole : std::uint8_t {
 inline constexpr std::uint8_t kBold = 1;
 inline constexpr std::uint8_t kItalic = 2;
 
+// The character a face may have its small capital of a as, and those of b
+// to z after it in order, to U+F77A: where the Adobe Glyph List has small
+// capitals A to Z (`Asmall` to `Zsmall`). `bn-font` draws a face's own
+// small capitals there where it is asked to (tools/font/small_capitals.h),
+// and the measure draws them in place of small letters in text set in small
+// capitals (layout/face_measure.h).
+inline constexpr std::uint32_t kFirstSmallCapital = 0xF761;
+
 // One glyph, as a face has it.
 struct Glyph {
   std::uint32_t index = 0;    // Which of the face's glyphs.

@@ -5,6 +5,8 @@
 #include <span>
 #include <vector>
 
+#include "draw/font.h"
+
 // The small capitals a font draws in place of its small letters, read out
 // of the font's own table, for the font builder to put in a fonts image
 // (draw/font.h).
@@ -37,7 +39,7 @@ namespace bn::font_tool {
 
 // The first character the image draws a small capital as: that of a, the
 // rest of the alphabet after it in order.
-inline constexpr std::uint32_t kFirstSmallCapital = 0xF761;
+inline constexpr std::uint32_t kFirstSmallCapital = draw::kFirstSmallCapital;
 
 struct FontSmallCapitals {
   // For each glyph asked about, in order, the glyph the font draws as its

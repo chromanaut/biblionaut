@@ -104,6 +104,16 @@ void FaceMeasure::SetRise(std::uint16_t style, std::int16_t pixels) noexcept {
 
 std::int16_t FaceMeasure::RiseOf(std::uint16_t style) const noexcept { return rises_[Own(style)]; }
 
+void FaceMeasure::SetSmallCapitals(std::uint16_t style, bool small) noexcept {
+  if (style < kMostStyles) {
+    smallCapitals_[style] = small;
+  }
+}
+
+bool FaceMeasure::SmallCapitalsOf(std::uint16_t style) const noexcept {
+  return style < kMostStyles && smallCapitals_[style];
+}
+
 bool FaceMeasure::Drawn(std::uint32_t codePoint) noexcept {
   // The first run a character is not past says which it is: for nearly all
   // of a book's text that is the first of them.
@@ -120,6 +130,12 @@ bool FaceMeasure::GlyphFor(std::uint16_t style, std::uint32_t codePoint, draw::G
     return false;
   }
   const std::size_t own = Own(style);
+  // A small letter in small capitals is its face's small capital, where it
+  // has one, and never the fallback's.
+  if (codePoint >= 'a' && codePoint <= 'z' && SmallCapitalsOf(style) &&
+      faces_[own].Find(draw::kFirstSmallCapital + (codePoint - 'a'), glyph)) {
+    return true;
+  }
   return faces_[own].Find(codePoint, glyph) || fallbacks_[own].Find(codePoint, glyph) || faces_[own].Missing(glyph);
 }
 

@@ -501,6 +501,79 @@ TEST_F(FaceMeasureTest, MeasuresAByteThatIsNotUtf8AsTheReplacementCharacter) {
   EXPECT_EQ(Width("\xFF", 1), 4 * 10);
 }
 
+// ---- Small capitals ----
+
+// A serif with the letters a to e of 10 pixels and an A of 12, and small
+// capitals of a to c of 13 pixels, the second a pixel nearer after the
+// first; and a fallback with a small capital of d, which the serif has not.
+std::vector<std::uint8_t> SmallCapitalFaces() {
+  ImageFace serif = bn::test::EmptyFace(0, 0);
+  for (std::uint32_t letter = 'a'; letter <= 'e'; ++letter) {
+    serif.glyphs[letter] = Block(40, 8, 10);
+  }
+  serif.glyphs['A'] = Block(48, 10, 13);
+  for (std::uint32_t small = 0; small < 3; ++small) {
+    serif.glyphs[bn::draw::kFirstSmallCapital + small] = Block(52, 10, 11);
+  }
+  serif.kerning[{bn::draw::kFirstSmallCapital, bn::draw::kFirstSmallCapital + 1}] = -4;
+  ImageFace fallback = bn::test::EmptyFace(3, 0);
+  fallback.glyphs[bn::draw::kFirstSmallCapital + 3] = Block(56, 10, 11);
+  return FontImageBytes({serif, fallback});
+}
+
+// How wide a stretch is measured in a style, in pixels.
+std::uint32_t WidthIn(FaceMeasure& measure, std::string_view text, std::uint16_t style) {
+  const std::array<std::uint8_t, 1> ends = {static_cast<std::uint8_t>(text.size())};
+  std::array<std::uint16_t, 1> widths{};
+  std::array<std::uint16_t, 1> hyphens{};
+  measure.Measure(text, style, ends, widths, hyphens);
+  return widths[0] / FaceMeasure::kUnitsToAPixel;
+}
+
+TEST(FaceMeasure, DrawsSmallLettersInSmallCapitalsAsTheFacesSmallCapitalsWhereItHasThem) {
+  const std::vector<std::uint8_t> image = SmallCapitalFaces();
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  FaceMeasure measure;
+  measure.SetFace(0, fonts.Find(FaceRole::kSerif, 0, 20));
+  measure.SetFace(1, fonts.Find(FaceRole::kSerif, 0, 20));
+  measure.SetFallback(fonts.Find(FaceRole::kFallback, 0, 20));
+  EXPECT_FALSE(measure.SmallCapitalsOf(1));
+  measure.SetSmallCapitals(1, true);
+  EXPECT_TRUE(measure.SmallCapitalsOf(1));
+  EXPECT_FALSE(measure.SmallCapitalsOf(0));
+  // Out of the styles there are, nothing is set, and nothing is said.
+  measure.SetSmallCapitals(FaceMeasure::kMostStyles, true);
+  EXPECT_FALSE(measure.SmallCapitalsOf(FaceMeasure::kMostStyles));
+
+  Glyph glyph;
+  ASSERT_TRUE(measure.GlyphFor(0, 'a', glyph));
+  EXPECT_EQ(glyph.advance, 40);
+  ASSERT_TRUE(measure.GlyphFor(1, 'a', glyph));
+  EXPECT_EQ(glyph.advance, 52);
+  // A letter the face has no small capital of is as it is written, though
+  // the fallback has one; and a capital is as it is.
+  ASSERT_TRUE(measure.GlyphFor(1, 'd', glyph));
+  EXPECT_EQ(glyph.advance, 40);
+  ASSERT_TRUE(measure.GlyphFor(1, 'A', glyph));
+  EXPECT_EQ(glyph.advance, 48);
+
+  // Measured so: "abd" is three of 10 as it is written; and in small
+  // capitals 13, 13 a pixel nearer, and 10.
+  EXPECT_EQ(WidthIn(measure, "abd", 0), 30U);
+  EXPECT_EQ(WidthIn(measure, "abd", 1), 35U);
+  // And drawn so.
+  GlyphRun run(measure, "Ab", 1);
+  bool drawn = false;
+  ASSERT_TRUE(run.Next(glyph, drawn));
+  EXPECT_EQ(glyph.advance, 48);
+  ASSERT_TRUE(run.Next(glyph, drawn));
+  EXPECT_EQ(glyph.advance, 52);
+
+  measure.SetSmallCapitals(1, false);
+  EXPECT_EQ(WidthIn(measure, "abd", 1), 30U);
+}
+
 TEST_F(FaceMeasureTest, GivesAStyleWithNoFaceOfItsOwnStyleZeros) {
   EXPECT_EQ(measure_.FaceOf(2).Style(), 0);
   EXPECT_EQ(Width("abc", 2), 4 * (10 + 10 + 11));
@@ -1103,15 +1176,6 @@ std::vector<std::uint8_t> TwoSizes() {
   largeFallback.extras = {Block(100, 20, 15)};
   largeFallback.ligatures = {{.letters = {0x3B2, 0x3B1}, .extra = 0}};
   return FontImageBytes({small, large, smallFallback, largeFallback});
-}
-
-// How wide a stretch is measured in a style, in pixels.
-std::uint32_t WidthIn(FaceMeasure& measure, std::string_view text, std::uint16_t style) {
-  const std::array<std::uint8_t, 1> ends{static_cast<std::uint8_t>(text.size())};
-  std::array<std::uint16_t, 1> widths{};
-  std::array<std::uint16_t, 1> hyphens{};
-  measure.Measure(text, style, ends, widths, hyphens);
-  return widths[0] / FaceMeasure::kUnitsToAPixel;
 }
 
 constexpr std::string_view kAlpha = "\xCE\xB1";

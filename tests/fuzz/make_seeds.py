@@ -2359,9 +2359,9 @@ def paragraph_seeds() -> None:
 def face_measure_seeds() -> None:
     clear("face_measure")
 
-    def seed(name: str, written: bytes, *, style: int = 0, fallback: bool = True) -> None:
-        """`style` is which of the target's four styles the text is in."""
-        write("face_measure", name, bytes([style | (0 if fallback else 4)]) + written)
+    def seed(name: str, written: bytes, *, style: int = 0, fallback: bool = True, small: bool = False) -> None:
+        """`style` is which of the target's four styles the text is in; `small`, whether it is in small capitals."""
+        write("face_measure", name, bytes([style | (0 if fallback else 4) | (8 if small else 0)]) + written)
 
     seed("a-word", b"hyphenation")
     seed("a-word-cut-in-pieces", b"hy\0phen\0ation")
@@ -2392,6 +2392,14 @@ def face_measure_seeds() -> None:
     seed("italic", b"of\0f\0ice\0kz\0k\0f", style=1)
     seed("a-style-with-no-face", b"of\0fice", style=2)
     seed("a-style-past-the-last", b"of\0fice", style=3)
+    # In small capitals: the serif's of a to h, kerned, and as written past
+    # them, the fallback's i never; in the italic, which has none; in a
+    # style with no face of its own, which has the serif's; and past the
+    # last there can be, in nothing.
+    seed("in-small-capitals", b"abba\0ccfi\0hij\0Ab", small=True)
+    seed("in-small-capitals-in-italic", b"abba\0fi", style=1, small=True)
+    seed("in-small-capitals-with-no-face-of-its-own", b"ab\0ba", style=2, small=True)
+    seed("in-small-capitals-past-the-last", b"ab\0ba", style=3, small=True)
     seed("from-the-fallback", "αγ\0δε\0f\0δ\0ε\0a".encode())
     seed("without-the-fallback", "αγ\0δ\0ε".encode(), fallback=False)
     seed("from-the-fallback-in-italic", "fi\0δ\0εf\0i".encode(), style=1)

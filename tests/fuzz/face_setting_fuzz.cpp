@@ -89,7 +89,9 @@
 //     stands where the rules have the run stand, a third of the block's
 //     step and a pixel up for text raised and a fifth and a pixel down for
 //     text lowered, and a face that stands in two places is two faces of
-//     the block; and the runs so given up are counted;
+//     the block, as is one in small capitals and not, its number being
+//     set in small capitals as the run's style says; and the runs so given
+//     up are counted;
 //   - a picture is a pixel high at the least and no higher than the page;
 //   - a block has a marker where its record says one that is known, and
 //     there are steps: its text, in the number its own run was given, a
@@ -549,6 +551,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   struct Taken {
     Made face;
     std::int32_t rise = 0;
+    bool smallCapitals = false;
 
     bool operator==(const Taken&) const = default;
   };
@@ -603,7 +606,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(fonts.Held() <= FontImage::kMostHeld, "more faces are held than may be");
       return;
     }
-    Taken want{.face = plain.FaceFor(block.style.size, run), .rise = plain.RiseFor(block.style.size, run)};
+    Taken want{.face = plain.FaceFor(block.style.size, run),
+               .rise = plain.RiseFor(block.style.size, run),
+               .smallCapitals = (run.bits & bn::epub::kTextSmallCaps) != 0};
     if (std::find(taken.begin(), taken.end(), want) == taken.end()) {
       if (taken.size() < FaceSetting::kMostFaces) {
         taken.push_back(want);
@@ -614,6 +619,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     BN_FUZZ_CHECK(Is(face, want.face), "a run is not in the face the rules give it");
     BN_FUZZ_CHECK(measure.RiseOf(measures.style) == want.rise, "a run does not stand where the rules have it");
+    BN_FUZZ_CHECK(measure.SmallCapitalsOf(measures.style) == want.smallCapitals,
+                  "a run is in small capitals, or is not, against what its style says");
     const Made fallback{.kind = 3, .style = 0, .size = want.face.size};
     const bn::draw::Face had = measure.FallbackOf(measures.style);
     BN_FUZZ_CHECK(Has(*plain.faces, fallback) ? Is(had, fallback) : !had.Valid(),
@@ -621,7 +628,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const FaceSetting::Which said = setting.FaceFor(block, run);
     const Made rule = plain.FaceFor(block.style.size, run);
     BN_FUZZ_CHECK(static_cast<std::uint8_t>(said.kind) == rule.kind && said.style == rule.style &&
-                      said.size == rule.size && said.rise == plain.RiseFor(block.style.size, run),
+                      said.size == rule.size && said.rise == plain.RiseFor(block.style.size, run) &&
+                      said.smallCapitals == ((run.bits & bn::epub::kTextSmallCaps) != 0),
                   "the face a run is said to be wanted in is not the rules'");
   };
 

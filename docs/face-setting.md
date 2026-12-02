@@ -32,6 +32,9 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
   Text in a face drawn after handwriting is in the reader's kind with its italic turned over.
   Text whose face nothing is known of is in the reader's kind.
 - **A run is bold or italic as its style says**, in the nearest style the image has of the kind at that step: where there is no bold italic, the bold.
+- **A run the book sets in small capitals is in its face's small capitals**, where the fonts image has them ([Fonts](fonts.md)): its small letters a to z drawn and measured as the face's small capitals of them, its capitals, figures and other letters as they are written.
+  A face without them, as a monospace face and IBM Plex are, has the run's small letters as they are written, and never the fallback face's small capitals.
+  So its lines and pages are those its small capitals come to, which are wider than its small letters.
   Where the image has no face of the kind at the step at all, the reader's kind is taken.
   The face's fallback is the image's fallback face at the same step, so `FaceMeasure` has a fallback for each of its numbers.
 - **A block is set in eight faces at the most**, which is how many numbers the measure has and how many styles one word may be in.
@@ -64,10 +67,10 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
   Text said to be both, as text lowered inside text that is raised is, stands as far as the two come to together.
   Those are the amounts Blink, Chromium's engine, moves `vertical-align: super` and `sub` by, of the size of the text the run is inside; here they are of the block's step, since a run's record does not say what it is inside.
   The run is set at whatever step its own size comes to.
-  Its number is of its face and of where it stands (`FaceMeasure::SetRise()`), so raised text has a number of its own even where it comes to the same face as the text beside it, and is never kerned or joined with that.
+  Its number is of its face, of where it stands (`FaceMeasure::SetRise()`) and of whether it is in small capitals (`FaceMeasure::SetSmallCapitals()`), so raised text, and text in small capitals, has a number of its own even where it comes to the same face as the text beside it, and is never kerned or joined with that.
   Lines are as high and as far apart as they would be without it; the line placer tells whoever draws a glyph how far up it stands ([Where a line's glyphs go](line-placer.md)).
 
-What it does not do: small capitals; a block narrower than its place that stands in the middle of it; or the order of text read from right to left.
+What it does not do: small capitals the fonts image does not have, made up of a smaller size's capitals as a browser makes them; a block narrower than its place that stands in the middle of it; or the order of text read from right to left.
 A heading's words are not broken: a line of a heading ends only where a word does, but for a word wider than the line, which is broken as any such word is.
 
 ## A book's spacing on a small page

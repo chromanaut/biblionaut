@@ -209,7 +209,11 @@ FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const e
   if (!face.Valid()) {
     return Which{};
   }
-  return {.kind = face.Role(), .style = face.Style(), .size = face.Size(), .rise = RiseOf(block, run)};
+  return {.kind = face.Role(),
+          .style = face.Style(),
+          .size = face.Size(),
+          .rise = RiseOf(block, run),
+          .smallCapitals = (run.bits & epub::kTextSmallCaps) != 0};
 }
 
 std::int16_t FaceSetting::RiseOf(const epub::SegmentBlock& block, const epub::RunStyle& run) const noexcept {
@@ -396,6 +400,7 @@ std::size_t FaceSetting::Give(const Which& which, bool& full) noexcept {
   measure_.SetFace(static_cast<std::uint16_t>(pick), face);
   measure_.SetFallback(static_cast<std::uint16_t>(pick), fallback);
   measure_.SetRise(static_cast<std::uint16_t>(pick), which.rise);
+  measure_.SetSmallCapitals(static_cast<std::uint16_t>(pick), which.smallCapitals);
   numbers_[pick] = Number{.has = true, .which = which, .taken = false, .used = 0};
   ++facesSet_;
   return pick;

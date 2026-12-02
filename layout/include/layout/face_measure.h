@@ -21,6 +21,14 @@
 // in a style of its own, and so is never kerned or joined with text that is
 // not, nor with text raised by another amount.
 //
+// A style may be set in small capitals (SetSmallCapitals()): each of its
+// small letters a to z is then drawn, and measured, as its face's small
+// capital of that letter, where the face has one (draw::kFirstSmallCapital),
+// and as it is written where it has not; never as the fallback face's. Text
+// in small capitals is set in a style of its own too, so a small capital is
+// kerned with what is beside it in that text only, as its face kerns them,
+// and joined with nothing that is not.
+//
 // Some characters are never drawn and take no room, whatever glyph a face
 // has for them: those Unicode says are shown as nothing where there is no
 // glyph for them (its property Default_Ignorable_Code_Point). A soft hyphen
@@ -123,6 +131,10 @@ class FaceMeasure final : public TextMeasure {
   // set; and a style given no face has style 0's.
   void SetRise(std::uint16_t style, std::int16_t pixels) noexcept;
   std::int16_t RiseOf(std::uint16_t style) const noexcept;
+  // Whether text in `style` is set in small capitals. Not until it is set;
+  // and of the style itself, whatever face it has.
+  void SetSmallCapitals(std::uint16_t style, bool small) noexcept;
+  bool SmallCapitalsOf(std::uint16_t style) const noexcept;
 
   // The glyph `codePoint` is drawn with in `style` when it is joined with
   // nothing, into `glyph`. False for a character that is not drawn, or when
@@ -211,6 +223,7 @@ class FaceMeasure final : public TextMeasure {
   std::array<draw::Face, kMostStyles> faces_{};
   std::array<draw::Face, kMostStyles> fallbacks_{};
   std::array<std::int16_t, kMostStyles> rises_{};
+  std::array<bool, kMostStyles> smallCapitals_{};
   mutable std::array<Kept, kMostStyles> kept_{};
   std::uint64_t bytesMeasured_ = 0;
 };

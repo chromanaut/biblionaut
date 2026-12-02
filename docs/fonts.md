@@ -307,6 +307,8 @@ Nothing chooses a face to give up for another when room runs out; that is for wh
 
 `layout::FaceMeasure` (`layout/face_measure.h`) is the `TextMeasure` that sets text in such faces.
 Each of the paragraph setter's styles is given a face, and a fallback face of its own, since a page's styles may be of more sizes than one ([A book's blocks in an image's faces](face-setting.md) is what gives a book's styles their faces); and a style may be given how far above its line's baseline, or below it, its text is drawn (`SetRise()`), which changes nothing that is measured.
+A style may be set in small capitals (`SetSmallCapitals()`): its small letters a to z are then drawn and measured as its face's small capitals of them, where the face has them (U+F761 to U+F77A), and as they are written where it has not; never as the fallback face's.
+Looking a letter up so is one search of the face's ranges in place of the letter's own, or the two where the face has no small capital of it; text not in small capitals is looked up as it was, but for a test of its style.
 A character is drawn with its style's face if that has a glyph for it, with the style's fallback face if that has, and otherwise with its style's face's glyph 0; a byte that is not UTF-8 is drawn as U+FFFD, which is found as any other character is (of the presets' typefaces Noto and IBM Plex have a glyph for it, and Source and Courier Prime have not).
 
 Some characters are never drawn and take no room, whatever glyph a face has for them: the 4,174 that Unicode says are shown as nothing where there is no glyph for them (its property `Default_Ignorable_Code_Point`; `FaceMeasure::Drawn()`).

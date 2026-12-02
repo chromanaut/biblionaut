@@ -27,10 +27,12 @@ if(BN_BOARD STREQUAL "t5")
     "${bn_root}/hw/panel/frame_clock.cpp"
     "${bn_root}/hw/panel/plane_frames.cpp"
     "${bn_root}/hw/panel/soft_planes.cpp"
+    "${bn_root}/hw/panel/touch_turns.cpp"
     "${bn_root}/hw/t5/board.cpp"
     "${bn_root}/hw/t5/card_bus.cpp"
     "${bn_root}/hw/t5/first_light.cpp"
     "${bn_root}/hw/t5/input.cpp"
+    "${bn_root}/hw/t5/light.cpp"
     "${bn_root}/hw/t5/panel_bus.cpp"
     "${bn_root}/hw/t5/panel_controller.cpp"
     "${bn_root}/hw/t5/panel_power.cpp"
@@ -56,7 +58,7 @@ endif()
 # ESP-IDF works out what components require before the project's own
 # settings are read.
 if(IDF_TARGET STREQUAL "esp32s3")
-  set(bn_hw_arch xtensa esp_lcd)
+  set(bn_hw_arch xtensa esp_lcd esp_driver_ledc)
 else()
   set(bn_hw_arch riscv)
 endif()
@@ -85,7 +87,7 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
 if(BN_BOARD STREQUAL "t5")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE
     BN_T5_FIRST_LIGHT=$<BOOL:${BN_T5_FIRST_LIGHT}> BN_T5_PANEL=$<BOOL:${BN_T5_PANEL}>
-    BN_T5_VCOM_MV=${BN_T5_VCOM_MV})
+    BN_T5_VCOM_MV=${BN_T5_VCOM_MV} BN_T5_LIGHT=${BN_T5_LIGHT})
 endif()
 
 # Crash reports: every call to ESP-IDF's panic handler goes to

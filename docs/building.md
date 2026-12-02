@@ -201,6 +201,7 @@ The checks that read a build (`tools/check-firmware-symbols.sh`, `tools/check-fi
 `tools/setup-idf.sh` installs both chips' compilers.
 A T5 firmware built with `-DBN_T5_FIRST_LIGHT=ON` drives its panel at start, a step at a time, and is flashed only with its owner watching ([First light](t5.md#first-light)).
 One built with `-DBN_T5_PANEL=ON` drives its panel as the display, and is flashed only with its owner watching too ([The panel](t5.md#the-panel)).
+`-DBN_T5_LIGHT=PERCENT` starts its front light at that percentage of its full current ([The light](t5.md#the-light)).
 
 An ESP32-S3 that was put into its download mode by hand, with its BOOT button held while its reset button was pressed, can go on starting in that mode after every restart over USB, flashing's included, whatever the restart asks for: the ROM's first line ends `boot:0x21 (DOWNLOAD(USB/UART0))`, and nothing else comes.
 The chip keeps the level its BOOT pin had then, and a restart over USB does not read it again.

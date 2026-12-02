@@ -16,6 +16,7 @@
 
 #include "bundle_builder.h"
 #include "core/byte_map.h"
+#include "core/trace_stream.h"
 #include "display_fakes.h"
 #include "draw/font.h"
 #include "draw/letter.h"
@@ -1306,6 +1307,35 @@ TEST(BookViewer, ShowsTheFirstPageOfAnotherBookByAHalfRefresh) {
             (std::vector<RefreshMode>{RefreshMode::kFull, RefreshMode::kFast, RefreshMode::kHalf, RefreshMode::kFast}));
   // Each after the first asked for by its press, Back's among them.
   EXPECT_EQ(fixture.LinesThatBegin("book: from the press").size(), 3U) << fixture.AllLines();
+}
+
+TEST(BookViewer, SaysEachPageInLinesNoLongerThanALineOfLogTextMayBe) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  // Every reading of the clock a slice gone: every time a page took runs
+  // to several figures.
+  fixture.clock.step = 30000;
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter ");
+  const std::vector<std::string> panel = fixture.LinesThatBegin("book: the panel: ");
+  ASSERT_EQ(pages.size(), 2U) << fixture.AllLines();
+  ASSERT_EQ(panel.size(), 2U) << fixture.AllLines();
+  // The second came set ahead, which its line says.
+  EXPECT_NE(pages[1].find(" (set ahead in "), std::string::npos) << pages[1];
+  for (const std::string& line : fixture.Lines()) {
+    EXPECT_LT(line.size(), bn::core::kMaxTextLength) << line;
+  }
+  // Each says all it has to, to its last figure.
+  for (const std::string& line : pages) {
+    EXPECT_TRUE(line.ends_with(" ms")) << line;
+    EXPECT_EQ(line.find("planes"), std::string::npos) << line;
+  }
+  for (const std::string& line : panel) {
+    EXPECT_TRUE(line.ends_with(" ms") || line.ends_with("asked for")) << line;
+    EXPECT_NE(line.find(" refresh "), std::string::npos) << line;
+  }
 }
 
 TEST(BookViewer, SaysHowLongAfterThePressItsPageWasOnThePanel) {

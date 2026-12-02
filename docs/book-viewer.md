@@ -141,55 +141,42 @@ After the gray pass, or, on a panel that swaps its planes as the X4's does, afte
 A page with a picture is given in bands of the page's rows, from its top, so that each picture's rows are read from the cache once a pass, in order: on a panel turned a quarter, as the X4's is, a band of 16 of the page's rows is 16 of the panel's columns, its height, which the X4's panel writes as a window two bytes wide, at about 0.16 ms more than its bytes as part of whole rows ([Windows of a plane](panel-and-buttons.md#windows-of-a-plane)); a page with none is given in bands of the panel's rows.
 A page's pictures are read once more if the panel asks for the page again.
 
-For each page shown, a line says where it is and where the time went (the refresh that showed it in black and white, the old-image plane written again, if it was, and, for a page set ahead, how long setting it took before it was asked for, after what was left of paging it once it was); for a page a button asked for, how long after the press its refresh began and the page was on the panel in black and white, as the viewer saw it, which can be a turn of the loop after the panel was done; for a book, what it is; for a picture, what became of it; and for a place saved, how long saving took.
+For each page shown, a line says where it is and how long making it took (opening its chapter, paging it and drawing it, and, for a page set ahead, how long setting it took before it was asked for, after what was left of paging it once it was), and the line after it what the panel took (writing its planes, the refresh that showed it in black and white, its grays, and the old-image plane written again, if it was): the two together would be more than a line of log text holds (192 bytes); for a page a button asked for, how long after the press its refresh began and the page was on the panel in black and white, as the viewer saw it, which can be a turn of the loop after the panel was done; for a book, what it is; for a picture, what became of it; and for a place saved, how long saving took.
 The trace has the same two times of a press as the spans `press_to_refresh` and `press_to_shown`.
 From the desktop, with two books of `corpus/` on a card with no place saved and no picture kept, each EPUB beside its bundle, and the image of the `noto` preset: the first book's first page and the next, the first page of the chapter after and the one after that, that page again in the next size, and the second book:
 
 ```
 book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
 book: its EPUB, for its pictures: /pages/1-pg11-images-3.epub
-book: picture 1 of 1, 432x596: made from a JPEG, 4:2:0, read at 800x1104 in 190 ms: reading 113 ms, scaling 26 ms, dithering 40 ms, keeping 7 ms
-book: 1 picture on the page, ready in 191 ms
-book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms, planes 22 ms, full refresh 3586 ms, gray planes 14 ms, gray pass 222 ms, old plane 13 ms
+book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 193 ms: reading 110 ms, scaling 28 ms, dithering 46 ms, keeping 7 ms
+book: 1 picture on the page, ready in 194 ms
+book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
+book: the panel: planes 25 ms, full refresh 3598 ms, gray planes 44 ms, gray pass 224 ms, old plane 43 ms
 book: 1 face held, 227 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 1 at 0+0, in 20 ms
-book: chapter 2 at 0+0, 13 lines, 227 glyphs: opened 0 ms, paged 1 ms, drawn 0 ms, planes 4 ms, half refresh 1589 ms, gray planes 5 ms, gray pass 216 ms, old plane 4 ms
-book: from the press, 24 ms to the refresh and 1608 ms to the page
-book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 2 at 0+0, in 22 ms
-book: chapter 3 at 0+0, 11 lines, 241 glyphs: opened 0 ms, paged 6 ms, drawn 3 ms, planes 26 ms, half refresh 1596 ms, gray planes 6 ms, gray pass 216 ms, old plane 4 ms
-book: from the press, 65 ms to the refresh and 1637 ms to the page
+book: its place is saved, chapter 1 at 0+0, in 18 ms
+book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 0 ms, paged 5 ms, drawn 2 ms
+book: the panel: planes 15 ms, half refresh 1591 ms, gray planes 18 ms, gray pass 219 ms, old plane 11 ms
+book: from the press, 52 ms to the refresh and 1627 ms to the page
+...
 book: 5 faces held, 1384 KB of the image; 1792 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 3 at 0+0, in 29 ms
-book: chapter 3 at 1+266, 17 lines, 360 glyphs: opened 0 ms, paged 0 ms (set ahead in 16 ms), drawn 1 ms, planes 6 ms, fast refresh 428 ms, gray planes 7 ms, gray pass 211 ms, old plane 6 ms
-book: from the press, 16 ms to the refresh and 439 ms to the page
-book: its place is saved, chapter 3 at 1+266, in 1 ms
+book: its place is saved, chapter 3 at 0+0, in 17 ms
+book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms (set ahead in 9 ms), drawn 3 ms
+book: the panel: planes 16 ms, fast refresh 439 ms, gray planes 19 ms, gray pass 219 ms, old plane 10 ms
+book: from the press, 42 ms to the refresh and 468 ms to the page
 book: read in the serif at 34 px
-book: chapter 3 at 1+256, 15 lines, 285 glyphs: opened 0 ms, paged 5 ms, drawn 0 ms, planes 5 ms, fast refresh 428 ms, gray planes 7 ms, gray pass 224 ms, old plane 6 ms
-book: from the press, 26 ms to the refresh and 449 ms to the page
-book: 2 faces held, 579 KB of the image; 768 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 3 at 1+256, in 17 ms
-book: 2-jane-austen_pride-and-prejudice.bundle: 65 chapters, its body serif; read in the serif at 34 px
-book: its EPUB, for its pictures: /pages/2-jane-austen_pride-and-prejudice.epub
-book: picture 4 of 5, 430x135: made from a PNG, gray+alpha, read at 1400x440 in 98 ms: reading 37 ms, scaling 14 ms, dithering 6 ms, keeping 38 ms
-book: 1 picture on the page, ready in 99 ms
-book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms, planes 14 ms, half refresh 1582 ms, gray planes 9 ms, gray pass 224 ms, old plane 6 ms
-book: from the press, 127 ms to the refresh and 1702 ms to the page
-book: 1 face held, 279 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 1 at 0+0, in 1 ms
+...
 ```
 
-The fourth page was set ahead while the third was shown, which is why the faces said after the third already count the one the fourth is set in.
-The fourth's refresh began 16 ms after its press, and the fifth's, set after its press in the next size, 26 ms after.
+The fourth page was set ahead while the third was shown, and its line says so; the faces said after the third already count the one it is set in.
 
-And the next run, with nothing pressed: the first book where it was left, in the first size, where the page begins with the line that holds the place, and that line's place saved:
+And the next run, with nothing pressed: the first book where it was left, in the first size, where the page begins with the line that holds the place:
 
 ```
 book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
-book: where it was left: chapter 3 at 1+256
-book: chapter 3 at 1+234, 17 lines, 365 glyphs: opened 0 ms, paged 7 ms, drawn 1 ms, planes 10 ms, full refresh 3593 ms, gray planes 10 ms, gray pass 224 ms, old plane 9 ms
+book: where it was left: chapter 3 at 2+0
+book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 3 ms, drawn 1 ms
+book: the panel: planes 6 ms, full refresh 3586 ms, gray planes 7 ms, gray pass 211 ms, old plane 6 ms
 book: 2 faces held, 473 KB of the image; 704 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 3 at 1+234, in 17 ms
 ```
 
 (In a build with the sanitizers: the refreshes are the simulated panel's, and the rest is no measure of a device.)
@@ -198,34 +185,39 @@ The first page of each book is a picture standing by itself: Alice's cover, a JP
 Each is made from its EPUB the first time and shown from the cache after, as going back to the first book's cover in a third run has it:
 
 ```
-book: picture 1 of 1, 432x596: from the cache
-book: 1 picture on the page, ready in 0 ms
-book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms, planes 23 ms, half refresh 1591 ms, gray planes 22 ms, gray pass 225 ms, old plane 20 ms
-book: from the press, 39 ms to the refresh and 1622 ms to the page
+book: picture 1 of 1, 464x640: from the cache
+book: 1 picture on the page, ready in 6 ms
+book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
+book: the panel: planes 17 ms, half refresh 1591 ms, gray planes 26 ms, gray pass 226 ms, old plane 17 ms
+book: from the press, 43 ms to the refresh and 1629 ms to the page
 ```
 
 A page with a picture takes longer over its planes, its bands being windows and its picture's rows read from the cache as they are written.
 
 With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop) the viewer goes through the books by itself, for timing it with nobody at the buttons: in each book six pages forward from its start and two back, and a line when it is done.
-On an X4, with the image of the `noto` preset in its partition, the first of those books on its card as `alice.bundle` with its EPUB beside it, and its cover kept in the cache, as far as the first page shown by a fast refresh (the rest of its pages are said in the same lines):
+On an X4, with the image of the `noto` preset in its partition and the books of its card made bundles in `/pages` by the [import check](import-check.md), Alice among them as `core-pg11-images-3.bundle`, its EPUB where the check found it and its cover not yet in the cache, as far as its first page shown by a fast refresh (the rest of its pages are said in the same lines):
 
 ```
-book: alice.bundle: 15 chapters, its body serif; read in the serif at 30 px
-book: picture 1 of 1, 432x596: from the cache
-book: 1 picture on the page, ready in 7 ms
-book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 19 ms, paged 1 ms, drawn 0 ms, planes 242 ms, full refresh 3575 ms, gray planes 254 ms, gray pass 200 ms, old plane 215 ms
+book: core-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
+book: its EPUB, for its pictures: /books/core/pg11-images-3.epub
+book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 1352 ms: reading 643 ms, scaling 223 ms, dithering 162 ms, keeping 193 ms
+book: 1 picture on the page, ready in 1369 ms
+book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 19 ms, paged 1 ms, drawn 0 ms
+book: the panel: planes 273 ms, half refresh 1566 ms, gray planes 300 ms, gray pass 202 ms, old plane 256 ms
 book: 1 face held, 227 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 0+0, 13 lines, 227 glyphs: opened 8 ms, paged 21 ms, drawn 11 ms, planes 68 ms, half refresh 1569 ms, gray planes 77 ms, gray pass 200 ms, old plane 52 ms
+book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 8 ms, paged 19 ms, drawn 11 ms
+book: the panel: planes 70 ms, half refresh 1566 ms, gray planes 79 ms, gray pass 202 ms, old plane 54 ms
 book: 3 faces held, 806 KB of the image; 1024 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: chapter 2 at 1+214, 16 lines, 276 glyphs: opened 0 ms, paged 17 ms, drawn 12 ms, planes 54 ms, fast refresh 498 ms, gray planes 78 ms, gray pass 200 ms, old plane 53 ms
+book: chapter 2 at 1+256, 15 lines, 257 glyphs: opened 0 ms, paged 0 ms (set ahead in 22 ms), drawn 13 ms
+book: the panel: planes 52 ms, fast refresh 504 ms, gray planes 76 ms, gray pass 202 ms, old plane 52 ms
 ...
 ```
 
-The pages are the ones the desktop shows for the same bundle, and so are the refreshes.
-Over the tour's 16 pages of the two books of `corpus/` on that card, opening a chapter, choosing a page and placing its glyphs took 10 to 54 ms together; the panel took 39 to 102 ms to write a page of text into its planes, 64 to 114 ms for the marks of its grays, and 38 to 82 ms for the old-image plane after them.
-A page with a picture takes longer, its rows read from the cache each time: Alice's cover, a picture across the page, 242 ms, and as long again for each of the other two.
-The rest is the panel's own: a page of the chapter shown before by a fast refresh of 498 ms (longer than the panel's 417 ms by the drive voltages' coming on again, since they are switched off after each page), the first page of a chapter by a half refresh of 1.57 seconds, and a gray pass of 0.2.
-A page up is set twice, up from its end to find where it begins and then down from there, and takes the pager up to twice as long: 6 to 41 ms above, against 1 to 24 below.
+The pages are the ones the desktop shows for the same bundle, and so are the refreshes but the first, which there is the first page of all, shown by a full refresh.
+Over the tour's 16 pages of Alice and of Pride and Prejudice, opening a chapter, choosing a page and placing its glyphs took 1 to 73 ms together once the page was asked for; the panel took 36 to 82 ms to write a page of text into its planes, 60 to 91 ms for the marks of its grays, and 35 to 66 ms for the old-image plane after them.
+A page with a picture takes longer, its rows read from the cache each time: Alice's cover, a picture across the page, 273 ms, and about as long again for each of the other two.
+The rest is the panel's own: a page of the chapter shown before by a fast refresh of 503 ms (longer than the panel's 417 ms by the drive voltages' coming on again, since they are switched off after each page), the first page of a chapter by a half refresh of 1.57 seconds, and a gray pass of 0.2.
+A page up is set twice, up from its end to find where it begins and then down from there, and takes the pager up to twice as long: 28 to 59 ms above, against 2 to 44 below, where a page set ahead counts what setting it took.
 
 With somebody at the buttons, on the same X4: a page turned in a chapter with the panel at rest (36 presses) had its refresh begun 54 to 172 ms after the press, most of them 83 to 134, and was on the panel in black and white 561 to 671 ms after it.
 A press that came while a page was still on its way waited for that page's refresh and its old-image plane, and its refresh began 0.24 to 0.59 seconds after it (1.7 behind a half refresh).

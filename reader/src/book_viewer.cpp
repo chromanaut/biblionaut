@@ -1831,7 +1831,12 @@ void BookViewer::Finished() noexcept {
     if (cameAhead_) {
       line.Text(" (set ahead in ").Number(cameAheadUs_ / 1000).Text(" ms)");
     }
-    line.Text(", drawn ").Number(drawnUs_ / 1000).Text(" ms, planes ");
+    line.Text(", drawn ").Number(drawnUs_ / 1000).Text(" ms");
+    // What the panel took has a line of its own: with it, a page's line
+    // would be longer than a line of log text may be.
+    stream_.SendText(line.View());
+    line.Clear();
+    line.Text("book: the panel: planes ");
   } else {
     line.Text("book: an empty page: planes ");
   }

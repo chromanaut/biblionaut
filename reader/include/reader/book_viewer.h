@@ -165,7 +165,7 @@ namespace bn::reader {
 // book's first page is on its way there is no page of the book to come
 // back to: Back is done at once, and anything else once the page is
 // drawn. For each page shown, a line of log text says where it is and how
-// long each part of showing it took.
+// long making it took, and another what the panel took to show it.
 //
 // The memory for the glyphs of a page, the bands, the breaker, the setter,
 // the pager's records, the lines of the page drawn and the letters is taken

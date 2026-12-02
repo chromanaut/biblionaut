@@ -51,7 +51,7 @@ A place in a chapter is a block and so many characters into it, counted as the s
   - A row is the blocks one after another that say their row begins at the same block, those in tables inside its cells among them.
     The pager goes to a row's first block by the index from any block of it, sets the row from there, and knows it has ended when a block's head says it is in no cell or in another row: nothing is read twice to find a row.
   - A table has as many columns as the furthest any cell of its first row reaches, spans counted.
-    A block after the first row says how many, and so a page entered anywhere in a table needs nothing of the table's start; the first row's own heads are read for it before that row is set, its blocks being the row's.
+    A block after the first row says how many, and so a page entered anywhere in a table needs nothing of the table's start; the first row's own heads are read for it before that row is set, its blocks being the row's, and what they come to is remembered for four tables.
     The columns share the page's text evenly (`BlockMeasures::pageWidth`), less the setting's gap between each two, whatever cell a row begins with, and a cell further over than the last column is in the last.
     Each block is set in its cell's columns, its own margins taken inside them (a cell's padding is among a block's margins, as a book's sheets give it) unless they leave no room, and its first line narrower by its indent as before.
     A margin outside the table, as of a quotation around it, is taken inside each cell too.
@@ -70,8 +70,8 @@ A place in a chapter is a block and so many characters into it, counted as the s
 
 - A block is found by the chapter's index and read from its head, and the block after it is read on from there.
   A block past the last the index has is come to by reading on from that one.
-- **Where a block is, is kept for 32 blocks**, so that a block is gone to again without the index: for each block whose head is read, and, at each look in the index, for the block after the one looked for and the thirty before it that the same page of the index has.
-  A page filled up goes to a block and then to the one before it, over and over, and would look in the index for each, the index's page and the block's taking turns in the file's one buffer: with the places kept it looks once for thirty blocks.
+- **Where a block is, is kept for 64 blocks**, so that a block is gone to again without the index: for each block whose head is read, and, at each look in the index, for the block after the one looked for and the sixty-two before it that the same page of the index has.
+  A page filled up goes to a block and then to the one before it, over and over, and would look in the index for each, the index's page and the block's taking turns in the file's one buffer: with the places kept it looks once for sixty blocks, which is more than a page of a play set side by side has.
   A page going down that begins part of the way down the block the last page ended in goes back to that block's start by its place.
 - To set a block, two things are wanted of the block before it: whether that one is kept with the next, and the space after it.
   They are remembered for the last four blocks whose heads were read; otherwise the head of the block before is read for them.
@@ -87,9 +87,9 @@ A place in a chapter is a block and so many characters into it, counted as the s
 
 - **Memory**: all of it the caller's.
   The setter with its nodes and records; entries for the chooser that fills a page up (`PageFromBottom::kMinEntries` at the least); and the records for a page's lines, eight at the least.
-  The pager itself is about 1.3 KB on the device.
+  The pager itself is about 1.7 KB on the device.
   With the setter and what it usually has (256 nodes and 768 records, about 12 KB), 128 entries (about 1.5 KB) and records for 64 lines (about 2 KB), that is about 17 KB, besides the reader and its page.
-- **Flash**: about 15 KB, as compiled for the device.
+- **Flash**: about 16 KB, as compiled for the device.
 - **A page has no more lines than there are records.**
   One filled down ends where they run out, as it would where the page was full, lines that are kept together left for the next page together; one filled up begins with the first line there is a record for; and both say so (`ChapterPage::cutShort`), as a page filled up says when the chooser ran out of entries.
   Every line is still on a page.

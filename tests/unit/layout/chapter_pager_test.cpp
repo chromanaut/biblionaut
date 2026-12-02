@@ -2106,8 +2106,8 @@ TEST(ChapterPager, BeginsARowSetInOrderAgainFromWhereItWasWithoutTheIndex) {
 TEST(ChapterPager, FindsRowsWithoutReadingBlocksThroughOrHeadsBack) {
   // Twenty rows of two cells, walked down and up: the two blocks of the
   // table's first row are read through for its columns, before that row is
-  // set (going up as well, it no longer being remembered), and nothing
-  // else is.
+  // set, once (going up, the row is no longer remembered, and how many
+  // columns it reaches is), and nothing else is.
   PagerFixture f;
   f.pageHeight = 100;
   Chapter chapter = {Paragraph("Above.")};
@@ -2132,7 +2132,7 @@ TEST(ChapterPager, FindsRowsWithoutReadingBlocksThroughOrHeadsBack) {
     ASSERT_EQ(got.status, PagerStatus::kOk);
     before = got.page.first;
   }
-  EXPECT_EQ(f.pager.BlocksPassed(), 4U);
+  EXPECT_EQ(f.pager.BlocksPassed(), 2U);
 }
 
 TEST(ChapterPager, SetsARowInOrderWhereItIsHigherThanThePageOrHasMoreLinesThanThereAreRecords) {
@@ -2383,7 +2383,7 @@ TEST(ChapterPager, GoesToABlockWhosePlaceItKeptWithoutLookingInTheIndex) {
   // A page filled up from the chapter's end: thirty blocks of a line each,
   // every one of them gone to twice and the block before it once. The
   // index is looked in for the first, and that look gives the places of
-  // the thirty before it.
+  // the sixty-two before it.
   const std::size_t readsBefore = f.storage.reads.size();
   const PagerFixture::Got last = f.Up(f.pager.End());
   ASSERT_EQ(last.page.lines, 30U);
@@ -2394,13 +2394,13 @@ TEST(ChapterPager, GoesToABlockWhosePlaceItKeptWithoutLookingInTheIndex) {
   // reads a few of them, where it read the index for every block.
   EXPECT_LE(f.storage.reads.size() - readsBefore, 12U);
 
-  // The page above it: one look more, for the block the first look had
-  // not the place of.
+  // The page above it: no look more, the first having given the places of
+  // its blocks too.
   const std::size_t readsBetween = f.storage.reads.size();
   const PagerFixture::Got above = f.Up(last.page.first);
   ASSERT_EQ(above.page.lines, 30U);
   EXPECT_EQ(above.page.first, (ChapterPlace{.block = 140, .into = 0}));
-  EXPECT_EQ(f.pager.BlocksFound(), 2U);
+  EXPECT_EQ(f.pager.BlocksFound(), 1U);
   EXPECT_LE(f.storage.reads.size() - readsBetween, 12U);
 
   // Going down, a block whose head was read is gone to again by its

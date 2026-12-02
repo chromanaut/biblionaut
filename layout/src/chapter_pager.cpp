@@ -116,6 +116,8 @@ void ChapterPager::Forget() noexcept {
   keepNext_ = 0;
   rows_ = {};
   rowNext_ = 0;
+  firstRows_ = {};
+  firstRowNext_ = 0;
   placed_ = false;
 }
 
@@ -1180,8 +1182,12 @@ bool ChapterPager::EnterRow() noexcept {
     return false;
   }
   // How many columns: as the row was set before; or as the block says of
-  // its table's first row; or, in the first row, as its cells reach.
-  const std::uint16_t columns = kept != nullptr ? kept->columns : head_.style.tableColumns;
+  // its table's first row; or, in the first row, as its cells were read to
+  // reach before, or are now.
+  std::uint16_t columns = kept != nullptr ? kept->columns : head_.style.tableColumns;
+  if (columns == 0 && row == table) {
+    columns = FirstRowColumns(table);
+  }
   if (columns == 0 && row != table) {
     return false;  // A table whose first row has no cell of its own.
   }
@@ -1287,7 +1293,20 @@ void ChapterPager::StepRowHead() noexcept {
   PassRowBlock();
 }
 
+std::uint16_t ChapterPager::FirstRowColumns(std::uint32_t table) const noexcept {
+  for (const FirstRow& kept : firstRows_) {
+    if (kept.first == table) {
+      return kept.columns;
+    }
+  }
+  return 0;
+}
+
 void ChapterPager::RowScanned() noexcept {
+  if (row_.columns != 0) {
+    firstRows_[firstRowNext_] = FirstRow{.first = row_.first, .columns = row_.columns};
+    firstRowNext_ = (firstRowNext_ + 1) % firstRows_.size();
+  }
   if (row_.columns == 0 || row_.last < rowFrom_) {
     RowInOrder();
     return;

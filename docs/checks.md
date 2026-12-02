@@ -195,6 +195,14 @@ If the change needs more, raise the limit there, in the same pull request, so th
 `--report FILE` reads a report made already, and `--limits FILE` other limits.
 CTest's `e2e.CheckFirmwareSize` gives the script builds, reports and limits of the test's own making, and needs no ESP-IDF.
 
+### What the heap gives in one piece
+
+Within its limit, static RAM leaves the heap enough, but not in a piece of any size.
+On the ESP32-C3 the heap's largest region is what static RAM leaves of the first 256 KiB of RAM, 183 KiB with the firmware's as it is, and the hardware layer takes some of that before the application starts.
+What the application makes whole at start, a check or a viewer, is one block, so each has to be smaller than a block that region can still give.
+`app/firmware/main/app_main.cpp` holds every class it can make so to 128 KiB (`kMostInOnePiece`) with a `static_assert`, which the firmware's own compiler works out: whichever build switch makes one, every firmware CI builds compiles the bound, so one that grows past it fails the build, and no device has to refuse it first.
+A check or a viewer that needs more takes the rest from the heap in pieces of its own: the book viewer its glyphs, its setter's memory and the rest, and the import check its inflater's window and what its parser, its package reader, its table of rules and its importer work in.
+
 ## CI's Macs
 
 The jobs for macOS, lint and two of the host builds, run on a Mac kept for the project when the repository variable `MAC_RUNNER` names it, by its label (`mini`), and on GitHub's own (`macos-latest`) when the variable is not set.

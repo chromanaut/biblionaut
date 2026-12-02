@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <span>
 #include <string_view>
 
@@ -192,6 +193,10 @@ class ImportCheck final : public DeviceCheck {
   ImportCheck& operator=(const ImportCheck&) = delete;
   ~ImportCheck() override = default;
 
+  // Whether it has the memory it takes from the heap besides itself, in
+  // pieces of 32 KB at the most: without it, it is not to be run.
+  bool HasMemory() const noexcept { return window_ && xmlMemory_ && packageMemory_ && rulesMemory_ && work_; }
+
   // Starts a run from the beginning, unless one is under way.
   void Begin() noexcept override;
 
@@ -362,6 +367,23 @@ class ImportCheck final : public DeviceCheck {
   std::size_t table_ = 0;
   std::uint32_t readBackAt_ = 0;
 
+  // A piece of memory the check takes from the heap by itself: the larger
+  // ones are had so, apart from the check, so that the device's heap need
+  // give no block larger than the largest of them. Empty where it could not
+  // be had, and then the check is not to be run (HasMemory()).
+  template <std::size_t Bytes>
+  struct alignas(8) Piece {
+    std::array<std::uint8_t, Bytes> bytes{};
+  };
+  template <std::size_t Bytes>
+  static std::unique_ptr<Piece<Bytes>> Take() noexcept {
+    return std::unique_ptr<Piece<Bytes>>(new (std::nothrow) Piece<Bytes>());
+  }
+  template <std::size_t Bytes>
+  static std::span<std::uint8_t> BytesOf(const std::unique_ptr<Piece<Bytes>>& piece) noexcept {
+    return piece ? std::span<std::uint8_t>(piece->bytes) : std::span<std::uint8_t>();
+  }
+
   // Aligned, and a multiple of four long, so that a device's card driver
   // takes them as they are. The book is open twice, once for its directory
   // and once for its entries, as epub/zip.h advises.
@@ -373,13 +395,13 @@ class ImportCheck final : public DeviceCheck {
   // then read back into.
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page_{};
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> records_{};
-  alignas(4) std::array<std::uint8_t, core::Inflater::kWindowBytes> window_{};
-  alignas(8) std::array<std::uint8_t, kXmlMemoryBytes> xmlMemory_{};
-  alignas(8) std::array<std::uint8_t, kPackageMemoryBytes> packageMemory_{};
-  alignas(8) std::array<std::uint8_t, kRulesBytes> rulesMemory_{};
+  std::unique_ptr<Piece<core::Inflater::kWindowBytes>> window_;
+  std::unique_ptr<Piece<kXmlMemoryBytes>> xmlMemory_;
+  std::unique_ptr<Piece<kPackageMemoryBytes>> packageMemory_;
+  std::unique_ptr<Piece<kRulesBytes>> rulesMemory_;
   std::array<char, epub::DocumentSheets::kNamesBytes> names_{};
   std::array<std::uint8_t, epub::DocumentSheets::kStyleBytes> style_{};
-  alignas(8) std::array<std::uint8_t, epub::ChapterImporter::kWorkBytes> work_{};
+  std::unique_ptr<Piece<epub::ChapterImporter::kWorkBytes>> work_;
 
   core::BlockFile directoryFile_;
   core::BlockFile entriesFile_;

@@ -13,12 +13,40 @@
 #include "hw/platform.h"
 #include "partition_check.h"
 #include "reader/app.h"
-#include "window_check.h"
-#ifdef BN_DRAWING_VIEWER
+#include "reader/book_check.h"
+#include "reader/book_viewer.h"
 #include "reader/drawing_viewer.h"
-#endif
+#include "reader/import_check.h"
+#include "reader/layout_check.h"
+#include "reader/pages_check.h"
+#include "reader/power_check.h"
+#include "reader/storage_check.h"
+#include "reader/text_viewer.h"
+#include "window_check.h"
 
 namespace {
+
+// The most the firmware may ask the heap for in one block at start. What the
+// application makes whole there, a check or a viewer, is one block; what each
+// works in besides is taken in pieces of its own, none larger. The heap's
+// largest region is what the firmware's static RAM leaves of the first 256 KiB
+// of an ESP32-C3's RAM (app/firmware/size-limits holds static RAM to its
+// limit, about 74 KB), less what the hardware layer takes before the
+// application starts: so a block of 128 KiB leaves room for both. Every
+// class the application can make so is held to it here, whichever build
+// switch makes it, so that the firmwares CI builds hold them all to it.
+constexpr std::size_t kMostInOnePiece = 131072;
+static_assert(sizeof(bn::reader::BookCheck) <= kMostInOnePiece, "the book check is more than a block the heap has");
+static_assert(sizeof(bn::reader::LayoutCheck) <= kMostInOnePiece, "the layout check is more than a block the heap has");
+static_assert(sizeof(bn::reader::PagesCheck) <= kMostInOnePiece, "the pages check is more than a block the heap has");
+static_assert(sizeof(bn::reader::ImportCheck) <= kMostInOnePiece, "the import check is more than a block the heap has");
+static_assert(sizeof(bn::reader::StorageCheck) <= kMostInOnePiece,
+              "the storage check is more than a block the heap has");
+static_assert(sizeof(bn::reader::PowerCheck) <= kMostInOnePiece, "the power check is more than a block the heap has");
+static_assert(sizeof(bn::reader::BookViewer) <= kMostInOnePiece, "the book viewer is more than a block the heap has");
+static_assert(sizeof(bn::reader::TextViewer) <= kMostInOnePiece, "the text viewer is more than a block the heap has");
+static_assert(sizeof(bn::reader::DrawingViewer) <= kMostInOnePiece,
+              "the drawing viewer is more than a block the heap has");
 
 // Plain console output goes through the ROM printf: it is unbuffered and does
 // not touch the C library's buffered stdio. This toolchain's picolibc has an

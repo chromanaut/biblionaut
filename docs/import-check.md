@@ -95,7 +95,10 @@ It is also in the metrics (`import_check=1` if it passed; `import_chapter_us`, w
 
 It works for about 20 ms each turn and then lets the application carry on.
 A step of it is one call into what is being checked: a step of the package reader, of the bundle's maker, of the importer or of a commit, a table checked, sixteen chapters' records or 4 KB of the bundle read back; or a line of what it found.
-The check is 168 KB on the device, most of it the inflater's window (32 KB), the parser's memory, the package reader's, the table of rules and what the importer works in; and what reads the pictures' sizes is 20 KB more, on the heap apart from it, so that the check takes no larger a block than it must.
+The check is 41 KB on the device, most of it the pages a book's files and its bundle are read and written through, and what a book's style sheets are gathered in.
+It takes 129 KB more from the heap in pieces of its own, none larger than 32 KB: the inflater's window (32 KB), the parser's memory, the package reader's and the table of rules' (24 KB each), and what the importer works in (25 KB).
+So the device's heap need give it no block larger than its own 41 KB ([What the heap gives in one piece](checks.md#what-the-heap-gives-in-one-piece)); if a piece cannot be had, the check does not run, and the device says there is not the memory for it.
+What reads the pictures' sizes is 20 KB more, apart from it too.
 If that cannot be had, no size is read, and each book says none was.
 
 What it does not say: what a chapter's pages cost, which is the [pages check](pages-check.md)'s to say of the bundles this makes; nor what a picture's size costs to read, or a link to follow, which importing does not yet do.

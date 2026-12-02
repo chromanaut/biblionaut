@@ -10,7 +10,9 @@ idf_component_register(
 
 # bn_reader, bn_core and bn_core_runtime are defined by the project after
 # components are registered; CMake resolves the names when it generates.
-target_link_libraries(${COMPONENT_LIB} PRIVATE bn_reader bn_core)
+# The parts the checks' and the viewers' headers include are named too, for
+# app_main.cpp's bound on what the application makes whole.
+target_link_libraries(${COMPONENT_LIB} PRIVATE bn_reader bn_core bn_epub bn_layout bn_hyph_en_us)
 
 # The operator new / delete replacements go into this component as objects,
 # and app_main() references them, so they are always part of the image.

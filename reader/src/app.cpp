@@ -129,6 +129,11 @@ void App::CheckPages() noexcept {
 void App::CheckImport(std::string_view folder) noexcept {
   if (importCheck_ == nullptr) {
     importCheck_ = new (std::nothrow) ImportCheck(services_.storage, services_.clock, stream_, folder);
+    // Without the pieces it takes besides itself it does not run.
+    if (importCheck_ != nullptr && !importCheck_->HasMemory()) {
+      delete importCheck_;
+      importCheck_ = nullptr;
+    }
     checks_[4] = importCheck_;
   }
 }

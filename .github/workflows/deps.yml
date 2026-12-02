@@ -1,0 +1,41 @@
+name: Dependencies
+
+# Every day, which pinned dependency has a newer release than the one
+# pinned (tools/check-deps.py; docs/checks.md, Dependencies). A run fails
+# if any has, every day until the pin is moved, which shows in the Actions
+# tab, and GitHub tells whoever last changed the schedule below. Nothing
+# here changes a pin: that is done by hand, the version and its hash
+# together. A run asks GitHub a few questions and takes seconds.
+#
+#   gh workflow run deps.yml     # to ask now
+
+on:
+  schedule:
+    # Every day, at 09:23 by the clock GitHub keeps (UTC).
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest:
+    name: Newer releases
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Each pin beside the newest release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          tools/check-deps.py > newest.txt || status=$?
+          cat newest.txt
+          {
+            echo '### Dependencies'
+            echo '```'
+            cat newest.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

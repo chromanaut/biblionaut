@@ -357,6 +357,13 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_docs.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_docs)
 
+  # tools/check-deps.py, which says which pinned dependency has a newer
+  # release, given the newest versions instead of asking GitHub.
+  add_test(
+    NAME e2e.CheckDeps
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_deps.py
+      ${PROJECT_SOURCE_DIR}/tools)
+
   # tools/check-sdkconfig.py, which stops a firmware build whose ESP-IDF
   # settings are not what its defaults say, on files the test writes.
   add_test(

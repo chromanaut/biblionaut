@@ -271,6 +271,8 @@ No font is in the repository: the presets' fonts are fetched, each pinned by com
 - **Third-party code** is not copied into the repository.
   A dependency is fetched when a build is configured, through `cmake/BnDownload.cmake` (which keeps it for every build and tries again when a download fails), pinned by hash (see `third_party/expat/`), and gets an entry in `THIRD_PARTY.md`, with its licence checked against its own licence file, before it lands.
   Where a method or a set of values came from somewhere else, a comment and `THIRD_PARTY.md` say so.
+  `tools/check-deps.py` says which pinned dependency has a newer release, and a workflow runs it every day; a pin is moved by hand, version and hash together (`docs/checks.md`, Dependencies).
+  The workflows' actions are pinned to commits, with the version in a comment, which Dependabot moves: a new `uses:` is pinned the same way.
 - **The only real books in the repository are those in `corpus/`**, kept byte for byte as they were fetched, each listed in `corpus/README.md` with its authors, where it came from and its terms, and in `corpus/SHA256SUMS`.
   A book is added there only with both, and only on one of two grounds: it is in the public domain and everyone who wrote, translated or illustrated it died more than seventy years ago (the books from Project Gutenberg and Standard Ebooks); or the file itself states a licence that lets unchanged copies be passed on, such as CC BY-SA (the IDPF samples).
   Read the terms in the file, not only where it was downloaded from, and look at the fonts inside: a file that carries a font which may not be passed on stays out.

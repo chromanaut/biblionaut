@@ -27,6 +27,7 @@ And the scripts:
 | `tools/bn-symbolize` | Turns the addresses in a crash report into functions and lines | [Diagnostics](diagnostics.md#crash-reports) |
 | `tools/check-books.py` | Runs the tools over a folder of real books, and compares what each says with a reading by Python | [Real books](real-books.md) |
 | `tools/check-costs.py` | Has the desktop application run the import check and the pages check over the books in `corpus/`, and sets what they count beside the baseline, or writes it | [What the real books cost](costs.md) |
+| `tools/check-deps.py` | Sets each pinned dependency beside its project's newest release, and fails if one is behind | [Checks](checks.md#dependencies) |
 | `tools/layout-text.py` | Writes books' paragraphs to a file, for the layout check | [Timing layout on a device](layout-check.md) |
 | `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them | [Fuzzing](fuzzing.md) |
 | `tools/queued` | Has the heavy checks take turns on a machine | [Checks](checks.md) |

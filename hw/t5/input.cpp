@@ -34,7 +34,7 @@
 // anywhere else BOOT, from where it first lands until it lifts. A touch
 // that lands on the band across the top of the page sets the front light
 // instead, as it slides along it (t5/light.h); one that lands on the band
-// across the bottom is Confirm held (the book viewer's next size); and the
+// across the bottom is Confirm held (the book viewer's menu); and the
 // panel's own key, below it, turns the light off and on again.
 //
 // None can raise an interrupt the way the firmware reads it, so all are

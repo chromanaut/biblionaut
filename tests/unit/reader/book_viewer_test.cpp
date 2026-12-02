@@ -273,6 +273,34 @@ struct Fixture {
     Press(button);
     Settle();
   }
+  // Opens the menu, and in each list shown in turn chooses the item whose
+  // text begins with the next of `path`, moving the mark down to it; then
+  // closes the menu, if it is still open, with back. False if an item was
+  // not found.
+  bool Choose(const std::vector<std::string>& path) {
+    Go(Button::kConfirm);
+    for (const std::string& wanted : path) {
+      if (!viewer->MenuOpen()) {
+        return false;
+      }
+      bool found = false;
+      for (std::size_t tries = 0; tries < viewer->ShownMenuCount(); ++tries) {
+        if (viewer->ShownMenuLabel(viewer->TheMenu().Mark()).starts_with(wanted)) {
+          found = true;
+          break;
+        }
+        Go(Button::kDown);
+      }
+      if (!found) {
+        return false;
+      }
+      Go(Button::kConfirm);
+    }
+    while (viewer->MenuOpen()) {
+      Go(Button::kBack);
+    }
+    return true;
+  }
   // Turns of the loop until another page has been shown, and no more.
   void TickUntilShown() {
     const std::size_t shown = viewer->Shown();
@@ -557,7 +585,7 @@ TEST(BookViewer, SetsLinesRaggedUnlessTheReaderChoosesOtherwise) {
   EXPECT_EQ(justified.LeftsAt(TopOfLine(2)), spread);
 }
 
-TEST(BookViewer, JustifiesLinesTheNextWayWhenBackIsHeldAndGoesToTheNextBookWhenItIsNot) {
+TEST(BookViewer, JustifiesLinesAsTheMenuSaysAndOpensTheBookChosenInIt) {
   Fixture fixture;
   fixture.Book("a-book",
                {{.imported = true,
@@ -570,27 +598,23 @@ TEST(BookViewer, JustifiesLinesTheNextWayWhenBackIsHeldAndGoesToTheNextBookWhenI
   const std::vector<int> spread{24, 39, 68, 83, 112, 127, 156, 171, 186, 201};
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
 
-  // Held: as the book says, the same page drawn again.
-  fixture.Hold(Button::kBack);
-  fixture.Settle();
+  // As the book says: the same page drawn again once the menu is closed.
+  ASSERT_TRUE(fixture.Choose({"Lines", "As the book"}));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
   EXPECT_EQ(fixture.viewer->Book(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), spread);
   EXPECT_TRUE(fixture.Said("book: lines justified: as the book says"));
-  // Then justified, then ragged again.
-  fixture.Hold(Button::kBack);
-  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Lines", "Justified"}));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
   EXPECT_TRUE(fixture.Said("book: lines justified: justified"));
-  fixture.Hold(Button::kBack);
-  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Lines", "Ragged"}));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
   EXPECT_TRUE(fixture.Said("book: lines justified: ragged"));
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
 
-  // Pressed and let go: the next book, justified as it was.
-  fixture.Go(Button::kBack);
+  // A book chosen: opened, justified as it was.
+  ASSERT_TRUE(fixture.Choose({"Books", "b-book"}));
   EXPECT_EQ(fixture.viewer->Book(), 1U);
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
 }
@@ -1325,12 +1349,22 @@ TEST(BookViewer, ShowsTheFirstPageOfAnotherBookByAHalfRefresh) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kDown);
-  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Books", "b-second"}));
   EXPECT_EQ(fixture.viewer->Book(), 1U);
   fixture.Go(Button::kDown);
-  EXPECT_EQ(fixture.Refreshes(),
-            (std::vector<RefreshMode>{RefreshMode::kFull, RefreshMode::kFast, RefreshMode::kHalf, RefreshMode::kFast}));
-  // Each after the first asked for by its press, Back's among them.
+  // The first page by a full refresh and the next by a fast one; then the
+  // menu's lists, each by a fast one; then the other book's first page by a
+  // half refresh, and its next by a fast one.
+  const std::vector<RefreshMode> modes = fixture.Refreshes();
+  ASSERT_GE(modes.size(), 5U);
+  EXPECT_EQ(modes[0], RefreshMode::kFull);
+  for (std::size_t at = 1; at + 2 < modes.size(); ++at) {
+    EXPECT_EQ(modes[at], RefreshMode::kFast) << at;
+  }
+  EXPECT_EQ(modes[modes.size() - 2], RefreshMode::kHalf);
+  EXPECT_EQ(modes.back(), RefreshMode::kFast);
+  // Each page after the first asked for by its press, the one that chose
+  // the book among them.
   EXPECT_EQ(fixture.LinesThatBegin("book: from the press").size(), 3U) << fixture.AllLines();
 }
 
@@ -1420,11 +1454,10 @@ TEST(BookViewer, ChangesTheSizeAndTheKindOfFaceFromThePageShown) {
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 1 at 0+90");
 
-  // Confirm: the next size, which after the largest is the smallest. The
-  // page is the one that holds the place the page shown began at: four
-  // words of 40 and three spaces of 5 to a line, so the line with the
-  // nineteenth word begins with the seventeenth.
-  fixture.Go(Button::kConfirm);
+  // Another size: the page is the one that holds the place the page shown
+  // began at: four words of 40 and three spaces of 5 to a line, so the line
+  // with the nineteenth word begins with the seventeenth.
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
   EXPECT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+80");
   ASSERT_FALSE(fixture.viewer->Glyphs().empty());
@@ -1432,16 +1465,15 @@ TEST(BookViewer, ChangesTheSizeAndTheKindOfFaceFromThePageShown) {
   EXPECT_EQ(fixture.viewer->Glyphs()[0].height, HeightIn(kSerif, 20));
   EXPECT_TRUE(fixture.Said("book: read in the serif at 20 px"));
 
-  // Confirm held: the other kind, at the same size.
-  fixture.Hold(Button::kConfirm);
-  fixture.Settle();
+  // The other kind, at the same size.
+  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Sans"}));
   EXPECT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+80");
   EXPECT_EQ(fixture.viewer->Glyphs()[0].height, HeightIn(kSans, 20));
   EXPECT_TRUE(fixture.Said("book: read in the sans at 20 px"));
 
-  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "30 px"}));
   EXPECT_EQ(fixture.viewer->Size(), 30);
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   EXPECT_EQ(fixture.viewer->Shown(), 5U);
@@ -1457,7 +1489,7 @@ TEST(BookViewer, GoesFromBookToBookAndRoundToTheFirstWhereItWasLeft) {
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Books().size(), 2U);
   fixture.Go(Button::kDown);
-  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
   EXPECT_EQ(fixture.viewer->Book(), 1U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   ASSERT_EQ(fixture.viewer->Glyphs().size(), 2U);
@@ -1465,11 +1497,10 @@ TEST(BookViewer, GoesFromBookToBookAndRoundToTheFirstWhereItWasLeft) {
   // These letters are of two thirds of full ink: the page has its gray
   // pass.
   EXPECT_TRUE(fixture.viewer->GrayShown());
-  EXPECT_EQ(fixture.display.Count(Op::kGrayRefresh), 1U);
   // The first book was left at its second page, and is opened there again:
   // its place was saved as the second was opened, with no time gone by.
   EXPECT_EQ(fixture.LeftAt("a"), "chapter 1 at 9+0");
-  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
   EXPECT_EQ(fixture.viewer->Book(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 6U);
@@ -1492,14 +1523,15 @@ TEST(BookViewer, ShowsAnEmptyPageForAFileThatIsNoBundleAndForABookWithNothingImp
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_TRUE(fixture.Said("book: a-not-a-bundle: nothing to show ("));
   EXPECT_TRUE(fixture.Said("book: an empty page"));
-  // The buttons that go about a book do nothing, and Back goes on.
+  // The buttons that go about a book do nothing, and the menu has another
+  // opened.
   fixture.Go(Button::kDown);
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
-  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Books", "b-nothing"}));
   EXPECT_FALSE(fixture.viewer->HasPage());
   EXPECT_TRUE(fixture.Said("book: b-nothing: nothing to show (no chapter of it has anything to show)"));
-  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Books", "c-book"}));
   EXPECT_TRUE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
   EXPECT_EQ(fixture.viewer->Shown(), 3U);
@@ -1675,24 +1707,29 @@ TEST(BookViewer, GoesToTheChapterAfterThePageOnItsWayWhenItIsAskedForMeanwhile) 
   EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 2 at 0+0"}));
 }
 
-TEST(BookViewer, GoesToTheBookAfterAtOnceWhenBackIsLetGoWhileABooksFirstPageIsOnItsWay) {
+TEST(BookViewer, OpensTheMenuAskedForWhileABooksFirstPageIsOnItsWayOnceThatPageIsShown) {
   Fixture fixture;
   fixture.Book("a", {Short(12)});
   fixture.Book("b", {Short(12)});
   fixture.Start();
   fixture.viewer->Tick();
-  fixture.Press(Button::kBack);
+  fixture.Press(Button::kConfirm);
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Book(), 1U);
+  EXPECT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
-  EXPECT_EQ(fixture.LinesThatBegin("book: chapter ").size(), 1U) << fixture.AllLines();
-  // Anything else waits for the first page, and is done from it.
-  fixture.Press(Button::kBack);
-  fixture.viewer->Tick();
-  fixture.Press(Button::kDown);
-  fixture.Settle();
+  const std::vector<std::string> lines = fixture.Lines();
+  const auto page = std::find_if(lines.begin(), lines.end(),
+                                 [](const std::string& line) { return line.starts_with("book: chapter 1 at 0+0"); });
+  const auto menu = std::find(lines.begin(), lines.end(), "book: menu: Menu, 3 items, the mark on 1");
+  ASSERT_NE(page, lines.end()) << fixture.AllLines();
+  ASSERT_NE(menu, lines.end()) << fixture.AllLines();
+  EXPECT_LT(page, menu);
+  // Closed, the page is shown again, by a fast refresh.
+  fixture.Go(Button::kBack);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->Book(), 0U);
-  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
 }
 
 TEST(BookViewer, DrawsAPictureAmongWordsAsTheMarkForWhatAFaceLacks) {
@@ -1791,9 +1828,10 @@ TEST(BookViewer, DrawsAPictureThatIsABlockInItsLineAtItsSizeAndAcrossAsTheBlockS
   EXPECT_EQ(said[1], "book: picture 1 of 1, 40x30: from the cache");
   EXPECT_EQ(said[2], "book: picture 1 of 1, 40x30: from the cache");
   EXPECT_TRUE(fixture.Said("book: 3 pictures on the page, ready in ")) << fixture.AllLines();
-  // The EPUB beside the bundle is not taken for a book: the next book is
-  // this one again.
-  fixture.Go(Button::kBack);
+  // The EPUB beside the bundle is not taken for a book: the menu's only
+  // book is this one, which it opens again.
+  EXPECT_EQ(fixture.viewer->Books().size(), 1U);
+  ASSERT_TRUE(fixture.Choose({"Books", "book.bundle"}));
   EXPECT_EQ(fixture.LinesThatBegin("book: book.epub").size(), 0U) << fixture.AllLines();
   EXPECT_EQ(fixture.LinesThatBegin("book: book.bundle: ").size(), 2U) << fixture.AllLines();
 }
@@ -2096,13 +2134,14 @@ TEST(BookViewer, ReadsInTheSansWhereTheImageHasNoSerif) {
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   EXPECT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U) << fixture.AllLines();
-  // There is no other size and no other kind to go to.
-  fixture.Go(Button::kConfirm);
-  fixture.Hold(Button::kConfirm);
-  fixture.Settle();
+  // There is no other size, and the serif chosen leaves the sans.
+  ASSERT_TRUE(fixture.Choose({"Font", "Size"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Serif"}));
+  EXPECT_TRUE(fixture.Said("book: the fonts image has no serif"));
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   EXPECT_EQ(fixture.viewer->Size(), 20);
-  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  // Nothing changed, so how the book is read is not said again.
+  EXPECT_EQ(fixture.LinesThatBegin("book: read in the ").size(), 0U) << fixture.AllLines();
 }
 
 TEST(BookViewer, KeepsThePageShownWhenTheCardWillNotGiveAnother) {
@@ -2152,8 +2191,8 @@ TEST(BookViewer, GoesThroughSomePagesOfEachBookByItselfOnATour) {
             (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 18+0", "chapter 1 at 27+0",
                                       "chapter 2 at 0+0", "chapter 2 at 9+0", "chapter 2 at 0+0", "chapter 1 at 21+0",
                                       "chapter 1 at 0+0"}));
-  // The buttons are then as they always are.
-  fixture.Go(Button::kBack);
+  // The buttons and the menu are then as they always are.
+  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
   EXPECT_EQ(fixture.viewer->Book(), 0U);
 }
 
@@ -2169,23 +2208,118 @@ TEST(BookViewer, HasTheBooksByNameInWhateverOrderTheCardGivesThem) {
   EXPECT_TRUE(fixture.Said("book: a: 1 chapter"));
 }
 
-TEST(BookViewer, TakesConfirmLetGoWithNoPressBeforeItForNothing) {
+TEST(BookViewer, ShowsTheMenuAsAPageOfItsOwnAndThePageAgainWhenItIsClosed) {
   Fixture fixture;
-  fixture.Book("book", {Short(1)});
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  const std::size_t glyphs = fixture.viewer->Glyphs().size();
+
+  // The top list: its title and an item to a line, by a fast refresh.
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 3U);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "Font: serif, 30 px");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Lines: ragged");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Books");
+  EXPECT_TRUE(fixture.Said("book: menu: Menu, 3 items, the mark on 1"));
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
+  // Its title and items are on the panel, and not the page's text: four
+  // lines of glyphs, the title's the highest, each item's further in.
+  const std::span<const BookViewer::Placed> menu = fixture.viewer->Glyphs();
+  ASSERT_FALSE(menu.empty());
+  std::vector<int> tops;
+  for (const BookViewer::Placed& glyph : menu) {
+    if (glyph.height == HeightIn(kSerif, 30)) {
+      tops.push_back(glyph.y);
+    }
+  }
+  std::sort(tops.begin(), tops.end());
+  tops.erase(std::unique(tops.begin(), tops.end()), tops.end());
+  EXPECT_EQ(tops.size(), 4U);
+
+  // Down moves the mark, and the menu is shown again with it there; a list
+  // inside is opened at the option in force; back goes up it.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 1U);
+  EXPECT_TRUE(fixture.Said("book: menu: Menu, 3 items, the mark on 2"));
+  fixture.Go(Button::kConfirm);
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Lines");
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 0U);
+  fixture.Go(Button::kLeft);
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+
+  // Closed, from the top: the page shown before it, the same, again by a
+  // fast refresh.
+  fixture.Go(Button::kBack);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_TRUE(fixture.Said("book: the menu is closed"));
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), glyphs);
+  EXPECT_EQ(fixture.viewer->Shown(), 3U);
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
+  // And the buttons are the page's again.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 18+0");
+}
+
+TEST(BookViewer, ShowsAListLongerThanThePageAPageOfItsItemsAtATime) {
+  Fixture fixture;
+  for (int book = 0; book < 40; ++book) {
+    fixture.Book("book-" + std::to_string(100 + book), {Short(1)});
+  }
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kUp);  // Books.
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Books");
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 40U);
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 0U);  // The book open.
+  // Fewer lines than the forty, the first page of them: the title's and
+  // as many names as there is room for, each of eight letters.
+  const std::span<const BookViewer::Placed> shown = fixture.viewer->Glyphs();
+  std::vector<int> tops;
+  for (const BookViewer::Placed& glyph : shown) {
+    if (glyph.height == HeightIn(kSerif, 30)) {
+      tops.push_back(glyph.y);
+    }
+  }
+  std::sort(tops.begin(), tops.end());
+  tops.erase(std::unique(tops.begin(), tops.end()), tops.end());
+  ASSERT_GT(tops.size(), 2U);
+  EXPECT_LT(tops.size(), 41U);
+  // Up, round to the last book, shows the last page of them.
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 39U);
+  EXPECT_TRUE(fixture.Said("book: menu: Books, 40 items, the mark on 40"));
+  EXPECT_EQ(fixture.viewer->TheMenu().FirstShown(tops.size() - 1), 39U - (39U % (tops.size() - 1)));
+  // The last book chosen: opened, and the menu closed.
+  fixture.Go(Button::kConfirm);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->Book(), 39U);
+}
+
+TEST(BookViewer, TakesAButtonLetGoOrHeldAndBackOnAPageForNothing) {
+  Fixture fixture;
+  fixture.Book("a", {Short(1)});
+  fixture.Book("b", {Short(1)});
   fixture.Start();
   fixture.Settle();
   // A button that was down before the viewer had the buttons is let go.
   fixture.Send(Button::kConfirm, InputEventKind::kRelease);
+  fixture.Send(Button::kDown, InputEventKind::kHold);
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Size(), 30);
-  // And one let go after it was held is not let go a second time.
-  fixture.Hold(Button::kConfirm);
-  fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
-  fixture.Send(Button::kConfirm, InputEventKind::kRelease);
-  fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Size(), 30);
-  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+  // And back on a page has nowhere to go back to.
+  fixture.Go(Button::kBack);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->Book(), 0U);
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_EQ(fixture.display.Count(Op::kRefresh), 1U);
 }
 
 TEST(BookViewer, GivesUpTheFacesOfTheSizeLeftBehind) {
@@ -2193,18 +2327,19 @@ TEST(BookViewer, GivesUpTheFacesOfTheSizeLeftBehind) {
   fixture.Book("book", {Short(1)});
   fixture.Start();
   fixture.Settle();
-  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
   ASSERT_EQ(fixture.viewer->Size(), 20);
   ASSERT_EQ(fixture.viewer->Glyphs().size(), 2U);
-  // The serif and the fallback face at the one size, and then at the
-  // other: what is held is said when it changes, and it is said once.
+  // The serif and the fallback face at the one size; and at the other,
+  // those and the bold the menu's title was in there, and nothing of the
+  // size left behind. What is held is said when it changes.
   std::vector<std::string> held;
   for (const std::string& line : fixture.LinesThatBegin("book: ")) {
     if (line.find(" held, ") != std::string::npos) {
       held.push_back(line.substr(0, line.find(" held, ")));
     }
   }
-  EXPECT_EQ(held, (std::vector<std::string>{"book: 2 faces"}));
+  EXPECT_EQ(held, (std::vector<std::string>{"book: 2 faces", "book: 3 faces"}));
 }
 
 TEST(BookViewer, FindsThePageAboveAfterAChangeOfSizeWithNothingKeptOfTheSizeBefore) {
@@ -2236,7 +2371,7 @@ TEST(BookViewer, FindsThePageAboveAfterAChangeOfSizeWithNothingKeptOfTheSizeBefo
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 1 at 10+60");
   // At 20 the line holding that place is the third, of seven words each.
-  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
   ASSERT_EQ(fixture.viewer->Size(), 20);
   ASSERT_EQ(fixture.Where(), "chapter 1 at 10+42");
   // The page above it: the long paragraph's first two lines, 48 of the 352,
@@ -2270,7 +2405,7 @@ TEST(BookViewer, BeginsThePageAfterAChangeOfSizeAboveItsPlaceWhereTheLineThereIs
   fixture.Settle();
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 1 at 0+135");
-  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
   ASSERT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 112U);

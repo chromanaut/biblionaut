@@ -28,7 +28,10 @@
 #include "layout/line_breaker.h"
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
+#include "reader/actions.h"
 #include "reader/glyph_panel.h"
+#include "reader/menu.h"
+#include "reader/menu_drawer.h"
 #include "reader/page_drawer.h"
 #include "reader/page_pictures.h"
 #include "reader/screen.h"
@@ -40,16 +43,29 @@ namespace bn::reader {
 // the card's /pages (epub/bundle.h), a page at a time, set in the faces of
 // the fonts image as a book's styles ask (layout/face_setting.h).
 //
+// It is gone through by the actions (reader/actions.h):
+//
 //   at start            the first page of the first book, by a full refresh
-//   Down                the next page, by a half refresh
-//   Up                  the page before
-//   Right               the chapter after, from its start
-//   Left                the chapter before, from its start
-//   Confirm             the next size of the image's, from the page shown
-//   Confirm, held       serif or sans, the other of them, from the page shown
-//   Back                the next book, where it was left; after the last, the first
-//   Back, held          the next way lines are justified (ragged, as the book
-//                       says, justified, and round again), from the page shown
+//   next                the next page, by a half refresh
+//   previous            the page before
+//   next chapter        the chapter after, from its start
+//   previous chapter    the chapter before, from its start
+//   select, menu        the menu, from the page shown
+//
+// The menu (reader/menu.h) is a page of its own, drawn as a page of text is
+// and shown by a fast refresh, a line for each item of the list shown and
+// the list's title above them; the item marked has a square before it, and
+// the option in force is in bold. Its lists:
+//
+//   Font                Size, the image's sizes; Typeface, serif or sans
+//   Lines               ragged, as the book sets them, justified
+//   Books               the books, the one open among them
+//
+// An option chosen is taken at once, and the menu shown again in it; a
+// book chosen is opened, where it was left, and the menu closed. Once the
+// menu is closed the page shown before it is shown again: the same page, or
+// where something chosen changes how pages are set, the page about the
+// place it began at.
 //
 // Where each book was left is saved in a file of its own, of the bundle's
 // name, in the folder's .places (epub/place_file.h): once a page has been
@@ -110,12 +126,16 @@ namespace bn::reader {
 //   - a press the other way (Up after Down, Left after Right) gives it up,
 //     and the page shown stays, with nothing done to the panel;
 //   - anything else is done from the page on its way if that is set, and
-//     from the page shown if it is not.
+//     from the page shown if it is not;
+//   - but the menu waits for the page, and is opened from it once it is on
+//     the panel.
 // A refresh that has begun is let finish, but for its grays. While a
 // book's first page is on its way there is no page of the book to come
-// back to: Back is done at once, and anything else once the page is
-// drawn. For each page shown, a line of log text says where it is and how
-// long making it took, and another what the panel took to show it.
+// back to: what is asked is done once the page is drawn. While the menu
+// is open, an action is the menu's, taken
+// once the panel is at rest. For each page shown, a line of log text says
+// where it is and how long making it took, and another what the panel took
+// to show it.
 //
 // The memory for the glyphs of a page, the bands, the breaker, the setter,
 // the pager's records, the lines of the page drawn, the bytes of the page's
@@ -124,7 +144,7 @@ namespace bn::reader {
 // pictures need is taken the first time it is wanted, and kept: about 4.5
 // KB to show one the cache has, and about 106 KB more to make one
 // (reader/page_pictures.h).
-class BookViewer final : public Screen {
+class BookViewer final : public Screen, private MenuSource {
  public:
   static constexpr std::string_view kFolder = "/pages";
   // Where the books' places are saved, a file for each, of the bundle's
@@ -232,6 +252,23 @@ class BookViewer final : public Screen {
   std::uint16_t Margin() const noexcept { return margin_; }
   // The setting, for what it counted.
   const layout::FaceSetting& Setting() const noexcept { return setting_; }
+  // Whether the menu is open; and if it is, which list it shows, and of
+  // that list its title, how many items it has, and each one's text.
+  bool MenuOpen() const noexcept { return menu_.IsOpen(); }
+  const Menu& TheMenu() const noexcept { return menu_; }
+  std::string ShownMenuTitle() const { return MenuTitle(menu_.List()); }
+  std::size_t ShownMenuCount() const { return MenuCount(menu_.List()); }
+  std::string ShownMenuLabel(std::size_t index) const { return MenuLabel(menu_.List(), index); }
+
+  // The menu's lists.
+  enum MenuList : std::uint8_t {
+    kMenuTop,
+    kMenuFont,
+    kMenuSize,
+    kMenuTypeface,
+    kMenuLines,
+    kMenuBooks,
+  };
 
  private:
   enum class Phase : std::uint8_t {
@@ -242,19 +279,20 @@ class BookViewer final : public Screen {
     kDrawing,      // The page's blocks read again, and its glyphs placed.
     kPicturing,    // The page's pictures made, where the cache does not have them.
     kShowing,      // The panel being shown it.
+    kMenu,         // The menu on the panel, or on its way to it.
   };
 
-  // What a button asked for, to be done when it can be.
+  // What was asked for, to be done when it can be.
   enum class Asked : std::uint8_t {
     kNothing,
     kNextPage,
     kPreviousPage,
     kNextChapter,
     kPreviousChapter,
-    kSize,
-    kKind,
-    kBook,
-    kJustification,
+    kMenu,    // The menu opened.
+    kBook,    // The book bookAsked_ opened.
+    kAgain,   // The page shown before the menu, set again about its place in what was chosen.
+    kReturn,  // The page shown before the menu, shown again.
   };
 
   // How a chapter is come into.
@@ -366,6 +404,24 @@ class BookViewer final : public Screen {
   void SayFaces() noexcept;
   void Fail() noexcept;
 
+  // The menu: opened, from the page shown; drawn as the list it shows and
+  // given to the panel; what an action came to; and closed, the page shown
+  // before it asked for again.
+  void OpenMenu() noexcept;
+  void ShowMenu() noexcept;
+  void DrawMenu() noexcept;
+  void MenuActed(Menu::Result result) noexcept;
+  void CloseMenu() noexcept;
+  // What the menu's lists hold (MenuSource).
+  std::string MenuTitle(std::uint16_t list) const override;
+  std::size_t MenuCount(std::uint16_t list) const override;
+  std::string MenuLabel(std::uint16_t list, std::size_t index) const override;
+  MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
+  MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
+  // The size, the kind of face or the way lines are justified chosen: taken
+  // to the setting, and said. False if the image has no face to read in.
+  bool ChooseSetting() noexcept;
+
   core::Display& display_;
   core::Clock& clock_;
   core::Storage& storage_;
@@ -381,12 +437,17 @@ class BookViewer final : public Screen {
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;
   Asked asked_ = Asked::kNothing;
-  bool confirmDown_ = false;  // Confirm was pressed, and not yet let go;
-  bool confirmHeld_ = false;  // and has been held since.
-  bool backDown_ = false;     // Back likewise.
-  bool backHeld_ = false;
+  std::size_t bookAsked_ = 0;  // The book Asked::kBook opens.
   bool sleepAsked_ = false;
   GlyphPanel::Press pressAsked_;  // The press `asked_` came of, if any.
+
+  // The menu, the action it is to take once the panel is at rest, and
+  // whether the panel has shown it as it is; whether something chosen in
+  // it changes how pages are set.
+  Menu menu_{*this};
+  Action menuAction_ = Action::kNone;
+  bool menuShown_ = false;
+  bool menuChanged_ = false;
 
   // The faces, and what the reader chose.
   draw::FontImage fonts_;
@@ -472,9 +533,11 @@ class BookViewer final : public Screen {
   // The bytes of the page's own pictures, which the panel places them from.
   std::unique_ptr<std::uint8_t[]> letters_;
 
-  // The page's glyphs and the panel, and what draws a page into them.
+  // The page's glyphs and the panel, and what draws a page, or the menu,
+  // into them.
   GlyphPanel panel_;
   PageDrawer drawer_;
+  MenuDrawer menuDrawer_;
 
   // How long the parts of making the page took.
   std::uint64_t openUs_ = 0;

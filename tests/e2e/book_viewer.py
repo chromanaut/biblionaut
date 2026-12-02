@@ -11,8 +11,8 @@ application is run with BN_BOOK naming the image and BN_BOOK_JUSTIFY as
 book, so that lines are justified as the book says, over a folder standing
 for the card with the bundle in its pages folder, and the buttons are
 pressed: Down through the first chapter into the second and once more,
-where there is nothing; Up; Right; Left; Down; Confirm; Back. The simulated
-X4 saves a picture of its panel at each refresh.
+where there is nothing; Up; Right; Left; Down. The simulated X4 saves a
+picture of its panel at each refresh. A second run goes through the menu.
 
 What is held to:
 
@@ -34,9 +34,11 @@ What is held to:
   - Down at the book's end shows nothing new, and says so; Up from the
     second chapter's first page shows the first chapter's last, as
     `bn-pages back ... end` has it; Right and Left go to the starts of
-    chapters, over the document that was not imported; Confirm sets the
-    page again in the other size; Back opens the book again where it was
-    left, which is that page;
+    chapters, over the document that was not imported;
+  - in the menu, from where the book was left: the other size chosen sets
+    the page about where the page shown began, as `bn-pages page` has it,
+    and the book chosen opens it again where it was left, which is that
+    page; each list is said as it is shown, and the menu as it is closed;
   - where the book was left is saved: the next run, with no button
     pressed, opens it there, in the first size; and after Down twice and
     Power at once, the run woken from sleep opens it at the page last
@@ -350,12 +352,11 @@ def main() -> int:
         above = tool_page("back", bundle, 0, "end")
         small = tool_page("page", bundle, 0, "block", *down[1]["from"].split("+"), size=SIZES[0])
 
-        # Down to the end of the book and once more; Up; Right; Left; Down;
-        # Confirm; Back. The page shown after each, the chapter from 0:
-        buttons = ["down"] * (len(down) + 1) + ["up", "right", "left", "down", "confirm", "back"]
-        wanted = [(0, page) for page in down] + [(2, last), None, (0, above), (2, last), (0, down[0]), (0, down[1]),
-                                                 None, None]
-        shown = sum(1 for page in wanted if page is not None) + 2
+        # Down to the end of the book and once more; Up; Right; Left; Down.
+        # The page shown after each, the chapter from 0:
+        buttons = ["down"] * (len(down) + 1) + ["up", "right", "left", "down"]
+        wanted = [(0, page) for page in down] + [(2, last), None, (0, above), (2, last), (0, down[0]), (0, down[1])]
+        shown = sum(1 for page in wanted if page is not None)
         lines: list[str] = []
         # The panel is ten times as quick as an X4's, so that the presses
         # need not be seconds apart.
@@ -386,13 +387,9 @@ def main() -> int:
         expect(any(line.startswith("book: book.bundle: ") and f"{documents} chapters, its body undetermined; read in the "
                    f"serif at {SIZES[1]} px" in line for line in lines), f"what was said of the book: {lines[:2]}")
 
-        # Each page said, beside the tool's; the last two are in the other
-        # size: the page about where the page shown began, and that page
-        # again, where the book was left.
+        # Each page said, beside the tool's.
         expected = [page for page in wanted if page is not None]
-        left_at = small["from"].split("+")
-        expected += [(0, small), (0, tool_page("forward", bundle, 0, *left_at, size=SIZES[0]))]
-        sizes = [SIZES[1]] * (shown - 2) + [SIZES[0]] * 2
+        sizes = [SIZES[1]] * shown
         bold_blocks = {0}
         inked = 0
         for at, (page, (chapter, tool), size) in enumerate(zip(said, expected, sizes)):
@@ -456,10 +453,45 @@ def main() -> int:
                f"the paragraph with a margin begins at {reach(indented[0])[0]} and {reach(indented[1])[0]}")
 
         expect(any("nothing after chapter 3 to show" in line for line in lines), f"the book's end was not said: {lines}")
-        expect(any(f"read in the serif at {SIZES[0]} px" in line for line in lines), f"the size was not said: {lines}")
         expect(not any("could not" in line or "nothing to show" in line for line in lines), f"something failed: {lines}")
-        expect(any(line == f"book: where it was left: chapter 1 at {small['from']}" for line in lines),
-               f"Back did not open the book where it was left: {lines}")
+
+        # The menu, from where the book was left: the other size chosen
+        # (Font, Size, the one above, and back up and out), which sets the
+        # page about where the page shown began; and the book chosen again
+        # (Books, the book), which opens it where it was left, that page.
+        menu_buttons = ["confirm", "confirm", "confirm", "up", "confirm", "back", "back",
+                        "confirm", "down", "down", "confirm", "confirm"]
+        left_at = small["from"].split("+")
+        reopened_small = tool_page("forward", bundle, 0, *left_at, size=SIZES[0])
+        menu_wanted = [(down[1], SIZES[1]), (small, SIZES[0]), (reopened_small, SIZES[0])]
+        menu_lines: list[str] = []
+        for apart in (1500, 5000, 20000):
+            presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(menu_buttons))
+            environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_BOOK": str(image), "BN_BOOK_JUSTIFY": "book",
+                           "BN_DISPLAY_SPEED": "10", "BN_SERIAL_OUT": str(work / "menu.bin"), "BN_INPUT": presses}
+            for name in ("BN_DISPLAY_OUT", "BN_TEXT", "BN_BOOK_TOUR", "BN_BOOK_MARGIN"):
+                environment.pop(name, None)
+            done = run([app, "--run-ms", str(apart * (len(menu_buttons) + 1))], env=environment)
+            expect(done.returncode == 0, f"the run with the menu ended with {done.returncode}: {done.stderr!r}")
+            menu_lines = log_lines(bn_trace, work / "menu.bin")
+            if len(pages_said(menu_lines)) >= len(menu_wanted):
+                break
+        said_menu = pages_said(menu_lines)
+        expect([(page["chapter"], page["from"], page["lines"]) for page in said_menu] ==
+               [(0, tool["from"], tool["lines"]) for tool, _ in menu_wanted],
+               f"the run with the menu showed {said_menu}, not {[tool['from'] for tool, _ in menu_wanted]}")
+        for page, (tool, size) in zip(said_menu, menu_wanted):
+            expect(page["glyphs"] == ink_of(tool, faces, {0}, size)[1],
+                   f"{page['line']} has not the glyphs of its text at {size} px")
+        shown_menus = [line for line in menu_lines if line.startswith("book: menu: ")]
+        expect(shown_menus[:3] == ["book: menu: Menu, 3 items, the mark on 1", "book: menu: Font, 2 items, the mark on 1",
+                                   f"book: menu: Size, {len(SIZES)} items, the mark on 2"],
+               f"the menu's lists were shown as {shown_menus}")
+        expect(any(f"read in the serif at {SIZES[0]} px" in line for line in menu_lines),
+               f"the size was not said: {menu_lines}")
+        expect(menu_lines.count("book: the menu is closed") == 2, f"the menu was not closed twice: {menu_lines}")
+        expect(any(line == f"book: where it was left: chapter 1 at {small['from']}" for line in menu_lines),
+               f"the book chosen in the menu was not opened where it was left: {menu_lines}")
 
         # The next run, with nothing pressed: where the book was left, in
         # the size a run begins with.

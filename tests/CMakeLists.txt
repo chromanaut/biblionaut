@@ -208,6 +208,7 @@ target_include_directories(hw_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw)
 
 bn_add_unit_test(reader_tests
   SOURCES
+    unit/reader/actions_test.cpp
     unit/reader/app_test.cpp
     unit/reader/book_check_test.cpp
     unit/reader/book_viewer_test.cpp
@@ -216,6 +217,7 @@ bn_add_unit_test(reader_tests
     unit/reader/gray_rows_test.cpp
     unit/reader/import_check_test.cpp
     unit/reader/layout_check_test.cpp
+    unit/reader/menu_test.cpp
     unit/reader/page_drawer_test.cpp
     unit/reader/page_pictures_test.cpp
     unit/reader/pages_check_test.cpp

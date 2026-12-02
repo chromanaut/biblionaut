@@ -121,6 +121,7 @@ Setting text:
 - [Timing layout on a device](docs/layout-check.md): the layout check.
 - [Timing pages on a device](docs/pages-check.md): the pages check.
 - [Fonts](docs/fonts.md): the fonts image, its presets and its reader, and the partition for it.
+- [Actions and menus](docs/menus.md): the actions a screen is gone through by, each device's buttons given to them, and menus of lists inside lists.
 - [Trying faces on the panel](docs/text-viewer.md): the text viewer.
 - [A book on the panel](docs/book-viewer.md): the book viewer, which shows the chapters of a bundle a page at a time in an image's faces.
 - [Drawing a book's page](docs/page-drawer.md): a page's lines read again from its chapter, and their glyphs, capitals, markers, rules, lines under text and pictures placed for the panel.

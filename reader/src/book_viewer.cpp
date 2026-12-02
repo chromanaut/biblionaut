@@ -22,6 +22,14 @@ constexpr std::size_t kLongestName = 255;
 
 const char* KindName(draw::FaceRole kind) noexcept { return kind == draw::FaceRole::kSans ? "sans" : "serif"; }
 
+// The ways lines are justified, in the order the menu has them, and what it
+// calls each.
+constexpr std::array<layout::Justification, 3> kJustifications = {
+    layout::Justification::kRagged, layout::Justification::kAsTheBook, layout::Justification::kJustified};
+constexpr std::array<const char*, 3> kJustificationLabels = {"Ragged", "As the book sets them", "Justified"};
+// And how the top list says which is chosen.
+constexpr std::array<const char*, 3> kJustificationNames = {"ragged", "as the book sets them", "justified"};
+
 }  // namespace
 
 BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
@@ -35,7 +43,8 @@ BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage
       margin_(margin),
       setting_(fonts_, measure_),
       panel_(display, clock, fonts_),
-      drawer_(clock, stream, setting_, measure_) {
+      drawer_(clock, stream, setting_, measure_),
+      menuDrawer_(setting_, measure_) {
   choices_.justification = layout::Justification::kRagged;
 }
 
@@ -371,73 +380,37 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (state_ != State::kReady || sleepAsked_) {
     return;
   }
-  if (event.button == core::Button::kConfirm) {
-    // Let go without having been held, it is the next size; held, the
-    // other kind of face.
-    switch (event.kind) {
-      case core::InputEventKind::kPress:
-        confirmDown_ = true;
-        confirmHeld_ = false;
-        break;
-      case core::InputEventKind::kHold:
-        if (confirmDown_) {
-          confirmHeld_ = true;
-          asked_ = Asked::kKind;
-          pressAsked_ = {.atUs = event.timeUs, .button = event.button};
-        }
-        break;
-      case core::InputEventKind::kRelease:
-        if (confirmDown_ && !confirmHeld_) {
-          asked_ = Asked::kSize;
-          pressAsked_ = {.atUs = event.timeUs, .button = event.button};
-        }
-        confirmDown_ = false;
-        break;
-    }
+  const Action action = ActionOf(event);
+  if (action == Action::kNone) {
     return;
   }
-  if (event.button == core::Button::kBack) {
-    // Let go without having been held, it is the next book; held, the next
-    // way lines are justified.
-    switch (event.kind) {
-      case core::InputEventKind::kPress:
-        backDown_ = true;
-        backHeld_ = false;
-        break;
-      case core::InputEventKind::kHold:
-        if (backDown_) {
-          backHeld_ = true;
-          asked_ = Asked::kJustification;
-          pressAsked_ = {.atUs = event.timeUs, .button = event.button};
-        }
-        break;
-      case core::InputEventKind::kRelease:
-        if (backDown_ && !backHeld_) {
-          asked_ = Asked::kBook;
-          pressAsked_ = {.atUs = event.timeUs, .button = event.button};
-        }
-        backDown_ = false;
-        break;
-    }
+  // While the menu is open every action is its own, the last asked taken
+  // once the panel is at rest.
+  if (menu_.IsOpen()) {
+    menuAction_ = action;
+    pressAsked_ = {.atUs = event.timeUs, .button = event.button};
     return;
   }
-  if (event.kind != core::InputEventKind::kPress) {
-    return;
-  }
-  switch (event.button) {
-    case core::Button::kDown:
+  switch (action) {
+    case Action::kNext:
       asked_ = Asked::kNextPage;
       break;
-    case core::Button::kUp:
+    case Action::kPrevious:
       asked_ = Asked::kPreviousPage;
       break;
-    case core::Button::kRight:
+    case Action::kNextChapter:
       asked_ = Asked::kNextChapter;
       break;
-    case core::Button::kLeft:
+    case Action::kPreviousChapter:
       asked_ = Asked::kPreviousChapter;
       break;
-    default:
+    case Action::kSelect:
+    case Action::kMenu:
+      asked_ = Asked::kMenu;
+      break;
+    case Action::kNone:
+    case Action::kBack:
+      // Back on a page has nowhere to go back to yet.
       return;
   }
   pressAsked_ = {.atUs = event.timeUs, .button = event.button};
@@ -458,7 +431,6 @@ bool BookViewer::TakeAsked() noexcept {
   const bool drawing = phase_ == Phase::kDrawing;
   Goal goal;
   bool go = false;
-  bool again = false;  // The page shown is set again, about where it began.
   switch (asked) {
     case Asked::kNothing:
       break;
@@ -492,47 +464,10 @@ bool BookViewer::TakeAsked() noexcept {
         go = true;
       }
       break;
-    case Asked::kSize: {
-      const std::span<const std::uint16_t> steps = setting_.Steps();
-      if (steps.size() > 1) {
-        const std::size_t at =
-            static_cast<std::size_t>(std::find(steps.begin(), steps.end(), setting_.Size()) - steps.begin());
-        choices_.size = steps[(at + 1) % steps.size()];
-        again = true;
-      }
-      break;
-    }
-    case Asked::kKind: {
-      const draw::FaceRole was = choices_.kind;
-      choices_.kind = was == draw::FaceRole::kSerif ? draw::FaceRole::kSans : draw::FaceRole::kSerif;
-      if (Choose()) {
-        again = true;
-      } else {
-        // The image has no face of the other kind to read in: the setting is
-        // put back as it was.
-        choices_.kind = was;
-        static_cast<void>(Choose());
-      }
-      break;
-    }
-    case Asked::kJustification: {
-      // Where lines break is the same however they are justified: the page
-      // shown is drawn again.
-      choices_.justification =
-          choices_.justification == layout::Justification::kRagged      ? layout::Justification::kAsTheBook
-          : choices_.justification == layout::Justification::kAsTheBook ? layout::Justification::kJustified
-                                                                        : layout::Justification::kRagged;
-      static_cast<void>(Choose());
-      ForgetBlocks();
-      LogLine line;
-      line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
-      stream_.SendText(line.View());
-      if (hasPage_) {
-        goal = Goal{.chapter = chapter_, .entry = Entry::kAbout, .place = page_.first, .direction = 0};
-        go = true;
-      }
-      break;
-    }
+    case Asked::kMenu:
+      // Only from the page shown, which is on the panel and at rest.
+      OpenMenu();
+      return true;
     case Asked::kBook:
       if (!names_.empty()) {
         if (writing) {
@@ -542,23 +477,26 @@ bool BookViewer::TakeAsked() noexcept {
         // saved yet.
         SavePlace();
         flight_ = asked;
-        OpenBook((book_ + 1) % names_.size());
+        OpenBook(bookAsked_ % names_.size());
         return true;
       }
       break;
-  }
-  if (again) {
-    // Every face held is of the size or the kind left behind.
-    fonts_.ReleaseFaces();
-    static_cast<void>(Choose());
-    ForgetBlocks();
-    LogLine line;
-    line.Text("book: read in the ").Text(KindName(choices_.kind)).Text(" at ").Number(setting_.Size()).Text(" px");
-    stream_.SendText(line.View());
-    if (hasPage_) {
-      goal = Goal{.chapter = chapter_, .entry = Entry::kAbout, .place = page_.first, .direction = 0};
+    case Asked::kAgain:
+    case Asked::kReturn:
+      if (!hasPage_) {
+        // The book had nothing to show: it is looked through again.
+        flight_ = Asked::kBook;
+        OpenBook(book_);
+        return true;
+      }
+      // The page that begins where the one shown did, or where how pages
+      // are set has changed, the page about that place.
+      goal = Goal{.chapter = chapter_,
+                  .entry = asked == Asked::kAgain ? Entry::kAbout : Entry::kDown,
+                  .place = page_.first,
+                  .direction = 0};
       go = true;
-    }
+      break;
   }
   if (!go) {
     if (tour_ && !tourDone_) {
@@ -603,13 +541,16 @@ bool BookViewer::FromShown() const noexcept {
 }
 
 bool BookViewer::TakeOver() noexcept {
+  // The menu is opened from the page once it is on the panel.
+  if (asked_ == Asked::kMenu) {
+    return false;
+  }
   // Drawn, and its pictures being made or its rows written.
   const bool drawn = phase_ == Phase::kPicturing || phase_ == Phase::kShowing;
   if (!FromShown()) {
-    // There is no page of the book to come back to: the book after is
-    // gone to at once, and anything else is done from the page on its way
-    // once it is drawn.
-    return (asked_ == Asked::kBook || drawn) && TakeAsked();
+    // There is no page of the book to come back to: what was asked is done
+    // from the page on its way once it is drawn.
+    return drawn && TakeAsked();
   }
   if (SameWay(asked_, flight_) && (phase_ == Phase::kSeeking || phase_ == Phase::kPaging)) {
     // Where the page after the one on its way begins is known once that
@@ -663,6 +604,7 @@ bool BookViewer::AheadWanted() const noexcept {
     case Phase::kPaging:
     case Phase::kDrawing:
     case Phase::kPicturing:
+    case Phase::kMenu:
       break;
   }
   return false;
@@ -747,6 +689,8 @@ bool BookViewer::WorkWaiting() const noexcept {
       return true;
     case Phase::kShowing:
       return panel_.WorkWaiting() || AheadWanted();
+    case Phase::kMenu:
+      return panel_.WorkWaiting() || menuAction_ != Action::kNone;
   }
   return false;
 }
@@ -874,6 +818,49 @@ void BookViewer::Tick() noexcept {
           return;
       }
       return;
+
+    case Phase::kMenu: {
+      if (!menuShown_) {
+        switch (panel_.Tick(until, menuAction_ != Action::kNone || sleepAsked_)) {
+          case GlyphPanel::Turn::kShown:
+            menuShown_ = true;
+            return;
+          case GlyphPanel::Turn::kFailed:
+            Fail();
+            return;
+          case GlyphPanel::Turn::kIdle:
+          case GlyphPanel::Turn::kWorking:
+          case GlyphPanel::Turn::kWaiting:
+            return;
+        }
+        return;
+      }
+      // An action is taken, and the device put to sleep, once the panel
+      // is at rest.
+      const bool busy = panel_.Busy(now);
+      if (busy && panel_.Failed()) {
+        Fail();
+        return;
+      }
+      if (busy) {
+        return;
+      }
+      if (sleepAsked_) {
+        SavePlace();
+        if (display_.Sleep()) {
+          state_ = State::kAsleep;
+        } else if (display_.Failed()) {
+          Fail();
+        }
+        return;
+      }
+      if (menuAction_ != Action::kNone) {
+        const Action action = menuAction_;
+        menuAction_ = Action::kNone;
+        MenuActed(menu_.Act(action));
+      }
+      return;
+    }
   }
 }
 
@@ -1338,10 +1325,228 @@ void BookViewer::TourOn() noexcept {
   tourSteps_ = 0;
   if (book_ + 1 < names_.size()) {
     asked_ = Asked::kBook;
+    bookAsked_ = book_ + 1;
     return;
   }
   tourDone_ = true;
   stream_.SendText("book: the tour is done.");
+}
+
+// ---- The menu ----
+
+void BookViewer::OpenMenu() noexcept {
+  menu_.Open(kMenuTop);
+  menuAction_ = Action::kNone;
+  menuChanged_ = false;
+  ShowMenu();
+}
+
+void BookViewer::ShowMenu() noexcept {
+  DrawMenu();
+  panel_.Show(GlyphPanel::Change::kTurn, press_);
+  press_ = {};
+  menuShown_ = false;
+  phase_ = Phase::kMenu;
+  LogLine line;
+  line.Text("book: menu: ")
+      .Text(MenuTitle(menu_.List()))
+      .Text(", ")
+      .Count(MenuCount(menu_.List()), " item", " items")
+      .Text(", the mark on ")
+      .Number(menu_.Mark() + 1);
+  stream_.SendText(line.View());
+}
+
+void BookViewer::DrawMenu() noexcept {
+  // Nothing of the page is kept on the panel, its pictures among it.
+  pictures_->Clear();
+  menuDrawer_.Draw(menu_, panel_, {letters_.get(), kLetterBytes}, margin_);
+}
+
+void BookViewer::MenuActed(Menu::Result result) noexcept {
+  switch (result) {
+    case Menu::Result::kNothing:
+      return;
+    case Menu::Result::kMoved:
+    case Menu::Result::kEntered:
+    case Menu::Result::kLeft:
+    case Menu::Result::kChosen:
+      press_ = pressAsked_;
+      pressAsked_ = {};
+      ShowMenu();
+      return;
+    case Menu::Result::kClosed:
+      CloseMenu();
+      return;
+  }
+}
+
+void BookViewer::CloseMenu() noexcept {
+  phase_ = Phase::kIdle;
+  stream_.SendText("book: the menu is closed");
+  // A book chosen is opened; otherwise the page shown before the menu is
+  // asked for again, by the press that closed it.
+  if (asked_ != Asked::kBook) {
+    asked_ = menuChanged_ ? Asked::kAgain : Asked::kReturn;
+  }
+  menuChanged_ = false;
+}
+
+std::string BookViewer::MenuTitle(std::uint16_t list) const {
+  switch (list) {
+    case kMenuTop:
+      return "Menu";
+    case kMenuFont:
+      return "Font";
+    case kMenuSize:
+      return "Size";
+    case kMenuTypeface:
+      return "Typeface";
+    case kMenuLines:
+      return "Lines";
+    case kMenuBooks:
+      return "Books";
+    default:
+      break;
+  }
+  return {};
+}
+
+std::size_t BookViewer::MenuCount(std::uint16_t list) const {
+  switch (list) {
+    case kMenuTop:
+      return 3;
+    case kMenuFont:
+    case kMenuTypeface:
+      return 2;
+    case kMenuSize:
+      return setting_.Steps().size();
+    case kMenuLines:
+      return kJustifications.size();
+    case kMenuBooks:
+      return names_.size();
+    default:
+      break;
+  }
+  return 0;
+}
+
+std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
+  const std::string size = std::to_string(setting_.Size()) + " px";
+  switch (list) {
+    case kMenuTop:
+      if (index == 0) {
+        return std::string("Font: ") + KindName(choices_.kind) + ", " + size;
+      }
+      if (index == 1) {
+        const auto at =
+            static_cast<std::size_t>(std::find(kJustifications.begin(), kJustifications.end(), choices_.justification) -
+                                     kJustifications.begin());
+        return std::string("Lines: ") + (at < kJustificationNames.size() ? kJustificationNames[at] : "");
+      }
+      return "Books";
+    case kMenuFont:
+      return index == 0 ? "Size: " + size : std::string("Typeface: ") + KindName(choices_.kind);
+    case kMenuSize:
+      return index < setting_.Steps().size() ? std::to_string(setting_.Steps()[index]) + " px" : std::string();
+    case kMenuTypeface:
+      return index == 0 ? "Serif" : "Sans";
+    case kMenuLines:
+      return index < kJustificationLabels.size() ? kJustificationLabels[index] : "";
+    case kMenuBooks:
+      return index < names_.size() ? names_[index] : std::string();
+    default:
+      break;
+  }
+  return {};
+}
+
+MenuItem BookViewer::MenuItemAt(std::uint16_t list, std::size_t index) const {
+  switch (list) {
+    case kMenuTop:
+      return {.kind = MenuItem::Kind::kList,
+              .list = static_cast<std::uint16_t>(index == 0   ? kMenuFont
+                                                 : index == 1 ? kMenuLines
+                                                              : kMenuBooks)};
+    case kMenuFont:
+      return {.kind = MenuItem::Kind::kList,
+              .list = static_cast<std::uint16_t>(index == 0 ? kMenuSize : kMenuTypeface)};
+    case kMenuSize:
+      return {.kind = MenuItem::Kind::kOption,
+              .current = index < setting_.Steps().size() && setting_.Steps()[index] == setting_.Size()};
+    case kMenuTypeface:
+      return {.kind = MenuItem::Kind::kOption,
+              .current = (index == 0 ? draw::FaceRole::kSerif : draw::FaceRole::kSans) == choices_.kind};
+    case kMenuLines:
+      return {.kind = MenuItem::Kind::kOption,
+              .current = index < kJustifications.size() && kJustifications[index] == choices_.justification};
+    case kMenuBooks:
+      return {.kind = MenuItem::Kind::kOption, .current = index == book_};
+    default:
+      break;
+  }
+  return {};
+}
+
+MenuAfter BookViewer::MenuChoose(std::uint16_t list, std::size_t index) {
+  switch (list) {
+    case kMenuSize:
+      if (index < setting_.Steps().size() && setting_.Steps()[index] != setting_.Size()) {
+        choices_.size = setting_.Steps()[index];
+        static_cast<void>(ChooseSetting());
+      }
+      return MenuAfter::kUp;
+    case kMenuTypeface: {
+      const draw::FaceRole was = choices_.kind;
+      choices_.kind = index == 0 ? draw::FaceRole::kSerif : draw::FaceRole::kSans;
+      if (choices_.kind != was && !ChooseSetting()) {
+        // The image has no face of that kind to read in: the setting is put
+        // back as it was, and the list stays.
+        choices_.kind = was;
+        static_cast<void>(Choose());
+        LogLine line;
+        line.Text("book: the fonts image has no ")
+            .Text(KindName(index == 0 ? draw::FaceRole::kSerif : draw::FaceRole::kSans));
+        stream_.SendText(line.View());
+        return MenuAfter::kStay;
+      }
+      return MenuAfter::kUp;
+    }
+    case kMenuLines:
+      if (index < kJustifications.size() && kJustifications[index] != choices_.justification) {
+        // Where lines break is the same however they are justified.
+        choices_.justification = kJustifications[index];
+        static_cast<void>(Choose());
+        ForgetBlocks();
+        menuChanged_ = true;
+        LogLine line;
+        line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
+        stream_.SendText(line.View());
+      }
+      return MenuAfter::kUp;
+    case kMenuBooks:
+      asked_ = Asked::kBook;
+      bookAsked_ = index;
+      return MenuAfter::kClose;
+    default:
+      break;
+  }
+  return MenuAfter::kStay;
+}
+
+bool BookViewer::ChooseSetting() noexcept {
+  // Every face held is of the size or the kind left behind: the panel is at
+  // rest, and lets go of them.
+  fonts_.ReleaseFaces();
+  if (!Choose()) {
+    return false;
+  }
+  ForgetBlocks();
+  menuChanged_ = true;
+  LogLine line;
+  line.Text("book: read in the ").Text(KindName(choices_.kind)).Text(" at ").Number(setting_.Size()).Text(" px");
+  stream_.SendText(line.View());
+  return true;
 }
 
 void BookViewer::Fail() noexcept {

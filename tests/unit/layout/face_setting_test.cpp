@@ -613,6 +613,30 @@ TEST_F(FaceSettingTest, TheRecordOfTheBlockBeforeMayBeAskedOfFirst) {
   EXPECT_EQ(setting_.RunsGivenUp(), 12U);
 }
 
+TEST_F(FaceSettingTest, TextInSmallCapitalsIsInItsFaceWithANumberOfItsOwn) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 30)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  const std::uint16_t plain = NumberFor(block, RunOf(CssFamilyClass::kUnset));
+  const std::uint16_t small = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextSmallCaps));
+  const std::uint16_t smallBold =
+      NumberFor(block, RunOf(CssFamilyClass::kUnset, std::uint16_t{bn::epub::kTextSmallCaps | bn::epub::kTextBold}));
+  EXPECT_NE(small, plain);
+  EXPECT_NE(smallBold, small);
+  EXPECT_FALSE(measure_.SmallCapitalsOf(plain));
+  EXPECT_TRUE(measure_.SmallCapitalsOf(small));
+  EXPECT_TRUE(measure_.SmallCapitalsOf(smallBold));
+  // The same face as text that is not: its small letters are drawn as its
+  // small capitals, which this image has none of, and so as they are.
+  EXPECT_EQ(measure_.FaceOf(small).Style(), measure_.FaceOf(plain).Style());
+  EXPECT_EQ(measure_.FaceOf(smallBold).Style(), kBold);
+  EXPECT_EQ(Measured(small), Measured(plain));
+  // Another run in small capitals takes the same number.
+  EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextSmallCaps)), small);
+  EXPECT_TRUE(setting_.FaceFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextSmallCaps)).smallCapitals);
+  EXPECT_FALSE(setting_.FaceFor(block, RunOf(CssFamilyClass::kUnset)).smallCapitals);
+}
+
 TEST_F(FaceSettingTest, RaisedTextStandsAThirdOfItsBlocksStepAndAPixelUpAndLoweredAFifthAndAPixelDown) {
   // The reader's size is 20, and the block's step 30: so far is of the
   // block's step, and the text is set at the step its own size comes to.

@@ -61,6 +61,13 @@
 // it has no face of the kind at that step at all, the reader's kind is
 // taken. The face's fallback is the image's fallback face at the same step.
 //
+// A run the book sets in small capitals is in its face's small capitals
+// (FaceMeasure::SetSmallCapitals()): its small letters a to z are drawn as
+// the face's small capitals where the face has them, and as they are
+// written where it has not, as in a monospace face or IBM Plex; capitals,
+// figures and other letters are as they are written. It is set in a number
+// of its own, as raised text is, since its widths are its own.
+//
 // Numbers. The measure has FaceMeasure::kMostStyles numbers, which is as
 // many faces as a block is set in. A run whose face already has a number
 // takes it. Another is given a number no run of the block has taken yet,
@@ -217,7 +224,8 @@
 // the size. A line is held to a pixel thick at the least and a quarter of
 // the size at the most, and to no further from the baseline than the size.
 //
-// What it does not do: small capitals; a block that is narrower than its
+// What it does not do: small capitals the fonts image has not (made-up
+// ones, capitals of a smaller size); a block that is narrower than its
 // place and stands in the middle of it; or the order of text read from
 // right to left.
 //
@@ -377,6 +385,7 @@ class FaceSetting final : public BlockSetting {
     std::uint8_t style = 0;
     std::uint16_t size = 0;
     std::int16_t rise = 0;
+    bool smallCapitals = false;  // Its small letters drawn as its small capitals.
 
     bool operator==(const Which&) const noexcept = default;
   };

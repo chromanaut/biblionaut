@@ -97,7 +97,8 @@ int HeightIn(std::uint8_t role, int size) { return (size / 2) + role; }
 // A face: the letters a to z, each moving the pen half the size; a y three
 // pixels taller than the rest; a space of a quarter of the size; a hyphen;
 // an ascent of four fifths of the size, a descent of a quarter, and a line
-// of the size and a fifth.
+// of the size and a fifth. A face of the serif or the sans has a small
+// capital of x, four pixels wider than its x and moving the pen as far.
 ImageFace TestFace(std::uint8_t role, std::uint8_t style, std::uint16_t size) {
   ImageFace face = bn::test::EmptyFace(role, style, size);
   face.ascent = static_cast<std::int16_t>(size * 4 / 5);
@@ -112,6 +113,10 @@ ImageFace TestFace(std::uint8_t role, std::uint8_t style, std::uint16_t size) {
       bn::test::Block(static_cast<std::uint16_t>(size * 2), width, static_cast<std::uint8_t>(height + 3), 2);
   face.glyphs[' '] = bn::test::Blank(size);
   face.glyphs['-'] = bn::test::Block(size, 5, 2);
+  if (role == kSerif || role == kSans) {
+    face.glyphs[bn::draw::kFirstSmallCapital + ('x' - 'a')] =
+        bn::test::Block(static_cast<std::uint16_t>(size * 2), static_cast<std::uint8_t>(width + 4), height, 3);
+  }
   return face;
 }
 
@@ -719,6 +724,26 @@ TEST(BookViewer, SetsEachRunInTheFaceItsStyleAsksFor) {
     EXPECT_EQ(glyphs[i].y + glyphs[i].height, kMargin + 26) << i;
   }
   EXPECT_EQ(glyphs[6].y + glyphs[6].height, kMargin + 36 + 17);
+}
+
+TEST(BookViewer, DrawsTheSmallLettersOfTextInSmallCapitalsAsItsFacesSmallCapitals) {
+  Fixture fixture;
+  BookBlock block;
+  block.pieces = {BookText("x "), BookStyle(RunOf(bn::epub::kTextSmallCaps)), BookText("xy "),
+                  BookStyle(RunOf(bn::epub::kTextSmallCaps, bn::epub::CssFamilyClass::kMono)), BookText("x")};
+  fixture.Book("book", {{.imported = true, .blocks = {block}}});
+  fixture.Start();
+  fixture.Settle();
+  const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
+  ASSERT_EQ(glyphs.size(), 4U);
+  // An x as it is written; in small capitals its face's small capital, and
+  // a y, which has none, as it is written; and in the monospace face, which
+  // has none either, an x.
+  EXPECT_EQ(glyphs[0].width, WidthIn(kRegular, 30));
+  EXPECT_EQ(glyphs[1].width, WidthIn(kRegular, 30) + 4);
+  EXPECT_EQ(glyphs[2].width, WidthIn(kRegular, 30));
+  EXPECT_EQ(glyphs[3].width, WidthIn(kRegular, 30));
+  EXPECT_EQ(glyphs[3].height, HeightIn(kMono, 30));
 }
 
 TEST(BookViewer, DrawsRaisedTextAboveTheBaselineAndLoweredTextBelowIt) {

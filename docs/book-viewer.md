@@ -27,19 +27,37 @@ On a device, a firmware built for it shows the bundles on the card in the faces 
 tools/idf --device x4 -DBN_BOOK_VIEWER=ON build flash        # back to normal: -DBN_BOOK_VIEWER=OFF
 ```
 
-| Button | What it does |
-|---|---|
-| Down | The next page, by a fast refresh (every fifteenth by a half refresh) |
-| Up | The page before |
-| Right | The chapter after, from its start |
-| Left | The chapter before, from its start |
-| Confirm | The next of the image's sizes, from where the page shown begins |
-| Confirm, held | The sans in place of the serif, or the serif again, from the same place |
-| Back | The next book, where it was left; after the last, the first |
-| Back, held | The next way lines are justified: ragged, as the book says, justified, and round again, on the page shown |
+It is gone through by actions (`reader/actions.h`), which each device gives its buttons to; on an X4 or an X3:
+
+| Button | Action | On a page | In the menu |
+|---|---|---|---|
+| Down | next | The next page, by a fast refresh (every fifteenth by a half refresh) | The mark to the item below; from the last, the first |
+| Up | previous | The page before | The mark to the item above; from the first, the last |
+| Right | next chapter | The chapter after, from its start | As Confirm |
+| Left | previous chapter | The chapter before, from its start | As Back |
+| Confirm | select | The menu | The item marked: a list opened, or an option chosen |
+| Back | back | Nothing yet | Up a list; from the top, the menu closed |
+
+A button does what it does as it is pressed: held, or let go, it does nothing more.
+The T5's two buttons are Down and Up.
+
+## The menu
+
+The menu is a page of its own, drawn in the size and the face chosen ([Drawing a menu](menus.md#drawing-a-menu)), and shown by a fast refresh: its list's title in bold with a line under it, and below them a line for each item, a square before the one marked and the option in force in bold.
+A list longer than the page has room for is shown a page of its items at a time, the one that holds the mark.
+Its lists (`reader/menu.h` has the menu, which any screen can have lists of its own in, one inside another, six deep):
+
+- **Font**: Size, the sizes the image has; and Typeface, the serif or the sans.
+- **Lines**: ragged, as the book sets them, or justified.
+- **Books**: the books on the card, the one open among them.
+
+An option chosen is taken at once, and the menu goes up a list, shown again in what was chosen; a typeface the image has no face of is said, and the list stays.
+A book chosen is opened where it was left, and the menu closed.
+Once it is closed, by Back from the top, the page shown before it is shown again by a fast refresh: the same page, or, where something chosen changes how pages are set, the page about the place it began at.
+The menu opened while a page is on its way waits for that page, and opens from it once it is on the panel.
 
 Lines are ragged to begin with: a paragraph the book spreads to both sides stands at the left, as one it says nothing of does ([A book's blocks in an image's faces](face-setting.md)).
-Held, Back has them as the book says, then justified, a paragraph the book sets at the left spread to both sides as well.
+As the book sets them, a paragraph the book spreads to both sides is spread; justified, one it sets at the left is spread to both sides as well.
 On the desktop, `BN_BOOK_JUSTIFY` set to `ragged`, `book` or `justified` chooses how they are to begin with.
 Neither the way chosen nor the size nor the face is kept from one run to the next.
 
@@ -104,10 +122,12 @@ Anything else asked leaves what was set ahead, and so does anything that changes
 
 - the same way as the press that asked for the page (Down after Down): the page is set, if it is not yet, since that is where the next begins, and gone past, neither drawn nor shown;
 - the other way (Up after Down, Left after Right): the page is given up and the page shown stays, with nothing done to the panel, and a line says so;
-- anything else (a chapter, a size, a face, a book): done from the page on its way if that is set, and from the page shown if it is not.
+- a chapter: done from the page on its way if that is set, and from the page shown if it is not;
+- the menu: opened once the page is on the panel, from it.
 
 A refresh that has begun is let finish, and the page gives up its grays.
-While a book's first page is on its way there is no page of the book to come back to: Back is done at once, and anything else once that page is drawn, from it.
+While a book's first page is on its way there is no page of the book to come back to: what is asked is done once that page is drawn, from it.
+While the menu is open, each action is the menu's, the last one pressed taken once the panel is at rest.
 If what was asked comes to nothing (the page after a book's last), a page given up or gone past for it is made and shown again.
 
 The page is kept as the text viewer keeps one, and shown the same way (`reader/glyph_panel.h`): a list of its glyphs, 12 bytes each and 3,072 at the most, from which the bands of the panel are made, 16 rows at a time as the panel asks for them: once for its refresh in black and white, and on a panel of four levels once more for its gray pass ([Trying faces on the panel](text-viewer.md) says more).
@@ -218,7 +238,7 @@ The pages are the ones the desktop shows for the same bundle.
 
 - **Memory**: the viewer is about 17 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, and about 0.6 KB the file of a book's place is read and saved through; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, the setter's nodes and records, the pager's entries, records for 128 lines twice (the pager's, and the page drawn's), 16 KB that a page's own pictures are made in (its dropped capitals', its markers' and its strip of ink), 12 KB that the drawer's painter fills a capital in ([Drawing a book's page](page-drawer.md)), and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
   A page's pictures take about 4.5 KB more the first time one is shown, and about 106 KB more the first time one is made, which are kept ([The pictures of a book's pages](page-pictures.md)).
-- **Flash**: about 44 KB, as compiled for the device, and about 8 KB for drawing its pages, with what fills a dropped capital besides ([Drawing a book's page](page-drawer.md)); the 4 KB or so of the glyph panel, which the text viewer shares; about 1 KB for the file of a book's place; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
+- **Flash**: about 50 KB, as compiled for the device, of which the menu's lists are about 6 KB; about 8 KB for drawing its pages, with what fills a dropped capital besides ([Drawing a book's page](page-drawer.md)); about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md)); the 4 KB or so of the glyph panel, which the text viewer shares; about 1 KB for the file of a book's place; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
   A firmware built with it and its tour is a little over half a megabyte.
 - **What a book can do to it**: be shown wrong, and nothing worse.
   A chapter that cannot be opened or set is said and passed over, as one not imported is; one that cannot be read again to be drawn is shown as far as it could be; a page of more glyphs than the list holds has the rest left out, which the page's line says.
@@ -227,7 +247,8 @@ The pages are the ones the desktop shows for the same bundle.
 
 Its unit tests give it images and bundles written for them, on a simulated panel: each line's glyphs where its block's margin, indent and alignment and the line's top put them, by pens worked out in the test; pages set at a margin of 24, of 8 and of none, and a margin held to a quarter of the panel's narrower side; an item whose marker would pass the panel's edge moved in, its marker beginning at the edge, at either margin; each run in the face its style asks for; a page that begins part of the way down a block; pages on and back across chapters and over documents with nothing to show; the chapters, the sizes, the kinds and the books gone round; a page of the chapter shown by a fast refresh, and the first of another chapter or book by a half one; the times from a press, and none on a tour; a page given up for what was asked meanwhile, and shown again when that came to nothing; faces given up and held again; a card that stops reading; and a tour.
 Of pages set ahead: each page of a book whose lines end inside long words, set ahead, the same, line for line and glyph for glyph, as when it is set after its press; and setting one far down a long block in turns of no more than 5 ms and a step.
-Of presses while a page is on its way: a page gone past for Down while it was being looked for, its picture never made; one given up for Up while it was being drawn, and while its rows were being written, the page shown staying with no refresh; the chapter after a page on its way gone to from it; and Back while a book's first page is on its way going to the next book at once, where Down waits for that page.
+Of presses while a page is on its way: a page gone past for Down while it was being looked for, its picture never made; one given up for Up while it was being drawn, and while its rows were being written, the page shown staying with no refresh; the chapter after a page on its way gone to from it; and the menu asked for while a book's first page is on its way opened once that page is shown.
+Of the menu: each of its lists gone through, sizes, typefaces, lines and books chosen in it and the page set again in them; a typeface the image has not refused; and Back on a page, a button held and one let go asking for nothing.
 Of where a book was left: its place saved half a second after its page is shown and not before, none for the pages turned through on the way, before the panel sleeps and before another book is opened, once, and not on a tour; the book opened there at the next start, part of the way down a block too, by its source under other text rules, from its start for a place of another EPUB or of a chapter the bundle has not, and at the chapter after where the one it was left in has nothing now; and a card that will not take the place.
 Of pictures, from books whose pictures are PNG files in an EPUB beside their bundles: a picture standing by itself shown pixel for pixel in its line, in the middle, at the right and at the left as its block stands, with nothing beside it; one wider than the page made as wide as the page; one made once and shown from the cache after; one whose EPUB cannot be found not shown, and the text after it where it would be; a page given up for a press while its pictures are being made, and the picture made when the page comes again; what each line says; and an EPUB beside a bundle not taken for a book.
 

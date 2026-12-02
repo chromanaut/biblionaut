@@ -64,7 +64,7 @@ bool OnLightBand(PagePlace place) noexcept;
 
 // Whether a touch that begins at `place` is on the band across the bottom
 // of the page (its bottom 80 thousandths), which stands for Confirm and
-// turns no page: in the book viewer, the next size.
+// turns no page: in the book viewer, the menu.
 bool OnConfirmBand(PagePlace place) noexcept;
 
 // The light a touch `across` the band asks for, in thousandths of its full

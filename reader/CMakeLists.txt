@@ -5,6 +5,7 @@
 # checks. The only part that knows about all the others and wires them
 # together.
 add_library(bn_reader STATIC
+  src/actions.cpp
   src/app.cpp
   src/book_check.cpp
   src/book_viewer.cpp
@@ -14,6 +15,8 @@ add_library(bn_reader STATIC
   src/gray_rows.cpp
   src/import_check.cpp
   src/layout_check.cpp
+  src/menu.cpp
+  src/menu_drawer.cpp
   src/page_drawer.cpp
   src/page_pictures.cpp
   src/pages_check.cpp

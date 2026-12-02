@@ -17,7 +17,8 @@
 #   the firmware      what ESP-IDF needs before tools/setup-idf.sh
 # and has GCC 14 be the compiler CMake finds, with CC and CXX in ~/.bashrc:
 # Ubuntu's own is GCC 13, and has no g++ or c++ command until a package
-# gives one. Run again, it installs nothing twice.
+# gives one. It adds its user to the group dialout, which a device's serial
+# port is open to. Run again, it installs nothing twice.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -52,9 +53,18 @@ if ! grep -qxF "$line" "$HOME/.bashrc" 2>/dev/null; then
   echo "$line" >> "$HOME/.bashrc"
 fi
 
+# A device's serial port, for flashing it and reading what it says.
+user="$(id -un)"
+dialout=""
+if ! id -nG "$user" | tr ' ' '\n' | grep -qxF dialout; then
+  sudo usermod -aG dialout "$user"
+  dialout="Added to the group dialout, for a device's serial port: from the next login (in WSL, after wsl --shutdown)."
+fi
+
 cat <<EOF
 
-Installed. CC and CXX are set in terminals opened from now on (or after: source ~/.bashrc).
+Installed. CC and CXX are set in terminals opened from now on (or after: source ~/.bashrc).${dialout:+
+$dialout}
 The host build, and its tests:  cmake --preset host && cmake --build --preset host && ctest --preset host
 The firmware, once:             tools/setup-idf.sh   (a few gigabytes, into .esp/)
 EOF

@@ -79,9 +79,25 @@ A build in WSL is what CI's Linux jobs make, GCC 14 on Ubuntu 24.04, so there it
 
 The two clones are two checkouts, and work goes from one to the other as commits: pushed from one and pulled into the other, or fetched across, as Ubuntu reaches the Windows clone directly (`git fetch /mnt/c/src/biblionaut BRANCH`).
 
-WSL sees no USB device of its own accord, so a device to be flashed from it has to be passed to it with usbipd-win, installed on Windows (`winget install usbipd`): in a PowerShell run as administrator, `usbipd list` names the device's bus, `usbipd bind --busid BUS` shares it once, and `usbipd attach --wsl --busid BUS` gives it to WSL each time it is plugged in.
-That has not yet been tried with `tools/idf` and `tools/device-port`.
-`bn-trace` needs none of it: on Windows it reads the device from its COM port.
+WSL sees no USB device of its own accord, so a device is passed to it with usbipd-win, installed on Windows (`winget install usbipd`).
+Once, in a PowerShell run as administrator, `usbipd list` names the device's bus (an X4's or an X3's is a "USB JTAG/serial debug unit", `303a:1001`), and `usbipd bind --busid BUS` shares it.
+Then, each time it is to be used, in any PowerShell, left running:
+
+```
+usbipd attach --wsl --busid BUS --auto-attach
+```
+
+The device leaves the bus and comes back at every reset, which flashing and `bn-trace` both make: without `--auto-attach` it goes back to Windows at the first, and what comes after finds nothing.
+With it, `tools/idf --device x4 flash`, its `fonts-flash` and the Linux build's `bn-trace` work in WSL as they do on Linux, and `tools/device-port` finds the device in `/dev/serial/by-id`, which udev fills in, since Ubuntu 24.04 in WSL runs systemd.
+A serial port is open to the group `dialout`, which `tools/setup-ubuntu.sh` adds its user to, from the next login: after `wsl --shutdown` from Windows.
+The MAC the list of devices names a device by is its USB serial number, which Windows shows as well: in PowerShell, `Get-PnpDevice -PresentOnly | Where-Object InstanceId -like 'USB\VID_303A*'`, the end of an InstanceId after its last backslash.
+While the device is WSL's, Windows has no COM port for it, and `usbipd detach --busid BUS` gives it back.
+The Windows build's `bn-trace` reads a device that is Windows' from its COM port.
+Windows going to sleep, as a laptop left alone does after some minutes, stops the link, and a capture then waits on a device it hears nothing more from: one ended while it waited has hung in the kernel, on a USB request that never finished, until WSL was shut down (`wsl --shutdown`).
+So a long capture is made with the computer kept awake (PowerToys' Awake does it).
+The device carries on meanwhile; `--auto-attach` attaches it again once it is seen detached, and `bn-trace --no-reset` takes a capture up again without restarting it.
+
+In WSL, a fonts image is made with the `host-release` preset's `bn-font` (`cmake --build --preset host-release --target fonts`), in under a minute: the `host` preset's, which GCC builds with both sanitizers, was still at it after half an hour.
 
 ## Device build
 

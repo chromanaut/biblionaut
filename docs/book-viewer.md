@@ -219,9 +219,9 @@ A page with a picture takes longer, its rows read from the cache each time: Alic
 The rest is the panel's own: a page of the chapter shown before by a fast refresh of 503 ms (longer than the panel's 417 ms by the drive voltages' coming on again, since they are switched off after each page), the first page of a chapter by a half refresh of 1.57 seconds, and a gray pass of 0.2.
 A page up is set twice, up from its end to find where it begins and then down from there, and takes the pager up to twice as long: 28 to 59 ms above, against 2 to 44 below, where a page set ahead counts what setting it took.
 
-With somebody at the buttons, on the same X4: a page turned in a chapter with the panel at rest (36 presses) had its refresh begun 54 to 172 ms after the press, most of them 83 to 134, and was on the panel in black and white 561 to 671 ms after it.
-A press that came while a page was still on its way waited for that page's refresh and its old-image plane, and its refresh began 0.24 to 0.59 seconds after it (1.7 behind a half refresh).
-The first page of another chapter or book, by a half refresh, was on the panel 1.7 to 2.8 seconds after the press.
+With somebody at the buttons, on an X4: a page turned forward in a chapter with the panel at rest came set ahead, had its refresh begun 54 to 92 ms after the press (24 presses, most of them 75 to 82), and was on the panel in black and white 0.56 to 0.6 seconds after it; a page up, which is not set ahead, 109 to 213 ms after the press (5 presses).
+A press that came while a page was still on its way waited for that page's refresh and its old-image plane, and its refresh began up to 0.68 seconds after it (0.94 behind a half refresh).
+The first page of another chapter or book, by a half refresh, was on the panel 1.7 to 2.5 seconds after the press.
 
 A dropped capital, on the same X4, in a book written for the purpose whose paragraphs float their first letters at five times their text and at three (its bundle `capitals.bundle`, beside the others on the card):
 

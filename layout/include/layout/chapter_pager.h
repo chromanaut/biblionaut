@@ -474,9 +474,11 @@ class ChapterPager final : private TextLineSink {
   // How many blocks it remembers what the block after needs of.
   static constexpr std::size_t kBlocksRemembered = 4;
   // How many blocks it keeps the places of.
-  static constexpr std::size_t kPlacesKept = 32;
-  // How many rows of tables it remembers the extent and the setting of.
+  static constexpr std::size_t kPlacesKept = 64;
+  // How many rows of tables it remembers the extent and the setting of,
+  // and how many tables' first rows how many columns they reach.
   static constexpr std::size_t kRowsRemembered = 4;
+  static constexpr std::size_t kFirstRowsRemembered = 4;
   // The most lines that stand beside a dropped capital, and the most bytes
   // a capital has: three characters of four.
   static constexpr std::size_t kMostBeside = LineBreaker::kMaxFirstLines;
@@ -672,6 +674,9 @@ class ChapterPager final : private TextLineSink {
   bool InRowInHand(const epub::SegmentBlock& head, std::uint32_t block) const noexcept;
   // A row remembered, by its first block.
   const Row* RowAt(std::uint32_t first) const noexcept;
+  // How many columns the first row of the table that begins with a block
+  // reaches, if that is remembered; 0 if not.
+  std::uint16_t FirstRowColumns(std::uint32_t table) const noexcept;
   void RememberRow(const Row& row) noexcept;
   // The head of the block in hand has been read: false if it is set as
   // any other block is, true if the work goes another way (setting its row
@@ -798,6 +803,14 @@ class ChapterPager final : private TextLineSink {
   // Rows of tables remembered.
   std::array<Row, kRowsRemembered> rows_{};
   std::size_t rowNext_ = 0;
+  // Tables' first rows, by the table's first block: how many columns their
+  // cells reach, that the first row's heads were read for.
+  struct FirstRow {
+    std::uint32_t first = Kept::kNoBlock;
+    std::uint16_t columns = 0;
+  };
+  std::array<FirstRow, kFirstRowsRemembered> firstRows_{};
+  std::size_t firstRowNext_ = 0;
   // The row set side by side that the block in hand is of.
   bool inRow_ = false;
   Row row_;

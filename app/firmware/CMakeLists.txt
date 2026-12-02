@@ -168,6 +168,15 @@ option(BN_TEXT_TOUR "With BN_TEXT_VIEWER: go through the text in each face at ea
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
 option(BN_BOOK_TOUR "With BN_BOOK_VIEWER: go through some pages of each book by itself" OFF)
+# With BN_BOOK_VIEWER: the space it leaves around a page's text, in pixels,
+# on every side, as the desktop's BN_BOOK_MARGIN gives it; empty, the
+# reader's own (docs/book-viewer.md).
+#
+#   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_MARGIN=16 build
+set(BN_BOOK_MARGIN "" CACHE STRING "With BN_BOOK_VIEWER: the margin around the text, in pixels; empty for the reader's")
+if(NOT BN_BOOK_MARGIN STREQUAL "" AND NOT BN_BOOK_MARGIN MATCHES "^[0-9]+$")
+  message(FATAL_ERROR "BN_BOOK_MARGIN is a number of pixels, or empty, not '${BN_BOOK_MARGIN}'")
+endif()
 
 # The fonts image that `fonts-flash` writes to the fonts partition: a file
 # made by bn-font, as the host build's `fonts` target makes one
@@ -260,6 +269,15 @@ option(BN_T5_FIRST_LIGHT "T5: first light on the panel, a step at a time, at sta
 #
 #   tools/idf --board t5 -DBN_T5_PANEL=ON build
 option(BN_T5_PANEL "T5: drive the panel, as the display" OFF)
+# The T5's front light at start, a percentage of its full current: 0, the
+# default, is off. A touch sliding along the top of the page sets it after,
+# and the key below the panel turns it off and on (docs/t5.md, The light).
+#
+#   tools/idf --board t5 -DBN_T5_LIGHT=2 build
+set(BN_T5_LIGHT "0" CACHE STRING "T5: the front light at start, a percentage of its full current")
+if(NOT BN_T5_LIGHT MATCHES "^[0-9]+$" OR BN_T5_LIGHT GREATER 100)
+  message(FATAL_ERROR "BN_T5_LIGHT is a percentage, from 0 to 100, not '${BN_T5_LIGHT}'")
+endif()
 set(BN_T5_VCOM_MV "1380" CACHE STRING "T5: the panel's VCOM, in millivolts below 0")
 if(BN_T5_FIRST_LIGHT AND NOT BN_BOARD STREQUAL "t5")
   message(FATAL_ERROR "BN_T5_FIRST_LIGHT is for the T5 (BN_BOARD=t5) alone")

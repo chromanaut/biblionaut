@@ -4,10 +4,14 @@
 #include "hw/plane_controller.h"
 #include "t5/board.h"
 #include "t5/first_light.h"
+#include "t5/light.h"
 #include "t5/panel_controller.h"
 
 #ifndef BN_T5_PANEL
 #define BN_T5_PANEL 0
+#endif
+#ifndef BN_T5_LIGHT
+#define BN_T5_LIGHT 0
 #endif
 
 // What of the T5 is not yet driven, given as absent.
@@ -83,6 +87,10 @@ const char* PortName() noexcept { return IsT5() ? "t5" : "not a t5"; }
 
 void BringUpBoard() noexcept {
   SayT5Board();
+  if (IsT5()) {
+    // The build's percent, in thousandths.
+    (void)StartT5Light(static_cast<std::uint16_t>(BN_T5_LIGHT * 10));
+  }
 #if BN_T5_FIRST_LIGHT
   RunT5FirstLight();
 #endif

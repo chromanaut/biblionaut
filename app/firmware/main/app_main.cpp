@@ -4,7 +4,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <cstdint>
 #include <cstdio>
+#include <optional>
 
 #include "core/crash.h"
 #include "core/heap.h"
@@ -185,11 +187,17 @@ extern "C" void app_main() {
   if (bn::hw::SystemFonts().Size() == 0) {
     esp_rom_printf("This device's flash has no fonts partition: flash the firmware's partition table.\n");
   }
+#ifdef BN_BOOK_MARGIN
+  // The margin the build was given, in place of the reader's.
+  constexpr std::optional<std::uint32_t> kMargin = BN_BOOK_MARGIN;
+#else
+  constexpr std::optional<std::uint32_t> kMargin;
+#endif
 #ifdef BN_BOOK_TOUR
   esp_rom_printf("Book tour: some pages of each book are shown, by itself, and timed.\n");
-  static_cast<void>(app.ViewBook(true));
+  static_cast<void>(app.ViewBook(true, "", kMargin));
 #else
-  static_cast<void>(app.ViewBook());
+  static_cast<void>(app.ViewBook(false, "", kMargin));
 #endif
   if (app.BooksViewer() == nullptr) {
     esp_rom_printf("There is not the memory for the book viewer: it will not run.\n");

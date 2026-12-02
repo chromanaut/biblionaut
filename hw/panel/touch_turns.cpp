@@ -1,0 +1,80 @@
+#include "hw/touch_turns.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+
+namespace bn::hw {
+
+namespace {
+
+constexpr unsigned kFresh = 0x80U;
+constexpr unsigned kKey = 0x10U;
+constexpr unsigned kPointCount = 0x0FU;
+constexpr std::uint32_t kWhole = 1000;
+// The left third of the page as read turns back.
+constexpr std::uint16_t kBackUnder = 333;
+// The band across the top of the page that sets the light, and the one
+// across the bottom that stands for Confirm.
+constexpr std::uint16_t kLightBandUnder = 80;
+constexpr std::uint16_t kConfirmBandFrom = 920;
+
+// `value` of `max` in thousandths, the edge for anything past it.
+std::uint16_t Thousandths(std::uint16_t value, std::uint16_t max) noexcept {
+  if (max == 0) {
+    return 0;
+  }
+  const std::uint32_t at = std::min<std::uint32_t>(value, max);
+  return static_cast<std::uint16_t>((at * kWhole) / max);
+}
+
+std::uint16_t Word(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
+  return static_cast<std::uint16_t>(static_cast<unsigned>(bytes[at]) | (static_cast<unsigned>(bytes[at + 1]) << 8U));
+}
+
+}  // namespace
+
+TouchReport ParseTouchReport(std::span<const std::uint8_t> bytes) noexcept {
+  TouchReport report;
+  if (bytes.size() < kTouchReportBytes) {
+    return report;
+  }
+  const unsigned status = bytes[0];
+  report.fresh = (status & kFresh) != 0;
+  report.points = static_cast<std::uint8_t>(status & kPointCount);
+  report.key = report.fresh && (status & kKey) != 0;
+  if (report.fresh && report.points > 0) {
+    // bytes[1] is the point's track; x and y follow it.
+    report.x = Word(bytes, 2);
+    report.y = Word(bytes, 4);
+  }
+  return report;
+}
+
+PagePlace PlaceOnPage(std::uint16_t x, std::uint16_t y, const TouchFrame& frame) noexcept {
+  const std::uint16_t alongX = Thousandths(x, frame.xMax);
+  const std::uint16_t alongY = Thousandths(y, frame.yMax);
+  PagePlace place{.across = frame.swap ? alongY : alongX, .down = frame.swap ? alongX : alongY};
+  if (frame.flipAcross) {
+    place.across = static_cast<std::uint16_t>(kWhole - place.across);
+  }
+  if (frame.flipDown) {
+    place.down = static_cast<std::uint16_t>(kWhole - place.down);
+  }
+  return place;
+}
+
+core::Button TouchTurn(PagePlace place) noexcept {
+  return place.across < kBackUnder ? core::Button::kUp : core::Button::kDown;
+}
+
+bool OnLightBand(PagePlace place) noexcept { return place.down < kLightBandUnder; }
+
+bool OnConfirmBand(PagePlace place) noexcept { return place.down >= kConfirmBandFrom; }
+
+std::uint16_t LightAcross(std::uint16_t across) noexcept {
+  const std::uint32_t at = std::min<std::uint32_t>(across, kWhole);
+  return static_cast<std::uint16_t>((at * at) / kWhole);
+}
+
+}  // namespace bn::hw

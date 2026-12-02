@@ -19,20 +19,20 @@ gutenberg/pg1012-images-3.epub: import: read back: 989696 bytes; records 684d5f1
 gutenberg/pg1012-images-3.epub: import: read back: 247 reads of 986 KB.
 gutenberg/pg1012-images-3.epub: pages: 7 chapters of 7 documents, 5094 blocks, 571791 characters.
 gutenberg/pg1012-images-3.epub: pages: opened: 5 reads; its chapters: 14 reads.
-gutenberg/pg1012-images-3.epub: pages: down: 515 pages, 15102 lines, 0 cut short, 35 lines at the most; checksum 9c6cb95d.
+gutenberg/pg1012-images-3.epub: pages: down: 515 pages, 15102 lines, 0 cut short, 35 lines at the most; checksum 98899b79.
 gutenberg/pg1012-images-3.epub: pages: down: 285 reads of 1138 KB.
 gutenberg/pg1012-images-3.epub: pages: down: 5608 blocks set, 0 heads read, 7 found by the index, 508 by a place kept, 0 read through.
-gutenberg/pg1012-images-3.epub: pages: down: 631630 characters set for 556947 shown, 520076 bytes measured.
+gutenberg/pg1012-images-3.epub: pages: down: 631630 characters set for 556945 shown, 520076 bytes measured.
 gutenberg/pg1012-images-3.epub: pages: down: 634309 steps, 22398 calls of the reader and 611911 of the setter, 16680 lines taken in.
-gutenberg/pg1012-images-3.epub: pages: up: 515 pages, 15231 lines, 0 cut short, 36 lines at the most; checksum ad6e0270.
+gutenberg/pg1012-images-3.epub: pages: up: 515 pages, 15231 lines, 0 cut short, 36 lines at the most; checksum afcbf577.
 gutenberg/pg1012-images-3.epub: pages: up: 2479 reads of 9910 KB.
 gutenberg/pg1012-images-3.epub: pages: up: 10769 blocks set, 5600 heads read, 300 found by the index, 10950 by a place kept, 0 read through.
-gutenberg/pg1012-images-3.epub: pages: up: 1216859 characters set for 561770 shown, 1001990 bytes measured.
+gutenberg/pg1012-images-3.epub: pages: up: 1216859 characters set for 561767 shown, 1001990 bytes measured.
 gutenberg/pg1012-images-3.epub: pages: up: 1228094 steps, 49195 calls of the reader and 1178899 of the setter, 32093 lines taken in.
-gutenberg/pg1012-images-3.epub: pages: entered: 515 pages, 15102 lines, 0 cut short, 35 lines at the most; checksum 9c6cb95d.
+gutenberg/pg1012-images-3.epub: pages: entered: 515 pages, 15102 lines, 0 cut short, 35 lines at the most; checksum 98899b79.
 gutenberg/pg1012-images-3.epub: pages: entered: 1789 reads of 7136 KB.
 gutenberg/pg1012-images-3.epub: pages: entered: 6123 blocks set, 508 heads read, 517 found by the index, 1021 by a place kept, 0 read through.
-gutenberg/pg1012-images-3.epub: pages: entered: 691006 characters set for 556947 shown, 569017 bytes measured.
+gutenberg/pg1012-images-3.epub: pages: entered: 691006 characters set for 556945 shown, 569017 bytes measured.
 gutenberg/pg1012-images-3.epub: pages: entered: 695352 steps, 25978 calls of the reader and 669374 of the setter, 18249 lines taken in.
 
 gutenberg/pg11-images-3.epub: import: bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff7b0c8, directory 82e8550c.
@@ -61,20 +61,20 @@ gutenberg/pg11-images-3.epub: import: read back: 255488 bytes; records 1ee2b0c4,
 gutenberg/pg11-images-3.epub: import: read back: 67 reads of 265 KB.
 gutenberg/pg11-images-3.epub: pages: 15 chapters of 15 documents, 879 blocks, 168838 characters.
 gutenberg/pg11-images-3.epub: pages: opened: 5 reads; its chapters: 30 reads.
-gutenberg/pg11-images-3.epub: pages: down: 111 pages, 3476 lines, 0 cut short, 40 lines at the most; checksum 36c4caf6.
+gutenberg/pg11-images-3.epub: pages: down: 111 pages, 3476 lines, 0 cut short, 40 lines at the most; checksum d4ae5002.
 gutenberg/pg11-images-3.epub: pages: down: 93 reads of 369 KB.
 gutenberg/pg11-images-3.epub: pages: down: 975 blocks set, 0 heads read, 15 found by the index, 98 by a place kept, 2 read through.
-gutenberg/pg11-images-3.epub: pages: down: 199650 characters set for 166254 shown, 165855 bytes measured.
+gutenberg/pg11-images-3.epub: pages: down: 199650 characters set for 166253 shown, 165855 bytes measured.
 gutenberg/pg11-images-3.epub: pages: down: 196108 steps, 4057 calls of the reader and 192040 of the setter, 4135 lines taken in.
-gutenberg/pg11-images-3.epub: pages: up: 111 pages, 3694 lines, 0 cut short, 41 lines at the most; checksum f858ab9a.
+gutenberg/pg11-images-3.epub: pages: up: 111 pages, 3694 lines, 0 cut short, 41 lines at the most; checksum 804cdfee.
 gutenberg/pg11-images-3.epub: pages: up: 462 reads of 1840 KB.
 gutenberg/pg11-images-3.epub: pages: up: 1954 blocks set, 926 heads read, 41 found by the index, 1921 by a place kept, 2 read through.
-gutenberg/pg11-images-3.epub: pages: up: 406126 characters set for 177241 shown, 336618 bytes measured.
+gutenberg/pg11-images-3.epub: pages: up: 406126 characters set for 177240 shown, 336618 bytes measured.
 gutenberg/pg11-images-3.epub: pages: up: 400501 steps, 9119 calls of the reader and 391360 of the setter, 8381 lines taken in.
-gutenberg/pg11-images-3.epub: pages: entered: 111 pages, 3476 lines, 0 cut short, 40 lines at the most; checksum 36c4caf6.
+gutenberg/pg11-images-3.epub: pages: entered: 111 pages, 3476 lines, 0 cut short, 40 lines at the most; checksum d4ae5002.
 gutenberg/pg11-images-3.epub: pages: entered: 308 reads of 1199 KB.
 gutenberg/pg11-images-3.epub: pages: entered: 1086 blocks set, 96 heads read, 111 found by the index, 209 by a place kept, 2 read through.
-gutenberg/pg11-images-3.epub: pages: entered: 231014 characters set for 166254 shown, 191731 bytes measured.
+gutenberg/pg11-images-3.epub: pages: entered: 231014 characters set for 166253 shown, 191731 bytes measured.
 gutenberg/pg11-images-3.epub: pages: entered: 226940 steps, 4818 calls of the reader and 222111 of the setter, 4823 lines taken in.
 
 gutenberg/pg11-images.epub: import: bundle: 14 documents, 1 picture, 16 entries of the contents; package c1966032, directory 9b3d87b8.
@@ -102,17 +102,17 @@ gutenberg/pg11-images.epub: import: read back: 254976 bytes; records 77859c5a, b
 gutenberg/pg11-images.epub: import: read back: 67 reads of 265 KB.
 gutenberg/pg11-images.epub: pages: 14 chapters of 14 documents, 879 blocks, 169197 characters.
 gutenberg/pg11-images.epub: pages: opened: 5 reads; its chapters: 28 reads.
-gutenberg/pg11-images.epub: pages: down: 110 pages, 3449 lines, 0 cut short, 40 lines at the most; checksum 13536639.
+gutenberg/pg11-images.epub: pages: down: 110 pages, 3449 lines, 0 cut short, 40 lines at the most; checksum cb388e44.
 gutenberg/pg11-images.epub: pages: down: 90 reads of 357 KB.
 gutenberg/pg11-images.epub: pages: down: 975 blocks set, 0 heads read, 14 found by the index, 98 by a place kept, 2 read through.
 gutenberg/pg11-images.epub: pages: down: 199640 characters set for 167054 shown, 166655 bytes measured.
 gutenberg/pg11-images.epub: pages: down: 195930 steps, 4067 calls of the reader and 191852 of the setter, 4087 lines taken in.
-gutenberg/pg11-images.epub: pages: up: 110 pages, 3669 lines, 0 cut short, 41 lines at the most; checksum e3da40fa.
+gutenberg/pg11-images.epub: pages: up: 110 pages, 3669 lines, 0 cut short, 41 lines at the most; checksum 2cf6a977.
 gutenberg/pg11-images.epub: pages: up: 486 reads of 1929 KB.
 gutenberg/pg11-images.epub: pages: up: 1948 blocks set, 929 heads read, 41 found by the index, 1922 by a place kept, 2 read through.
 gutenberg/pg11-images.epub: pages: up: 403370 characters set for 178544 shown, 336034 bytes measured.
 gutenberg/pg11-images.epub: pages: up: 397069 steps, 9111 calls of the reader and 387936 of the setter, 8229 lines taken in.
-gutenberg/pg11-images.epub: pages: entered: 110 pages, 3449 lines, 0 cut short, 40 lines at the most; checksum 13536639.
+gutenberg/pg11-images.epub: pages: entered: 110 pages, 3449 lines, 0 cut short, 40 lines at the most; checksum cb388e44.
 gutenberg/pg11-images.epub: pages: entered: 321 reads of 1227 KB.
 gutenberg/pg11-images.epub: pages: entered: 1085 blocks set, 96 heads read, 110 found by the index, 208 by a place kept, 2 read through.
 gutenberg/pg11-images.epub: pages: entered: 230560 characters set for 167054 shown, 192547 bytes measured.
@@ -133,20 +133,20 @@ gutenberg/pg14741-images-3.epub: import: read back: 253440 bytes; records 949fcd
 gutenberg/pg14741-images-3.epub: import: read back: 66 reads of 263 KB.
 gutenberg/pg14741-images-3.epub: pages: 4 chapters of 4 documents, 212 blocks, 213597 characters.
 gutenberg/pg14741-images-3.epub: pages: opened: 5 reads; its chapters: 8 reads.
-gutenberg/pg14741-images-3.epub: pages: down: 158 pages, 5715 lines, 0 cut short, 38 lines at the most; checksum ef3ac3e3.
+gutenberg/pg14741-images-3.epub: pages: down: 158 pages, 5715 lines, 0 cut short, 38 lines at the most; checksum efafdecd.
 gutenberg/pg14741-images-3.epub: pages: down: 392 reads of 1567 KB.
 gutenberg/pg14741-images-3.epub: pages: down: 369 blocks set, 0 heads read, 4 found by the index, 154 by a place kept, 0 read through.
-gutenberg/pg14741-images-3.epub: pages: down: 971710 characters set for 208095 shown, 873177 bytes measured.
+gutenberg/pg14741-images-3.epub: pages: down: 971710 characters set for 208094 shown, 873177 bytes measured.
 gutenberg/pg14741-images-3.epub: pages: down: 482214 steps, 7099 calls of the reader and 475115 of the setter, 22168 lines taken in.
-gutenberg/pg14741-images-3.epub: pages: up: 158 pages, 5741 lines, 0 cut short, 38 lines at the most; checksum 60e76880.
+gutenberg/pg14741-images-3.epub: pages: up: 158 pages, 5741 lines, 0 cut short, 38 lines at the most; checksum 7f3104f2.
 gutenberg/pg14741-images-3.epub: pages: up: 941 reads of 3761 KB.
 gutenberg/pg14741-images-3.epub: pages: up: 722 blocks set, 212 heads read, 10 found by the index, 711 by a place kept, 0 read through.
-gutenberg/pg14741-images-3.epub: pages: up: 1932332 characters set for 209192 shown, 1736252 bytes measured.
+gutenberg/pg14741-images-3.epub: pages: up: 1932332 characters set for 209191 shown, 1736252 bytes measured.
 gutenberg/pg14741-images-3.epub: pages: up: 959994 steps, 14595 calls of the reader and 945399 of the setter, 44631 lines taken in.
-gutenberg/pg14741-images-3.epub: pages: entered: 158 pages, 5715 lines, 0 cut short, 38 lines at the most; checksum ef3ac3e3.
+gutenberg/pg14741-images-3.epub: pages: entered: 158 pages, 5715 lines, 0 cut short, 38 lines at the most; checksum efafdecd.
 gutenberg/pg14741-images-3.epub: pages: entered: 1013 reads of 4046 KB.
 gutenberg/pg14741-images-3.epub: pages: entered: 527 blocks set, 154 heads read, 158 found by the index, 312 by a place kept, 0 read through.
-gutenberg/pg14741-images-3.epub: pages: entered: 1728596 characters set for 208095 shown, 1554253 bytes measured.
+gutenberg/pg14741-images-3.epub: pages: entered: 1728596 characters set for 208094 shown, 1554253 bytes measured.
 gutenberg/pg14741-images-3.epub: pages: entered: 851466 steps, 12973 calls of the reader and 838493 of the setter, 38634 lines taken in.
 
 gutenberg/pg17489-images-3.epub: import: bundle: 7 documents, 1 picture, 153 entries of the contents; package 7cf11d90, directory 13078fab.
@@ -167,20 +167,20 @@ gutenberg/pg17489-images-3.epub: import: read back: 928256 bytes; records f25607
 gutenberg/pg17489-images-3.epub: import: read back: 232 reads of 926 KB.
 gutenberg/pg17489-images-3.epub: pages: 7 chapters of 7 documents, 3041 blocks, 689921 characters.
 gutenberg/pg17489-images-3.epub: pages: opened: 5 reads; its chapters: 14 reads.
-gutenberg/pg17489-images-3.epub: pages: down: 464 pages, 13615 lines, 0 cut short, 38 lines at the most; checksum 7fefeccf.
+gutenberg/pg17489-images-3.epub: pages: down: 464 pages, 13615 lines, 0 cut short, 38 lines at the most; checksum 7f7af1e1.
 gutenberg/pg17489-images-3.epub: pages: down: 392 reads of 1566 KB.
 gutenberg/pg17489-images-3.epub: pages: down: 3515 blocks set, 0 heads read, 7 found by the index, 464 by a place kept, 19 read through.
-gutenberg/pg17489-images-3.epub: pages: down: 961622 characters set for 679500 shown, 807796 bytes measured.
+gutenberg/pg17489-images-3.epub: pages: down: 961622 characters set for 679499 shown, 807796 bytes measured.
 gutenberg/pg17489-images-3.epub: pages: down: 810190 steps, 13671 calls of the reader and 796515 of the setter, 18293 lines taken in.
-gutenberg/pg17489-images-3.epub: pages: up: 464 pages, 14671 lines, 0 cut short, 38 lines at the most; checksum 947cd43b.
+gutenberg/pg17489-images-3.epub: pages: up: 464 pages, 14671 lines, 0 cut short, 38 lines at the most; checksum 8baab849.
 gutenberg/pg17489-images-3.epub: pages: up: 2307 reads of 9222 KB.
 gutenberg/pg17489-images-3.epub: pages: up: 6941 blocks set, 3286 heads read, 184 found by the index, 6857 by a place kept, 19 read through.
-gutenberg/pg17489-images-3.epub: pages: up: 1952235 characters set for 734535 shown, 1639199 bytes measured.
+gutenberg/pg17489-images-3.epub: pages: up: 1952235 characters set for 734534 shown, 1639199 bytes measured.
 gutenberg/pg17489-images-3.epub: pages: up: 1649710 steps, 29745 calls of the reader and 1619959 of the setter, 36770 lines taken in.
-gutenberg/pg17489-images-3.epub: pages: entered: 464 pages, 13615 lines, 0 cut short, 38 lines at the most; checksum 7fefeccf.
+gutenberg/pg17489-images-3.epub: pages: entered: 464 pages, 13615 lines, 0 cut short, 38 lines at the most; checksum 7f7af1e1.
 gutenberg/pg17489-images-3.epub: pages: entered: 1871 reads of 7464 KB.
 gutenberg/pg17489-images-3.epub: pages: entered: 4030 blocks set, 460 heads read, 464 found by the index, 940 by a place kept, 70 read through.
-gutenberg/pg17489-images-3.epub: pages: entered: 1242329 characters set for 679500 shown, 1043589 bytes measured.
+gutenberg/pg17489-images-3.epub: pages: entered: 1242329 characters set for 679499 shown, 1043589 bytes measured.
 gutenberg/pg17489-images-3.epub: pages: entered: 1046304 steps, 19619 calls of the reader and 1026681 of the setter, 23258 lines taken in.
 
 gutenberg/pg2229-images-3.epub: import: bundle: 31 documents, 1 picture, 32 entries of the contents; package 6a6dd995, directory 50732e2a.
@@ -225,20 +225,20 @@ gutenberg/pg2229-images-3.epub: import: read back: 313856 bytes; records 163e2ee
 gutenberg/pg2229-images-3.epub: import: read back: 81 reads of 322 KB.
 gutenberg/pg2229-images-3.epub: pages: 31 chapters of 31 documents, 1174 blocks, 208168 characters.
 gutenberg/pg2229-images-3.epub: pages: opened: 5 reads; its chapters: 62 reads.
-gutenberg/pg2229-images-3.epub: pages: down: 212 pages, 6424 lines, 0 cut short, 38 lines at the most; checksum f0c07572.
+gutenberg/pg2229-images-3.epub: pages: down: 212 pages, 6424 lines, 0 cut short, 38 lines at the most; checksum f055685c.
 gutenberg/pg2229-images-3.epub: pages: down: 142 reads of 566 KB.
 gutenberg/pg2229-images-3.epub: pages: down: 1355 blocks set, 0 heads read, 31 found by the index, 183 by a place kept, 1 read through.
-gutenberg/pg2229-images-3.epub: pages: down: 272368 characters set for 203012 shown, 229595 bytes measured.
+gutenberg/pg2229-images-3.epub: pages: down: 272368 characters set for 203011 shown, 229595 bytes measured.
 gutenberg/pg2229-images-3.epub: pages: down: 228808 steps, 4349 calls of the reader and 224431 of the setter, 8307 lines taken in.
-gutenberg/pg2229-images-3.epub: pages: up: 212 pages, 7052 lines, 0 cut short, 38 lines at the most; checksum e446dfb8.
+gutenberg/pg2229-images-3.epub: pages: up: 212 pages, 7052 lines, 0 cut short, 38 lines at the most; checksum fb90b3ca.
 gutenberg/pg2229-images-3.epub: pages: up: 626 reads of 2498 KB.
 gutenberg/pg2229-images-3.epub: pages: up: 2786 blocks set, 1238 heads read, 56 found by the index, 2682 by a place kept, 2 read through.
-gutenberg/pg2229-images-3.epub: pages: up: 548180 characters set for 222357 shown, 462220 bytes measured.
+gutenberg/pg2229-images-3.epub: pages: up: 548180 characters set for 222356 shown, 462220 bytes measured.
 gutenberg/pg2229-images-3.epub: pages: up: 461846 steps, 10302 calls of the reader and 451489 of the setter, 16757 lines taken in.
-gutenberg/pg2229-images-3.epub: pages: entered: 212 pages, 6424 lines, 0 cut short, 38 lines at the most; checksum f0c07572.
+gutenberg/pg2229-images-3.epub: pages: entered: 212 pages, 6424 lines, 0 cut short, 38 lines at the most; checksum f055685c.
 gutenberg/pg2229-images-3.epub: pages: entered: 536 reads of 2124 KB.
 gutenberg/pg2229-images-3.epub: pages: entered: 1567 blocks set, 181 heads read, 212 found by the index, 395 by a place kept, 1 read through.
-gutenberg/pg2229-images-3.epub: pages: entered: 337121 characters set for 203012 shown, 284060 bytes measured.
+gutenberg/pg2229-images-3.epub: pages: entered: 337121 characters set for 203011 shown, 284060 bytes measured.
 gutenberg/pg2229-images-3.epub: pages: entered: 283377 steps, 5557 calls of the reader and 277792 of the setter, 10223 lines taken in.
 
 gutenberg/pg22367-images-3.epub: import: bundle: 3 documents, 1 picture, 5 entries of the contents; package 423687f1, directory a824b4c7.
@@ -255,20 +255,20 @@ gutenberg/pg22367-images-3.epub: import: read back: 173568 bytes; records 7ef995
 gutenberg/pg22367-images-3.epub: import: read back: 47 reads of 185 KB.
 gutenberg/pg22367-images-3.epub: pages: 3 chapters of 3 documents, 168 blocks, 142768 characters.
 gutenberg/pg22367-images-3.epub: pages: opened: 5 reads; its chapters: 6 reads.
-gutenberg/pg22367-images-3.epub: pages: down: 80 pages, 2739 lines, 0 cut short, 38 lines at the most; checksum 7b6cf613.
+gutenberg/pg22367-images-3.epub: pages: down: 80 pages, 2739 lines, 0 cut short, 38 lines at the most; checksum 1285e784.
 gutenberg/pg22367-images-3.epub: pages: down: 111 reads of 441 KB.
 gutenberg/pg22367-images-3.epub: pages: down: 245 blocks set, 0 heads read, 3 found by the index, 77 by a place kept, 0 read through.
-gutenberg/pg22367-images-3.epub: pages: down: 253926 characters set for 140293 shown, 214572 bytes measured.
+gutenberg/pg22367-images-3.epub: pages: down: 253926 characters set for 140292 shown, 214572 bytes measured.
 gutenberg/pg22367-images-3.epub: pages: down: 202885 steps, 986 calls of the reader and 201899 of the setter, 4606 lines taken in.
-gutenberg/pg22367-images-3.epub: pages: up: 80 pages, 2804 lines, 0 cut short, 38 lines at the most; checksum c43bd983.
+gutenberg/pg22367-images-3.epub: pages: up: 80 pages, 2804 lines, 0 cut short, 38 lines at the most; checksum 331476d9.
 gutenberg/pg22367-images-3.epub: pages: up: 371 reads of 1476 KB.
 gutenberg/pg22367-images-3.epub: pages: up: 475 blocks set, 169 heads read, 9 found by the index, 467 by a place kept, 0 read through.
-gutenberg/pg22367-images-3.epub: pages: up: 486922 characters set for 143554 shown, 411384 bytes measured.
+gutenberg/pg22367-images-3.epub: pages: up: 486922 characters set for 143553 shown, 411384 bytes measured.
 gutenberg/pg22367-images-3.epub: pages: up: 390003 steps, 2098 calls of the reader and 387905 of the setter, 8782 lines taken in.
-gutenberg/pg22367-images-3.epub: pages: entered: 80 pages, 2739 lines, 0 cut short, 38 lines at the most; checksum 7b6cf613.
+gutenberg/pg22367-images-3.epub: pages: entered: 80 pages, 2739 lines, 0 cut short, 38 lines at the most; checksum 1285e784.
 gutenberg/pg22367-images-3.epub: pages: entered: 326 reads of 1271 KB.
 gutenberg/pg22367-images-3.epub: pages: entered: 325 blocks set, 77 heads read, 80 found by the index, 157 by a place kept, 0 read through.
-gutenberg/pg22367-images-3.epub: pages: entered: 365525 characters set for 140293 shown, 308883 bytes measured.
+gutenberg/pg22367-images-3.epub: pages: entered: 365525 characters set for 140292 shown, 308883 bytes measured.
 gutenberg/pg22367-images-3.epub: pages: entered: 291186 steps, 1536 calls of the reader and 289650 of the setter, 6498 lines taken in.
 
 gutenberg/pg227-images-3.epub: import: bundle: 6 documents, 1 picture, 37 entries of the contents; package f66cacfe, directory cb6bfdbe.
@@ -288,20 +288,20 @@ gutenberg/pg227-images-3.epub: import: read back: 522752 bytes; records 9177d563
 gutenberg/pg227-images-3.epub: import: read back: 132 reads of 526 KB.
 gutenberg/pg227-images-3.epub: pages: 6 chapters of 6 documents, 492 blocks, 463677 characters.
 gutenberg/pg227-images-3.epub: pages: opened: 5 reads; its chapters: 12 reads.
-gutenberg/pg227-images-3.epub: pages: down: 295 pages, 10406 lines, 0 cut short, 38 lines at the most; checksum 36057eb2.
+gutenberg/pg227-images-3.epub: pages: down: 295 pages, 10406 lines, 0 cut short, 38 lines at the most; checksum 3690639c.
 gutenberg/pg227-images-3.epub: pages: down: 369 reads of 1474 KB.
 gutenberg/pg227-images-3.epub: pages: down: 781 blocks set, 0 heads read, 6 found by the index, 291 by a place kept, 4 read through.
-gutenberg/pg227-images-3.epub: pages: down: 941377 characters set for 453442 shown, 805959 bytes measured.
+gutenberg/pg227-images-3.epub: pages: down: 941377 characters set for 453441 shown, 805959 bytes measured.
 gutenberg/pg227-images-3.epub: pages: down: 686282 steps, 3711 calls of the reader and 682568 of the setter, 19711 lines taken in.
-gutenberg/pg227-images-3.epub: pages: up: 295 pages, 10542 lines, 0 cut short, 38 lines at the most; checksum 2db97ad1.
+gutenberg/pg227-images-3.epub: pages: up: 295 pages, 10542 lines, 0 cut short, 38 lines at the most; checksum 326f16a3.
 gutenberg/pg227-images-3.epub: pages: up: 1287 reads of 5142 KB.
 gutenberg/pg227-images-3.epub: pages: up: 1515 blocks set, 482 heads read, 29 found by the index, 1481 by a place kept, 4 read through.
-gutenberg/pg227-images-3.epub: pages: up: 1858707 characters set for 459493 shown, 1591142 bytes measured.
+gutenberg/pg227-images-3.epub: pages: up: 1858707 characters set for 459492 shown, 1591142 bytes measured.
 gutenberg/pg227-images-3.epub: pages: up: 1356472 steps, 7743 calls of the reader and 1348717 of the setter, 39070 lines taken in.
-gutenberg/pg227-images-3.epub: pages: entered: 295 pages, 10406 lines, 0 cut short, 38 lines at the most; checksum 36057eb2.
+gutenberg/pg227-images-3.epub: pages: entered: 295 pages, 10406 lines, 0 cut short, 38 lines at the most; checksum 3690639c.
 gutenberg/pg227-images-3.epub: pages: entered: 1345 reads of 5362 KB.
 gutenberg/pg227-images-3.epub: pages: entered: 1076 blocks set, 289 heads read, 295 found by the index, 586 by a place kept, 4 read through.
-gutenberg/pg227-images-3.epub: pages: entered: 1421820 characters set for 453442 shown, 1217364 bytes measured.
+gutenberg/pg227-images-3.epub: pages: entered: 1421820 characters set for 453441 shown, 1217364 bytes measured.
 gutenberg/pg227-images-3.epub: pages: entered: 1035440 steps, 6019 calls of the reader and 1029418 of the setter, 29128 lines taken in.
 
 gutenberg/pg24264-images-3.epub: import: bundle: 13 documents, 1 picture, 1 entry of the contents; package 5289ce53, directory 83bc58ff.
@@ -328,20 +328,20 @@ gutenberg/pg24264-images-3.epub: import: read back: 2709504 bytes; records 386f7
 gutenberg/pg24264-images-3.epub: import: read back: 666 reads of 2662 KB.
 gutenberg/pg24264-images-3.epub: pages: 13 chapters of 13 documents, 488 blocks, 2637750 characters.
 gutenberg/pg24264-images-3.epub: pages: opened: 5 reads; its chapters: 26 reads.
-gutenberg/pg24264-images-3.epub: pages: down: 806 pages, 26829 lines, 0 cut short, 35 lines at the most; checksum fce25087.
+gutenberg/pg24264-images-3.epub: pages: down: 806 pages, 26829 lines, 0 cut short, 35 lines at the most; checksum fc774da9.
 gutenberg/pg24264-images-3.epub: pages: down: 6615 reads of 26458 KB.
 gutenberg/pg24264-images-3.epub: pages: down: 1281 blocks set, 0 heads read, 13 found by the index, 793 by a place kept, 0 read through.
-gutenberg/pg24264-images-3.epub: pages: down: 23873580 characters set for 2611514 shown, 23535376 bytes measured.
+gutenberg/pg24264-images-3.epub: pages: down: 23873580 characters set for 2611513 shown, 23535376 bytes measured.
 gutenberg/pg24264-images-3.epub: pages: down: 1751641 steps, 26548 calls of the reader and 1725093 of the setter, 224305 lines taken in.
-gutenberg/pg24264-images-3.epub: pages: up: 806 pages, 27006 lines, 0 cut short, 36 lines at the most; checksum 65779517.
+gutenberg/pg24264-images-3.epub: pages: up: 806 pages, 27006 lines, 0 cut short, 36 lines at the most; checksum 371c8af2.
 gutenberg/pg24264-images-3.epub: pages: up: 13807 reads of 55220 KB.
 gutenberg/pg24264-images-3.epub: pages: up: 2534 blocks set, 482 heads read, 25 found by the index, 2503 by a place kept, 0 read through.
-gutenberg/pg24264-images-3.epub: pages: up: 47643629 characters set for 2627008 shown, 46967939 bytes measured.
+gutenberg/pg24264-images-3.epub: pages: up: 47643629 characters set for 2627007 shown, 46967939 bytes measured.
 gutenberg/pg24264-images-3.epub: pages: up: 3499999 steps, 53438 calls of the reader and 3446561 of the setter, 447582 lines taken in.
-gutenberg/pg24264-images-3.epub: pages: entered: 806 pages, 26829 lines, 0 cut short, 35 lines at the most; checksum fce25087.
+gutenberg/pg24264-images-3.epub: pages: entered: 806 pages, 26829 lines, 0 cut short, 35 lines at the most; checksum fc774da9.
 gutenberg/pg24264-images-3.epub: pages: entered: 13836 reads of 55318 KB.
 gutenberg/pg24264-images-3.epub: pages: entered: 2087 blocks set, 743 heads read, 806 found by the index, 1549 by a place kept, 0 read through.
-gutenberg/pg24264-images-3.epub: pages: entered: 45228514 characters set for 2611514 shown, 44587829 bytes measured.
+gutenberg/pg24264-images-3.epub: pages: entered: 45228514 characters set for 2611513 shown, 44587829 bytes measured.
 gutenberg/pg24264-images-3.epub: pages: entered: 3315489 steps, 51580 calls of the reader and 3263909 of the setter, 422926 lines taken in.
 
 gutenberg/pg26731-images-3.epub: import: bundle: 4 documents, 1 picture, 9 entries of the contents; package 66194ad0, directory 036892e2.
@@ -359,20 +359,20 @@ gutenberg/pg26731-images-3.epub: import: read back: 285696 bytes; records 2d687f
 gutenberg/pg26731-images-3.epub: import: read back: 74 reads of 295 KB.
 gutenberg/pg26731-images-3.epub: pages: 4 chapters of 4 documents, 552 blocks, 233360 characters.
 gutenberg/pg26731-images-3.epub: pages: opened: 5 reads; its chapters: 8 reads.
-gutenberg/pg26731-images-3.epub: pages: down: 132 pages, 4314 lines, 0 cut short, 38 lines at the most; checksum 78764d35.
+gutenberg/pg26731-images-3.epub: pages: down: 132 pages, 4314 lines, 0 cut short, 38 lines at the most; checksum 5b584735.
 gutenberg/pg26731-images-3.epub: pages: down: 147 reads of 587 KB.
 gutenberg/pg26731-images-3.epub: pages: down: 681 blocks set, 0 heads read, 4 found by the index, 128 by a place kept, 0 read through.
-gutenberg/pg26731-images-3.epub: pages: down: 388186 characters set for 229692 shown, 354777 bytes measured.
+gutenberg/pg26731-images-3.epub: pages: down: 388186 characters set for 229691 shown, 354777 bytes measured.
 gutenberg/pg26731-images-3.epub: pages: down: 176679 steps, 2376 calls of the reader and 174303 of the setter, 6916 lines taken in.
-gutenberg/pg26731-images-3.epub: pages: up: 132 pages, 4372 lines, 0 cut short, 38 lines at the most; checksum 54e329c2.
+gutenberg/pg26731-images-3.epub: pages: up: 132 pages, 4372 lines, 0 cut short, 38 lines at the most; checksum 1d383b33.
 gutenberg/pg26731-images-3.epub: pages: up: 643 reads of 2568 KB.
 gutenberg/pg26731-images-3.epub: pages: up: 1336 blocks set, 588 heads read, 32 found by the index, 1332 by a place kept, 0 read through.
-gutenberg/pg26731-images-3.epub: pages: up: 763925 characters set for 232442 shown, 698041 bytes measured.
+gutenberg/pg26731-images-3.epub: pages: up: 763925 characters set for 232441 shown, 698041 bytes measured.
 gutenberg/pg26731-images-3.epub: pages: up: 349138 steps, 5306 calls of the reader and 343832 of the setter, 13676 lines taken in.
-gutenberg/pg26731-images-3.epub: pages: entered: 132 pages, 4314 lines, 0 cut short, 38 lines at the most; checksum 78764d35.
+gutenberg/pg26731-images-3.epub: pages: entered: 132 pages, 4314 lines, 0 cut short, 38 lines at the most; checksum 5b584735.
 gutenberg/pg26731-images-3.epub: pages: entered: 558 reads of 2220 KB.
 gutenberg/pg26731-images-3.epub: pages: entered: 813 blocks set, 128 heads read, 132 found by the index, 260 by a place kept, 0 read through.
-gutenberg/pg26731-images-3.epub: pages: entered: 543091 characters set for 229692 shown, 496763 bytes measured.
+gutenberg/pg26731-images-3.epub: pages: entered: 543091 characters set for 229691 shown, 496763 bytes measured.
 gutenberg/pg26731-images-3.epub: pages: entered: 243732 steps, 3266 calls of the reader and 240466 of the setter, 9519 lines taken in.
 
 gutenberg/pg2701-images-3.epub: import: bundle: 13 documents, 1 picture, 145 entries of the contents; package 9078a68a, directory d58c86f7.
@@ -441,21 +441,21 @@ gutenberg/pg28885-images-3.epub: import: read back: 271872 bytes; records de6739
 gutenberg/pg28885-images-3.epub: import: read back: 71 reads of 281 KB.
 gutenberg/pg28885-images-3.epub: pages: 15 chapters of 15 documents, 1019 blocks, 165661 characters.
 gutenberg/pg28885-images-3.epub: pages: opened: 5 reads; its chapters: 30 reads.
-gutenberg/pg28885-images-3.epub: pages: down: 137 pages, 3823 lines, 0 cut short, 43 lines at the most; checksum 551516f3.
-gutenberg/pg28885-images-3.epub: pages: down: 178 reads of 709 KB.
-gutenberg/pg28885-images-3.epub: pages: down: 1146 blocks set, 0 heads read, 15 found by the index, 155 by a place kept, 32 read through.
-gutenberg/pg28885-images-3.epub: pages: down: 205300 characters set for 163229 shown, 168626 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: down: 211200 steps, 5205 calls of the reader and 205966 of the setter, 4938 lines taken in.
-gutenberg/pg28885-images-3.epub: pages: up: 137 pages, 4087 lines, 0 cut short, 44 lines at the most; checksum 030e9edf.
-gutenberg/pg28885-images-3.epub: pages: up: 610 reads of 2432 KB.
-gutenberg/pg28885-images-3.epub: pages: up: 2323 blocks set, 1088 heads read, 47 found by the index, 2275 by a place kept, 32 read through.
-gutenberg/pg28885-images-3.epub: pages: up: 407080 characters set for 173563 shown, 334507 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: up: 420231 steps, 11702 calls of the reader and 408468 of the setter, 9752 lines taken in.
-gutenberg/pg28885-images-3.epub: pages: entered: 137 pages, 3823 lines, 0 cut short, 43 lines at the most; checksum 551516f3.
-gutenberg/pg28885-images-3.epub: pages: entered: 485 reads of 1907 KB.
-gutenberg/pg28885-images-3.epub: pages: entered: 1288 blocks set, 123 heads read, 139 found by the index, 298 by a place kept, 38 read through.
-gutenberg/pg28885-images-3.epub: pages: entered: 245220 characters set for 163229 shown, 201216 bytes measured.
-gutenberg/pg28885-images-3.epub: pages: entered: 252613 steps, 6402 calls of the reader and 246182 of the setter, 6070 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: down: 136 pages, 3783 lines, 0 cut short, 43 lines at the most; checksum 6c338a2a.
+gutenberg/pg28885-images-3.epub: pages: down: 170 reads of 677 KB.
+gutenberg/pg28885-images-3.epub: pages: down: 1145 blocks set, 0 heads read, 15 found by the index, 154 by a place kept, 32 read through.
+gutenberg/pg28885-images-3.epub: pages: down: 201244 characters set for 163260 shown, 165336 bytes measured.
+gutenberg/pg28885-images-3.epub: pages: down: 207131 steps, 5206 calls of the reader and 201896 of the setter, 4711 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: up: 136 pages, 4040 lines, 0 cut short, 44 lines at the most; checksum 44239a88.
+gutenberg/pg28885-images-3.epub: pages: up: 614 reads of 2448 KB.
+gutenberg/pg28885-images-3.epub: pages: up: 2324 blocks set, 1087 heads read, 47 found by the index, 2272 by a place kept, 32 read through.
+gutenberg/pg28885-images-3.epub: pages: up: 404232 characters set for 173221 shown, 332148 bytes measured.
+gutenberg/pg28885-images-3.epub: pages: up: 417391 steps, 11668 calls of the reader and 405662 of the setter, 9487 lines taken in.
+gutenberg/pg28885-images-3.epub: pages: entered: 136 pages, 3783 lines, 0 cut short, 43 lines at the most; checksum 6c338a2a.
+gutenberg/pg28885-images-3.epub: pages: entered: 473 reads of 1859 KB.
+gutenberg/pg28885-images-3.epub: pages: entered: 1286 blocks set, 122 heads read, 138 found by the index, 296 by a place kept, 38 read through.
+gutenberg/pg28885-images-3.epub: pages: entered: 237108 characters set for 163260 shown, 194636 bytes measured.
+gutenberg/pg28885-images-3.epub: pages: entered: 244472 steps, 6401 calls of the reader and 238042 of the setter, 5656 lines taken in.
 
 gutenberg/pg4300-images-3.epub: import: bundle: 21 documents, 4 pictures, 87 entries of the contents; package a28c7cef, directory 017708ef.
 gutenberg/pg4300-images-3.epub: import: opened: 4 reads of 14 KB.
@@ -489,20 +489,20 @@ gutenberg/pg4300-images-3.epub: import: read back: 2100736 bytes; records fe2613
 gutenberg/pg4300-images-3.epub: import: read back: 518 reads of 2071 KB.
 gutenberg/pg4300-images-3.epub: pages: 21 chapters of 21 documents, 7241 blocks, 1532013 characters.
 gutenberg/pg4300-images-3.epub: pages: opened: 5 reads; its chapters: 42 reads.
-gutenberg/pg4300-images-3.epub: pages: down: 911 pages, 31676 lines, 0 cut short, 38 lines at the most; checksum 142a7665.
+gutenberg/pg4300-images-3.epub: pages: down: 911 pages, 31676 lines, 0 cut short, 38 lines at the most; checksum 14bf6b4b.
 gutenberg/pg4300-images-3.epub: pages: down: 1041 reads of 4163 KB.
 gutenberg/pg4300-images-3.epub: pages: down: 8137 blocks set, 0 heads read, 21 found by the index, 892 by a place kept, 1 read through.
-gutenberg/pg4300-images-3.epub: pages: down: 2605781 characters set for 1512326 shown, 2144174 bytes measured.
+gutenberg/pg4300-images-3.epub: pages: down: 2605781 characters set for 1512325 shown, 2144174 bytes measured.
 gutenberg/pg4300-images-3.epub: pages: down: 2631710 steps, 35623 calls of the reader and 2596067 of the setter, 49574 lines taken in.
-gutenberg/pg4300-images-3.epub: pages: up: 911 pages, 31990 lines, 0 cut short, 38 lines at the most; checksum 004a964e.
+gutenberg/pg4300-images-3.epub: pages: up: 911 pages, 31990 lines, 0 cut short, 38 lines at the most; checksum 1f9cfa3c.
 gutenberg/pg4300-images-3.epub: pages: up: 5293 reads of 21169 KB.
 gutenberg/pg4300-images-3.epub: pages: up: 15969 blocks set, 7796 heads read, 439 found by the index, 16015 by a place kept, 1 read through.
-gutenberg/pg4300-images-3.epub: pages: up: 5157617 characters set for 1526958 shown, 4243630 bytes measured.
+gutenberg/pg4300-images-3.epub: pages: up: 5157617 characters set for 1526957 shown, 4243630 bytes measured.
 gutenberg/pg4300-images-3.epub: pages: up: 5218172 steps, 78760 calls of the reader and 5139392 of the setter, 98382 lines taken in.
-gutenberg/pg4300-images-3.epub: pages: entered: 911 pages, 31676 lines, 0 cut short, 38 lines at the most; checksum 142a7665.
+gutenberg/pg4300-images-3.epub: pages: entered: 911 pages, 31676 lines, 0 cut short, 38 lines at the most; checksum 14bf6b4b.
 gutenberg/pg4300-images-3.epub: pages: entered: 3902 reads of 15602 KB.
 gutenberg/pg4300-images-3.epub: pages: entered: 9048 blocks set, 890 heads read, 914 found by the index, 1800 by a place kept, 1 read through.
-gutenberg/pg4300-images-3.epub: pages: entered: 3685762 characters set for 1512326 shown, 3022841 bytes measured.
+gutenberg/pg4300-images-3.epub: pages: entered: 3685762 characters set for 1512325 shown, 3022841 bytes measured.
 gutenberg/pg4300-images-3.epub: pages: entered: 3748807 steps, 43941 calls of the reader and 3704846 of the setter, 67680 lines taken in.
 
 gutenberg/pg4650-images-3.epub: import: bundle: 36 documents, 1 picture, 37 entries of the contents; package 7451b59d, directory 38d873aa.
@@ -552,20 +552,20 @@ gutenberg/pg4650-images-3.epub: import: read back: 300032 bytes; records b75b6b1
 gutenberg/pg4650-images-3.epub: import: read back: 79 reads of 313 KB.
 gutenberg/pg4650-images-3.epub: pages: 36 chapters of 36 documents, 478 blocks, 228450 characters.
 gutenberg/pg4650-images-3.epub: pages: opened: 5 reads; its chapters: 73 reads.
-gutenberg/pg4650-images-3.epub: pages: down: 145 pages, 4303 lines, 0 cut short, 37 lines at the most; checksum 1ee9f4cd.
+gutenberg/pg4650-images-3.epub: pages: down: 145 pages, 4303 lines, 0 cut short, 37 lines at the most; checksum 1e7ce9e3.
 gutenberg/pg4650-images-3.epub: pages: down: 150 reads of 597 KB.
 gutenberg/pg4650-images-3.epub: pages: down: 590 blocks set, 0 heads read, 36 found by the index, 111 by a place kept, 1 read through.
-gutenberg/pg4650-images-3.epub: pages: down: 329932 characters set for 224775 shown, 276977 bytes measured.
+gutenberg/pg4650-images-3.epub: pages: down: 329932 characters set for 224774 shown, 276977 bytes measured.
 gutenberg/pg4650-images-3.epub: pages: down: 276052 steps, 2633 calls of the reader and 273389 of the setter, 6020 lines taken in.
-gutenberg/pg4650-images-3.epub: pages: up: 145 pages, 4858 lines, 0 cut short, 38 lines at the most; checksum c54c2ef3.
+gutenberg/pg4650-images-3.epub: pages: up: 145 pages, 4858 lines, 0 cut short, 38 lines at the most; checksum da9a4281.
 gutenberg/pg4650-images-3.epub: pages: up: 515 reads of 2054 KB.
 gutenberg/pg4650-images-3.epub: pages: up: 1214 blocks set, 456 heads read, 38 found by the index, 1133 by a place kept, 1 read through.
-gutenberg/pg4650-images-3.epub: pages: up: 672206 characters set for 254343 shown, 564198 bytes measured.
+gutenberg/pg4650-images-3.epub: pages: up: 672206 characters set for 254342 shown, 564198 bytes measured.
 gutenberg/pg4650-images-3.epub: pages: up: 563660 steps, 5847 calls of the reader and 557776 of the setter, 12286 lines taken in.
-gutenberg/pg4650-images-3.epub: pages: entered: 145 pages, 4303 lines, 0 cut short, 37 lines at the most; checksum 1ee9f4cd.
+gutenberg/pg4650-images-3.epub: pages: entered: 145 pages, 4303 lines, 0 cut short, 37 lines at the most; checksum 1e7ce9e3.
 gutenberg/pg4650-images-3.epub: pages: entered: 375 reads of 1464 KB.
 gutenberg/pg4650-images-3.epub: pages: entered: 735 blocks set, 109 heads read, 145 found by the index, 256 by a place kept, 1 read through.
-gutenberg/pg4650-images-3.epub: pages: entered: 434089 characters set for 224775 shown, 364430 bytes measured.
+gutenberg/pg4650-images-3.epub: pages: entered: 434089 characters set for 224774 shown, 364430 bytes measured.
 gutenberg/pg4650-images-3.epub: pages: entered: 362644 steps, 3556 calls of the reader and 359058 of the setter, 7837 lines taken in.
 
 gutenberg/pg5316-images-3.epub: import: bundle: 3 documents, 1 picture, 2 entries of the contents; package 31d9ee8c, directory 3fb91af3.
@@ -582,20 +582,20 @@ gutenberg/pg5316-images-3.epub: import: read back: 44544 bytes; records 0aa45914
 gutenberg/pg5316-images-3.epub: import: read back: 15 reads of 59 KB.
 gutenberg/pg5316-images-3.epub: pages: 3 chapters of 3 documents, 65 blocks, 21855 characters.
 gutenberg/pg5316-images-3.epub: pages: opened: 5 reads; its chapters: 6 reads.
-gutenberg/pg5316-images-3.epub: pages: down: 16 pages, 461 lines, 0 cut short, 35 lines at the most; checksum 50ad3e14.
+gutenberg/pg5316-images-3.epub: pages: down: 16 pages, 461 lines, 0 cut short, 35 lines at the most; checksum 5038233a.
 gutenberg/pg5316-images-3.epub: pages: down: 14 reads of 55 KB.
 gutenberg/pg5316-images-3.epub: pages: down: 78 blocks set, 0 heads read, 3 found by the index, 13 by a place kept, 0 read through.
-gutenberg/pg5316-images-3.epub: pages: down: 29923 characters set for 21552 shown, 25617 bytes measured.
+gutenberg/pg5316-images-3.epub: pages: down: 29923 characters set for 21551 shown, 25617 bytes measured.
 gutenberg/pg5316-images-3.epub: pages: down: 25960 steps, 352 calls of the reader and 25608 of the setter, 624 lines taken in.
-gutenberg/pg5316-images-3.epub: pages: up: 16 pages, 489 lines, 0 cut short, 38 lines at the most; checksum 97a74315.
+gutenberg/pg5316-images-3.epub: pages: up: 16 pages, 489 lines, 0 cut short, 38 lines at the most; checksum 88712f67.
 gutenberg/pg5316-images-3.epub: pages: up: 52 reads of 205 KB.
 gutenberg/pg5316-images-3.epub: pages: up: 162 blocks set, 65 heads read, 4 found by the index, 150 by a place kept, 0 read through.
-gutenberg/pg5316-images-3.epub: pages: up: 61522 characters set for 22662 shown, 52590 bytes measured.
+gutenberg/pg5316-images-3.epub: pages: up: 61522 characters set for 22661 shown, 52590 bytes measured.
 gutenberg/pg5316-images-3.epub: pages: up: 53774 steps, 811 calls of the reader and 52963 of the setter, 1286 lines taken in.
-gutenberg/pg5316-images-3.epub: pages: entered: 16 pages, 461 lines, 0 cut short, 35 lines at the most; checksum 50ad3e14.
+gutenberg/pg5316-images-3.epub: pages: entered: 16 pages, 461 lines, 0 cut short, 35 lines at the most; checksum 5038233a.
 gutenberg/pg5316-images-3.epub: pages: entered: 44 reads of 170 KB.
 gutenberg/pg5316-images-3.epub: pages: entered: 94 blocks set, 13 heads read, 16 found by the index, 29 by a place kept, 0 read through.
-gutenberg/pg5316-images-3.epub: pages: entered: 38182 characters set for 21552 shown, 32772 bytes measured.
+gutenberg/pg5316-images-3.epub: pages: entered: 38182 characters set for 21551 shown, 32772 bytes measured.
 gutenberg/pg5316-images-3.epub: pages: entered: 32502 steps, 459 calls of the reader and 32043 of the setter, 792 lines taken in.
 
 gutenberg/pg7000-images-3.epub: import: bundle: 7 documents, 1 picture, 3 entries of the contents; package 8f304365, directory 37c56254.
@@ -616,20 +616,20 @@ gutenberg/pg7000-images-3.epub: import: read back: 628224 bytes; records f749f88
 gutenberg/pg7000-images-3.epub: import: read back: 158 reads of 629 KB.
 gutenberg/pg7000-images-3.epub: pages: 7 chapters of 7 documents, 286 blocks, 588400 characters.
 gutenberg/pg7000-images-3.epub: pages: opened: 5 reads; its chapters: 14 reads.
-gutenberg/pg7000-images-3.epub: pages: down: 628 pages, 23456 lines, 0 cut short, 38 lines at the most; checksum 85d34eef.
+gutenberg/pg7000-images-3.epub: pages: down: 628 pages, 23456 lines, 0 cut short, 38 lines at the most; checksum dbd88cc6.
 gutenberg/pg7000-images-3.epub: pages: down: 1957 reads of 7825 KB.
 gutenberg/pg7000-images-3.epub: pages: down: 907 blocks set, 0 heads read, 7 found by the index, 621 by a place kept, 0 read through.
-gutenberg/pg7000-images-3.epub: pages: down: 5110810 characters set for 565115 shown, 4503034 bytes measured.
+gutenberg/pg7000-images-3.epub: pages: down: 5110810 characters set for 565113 shown, 4503034 bytes measured.
 gutenberg/pg7000-images-3.epub: pages: down: 3059540 steps, 7794 calls of the reader and 3051746 of the setter, 183362 lines taken in.
-gutenberg/pg7000-images-3.epub: pages: up: 628 pages, 23541 lines, 0 cut short, 38 lines at the most; checksum e903af38.
+gutenberg/pg7000-images-3.epub: pages: up: 628 pages, 23541 lines, 0 cut short, 38 lines at the most; checksum 76f1e7e8.
 gutenberg/pg7000-images-3.epub: pages: up: 4125 reads of 16492 KB.
 gutenberg/pg7000-images-3.epub: pages: up: 1792 blocks set, 283 heads read, 14 found by the index, 1778 by a place kept, 0 read through.
-gutenberg/pg7000-images-3.epub: pages: up: 10143247 characters set for 567434 shown, 8936916 bytes measured.
+gutenberg/pg7000-images-3.epub: pages: up: 10143247 characters set for 567432 shown, 8936916 bytes measured.
 gutenberg/pg7000-images-3.epub: pages: up: 6073043 steps, 15736 calls of the reader and 6057307 of the setter, 363898 lines taken in.
-gutenberg/pg7000-images-3.epub: pages: entered: 628 pages, 23456 lines, 0 cut short, 38 lines at the most; checksum 85d34eef.
+gutenberg/pg7000-images-3.epub: pages: entered: 628 pages, 23456 lines, 0 cut short, 38 lines at the most; checksum dbd88cc6.
 gutenberg/pg7000-images-3.epub: pages: entered: 4671 reads of 18651 KB.
 gutenberg/pg7000-images-3.epub: pages: entered: 1535 blocks set, 621 heads read, 628 found by the index, 1249 by a place kept, 0 read through.
-gutenberg/pg7000-images-3.epub: pages: entered: 9644336 characters set for 565115 shown, 8498238 bytes measured.
+gutenberg/pg7000-images-3.epub: pages: entered: 9644336 characters set for 565113 shown, 8498238 bytes measured.
 gutenberg/pg7000-images-3.epub: pages: entered: 5768401 steps, 15879 calls of the reader and 5752522 of the setter, 343851 lines taken in.
 
 idpf-epub3-samples/israelsailing.epub: import: bundle: 12 documents, 7 pictures, 12 entries of the contents; package 2ef7ca81, directory 4bd11eff.
@@ -776,21 +776,21 @@ idpf-epub3-samples/linear-algebra.epub: import: read back: 1120768 bytes; record
 idpf-epub3-samples/linear-algebra.epub: import: read back: 283 reads of 1130 KB.
 idpf-epub3-samples/linear-algebra.epub: pages: 94 chapters of 94 documents, 4340 blocks, 787526 characters.
 idpf-epub3-samples/linear-algebra.epub: pages: opened: 7 reads; its chapters: 191 reads.
-idpf-epub3-samples/linear-algebra.epub: pages: down: 605 pages, 17613 lines, 0 cut short, 38 lines at the most; checksum 2967e798.
+idpf-epub3-samples/linear-algebra.epub: pages: down: 604 pages, 17607 lines, 0 cut short, 38 lines at the most; checksum f347c87d.
 idpf-epub3-samples/linear-algebra.epub: pages: down: 521 reads of 2076 KB.
-idpf-epub3-samples/linear-algebra.epub: pages: down: 4867 blocks set, 0 heads read, 94 found by the index, 511 by a place kept, 0 read through.
-idpf-epub3-samples/linear-algebra.epub: pages: down: 1155912 characters set for 777314 shown, 975609 bytes measured.
-idpf-epub3-samples/linear-algebra.epub: pages: down: 1183717 steps, 21675 calls of the reader and 1162042 of the setter, 27525 lines taken in.
-idpf-epub3-samples/linear-algebra.epub: pages: up: 605 pages, 18732 lines, 0 cut short, 38 lines at the most; checksum 7a674428.
-idpf-epub3-samples/linear-algebra.epub: pages: up: 2316 reads of 9250 KB.
-idpf-epub3-samples/linear-algebra.epub: pages: up: 9772 blocks set, 4657 heads read, 239 found by the index, 9616 by a place kept, 0 read through.
-idpf-epub3-samples/linear-algebra.epub: pages: up: 2309053 characters set for 827210 shown, 1948724 bytes measured.
-idpf-epub3-samples/linear-algebra.epub: pages: up: 2369951 steps, 48544 calls of the reader and 2321407 of the setter, 54863 lines taken in.
-idpf-epub3-samples/linear-algebra.epub: pages: entered: 605 pages, 17613 lines, 0 cut short, 38 lines at the most; checksum 2967e798.
+idpf-epub3-samples/linear-algebra.epub: pages: down: 4866 blocks set, 0 heads read, 94 found by the index, 510 by a place kept, 0 read through.
+idpf-epub3-samples/linear-algebra.epub: pages: down: 1155875 characters set for 777317 shown, 975576 bytes measured.
+idpf-epub3-samples/linear-algebra.epub: pages: down: 1183682 steps, 21669 calls of the reader and 1162013 of the setter, 27518 lines taken in.
+idpf-epub3-samples/linear-algebra.epub: pages: up: 604 pages, 18695 lines, 0 cut short, 38 lines at the most; checksum 40a1ea8f.
+idpf-epub3-samples/linear-algebra.epub: pages: up: 2317 reads of 9254 KB.
+idpf-epub3-samples/linear-algebra.epub: pages: up: 9745 blocks set, 4656 heads read, 240 found by the index, 9611 by a place kept, 0 read through.
+idpf-epub3-samples/linear-algebra.epub: pages: up: 2308321 characters set for 826530 shown, 1948056 bytes measured.
+idpf-epub3-samples/linear-algebra.epub: pages: up: 2369151 steps, 48385 calls of the reader and 2320766 of the setter, 54818 lines taken in.
+idpf-epub3-samples/linear-algebra.epub: pages: entered: 604 pages, 17607 lines, 0 cut short, 38 lines at the most; checksum f347c87d.
 idpf-epub3-samples/linear-algebra.epub: pages: entered: 1866 reads of 7446 KB.
-idpf-epub3-samples/linear-algebra.epub: pages: entered: 5472 blocks set, 511 heads read, 605 found by the index, 1116 by a place kept, 0 read through.
-idpf-epub3-samples/linear-algebra.epub: pages: entered: 1523356 characters set for 777314 shown, 1287855 bytes measured.
-idpf-epub3-samples/linear-algebra.epub: pages: entered: 1556658 steps, 25862 calls of the reader and 1530796 of the setter, 37510 lines taken in.
+idpf-epub3-samples/linear-algebra.epub: pages: entered: 5470 blocks set, 510 heads read, 604 found by the index, 1114 by a place kept, 0 read through.
+idpf-epub3-samples/linear-algebra.epub: pages: entered: 1523282 characters set for 777317 shown, 1287789 bytes measured.
+idpf-epub3-samples/linear-algebra.epub: pages: entered: 1556585 steps, 25847 calls of the reader and 1530738 of the setter, 37502 lines taken in.
 
 idpf-epub3-samples/moby-dick.epub: import: bundle: 144 documents, 2 pictures, 141 entries of the contents; package a6fcc55b, directory a9b34c94.
 idpf-epub3-samples/moby-dick.epub: import: opened: 9 reads of 32 KB.
@@ -1088,21 +1088,21 @@ standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 325580
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 802 reads of 3207 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: 51 chapters of 51 documents, 6379 blocks, 2522479 characters.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: opened: 6 reads; its chapters: 103 reads.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1398 pages, 49684 lines, 0 cut short, 118 lines at the most; checksum 7da3d4ec.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1398 pages, 49680 lines, 0 cut short, 118 lines at the most; checksum 898b43f4.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1754 reads of 7015 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 7822 blocks set, 28 heads read, 51 found by the index, 1545 by a place kept, 33 read through.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4121769 characters set for 2491288 shown, 3422132 bytes measured.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4151824 steps, 53261 calls of the reader and 4098270 of the setter, 74843 lines taken in.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 1398 pages, 50384 lines, 0 cut short, 113 lines at the most; checksum 3f704303.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 7732 reads of 30926 KB.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 15322 blocks set, 6079 heads read, 427 found by the index, 14274 by a place kept, 39 read through.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8097346 characters set for 2526697 shown, 6721987 bytes measured.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8166199 steps, 111689 calls of the reader and 8053381 of the setter, 147457 lines taken in.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 1398 pages, 49684 lines, 0 cut short, 118 lines at the most; checksum 7da3d4ec.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4122879 characters set for 2491293 shown, 3423027 bytes measured.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4152991 steps, 53273 calls of the reader and 4099425 of the setter, 74858 lines taken in.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 1398 pages, 50380 lines, 0 cut short, 113 lines at the most; checksum 6d3599f6.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 7729 reads of 30914 KB.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 15324 blocks set, 6079 heads read, 426 found by the index, 14277 by a place kept, 39 read through.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8098664 characters set for 2526702 shown, 6723057 bytes measured.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8167571 steps, 111699 calls of the reader and 8054743 of the setter, 147473 lines taken in.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 1398 pages, 49680 lines, 0 cut short, 118 lines at the most; checksum 898b43f4.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 6092 reads of 24365 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 9313 blocks set, 1420 heads read, 1433 found by the index, 3052 by a place kept, 36 read through.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5737677 characters set for 2491288 shown, 4762292 bytes measured.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5773485 steps, 70059 calls of the reader and 5703133 of the setter, 100550 lines taken in.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5739897 characters set for 2491293 shown, 4764082 bytes measured.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5775819 steps, 70083 calls of the reader and 5705443 of the setter, 100584 lines taken in.
 
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: bundle: 11 documents, 5 pictures, 11 entries of the contents; package 8ccbf40e, directory 81894e3f.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: opened: 2 reads of 6 KB.
@@ -1542,17 +1542,17 @@ standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back: 225 reads of 898 KB.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: 65 chapters of 65 documents, 2133 blocks, 695977 characters.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: opened: 6 reads; its chapters: 133 reads.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 400 pages, 13413 lines, 0 cut short, 38 lines at the most; checksum eb5272da.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 400 pages, 13413 lines, 0 cut short, 38 lines at the most; checksum 292bf152.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 406 reads of 1622 KB.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 2468 blocks set, 0 heads read, 65 found by the index, 335 by a place kept, 0 read through.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 973725 characters set for 687426 shown, 806563 bytes measured.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 972863 steps, 10492 calls of the reader and 962371 of the setter, 18213 lines taken in.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 400 pages, 14374 lines, 0 cut short, 38 lines at the most; checksum 2d551c08.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 400 pages, 14373 lines, 0 cut short, 38 lines at the most; checksum 8d9050b3.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1703 reads of 6806 KB.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 5006 blocks set, 2225 heads read, 100 found by the index, 4903 by a place kept, 0 read through.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1997115 characters set for 736926 shown, 1654151 bytes measured.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1997115 characters set for 736891 shown, 1654151 bytes measured.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1997543 steps, 23611 calls of the reader and 1973932 of the setter, 37365 lines taken in.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 400 pages, 13413 lines, 0 cut short, 38 lines at the most; checksum eb5272da.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 400 pages, 13413 lines, 0 cut short, 38 lines at the most; checksum 292bf152.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1223 reads of 4890 KB.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 2868 blocks set, 335 heads read, 400 found by the index, 735 by a place kept, 0 read through.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1252419 characters set for 687426 shown, 1036978 bytes measured.
@@ -1581,18 +1581,18 @@ standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 577024 bytes
 standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 145 reads of 579 KB.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: 12 chapters of 12 documents, 4735 blocks, 176945 characters.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: opened: 5 reads; its chapters: 25 reads.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 266 pages, 8403 lines, 0 cut short, 42 lines at the most; checksum 03bfc4ad.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 294 reads of 1175 KB.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 6904 blocks set, 107 heads read, 12 found by the index, 432 by a place kept, 20 read through.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 274947 characters set for 173895 shown, 230983 bytes measured.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 304669 steps, 24787 calls of the reader and 278690 of the setter, 13371 lines taken in.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 266 pages, 8519 lines, 0 cut short, 41 lines at the most; checksum e0abfb63.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 266 pages, 8391 lines, 0 cut short, 42 lines at the most; checksum 99108561.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 296 reads of 1183 KB.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 6908 blocks set, 108 heads read, 12 found by the index, 433 by a place kept, 20 read through.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 274832 characters set for 173903 shown, 230887 bytes measured.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 304597 steps, 24802 calls of the reader and 278603 of the setter, 13354 lines taken in.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 266 pages, 8507 lines, 0 cut short, 41 lines at the most; checksum a99a9f95.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 2065 reads of 8258 KB.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 12198 blocks set, 3692 heads read, 406 found by the index, 7384 by a place kept, 23 read through.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 476229 characters set for 176837 shown, 400378 bytes measured.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 537023 steps, 50781 calls of the reader and 482701 of the setter, 23052 lines taken in.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 266 pages, 8403 lines, 0 cut short, 42 lines at the most; checksum 03bfc4ad.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 1656 reads of 6621 KB.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 9081 blocks set, 385 heads read, 468 found by the index, 575 by a place kept, 22 read through.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 372004 characters set for 173895 shown, 312223 bytes measured.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 411503 steps, 33457 calls of the reader and 376854 of the setter, 18259 lines taken in.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 12199 blocks set, 3693 heads read, 406 found by the index, 7383 by a place kept, 23 read through.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 476783 characters set for 176845 shown, 400823 bytes measured.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 537598 steps, 50791 calls of the reader and 483265 of the setter, 23043 lines taken in.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 266 pages, 8391 lines, 0 cut short, 42 lines at the most; checksum 99108561.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 1658 reads of 6629 KB.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 9089 blocks set, 386 heads read, 468 found by the index, 576 by a place kept, 22 read through.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 371774 characters set for 173903 shown, 312031 bytes measured.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 411358 steps, 33486 calls of the reader and 376680 of the setter, 18237 lines taken in.

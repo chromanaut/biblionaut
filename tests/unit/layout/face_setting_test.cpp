@@ -135,8 +135,28 @@ class FaceSettingTest : public testing::Test {
  protected:
   void SetUp() override { ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk); }
 
+  // A page 400 by 600, a book's spacing held to no limits: tests of the
+  // limits give their own (Limited()).
   ReadingChoices Choices(FaceRole kind, std::uint16_t size, BodyClass body = BodyClass::kSerif) {
-    return {.kind = kind, .size = size, .body = body, .pageWidth = 400, .pageHeight = 600};
+    return {.kind = kind,
+            .size = size,
+            .body = body,
+            .pageWidth = 400,
+            .pageHeight = 600,
+            .spacing = bn::layout::kNoSpacingLimits};
+  }
+
+  // Limits of these tests' own, none of them the reader's defaults: on the
+  // page of 400 by 600, margins of 80 at the most, indents of 20, spaces of
+  // 180; and lines of text set at 20 between 18 and 30 apart, at 30 between
+  // 27 and 45.
+  static constexpr bn::layout::SpacingLimits kLimits{
+      .mostMargin = 200, .mostIndent = 50, .mostSpace = 300, .leastLineHeight = 900, .mostLineHeight = 1500};
+
+  ReadingChoices Limited(FaceRole kind, std::uint16_t size, BodyClass body = BodyClass::kSerif) {
+    ReadingChoices choices = Choices(kind, size, body);
+    choices.spacing = kLimits;
+    return choices;
   }
 
   // How wide `text` is measured in a style number, in pixels.
@@ -834,27 +854,149 @@ TEST_F(FaceSettingTest, ABlocksLinesAreAsWideAsThePageLessItsMarginsAndItsFirstL
   EXPECT_EQ(measures.restWidth, 340 * 4);
   EXPECT_EQ(measures.firstWidth, 310 * 4);
 
-  // A first line that hangs out is wider than the rest, and no wider than
-  // the page.
+  // A first line that hangs out is wider than the rest, and reaches no
+  // further than the page's edge.
   block.style.indent = Em(-64);
   measures = BlockOf(block);
   EXPECT_EQ(measures.restWidth, 340 * 4);
   EXPECT_EQ(measures.firstWidth, 360 * 4);
   block.style.indent = Em(-640);
-  EXPECT_EQ(BlockOf(block).firstWidth, 400 * 4);
+  EXPECT_EQ(BlockOf(block).firstWidth, 360 * 4);
 
-  // Margins less than nothing do not make lines wider than the page; and
-  // none makes them narrower than a tenth of it.
+  // A margin less than nothing is nothing: it makes no line wider than the
+  // page, and takes no width from the other side's. And none makes a line
+  // narrower than a tenth of the page.
   block.style.marginLeft = Em(-640);
   block.style.indent = {};
   measures = BlockOf(block);
-  EXPECT_EQ(measures.restWidth, 400 * 4);
+  EXPECT_EQ(measures.restWidth, 360 * 4);
   block.style.marginLeft = Percent(60);
   block.style.marginRight = Percent(60);
   block.style.indent = Percent(50);
   measures = BlockOf(block);
   EXPECT_EQ(measures.restWidth, 40 * 4);
   EXPECT_EQ(measures.firstWidth, 40 * 4);
+}
+
+TEST_F(FaceSettingTest, AMarginIsHeldToItsLimitOfThePage) {
+  // A fifth of the page's 400 pixels is 80, whichever side.
+  ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
+  SegmentBlock block;
+  block.style.marginLeft = Percent(30);
+  block.style.marginRight = Em(64 * 5);  // 100 pixels.
+  BlockMeasures measures = BlockOf(block);
+  EXPECT_EQ(measures.restWidth, 240 * 4);
+  EXPECT_EQ(measures.firstWidth, 240 * 4);
+  EXPECT_EQ(measures.left, 80 * 4);
+  // One of 80 is as it is, and so is one less.
+  block.style.marginLeft = Em(256);      // 80.
+  block.style.marginRight = Percent(5);  // 20.
+  measures = BlockOf(block);
+  EXPECT_EQ(measures.restWidth, 300 * 4);
+  EXPECT_EQ(measures.left, 80 * 4);
+  // On a page 200 wide, 40.
+  ReadingChoices choices = Limited(FaceRole::kSerif, 20);
+  choices.pageWidth = 200;
+  ASSERT_TRUE(setting_.Choose(choices));
+  block.style.marginLeft = Percent(30);
+  block.style.marginRight = {};
+  EXPECT_EQ(BlockOf(block).restWidth, 160 * 4);
+}
+
+TEST_F(FaceSettingTest, TheMarginsOfBlocksOneInsideAnotherAreHeldTogether) {
+  // At 20 pixels a browser's quotation is 40 of a book's pixels, 50 here,
+  // in from each side; two, one inside the other, would be 100 and are held
+  // to 80; and three are no further in than two.
+  ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
+  SegmentBlock block;
+  for (const auto& [deep, left] : {std::pair{1, 50}, std::pair{2, 80}, std::pair{3, 80}}) {
+    block.style.marginLeft = Px(static_cast<std::int16_t>(deep * 320));
+    block.style.marginRight = block.style.marginLeft;
+    const bn::layout::BlockPlace place = setting_.PlaceOf(block);
+    EXPECT_EQ(place.restLeft, left) << deep;
+    EXPECT_EQ(place.restWidth, 400 - (2 * left)) << deep;
+    EXPECT_EQ(BlockOf(block).restWidth, place.restWidth * 4) << deep;
+  }
+}
+
+TEST_F(FaceSettingTest, TheFirstLinesIndentIsHeldByItselfOnTopOfTheMargin) {
+  ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
+  // An indent within 20 is as it is, and one past it is 20.
+  SegmentBlock block;
+  block.style.marginLeft = Em(64);  // 20.
+  block.style.indent = Em(32);      // 10.
+  bn::layout::BlockPlace place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.firstLeft, 30);
+  EXPECT_EQ(place.firstWidth, 370);
+  block.style.indent = Em(96);  // 30.
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.firstLeft, 40);
+  EXPECT_EQ(place.firstWidth, 360);
+  // In a block whose margin is held, as a paragraph in a quotation, it is
+  // kept, on top of the margin as held.
+  block.style.marginLeft = Percent(30);
+  block.style.indent = Em(32);
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restLeft, 80);
+  EXPECT_EQ(place.firstLeft, 90);
+  EXPECT_EQ(place.restWidth, 320);
+  EXPECT_EQ(place.firstWidth, 310);
+  EXPECT_EQ(BlockOf(block).firstWidth, 310 * 4);
+}
+
+TEST_F(FaceSettingTest, AHangingIndentIsHeldByItselfAndToTheEdgeOfThePage) {
+  ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
+  // A first line that hangs out begins as far back as its indent says, 20
+  // at the most, and no further back than the page's edge.
+  SegmentBlock block;
+  block.style.marginLeft = Em(128);  // 40.
+  block.style.indent = Em(-32);      // 10.
+  bn::layout::BlockPlace place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.firstLeft, 30);
+  EXPECT_EQ(place.firstWidth, 370);
+  block.style.indent = Em(-192);
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.firstLeft, 20);
+  EXPECT_EQ(place.firstWidth, 380);
+  block.style.marginLeft = Em(32);
+  EXPECT_EQ(setting_.PlaceOf(block).firstLeft, 0);
+  // From a margin that is held, back from where it is held.
+  block.style.marginLeft = Percent(30);
+  block.style.indent = Em(-32);
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restLeft, 80);
+  EXPECT_EQ(place.firstLeft, 70);
+  EXPECT_EQ(place.firstWidth, 330);
+}
+
+TEST_F(FaceSettingTest, WithNoLimitsABooksSpacingIsAsItIsWritten) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  SegmentBlock block = BlockOfSize(1000);
+  block.style.has |= bn::epub::kBlockLineHeight;
+  block.style.lineMultiple = 3000;
+  block.style.marginLeft = Percent(40);
+  block.style.marginRight = Percent(30);
+  block.style.indent = Percent(10);
+  block.style.spaceBefore = Em(64 * 20);
+  const bn::layout::BlockPlace place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restLeft, 160);
+  EXPECT_EQ(place.restWidth, 120);
+  EXPECT_EQ(place.firstLeft, 200);
+  EXPECT_EQ(place.firstWidth, 80);
+  const BlockMeasures measures = BlockOf(block);
+  EXPECT_EQ(measures.spaceBefore, 400);
+  EXPECT_EQ(measures.lineHeight, 60);
+}
+
+TEST_F(FaceSettingTest, TheReaderChoosesTheLimitsAndTheirOwnAreTheDefault) {
+  EXPECT_EQ(ReadingChoices{}.spacing, bn::layout::SpacingLimits{});
+  // Choosing again with other limits gives other answers.
+  SegmentBlock block;
+  block.style.marginLeft = Percent(30);
+  ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
+  EXPECT_EQ(setting_.PlaceOf(block).restLeft, 80);
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  EXPECT_EQ(setting_.PlaceOf(block).restLeft, 120);
 }
 
 TEST_F(FaceSettingTest, AWiderPageThanTheMeasureCanSayIsHeldToWhatItCan) {
@@ -893,19 +1035,52 @@ TEST_F(FaceSettingTest, ALineIsAsHighAsItsBlockSaysOrAsTheReadersFaceGivesAtItsS
   block.style.lineMultiple = 65535;
   EXPECT_EQ(BlockOf(block).lineHeight, 1966);
 
-  // A length, where the multiple is nothing.
+  // A length, where the multiple is nothing; less than nothing is still a
+  // line a pixel high.
   block.style.lineMultiple = 0;
   block.style.lineHeight = Em(96);
   EXPECT_EQ(BlockOf(block).lineHeight, 30);
   block.style.lineHeight = Em(-96);
-  EXPECT_EQ(BlockOf(block).lineHeight, 1);
-  block.style.lineHeight = {};
   EXPECT_EQ(BlockOf(block).lineHeight, 1);
 
   // What the record holds of a height it does not say it has is not read.
   block.style.has = bn::epub::kBlockSize;
   block.style.lineMultiple = 3000;
   EXPECT_EQ(BlockOf(block).lineHeight, LineOf(kSans, 30));
+}
+
+TEST_F(FaceSettingTest, ALineHeightOfNothingIsNormalWhichIsTheReadersFacesOwn) {
+  // As the importer writes `line-height: normal`, and not held, though the
+  // limits would have lines at 20 no further apart than 30.
+  ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSans, 20, BodyClass::kSerif)));
+  SegmentBlock block = BlockOfSize(1000);
+  block.style.has |= bn::epub::kBlockLineHeight;
+  EXPECT_EQ(BlockOf(block).lineHeight, LineOf(kSans, 20));
+  block.style.size = 1400;
+  EXPECT_EQ(BlockOf(block).lineHeight, LineOf(kSans, 30));
+}
+
+TEST_F(FaceSettingTest, ALineIsHeldToItsLimitsOfItsStep) {
+  ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSans, 20, BodyClass::kSerif)));
+  // At 20, 18 apart at the least and 30 at the most.
+  SegmentBlock block = BlockOfSize(1000);
+  block.style.has |= bn::epub::kBlockLineHeight;
+  for (const auto& [multiple, high] :
+       {std::pair<std::uint16_t, int>{1, 18}, {600, 18}, {1200, 24}, {1500, 30}, {3000, 30}, {65535, 30}}) {
+    block.style.lineMultiple = multiple;
+    EXPECT_EQ(BlockOf(block).lineHeight, high) << multiple;
+  }
+  // At 30, 27 and 45; and a length the same way.
+  block.style.size = 1400;
+  block.style.lineMultiple = 1;
+  EXPECT_EQ(BlockOf(block).lineHeight, 27);
+  block.style.lineMultiple = 0;
+  block.style.lineHeight = Em(-96);
+  EXPECT_EQ(BlockOf(block).lineHeight, 27);
+  block.style.lineHeight = Em(128);
+  EXPECT_EQ(BlockOf(block).lineHeight, 40);
+  block.style.lineHeight = Percent(100);
+  EXPECT_EQ(BlockOf(block).lineHeight, 45);
 }
 
 TEST_F(FaceSettingTest, TheSpacesAboveAndBelowABlockAreItsLengthsAndNeverLessThanNothing) {
@@ -922,6 +1097,31 @@ TEST_F(FaceSettingTest, TheSpacesAboveAndBelowABlockAreItsLengthsAndNeverLessTha
   EXPECT_EQ(measures.spaceBefore, 0);
   EXPECT_EQ(measures.spaceAfter, 0);
   EXPECT_EQ(measures.hyphenPenalty, FaceSetting::kHyphenPenalty);
+}
+
+TEST_F(FaceSettingTest, TheSpacesAboveAndBelowABlockAreHeldToTheirLimitOfThePage) {
+  // Of the page's 600 pixels, 180: seven ems at 20, 140, are as they are,
+  // and so is 30% of the page's width, 120; ten ems, and the page's width,
+  // are 180.
+  ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
+  SegmentBlock block;
+  block.style.spaceBefore = Em(64 * 7);
+  block.style.spaceAfter = Percent(30);
+  BlockMeasures measures = BlockOf(block);
+  EXPECT_EQ(measures.spaceBefore, 140);
+  EXPECT_EQ(measures.spaceAfter, 120);
+  block.style.spaceBefore = Em(64 * 10);
+  block.style.spaceAfter = Percent(100);
+  measures = BlockOf(block);
+  EXPECT_EQ(measures.spaceBefore, 180);
+  EXPECT_EQ(measures.spaceAfter, 180);
+  // On a page 300 high, 90.
+  ReadingChoices choices = Limited(FaceRole::kSerif, 20);
+  choices.pageHeight = 300;
+  ASSERT_TRUE(setting_.Choose(choices));
+  measures = BlockOf(block);
+  EXPECT_EQ(measures.spaceBefore, 90);
+  EXPECT_EQ(measures.spaceAfter, 90);
 }
 
 TEST_F(FaceSettingTest, APictureIsMadeToFitThePage) {
@@ -1018,8 +1218,12 @@ class DroppedCapitalTest : public testing::Test {
   void SetUp() override {
     ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
     // The serif at 20: lines 30 apart.
-    ASSERT_TRUE(setting_.Choose(
-        {.kind = FaceRole::kSerif, .size = 20, .body = BodyClass::kSerif, .pageWidth = 400, .pageHeight = 600}));
+    ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
+                                 .size = 20,
+                                 .body = BodyClass::kSerif,
+                                 .pageWidth = 400,
+                                 .pageHeight = 600,
+                                 .spacing = bn::layout::kNoSpacingLimits}));
   }
 
   static RunStyle Sized(std::uint16_t size, std::uint16_t bits = 0,
@@ -1482,11 +1686,11 @@ TEST_F(FaceSettingTest, ABlocksLinesBeginAtItsLeftMarginAndItsFirstAtItsIndentFr
   block.style.indent = Em(-640);
   place = setting_.PlaceOf(block);
   EXPECT_EQ(place.firstLeft, 0);
-  EXPECT_EQ(place.firstWidth, 400);
+  EXPECT_EQ(place.firstWidth, 360);
 
-  // A margin less than nothing begins the lines at the edge; and lines held
-  // to a tenth of the page begin no further right than leaves room for
-  // them.
+  // A margin less than nothing begins the lines at the edge; and lines
+  // kept a tenth of the page wide begin no further right than leaves room
+  // for them.
   block.style.marginLeft = Em(-640);
   block.style.indent = {};
   EXPECT_EQ(setting_.PlaceOf(block).restLeft, 0);
@@ -1559,11 +1763,19 @@ TEST_F(FaceSettingTest, InABlockReadFromRightToLeftTheFirstLinesIndentIsAtItsRig
   EXPECT_EQ(place.restLeft, 20);
   EXPECT_EQ(place.firstLeft, 20);
   EXPECT_EQ(place.firstWidth, 350);
-  // One that hangs out reaches no further than the page does.
+  // One that hangs out reaches no further than the page does, at its right.
   block.style.indent = Em(-640);
   place = setting_.PlaceOf(block);
-  EXPECT_EQ(place.firstWidth, 400);
-  EXPECT_EQ(place.firstLeft, 0);
+  EXPECT_EQ(place.firstWidth, 380);
+  EXPECT_EQ(place.firstLeft, 20);
+  // Held by itself, on top of the margin at the right as held.
+  ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
+  block.style.marginRight = Percent(30);
+  block.style.indent = Em(96);
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restWidth, 400 - 20 - 80);
+  EXPECT_EQ(place.firstWidth, 400 - 20 - 80 - 20);
+  EXPECT_EQ(place.firstLeft, 20);
 }
 
 TEST_F(FaceSettingTest, ABlocksLinesStandAsItsRecordSaysAndFromTheSideTheyStartAtWhereItSaysNothing) {
@@ -1658,8 +1870,12 @@ class MarkerTest : public testing::Test {
   void Open(bool bullet, bool circle = false, std::uint8_t across = 6) {
     image_ = MarkerImage(bullet, circle, across);
     ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
-    ASSERT_TRUE(setting_.Choose(
-        {.kind = FaceRole::kSerif, .size = 20, .body = BodyClass::kSerif, .pageWidth = 400, .pageHeight = 600}));
+    ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
+                                 .size = 20,
+                                 .body = BodyClass::kSerif,
+                                 .pageWidth = 400,
+                                 .pageHeight = 600,
+                                 .spacing = bn::layout::kNoSpacingLimits}));
   }
 
   // A block that is the first of an item of a list, with `marker` and the
@@ -1802,7 +2018,8 @@ TEST_F(MarkerTest, ReachesAsFarPastThePagesTextAsItIsToldThereIsRoomAndMovesItsI
                                .body = BodyClass::kSerif,
                                .pageWidth = 400,
                                .pageHeight = 600,
-                               .pageMargin = 8}));
+                               .pageMargin = 8,
+                               .spacing = bn::layout::kNoSpacingLimits}));
   BlockMeasures measures;
   setting_.MeasureBlock(item, measures);
   EXPECT_EQ(measures.firstWidth, 380 * 4);
@@ -1852,8 +2069,12 @@ TEST_F(MarkerTest, ABlockWithNoMarkerOrNoneThatIsKnownHasNone) {
 TEST_F(MarkerTest, NoMarkerWithNoSteps) {
   image_ = bn::test::FontImageBytes({MadeFace(kFallback, kRegular, 20)});
   ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
-  EXPECT_FALSE(setting_.Choose(
-      {.kind = FaceRole::kSerif, .size = 20, .body = BodyClass::kSerif, .pageWidth = 400, .pageHeight = 600}));
+  EXPECT_FALSE(setting_.Choose({.kind = FaceRole::kSerif,
+                                .size = 20,
+                                .body = BodyClass::kSerif,
+                                .pageWidth = 400,
+                                .pageHeight = 600,
+                                .spacing = bn::layout::kNoSpacingLimits}));
   ListMarker marker;
   EXPECT_FALSE(setting_.Marker(Item(StyleMarker::kDecimal, 3), 0, marker));
 }

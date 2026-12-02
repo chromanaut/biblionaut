@@ -281,6 +281,98 @@ struct DroppedMeasures {
 // of lines and not as a size.
 std::uint8_t DroppedLines(std::uint16_t size) noexcept;
 
+// A book's spacing is written for screens wider and higher than a reader's
+// page, and a setting holds it to what such a page can give, by the limits
+// it is given. Every setting holds a book's spacing by the arithmetic
+// below, each in whatever unit it gives widths and heights in.
+
+// A limit that holds nothing.
+inline constexpr std::uint16_t kNoSpacingLimit = 65535;
+
+// How far a book's spacing is let go on a page. Each default is a choice,
+// the reader's to change, and not a rule of the code: nothing assumes it.
+struct SpacingLimits {
+  // The furthest in a block's margin on either side may stand, however
+  // many blocks it is inside, in thousandths of the page's text width;
+  // kNoSpacingLimit for no limit. By default 15%.
+  std::uint16_t mostMargin = 150;
+  // The furthest the first line's indent may take it in from the margin,
+  // or out from it, in thousandths of the page's text width;
+  // kNoSpacingLimit for no limit. By default 10%.
+  std::uint16_t mostIndent = 100;
+  // The most space above a block, and the most below it, in thousandths of
+  // the page's text height; kNoSpacingLimit for no limit. By default a
+  // quarter.
+  std::uint16_t mostSpace = 250;
+  // The closest and the furthest apart a block's lines may be, where the
+  // book says how far, in thousandths of the size the block's text is set
+  // at; 0 and kNoSpacingLimit for none. By default the size itself, so
+  // that lines do not overlap, and twice it.
+  std::uint16_t leastLineHeight = 1000;
+  std::uint16_t mostLineHeight = 2000;
+
+  bool operator==(const SpacingLimits&) const noexcept = default;
+};
+
+// Limits that hold nothing: a book's spacing as it is written, but for
+// what no page can show (HeldSides()).
+inline constexpr SpacingLimits kNoSpacingLimits{.mostMargin = kNoSpacingLimit,
+                                                .mostIndent = kNoSpacingLimit,
+                                                .mostSpace = kNoSpacingLimit,
+                                                .leastLineHeight = 0,
+                                                .mostLineHeight = kNoSpacingLimit};
+
+// How far in from each side of the page's text a block's lines stand.
+struct BlockSides {
+  // Every line after the first, at the left and at the right.
+  std::int64_t left = 0;
+  std::int64_t right = 0;
+  // The first line.
+  std::int64_t firstLeft = 0;
+  std::int64_t firstRight = 0;
+};
+
+// Where a block's lines stand, of its margins to the left and to the right
+// and its first line's indent as the book gives them, on a page whose text
+// is `pageWidth` wide, all in one unit. Each margin is held to between
+// nothing and the limit's share of the page, whatever the margins of the
+// blocks it is inside come to, since a record's margins are theirs added
+// up. The indent is held by itself to its limit's share either way, and
+// taken from the margin as held on the side lines start from, the left or,
+// `fromRight`, the right; an indent that hangs out goes back as far as the
+// edge of the page's text at the most. Whatever the limits, no line is
+// narrower than a tenth of the page's text: the margin at the left, and the
+// first line's side lines start from, are kept as far as that allows.
+BlockSides HeldSides(std::int64_t left, std::int64_t right, std::int64_t indent, bool fromRight, std::int64_t pageWidth,
+                     const SpacingLimits& limits) noexcept;
+
+// The space above a block, or below it, that the book would have `space`,
+// on a page whose text is `pageHeight` high: between nothing and the
+// limit's share of the page, and 65535 at the most.
+std::int64_t HeldSpace(std::int64_t space, std::int64_t pageHeight, const SpacingLimits& limits) noexcept;
+
+// Whether a block's record says how far apart its lines are. A record that
+// says they are nothing apart, as a multiple and as a length, says
+// `line-height: normal`, as the importer writes it, which is as far apart
+// as the face has its lines: that is no height of the book's.
+bool SaysLineHeight(const epub::BlockStyle& said) noexcept;
+
+// How far apart a block's lines are that the book would have `said` apart,
+// held to the limits: `ofSize(thousandths)` is so many thousandths of the
+// size the block's text is set at, in the unit `said` is in, worked out as
+// the setting works out a book's multiple of it. Where the least is further
+// apart than the most, the least.
+template <typename OfSize>
+constexpr std::int64_t HeldLineHeight(std::int64_t said, const SpacingLimits& limits, OfSize ofSize) noexcept {
+  std::int64_t held = said;
+  if (limits.mostLineHeight != kNoSpacingLimit) {
+    const std::int64_t most = ofSize(limits.mostLineHeight);
+    held = held < most ? held : most;
+  }
+  const std::int64_t least = ofSize(limits.leastLineHeight);
+  return held > least ? held : least;
+}
+
 // What a run's style comes to: the measure's number for it, and what
 // breaks its words, or null.
 struct RunMeasures {

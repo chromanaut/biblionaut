@@ -113,7 +113,7 @@ def first_chapter(usable: list[str]) -> dict:
                ("text", b"The first chapter"), ("end",)]
     things += pages_tool.plain(1, 20, words(usable, 1, 16))
     things += pages_tool.plain(1, 30, words(usable, 2, 16), {"left": ((64, 0, 0), True),
-                                                            "indent": ((96, 0, 0), True)})
+                                                            "indent": ((64, 0, 0), True)})
     things += pages_tool.plain(1, 40, words(usable, 3, 90), {"align": ((JUSTIFIED,), True)})
     for number in range(8):
         things += pages_tool.plain(1, 50 + 10 * number, words(usable, 10 + number, 70))
@@ -446,11 +446,12 @@ def main() -> int:
             left, right = reach(index)
             expect(left < MARGIN + 8 and right >= PAGE_WIDTH - MARGIN - 8,
                    f"line {index}, spread to both sides, is from {left} to {right}")
-        # The paragraph with a margin of an em and an indent of an em and a
-        # half begins that far in.
+        # The paragraph with a margin of an em and an indent of an em begins
+        # that far in, which the reader's limits, as they are by default,
+        # leave as it is.
         indented = [index for index, line in enumerate(down[0]["text"]) if line["block"] == 2]
         expect(len(indented) >= 2, "the paragraph with a margin is not on the first page")
-        expect(reach(indented[0])[0] >= MARGIN + SIZES[1] + (SIZES[1] * 3 // 2) and
+        expect(reach(indented[0])[0] >= MARGIN + SIZES[1] * 2 and
                MARGIN + SIZES[1] <= reach(indented[1])[0] < MARGIN + SIZES[1] + 8,
                f"the paragraph with a margin begins at {reach(indented[0])[0]} and {reach(indented[1])[0]}")
 

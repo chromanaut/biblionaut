@@ -46,23 +46,28 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
   const std::int64_t size = said.size;
   const std::int64_t pageWidth = geometry_.width;
   const std::int64_t narrowest = pageWidth / 10;
-  measures.restWidth = Held(pageWidth - Quarters(said.marginLeft, pageWidth) - Quarters(said.marginRight, pageWidth),
-                            narrowest, pageWidth);
-  measures.firstWidth = Held(measures.restWidth - Quarters(said.indent, pageWidth), narrowest, pageWidth);
-  measures.left = Held(Quarters(said.marginLeft, pageWidth), 0, pageWidth - measures.restWidth);
+  const BlockSides sides = HeldSides(Quarters(said.marginLeft, pageWidth), Quarters(said.marginRight, pageWidth),
+                                     Quarters(said.indent, pageWidth), said.direction != 0, pageWidth, limits_);
+  measures.restWidth = Held(pageWidth - sides.left - sides.right, 0, pageWidth);
+  measures.firstWidth = Held(pageWidth - sides.firstLeft - sides.firstRight, 0, pageWidth);
+  measures.left = Held(sides.left, 0, pageWidth);
   // Half the reader's text size between the columns of a table, and none
-  // narrower than the narrowest block.
+  // narrower than a tenth of the page.
   measures.columnGap = static_cast<std::uint16_t>(kTextSize * 2);
   measures.narrowestColumn = static_cast<std::uint16_t>(narrowest);
   measures.pageWidth = static_cast<std::uint16_t>(pageWidth);
-  std::int64_t lineHeight = (kTextSize * size * kUsualLineHeight) / 1000000;
-  if ((said.has & epub::kBlockLineHeight) != 0) {
-    lineHeight =
-        said.lineMultiple != 0 ? (kTextSize * size * said.lineMultiple) / 1000000 : Pixels(said.lineHeight, pageWidth);
+  // So many thousandths of the block's text size, what is left over dropped.
+  const auto ofSize = [size](std::int64_t thousandths) { return (kTextSize * size * thousandths) / 1000000; };
+  std::int64_t lineHeight = ofSize(kUsualLineHeight);
+  if (SaysLineHeight(said)) {
+    lineHeight = HeldLineHeight(said.lineMultiple != 0 ? ofSize(said.lineMultiple) : Pixels(said.lineHeight, pageWidth),
+                                limits_, ofSize);
   }
   measures.lineHeight = Held(lineHeight, 1, 65535);
-  measures.spaceBefore = Held(Pixels(said.spaceBefore, pageWidth), 0, 65535);
-  measures.spaceAfter = Held(Pixels(said.spaceAfter, pageWidth), 0, 65535);
+  measures.spaceBefore =
+      static_cast<std::uint16_t>(HeldSpace(Pixels(said.spaceBefore, pageWidth), geometry_.height, limits_));
+  measures.spaceAfter =
+      static_cast<std::uint16_t>(HeldSpace(Pixels(said.spaceAfter, pageWidth), geometry_.height, limits_));
   measures.hyphenPenalty = 0;
 }
 

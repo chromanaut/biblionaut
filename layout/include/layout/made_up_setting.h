@@ -20,18 +20,23 @@
 //     heights in pixels. The reader's text size is 16 pixels.
 //   - A length is its three amounts added: so much of the reader's text
 //     size, so many pixels, and so much of the page's text width.
+//   - A book's spacing is held to the limits the setting is given
+//     (layout/chapter_pager.h, SpacingLimits), by the same arithmetic as in
+//     an image's faces.
 //   - A block's lines are as wide as the page's text less its margins to
-//     left and right, and its first line less its indent as well; never
-//     wider than the page's text, and never narrower than a tenth of it.
-//   - A line is as high as the block's line height says: a multiple of its
-//     text size, or a length, or one and a quarter times the size where the
-//     block says nothing. In a block that is a picture, where the picture
-//     comes before any text, a line is as high as the picture, made to fit
-//     the page's width and at the most its height; as high as it is
-//     declared where its size is not known; and 100 pixels where neither is
-//     said.
+//     left and right, and its first line less its indent as well, each
+//     held to its limit (HeldSides()).
+//   - A line is as high as the block's line height says, a multiple of its
+//     text size or a length, held to its limits (HeldLineHeight()); and one
+//     and a quarter times the size where the block says nothing, or says
+//     `line-height: normal` (SaysLineHeight()). In a block that is a picture,
+//     where the picture comes before any text, a line is as high as the
+//     picture, made to fit the page's width and at the most its height; as
+//     high as it is declared where its size is not known; and 100 pixels
+//     where neither is said.
 //   - The space above a block and the space after it are the lengths the
-//     block gives, and never less than nothing.
+//     block gives, never less than nothing and held to their limit
+//     (HeldSpace()).
 //   - A run's style, to the made-up face, is 1 if it is bold, 2 if it is
 //     italic and 3 if both; and its words are broken by the hyphenator of
 //     its language (layout/chapter_hyphenators.h, HyphenateIn()), but a
@@ -58,7 +63,9 @@ struct PageGeometry {
 
 class MadeUpSetting final : public BlockSetting {
  public:
-  explicit MadeUpSetting(const PageGeometry& geometry) noexcept : geometry_(geometry) {}
+  // A book's spacing is held to `limits` on a page of `geometry`.
+  explicit MadeUpSetting(const PageGeometry& geometry, const SpacingLimits& limits = {}) noexcept
+      : geometry_(geometry), limits_(limits) {}
 
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
@@ -74,6 +81,7 @@ class MadeUpSetting final : public BlockSetting {
 
  private:
   PageGeometry geometry_;
+  SpacingLimits limits_;
   ChapterHyphenators hyphenators_;
 };
 

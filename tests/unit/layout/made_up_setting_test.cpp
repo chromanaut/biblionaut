@@ -27,8 +27,14 @@ using bn::layout::MadeUpSetting;
 using bn::layout::PageGeometry;
 using bn::layout::RunMeasures;
 
-BlockMeasures MeasuresOf(const BlockStyle& style, const PageGeometry& geometry = {}) {
-  MadeUpSetting setting(geometry);
+using bn::layout::kNoSpacingLimits;
+using bn::layout::SpacingLimits;
+
+// What a block comes to, its spacing held to `limits`: by default to none,
+// for tests of anything else.
+BlockMeasures MeasuresOf(const BlockStyle& style, const PageGeometry& geometry = {},
+                         const SpacingLimits& limits = kNoSpacingLimits) {
+  MadeUpSetting setting(geometry, limits);
   SegmentBlock block;
   block.style = style;
   BlockMeasures measures;
@@ -86,37 +92,238 @@ TEST(MadeUpSetting, TakesALineHeightAsAMultipleOfTheSizeOrAsALength) {
   length.lineHeight = {.em = 0, .px = 240, .percent = 0};
   EXPECT_EQ(MeasuresOf(length).lineHeight, 30);
 
-  // A length of nothing, or less, is still a line a pixel high.
-  BlockStyle none;
-  none.has = bn::epub::kBlockLineHeight;
-  none.lineHeight = {.em = -640, .px = 0, .percent = 0};
-  EXPECT_EQ(MeasuresOf(none).lineHeight, 1);
+  // A length less than nothing is still a line a pixel high.
+  length.lineHeight = {.em = -640, .px = 0, .percent = 0};
+  EXPECT_EQ(MeasuresOf(length).lineHeight, 1);
+}
+
+TEST(MadeUpSetting, TakesALineHeightOfNothingAsNormal) {
+  // As the importer writes `line-height: normal`: a line and a quarter of
+  // the text's size, as where the block says nothing.
+  BlockStyle normal;
+  normal.has = bn::epub::kBlockLineHeight;
+  EXPECT_EQ(MeasuresOf(normal).lineHeight, 20);
+  normal.size = 1500;
+  EXPECT_EQ(MeasuresOf(normal).lineHeight, 30);
+}
+
+// Limits of these tests' own, none of them the reader's defaults: on the
+// page of 1,760 by 760, margins of 352 at the most, indents of 88, spaces of
+// 228; and lines of text of 16 pixels between 14 and 24 apart.
+constexpr SpacingLimits kLimits{
+    .mostMargin = 200, .mostIndent = 50, .mostSpace = 300, .leastLineHeight = 900, .mostLineHeight = 1500};
+
+TEST(MadeUpSetting, HoldsALineHeightToItsLimitsOfTheTextsSize) {
+  BlockStyle style;
+  style.has = bn::epub::kBlockLineHeight;
+  for (const auto& [multiple, high] :
+       {std::pair<std::uint16_t, int>{600, 14}, {900, 14}, {1200, 19}, {1500, 24}, {3000, 24}, {65535, 24}}) {
+    style.lineMultiple = multiple;
+    EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, high) << multiple;
+  }
+  // A length the same way, of less than nothing and of the page's width;
+  // and one of nothing, which is normal, is not held.
+  style.lineMultiple = 0;
+  style.lineHeight = {.em = -640, .px = 0, .percent = 0};
+  EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 14);
+  style.lineHeight = {.em = 0, .px = 0, .percent = 6400};
+  EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 24);
+  style.lineHeight = {};
+  EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 20);
+  // Of text of 24 pixels, 21 and 36; an em is still the reader's 16.
+  style.size = 1500;
+  style.lineHeight = {.em = 64, .px = 0, .percent = 0};
+  EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 21);
+  style.lineHeight = {.em = 64 * 4, .px = 0, .percent = 0};
+  EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 36);
+  style.lineHeight = {.em = 128, .px = 0, .percent = 0};
+  EXPECT_EQ(MeasuresOf(style, {}, kLimits).lineHeight, 32);
+}
+
+TEST(MadeUpSetting, HoldsEachMarginToItsLimitOfThePage) {
+  // A fifth of 1,760 is 352, whichever side and however the margin is said.
+  BlockStyle style;
+  style.marginLeft = {.em = 0, .px = 0, .percent = 30 * 64};
+  style.marginRight = {.em = 64 * 10, .px = 0, .percent = 0};
+  BlockMeasures measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.restWidth, 1760 - 352 - 352);
+  EXPECT_EQ(measures.firstWidth, 1760 - 352 - 352);
+  EXPECT_EQ(measures.left, 352);
+  // One that comes to 352 is as it is, and so is one less.
+  style.marginLeft = {.em = 0, .px = 2 * 352, .percent = 0};
+  style.marginRight = {.em = 0, .px = 2 * 100, .percent = 0};
+  measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.restWidth, 1760 - 352 - 100);
+  EXPECT_EQ(measures.left, 352);
+  // One less than nothing is nothing: it takes no width from the other.
+  style.marginLeft = {.em = -640, .px = 0, .percent = 0};
+  measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.restWidth, 1760 - 100);
+  EXPECT_EQ(measures.left, 0);
+  // On another page, of its width: a fifth of 1,000 is 200.
+  style.marginLeft = {.em = 0, .px = 0, .percent = 30 * 64};
+  EXPECT_EQ(MeasuresOf(style, {.width = 1000, .height = 760}, kLimits).left, 200);
+}
+
+TEST(MadeUpSetting, HoldsTheMarginsOfBlocksOneInsideAnotherTogether) {
+  // A quotation 40 pixels in from each side, as a browser has one, is 160
+  // quarters in; two, one inside the other, 320; and three would be 480,
+  // and are held to 352.
+  BlockStyle style;
+  for (const auto& [deep, in] : {std::pair{1, 160}, std::pair{2, 320}, std::pair{3, 352}}) {
+    style.marginLeft = {.em = 0, .px = static_cast<std::int16_t>(deep * 320), .percent = 0};
+    style.marginRight = style.marginLeft;
+    const BlockMeasures measures = MeasuresOf(style, {}, kLimits);
+    EXPECT_EQ(measures.restWidth, 1760 - (2 * in)) << deep;
+    EXPECT_EQ(measures.left, in) << deep;
+  }
+}
+
+TEST(MadeUpSetting, HoldsTheFirstLinesIndentByItselfOnTopOfTheMargin) {
+  // An indent within 88 is as it is, and one past it is 88.
+  BlockStyle style;
+  style.marginLeft = {.em = 0, .px = 320, .percent = 0};
+  style.indent = {.em = 64, .px = 0, .percent = 0};
+  BlockMeasures measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.restWidth, 1760 - 160);
+  EXPECT_EQ(measures.firstWidth, 1760 - 160 - 64);
+  style.indent = {.em = 64 * 3, .px = 0, .percent = 0};
+  EXPECT_EQ(MeasuresOf(style, {}, kLimits).firstWidth, 1760 - 160 - 88);
+  // In a block whose margin is held, it is kept on top of the margin.
+  style.marginLeft = {.em = 0, .px = 0, .percent = 30 * 64};
+  style.indent = {.em = 64, .px = 0, .percent = 0};
+  measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.restWidth, 1760 - 352);
+  EXPECT_EQ(measures.firstWidth, 1760 - 352 - 64);
+  // An indent with no margin is held the same way.
+  style.marginLeft = {};
+  style.indent = {.em = 0, .px = 0, .percent = 50 * 64};
+  EXPECT_EQ(MeasuresOf(style, {}, kLimits).firstWidth, 1760 - 88);
+}
+
+TEST(MadeUpSetting, HoldsAHangingIndentByItselfAndToTheEdgeOfThePage) {
+  // A first line that hangs out begins as far back as its indent says, 88
+  // at the most, and no further back than the page's edge.
+  BlockStyle style;
+  style.marginLeft = {.em = 128, .px = 0, .percent = 0};
+  style.indent = {.em = -64, .px = 0, .percent = 0};
+  BlockMeasures measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.restWidth, 1760 - 128);
+  EXPECT_EQ(measures.firstWidth, 1760 - 64);
+  style.indent = {.em = -640, .px = 0, .percent = 0};
+  EXPECT_EQ(MeasuresOf(style, {}, kLimits).firstWidth, 1760 - 128 + 88);
+  style.marginLeft = {.em = 64, .px = 0, .percent = 0};
+  EXPECT_EQ(MeasuresOf(style, {}, kLimits).firstWidth, 1760);
+  // From a margin that is held, back from where it is held.
+  style.marginLeft = {.em = 0, .px = 0, .percent = 30 * 64};
+  style.indent = {.em = -64, .px = 0, .percent = 0};
+  measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.restWidth, 1760 - 352);
+  EXPECT_EQ(measures.firstWidth, 1760 - 352 + 64);
+}
+
+TEST(MadeUpSetting, InABlockReadFromRightToLeftHoldsTheIndentAtTheRight) {
+  BlockStyle style;
+  style.direction = 1;
+  style.marginLeft = {.em = 0, .px = 320, .percent = 0};
+  style.indent = {.em = 64, .px = 0, .percent = 0};
+  BlockMeasures measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.firstWidth, 1760 - 160 - 64);
+  EXPECT_EQ(measures.left, 160);
+  // On top of the right margin as held.
+  style.marginRight = {.em = 0, .px = 0, .percent = 30 * 64};
+  measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.restWidth, 1760 - 160 - 352);
+  EXPECT_EQ(measures.firstWidth, 1760 - 160 - 352 - 64);
+}
+
+TEST(MadeUpSetting, HoldsTheSpaceAboveAndBelowABlockToItsLimitOfThePage) {
+  // Of 760, 228: ten of the reader's ems, 160 pixels, are as they are, and
+  // so are 30% of the page's width, 132; twenty ems, and the page's width,
+  // are 228.
+  BlockStyle style;
+  style.spaceBefore = {.em = 64 * 10, .px = 0, .percent = 0};
+  style.spaceAfter = {.em = 0, .px = 0, .percent = 30 * 64};
+  BlockMeasures measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.spaceBefore, 160);
+  EXPECT_EQ(measures.spaceAfter, 132);
+  style.spaceBefore = {.em = 64 * 20, .px = 0, .percent = 0};
+  style.spaceAfter = {.em = 0, .px = 0, .percent = 6400};
+  measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.spaceBefore, 228);
+  EXPECT_EQ(measures.spaceAfter, 228);
+  // On a page 400 high, 120.
+  measures = MeasuresOf(style, {.width = 1760, .height = 400}, kLimits);
+  EXPECT_EQ(measures.spaceBefore, 120);
+  EXPECT_EQ(measures.spaceAfter, 120);
+}
+
+TEST(MadeUpSetting, WithNoLimitsTakesABooksSpacingAsItIsWritten) {
+  BlockStyle style;
+  style.has = bn::epub::kBlockLineHeight;
+  style.lineMultiple = 3000;
+  style.marginLeft = {.em = 0, .px = 0, .percent = 40 * 64};
+  style.marginRight = {.em = 0, .px = 0, .percent = 30 * 64};
+  style.indent = {.em = 0, .px = 0, .percent = 10 * 64};
+  style.spaceBefore = {.em = 64 * 20, .px = 0, .percent = 0};
+  const BlockMeasures measures = MeasuresOf(style, {}, kNoSpacingLimits);
+  EXPECT_EQ(measures.left, 704);
+  EXPECT_EQ(measures.restWidth, 1760 - 704 - 528);
+  EXPECT_EQ(measures.firstWidth, 1760 - 704 - 528 - 176);
+  EXPECT_EQ(measures.spaceBefore, 320);
+  EXPECT_EQ(measures.lineHeight, 48);
+}
+
+TEST(MadeUpSetting, HoldsABooksSpacingToTheReadersLimitsUnlessGivenOthers) {
+  BlockStyle style;
+  style.has = bn::epub::kBlockLineHeight;
+  style.lineMultiple = 9000;
+  style.marginLeft = {.em = 0, .px = 0, .percent = 60 * 64};
+  style.indent = {.em = 0, .px = 0, .percent = 30 * 64};
+  style.spaceBefore = {.em = 64 * 40, .px = 0, .percent = 0};
+  SegmentBlock block;
+  block.style = style;
+  BlockMeasures given;
+  MadeUpSetting({}).MeasureBlock(block, given);
+  const BlockMeasures limited = MeasuresOf(style, {}, SpacingLimits{});
+  EXPECT_EQ(given.left, limited.left);
+  EXPECT_EQ(given.restWidth, limited.restWidth);
+  EXPECT_EQ(given.firstWidth, limited.firstWidth);
+  EXPECT_EQ(given.spaceBefore, limited.spaceBefore);
+  EXPECT_EQ(given.lineHeight, limited.lineHeight);
 }
 
 TEST(MadeUpSetting, HoldsWhateverABlockSaysToWhatAPageCanShow) {
   constexpr std::int16_t kMost = std::numeric_limits<std::int16_t>::max();
   constexpr std::int16_t kLeast = std::numeric_limits<std::int16_t>::min();
-  for (const std::int16_t amount : {kMost, kLeast}) {
-    BlockStyle style;
-    style.has = bn::epub::kBlockLineHeight;
-    style.size = 65535;
-    style.lineMultiple = 65535;
-    const StyleLength length{.em = amount, .px = amount, .percent = amount};
-    style.marginLeft = length;
-    style.marginRight = length;
-    style.indent = length;
-    style.spaceBefore = length;
-    style.spaceAfter = length;
-    for (const std::uint16_t width : {std::uint16_t{40}, std::uint16_t{1760}, std::uint16_t{65535}}) {
-      const BlockMeasures measures = MeasuresOf(style, {.width = width, .height = 760});
-      EXPECT_GE(measures.restWidth, width / 10);
-      EXPECT_LE(measures.restWidth, width);
-      EXPECT_GE(measures.firstWidth, width / 10);
-      EXPECT_LE(measures.firstWidth, width);
-      EXPECT_GE(measures.lineHeight, 1);
-      if (amount < 0) {
-        EXPECT_EQ(measures.spaceBefore, 0);
-        EXPECT_EQ(measures.spaceAfter, 0);
+  for (const SpacingLimits& limits : {kLimits, kNoSpacingLimits, SpacingLimits{}}) {
+    for (const std::int16_t amount : {kMost, kLeast}) {
+      BlockStyle style;
+      style.has = bn::epub::kBlockLineHeight;
+      style.size = 65535;
+      style.lineMultiple = 65535;
+      const StyleLength length{.em = amount, .px = amount, .percent = amount};
+      style.marginLeft = length;
+      style.marginRight = length;
+      style.indent = length;
+      style.spaceBefore = length;
+      style.spaceAfter = length;
+      for (const std::uint16_t width : {std::uint16_t{40}, std::uint16_t{1760}, std::uint16_t{65535}}) {
+        const BlockMeasures measures = MeasuresOf(style, {.width = width, .height = 760}, limits);
+        EXPECT_GE(measures.restWidth, width / 10);
+        EXPECT_LE(measures.restWidth, width);
+        EXPECT_GE(measures.firstWidth, width / 10);
+        EXPECT_LE(measures.firstWidth, width);
+        EXPECT_GE(measures.lineHeight, 1);
+        if (limits == kLimits) {
+          EXPECT_GE(measures.restWidth, width - (2 * ((width * 200) / 1000)));
+          EXPECT_LE(measures.spaceBefore, 228);
+          EXPECT_LE(measures.spaceAfter, 228);
+        }
+        if (amount < 0) {
+          EXPECT_EQ(measures.spaceBefore, 0);
+          EXPECT_EQ(measures.spaceAfter, 0);
+        }
       }
     }
   }
@@ -198,7 +405,7 @@ TEST(MadeUpSetting, GivesEachRunTheHyphenatorOfItsLanguage) {
 
 DroppedMeasures DroppedOf(std::uint16_t size, std::string_view capital, const BlockStyle& style = {},
                           std::uint16_t bits = 0) {
-  MadeUpSetting setting({});
+  MadeUpSetting setting({}, kNoSpacingLimits);
   SegmentBlock block;
   block.style = style;
   DroppedMeasures measures{.lines = 9, .width = 9};

@@ -57,7 +57,7 @@ A margin is held to a quarter of the panel's narrower side (`BookViewer::MostMar
 - **A page is the pager's** ([A chapter in pages, on a device](chapter-pager.md)): filled down from the line after the page shown; filled up to the line before it, which where it comes to a line that starts a page is that line's page; or, where the size or the face has changed, the page about the place the page shown began at.
   The page's text is the margin in from each edge of the panel (above): 464 by 784 on an X4, at 8 pixels.
   A page has 128 lines at the most.
-- **A block is set as its record asks** ([A book's blocks in an image's faces](face-setting.md)): its size, the height of its lines, its margins and its first line's indent, the space above and below it, and each run in the face its style comes to.
+- **A block is set as its record asks** ([A book's blocks in an image's faces](face-setting.md)): its size, the height of its lines, its margins and its first line's indent, the space above and below it, and each run in the face its style comes to, its spacing held to what a small page can give.
   A run's words are broken by the built-in table of its language, and not at all where no table is of it ([Where a word may be broken](hyphenation.md), "Which text a table is for"): the book's own language is read from its bundle as the book is opened, the reader's default language standing for it where the book names none, and which table each of a chapter's languages has is worked out as the chapter is.
 - **A page is drawn from the chapter again.**
   The pager says which lines are on a page and not their text.

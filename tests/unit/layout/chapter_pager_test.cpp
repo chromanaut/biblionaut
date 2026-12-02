@@ -3159,4 +3159,104 @@ TEST(DroppedLines, AreNoneUnderTwiceTheTextTwoUpToFourTimesItAndThreeOverThat) {
   EXPECT_EQ(bn::layout::DroppedLines(65535), 3);
 }
 
+// Limits of these tests' own, none of them the reader's defaults.
+constexpr bn::layout::SpacingLimits kLimits{
+    .mostMargin = 200, .mostIndent = 50, .mostSpace = 300, .leastLineHeight = 900, .mostLineHeight = 1500};
+
+TEST(BlockSpacing, HoldsEachMarginToItsShareOfThePageAndNoLessThanNothing) {
+  // A fifth of 400 is 80, and of 433, 86.6: a whole unit less.
+  bn::layout::BlockSides held = bn::layout::HeldSides(100, -20, 0, false, 400, kLimits);
+  EXPECT_EQ(held.left, 80);
+  EXPECT_EQ(held.right, 0);
+  EXPECT_EQ(held.firstLeft, 80);
+  EXPECT_EQ(held.firstRight, 0);
+  EXPECT_EQ(bn::layout::HeldSides(100, 100, 0, false, 433, kLimits).right, 86);
+  EXPECT_EQ(bn::layout::HeldSides(70, 30, 0, false, 400, kLimits).left, 70);
+  held = bn::layout::HeldSides(100, 100, 0, false, 0, kLimits);
+  EXPECT_EQ(held.left, 0);
+  EXPECT_EQ(held.right, 0);
+}
+
+TEST(BlockSpacing, HoldsTheIndentByItselfAndTakesItFromTheMarginAsHeld) {
+  // Left to right: an indent of up to a twentieth, 20, from the margin as
+  // held, whatever that is; and one that hangs out back to the page's edge.
+  EXPECT_EQ(bn::layout::HeldSides(20, 10, 15, false, 400, kLimits).firstLeft, 35);
+  EXPECT_EQ(bn::layout::HeldSides(20, 10, 50, false, 400, kLimits).firstLeft, 40);
+  EXPECT_EQ(bn::layout::HeldSides(500, 10, 50, false, 400, kLimits).firstLeft, 100);
+  EXPECT_EQ(bn::layout::HeldSides(100, 10, -15, false, 400, kLimits).firstLeft, 65);
+  EXPECT_EQ(bn::layout::HeldSides(100, 10, -50, false, 400, kLimits).firstLeft, 60);
+  EXPECT_EQ(bn::layout::HeldSides(10, 10, -50, false, 400, kLimits).firstLeft, 0);
+  // Right to left: at the right, the left as the rest.
+  const bn::layout::BlockSides held = bn::layout::HeldSides(20, 10, 15, true, 400, kLimits);
+  EXPECT_EQ(held.firstLeft, 20);
+  EXPECT_EQ(held.firstRight, 25);
+  EXPECT_EQ(held.left, 20);
+  EXPECT_EQ(held.right, 10);
+  EXPECT_EQ(bn::layout::HeldSides(20, 10, -30, true, 400, kLimits).firstRight, 0);
+}
+
+TEST(BlockSpacing, WithNoLimitsKeepsALineATenthOfThePageWideAtTheLeast) {
+  using bn::layout::kNoSpacingLimits;
+  // Margins and indents as the book gives them, within the page.
+  bn::layout::BlockSides held = bn::layout::HeldSides(150, 100, 80, false, 400, kNoSpacingLimits);
+  EXPECT_EQ(held.left, 150);
+  EXPECT_EQ(held.right, 100);
+  EXPECT_EQ(held.firstLeft, 230);
+  EXPECT_EQ(held.firstRight, 100);
+  // Margins that would leave less than a tenth, 40: the left is kept as far
+  // as that allows, and so is the first line's side lines start from.
+  held = bn::layout::HeldSides(300, 300, 0, false, 400, kNoSpacingLimits);
+  EXPECT_EQ(held.left, 300);
+  EXPECT_EQ(held.right, 60);
+  held = bn::layout::HeldSides(500, 300, 0, false, 400, kNoSpacingLimits);
+  EXPECT_EQ(held.left, 360);
+  EXPECT_EQ(held.right, 0);
+  held = bn::layout::HeldSides(100, 100, 400, false, 400, kNoSpacingLimits);
+  EXPECT_EQ(held.firstLeft, 260);
+  held = bn::layout::HeldSides(100, 100, 400, true, 400, kNoSpacingLimits);
+  EXPECT_EQ(held.firstRight, 260);
+  // A margin less than nothing is nothing all the same.
+  EXPECT_EQ(bn::layout::HeldSides(-50, 0, 0, false, 400, kNoSpacingLimits).left, 0);
+}
+
+TEST(BlockSpacing, HoldsSpaceToItsShareOfThePagesHeightOrToNothingButItsRange) {
+  EXPECT_EQ(bn::layout::HeldSpace(100, 752, kLimits), 100);
+  EXPECT_EQ(bn::layout::HeldSpace(300, 752, kLimits), 225);
+  EXPECT_EQ(bn::layout::HeldSpace(-5, 752, kLimits), 0);
+  EXPECT_EQ(bn::layout::HeldSpace(300, 0, kLimits), 0);
+  EXPECT_EQ(bn::layout::HeldSpace(5000, 752, bn::layout::kNoSpacingLimits), 5000);
+  EXPECT_EQ(bn::layout::HeldSpace(70000, 752, bn::layout::kNoSpacingLimits), 65535);
+  EXPECT_EQ(bn::layout::HeldSpace(-5, 752, bn::layout::kNoSpacingLimits), 0);
+}
+
+TEST(BlockSpacing, HoldsALineHeightToItsSharesOfTheTextsSize) {
+  // Of a size of 30, to the nearest unit: 27 and 45.
+  const auto ofThirty = [](std::int64_t thousandths) { return ((30 * thousandths) + 500) / 1000; };
+  EXPECT_EQ(bn::layout::HeldLineHeight(36, kLimits, ofThirty), 36);
+  EXPECT_EQ(bn::layout::HeldLineHeight(20, kLimits, ofThirty), 27);
+  EXPECT_EQ(bn::layout::HeldLineHeight(90, kLimits, ofThirty), 45);
+  EXPECT_EQ(bn::layout::HeldLineHeight(-5, kLimits, ofThirty), 27);
+  // A least further apart than the most is the least.
+  bn::layout::SpacingLimits crossed = kLimits;
+  crossed.leastLineHeight = 2000;
+  EXPECT_EQ(bn::layout::HeldLineHeight(36, crossed, ofThirty), 60);
+  // With none, as the book says.
+  EXPECT_EQ(bn::layout::HeldLineHeight(1, bn::layout::kNoSpacingLimits, ofThirty), 1);
+  EXPECT_EQ(bn::layout::HeldLineHeight(9000, bn::layout::kNoSpacingLimits, ofThirty), 9000);
+}
+
+TEST(BlockSpacing, ARecordThatSaysItsLinesAreNothingApartSaysNormal) {
+  bn::epub::BlockStyle style;
+  EXPECT_FALSE(bn::layout::SaysLineHeight(style));
+  style.has = bn::epub::kBlockLineHeight;
+  EXPECT_FALSE(bn::layout::SaysLineHeight(style));
+  style.lineMultiple = 1200;
+  EXPECT_TRUE(bn::layout::SaysLineHeight(style));
+  style.lineMultiple = 0;
+  style.lineHeight.px = 1;
+  EXPECT_TRUE(bn::layout::SaysLineHeight(style));
+  style.has = 0;
+  EXPECT_FALSE(bn::layout::SaysLineHeight(style));
+}
+
 }  // namespace

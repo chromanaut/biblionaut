@@ -19,6 +19,7 @@ A place in a chapter is a block and so many characters into it, counted as the s
   The pager knows the marks a block's record carries for pages (a page ends before it, it is kept with the next, its lines are kept together) and nothing of lengths or faces.
   It asks of a block's record before any of the block's runs, and of no other block's until the block has been set, but that the record of the block before may be asked of first for the space after it, and the record of a row's first block for the row's width.
   `layout::FaceSetting` has the answers for a page set in a fonts image's faces ([A book's blocks in an image's faces](face-setting.md)).
+  The limits a book's spacing is held to on a small page, `SpacingLimits`, are declared beside `BlockSetting` with the arithmetic that holds it (`HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), so that every setting holds it the same way ([A book's blocks in an image's faces](face-setting.md), "A book's spacing on a small page").
 - **What it makes of them**: above a block's first line is the block's space before and the space after of the block before it.
   That line starts a page if the block asks for a page to end before it, and so does the chapter's first; it is kept with the line before if the block before asks to be kept with the next.
   Every other line of a block that asks to be kept together is kept with the line before it.

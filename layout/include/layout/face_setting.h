@@ -89,20 +89,30 @@
 // in, whatever that is on the panel. A percentage is of how wide the page's
 // text is. A length comes to a whole number of pixels, the nearest.
 //
-// A block's lines are as wide as the page's text less its margins to left
-// and right, and its first line less its indent as well; never wider than
-// the page's text, and never narrower than a tenth of it. Widths are given
-// in the measure's unit, FaceMeasure::kUnitsToAPixel to a pixel, and
-// heights and spaces in pixels.
+// A book's spacing was written for screens wider and higher than a page
+// of the reader's, and is held to what such a page can give, by the limits
+// the reader chose (ReadingChoices::spacing, layout/chapter_pager.h:
+// SpacingLimits), with the arithmetic every setting shares (HeldSides(),
+// HeldSpace(), HeldLineHeight()).
 //
-// A line is as high as its block says: a multiple of the step its own text
-// is set at, or a length. Where the block says nothing it is what the
-// regular face of the reader's kind at that step gives from one baseline to
-// the next, so that a paragraph the book sets in the other kind of face has
+// A block's lines are as wide as the page's text less its margins to left
+// and right, and its first line less its indent as well. Each margin is
+// held to its limit, however many blocks the block is inside, and the
+// indent to its own, taken from the margin as held; one that hangs out goes
+// back as far as the edge of the page's text at the most. No line is wider
+// than the page's text, or narrower than a tenth of it. Widths are given in
+// the measure's unit, FaceMeasure::kUnitsToAPixel to a pixel, and heights
+// and spaces in pixels.
+//
+// A line is as high as its block says, a multiple of the step its own text
+// is set at or a length, held to its limits. Where the block says nothing,
+// or says `line-height: normal` (SaysLineHeight()), it is what the regular
+// face of the reader's kind at that step gives from one baseline to the
+// next, so that a paragraph the book sets in the other kind of face has
 // lines as far apart as the rest.
 //
 // The space above a block and the space after it are the lengths its record
-// gives, and never less than nothing.
+// gives, never less than nothing, and held to their limit.
 //
 // A block that is a picture has lines as high as the picture, made smaller
 // to fit the page's width if it is wider and held to the page's height; as
@@ -270,6 +280,8 @@ struct ReadingChoices {
   // How lines stand that the book sets at the side lines start from, or
   // spreads to both sides.
   Justification justification = Justification::kAsTheBook;
+  // How far a book's spacing is let go on the page.
+  SpacingLimits spacing;
 };
 
 // How a block's lines stand between its sides.

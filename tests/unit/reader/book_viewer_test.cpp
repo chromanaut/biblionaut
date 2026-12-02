@@ -73,6 +73,13 @@ class SteppingClock final : public bn::core::Clock {
 // The margin most tests give the viewer, which the places they look for
 // were worked out with; the reader's own is the application's to give.
 constexpr int kMargin = 24;
+// What the reader's limits, by their defaults, let a book's spacing come to
+// on the page of 192 by 352 that most of these tests read on: some tests
+// count on their page's spacing being within them.
+constexpr bn::layout::SpacingLimits kSpacing{};
+constexpr int kMostMargin = (192 * kSpacing.mostMargin) / 1000;
+constexpr int kMostIndent = (192 * kSpacing.mostIndent) / 1000;
+constexpr int kMostSpace = (352 * kSpacing.mostSpace) / 1000;
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
 constexpr std::uint8_t kMono = 2;
@@ -455,15 +462,17 @@ TEST(BookViewer, BeginsALineWhereItsBlocksMarginAndItsFirstLinesIndentPutIt) {
   Fixture fixture;
   BlockStyle style;
   style.has = bn::epub::kBlockMarginLeft | bn::epub::kBlockIndent;
-  style.marginLeft = Ems(64);  // The reader's size: 30 pixels.
-  style.indent = Ems(32);      // Half of it.
-  // Lines 162 wide, and the first 147: two words of 60 and a space of 8 on
+  style.marginLeft = Ems(32);  // Half the reader's size: 15 pixels.
+  style.indent = Ems(26);      // 12.
+  ASSERT_LE(15, kMostMargin);
+  ASSERT_LE(12, kMostIndent);
+  // Lines 177 wide, and the first 165: two words of 60 and a space of 8 on
   // each.
   fixture.Book("book", {{.imported = true, .blocks = {BookParagraph("xxxx xxxx xxxx xxxx", style)}}});
   fixture.Start();
   fixture.Settle();
-  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{69, 84, 99, 114, 137, 152, 167, 182}));
-  EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)), (std::vector<int>{54, 69, 84, 99, 122, 137, 152, 167}));
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{51, 66, 81, 96, 119, 134, 149, 164}));
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)), (std::vector<int>{39, 54, 69, 84, 107, 122, 137, 152}));
 }
 
 TEST(BookViewer, StandsLinesToTheLeftTheRightOrTheMiddleAsTheirBlockSays) {
@@ -734,8 +743,12 @@ TEST(BookViewer, DrawsRaisedTextAboveTheBaselineAndLoweredTextBelowIt) {
 // The first picture of a page that is the viewer's own, and not a glyph.
 const BookViewer::Placed* OwnPicture(const BookViewer& viewer);
 
+// How far in an item of a list is: 40 of a book's pixels are 75 at 30, as
+// far as the reader's limits let a margin be.
+constexpr int kItemMargin = std::min(75, kMostMargin);
+
 // The record of the first block of an item of a list, with `marker` and
-// the item's number, its margin to the left 40 pixels of a book's: 75 at 30.
+// the item's number, its margin to the left 40 pixels of a book's.
 BlockStyle ItemStyle(bn::epub::StyleMarker marker, std::uint32_t number) {
   BlockStyle style;
   style.has = bn::epub::kBlockMarker | bn::epub::kBlockMarginLeft;
@@ -756,9 +769,9 @@ TEST(BookViewer, PlacesAnItemsMarkerASpaceBeforeItsFirstLineOnItsBaseline) {
   // "7.", whose characters the test faces have no glyphs for, so their mark,
   // 10 pixels each; then a space, a quarter of 30 to the nearest pixel; then
   // the line.
-  EXPECT_EQ(glyphs[2].x, kMargin + 75);
-  EXPECT_EQ(glyphs[1].x, kMargin + 75 - 8 - 10);
-  EXPECT_EQ(glyphs[0].x, kMargin + 75 - 8 - 20);
+  EXPECT_EQ(glyphs[2].x, kMargin + kItemMargin);
+  EXPECT_EQ(glyphs[1].x, kMargin + kItemMargin - 8 - 10);
+  EXPECT_EQ(glyphs[0].x, kMargin + kItemMargin - 8 - 20);
   for (std::size_t i = 0; i < glyphs.size(); ++i) {
     EXPECT_EQ(glyphs[i].y + glyphs[i].height, kMargin + 26) << i;
   }
@@ -822,7 +835,7 @@ TEST(BookViewer, DrawsACircleASquareAndADiscTheFaceHasNoBulletForAsPicturesOfIts
     const int across = marker == bn::epub::StyleMarker::kSquare ? 5 : 6;
     EXPECT_EQ(own->width, across);
     EXPECT_EQ(own->height, across);
-    EXPECT_EQ(own->x, kMargin + 75 - 8 - 10 + 2);
+    EXPECT_EQ(own->x, kMargin + kItemMargin - 8 - 10 + 2);
     EXPECT_EQ(own->y, kMargin + 26 - 8);
     // And the line's two letters beside it.
     EXPECT_EQ(fixture.viewer->Glyphs().size(), 3U);
@@ -2147,6 +2160,7 @@ TEST(BookViewer, FindsThePageAboveAfterAChangeOfSizeWithNothingKeptOfTheSizeBefo
   BlockStyle style;
   style.has = bn::epub::kBlockSpaceAfter;
   style.spaceAfter = Ems(128);
+  ASSERT_LE(60, kMostSpace);
   BookChapter chapter;
   for (int i = 0; i < 10; ++i) {
     chapter.blocks.push_back(BookParagraph("xx", style));
@@ -2332,6 +2346,7 @@ TEST(BookViewer, BeginsTheFirstLineBesideADroppedCapitalWithoutItsIndent) {
   BlockStyle indented;
   indented.has = bn::epub::kBlockIndent;
   indented.indent = Ems(32);
+  ASSERT_LE(15, kMostIndent);
   fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(12, indented), BookParagraph("xx", indented)}}});
   fixture.Start();
   fixture.Settle();
@@ -2393,21 +2408,25 @@ TEST(BookViewer, SetsTheTextOfAParagraphShorterThanItsCapitalAtTheTopOfItsLine) 
 
 TEST(BookViewer, SaysWhenThereIsNoRoomLeftForTheLettersOfACapital) {
   Fixture fixture;
-  // A W narrow and tall, 100 to 400 units across.
+  // A W as wide as it is high, 100 to 800 units across.
   bn::test::ImageOutlines serif;
   serif.role = kSerif;
   serif.style = kRegular;
-  serif.glyphs['W'] = {.advance = 400, .bytes = bn::test::OutlineOf({bn::test::BoxContour(100, 0, 400, 700)})};
+  serif.glyphs['W'] = {.advance = 800, .bytes = bn::test::OutlineOf({bn::test::BoxContour(100, 0, 800, 700)})};
   fixture.image = bn::test::WithOutlines(bn::test::FontImageBytes(TestFaces()), {serif});
-  // A page of 752 by 1152, and paragraphs whose lines are 200 pixels apart,
-  // each beginning with a capital of three W, which beside two such lines
-  // is over 200 pixels high: one paragraph's capital takes nearly all the
+  // A page of 752 by 1152, and paragraphs whose lines are 60 pixels apart,
+  // each beginning with a capital of three W, which beside three such lines
+  // is over 140 pixels high: one paragraph's capital takes nearly all the
   // room for a page's letters, and the next has none left.
   fixture.display.Resize({.width = 800, .height = 1200});
+  ASSERT_LE(60 * 1000, 30 * kSpacing.mostLineHeight);
   BlockStyle tall;
   tall.has = bn::epub::kBlockLineHeight;
-  tall.lineHeight = Ems(427);
+  tall.lineHeight = Ems(128);
   BookBlock first = DroppingAW(2, tall);
+  RunStyle larger;
+  larger.size = 5000;
+  first.pieces[0] = BookStyle(larger);
   first.pieces[1] = BookText("WWW");
   first.style.breaking = static_cast<std::uint16_t>(3U << bn::epub::kBreakDroppedShift);
   BookBlock second = first;

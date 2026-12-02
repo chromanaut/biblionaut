@@ -216,6 +216,7 @@ bn_add_unit_test(reader_tests
     unit/reader/gray_rows_test.cpp
     unit/reader/import_check_test.cpp
     unit/reader/layout_check_test.cpp
+    unit/reader/page_drawer_test.cpp
     unit/reader/page_pictures_test.cpp
     unit/reader/pages_check_test.cpp
     unit/reader/pattern_viewer_test.cpp

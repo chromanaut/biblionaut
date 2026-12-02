@@ -1,0 +1,210 @@
+#include "reader/page_drawer.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "bundle_builder.h"
+#include "core/block_file.h"
+#include "core/storage.h"
+#include "core/trace_stream.h"
+#include "display_fakes.h"
+#include "draw/font.h"
+#include "epub/bundle.h"
+#include "epub/segment.h"
+#include "font_image.h"
+#include "hw/plane_panel.h"
+#include "layout/chapter_pager.h"
+#include "layout/face_measure.h"
+#include "layout/face_setting.h"
+#include "layout/line_breaker.h"
+#include "layout/page_chooser.h"
+#include "layout/paragraph_setter.h"
+#include "reader/glyph_panel.h"
+#include "reader/page_pictures.h"
+#include "storage_fakes.h"
+#include "stream_fakes.h"
+#include "trace_fakes.h"
+
+namespace {
+
+using bn::layout::ChapterLine;
+using bn::layout::PagerStatus;
+using bn::reader::PageDrawer;
+using bn::test::BookChapter;
+using bn::test::BookParagraph;
+
+// A clock that moves on a little every time it is read.
+class SteppingClock final : public bn::core::Clock {
+ public:
+  std::uint64_t NowUs() noexcept override {
+    now += 10;
+    return now;
+  }
+  std::uint64_t now = 0;
+};
+
+// A page of 400 by 600 with no margin, a serif at 20 whose letters a to z
+// are each a block of ink 10 pixels on, and its space 5; a book written
+// onto a card, its first chapter open, and the pager that sets its pages.
+struct Fixture {
+  Fixture() {
+    bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
+    face.ascent = 16;
+    face.descent = 5;
+    face.lineHeight = 24;
+    for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
+      face.glyphs[letter] = bn::test::Block(40, 8, 10, 3);
+    }
+    face.glyphs[' '] = bn::test::Blank(20);
+    image = bn::test::FontImageBytes({face});
+    EXPECT_EQ(fonts.Open(std::span<const std::uint8_t>(image)), bn::draw::FontStatus::kOk);
+    choices.size = 20;
+    choices.pageWidth = 400;
+    choices.pageHeight = 600;
+    choices.pageMargin = 0;
+    EXPECT_TRUE(setting.Choose(choices));
+    display.present = true;
+    display.levels = 4;
+    display.Resize({.width = 400, .height = 600});
+    EXPECT_TRUE(panel.Start());
+    EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+    EXPECT_TRUE(drawer.Start());
+  }
+
+  // Writes a book of `chapters`, its text given to the writer `cut` bytes at
+  // a time, opens its first chapter, and sets that chapter's first page.
+  void Open(const std::vector<BookChapter>& chapters, std::size_t cut) {
+    ASSERT_TRUE(bn::test::WriteBundle(storage, "/book.bundle", chapters, cut));
+    ASSERT_EQ(file.Open(storage, "/book.bundle", bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
+    ASSERT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
+    bn::epub::BundleChapter record;
+    ASSERT_EQ(bundle.ReadChapter(0, record), bn::epub::BundleStatus::kOk);
+    ASSERT_EQ(reader.BeginOpen(file, record), bn::epub::SegmentStatus::kOk);
+    while (reader.Step()) {
+    }
+    ASSERT_EQ(reader.Status(), bn::epub::SegmentStatus::kOk);
+    ASSERT_EQ(pager.BeginDown({}, choices.pageHeight), PagerStatus::kOk);
+    while (pager.Step()) {
+    }
+    ASSERT_EQ(pager.Status(), PagerStatus::kOk);
+    const std::span<const ChapterLine> set = pager.Lines();
+    lines.assign(set.begin(), set.end());
+  }
+
+  void Begin() {
+    drawer.Begin(reader, 0, lines, {.panel = panel, .own = own, .pictures = pictures}, 0, choices.pageHeight);
+  }
+
+  std::vector<std::uint8_t> image;
+  bn::draw::FontImage fonts;
+  bn::layout::FaceMeasure measure;
+  bn::layout::FaceSetting setting{fonts, measure};
+  bn::layout::ReadingChoices choices;
+  bn::test::TraceFixture<64> trace;
+  bn::test::FakeSink sink;
+  bn::core::TraceStream stream{trace.tracer, sink};
+  bn::test::FakeStorage storage;
+  SteppingClock clock;
+  bn::test::FakeDisplay display;
+  bn::hw::PlanePanel planes{display, clock};
+  bn::reader::GlyphPanel panel{planes, clock, fonts};
+  bn::reader::PagePictures pictures{storage, clock, "/.picture-cache", 4, 400};
+  std::vector<std::uint8_t> own = std::vector<std::uint8_t>(16384);
+
+  alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
+  bn::core::BlockFile file{fileBuffer};
+  alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> bundlePage{};
+  bn::epub::Bundle bundle{bundlePage};
+  alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> readerPage{};
+  bn::epub::SegmentReader reader{readerPage};
+  std::vector<bn::layout::LineBreaker::Node> nodes =
+      std::vector<bn::layout::LineBreaker::Node>(bn::layout::LineBreaker::kUsualNodes);
+  std::vector<bn::layout::ParagraphSetter::Record> records =
+      std::vector<bn::layout::ParagraphSetter::Record>(bn::layout::ParagraphSetter::kUsualRecords);
+  bn::layout::ParagraphSetter setter{nodes, records};
+  std::vector<bn::layout::PageFromBottom::Entry> entries =
+      std::vector<bn::layout::PageFromBottom::Entry>(bn::layout::PageFromBottom::kUsualEntries);
+  std::vector<ChapterLine> pagerLines = std::vector<ChapterLine>(128);
+  bn::layout::ChapterPager pager{reader, setter, measure, setting, entries, pagerLines};
+  std::vector<ChapterLine> lines;
+
+  PageDrawer drawer{clock, stream, setting, measure};
+};
+
+// Words of four letters, `count` of them, a space between each two.
+std::string Words(std::size_t count) {
+  std::string text;
+  for (std::size_t i = 0; i < count; ++i) {
+    text += i == 0 ? "abcd" : " abcd";
+  }
+  return text;
+}
+
+TEST(PageDrawer, GivesThePlacerNoMoreThanItsFeedOfTextAStep) {
+  Fixture fixture;
+  // One paragraph whose text the chapter holds as an item of 4000 bytes,
+  // more than a page: 800 words.
+  const std::string text = Words(800);
+  BookChapter chapter;
+  chapter.blocks.push_back(BookParagraph(text));
+  fixture.Open({chapter}, 4000);
+  ASSERT_GT(fixture.lines.size(), 1U);
+
+  fixture.Begin();
+  std::size_t most = 0;
+  std::size_t steps = 0;
+  bool done = false;
+  while (!done && steps < 100000) {
+    const std::size_t before = fixture.panel.Glyphs().size();
+    done = fixture.drawer.Step();
+    ++steps;
+    most = std::max(most, fixture.panel.Glyphs().size() - before);
+  }
+  ASSERT_TRUE(done);
+  // A glyph a letter, and four letters to every five bytes of text: the
+  // most a feed holds, which a step that gave the placer a byte more could
+  // pass.
+  constexpr std::size_t kMostLetters =
+      ((PageDrawer::kFeedBytes / 5) * 4) + std::min<std::size_t>(PageDrawer::kFeedBytes % 5, 4);
+  EXPECT_LE(most, kMostLetters);
+  // And the text did go to the placer a feed at a time.
+  EXPECT_GT(most, PageDrawer::kFeedBytes / 2);
+  // Every letter of the page's lines is placed, and nothing else.
+  std::size_t letters = 0;
+  for (const ChapterLine& line : fixture.lines) {
+    ASSERT_EQ(line.block, 0U);
+    ASSERT_LE(line.end, text.size());
+    letters += static_cast<std::size_t>(
+        std::count_if(text.begin() + line.begin, text.begin() + line.end, [](char c) { return c != ' '; }));
+  }
+  EXPECT_EQ(fixture.panel.Glyphs().size(), letters);
+}
+
+TEST(PageDrawer, SaysWhereThePagesFirstBlockBeganInTheSource) {
+  Fixture fixture;
+  BookChapter chapter;
+  chapter.blocks.push_back(BookParagraph("abcd abcd"));
+  chapter.blocks.push_back(BookParagraph("abcd"));
+  fixture.Open({chapter}, 700);
+
+  fixture.Begin();
+  EXPECT_FALSE(fixture.drawer.SourceKnown());
+  while (!fixture.drawer.Step()) {
+  }
+  // The test's bundles have their blocks begin 100 bytes apart in the
+  // source, from 100.
+  EXPECT_TRUE(fixture.drawer.SourceKnown());
+  EXPECT_EQ(fixture.drawer.Source(), 100U);
+  EXPECT_EQ(fixture.panel.Glyphs().size(), 12U);
+  const PageDrawer::LeftOut& left = fixture.drawer.Left();
+  EXPECT_EQ(left.letters + left.markers + left.rules + left.lines + left.pictures, 0U);
+}
+
+}  // namespace

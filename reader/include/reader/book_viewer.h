@@ -17,7 +17,6 @@
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
-#include "draw/letter.h"
 #include "epub/bundle.h"
 #include "epub/place_file.h"
 #include "epub/segment.h"
@@ -27,10 +26,10 @@
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
-#include "layout/line_placer.h"
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
 #include "reader/glyph_panel.h"
+#include "reader/page_drawer.h"
 #include "reader/page_pictures.h"
 #include "reader/screen.h"
 
@@ -69,76 +68,27 @@ namespace bn::reader {
 // A page is chosen by the chapter pager (layout/chapter_pager.h): filled
 // down from the line after the page shown, filled up to the line before
 // it, or, where the size or the face has changed, the page about the place
-// the page shown began at. The pager says which lines are on the page and
-// not their text, so the blocks the lines are of are then read again from
-// the chapter, asked of the setting in the order the pager asked, and each
-// line's glyphs placed (layout/line_placer.h) where the block's place and
-// the line's top put them. The page's text is as far in from each edge of
-// the panel as the margin the viewer is given, and a run's words are broken
-// by the built-in table of its language, and not at all where no table is
-// of it (layout/chapter_hyphenators.h): the book's own language is read
-// from its bundle when it is opened, the reader's default language standing
-// for it where it names none, and which table each of a chapter's languages
-// has is worked out when the chapter is.
+// the page shown began at; and drawn by reader::PageDrawer
+// (reader/page_drawer.h), which reads the blocks of the page's lines again
+// from the chapter and places their glyphs, dropped capitals, markers,
+// rules, lines under text and pictures. The page's text is as far in from
+// each edge of the panel as the margin the viewer is given, and a run's
+// words are broken by the built-in table of its language, and not at all
+// where no table is of it (layout/chapter_hyphenators.h): the book's own
+// language is read from its bundle when it is opened, the reader's default
+// language standing for it where it names none, and which table each of a
+// chapter's languages has is worked out when the chapter is.
 //
 // The fonts image is read through a core::ByteMap, as a device has it. The
 // setting holds the faces a page asks for; when more than kKeptFaces are
 // held as a page is begun, all are given up, and the page holds its own
 // again.
 //
-// A capital that the pager set beside the block's first lines is drawn
-// beside them, as the setting says it comes to (layout::FaceSetting::
-// Dropped()): its characters are gathered from the block's text as the
-// pager gathered them (layout::CapitalGatherer), its picture filled from
-// its outline a strip of rows a step (draw::LetterPainter), into kLetterBytes
-// the viewer keeps for a page's letters, and placed with the page's glyphs;
-// and the lines beside it begin as far on as it is wide, or, in a block read
-// from right to left, end that far short. A line of log text says what each
-// came to and how long filling it took. A letter for which there is no
-// room left is not drawn, and the page's line says so.
-//
-// The marker before an item of a list is placed with the item's first line,
-// where that is on the page, as the setting says it comes to (layout::
-// FaceSetting::Marker()): its text with the line's glyphs, on its baseline,
-// or the picture of a circle or a square (draw::PaintMarker()) made in the
-// bytes kept for the letters, which a marker for which there is no room
-// left is not drawn for, and the page's line says so. The setting is told
-// the margin (layout::ReadingChoices::pageMargin), so that a marker reaches
-// into it as far as the panel's edge and no further: the lines of an item
-// whose marker would reach further are moved in by what it lacks.
-//
-// A rule that the book shows as a line has its line drawn in the rule's
-// empty line, as the setting says it comes to (layout::FaceSetting::Rule(),
-// in its cell's columns in a row of a table set side by side). A rule the
-// book shows as space is its empty line.
-//
-// Text the book underlines, or strikes through, has its line drawn under or
-// through it, where the setting says the face of its text puts one
-// (layout::FaceSetting::Lines()): a line of the page's text has one line of
-// each kind for each stretch of it that is so, from the stretch's first
-// glyph to the end of its last, with the spaces between its words and what
-// they are spread by, and nothing past its last glyph; at the height its
-// first text gives it, and as thick, the line's baseline raised or lowered
-// as that text is. The placer tells where its text goes (layout::LinePlacer
-// and its marks).
-//
-// The lines of rules and of text are strips all ink, made in the same bytes
-// as the letters and the markers: one picture of a page's thickest, 255
-// pixels wide, which any of them is a part of, placed along each as many
-// times as it takes. A line for which there is no room left there is not
-// drawn, and the page's line says so.
-//
-// A block that is a picture has its picture drawn in its line, as high as
-// the line and as wide as that makes it, kept within the line's width, and
-// placed across as the block's lines stand: each of the page's pictures is
-// made the size it is shown, from the book's EPUB, unless the picture
-// cache has it, and its rows go into the page's bands as they are made
-// (reader/page_pictures.h). A line of log text says what became of each.
-//
-// What it does not draw yet: a picture among the words of a line, whose
-// place is left empty but for the mark a face has for a character it
-// lacks; a drawing, which is left empty; and the line under or through a
-// dropped capital.
+// Each picture the drawer placed on the page is made the size it is shown,
+// from the book's EPUB, unless the picture cache has it, and its rows go
+// into the page's bands as they are made (reader/page_pictures.h). A line
+// of log text says what became of each, and one what was not drawn of the
+// page for want of room.
 //
 // Nothing here waits. Tick() works for about kSliceUs and returns: a book
 // and a chapter are opened, a page chosen, its blocks read and the panel
@@ -168,12 +118,13 @@ namespace bn::reader {
 // long making it took, and another what the panel took to show it.
 //
 // The memory for the glyphs of a page, the bands, the breaker, the setter,
-// the pager's records, the lines of the page drawn and the letters is taken
-// from the heap at Start(): about 92 KB for the X4's panel. What a page's
+// the pager's records, the lines of the page drawn, the bytes of the page's
+// own pictures and the drawer's painter is taken from the heap at Start():
+// about 92 KB for the X4's panel. What a page's
 // pictures need is taken the first time it is wanted, and kept: about 4.5
 // KB to show one the cache has, and about 106 KB more to make one
 // (reader/page_pictures.h).
-class BookViewer final : public Screen, private layout::GlyphSink {
+class BookViewer final : public Screen {
  public:
   static constexpr std::string_view kFolder = "/pages";
   // Where the books' places are saved, a file for each, of the bundle's
@@ -204,13 +155,11 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   static constexpr std::size_t kMostLines = 128;
   // When a page is begun with more faces than this held, all are given up.
   static constexpr std::size_t kKeptFaces = 8;
-  // Bytes of a block's text given to the placer at a step.
-  static constexpr std::size_t kFeedBytes = 512;
-  // Bytes kept for the pictures of a page's dropped capitals: one as large
-  // as a letter's may be, 255 pixels either way, or several smaller.
+  // Bytes kept for a page's own pictures (PageDrawer::Target::own): its
+  // dropped capitals, one as large as a letter's may be, 255 pixels either
+  // way, or several smaller; its markers drawn as pictures; and its strip
+  // of ink.
   static constexpr std::size_t kLetterBytes = 16384;
-  // The widest a letter's picture is, which the painter works for.
-  static constexpr std::size_t kWidestLetter = 255;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
   // How long a turn of setting the page after the one shown ahead works:
@@ -337,18 +286,6 @@ class BookViewer final : public Screen, private layout::GlyphSink {
     kBegin,   // The pager is to be begun.
   };
 
-  // How far drawing the block of the next line has got.
-  enum class Draw : std::uint8_t {
-    kGo,         // The block is to be gone to:
-    kFinding,    // it is being looked for in the index,
-    kPassHead,   // or a block before it is being read through.
-    kPassItems,  //
-    kHead,       // Its head is to be read.
-    kItems,      // Its items are being read.
-    kText,       // Text of it is being given to the placer.
-    kLetter,     // Its dropped capital's picture is being filled.
-  };
-
   // How far the page after the one shown has been set ahead.
   enum class Ahead : std::uint8_t {
     kNone,     // Not begun.
@@ -416,51 +353,9 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   void BeginPaging() noexcept;
   void PagingDone() noexcept;
   void BeginDrawing() noexcept;
-  // One step of drawing. True when the page's glyphs are all placed.
-  bool DrawStep() noexcept;
-  // The block whose head was read is the next line's: what it comes to.
-  void BlockBegun() noexcept;
-  // Text of the block in hand, from the character the count stands at:
-  // gives the lines of the page that hold it their part.
-  void Feed(std::string_view text) noexcept;
-  // The chapter could not be read again: the page is shown as far as it
-  // was drawn.
-  bool DrawFailed(epub::SegmentStatus status) noexcept;
-  // The block in hand is over: lines of it that are still to end do.
-  void BlockOver() noexcept;
-  // A picture that comes first in a block that is a picture: placed in its
-  // line, if that is on the page.
-  void PlacePicture(const epub::SegmentItem& item) noexcept;
   // The page's pictures are made, or were given up: what became of them
   // said.
   void SayPictures() noexcept;
-  // The capital the block begins with has been gathered, as much of it as
-  // there is: what it comes to, and the filling of it begun if the block's
-  // first line is on the page.
-  void CapitalSettled() noexcept;
-  // What drawing goes on with: after the letter, if one is being filled.
-  void GoOn(Draw next) noexcept;
-  // One step of filling the letter.
-  void FillStep() noexcept;
-  void OpenLine(const layout::ChapterLine& line) noexcept;
-  // Places the marker of an item of a list, before its first line, which
-  // is being opened.
-  void PlaceMarker() noexcept;
-  // Draws the line of a rule the book shows as one, in its `line`, whose
-  // top is `top` pixels down the page's text: in a row of a table set side
-  // by side, in its cell's columns.
-  void PlaceRule(const layout::ChapterLine& line, std::uint32_t top) noexcept;
-  // Places a line all ink, `width` pixels long and `thickness` thick, its
-  // left end at `left` and its top at `top` on the panel: in as many pieces
-  // as it takes of the page's strip of ink, made now if the page has none
-  // so thick. False if there is no room left for the strip.
-  bool PlaceInk(std::int32_t left, std::int32_t top, std::uint32_t width, std::uint8_t thickness) noexcept;
-  void CloseLine(const layout::ChapterLine& line) noexcept;
-  void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
-  void OnStep(const layout::GlyphSink::Step& step) noexcept override;
-  // Draws the line under, or through, the stretch of the line being placed
-  // that has one, if it has: of `kind`, 0 for under and 1 through.
-  void EndTextLine(std::size_t kind) noexcept;
   // The page's glyphs are placed: its pictures are made, if it has any,
   // and then it is shown.
   void Drawn() noexcept;
@@ -543,10 +438,6 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   layout::ChapterPage page_;
   std::size_t lineCount_ = 0;
   std::size_t shown_ = 0;
-  // Where in the chapter's source document its first block began, which
-  // drawing it found.
-  bool sourceKnown_ = false;
-  std::uint32_t source_ = 0;
 
   // The page being looked for.
   Goal goal_;
@@ -564,63 +455,9 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   bool cameAhead_ = false;
   std::uint64_t cameAheadUs_ = 0;
 
-  // The page being drawn.
-  Draw draw_ = Draw::kGo;
-  std::size_t lineAt_ = 0;
-  bool lineOpen_ = false;
-  bool readerPlaced_ = false;     // Which block the reader reads next is known:
-  std::uint32_t readerAt_ = 0;    // this one.
-  bool drawFailed_ = false;       // The chapter could not be read again.
-  std::uint32_t block_ = 0;       // The block in hand,
-  epub::SegmentBlock head_;       // its head,
-  layout::BlockPlace place_;      // where its lines stand,
-  std::uint16_t style_ = 0;       // the style its text is in now, and its own,
-  std::uint16_t ownStyle_ = 0;    // the one of text that says nothing,
-  std::uint8_t marks_ = 0;        // whether it is underlined and struck through (kUnderlined, kStruck),
-  std::uint32_t characters_ = 0;  // and how many of its characters have gone by.
-  std::string_view text_;         // What is left of the text item in hand: it lies in the reader's page.
-  std::int32_t baseline_ = 0;     // Of the line being placed.
-  std::uint16_t lineHeight_ = 0;  // The block's.
-  bool blockSeen_ = false;        // Text or a picture has come in the block.
-
-  // The page's pictures, and what of them could not be placed.
+  // The page's pictures.
   std::unique_ptr<PagePictures> pictures_;
-  std::size_t picturesLeftOut_ = 0;
   bool epubSaid_ = false;  // A line has said where the open book's EPUB is.
-
-  // The capital the block in hand begins with, if it is dropped.
-  layout::CapitalGatherer capital_;
-  bool dropped_ = false;  // It is: letter_ says what it comes to.
-  layout::DroppedLetter letter_;
-  Draw afterLetter_ = Draw::kItems;  // What drawing goes on with once it is filled.
-  std::size_t letterGlyph_ = 0;      // The glyph of it being filled,
-  bool filling_ = false;             // which the painter has begun.
-  std::int32_t letterLeft_ = 0;      // Where its ink begins on the page,
-  std::int32_t letterBaseline_ = 0;  // and its baseline.
-  std::uint64_t fillUs_ = 0;         // How long it has taken to fill.
-  std::uint32_t letterAt_ = 0;       // Bytes the page's letters, markers and rules take of the pictures.
-  std::size_t lettersLeftOut_ = 0;   // Glyphs of them there was no room for.
-  std::size_t markersLeftOut_ = 0;   // Markers drawn as pictures there was no room for.
-  std::size_t rulesLeftOut_ = 0;     // Rules' lines there was no room for.
-  std::size_t linesLeftOut_ = 0;     // Lines under or through text there was no room for.
-  std::uint32_t inkAt_ = 0;          // Where among them the page's strip all ink is,
-  std::uint8_t inkThickness_ = 0;    // and how thick: 0 for none yet.
-
-  // The marks text is given to the placer with.
-  static constexpr std::uint8_t kUnderlined = 1;
-  static constexpr std::uint8_t kStruck = 2;
-  // A stretch of the line being placed that is underlined, or struck
-  // through: where it begins, where its last glyph ends, where it ends with
-  // the spaces after that, and the style and the rise of its first text.
-  struct TextLine {
-    bool open = false;
-    std::int32_t from = 0;
-    std::int32_t to = 0;
-    std::int32_t spaced = 0;
-    std::uint16_t style = 0;
-    std::int16_t rise = 0;
-  };
-  std::array<TextLine, 2> textLines_{};
 
   // The setter, the pager and what they work in. The pager gives a page's
   // lines in records of its own, and they are copied for the page to be
@@ -632,15 +469,12 @@ class BookViewer final : public Screen, private layout::GlyphSink {
   std::unique_ptr<layout::ChapterLine[]> pagerLines_;
   std::unique_ptr<layout::ChapterLine[]> lines_;
   std::unique_ptr<layout::ChapterPager> pager_;
-  // The painter of letters, what it works in, and the pictures it fills.
-  std::unique_ptr<std::int16_t[]> cells_;
-  std::unique_ptr<std::uint8_t[]> letterGray_;
+  // The bytes of the page's own pictures, which the panel places them from.
   std::unique_ptr<std::uint8_t[]> letters_;
-  std::unique_ptr<draw::LetterPainter> painter_;
 
-  // The page's glyphs and the panel, and what says where a line's go.
+  // The page's glyphs and the panel, and what draws a page into them.
   GlyphPanel panel_;
-  layout::LinePlacer placer_;
+  PageDrawer drawer_;
 
   // How long the parts of making the page took.
   std::uint64_t openUs_ = 0;

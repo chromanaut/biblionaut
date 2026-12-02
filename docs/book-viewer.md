@@ -59,32 +59,9 @@ A margin is held to a quarter of the panel's narrower side (`BookViewer::MostMar
   A page has 128 lines at the most.
 - **A block is set as its record asks** ([A book's blocks in an image's faces](face-setting.md)): its size, the height of its lines, its margins and its first line's indent, the space above and below it, and each run in the face its style comes to, its spacing held to what a small page can give.
   A run's words are broken by the built-in table of its language, and not at all where no table is of it ([Where a word may be broken](hyphenation.md), "Which text a table is for"): the book's own language is read from its bundle as the book is opened, the reader's default language standing for it where the book names none, and which table each of a chapter's languages has is worked out as the chapter is.
-- **A page is drawn from the chapter again.**
-  The pager says which lines are on a page and not their text.
-  So the blocks the lines are of are read again, the first by the chapter's index and the rest on from it, each asked of the setting in the order the pager asked; and each line's text is given to the placer ([Where a line's glyphs go](line-placer.md)) with the pen at the block's margin, its baseline where the line's top and the block's line height put it, and what a line set to both sides has over to spread.
-  A line stands to the left, to the right or in the middle as its block says.
-- **A row of a table set side by side** is drawn as the pager placed it: each line in its cell, the pen where its block's lines begin there (and as much further as its block's first line is indented), with as much room as they are wide, at its own top.
-  A picture in such a row is drawn in its cell's columns, and one wider than they are is made as wide as they are and as much less high, at the top of its line, whose height is still the picture's across the page.
-  A rule's line in such a row is drawn in its cell's columns.
-  A marker is not drawn before an item of a list in such a row.
-- **A capital that is dropped is drawn beside its lines**, as the setting says it comes to ([A book's blocks in an image's faces](face-setting.md#a-capital-that-is-dropped)): its characters are found in the block's text as the pager found them, its picture filled from its outline a strip of 16 rows a step ([Fonts](fonts.md), "Outlines, for letters larger than text"), and placed with the page's glyphs, its top level with the first line's capitals and standing on the last line beside it.
-  The lines beside it begin as far on as it is wide, or, in a block read from right to left, end that far short of the right.
-  A line of log text says what each came to and how long it took to fill.
-  The pictures of a page's capitals take 16 KB at the most, one as large as a capital may be or several smaller; one there is no room left for is not drawn, and the page's line says so.
-- **The marker before an item of a list** is placed with the item's first line, where that is on the page, as the setting says it comes to and where it stands ([A book's blocks in an image's faces](face-setting.md#a-lists-marker)): a space before where the line begins, on its baseline.
-  It may reach into the margin as far as the panel's edge, and no further: the setting is told the margin, and the lines of an item whose marker would reach further are moved in by what it lacks.
-  `bn-pages`, which sets a page with no panel round it, leaves such an item's lines where the book has them, so a page with one may end elsewhere there.
-  A number, letters, or a shape the face has a character for are its glyphs; a circle or a square it has none for is drawn as a picture in the 16 KB the capitals' pictures are in, which a marker with no room left there is not drawn for, and the page's line says so.
-- **A rule the book shows as a line** has its line drawn in the rule's empty line, as the setting says it comes to ([A book's blocks in an image's faces](face-setting.md#a-rules-line)).
-  The line is a strip all ink (below); a rule with no room left for that is not drawn, and the page's line says so.
-  A rule the book shows as space is its empty line, and so is every rule of a bundle made by an importer older than the fifth (`kImportVersion`), which did not read whether a rule is a line.
-- **Text the book underlines or strikes through** has its line drawn under or through it, where the setting says the face of the text puts it ([A book's blocks in an image's faces](face-setting.md#lines-under-and-through-text)): the face's font's own line, as the fonts image says it, or one worked out from the face where the image says nothing of it.
-  The placer tells where the text goes ([Where a line's glyphs go](line-placer.md)), and each stretch of a line that is underlined, or struck through, has one line of that kind: from its first glyph to the end of its last, its kerning, its spaces and what they are spread by among it, and no space after its last glyph, so a line of text ends at its last word.
-  Text of two faces in one stretch has one line, as high and as thick as the face of the stretch's first text gives it, raised or lowered as that text is.
-  As a book's sheets ask: Project Gutenberg's newer books underline every link, their tables of contents and their web addresses among them, as a browser shows them.
-- **The lines of rules and of text are a strip all ink**, made in the same 16 KB as the capitals' pictures and the markers': one picture of the page's thickest line, 255 pixels wide, made again only for a thicker one, of which every line drawn is a part, placed along it as many times as it takes.
-  A line with no room left for it is not drawn, and the page's line says so.
-- **A picture standing by itself is drawn in its line**, which the pager made as high as the picture, or as the page's width or height makes it: as wide as that makes it, kept within the line's width, and across as the block's lines stand, spread to both sides being where they start from.
+- **A page is drawn from the chapter again** ([Drawing a book's page](page-drawer.md)): the pager says which lines are on a page and not their text, so the blocks the lines are of are read again, and each line's glyphs placed where the block and the line's top put them, with a capital dropped beside its lines, the marker before an item of a list, a rule's line, the lines under and through text, and a picture standing by itself, each as the setting says it comes to.
+  A capital, a marker or a line there is no room left for is not drawn, and a line after the page's says so.
+- **A page's pictures are made before it is shown.**
   Once its glyphs are placed, the page's pictures that the picture cache does not have are made from the book's EPUB, a step at a time, and the page is shown with them, their rows going into its bands as they are made ([The pictures of a book's pages](page-pictures.md)).
   A press while they are being made is done as one while the page is on its way is ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
   A line of log text says what became of each picture, and one after them how many the page had and how long they took to be ready.
@@ -93,7 +70,7 @@ A margin is held to a quarter of the panel's narrower side (`BookViewer::MostMar
   The setting holds each face a page asks for and gives none up; when a page is begun with more than eight held, all are given up, and the page holds its own again.
   A line says what is held whenever that has changed.
 
-What it does not draw yet: a picture among the words of a line, whose place is left empty but for the mark a face has for a character it lacks; a drawing (SVG) or a GIF, whose place is left empty; a line under or through a dropped capital, which is drawn as its picture alone; and small capitals, which are drawn as the text is written.
+What it does not draw yet is said in [Drawing a book's page](page-drawer.md).
 
 ## Where a book was left
 
@@ -239,9 +216,9 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is about 17 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, and about 0.6 KB the file of a book's place is read and saved through; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, the setter's nodes and records, the pager's entries, records for 128 lines twice (the pager's, and the page drawn's), for dropped capitals 16 KB of their pictures and 12 KB that the painter fills them in, and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
+- **Memory**: the viewer is about 17 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, and about 0.6 KB the file of a book's place is read and saved through; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, the setter's nodes and records, the pager's entries, records for 128 lines twice (the pager's, and the page drawn's), 16 KB that a page's own pictures are made in (its dropped capitals', its markers' and its strip of ink), 12 KB that the drawer's painter fills a capital in ([Drawing a book's page](page-drawer.md)), and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
   A page's pictures take about 4.5 KB more the first time one is shown, and about 106 KB more the first time one is made, which are kept ([The pictures of a book's pages](page-pictures.md)).
-- **Flash**: about 50 KB, as compiled for the device, and the 4 KB or so of the glyph panel, which the text viewer shares; what fills a dropped capital: the painter, the reader of an outline, and the flattener and the filler the drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text"); about 1 KB for the file of a book's place; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
+- **Flash**: about 44 KB, as compiled for the device, and about 8 KB for drawing its pages, with what fills a dropped capital besides ([Drawing a book's page](page-drawer.md)); the 4 KB or so of the glyph panel, which the text viewer shares; about 1 KB for the file of a book's place; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
   A firmware built with it and its tour is a little over half a megabyte.
 - **What a book can do to it**: be shown wrong, and nothing worse.
   A chapter that cannot be opened or set is said and passed over, as one not imported is; one that cannot be read again to be drawn is shown as far as it could be; a page of more glyphs than the list holds has the rest left out, which the page's line says.

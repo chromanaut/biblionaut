@@ -36,6 +36,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "draw/jpeg.h"
@@ -127,7 +128,7 @@ Reading ReadWith(std::span<const std::uint8_t> file, std::size_t piece, JpegRedu
   if (reading.headerKnown && reading.status != JpegStatus::kUnsupported) {
     const JpegHeader& header = reading.header;
     const JpegReduction taken = JpegReader::ReductionTaken(header, reduction);
-    const auto by = static_cast<std::uint32_t>(taken);
+    const auto by = std::uint32_t{std::to_underlying(taken)};
     BN_FUZZ_CHECK(reader.Reduction() == taken && (taken == reduction || header.progressive),
                   "a picture was read at a reduction other than the one asked, and not for being progressive");
     BN_FUZZ_CHECK(reader.Width() == (header.width + by - 1) / by && reader.Height() == (header.height + by - 1) / by,

@@ -32,7 +32,7 @@ namespace {
 bool IsNameByte(char ch) noexcept {
   constexpr std::string_view kNotInNames = "/\\:*?\"<>|";
   const auto byte = static_cast<unsigned char>(ch);
-  return byte >= 0x20 && byte != 0x7F && kNotInNames.find(ch) == std::string_view::npos;
+  return byte >= 0x20 && byte != 0x7F && !kNotInNames.contains(ch);
 }
 
 }  // namespace

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 namespace bn::draw {
 
@@ -83,7 +84,7 @@ class Built {
     Number(static_cast<std::uint64_t>(ramp.across), 8);
     Number(static_cast<std::uint64_t>(ramp.down), 8);
     Byte(static_cast<std::uint8_t>(std::min(ramp.stops, GrayRamp::kMostStops)));
-    Byte(static_cast<std::uint8_t>(ramp.spread));
+    Byte(std::to_underlying(ramp.spread));
     for (std::size_t i = 0; i < GrayRamp::kMostStops; ++i) {
       Four(ramp.offsets[i]);
       Byte(ramp.grays[i]);
@@ -122,7 +123,7 @@ class Reading {
     ramp.down = static_cast<std::int64_t>(Number(8));
     ramp.stops = Byte();
     const std::uint8_t spread = Byte();
-    if (ramp.stops > GrayRamp::kMostStops || spread > static_cast<std::uint8_t>(GrayRamp::Spread::kRepeat)) {
+    if (ramp.stops > GrayRamp::kMostStops || spread > std::to_underlying(GrayRamp::Spread::kRepeat)) {
       return false;
     }
     ramp.spread = static_cast<GrayRamp::Spread>(spread);
@@ -343,7 +344,7 @@ void SpoolWriter::Filling(std::span<const std::uint8_t> record) noexcept {
 
 void SpoolWriter::Fill(FillRule rule, std::uint8_t gray, std::uint8_t opacity) noexcept {
   Built record(kFill);
-  record.Byte(static_cast<std::uint8_t>(rule));
+  record.Byte(std::to_underlying(rule));
   record.Byte(gray);
   record.Byte(opacity);
   Filling(record.Bytes());
@@ -351,7 +352,7 @@ void SpoolWriter::Fill(FillRule rule, std::uint8_t gray, std::uint8_t opacity) n
 
 void SpoolWriter::Fill(FillRule rule, std::uint8_t gray, std::uint8_t opacity, Point from, Point to) noexcept {
   Built record(kFillBox);
-  record.Byte(static_cast<std::uint8_t>(rule));
+  record.Byte(std::to_underlying(rule));
   record.Byte(gray);
   record.Byte(opacity);
   record.Box(from, to);
@@ -360,7 +361,7 @@ void SpoolWriter::Fill(FillRule rule, std::uint8_t gray, std::uint8_t opacity, P
 
 void SpoolWriter::Fill(FillRule rule, const GrayRamp& ramp, std::uint8_t opacity) noexcept {
   Built record(kFillRamp);
-  record.Byte(static_cast<std::uint8_t>(rule));
+  record.Byte(std::to_underlying(rule));
   record.Byte(opacity);
   record.Byte(0);
   record.Ramp(ramp);
@@ -369,7 +370,7 @@ void SpoolWriter::Fill(FillRule rule, const GrayRamp& ramp, std::uint8_t opacity
 
 void SpoolWriter::Fill(FillRule rule, const GrayRamp& ramp, std::uint8_t opacity, Point from, Point to) noexcept {
   Built record(kFillRampBox);
-  record.Byte(static_cast<std::uint8_t>(rule));
+  record.Byte(std::to_underlying(rule));
   record.Byte(opacity);
   record.Byte(0);
   record.Ramp(ramp);

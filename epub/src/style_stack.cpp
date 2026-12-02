@@ -7,6 +7,7 @@
 #include <cstring>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "epub/css.h"
 #include "epub/css_rules.h"
@@ -528,7 +529,7 @@ struct StyleStack::Level {
   std::uint8_t family = 0;
   std::uint8_t language = 0;
   std::uint8_t align = 0;
-  std::uint8_t marker = static_cast<std::uint8_t>(StyleMarker::kDisc);
+  std::uint8_t marker = std::to_underlying(StyleMarker::kDisc);
   std::uint8_t lineKind = 0;
   std::uint8_t lists = 0;  // How many lists it is inside, itself among them; held to 255.
   std::uint16_t flags = 0;
@@ -1074,11 +1075,11 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
     level.lineMultiple = said.lineHeight.multiple;
     level.lineLength = said.lineHeight.length;
     level.indent = said.indent;
-    level.family = static_cast<std::uint8_t>(text.family);
+    level.family = std::to_underlying(text.family);
     level.language = text.language;
-    level.align = static_cast<std::uint8_t>(said.align);
-    level.marker = static_cast<std::uint8_t>(said.marker);
-    level.lineKind = static_cast<std::uint8_t>(said.lineHeight.kind);
+    level.align = std::to_underlying(said.align);
+    level.marker = std::to_underlying(said.marker);
+    level.lineKind = std::to_underlying(said.lineHeight.kind);
     level.lists = lists;
     level.flags = static_cast<std::uint16_t>(
         (text.familyFromBook ? kFamilyFromBook : 0U) | (text.sizeFromBook ? kSizeFromBook : 0U) |

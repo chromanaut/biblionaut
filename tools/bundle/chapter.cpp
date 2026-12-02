@@ -678,7 +678,8 @@ int PrintChapter(const std::string& path, std::size_t number) {
                       static_cast<unsigned>(item.style.size));
           break;
         case ItemKind::kLinkStart:
-          std::printf("link %s %u%s%s\n", std::string(kLinkNames.at(static_cast<std::size_t>(item.link))).c_str(),
+          std::printf("link %s %u%s%s\n",
+                      std::string(kLinkNames.at(std::size_t{std::to_underlying(item.link)})).c_str(),
                       static_cast<unsigned>(item.chapter), item.text.empty() ? "" : " ", Printable(item.text).c_str());
           break;
         case ItemKind::kLinkEnd:

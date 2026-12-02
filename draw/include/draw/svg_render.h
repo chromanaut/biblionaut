@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "draw/fill.h"
 #include "draw/fixed.h"
@@ -86,7 +87,7 @@ struct SvgReport {
   std::uint32_t gradients = 0;  // and linear gradients.
   std::uint32_t looked = 0;     // Times what is kept was looked through, which a call does three times at the most.
 
-  bool Has(SvgLeftOut what) const noexcept { return (leftOut & static_cast<std::uint32_t>(what)) != 0; }
+  bool Has(SvgLeftOut what) const noexcept { return (leftOut & std::to_underlying(what)) != 0; }
 };
 
 // What a file's first `svg` says of its size.
@@ -418,7 +419,7 @@ class SvgRenderer {
     kStopColor,
     kStopOpacity,
   };
-  static constexpr std::size_t kProperties = static_cast<std::size_t>(Property::kStopOpacity) + 1;
+  static constexpr std::size_t kProperties = std::size_t{std::to_underlying(Property::kStopOpacity)} + 1;
 
   // What an element hands on to what is inside it.
   struct Level {
@@ -518,7 +519,7 @@ class SvgRenderer {
     void Close() noexcept override {}
   };
 
-  void Note(SvgLeftOut what) noexcept { report_.leftOut |= static_cast<std::uint32_t>(what); }
+  void Note(SvgLeftOut what) noexcept { report_.leftOut |= std::to_underlying(what); }
   const Level& Parent() const noexcept { return levels_[depth_]; }
 
   static Property PropertyOf(std::string_view name) noexcept;

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "core/clock.h"
 
@@ -45,10 +46,10 @@ enum class TracePart : std::uint8_t {
 enum class SpanId : std::uint16_t {};
 
 constexpr SpanId MakeSpanId(TracePart part, std::uint8_t index) noexcept {
-  return static_cast<SpanId>((static_cast<unsigned>(part) << 8U) | index);
+  return static_cast<SpanId>((unsigned{std::to_underlying(part)} << 8U) | index);
 }
 
-constexpr TracePart PartOf(SpanId id) noexcept { return static_cast<TracePart>(static_cast<std::uint16_t>(id) >> 8U); }
+constexpr TracePart PartOf(SpanId id) noexcept { return static_cast<TracePart>(std::to_underlying(id) >> 8U); }
 
 // Task numbers with a fixed meaning. Ordinary tasks are numbered from 0 in
 // the order they first record something.

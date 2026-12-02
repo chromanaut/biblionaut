@@ -1,6 +1,7 @@
 #include "layout/paragraph_setter.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "core/metrics.h"
 
@@ -825,7 +826,7 @@ bool ParagraphSetter::Ready() noexcept {
 
 void ParagraphSetter::Remember(Kind kind, std::uint32_t at) noexcept {
   records_[breaker_.Items() % records_.size()].value =
-      (std::min(at, kPlaceMask)) | (static_cast<std::uint32_t>(kind) << kKindShift);
+      (std::min(at, kPlaceMask)) | (std::uint32_t{std::to_underlying(kind)} << kKindShift);
 }
 
 std::uint32_t ParagraphSetter::PlaceOf(std::uint32_t item) const noexcept {

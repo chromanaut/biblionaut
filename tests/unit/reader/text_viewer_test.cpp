@@ -372,11 +372,11 @@ TEST(TextViewer, ShowsThePageTheSameWhicheverWayThePanelIsTurned) {
     fixture.Text("abwxw\n");
     fixture.Start();
     fixture.Settle();
-    ASSERT_EQ(fixture.viewer->Shown(), 1U) << static_cast<int>(turn);
+    ASSERT_EQ(fixture.viewer->Shown(), 1U) << int{std::to_underlying(turn)};
     EXPECT_EQ(fixture.viewer->PageWidth(), fixture.PageWidth());
     EXPECT_EQ(fixture.viewer->PageHeight(), fixture.PageHeight());
     const std::vector<std::uint8_t> ink = fixture.InkOfOneLine("abwxw", fixture.described[3]);
-    EXPECT_EQ(fixture.WrongPixels(ink, FourLevels), 0) << static_cast<int>(turn);
+    EXPECT_EQ(fixture.WrongPixels(ink, FourLevels), 0) << int{std::to_underlying(turn)};
     // The text is somewhere, and not the same way up in each.
     EXPECT_GT(std::count_if(ink.begin(), ink.end(), [](std::uint8_t level) { return level != 0; }), 400);
   }

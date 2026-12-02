@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 #include "epub/style_values.h"
 
@@ -16,7 +17,7 @@ using bn::layout::MarkerText;
 
 std::string Text(StyleMarker marker, std::uint32_t number) {
   std::array<char, kMostMarkerBytes> room{};
-  return std::string(MarkerText(static_cast<std::uint8_t>(marker), number, room));
+  return std::string(MarkerText(std::to_underlying(marker), number, room));
 }
 
 TEST(ListMarker, ADiscACircleAndASquareAreTheirCharactersWhateverTheNumber) {
@@ -86,7 +87,7 @@ TEST(ListMarker, RomanNumeralsGoFromOneTo3999AndFiguresBeyond) {
 TEST(ListMarker, NoneAndANumberThatIsNoMarkerHaveNoText) {
   EXPECT_EQ(Text(StyleMarker::kNone, 3), "");
   std::array<char, kMostMarkerBytes> room{};
-  for (std::uint32_t marker = static_cast<std::uint8_t>(StyleMarker::kUpperRoman) + 1U; marker < 256; ++marker) {
+  for (std::uint32_t marker = std::to_underlying(StyleMarker::kUpperRoman) + 1U; marker < 256; ++marker) {
     EXPECT_TRUE(MarkerText(static_cast<std::uint8_t>(marker), 3, room).empty()) << marker;
   }
 }

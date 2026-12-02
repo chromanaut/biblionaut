@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "hw/plane_controller.h"
@@ -110,15 +111,15 @@ TEST(PanelView, TurnsThePanelWhicheverWayTheDeviceIsRead) {
   for (const Expected& e : expected) {
     PanelView view(kSmall, e.turn);
     ASSERT_TRUE(view.Update(display, clock.now));
-    EXPECT_EQ(view.Size().width, e.width) << static_cast<int>(e.turn);
+    EXPECT_EQ(view.Size().width, e.width) << int{std::to_underlying(e.turn)};
     EXPECT_EQ(static_cast<std::size_t>(view.Size().width) * view.Size().height, kSmall.width * kSmall.height);
-    EXPECT_EQ(view.Pixels()[e.firstAt], PanelView::kBlack) << static_cast<int>(e.turn);
-    EXPECT_EQ(view.Pixels()[e.secondAt], PanelView::kBlack) << static_cast<int>(e.turn);
+    EXPECT_EQ(view.Pixels()[e.firstAt], PanelView::kBlack) << int{std::to_underlying(e.turn)};
+    EXPECT_EQ(view.Pixels()[e.secondAt], PanelView::kBlack) << int{std::to_underlying(e.turn)};
     std::size_t black = 0;
     for (const std::uint32_t pixel : view.Pixels()) {
       black += pixel == PanelView::kBlack ? 1 : 0;
     }
-    EXPECT_EQ(black, 2u) << static_cast<int>(e.turn);
+    EXPECT_EQ(black, 2u) << int{std::to_underlying(e.turn)};
 
     // In the panel's own way, however the device is read, nothing is turned.
     view.SetTurn(ViewTurn::kAsPanel);

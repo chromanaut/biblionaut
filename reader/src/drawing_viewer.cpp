@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "core/display.h"
 #include "core/metrics.h"
@@ -678,7 +679,7 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
             .width = 0,
             .height = 0,
             .levels = static_cast<std::uint16_t>(levels_),
-            .turn = static_cast<std::uint8_t>(display_.ReadingTurn())};
+            .turn = std::to_underlying(display_.ReadingTurn())};
     fromCache_ = false;
     caching_ = false;
     cacheKept_ = false;
@@ -1234,7 +1235,7 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   // turned, whichever way the panel is.
   key_.width = static_cast<std::uint16_t>(shownWidth_);
   key_.height = static_cast<std::uint16_t>(shownHeight_);
-  key_.turn = static_cast<std::uint8_t>(core::PanelTurn::kNone);
+  key_.turn = std::to_underlying(core::PanelTurn::kNone);
   if (FindInCache()) {
     return true;
   }
@@ -1465,7 +1466,7 @@ void DrawingViewer::SayPicture() noexcept {
   line.Number(maker_->Width()).Text("x").Number(maker_->Height()).Text(" ").Text(maker_->KindName());
   const draw::JpegReduction reduction = maker_->Reduction();
   if (reduction != draw::JpegReduction::kNone) {
-    line.Text(" read at 1/").Number(static_cast<unsigned>(reduction));
+    line.Text(" read at 1/").Number(unsigned{std::to_underlying(reduction)});
   }
   line.Text(" shown ").Number(shownWidth_).Text("x").Number(shownHeight_);
   line.Text(": reading ").Number(readingUs_ / 1000);

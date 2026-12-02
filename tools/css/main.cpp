@@ -305,8 +305,8 @@ class Writer final : public bn::epub::CssHandler {
       bn::epub::CssFamilyHow how = bn::epub::CssFamilyHow::kNothing;
       const bn::epub::CssFamilyClass familyClass = bn::epub::CssClassOfFamilies(declaration.value.families, how);
       ++families;
-      ++familiesOf.at(static_cast<std::size_t>(familyClass));
-      ++familiesBy.at(static_cast<std::size_t>(how));
+      ++familiesOf.at(std::size_t{std::to_underlying(familyClass)});
+      ++familiesBy.at(std::size_t{std::to_underlying(how)});
       if (how == bn::epub::CssFamilyHow::kNothing) {
         ++unclassed[Escaped(ValueText(declaration.value))];
       }
@@ -764,7 +764,7 @@ class Blocker final : public bn::epub::XmlHandler {
   void Begins(const bn::epub::BlockRecord& record) {
     using bn::epub::StyleLineHeight;
     ++blocks;
-    ++kinds.at(static_cast<std::size_t>(record.kind));
+    ++kinds.at(std::size_t{std::to_underlying(record.kind)});
     lines_.Add(std::string("B ") + bn::epub::BlockKindName(record.kind) +
                (record.headingLevel != 0 ? " " + std::to_string(record.headingLevel) : ""));
     if (record.align != bn::epub::StyleAlign::kUnset || record.alignFromBook) {
@@ -1013,10 +1013,10 @@ int Book(const std::string& path, bool printDropped) {
                 static_cast<unsigned>(DroppedInAll(reader)), Escaped(entryName).c_str());
   }
   const auto of = [&writer](bn::epub::CssFamilyClass familyClass) {
-    return static_cast<unsigned>(writer.familiesOf.at(static_cast<std::size_t>(familyClass)));
+    return static_cast<unsigned>(writer.familiesOf.at(std::size_t{std::to_underlying(familyClass)}));
   };
   const auto by = [&writer](bn::epub::CssFamilyHow how) {
-    return static_cast<unsigned>(writer.familiesBy.at(static_cast<std::size_t>(how)));
+    return static_cast<unsigned>(writer.familiesBy.at(std::size_t{std::to_underlying(how)}));
   };
   std::printf(
       "css_families=%u css_families_keyword=%u css_families_name=%u css_families_unclassed=%u "

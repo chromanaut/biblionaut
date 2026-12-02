@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -146,8 +147,9 @@ class PlaceFile {
   PlaceFile& operator=(const PlaceFile&) = delete;
   ~PlaceFile() = default;
 
-  // The place saved at `path`: the newer of its slots that is whole.
-  [[nodiscard]] PlaceStatus Read(std::string_view path, SavedPlace& place) noexcept;
+  // The place saved at `path`, the newer of its slots that is whole; or why
+  // there is none, kNone or kStoreFailed.
+  [[nodiscard]] std::expected<SavedPlace, PlaceStatus> Read(std::string_view path) noexcept;
   // Saves `place` at `path`, which need not exist yet, though the directory
   // it is in has to: over the slot that is not the newer whole one, with
   // the next sequence number, and syncs. kOk once it is safely there.
@@ -157,9 +159,17 @@ class PlaceFile {
   core::StorageStatus StoreStatus() const noexcept { return storeStatus_; }
 
  private:
-  // Reads the slots of the open file. kOk if one is whole: `slot` says
-  // which is the newer, with its place and its number.
-  PlaceStatus ReadSlots(std::size_t& slot, SavedPlace& place, std::uint32_t& sequence) noexcept;
+  // The newer of the slots that are whole: which it is, its place and its
+  // number.
+  struct NewerSlot {
+    std::size_t slot = 0;
+    SavedPlace place;
+    std::uint32_t sequence = 0;
+  };
+
+  // Reads the slots of the open file: the newer whole one, or kNone where
+  // neither is whole, or kStoreFailed.
+  std::expected<NewerSlot, PlaceStatus> ReadSlots() noexcept;
   PlaceStatus Failed(core::StorageStatus status) noexcept;
 
   core::Storage& storage_;

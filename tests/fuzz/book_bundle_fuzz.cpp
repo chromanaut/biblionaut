@@ -59,6 +59,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/block_file.h"
@@ -283,7 +284,7 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
     BN_FUZZ_CHECK(bundle.ReadSpine(i, record) == BundleStatus::kOk, "a document's record could not be read");
     const unsigned flags =
         (item.linear ? bn::epub::kBundleFileInRun : 0U) | (item.present ? bn::epub::kBundleFilePresent : 0U);
-    BN_FUZZ_CHECK(record.flags == flags && record.kind == static_cast<std::uint8_t>(item.type),
+    BN_FUZZ_CHECK(record.flags == flags && record.kind == std::to_underlying(item.type),
                   "a document's record is not of its kind, or not in the run as it is");
     BN_FUZZ_CHECK(SameEntry(record.entry, item.present ? item.Entry() : ZipEntry{}),
                   "a document's record does not say where the package says its file is");
@@ -335,9 +336,9 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
     met[picture.index] = true;
     const BundleFile& record = pictures[picture.index];
     const unsigned flags = bn::epub::kBundleFilePresent | (picture.isCover ? bn::epub::kBundleFileCover : 0U);
-    BN_FUZZ_CHECK(record.flags == flags && record.kind == static_cast<std::uint8_t>(picture.type) &&
-                      SameEntry(record.entry, entry),
-                  "a picture's record is not of the first file the directory has for it");
+    BN_FUZZ_CHECK(
+        record.flags == flags && record.kind == std::to_underlying(picture.type) && SameEntry(record.entry, entry),
+        "a picture's record is not of the first file the directory has for it");
   }
   for (std::size_t i = 0; i < pictures.size(); ++i) {
     BN_FUZZ_CHECK(met[i] == ((pictures[i].flags & bn::epub::kBundleFilePresent) != 0),

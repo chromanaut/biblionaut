@@ -236,7 +236,7 @@ Want Expected(const std::vector<Op>& ops) {
     switch (op.what) {
       case Op::What::kBegin: {
         WantBlock block;
-        block.kind = static_cast<std::uint8_t>(op.kind);
+        block.kind = std::to_underlying(op.kind);
         block.level = op.level;
         block.style = op.style;
         block.style.fromBook &= block.style.has;

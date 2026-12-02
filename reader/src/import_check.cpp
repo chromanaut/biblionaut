@@ -4,6 +4,7 @@
 #include <memory>
 #include <new>
 #include <span>
+#include <utility>
 
 #include "core/checksum.h"
 #include "core/metrics.h"
@@ -40,10 +41,10 @@ constexpr std::string_view kBundleEnding = ".bundle";
 // back.
 constexpr std::size_t kLinesOfMaking = 4;
 
-constexpr std::size_t kWhole = static_cast<std::size_t>(ChapterState::kWhole);
-constexpr std::size_t kCutShort = static_cast<std::size_t>(ChapterState::kCutShort);
-constexpr std::size_t kNotDocument = static_cast<std::size_t>(ChapterState::kNotDocument);
-constexpr std::size_t kRefused = static_cast<std::size_t>(ChapterState::kRefused);
+constexpr std::size_t kWhole = std::to_underlying(ChapterState::kWhole);
+constexpr std::size_t kCutShort = std::to_underlying(ChapterState::kCutShort);
+constexpr std::size_t kNotDocument = std::to_underlying(ChapterState::kNotDocument);
+constexpr std::size_t kRefused = std::to_underlying(ChapterState::kRefused);
 
 constexpr std::array<epub::BundleTable, epub::kBundleTables> kTables = {
     epub::BundleTable::kStrings, epub::BundleTable::kSpine, epub::BundleTable::kPictures, epub::BundleTable::kContents};
@@ -762,7 +763,7 @@ void ImportCheck::Commit() noexcept {
     FailBook("a chapter could not be committed", epub::BundleStatusName(bundle_.Status()));
     return;
   }
-  ++book_.states[static_cast<std::size_t>(record_.state)];
+  ++book_.states[std::to_underlying(record_.state)];
   book_.blocks += record_.blocks;
   book_.characters += record_.characters;
   book_.leftOut += record_.leftOut;

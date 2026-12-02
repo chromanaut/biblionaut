@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <new>
+#include <utility>
 
 #include "core/heap.h"
 
@@ -95,10 +96,10 @@ std::uint32_t HeapFailureCount() noexcept { return failureCount.load(std::memory
 void* operator new(std::size_t size) { return AllocateOrReport(size, kDefaultAlignment, true, Form::kPlain); }
 void* operator new[](std::size_t size) { return AllocateOrReport(size, kDefaultAlignment, true, Form::kPlain); }
 void* operator new(std::size_t size, std::align_val_t alignment) {
-  return AllocateOrReport(size, static_cast<std::size_t>(alignment), true, Form::kAligned);
+  return AllocateOrReport(size, std::to_underlying(alignment), true, Form::kAligned);
 }
 void* operator new[](std::size_t size, std::align_val_t alignment) {
-  return AllocateOrReport(size, static_cast<std::size_t>(alignment), true, Form::kAligned);
+  return AllocateOrReport(size, std::to_underlying(alignment), true, Form::kAligned);
 }
 
 void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
@@ -108,10 +109,10 @@ void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
   return AllocateOrReport(size, kDefaultAlignment, false, Form::kPlain);
 }
 void* operator new(std::size_t size, std::align_val_t alignment, const std::nothrow_t&) noexcept {
-  return AllocateOrReport(size, static_cast<std::size_t>(alignment), false, Form::kAligned);
+  return AllocateOrReport(size, std::to_underlying(alignment), false, Form::kAligned);
 }
 void* operator new[](std::size_t size, std::align_val_t alignment, const std::nothrow_t&) noexcept {
-  return AllocateOrReport(size, static_cast<std::size_t>(alignment), false, Form::kAligned);
+  return AllocateOrReport(size, std::to_underlying(alignment), false, Form::kAligned);
 }
 
 void operator delete(void* p) noexcept { Release(p, Form::kPlain); }

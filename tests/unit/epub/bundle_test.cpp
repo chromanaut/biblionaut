@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/block_file.h"
@@ -449,7 +450,7 @@ TEST(Bundle, ChecksATableAgainstItsChecksum) {
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   for (const BundleTable table :
        {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures, BundleTable::kContents}) {
-    EXPECT_EQ(fixture.bundle.Check(table), BundleStatus::kOk) << static_cast<int>(table);
+    EXPECT_EQ(fixture.bundle.Check(table), BundleStatus::kOk) << int{std::to_underlying(table)};
   }
   // One bit of each, in turn, and that table alone is found damaged. The
   // bundle stays open: its header and slots are as they were.
@@ -1196,7 +1197,7 @@ TEST(Bundle, LosesNoCommittedChapterWheneverThePowerGoes) {
             continue;
           }
           const std::string what = "documents " + std::to_string(documents) + ", unsynced " +
-                                   std::to_string(static_cast<int>(unsynced)) + ", the power going after " +
+                                   std::to_string(int{std::to_underlying(unsynced)}) + ", the power going after " +
                                    std::to_string(after) + " changes, torn " + std::to_string(tear.bytes) +
                                    (tear.spoils ? " and spoiling" : "");
           BundleFixture fixture;

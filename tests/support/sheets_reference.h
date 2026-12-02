@@ -306,7 +306,7 @@ class SheetsReference {
     return {path.data(), length};
   }
 
-  void Count(epub::SheetLeftOut what) { ++expected_.leftOut[static_cast<std::size_t>(what)]; }
+  void Count(epub::SheetLeftOut what) { ++expected_.leftOut[std::to_underlying(what)]; }
 
   void ReadHead(std::string_view document, Head& head) {
     epub::XmlParser parser(memory_);

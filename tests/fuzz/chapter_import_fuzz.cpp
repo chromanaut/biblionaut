@@ -73,6 +73,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "book_fakes.h"
@@ -222,7 +223,7 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
                 "the chapter's record and its directory do not count the same");
   BN_FUZZ_CHECK(reader.SourceBytes() <= documentBytes, "the document is said to be longer than it is");
   BN_FUZZ_CHECK(reader.Languages() <= bn::epub::kSegmentLanguages, "more languages than a chapter may name");
-  std::string told = "chapter " + std::to_string(static_cast<unsigned>(chapter.state)) + " " +
+  std::string told = "chapter " + std::to_string(unsigned{std::to_underlying(chapter.state)}) + " " +
                      std::to_string(chapter.reason) + " " + std::to_string(reader.SourceBytes()) + "\n";
   for (std::size_t number = 1; number <= reader.Languages(); ++number) {
     told += "language " + std::string(reader.Language(number)) + "\n";
@@ -339,8 +340,8 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
           }
           inLink = true;
           linked = true;
-          told += "link " + std::to_string(static_cast<unsigned>(item.link)) + " " + std::to_string(item.chapter) +
-                  " " + std::string(item.text) + "\n";
+          told += "link " + std::to_string(unsigned{std::to_underlying(item.link)}) + " " +
+                  std::to_string(item.chapter) + " " + std::string(item.text) + "\n";
           break;
         case ItemKind::kLinkEnd:
           BN_FUZZ_CHECK(inLink, "a link ended that was not begun");
@@ -483,9 +484,8 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   BN_FUZZ_CHECK(chapter.state == ChapterState::kWhole || chapter.state == ChapterState::kCutShort ||
                     chapter.state == ChapterState::kRefused,
                 "a chapter that is neither whole, cut short nor refused");
-  BN_FUZZ_CHECK(
-      chapter.reason < bn::epub::kImportReasons && chapter.reason == static_cast<std::uint8_t>(outcome.reason),
-      "a reason there is none of, or not the one the importer gives");
+  BN_FUZZ_CHECK(chapter.reason < bn::epub::kImportReasons && chapter.reason == std::to_underlying(outcome.reason),
+                "a reason there is none of, or not the one the importer gives");
   BN_FUZZ_CHECK((chapter.state == ChapterState::kWhole) == (outcome.reason == ImportReason::kNone),
                 "a whole chapter with a reason, or one that is not whole with none");
   BN_FUZZ_CHECK(chapter.state != ChapterState::kWhole || parser.Finished(),

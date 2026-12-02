@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 namespace bn::draw {
 
@@ -144,7 +145,7 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
       } else if (c == '{') {
         const std::string_view written = WithoutMarks({selectors_.data(), selectorsSize_});
         if (!written.empty() && written.front() == '@') {
-          dropped_ |= static_cast<std::uint8_t>(SvgSheetDropped::kAtRule);
+          dropped_ |= std::to_underlying(SvgSheetDropped::kAtRule);
           Skip(1);
         } else if (ReadSelectors()) {
           state_ = State::kTelling;
@@ -159,7 +160,7 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
         // ones this reads.
         const std::string_view written = WithoutMarks({selectors_.data(), selectorsSize_});
         if (!written.empty() && written.front() == '@') {
-          dropped_ |= static_cast<std::uint8_t>(SvgSheetDropped::kAtRule);
+          dropped_ |= std::to_underlying(SvgSheetDropped::kAtRule);
           selectorsSize_ = 0;
           selectorsTooLong_ = false;
           return false;
@@ -274,11 +275,11 @@ bool SvgSheetReader::ReadSelectors() noexcept {
   const std::string_view written = WithoutMarks({selectors_.data(), selectorsSize_});
   selectorsTooLong_ = false;
   if (tooLong) {
-    dropped_ |= static_cast<std::uint8_t>(SvgSheetDropped::kTooLong);
+    dropped_ |= std::to_underlying(SvgSheetDropped::kTooLong);
     return false;
   }
   if (written.empty()) {
-    dropped_ |= static_cast<std::uint8_t>(SvgSheetDropped::kSelector);
+    dropped_ |= std::to_underlying(SvgSheetDropped::kSelector);
     return false;
   }
   for (std::string_view rest = written;;) {
@@ -286,7 +287,7 @@ bool SvgSheetReader::ReadSelectors() noexcept {
     SvgSelector selector;
     const auto upTo = static_cast<std::ptrdiff_t>(std::min(comma, rest.size()));
     if (!ReadSelector(std::string_view(rest.begin(), rest.begin() + upTo), selector)) {
-      dropped_ |= static_cast<std::uint8_t>(SvgSheetDropped::kSelector);
+      dropped_ |= std::to_underlying(SvgSheetDropped::kSelector);
       return false;
     }
     if (comma == std::string_view::npos) {
@@ -328,7 +329,7 @@ bool SvgSheetReader::EndDeclaration(SvgSheetToken& token) noexcept {
   escaped_ = false;
   brackets_ = 0;
   if (tooLong) {
-    dropped_ |= static_cast<std::uint8_t>(SvgSheetDropped::kTooLong);
+    dropped_ |= std::to_underlying(SvgSheetDropped::kTooLong);
     return false;
   }
   if (property.empty()) {
@@ -352,7 +353,7 @@ void SvgSheetReader::Finish() noexcept {
   const bool inRule = state_ != State::kSelectors || ruleEnded_;
   const bool leftOver = !WithoutMarks({selectors_.data(), selectorsSize_}).empty() || selectorsTooLong_;
   if (inRule || inComment_ || quote_ != 0 || leftOver) {
-    dropped_ |= static_cast<std::uint8_t>(SvgSheetDropped::kUnended);
+    dropped_ |= std::to_underlying(SvgSheetDropped::kUnended);
   }
   const std::uint8_t dropped = dropped_;
   *this = SvgSheetReader();

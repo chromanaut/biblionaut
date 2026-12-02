@@ -303,25 +303,25 @@ std::string Styles(std::string_view only, std::string_view sheet, std::string_vi
 // length, or a word.
 bn::epub::CssStyle Setting(bn::epub::CssProperty property, std::int32_t number, bn::epub::CssUnit unit) {
   bn::epub::CssStyle style;
-  bn::epub::CssValue& value = style.values.at(static_cast<std::size_t>(property));
+  bn::epub::CssValue& value = style.values.at(std::size_t{std::to_underlying(property)});
   value.kind = bn::epub::CssValue::Kind::kLength;
   value.number = number;
   value.unit = unit;
-  style.set = 1U << static_cast<unsigned>(property);
+  style.set = 1U << unsigned{std::to_underlying(property)};
   return style;
 }
 
 bn::epub::CssStyle Setting(bn::epub::CssProperty property, bn::epub::CssKeyword keyword) {
   bn::epub::CssStyle style;
-  bn::epub::CssValue& value = style.values.at(static_cast<std::size_t>(property));
+  bn::epub::CssValue& value = style.values.at(std::size_t{std::to_underlying(property)});
   value.kind = bn::epub::CssValue::Kind::kKeyword;
   value.keyword = keyword;
-  style.set = 1U << static_cast<unsigned>(property);
+  style.set = 1U << unsigned{std::to_underlying(property)};
   return style;
 }
 
 std::uint32_t LeftOut(const Walked& walked, StyleLeftOut kind) {
-  return walked.leftOut.at(static_cast<std::size_t>(kind));
+  return walked.leftOut.at(std::size_t{std::to_underlying(kind)});
 }
 
 TEST(StyleStack, AnElementIsABlockPartOfALineOrNothingByWhatItIs) {

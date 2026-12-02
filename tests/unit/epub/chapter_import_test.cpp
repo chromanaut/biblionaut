@@ -1578,7 +1578,7 @@ TEST(ChapterImport, CutsShortADocumentThatIsNotXmlFromSomewhereOn) {
   const std::string document = Page("<p id='a'>The first.</p><p>The second, <b>and  <<< no more");
   ASSERT_EQ(f.Import(document), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.state, ChapterState::kCutShort);
-  EXPECT_EQ(f.chapter.reason, static_cast<std::uint8_t>(ImportReason::kNotXml));
+  EXPECT_EQ(f.chapter.reason, std::to_underlying(ImportReason::kNotXml));
   EXPECT_EQ(f.importer.Reason(), ImportReason::kNotXml);
   // What came before is kept, and the block that was open ends there.
   EXPECT_EQ(f.Texts(), Strings({"The first.", "The second, {1/0/0/0/1000}and"}));
@@ -1591,7 +1591,7 @@ TEST(ChapterImport, CutsShortADocumentThatCannotBeReadToItsEnd) {
   f.book.FailAfter(kChapter, document.find("<p>The third"));
   ASSERT_EQ(f.Import(document), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.state, ChapterState::kCutShort);
-  EXPECT_EQ(f.chapter.reason, static_cast<std::uint8_t>(ImportReason::kUnreadable));
+  EXPECT_EQ(f.chapter.reason, std::to_underlying(ImportReason::kUnreadable));
   EXPECT_EQ(f.Texts(), Strings({"The first.", "The second."}));
 }
 
@@ -1600,7 +1600,7 @@ TEST(ChapterImport, RefusesADocumentOfWhichNothingWasRead) {
     ImportFixture f;
     ASSERT_EQ(f.Import("This is not XML. <"), ImportStatus::kOk);
     EXPECT_EQ(f.chapter.state, ChapterState::kRefused);
-    EXPECT_EQ(f.chapter.reason, static_cast<std::uint8_t>(ImportReason::kNotXml));
+    EXPECT_EQ(f.chapter.reason, std::to_underlying(ImportReason::kNotXml));
     EXPECT_EQ(f.chapter.blocks, 0U);
     EXPECT_EQ(f.chapter.segmentBytes, 0U);
     BundleChapter read;
@@ -1611,7 +1611,7 @@ TEST(ChapterImport, RefusesADocumentOfWhichNothingWasRead) {
     ImportFixture f;
     ASSERT_EQ(f.ImportNamed("text/no-such-file.xhtml"), ImportStatus::kOk);
     EXPECT_EQ(f.chapter.state, ChapterState::kRefused);
-    EXPECT_EQ(f.chapter.reason, static_cast<std::uint8_t>(ImportReason::kNoFile));
+    EXPECT_EQ(f.chapter.reason, std::to_underlying(ImportReason::kNoFile));
     EXPECT_EQ(f.importer.Reason(), ImportReason::kNoFile);
     // And a document after it is imported with no reason left over.
     ASSERT_EQ(f.Import(Page("<p>Text</p>")), ImportStatus::kOk);
@@ -1625,7 +1625,7 @@ TEST(ChapterImport, RefusesADocumentOfWhichNothingWasRead) {
     f.book.FailAfter(kChapter, document.find("<body>"));
     ASSERT_EQ(f.Import(document), ImportStatus::kOk);
     EXPECT_EQ(f.chapter.state, ChapterState::kRefused);
-    EXPECT_EQ(f.chapter.reason, static_cast<std::uint8_t>(ImportReason::kUnreadable));
+    EXPECT_EQ(f.chapter.reason, std::to_underlying(ImportReason::kUnreadable));
   }
 }
 
@@ -1634,7 +1634,7 @@ TEST(ChapterImport, SaysThatTheParserHadTooLittleMemoryForADocument) {
   // An element's name longer than the parser has room for.
   ASSERT_EQ(f.Import(Page("<p>Before.</p><" + std::string(40000, 'x') + "/><p>After.</p>")), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.state, ChapterState::kCutShort);
-  EXPECT_EQ(f.chapter.reason, static_cast<std::uint8_t>(ImportReason::kNoMemory));
+  EXPECT_EQ(f.chapter.reason, std::to_underlying(ImportReason::kNoMemory));
   EXPECT_EQ(f.Texts(), Strings({"Before."}));
 }
 
@@ -1955,19 +1955,19 @@ TEST(ChapterImport, SaysWhatBecomesOfADocumentThatIsNotImportedAtAll) {
   BundleChapter chapter;
   chapter.blocks = 7;
   // The book has no such file.
-  file.kind = static_cast<std::uint8_t>(bn::epub::MediaType::kXhtml);
+  file.kind = std::to_underlying(bn::epub::MediaType::kXhtml);
   EXPECT_TRUE(bn::epub::ChapterWithoutDocument(file, chapter));
   EXPECT_EQ(chapter.state, ChapterState::kRefused);
-  EXPECT_EQ(chapter.reason, static_cast<std::uint8_t>(ImportReason::kNoFile));
+  EXPECT_EQ(chapter.reason, std::to_underlying(ImportReason::kNoFile));
   EXPECT_EQ(chapter.blocks, 0U);
   // It is a picture.
   file.flags = bn::epub::kBundleFilePresent;
-  file.kind = static_cast<std::uint8_t>(bn::epub::MediaType::kPng);
+  file.kind = std::to_underlying(bn::epub::MediaType::kPng);
   EXPECT_TRUE(bn::epub::ChapterWithoutDocument(file, chapter));
   EXPECT_EQ(chapter.state, ChapterState::kNotDocument);
   EXPECT_EQ(chapter.reason, 0);
   // It is a document.
-  file.kind = static_cast<std::uint8_t>(bn::epub::MediaType::kXhtml);
+  file.kind = std::to_underlying(bn::epub::MediaType::kXhtml);
   EXPECT_FALSE(bn::epub::ChapterWithoutDocument(file, chapter));
 }
 

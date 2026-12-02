@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/byte_source.h"
 
@@ -91,7 +92,7 @@ enum class CssProperty : std::uint8_t {
 };
 
 // How many properties there are.
-inline constexpr std::size_t kCssProperties = static_cast<std::size_t>(CssProperty::kBorderBottomWidth) + 1;
+inline constexpr std::size_t kCssProperties = std::size_t{std::to_underlying(CssProperty::kBorderBottomWidth)} + 1;
 
 // The name of a property as CSS has it: "font-style", "margin-top", ...
 const char* CssPropertyName(CssProperty property) noexcept;
@@ -162,7 +163,7 @@ enum class CssKeyword : std::uint8_t {
 };
 
 // How many keywords there are.
-inline constexpr std::size_t kCssKeywords = static_cast<std::size_t>(CssKeyword::kOutset) + 1;
+inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kOutset)} + 1;
 
 // The word as CSS has it: "inherit", "small-caps", ... ("none" for kNone).
 const char* CssKeywordName(CssKeyword keyword) noexcept;
@@ -190,7 +191,7 @@ enum class CssFamilyClass : std::uint8_t {
   kOther,   // Something was named, and nothing known of it says which of those it is.
 };
 
-inline constexpr std::size_t kCssFamilyClasses = static_cast<std::size_t>(CssFamilyClass::kOther) + 1;
+inline constexpr std::size_t kCssFamilyClasses = std::size_t{std::to_underlying(CssFamilyClass::kOther)} + 1;
 
 // "unset", "serif", "sans", "mono", "script" or "other".
 const char* CssFamilyClassName(CssFamilyClass familyClass) noexcept;
@@ -399,7 +400,7 @@ class CssReader {
   std::uint32_t Rules() const noexcept { return rules_; }
   std::uint32_t Declarations() const noexcept { return declarations_; }
   // How many things of each kind were passed over.
-  std::uint32_t Dropped(CssDropped dropped) const noexcept { return dropped_[static_cast<std::size_t>(dropped)]; }
+  std::uint32_t Dropped(CssDropped dropped) const noexcept { return dropped_[std::to_underlying(dropped)]; }
 
  private:
   // Where in a sheet the reader is.

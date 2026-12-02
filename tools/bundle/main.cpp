@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "chapter.h"
@@ -208,7 +209,7 @@ int Make(const std::string& bookPath, const std::string& bundlePath, bool hasWri
 }
 
 const char* KindName(std::uint8_t kind) {
-  return kind <= static_cast<std::uint8_t>(bn::epub::MediaType::kFont)
+  return kind <= std::to_underlying(bn::epub::MediaType::kFont)
              ? bn::epub::MediaTypeName(static_cast<bn::epub::MediaType>(kind))
              : "unknown";
 }
@@ -344,7 +345,7 @@ int Info(const std::string& path) {
       std::fprintf(stderr, "error: %s: a chapter's record could not be read\n", path.c_str());
       return 1;
     }
-    ++states.at(static_cast<std::size_t>(chapter.state));
+    ++states.at(std::size_t{std::to_underlying(chapter.state)});
   }
   std::printf("chapters:");
   for (std::size_t state = 0; state < states.size(); ++state) {
@@ -435,7 +436,7 @@ int Figures(const std::string& path) {
       std::fprintf(stderr, "error: %s: a chapter's record could not be read\n", path.c_str());
       return 1;
     }
-    ++states.at(static_cast<std::size_t>(chapter.state));
+    ++states.at(std::size_t{std::to_underlying(chapter.state)});
     blocks += chapter.blocks;
     characters += chapter.characters;
     leftOut += chapter.leftOut;
@@ -460,7 +461,7 @@ int Figures(const std::string& path) {
   for (const bn::epub::ChapterState state :
        {bn::epub::ChapterState::kWhole, bn::epub::ChapterState::kCutShort, bn::epub::ChapterState::kRefused,
         bn::epub::ChapterState::kNotDocument, bn::epub::ChapterState::kNotImported}) {
-    const unsigned count = states.at(static_cast<std::size_t>(state));
+    const unsigned count = states.at(std::size_t{std::to_underlying(state)});
     if (state != bn::epub::ChapterState::kNotImported || count != 0) {
       std::printf("%s%u %s", between, count, bn::epub::ChapterStateName(state));
       between = ", ";

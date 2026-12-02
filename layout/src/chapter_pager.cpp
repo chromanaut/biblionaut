@@ -1,6 +1,7 @@
 #include "layout/chapter_pager.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace bn::layout {
 
@@ -638,7 +639,7 @@ void ChapterPager::StepItems() noexcept {
       if (capital_.Gathering() && !SettleCapital()) {
         return;
       }
-      if (head_.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kPicture) && !somethingSeen_) {
+      if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !somethingSeen_) {
         pictureNumber_ = item.picture;
         pictureWidth_ = item.width;
         pictureHeight_ = item.height;

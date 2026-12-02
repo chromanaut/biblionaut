@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "segment_format.h"
 
@@ -80,17 +81,17 @@ const char* SegmentStatusName(SegmentStatus status) noexcept {
 
 const char* SegmentBlockKindName(std::uint8_t kind) noexcept {
   switch (kind) {
-    case static_cast<std::uint8_t>(SegmentBlockKind::kParagraph):
+    case std::to_underlying(SegmentBlockKind::kParagraph):
       return "paragraph";
-    case static_cast<std::uint8_t>(SegmentBlockKind::kHeading):
+    case std::to_underlying(SegmentBlockKind::kHeading):
       return "heading";
-    case static_cast<std::uint8_t>(SegmentBlockKind::kListItem):
+    case std::to_underlying(SegmentBlockKind::kListItem):
       return "list-item";
-    case static_cast<std::uint8_t>(SegmentBlockKind::kPicture):
+    case std::to_underlying(SegmentBlockKind::kPicture):
       return "picture";
-    case static_cast<std::uint8_t>(SegmentBlockKind::kRule):
+    case std::to_underlying(SegmentBlockKind::kRule):
       return "rule";
-    case static_cast<std::uint8_t>(SegmentBlockKind::kTableCell):
+    case std::to_underlying(SegmentBlockKind::kTableCell):
       return "table-cell";
     default:
       return "?";

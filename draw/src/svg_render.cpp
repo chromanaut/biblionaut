@@ -1,6 +1,7 @@
 #include "draw/svg_render.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "draw/svg_transform.h"
 
@@ -38,7 +39,7 @@ struct ElementName {
   std::uint32_t note;
 };
 
-constexpr std::uint32_t Noted(SvgLeftOut what) noexcept { return static_cast<std::uint32_t>(what); }
+constexpr std::uint32_t Noted(SvgLeftOut what) noexcept { return std::to_underlying(what); }
 
 // The elements of SVG. Those that only hold what others refer to, or say
 // something about the file, are passed over without a word: nothing in
@@ -503,7 +504,7 @@ bool SvgRenderer::AddRecord(Record kind, std::uint32_t number, std::uint32_t oth
   const std::size_t top = block_.size() - recordBytes_;
   std::copy(said.begin(), said.end(), block_.subspan(top - size, said.size()).begin());
   const std::span<std::uint8_t> head = block_.subspan(top - kBytesPerDefinition, kBytesPerDefinition);
-  Write32(head.first(4), (static_cast<std::uint32_t>(kind) << 24U) | (number & 0xFFFFFFU));
+  Write32(head.first(4), (std::uint32_t{std::to_underlying(kind)} << 24U) | (number & 0xFFFFFFU));
   Write32(head.last(4), other);
   recordBytes_ += static_cast<std::uint32_t>(size);
   ++records_;
@@ -631,7 +632,7 @@ void SvgRenderer::ReadSheet(std::string_view piece, bool keep) noexcept {
           ruleTooLong_ = true;
           break;
         }
-        rule_[ruleSize_] = static_cast<std::uint8_t>(property);
+        rule_[ruleSize_] = std::to_underlying(property);
         rule_[ruleSize_ + 1] = static_cast<std::uint8_t>(value.size());
         std::copy(value.begin(), value.end(), rule_.begin() + ruleSize_ + 2);
         ruleSize_ += static_cast<std::uint32_t>(2 + value.size());
@@ -724,11 +725,12 @@ std::size_t SvgRenderer::Pack(const Gradient& gradient, std::span<std::uint8_t> 
   said[at] = gradient.nameSize;
   std::copy_n(gradient.name.begin(), gradient.nameSize, said.subspan(at + 1, gradient.nameSize).begin());
   at += 1 + std::size_t{gradient.nameSize};
-  said[at] = static_cast<std::uint8_t>((gradient.userSpace ? 1U : 0U) | (static_cast<unsigned>(gradient.spread) << 1U));
+  said[at] =
+      static_cast<std::uint8_t>((gradient.userSpace ? 1U : 0U) | (unsigned{std::to_underlying(gradient.spread)} << 1U));
   ++at;
   for (const SvgLength& end : gradient.ends) {
     Write64(said.subspan(at, 8), end.value);
-    said[at + 8] = static_cast<std::uint8_t>(end.unit);
+    said[at + 8] = std::to_underlying(end.unit);
     at += 9;
   }
   for (const std::int32_t part : {gradient.transform.a, gradient.transform.b, gradient.transform.c,
@@ -762,7 +764,7 @@ bool SvgRenderer::Unpack(std::span<const std::uint8_t> said, Gradient& gradient)
   ++at;
   for (SvgLength& end : read.ends) {
     end.value = Read64(said.subspan(at, 8));
-    end.unit = static_cast<SvgUnit>(std::min<unsigned>(said[at + 8], static_cast<unsigned>(SvgUnit::kEx)));
+    end.unit = static_cast<SvgUnit>(std::min<unsigned>(said[at + 8], unsigned{std::to_underlying(SvgUnit::kEx)}));
     at += 9;
   }
   std::array<std::int32_t, 6> parts{};
@@ -814,7 +816,7 @@ void SvgRenderer::SetPaint(std::string_view value) noexcept {
     case PaintSlot::kY1:
     case PaintSlot::kX2:
     case PaintSlot::kY2: {
-      const auto end = static_cast<std::size_t>(paintSlot_) - static_cast<std::size_t>(PaintSlot::kX1);
+      const auto end = std::size_t{std::to_underlying(paintSlot_)} - std::size_t{std::to_underlying(PaintSlot::kX1)};
       SvgLength length;
       if (ParseSvgLength(value, length, clamped)) {
         gradient_.ends[end] = length;
@@ -1262,7 +1264,7 @@ void SvgRenderer::Open(std::string_view name) noexcept {
   // An element from some other vocabulary, which has a prefix, is passed
   // over without a word. One with a plain name that SVG does not have is
   // reported.
-  std::uint32_t note = name.find(':') == std::string_view::npos ? Noted(SvgLeftOut::kUnknownElement) : 0;
+  std::uint32_t note = !name.contains(':') ? Noted(SvgLeftOut::kUnknownElement) : 0;
   for (const ElementName& known : kElements) {
     if (name == known.name) {
       fate = known.fate;
@@ -1664,7 +1666,7 @@ void SvgRenderer::SetLength(std::string_view value) noexcept {
 void SvgRenderer::SetProperty(Property property, std::string_view value, bool fromStyle) noexcept {
   // What `style` says wins over the same thing said as an attribute,
   // whichever comes first in the tag.
-  const std::uint32_t bit = std::uint32_t{1} << static_cast<unsigned>(property);
+  const std::uint32_t bit = std::uint32_t{1} << unsigned{std::to_underlying(property)};
   if (fromStyle) {
     fromStyle_ |= bit;
   } else if ((fromStyle_ & bit) != 0) {

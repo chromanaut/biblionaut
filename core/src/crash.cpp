@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -156,7 +157,7 @@ void Encode(const CrashReport& report, WindowWriter& writer) noexcept {
   const Counts counts = CountsOf(report);
 
   writer.Put(kCrashFormat);
-  writer.Put(static_cast<std::uint8_t>(report.arch));
+  writer.Put(std::to_underlying(report.arch));
   writer.Put(static_cast<std::uint8_t>(counts.registers));
   writer.Put(static_cast<std::uint8_t>(counts.trace));
   writer.PutU16(static_cast<std::uint16_t>(counts.stack));
@@ -178,9 +179,9 @@ void Encode(const CrashReport& report, WindowWriter& writer) noexcept {
     writer.PutU32(record.startUs);
     writer.PutU32(record.durationUs);
     writer.PutU32(record.arg);
-    writer.PutU16(static_cast<std::uint16_t>(record.id));
+    writer.PutU16(std::to_underlying(record.id));
     writer.Put(record.task);
-    writer.Put(static_cast<std::uint8_t>(record.kind));
+    writer.Put(std::to_underlying(record.kind));
   }
   writer.PutChecksum();
 }

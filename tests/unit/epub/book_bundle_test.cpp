@@ -332,7 +332,7 @@ TEST(BookBundler, MakesABundleOfWhatTheBookSaysOfItself) {
   for (std::size_t i = 0; i < 4; ++i) {
     BundleFile file;
     ASSERT_EQ(f.bundle.ReadSpine(i, file), BundleStatus::kOk);
-    EXPECT_EQ(file.kind, static_cast<std::uint8_t>(MediaType::kXhtml)) << i;
+    EXPECT_EQ(file.kind, std::to_underlying(MediaType::kXhtml)) << i;
     const bool present = i != 1;
     const bool inRun = i != 3;
     EXPECT_EQ(file.flags, (inRun ? bn::epub::kBundleFileInRun : 0U) | (present ? bn::epub::kBundleFilePresent : 0U))
@@ -348,11 +348,11 @@ TEST(BookBundler, MakesABundleOfWhatTheBookSaysOfItself) {
   // The pictures, in the manifest's order, which is not the ZIP file's.
   BundleFile picture;
   ASSERT_EQ(f.bundle.ReadPicture(0, picture), BundleStatus::kOk);
-  EXPECT_EQ(picture.kind, static_cast<std::uint8_t>(MediaType::kPng));
+  EXPECT_EQ(picture.kind, std::to_underlying(MediaType::kPng));
   EXPECT_EQ(picture.flags, bn::epub::kBundleFilePresent);
   EXPECT_EQ(f.Holds(picture), "the plate's bytes");
   ASSERT_EQ(f.bundle.ReadPicture(1, picture), BundleStatus::kOk);
-  EXPECT_EQ(picture.kind, static_cast<std::uint8_t>(MediaType::kJpeg));
+  EXPECT_EQ(picture.kind, std::to_underlying(MediaType::kJpeg));
   EXPECT_EQ(picture.flags, bn::epub::kBundleFilePresent | bn::epub::kBundleFileCover);
   EXPECT_EQ(f.Holds(picture), "the cover's bytes");
   ASSERT_EQ(f.bundle.ReadPicture(2, picture), BundleStatus::kOk);
@@ -472,7 +472,7 @@ TEST(BookBundler, FillsThePicturesInTheManifestsOrderWhateverOrderTheZipHasThemI
     }
     ++present;
     ASSERT_EQ(file.flags, bn::epub::kBundleFilePresent) << i;
-    ASSERT_EQ(file.kind, static_cast<std::uint8_t>(MediaType::kJpeg)) << i;
+    ASSERT_EQ(file.kind, std::to_underlying(MediaType::kJpeg)) << i;
     ASSERT_EQ(f.Holds(file), "picture " + std::to_string(i)) << i;
   }
   BundleFile again;

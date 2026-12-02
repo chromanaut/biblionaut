@@ -1,9 +1,13 @@
 # bn_options: language rules and warnings shared by every Biblionaut target.
 # Link it PRIVATE so the flags do not leak into third-party code.
 #
-# C++20, no exceptions, no RTTI.
+# C++26, no exceptions, no RTTI. C++26 as each compiler has it: ESP-IDF
+# builds every C++ file for a chip as GNU C++26 whatever it is told, so the
+# host builds are C++26 too, and test what the device runs. A feature is
+# used only where every compiler that builds this has it, which CI's builds
+# show.
 add_library(bn_options INTERFACE)
-target_compile_features(bn_options INTERFACE cxx_std_20)
+target_compile_features(bn_options INTERFACE cxx_std_26)
 if(MSVC)
   # The same rules in MSVC's words. /permissive- and /Zc:__cplusplus hold
   # it to the standard, and /utf-8 reads the sources as what they are.

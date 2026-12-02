@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/byte_source.h"
 #include "epub/book_files.h"
@@ -246,7 +247,7 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   bool HasOwnStyle() const noexcept { return ownStyle_; }
 
   // How many things of each kind were left out since BeginBook().
-  std::uint32_t LeftOut(SheetLeftOut what) const noexcept { return leftOut_[static_cast<std::size_t>(what)]; }
+  std::uint32_t LeftOut(SheetLeftOut what) const noexcept { return leftOut_[std::to_underlying(what)]; }
   // The sheets of the book that have been read into the table, and how
   // much of `names` is in use.
   std::size_t SheetsRead() const noexcept { return sheetsRead_; }

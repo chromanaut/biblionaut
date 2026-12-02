@@ -91,7 +91,7 @@ bool T5PanelController::Start() noexcept {
   for (std::uint8_t*& row : rows_) {
     row = row != nullptr ? row : TakeRow();
   }
-  if (planeMemory_ == nullptr || std::find(rows_.begin(), rows_.end(), nullptr) != rows_.end()) {
+  if (planeMemory_ == nullptr || std::ranges::contains(rows_, nullptr)) {
     return false;
   }
   planes_ = SoftPlanes(kSize, std::span<std::uint8_t>(planeMemory_, kPlaneBytes),

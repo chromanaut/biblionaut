@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <utility>
 
 #include "trace_fakes.h"
 
@@ -26,7 +27,7 @@ SpanId IdOf(std::uint8_t index) { return MakeSpanId(TracePart::kCore, index); }
 
 TEST(SpanId, CombinesPartAndIndex) {
   const SpanId id = MakeSpanId(TracePart::kLayout, 3);
-  EXPECT_EQ(static_cast<std::uint16_t>(id), 0x0403u);
+  EXPECT_EQ(std::to_underlying(id), 0x0403u);
   EXPECT_EQ(bn::core::PartOf(id), TracePart::kLayout);
   EXPECT_NE(MakeSpanId(TracePart::kEpub, 3), MakeSpanId(TracePart::kDraw, 3));
 }

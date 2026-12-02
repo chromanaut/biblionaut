@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -137,44 +138,44 @@ PlaceStatus PlaceFile::Failed(core::StorageStatus status) noexcept {
   return PlaceStatus::kStoreFailed;
 }
 
-PlaceStatus PlaceFile::ReadSlots(std::size_t& slot, SavedPlace& place, std::uint32_t& sequence) noexcept {
+std::expected<PlaceFile::NewerSlot, PlaceStatus> PlaceFile::ReadSlots() noexcept {
   bool any = false;
+  NewerSlot newer;
   for (std::size_t at = 0; at < 2; ++at) {
     // A slot the file is too short to hold whole was never written whole.
     if (file_.Size() < (at + 1) * kPlaceSlotBytes) {
       break;
     }
     if (!file_.ReadAt(static_cast<std::uint32_t>(at * kPlaceSlotBytes), slot_)) {
-      return Failed(file_.LastStatus());
+      return std::unexpected(Failed(file_.LastStatus()));
     }
     SavedPlace read;
     std::uint32_t number = 0;
     // The later number, counting on past the last there is to 0, so that
     // the numbers never run out.
-    if (LoadPlaceSlot(slot_, read, number) && (!any || static_cast<std::int32_t>(number - sequence) > 0)) {
+    if (LoadPlaceSlot(slot_, read, number) && (!any || static_cast<std::int32_t>(number - newer.sequence) > 0)) {
       any = true;
-      slot = at;
-      place = read;
-      sequence = number;
+      newer = {.slot = at, .place = read, .sequence = number};
     }
   }
-  return any ? PlaceStatus::kOk : PlaceStatus::kNone;
+  if (!any) {
+    return std::unexpected(PlaceStatus::kNone);
+  }
+  return newer;
 }
 
-PlaceStatus PlaceFile::Read(std::string_view path, SavedPlace& place) noexcept {
+std::expected<SavedPlace, PlaceStatus> PlaceFile::Read(std::string_view path) noexcept {
   storeStatus_ = core::StorageStatus::kOk;
   const core::StorageStatus opened = file_.Open(storage_, path, core::OpenMode::kRead);
   if (opened == core::StorageStatus::kNotFound) {
-    return PlaceStatus::kNone;
+    return std::unexpected(PlaceStatus::kNone);
   }
   if (opened != core::StorageStatus::kOk) {
-    return Failed(opened);
+    return std::unexpected(Failed(opened));
   }
-  std::size_t slot = 0;
-  std::uint32_t sequence = 0;
-  const PlaceStatus status = ReadSlots(slot, place, sequence);
+  const std::expected<NewerSlot, PlaceStatus> newer = ReadSlots();
   file_.Close();
-  return status;
+  return newer.transform([](const NewerSlot& slot) { return slot.place; });
 }
 
 PlaceStatus PlaceFile::Write(std::string_view path, const SavedPlace& place) noexcept {
@@ -188,17 +189,14 @@ PlaceStatus PlaceFile::Write(std::string_view path, const SavedPlace& place) noe
   }
   // Over the slot that is not the newer whole one: the first, where
   // neither is.
-  std::size_t newer = 0;
-  SavedPlace was;
-  std::uint32_t sequence = 0;
-  const PlaceStatus read = ReadSlots(newer, was, sequence);
-  if (read == PlaceStatus::kStoreFailed) {
-    return read;
+  const std::expected<NewerSlot, PlaceStatus> newer = ReadSlots();
+  if (!newer && newer.error() == PlaceStatus::kStoreFailed) {
+    return newer.error();
   }
   // The second slot is written only after the first is whole, so the file
   // is long enough to begin it where it begins.
-  const std::size_t slot = read == PlaceStatus::kOk ? 1 - newer : 0;
-  StorePlaceSlot(place, read == PlaceStatus::kOk ? sequence + 1 : 1, slot_);
+  const std::size_t slot = newer ? 1 - newer->slot : 0;
+  StorePlaceSlot(place, newer ? newer->sequence + 1 : 1, slot_);
   if (!file_.Seek(static_cast<std::uint32_t>(slot * kPlaceSlotBytes)) || !file_.Write(slot_) || !file_.Sync()) {
     return Failed(file_.LastStatus());
   }

@@ -7,6 +7,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -69,7 +70,7 @@ std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 std::uint8_t Bits(std::initializer_list<SvgSheetDropped> all) {
   std::uint8_t bits = 0;
   for (const SvgSheetDropped what : all) {
-    bits |= static_cast<std::uint8_t>(what);
+    bits |= std::to_underlying(what);
   }
   return bits;
 }

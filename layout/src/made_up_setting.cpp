@@ -1,6 +1,7 @@
 #include "layout/made_up_setting.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "layout/made_up_face.h"
 
@@ -76,7 +77,7 @@ void MadeUpSetting::MeasureRun(const SegmentBlock& block, const epub::RunStyle& 
                                               ((run.bits & epub::kTextItalic) != 0 ? 2U : 0U));
   // A heading's words are not broken, and a run's are broken by its
   // language's hyphenator.
-  const bool heading = block.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kHeading);
+  const bool heading = block.kind == std::to_underlying(epub::SegmentBlockKind::kHeading);
   measures.hyphenator = heading ? nullptr : hyphenators_.For(run.language);
 }
 

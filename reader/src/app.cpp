@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 
 #include "built_in_tables.h"
 #include "core/metrics.h"
@@ -206,7 +207,7 @@ bool App::Idle() const noexcept {
 void App::StartStorage() noexcept {
   const std::uint32_t began = BN_TRACE_NOW();
   const core::StorageStatus status = services_.storage.Start();
-  BN_TRACE_TOP_SPAN_SINCE(kSpanStorageStart, began, static_cast<std::uint32_t>(status));
+  BN_TRACE_TOP_SPAN_SINCE(kSpanStorageStart, began, std::uint32_t{std::to_underlying(status)});
   storageReady_ = status == core::StorageStatus::kOk;
   storageOk.Set(storageReady_ ? 1 : 0);
 }

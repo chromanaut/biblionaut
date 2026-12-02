@@ -180,7 +180,7 @@ void CheckValues(const CssStyle& style) {
     const CssValue& value = style.values[property];
     BN_FUZZ_CHECK(value.kind <= CssValue::Kind::kFamilies, "a kind of value that there is not");
     if (value.kind == CssValue::Kind::kKeyword) {
-      BN_FUZZ_CHECK(static_cast<std::size_t>(value.keyword) < bn::epub::kCssKeywords, "a keyword there is not");
+      BN_FUZZ_CHECK(std::size_t{std::to_underlying(value.keyword)} < bn::epub::kCssKeywords, "a keyword there is not");
     } else if (value.kind == CssValue::Kind::kLength) {
       BN_FUZZ_CHECK(value.unit <= CssUnit::kPercent, "a unit there is not");
       BN_FUZZ_CHECK(value.number >= -bn::epub::kCssMaxNumber && value.number <= bn::epub::kCssMaxNumber,
@@ -204,9 +204,9 @@ struct Said {
     for (std::size_t property = 0; property < bn::epub::kCssProperties; ++property) {
       if (((style.set >> property) & 1U) != 0) {
         const CssValue& value = style.values[property];
-        Add(static_cast<std::uint32_t>(value.kind) + static_cast<std::uint32_t>(value.keyword) +
-            static_cast<std::uint32_t>(value.number) + static_cast<std::uint32_t>(value.unit) +
-            static_cast<std::uint32_t>(value.familyClass));
+        Add(std::uint32_t{std::to_underlying(value.kind)} + std::uint32_t{std::to_underlying(value.keyword)} +
+            static_cast<std::uint32_t>(value.number) + std::uint32_t{std::to_underlying(value.unit)} +
+            std::uint32_t{std::to_underlying(value.familyClass)});
       }
     }
   }
@@ -222,8 +222,8 @@ void CheckText(const bn::epub::TextStyle& text, const bn::epub::StyleStack& stac
   BN_FUZZ_CHECK(text.family <= bn::epub::CssFamilyClass::kOther, "a kind of face there is not");
   BN_FUZZ_CHECK(text.language <= stack.Languages(), "a language that is not kept");
   said.Add(text.bits + (std::uint32_t{text.fromBook} << 8U) + (std::uint32_t{text.size} << 16U));
-  said.Add(static_cast<std::uint32_t>(text.family) + (text.familyFromBook ? 16U : 0U) + (text.sizeFromBook ? 32U : 0U) +
-           (std::uint32_t{text.language} << 8U));
+  said.Add(std::uint32_t{std::to_underlying(text.family)} + (text.familyFromBook ? 16U : 0U) +
+           (text.sizeFromBook ? 32U : 0U) + (std::uint32_t{text.language} << 8U));
 }
 
 void Add(const bn::epub::StyleLength& length, Said& said) {
@@ -239,7 +239,7 @@ void CheckElement(const bn::epub::ElementStyle& element, const CssStyle& firstLe
   BN_FUZZ_CHECK(element.display <= StyleDisplay::kListItem, "a way of being on a page that there is not");
   BN_FUZZ_CHECK(!insideNothing || element.display == StyleDisplay::kNone,
                 "an element inside one that is nothing is something");
-  said.Add(static_cast<std::uint32_t>(element.display));
+  said.Add(std::uint32_t{std::to_underlying(element.display)});
   if (element.display == StyleDisplay::kNone) {
     return;
   }
@@ -259,9 +259,11 @@ void CheckElement(const bn::epub::ElementStyle& element, const CssStyle& firstLe
       "a distance between lines that is of one kind and has an amount of another");
   BN_FUZZ_CHECK(element.hasFirstLetter == (firstLetter.set != 0),
                 "a first letter told of that no rule set, or one that a rule set not told of");
-  said.Add(static_cast<std::uint32_t>(element.align) + (static_cast<std::uint32_t>(element.marker) << 4U) +
-           (static_cast<std::uint32_t>(element.lineHeight.kind) << 8U) +
-           (static_cast<std::uint32_t>(element.floated) << 12U) + (std::uint32_t{element.lineHeight.multiple} << 16U));
+  said.Add(std::uint32_t{std::to_underlying(element.align)} +
+           (std::uint32_t{std::to_underlying(element.marker)} << 4U) +
+           (std::uint32_t{std::to_underlying(element.lineHeight.kind)} << 8U) +
+           (std::uint32_t{std::to_underlying(element.floated)} << 12U) +
+           (std::uint32_t{element.lineHeight.multiple} << 16U));
   said.Add((element.alignFromBook ? 1U : 0U) + (element.hasIndent ? 2U : 0U) + (element.indentFromBook ? 4U : 0U) +
            (element.lineHeightFromBook ? 8U : 0U) + (element.markerFromBook ? 16U : 0U) +
            (element.rightToLeft ? 32U : 0U) + (element.spacesAsWritten ? 64U : 0U) +
@@ -314,9 +316,11 @@ void CheckRecord(const bn::epub::BlockRecord& record, const bn::epub::StyleStack
   said.Add(record.table + (std::uint32_t{record.row} << 16U));
   said.Add(record.column + (std::uint32_t{record.rowSpan} << 16U) + (std::uint32_t{record.columnSpan} << 24U));
   said.Add((record.inCell ? 1U : 0U) + (record.headerCell ? 2U : 0U) + (std::uint32_t{record.tableDepth} << 8U));
-  said.Add(static_cast<std::uint32_t>(record.kind) + (std::uint32_t{record.headingLevel} << 4U) +
-           (static_cast<std::uint32_t>(record.align) << 8U) + (static_cast<std::uint32_t>(record.marker) << 12U) +
-           (static_cast<std::uint32_t>(record.lineHeight.kind) << 16U) + (std::uint32_t{record.quoteDepth} << 20U));
+  said.Add(std::uint32_t{std::to_underlying(record.kind)} + (std::uint32_t{record.headingLevel} << 4U) +
+           (std::uint32_t{std::to_underlying(record.align)} << 8U) +
+           (std::uint32_t{std::to_underlying(record.marker)} << 12U) +
+           (std::uint32_t{std::to_underlying(record.lineHeight.kind)} << 16U) +
+           (std::uint32_t{record.quoteDepth} << 20U));
   said.Add((record.alignFromBook ? 1U : 0U) + (record.rightToLeft ? 2U : 0U) + (record.spacesAsWritten ? 4U : 0U) +
            (record.sizeFromBook ? 8U : 0U) + (record.lineHeightFromBook ? 16U : 0U) + (record.hasIndent ? 32U : 0U) +
            (record.indentFromBook ? 64U : 0U) + (record.marginLeftFromBook ? 128U : 0U) +

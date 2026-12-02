@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "core/trace.h"
 #include "epub/trace_ids.h"
@@ -610,7 +611,7 @@ void DocumentSheets::List(std::uint8_t number) noexcept {
 }
 
 void DocumentSheets::Leave(SheetLeftOut what, std::string_view text) noexcept {
-  ++leftOut_[static_cast<std::size_t>(what)];
+  ++leftOut_[std::to_underlying(what)];
   if (listener_ != nullptr) {
     listener_->OnLeftOut(what, text);
   }

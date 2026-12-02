@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/endian.h"
 #include "epub/book_path.h"
@@ -189,7 +190,7 @@ void BookBundler::WriteSpine() noexcept {
   for (; done_ < end; ++done_) {
     const SpineItem& item = spine[done_];
     BundleFile file;
-    file.kind = static_cast<std::uint8_t>(item.type);
+    file.kind = std::to_underlying(item.type);
     file.flags =
         static_cast<std::uint8_t>((item.linear ? kBundleFileInRun : 0U) | (item.present ? kBundleFilePresent : 0U));
     if (item.present) {
@@ -262,7 +263,7 @@ void BookBundler::GoThroughDirectory() noexcept {
     }
     BundleFile file;
     file.entry = entry;
-    file.kind = static_cast<std::uint8_t>(picture.type);
+    file.kind = std::to_underlying(picture.type);
     file.flags = static_cast<std::uint8_t>(kBundleFilePresent | (picture.isCover ? kBundleFileCover : 0U));
     StoreBundleFile(file, record);
     ++picturesPresent_;

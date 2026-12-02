@@ -6,6 +6,7 @@
 #include <limits>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/checksum.h"
 #include "core/utf8.h"
@@ -180,7 +181,7 @@ bool SegmentWriter::EmitText() noexcept {
   if (textFill_ == 0) {
     return true;
   }
-  const std::array<std::uint8_t, kHead> head = HeadOf(static_cast<std::uint8_t>(ItemKind::kText), 0, textFill_);
+  const std::array<std::uint8_t, kHead> head = HeadOf(std::to_underlying(ItemKind::kText), 0, textFill_);
   std::memcpy(text_.data(), head.data(), kHead);
   const std::size_t bytes = kHead + textFill_;
   textFill_ = 0;
@@ -193,15 +194,15 @@ SegmentStatus SegmentWriter::BeginBlock(SegmentBlockKind kind, std::uint8_t leve
     return status_;
   }
   const bool levelIsRight = kind == SegmentBlockKind::kHeading ? (level >= 1 && level <= 6) : level == 0;
-  if (stage_ != Stage::kBlocks || inBlock_ || !levelIsRight || static_cast<std::uint8_t>(kind) == 0 ||
-      static_cast<std::uint8_t>(kind) >= kSegmentIndexPage) {
+  if (stage_ != Stage::kBlocks || inBlock_ || !levelIsRight || std::to_underlying(kind) == 0 ||
+      std::to_underlying(kind) >= kSegmentIndexPage) {
     return Fail(SegmentStatus::kMisused);
   }
   std::array<std::uint8_t, kBlockStyleMostBytes> record{};
   const std::size_t bytes = StoreBlockStyle(style, record);
   inBlock_ = true;
   linkOpen_ = false;
-  blockKind_ = static_cast<std::uint8_t>(kind);
+  blockKind_ = std::to_underlying(kind);
   blockBreaking_ = (style.has & kBlockBreaking) != 0 ? static_cast<std::uint8_t>(style.breaking) : std::uint8_t{0};
   runClass_ = 0;
   blockStart_ = Bytes();
@@ -227,7 +228,7 @@ void SegmentWriter::CountCharacters(std::string_view text) noexcept {
     const std::uint32_t row = character.codePoint < 65536 ? character.codePoint >> 8U : 255U;
     chapter_.characterRows[row / 8] |= static_cast<std::uint8_t>(1U << (row % 8));
   }
-  if (blockKind_ != static_cast<std::uint8_t>(SegmentBlockKind::kHeading) && runClass_ < kBundleClasses) {
+  if (blockKind_ != std::to_underlying(SegmentBlockKind::kHeading) && runClass_ < kBundleClasses) {
     chapter_.classCharacters[runClass_] += static_cast<std::uint32_t>(text.size());
   }
 }
@@ -279,7 +280,7 @@ SegmentStatus SegmentWriter::Style(const RunStyle& style) noexcept {
   bytes[5] = style.language;
   Put16(bytes, 6, style.size);
   runClass_ = style.familyClass;
-  if (!EmitText() || !EmitItem(static_cast<std::uint8_t>(ItemKind::kStyle), 0, bytes)) {
+  if (!EmitText() || !EmitItem(std::to_underlying(ItemKind::kStyle), 0, bytes)) {
     return status_;
   }
   return SegmentStatus::kOk;
@@ -298,8 +299,8 @@ SegmentStatus SegmentWriter::LinkStart(LinkKind kind, std::uint16_t chapter, std
   Put16(start, 0, chapter);
   start[2] = static_cast<std::uint8_t>(fragment.size());
   if (!EmitText() ||
-      !AppendToBlock(HeadOf(static_cast<std::uint8_t>(ItemKind::kLinkStart), static_cast<std::uint8_t>(kind),
-                            start.size() + fragment.size())) ||
+      !AppendToBlock(
+          HeadOf(std::to_underlying(ItemKind::kLinkStart), std::to_underlying(kind), start.size() + fragment.size())) ||
       !AppendToBlock(start) || !AppendToBlock(BytesOf(fragment))) {
     return status_;
   }
@@ -314,7 +315,7 @@ SegmentStatus SegmentWriter::LinkEnd() noexcept {
     return Fail(SegmentStatus::kMisused);
   }
   linkOpen_ = false;
-  if (!EmitText() || !EmitItem(static_cast<std::uint8_t>(ItemKind::kLinkEnd), 0, {})) {
+  if (!EmitText() || !EmitItem(std::to_underlying(ItemKind::kLinkEnd), 0, {})) {
     return status_;
   }
   return SegmentStatus::kOk;
@@ -366,8 +367,7 @@ SegmentStatus SegmentWriter::Picture(std::uint16_t number, std::uint16_t bits, c
   Put16(start, 14, static_cast<std::uint16_t>(height.percent));
   NotePicture(number);
   ++blockCharacters_;
-  if (!EmitText() ||
-      !AppendToBlock(HeadOf(static_cast<std::uint8_t>(ItemKind::kPicture), 0, start.size() + alt.size())) ||
+  if (!EmitText() || !AppendToBlock(HeadOf(std::to_underlying(ItemKind::kPicture), 0, start.size() + alt.size())) ||
       !AppendToBlock(start) || !AppendToBlock(BytesOf(alt))) {
     return status_;
   }
@@ -415,7 +415,7 @@ SegmentStatus SegmentWriter::EndBlock() noexcept {
   const std::uint32_t characters = blockCharacters_ == 0 ? 1U : blockCharacters_;
   std::array<std::uint8_t, 4> number{};
   Put32(number, 0, characters);
-  if (!EmitText() || !AppendToBlock(HeadOf(static_cast<std::uint8_t>(ItemKind::kEnd), 0, segment_format::kEndBytes)) ||
+  if (!EmitText() || !AppendToBlock(HeadOf(std::to_underlying(ItemKind::kEnd), 0, segment_format::kEndBytes)) ||
       !AppendToBlock(number)) {
     return status_;
   }

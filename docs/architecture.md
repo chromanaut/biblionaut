@@ -22,7 +22,10 @@ Whatever draws gives the panel pictures, a strip at a time (`core/display.h`), a
 
 ## The rules of the portable parts
 
-The code is C++20 with exceptions and RTTI disabled, so anything that throws ends in an abort.
+The code is C++26 with exceptions and RTTI disabled, so anything that throws ends in an abort.
+ESP-IDF compiles every C++ file for a chip as GNU C++26, whatever it is told (its `tools/cmake/build.cmake`), so the host builds are C++26 too (`cmake/BnOptions.cmake`), and their tests are of what the device runs.
+No compiler that builds the code has all of C++26 yet, nor the same parts of it: the firmware's GCC 15, Apple's clang, GCC 14 on Linux and MSVC each lack some of what the others have (the firmware's GCC and Apple's clang, for two, have neither `std::inplace_vector` nor contracts).
+So a feature newer than C++20 is used only where every one of them has it, which CI's builds show: what one lacks fails that build alone.
 The portable parts (`core`, `epub`, `draw`, `layout`) are held to more: they allocate from arenas, not the general heap, and call nothing that can throw, so every failure reaches their caller as a return value.
 `reader` and `hw` may use the general heap and the standard library's allocating types where that is the simpler choice.
 
@@ -30,9 +33,11 @@ The portable parts (`core`, `epub`, `draw`, `layout`) are held to more: they all
   `tools/check-banned.py` holds the parts to it.
 - **Nothing that can throw**, which rules out more than it seems: `string_view::substr`, `.at()`, `optional::value()`.
   `tools/check-firmware-symbols.sh` finds any call into the support for exceptions in the firmware's build of these parts.
+  The `.value()` of `std::optional` and `std::expected` leaves no such call, only an abort, so `tools/check-banned.py` refuses it: test for the value, then take it with `*` or `->`.
 - **Memory comes from the caller**: a span to work in, an `Arena`, or a `RegionHeap` inside a block the caller gives (which is how expat gets its memory).
   An object that needs more than it was given says so; it does not go and get more.
 - **Every failure is a return value**, usually a status with a `...Name()` function for diagnostics.
+  A call that gives back a value as well returns `std::expected` of the value and the status, as `PlaceFile::Read` does, so that there is no value to read where there is a failure; most still fill in a reference they are given.
   Nothing a book or a card holds is trusted: whatever bytes it is given, a reader ends in a status.
 
 ## How a book is read

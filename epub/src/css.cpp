@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "core/metrics.h"
 #include "names.h"
@@ -70,7 +71,7 @@ struct Sink {
 
   void Drop(CssDropped what, std::string_view text) const noexcept {
     if (dropped != nullptr) {
-      ++(*dropped)[static_cast<std::size_t>(what)];
+      ++(*dropped)[std::to_underlying(what)];
     }
     handler.OnDropped(what, text);
   }
@@ -440,7 +441,7 @@ class Declaring {
     constexpr std::array<std::array<std::size_t, 4>, 4> kWhich = {
         {{0, 0, 0, 0}, {0, 1, 0, 1}, {0, 1, 2, 1}, {0, 1, 2, 3}}};
     for (std::size_t side = 0; side < 4; ++side) {
-      const auto property = static_cast<CssProperty>(static_cast<std::size_t>(top) + side);
+      const auto property = static_cast<CssProperty>(std::size_t{std::to_underlying(top)} + side);
       sink_.Declare(property, values[kWhich[count - 1][side]], important_);
     }
     return true;
@@ -1649,7 +1650,7 @@ bool CssMediaApplies(std::string_view query) noexcept {
     query = comma == std::string_view::npos ? std::string_view() : After(query, comma + 1);
     // A query with a condition in brackets is not for it, whatever the
     // rest says: see the top of the header.
-    if (one.empty() || one.find('(') != std::string_view::npos) {
+    if (one.empty() || one.contains('(')) {
       continue;
     }
     bool turned = false;
@@ -1770,7 +1771,7 @@ CssStatus CssReader::Read(core::ByteSource& source, CssHandler& handler) noexcep
 }
 
 void CssReader::Drop(CssDropped dropped, std::string_view text) noexcept {
-  ++dropped_[static_cast<std::size_t>(dropped)];
+  ++dropped_[std::to_underlying(dropped)];
   handler_->OnDropped(dropped, text);
 }
 

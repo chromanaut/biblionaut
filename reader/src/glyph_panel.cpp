@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 
 #include "core/trace.h"
 #include "reader/trace_ids.h"
@@ -229,7 +230,7 @@ void GlyphPanel::Page::RefreshStarted() noexcept {
   if (panel.press_.atUs != 0) {
     panel.pressToRefreshUs_ = panel.clock_.NowUs() - panel.press_.atUs;
     BN_TRACE_TOP_SPAN_SINCE(kSpanPressToRefresh, static_cast<std::uint32_t>(panel.press_.atUs),
-                            static_cast<std::uint32_t>(panel.press_.button));
+                            std::uint32_t{std::to_underlying(panel.press_.button)});
   }
 }
 
@@ -238,7 +239,7 @@ void GlyphPanel::Page::OnThePanel() noexcept {
   if (panel.press_.atUs != 0) {
     panel.pressToShownUs_ = panel.clock_.NowUs() - panel.press_.atUs;
     BN_TRACE_TOP_SPAN_SINCE(kSpanPressToShown, static_cast<std::uint32_t>(panel.press_.atUs),
-                            static_cast<std::uint32_t>(panel.press_.button));
+                            std::uint32_t{std::to_underlying(panel.press_.button)});
   }
 }
 

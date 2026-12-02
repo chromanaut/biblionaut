@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "core/metrics.h"
 #include "names.h"
@@ -320,7 +321,7 @@ std::size_t CssRules::Encode(const CssCompound& compound, std::span<std::uint8_t
     put(name);
     put(value);
     out[length++] =
-        static_cast<std::uint8_t>(static_cast<std::uint8_t>(attribute.test) | (attribute.anyPrefix ? kAnyPrefix : 0U) |
+        static_cast<std::uint8_t>(std::to_underlying(attribute.test) | (attribute.anyPrefix ? kAnyPrefix : 0U) |
                                   (attribute.anyCase ? kAnyCase : 0U));
   }
   out[0] = what;
@@ -530,7 +531,7 @@ void CssRules::OnSelector(const CssSelector& selector) noexcept {
 }
 
 void CssRules::OnDeclaration(const CssDeclaration& declaration) noexcept {
-  const auto property = static_cast<std::size_t>(declaration.property);
+  const auto property = std::size_t{std::to_underlying(declaration.property)};
   if (!inRule_ || leftOut_ != LeftOut::kNo || property >= kCssProperties) {
     return;
   }
@@ -593,19 +594,19 @@ void CssRules::OnRuleEnd() noexcept {
     }
     Push8(static_cast<std::uint8_t>(property));
     const std::uint8_t form =
-        static_cast<std::uint8_t>(static_cast<std::uint8_t>(setting.kind) | (setting.important ? kImportant : 0U));
+        static_cast<std::uint8_t>(std::to_underlying(setting.kind) | (setting.important ? kImportant : 0U));
     switch (setting.kind) {
       case CssValue::Kind::kKeyword:
         Push8(form);
-        Push8(static_cast<std::uint8_t>(setting.keyword));
+        Push8(std::to_underlying(setting.keyword));
         break;
       case CssValue::Kind::kFamilies:
         // The kind of face, and none of the names.
         Push8(form);
-        Push8(static_cast<std::uint8_t>(setting.familyClass));
+        Push8(std::to_underlying(setting.familyClass));
         break;
       case CssValue::Kind::kLength: {
-        const std::uint8_t unit = static_cast<std::uint8_t>(static_cast<std::uint8_t>(setting.unit) << kUnitShift);
+        const std::uint8_t unit = static_cast<std::uint8_t>(std::to_underlying(setting.unit) << kUnitShift);
         const auto bits = static_cast<std::uint32_t>(setting.number);
         if (setting.number == 0) {
           Push8(form | unit);
@@ -933,7 +934,7 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
       void OnRuleBegin() noexcept override {}
       void OnSelector(const CssSelector& /*selector*/) noexcept override {}
       void OnDeclaration(const CssDeclaration& declaration) noexcept override {
-        const auto property = static_cast<std::size_t>(declaration.property);
+        const auto property = std::size_t{std::to_underlying(declaration.property)};
         if (property >= kCssProperties) {
           return;
         }

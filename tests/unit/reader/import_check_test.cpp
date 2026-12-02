@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/block_file.h"
@@ -210,7 +211,7 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
     for (std::uint32_t number = 0; number <= bundle.Book().pictures; ++number) {
       bn::core::PictureKind kind = bn::core::PictureKind::kOther;
       const bn::core::ByteSource* const source = pictures.OpenPicture(static_cast<std::uint16_t>(number), kind);
-      result.opened.push_back(source == nullptr ? -1 : static_cast<int>(kind));
+      result.opened.push_back(source == nullptr ? -1 : int{std::to_underlying(kind)});
     }
   }
   // A parser of its own for importing, as the tool that imports has.
@@ -387,11 +388,11 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndSaysWhatItCameTo) {
   EXPECT_EQ(book.documents, 5U);
   EXPECT_EQ(book.pictures, 2U);
   EXPECT_EQ(book.contents, 3U);
-  EXPECT_EQ(book.states[static_cast<std::size_t>(ChapterState::kWhole)], 2U);
-  EXPECT_EQ(book.states[static_cast<std::size_t>(ChapterState::kCutShort)], 1U);
-  EXPECT_EQ(book.states[static_cast<std::size_t>(ChapterState::kRefused)], 1U);
-  EXPECT_EQ(book.states[static_cast<std::size_t>(ChapterState::kNotDocument)], 1U);
-  EXPECT_EQ(book.states[static_cast<std::size_t>(ChapterState::kNotImported)], 0U);
+  EXPECT_EQ(book.states[std::to_underlying(ChapterState::kWhole)], 2U);
+  EXPECT_EQ(book.states[std::to_underlying(ChapterState::kCutShort)], 1U);
+  EXPECT_EQ(book.states[std::to_underlying(ChapterState::kRefused)], 1U);
+  EXPECT_EQ(book.states[std::to_underlying(ChapterState::kNotDocument)], 1U);
+  EXPECT_EQ(book.states[std::to_underlying(ChapterState::kNotImported)], 0U);
   std::uint64_t blocks = 0;
   std::uint64_t characters = 0;
   std::uint64_t segmentBytes = 0;
@@ -499,8 +500,8 @@ TEST(ImportCheck, OpensEachOfTheBooksPicturesWhereTheBundleSaysItIs) {
   MakeByHandFolder(fixture.storage);
   const ByHand byHand = ImportByHand(fixture.storage, "/books/a.epub", "/by-hand/a.bundle");
   using bn::core::PictureKind;
-  EXPECT_EQ(byHand.opened,
-            (std::vector<int>{static_cast<int>(PictureKind::kSvg), static_cast<int>(PictureKind::kPng), -1, -1}));
+  EXPECT_EQ(byHand.opened, (std::vector<int>{int{std::to_underlying(PictureKind::kSvg)},
+                                             int{std::to_underlying(PictureKind::kPng)}, -1, -1}));
 }
 
 TEST(ImportCheck, ReadsWhatItWroteThroughWhatReadsABundle) {

@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <utility>
 
 #include "core/trace.h"
 #include "esp32/loop.h"
@@ -273,7 +274,7 @@ class X4Display final : public hw::PlaneController {
       gpio_set_level(kPinSelect, 1);
       gpio_set_direction(kPinSelect, GPIO_MODE_OUTPUT);
       gpio_set_level(kPinSelect, 1);
-      BN_TRACE_INSTANT(kInstantWrongDevice, static_cast<std::uint32_t>(board));
+      BN_TRACE_INSTANT(kInstantWrongDevice, std::uint32_t{std::to_underlying(board)});
       return false;
     }
     const std::uint32_t began = BN_TRACE_NOW();
@@ -509,9 +510,8 @@ class X4Display final : public hw::PlaneController {
     gpio_set_level(kPinDataNotCommand, 1);
     gpio_set_level(kPinReset, 1);
     gpio_config_t outputs = {};
-    outputs.pin_bit_mask = (1ULL << static_cast<unsigned>(kPinSelect)) |
-                           (1ULL << static_cast<unsigned>(kPinDataNotCommand)) |
-                           (1ULL << static_cast<unsigned>(kPinReset));
+    outputs.pin_bit_mask = (1ULL << std::to_underlying(kPinSelect)) | (1ULL << std::to_underlying(kPinDataNotCommand)) |
+                           (1ULL << std::to_underlying(kPinReset));
     outputs.mode = GPIO_MODE_OUTPUT;
     gpio_config(&outputs);
     // These hold the panel's controller as it is, also while the chip
@@ -522,7 +522,7 @@ class X4Display final : public hw::PlaneController {
 
     // The interrupt fires when BUSY falls: the controller has finished.
     gpio_config_t busy = {};
-    busy.pin_bit_mask = 1ULL << static_cast<unsigned>(kPinBusy);
+    busy.pin_bit_mask = 1ULL << std::to_underlying(kPinBusy);
     busy.mode = GPIO_MODE_INPUT;
     busy.intr_type = GPIO_INTR_NEGEDGE;
     gpio_config(&busy);

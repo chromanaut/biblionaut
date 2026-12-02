@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "draw/svg_transform.h"
@@ -146,7 +147,7 @@ Drawing DrawBody(std::string_view body, std::size_t width = 40, std::size_t heig
 std::uint32_t Bits(std::initializer_list<SvgLeftOut> all) {
   std::uint32_t bits = 0;
   for (const SvgLeftOut what : all) {
-    bits |= static_cast<std::uint32_t>(what);
+    bits |= std::to_underlying(what);
   }
   return bits;
 }

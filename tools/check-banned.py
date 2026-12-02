@@ -13,6 +13,10 @@ The compiler cannot enforce that, so this script does:
     to the storage interface, and the device C library's buffered stream
     output has a heap-corrupting bug. Formatting into a caller's buffer
     (snprintf) is fine and is not flagged.
+  - .value() of std::optional or std::expected: where there is no value it
+    throws, which without exceptions is an abort, and it leaves no symbol
+    for tools/check-firmware-symbols.sh to find. Test for the value, then
+    take it with * or ->.
 
 Comments and string literals are ignored, so code may still talk about these
 names. The reader application, the hardware layer, tools and tests are not
@@ -33,6 +37,7 @@ SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".inl"}
 HEAP = "allocates from the general heap; use an arena or a fixed-capacity container"
 STREAMS = "iostreams are not available to the portable parts"
 STDIO = "C stdio streams are not available to the portable parts; use the storage interface"
+VALUE = ".value() ends in an abort where there is no value; test for it, then take it with * or ->"
 
 RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"#\s*include\s*<string>"), f"<string>: std::string {HEAP}"),
@@ -50,6 +55,7 @@ RULES: list[tuple[re.Pattern[str], str]] = [
         ),
         STDIO,
     ),
+    (re.compile(r"(?:\.|->)value\(\)"), VALUE),
 ]
 
 

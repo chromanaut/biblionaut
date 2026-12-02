@@ -12,9 +12,9 @@ std::uint16_t MadeUpFace::CharacterWidth(char first, std::uint16_t style) noexce
   constexpr std::string_view kNarrow = "iljtf.,;:'!|";
   constexpr std::string_view kWide = "mwMW";
   std::uint16_t width = 36;
-  if (kNarrow.find(first) != std::string_view::npos) {
+  if (kNarrow.contains(first)) {
     width = 18;
-  } else if (kWide.find(first) != std::string_view::npos) {
+  } else if (kWide.contains(first)) {
     width = 54;
   } else if (first >= 'A' && first <= 'Z') {
     width = 44;

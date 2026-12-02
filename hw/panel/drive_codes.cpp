@@ -1,6 +1,7 @@
 #include "hw/drive_codes.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace bn::hw {
 
@@ -38,7 +39,7 @@ DriveRows::DriveRows(const DriveTable& table, PixelOrder order) noexcept : order
       // where `order` puts it.
       const bool fromWhite = ((from >> (3U - pixel)) & 1U) != 0;
       const bool toWhite = ((to >> (3U - pixel)) & 1U) != 0;
-      byte |= static_cast<unsigned>(DriveFor(table, fromWhite, toWhite)) << PixelShift(order, pixel);
+      byte |= unsigned{std::to_underlying(DriveFor(table, fromWhite, toWhite))} << PixelShift(order, pixel);
     }
     codes_[index] = static_cast<std::uint8_t>(byte);
   }

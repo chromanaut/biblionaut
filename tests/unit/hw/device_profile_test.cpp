@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstring>
 #include <set>
+#include <utility>
 
 namespace {
 
@@ -39,7 +40,7 @@ TEST(DeviceProfile, PutsEachDevicesButtonsWithinItsEdgesAndApart) {
     ASSERT_LE(device.buttons.size(), bn::hw::kMaxButtonSpots) << device.name;
 
     // Held for reading, the panel is this wide and high.
-    const bool sideways = static_cast<unsigned>(device.turn) % 2 == 1;
+    const bool sideways = unsigned{std::to_underlying(device.turn)} % 2 == 1;
     const int across = sideways ? device.panel.height : device.panel.width;
     const int down = sideways ? device.panel.width : device.panel.height;
     for (std::size_t i = 0; i < device.buttons.size(); ++i) {

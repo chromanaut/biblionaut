@@ -1536,11 +1536,11 @@ TEST(Package, RecordsItsReadingAndTheFourPartsOfItInTheTrace) {
   EXPECT_EQ(Recorded(trace),
             (Records{{bn::epub::kSpanPackageContainer, 0},
                      {bn::epub::kSpanPackageFile, 0},
-                     {bn::epub::kSpanPackageRead, static_cast<std::uint32_t>(PackageStatus::kNoPackage)}}));
+                     {bn::epub::kSpanPackageRead, std::uint32_t{std::to_underlying(PackageStatus::kNoPackage)}}}));
   ASSERT_EQ(f.Read({{"mimetype", "nothing else"}}), PackageStatus::kNoContainer);
   EXPECT_EQ(Recorded(trace),
             (Records{{bn::epub::kSpanPackageContainer, 0},
-                     {bn::epub::kSpanPackageRead, static_cast<std::uint32_t>(PackageStatus::kNoContainer)}}));
+                     {bn::epub::kSpanPackageRead, std::uint32_t{std::to_underlying(PackageStatus::kNoContainer)}}}));
 }
 
 TEST(MediaType, IsKnownByTheNamesBooksUse) {

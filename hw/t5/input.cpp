@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "core/metrics.h"
 #include "core/trace.h"
@@ -92,7 +93,7 @@ class T5Input final : public core::Input {
       return false;  // On another board GPIO0 and the expander are not these.
     }
     gpio_config_t boot = {};
-    boot.pin_bit_mask = 1ULL << static_cast<unsigned>(kPinBoot);
+    boot.pin_bit_mask = 1ULL << std::to_underlying(kPinBoot);
     boot.mode = GPIO_MODE_INPUT;
     boot.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&boot);
@@ -257,10 +258,10 @@ class T5Input final : public core::Input {
       changed = changed || event.kind != core::InputEventKind::kHold;
       if (event.kind == core::InputEventKind::kPress) {
         BN_TRACE_TOP_SPAN_SINCE(kSpanButtonPress, static_cast<std::uint32_t>(event.timeUs),
-                                static_cast<std::uint32_t>(event.button));
+                                std::uint32_t{std::to_underlying(event.button)});
       } else if (event.kind == core::InputEventKind::kRelease) {
         BN_TRACE_TOP_SPAN_SINCE(kSpanButtonRelease, static_cast<std::uint32_t>(event.timeUs),
-                                static_cast<std::uint32_t>(event.button));
+                                std::uint32_t{std::to_underlying(event.button)});
       }
       if (xQueueSend(queue_, &event, 0) != pdTRUE) {
         inputDropped.Add();

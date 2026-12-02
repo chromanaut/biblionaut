@@ -933,6 +933,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           chosen.spacing = spacing;
           fonts.ReleaseFaces();
           BN_FUZZ_CHECK(setting.Choose(chosen) == any, "choosing other limits changed what could be read");
+          // The block's record is asked of again, as the pager asks of every
+          // block again once the reader has chosen: its lines are as far
+          // apart as the new limits hold them.
+          BlockMeasures again;
+          setting.MeasureBlock(block, again);
+          lineHeight = again.lineHeight;
           known = false;
           counted = false;
         } else {

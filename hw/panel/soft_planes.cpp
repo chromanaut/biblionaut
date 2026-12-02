@@ -1,6 +1,7 @@
 #include "hw/soft_planes.h"
 
 #include <algorithm>
+#include <cstdint>
 
 namespace bn::hw {
 
@@ -17,9 +18,11 @@ void SoftPlanes::FillWhite() noexcept {
   if (!Valid()) {
     return;
   }
+  // Eight white pixels: a set bit is white.
+  constexpr std::uint8_t kWhite = 0xFF;
   const std::size_t bytes = size_.RowBytes() * size_.height;
-  std::fill_n(new_.begin(), bytes, 0xFF);
-  std::fill_n(old_.begin(), bytes, 0xFF);
+  std::fill_n(new_.begin(), bytes, kWhite);
+  std::fill_n(old_.begin(), bytes, kWhite);
 }
 
 std::span<std::uint8_t> SoftPlanes::Memory(DisplayPlane plane) const noexcept {

@@ -9,7 +9,6 @@
 namespace {
 
 using bn::hw::DisplayPlane;
-using bn::hw::DisplayWindow;
 using bn::hw::SoftPlanes;
 
 constexpr bn::core::DisplaySize kSize{.width = 20, .height = 6};  // Three bytes a row.

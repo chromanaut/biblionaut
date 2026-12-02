@@ -73,7 +73,7 @@ jobs:
     name: Documents
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Markdown written a sentence to a line
         run: tools/check-docs.py
@@ -89,14 +89,14 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The files the build downloads (cmake/BnDownload.cmake), as the
       # newest run that kept them left them; whatever is missing is
       # downloaded as the build is configured.
       - name: Restore downloads from cache
         id: downloads
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .downloads
           key: downloads-${{ runner.os }}
@@ -134,7 +134,7 @@ jobs:
         if: >-
           !cancelled() && hashFiles('.downloads/**') != '' &&
           steps.downloads.outputs.cache-matched-key != format('downloads-{0}-{1}', runner.os, hashFiles('.downloads/**'))
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
@@ -188,14 +188,14 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The files the build downloads (cmake/BnDownload.cmake), as the
       # newest run that kept them left them; whatever is missing is
       # downloaded as the build is configured.
       - name: Restore downloads from cache
         id: downloads
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .downloads
           key: downloads-${{ runner.os }}
@@ -271,7 +271,7 @@ jobs:
         if: >-
           !cancelled() && hashFiles('.downloads/**') != '' &&
           steps.downloads.outputs.cache-matched-key != format('downloads-{0}-{1}', runner.os, hashFiles('.downloads/**'))
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
@@ -305,14 +305,14 @@ jobs:
       BOARD_OPTIONS: ${{ matrix.board && format('--board {0}', matrix.board) || '' }}
       BUILD: ${{ matrix.board && format('app/firmware/build-{0}', matrix.board) || 'app/firmware/build' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The files the build downloads (cmake/BnDownload.cmake), as the
       # newest run that kept them left them; whatever is missing is
       # downloaded as the build is configured.
       - name: Restore downloads from cache
         id: downloads
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .downloads
           key: downloads-${{ runner.os }}
@@ -328,7 +328,7 @@ jobs:
       # developers use. The pinned version lives in that script, so the cache
       # is replaced whenever the script changes.
       - name: Cache ESP-IDF
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .esp
           key: esp-idf-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/setup-idf.sh') }}
@@ -386,7 +386,7 @@ jobs:
         if: >-
           !cancelled() && hashFiles('.downloads/**') != '' &&
           steps.downloads.outputs.cache-matched-key != format('downloads-{0}-{1}', runner.os, hashFiles('.downloads/**'))
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}

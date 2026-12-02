@@ -230,6 +230,31 @@ So a job downloads only what a change to a pinned version has added since, and a
 What a pull request's run keeps is that pull request's alone, and what a run for `main` keeps is there for every run.
 The folder only grows, since a file whose version has moved on stays in it; deleting the repository's caches whose names begin with `downloads-` (`gh cache list`, `gh cache delete`) starts it afresh.
 
+## Dependencies
+
+Each library a build downloads is pinned in the file that fetches it, by its version and by the SHA-256 of what is downloaded, and has an entry in `THIRD_PARTY.md`.
+Nothing that watches for new releases reads a pin in a CMake file, so `tools/check-deps.py` sets each beside the newest release of its project on GitHub: expat, FreeType, SDL, zlib, GoogleTest and ESP-IDF.
+The one that matters most is expat, since the firmware parses every book's XML with it and its releases mend faults that a file can find.
+The newest is the highest version among a project's releases that are neither drafts nor pre-releases, and not the one GitHub calls latest, since a project such as ESP-IDF makes releases of an older line after those of a newer.
+It prints a line for each, and fails if any is behind; on the day this was written:
+
+```
+expat       2.10.0      2.11.0 is out: move to it in third_party/expat/CMakeLists.txt
+FreeType    2.15.0      the newest
+SDL         3.4.18      3.4.22 is out: move to it in third_party/sdl/CMakeLists.txt
+zlib        1.3.2       1.4 is out: move to it in third_party/zlib/CMakeLists.txt
+GoogleTest  1.17.0      1.18.0 is out: move to it in tests/CMakeLists.txt
+ESP-IDF     6.1.1       the newest
+check-deps: 4 behind; the version and its hash are moved together, with THIRD_PARTY.md's entry
+```
+
+`.github/workflows/deps.yml` runs it every day, on GitHub's own machine, in seconds, and by hand with `gh workflow run deps.yml`; a run that fails is shown in the Actions tab, and GitHub tells whoever last changed the workflow's schedule.
+So a release is known about the day after it comes out, and a pin left behind fails every day until it is moved.
+A pin is moved by hand, the version and its hash together, with the dependency's entry in `THIRD_PARTY.md`, and the pull request's checks are what show that the new version builds and passes.
+
+The actions the workflows use are pinned to a commit each, with their version in a comment after it, so that a tag moved by whoever holds it changes nothing that runs here, on the project's own Mac among others.
+Dependabot (`.github/dependabot.yml`) looks every week, and opens a pull request that moves them all to their newest releases, commit and comment together, when any has one; its CI runs on the project's own Mac as any pull request's does.
+
 ## On Windows
 
 On Windows ([On Windows](building.md#on-windows)), the tests and the checks written in Python run on Windows itself, in a Native Tools Command Prompt for VS; the rest are scripts for the shells of macOS and Linux, and run in WSL, in a clone of the repository of its own that `tools/setup-ubuntu.sh` has made ready.

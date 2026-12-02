@@ -138,3 +138,5 @@ Drawing:
 MIT; see `LICENSE`.
 Third-party components are listed in `THIRD_PARTY.md`.
 The books in `corpus/` are not part of that: each is under the terms it came with, which `corpus/README.md` gives.
+
+A fault in its security is reported privately, as `SECURITY.md` says.

@@ -85,7 +85,15 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
   level_ = 0;
   captureDepth_ = 0;
   itemHasEntry_ = 0;
+  // Nor is any of an entry left from the last reading, which a table could
+  // otherwise take up before its first entry begins.
   pending_ = false;
+  hasLabel_ = false;
+  hasTarget_ = false;
+  pendingDepth_ = 0;
+  document_ = Package::kNotInSpine;
+  label_.Clear();
+  fragment_.Clear();
 
   const ZipEntry* entry = nullptr;
   if (kind != TocKind::kNcx && package.Nav() != nullptr) {

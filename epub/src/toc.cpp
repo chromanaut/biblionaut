@@ -85,6 +85,9 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
   level_ = 0;
   captureDepth_ = 0;
   itemHasEntry_ = 0;
+  // Nothing of an entry of the reading before: a label taken there would
+  // decide whether text before this file's first entry is taken as one.
+  BeginEntry(0);
   pending_ = false;
 
   const ZipEntry* entry = nullptr;

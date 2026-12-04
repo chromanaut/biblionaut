@@ -22,10 +22,10 @@ Whatever draws gives the panel pictures, a strip at a time (`core/display.h`), a
 
 ## The rules of the portable parts
 
-The code is C++26 with exceptions and RTTI disabled, so anything that throws ends in an abort.
-ESP-IDF compiles every C++ file for a chip as GNU C++26, whatever it is told (its `tools/cmake/build.cmake`), so the host builds are C++26 too (`cmake/BnOptions.cmake`), and their tests are of what the device runs.
-No compiler that builds the code has all of C++26 yet, nor the same parts of it: the firmware's GCC 15, Apple's clang, GCC 14 on Linux and MSVC each lack some of what the others have (the firmware's GCC and Apple's clang, for two, have neither `std::inplace_vector` nor contracts).
-So a feature newer than C++20 is used only where every one of them has it, which CI's builds show: what one lacks fails that build alone.
+The code is C++23 with exceptions and RTTI disabled, so anything that throws ends in an abort.
+C++23 is the newest standard CMake can ask of every compiler that builds the code (`cmake/BnOptions.cmake`): it has no C++26 mode for MSVC, nor for GCC before 14, as Ubuntu 24.04's own, which builds the firmware's host tools.
+ESP-IDF compiles every C++ file for a chip as GNU C++26, whatever it is told (its `tools/cmake/build.cmake`), so what C++26 no longer takes is refused by the firmware's build alone, in the parts it compiles.
+Not every compiler that builds the code has all of C++23 (Apple's clang, for one, has neither `std::ranges::fold_left` nor `std::views::enumerate`), so a feature newer than C++20 is used only where every one of them has it, which CI's builds show: what one lacks fails that build alone.
 The portable parts (`core`, `epub`, `draw`, `layout`) are held to more: they allocate from arenas, not the general heap, and call nothing that can throw, so every failure reaches their caller as a return value.
 `reader` and `hw` may use the general heap and the standard library's allocating types where that is the simpler choice.
 

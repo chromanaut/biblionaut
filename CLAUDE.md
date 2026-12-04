@@ -5,7 +5,7 @@ It holds the rules, the commands and what catches people out; how each piece wor
 
 ## What this is
 
-Biblionaut is EPUB reader firmware for the Xteink X4 and X3 (ESP32-C3, no PSRAM, e-ink, SD card), written from scratch in C++26, as far as each compiler that builds it has it, with exceptions and RTTI off.
+Biblionaut is EPUB reader firmware for the Xteink X4 and X3 (ESP32-C3, no PSRAM, e-ink, SD card), written from scratch in C++23 with exceptions and RTTI off.
 A firmware for LilyGo's T5 S3 Pro Lite (ESP32-S3, with PSRAM) is begun (`docs/t5.md`).
 Everything except the hardware layer also builds and runs on a desktop, which is where nearly all testing happens.
 
@@ -45,7 +45,7 @@ Where to start:
 
 ## Commands
 
-Host build (needs CMake 3.25+, Ninja, a compiler that takes C++26; expat, TeX's American English hyphenation patterns, FreeType, GoogleTest and, for the tests of `bn-font`, the font files of Courier Prime are downloaded at configure time, once for all of a checkout's builds, into `.downloads/`):
+Host build (needs CMake 3.25+, Ninja, a C++23 compiler; expat, TeX's American English hyphenation patterns, FreeType, GoogleTest and, for the tests of `bn-font`, the font files of Courier Prime are downloaded at configure time, once for all of a checkout's builds, into `.downloads/`):
 
 ```
 cmake --preset host                # once, and after changes to CMake files
@@ -284,8 +284,8 @@ No font is in the repository: the presets' fonts are fetched, each pinned by com
 - clang-tidy treats its findings as errors.
   Two that come up often: write a size as a literal (`32768`, not `32 * 1024`), and search for a character as a character (`find('.')`).
 - **What only one build refuses.**
-  The code is C++26 as far as every compiler that builds it has it: the firmware's GCC 15, Apple's clang, GCC 14 on Linux and MSVC (`/std:c++latest`), none of which has all of it.
-  A feature that one of them lacks fails only that one's build, so use one of C++23's or C++26's only once CI has built it on all of them (`docs/architecture.md`).
+  The code is C++23, and not every compiler that builds it has all of it (Apple's clang, for one, has no `std::views::enumerate`): a feature that one of them lacks fails only that one's build, so use one newer than C++20 only once CI has built it on all of them, and nothing of C++26's (`docs/architecture.md`).
+  ESP-IDF compiles the firmware as GNU C++26 whatever it is told, so what C++26 no longer takes only the firmware's build refuses.
   The device's compiler makes `int32_t` a `long`, where both desktops make it an `int`: `std::max(x, 0)` with an `int32_t` builds on the desktop and only `tools/idf build` refuses it, so give `std::min`, `std::max` and `std::clamp` their type (`std::max<std::int32_t>(x, 0)`), and mind `printf`'s formats for it.
   GCC reads `T x(std::span(v).first(n), y);` as the declaration of a function, and only the Linux check says so: give the span its type (`std::span<std::int16_t>(v)`).
   MSVC warns, and so refuses, where `std::fill` or `std::fill_n` is given an `int` for bytes (`std::fill_n(bytes, n, 0xFF)`), and only CI's Windows job says so: give the value its type (a `constexpr std::uint8_t`).

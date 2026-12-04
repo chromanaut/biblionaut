@@ -1,13 +1,13 @@
 # bn_options: language rules and warnings shared by every Biblionaut target.
 # Link it PRIVATE so the flags do not leak into third-party code.
 #
-# C++26, no exceptions, no RTTI. C++26 as each compiler has it: ESP-IDF
-# builds every C++ file for a chip as GNU C++26 whatever it is told, so the
-# host builds are C++26 too, and test what the device runs. A feature is
-# used only where every compiler that builds this has it, which CI's builds
-# show.
+# C++23, no exceptions, no RTTI. C++23 is the newest standard CMake can ask
+# of every compiler that builds this: it has no C++26 mode for MSVC, nor for
+# GCC before 14, as Ubuntu 24.04's own, which builds the firmware's host
+# tools. (ESP-IDF builds the firmware itself as GNU C++26, whatever it is
+# told.)
 add_library(bn_options INTERFACE)
-target_compile_features(bn_options INTERFACE cxx_std_26)
+target_compile_features(bn_options INTERFACE cxx_std_23)
 if(MSVC)
   # The same rules in MSVC's words. /permissive- and /Zc:__cplusplus hold
   # it to the standard, and /utf-8 reads the sources as what they are.

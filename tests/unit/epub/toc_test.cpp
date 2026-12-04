@@ -245,6 +245,21 @@ TEST(TocReader, TakesFromAnNcxOnlyThePointsOfItsMap) {
   EXPECT_EQ(f.EntriesOf({.ncx = ncx}), (Lines{"0 0 - One", "0 1 - Two", "0 2 x ", "0 - - No target", "0 2 - No src"}));
 }
 
+TEST(TocReader, ReadsATableOfContentsTheSameWhateverItReadBefore) {
+  TocFixture f;
+  // A point inside text that comes before the map's first point: whether
+  // that text is taken as a label decides what the point's label is, and
+  // nothing of the reading before may decide it.
+  const std::string ncx =
+      Ncx("<navInfo><text><navPoint>Loose<navLabel><text>Inner</text></navLabel>"
+          "<content src=\"a.xhtml\"/></navPoint></text></navInfo>" +
+          Point("One", "a.xhtml"));
+  const Lines first = f.EntriesOf({.ncx = ncx});
+  EXPECT_EQ(first, (Lines{"0 0 - LooseInner", "0 0 - One"}));
+  EXPECT_EQ(f.Read(), TocStatus::kOk);
+  EXPECT_EQ(f.collector.lines, first);
+}
+
 TEST(TocReader, WorksOutWhatEachEntryPointsAt) {
   TocFixture f;
   BookPlan plan;

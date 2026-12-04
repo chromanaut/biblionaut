@@ -21,6 +21,7 @@ The package reader finds the file; `TocReader` reads it.
   One longer than 256 bytes is cut at a character and marked.
 - **In pieces.**
   `Begin()` and then `Step()`, which reads 1 KB of the file each time, so that a long table of contents can be read a little a turn; or `Read()` for all of it at once.
+  One reader reads one table after another, and each as it would the first: nothing of a reading is kept for the next.
 - **Speed**: on an X4, reading the table of contents took 4 to 159 ms for each of 33 books, 18 ms at the median, for tables of 1 to 385 entries: about 0.5 ms an entry over all of them.
   Under a fifth of it is the card, which gave most tables in one read or two; the rest, inflating and parsing the file and placing each entry, went at about 450 KB of the file a second.
   Counted from opening the book, with its package read first, the contents were in hand after 36 to 433 ms, 64 ms at the median.

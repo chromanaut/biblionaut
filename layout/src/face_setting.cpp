@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 #include "draw/letter.h"
 #include "epub/css.h"
@@ -39,7 +40,7 @@ std::uint16_t Held(std::int64_t value, std::int64_t least, std::int64_t most) no
   return static_cast<std::uint16_t>(std::clamp<std::int64_t>(value, least, most));
 }
 
-std::size_t ClassNumber(CssFamilyClass familyClass) noexcept { return static_cast<std::size_t>(familyClass); }
+std::size_t ClassNumber(CssFamilyClass familyClass) noexcept { return std::size_t{std::to_underlying(familyClass)}; }
 
 // The character of UTF-8 at the front of `text`, which is left with what
 // comes after it. False for one cut short or wrongly written.
@@ -316,7 +317,7 @@ BlockPlace FaceSetting::PlaceOf(const epub::SegmentBlock& block) const noexcept 
   // As the reader would have it: ragged, or spread to both sides; a block
   // set in the middle, at the right or at the end, and a heading, as it is.
   const LineAlign start = fromRight ? LineAlign::kRight : LineAlign::kLeft;
-  const bool heading = block.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kHeading);
+  const bool heading = block.kind == std::to_underlying(epub::SegmentBlockKind::kHeading);
   if (choices_.justification == Justification::kRagged && place.align == LineAlign::kJustified) {
     place.align = start;
   } else if (choices_.justification == Justification::kJustified && place.align == start && !heading) {
@@ -436,7 +437,7 @@ void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunSty
                              RunMeasures& measures) noexcept {
   // A heading's words are not broken, and a run's are broken by its
   // language's hyphenator.
-  const bool heading = block.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kHeading);
+  const bool heading = block.kind == std::to_underlying(epub::SegmentBlockKind::kHeading);
   measures.hyphenator = heading ? nullptr : hyphenators_.For(run.language);
   measures.style = 0;
   const Which which = FaceFor(block, run);
@@ -651,7 +652,7 @@ draw::FaceLines FaceSetting::Lines(std::uint16_t style) const noexcept {
 bool FaceSetting::Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight, std::uint16_t left,
                        std::uint16_t room, RuleLine& rule) const noexcept {
   rule = {};
-  if (block.kind != static_cast<std::uint8_t>(epub::SegmentBlockKind::kRule) ||
+  if (block.kind != std::to_underlying(epub::SegmentBlockKind::kRule) ||
       (block.style.breaking & epub::kBreakRuleLine) == 0) {
     return false;
   }

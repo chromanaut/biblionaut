@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "epub/css.h"
 #include "epub/xml.h"
@@ -53,8 +54,8 @@ struct CssStyle {
   // A bit for each property that was set, the first property's the lowest.
   std::uint32_t set = 0;
 
-  bool Has(CssProperty property) const noexcept { return ((set >> static_cast<unsigned>(property)) & 1U) != 0; }
-  const CssValue& operator[](CssProperty property) const noexcept { return values[static_cast<std::size_t>(property)]; }
+  bool Has(CssProperty property) const noexcept { return ((set >> unsigned{std::to_underlying(property)}) & 1U) != 0; }
+  const CssValue& operator[](CssProperty property) const noexcept { return values[std::to_underlying(property)]; }
 };
 
 // The rules of a book's sheets.

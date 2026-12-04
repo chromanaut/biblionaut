@@ -25,16 +25,14 @@ Rect TurnedClockwise(const Rect& rect, int height) {
 
 DeviceLayout::DeviceLayout(const DeviceProfile& device, ViewTurn turn) noexcept {
   // Laid out held as a book is read, with the panel turned to stand that way.
-  const bool sideways = static_cast<unsigned>(device.turn) % 2 == 1;
+  const bool sideways = unsigned{std::to_underlying(device.turn)} % 2 == 1;
   const int width = sideways ? device.panel.height : device.panel.width;
   const int height = sideways ? device.panel.width : device.panel.height;
   std::array<bool, 4> hasStrip{};
   for (const ButtonSpot& spot : device.buttons) {
-    hasStrip[static_cast<std::size_t>(spot.edge)] = true;
+    hasStrip[std::to_underlying(spot.edge)] = true;
   }
-  const auto beside = [&hasStrip](Edge edge) {
-    return hasStrip[static_cast<std::size_t>(edge)] ? kGap + kStrip : kEdge;
-  };
+  const auto beside = [&hasStrip](Edge edge) { return hasStrip[std::to_underlying(edge)] ? kGap + kStrip : kEdge; };
   const int left = beside(Edge::kLeft);
   const int top = beside(Edge::kTop);
   int across = left + width + beside(Edge::kRight);
@@ -67,7 +65,7 @@ DeviceLayout::DeviceLayout(const DeviceProfile& device, ViewTurn turn) noexcept 
   if (turn == ViewTurn::kAsPanel) {
     // Turned back to the panel's own way: as many quarter-turns clockwise
     // as, with the turn for reading, make a whole turn.
-    const unsigned turns = (4 - static_cast<unsigned>(device.turn)) % 4;
+    const unsigned turns = (4 - unsigned{std::to_underlying(device.turn)}) % 4;
     for (unsigned i = 0; i < turns; ++i) {
       panel_ = TurnedClockwise(panel_, down);
       for (ButtonPlace& place : std::span(places_).first(count_)) {

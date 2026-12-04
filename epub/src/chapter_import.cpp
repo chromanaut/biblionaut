@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/block_file.h"
 #include "core/byte_source.h"
@@ -118,7 +119,7 @@ std::uint32_t CharacterOf(std::string_view text) noexcept {
 bool IsMark(std::uint32_t character) noexcept {
   constexpr std::array<std::uint32_t, 14> kMarks = {0x22,   0x27,   0xA1,   0xAB,   0xBB,   0xBF,   0x2018,
                                                     0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A};
-  return std::find(kMarks.begin(), kMarks.end(), character) != kMarks.end();
+  return std::ranges::contains(kMarks, character);
 }
 
 bool IsDigit(std::uint32_t character) noexcept { return character >= '0' && character <= '9'; }
@@ -287,10 +288,10 @@ bool ChapterWithoutDocument(const BundleFile& file, BundleChapter& chapter) noex
   chapter = {};
   if ((file.flags & kBundleFilePresent) == 0) {
     chapter.state = ChapterState::kRefused;
-    chapter.reason = static_cast<std::uint8_t>(ImportReason::kNoFile);
+    chapter.reason = std::to_underlying(ImportReason::kNoFile);
     return true;
   }
-  if (file.kind != static_cast<std::uint8_t>(MediaType::kXhtml)) {
+  if (file.kind != std::to_underlying(MediaType::kXhtml)) {
     chapter.state = ChapterState::kNotDocument;
     return true;
   }
@@ -421,7 +422,7 @@ bool ChapterImporter::StepSizes() noexcept {
     ++sizing_;
     return true;
   }
-  if (!Wrote(writer_.BeginFinish(state_, static_cast<std::uint8_t>(reason_), parser_->ByteOffset()))) {
+  if (!Wrote(writer_.BeginFinish(state_, std::to_underlying(reason_), parser_->ByteOffset()))) {
     return End(status_);
   }
   stage_ = Stage::kFinish;
@@ -433,7 +434,7 @@ void ChapterImporter::Refuse(ImportReason reason) noexcept {
   state_ = ChapterState::kRefused;
   chapter_ = {};
   chapter_.state = ChapterState::kRefused;
-  chapter_.reason = static_cast<std::uint8_t>(reason);
+  chapter_.reason = std::to_underlying(reason);
   stage_ = Stage::kDone;
 }
 
@@ -590,7 +591,7 @@ RunStyle ChapterImporter::RunOf(const TextStyle& text) const noexcept {
   // paragraph that its text is not bold, each block would otherwise begin
   // with a style item that changes nothing.
   run.fromBook = static_cast<std::uint16_t>(text.fromBook & text.bits);
-  run.familyClass = static_cast<std::uint8_t>(text.family);
+  run.familyClass = std::to_underlying(text.family);
   run.familyFromBook = text.familyFromBook;
   // The StyleStack's number for the language, until a style item is
   // written; and none for the book's own.
@@ -659,7 +660,7 @@ BlockStyle ChapterImporter::StyleOf(const BlockRecord& record, unsigned dropped)
   style.quoteDepth = record.quoteDepth;
   style.listDepth = record.listDepth;
   field(kBlockMarker, record.hasMarker, record.markerFromBook);
-  style.marker = static_cast<std::uint8_t>(record.marker);
+  style.marker = std::to_underlying(record.marker);
   style.markerNumber = static_cast<std::uint32_t>(record.number);
   field(kBlockWidth, record.centred, true);
   style.width = record.width;
@@ -882,7 +883,7 @@ void ChapterImporter::Put(const RunStyle& run, std::string_view text) noexcept {
     const std::size_t bytes = hand_.heldFill;
     hand_.heldFill = 0;
     // What there was no room to hold is left out, now that the rest is written.
-    hand_.leftOut[static_cast<std::size_t>(ImportLeftOut::kHeld)] += hand_.heldOver;
+    hand_.leftOut[std::to_underlying(ImportLeftOut::kHeld)] += hand_.heldOver;
     writer_.CountLeftOut(hand_.heldOver);
     hand_.heldOver = 0;
     Write(run, {hand_.held.data(), bytes}, false);
@@ -1228,7 +1229,7 @@ void ChapterImporter::OnEntity(std::string_view name) noexcept {
   }
   const std::uint32_t character = HtmlEntity(name);
   if (character == 0) {
-    ++hand_.leftOut[static_cast<std::size_t>(ImportLeftOut::kEntity)];
+    ++hand_.leftOut[std::to_underlying(ImportLeftOut::kEntity)];
     writer_.CountLeftOut(1);
     return;
   }

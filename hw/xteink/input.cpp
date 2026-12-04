@@ -14,6 +14,7 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 #include "core/metrics.h"
 #include "core/trace.h"
@@ -112,7 +113,7 @@ class XteinkInput final : public core::Input {
     }
 
     gpio_config_t power = {};
-    power.pin_bit_mask = 1ULL << static_cast<unsigned>(kPinPower);
+    power.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinPower)};
     power.mode = GPIO_MODE_INPUT;
     power.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&power);
@@ -183,10 +184,10 @@ class XteinkInput final : public core::Input {
       // settled it. Trace times are the low half of the same clock.
       if (event.kind == core::InputEventKind::kPress) {
         BN_TRACE_TOP_SPAN_SINCE(kSpanButtonPress, static_cast<std::uint32_t>(event.timeUs),
-                                static_cast<std::uint32_t>(event.button));
+                                std::uint32_t{std::to_underlying(event.button)});
       } else if (event.kind == core::InputEventKind::kRelease) {
         BN_TRACE_TOP_SPAN_SINCE(kSpanButtonRelease, static_cast<std::uint32_t>(event.timeUs),
-                                static_cast<std::uint32_t>(event.button));
+                                std::uint32_t{std::to_underlying(event.button)});
       }
       if (xQueueSend(queue_, &event, 0) != pdTRUE) {
         inputDropped.Add();

@@ -17,7 +17,7 @@
 //
 // What has to hold, whatever the bytes are:
 //
-//   - reading ends in a status, with a read of storage for each slot the
+//   - reading ends in a place or a status, with a read of storage for each slot the
 //     file is long enough to hold, of a slot each, no write, and nothing
 //     left open;
 //   - it gives a place only if a slot is whole, worked out here from where
@@ -40,6 +40,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <vector>
 
@@ -115,19 +116,20 @@ int Newer(const Bytes& bytes) {
 }
 
 // Reads the place, holding the reading to what it may ask of storage.
-PlaceStatus Read(FakeStorage& storage, PlaceFile& file, SavedPlace& place) {
+std::expected<SavedPlace, PlaceStatus> Read(FakeStorage& storage, PlaceFile& file) {
   const std::size_t size = storage.entries.at(kPath).data.size();
   storage.reads.clear();
   const int writes = storage.writes;
-  const PlaceStatus status = file.Read(kPath, place);
-  BN_FUZZ_CHECK(status != PlaceStatus::kStoreFailed, "reading failed with storage that does not");
+  const std::expected<SavedPlace, PlaceStatus> read = file.Read(kPath);
+  BN_FUZZ_CHECK(read.has_value() || read.error() != PlaceStatus::kStoreFailed,
+                "reading failed with storage that does not");
   BN_FUZZ_CHECK(storage.reads.size() == std::min<std::size_t>(size / kSlot, 2), "a read for each slot there is");
-  for (const FakeStorage::ReadCall& read : storage.reads) {
-    BN_FUZZ_CHECK(read.size == kSlot && read.offset % kSlot == 0, "a read of a slot");
+  for (const FakeStorage::ReadCall& call : storage.reads) {
+    BN_FUZZ_CHECK(call.size == kSlot && call.offset % kSlot == 0, "a read of a slot");
   }
   BN_FUZZ_CHECK(storage.writes == writes, "reading wrote");
   BN_FUZZ_CHECK(storage.OpenCount() == 0, "a file was left open");
-  return status;
+  return read;
 }
 
 }  // namespace
@@ -161,38 +163,38 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   PlaceFile file(storage);
 
   // Read.
-  SavedPlace read;
-  const PlaceStatus status = Read(storage, file, read);
+  const std::expected<SavedPlace, PlaceStatus> read = Read(storage, file);
   const int newer = Newer(bytes);
   if (newer < 0) {
-    BN_FUZZ_CHECK(status == PlaceStatus::kNone, "a place where no slot is whole");
+    BN_FUZZ_CHECK(read == std::unexpected(PlaceStatus::kNone), "a place where no slot is whole");
   } else {
-    BN_FUZZ_CHECK(status == PlaceStatus::kOk, "no place where a slot is whole");
-    BN_FUZZ_CHECK(read == SlotOf(bytes, static_cast<std::size_t>(newer)).place, "not the newer slot's place");
+    BN_FUZZ_CHECK(read.has_value(), "no place where a slot is whole");
+    BN_FUZZ_CHECK(*read == SlotOf(bytes, static_cast<std::size_t>(newer)).place, "not the newer slot's place");
   }
 
   // Held to a chapter.
-  if (status == PlaceStatus::kOk) {
-    const PlaceInChapter own = bn::epub::PlaceUnderItsRules(read, blocks);
+  if (read.has_value()) {
+    const SavedPlace& place = *read;
+    const PlaceInChapter own = bn::epub::PlaceUnderItsRules(place, blocks);
     if (blocks == 0) {
       BN_FUZZ_CHECK(own == PlaceInChapter{}, "a place in a chapter of no blocks");
     } else {
-      BN_FUZZ_CHECK(own.block == std::min(read.block, blocks - 1) && own.into == read.into,
+      BN_FUZZ_CHECK(own.block == std::min(place.block, blocks - 1) && own.into == place.into,
                     "not its block, or the chapter's last");
     }
     if ((choices & 0x04U) != 0) {
-      found.source = read.source;
+      found.source = place.source;
     }
-    const PlaceInChapter bySource = bn::epub::PlaceFromSource(read, found, blocks);
+    const PlaceInChapter bySource = bn::epub::PlaceFromSource(place, found, blocks);
     BN_FUZZ_CHECK(bySource.block <= blocks, "past the chapter's end");
-    BN_FUZZ_CHECK(bySource.into == 0 || bySource.into == read.into, "so far into a block that is not its own");
-    if (found.found && found.block < blocks && found.source == read.source) {
-      BN_FUZZ_CHECK(bySource.block == found.block && bySource.into == read.into, "not the block found");
+    BN_FUZZ_CHECK(bySource.into == 0 || bySource.into == place.into, "so far into a block that is not its own");
+    if (found.found && found.block < blocks && found.source == place.source) {
+      BN_FUZZ_CHECK(bySource.block == found.block && bySource.into == place.into, "not the block found");
     }
   }
 
   // Saved over, and read again.
-  SavedPlace saved = read;
+  SavedPlace saved = read.value_or(SavedPlace{});
   saved.chapter += 1;
   saved.into ^= 0x55U;
   storage.written.clear();
@@ -214,18 +216,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   const Slot written = SlotOf(after, slot);
   BN_FUZZ_CHECK(written.whole && written.place == saved, "the slot written is not the place");
-  SavedPlace again;
-  BN_FUZZ_CHECK(Read(storage, file, again) == PlaceStatus::kOk && again == saved, "the place saved is not read");
+  BN_FUZZ_CHECK(Read(storage, file) == saved, "the place saved is not read");
 
   // The slot written spoiled, as a cut while it was written could leave it.
   Bytes spoilt = after;
   spoilt[slot * kSlot + 40] ^= 0x01U;
   storage.Put(kPath, spoilt);
-  SavedPlace before;
-  const PlaceStatus spoiltStatus = Read(storage, file, before);
-  BN_FUZZ_CHECK(spoiltStatus == status, "a spoiled save changed what is read");
-  if (status == PlaceStatus::kOk) {
-    BN_FUZZ_CHECK(before == read, "a spoiled save changed the place read");
-  }
+  BN_FUZZ_CHECK(Read(storage, file) == read, "a spoiled save changed what is read");
   return 0;
 }

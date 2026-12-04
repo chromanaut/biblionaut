@@ -14,7 +14,7 @@ option(BN_FUZZ "Build the fuzz targets with a fuzzing engine, to look for new in
 option(BN_DESKTOP_WINDOW "Give the desktop application a window (--window), made with SDL, which is fetched and built" OFF)
 option(BN_FONT_TOOL "Build bn-font, which makes the fonts image; FreeType is fetched and built for it" ON)
 
-set(CMAKE_CXX_EXTENSIONS OFF)  # -std=c++20, not gnu++20
+set(CMAKE_CXX_EXTENSIONS OFF)  # -std=c++23, not gnu++23
 
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
   # What a Developer PowerShell or Command Prompt for Visual Studio sets up

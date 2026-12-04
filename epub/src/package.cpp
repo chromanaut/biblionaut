@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <new>
+#include <utility>
 
 #include "core/metrics.h"
 #include "core/trace.h"
@@ -410,7 +411,7 @@ PackageStatus Package::End(PackageStatus status) noexcept {
     packagesFailed.Add();
   }
   status_ = status;
-  BN_TRACE_TOP_SPAN_SINCE(kSpanPackageRead, began_, static_cast<std::uint32_t>(status));
+  BN_TRACE_TOP_SPAN_SINCE(kSpanPackageRead, began_, std::uint32_t{std::to_underlying(status)});
   return status;
 }
 

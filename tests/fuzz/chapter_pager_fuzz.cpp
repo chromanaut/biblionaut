@@ -252,7 +252,7 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
   for (std::uint32_t number = 0; number < chapter.size(); ++number) {
     const Block& block = chapter[number];
     SegmentBlock head;
-    head.kind = static_cast<std::uint8_t>(block.kind);
+    head.kind = std::to_underlying(block.kind);
     head.style = block.style;
     BlockMeasures measures;
     rules.MeasureBlock(head, measures);

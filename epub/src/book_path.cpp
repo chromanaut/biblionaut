@@ -138,7 +138,7 @@ std::size_t ResolveBookPath(std::string_view base, std::string_view reference, s
     }
     const std::string_view raw(reference.data() + start, i - start);
     start = i + 1;
-    if (raw.find('%') == std::string_view::npos) {
+    if (!raw.contains('%')) {
       builder.Part(raw);
       continue;
     }

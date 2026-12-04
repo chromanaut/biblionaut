@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 
 #include "core/metrics.h"
 #include "core/trace.h"
@@ -39,10 +40,10 @@ constexpr std::size_t kLinesOfWay = 7;
 constexpr std::size_t kLinesOfTimedWay = 2;
 constexpr std::size_t kWaysSaidInFull = 3;
 
-constexpr std::size_t kDown = static_cast<std::size_t>(PagesCheck::Way::kDown);
-constexpr std::size_t kUp = static_cast<std::size_t>(PagesCheck::Way::kUp);
-constexpr std::size_t kEntered = static_cast<std::size_t>(PagesCheck::Way::kEntered);
-constexpr std::size_t kDownTimed = static_cast<std::size_t>(PagesCheck::Way::kDownTimed);
+constexpr std::size_t kDown = std::to_underlying(PagesCheck::Way::kDown);
+constexpr std::size_t kUp = std::to_underlying(PagesCheck::Way::kUp);
+constexpr std::size_t kEntered = std::to_underlying(PagesCheck::Way::kEntered);
+constexpr std::size_t kDownTimed = std::to_underlying(PagesCheck::Way::kDownTimed);
 
 bool Before(const ChapterPlace& one, const ChapterPlace& other) noexcept {
   return one.block != other.block ? one.block < other.block : one.into < other.into;

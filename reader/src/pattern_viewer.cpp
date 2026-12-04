@@ -205,7 +205,7 @@ void PatternViewer::RefreshStarted() noexcept {
     // From the button going down to the refresh being under way. Trace
     // times are the low half of the clock the press was timed on.
     BN_TRACE_TOP_SPAN_SINCE(kSpanPressToRefresh, static_cast<std::uint32_t>(pressedAtUs_),
-                            static_cast<std::uint32_t>(pressed_));
+                            std::uint32_t{std::to_underlying(pressed_)});
     pressedAtUs_ = 0;
   }
 }

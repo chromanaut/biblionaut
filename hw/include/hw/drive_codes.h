@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 // What a panel with no controller of its own is told for each pixel in each
 // frame of a refresh (hw/frame_clock.h): two bits, which move the pixel a
@@ -54,7 +55,7 @@ constexpr std::size_t DriveRowBytes(std::size_t columns) noexcept { return (colu
 
 // The byte every four pixels of a row take when all of them are driven so.
 constexpr std::uint8_t DriveByte(Drive drive) noexcept {
-  const auto code = static_cast<unsigned>(drive);
+  const auto code = unsigned{std::to_underlying(drive)};
   return static_cast<std::uint8_t>(code | (code << 2U) | (code << 4U) | (code << 6U));
 }
 

@@ -694,7 +694,7 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
         return wrong(pager.Error());
       }
       ++walked.entered;
-      const bool holds = std::find(shown.lines.begin(), shown.lines.end(), asked) != shown.lines.end();
+      const bool holds = std::ranges::contains(shown.lines, asked);
       if (!shown.found || !holds || shown.first > rowFirst ||
           ((rowLine.starts || !rowLine.keep) && shown.first != rowFirst)) {
         return wrong("entered at " + name(asked) + ", the page shown begins at " + name(shown.first));

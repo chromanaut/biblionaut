@@ -123,8 +123,8 @@ struct AppFixture {
   }
 };
 
-constexpr auto kStartId = static_cast<std::uint16_t>(bn::reader::kSpanAppStart);
-constexpr auto kHeartbeatId = static_cast<std::uint16_t>(bn::reader::kInstantHeartbeat);
+constexpr auto kStartId = std::to_underlying(bn::reader::kSpanAppStart);
+constexpr auto kHeartbeatId = std::to_underlying(bn::reader::kInstantHeartbeat);
 
 TEST(App, DoesNothingBeforeStart) {
   AppFixture fixture;
@@ -159,7 +159,7 @@ TEST(App, StartAnnouncesTheStreamWithItsVersion) {
   EXPECT_EQ(hello[0].Text(), bn::reader::Version());
   // And with why the device started, as its hardware has it.
   ASSERT_GE(hello[0].payload.size(), 2u);
-  EXPECT_EQ(hello[0].payload[1], static_cast<std::uint8_t>(bn::core::StartCause::kWatchdog));
+  EXPECT_EQ(hello[0].payload[1], std::to_underlying(bn::core::StartCause::kWatchdog));
 }
 
 TEST(App, SendsNoCrashFramesWhenNothingCrashed) {
@@ -353,8 +353,8 @@ TEST(App, ShowsTheTestPatternAndLetsTheButtonsStepThroughIt) {
   int presses = 0;
   int passes = 0;
   for (const auto& [id, arg] : fixture.TraceRecords()) {
-    presses += id == static_cast<std::uint16_t>(bn::reader::kSpanPressToRefresh) ? 1 : 0;
-    passes += id == static_cast<std::uint16_t>(bn::hw::kSpanPicturePass) ? 1 : 0;
+    presses += id == std::to_underlying(bn::reader::kSpanPressToRefresh) ? 1 : 0;
+    passes += id == std::to_underlying(bn::hw::kSpanPicturePass) ? 1 : 0;
   }
   EXPECT_EQ(presses, 1);
   // The first picture, the second written ahead of the press, and the third
@@ -393,7 +393,7 @@ TEST(App, GetsStorageReadyAndSaysWhetherItIs) {
   EXPECT_NE(fixture.Metrics().find("storage_ok=1["), std::string::npos) << fixture.Metrics();
   bool traced = false;
   for (const auto& [id, arg] : fixture.TraceRecords()) {
-    traced = traced || (id == static_cast<std::uint16_t>(bn::reader::kSpanStorageStart) && arg == 0);
+    traced = traced || (id == std::to_underlying(bn::reader::kSpanStorageStart) && arg == 0);
   }
   EXPECT_TRUE(traced);
   // It does nothing with it unless asked to.
@@ -670,7 +670,7 @@ TEST(App, PutsTheDeviceToSleepWhenPowerIsPressed) {
   // among it.
   int traced = 0;
   for (const auto& [id, arg] : fixture.TraceRecords()) {
-    traced += id == static_cast<std::uint16_t>(bn::reader::kSpanPressToSleep) ? 1 : 0;
+    traced += id == std::to_underlying(bn::reader::kSpanPressToSleep) ? 1 : 0;
   }
   EXPECT_EQ(traced, 1);
 
@@ -771,7 +771,7 @@ TEST(App, TickSendsTheStartSpanAndAHeartbeatEverySecond) {
   const auto records = fixture.TraceRecords();
   ASSERT_EQ(records.size(), 5u);
   EXPECT_EQ(records[0].first, kStartId);
-  EXPECT_EQ(records[1].first, static_cast<std::uint16_t>(bn::reader::kSpanStorageStart));
+  EXPECT_EQ(records[1].first, std::to_underlying(bn::reader::kSpanStorageStart));
   EXPECT_EQ(records[2], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 1}));
   EXPECT_EQ(records[3], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 2}));
   EXPECT_EQ(records[4], (std::pair<std::uint16_t, std::uint32_t>{kHeartbeatId, 3}));
@@ -822,7 +822,7 @@ TEST(App, SamplesMemoryOncePerMetricsReportAndTracesIt) {
 
   int sampleSpans = 0;
   for (const auto& [id, arg] : fixture.TraceRecords()) {
-    sampleSpans += id == static_cast<std::uint16_t>(bn::reader::kSpanSampleMemory) ? 1 : 0;
+    sampleSpans += id == std::to_underlying(bn::reader::kSpanSampleMemory) ? 1 : 0;
   }
   EXPECT_EQ(sampleSpans, 2);
 }
@@ -860,7 +860,7 @@ TEST(App, SendsBufferedTraceBeforeTheMetricsOfTheSameTick) {
   ASSERT_EQ(idsBefore.size(), 8u);
   EXPECT_EQ(idsBefore[6], kHeartbeatId);
   EXPECT_EQ(argsBefore[6], 5u);
-  EXPECT_EQ(idsBefore[7], static_cast<std::uint16_t>(bn::reader::kSpanSampleMemory));
+  EXPECT_EQ(idsBefore[7], std::to_underlying(bn::reader::kSpanSampleMemory));
 }
 
 TEST(App, KeepsTraceWhileTheSerialLineIsBlockedAndSendsItLater) {

@@ -72,6 +72,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "byte_map_fakes.h"
@@ -314,7 +315,8 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
   const Face face = fonts.FaceAt(number);
   BN_FUZZ_CHECK(face.Valid(), "a face the image has is not one");
   const std::size_t record = kHeaderBytes + (number * kFaceBytes);
-  BN_FUZZ_CHECK(static_cast<unsigned>(face.Role()) <= 3 && face.Style() <= 3, "a role or a style there is none of");
+  BN_FUZZ_CHECK(unsigned{std::to_underlying(face.Role())} <= 3 && face.Style() <= 3,
+                "a role or a style there is none of");
   BN_FUZZ_CHECK(face.Size() == Get16(image, record + 2) && face.LineHeight() == Get16(image, record + 8) &&
                     face.XHeight() == Get16(image, record + 10) && face.Glyphs() == Get32(image, record + 20),
                 "a face's numbers are not the image's");
@@ -352,7 +354,7 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
     for (const std::uint8_t tried : order) {
       for (std::size_t other = 0; other < fonts.Faces() && wanted < 0; ++other) {
         const std::size_t at = kHeaderBytes + (other * kFaceBytes);
-        if (image[at] == static_cast<std::uint8_t>(face.Role()) && image[at + 1] == tried &&
+        if (image[at] == std::to_underlying(face.Role()) && image[at + 1] == tried &&
             Get16(image, at + 2) == face.Size()) {
           wanted = tried;
         }
@@ -449,9 +451,9 @@ void CheckOutlines(const Bytes& image, const FontImage& fonts, std::size_t numbe
   const OutlineFace face = fonts.OutlinesAt(number);
   const std::size_t record = kHeaderBytes + (fonts.Faces() * kFaceBytes) + (number * kOutlineFaceBytes);
   BN_FUZZ_CHECK(face.Valid() && face.Held(), "a face of outlines of an image opened whole is not held");
-  BN_FUZZ_CHECK(static_cast<std::uint32_t>(face.Role()) <= 3 && face.Style() <= 3 && face.Units() != 0,
+  BN_FUZZ_CHECK(std::uint32_t{std::to_underlying(face.Role())} <= 3 && face.Style() <= 3 && face.Units() != 0,
                 "a face of outlines of no role, of no style, or with no units to the em");
-  BN_FUZZ_CHECK(static_cast<std::uint32_t>(face.Role()) == image[record] && face.Style() == image[record + 1] &&
+  BN_FUZZ_CHECK(std::uint32_t{std::to_underlying(face.Role())} == image[record] && face.Style() == image[record + 1] &&
                     face.Units() == Get16(image, record + 2) && face.CapHeight() == Get16(image, record + 8) &&
                     face.XHeight() == Get16(image, record + 10) && face.Glyphs() == Get32(image, record + 20),
                 "a face of outlines says other than its record");

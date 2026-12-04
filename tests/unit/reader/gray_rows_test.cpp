@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -121,7 +122,7 @@ TEST(GrayRows, PacksARowInBlackAndWhiteAsLookingAtEachPixelWould) {
         std::vector<std::uint8_t> bits(plain.white.size(), 0xA5);
         const bool grays = PackWhite(row, bits);
         const std::string where =
-            "kind " + std::to_string(static_cast<int>(kind)) + ", " + std::to_string(width) + " wide";
+            "kind " + std::to_string(int{std::to_underlying(kind)}) + ", " + std::to_string(width) + " wide";
         EXPECT_EQ(bits, plain.white) << where;
         EXPECT_EQ(grays, plain.grays) << where;
       }
@@ -192,8 +193,8 @@ TEST(GrayRows, PacksARowsLevelsAsLookingAtEachPixelWould) {
           const std::vector<std::uint8_t> plain = PlainLevels(row, depth.bits, depth.top);
           std::vector<std::uint8_t> kept(plain.size(), 0x5A);
           PackLevels(row, depth.bits, depth.top, kept);
-          EXPECT_EQ(kept, plain) << depth.bits << " bits, top " << depth.top << ", kind " << static_cast<int>(kind)
-                                 << ", " << width << " wide";
+          EXPECT_EQ(kept, plain) << depth.bits << " bits, top " << depth.top << ", kind "
+                                 << int{std::to_underlying(kind)} << ", " << width << " wide";
         }
       }
     }
@@ -234,7 +235,8 @@ TEST(GrayRows, UnpacksAKeptRowInBlackAndWhiteAsLookingAtEachPixelWould) {
           std::vector<std::uint8_t> white(plain.white.size(), 0x3C);
           const bool grays = UnpackWhite(kept, width, depth.bits, depth.top, white);
           const std::string where = std::to_string(depth.bits) + " bits, top " + std::to_string(depth.top) + ", kind " +
-                                    std::to_string(static_cast<int>(kind)) + ", " + std::to_string(width) + " wide";
+                                    std::to_string(int{std::to_underlying(kind)}) + ", " + std::to_string(width) +
+                                    " wide";
           EXPECT_EQ(white, plain.white) << where;
           EXPECT_EQ(grays, plain.grays) << where;
           // And it is the row in black and white that the grays gave.

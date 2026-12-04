@@ -5,7 +5,7 @@ It holds the rules, the commands and what catches people out; how each piece wor
 
 ## What this is
 
-Biblionaut is EPUB reader firmware for the Xteink X4 and X3 (ESP32-C3, no PSRAM, e-ink, SD card), written from scratch in C++20 with exceptions and RTTI off.
+Biblionaut is EPUB reader firmware for the Xteink X4 and X3 (ESP32-C3, no PSRAM, e-ink, SD card), written from scratch in C++23 with exceptions and RTTI off.
 A firmware for LilyGo's T5 S3 Pro Lite (ESP32-S3, with PSRAM) is begun (`docs/t5.md`).
 Everything except the hardware layer also builds and runs on a desktop, which is where nearly all testing happens.
 
@@ -45,7 +45,7 @@ Where to start:
 
 ## Commands
 
-Host build (needs CMake 3.25+, Ninja, a C++20 compiler; expat, TeX's American English hyphenation patterns, FreeType, GoogleTest and, for the tests of `bn-font`, the font files of Courier Prime are downloaded at configure time, once for all of a checkout's builds, into `.downloads/`):
+Host build (needs CMake 3.25+, Ninja, a C++23 compiler; expat, TeX's American English hyphenation patterns, FreeType, GoogleTest and, for the tests of `bn-font`, the font files of Courier Prime are downloaded at configure time, once for all of a checkout's builds, into `.downloads/`):
 
 ```
 cmake --preset host                # once, and after changes to CMake files
@@ -174,9 +174,11 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 - Nothing that can throw, which with exceptions off means abort.
   That rules out more than it seems: `string_view::substr`, `.at()`, `optional::value()`.
   `tools/check-firmware-symbols.sh` finds calls into exception support in the firmware's build of these parts.
+  The `.value()` of `std::optional` and `std::expected` leaves no such call, only an abort, so `tools/check-banned.py` refuses it: test for the value, then take it with `*` or `->`.
 - Memory comes from the caller: a span to work in (`Package`, `ZipEntryReader`'s window), an `Arena`, or a `RegionHeap` inside a caller's block (how expat gets its memory).
   An object that needs more than it was given reports that; it does not go and get more.
 - Every failure is a return value, usually a status enum with a `...Name()` function for diagnostics.
+  A call that gives back a value as well returns `std::expected` of the value and the status (`PlaceFile::Read`); most still fill in a reference they are given.
   Input from a book or a card is never trusted: any bytes at all must end in a status.
 
 `reader`, `hw`, tools and tests may use the heap and the allocating standard types where that is simpler.
@@ -243,6 +245,9 @@ No font is in the repository: the presets' fonts are fetched, each pinned by com
 ## Conventions
 
 - **Naming** (clang-tidy enforces it): namespaces `snake_case`; types and functions `PascalCase`; variables, parameters and members `camelCase`, with a trailing `_` on private members; constants `kPascalCase`.
+- **An enum becomes a number only through `std::to_underlying`**, which assumes nothing of the type the enum is kept in, where a `static_cast` would state that type and silence the compiler if it were ever wrong.
+  Where another type is wanted, the number is brace-initialised into it (`std::uint32_t{std::to_underlying(kind)}`), which the compiler refuses if it could narrow, or, for a constant, if its value does not fit: ESP-IDF's pins are `int`s, and a pin is a shift count as `unsigned{std::to_underlying(kPinBusy)}`, which no negative pin passes.
+  A `static_cast` is left only for a number made narrower on purpose, such as a pin that is not a constant made unsigned.
 - **Comments and the documents** say what the code does and why, in plain sentences.
   They describe the repository as it is: no references to plans, phases or decisions recorded anywhere else.
 - **Tests** are named as sentences about behaviour (`TEST(Package, FindsTheCoverTheWayTheBookNamesIt)`).
@@ -280,6 +285,8 @@ No font is in the repository: the presets' fonts are fetched, each pinned by com
 - clang-tidy treats its findings as errors.
   Two that come up often: write a size as a literal (`32768`, not `32 * 1024`), and search for a character as a character (`find('.')`).
 - **What only one build refuses.**
+  The code is C++23, and not every compiler that builds it has all of it (Apple's clang, for one, has no `std::views::enumerate`): a feature that one of them lacks fails only that one's build, so use one newer than C++20 only once CI has built it on all of them, and nothing of C++26's (`docs/architecture.md`).
+  ESP-IDF compiles the firmware as GNU C++26 whatever it is told, so what C++26 no longer takes only the firmware's build refuses.
   The device's compiler makes `int32_t` a `long`, where both desktops make it an `int`: `std::max(x, 0)` with an `int32_t` builds on the desktop and only `tools/idf build` refuses it, so give `std::min`, `std::max` and `std::clamp` their type (`std::max<std::int32_t>(x, 0)`), and mind `printf`'s formats for it.
   GCC reads `T x(std::span(v).first(n), y);` as the declaration of a function, and only the Linux check says so: give the span its type (`std::span<std::int16_t>(v)`).
   MSVC warns, and so refuses, where `std::fill` or `std::fill_n` is given an `int` for bytes (`std::fill_n(bytes, n, 0xFF)`), and only CI's Windows job says so: give the value its type (a `constexpr std::uint8_t`).

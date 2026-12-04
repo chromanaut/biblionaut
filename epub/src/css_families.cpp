@@ -303,8 +303,7 @@ constexpr bool InOrderAndOfLetters() noexcept {
     // A name that counts as a whole word is in no word that says nothing,
     // so a whole word found is never hidden by one.
     for (const CssKnownFamily& nothing : kKnown) {
-      if (kKnown[i].wholeWord && nothing.familyClass == CssFamilyClass::kUnset &&
-          nothing.name.find(name) != std::string_view::npos) {
+      if (kKnown[i].wholeWord && nothing.familyClass == CssFamilyClass::kUnset && nothing.name.contains(name)) {
         return false;
       }
     }

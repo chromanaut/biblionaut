@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "bundle_builder.h"
@@ -222,9 +223,7 @@ struct CheckFixture {
     return numbers;
   }
 
-  const PagesCheck::WayFigures& Figures(Way way) const {
-    return check->LastBundle().ways[static_cast<std::size_t>(way)];
-  }
+  const PagesCheck::WayFigures& Figures(Way way) const { return check->LastBundle().ways[std::to_underlying(way)]; }
 
   bn::test::TraceFixture<64> trace;
   bn::test::FakeSink sink;

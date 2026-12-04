@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "epub/css.h"
 #include "epub/css_rules.h"
@@ -280,7 +281,7 @@ class StyleStack final {
 
   // How many times each kind of thing was not taken as written, since
   // Begin().
-  std::uint32_t LeftOut(StyleLeftOut kind) const noexcept { return leftOut_[static_cast<std::size_t>(kind)]; }
+  std::uint32_t LeftOut(StyleLeftOut kind) const noexcept { return leftOut_[std::to_underlying(kind)]; }
 
  private:
   struct Level;
@@ -294,7 +295,7 @@ class StyleStack final {
   // The level of the open element numbered `index`, as Passes() has it.
   Level At(std::size_t index) const noexcept;
   std::uint8_t LanguageOf(std::string_view tag, std::uint8_t outside) noexcept;
-  void Count(StyleLeftOut kind) noexcept { ++leftOut_[static_cast<std::size_t>(kind)]; }
+  void Count(StyleLeftOut kind) noexcept { ++leftOut_[std::to_underlying(kind)]; }
 
   std::uint8_t* tags_ = nullptr;    // The languages' tags, each with its length before it.
   std::uint8_t* memory_ = nullptr;  // The levels.

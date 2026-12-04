@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 
 // What a book's styles come to that is said in one way wherever it is
 // said: by the StyleStack of an element (epub/style_stack.h), by
@@ -32,7 +33,7 @@ enum class StyleAlign : std::uint8_t { kUnset, kLeft, kRight, kCenter, kJustify,
 inline constexpr std::uint8_t kMostAlignNumber = 5;
 constexpr std::uint8_t AlignNumber(StyleAlign align) noexcept {
   const StyleAlign said = align == StyleAlign::kUnset ? StyleAlign::kStart : align;
-  return static_cast<std::uint8_t>(static_cast<unsigned>(said) - 1U);
+  return static_cast<std::uint8_t>(unsigned{std::to_underlying(said)} - 1U);
 }
 // A segment on a card has these numbers: they do not change.
 static_assert(AlignNumber(StyleAlign::kLeft) == 0 && AlignNumber(StyleAlign::kRight) == 1 &&

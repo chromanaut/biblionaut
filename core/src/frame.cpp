@@ -1,6 +1,7 @@
 #include "core/frame.h"
 
 #include <array>
+#include <utility>
 
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -18,7 +19,7 @@ constexpr std::size_t kChecksumSize = 4;
 FrameWriter::FrameWriter(FrameType type, std::span<std::uint8_t> out) noexcept : out_(out) {
   Emit(kDelimiter);
   Emit(0);  // Placeholder for the first block's length byte, at codeIndex_.
-  Put(static_cast<std::uint8_t>(type));
+  Put(std::to_underlying(type));
 }
 
 void FrameWriter::Emit(std::uint8_t byte) noexcept {

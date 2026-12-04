@@ -5,6 +5,7 @@
 #include <cstring>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/checksum.h"
 #include "epub/segment.h"
@@ -747,7 +748,7 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
   position_ += static_cast<std::uint32_t>(kHead + length);
   item = SegmentItem{};
   bool sound = true;
-  if (kind == static_cast<std::uint8_t>(ItemKind::kEnd)) {
+  if (kind == std::to_underlying(ItemKind::kEnd)) {
     // The block's characters, and the checksum of everything of the
     // block before the checksum itself.
     inBlock_ = false;
@@ -767,12 +768,12 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
   }
   blockChecksum_ = core::Crc32(bytes, core::Crc32(head, blockChecksum_));
   switch (kind) {
-    case static_cast<std::uint8_t>(ItemKind::kText):
+    case std::to_underlying(ItemKind::kText):
       item.kind = ItemKind::kText;
       item.text = TextOf(bytes);
       blockCharacters_ += static_cast<std::uint32_t>(length);
       break;
-    case static_cast<std::uint8_t>(ItemKind::kStyle):
+    case std::to_underlying(ItemKind::kStyle):
       item.kind = ItemKind::kStyle;
       sound = length == segment_format::kStyleBytes;
       if (sound) {
@@ -785,21 +786,21 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
         sound = item.style.language <= languages_;
       }
       break;
-    case static_cast<std::uint8_t>(ItemKind::kLinkStart):
+    case std::to_underlying(ItemKind::kLinkStart):
       item.kind = ItemKind::kLinkStart;
       sound = length >= segment_format::kLinkBytes && length == segment_format::kLinkBytes + bytes[2] &&
-              head[1] <= static_cast<std::uint8_t>(LinkKind::kOutside);
+              head[1] <= std::to_underlying(LinkKind::kOutside);
       if (sound) {
         item.link = static_cast<LinkKind>(head[1]);
         item.chapter = Get16(bytes, 0);
         item.text = TextOf(bytes.subspan(segment_format::kLinkBytes));
       }
       break;
-    case static_cast<std::uint8_t>(ItemKind::kLinkEnd):
+    case std::to_underlying(ItemKind::kLinkEnd):
       item.kind = ItemKind::kLinkEnd;
       sound = length == 0;
       break;
-    case static_cast<std::uint8_t>(ItemKind::kPicture):
+    case std::to_underlying(ItemKind::kPicture):
       item.kind = ItemKind::kPicture;
       sound = length >= segment_format::kPictureBytes && length <= segment_format::kPictureBytes + kSegmentMostName;
       if (sound) {

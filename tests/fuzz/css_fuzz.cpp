@@ -36,6 +36,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/byte_source.h"
 #include "epub/css.h"
@@ -110,7 +111,8 @@ class Listener final : public bn::epub::CssHandler {
           (part.combinator == CssCombinator::kFirst) == (i == 0) && part.combinator <= CssCombinator::kAdjacent,
           "a selector's first part is joined to something, or a later one to nothing");
       BN_FUZZ_CHECK(!hasCapital(part.element), "an element's name has a capital in it");
-      Add(bn::fuzz::Touch(part.element) + bn::fuzz::Touch(part.id) + static_cast<std::uint32_t>(part.combinator));
+      Add(bn::fuzz::Touch(part.element) + bn::fuzz::Touch(part.id) +
+          std::uint32_t{std::to_underlying(part.combinator)});
       ids += part.id.empty() ? 0 : 1;
       elements += part.element.empty() ? 0 : 1;
       for (const std::string_view name : part.classes) {
@@ -126,7 +128,7 @@ class Listener final : public bn::epub::CssHandler {
         BN_FUZZ_CHECK(attribute.test != CssAttributeTest::kPresent || (attribute.value.empty() && !attribute.anyCase),
                       "a value to hold an attribute against, where only its being there was asked");
         Add(bn::fuzz::Touch(attribute.name) + bn::fuzz::Touch(attribute.value) +
-            static_cast<std::uint32_t>(attribute.test) + (attribute.anyPrefix ? 16U : 0U) +
+            std::uint32_t{std::to_underlying(attribute.test)} + (attribute.anyPrefix ? 16U : 0U) +
             (attribute.anyCase ? 32U : 0U));
         ++attributes;
       }
@@ -148,13 +150,15 @@ class Listener final : public bn::epub::CssHandler {
     declared_ = true;
     ++declarations;
     const CssValue& value = declaration.value;
-    BN_FUZZ_CHECK(static_cast<std::size_t>(declaration.property) < bn::epub::kCssProperties, "a property there is not");
-    Add(static_cast<std::uint32_t>(declaration.property) + (declaration.important ? 100U : 0U));
+    BN_FUZZ_CHECK(std::size_t{std::to_underlying(declaration.property)} < bn::epub::kCssProperties,
+                  "a property there is not");
+    Add(std::uint32_t{std::to_underlying(declaration.property)} + (declaration.important ? 100U : 0U));
     BN_FUZZ_CHECK(declaration.property != CssProperty::kListStyleType || value.kind == CssValue::Kind::kKeyword,
                   "what stands before an item of a list is not a word");
     switch (value.kind) {
       case CssValue::Kind::kKeyword: {
-        BN_FUZZ_CHECK(static_cast<std::size_t>(value.keyword) < bn::epub::kCssKeywords, "a keyword there is not");
+        BN_FUZZ_CHECK(std::size_t{std::to_underlying(value.keyword)} < bn::epub::kCssKeywords,
+                      "a keyword there is not");
         const bool marker = value.keyword >= CssKeyword::kDisc && value.keyword <= CssKeyword::kUpperRoman;
         if (declaration.property == CssProperty::kListStyleType) {
           BN_FUZZ_CHECK(marker || value.keyword == CssKeyword::kNone || value.keyword == CssKeyword::kInherit ||
@@ -176,7 +180,7 @@ class Listener final : public bn::epub::CssHandler {
             declaration.property == CssProperty::kBorderBottomWidth) {
           BN_FUZZ_CHECK(everywhere, "a border's width that is a word, other than one every property takes");
         }
-        Add(static_cast<std::uint32_t>(value.keyword));
+        Add(std::uint32_t{std::to_underlying(value.keyword)});
         break;
       }
       case CssValue::Kind::kLength: {
@@ -198,7 +202,7 @@ class Listener final : public bn::epub::CssHandler {
                             value.number % 1000 == 0,
                         "a weight that is not a whole number from 1 to 1000");
         }
-        Add(static_cast<std::uint32_t>(value.number) + static_cast<std::uint32_t>(value.unit));
+        Add(static_cast<std::uint32_t>(value.number) + std::uint32_t{std::to_underlying(value.unit)});
         break;
       }
       case CssValue::Kind::kFamilies: {
@@ -216,7 +220,7 @@ class Listener final : public bn::epub::CssHandler {
         }
         BN_FUZZ_CHECK(value.familyClass == ClassNameByName(value.families),
                       "a list of families was not given the kind of face of the first of its names that says");
-        Add(static_cast<std::uint32_t>(value.familyClass));
+        Add(std::uint32_t{std::to_underlying(value.familyClass)});
         break;
       }
     }
@@ -235,10 +239,10 @@ class Listener final : public bn::epub::CssHandler {
   }
 
   void OnDropped(CssDropped what, std::string_view text) noexcept override {
-    BN_FUZZ_CHECK(static_cast<std::size_t>(what) < bn::epub::kCssDroppedKinds,
+    BN_FUZZ_CHECK(std::size_t{std::to_underlying(what)} < bn::epub::kCssDroppedKinds,
                   "a kind of thing passed over that there is not");
-    ++dropped[static_cast<std::size_t>(what)];
-    Add(bn::fuzz::Touch(text) + static_cast<std::uint32_t>(what));
+    ++dropped[std::to_underlying(what)];
+    Add(bn::fuzz::Touch(text) + std::uint32_t{std::to_underlying(what)});
   }
 
   bool InRule() const noexcept { return inRule_; }

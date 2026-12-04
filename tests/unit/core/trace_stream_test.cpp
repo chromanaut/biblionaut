@@ -9,6 +9,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/endian.h"
@@ -114,11 +115,11 @@ TEST(TraceStream, HelloCarriesTheProtocolVersionWhyTheDeviceStartedAndTheFirmwar
   EXPECT_EQ(items[0].type, FrameType::kHello);
   ASSERT_GE(items[0].payload.size(), 2u);
   EXPECT_EQ(items[0].payload[0], bn::core::kStreamProtocolVersion);
-  EXPECT_EQ(items[0].payload[1], static_cast<std::uint8_t>(bn::core::StartCause::kBrownout));
+  EXPECT_EQ(items[0].payload[1], std::to_underlying(bn::core::StartCause::kBrownout));
   EXPECT_EQ(items[0].Text(), "0.1.0-test");
   // With nothing said of why, it is not known.
   ASSERT_GE(items[1].payload.size(), 2u);
-  EXPECT_EQ(items[1].payload[1], static_cast<std::uint8_t>(bn::core::StartCause::kUnknown));
+  EXPECT_EQ(items[1].payload[1], std::to_underlying(bn::core::StartCause::kUnknown));
 }
 
 TEST(StartCause, HasANameForEachAndOneForWhatIsNone) {
@@ -323,11 +324,11 @@ TEST(TraceStream, PumpSendsRecordsFieldForField) {
   EXPECT_EQ(frame.records[0].arg, 0xDEAD'BEEFu);
   EXPECT_EQ(frame.records[0].id, 0x0409);
   EXPECT_EQ(frame.records[0].task, 2);
-  EXPECT_EQ(frame.records[0].kind, static_cast<std::uint8_t>(TraceKind::kSpan));
+  EXPECT_EQ(frame.records[0].kind, std::to_underlying(TraceKind::kSpan));
 
   EXPECT_EQ(frame.records[1].id, 0x0501);
   EXPECT_EQ(frame.records[1].durationUs, 0u);
-  EXPECT_EQ(frame.records[1].kind, static_cast<std::uint8_t>(TraceKind::kInstant));
+  EXPECT_EQ(frame.records[1].kind, std::to_underlying(TraceKind::kInstant));
 }
 
 TEST(TraceStream, PumpWithNothingToSendWritesNothing) {

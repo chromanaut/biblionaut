@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
@@ -171,7 +172,7 @@ BlockStyle InCell(std::uint16_t row, std::uint16_t column, BlockStyle style = {}
 RunStyle RunOf(std::uint16_t bits, bn::epub::CssFamilyClass family = bn::epub::CssFamilyClass::kUnset) {
   RunStyle run;
   run.bits = bits;
-  run.familyClass = static_cast<std::uint8_t>(family);
+  run.familyClass = std::to_underlying(family);
   return run;
 }
 
@@ -206,17 +207,17 @@ struct Fixture {
     Settle();
   }
   // Where a book was left, as its file has it.
-  bool Left(const std::string& name, SavedPlace& place) {
+  std::expected<SavedPlace, bn::epub::PlaceStatus> Left(const std::string& name) {
     bn::epub::PlaceFile file(storage);
-    return file.Read("/pages/.places/" + name, place) == bn::epub::PlaceStatus::kOk;
+    return file.Read("/pages/.places/" + name);
   }
   std::string LeftAt(const std::string& name) {
-    SavedPlace place;
-    if (!Left(name, place)) {
+    const std::expected<SavedPlace, bn::epub::PlaceStatus> place = Left(name);
+    if (!place) {
       return "nowhere";
     }
-    return "chapter " + std::to_string(place.chapter + 1) + " at " + std::to_string(place.block) + "+" +
-           std::to_string(place.into);
+    return "chapter " + std::to_string(place->chapter + 1) + " at " + std::to_string(place->block) + "+" +
+           std::to_string(place->into);
   }
   // A new viewer, as at a new start, over the same card.
   void StartAgain() {
@@ -803,7 +804,7 @@ BlockStyle ItemStyle(bn::epub::StyleMarker marker, std::uint32_t number) {
   BlockStyle style;
   style.has = bn::epub::kBlockMarker | bn::epub::kBlockMarginLeft;
   style.marginLeft.px = 320;
-  style.marker = static_cast<std::uint8_t>(marker);
+  style.marker = std::to_underlying(marker);
   style.markerNumber = number;
   return style;
 }
@@ -835,7 +836,7 @@ TEST(BookViewer, KeepsAMarkerThatWouldPassThePanelsEdgeOnItByMovingItsItemIn) {
   // 194 or 178 wide. The paragraph after it begins at the margin.
   BlockStyle item;
   item.has = bn::epub::kBlockMarker;
-  item.marker = static_cast<std::uint8_t>(bn::epub::StyleMarker::kDecimal);
+  item.marker = std::to_underlying(bn::epub::StyleMarker::kDecimal);
   item.markerNumber = 12;
   for (const int margin : {8, 24}) {
     Fixture fixture;
@@ -2667,8 +2668,9 @@ TEST(BookViewer, SavesWhereABookWasLeftOnceAPageHasBeenShownHalfASecond) {
   fixture.Wait(40'000);
   EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 9+0");
   EXPECT_EQ(fixture.viewer->PlacesSaved(), 1U);
-  SavedPlace place;
-  ASSERT_TRUE(fixture.Left("book", place));
+  const std::expected<SavedPlace, bn::epub::PlaceStatus> left = fixture.Left("book");
+  ASSERT_TRUE(left.has_value());
+  const SavedPlace& place = *left;
   // The tenth paragraph, which began 1,000 bytes into the source.
   EXPECT_EQ(place.source, 1000U);
   EXPECT_EQ(place.into, 0U);
@@ -2785,8 +2787,9 @@ TEST(BookViewer, OpensABookFromItsStartWhereThePlaceSavedIsNotOfItsEpub) {
   fixture.Settle();
   fixture.Go(Button::kDown);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
-  SavedPlace place;
-  ASSERT_TRUE(fixture.Left("book", place));
+  const std::expected<SavedPlace, bn::epub::PlaceStatus> left = fixture.Left("book");
+  ASSERT_TRUE(left.has_value());
+  SavedPlace place = *left;
   EXPECT_EQ(place.epubBytes, 5000U);
   EXPECT_EQ(place.epubModified, 77U);
   EXPECT_EQ(place.epubDirectoryChecksum, 0xABCDU);
@@ -2849,8 +2852,9 @@ TEST(BookViewer, FindsWhereABookWasLeftByWhereItBeganInTheSourceUnderOtherTextRu
       << fixture.AllLines();
   // And saved again as it is under these.
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
-  SavedPlace place;
-  ASSERT_TRUE(fixture.Left("book", place));
+  const std::expected<SavedPlace, bn::epub::PlaceStatus> left = fixture.Left("book");
+  ASSERT_TRUE(left.has_value());
+  SavedPlace place = *left;
   EXPECT_EQ(place.textRules, 2);
   EXPECT_EQ(place.block, 10U);
   EXPECT_EQ(place.source, 1000U);

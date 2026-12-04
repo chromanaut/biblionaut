@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 
 #include "draw/marker.h"
 #include "log_line.h"
@@ -217,7 +218,7 @@ bool PageDrawer::Step() noexcept {
           }
           // As the pager set it: as high as the picture, in a block that is
           // one and where it comes first, and otherwise one character.
-          if (head_.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kPicture) && !blockSeen_) {
+          if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !blockSeen_) {
             blockSeen_ = true;
             PlacePicture(item);
             break;
@@ -442,7 +443,7 @@ void PageDrawer::OpenLine(const ChapterLine& line) noexcept {
   if (first && line.room == 0 && (head_.style.has & epub::kBlockMarker) != 0) {
     PlaceMarker();
   }
-  if (head_.kind == static_cast<std::uint8_t>(epub::SegmentBlockKind::kRule)) {
+  if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kRule)) {
     PlaceRule(line, top);
   }
   placer_.Begin(*this, pen, spread, line.spaces);

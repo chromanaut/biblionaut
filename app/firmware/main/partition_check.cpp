@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 
 // Only compiled into a build with BN_PARTITION_CHECK.
 
@@ -84,7 +85,7 @@ void SayPartitions() noexcept {
   while (at != nullptr) {
     const esp_partition_t* partition = esp_partition_get(at);
     Line("partition %s: type %u, subtype 0x%02x, at 0x%06x, %u KB.", partition->label,
-         static_cast<unsigned>(partition->type), static_cast<unsigned>(partition->subtype),
+         std::to_underlying(partition->type), std::to_underlying(partition->subtype),
          static_cast<unsigned>(partition->address), static_cast<unsigned>(partition->size / 1024));
     at = esp_partition_next(at);  // Releases the iterator after the last.
   }

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 // Buttons.
 //
@@ -31,7 +32,7 @@ inline constexpr std::size_t kButtonCount = 7;
 using ButtonSet = std::uint8_t;
 
 constexpr ButtonSet ButtonBit(Button button) noexcept {
-  return static_cast<ButtonSet>(1U << static_cast<unsigned>(button));
+  return static_cast<ButtonSet>(1U << unsigned{std::to_underlying(button)});
 }
 
 enum class InputEventKind : std::uint8_t {

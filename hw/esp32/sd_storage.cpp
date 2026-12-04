@@ -17,6 +17,7 @@
 #include <cstring>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/metrics.h"
 #include "core/storage.h"
@@ -242,7 +243,7 @@ class SdCardStorage final : public core::Storage {
     const std::uint32_t began = BN_TRACE_NOW();
     const StorageStatus status = Mount();
     started_ = status == StorageStatus::kOk;
-    BN_TRACE_TOP_SPAN_SINCE(kSpanSdStart, began, static_cast<std::uint32_t>(status));
+    BN_TRACE_TOP_SPAN_SINCE(kSpanSdStart, began, std::uint32_t{std::to_underlying(status)});
     return status;
   }
 
@@ -622,7 +623,7 @@ class SdCardStorage final : public core::Storage {
     ff_diskio_register_sdmmc(drive, &card_);
     const FRESULT result = f_mount(&fileSystem_, "0:", 1);
     if (result != FR_OK) {
-      BN_TRACE_INSTANT(kInstantSdMountError, static_cast<std::uint32_t>(result));
+      BN_TRACE_INSTANT(kInstantSdMountError, std::uint32_t{std::to_underlying(result)});
       f_mount(nullptr, "0:", 0);
       ff_diskio_unregister(drive);
       sdspi_host_remove_device(device);

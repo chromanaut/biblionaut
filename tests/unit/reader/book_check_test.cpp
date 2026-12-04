@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/block_file.h"
@@ -1134,8 +1135,8 @@ TEST(BookCheck, FindsTheSheetsOfEveryDocumentOfTheSpineAndSaysWhatItFound) {
   // What was left out, a line for each kind.
   EXPECT_FALSE(fixture.LineWith("book 1: styles: left out 1: link for another medium.").empty()) << fixture.AllLines();
   EXPECT_FALSE(fixture.LineWith("book 1: styles: left out 1: link to no file of the book.").empty());
-  EXPECT_EQ(totals.stylesLeftOut[static_cast<std::size_t>(bn::epub::SheetLeftOut::kLinkMedia)], 1U);
-  EXPECT_EQ(totals.stylesLeftOut[static_cast<std::size_t>(bn::epub::SheetLeftOut::kLinkNotInBook)], 1U);
+  EXPECT_EQ(totals.stylesLeftOut[std::to_underlying(bn::epub::SheetLeftOut::kLinkMedia)], 1U);
+  EXPECT_EQ(totals.stylesLeftOut[std::to_underlying(bn::epub::SheetLeftOut::kLinkNotInBook)], 1U);
 
   // The same as finding them straight through, as the tool on the desktop
   // does: the same lists, the same memory, read for read.

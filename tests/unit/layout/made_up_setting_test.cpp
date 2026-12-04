@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "epub/segment.h"
@@ -359,14 +360,14 @@ TEST(MadeUpSetting, GivesTheRunsOfAHeadingNoHyphenator) {
   MadeUpSetting setting({});
   setting.HyphenateIn(bn::layout::ChapterHyphenators({&english.hyphenator, 1}, "en", "en", {}));
   SegmentBlock heading;
-  heading.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+  heading.kind = std::to_underlying(bn::epub::SegmentBlockKind::kHeading);
   heading.level = 2;
   RunMeasures measures;
   measures.hyphenator = &english.hyphenator;
   setting.MeasureRun(heading, RunStyle{}, measures);
   EXPECT_EQ(measures.hyphenator, nullptr);
   SegmentBlock paragraph;
-  paragraph.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kParagraph);
+  paragraph.kind = std::to_underlying(bn::epub::SegmentBlockKind::kParagraph);
   setting.MeasureRun(paragraph, RunStyle{}, measures);
   EXPECT_EQ(measures.hyphenator, &english.hyphenator);
 }
@@ -375,7 +376,7 @@ TEST(MadeUpSetting, GivesEachRunTheHyphenatorOfItsLanguage) {
   OneLanguage english("EN-us");
   MadeUpSetting setting({});
   SegmentBlock heading;
-  heading.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+  heading.kind = std::to_underlying(bn::epub::SegmentBlockKind::kHeading);
   heading.level = 1;
   const SegmentBlock paragraph;
   const auto given = [&setting](const SegmentBlock& block, std::uint8_t language) {

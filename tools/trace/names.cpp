@@ -1,6 +1,7 @@
 #include "trace/names.h"
 
 #include <array>
+#include <utility>
 
 #include "epub/trace_ids.h"
 #include "hw/trace_ids.h"
@@ -64,7 +65,7 @@ SpanInfo Describe(core::SpanId id) {
       return info;
     }
   }
-  info.name = "#" + std::to_string(static_cast<unsigned>(id) & 0xFFU);
+  info.name = "#" + std::to_string(unsigned{std::to_underlying(id)} & 0xFFU);
   return info;
 }
 

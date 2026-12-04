@@ -1,5 +1,7 @@
 #include "core/trace_stream.h"
 
+#include <utility>
+
 namespace bn::core {
 
 namespace {
@@ -42,7 +44,7 @@ bool TraceStream::SendHello(std::string_view version, StartCause cause) noexcept
   std::array<std::uint8_t, MaxEncodedFrameSize(2 + kMaxTextLength)> buffer{};
   FrameWriter writer(FrameType::kHello, buffer);
   writer.Put(kStreamProtocolVersion);
-  writer.Put(static_cast<std::uint8_t>(cause));
+  writer.Put(std::to_underlying(cause));
   writer.Put(AsBytes(version));
   return SendFrame(writer);
 }
@@ -89,9 +91,9 @@ void TraceStream::EncodePendingTraceFrame(std::size_t count) noexcept {
     writer.PutU32(record.startUs);
     writer.PutU32(record.durationUs);
     writer.PutU32(record.arg);
-    writer.PutU16(static_cast<std::uint16_t>(record.id));
+    writer.PutU16(std::to_underlying(record.id));
     writer.Put(record.task);
-    writer.Put(static_cast<std::uint8_t>(record.kind));
+    writer.Put(std::to_underlying(record.kind));
   }
   pendingSize_ = writer.Finish().size();
   pendingRecords_ = count;

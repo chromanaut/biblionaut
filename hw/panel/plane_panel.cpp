@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "core/display.h"
 #include "core/metrics.h"
@@ -480,7 +481,7 @@ void PlanePanel::BuildTables(std::uint32_t levels) noexcept {
 
 void PlanePanel::EndPass(std::uint64_t now) noexcept {
   const std::uint64_t took = now - pass_.startedUs;
-  BN_TRACE_TOP_SPAN_SINCE(kSpanPicturePass, pass_.traceStartUs, static_cast<std::uint32_t>(pass_.pass));
+  BN_TRACE_TOP_SPAN_SINCE(kSpanPicturePass, pass_.traceStartUs, std::uint32_t{std::to_underlying(pass_.pass)});
   Content written = showingContent_;
   if (pass_.pass == Pass::kGrays) {
     written = kMarks;

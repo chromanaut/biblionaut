@@ -11,6 +11,7 @@
 #include <random>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/byte_source.h"
@@ -202,7 +203,7 @@ constexpr JpegReduction kEveryReduction[] = {JpegReduction::kNone, JpegReduction
 // is the average alone, worked out exactly.
 void ExpectPicture(const Reading& reading, const JpegPicture& picture, JpegReduction reduction, unsigned shift,
                    const char* what) {
-  const auto by = static_cast<std::uint32_t>(reduction);
+  const auto by = std::uint32_t{std::to_underlying(reduction)};
   EXPECT_EQ(reading.status, JpegStatus::kOk) << what;
   EXPECT_EQ(reading.width, (picture.width + by - 1) / by) << what;
   EXPECT_EQ(reading.rows, (picture.height + by - 1) / by) << what;
@@ -382,11 +383,11 @@ TEST(Jpeg, GivesThePixelsMultiplyingTheWholeTableOutGives) {
     for (const JpegReduction reduction : {JpegReduction::kNone, JpegReduction::kHalf, JpegReduction::kQuarter}) {
       const Reading reading = ReadJpeg(file, reduction);
       ASSERT_EQ(reading.status, JpegStatus::kOk) << round;
-      const Bytes expected = PixelsByTheWholeProduct(picture, 8 / static_cast<std::size_t>(reduction));
+      const Bytes expected = PixelsByTheWholeProduct(picture, 8 / std::size_t{std::to_underlying(reduction)});
       ASSERT_EQ(reading.pixels.size(), expected.size()) << round;
       for (std::size_t i = 0; i < expected.size(); ++i) {
         ASSERT_EQ(reading.pixels[i], expected[i])
-            << "round " << round << ", reduced by " << static_cast<int>(reduction) << ", pixel " << i;
+            << "round " << round << ", reduced by " << int{std::to_underlying(reduction)} << ", pixel " << i;
       }
       pixelsInAll += expected.size();
     }
@@ -912,7 +913,8 @@ TEST(Jpeg, SaysWhenItHasNoRoomForThePicture) {
     const auto room = static_cast<std::size_t>(JpegReader::RowBytesFor(peek.Header(), reduction));
     // Three units across of 16 pixels, and two rows of blocks: at the whole
     // size 48 by 16.
-    EXPECT_EQ(room, std::size_t{48} * 16 / (static_cast<std::size_t>(reduction) * static_cast<std::size_t>(reduction)));
+    EXPECT_EQ(room, std::size_t{48} * 16 /
+                        (std::size_t{std::to_underlying(reduction)} * std::size_t{std::to_underlying(reduction)}));
     EXPECT_EQ(ReadJpeg(file, reduction, 4096, room).status, JpegStatus::kOk);
     const Reading reading = ReadJpeg(file, reduction, 4096, room - 1);
     EXPECT_EQ(reading.status, JpegStatus::kNoRoom);

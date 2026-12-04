@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/block_file.h"
 #include "core/byte_source.h"
@@ -402,7 +403,7 @@ class ChapterImporter final : private XmlHandler {
   // The path of the document in the book, once it has been opened.
   std::string_view Path() const noexcept { return {path_.data(), pathLength_}; }
   // What was not taken as written.
-  std::uint32_t LeftOut(ImportLeftOut kind) const noexcept { return hand_.leftOut[static_cast<std::size_t>(kind)]; }
+  std::uint32_t LeftOut(ImportLeftOut kind) const noexcept { return hand_.leftOut[std::to_underlying(kind)]; }
   // The blocks of the chapter so far, and what finds them: for its counts.
   const DocumentBlocks& Blocks() const noexcept { return blocks_; }
   const SegmentWriter& Writer() const noexcept { return writer_; }

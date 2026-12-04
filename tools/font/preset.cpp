@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <filesystem>
+#include <utility>
 
 namespace bn::font_tool {
 
@@ -69,7 +70,7 @@ bool ReadCodePoints(std::string_view text, CodePoints& codePoints) {
   return true;
 }
 
-std::string_view RoleName(draw::FaceRole role) { return kRoleNames.at(static_cast<std::size_t>(role)); }
+std::string_view RoleName(draw::FaceRole role) { return kRoleNames.at(std::size_t{std::to_underlying(role)}); }
 std::string_view StyleName(std::uint8_t style) { return kStyleNames.at(style); }
 
 const std::vector<CodePoints>& DefaultCharacters() {

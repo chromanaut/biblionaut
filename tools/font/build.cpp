@@ -521,7 +521,7 @@ void WriteOutlines(OutlinedFace& face, std::size_t record, std::vector<std::uint
   const std::size_t outlinesAt = image.size();
   image.insert(image.end(), outlines.begin(), outlines.end());
   face.built.outlineBytes = outlines.size();
-  image[record] = static_cast<std::uint8_t>(face.built.role);
+  image[record] = std::to_underlying(face.built.role);
   image[record + 1] = face.built.style;
   Put16(image, record + 2, face.built.units);
   Put16(image, record + 4, static_cast<std::uint16_t>(face.built.ascent));
@@ -627,7 +627,7 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
       image.insert(image.end(), drawn.bytes.begin(), drawn.bytes.end());
     }
     const std::size_t record = kHeaderBytes + (i * kFaceBytes);
-    image[record] = static_cast<std::uint8_t>(face.built.role);
+    image[record] = std::to_underlying(face.built.role);
     image[record + 1] = face.built.style;
     Put16(image, record + 2, face.built.size);
     Put16(image, record + 4, static_cast<std::uint16_t>(face.built.ascent));

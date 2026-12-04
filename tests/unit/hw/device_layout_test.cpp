@@ -76,7 +76,7 @@ const Rect& PlaceOf(const DeviceLayout& layout, Button button) {
       return place.rect;
     }
   }
-  ADD_FAILURE() << "no place for button " << static_cast<int>(button);
+  ADD_FAILURE() << "no place for button " << int{std::to_underlying(button)};
   static const Rect kNowhere{};
   return kNowhere;
 }
@@ -128,7 +128,7 @@ TEST(DeviceLayout, DrawsTheX4WithItsPanelAndButtonsWhereTheyHaveBeenSeen) {
   };
   for (const auto& [button, rect] : expected) {
     const Rect& place = PlaceOf(layout, button);
-    EXPECT_EQ((std::array{place.x, place.y, place.width, place.height}), rect) << static_cast<int>(button);
+    EXPECT_EQ((std::array{place.x, place.y, place.width, place.height}), rect) << int{std::to_underlying(button)};
   }
 }
 
@@ -191,7 +191,7 @@ TEST(DeviceLayout, PutsAButtonAtEverySpotItIsWiredTo) {
         places.push_back(place.rect);
       }
     }
-    ASSERT_EQ(places.size(), 2u) << static_cast<int>(button);
+    ASSERT_EQ(places.size(), 2u) << int{std::to_underlying(button)};
     // One on each side of the panel, level with each other.
     EXPECT_LE(places[0].x + places[0].width, panel.x);
     EXPECT_GE(places[1].x, panel.x + panel.width);
@@ -232,8 +232,8 @@ TEST(DeviceLayout, TurnsToThePanelsOwnWayByUndoingTheTurnForReading) {
     const ReadingTurn turn = device.turn;
     const DeviceLayout read(device, ViewTurn::kAsRead);
     const DeviceLayout own(device, ViewTurn::kAsPanel);
-    EXPECT_EQ(own.Panel().width, device.panel.width) << static_cast<int>(turn);
-    EXPECT_EQ(own.Panel().height, device.panel.height) << static_cast<int>(turn);
+    EXPECT_EQ(own.Panel().width, device.panel.width) << int{std::to_underlying(turn)};
+    EXPECT_EQ(own.Panel().height, device.panel.height) << int{std::to_underlying(turn)};
 
     // Each thing's centre, turned back as many quarter-turns anticlockwise
     // as reading turns it clockwise, is where it is in the panel's way.
@@ -241,12 +241,12 @@ TEST(DeviceLayout, TurnsToThePanelsOwnWayByUndoingTheTurnForReading) {
       std::pair<double, double> centre{asRead.x + (asRead.width / 2.0), asRead.y + (asRead.height / 2.0)};
       double width = read.Size().width;
       double height = read.Size().height;
-      for (unsigned i = 0; i < static_cast<unsigned>(turn); ++i) {
+      for (unsigned i = 0; i < unsigned{std::to_underlying(turn)}; ++i) {
         centre = CentreTurnedAnticlockwise(centre, width);
         std::swap(width, height);
       }
-      EXPECT_DOUBLE_EQ(centre.first, asOwn.x + (asOwn.width / 2.0)) << what << " " << static_cast<int>(turn);
-      EXPECT_DOUBLE_EQ(centre.second, asOwn.y + (asOwn.height / 2.0)) << what << " " << static_cast<int>(turn);
+      EXPECT_DOUBLE_EQ(centre.first, asOwn.x + (asOwn.width / 2.0)) << what << " " << int{std::to_underlying(turn)};
+      EXPECT_DOUBLE_EQ(centre.second, asOwn.y + (asOwn.height / 2.0)) << what << " " << int{std::to_underlying(turn)};
       EXPECT_DOUBLE_EQ(width, own.Size().width);
       EXPECT_DOUBLE_EQ(height, own.Size().height);
     };

@@ -582,7 +582,7 @@ TEST(PatternViewer, TracesEachPressFromTheButtonToTheRefreshBeingStarted) {
   EXPECT_EQ(records[0].id, bn::reader::kSpanPressToRefresh);
   EXPECT_EQ(records[0].startUs, 1'000'000u);
   EXPECT_EQ(records[0].durationUs, 6'000u);
-  EXPECT_EQ(records[0].arg, static_cast<std::uint32_t>(Button::kDown));
+  EXPECT_EQ(records[0].arg, std::uint32_t{std::to_underlying(Button::kDown)});
 
   // Of several presses acted on together, the first is the one measured.
   trace.clock.now = 2'000'000;
@@ -597,7 +597,7 @@ TEST(PatternViewer, TracesEachPressFromTheButtonToTheRefreshBeingStarted) {
   EXPECT_EQ(records[0].arg, 0u);
   EXPECT_EQ(records[1].id, bn::reader::kSpanPressToRefresh);
   EXPECT_EQ(records[1].startUs, 1'500'000u);
-  EXPECT_EQ(records[1].arg, static_cast<std::uint32_t>(Button::kRight));
+  EXPECT_EQ(records[1].arg, std::uint32_t{std::to_underlying(Button::kRight)});
 }
 
 }  // namespace

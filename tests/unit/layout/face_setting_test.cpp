@@ -119,7 +119,7 @@ SegmentBlock BlockOfSize(std::uint16_t size) {
 
 RunStyle RunOf(CssFamilyClass familyClass, std::uint16_t bits = 0, std::uint16_t size = 1000) {
   RunStyle run;
-  run.familyClass = static_cast<std::uint8_t>(familyClass);
+  run.familyClass = std::to_underlying(familyClass);
   run.bits = bits;
   run.size = size;
   return run;
@@ -200,12 +200,12 @@ class FaceSettingTest : public testing::Test {
 
 BundleTotals TotalsOf(std::uint64_t unset, std::uint64_t serif, std::uint64_t sans) {
   BundleTotals totals;
-  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kUnset)] = unset;
-  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kSerif)] = serif;
-  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kSans)] = sans;
-  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kMono)] = 1'000'000;
-  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kScript)] = 1'000'000;
-  totals.classCharacters[static_cast<std::size_t>(CssFamilyClass::kOther)] = 1'000'000;
+  totals.classCharacters[std::to_underlying(CssFamilyClass::kUnset)] = unset;
+  totals.classCharacters[std::to_underlying(CssFamilyClass::kSerif)] = serif;
+  totals.classCharacters[std::to_underlying(CssFamilyClass::kSans)] = sans;
+  totals.classCharacters[std::to_underlying(CssFamilyClass::kMono)] = 1'000'000;
+  totals.classCharacters[std::to_underlying(CssFamilyClass::kScript)] = 1'000'000;
+  totals.classCharacters[std::to_underlying(CssFamilyClass::kOther)] = 1'000'000;
   return totals;
 }
 
@@ -364,7 +364,7 @@ TEST_F(FaceSettingTest, TheBooksBodyIsSetInTheReadersKindAndTheOtherKindInTheOth
 TEST_F(FaceSettingTest, WhileTheBodyClassIsNotKnownAllProportionalTextIsInTheReadersKind) {
   for (const FaceRole reader : {FaceRole::kSerif, FaceRole::kSans}) {
     ASSERT_TRUE(setting_.Choose(Choices(reader, 20, BodyClass::kUndetermined)));
-    const auto kind = static_cast<std::uint8_t>(reader);
+    const auto kind = std::to_underlying(reader);
     EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset)), WidthIn(kind, kRegular, 20));
     EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSerif)), WidthIn(kind, kRegular, 20));
     EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans)), WidthIn(kind, kRegular, 20));
@@ -525,7 +525,7 @@ TEST_F(FaceSettingTest, ANinthFaceInABlockIsSetInTheBlocksOwnFaceAndCounted) {
   for (std::size_t i = 0; i < FaceSetting::kMostFaces; ++i) {
     EXPECT_EQ(NumberFor(block, runs[i]), numbers[i]);
     const FaceSetting::Which which = setting_.FaceFor(block, runs[i]);
-    EXPECT_EQ(Measured(numbers[i]), WidthIn(static_cast<std::uint8_t>(which.kind), which.style, which.size));
+    EXPECT_EQ(Measured(numbers[i]), WidthIn(std::to_underlying(which.kind), which.style, which.size));
   }
   EXPECT_EQ(setting_.RunsNotHeld(), 0U);
 }
@@ -555,7 +555,7 @@ TEST_F(FaceSettingTest, ANewFaceTakesTheNumberUsedLeastLatelyThatTheBlockHasNotT
   EXPECT_EQ(setting_.FacesSet(), FaceSetting::kMostFaces + 2);
   EXPECT_EQ(setting_.RunsGivenUp(), 0U);
   const FaceSetting::Which which = setting_.FaceFor(block, runs[8]);
-  EXPECT_EQ(Measured(numbers[4]), WidthIn(static_cast<std::uint8_t>(which.kind), which.style, which.size));
+  EXPECT_EQ(Measured(numbers[4]), WidthIn(std::to_underlying(which.kind), which.style, which.size));
   // The face that lost its number is given another when it is wanted again:
   // the one used least lately of those left, which is 6's.
   const std::uint16_t again = NumberFor(block, runs[4]);
@@ -607,7 +607,7 @@ TEST_F(FaceSettingTest, TheRecordOfTheBlockBeforeMayBeAskedOfFirst) {
     for (std::size_t i = 0; i < 12; ++i) {
       const std::uint16_t number = NumberFor(block, runs[i]);
       const FaceSetting::Which which = setting_.FaceFor(block, i < FaceSetting::kMostFaces ? runs[i] : runs[0]);
-      EXPECT_EQ(Measured(number), WidthIn(static_cast<std::uint8_t>(which.kind), which.style, which.size)) << i;
+      EXPECT_EQ(Measured(number), WidthIn(std::to_underlying(which.kind), which.style, which.size)) << i;
     }
   }
   EXPECT_EQ(setting_.RunsGivenUp(), 12U);
@@ -1425,7 +1425,7 @@ TEST_F(FaceSettingTest, GivesTheRunsOfAHeadingNoHyphenator) {
   setting_.HyphenateIn(ChapterHyphenators(two.hyphenators, "en", "en", {}));
   for (std::uint8_t level = 1; level <= 6; ++level) {
     SegmentBlock heading = BlockOfSize(1000);
-    heading.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+    heading.kind = std::to_underlying(bn::epub::SegmentBlockKind::kHeading);
     heading.level = level;
     BlockOf(heading);
     RunMeasures run;
@@ -1439,11 +1439,11 @@ TEST_F(FaceSettingTest, GivesTheRunsOfAHeadingNoHyphenator) {
   for (const auto kind : {bn::epub::SegmentBlockKind::kParagraph, bn::epub::SegmentBlockKind::kListItem,
                           bn::epub::SegmentBlockKind::kTableCell}) {
     SegmentBlock block = BlockOfSize(1000);
-    block.kind = static_cast<std::uint8_t>(kind);
+    block.kind = std::to_underlying(kind);
     BlockOf(block);
     RunMeasures run;
     setting_.MeasureRun(block, RunStyle{}, run);
-    EXPECT_EQ(run.hyphenator, &two.hyphenators[0]) << static_cast<int>(kind);
+    EXPECT_EQ(run.hyphenator, &two.hyphenators[0]) << int{std::to_underlying(kind)};
   }
 }
 
@@ -1452,7 +1452,7 @@ TEST_F(FaceSettingTest, GivesEachRunTheHyphenatorOfItsLanguage) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   const SegmentBlock block = BlockOfSize(1000);
   SegmentBlock heading = BlockOfSize(1000);
-  heading.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+  heading.kind = std::to_underlying(bn::epub::SegmentBlockKind::kHeading);
   heading.level = 1;
   RunStyle own = RunOf(CssFamilyClass::kSerif);
   RunStyle german = own;
@@ -1494,7 +1494,7 @@ TEST_F(FaceSettingTest, GivesEachRunTheHyphenatorOfItsLanguage) {
 // and its first line set in 30, which a rule has no use for.
 SegmentBlock RuleShownAsALine() {
   SegmentBlock block;
-  block.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kRule);
+  block.kind = std::to_underlying(bn::epub::SegmentBlockKind::kRule);
   block.style.has = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBlockBreaking} | bn::epub::kBlockMarginLeft |
                                                bn::epub::kBlockIndent);
   block.style.breaking = bn::epub::kBreakRuleLine;
@@ -1589,7 +1589,7 @@ TEST_F(FaceSettingTest, ARuleShownAsSpaceAndABlockThatIsNoRuleHaveNoLine) {
   bn::layout::RuleLine rule;
   EXPECT_FALSE(setting_.Rule(space, 30, 0, 0, rule));
   SegmentBlock paragraph = RuleShownAsALine();
-  paragraph.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kParagraph);
+  paragraph.kind = std::to_underlying(bn::epub::SegmentBlockKind::kParagraph);
   EXPECT_FALSE(setting_.Rule(paragraph, 30, 0, 0, rule));
 }
 
@@ -1739,8 +1739,8 @@ TEST_F(FaceSettingTest, JustifiesLinesAsTheReaderChooses) {
     choices.justification = justification;
     EXPECT_TRUE(setting_.Choose(choices));
     SegmentBlock block;
-    block.kind = static_cast<std::uint8_t>(heading ? bn::epub::SegmentBlockKind::kHeading
-                                                   : bn::epub::SegmentBlockKind::kParagraph);
+    block.kind =
+        std::to_underlying(heading ? bn::epub::SegmentBlockKind::kHeading : bn::epub::SegmentBlockKind::kParagraph);
     block.level = heading ? 2 : 0;
     block.style.has = said ? bn::epub::kBlockAlign : std::uint16_t{0};
     block.style.align = AlignNumber(align);
@@ -1911,7 +1911,7 @@ class MarkerTest : public testing::Test {
     block.style.size = 1000;
     block.style.marginLeft = {.em = 0, .px = 320, .percent = 0};
     block.style.direction = rightToLeft ? 1 : 0;
-    block.style.marker = static_cast<std::uint8_t>(marker);
+    block.style.marker = std::to_underlying(marker);
     block.style.markerNumber = number;
     return block;
   }

@@ -4,6 +4,7 @@
 #include <array>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/metrics.h"
 #include "core/trace.h"
@@ -415,7 +416,7 @@ void StorageCheck::Fail(StorageStatus status) noexcept {
   failedStep_ = step_;
   failedStatus_ = status;
   BN_TRACE_INSTANT(kInstantStorageCheckFailed,
-                   (static_cast<std::uint32_t>(step_) * 100U) + static_cast<std::uint32_t>(status));
+                   (std::uint32_t{std::to_underlying(step_)} * 100U) + std::uint32_t{std::to_underlying(status)});
   // Leave as little behind as can be managed; none of this is checked.
   file_.Close();
   CloseMany();

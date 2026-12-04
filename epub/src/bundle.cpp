@@ -7,6 +7,7 @@
 #include <limits>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -196,7 +197,7 @@ BundleFile LoadBundleFile(std::span<const std::uint8_t, kBundleFileBytes> in) no
 
 void StoreBundleChapter(const BundleChapter& chapter, std::span<std::uint8_t, kBundleChapterBytes> out) noexcept {
   const std::span<std::uint8_t> bytes = out;
-  bytes[0] = static_cast<std::uint8_t>(chapter.state);
+  bytes[0] = std::to_underlying(chapter.state);
   bytes[1] = chapter.reason;
   Put16(bytes, 2, chapter.leftOut);
   Put32(bytes, 4, chapter.segmentOffset);
@@ -214,7 +215,7 @@ void StoreBundleChapter(const BundleChapter& chapter, std::span<std::uint8_t, kB
 
 bool LoadBundleChapter(std::span<const std::uint8_t, kBundleChapterBytes> in, BundleChapter& chapter) noexcept {
   const std::span<const std::uint8_t> bytes = in;
-  if (bytes[0] > static_cast<std::uint8_t>(ChapterState::kRefused)) {
+  if (bytes[0] > std::to_underlying(ChapterState::kRefused)) {
     return false;
   }
   chapter.state = static_cast<ChapterState>(bytes[0]);
@@ -284,7 +285,7 @@ BundleStatus BundleMaker::Begin(core::BlockFile& file) noexcept {
 }
 
 BundleStatus BundleMaker::BeginTable(BundleTable table) noexcept {
-  if (stage_ != Stage::kTables || static_cast<std::size_t>(table) != tablesBegun_) {
+  if (stage_ != Stage::kTables || std::size_t{std::to_underlying(table)} != tablesBegun_) {
     return BundleStatus::kMisused;
   }
   tableOffset_[tablesBegun_] = pageOffset_ + static_cast<std::uint32_t>(filled_);
@@ -328,8 +329,8 @@ BundleStatus BundleMaker::WriteFile(const BundleFile& file) noexcept {
 
 BundleStatus BundleMaker::Finish(const BundleBook& book) noexcept {
   if (stage_ != Stage::kTables || tablesBegun_ != kBundleTables ||
-      tableBytes_[static_cast<std::size_t>(BundleTable::kSpine)] != book.documents * kFileBytes ||
-      tableBytes_[static_cast<std::size_t>(BundleTable::kPictures)] != book.pictures * kFileBytes) {
+      tableBytes_[std::to_underlying(BundleTable::kSpine)] != book.documents * kFileBytes ||
+      tableBytes_[std::to_underlying(BundleTable::kPictures)] != book.pictures * kFileBytes) {
     return BundleStatus::kMisused;
   }
   book_ = book;
@@ -471,7 +472,7 @@ bool Bundle::IsOf(std::uint32_t epubBytes, std::uint32_t epubModified,
 }
 
 Bundle::Place Bundle::Table(BundleTable table) const noexcept {
-  const std::size_t index = static_cast<std::size_t>(table);
+  const std::size_t index = std::to_underlying(table);
   return open_ && index < kBundleTables ? tables_[index] : Place{};
 }
 
@@ -603,8 +604,8 @@ void Bundle::OpenHeader() noexcept {
     }
     end += tables_[table].bytes;
   }
-  if (tables_[static_cast<std::size_t>(BundleTable::kSpine)].bytes != book_.documents * kFileBytes ||
-      tables_[static_cast<std::size_t>(BundleTable::kPictures)].bytes != book_.pictures * kFileBytes ||
+  if (tables_[std::to_underlying(BundleTable::kSpine)].bytes != book_.documents * kFileBytes ||
+      tables_[std::to_underlying(BundleTable::kPictures)].bytes != book_.pictures * kFileBytes ||
       slotOffset_ != RoundUp(end, kPage) || slotBytes_ != BundleSlotBytes(book_.documents) ||
       dataBegin_ != std::uint64_t{slotOffset_} + (std::uint64_t{slotBytes_} * 2) || file_->Size() < dataBegin_) {
     End(BundleStatus::kDamaged);
@@ -729,7 +730,7 @@ BundleStatus Bundle::ReadSpine(std::size_t index, BundleFile& file) noexcept {
   }
   std::array<std::uint8_t, kBundleFileBytes> record{};
   const std::uint32_t offset =
-      tables_[static_cast<std::size_t>(BundleTable::kSpine)].offset + (static_cast<std::uint32_t>(index) * kFileBytes);
+      tables_[std::to_underlying(BundleTable::kSpine)].offset + (static_cast<std::uint32_t>(index) * kFileBytes);
   const BundleStatus status = ReadRecord(offset, record);
   if (status == BundleStatus::kOk) {
     file = LoadBundleFile(record);
@@ -742,8 +743,8 @@ BundleStatus Bundle::ReadPicture(std::size_t index, BundleFile& file) noexcept {
     return BundleStatus::kMisused;
   }
   std::array<std::uint8_t, kBundleFileBytes> record{};
-  const std::uint32_t offset = tables_[static_cast<std::size_t>(BundleTable::kPictures)].offset +
-                               (static_cast<std::uint32_t>(index) * kFileBytes);
+  const std::uint32_t offset =
+      tables_[std::to_underlying(BundleTable::kPictures)].offset + (static_cast<std::uint32_t>(index) * kFileBytes);
   const BundleStatus status = ReadRecord(offset, record);
   if (status == BundleStatus::kOk) {
     file = LoadBundleFile(record);
@@ -768,7 +769,7 @@ BundleStatus Bundle::ReadChapter(std::size_t index, BundleChapter& chapter) noex
 }
 
 BundleStatus Bundle::ReadTable(BundleTable table, std::uint32_t at, std::span<std::uint8_t> dst) noexcept {
-  const std::size_t index = static_cast<std::size_t>(table);
+  const std::size_t index = std::to_underlying(table);
   if (!Idle() || index >= kBundleTables || std::uint64_t{at} + dst.size() > tables_[index].bytes) {
     return BundleStatus::kMisused;
   }
@@ -777,12 +778,12 @@ BundleStatus Bundle::ReadTable(BundleTable table, std::uint32_t at, std::span<st
 
 BundleStatus Bundle::ReadString(BundleString which, std::span<std::uint8_t> room, std::string_view& text) noexcept {
   text = {};
-  const auto number = static_cast<std::size_t>(which);
+  const auto number = std::size_t{std::to_underlying(which)};
   if (!Idle() || number >= kBundleStrings) {
     return BundleStatus::kMisused;
   }
   // Each string is its length, in two bytes, and then its bytes.
-  const Place& table = tables_[static_cast<std::size_t>(BundleTable::kStrings)];
+  const Place& table = tables_[std::to_underlying(BundleTable::kStrings)];
   std::uint64_t at = 0;
   std::uint32_t length = 0;
   for (std::size_t i = 0; i <= number; ++i) {
@@ -814,7 +815,7 @@ BundleStatus Bundle::ReadString(BundleString which, std::span<std::uint8_t> room
 }
 
 BundleStatus Bundle::BeginCheck(BundleTable table) noexcept {
-  const std::size_t index = static_cast<std::size_t>(table);
+  const std::size_t index = std::to_underlying(table);
   if (!Idle() || index >= kBundleTables) {
     return BundleStatus::kMisused;
   }

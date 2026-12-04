@@ -1,6 +1,7 @@
 #include "reader/book_viewer.h"
 
 #include <algorithm>
+#include <expected>
 #include <new>
 
 #include "draw/font.h"
@@ -259,21 +260,21 @@ bool BookViewer::ReadPlace() noexcept {
     stream_.SendText("book: its name is too long for its place to be saved");
     return false;
   }
-  epub::SavedPlace place;
-  const epub::PlaceStatus status = places_.Read(path, place);
-  if (status == epub::PlaceStatus::kNone) {
+  const std::expected<epub::SavedPlace, epub::PlaceStatus> read = places_.Read(path);
+  if (!read && read.error() == epub::PlaceStatus::kNone) {
     return false;
   }
   LogLine line;
-  if (status != epub::PlaceStatus::kOk) {
+  if (!read) {
     line.Text("book: where it was left could not be read (")
-        .Text(epub::PlaceStatusName(status))
+        .Text(epub::PlaceStatusName(read.error()))
         .Text(", ")
         .Text(core::StorageStatusName(places_.StoreStatus()))
         .Text("); from its start");
     stream_.SendText(line.View());
     return false;
   }
+  const epub::SavedPlace& place = *read;
   const epub::BundleBook& book = bundle_.Book();
   if (!epub::PlaceIsOf(place, book) || place.chapter >= chapters_) {
     line.Text("book: the place saved is not one in this bundle's EPUB; from its start");

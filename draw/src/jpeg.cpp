@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "draw/fixed.h"
 
@@ -253,12 +254,12 @@ JpegReduction JpegReader::ReductionTaken(const JpegHeader& header, JpegReduction
 }
 
 std::uint32_t JpegReader::WidthAt(const JpegHeader& header, JpegReduction asked) noexcept {
-  const auto by = static_cast<std::uint32_t>(ReductionTaken(header, asked));
+  const auto by = std::uint32_t{std::to_underlying(ReductionTaken(header, asked))};
   return (header.width + by - 1) / by;
 }
 
 std::uint32_t JpegReader::HeightAt(const JpegHeader& header, JpegReduction asked) noexcept {
-  const auto by = static_cast<std::uint32_t>(ReductionTaken(header, asked));
+  const auto by = std::uint32_t{std::to_underlying(ReductionTaken(header, asked))};
   return (header.height + by - 1) / by;
 }
 
@@ -266,7 +267,7 @@ std::uint64_t JpegReader::RowBytesFor(const JpegHeader& header, JpegReduction as
   if (header.width == 0 || header.height == 0 || header.grayAcross == 0 || header.grayDown == 0) {
     return 0;
   }
-  const std::uint64_t side = 8 / static_cast<std::uint64_t>(ReductionTaken(header, asked));
+  const std::uint64_t side = 8 / std::uint64_t{std::to_underlying(ReductionTaken(header, asked))};
   if (header.components == 1) {
     // One component is always a scan by itself, a block to a unit.
     return ((header.width + 7) / 8) * side * side;
@@ -831,7 +832,7 @@ bool JpegReader::ReadScan(std::size_t length) noexcept {
 // ---- Rows ----
 
 bool JpegReader::StartRows() noexcept {
-  blockSide_ = 8 / static_cast<std::uint32_t>(reduction_);
+  blockSide_ = 8 / std::uint32_t{std::to_underlying(reduction_)};
   interleaved_ = scanCount_ > 1;
   const Component& gray = components_[0];
   if (interleaved_) {

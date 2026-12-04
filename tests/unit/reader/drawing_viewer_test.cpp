@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "display_fakes.h"
@@ -961,7 +962,7 @@ TEST(DrawingViewer, ShowsWhatItHasShownBeforeFromTheCacheJustAsItWasDrawn) {
       const std::vector<std::string> lines = fixture.Lines();
       ASSERT_EQ(lines.size(), 2U);
       EXPECT_NE(lines[1].find(", from the cache, "), std::string::npos) << lines[1];
-      EXPECT_EQ(Shown(fixture), drawn) << static_cast<int>(turn) << " " << isPicture;
+      EXPECT_EQ(Shown(fixture), drawn) << int{std::to_underlying(turn)} << " " << isPicture;
       const std::vector<std::string> cached = fixture.CacheLines();
       ASSERT_EQ(cached.size(), 2U);
       EXPECT_NE(cached[0].find(" cache: kept, "), std::string::npos) << cached[0];
@@ -1156,7 +1157,7 @@ TEST(DrawingViewer, PutsAPicturesGraysWhereItsPixelsFallInEachTurnOfThePanel) {
     fixture.Start();
     fixture.Settle();
     ASSERT_EQ(fixture.viewer->Shown(), 1U);
-    ASSERT_EQ(RefreshesAndAfters(fixture.display), "FsGp") << static_cast<int>(turn);
+    ASSERT_EQ(RefreshesAndAfters(fixture.display), "FsGp") << int{std::to_underlying(turn)};
     for (std::size_t y = 0; y < 40; ++y) {
       for (std::size_t x = 0; x < 40; ++x) {
         // Where the page's pixel (x, y) is on the panel.
@@ -1172,7 +1173,8 @@ TEST(DrawingViewer, PutsAPicturesGraysWhereItsPixelsFallInEachTurnOfThePanel) {
           panelX = 39 - y;
           panelY = x;
         }
-        ASSERT_EQ(fixture.display.LevelAt(panelX, panelY), x / 10) << static_cast<int>(turn) << ": " << x << "," << y;
+        ASSERT_EQ(fixture.display.LevelAt(panelX, panelY), x / 10)
+            << int{std::to_underlying(turn)} << ": " << x << "," << y;
       }
     }
   }
@@ -1200,8 +1202,8 @@ TEST(DrawingViewer, ShowsAPictureInFourLevelsAgainFromTheCacheJustAsItWas) {
     fixture.Settle();
     ASSERT_EQ(fixture.viewer->Shown(), 2U);
     EXPECT_NE(fixture.Lines()[1].find(", from the cache, "), std::string::npos) << fixture.Lines()[1];
-    EXPECT_EQ(fixture.display.shownLevels, levels) << static_cast<int>(turn);
-    EXPECT_EQ(RefreshesAndAfters(fixture.display), "FsGpHsGp") << static_cast<int>(turn);
+    EXPECT_EQ(fixture.display.shownLevels, levels) << int{std::to_underlying(turn)};
+    EXPECT_EQ(RefreshesAndAfters(fixture.display), "FsGpHsGp") << int{std::to_underlying(turn)};
     // At two bits a pixel: the kept file is its header and a row of
     // (width * 2 + 7) / 8 bytes for each row shown.
     const std::vector<std::string> files = CacheFiles(fixture);
@@ -1343,8 +1345,8 @@ TEST(DrawingViewer, ShowsADrawingInFourLevelsAgainFromTheCacheJustAsItWas) {
     fixture.Settle();
     ASSERT_EQ(fixture.viewer->Shown(), 2U);
     EXPECT_NE(fixture.Lines()[1].find(", from the cache, "), std::string::npos) << fixture.Lines()[1];
-    EXPECT_EQ(fixture.display.shownLevels, levels) << static_cast<int>(turn);
-    EXPECT_EQ(RefreshesAndAfters(fixture.display), "FsGpHsGp") << static_cast<int>(turn);
+    EXPECT_EQ(fixture.display.shownLevels, levels) << int{std::to_underlying(turn)};
+    EXPECT_EQ(RefreshesAndAfters(fixture.display), "FsGpHsGp") << int{std::to_underlying(turn)};
     const std::vector<std::string> files = CacheFiles(fixture);
     ASSERT_EQ(files.size(), 1U);
     const std::vector<std::uint8_t>& kept = fixture.storage.entries.at(files[0]).data;

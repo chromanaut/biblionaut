@@ -134,6 +134,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "byte_map_fakes.h"
@@ -485,7 +486,7 @@ std::string TagFrom(bn::fuzz::Input& input) {
 }
 
 bool Is(const bn::draw::Face& face, const Made& made) {
-  return face.Valid() && static_cast<std::uint8_t>(face.Role()) == made.kind && face.Style() == made.style &&
+  return face.Valid() && std::to_underlying(face.Role()) == made.kind && face.Style() == made.style &&
          face.Size() == made.size;
 }
 
@@ -568,7 +569,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     setting.MeasureRun(block, run, measures);
     lastStyle = measures.style;
     BN_FUZZ_CHECK(measures.style < FaceSetting::kMostFaces, "a run has a number the measure has not");
-    const bool heading = block.kind == static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+    const bool heading = block.kind == std::to_underlying(bn::epub::SegmentBlockKind::kHeading);
     const std::size_t wanted = heading ? 2 : languages.Which(run.language);
     BN_FUZZ_CHECK(measures.hyphenator == (wanted == 2 ? nullptr : &hyphenators.at(wanted)),
                   "a run was not given the hyphenator of its language, or a heading's was given one");
@@ -627,8 +628,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a number's fallback is not the image's fallback face at its size");
     const FaceSetting::Which said = setting.FaceFor(block, run);
     const Made rule = plain.FaceFor(block.style.size, run);
-    BN_FUZZ_CHECK(static_cast<std::uint8_t>(said.kind) == rule.kind && said.style == rule.style &&
-                      said.size == rule.size && said.rise == plain.RiseFor(block.style.size, run) &&
+    BN_FUZZ_CHECK(std::to_underlying(said.kind) == rule.kind && said.style == rule.style && said.size == rule.size &&
+                      said.rise == plain.RiseFor(block.style.size, run) &&
                       said.smallCapitals == ((run.bits & bn::epub::kTextSmallCaps) != 0),
                   "the face a run is said to be wanted in is not the rules'");
   };
@@ -710,7 +711,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     bn::layout::RuleLine line;
     BN_FUZZ_CHECK(!setting.Rule(block, lineHeight, 0, 0, line), "a block that is no rule has a rule's line");
     SegmentBlock rule = block;
-    rule.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kRule);
+    rule.kind = std::to_underlying(bn::epub::SegmentBlockKind::kRule);
     rule.style.breaking = bn::epub::kBreakRuleLine;
     const bool centred = block.style.direction != 0;
     if (centred) {
@@ -810,7 +811,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             static_cast<std::uint16_t>(bn::epub::kBlockSize | ((form & 1U) != 0 ? bn::epub::kBlockLineHeight : 0U));
         block.style.lineMultiple = (form & 2U) != 0 ? static_cast<std::uint16_t>(input.Number16()) : 0;
         if ((form & 4U) != 0) {
-          block.kind = static_cast<std::uint8_t>(bn::epub::SegmentBlockKind::kHeading);
+          block.kind = std::to_underlying(bn::epub::SegmentBlockKind::kHeading);
           block.level = 1;
         }
         block.style.lineHeight = LengthFrom(input);

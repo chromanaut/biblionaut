@@ -412,7 +412,7 @@ class CssReference final : public epub::CssHandler {
                      [](const Setting& a, const Setting& b) { return a.order < b.order; });
     style.set = 0;
     for (const Setting& setting : settings) {
-      const auto property = static_cast<std::size_t>(setting.declaration->property);
+      const auto property = std::size_t{std::to_underlying(setting.declaration->property)};
       style.values[property] = setting.declaration->value;
       style.set |= 1U << property;
     }

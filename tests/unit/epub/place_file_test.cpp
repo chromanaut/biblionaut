@@ -6,7 +6,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "bundle_builder.h"
@@ -54,7 +56,7 @@ struct PlaceFixture {
     EXPECT_EQ(storage.Start(), StorageStatus::kOk);
     EXPECT_EQ(storage.MakeDirectory("/places"), StorageStatus::kOk);
   }
-  PlaceStatus Read(SavedPlace& place) { return file.Read(kPath, place); }
+  std::expected<SavedPlace, PlaceStatus> Read() { return file.Read(kPath); }
   PlaceStatus Write(const SavedPlace& place) { return file.Write(kPath, place); }
   // What is safely on the card; and that, or nothing if there is no file.
   const Bytes& OnCard() const { return storage.entries.at(kPath).durable; }
@@ -89,18 +91,16 @@ void ExpectSlot(const Bytes& bytes, std::size_t slot, const SavedPlace& place, s
 
 TEST(PlaceFile, ReadsNothingWhereNoPlaceWasSaved) {
   PlaceFixture fixture;
-  SavedPlace place = Place(1, 2, 3, 4);
-  EXPECT_EQ(fixture.Read(place), PlaceStatus::kNone);
-  EXPECT_EQ(place, Place(1, 2, 3, 4));  // Left as it was.
+  EXPECT_EQ(fixture.Read(), std::unexpected(PlaceStatus::kNone));
 
   // A file cut short before its first slot was whole, and one of other
   // bytes, are the same as none.
   fixture.storage.Put(kPath, Bytes(300, 0xAB));
-  EXPECT_EQ(fixture.Read(place), PlaceStatus::kNone);
+  EXPECT_EQ(fixture.Read(), std::unexpected(PlaceStatus::kNone));
   fixture.storage.Put(kPath, Bytes(1024, 0));
-  EXPECT_EQ(fixture.Read(place), PlaceStatus::kNone);
+  EXPECT_EQ(fixture.Read(), std::unexpected(PlaceStatus::kNone));
   fixture.storage.Put(kPath, Bytes());
-  EXPECT_EQ(fixture.Read(place), PlaceStatus::kNone);
+  EXPECT_EQ(fixture.Read(), std::unexpected(PlaceStatus::kNone));
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
@@ -116,9 +116,7 @@ TEST(PlaceFile, SavesTheFirstPlaceInTheFirstSlotOfAFileOfItsOwn) {
   ASSERT_EQ(fixture.OnCard().size(), 512U);
   ExpectSlot(fixture.OnCard(), 0, place, 1);
 
-  SavedPlace read;
-  ASSERT_EQ(fixture.Read(read), PlaceStatus::kOk);
-  EXPECT_EQ(read, place);
+  EXPECT_EQ(fixture.Read(), place);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
@@ -143,9 +141,7 @@ TEST(PlaceFile, SavesEachPlaceOverTheSlotThatIsNotTheNewerWithTheNextNumber) {
                       before.begin() + static_cast<std::ptrdiff_t>(other * 512 + 512)))
           << i;
     }
-    SavedPlace read;
-    ASSERT_EQ(fixture.Read(read), PlaceStatus::kOk) << i;
-    EXPECT_EQ(read, places[i]) << i;
+    EXPECT_EQ(fixture.Read(), places[i]) << i;
   }
   EXPECT_EQ(fixture.OnCard().size(), 1024U);
 }
@@ -163,9 +159,7 @@ TEST(PlaceFile, ReadsTheNewerSlotThatIsWhole) {
     Bytes bytes = both;
     bytes[spoilt] ^= 0x01U;
     fixture.storage.Put(kPath, bytes);
-    SavedPlace read;
-    ASSERT_EQ(fixture.Read(read), PlaceStatus::kOk) << spoilt;
-    EXPECT_EQ(read, Place(1, 1, 1, 100)) << spoilt;
+    EXPECT_EQ(fixture.Read(), Place(1, 1, 1, 100)) << spoilt;
   }
   ASSERT_EQ(fixture.Write(Place(3, 3, 3, 300)), PlaceStatus::kOk);
   ExpectSlot(fixture.OnCard(), 1, Place(3, 3, 3, 300), 2);
@@ -179,14 +173,11 @@ TEST(PlaceFile, ReadsTheNewerSlotThatIsWhole) {
     bytes[1020 + i] = static_cast<std::uint8_t>(checksum >> (8U * i));
   }
   fixture.storage.Put(kPath, bytes);
-  SavedPlace read;
-  ASSERT_EQ(fixture.Read(read), PlaceStatus::kOk);
-  EXPECT_EQ(read, Place(1, 1, 1, 100));
+  EXPECT_EQ(fixture.Read(), Place(1, 1, 1, 100));
 
   // With the second slot the newer by its number, it is read, wherever it is.
   fixture.storage.Put(kPath, both);
-  ASSERT_EQ(fixture.Read(read), PlaceStatus::kOk);
-  EXPECT_EQ(read, Place(2, 2, 2, 200));
+  EXPECT_EQ(fixture.Read(), Place(2, 2, 2, 200));
 }
 
 TEST(PlaceFile, CountsOnPastTheLastNumberThereIs) {
@@ -196,13 +187,10 @@ TEST(PlaceFile, CountsOnPastTheLastNumberThereIs) {
   fixture.storage.Put(kPath, last);
   ASSERT_EQ(fixture.Write(Place(2, 2, 2, 200)), PlaceStatus::kOk);
   ExpectSlot(fixture.OnCard(), 1, Place(2, 2, 2, 200), 0);
-  SavedPlace read;
-  ASSERT_EQ(fixture.Read(read), PlaceStatus::kOk);
-  EXPECT_EQ(read, Place(2, 2, 2, 200));
+  EXPECT_EQ(fixture.Read(), Place(2, 2, 2, 200));
   ASSERT_EQ(fixture.Write(Place(3, 3, 3, 300)), PlaceStatus::kOk);
   ExpectSlot(fixture.OnCard(), 0, Place(3, 3, 3, 300), 1);
-  ASSERT_EQ(fixture.Read(read), PlaceStatus::kOk);
-  EXPECT_EQ(read, Place(3, 3, 3, 300));
+  EXPECT_EQ(fixture.Read(), Place(3, 3, 3, 300));
 
   // Two slots half the numbers apart: neither is later, and the first is
   // read.
@@ -210,8 +198,7 @@ TEST(PlaceFile, CountsOnPastTheLastNumberThereIs) {
   bn::epub::StorePlaceSlot(Place(4, 4, 4, 400), 5, std::span<std::uint8_t, 512>(apart.data(), 512));
   bn::epub::StorePlaceSlot(Place(5, 5, 5, 500), 0x80000005, std::span<std::uint8_t, 512>(apart.data() + 512, 512));
   fixture.storage.Put(kPath, apart);
-  ASSERT_EQ(fixture.Read(read), PlaceStatus::kOk);
-  EXPECT_EQ(read, Place(4, 4, 4, 400));
+  EXPECT_EQ(fixture.Read(), Place(4, 4, 4, 400));
 }
 
 TEST(PlaceFile, LosesOnlyThePlaceBeingSavedWhenThePowerGoes) {
@@ -227,7 +214,7 @@ TEST(PlaceFile, LosesOnlyThePlaceBeingSavedWhenThePowerGoes) {
     // its sync; the second is then read, or the third if it got there.
     for (int after = 0; after < 2; ++after) {
       for (const Torn& tear : torn) {
-        const std::string what = "unsynced " + std::to_string(static_cast<int>(unsynced)) + ", after " +
+        const std::string what = "unsynced " + std::to_string(int{std::to_underlying(unsynced)}) + ", after " +
                                  std::to_string(after) + ", torn " + std::to_string(tear.bytes) +
                                  (tear.spoils ? " and spoiling" : "");
         PlaceFixture fixture;
@@ -241,9 +228,9 @@ TEST(PlaceFile, LosesOnlyThePlaceBeingSavedWhenThePowerGoes) {
         ASSERT_FALSE(fixture.storage.powered) << what;
         fixture.storage.PowerOn();
         ASSERT_EQ(fixture.storage.Start(), StorageStatus::kOk);
-        SavedPlace read;
-        ASSERT_EQ(fixture.Read(read), PlaceStatus::kOk) << what;
-        EXPECT_TRUE(read == Place(2, 2, 2, 200) || read == Place(3, 3, 3, 300)) << what;
+        const std::expected<SavedPlace, PlaceStatus> read = fixture.Read();
+        ASSERT_TRUE(read.has_value()) << what;
+        EXPECT_TRUE(*read == Place(2, 2, 2, 200) || *read == Place(3, 3, 3, 300)) << what;
         // The slot the second is in is whole whatever happened.
         ExpectSlot(fixture.OnCard(), 1, Place(2, 2, 2, 200), 2);
         ++runs;
@@ -258,8 +245,7 @@ TEST(PlaceFile, SaysWhenStorageFails) {
     PlaceFixture fixture;
     ASSERT_EQ(fixture.Write(Place(1, 1, 1, 100)), PlaceStatus::kOk);
     fixture.storage.failReads = true;
-    SavedPlace read;
-    EXPECT_EQ(fixture.Read(read), PlaceStatus::kStoreFailed);
+    EXPECT_EQ(fixture.Read(), std::unexpected(PlaceStatus::kStoreFailed));
     EXPECT_EQ(fixture.file.Write(kPath, Place(2, 2, 2, 200)), PlaceStatus::kStoreFailed);
     EXPECT_EQ(fixture.storage.OpenCount(), 0);
   }
@@ -281,8 +267,7 @@ TEST(PlaceFile, SaysWhenStorageFails) {
     PlaceFixture fixture;
     EXPECT_EQ(fixture.file.Write("/nowhere/book", Place(1, 1, 1, 100)), PlaceStatus::kStoreFailed);
     EXPECT_EQ(fixture.file.StoreStatus(), StorageStatus::kNotFound);
-    SavedPlace read;
-    EXPECT_EQ(fixture.file.Read("/nowhere/book", read), PlaceStatus::kNone);
+    EXPECT_EQ(fixture.file.Read("/nowhere/book"), std::unexpected(PlaceStatus::kNone));
   }
 }
 

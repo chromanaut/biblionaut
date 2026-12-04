@@ -167,7 +167,7 @@ void StreamDecoder::EndPiece() {
   if (!plainText && !piece_.empty()) {
     std::vector<std::uint8_t> scratch(piece_.size());
     if (const std::optional<core::Frame> frame = core::DecodeFrame(piece_, scratch)) {
-      HandleFrame(static_cast<std::uint8_t>(frame->type), frame->payload);
+      HandleFrame(std::to_underlying(frame->type), frame->payload);
       piece_.clear();
       return;
     }
@@ -364,8 +364,7 @@ void StreamDecoder::HandleTrace(std::span<const std::uint8_t> payload) {
     const std::uint32_t duration = core::LoadLe32(record.subspan(4).first<4>());
 
     Event event;
-    event.kind =
-        record[15] == static_cast<std::uint8_t>(core::TraceKind::kSpan) ? EventKind::kSpan : EventKind::kInstant;
+    event.kind = record[15] == std::to_underlying(core::TraceKind::kSpan) ? EventKind::kSpan : EventKind::kInstant;
     event.boot = boot_;
     event.arg = core::LoadLe32(record.subspan(8).first<4>());
     event.id = static_cast<core::SpanId>(core::LoadLe16(record.subspan(12).first<2>()));

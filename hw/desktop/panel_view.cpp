@@ -1,6 +1,7 @@
 #include "desktop/panel_view.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace bn::hw {
 
@@ -35,7 +36,7 @@ PanelView::PanelView(core::DisplaySize panel, ReadingTurn reading, ViewTurn turn
       paintedTurn_(turn) {}
 
 unsigned PanelView::QuarterTurns() const noexcept {
-  return turn_ == ViewTurn::kAsRead ? static_cast<unsigned>(reading_) : 0;
+  return turn_ == ViewTurn::kAsRead ? unsigned{std::to_underlying(reading_)} : 0;
 }
 
 core::DisplaySize PanelView::Size() const noexcept {

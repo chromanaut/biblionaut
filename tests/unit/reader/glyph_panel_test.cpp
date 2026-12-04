@@ -540,7 +540,7 @@ TEST(GlyphPanel, DrawsAPicturesRowsWhereItWasPlacedWhicheverWayThePanelIsTurned)
     ASSERT_TRUE(panel.PlacePicture(5, 3, 13, 11, 22));
     panel.Place(fixture.letter, 20, 12);
     panel.Show(Change::kAnew);
-    ASSERT_EQ(fixture.Finish(), Turn::kShown) << static_cast<int>(turn);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown) << int{std::to_underlying(turn)};
     EXPECT_TRUE(panel.GrayShown());
     for (std::size_t y = 0; y < pageHeight; ++y) {
       for (std::size_t x = 0; x < pageWidth; ++x) {
@@ -552,7 +552,7 @@ TEST(GlyphPanel, DrawsAPicturesRowsWhereItWasPlacedWhicheverWayThePanelIsTurned)
         }
         const auto [px, py] = OnPanel(turn, pageWidth, pageHeight, x, y);
         ASSERT_EQ(fixture.display.LevelAt(px, py), LevelFor(ink))
-            << "turn " << static_cast<int>(turn) << " at " << x << "," << y;
+            << "turn " << int{std::to_underlying(turn)} << " at " << x << "," << y;
       }
     }
   }
@@ -589,7 +589,7 @@ TEST(GlyphPanel, AsksForAPicturesRowsInTheOrderOfThePagesEachOnceAPass) {
     for (const Pictures::Asked& a : pictures.asked) {
       asked.emplace_back(a.index, a.y);
     }
-    EXPECT_EQ(asked, expected) << "turn " << static_cast<int>(turn);
+    EXPECT_EQ(asked, expected) << "turn " << int{std::to_underlying(turn)};
   }
 }
 

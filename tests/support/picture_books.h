@@ -76,7 +76,7 @@ inline bool DescribeEpub(core::Storage& storage, const std::string& path, const 
     if (archive.Find(picture.name, record.entry) != epub::ZipStatus::kOk) {
       return false;
     }
-    record.kind = static_cast<std::uint8_t>(picture.kind);
+    record.kind = std::to_underlying(picture.kind);
     record.flags = epub::kBundleFilePresent;
     records.push_back(record);
   }

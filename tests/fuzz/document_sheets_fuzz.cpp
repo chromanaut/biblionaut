@@ -55,6 +55,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "book_fakes.h"
@@ -92,10 +93,10 @@ struct Told final : public bn::epub::SheetsListener {
     ++read;
   }
   void OnLeftOut(SheetLeftOut what, std::string_view text) noexcept override {
-    BN_FUZZ_CHECK(static_cast<std::size_t>(what) < bn::epub::kSheetLeftOutKinds,
+    BN_FUZZ_CHECK(std::size_t{std::to_underlying(what)} < bn::epub::kSheetLeftOutKinds,
                   "a kind of thing left out that there is not");
     (void)bn::fuzz::Touch(text);
-    ++leftOut[static_cast<std::size_t>(what)];
+    ++leftOut[std::to_underlying(what)];
   }
   Counts leftOut{};
   std::size_t read = 0;

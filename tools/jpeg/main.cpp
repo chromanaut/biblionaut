@@ -34,6 +34,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/block_file.h"
@@ -207,7 +208,7 @@ std::string Line(const Result& result) {
     std::snprintf(text.data(), text.size(), "%s %08x %u %u %s %u %u %llu %u %u %u",
                   Word(bn::draw::JpegStatusName(result.status)).c_str(), static_cast<unsigned>(result.crc),
                   static_cast<unsigned>(result.header.width), static_cast<unsigned>(result.header.height),
-                  Word(bn::draw::JpegKindName(result.header)).c_str(), static_cast<unsigned>(result.reduction),
+                  Word(bn::draw::JpegKindName(result.header)).c_str(), unsigned{std::to_underlying(result.reduction)},
                   static_cast<unsigned>(result.rows), static_cast<unsigned long long>(result.room),
                   static_cast<unsigned>(result.passed), static_cast<unsigned>(result.scans),
                   static_cast<unsigned>(result.junk));

@@ -113,7 +113,7 @@ class XteinkInput final : public core::Input {
     }
 
     gpio_config_t power = {};
-    power.pin_bit_mask = 1ULL << std::to_underlying(kPinPower);
+    power.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinPower)};
     power.mode = GPIO_MODE_INPUT;
     power.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&power);

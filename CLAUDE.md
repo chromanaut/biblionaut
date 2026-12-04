@@ -246,7 +246,8 @@ No font is in the repository: the presets' fonts are fetched, each pinned by com
 
 - **Naming** (clang-tidy enforces it): namespaces `snake_case`; types and functions `PascalCase`; variables, parameters and members `camelCase`, with a trailing `_` on private members; constants `kPascalCase`.
 - **An enum becomes a number only through `std::to_underlying`**, which assumes nothing of the type the enum is kept in, where a `static_cast` would state that type and silence the compiler if it were ever wrong.
-  Where a wider type is wanted, the number is brace-initialised into it (`std::uint32_t{std::to_underlying(kind)}`), which the compiler refuses if it could narrow; a `static_cast` is left only for a number made narrower on purpose.
+  Where another type is wanted, the number is brace-initialised into it (`std::uint32_t{std::to_underlying(kind)}`), which the compiler refuses if it could narrow, or, for a constant, if its value does not fit: ESP-IDF's pins are `int`s, and a pin is a shift count as `unsigned{std::to_underlying(kPinBusy)}`, which no negative pin passes.
+  A `static_cast` is left only for a number made narrower on purpose, such as a pin that is not a constant made unsigned.
 - **Comments and the documents** say what the code does and why, in plain sentences.
   They describe the repository as it is: no references to plans, phases or decisions recorded anywhere else.
 - **Tests** are named as sentences about behaviour (`TEST(Package, FindsTheCoverTheWayTheBookNamesIt)`).

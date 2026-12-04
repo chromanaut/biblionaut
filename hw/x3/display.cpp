@@ -471,14 +471,15 @@ class X3Display final : public hw::PlaneController {
     gpio_set_level(kPinDataNotCommand, 1);
     gpio_set_level(kPinReset, 1);
     gpio_config_t outputs = {};
-    outputs.pin_bit_mask = (1ULL << std::to_underlying(kPinSelect)) | (1ULL << std::to_underlying(kPinDataNotCommand)) |
-                           (1ULL << std::to_underlying(kPinReset));
+    outputs.pin_bit_mask = (1ULL << unsigned{std::to_underlying(kPinSelect)}) |
+                           (1ULL << unsigned{std::to_underlying(kPinDataNotCommand)}) |
+                           (1ULL << unsigned{std::to_underlying(kPinReset)});
     outputs.mode = GPIO_MODE_OUTPUT;
     gpio_config(&outputs);
 
     // The interrupt fires when BUSY rises: the controller has finished.
     gpio_config_t busy = {};
-    busy.pin_bit_mask = 1ULL << std::to_underlying(kPinBusy);
+    busy.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinBusy)};
     busy.mode = GPIO_MODE_INPUT;
     busy.intr_type = GPIO_INTR_POSEDGE;
     gpio_config(&busy);

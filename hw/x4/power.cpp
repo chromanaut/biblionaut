@@ -187,7 +187,7 @@ class X4PowerPort final : public core::Power {
     // With USB power there the chip is still fed, and this is only its
     // deepest sleep, which the Power button ends. Either way what runs
     // next is a start from the beginning.
-    (void)esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << std::to_underlying(kPinPowerButton),
+    (void)esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << unsigned{std::to_underlying(kPinPowerButton)},
                                                               ESP_GPIO_WAKEUP_GPIO_LOW);
     esp_deep_sleep_start();
   }

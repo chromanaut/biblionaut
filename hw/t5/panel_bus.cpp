@@ -39,7 +39,9 @@ constexpr std::uint32_t kNearFallUs = 10;
 // The stack of the task that makes or frees the bus on the other core.
 constexpr std::uint32_t kHelperStackBytes = 4096;
 
-constexpr std::uint64_t PinMask(gpio_num_t pin) noexcept { return 1ULL << std::to_underlying(pin); }
+constexpr std::uint64_t PinMask(gpio_num_t pin) noexcept {
+  return 1ULL << static_cast<unsigned>(std::to_underlying(pin));
+}
 
 // Runs `work` in a task of its own on core `core` and waits for it to end,
 // so that an interrupt it sets up is that core's. The result is handed

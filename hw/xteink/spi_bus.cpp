@@ -39,7 +39,7 @@ std::uint8_t ParkSdCard() noexcept {
   // The select line: an output, high (not selected) from the start.
   gpio_set_level(kPinSdCardSelect, 1);
   gpio_config_t select = {};
-  select.pin_bit_mask = 1ULL << std::to_underlying(kPinSdCardSelect);
+  select.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinSdCardSelect)};
   select.mode = GPIO_MODE_OUTPUT;
   gpio_config(&select);
   gpio_set_level(kPinSdCardSelect, 1);

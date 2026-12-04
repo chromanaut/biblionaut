@@ -237,7 +237,7 @@ class FirstLight {
  public:
   bool Run() noexcept {
     gpio_config_t boot = {};
-    boot.pin_bit_mask = 1ULL << std::to_underlying(kPinBoot);
+    boot.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinBoot)};
     boot.mode = GPIO_MODE_INPUT;
     boot.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&boot);

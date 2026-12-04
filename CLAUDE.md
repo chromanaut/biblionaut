@@ -76,7 +76,7 @@ Its one test is `e2e.Window` (`ctest --preset window`).
 What the desktop simulates of a device is described once, in `hw/desktop/device_profile.h`, and `BN_DEVICE` chooses it (`docs/panel-and-buttons.md`).
 Opening the window puts it on the screen of whoever is at the computer; the test uses SDL's `dummy` video driver, which needs no screen, and `SDL_VIDEO_DUMMY_SAVE_FRAMES=1` with that driver saves each frame the window would show as a BMP in the current folder.
 
-`tools/check-books.py FOLDER` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-jpeg`, `bn-bundle` and `bn-pages` over every EPUB under a folder and compares each with a reading of the same book by Python; it imports every chapter of each book, and walks the pages of the first few short ones (`--walk-all` for every chapter, with the `host-release` tools).
+`tools/check-books.py FOLDER` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-gif`, `bn-jpeg`, `bn-bundle` and `bn-pages` over every EPUB under a folder and compares each with a reading of the same book by Python; it imports every chapter of each book, and walks the pages of the first few short ones (`--walk-all` for every chapter, with the `host-release` tools).
 CTest runs it over `corpus/` as `e2e.Corpus`; run it over any larger collection of books a change could affect, with the `host-release` tools.
 `e2e.CorpusCosts` holds what importing and setting the books in `corpus/` costs, as the import check and the pages check count it, to the baseline `tests/corpus-costs.txt`.
 A change that moves a count rewrites the baseline in the same change, `tools/check-costs.py --rewrite`, and its diff is what review reads (`docs/costs.md`).

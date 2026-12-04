@@ -7,7 +7,7 @@ Between them: eleven languages in six kinds of writing (Latin, Greek, Cyrillic, 
 `corpus/README.md` lists them, with where each came from and the terms it is passed on under, which are not this project's licence.
 They are kept byte for byte as they were fetched.
 
-`tools/check-books.py` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-jpeg`, `bn-bundle` and `bn-pages` over every EPUB under a folder, and compares what each says of a book with a reading of the same book by Python:
+`tools/check-books.py` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-gif`, `bn-jpeg`, `bn-bundle` and `bn-pages` over every EPUB under a folder, and compares what each says of a book with a reading of the same book by Python:
 
 ```
 tools/check-books.py corpus
@@ -42,7 +42,7 @@ The tools and Python agree about every book.
   The second working-out is slow, which is why it is not every document.
 - **What each element comes to**: for the same documents, what `bn-css document --styles` says of each element is what a second working-out of that says, by checksum, with the same count of each kind of thing left out and of the languages named.
 - **A document's blocks**: for the same documents, the blocks `bn-css document --blocks` makes of each, with their records and how their text is set, are those a second working-out makes, by checksum, with the same count of each kind of block and of what else is counted of them.
-- **The pictures**: every PNG `bn-png book` reads has the header, the ending, the rows and the checksum of their gray that a second reading of it by Python comes to ([Pictures](pictures.md) has what that reading is); and so has every JPEG `bn-jpeg book --reduce 8` reads, at an eighth of its size, where the reader's arithmetic and the second reading's are the same.
+- **The pictures**: every PNG `bn-png book` reads has the header, the ending, the rows and the checksum of their gray that a second reading of it by Python comes to ([Pictures](pictures.md) has what that reading is); so has every GIF `bn-gif book` reads, with the extensions it passed over; and so has every JPEG `bn-jpeg book --reduce 8` reads, at an eighth of its size, where the reader's arithmetic and the second reading's are the same.
 - **The bundle**: `bn-bundle make` makes the book's bundle, and a second reading of the bundle's bytes, by the places the format gives things, is set beside the book as `zipfile` and ElementTree read it: what the header page says of the EPUB (its size, the checksum of its ZIP directory, the checksum of its package), the title, author, language and identifier, a record for every document of the spine and every picture with where `zipfile` says the file is, and every entry of the table of contents the book is read by.
   `bn-bundle info` then prints what that reading comes to, line for line ([The file a book is imported into](bundle.md#a-bundle-made-from-a-book)).
 - **The chapters**: `bn-bundle import` then imports every document of the spine into that bundle ([Importing a chapter](chapter-import.md)), and how each ended is set beside the book as Python reads it: whole where Python's expat reads the document to its end; cut short, or refused, as no XML where it does not; refused where the book has no such file; and no document where the item is not XHTML by its media type.

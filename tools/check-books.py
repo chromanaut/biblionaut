@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks what the book tools make of real books against a reading of each by Python.
 
-bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-jpeg, bn-bundle and bn-pages run the
+bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-gif, bn-jpeg, bn-bundle and bn-pages run the
 firmware's own code on one file. This runs them over every EPUB under the folders it is given and
 compares, book by book:
 
@@ -31,6 +31,9 @@ compares, book by book:
     made into, with each block's record and how its text is set;
   - bn-png book with a second reading of every PNG picture: its header, how
     the reading ended, and the checksum of every row of gray;
+  - bn-gif book with a second reading of every GIF picture: its header, how
+    the reading ended, the extensions passed over, and the checksum of
+    every row of gray;
   - bn-jpeg book with a second reading of every JPEG picture, both read at
     an eighth of their size: its header, how the reading ended, what was
     passed over, and the checksum of every row of gray, which at an eighth
@@ -98,12 +101,13 @@ few short ones: with the optimised tools a matter of seconds a book, and
 of minutes with the others.
 
 usage: tools/check-books.py [--tools BUILD] [--zip BN_ZIP] [--xml BN_XML] [--epub BN_EPUB] [--css BN_CSS]
-                            [--png BN_PNG] [--jpeg BN_JPEG] [--bundle BN_BUNDLE] [--pages BN_PAGES]
+                            [--png BN_PNG] [--gif BN_GIF] [--jpeg BN_JPEG] [--bundle BN_BUNDLE]
+                            [--pages BN_PAGES]
                             [--css-report] [--document-report] [--walk-all] [--jobs N]
                             FOLDER_OR_FILE...
 
 BUILD is a build folder to take the tools from: build/host-release if it
-has them, or else build/host. Each of the eight can be named by itself.
+has them, or else build/host. Each of the nine can be named by itself.
 
 It ends with 0 if everything agreed, 1 if anything did not, 2 if it could
 not start.
@@ -141,6 +145,7 @@ import css_tool  # noqa: E402
 import blocks_tool  # noqa: E402
 import styles_tool  # noqa: E402
 import epub_tool  # noqa: E402
+import gif_tool  # noqa: E402
 import jpeg_tool  # noqa: E402
 import png_tool  # noqa: E402
 import sheets_tool  # noqa: E402
@@ -846,6 +851,46 @@ def check_png(tool: str, path: Path, figures: dict) -> list[str]:
     return problems[:4]
 
 
+def check_gif(tool: str, path: Path, figures: dict) -> list[str]:
+    result = run(tool, "book", str(path))
+    lines = result.stdout.decode("utf-8", "replace").splitlines()
+    if not lines or not lines[-1].startswith("gif_files="):
+        return [f"bn-gif: ended with {result.returncode} and its last line is {lines[-1:]!r}: {result.stderr[-120:]!r}"]
+    said = {}
+    for line in lines[:-1]:
+        if line.startswith("unreadable "):
+            said[line[len("unreadable "):]] = "unreadable"
+        else:
+            fields = line.split(" ", 9)
+            said[fields[9]] = " ".join(fields[:9])
+    problems = []
+    pictures = 0
+    pixels = 0
+    most_room = 0
+    with zipfile.ZipFile(path) as archive:
+        wanted = [info for info in archive.infolist() if info.filename.lower().endswith(".gif")]
+        named = {info.filename: zip_tool.name_bytes(info).decode("utf-8", "replace") for info in wanted}
+        if set(said) != set(named.values()) or len(said) != len(wanted):
+            return [f"bn-gif: it read {len(said)} pictures, and Python finds {len(wanted)} by their names, not all the "
+                    "same"]
+        for info in wanted:
+            expected = gif_tool.read_gif(archive.read(info))
+            theirs = said[named[info.filename]]
+            if theirs != expected.line():
+                problems.append(f"bn-gif: {info.filename}: {theirs}; the second reading has {expected.line()}")
+            pictures += 1
+            if expected.header:
+                pixels += expected.header[0] * expected.header[1]
+                most_room = max(most_room, expected.room)
+            if expected.status != "ok":
+                figures[f"gif {expected.status}"] = figures.get(f"gif {expected.status}", 0) + 1
+    figures["gifs"] = pictures
+    figures["gif_pixels"] = pixels
+    if pictures:
+        figures["gif room"] = [most_room]
+    return problems[:4]
+
+
 def is_jpeg(name: str) -> bool:
     """Whether bn-jpeg book takes an entry for a picture: by the ending of its name, in any case."""
     lowered = name.lower()
@@ -1483,9 +1528,10 @@ def check_bundle(tool: str, pages: str, walk_all: bool, path: Path, figures: dic
     return problems
 
 
-def check_book(arguments: tuple[str, str, str, str, str, str, str, str, bool, str]) -> tuple[str, list[str], dict]:
-    (zip_tool_path, xml_tool_path, epub_tool_path, css_tool_path, png_tool_path, jpeg_tool_path, bundle_tool_path,
-     pages_tool_path, walk_all, name) = arguments
+def check_book(arguments: tuple[str, str, str, str, str, str, str, str, str, bool, str]
+               ) -> tuple[str, list[str], dict]:
+    (zip_tool_path, xml_tool_path, epub_tool_path, css_tool_path, png_tool_path, gif_tool_path, jpeg_tool_path,
+     bundle_tool_path, pages_tool_path, walk_all, name) = arguments
     path = Path(name)
     # A number is added up over the books; a list is kept, a book to an item.
     figures: dict = {}
@@ -1499,6 +1545,7 @@ def check_book(arguments: tuple[str, str, str, str, str, str, str, str, bool, st
         problems += check_sheets(css_tool_path, path, figures)
         problems += check_cascade(css_tool_path, path, figures)
         problems += check_png(png_tool_path, path, figures)
+        problems += check_gif(gif_tool_path, path, figures)
         problems += check_jpeg(jpeg_tool_path, path, figures)
         problems += check_bundle(bundle_tool_path, pages_tool_path, walk_all, path, figures)
         count_documents(path, figures)
@@ -1694,6 +1741,7 @@ def main() -> int:
     parser.add_argument("--epub")
     parser.add_argument("--css")
     parser.add_argument("--png")
+    parser.add_argument("--gif")
     parser.add_argument("--jpeg")
     parser.add_argument("--bundle")
     parser.add_argument("--pages")
@@ -1710,12 +1758,13 @@ def main() -> int:
     tools = [find_tool(options.zip, options.tools, "zip", "bn-zip"), find_tool(options.xml, options.tools, "xml", "bn-xml"),
              find_tool(options.epub, options.tools, "epub", "bn-epub"), find_tool(options.css, options.tools, "css", "bn-css"),
              find_tool(options.png, options.tools, "png", "bn-png"),
+             find_tool(options.gif, options.tools, "gif", "bn-gif"),
              find_tool(options.jpeg, options.tools, "jpeg", "bn-jpeg"),
              find_tool(options.bundle, options.tools, "bundle", "bn-bundle"),
              find_tool(options.pages, options.tools, "pages", "bn-pages")]
     if None in tools:
-        print("check-books: bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-jpeg, bn-bundle and bn-pages are not all built: "
-              "cmake --build --preset host-release", file=sys.stderr)
+        print("check-books: bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-gif, bn-jpeg, bn-bundle and bn-pages are not "
+              "all built: cmake --build --preset host-release", file=sys.stderr)
         return 2
     places = [Path(place) for place in options.places]
     missing = [place for place in places if not place.exists()]
@@ -1760,6 +1809,7 @@ def main() -> int:
           f"{totals.get('cascade_set', 0)} "
           f"properties set for {totals.get('cascade_elements', 0)} elements of {totals.get('cascade_documents', 0)} "
           f"documents, {totals.get('pngs', 0)} PNG pictures of {totals.get('png_pixels', 0)} pixels, "
+          f"{totals.get('gifs', 0)} GIF pictures of {totals.get('gif_pixels', 0)} pixels, "
           f"{totals.get('jpegs', 0)} JPEG pictures of {totals.get('jpeg_pixels', 0)} pixels, "
           f"{totals.get('bundles', 0)} bundles of {totals.get('bundle records', 0)} records.")
     if totals.get("png room"):
@@ -1767,6 +1817,11 @@ def main() -> int:
               f"{len(totals['png room'])} books that have one.")
     for key in sorted(key for key in totals if key.startswith("png ") and key != "png room"):
         print(f"{totals[key]} PNG pictures end as {key[4:]}, by the tool and by Python alike.")
+    if totals.get("gif room"):
+        print(f"Memory for the row of a book's widest GIF picture, in bytes: {spread(totals['gif room'])}; over the "
+              f"{len(totals['gif room'])} books that have one.")
+    for key in sorted(key for key in totals if key.startswith("gif ") and key != "gif room"):
+        print(f"{totals[key]} GIF pictures end as {key[4:]}, by the tool and by Python alike.")
     if totals.get("jpeg room"):
         print(f"Memory for the rows of a book's widest JPEG picture read at its whole size (a progressive one at an "
               f"eighth), in bytes: {spread(totals['jpeg room'])}; over the {len(totals['jpeg room'])} books that have "

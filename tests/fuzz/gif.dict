@@ -1,0 +1,32 @@
+# Pieces of GIF that the reader of a picture looks for: given to the
+# fuzzing engine (tools/fuzz.py) for the GIF target, which would be a long
+# time coming to them by changing bytes. One piece a line, in quotes.
+
+# The signatures, and ones that are nearly
+"GIF89a"
+"GIF87a"
+"GIF88a"
+
+# The starts of blocks, and the trailer
+"\x21"
+"\x2c"
+"\x3b"
+
+# Extensions: a graphic control with transparency, a comment, text drawn
+# over the picture, and an application's
+"\x21\xf9\x04\x01\x00\x00"
+"\x21\xfe"
+"\x21\x01\x0c"
+"\x21\xff\x0bNETSCAPE2.0"
+
+# An image's descriptor: interlaced, with a local table, and both
+"\x2c\x00\x00\x00\x00"
+"\x40"
+"\x80"
+"\xc0"
+
+# Code sizes, and blocks of data of the most bytes and of none
+"\x02"
+"\x08"
+"\xff"
+"\x00"

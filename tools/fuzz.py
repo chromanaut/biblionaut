@@ -115,6 +115,7 @@ TARGETS = {
     "svg_path": 2048,
     "svg": 8192,
     "png": 8192,
+    "gif": 8192,
     "jpeg": 8192,
     "picture_size": 4096,
     "scale": 4096,
@@ -124,7 +125,7 @@ TARGETS = {
     "outline": 1024,
 }
 
-# Pieces of XML, of CSS, of SVG, of PNG and of JPEG that the readers look for, which
+# Pieces of XML, of CSS, of SVG, of PNG, of GIF and of JPEG that the readers look for, which
 # the engine would be a long time coming to by changing bytes. For the
 # targets that read each.
 XML_PIECES = ROOT / "tests" / "fuzz" / "xml.dict"
@@ -134,9 +135,11 @@ SHEETS_PIECES = ROOT / "tests" / "fuzz" / "document_sheets.dict"
 IMPORT_PIECES = ROOT / "tests" / "fuzz" / "chapter_import.dict"
 SVG_PIECES = ROOT / "tests" / "fuzz" / "svg.dict"
 PNG_PIECES = ROOT / "tests" / "fuzz" / "png.dict"
+GIF_PIECES = ROOT / "tests" / "fuzz" / "gif.dict"
 JPEG_PIECES = ROOT / "tests" / "fuzz" / "jpeg.dict"
 DICTIONARIES = {
     "png": PNG_PIECES,
+    "gif": GIF_PIECES,
     "jpeg": JPEG_PIECES,
     "picture_maker": PNG_PIECES,
     "xml": XML_PIECES,

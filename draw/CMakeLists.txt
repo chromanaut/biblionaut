@@ -10,6 +10,7 @@ add_library(bn_draw STATIC
   src/fixed.cpp
   src/flatten.cpp
   src/font.cpp
+  src/gif.cpp
   src/jpeg.cpp
   src/letter.cpp
   src/marker.cpp

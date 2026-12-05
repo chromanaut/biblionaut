@@ -557,6 +557,36 @@ TEST(ParagraphSetter, EndsNoLineAfterAHyphenThatIsNotToBeParted) {
   EXPECT_EQ(SetText("aaa- bbb", measure, {.width = 40}).shown, (Shown{"aaa-", "bbb"}));
 }
 
+TEST(ParagraphSetter, EndsNoLineAfterADashThatClosingPunctuationFollows) {
+  TestMeasure measure = Tens();
+
+  // A question mark after a dash, the quotation mark that closes speech
+  // broken off, and the rest of what no line is to begin with stay on the
+  // line with the dash: the line ends at the space.
+  for (const std::string_view dash : {"\xE2\x80\x94", "\xE2\x80\x93", "\xE2\x80\x90", "-"}) {
+    for (const std::string_view mark :
+         {".", ",", ";", ":", "!", "?", ")", "]", "}", ">", "\"", "'", "\xE2\x80\x99", "\xE2\x80\x9D", "\xC2\xBB"}) {
+      const std::string word = "aaa" + std::string(dash) + std::string(mark);
+      EXPECT_EQ(SetText("xx " + word, measure, {.width = 70}).shown, (Shown{"xx", word}))
+          << "after " << dash << " before " << mark;
+      EXPECT_EQ(SetText("xx " + word, measure, {.width = 70, .atATime = 1}).shown, (Shown{"xx", word}))
+          << "after " << dash << " before " << mark << ", a byte at a time";
+    }
+  }
+  // The mark in another style than the dash.
+  const Runs runs = {{.text = "xx aaa\xE2\x80\x94", .style = 0}, {.text = "\xE2\x80\x9D", .style = 1}};
+  EXPECT_EQ(SetRuns(runs, measure, {.width = 70}).shown, (Shown{"xx", "aaa\xE2\x80\x94\xE2\x80\x9D"}));
+  EXPECT_EQ(SetRuns(runs, measure, {.width = 70, .atATime = 1}).shown, (Shown{"xx", "aaa\xE2\x80\x94\xE2\x80\x9D"}));
+  // A quotation mark that opens is no such mark: a line may end before it.
+  EXPECT_EQ(SetText("xx aaa\xE2\x80\x94\xE2\x80\x9C"
+                    "bbb",
+                    measure, {.width = 70})
+                .shown,
+            (Shown{"xx aaa\xE2\x80\x94",
+                   "\xE2\x80\x9C"
+                   "bbb"}));
+}
+
 TEST(ParagraphSetter, EndsNoLineAfterADashThatAJoinerFollows) {
   TestMeasure measure = Tens();
 
@@ -1405,7 +1435,10 @@ std::string MadeUpText(std::uint32_t seed, std::size_t words, bool longWords, bo
                                            "\xE2\x81\xA0",
                                            "\xE2\x80\x94\xE2\x81\xA0",
                                            "-\xEF\xBB\xBF",
-                                           "\xE2\x80\x93\xE2\x81\xA0"};
+                                           "\xE2\x80\x93\xE2\x81\xA0",
+                                           "\xE2\x80\x94?",
+                                           "\xE2\x80\x94\xE2\x80\x9D",
+                                           "-)"};
   const std::vector<std::string> letters = {"a", "b", "a", "b", "c", "d", "\xC3\xA9", "1", "M", "i"};
   std::string text;
   for (std::size_t word = 0; word < words; ++word) {
@@ -1636,8 +1669,14 @@ std::vector<PlainItem> PlainItemsOf(const std::string& text, TestMeasure& measur
         const bool figure = dash == 1 && i < word.size() && word[i] >= '0' && word[i] <= '9';
         const bool joined = word.compare(i, kWordJoiner.size(), kWordJoiner) == 0 ||
                             word.compare(i, kNoBreakNothing.size(), kNoBreakNothing) == 0;
+        // Punctuation that no line is to begin with.
+        bool closing = false;
+        for (const std::string_view mark : {".", ",", ";", ":", "!", "?", ")", "]", "}", ">", "\"", "'", "\xE2\x80\x99",
+                                            "\xE2\x80\x9D", "\xC2\xBB"}) {
+          closing = closing || word.compare(i, mark.size(), mark) == 0;
+        }
         const bool inAddress = address && dash == 1;
-        if (letterSeen && i < word.size() && !another && !figure && !joined && !inAddress) {
+        if (letterSeen && i < word.size() && !another && !figure && !joined && !closing && !inAddress) {
           box(i, PlainItem::Kind::kFree);
           from = i;
         }

@@ -138,7 +138,7 @@ For each target, what it reads its input with, and then what it holds the reader
   The lines hold all the text once and in order.
   Each is as wide as its text adds up to and has the places between words it says; one is only too wide for a single character that is.
   The measure is never given a soft hyphen, nor a piece that begins inside a character, in however many styles a character's bytes are given: a character is in the style of its first byte.
-  No line ends after a hyphen or a dash that a word joiner or U+FEFF follows, unless the text asks for it to, where every word is one the setter takes whole and no line was ended where nothing lets one end.
+  No line ends after a hyphen or a dash that a word joiner or U+FEFF follows, or punctuation that no line is to begin with, unless the text asks for it to or an address lets a line end before that punctuation, where every word is one the setter takes whole and no line was ended where nothing lets one end.
   No line that ends inside an address shows a hyphen, but at a soft hyphen; and where every word is taken whole and no line was ended where nothing lets one end, a line ends inside an address only after a slash or a dot that more of it follows, after a dash that is no hyphen-minus, or at a soft hyphen or a zero width space, and after a slash or a dot in a word that is no address only at one of those two, by a reading of addresses that shares nothing with the setter's (`tests/support/address_reading.h`).
   The lines are the same when the text is offered all at once.
 

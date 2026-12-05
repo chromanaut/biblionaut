@@ -2278,6 +2278,23 @@ def paragraph_seeds() -> None:
         "lit—⁠before 1914⁠–⁠1918 so—﻿—it on-﻿and".encode(),
         at_a_time=1,
     )
+    # Punctuation that no line is to begin with, after a dash: a question
+    # mark, the quotation mark that closes speech broken off, a bracket
+    # closed after a hyphen, the mark in another style than the dash, and
+    # an address, where a line may still end before a question mark.
+    seed(
+        "closing-punctuation-after-a-dash",
+        3,
+        "“But what if—?” asked the keeper. “I was only going to—” and the lamp (half-) went—, "
+        "and so—! it went, the harbour—\x02”\x01 lit, at http://example.com/lamp—?on=1 and on.".encode(),
+        face=0,
+    )
+    seed(
+        "closing-punctuation-after-a-dash-on-narrow-lines",
+        7,
+        "if—? to—” (half-) went—, so—! lit—\x02”\x01".encode(),
+        at_a_time=1,
+    )
     # A line end asked for among a joiner's bytes, after a dash that a line
     # of twenty characters ends with: the word ends there, so there is no
     # joiner, and the line ends after the dash.

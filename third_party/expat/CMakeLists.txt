@@ -10,8 +10,8 @@
 # The hash is the SHA-256 of the .tar.xz on expat's releases page.
 include(BnDownload)
 include(FetchContent)
-set(bn_expat_version 2.10.0)
-set(bn_expat_hash c624ba2998fc65df1163a49641ff3f9ab73138b11641d92c86bee0fb01b1bc7f)
+set(bn_expat_version 2.11.0)
+set(bn_expat_hash 61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa)
 string(REPLACE "." "_" bn_expat_tag "R_${bn_expat_version}")
 bn_download("https://github.com/libexpat/libexpat/releases/download/${bn_expat_tag}/expat-${bn_expat_version}.tar.xz"
             ${bn_expat_hash} bn_expat_archive)
@@ -43,4 +43,10 @@ if(WIN32)
 endif()
 # It is not our code to tidy: its warnings are its maintainers' business.
 target_compile_options(bn_expat PRIVATE -w)
+# expat asks whoever builds it to turn off the compiler's assumptions about
+# aliasing, which a few places in it break, so that GCC and clang do not
+# miscompile it at -O2 (its Changes, 2.11.0). MSVC makes none.
+if(NOT MSVC)
+  target_compile_options(bn_expat PRIVATE -fno-strict-aliasing)
+endif()
 set_target_properties(bn_expat PROPERTIES C_CLANG_TIDY "" C_STANDARD 99 C_EXTENSIONS ON)

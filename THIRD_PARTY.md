@@ -25,13 +25,13 @@ Add an entry, with the licence checked against the component's own licence file,
 
 ### Expat
 
-[Expat](https://libexpat.github.io) 2.10.0.
+[Expat](https://libexpat.github.io) 2.11.0.
 
 - **Used for**: The XML parser: reads the files an EPUB describes itself with, and its chapters (`epub/xml.h`).
 - **Licence**: MIT.
   Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper; Copyright (c) 2001-2025 Expat maintainers.
 - **How it is obtained**: Downloaded by CMake when a build is configured, from expat's releases on GitHub, and checked against the SHA-256 in `third_party/expat/CMakeLists.txt`.
-  Compiled as it comes, with our settings (`third_party/expat/expat_config.h`).
+  Compiled as it comes, with our settings (`third_party/expat/expat_config.h`), and without the compiler's assumptions about aliasing, as expat asks.
   Not in this repository.
 - **Shipped in firmware**: Yes (linked), once something in the firmware reads XML.
   Its licence asks that the notice go with every copy, so it has to go with a firmware that is given out.

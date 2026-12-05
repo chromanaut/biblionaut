@@ -18,7 +18,7 @@ Each is described with the piece it runs.
 | `bn-gif` | `tools/gif` | Does the same for a GIF picture | [Pictures](pictures.md#gif) |
 | `bn-hyphen` | `tools/hyphen` | Makes a language's hyphenation table, and breaks words with one | [Where a word may be broken](hyphenation.md) |
 | `bn-lines` | `tools/lines` | Sets text in lines as the firmware does | [Setting a paragraph's text in lines](paragraph-setter.md) |
-| `bn-pages` | `tools/pages` | Sets a chapter of a bundle in pages, with the format's reader and the firmware's layout, in a made-up face or in a fonts image's, and prints them as text | [A chapter in pages](pages.md), [A book's blocks in an image's faces](face-setting.md) |
+| `bn-pages` | `tools/pages` | Sets a chapter of a bundle in pages, with the format's reader and the firmware's layout, in a made-up face or in a fonts image's, and prints them as text, or draws one as a device would show it | [A chapter in pages](pages.md), [A book's blocks in an image's faces](face-setting.md) |
 | `bn-font` | `tools/font` | Makes the fonts image the firmware draws text from | [Fonts](fonts.md) |
 
 And the scripts:

@@ -32,7 +32,12 @@ the reader's kind are taken in their places.
     ends inside one is as wide as its letters and the face's hyphen; in the
     book's own English and in English written as another country's or by
     its three-letter code, and not in German or in Middle English, of which
-    the table is not.
+    the table is not;
+  - with --image, a page of plain paragraphs drawn for the X4 and the X3,
+    read back from the PNG with zlib: as large as the device's panel, a
+    glyph for each character of the page's lines and each hyphen, each
+    inside the margin, ink only in glyphs' boxes and in every one of them,
+    and the checksum printed that of its pixels; and what is refused.
 
 usage: pages_in_faces.py BN_PAGES BN_BUNDLE BN_FONT NOTO_DIR COURIER_DIR TABLE WORK_DIR
 """
@@ -43,6 +48,7 @@ import random
 import re
 import shutil
 import sys
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -329,6 +335,128 @@ def tiny_chapter(sans: bool) -> dict:
     return {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {}, "things": things}
 
 
+def plain_chapter(letters: str) -> dict:
+    """Paragraphs of words of the letters the image neither kerns nor joins, and nothing else: no marker, rule,
+    line under text, capital or picture, so that every glyph drawn is a character of a line's text."""
+    rng = random.Random(30)
+    things: list[tuple] = []
+    for _ in range(8):
+        words = " ".join("".join(rng.choice(letters) for _ in range(1 + rng.randrange(8))) for _ in range(40))
+        things += [("block", 1, 0, 10, {}), ("text", words.encode()), ("end",)]
+    return {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {}, "things": things}
+
+
+def read_png(path: Path) -> tuple[int, int, list[int]]:
+    """A PNG of 2-bit gray, as bn-pages --image writes one: its width, height and each pixel's level, 0 black to
+    3 white, row after row. Read here with nothing of the tool's: zlib, and the five filters undone."""
+    data = path.read_bytes()
+    expect(data[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} is no PNG")
+    at, idat, header = 8, b"", None
+    while at < len(data):
+        length = int.from_bytes(data[at:at + 4], "big")
+        kind, body = data[at + 4:at + 8], data[at + 8:at + 8 + length]
+        if kind == b"IHDR":
+            header = body
+        elif kind == b"IDAT":
+            idat += body
+        at += 12 + length
+    expect(header is not None, f"{path.name} has no header")
+    width, height = int.from_bytes(header[0:4], "big"), int.from_bytes(header[4:8], "big")
+    expect(header[8:13] == bytes([2, 0, 0, 0, 0]), f"{path.name} is not 2-bit gray: {header[8:13]!r}")
+    raw = zlib.decompress(idat)
+    stride = (width * 2 + 7) // 8
+    rows: list[bytearray] = []
+    previous = bytearray(stride)
+    for y in range(height):
+        kind, row = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            left, up = row[i - 1] if i else 0, previous[i]
+            upleft = previous[i - 1] if i else 0
+            if kind == 1:
+                row[i] = (row[i] + left) & 0xFF
+            elif kind == 2:
+                row[i] = (row[i] + up) & 0xFF
+            elif kind == 3:
+                row[i] = (row[i] + (left + up) // 2) & 0xFF
+            elif kind == 4:
+                guess = left + up - upleft
+                near = min((abs(guess - left), 0, left), (abs(guess - up), 1, up), (abs(guess - upleft), 2, upleft))
+                row[i] = (row[i] + near[2]) & 0xFF
+        rows.append(row)
+        previous = row
+    levels = [(rows[y][x // 4] >> (6 - 2 * (x % 4))) & 3 for y in range(height) for x in range(width)]
+    return width, height, levels
+
+
+def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
+    """`bn-pages --image` on a chapter of plain paragraphs: the page is as large as the device's, each glyph lies on
+    the panel inside the margin, there is one for each character of the page's lines and the hyphen of a line that
+    ends inside a word, every pixel with ink lies in a glyph's box and every box has ink, and the checksum it prints
+    is of the pixels the PNG holds. Then what is refused."""
+    drawn = 0
+    for device, panel, margin in (("x4", (480, 800), 8), ("x4", (480, 800), 40), ("x3", (528, 792), 24)):
+        out = work / f"page-{device}-{margin}.png"
+        ran = run(tool, "page", bundle, 0, "start", "--fonts", image, "--size", 26, "--device", device, "--margin",
+                  margin, "--image", out, "--glyphs")
+        what = f"the page drawn for the {device} with a margin of {margin}"
+        said = ran.stdout.decode().splitlines()
+        expect(ran.returncode == 0, f"{what}: {ran.returncode} {ran.stderr!r}")
+        lines = [line for line in said if re.match(r"^\d+ \d+ \d+ ", line)]
+        shown = re.fullmatch(r"image .*: (\d+)x(\d+), (\w+), margin (\d+), (\d) levels: glyphs (\d+), pictures 0 of 0, "
+                             r"checksum ([0-9a-f]{8})", next((line for line in said if line.startswith("image ")), ""))
+        expect(shown is not None, f"{what}: it said {said[-3:]!r}")
+        boxes = [tuple(int(n) for n in line.split()[1:5]) for line in said if line.startswith("glyph ")]
+        expect(not any(line.endswith(" own") for line in said if line.startswith("glyph ")), f"{what}: own pictures")
+        width, height, levels = read_png(out)
+        expect((width, height) == panel and (int(shown.group(1)), int(shown.group(2))) == panel,
+               f"{what}: {width}x{height}, said {shown.group(1)}x{shown.group(2)}")
+        expect(f"{zlib.crc32(bytes(levels)):08x}" == shown.group(7), f"{what}: the checksum is not of its pixels")
+        characters = sum(len(line.split("|", 1)[1].replace(" ", "")) + ("h" in line.split()[6]) for line in lines)
+        expect(len(boxes) == int(shown.group(6)) == characters,
+               f"{what}: {len(boxes)} glyphs listed, {shown.group(6)} said, {characters} characters on its lines")
+        # A glyph may stand a pixel or two past its line, as its picture does past the pen.
+        slack = 3
+        inside = [margin - slack <= x and x + w <= width - margin + slack and margin - slack <= y and
+                  y + h <= height - margin + slack for x, y, w, h in boxes]
+        outside = [box for box, good in zip(boxes, inside) if not good]
+        expect(not outside, f"{what}: glyphs outside the margin: {outside[:3]}")
+        covered = bytearray(width * height)
+        inked = 0
+        for x, y, w, h in boxes:
+            ink = False
+            for row in range(y, y + h):
+                covered[row * width + x:row * width + x + w] = b"\x01" * w
+                ink = ink or min(levels[row * width + x:row * width + x + w]) < 3
+            inked += ink
+        expect(inked == len(boxes), f"{what}: {len(boxes) - inked} glyphs' boxes have no ink")
+        stray = sum(1 for i, level in enumerate(levels) if level < 3 and not covered[i])
+        expect(stray == 0, f"{what}: {stray} pixels of ink in no glyph's box")
+        # The glyphs are placed in the order of the text, so each is a character of a line, or its hyphen; and the
+        # text is in one face, on whole pixels, so a character looks the same wherever it stands, in a box that no
+        # other overlaps.
+        order = "".join(line.split("|", 1)[1].replace(" ", "") + ("-" if "h" in line.split()[6] else "")
+                        for line in lines)
+        looks: dict[str, set] = {}
+        for k, (x, y, w, h) in enumerate(boxes):
+            alone = not any(x < ox + ow and ox < x + w and y < oy + oh and oy < y + h
+                            for j, (ox, oy, ow, oh) in enumerate(boxes) if j != k)
+            if alone:
+                looks.setdefault(order[k], set()).add((w, h, bytes(v for row in range(y, y + h)
+                                                                    for v in levels[row * width + x:row * width + x + w])))
+        differ = sorted(character for character, seen in looks.items() if len(seen) > 1)
+        expect(len(looks) >= len(set(order)) - 2 and not differ,
+               f"{what}: {differ} look different in different places, of {len(looks)} characters seen alone")
+        drawn += 1
+    for wrong, said in ((["--fonts", image, "--width", 1000], b"no --width"), ([], b"give --fonts"),
+                        (["--fonts", image, "--device", "none"], b"no device is called none: x4, x3")):
+        ran = run(tool, "page", bundle, 0, "start", *wrong, "--image", work / "refused.png")
+        expect(ran.returncode == 1 and said in ran.stderr and not (work / "refused.png").exists(),
+               f"--image with {wrong}: {ran.returncode} {ran.stderr!r}")
+    ran = run(tool, "walk", bundle, 0, "--fonts", image, "--image", work / "refused.png")
+    expect(ran.returncode == 1 and b"draws one page" in ran.stderr, f"--image with walk: {ran.returncode}")
+    return drawn
+
+
 def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image: Path, table: str, faces: dict,
                   work: Path) -> int:
     """A chapter of long words in the sans, which kerns nothing, on a narrow page: with a table words are
@@ -451,6 +579,14 @@ def main() -> int:
 
         broken = check_hyphens(tool, bundle_tool, work / "serif.bundle", 4, image, table, faces, work)
 
+        plain = work / "plain.bundle"
+        ran = run(bundle_tool, "make", book, plain, "--written", 1_795_000_000)
+        expect(ran.returncode == 0, f"making the bundle ended with {ran.returncode}")
+        (work / "plain-0.txt").write_bytes(segment_tool.to_text(plain_chapter(letters)))
+        wrote = run(bundle_tool, "write-chapter", plain, 0, work / "plain-0.txt")
+        expect(wrote.returncode == 0, f"write-chapter ended with {wrote.returncode}: {wrote.stderr.decode()!r}")
+        drawn = check_image(tool, plain, image, work)
+
         # A size as near one step as another is the smaller; and an image
         # that is none is said.
         for asked, step in ((30, 26), (31, 34), (1, 20), (500, 34)):
@@ -472,7 +608,7 @@ def main() -> int:
     shutil.rmtree(work, ignore_errors=True)
     print(f"bn-pages --fonts: {set_lines} lines set in an image's faces beside a second working-out, {checked} "
           f"pages chosen as by adding heights up, {given_up} runs set in their block's own face, {broken} lines "
-          "ended inside a word")
+          f"ended inside a word, {drawn} pages drawn as images")
     return 0
 
 

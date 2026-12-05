@@ -1,6 +1,6 @@
 # A chapter in pages
 
-`bn-pages` (`tools/pages`) sets a chapter of a bundle in pages and prints them as text.
+`bn-pages` (`tools/pages`) sets a chapter of a bundle in pages and prints them as text, and draws a page as the book viewer draws it on a device.
 The pages are the pager's ([A chapter in pages, on a device](chapter-pager.md)): the chapter comes through the reader of its segment ([A chapter's bytes](segment.md)), each block is set in lines by the paragraph setter ([Setting a paragraph's text in lines](paragraph-setter.md)), and pages are chosen among the lines by the page chooser ([Choosing the lines of a page](page-chooser.md)).
 What the tool adds is what a block's record comes to on a page, which the pager asks: the tool answers with rules made up for the purpose in the made-up face, or, given a fonts image, has the firmware's own answer for a page set in the image's faces ([A book's blocks in an image's faces](face-setting.md)); the text of each line, which the pager does not give and the tool reads again; and the printing.
 It is how the format, its reader and the layout are tried together on the desktop before there is a reader on a device, and how many pages a book comes to in real faces is found.
@@ -64,6 +64,7 @@ What it does not do, either way: set text as written where a block asks for its 
 ./build/host/tools/pages/bn-pages contents book.bundle 3
 ./build/host/tools/pages/bn-pages walk book.bundle --fonts build/host/fonts/fonts.bnfn --face sans --size 26
 ./build/host/tools/pages/bn-pages figures book.bundle --spacing 200,none,300,none,none
+./build/host/tools/pages/bn-pages page book.bundle 2 start --fonts build/host/fonts/fonts.bnfn --image page.png
 ```
 
 `--width` and `--height` set the page (in quarters of a pixel, and in pixels), and `--table` gives a hyphenation table, the output of `bn-hyphen make`.
@@ -204,6 +205,35 @@ pages above a page 386, and places entered at 4120: all agree with the pages
 checksum of where the pages begin c01786c0
 ```
 
+## Drawing a page
+
+With `--image FILE`, `page`, `forward`, `back` and `contents` also draw the page they print as the book viewer draws it on a device ([The book viewer](book-viewer.md)), and write it to FILE as a PNG.
+The drawing is the viewer's own code: the page drawer places the page's glyphs, capitals, markers, rules, lines under text and pictures in the glyph panel, and the panel gives the page in strips, which the tool keeps where a device would send them to its panel.
+So it needs `--fonts`, and the page is the device's panel, held as a book is read on it, less the margin left round the text on every side: `--width` and `--height` are refused with it.
+`--device` names the device, of those the desktop simulates ([The panel and the buttons](panel-and-buttons.md)): `x4`, 480 by 800 and the default, or `x3`, 528 by 792.
+`--margin` is the room left round the text, in pixels: 8 unless it is given, which is the reader's, and at most a quarter of the panel's narrower side, as the viewer holds it.
+The image is in four levels of gray, as both panels show a page; on a panel of two, the darker two would be black and the lighter two white.
+`--justify` says how lines stand that the book sets at the side lines start from or spreads to both sides, with `--fonts`: `ragged`, `book` (as the book says, the tool's default) or `justified`; the reader's own default is `ragged`.
+
+A book's pictures are made from its EPUB, found beside the bundle as the viewer finds it on a card ([A page's pictures](page-pictures.md)), the size they are shown and in the panel's levels, and kept in `.picture-cache` in the bundle's folder, where the viewer keeps them on the card.
+A picture that cannot be had is left out of the page, as on a device, and the tool says why.
+
+After the page it prints a line for the image: its file, its size, the device, the margin and the levels, the glyphs placed, the pictures shown of those on the page, and a checksum of the image, the CRC-32 of each pixel's level as a byte (0 black to 3 white), row after row.
+Then a line for what had no room (`left out:`) and one for each picture not shown, if there are any; and, with `--glyphs`, a line for each glyph placed: where its picture's top left corner is on the panel, how wide and high it is, and `own` for one the drawer made itself, such as a capital, a marker or a line of ink.
+The first page of the chapter above, on the X4 with the reader's margin and ragged lines (`page alice.bundle 2 start --fonts fonts.bnfn --table american_english.bnhy --justify ragged --image alice.png --glyphs`), and a page with a picture whose EPUB is not beside the bundle:
+
+```
+page chapter 2 from 0+0 to 2+0 lines 12 height 750 down
+0 0 10 836 57 173 sl |CHAPTER I.
+...
+1 290 310 1068 41 0 kl |or conversations?”
+image alice.png: 480x800, x4, margin 8, 4 levels: glyphs 274, pictures 0 of 0, checksum 8c0f78ed
+glyph 137 197 21 27
+...
+image nobook.png: 480x800, x4, margin 8, 4 levels: glyphs 340, pictures 0 of 1, checksum 90fd127c
+picture 8, 80x75: not shown, its EPUB was not found
+```
+
 ## Checked
 
 `e2e.PagesTool` (`tests/e2e/pages_tool.py`) writes chapters with `bn-bundle write-chapter`, some made up at random and one written for particular things, and sets what `bn-pages` prints beside a second working-out in Python:
@@ -224,6 +254,7 @@ Its second working-out has:
   The text is of letters no face of the image kerns or joins, which the test looks at first;
 - what each block's record comes to in pixels of the reader's size, and the pages chosen by adding the lines' heights up;
 - a book whose body is serif, one whose body is sans and one with a chapter not imported, read in the serif and in the sans at three sizes; and what `walk` says the body class is, against a count made in the test;
-- words broken with a hyphenation table, where a line that ends inside a word is as wide as its letters and the face's hyphen; in the book's own English and in English written as another country's or by its three-letter code, and not in German or in Middle English, of which the table is not.
+- words broken with a hyphenation table, where a line that ends inside a word is as wide as its letters and the face's hyphen; in the book's own English and in English written as another country's or by its three-letter code, and not in German or in Middle English, of which the table is not;
+- with `--image`, a page of plain paragraphs drawn for the X4, at two margins, and for the X3, and read back from the PNG with Python's `zlib`: as large as the device's panel; a glyph for each character of the page's lines and each hyphen, in the order of the text, each inside the margin; ink only in glyphs' boxes and in every one of them; the same character looking the same wherever it stands; and the checksum printed that of the image's pixels; and `--image` refused without `--fonts`, with `--width`, for a device the desktop does not simulate, and with `walk`.
 
 `tools/check-books.py` has `walk` go through chapters imported from real books, the first short ones of each or with `--walk-all` every one ([Real books](real-books.md)).

@@ -102,6 +102,9 @@ struct Page {
   std::uint32_t height = 0;
   std::vector<LineRef> lines;
   std::vector<std::uint32_t> tops;  // Where each of them begins, down from the top of the page.
+  // The lines as the pager gave them, which the book viewer draws a page
+  // from (reader/page_drawer.h).
+  std::vector<layout::ChapterLine> laid;
 };
 
 class Pager {

@@ -1,0 +1,282 @@
+#include "reader/page_finder.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "bundle_builder.h"
+#include "core/block_file.h"
+#include "core/storage.h"
+#include "core/trace_stream.h"
+#include "draw/font.h"
+#include "epub/bundle.h"
+#include "epub/chapter_import.h"
+#include "epub/place_file.h"
+#include "font_image.h"
+#include "layout/chapter_pager.h"
+#include "layout/face_measure.h"
+#include "layout/face_setting.h"
+#include "storage_fakes.h"
+#include "stream_fakes.h"
+#include "trace_fakes.h"
+
+namespace {
+
+using bn::layout::ChapterLine;
+using bn::layout::ChapterPlace;
+using bn::reader::PageFinder;
+using bn::test::BookChapter;
+using bn::test::BookParagraph;
+using Found = PageFinder::Found;
+using Entry = PageFinder::Entry;
+
+// A clock that moves on a little every time it is read.
+class SteppingClock final : public bn::core::Clock {
+ public:
+  std::uint64_t NowUs() noexcept override {
+    now += 10;
+    return now;
+  }
+  std::uint64_t now = 0;
+};
+
+// A serif at 20 whose letters a to z are each 10 pixels on and whose lines
+// are 24 high, on a page 400 wide and five lines high; a book written onto a
+// card and opened, and the finder over it.
+struct Fixture {
+  Fixture() {
+    bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
+    face.ascent = 16;
+    face.descent = 5;
+    face.lineHeight = 24;
+    for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
+      face.glyphs[letter] = bn::test::Block(40, 8, 10, 3);
+    }
+    face.glyphs[' '] = bn::test::Blank(20);
+    image = bn::test::FontImageBytes({face});
+    EXPECT_EQ(fonts.Open(std::span<const std::uint8_t>(image)), bn::draw::FontStatus::kOk);
+    choices.size = 20;
+    choices.pageWidth = 400;
+    choices.pageHeight = 120;
+    EXPECT_TRUE(setting.Choose(choices));
+    EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+    EXPECT_TRUE(finder.Start({}));
+  }
+
+  void Open(const std::vector<BookChapter>& chapters) {
+    ASSERT_TRUE(bn::test::WriteBundle(storage, "/book.bundle", chapters));
+    ASSERT_EQ(file.Open(storage, "/book.bundle", bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
+    ASSERT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
+    finder.Book(bundle, file, {});
+  }
+
+  // Steps the finder until it has found a page, or found that there is none.
+  Found Look() {
+    Found found = finder.SeekStep();
+    for (int step = 0; step < 100000; ++step) {
+      if (found == Found::kSeeking) {
+        found = finder.SeekStep();
+      } else if (found == Found::kPaging) {
+        while (finder.PageStep()) {
+        }
+        found = finder.PagingDone();
+      } else {
+        return found;
+      }
+    }
+    ADD_FAILURE() << "the finder never came to an end";
+    return found;
+  }
+
+  std::vector<std::uint8_t> image;
+  bn::draw::FontImage fonts;
+  bn::layout::FaceMeasure measure;
+  bn::layout::FaceSetting setting{fonts, measure};
+  bn::layout::ReadingChoices choices;
+  bn::test::TraceFixture<64> trace;
+  bn::test::FakeSink sink;
+  bn::core::TraceStream stream{trace.tracer, sink};
+  bn::test::FakeStorage storage;
+  SteppingClock clock;
+  alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
+  bn::core::BlockFile file{fileBuffer};
+  alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> bundlePage{};
+  bn::epub::Bundle bundle{bundlePage};
+  PageFinder finder{clock, stream, fonts, measure, setting, choices, "en"};
+};
+
+// A chapter of `count` paragraphs of one line each.
+BookChapter Paragraphs(std::size_t count) {
+  BookChapter chapter;
+  for (std::size_t i = 0; i < count; ++i) {
+    chapter.blocks.push_back(BookParagraph("abcd abcd"));
+  }
+  return chapter;
+}
+
+BookChapter NotImported() {
+  BookChapter chapter;
+  chapter.imported = false;
+  return chapter;
+}
+
+// A chapter the import refused, for want of memory.
+BookChapter Refused() {
+  BookChapter chapter;
+  chapter.state = bn::epub::ChapterState::kRefused;
+  chapter.reason = static_cast<std::uint8_t>(bn::epub::ImportReason::kNoMemory);
+  return chapter;
+}
+
+std::vector<ChapterLine> Copy(std::span<const ChapterLine> lines) { return {lines.begin(), lines.end()}; }
+
+void ExpectSameLines(const std::vector<ChapterLine>& got, const std::vector<ChapterLine>& want) {
+  ASSERT_EQ(got.size(), want.size());
+  for (std::size_t i = 0; i < got.size(); ++i) {
+    EXPECT_EQ(got[i].block, want[i].block) << "line " << i;
+    EXPECT_EQ(got[i].begin, want[i].begin) << "line " << i;
+    EXPECT_EQ(got[i].end, want[i].end) << "line " << i;
+    EXPECT_EQ(got[i].top, want[i].top) << "line " << i;
+    EXPECT_EQ(got[i].width, want[i].width) << "line " << i;
+  }
+}
+
+TEST(PageFinder, PassesOverAChapterThatWasNotImported) {
+  Fixture fixture;
+  fixture.Open({NotImported(), Paragraphs(3)});
+
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Chapter(), 1U);
+  EXPECT_EQ(fixture.finder.Page().first, ChapterPlace{});
+  EXPECT_EQ(fixture.finder.Lines().size(), 3U);
+}
+
+TEST(PageFinder, SaysWhenThereIsNoChapterFurtherTheWayItWasGoing) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(3), NotImported()});
+
+  fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
+  EXPECT_EQ(fixture.Look(), Found::kNoChapter);
+  // Before the first chapter, as the viewer asks for it: one less than none.
+  fixture.finder.Go({.chapter = SIZE_MAX, .entry = Entry::kEnd, .place = {}, .direction = -1});
+  EXPECT_EQ(fixture.Look(), Found::kNoChapter);
+  EXPECT_EQ(fixture.finder.Wanted().direction, -1);
+}
+
+TEST(PageFinder, SaysWhenThePageOfAGoalThatGoesNowhereCannotBeSet) {
+  Fixture fixture;
+  fixture.Open({NotImported(), Paragraphs(3)});
+
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kAbout, .place = {}, .direction = 0});
+  EXPECT_EQ(fixture.Look(), Found::kNotAgain);
+}
+
+TEST(PageFinder, FindsAChapterThatWasRefusedAsItsNote) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(3), Refused(), Paragraphs(3)});
+
+  // Into it from the chapter before, and from the chapter after.
+  fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kRefused);
+  EXPECT_EQ(fixture.finder.Chapter(), 1U);
+  EXPECT_EQ(fixture.finder.Record().state, bn::epub::ChapterState::kRefused);
+  EXPECT_EQ(fixture.finder.Record().reason, static_cast<std::uint8_t>(bn::epub::ImportReason::kNoMemory));
+  EXPECT_TRUE(fixture.finder.Lines().empty());
+  fixture.finder.Go({.chapter = 1, .entry = Entry::kEnd, .place = {}, .direction = -1});
+  EXPECT_EQ(fixture.Look(), Found::kRefused);
+}
+
+TEST(PageFinder, FindsTheNoteAfterTheLastPageOfAChapterCutShort) {
+  Fixture fixture;
+  BookChapter cut = Paragraphs(3);
+  cut.state = bn::epub::ChapterState::kCutShort;
+  fixture.Open({cut});
+
+  // Its first page is its text.
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  ASSERT_EQ(fixture.finder.Lines().size(), 3U);
+  const ChapterPlace end = fixture.finder.Page().next;
+  ASSERT_EQ(end, fixture.finder.End());
+  // Down from its last line, and into it at its end: the note.
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = end, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kCutShort);
+  EXPECT_EQ(fixture.finder.OpenRecord().state, bn::epub::ChapterState::kCutShort);
+  EXPECT_TRUE(fixture.finder.Lines().empty());
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kEnd, .place = {}, .direction = -1});
+  EXPECT_EQ(fixture.Look(), Found::kCutShort);
+}
+
+TEST(PageFinder, TakesAPageSetAheadThatIsThePageSetWhenAskedFor) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(12)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  const ChapterPlace next = fixture.finder.Page().next;
+  ASSERT_NE(next, ChapterPlace{});
+
+  // Set ahead from the end of the page shown, a turn at a time.
+  ASSERT_TRUE(fixture.finder.CanSetAhead(0));
+  EXPECT_FALSE(fixture.finder.CanSetAhead(1));
+  int turns = 0;
+  do {
+    fixture.finder.AheadStep(0, next, fixture.clock.now + 50);
+    ++turns;
+  } while (fixture.finder.SettingAhead() && turns < 10000);
+  const PageFinder::Goal down{.chapter = 0, .entry = Entry::kDown, .place = next, .direction = 1};
+  ASSERT_TRUE(fixture.finder.CanTakeAhead(down));
+  EXPECT_FALSE(fixture.finder.CanTakeAhead({.chapter = 0, .entry = Entry::kDown, .place = {}, .direction = 1}));
+  ASSERT_EQ(fixture.finder.TakeAhead(down), Found::kPage);
+  EXPECT_TRUE(fixture.finder.CameAhead());
+  const std::vector<ChapterLine> ahead = Copy(fixture.finder.Lines());
+  const ChapterPlace aheadFirst = fixture.finder.Page().first;
+
+  // The same page, set when it is asked for.
+  fixture.finder.ForgetCameAhead();
+  fixture.finder.Go(down);
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_FALSE(fixture.finder.CameAhead());
+  EXPECT_EQ(fixture.finder.Page().first, aheadFirst);
+  ExpectSameLines(ahead, Copy(fixture.finder.Lines()));
+}
+
+TEST(PageFinder, GivesUpWhatWasSetAheadWhenHowPagesAreSetChanges) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(12)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  const ChapterPlace next = fixture.finder.Page().next;
+  fixture.finder.AheadStep(0, next, UINT64_MAX);
+  const PageFinder::Goal down{.chapter = 0, .entry = Entry::kDown, .place = next, .direction = 1};
+  ASSERT_TRUE(fixture.finder.CanTakeAhead(down));
+
+  fixture.finder.Forget();
+  EXPECT_FALSE(fixture.finder.CanTakeAhead(down));
+  // And it can be set again.
+  EXPECT_TRUE(fixture.finder.CanSetAhead(0));
+}
+
+TEST(PageFinder, FindsThePageWhereABookWasLeft) {
+  Fixture fixture;
+  fixture.Open({NotImported(), Paragraphs(12)});
+  bn::epub::SavedPlace place;
+  bn::epub::PlaceTheBook(fixture.bundle.Book(), place);
+  place.chapter = 1;
+  place.block = 7;
+  place.into = 0;
+
+  fixture.finder.GoWhereLeft(place);
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Chapter(), 1U);
+  EXPECT_EQ(fixture.finder.Page().first, (ChapterPlace{.block = 7, .into = 0}));
+  ASSERT_FALSE(fixture.finder.Lines().empty());
+  EXPECT_EQ(fixture.finder.Lines()[0].block, 7U);
+}
+
+}  // namespace

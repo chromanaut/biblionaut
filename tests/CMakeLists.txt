@@ -220,6 +220,7 @@ bn_add_unit_test(reader_tests
     unit/reader/layout_check_test.cpp
     unit/reader/menu_test.cpp
     unit/reader/page_drawer_test.cpp
+    unit/reader/page_finder_test.cpp
     unit/reader/page_pictures_test.cpp
     unit/reader/pages_check_test.cpp
     unit/reader/pattern_viewer_test.cpp

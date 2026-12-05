@@ -51,7 +51,7 @@ Add an entry, with the licence checked against the component's own licence file,
 
 ### GoogleTest
 
-[GoogleTest](https://github.com/google/googletest) 1.17.0.
+[GoogleTest](https://github.com/google/googletest) 1.18.0.
 
 - **Used for**: Host unit tests.
 - **Licence**: BSD-3-Clause.

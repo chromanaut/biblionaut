@@ -284,6 +284,7 @@ No font is in the repository: the presets' fonts are fetched, each pinned by com
   No book from anyone's own library goes into the repository, and no captures from a device: a capture names the books on its owner's card.
 - clang-tidy treats its findings as errors.
   Two that come up often: write a size as a literal (`32768`, not `32 * 1024`), and search for a character as a character (`find('.')`).
+  GoogleTest's `ASSERT_TRUE` hides from clang-tidy that an `optional` has a value, so `*x` after `ASSERT_TRUE(x.has_value())` is a finding: compare with the optional itself (`EXPECT_EQ(cost, x)`), or stop the test with `if (!x) { FAIL() << ...; }`, which it can see.
 - **What only one build refuses.**
   The code is C++23, and not every compiler that builds it has all of it (Apple's clang, for one, has no `std::views::enumerate`): a feature that one of them lacks fails only that one's build, so use one newer than C++20 only once CI has built it on all of them, and nothing of C++26's (`docs/architecture.md`).
   ESP-IDF compiles the firmware as GNU C++26 whatever it is told, so what C++26 no longer takes only the firmware's build refuses.

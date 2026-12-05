@@ -41,8 +41,8 @@ endif()
 # (cmake/BnDownload.cmake) and checked against the hash.
 include(BnDownload)
 include(FetchContent)
-set(bn_googletest_hash 65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c)
-bn_download(https://github.com/google/googletest/releases/download/v1.17.0/googletest-1.17.0.tar.gz
+set(bn_googletest_hash 6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5)
+bn_download(https://github.com/google/googletest/releases/download/v1.18.0/googletest-1.18.0.tar.gz
             ${bn_googletest_hash} bn_googletest_archive)
 FetchContent_Declare(
   googletest

@@ -753,8 +753,7 @@ TEST(LineBreaker, FindsACheapestWayWhereEveryWayCanBeTried) {
     EXPECT_EQ(broken.settledEarly, 0U) << "round " << round;
 
     const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest);
-    ASSERT_TRUE(cheapest.has_value()) << "round " << round;
-    EXPECT_EQ(CostOf(items, broken.lines, first, rest), *cheapest) << "round " << round;
+    EXPECT_EQ(CostOf(items, broken.lines, first, rest), cheapest) << "round " << round;
     if (::testing::Test::HasFailure()) {
       return;
     }
@@ -771,8 +770,7 @@ TEST(LineBreaker, AgreesWithTheOtherWayOfWorkingItOutOnShortParagraphs) {
     const auto rest = static_cast<std::uint16_t>(dice.Between(8, 20));
 
     const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest);
-    ASSERT_TRUE(cheapest.has_value()) << "round " << round;
-    ASSERT_EQ(CheapestWorkedForwards(items, first, rest), *cheapest) << "round " << round;
+    ASSERT_EQ(CheapestWorkedForwards(items, first, rest), cheapest) << "round " << round;
   }
 }
 

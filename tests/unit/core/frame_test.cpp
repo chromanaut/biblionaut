@@ -61,7 +61,9 @@ TEST(Frame, RoundTripsPayloadsOfManySizes) {
 
       std::vector<std::uint8_t> scratch(frame.size());
       const auto decoded = DecodeFrame(Inner(frame), scratch);
-      ASSERT_TRUE(decoded.has_value()) << "size " << size << " zeros " << withZeros;
+      if (!decoded.has_value()) {
+        FAIL() << "nothing decoded: size " << size << " zeros " << withZeros;
+      }
       EXPECT_EQ(decoded->type, FrameType::kText);
       EXPECT_TRUE(std::equal(decoded->payload.begin(), decoded->payload.end(), payload.begin(), payload.end()))
           << "size " << size << " zeros " << withZeros;

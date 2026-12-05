@@ -53,6 +53,7 @@ open panel-001.png          # one picture per refresh
   The buttons are `back`, `confirm`, `left`, `right`, `up`, `down` and `power`.
 - `BN_DISPLAY_SPEED=20` makes the simulated panel twenty times quicker than a real one, which takes 3.6 s over a full refresh.
 - `BN_DEVICE` names the device simulated: `x4`, which is what is simulated without it, or `x3`.
+  The import check takes the budget of the memory that device has: both are without PSRAM ([What a device gives an import](memory-budgets.md)).
 
 What the desktop simulates of a device is described once, in a profile (`hw/desktop/device_profile.h`): the panel's size, how long it takes over each kind of refresh and over switching off, which way the panel is turned to be read, how many levels the panel shows, which buttons the device has, on which edges and where along them, and how much of a fonts image it can map at once.
 A button wired to more than one spot, as Up and Down are where a device has them on both sides, is listed once for each: it is the same button whichever is pressed, and is lit at all of them.

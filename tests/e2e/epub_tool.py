@@ -14,6 +14,7 @@ usage: epub_tool.py BN_EPUB WORK_DIR
 
 from __future__ import annotations
 
+import os
 import posixpath
 import random
 import re
@@ -430,8 +431,11 @@ def books(work: Path) -> list[Path]:
     return made
 
 
-def info(tool: str, path: Path, *options: str) -> subprocess.CompletedProcess:
-    return subprocess.run([tool, "info", str(path), *options], capture_output=True, check=False)
+def info(tool: str, path: Path, *options: str, device: str | None = None) -> subprocess.CompletedProcess:
+    environment = {name: value for name, value in os.environ.items() if name != "BN_DEVICE"}
+    if device is not None:
+        environment["BN_DEVICE"] = device
+    return subprocess.run([tool, "info", str(path), *options], capture_output=True, check=False, env=environment)
 
 
 def main() -> int:
@@ -500,6 +504,22 @@ def main() -> int:
         result = info(tool, work / "many-chapters.epub", "--memory", str(604 * 16 + 600 * 24 - 4))
         expect(result.returncode == 1 and b"no memory" in result.stderr and result.stdout == b"",
                f"many-chapters.epub in too little memory: {result.stderr!r} {result.stdout[:80]!r}")
+
+        # A book whose package wants more than an X4 gives it (24,576 bytes)
+        # is refused where BN_DEVICE names an X4 or an X3, and read where it
+        # names a T5, or none, or where --memory gives it enough.
+        package, files = novel(700, "3.0")
+        write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
+        for device, options, read in (("x4", (), False), ("x3", (), False), ("t5", (), True), (None, (), True),
+                                      ("x4", ("--memory", "1048576"), True)):
+            result = info(tool, work / "more-than-an-x4.epub", *options, device=device)
+            what = f"more-than-an-x4.epub with BN_DEVICE={device} {' '.join(options)}".rstrip()
+            if read:
+                expect(result.returncode == 0 and f"memory: {704 * 16 + 700 * 24}" in result.stdout.decode("utf-8"),
+                       f"{what}: {result.returncode}, {result.stderr!r}")
+            else:
+                expect(result.returncode == 1 and b"no memory" in result.stderr,
+                       f"{what}: {result.returncode}, {result.stderr!r}")
 
         # What is not a book is refused, and why is said.
         with zipfile.ZipFile(work / "no-container.epub", "w") as archive:

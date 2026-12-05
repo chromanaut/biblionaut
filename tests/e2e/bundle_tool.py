@@ -438,6 +438,22 @@ def main() -> int:
                f"info of a bundle with a table spoiled: {ran.returncode} {ran.stdout[-60:]!r}")
         ran = subprocess.run([tool, "make", str(books[0])], capture_output=True, check=False)
         expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"too few arguments: {ran.returncode}")
+
+        # A book whose package wants more than an X4 gives it is not made
+        # where BN_DEVICE names an X4, and is where it names a T5, or none.
+        package, files = epub_tool.novel(700, "3.0")
+        epub_tool.write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
+        without = {name: value for name, value in os.environ.items() if name != "BN_DEVICE"}
+        for device, made in (("x4", False), ("t5", True), (None, True)):
+            environment = dict(without, **({"BN_DEVICE": device} if device else {}))
+            bundle = work / f"more-than-an-x4-{device}.bundle"
+            ran = subprocess.run([tool, "make", str(work / "more-than-an-x4.epub"), str(bundle)], capture_output=True,
+                                 check=False, env=environment)
+            if made:
+                expect(ran.returncode == 0 and bundle.exists(), f"made with BN_DEVICE={device}: {ran.stderr!r}")
+            else:
+                expect(ran.returncode == 1 and b"no memory" in ran.stderr and not bundle.exists(),
+                       f"made with BN_DEVICE={device}: {ran.returncode} {ran.stderr!r}")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

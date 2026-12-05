@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "epub/toc_digest.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
+#include "support/device_budget.h"
 #include "support/one_file.h"
 
 namespace {
@@ -33,8 +35,9 @@ using bn::epub::TocKind;
 using bn::epub::TocStatus;
 using bn::epub::ZipStatus;
 
-// More than any book needs, so that what a book uses is what it wants.
-// --memory holds it to less.
+// More than any book needs, so that what a book uses is what it wants;
+// or, where BN_DEVICE names a device, what that device's budget gives the
+// package reader. --memory holds it to what it says.
 constexpr std::size_t kDefaultMemoryBytes = 256UL * 1024UL;
 // What the XML parser is given: what a device would give it.
 constexpr std::size_t kXmlMemoryBytes = 16UL * 1024UL;
@@ -74,7 +77,8 @@ void PrintUsage(const char* program) {
                "  --nav, --ncx    read that table of contents, where a book has both. Without\n"
                "                  either: the nav if the book has one, the NCX if not\n"
                "  --memory BYTES  the memory the reader is given for the manifest and the\n"
-               "                  spine (default: %zu)\n"
+               "                  spine (default: %zu, or the budget of the device\n"
+               "                  BN_DEVICE names)\n"
                "\n"
                "In a path or a name, a backslash and any byte below a space are printed as\n"
                "\\xNN. Ends with 0 if what was asked for was read, 1 if not.\n",
@@ -243,7 +247,8 @@ int main(int argc, char** argv) {
     PrintUsage(argv[0]);
     return 2;
   }
-  std::size_t memoryBytes = kDefaultMemoryBytes;
+  const std::optional<bn::epub::MemoryBudget> budget = bn::tools::DeviceBudget();
+  std::size_t memoryBytes = budget.has_value() ? budget->packageBytes : kDefaultMemoryBytes;
   TocKind kind = TocKind::kBest;
   for (int i = 3; i < argc; ++i) {
     const std::string option = argv[i];

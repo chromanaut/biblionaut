@@ -58,7 +58,9 @@ constexpr std::array<DeviceProfile, 2> kDevices = {{
      .buttons = kX4Buttons,
      // Of the 128 the processor has, less those the firmware's own code and
      // constants take. An X4 with a firmware of 280 KB had 123 free.
-     .fontPages = 120},
+     .fontPages = 120,
+     // An ESP32-C3, which has none.
+     .heapPsramBytes = 0},
     {.name = "x3",
      // As its driver presents the panel: the controller's rows land the
      // other way across from the X4's, and the driver sends them in reverse
@@ -83,7 +85,8 @@ constexpr std::array<DeviceProfile, 2> kDevices = {{
                .powerOffUs = 51'000},
      .buttons = kX3Buttons,
      // The same chip, and the same firmware, as the X4.
-     .fontPages = 120},
+     .fontPages = 120,
+     .heapPsramBytes = 0},
 }};
 
 const DeviceProfile& Chosen() noexcept {

@@ -60,6 +60,8 @@ struct DeviceProfile {
   // How many pages of kFontPageBytes of the fonts image can be mapped at
   // once: what the processor's address space has left beside the firmware.
   std::size_t fontPages = 0;
+  // The PSRAM its heap gives an ordinary request (hw::HeapPsramBytes()).
+  std::size_t heapPsramBytes = 0;
 };
 
 // The size of the pages a device maps its flash in.

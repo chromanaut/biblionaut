@@ -28,6 +28,7 @@
 //   - a picture finished has every row, and its status is that all went
 //     well.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -53,6 +54,12 @@ constexpr std::uint32_t kWidest = 96;
 // can say it is a picture of millions of rows, which its reader goes
 // through quickly but not in the milliseconds an input has.
 constexpr std::size_t kMostSteps = 200000;
+// And the most pixels the steps of making it go through, a step counted as
+// a row as wide as the picture read or the one made, whichever is wider:
+// a GIF of a few hundred bytes can say its screen is thousands of pixels
+// wide and tens of thousands high, every row of which its reader gives,
+// white about the image, for no input at all.
+constexpr std::size_t kMostPixels = 4000000;
 
 std::uint32_t Side(std::uint32_t number) { return number == 0 ? 0 : 1 + (number % kWidest); }
 
@@ -141,7 +148,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 "a picture was begun of a size or levels that cannot be made");
   more = true;
   steps = 0;
-  while (more && steps < kMostSteps) {
+  const std::size_t pixelsPerStep = std::max<std::size_t>(maker->ReadWidth(), width);
+  const std::size_t mostSteps = std::min(kMostSteps, kMostPixels / pixelsPerStep);
+  while (more && steps < mostSteps) {
     const std::size_t before = source.Taken();
     rows.sinceStep = 0;
     more = maker->Step();

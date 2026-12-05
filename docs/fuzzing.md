@@ -282,6 +282,7 @@ For each target, what it reads its input with, and then what it holds the reader
   No step takes more from its source than `MostInputPerStep()`, or gives more than one row.
   The rows come in order, each as wide as the picture made, no more of them than it is high and as many as it says, and every pixel is the gray of one of the levels.
   A picture finished has every row, and one that is not says why.
+  It leaves a picture off once its steps have gone through 4,000,000 pixels, a step counted as a row of the wider of the picture read and the one made: a GIF of a few hundred bytes can say its screen is thousands of pixels wide and tens of thousands high, and its reader gives every row of it.
 
 - `font` reads its input with `draw::FontImage` and `draw::Face`: an image opened twice, its first faces and its last looked into, and each asked for the code points at the edges of its ranges and four the input names.
 

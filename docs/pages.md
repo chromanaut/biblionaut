@@ -219,7 +219,8 @@ A book's pictures are made from its EPUB, found beside the bundle as the viewer 
 A picture that cannot be had is left out of the page, as on a device, and the tool says why.
 
 After the page it prints a line for the image: its file, its size, the device, the margin and the levels, the glyphs placed, the pictures shown of those on the page, and a checksum of the image, the CRC-32 of each pixel's level as a byte (0 black to 3 white), row after row.
-Then a line for what had no room (`left out:`) and one for each picture not shown, if there are any; and, with `--glyphs`, a line for each glyph placed: where its picture's top left corner is on the panel, how wide and high it is, and `own` for one the drawer made itself, such as a capital, a marker or a line of ink.
+Then a line for what had no room (`left out:`) and one for each picture not shown, if there are any; and, with `--glyphs`, a line for each glyph placed: where its picture's top left corner is on the panel, how wide and high it is, and what it is.
+That is the face of the image it is of, by its role, style and size, and the character the face draws it for, `U+` and the character's number; or `#` and its number among the face's glyphs, for a glyph that is no character's of the Basic Multilingual Plane in its face, such as a ligature some fonts have of letters no one character stands for; or `own` for a picture the drawer made itself, such as a capital, a marker or a line of ink.
 The first page of the chapter above, on the X4 with the reader's margin and ragged lines (`page alice.bundle 2 start --fonts fonts.bnfn --table american_english.bnhy --justify ragged --image alice.png --glyphs`), and a page with a picture whose EPUB is not beside the bundle:
 
 ```
@@ -228,11 +229,13 @@ page chapter 2 from 0+0 to 2+0 lines 12 height 750 down
 ...
 1 290 310 1068 41 0 kl |or conversations?”
 image alice.png: 480x800, x4, margin 8, 4 levels: glyphs 274, pictures 0 of 0, checksum 8c0f78ed
-glyph 137 197 21 27
+glyph 137 197 21 27 serif regular 38 U+0043
 ...
-image nobook.png: 480x800, x4, margin 8, 4 levels: glyphs 340, pictures 0 of 1, checksum 90fd127c
-picture 8, 80x75: not shown, its EPUB was not found
+image nobook.png: 480x800, x4, margin 8, 4 levels: glyphs 317, pictures 0 of 1, checksum 02c7004c
+picture 7, 71x75: not shown, its EPUB was not found
 ```
+
+A handful of pages of the books in `corpus/`, drawn so, are kept in a baseline that `e2e.DrawnPages` holds every change to ([Pages as a device draws them](drawn-pages.md)).
 
 ## Checked
 
@@ -255,6 +258,6 @@ Its second working-out has:
 - what each block's record comes to in pixels of the reader's size, and the pages chosen by adding the lines' heights up;
 - a book whose body is serif, one whose body is sans and one with a chapter not imported, read in the serif and in the sans at three sizes; and what `walk` says the body class is, against a count made in the test;
 - words broken with a hyphenation table, where a line that ends inside a word is as wide as its letters and the face's hyphen; in the book's own English and in English written as another country's or by its three-letter code, and not in German or in Middle English, of which the table is not;
-- with `--image`, a page of plain paragraphs drawn for the X4, at two margins, and for the X3, and read back from the PNG with Python's `zlib`: as large as the device's panel; a glyph for each character of the page's lines and each hyphen, in the order of the text, each inside the margin; ink only in glyphs' boxes and in every one of them; the same character looking the same wherever it stands; and the checksum printed that of the image's pixels; and `--image` refused without `--fonts`, with `--width`, for a device the desktop does not simulate, and with `walk`.
+- with `--image`, a page of plain paragraphs drawn for the X4, at two margins, and for the X3, and read back from the PNG with Python's `zlib`: as large as the device's panel; a glyph for each character of the page's lines and each hyphen, in the order of the text, each named as that character in the text's face and inside the margin; ink only in glyphs' boxes and in every one of them; the same character looking the same wherever it stands; and the checksum printed that of the image's pixels; and `--image` refused without `--fonts`, with `--width`, for a device the desktop does not simulate, and with `walk`.
 
 `tools/check-books.py` has `walk` go through chapters imported from real books, the first short ones of each or with `--walk-all` every one ([Real books](real-books.md)).

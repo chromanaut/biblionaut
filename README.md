@@ -80,6 +80,7 @@ Working on it:
 - [Fuzzing](docs/fuzzing.md): the fuzz targets, what each holds its reader to, and `tools/fuzz.py`.
 - [Real books](docs/real-books.md): the books in `corpus/`, and `tools/check-books.py`.
 - [What the real books cost](docs/costs.md): what importing the books in `corpus/` and setting them in pages costs a device, kept in a baseline the tests hold every change to, and `tools/check-costs.py`.
+- [Pages as a device draws them](docs/drawn-pages.md): a handful of pages of the books in `corpus/`, drawn by the book viewer's own code, kept in a baseline the tests hold every change to, and `tools/check-drawn-pages.py`.
 
 The device:
 

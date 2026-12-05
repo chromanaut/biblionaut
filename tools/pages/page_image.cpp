@@ -4,10 +4,15 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/clock.h"
@@ -31,6 +36,15 @@ constexpr std::size_t kOwnBytes = 16384;
 constexpr std::string_view kPictureCache = "/.picture-cache";
 // Records the tracer keeps; nothing reads them.
 constexpr std::size_t kTraceRecords = 64;
+// A face's roles and styles by name, as a preset names them (tools/font).
+constexpr std::array<std::string_view, 4> kRoleNames = {"serif", "sans", "mono", "fallback"};
+constexpr std::array<std::string_view, 4> kStyleNames = {"regular", "bold", "italic", "bold-italic"};
+constexpr std::uint8_t kStyleBits = draw::kBold | draw::kItalic;
+// The last character of the Basic Multilingual Plane, the characters a
+// glyph is named by.
+constexpr std::uint32_t kLastOfThePlane = 0xFFFF;
+// "U+" and up to six digits, and the end.
+constexpr std::size_t kCharacterBytes = 9;
 
 class SteadyClock final : public core::Clock {
  public:
@@ -222,6 +236,66 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
 
 std::vector<std::uint8_t> PagePng(const DrawnPage& drawn) {
   return hw::EncodeFourLevelPng({.width = drawn.panel.width, .height = drawn.panel.height}, drawn.levels);
+}
+
+std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs) {
+  // Which glyph of which face each picture of the image is, by where it
+  // begins in the image: what a glyph placed keeps of its glyph.
+  struct Known {
+    std::size_t face = 0;
+    std::uint32_t index = 0;
+  };
+  std::map<std::uint32_t, Known> byPicture;
+  for (std::size_t face = 0; face < fonts.Faces(); ++face) {
+    const draw::Face one = fonts.FaceAt(face);
+    for (std::uint32_t index = 0; index < one.Glyphs(); ++index) {
+      draw::Glyph glyph;
+      if (one.GlyphAt(index, glyph) && !glyph.picture.empty()) {
+        byPicture.try_emplace(glyph.pictureAt, Known{.face = face, .index = index});
+      }
+    }
+  }
+  // The characters of the faces the page's glyphs are of, by glyph.
+  std::set<std::size_t> faces;
+  for (const reader::GlyphPanel::Placed& placed : glyphs) {
+    if (const auto found = byPicture.find(placed.picture); !placed.own && found != byPicture.end()) {
+      faces.insert(found->second.face);
+    }
+  }
+  std::map<std::pair<std::size_t, std::uint32_t>, std::uint32_t> characters;
+  for (const std::size_t face : faces) {
+    const draw::Face one = fonts.FaceAt(face);
+    for (std::uint32_t character = 0; character <= kLastOfThePlane; ++character) {
+      draw::Glyph glyph;
+      if (one.Find(character, glyph)) {
+        characters.try_emplace({face, glyph.index}, character);
+      }
+    }
+  }
+  std::vector<std::string> names;
+  names.reserve(glyphs.size());
+  for (const reader::GlyphPanel::Placed& placed : glyphs) {
+    const auto found = byPicture.find(placed.picture);
+    if (placed.own || found == byPicture.end()) {
+      names.emplace_back(placed.own ? "own" : "no glyph of the image");
+      continue;
+    }
+    const draw::Face one = fonts.FaceAt(found->second.face);
+    const std::size_t role = std::to_underlying(one.Role());
+    const std::size_t style = std::size_t{one.Style()} & std::size_t{kStyleBits};
+    std::string name = (role < kRoleNames.size() ? std::string(kRoleNames.at(role)) : "role " + std::to_string(role)) +
+                       " " + std::string(kStyleNames.at(style)) + " " + std::to_string(one.Size()) + " ";
+    if (const auto character = characters.find({found->second.face, found->second.index});
+        character != characters.end()) {
+      std::array<char, kCharacterBytes> number{};
+      std::snprintf(number.data(), number.size(), "U+%04X", static_cast<unsigned>(character->second));
+      name += number.data();
+    } else {
+      name += "#" + std::to_string(found->second.index);
+    }
+    names.push_back(std::move(name));
+  }
+  return names;
 }
 
 }  // namespace bn::tools

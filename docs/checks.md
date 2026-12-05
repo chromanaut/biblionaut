@@ -14,6 +14,7 @@ To run them locally:
 | Both as CI's Linux jobs build them: GCC 14 on Ubuntu, in Docker | `tools/linux-check.sh` (`--tests`, or arguments for `ctest`, runs their tests too) |
 | The fuzz targets, over the inputs kept for them | Part of each of the three above; `ctest --preset host -R '^fuzz'` for those alone |
 | What importing the books in `corpus/` and setting them in pages costs, against the baseline | Part of each of the three above (`e2e.CorpusCosts`); `tools/check-costs.py --rewrite` writes the baseline again when a change moves a count ([What the real books cost](costs.md)) |
+| A handful of pages of the books in `corpus/`, drawn as a device draws them, against the baseline | Part of each of the three above (`e2e.DrawnPages`); `tools/check-drawn-pages.py --rewrite` writes the baseline again when a change draws a page otherwise ([Pages as a device draws them](drawn-pages.md)) |
 | The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | Formatting | `tools/check-format.sh` (`--fix` to rewrite files) |
 | Constructs the portable parts may not use (`std::string`, `std::vector`, `std::function`, `std::shared_ptr`, iostreams, C stdio streams, `.value()`) | `tools/check-banned.py` |
@@ -140,6 +141,7 @@ Run side by side, CTest starts first the tests that failed the last time and the
 A local build keeps its times, and orders its tests so from its second run.
 A CI job begins from a clean checkout, so each host build brings back from GitHub's cache the newest file of times it kept before its tests (`test-times-` and the system and the preset), and keeps it again after them, whether they passed or not, as it does the downloads ([CI's downloads](#cis-downloads)); deleting the caches whose names begin with `test-times-` starts the times afresh.
 So that tests can run side by side, each writes only files no other test writes, in a directory or under names of its own.
+A host build whose tests fail keeps, as a file of the run, the pages `e2e.DrawnPages` found drawn otherwise, with their images (`drawn-pages-` and the system and the preset, [Pages as a device draws them](drawn-pages.md)).
 
 Fuzzing itself (`tools/fuzz.py`, [Fuzzing](fuzzing.md)) is not among them: these checks only take the targets through the inputs they have kept.
 It has a workflow of its own (`.github/workflows/fuzz.yml`), for a pull request that changes a reader and for main every night, which no pull request waits for; and it is run on a developer's computer for a minute after such a change.

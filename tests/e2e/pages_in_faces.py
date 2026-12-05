@@ -36,8 +36,9 @@ the reader's kind are taken in their places.
   - with --image, a page of plain paragraphs drawn for the X4 and the X3,
     read back from the PNG with zlib: as large as the device's panel, a
     glyph for each character of the page's lines and each hyphen, each
-    inside the margin, ink only in glyphs' boxes and in every one of them,
-    and the checksum printed that of its pixels; and what is refused.
+    named as that character in the text's face and inside the margin, ink
+    only in glyphs' boxes and in every one of them, and the checksum
+    printed that of its pixels; and what is refused.
 
 usage: pages_in_faces.py BN_PAGES BN_BUNDLE BN_FONT NOTO_DIR COURIER_DIR TABLE WORK_DIR
 """
@@ -391,8 +392,8 @@ def read_png(path: Path) -> tuple[int, int, list[int]]:
 def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
     """`bn-pages --image` on a chapter of plain paragraphs: the page is as large as the device's, each glyph lies on
     the panel inside the margin, there is one for each character of the page's lines and the hyphen of a line that
-    ends inside a word, every pixel with ink lies in a glyph's box and every box has ink, and the checksum it prints
-    is of the pixels the PNG holds. Then what is refused."""
+    ends inside a word, each named as that character in the text's face, every pixel with ink lies in a glyph's box
+    and every box has ink, and the checksum it prints is of the pixels the PNG holds. Then what is refused."""
     drawn = 0
     for device, panel, margin in (("x4", (480, 800), 8), ("x4", (480, 800), 40), ("x3", (528, 792), 24)):
         out = work / f"page-{device}-{margin}.png"
@@ -406,6 +407,7 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
                              r"checksum ([0-9a-f]{8})", next((line for line in said if line.startswith("image ")), ""))
         expect(shown is not None, f"{what}: it said {said[-3:]!r}")
         boxes = [tuple(int(n) for n in line.split()[1:5]) for line in said if line.startswith("glyph ")]
+        names = [line.split(maxsplit=5)[5] for line in said if line.startswith("glyph ")]
         expect(not any(line.endswith(" own") for line in said if line.startswith("glyph ")), f"{what}: own pictures")
         width, height, levels = read_png(out)
         expect((width, height) == panel and (int(shown.group(1)), int(shown.group(2))) == panel,
@@ -436,6 +438,11 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
         # other overlaps.
         order = "".join(line.split("|", 1)[1].replace(" ", "") + ("-" if "h" in line.split()[6] else "")
                         for line in lines)
+        # Each is named as the character of the text it stands for, in the face the text is in; a line's hyphen,
+        # which the image has no U+2010 for, as U+002D.
+        named = [f"serif regular 26 U+{ord(character):04X}" for character in order]
+        wrong = [(k, name, should) for k, (name, should) in enumerate(zip(names, named)) if name != should]
+        expect(len(names) == len(named) and not wrong, f"{what}: glyphs named otherwise than the text: {wrong[:3]}")
         looks: dict[str, set] = {}
         for k, (x, y, w, h) in enumerate(boxes):
             alone = not any(x < ox + ow and ox < x + w and y < oy + oh and oy < y + h

@@ -607,6 +607,18 @@ if(Python3_Interpreter_FOUND)
         ${CMAKE_CURRENT_BINARY_DIR}/pages_in_faces)
     set_tests_properties(e2e.PagesInFaces PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
+    # A handful of pages of the books in corpus/, drawn by bn-pages --image
+    # in an image of the same fonts, against the baseline in
+    # tests/drawn-pages/: their lines, their glyphs and a checksum of their
+    # pixels (docs/drawn-pages.md).
+    add_test(
+      NAME e2e.DrawnPages
+      COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/check-drawn-pages.py
+        --pages $<TARGET_FILE:bn-pages> --bundle $<TARGET_FILE:bn-bundle> --font $<TARGET_FILE:bn-font>
+        --noto ${BN_FONTS_DIR}/noto --courier ${BN_COURIER_PRIME_DIR}
+        --table $<TARGET_PROPERTY:bn_hyph_en_us,BN_TABLE_FILE> --work ${CMAKE_CURRENT_BINARY_DIR}/drawn_pages)
+    set_tests_properties(e2e.DrawnPages PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
     # And the ligatures it reads out of a font, against a second reading of
     # the same two fonts' tables.
     add_test(

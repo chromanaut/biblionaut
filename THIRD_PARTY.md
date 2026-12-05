@@ -122,7 +122,7 @@ Add an entry, with the licence checked against the component's own licence file,
 
 ### SDL
 
-[SDL](https://libsdl.org) 3.4.18.
+[SDL](https://libsdl.org) 3.4.22.
 
 - **Used for**: The desktop application's window (`hw/desktop/panel_window_sdl.cpp`), in a build configured with `BN_DESKTOP_WINDOW`.
 - **Licence**: zlib licence.

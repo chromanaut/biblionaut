@@ -12,8 +12,8 @@
 # The hash is the SHA-256 of the .tar.gz on SDL's releases page.
 include(BnDownload)
 include(FetchContent)
-set(bn_sdl_version 3.4.18)
-set(bn_sdl_hash 9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3)
+set(bn_sdl_version 3.4.22)
+set(bn_sdl_hash 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427)
 bn_download("https://github.com/libsdl-org/SDL/releases/download/release-${bn_sdl_version}/SDL3-${bn_sdl_version}.tar.gz"
             ${bn_sdl_hash} bn_sdl_archive)
 FetchContent_Declare(

@@ -811,6 +811,22 @@ TEST(App, ReportsHeapAndStackLevelsWithTheMetrics) {
   EXPECT_NE(metrics.find("stack_headroom=2100["), std::string::npos) << metrics;
 }
 
+TEST(App, ReportsThePsramHeapApartFromTheChipsOwn) {
+  AppFixture fixture;
+  fixture.memory.heap =
+      bn::core::HeapStats{.freeBytes = 180'000, .largestFreeBlock = 110'000, .lowestFreeBytes = 150'000};
+  fixture.memory.psram =
+      bn::core::HeapStats{.freeBytes = 7'900'000, .largestFreeBlock = 7'800'000, .lowestFreeBytes = 7'700'000};
+  fixture.app.Start();
+  fixture.RunFor(5'100'000);
+
+  const std::string metrics = fixture.Metrics();
+  EXPECT_NE(metrics.find("heap_free=180000["), std::string::npos) << metrics;
+  EXPECT_NE(metrics.find("psram_free=7900000["), std::string::npos) << metrics;
+  EXPECT_NE(metrics.find("psram_largest_block=7800000["), std::string::npos) << metrics;
+  EXPECT_NE(metrics.find("psram_low_water=7700000["), std::string::npos) << metrics;
+}
+
 TEST(App, SamplesMemoryOncePerMetricsReportAndTracesIt) {
   AppFixture fixture;
   fixture.app.Start();
@@ -1027,6 +1043,7 @@ TEST(App, DefaultServicesUseTheLinkedHardwarePort) {
   services.traceSync.Unlock();
   // The desktop port has no fixed heap or task stacks to report on.
   EXPECT_FALSE(services.memory.Heap().has_value());
+  EXPECT_FALSE(services.memory.Psram().has_value());
   EXPECT_FALSE(services.memory.StackHeadroom().has_value());
   // And, unless asked to invent one, no crash to report.
   EXPECT_EQ(services.crash.Saved(), nullptr);

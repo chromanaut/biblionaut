@@ -48,12 +48,16 @@ core::Gauge traceDropped{"trace_dropped"};
 // Log and metrics frames the serial line had no room for.
 core::Gauge streamLost{"stream_lost"};
 
-// The general heap: free now, the largest block that could be allocated now,
-// and the least that was ever free. The last is tracked by the system, so it
-// catches dips between samples.
+// The heap in the chip's own RAM: free now, the largest block that could be
+// allocated now, and the least that was ever free. The last is tracked by
+// the system, so it catches dips between samples.
 core::Gauge heapFree{"heap_free"};
 core::Gauge heapLargestBlock{"heap_largest_block"};
 core::Gauge heapLowWater{"heap_low_water"};
+// The same for the heap in PSRAM, on a device that has it.
+core::Gauge psramFree{"psram_free"};
+core::Gauge psramLargestBlock{"psram_largest_block"};
+core::Gauge psramLowWater{"psram_low_water"};
 // Stack the task running the application has never used.
 core::Gauge stackHeadroom{"stack_headroom"};
 // 1 if the buttons can be read, 0 if not.
@@ -374,6 +378,11 @@ void App::SampleMemory() noexcept {
     heapFree.Set(heap->freeBytes);
     heapLargestBlock.Set(heap->largestFreeBlock);
     heapLowWater.Set(heap->lowestFreeBytes);
+  }
+  if (const std::optional<core::HeapStats> psram = services_.memory.Psram()) {
+    psramFree.Set(psram->freeBytes);
+    psramLargestBlock.Set(psram->largestFreeBlock);
+    psramLowWater.Set(psram->lowestFreeBytes);
   }
   if (const std::optional<std::uint32_t> headroom = services_.memory.StackHeadroom()) {
     stackHeadroom.Set(*headroom);

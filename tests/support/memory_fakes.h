@@ -14,9 +14,11 @@ class FakeMemoryProbe final : public core::MemoryProbe {
     ++heapReads;
     return heap;
   }
+  std::optional<core::HeapStats> Psram() noexcept override { return psram; }
   std::optional<std::uint32_t> StackHeadroom() noexcept override { return stackHeadroom; }
 
   std::optional<core::HeapStats> heap;
+  std::optional<core::HeapStats> psram;
   std::optional<std::uint32_t> stackHeadroom;
   int heapReads = 0;
 };

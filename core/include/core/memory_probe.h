@@ -5,7 +5,7 @@
 
 namespace bn::core {
 
-// The state of the general heap.
+// The state of a heap.
 struct HeapStats {
   std::uint32_t freeBytes;         // Free right now, in total.
   std::uint32_t largestFreeBlock;  // The biggest single allocation that would succeed right now.
@@ -16,7 +16,13 @@ struct HeapStats {
 // port that cannot tell (the desktop) answers with nothing.
 class MemoryProbe {
  public:
+  // The heap in the chip's own RAM, which stacks, buffers a peripheral
+  // reads by DMA and small allocations come from.
   virtual std::optional<HeapStats> Heap() noexcept = 0;
+
+  // The heap in RAM outside the chip (PSRAM), on a device that has it; none
+  // on one that has not.
+  virtual std::optional<HeapStats> Psram() noexcept = 0;
 
   // Bytes of the calling task's stack that have never been used: how close
   // the task has come to overflowing it.

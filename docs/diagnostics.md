@@ -42,6 +42,12 @@ In the timeline each boot of the device is a process and each task a thread; spa
 Trace ids are turned back into names from the lists in each part's `trace_ids.h`, which the tool is built from.
 A capture from newer firmware than the tool shows ids it does not know as numbers.
 
+Every five seconds the application samples what memory is left (`core/memory_probe.h`) and sends it with the metrics.
+`heap_free`, `heap_largest_block` and `heap_low_water` are the heap in the chip's own RAM: free now, the largest block that could be had now, and the least ever free since the start, which the system tracks between samples.
+`psram_free`, `psram_largest_block` and `psram_low_water` are the same for the heap in PSRAM, on a device that has it, and show as `-` on one that has not.
+On the X4 and the X3 (ESP32-C3, no PSRAM) the chip's own RAM is the whole heap.
+On the T5 (ESP32-S3) the allocators put a request of more than 16 KB in PSRAM, so the chip's own RAM and the PSRAM run out at different rates and are reported apart; `stack_headroom` is the stack the application's task has never used.
+
 ## Crash reports
 
 When the firmware stops unexpectedly (a processor fault, `abort()`, a failed assertion, running out of memory, a stack overflow, the watchdog), ESP-IDF prints what it knows on the console and restarts the device.

@@ -2763,6 +2763,146 @@ def png_seeds() -> None:
     seed("nothing", b"")
 
 
+# ---- gif: byte 0 (how many bytes the source gives at a call, the room for rows, whether the file is taken as it
+# is), byte 1 (when the data is compressed by the target: how long its blocks are, and where its clear codes and
+# end code go), then a GIF file ----
+
+
+def gif_lzw(indices: bytes, size: int) -> bytes:
+    """GIF's LZW, written plainly: a clear code first, the table cleared when full, and the end code last."""
+    clear, end = 1 << size, (1 << size) + 1
+    width, next_code, table = size + 1, clear + 2, {}
+    bits, count, out = 0, 0, bytearray()
+
+    def put(code: int) -> None:
+        nonlocal bits, count
+        bits |= code << count
+        count += width
+        while count >= 8:
+            out.append(bits & 0xFF)
+            bits >>= 8
+            count -= 8
+
+    put(clear)
+    current = indices[0]
+    for pixel in indices[1:]:
+        if (current, pixel) in table:
+            current = table[(current, pixel)]
+            continue
+        put(current)
+        if next_code < 4096:
+            table[(current, pixel)] = next_code
+            next_code += 1
+            if next_code > (1 << width) and width < 12:
+                width += 1
+        else:
+            put(clear)
+            table, next_code, width = {}, clear + 2, size + 1
+        current = pixel
+    put(current)
+    put(end)
+    if count:
+        out.append(bits & 0xFF)
+    return bytes(out)
+
+
+def gif_blocks(data: bytes, most: int = 255) -> bytes:
+    return b"".join(bytes([len(data[at:at + most])]) + data[at:at + most] for at in range(0, len(data), most)) + b"\0"
+
+
+def gif_table(entries: int, seed: int) -> bytes:
+    return random.Random(seed).randbytes(3 * entries)
+
+
+def gif_screen(width: int, height: int, entries: int = 0, seed: int = 0, version: bytes = b"89a") -> bytes:
+    packed = 0 if entries == 0 else 0xF0 | (entries.bit_length() - 2)
+    return b"GIF" + version + struct.pack("<HHBBB", width, height, packed, 0, 0) + (gif_table(entries, seed) if
+                                                                                    entries else b"")
+
+
+def gif_image(left: int, top: int, width: int, height: int, *, entries: int = 0, interlaced: bool = False,
+              seed: int = 0) -> bytes:
+    packed = (0x40 if interlaced else 0) | (0 if entries == 0 else 0x80 | (entries.bit_length() - 2))
+    return b"\x2c" + struct.pack("<HHHHB", left, top, width, height, packed) + (gif_table(entries, seed) if entries
+                                                                                   else b"")
+
+
+def gif_control(transparent: bool, index: int) -> bytes:
+    return b"\x21\xf9\x04" + bytes([1 if transparent else 0, 0, 0, index, 0])
+
+
+def gif_indices(count: int, colours: int, seed: int) -> bytes:
+    """Indices in runs, as a picture's are."""
+    rng = random.Random(seed)
+    out, index = bytearray(), 0
+    for _ in range(count):
+        if rng.randrange(4) == 0:
+            index = rng.randrange(colours)
+        out.append(index)
+    return bytes(out)
+
+
+def gif_seeds() -> None:
+    clear("gif")
+
+    def seed(name: str, file: bytes, *, piece: int = 6, room: int = 0, as_is: bool = False, blocks: int = 7,
+             full: bool = False, clears: int = 0, no_end: bool = False, no_first: bool = False) -> None:
+        first = piece | (room << 3) | (int(as_is) << 5)
+        second = blocks | (int(full) << 3) | (clears << 4) | (int(no_end) << 6) | (int(no_first) << 7)
+        write("gif", name, bytes([first, second]) + file)
+
+    # Every code size, the indices given plain for the target to compress.
+    for size in range(2, 9):
+        entries = 1 << size
+        indices = gif_indices(19 * 11, entries, size)
+        seed(f"code-size-{size}", gif_screen(19, 11, entries, size) + gif_image(0, 0, 19, 11) + bytes([size]) +
+             gif_blocks(indices) + b"\x3b")
+    plain = gif_indices(30 * 20, 16, 50)
+    image = gif_image(0, 0, 30, 20) + b"\x04" + gif_blocks(plain)
+    seed("transparent", gif_screen(30, 20, 16, 51) + gif_control(True, 3) + image + b"\x3b")
+    seed("extensions", gif_screen(30, 20, 16, 52) + b"\x21\xfe\x05hello\x00" +
+         b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00" + gif_control(True, 5) + image + b"\x3b")
+    seed("text-takes-the-control", gif_screen(30, 20, 16, 53) + gif_control(True, 3) +
+         b"\x21\x01\x0c" + bytes(12) + b"\x02hi\x00" + image + b"\x3b")
+    seed("its-own-table", gif_screen(30, 20, 4, 54) + gif_image(0, 0, 30, 20, entries=8, seed=55) + b"\x04" +
+         gif_blocks(plain) + b"\x3b")
+    seed("no-table", gif_screen(30, 20) + image + b"\x3b")
+    seed("smaller-than-the-screen", gif_screen(50, 40, 16, 56) + gif_image(7, 9, 30, 20) + b"\x04" +
+         gif_blocks(plain) + b"\x3b")
+    seed("past-the-screen", gif_screen(25, 15, 16, 57) + gif_image(10, 5, 30, 20) + b"\x04" + gif_blocks(plain) +
+         b"\x3b")
+    seed("of-no-size", gif_screen(25, 15, 16, 58) + gif_image(10, 5, 0, 20) + b"\x04" + gif_blocks(b"") + b"\x3b")
+    # The table filled: cleared, or gone on with full; clear codes often.
+    many = random.Random(59).randbytes(64 * 64)
+    filled = gif_screen(64, 64, 256, 60) + gif_image(0, 0, 64, 64) + b"\x08" + gif_blocks(many) + b"\x3b"
+    seed("the-table-filled", filled, blocks=7)
+    seed("the-table-going-on-full", filled, full=True, blocks=6)
+    seed("clear-after-every-code", gif_screen(30, 20, 16, 61) + image + b"\x3b", clears=1, blocks=0)
+    seed("no-end-code-no-first-clear", gif_screen(30, 20, 16, 62) + image + b"\x3b", no_end=True, no_first=True)
+    # Files as an encoder writes them, taken as they are.
+    sound = gif_screen(40, 30, 32, 63) + gif_control(True, 1) + gif_image(0, 0, 40, 30) + b"\x05" + \
+        gif_blocks(gif_lzw(gif_indices(1200, 32, 64), 5)) + b"\x3b"
+    seed("a-file-as-it-is", sound, as_is=True)
+    seed("a-file-as-it-is-a-byte-at-a-time", sound, piece=0, as_is=True)
+    seed("a-file-as-it-is-cut-short", sound[: len(sound) // 2], as_is=True)
+    seed("a-file-of-version-87a", gif_screen(40, 30, 32, 63, b"87a") + sound[13 + 96:], as_is=True)
+    seed("a-byte-less-room", sound, room=1, as_is=True)
+    seed("little-room", sound, room=2, as_is=True)
+    # What is refused.
+    seed("interlaced", gif_screen(8, 8, 4, 65) + gif_image(0, 0, 8, 8, interlaced=True) + b"\x02" +
+         gif_blocks(gif_indices(64, 4, 66)) + b"\x3b")
+    seed("no-image", gif_screen(8, 8, 4, 67) + b"\x21\xfe\x01a\x00\x3b", as_is=True)
+    seed("a-block-there-is-not", gif_screen(8, 8, 4, 68) + b"\x2d", as_is=True)
+    seed("a-code-size-there-is-not", gif_screen(8, 8, 4, 69) + gif_image(0, 0, 8, 8) + b"\x0c\x01\x00\x00",
+         as_is=True)
+    seed("a-screen-of-no-size", gif_screen(0, 8, 4, 70) + b"\x3b", as_is=True)
+    seed("codes-that-cannot-come", gif_screen(8, 8, 4, 71) + gif_image(0, 0, 8, 8) + b"\x02\x02\x9c\xff\x00",
+         as_is=True)
+    seed("a-wide-screen", gif_screen(65535, 65535) + gif_image(0, 0, 1, 1) + b"\x02" + gif_blocks(b"\x00"))
+    seed("not-a-gif", b"\x89PNG\r\n\x1a\n" + bytes(20), as_is=True)
+    seed("nothing", b"", as_is=True)
+
+
 # ---- jpeg: byte 0 (how many bytes the source gives at a call), byte 1 (the reduction asked, whether only the
 # header is read, whether the room for rows is a byte short), then a JPEG file ----
 
@@ -4330,6 +4470,7 @@ def main() -> None:
     line_placer_seeds()
     list_marker_seeds()
     png_seeds()
+    gif_seeds()
     jpeg_seeds()
     picture_size_seeds()
     scale_seeds()

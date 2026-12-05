@@ -14,7 +14,7 @@ references, an id given twice, an anchor named and not given an id, a
 document the spine names twice, an item of the spine that is a picture,
 and one that is no file of the book.
 
-usage: document_count.py CHECK_BOOKS BN_ZIP BN_XML BN_EPUB BN_CSS BN_PNG BN_JPEG BN_BUNDLE BN_PAGES WORK_DIR
+usage: document_count.py CHECK_BOOKS BN_ZIP BN_XML BN_EPUB BN_CSS BN_PNG BN_GIF BN_JPEG BN_BUNDLE BN_PAGES WORK_DIR
 """
 
 from __future__ import annotations
@@ -117,11 +117,11 @@ The tools and Python agree about every book.
 
 
 def main() -> int:
-    if len(sys.argv) != 11:
+    if len(sys.argv) != 12:
         print(__doc__, file=sys.stderr)
         return 2
-    script, zip_tool, xml_tool, epub, css, png, jpeg, bundle, pages = sys.argv[1:10]
-    work = Path(sys.argv[10])
+    script, zip_tool, xml_tool, epub, css, png, gif, jpeg, bundle, pages = sys.argv[1:11]
+    work = Path(sys.argv[11])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     try:
@@ -138,7 +138,7 @@ def main() -> int:
                    [("third", "third.xhtml", page), ("fourth", "fourth.xhtml", page)], ["third", "fourth"],
                    {"third.xhtml": THIRD, "fourth.xhtml": FOURTH})
         ran = subprocess.run([sys.executable, "-I", script, "--zip", zip_tool, "--xml", xml_tool, "--epub", epub, "--css",
-                              css, "--png", png, "--jpeg", jpeg, "--bundle", bundle, "--pages", pages,
+                              css, "--png", png, "--gif", gif, "--jpeg", jpeg, "--bundle", bundle, "--pages", pages,
                               "--document-report", str(work)],
                              capture_output=True, check=False)
         said = ran.stdout.decode("utf-8", "replace")

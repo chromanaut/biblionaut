@@ -12,7 +12,7 @@ The book's spine has a document of three paragraphs; one that is XML as
 far as its first paragraph and not after; one that is no XML from its
 first byte; a picture; and a file the book does not have.
 
-usage: book_chapters.py CHECK_BOOKS BN_ZIP BN_XML BN_EPUB BN_CSS BN_PNG BN_JPEG BN_BUNDLE BN_PAGES WORK_DIR
+usage: book_chapters.py CHECK_BOOKS BN_ZIP BN_XML BN_EPUB BN_CSS BN_PNG BN_GIF BN_JPEG BN_BUNDLE BN_PAGES WORK_DIR
 """
 
 from __future__ import annotations
@@ -75,18 +75,18 @@ def stand_in(path: Path, tool: str, pattern: str, replacement: str | None) -> st
 
 
 def main() -> int:
-    if len(sys.argv) != 11:
+    if len(sys.argv) != 12:
         print(__doc__, file=sys.stderr)
         return 2
-    script, zip_tool, xml_tool, epub, css, png, jpeg, bundle, pages = sys.argv[1:10]
-    work = Path(sys.argv[10])
+    script, zip_tool, xml_tool, epub, css, png, gif, jpeg, bundle, pages = sys.argv[1:11]
+    work = Path(sys.argv[11])
     shutil.rmtree(work, ignore_errors=True)
     books = work / "books"
     books.mkdir(parents=True)
 
     def check(bundle_tool: str, pages_tool: str) -> tuple[int, list[str]]:
         ran = subprocess.run([sys.executable, "-I", script, "--zip", zip_tool, "--xml", xml_tool, "--epub", epub, "--css",
-                              css, "--png", png, "--jpeg", jpeg, "--bundle", bundle_tool, "--pages", pages_tool,
+                              css, "--png", png, "--gif", gif, "--jpeg", jpeg, "--bundle", bundle_tool, "--pages", pages_tool,
                               str(books)], capture_output=True, check=False, env=os.environ)
         return ran.returncode, (ran.stdout + ran.stderr).decode("utf-8", "replace").splitlines()
 

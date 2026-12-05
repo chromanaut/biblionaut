@@ -1,0 +1,290 @@
+// The fuzz target for the GIF reader (draw/gif.h).
+//
+// What it is given:
+//
+//   byte 0   bits 0 to 2: how many bytes the source gives at a call
+//            bits 3 and 4: how much room there is for rows: what the
+//              picture needs, a byte less, 64 bytes, or a lot
+//            bit 5: the file is taken as it is; otherwise what its first
+//              image's data blocks hold is taken as the image's indices,
+//              and compressed here before the reader sees it
+//   byte 1   when the data is compressed here:
+//            bits 0 to 2: how long its blocks are
+//            bit 3: the table goes on full, with no clear code
+//            bits 4 and 5: a clear code after so many codes: never, 1,
+//              7 or 300
+//            bit 6: no end code after the last pixel
+//            bit 7: no clear code before the first
+//   the rest a GIF file, or what passes for one
+//
+// Nearly any change to a real file's compressed data would be stopped at
+// a code that cannot come, and the placing of pixels behind it never
+// reached: compressing the indices here is how the engine's changes get
+// to an image's pixels, where it lies on the screen, and its colours.
+//
+// The file is read three ways: for its header alone; with the room and
+// pieces byte 0 chooses; with all the room it needs, in pieces of 4 KB;
+// and plainly, all at once (tests/support/gif_reference.h). What has to
+// hold, whatever the bytes are:
+//
+//   - no step takes more from its source than MostInputPerStep(), or gives
+//     more than one row; and the header alone takes the signature and the
+//     screen's descriptor and no more;
+//   - rows come in order, each as wide as the screen, no more of them than
+//     it is high, and a picture is only whole with all of them;
+//   - it says it has no room only when the room is less than RowBytesFor()
+//     the header;
+//   - once it has stopped, it stays stopped;
+//   - the header alone says what the whole reading says of the header;
+//   - with the room it needs, it ends as it ends in pieces of 4 KB, with
+//     the same rows;
+//   - it ends as the plain reading ends, with the same rows and the same
+//     extensions passed over.
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "draw/gif.h"
+#include "fuzz_support.h"
+#include "gif_builder.h"
+#include "gif_reference.h"
+
+namespace {
+
+using bn::draw::GifHeader;
+using bn::draw::GifReader;
+using bn::draw::GifStatus;
+
+constexpr std::array<std::size_t, 8> kSourcePieces = {1, 2, 3, 17, 100, 1024, 4096, 65536};
+constexpr std::array<std::size_t, 8> kBlockLengths = {1, 2, 3, 7, 64, 200, 254, 255};
+constexpr std::array<std::size_t, 4> kClearsAfter = {0, 1, 7, 300};
+// A reading leaves off once it has given this much gray: a screen's
+// descriptor of a few bytes can stand for gigabytes of rows, and what the
+// engine is after is in the file, not in how long it can be made to go on.
+constexpr std::size_t kMostGray = 1048576;
+// The most room for rows that is given.
+constexpr std::uint64_t kMostRoom = 4194304;
+
+// The blocks that begin at `pos`, up to and with the block of nothing that
+// ends them, or to the file's end: their bytes, one after another, and
+// where they end.
+std::pair<std::vector<std::uint8_t>, std::size_t> Blocks(std::span<const std::uint8_t> file, std::size_t pos) {
+  std::vector<std::uint8_t> bytes;
+  while (pos < file.size()) {
+    const std::size_t length = file[pos];
+    ++pos;
+    if (length == 0) {
+      break;
+    }
+    const std::size_t taken = std::min(length, file.size() - pos);
+    bytes.insert(bytes.end(), file.begin() + static_cast<std::ptrdiff_t>(pos),
+                 file.begin() + static_cast<std::ptrdiff_t>(pos + taken));
+    pos += taken;
+  }
+  return {bytes, pos};
+}
+
+// The file as the reader is to see it: its first image's data compressed
+// here from the indices its blocks hold.
+std::vector<std::uint8_t> Prepare(std::span<const std::uint8_t> file, unsigned how) {
+  std::vector<std::uint8_t> out(file.begin(), file.end());
+  if (file.size() < 13) {
+    return out;
+  }
+  std::size_t pos = 13;
+  if ((file[10] & 0x80U) != 0) {
+    pos += std::size_t{6} << (file[10] & 7U);
+  }
+  while (pos < file.size()) {
+    const std::uint8_t kind = file[pos];
+    if (kind == 0x21 && pos + 1 < file.size()) {
+      pos = Blocks(file, pos + 2).second;
+      continue;
+    }
+    if (kind != 0x2C || file.size() - pos < 10) {
+      break;
+    }
+    std::size_t at = pos + 10;
+    if ((file[pos + 9] & 0x80U) != 0) {
+      at += std::size_t{6} << (file[pos + 9] & 7U);
+    }
+    if (at >= file.size()) {
+      break;
+    }
+    const unsigned size = file[at];
+    if (size < 2 || size > 8) {
+      break;
+    }
+    auto [indices, end] = Blocks(file, at + 1);
+    for (std::uint8_t& index : indices) {
+      index = static_cast<std::uint8_t>(index & ((1U << size) - 1U));
+    }
+    bn::test::LzwOptions options;
+    options.clearWhenFull = (how & 0x08U) == 0;
+    options.clearAfter = kClearsAfter[(how >> 4U) & 3U];
+    options.endCode = (how & 0x40U) == 0;
+    options.clearFirst = (how & 0x80U) == 0;
+    const std::vector<std::uint8_t> blocks =
+        bn::test::GifBlocks(bn::test::LzwCodes(indices, size, options), kBlockLengths[how & 7U]);
+    out.assign(file.begin(), file.begin() + static_cast<std::ptrdiff_t>(at + 1));
+    out.insert(out.end(), blocks.begin(), blocks.end());
+    out.insert(out.end(), file.begin() + static_cast<std::ptrdiff_t>(end), file.end());
+    return out;
+  }
+  return out;
+}
+
+// Keeps the rows, and holds them to what the reader promises of them.
+class Rows final : public bn::draw::RowSink {
+ public:
+  explicit Rows(const GifReader& reader) : reader_(reader) {}
+
+  void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
+    BN_FUZZ_CHECK(reader_.HeaderKnown(), "a row was given before the header was known");
+    BN_FUZZ_CHECK(y == count, "a row was given out of its order");
+    BN_FUZZ_CHECK(y < reader_.Header().height, "more rows were given than the picture has");
+    BN_FUZZ_CHECK(gray.size() == reader_.Header().width, "a row was given that is not as wide as the picture");
+    pixels.insert(pixels.end(), gray.begin(), gray.end());
+    ++count;
+  }
+
+  std::uint32_t count = 0;
+  std::vector<std::uint8_t> pixels;
+
+ private:
+  const GifReader& reader_;
+};
+
+struct Reading {
+  GifStatus status = GifStatus::kOk;
+  bool headerKnown = false;
+  GifHeader header;
+  std::uint32_t rows = 0;
+  std::uint32_t passed = 0;
+  std::vector<std::uint8_t> gray;
+  bool leftOff = false;
+};
+
+bool SameHeader(const GifHeader& a, const GifHeader& b) {
+  return a.width == b.width && a.height == b.height && a.version89 == b.version89 && a.colours == b.colours;
+}
+
+Reading ReadWith(std::span<const std::uint8_t> file, std::size_t piece, std::uint64_t room) {
+  static std::vector<std::uint8_t> tables(GifReader::kTableBytes);
+  std::vector<std::uint8_t> rows(static_cast<std::size_t>(room), 0xA5);
+  GifReader reader(tables, rows);
+  bn::fuzz::PiecewiseSource source(file, piece);
+  Rows sink(reader);
+  reader.Begin(source, &sink);
+  Reading reading;
+  for (;;) {
+    const std::size_t before = source.Taken();
+    const std::uint32_t rowsBefore = sink.count;
+    const bool more = reader.Step();
+    BN_FUZZ_CHECK(source.Taken() - before <= GifReader::MostInputPerStep(),
+                  "a step took more from its source than a step may");
+    BN_FUZZ_CHECK(sink.count - rowsBefore <= 1, "a step gave more than one row");
+    if (!more) {
+      break;
+    }
+    if (sink.pixels.size() >= kMostGray) {
+      reading.leftOff = true;
+      break;
+    }
+  }
+  reading.status = reader.Status();
+  reading.headerKnown = reader.HeaderKnown();
+  reading.header = reader.Header();
+  reading.rows = reader.RowsGiven();
+  reading.passed = reader.ExtensionsPassedOver();
+  reading.gray = std::move(sink.pixels);
+  BN_FUZZ_CHECK(reading.rows == sink.count, "the count of rows given is not the rows given");
+  if (reading.leftOff) {
+    return reading;
+  }
+  BN_FUZZ_CHECK(!reader.Step() && reader.Status() == reading.status, "a reading that had stopped went on");
+  if (reading.headerKnown) {
+    BN_FUZZ_CHECK(reading.header.width >= 1 && reading.header.height >= 1, "a screen of no size was taken");
+    BN_FUZZ_CHECK(reading.status != GifStatus::kOk || reading.rows == reading.header.height,
+                  "a picture was called whole without all its rows");
+    BN_FUZZ_CHECK(reading.status != GifStatus::kNoRoom || GifReader::RowBytesFor(reading.header) > room,
+                  "no room was said where there was room");
+  } else {
+    BN_FUZZ_CHECK(reading.rows == 0 && reading.status != GifStatus::kOk, "a picture without a header was read");
+  }
+  return reading;
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-identifier-naming)
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+  bn::fuzz::Input input(data, size);
+  const unsigned first = input.Byte();
+  const unsigned second = input.Byte();
+  const std::span<const std::uint8_t> given = input.Rest();
+  const bool asIs = (first & 0x20U) != 0;
+  const std::vector<std::uint8_t> file =
+      asIs ? std::vector<std::uint8_t>(given.begin(), given.end()) : Prepare(given, second);
+
+  // The header alone, with no memory at all.
+  GifReader peek({}, {});
+  bn::fuzz::PiecewiseSource peekSource(file, kSourcePieces[first & 7U]);
+  const GifStatus headerStatus = peek.Read(peekSource, nullptr);
+  BN_FUZZ_CHECK(headerStatus != GifStatus::kOk || (peek.HeaderKnown() && peekSource.Taken() == 13),
+                "reading the header alone did not read the header, or read more");
+  BN_FUZZ_CHECK(headerStatus != GifStatus::kNoRoom, "reading the header alone wanted room");
+  const std::uint64_t needed = peek.HeaderKnown() ? GifReader::RowBytesFor(peek.Header()) : 0;
+  const std::uint64_t plenty = std::min(needed, kMostRoom);
+
+  // With the room and the pieces chosen.
+  std::uint64_t room = 0;
+  switch ((first >> 3U) & 3U) {
+    case 0:
+      room = plenty;
+      break;
+    case 1:
+      room = plenty > 0 ? plenty - 1 : 0;
+      break;
+    case 2:
+      room = 64;
+      break;
+    default:
+      room = kMostRoom;
+      break;
+  }
+  const Reading chosen = ReadWith(file, kSourcePieces[first & 7U], room);
+  BN_FUZZ_CHECK(
+      chosen.headerKnown == peek.HeaderKnown() && (!chosen.headerKnown || SameHeader(chosen.header, peek.Header())),
+      "the header alone said another thing than the whole reading");
+  if (headerStatus != GifStatus::kOk) {
+    BN_FUZZ_CHECK(chosen.status == headerStatus, "a header the header alone refused was refused another way");
+  }
+
+  // With the room it needs, in pieces of 4 KB.
+  const Reading whole = ReadWith(file, 4096, plenty);
+  if (!chosen.leftOff && !whole.leftOff && chosen.status != GifStatus::kNoRoom) {
+    BN_FUZZ_CHECK(chosen.status == whole.status && chosen.gray == whole.gray,
+                  "the reading went otherwise in other pieces, or with more room");
+  }
+
+  // And plainly.
+  const bn::test::GifReference plain = bn::test::ReadGifPlainly(file, plenty, kMostGray);
+  const std::size_t common = std::min(whole.gray.size(), plain.gray.size());
+  BN_FUZZ_CHECK(
+      std::equal(whole.gray.begin(), whole.gray.begin() + static_cast<std::ptrdiff_t>(common), plain.gray.begin()),
+      "the rows are not the plain reading's");
+  if (whole.leftOff || plain.leftOff) {
+    return 0;
+  }
+  BN_FUZZ_CHECK(whole.headerKnown == plain.headerKnown, "the plain reading read the header otherwise");
+  BN_FUZZ_CHECK(whole.status == plain.status && whole.rows == plain.rows,
+                "the reading ended otherwise than the plain reading");
+  BN_FUZZ_CHECK(whole.passed == plain.passed, "the reading passed over other extensions than the plain reading");
+  return 0;
+}

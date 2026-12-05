@@ -234,6 +234,15 @@ For each target, what it reads its input with, and then what it holds the reader
   With the room it needs it gives the same rows in any pieces.
   The rows are the plain reading's, and it ends where and as that does, but for data the inflater refuses as bad that zlib takes.
 
+- `gif` reads its input with `draw::GifReader`, four ways: for the header alone with no memory, with the room and the pieces the input chooses, with all the room it needs, and against a plain reading of the same file whose table keeps each code's whole string (`tests/support/gif_reference.h`).
+
+  No step takes more from its source than `MostInputPerStep()` or gives more than one row, and the header alone takes 13 bytes.
+  Rows come in order, each as wide as the screen, and a picture is whole only with all of them.
+  It has no room only when it has less than `RowBytesFor()`.
+  The header alone says what the whole reading says of it.
+  With the room it needs it gives the same rows in any pieces.
+  It ends where and as the plain reading does, with the same rows and the same extensions passed over.
+
 - `jpeg` reads its input with `draw::JpegReader`, four ways: for the header alone with no memory, with the reduction, room and pieces the input chooses, with all the room it needs in pieces of 4 KB, and at an eighth.
 
   No step takes more from its source than `MostInputPerStep()`, nor gives more than one row.
@@ -294,6 +303,7 @@ For each target, what it reads its input with, and then what it holds the reader
 The `package` and `toc` targets do not take a ZIP file as their input: nearly every change to one would be stopped at an entry's checksum, and the reader behind it never reached.
 They take the text of the files, and make a sound ZIP file round them each time (`package` can also be given the ZIP file itself).
 The `png` target does the same for a picture: unless its input says to take the file as it is, it puts every chunk's checksum right, and may take what the `IDAT` chunks hold as the rows themselves and compress them before the reader sees them, cut into chunks of the size the input chooses.
+The `gif` target, unless its input says to take the file as it is, takes what its first image's blocks of data hold as the image's indices and compresses them itself, with clear codes and the end code where the input chooses, in blocks of the length it chooses: nearly any change to compressed data would be a code that cannot come.
 Each target's source says how its input is laid out.
 The first byte or two are its choices: how much memory the reader has, how big a piece is asked for at a time, when the handler stops, how many rows a strip of a picture has.
 

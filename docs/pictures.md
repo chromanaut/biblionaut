@@ -2,9 +2,9 @@
 
 `PngReader` (`draw/png.h`) reads a PNG picture.
 It is the first of the pieces that will turn a book's pictures into what a panel shows: a reader of each format gives rows of 8-bit gray, the scaler (below) makes them the size the picture is shown at, and the ditherer (`draw/dither.h`, "Fewer grays", below) brings them down to the grays a panel has.
-`JpegReader` (`draw/jpeg.h`, below) is the second, and the picture maker (below) puts them together.
+`JpegReader` (`draw/jpeg.h`, below) is the second, `GifReader` (`draw/gif.h`, below) the third, and the picture maker (below) puts the first two together.
 The drawing viewer shows the PNG and JPEG files on its card this way ([Drawings and pictures on the panel](drawing-viewer.md)), and the book viewer a book's pictures ([The pictures of a book's pages](page-pictures.md)).
-GIF is not read yet.
+Neither shows a GIF yet: the picture maker does not take one.
 The pieces hand rows on to one another through one interface, `RowSink` (`draw/row_sink.h`).
 
 A picture is read from a `ByteSource`, such as an entry of the ZIP file, a piece at a time, and never held whole: first its header, then its rows, top first, each given to a `RowSink` as soon as it is whole.
@@ -166,6 +166,71 @@ An end-to-end test (`tests/e2e/jpeg_tool.py`) compares `bn-jpeg` with a second r
 `tools/check-books.py` sets the two side by side, at an eighth and byte for byte, on every JPEG of a folder of books ([Real books](real-books.md)).
 The reader has a fuzz target ([Fuzzing](fuzzing.md)).
 
+## GIF
+
+`GifReader` (`draw/gif.h`) reads a GIF picture in the same way: from a `ByteSource`, a piece at a time, its header first and then its rows, top first, each given to a `RowSink`.
+What it keeps of a picture is the row being read, and the tables its compressed data is undone with.
+
+- **What it reads**: the first image of a file of either version, `GIF87a` or `GIF89a`, in its own colour table or the file's global one, at every code size GIF has (2 to 8 bits a code to begin with, growing to 12).
+  An image that does not fill the screen lies where its descriptor puts it, and what of it reaches past the screen is left out.
+- **What it gives**: a byte a pixel, from black (0) to white (255), as PNG's reader gives them: a colour as the gray it looks (`draw/gray.h`).
+  The colour that the image's Graphic Control Extension, the last before it, says stands for none is white, and so is the screen where the image does not lie.
+  An index past the end of the colour table, or where there is no table, is black.
+- **What it leaves out**: interlaced images, whose rows come in four passes over the whole of the image: the header is read, and the rows refused (`kInterlaced`) once the image's descriptor says it is one.
+  Every image after the first: an animated picture is read as its first, and the rest of the file is not read.
+  The screen's background colour and its aspect ratio, since the picture is laid on the page; and comments, text drawn over the picture and applications' extensions, which are passed over and counted.
+  Of the 924 GIF files in the library, two are interlaced, none is animated, and the first image of every one fills its screen; 624 have a colour that stands for none.
+  The public books have none.
+- **Bad input**: whatever bytes it is given, it ends in a status: `kNotGif`, `kBadHeader`, `kBadBlock`, `kNoImage`, `kBadData`, `kTruncated`, `kInterlaced`, `kNoRoom` or `kSourceFailed`.
+  A code that cannot come where it does (a code of the table's before the table has any, or one past the next it will give) and a code size GIF has not are bad data.
+  Compressed data that ends before the image's last pixel, by its end code or by its last block, is cut short, as a file that ends is; the rows before were given.
+  What comes after the image's last pixel is not read.
+- **Memory**: the tables its compressed data is undone with, 16 KB (`GifReader::kTableBytes`), and room for one row, a byte a pixel (`GifReader::RowBytesFor()`), both the caller's.
+  The widest GIF in the library is 3,900 pixels wide.
+  The object itself is 648 bytes on the device, most of it the colour table as grays and a block of the data.
+  Reading only the header needs neither, and reads 13 bytes of the file.
+- **One call's work**: `Step()` reads the signature and the screen's descriptor; or a colour table; or the start of a block, with an extension's label or an image's descriptor; or one block of an extension; or the image's code size; or gives a row of the screen above or below the image, which is white; or undoes up to 1,024 of the image's pixels from up to 1 KB of its compressed data, and gives the row if that completes one.
+  The data is in blocks of 1 to 255 bytes, each after its length, so the most a call takes, whatever the file, is 2,304 bytes, for data in blocks of one byte (`GifReader::MostInputPerStep()`).
+
+`bn-gif` (`tools/gif`) runs the reader on a file, or on every GIF in an EPUB:
+
+```
+./build/host/tools/gif/bn-gif read picture.gif --out picture.pgm
+./build/host/tools/gif/bn-gif read picture.gif --width 480 --out large.pgm
+./build/host/tools/gif/bn-gif header picture.gif
+./build/host/tools/gif/bn-gif book book.epub
+```
+
+`read` prints how the reading ended, the CRC-32 of the rows of gray it gave, what the header says (the screen's width and height, its version, and the entries of its global colour table), how many rows it gave, the memory its row needs, and how many extensions before the image it passed over; with `--out`, it writes the rows as a PGM file to be looked at.
+`--rows`, `--pieces`, `--width` and `--height` are as `bn-png`'s.
+`header` reads no more than the header, as a book's importer would.
+No book in `corpus/` has a GIF, so these are of a drawing of rings made for the purpose, 120 by 80, with a colour that stands for none and a comment:
+
+```
+ok 5a492e32 120 80 89a 16 80 120 1
+ok 120 80 89a 16 13
+```
+
+and made four times as wide:
+
+```
+ok 9f595e40 120 80 89a 16 320 120 1 scaled 480 320
+```
+
+`book` prints the same line for every GIF in the book, with its name, and adds them up; for a ZIP file of the drawing and a smaller picture of `GIF87a`:
+
+```
+ok 5a492e32 120 80 89a 16 80 120 1 OEBPS/images/rings.gif
+ok a73e49d1 32 24 87a 4 24 32 0 OEBPS/images/squares.gif
+gif_files=2 gif_failed=0 gif_bytes=887 gif_pixels=10368 gif_most_room=120
+```
+
+The unit tests make pictures with an LZW encoder of their own, at every code size, with clear codes where encoders put them and elsewhere and with the table left to go on full, and set what the reader gives beside the gray each pixel of the screen should come to, worked out a pixel at a time (`tests/support/gif_builder.h`): with tables of each kind, a colour for none, extensions to pass over, and an image anywhere on the screen or past it.
+Then files spoiled in each way the reader looks for, every step held to its bound, among them data in blocks of a byte.
+An end-to-end test (`tests/e2e/gif_tool.py`) compares `bn-gif` with a second reading of the same files in Python, whose table keeps each code's whole string: 300 pictures made up at random by an encoder of its own, every line and row the same, and 500 spoiled; and scales some of them, every pixel within a gray of a working-out in real numbers.
+`tools/check-books.py` sets the two side by side on every GIF of a folder of books ([Real books](real-books.md)).
+The reader has a fuzz target ([Fuzzing](fuzzing.md)).
+
 ## A picture's size
 
 Importing a chapter writes in it how large each picture it shows is ([Importing a chapter](chapter-import.md)), and asks for that through an interface of `core`, `core::PictureSizer` (`core/picture_size.h`), since `epub` does not use `draw`.
@@ -174,7 +239,7 @@ Importing a chapter writes in it how large each picture it shows is ([Importing 
 - **PNG**: the header, which has to be the file's first chunk, as `PngReader` reads it with no room for rows.
 - **JPEG**: the frame header, as `JpegReader` reads it with no room for rows; the segments before it are passed over a piece at a step.
   A header the reader takes is a size whether or not the picture is one it draws: of 12 bits, of four components, coded arithmetically.
-- **GIF**, which no reader here draws: the logical screen's width and height, the two numbers after the signature (`GIF87a` or `GIF89a`), low byte first.
+- **GIF**: the logical screen's width and height, the two numbers after the signature (`GIF87a` or `GIF89a`), low byte first, which is the size `GifReader` gives a picture.
   Nothing else of the file is read.
 - **SVG**: the first element's size as the drawing viewer sizes a drawing (`SvgSize::Natural()`): its `width` and `height` in something other than a percentage, one that is missing taken from the other and the shape of its `viewBox`, the box's where both are missing, and 300 by 150 where it says nothing.
   Rounded to the nearest pixel, and one at the least.

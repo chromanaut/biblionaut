@@ -107,6 +107,7 @@ bn_add_unit_test(draw_tests
     unit/draw/flatten_test.cpp
     unit/draw/font_outlines_test.cpp
     unit/draw/font_test.cpp
+    unit/draw/gif_test.cpp
     unit/draw/jpeg_test.cpp
     unit/draw/letter_test.cpp
     unit/draw/marker_test.cpp
@@ -519,6 +520,16 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:bn-png> ${CMAKE_CURRENT_BINARY_DIR}/png_tool)
   set_tests_properties(e2e.PngTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
+  # bn-gif, and through it the GIF reader, against a second reading of the
+  # same pictures: the file taken apart all at once, its codes undone with a
+  # table of whole strings, and the screen made a row at a time. The
+  # pictures are made by an encoder of the test's own.
+  add_test(
+    NAME e2e.GifTool
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/gif_tool.py
+      $<TARGET_FILE:bn-gif> ${CMAKE_CURRENT_BINARY_DIR}/gif_tool)
+  set_tests_properties(e2e.GifTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
   # bn-jpeg, and through it the JPEG reader, against a second reading of the
   # same pictures: the file taken apart all at once, its codes decoded a
   # symbol at a time, and its blocks turned into pixels in whole numbers at
@@ -689,15 +700,16 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-trace> ${CMAKE_CURRENT_BINARY_DIR}/power_check)
   set_tests_properties(e2e.PowerCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-jpeg and bn-bundle over the real books
+  # bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-gif, bn-jpeg and bn-bundle over the real books
   # in corpus/, each against a reading of the same book by Python; and the
   # books themselves against the list of what they should be.
   add_test(
     NAME e2e.Corpus
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/check-books.py
       --zip $<TARGET_FILE:bn-zip> --xml $<TARGET_FILE:bn-xml> --epub $<TARGET_FILE:bn-epub>
-      --css $<TARGET_FILE:bn-css> --png $<TARGET_FILE:bn-png> --jpeg $<TARGET_FILE:bn-jpeg>
-      --bundle $<TARGET_FILE:bn-bundle> --pages $<TARGET_FILE:bn-pages> ${PROJECT_SOURCE_DIR}/corpus)
+      --css $<TARGET_FILE:bn-css> --png $<TARGET_FILE:bn-png> --gif $<TARGET_FILE:bn-gif>
+      --jpeg $<TARGET_FILE:bn-jpeg> --bundle $<TARGET_FILE:bn-bundle> --pages $<TARGET_FILE:bn-pages>
+      ${PROJECT_SOURCE_DIR}/corpus)
   set_tests_properties(e2e.Corpus PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
   # What importing the books in corpus/ and setting them in pages costs, as
@@ -724,7 +736,7 @@ if(Python3_Interpreter_FOUND)
     NAME e2e.DocumentCount
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/document_count.py
       ${PROJECT_SOURCE_DIR}/tools/check-books.py $<TARGET_FILE:bn-zip> $<TARGET_FILE:bn-xml> $<TARGET_FILE:bn-epub>
-      $<TARGET_FILE:bn-css> $<TARGET_FILE:bn-png> $<TARGET_FILE:bn-jpeg> $<TARGET_FILE:bn-bundle>
+      $<TARGET_FILE:bn-css> $<TARGET_FILE:bn-png> $<TARGET_FILE:bn-gif> $<TARGET_FILE:bn-jpeg> $<TARGET_FILE:bn-bundle>
       $<TARGET_FILE:bn-pages> ${CMAKE_CURRENT_BINARY_DIR}/document_count)
   set_tests_properties(e2e.DocumentCount PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
@@ -736,7 +748,7 @@ if(Python3_Interpreter_FOUND)
     NAME e2e.BookChapters
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/book_chapters.py
       ${PROJECT_SOURCE_DIR}/tools/check-books.py $<TARGET_FILE:bn-zip> $<TARGET_FILE:bn-xml> $<TARGET_FILE:bn-epub>
-      $<TARGET_FILE:bn-css> $<TARGET_FILE:bn-png> $<TARGET_FILE:bn-jpeg> $<TARGET_FILE:bn-bundle>
+      $<TARGET_FILE:bn-css> $<TARGET_FILE:bn-png> $<TARGET_FILE:bn-gif> $<TARGET_FILE:bn-jpeg> $<TARGET_FILE:bn-bundle>
       $<TARGET_FILE:bn-pages> ${CMAKE_CURRENT_BINARY_DIR}/book_chapters)
   set_tests_properties(e2e.BookChapters PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 endif()

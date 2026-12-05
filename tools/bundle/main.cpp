@@ -25,10 +25,12 @@
 #include "epub/book_bundle.h"
 #include "epub/bundle.h"
 #include "epub/chapter_import.h"
+#include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
 #include "import.h"
+#include "support/device_budget.h"
 #include "support/one_file.h"
 
 namespace {
@@ -45,10 +47,14 @@ using bn::epub::PackageStatus;
 using bn::epub::ZipStatus;
 using bn::tools::Printable;
 
-// More than any book needs for its manifest and its spine; and what the
-// XML parser is given, which is what a device gives it.
-constexpr std::size_t kPackageMemoryBytes = 1024UL * 1024UL;
-constexpr std::size_t kXmlMemoryBytes = 24UL * 1024UL;
+// What the package reader and the XML parser are given: the budget of the
+// device BN_DEVICE names, so that a book that device cannot open is not
+// made here either; without it, more than any book needs for its manifest
+// and its spine, and what the X4 gives the parser.
+constexpr bn::epub::MemoryBudget kWithoutDevice{.name = "desktop",
+                                                .packageBytes = 1024UL * 1024UL,
+                                                .xmlBytes = bn::epub::kC3Budget.xmlBytes,
+                                                .rulesBytes = bn::epub::kC3Budget.rulesBytes};
 
 // The versions of the importer's rules that a bundle made here says it was
 // made under.
@@ -169,9 +175,10 @@ int Make(const std::string& bookPath, const std::string& bundlePath, bool hasWri
   }
   std::vector<std::uint8_t> window(bn::core::Inflater::kWindowBytes);
   bn::epub::ZipEntryReader reader(window);
-  std::vector<std::uint8_t> xmlMemory(kXmlMemoryBytes);
+  const bn::epub::MemoryBudget budget = bn::tools::DeviceBudget().value_or(kWithoutDevice);
+  std::vector<std::uint8_t> xmlMemory(budget.xmlBytes);
   bn::epub::XmlParser xml(xmlMemory);
-  std::vector<std::uint8_t> memory(kPackageMemoryBytes);
+  std::vector<std::uint8_t> memory(budget.packageBytes);
   bn::epub::Package package(memory);
   if (const PackageStatus status = package.Read(archive, entries, reader, xml); status != PackageStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), bn::epub::PackageStatusName(status));

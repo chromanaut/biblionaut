@@ -21,9 +21,11 @@
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/document_sheets.h"
+#include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
+#include "support/device_budget.h"
 #include "support/one_file.h"
 
 // bn-bundle import: the chapters of a book made into segments of its
@@ -40,13 +42,16 @@ using epub::ChapterImporter;
 using epub::ChapterState;
 using epub::ImportStatus;
 
-// What a device gives the parser and the table of a book's rules.
-constexpr std::size_t kXmlBytes = 24576;
-constexpr std::size_t kRulesBytes = 24576;
-// What the package reader is given: as much as any book could want, as
-// `bn-bundle make` gives it, so that the pictures' numbers are the ones
-// the bundle was made with.
+// What the parser, the table of a book's rules and the package reader are
+// given: the budget of the device BN_DEVICE names; without it, what the
+// X4 gives the first two, and the package reader as much as any book could
+// want, as `bn-bundle make` gives it, so that the pictures' numbers are the
+// ones the bundle was made with.
 constexpr std::size_t kPackageBytes = 1024UL * 1024UL;
+constexpr epub::MemoryBudget kWithoutDevice{.name = "desktop",
+                                            .packageBytes = kPackageBytes,
+                                            .xmlBytes = epub::kC3Budget.xmlBytes,
+                                            .rulesBytes = epub::kC3Budget.rulesBytes};
 
 // A reason as one word: "not-XML".
 std::string ReasonWord(std::uint8_t reason) {
@@ -89,21 +94,22 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   epub::ZipBookFiles files(archive, entries, reader);
 
   // What finds a document's sheets, and the table they go into.
-  std::vector<std::uint8_t> xmlMemory(kXmlBytes);
+  const epub::MemoryBudget budget = DeviceBudget().value_or(kWithoutDevice);
+  std::vector<std::uint8_t> xmlMemory(budget.xmlBytes);
   epub::XmlParser xml(xmlMemory);
 
   // The book's package, for which of its pictures a file is: read with a
   // parser of its own, so that what the parser used is importing's alone.
-  std::vector<std::uint8_t> packageMemory(kPackageBytes);
+  std::vector<std::uint8_t> packageMemory(budget.packageBytes);
   epub::Package package(packageMemory);
-  std::vector<std::uint8_t> packageXmlMemory(kXmlBytes);
+  std::vector<std::uint8_t> packageXmlMemory(budget.xmlBytes);
   epub::XmlParser packageXml(packageXmlMemory);
   if (const epub::PackageStatus status = package.Read(archive, entries, reader, packageXml);
       status != epub::PackageStatus::kOk) {
     std::fprintf(stderr, "error: %s: %s\n", bookPath.c_str(), epub::PackageStatusName(status));
     return 1;
   }
-  std::vector<std::uint8_t> rulesMemory(kRulesBytes);
+  std::vector<std::uint8_t> rulesMemory(budget.rulesBytes);
   epub::CssRules rules(rulesMemory);
   epub::CssReader css;
   std::vector<char> names(epub::DocumentSheets::kNamesBytes);

@@ -29,7 +29,8 @@ For each book:
 4. **Read back.**
    The bundle is closed, opened again as something that only reads it would, and read: its four tables against their checksums, every chapter's record, which have to be the records that were committed, and then every byte of it after its first page.
 
-The parser is given 24,576 bytes, the table of a book's rules 24,576 and the package reader 24,576: the first two are what `bn-bundle import` gives them, so that a document refused for want of memory is refused in both.
+The parser, the table of a book's rules and the package reader are given what the device's budget gives them ([What a device gives an import](memory-budgets.md)): 24,576 bytes each on an X4 or an X3, and more on a T5.
+That is what `bn-bundle import` gives them when `BN_DEVICE` names the device, so that a document refused for want of memory is refused in both.
 
 What it finds goes out as log text, a line at a turn so that the serial line is not given more than it holds.
 Over two of the books in `corpus/` (Alice's Adventures in Wonderland and Hamlet), on a desktop:
@@ -96,7 +97,8 @@ It is also in the metrics (`import_check=1` if it passed; `import_chapter_us`, w
 It works for about 20 ms each turn and then lets the application carry on.
 A step of it is one call into what is being checked: a step of the package reader, of the bundle's maker, of the importer or of a commit, a table checked, sixteen chapters' records or 4 KB of the bundle read back; or a line of what it found.
 The check is 41 KB on the device, most of it the pages a book's files and its bundle are read and written through, and what a book's style sheets are gathered in.
-It takes 129 KB more from the heap in pieces of its own, none larger than 32 KB: the inflater's window (32 KB), the parser's memory, the package reader's and the table of rules' (24 KB each), and what the importer works in (25 KB).
+On an X4 or an X3 it takes 129 KB more from the heap in pieces of its own, none larger than 32 KB: the inflater's window (32 KB), the parser's memory, the package reader's and the table of rules' (24 KB each), and what the importer works in (25 KB).
+On a T5 the parser's, the package reader's and the table of rules' are its budget's, 256 KB together, and come from PSRAM.
 So the device's heap need give it no block larger than its own 41 KB ([What the heap gives in one piece](checks.md#what-the-heap-gives-in-one-piece)); if a piece cannot be had, the check does not run, and the device says there is not the memory for it.
 What reads the pictures' sizes is 20 KB more, apart from it too.
 If that cannot be had, no size is read, and each book says none was.

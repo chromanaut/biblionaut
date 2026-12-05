@@ -28,6 +28,7 @@
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/document_sheets.h"
+#include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/segment.h"
 #include "epub/xml.h"
@@ -47,6 +48,7 @@ using bn::epub::Bundle;
 using bn::epub::BundleChapter;
 using bn::epub::BundleStatus;
 using bn::epub::ChapterState;
+using bn::epub::kC3Budget;
 using bn::reader::ImportCheck;
 using bn::test::BookOfEveryKind;
 using bn::test::Epub;
@@ -185,9 +187,9 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
   EXPECT_EQ(archive.Open(directory), bn::epub::ZipStatus::kOk);
   std::vector<std::uint8_t> window(bn::core::Inflater::kWindowBytes);
   bn::epub::ZipEntryReader reader(window);
-  std::vector<std::uint8_t> packageXmlMemory(ImportCheck::kXmlMemoryBytes);
+  std::vector<std::uint8_t> packageXmlMemory(kC3Budget.xmlBytes);
   bn::epub::XmlParser packageXml(packageXmlMemory);
-  std::vector<std::uint8_t> packageMemory(ImportCheck::kPackageMemoryBytes);
+  std::vector<std::uint8_t> packageMemory(kC3Budget.packageBytes);
   bn::epub::Package package(packageMemory);
   EXPECT_EQ(package.Read(archive, entries, reader, packageXml), bn::epub::PackageStatus::kOk);
 
@@ -215,9 +217,9 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
     }
   }
   // A parser of its own for importing, as the tool that imports has.
-  std::vector<std::uint8_t> xmlMemory(ImportCheck::kXmlMemoryBytes);
+  std::vector<std::uint8_t> xmlMemory(kC3Budget.xmlBytes);
   bn::epub::XmlParser xml(xmlMemory);
-  std::vector<std::uint8_t> rulesMemory(ImportCheck::kRulesBytes);
+  std::vector<std::uint8_t> rulesMemory(kC3Budget.rulesBytes);
   bn::epub::CssRules rules(rulesMemory);
   bn::epub::CssReader css;
   std::vector<char> names(bn::epub::DocumentSheets::kNamesBytes);
@@ -421,7 +423,7 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndSaysWhatItCameTo) {
   EXPECT_EQ(book.rulesLeftOut, 0U);
   EXPECT_GT(book.namesBytes, 0U);
   EXPECT_GT(book.packageBytes, 0U);
-  EXPECT_LE(book.packageBytes, ImportCheck::kPackageMemoryBytes);
+  EXPECT_LE(book.packageBytes, kC3Budget.packageBytes);
 
   // What it says, in the words `bn-bundle figures` has for a bundle.
   const std::vector<std::string> lines = fixture.Lines();
@@ -729,6 +731,44 @@ TEST(ImportCheck, SaysWhichBookCannotBeImportedLeavesNoBundleOfItAndGoesOn) {
   EXPECT_EQ(std::count(spans.begin(), spans.end(), 1U), 1);
 }
 
+TEST(ImportCheck, ImportsWithALargerBudgetABookTheC3sCannotRead) {
+  // A book whose manifest lists so many files that its package wants more
+  // than the C3's budget gives the package reader.
+  std::vector<bn::test::BookFile> files = BookOfEveryKind();
+  std::string items;
+  for (int file = 0; file < 2000; ++file) {
+    const std::string name = "extra/" + std::to_string(file) + ".xhtml";
+    items +=
+        "<item id=\"x" + std::to_string(file) + "\" href=\"" + name + "\" media-type=\"application/xhtml+xml\"/>\n";
+    files.push_back({"OPS/" + name, "<p/>"});
+  }
+  std::string& opf = files[2].contents;
+  opf.insert(opf.find("</manifest>"), items);
+  const Bytes book = Epub(files);
+
+  CheckFixture small;
+  small.storage.Put("/books/a.epub", book);
+  small.check->Begin();
+  small.RunToTheEnd();
+  EXPECT_EQ(small.check->CurrentState(), State::kFailed);
+  EXPECT_EQ(small.LinesWith(": FAILED. its package cannot be read: "), 1) << small.AllLines();
+  EXPECT_FALSE(small.storage.Has("/imported/a.bundle"));
+
+  CheckFixture large;
+  large.check = std::make_unique<ImportCheck>(large.storage, large.clock, large.stream, ImportCheck::kFolder,
+                                              bn::epub::kS3Budget);
+  ASSERT_TRUE(large.check->HasMemory());
+  large.storage.Put("/books/a.epub", book);
+  large.check->Begin();
+  large.RunToTheEnd();
+  ASSERT_EQ(large.check->CurrentState(), State::kPassed) << large.AllLines();
+  EXPECT_GT(large.check->LastBook().packageBytes, kC3Budget.packageBytes);
+  EXPECT_LE(large.check->LastBook().packageBytes, bn::epub::kS3Budget.packageBytes);
+  EXPECT_EQ(large.Lines()[0],
+            "import check: every EPUB under /books made a bundle in /imported, every chapter imported; the "
+            "parser has 65536 bytes, the table of rules 65536, the package reader 131072.");
+}
+
 TEST(ImportCheck, FailsABookWhoseBundleWouldHaveTooLongAName) {
   CheckFixture fixture;
   // A path a card takes, whose bundle's path would be longer than one may be.
@@ -803,7 +843,7 @@ TEST(ImportCheck, SaysHowManyRulesTheTableOfRulesHadNoRoomFor) {
   EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), fixture.storage.Contents("/by-hand/a.bundle"));
   EXPECT_EQ(fixture.check->LastBook().rulesLeftOut, byHand.rulesLeftOut);
   EXPECT_EQ(fixture.check->LastBook().rulesBytes, byHand.rulesBytes);
-  EXPECT_LE(fixture.check->LastBook().rulesBytes, ImportCheck::kRulesBytes);
+  EXPECT_LE(fixture.check->LastBook().rulesBytes, kC3Budget.rulesBytes);
   EXPECT_EQ(fixture.check->Totals().rulesLeftOut, 2 * byHand.rulesLeftOut);
   EXPECT_EQ(fixture.LinesWith("the table of rules " + std::to_string(byHand.rulesBytes) + " (" +
                               std::to_string(byHand.rulesLeftOut) + " rules left out), the names of its sheets "),

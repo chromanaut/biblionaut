@@ -22,6 +22,7 @@
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/document_sheets.h"
+#include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
@@ -67,9 +68,11 @@ class LogLine;
 // chapters' records as they are in the file and one of all the bundle's
 // bytes after its header page. (The header page says when the EPUB was
 // last written, which a card and a computer do not say alike, and what
-// made the bundle.) The parser is given kXmlMemoryBytes and the table of a
-// book's rules kRulesBytes, as `bn-bundle` gives them, so that a document
-// refused for want of memory is refused in both.
+// made the bundle.) The parser, the package reader and the table of a
+// book's rules are given what the device's budget gives them
+// (epub/memory_budget.h), as `bn-bundle` gives them when BN_DEVICE names
+// the device, so that a document refused for want of memory is refused in
+// both.
 //
 // And what only a device can say: how long each part took, and of that
 // how long the card took reading, writing and syncing; the chapter that
@@ -89,10 +92,11 @@ class LogLine;
 // found, after which the turn ends, so that the serial line is not given
 // more than it holds.
 //
-// Used by one task. It is 168 KB on a device, most of it the inflater's window,
+// Used by one task. It is 168 KB on a C3, most of it the inflater's window,
 // the parser's memory, the package reader's, the table of rules and what
-// the importer works in: too big for a stack. What reads pictures' sizes
-// (20 KB) it takes from the heap by itself.
+// the importer works in, and more with a larger budget: too big for a
+// stack. What reads pictures' sizes (20 KB) it takes from the heap by
+// itself.
 class ImportCheck final : public DeviceCheck {
  public:
   enum class State : std::uint8_t {
@@ -106,11 +110,6 @@ class ImportCheck final : public DeviceCheck {
   // and the longest name a folder it is told may have.
   static constexpr std::string_view kFolder = "/imported";
   static constexpr std::size_t kMostFolder = 64;
-  // What the XML parser, the package reader and the table of a book's
-  // rules are given.
-  static constexpr std::size_t kXmlMemoryBytes = 24576;
-  static constexpr std::size_t kPackageMemoryBytes = 24576;
-  static constexpr std::size_t kRulesBytes = 24576;
   // How long one Tick() works for before it lets go.
   static constexpr std::uint64_t kSliceUs = 20'000;
   // How many chapters' records are read back at one step, and how much of
@@ -185,17 +184,21 @@ class ImportCheck final : public DeviceCheck {
   };
 
   // `folder` is where the bundles are made; kFolder if it is empty or
-  // longer than kMostFolder.
-  ImportCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream,
-              std::string_view folder = kFolder) noexcept;
+  // longer than kMostFolder. `budget` is what the XML parser, the package
+  // reader and the table of a book's rules are given: the device's.
+  ImportCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream, std::string_view folder = kFolder,
+              const epub::MemoryBudget& budget = epub::kC3Budget) noexcept;
 
   ImportCheck(const ImportCheck&) = delete;
   ImportCheck& operator=(const ImportCheck&) = delete;
   ~ImportCheck() override = default;
 
   // Whether it has the memory it takes from the heap besides itself, in
-  // pieces of 32 KB at the most: without it, it is not to be run.
-  bool HasMemory() const noexcept { return window_ && xmlMemory_ && packageMemory_ && rulesMemory_ && work_; }
+  // pieces of 32 KB at the most with the C3's budget: without it, it is not
+  // to be run.
+  bool HasMemory() const noexcept {
+    return window_ && !xmlMemory_.empty() && !packageMemory_.empty() && !rulesMemory_.empty() && work_;
+  }
 
   // Starts a run from the beginning, unless one is under way.
   void Begin() noexcept override;
@@ -383,6 +386,11 @@ class ImportCheck final : public DeviceCheck {
   static std::span<std::uint8_t> BytesOf(const std::unique_ptr<Piece<Bytes>>& piece) noexcept {
     return piece ? std::span<std::uint8_t>(piece->bytes) : std::span<std::uint8_t>();
   }
+  // A piece whose size is the budget's, known only as the check is made:
+  // `words` is made to hold it, in words of eight bytes so that it is
+  // aligned as a Piece is, and the bytes are given; none where they could
+  // not be had.
+  static std::span<std::uint8_t> TakeBytes(std::unique_ptr<std::uint64_t[]>& words, std::size_t bytes) noexcept;
 
   // Aligned, and a multiple of four long, so that a device's card driver
   // takes them as they are. The book is open twice, once for its directory
@@ -395,10 +403,14 @@ class ImportCheck final : public DeviceCheck {
   // then read back into.
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page_{};
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> records_{};
+  epub::MemoryBudget budget_;
   std::unique_ptr<Piece<core::Inflater::kWindowBytes>> window_;
-  std::unique_ptr<Piece<kXmlMemoryBytes>> xmlMemory_;
-  std::unique_ptr<Piece<kPackageMemoryBytes>> packageMemory_;
-  std::unique_ptr<Piece<kRulesBytes>> rulesMemory_;
+  std::unique_ptr<std::uint64_t[]> xmlWords_;
+  std::span<std::uint8_t> xmlMemory_;
+  std::unique_ptr<std::uint64_t[]> packageWords_;
+  std::span<std::uint8_t> packageMemory_;
+  std::unique_ptr<std::uint64_t[]> rulesWords_;
+  std::span<std::uint8_t> rulesMemory_;
   std::array<char, epub::DocumentSheets::kNamesBytes> names_{};
   std::array<std::uint8_t, epub::DocumentSheets::kStyleBytes> style_{};
   std::unique_ptr<Piece<epub::ChapterImporter::kWorkBytes>> work_;

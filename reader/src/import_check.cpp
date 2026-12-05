@@ -135,29 +135,39 @@ void AddStates(LogLine& line, std::span<const std::uint32_t, 5> states) noexcept
 
 }  // namespace
 
-ImportCheck::ImportCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream,
-                         std::string_view folder) noexcept
+std::span<std::uint8_t> ImportCheck::TakeBytes(std::unique_ptr<std::uint64_t[]>& words, std::size_t bytes) noexcept {
+  const std::size_t count = (bytes + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t);
+  words.reset(new (std::nothrow) std::uint64_t[count]());
+  if (!words) {
+    return {};
+  }
+  return {reinterpret_cast<std::uint8_t*>(words.get()), bytes};
+}
+
+ImportCheck::ImportCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream, std::string_view folder,
+                         const epub::MemoryBudget& budget) noexcept
     : meter_(storage, clock),
       clock_(clock),
       stream_(stream),
+      budget_(budget),
       window_(Take<core::Inflater::kWindowBytes>()),
-      xmlMemory_(Take<kXmlMemoryBytes>()),
-      packageMemory_(Take<kPackageMemoryBytes>()),
-      rulesMemory_(Take<kRulesBytes>()),
+      xmlMemory_(TakeBytes(xmlWords_, budget.xmlBytes)),
+      packageMemory_(TakeBytes(packageWords_, budget.packageBytes)),
+      rulesMemory_(TakeBytes(rulesWords_, budget.rulesBytes)),
       work_(Take<epub::ChapterImporter::kWorkBytes>()),
       directoryFile_(directoryBuffer_),
       entriesFile_(entriesBuffer_),
       entryReader_(BytesOf(window_)),
       files_(archive_, entriesFile_, entryReader_),
-      xml_(BytesOf(xmlMemory_)),
-      package_(BytesOf(packageMemory_)),
+      xml_(xmlMemory_),
+      package_(packageMemory_),
       chapters_(package_),
       pictures_(package_, bundle_, files_),
       sizer_(new (std::nothrow) draw::PictureSizes()),
       bundler_(page_, records_),
       bundleFile_(bundleBuffer_),
       bundle_(page_),
-      rules_(BytesOf(rulesMemory_)),
+      rules_(rulesMemory_),
       sheets_(files_, xml_, css_, rules_, names_, style_),
       importer_(rules_, BytesOf(work_)),
       document_(files_) {
@@ -361,11 +371,11 @@ void ImportCheck::MakeFolder() noexcept {
       .Text(" made a bundle in ")
       .Text(Folder())
       .Text(", every chapter imported; the parser has ")
-      .Number(kXmlMemoryBytes)
+      .Number(budget_.xmlBytes)
       .Text(" bytes, the table of rules ")
-      .Number(kRulesBytes)
+      .Number(budget_.rulesBytes)
       .Text(", the package reader ")
-      .Number(kPackageMemoryBytes)
+      .Number(budget_.packageBytes)
       .Text(".");
   (void)stream_.SendText(line.View());
   core::FileInfo info;

@@ -52,6 +52,9 @@ struct Services {
   core::Power& power;
   // Why this run began, to be told at the head of the stream.
   core::StartCause startCause = core::StartCause::kUnknown;
+  // The device this is, as hw::DeviceFound() names it, which says how much
+  // memory an import is given (epub/memory_budget.h).
+  std::string_view device;
 };
 
 // The services of the hardware port this build was linked with.

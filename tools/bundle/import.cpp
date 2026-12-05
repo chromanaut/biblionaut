@@ -48,10 +48,9 @@ using epub::ImportStatus;
 // want, as `bn-bundle make` gives it, so that the pictures' numbers are the
 // ones the bundle was made with.
 constexpr std::size_t kPackageBytes = 1024UL * 1024UL;
-constexpr epub::MemoryBudget kWithoutDevice{.name = "desktop",
-                                            .packageBytes = kPackageBytes,
-                                            .xmlBytes = epub::kC3Budget.xmlBytes,
-                                            .rulesBytes = epub::kC3Budget.rulesBytes};
+constexpr epub::MemoryBudget kWithoutDevice{.packageBytes = kPackageBytes,
+                                            .xmlBytes = epub::kBudgetWithoutPsram.xmlBytes,
+                                            .rulesBytes = epub::kBudgetWithoutPsram.rulesBytes};
 
 // A reason as one word: "not-XML".
 std::string ReasonWord(std::uint8_t reason) {

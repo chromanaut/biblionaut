@@ -137,7 +137,8 @@ bn::reader::Services ForRun(const bn::reader::Services& services, bn::core::Inpu
                               .storage = services.storage,
                               .fonts = services.fonts,
                               .power = services.power,
-                              .startCause = startCause};
+                              .startCause = startCause,
+                              .heapPsramBytes = services.heapPsramBytes};
 }
 
 // What the environment asks of every run.

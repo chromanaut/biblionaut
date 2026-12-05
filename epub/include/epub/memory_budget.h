@@ -1,33 +1,43 @@
 #pragma once
 
 #include <cstddef>
-#include <string_view>
 
-// What an import is given of the memory a book can outgrow, for each kind
-// of chip: a chip with PSRAM gives a book far more than one without, so a
-// book too big for one may be imported whole on the other.
+// What an import is given of the memory a book can outgrow. A device whose
+// heap has PSRAM gives a book far more than one without, so a book too big
+// for one may be imported whole on the other. The budget goes by the
+// memory a device has, not by its name or its chip: a chip that can have
+// PSRAM may be sold without it.
 
 namespace bn::epub {
 
 struct MemoryBudget {
-  std::string_view name;         // The kind of chip.
   std::size_t packageBytes = 0;  // The package reader's (epub/package.h).
   std::size_t xmlBytes = 0;      // The XML parser's (epub/xml.h).
   std::size_t rulesBytes = 0;    // The table of a book's rules (epub/css_rules.h).
 };
 
-// An ESP32-C3, with no PSRAM: the X4 and the X3. The package of nearly
-// every book fits; one whose manifest lists thousands of files does not.
-inline constexpr MemoryBudget kC3Budget{.name = "c3", .packageBytes = 24576, .xmlBytes = 24576, .rulesBytes = 24576};
+// A device without PSRAM, as an ESP32-C3 is: the X4 and the X3. The
+// package of nearly every book fits; one whose manifest lists thousands of
+// files does not.
+inline constexpr MemoryBudget kBudgetWithoutPsram{.packageBytes = 24576, .xmlBytes = 24576, .rulesBytes = 24576};
 
-// An ESP32-S3 with 8 MB of PSRAM: the T5. Several times the C3's for each
-// reader, from PSRAM, which a request of this size is given by itself.
-inline constexpr MemoryBudget kS3Budget{.name = "s3", .packageBytes = 131072, .xmlBytes = 65536, .rulesBytes = 65536};
+// A device whose heap has PSRAM: several times the other for each reader.
+// Each region is more than the 16 KB above which the heap of an ESP32 with
+// PSRAM is set to give a request PSRAM (CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL),
+// so the three come out of PSRAM and leave the chip's own memory alone.
+inline constexpr MemoryBudget kBudgetWithPsram{.packageBytes = 131072, .xmlBytes = 65536, .rulesBytes = 65536};
 
-// The budget of the device of that name, as hw::DeviceFound() and the
-// desktop's BN_DEVICE name it: the C3's for one not known, the least of them.
-constexpr const MemoryBudget& BudgetOfDevice(std::string_view device) noexcept {
-  return device == "t5" ? kS3Budget : kC3Budget;
+// The least PSRAM that has a device given the larger budget: 2 MB, as an
+// ESP32-S3R2 has in its package, the least of the S3s that have any. The
+// budget is an eighth of it, with room beside it for what else is kept
+// there, such as a panel's planes.
+inline constexpr std::size_t kLeastPsramBytes = 2097152;
+
+// The budget of a device whose heap gives an ordinary request PSRAM of
+// `psramBytes` (hw::HeapPsramBytes()): the larger with at least
+// kLeastPsramBytes, and otherwise the least.
+constexpr const MemoryBudget& BudgetForPsram(std::size_t psramBytes) noexcept {
+  return psramBytes >= kLeastPsramBytes ? kBudgetWithPsram : kBudgetWithoutPsram;
 }
 
 }  // namespace bn::epub

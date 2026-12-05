@@ -92,10 +92,10 @@ class LogLine;
 // found, after which the turn ends, so that the serial line is not given
 // more than it holds.
 //
-// Used by one task. It is 168 KB on a C3, most of it the inflater's window,
-// the parser's memory, the package reader's, the table of rules and what
-// the importer works in, and more with a larger budget: too big for a
-// stack. What reads pictures' sizes (20 KB) it takes from the heap by
+// Used by one task. It is 168 KB on a device without PSRAM, most of it the
+// inflater's window, the parser's memory, the package reader's, the table
+// of rules and what the importer works in, and more with a larger budget:
+// too big for a stack. What reads pictures' sizes (20 KB) it takes from the heap by
 // itself.
 class ImportCheck final : public DeviceCheck {
  public:
@@ -187,15 +187,15 @@ class ImportCheck final : public DeviceCheck {
   // longer than kMostFolder. `budget` is what the XML parser, the package
   // reader and the table of a book's rules are given: the device's.
   ImportCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream, std::string_view folder = kFolder,
-              const epub::MemoryBudget& budget = epub::kC3Budget) noexcept;
+              const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram) noexcept;
 
   ImportCheck(const ImportCheck&) = delete;
   ImportCheck& operator=(const ImportCheck&) = delete;
   ~ImportCheck() override = default;
 
   // Whether it has the memory it takes from the heap besides itself, in
-  // pieces of 32 KB at the most with the C3's budget: without it, it is not
-  // to be run.
+  // pieces of 32 KB at the most without PSRAM: without it, it is not to be
+  // run.
   bool HasMemory() const noexcept {
     return window_ && !xmlMemory_.empty() && !packageMemory_.empty() && !rulesMemory_.empty() && work_;
   }

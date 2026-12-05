@@ -51,10 +51,9 @@ using bn::tools::Printable;
 // device BN_DEVICE names, so that a book that device cannot open is not
 // made here either; without it, more than any book needs for its manifest
 // and its spine, and what the X4 gives the parser.
-constexpr bn::epub::MemoryBudget kWithoutDevice{.name = "desktop",
-                                                .packageBytes = 1024UL * 1024UL,
-                                                .xmlBytes = bn::epub::kC3Budget.xmlBytes,
-                                                .rulesBytes = bn::epub::kC3Budget.rulesBytes};
+constexpr bn::epub::MemoryBudget kWithoutDevice{.packageBytes = 1024UL * 1024UL,
+                                                .xmlBytes = bn::epub::kBudgetWithoutPsram.xmlBytes,
+                                                .rulesBytes = bn::epub::kBudgetWithoutPsram.rulesBytes};
 
 // The versions of the importer's rules that a bundle made here says it was
 // made under.

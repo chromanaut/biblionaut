@@ -4,26 +4,30 @@
 
 namespace {
 
-using bn::epub::BudgetOfDevice;
-using bn::epub::kC3Budget;
-using bn::epub::kS3Budget;
+using bn::epub::BudgetForPsram;
+using bn::epub::kBudgetWithoutPsram;
+using bn::epub::kBudgetWithPsram;
+using bn::epub::kLeastPsramBytes;
 
-TEST(MemoryBudget, GivesEachDeviceTheBudgetOfItsChip) {
-  EXPECT_EQ(BudgetOfDevice("x4").name, "c3");
-  EXPECT_EQ(BudgetOfDevice("x3").name, "c3");
-  EXPECT_EQ(BudgetOfDevice("t5").name, "s3");
+TEST(MemoryBudget, GivesADeviceWithPsramTheLargerBudget) {
+  EXPECT_EQ(&BudgetForPsram(kLeastPsramBytes), &kBudgetWithPsram);
+  EXPECT_EQ(&BudgetForPsram(8388608), &kBudgetWithPsram);
 }
 
-TEST(MemoryBudget, GivesADeviceItDoesNotKnowTheLeast) {
-  EXPECT_EQ(BudgetOfDevice("").name, "c3");
-  EXPECT_EQ(BudgetOfDevice("T5").name, "c3");
-  EXPECT_EQ(BudgetOfDevice("a reader").name, "c3");
+TEST(MemoryBudget, GivesADeviceWithoutEnoughPsramTheLeast) {
+  EXPECT_EQ(&BudgetForPsram(0), &kBudgetWithoutPsram);
+  EXPECT_EQ(&BudgetForPsram(kLeastPsramBytes - 1), &kBudgetWithoutPsram);
 }
 
-TEST(MemoryBudget, GivesAChipWithPsramMoreOfEveryRegion) {
-  EXPECT_GT(kS3Budget.packageBytes, kC3Budget.packageBytes);
-  EXPECT_GT(kS3Budget.xmlBytes, kC3Budget.xmlBytes);
-  EXPECT_GT(kS3Budget.rulesBytes, kC3Budget.rulesBytes);
+TEST(MemoryBudget, GivesADeviceWithPsramMoreOfEveryRegion) {
+  EXPECT_GT(kBudgetWithPsram.packageBytes, kBudgetWithoutPsram.packageBytes);
+  EXPECT_GT(kBudgetWithPsram.xmlBytes, kBudgetWithoutPsram.xmlBytes);
+  EXPECT_GT(kBudgetWithPsram.rulesBytes, kBudgetWithoutPsram.rulesBytes);
+}
+
+TEST(MemoryBudget, KeepsTheLargerBudgetToAFractionOfTheLeastPsram) {
+  const std::size_t whole = kBudgetWithPsram.packageBytes + kBudgetWithPsram.xmlBytes + kBudgetWithPsram.rulesBytes;
+  EXPECT_LE(whole * 8, kLeastPsramBytes);
 }
 
 }  // namespace

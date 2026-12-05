@@ -81,7 +81,7 @@ Services DefaultServices() noexcept {
                   .fonts = hw::SystemFonts(),
                   .power = hw::SystemPower(),
                   .startCause = hw::WhyStarted(),
-                  .device = hw::DeviceFound()};
+                  .heapPsramBytes = hw::HeapPsramBytes()};
 }
 
 App::App(const Services& services) noexcept
@@ -135,8 +135,8 @@ void App::CheckPages() noexcept {
 
 void App::CheckImport(std::string_view folder) noexcept {
   if (importCheck_ == nullptr) {
-    importCheck_ = new (std::nothrow)
-        ImportCheck(services_.storage, services_.clock, stream_, folder, epub::BudgetOfDevice(services_.device));
+    importCheck_ = new (std::nothrow) ImportCheck(services_.storage, services_.clock, stream_, folder,
+                                                  epub::BudgetForPsram(services_.heapPsramBytes));
     // Without the pieces it takes besides itself it does not run.
     if (importCheck_ != nullptr && !importCheck_->HasMemory()) {
       delete importCheck_;

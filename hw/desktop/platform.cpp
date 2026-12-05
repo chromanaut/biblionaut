@@ -1,6 +1,7 @@
 #include "hw/platform.h"
 
 #include <chrono>
+#include <cstddef>
 #include <cstdlib>
 #include <thread>
 
@@ -53,5 +54,7 @@ void BringUpBoard() noexcept {}
 
 // The desktop simulates one device and draws its panel, so the two agree.
 const char* DeviceFound() noexcept { return ChosenDevice().name; }
+
+std::size_t HeapPsramBytes() noexcept { return ChosenDevice().heapPsramBytes; }
 
 }  // namespace bn::hw

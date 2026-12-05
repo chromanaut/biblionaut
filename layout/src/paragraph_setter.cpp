@@ -78,19 +78,11 @@ std::string_view Part(std::string_view text, std::size_t from, std::size_t end) 
   return {text.data() + from, end - from};
 }
 
-// ---- Addresses ----
-
-// Letters and figures are those of ASCII.
-constexpr bool IsSmall(char ch) noexcept { return ch >= 'a' && ch <= 'z'; }
-constexpr bool IsCapital(char ch) noexcept { return ch >= 'A' && ch <= 'Z'; }
-constexpr bool IsLetter(char ch) noexcept { return IsSmall(ch) || IsCapital(ch); }
-constexpr bool IsLetterOrFigure(char ch) noexcept { return IsLetter(ch) || (ch >= '0' && ch <= '9'); }
-constexpr char Small(char ch) noexcept { return IsCapital(ch) ? static_cast<char>(ch - 'A' + 'a') : ch; }
-
 // How many bytes of punctuation that ends a sentence, or closes a bracket or
 // a quotation, begin `text`: . , ; : ! ? ) ] } > " ' or U+2019, U+201D,
-// U+00BB. 0 if none does. What a word that is an address ends with of these
-// is not of the address.
+// U+00BB. 0 if none does. No line is to begin with one, so no line ends
+// after a dash that one follows; and what a word that is an address ends
+// with of these is not of the address.
 std::size_t ClosingAt(std::string_view text) noexcept {
   if (text.empty()) {
     return 0;
@@ -109,6 +101,15 @@ std::size_t ClosingAt(std::string_view text) noexcept {
   }
   return 0;
 }
+
+// ---- Addresses ----
+
+// Letters and figures are those of ASCII.
+constexpr bool IsSmall(char ch) noexcept { return ch >= 'a' && ch <= 'z'; }
+constexpr bool IsCapital(char ch) noexcept { return ch >= 'A' && ch <= 'Z'; }
+constexpr bool IsLetter(char ch) noexcept { return IsSmall(ch) || IsCapital(ch); }
+constexpr bool IsLetterOrFigure(char ch) noexcept { return IsLetter(ch) || (ch >= '0' && ch <= '9'); }
+constexpr char Small(char ch) noexcept { return IsCapital(ch) ? static_cast<char>(ch - 'A' + 'a') : ch; }
 
 // How many bytes of a bracket or a quotation mark that opens a word begin
 // `text`: ( [ < " ' or U+2018, U+201C, U+00AB. 0 if none does.
@@ -561,11 +562,13 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
       break;
     }
     // A line may end after it, if the word has begun, something follows
-    // that is neither another nor a joiner, it is not a minus before a
-    // figure, and it is not a hyphen-minus in an address.
+    // that is neither another, nor a joiner, nor punctuation that no line
+    // begins with (a question mark after a dash, or the quotation mark that
+    // closes speech broken off), it is not a minus before a figure, and it
+    // is not a hyphen-minus in an address.
     const bool minusBeforeFigure = dash == 1 && past < wordSize_ && word[past] >= '0' && word[past] <= '9';
     const std::string_view rest = Part(word, past, wordSize_);
-    const bool follows = past < wordSize_ && DashAt(rest) == 0 && !JoinerAt(rest);
+    const bool follows = past < wordSize_ && DashAt(rest) == 0 && !JoinerAt(rest) && ClosingAt(rest) == 0;
     if (letterSeen_ && follows && !minusBeforeFigure && (!address_ || dash != 1)) {
       end = past;
       next = past;

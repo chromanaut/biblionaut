@@ -41,6 +41,8 @@ SOFT_HYPHEN = "­"
 ZERO_WIDTH_SPACE = "​"
 DASHES = "-‐‒–—"
 JOINERS = "⁠﻿"  # A word joiner and U+FEFF: no line ends after a dash that one follows.
+# What ends a sentence or closes a bracket or a quotation: no line ends after a dash that one follows.
+CLOSING = ".,;:!?)]}>\"'’”»"
 LONGEST_WORD = 63  # Characters: the hyphenator gives a longer word no places.
 
 # The letters of the made-up language, and characters that are none of its.
@@ -252,7 +254,9 @@ def take_apart(written: str, language: Language | None) -> tuple[str, list]:
                 following = word[index + 1][0] if index + 1 < len(word) else ""
                 minus_before_figure = character == "-" and following.isdigit() and following.isascii()
                 joined = following != "" and following in JOINERS
-                if letter_seen and following and following not in DASHES and not minus_before_figure and not joined:
+                closing = following != "" and following in CLOSING
+                if (letter_seen and following and following not in DASHES and not minus_before_figure and not joined
+                        and not closing):
                     place(Place(FREE))
                     stretch = None
             else:
@@ -447,11 +451,14 @@ def check_paragraph(what: str, written: str, lines: list[Line], language: Langua
 def made_up_word(rng: random.Random, most: int) -> str:
     word = ""
     for _ in range(rng.randint(1, most)):
-        chance = rng.randrange(43)
-        if chance >= 42:
+        chance = rng.randrange(45)
+        if chance >= 44:
             word += rng.choice(JOINERS)
-        elif chance >= 40:
+        elif chance >= 42:
             word += rng.choice(DASHES) + rng.choice(JOINERS)
+        elif chance >= 40:
+            # Not a dot, which can make a word the name of a domain: an address, which this reading leaves alone.
+            word += rng.choice(DASHES) + rng.choice(CLOSING.replace(".", ""))
         elif chance < 30:
             letter = rng.choice(LETTERS)
             word += letter.upper() if rng.randrange(12) == 0 else letter

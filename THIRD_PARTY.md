@@ -87,15 +87,15 @@ Add an entry, with the licence checked against the component's own licence file,
 
 ### Noto
 
-[Noto Serif, Noto Sans](https://notofonts.github.io) 2.015 and Noto Sans Mono 2.014, at commit `d14cc173` of [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io): the unhinted TrueType files, four styles of the serif and the sans and two of the monospace.
+[Noto Serif, Noto Sans](https://notofonts.github.io) 2.015 and Noto Sans Mono 2.014, at commit `d14cc173` of [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io): the unhinted TrueType files, four styles of the serif and the sans and two of the monospace; and from the same commit the regular of Noto Sans Math 3.000, Noto Sans Symbols 2.003 and Noto Sans Symbols 2 2.008.
 
-- **Used for**: The preset a fonts image is made of unless another is asked for (`tools/font/presets/noto.preset`, `mono-noto.preset`); Noto Sans is the fallback face of the other presets; and in the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts the font builder's reading of kerning, of ligatures and of small capitals is tried on (`tests/e2e/font_kerning.py`, `font_ligatures.py`, `font_small_capitals.py`).
+- **Used for**: The preset a fonts image is made of unless another is asked for (`tools/font/presets/noto.preset`, `mono-noto.preset`); Noto Sans is the fallback face of the other presets, and Noto Sans Math, Noto Sans Symbols and Noto Sans Symbols 2 are the fallback for symbols of every preset (`symbols.preset`); and in the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts the font builder's reading of kerning, of ligatures and of small capitals is tried on (`tests/e2e/font_kerning.py`, `font_ligatures.py`, `font_small_capitals.py`), and Noto Sans Regular, with Courier Prime, a fallback drawn from two files (`tests/unit/tools/font_tool_test.cpp`).
 - **Licence**: SIL Open Font License 1.1, read from `fonts/LICENSE` at that commit and from the font files themselves.
-  Copyright 2022 The Noto Project Authors.
+  Copyright 2022 The Noto Project Authors; Noto Sans Math's file says Copyright 2022 Google LLC.
   No reserved font name.
-- **How it is obtained**: Downloaded by CMake when the `fonts` target is built with that preset, and the two files the tests use when a build with tests is built, from the typeface's repository on GitHub, each file checked against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
+- **How it is obtained**: Downloaded by CMake when the `fonts` target is built with any of the build's presets, and the two files the tests use when a build with tests is built, from the typeface's repository on GitHub, each file checked against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
   Not in this repository.
-- **Shipped in firmware**: In a fonts image made with that preset, as the pictures of its glyphs and their measures, and so in a firmware given out with that image: see Fonts in a firmware, below.
+- **Shipped in firmware**: In a fonts image made with that preset, or with another of the build's, whose fallback it is, as the pictures of its glyphs and their measures, and so in a firmware given out with that image: see Fonts in a firmware, below.
 
 ### IBM Plex
 
@@ -413,7 +413,7 @@ As its text reads:
 
 - The fonts may be bundled and given out with any software, and are not to be sold by themselves.
 - Each copy has to carry the fonts' copyright notices and the licence.
-  So a firmware given out with an image made of a preset has to come with the notices of that preset's typefaces (the entries above have each, and Noto's as well for a preset that falls back to it) and the licence's text.
+  So a firmware given out with an image made of a preset has to come with the notices of that preset's typefaces (the entries above have each, and Noto's as well for a preset that falls back to it, as every preset of the build's does) and the licence's text.
 - What is made from the fonts stays under the Open Font License.
   An image is such a thing: glyphs chosen from the fonts and drawn at a few sizes.
   It is not under this project's licence, though the firmware beside it is.

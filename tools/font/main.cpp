@@ -68,16 +68,19 @@ void PrintUsage(const char* program) {
                "\n"
                "         Roles are serif, sans, mono and fallback; styles regular, italic,\n"
                "         bold and bold-italic. A file not named from / is found from the\n"
-               "         preset's folder, or from FOLDER if --fonts names one.\n"
-               "         `characters U+0020-U+007E ...` chooses what is drawn; without it,\n"
-               "         the set the firmware is built to show. A face is kerned as its font\n"
-               "         is: for each face it says how many pairs, and in how many classes\n"
-               "         its glyphs are as the first of two and as the second. A face has\n"
-               "         the ligatures its font makes by itself, of two letters or three;\n"
-               "         those of its glyphs that only stand for one are counted with the\n"
-               "         rest. A face has its font's underline and strike-out: where the\n"
-               "         top of each is from the baseline, below it less than nothing, and\n"
-               "         how thick, in pixels. `outlines capitals` has the image keep, for\n"
+               "         preset's folder, or from FOLDER if --fonts names one. The fallback\n"
+               "         may be named more than once for a style: what its first file\n"
+               "         lacks is drawn from the first after it that has it.\n"
+               "         `characters U+0020-U+007E ...` chooses what is drawn; without it, the\n"
+               "         default set: Latin, Greek, Cyrillic, their marks, punctuation and the\n"
+               "         common symbols. `default` among the characters names that set. A face\n"
+               "         is kerned as its font is: for each face it says how many pairs, and in\n"
+               "         how many classes its glyphs are as the first of two and as the second.\n"
+               "         A face has the ligatures its font makes by itself, of two letters or\n"
+               "         three; those of its glyphs that only stand for one are counted with\n"
+               "         the rest. A face has its font's underline and strike-out: where the\n"
+               "         top of each is from the baseline, below it less than nothing, and how\n"
+               "         thick, in pixels. `outlines capitals` has the image keep, for\n"
                "         every role and style, the outlines of the capitals a paragraph\n"
                "         may begin with, for letters far larger than text;\n"
                "         `outlines U+0041-U+005A ...` those of the characters named.\n"
@@ -186,12 +189,14 @@ int RunBuild(const std::vector<std::string>& arguments) {
   std::size_t pictures = 0;
   std::size_t kerning = 0;
   for (const BuiltFace& face : built.faces) {
+    const std::string lent = face.lent > 0 ? ", " + std::to_string(face.lent) + " from the files after the first" : "";
     std::printf(
-        "%-8s %-11s %2u px: %4zu glyphs (%zu lacking), pictures %7zu bytes; ascent %d, descent %d, line %u, "
+        "%-8s %-11s %2u px: %4zu glyphs (%zu lacking%s), pictures %7zu bytes; ascent %d, descent %d, line %u, "
         "x-height %u; %s; ",
         std::string(RoleName(face.role)).c_str(), std::string(StyleName(face.style)).c_str(),
-        static_cast<unsigned>(face.size), face.glyphs, face.lacking, face.pictureBytes, static_cast<int>(face.ascent),
-        static_cast<int>(face.descent), static_cast<unsigned>(face.lineHeight), static_cast<unsigned>(face.xHeight),
+        static_cast<unsigned>(face.size), face.glyphs, face.lacking, lent.c_str(), face.pictureBytes,
+        static_cast<int>(face.ascent), static_cast<int>(face.descent), static_cast<unsigned>(face.lineHeight),
+        static_cast<unsigned>(face.xHeight),
         LinesText(face.underline, face.underlineThickness, face.strikeout, face.strikeoutThickness).c_str());
     if (face.smallCapitals > 0) {
       std::printf("%zu small capitals; ", face.smallCapitals);

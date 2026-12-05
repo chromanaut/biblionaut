@@ -18,17 +18,21 @@
 //   serif bold-italic  /Library/Fonts/Serif-BoldItalic.ttf
 //   mono bold          Mono-Bold.ttf
 //   characters U+0020-U+007E U+00A0
+//   characters default U+2070-U+209F
 //   outlines capitals U+0061-U+007A
 //   small-capitals
 //
 // A face's line is its role (serif, sans, mono or fallback), its style
 // (regular, italic, bold or bold-italic) and the file, which is the rest of
 // the line and may have spaces in it; a file named without a leading `/` is
-// found from the folder the preset is in. `sizes` are the steps of the size
+// found from the folder the preset is in. A face is named once, but for the
+// fallback, which may be named more than once for a style: its face is
+// drawn from the first of those files, and a character that file lacks
+// from the first after it that has it. `sizes` are the steps of the size
 // ladder, in pixels to the em: every face is drawn at each. `characters`,
 // which may be given more than once, are the code points that are drawn,
-// one or a range, written U+ and hexadecimal; without them, the set the
-// firmware is built to show (DefaultCharacters()). `outlines`, which may
+// one or a range, written U+ and hexadecimal, or `default` for the set
+// drawn when a preset names none (DefaultCharacters()). `outlines`, which may
 // be given more than once too, are the code points whose outlines the image
 // has besides, for every style of the serif, the sans and the fallback
 // that it has a face of, from the same file: written as characters are, or

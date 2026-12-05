@@ -97,8 +97,9 @@
 //     there are steps: its text, in the number its own run was given, a
 //     space of that face before where the first line begins, or after
 //     where it ends from right to left; as wide as its text measures, or a
-//     picture with a box, only of a disc, a circle or a square the face
-//     has no glyph for; and reaching past the page's text no further than
+//     picture with a box, of a disc, a circle or a square exactly where
+//     the face itself has no glyph for it, whatever its fallback has; and
+//     reaching past the page's text no further than
 //     the room beside it, unless its lines are as narrow as they may be;
 //   - a block that is no rule has no rule's line; and each block asked
 //     again as a rule shown as a line, centred by its length after where it
@@ -679,7 +680,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(past <= margin || std::min(place.firstWidth, place.restWidth) == page / 10,
                     "a marker reaches past the room beside the page, and its lines could be moved further in");
     }
+    // A shape is text where the block's own face has a glyph for it, its
+    // fallback's being no matter, and a picture with a box where it has
+    // none.
+    const auto kind = static_cast<bn::epub::StyleMarker>(block.style.marker);
+    const std::uint32_t symbol = kind == bn::epub::StyleMarker::kDisc     ? 0x2022U
+                                 : kind == bn::epub::StyleMarker::kCircle ? 0x25E6U
+                                 : kind == bn::epub::StyleMarker::kSquare ? 0x25AAU
+                                                                          : 0U;
+    bn::draw::Glyph glyph;
+    const bool hasGlyph = measure.FaceOf(lastStyle).Find(symbol, glyph) && glyph.index != 0 && glyph.width != 0;
     if (!marker.picture) {
+      BN_FUZZ_CHECK(symbol == 0 || hasGlyph, "a marker's shape is text that its face has no glyph for");
       // As wide as its text is measured.
       const std::array<std::uint8_t, 1> ends{marker.size};
       std::array<std::uint16_t, 1> widths{};
@@ -688,15 +700,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(marker.advance == widths[0] / FaceMeasure::kUnitsToAPixel, "a marker's text is not its width");
       return;
     }
-    // A picture of a shape, only for a shape the face has no glyph for;
-    // with a box.
-    const auto kind = static_cast<bn::epub::StyleMarker>(block.style.marker);
-    const std::uint32_t symbol = kind == bn::epub::StyleMarker::kDisc     ? 0x2022U
-                                 : kind == bn::epub::StyleMarker::kCircle ? 0x25E6U
-                                 : kind == bn::epub::StyleMarker::kSquare ? 0x25AAU
-                                                                          : 0U;
-    bn::draw::Glyph glyph;
-    const bool hasGlyph = measure.GlyphFor(lastStyle, symbol, glyph) && glyph.index != 0 && glyph.width != 0;
     BN_FUZZ_CHECK(symbol != 0 && !hasGlyph && marker.width != 0 && marker.height != 0,
                   "a marker is drawn as a picture that should not be, or of nothing");
   };

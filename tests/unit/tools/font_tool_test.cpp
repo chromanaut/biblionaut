@@ -142,7 +142,8 @@ TEST(FontPreset, SaysWhatIsWrongAndOnWhichLine) {
       {"sizes 20\nserif bold a.ttf\nsans bold a.ttf\nserif bold b.ttf\n",
        "line 4: serif bold was named already, on line 2"},
       {"sizes 20\nmono regular a.ttf\ncharacters 0041\n",
-       "line 3: characters are written U+0041 or U+0041-U+005A, not '0041'"},
+       "line 3: characters are written default, U+0041 or U+0041-U+005A, not '0041'"},
+      {"sizes 20\nmono regular a.ttf\ncharacters defaults\n", "line 3: characters"},
       {"sizes 20\nmono regular a.ttf\ncharacters U+\n", "line 3: characters"},
       {"sizes 20\nmono regular a.ttf\ncharacters U+110000\n", "line 3: characters"},
       {"sizes 20\nmono regular a.ttf\ncharacters U+0041-\n", "line 3: characters"},
@@ -154,6 +155,44 @@ TEST(FontPreset, SaysWhatIsWrongAndOnWhichLine) {
     EXPECT_FALSE(preset.ok) << text;
     EXPECT_EQ(preset.error.find(error), 0U) << text << "\nsaid: " << preset.error;
   }
+}
+
+TEST(FontPreset, NamesTheFallbackMoreThanOnceForAStyleWithItsFilesInTheOrderNamed) {
+  const Preset preset = ReadPreset(
+      "sizes 20\n"
+      "fallback regular First.ttf\n"
+      "fallback bold    Bold.ttf\n"
+      "fallback regular Second.ttf\n"
+      "fallback regular Third.ttf\n",
+      "/p");
+  ASSERT_TRUE(preset.ok) << preset.error;
+  ASSERT_EQ(preset.faces.size(), 4U);
+  EXPECT_EQ(preset.faces[0].path, "/p/First.ttf");
+  EXPECT_EQ(preset.faces[1].style, kBold);
+  EXPECT_EQ(preset.faces[2].path, "/p/Second.ttf");
+  EXPECT_EQ(preset.faces[3].path, "/p/Third.ttf");
+  EXPECT_EQ(preset.faces[3].line, 5U);
+  // Any other role is named once for a style.
+  for (const std::string role : {"serif", "sans", "mono"}) {
+    std::string text = "sizes 20\n";
+    text += role;
+    text += " regular a.ttf\n";
+    text += role;
+    text += " regular b.ttf\n";
+    std::string error = "line 3: ";
+    error += role;
+    error += " regular was named already, on line 2";
+    EXPECT_EQ(ReadPreset(text, "/p").error, error);
+  }
+}
+
+TEST(FontPreset, ReadsDefaultAmongTheCharactersAsTheSetDrawnWhenNoneAreNamed) {
+  const Preset preset = ReadPreset("sizes 20\nmono regular a.ttf\ncharacters U+E000 default U+2070-U+209F\n", "/p");
+  ASSERT_TRUE(preset.ok) << preset.error;
+  std::vector<CodePoints> wanted = {{0xE000, 0xE000}};
+  wanted.insert(wanted.end(), bn::font_tool::DefaultCharacters().begin(), bn::font_tool::DefaultCharacters().end());
+  wanted.emplace_back(0x2070, 0x209F);
+  EXPECT_EQ(preset.characters, wanted);
 }
 
 TEST(FontPreset, NamesTheRolesAndStylesAsAPresetWritesThem) {
@@ -228,7 +267,7 @@ TEST(FontPreset, TheRepositorysPresetsAreEachAWholePresetWithEitherMonospaceFace
       EXPECT_EQ(preset.outlines.size(), bn::font_tool::DefaultOutlines().size());
       // A serif and a sans in four styles and a monospace face in two; and
       // a fallback face, but for Noto, which is what the others fall back
-      // to.
+      // to (symbols.preset adds faces of symbols to the fallback of each).
       std::map<FaceRole, std::set<std::uint8_t>> styles;
       for (const bn::font_tool::FaceFile& face : preset.faces) {
         styles[face.role].insert(face.style);
@@ -247,6 +286,53 @@ TEST(FontPreset, TheRepositorysPresetsAreEachAWholePresetWithEitherMonospaceFace
       EXPECT_EQ(styles.count(FaceRole::kFallback), family == "noto" ? 0U : 1U);
       EXPECT_EQ(preset.faces.size(), family == "noto" ? 10U : 11U);
     }
+  }
+}
+
+TEST(FontPreset, TheRepositorysPresetForSymbolsAddsTheirCharactersAndNotosFacesOfSymbolsAfterAnyFallback) {
+  const std::string folder = BN_FONT_PRESETS_DIR;
+  const std::string symbols = FileText(folder + "/symbols.preset");
+  for (const std::string family : {"noto", "plex", "source"}) {
+    std::string faces = folder;
+    faces += '/';
+    faces += family;
+    faces += ".preset";
+    const std::vector<bn::font_tool::PresetText> parts = {
+        {.name = "ladder", .text = FileText(folder + "/ladder.preset"), .folder = "/downloaded"},
+        {.name = family, .text = FileText(faces), .folder = "/downloaded"},
+        {.name = "mono", .text = FileText(folder + "/mono-courier-prime.preset"), .folder = "/downloaded"},
+        {.name = "symbols", .text = symbols, .folder = "/downloaded"},
+    };
+    const Preset preset = bn::font_tool::ReadPresets(parts);
+    ASSERT_TRUE(preset.ok) << family << ": " << preset.error;
+    // The default set, and the blocks of symbols and the two- and three-em
+    // dashes besides.
+    std::vector<CodePoints> wanted = bn::font_tool::DefaultCharacters();
+    wanted.insert(wanted.end(),
+                  {{0x2070, 0x209F}, {0x2300, 0x23FF}, {0x25A0, 0x25FF}, {0x2600, 0x27BF}, {0x2E3A, 0x2E3B}});
+    EXPECT_EQ(preset.characters, wanted) << family;
+    // The fallback's files, in the order they lend: the family's own
+    // fallback first, where it has one, and then Noto's faces of symbols.
+    std::vector<std::string> fallback;
+    for (const bn::font_tool::FaceFile& face : preset.faces) {
+      if (face.role == FaceRole::kFallback) {
+        EXPECT_EQ(face.style, 0) << face.path;
+        fallback.push_back(face.path);
+      }
+    }
+    std::vector<std::string> wantedFallback;
+    if (family != "noto") {
+      wantedFallback.emplace_back("/downloaded/noto/NotoSans-Regular.ttf");
+    }
+    for (const std::string_view file :
+         {"NotoSansMath-Regular", "NotoSansSymbols-Regular", "NotoSansSymbols2-Regular"}) {
+      std::string path = "/downloaded/noto/";
+      path += file;
+      path += ".ttf";
+      wantedFallback.push_back(path);
+    }
+    EXPECT_EQ(fallback, wantedFallback) << family;
+    EXPECT_EQ(preset.sizes, (std::vector<std::uint16_t>{22, 26, 30, 34, 38}));
   }
 }
 
@@ -513,6 +599,138 @@ TEST(FontBuild, WarnsOfTheStylesAReadingFaceIsNotGiven) {
   EXPECT_EQ(bold.warnings[0], "no role has a regular face");
 }
 
+// The glyph a face gives a character, as a test compares one: its measures
+// and its picture's bytes.
+struct GlyphSeen {
+  std::uint16_t advance = 0;
+  std::uint8_t width = 0;
+  std::uint8_t height = 0;
+  std::int8_t left = 0;
+  std::int8_t top = 0;
+  std::vector<std::uint8_t> picture;
+  bool operator==(const GlyphSeen&) const = default;
+};
+
+GlyphSeen Seen(const Glyph& glyph) {
+  return {.advance = glyph.advance,
+          .width = glyph.width,
+          .height = glyph.height,
+          .left = glyph.left,
+          .top = glyph.top,
+          .picture = std::vector<std::uint8_t>(glyph.picture.begin(), glyph.picture.end())};
+}
+
+TEST(FontBuild, DrawsWhatTheFallbacksFirstFileLacksFromTheFirstFileAfterItThatHasIt) {
+  // Noto Sans, which kerns, and Courier Prime, which has some mathematical
+  // symbols Noto Sans has not, such as the division slash; Noto Sans has
+  // Greek, which Courier Prime has not; neither has U+E000. Courier Prime's
+  // glyph for the division slash is number 395, which is Noto Sans's for
+  // the omicron, which kerns after a tau: a glyph lent is known to the
+  // first file's kerning by no number of its own file's.
+  const std::string noto = std::string(BN_TEST_NOTO_DIR) + "/NotoSans-Regular.ttf";
+  const std::string courier = std::string(BN_COURIER_PRIME_DIR) + "/CourierPrime-Regular.ttf";
+  const std::string characters = "sizes 24\ncharacters U+0041 U+0056 U+03A4 U+03B1 U+03BF U+2215 U+E000\n";
+  const auto build = [&](const std::vector<std::string>& files) {
+    std::string text = characters;
+    for (const std::string& file : files) {
+      text += "fallback regular ";
+      text += file;
+      text += '\n';
+    }
+    const Preset preset = ReadPreset(text, "/");
+    EXPECT_TRUE(preset.ok) << preset.error;
+    Built built = BuildImage(preset);
+    EXPECT_TRUE(built.ok) << built.error;
+    return built;
+  };
+  const Built alone = build({noto});
+  const Built lender = build({courier});
+  const Built both = build({noto, courier});
+  const Built turned = build({courier, noto});
+  ASSERT_TRUE(alone.ok && lender.ok && both.ok && turned.ok);
+  // One face of each, the fallback's regular: its glyph 0 and the
+  // characters any of its files has.
+  ASSERT_EQ(both.faces.size(), 1U);
+  EXPECT_EQ(alone.faces[0].glyphs, 6U);
+  EXPECT_EQ(alone.faces[0].lent, 0U);
+  EXPECT_EQ(both.faces[0].glyphs, 7U);
+  EXPECT_EQ(both.faces[0].lacking, 1U);
+  EXPECT_EQ(both.faces[0].lent, 1U);
+  EXPECT_EQ(turned.faces[0].glyphs, 7U);
+  EXPECT_EQ(turned.faces[0].lacking, 1U);
+  EXPECT_EQ(turned.faces[0].lent, 3U);
+
+  FontImage aloneImage;
+  FontImage lenderImage;
+  FontImage bothImage;
+  FontImage turnedImage;
+  ASSERT_EQ(aloneImage.Open(alone.image), FontStatus::kOk);
+  ASSERT_EQ(lenderImage.Open(lender.image), FontStatus::kOk);
+  ASSERT_EQ(bothImage.Open(both.image), FontStatus::kOk);
+  ASSERT_EQ(turnedImage.Open(turned.image), FontStatus::kOk);
+  const Face notoFace = aloneImage.FaceAt(0);
+  const Face courierFace = lenderImage.FaceAt(0);
+  const Face bothFace = bothImage.FaceAt(0);
+  const Face turnedFace = turnedImage.FaceAt(0);
+  // The face is the first file's: its measures, its lines and its glyph 0.
+  EXPECT_EQ(bothFace.Role(), FaceRole::kFallback);
+  EXPECT_EQ(bothFace.Ascent(), notoFace.Ascent());
+  EXPECT_EQ(bothFace.Descent(), notoFace.Descent());
+  EXPECT_EQ(bothFace.LineHeight(), notoFace.LineHeight());
+  EXPECT_EQ(both.faces[0].underline, alone.faces[0].underline);
+  EXPECT_EQ(both.faces[0].strikeoutThickness, alone.faces[0].strikeoutThickness);
+  EXPECT_EQ(turnedFace.Ascent(), courierFace.Ascent());
+  Glyph seen;
+  Glyph want;
+  ASSERT_TRUE(bothFace.Missing(seen));
+  ASSERT_TRUE(notoFace.Missing(want));
+  EXPECT_EQ(Seen(seen), Seen(want));
+  ASSERT_TRUE(turnedFace.Missing(seen));
+  ASSERT_TRUE(courierFace.Missing(want));
+  EXPECT_EQ(Seen(seen), Seen(want));
+  // Each character as the first file that has it draws it.
+  for (const std::uint32_t codePoint : {0x41U, 0x56U, 0x3A4U, 0x3B1U, 0x3BFU}) {
+    ASSERT_TRUE(bothFace.Find(codePoint, seen)) << codePoint;
+    ASSERT_TRUE(notoFace.Find(codePoint, want)) << codePoint;
+    EXPECT_EQ(Seen(seen), Seen(want)) << codePoint;
+  }
+  for (const std::uint32_t codePoint : {0x41U, 0x56U, 0x2215U}) {
+    ASSERT_TRUE(turnedFace.Find(codePoint, seen)) << codePoint;
+    ASSERT_TRUE(courierFace.Find(codePoint, want)) << codePoint;
+    EXPECT_EQ(Seen(seen), Seen(want)) << codePoint;
+  }
+  for (const std::uint32_t codePoint : {0x3A4U, 0x3B1U, 0x3BFU}) {
+    ASSERT_TRUE(turnedFace.Find(codePoint, seen)) << codePoint;
+    ASSERT_TRUE(notoFace.Find(codePoint, want)) << codePoint;
+    EXPECT_EQ(Seen(seen), Seen(want)) << codePoint;
+  }
+  Glyph slash;
+  ASSERT_TRUE(bothFace.Find(0x2215, slash));
+  ASSERT_TRUE(courierFace.Find(0x2215, want));
+  EXPECT_EQ(Seen(slash), Seen(want));
+  EXPECT_FALSE(bothFace.Find(0xE000, seen));
+  // The first file's kerning is the face's, and a lent glyph kerns with
+  // nothing.
+  Glyph tau;
+  Glyph omicron;
+  Glyph aloneTau;
+  Glyph aloneOmicron;
+  ASSERT_TRUE(bothFace.Find(0x3A4, tau) && bothFace.Find(0x3BF, omicron));
+  ASSERT_TRUE(notoFace.Find(0x3A4, aloneTau) && notoFace.Find(0x3BF, aloneOmicron));
+  EXPECT_NE(notoFace.Kern(aloneTau, aloneOmicron), 0);
+  EXPECT_EQ(bothFace.Kern(tau, omicron), notoFace.Kern(aloneTau, aloneOmicron));
+  EXPECT_EQ(slash.kernFirst, 0);
+  EXPECT_EQ(slash.kernSecond, 0);
+  for (const std::uint32_t codePoint : {0x41U, 0x56U, 0x3A4U, 0x3BFU}) {
+    Glyph other;
+    ASSERT_TRUE(bothFace.Find(codePoint, other));
+    EXPECT_EQ(bothFace.Kern(other, slash), 0) << codePoint;
+    EXPECT_EQ(bothFace.Kern(slash, other), 0) << codePoint;
+  }
+  // A face of one file is as it was.
+  EXPECT_EQ(build({noto}).image, alone.image);
+}
+
 TEST(FontBuild, SaysWhichFileItCannotReadAsAFont) {
   const Preset missing =
       ReadPreset("sizes 16\nmono regular CourierPrime-Regular.ttf\nmono bold No-Such-Font.ttf\n", BN_COURIER_PRIME_DIR);
@@ -531,6 +749,15 @@ TEST(FontBuild, SaysWhichFileItCannotReadAsAFont) {
   EXPECT_FALSE(second.ok);
   EXPECT_NE(second.error.find("FreeType cannot read it as a font (named on line 2)"), std::string::npos)
       << second.error;
+
+  // And a file that would lend to the fallback.
+  const Built lending =
+      BuildImage(ReadPreset("sizes 16\nfallback regular CourierPrime-Regular.ttf\nfallback regular No-Such-Font.ttf\n",
+                            BN_COURIER_PRIME_DIR));
+  EXPECT_FALSE(lending.ok);
+  EXPECT_NE(lending.error.find("No-Such-Font.ttf: FreeType cannot read it as a font (named on line 3)"),
+            std::string::npos)
+      << lending.error;
 }
 
 // ---- What an image's pictures would take ----

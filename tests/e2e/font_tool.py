@@ -541,7 +541,7 @@ def main() -> int:
                 words = line.split("#")[0].split()
                 if len(words) >= 3 and words[0] in ("serif", "sans", "mono", "fallback"):
                     named.add(" ".join(words[2:]))
-        expect(len(presets) == 9 and len(named) >= 28, f"{len(presets)} presets naming {len(named)} font files")
+        expect(len(presets) == 10 and len(named) >= 31, f"{len(presets)} presets naming {len(named)} font files")
         expect(named == pinned, f"named and not pinned: {sorted(named - pinned)}; pinned and not named: "
                                 f"{sorted(pinned - named)}")
         expect(len(re.findall(r"bn_font_file\(", listing)) == len(pinned), "a font file is pinned twice")

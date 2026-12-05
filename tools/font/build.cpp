@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <memory>
+#include <span>
 #include <utility>
 
 #include "draw/outline.h"
@@ -90,6 +92,18 @@ struct Picture {
   std::int8_t top = 0;
   std::vector<std::uint8_t> bytes;
 };
+
+// What a face's glyphs are drawn from where its own font has none: a font
+// named after it for the same role and style, and the file it is.
+struct Lender {
+  FT_Face face = nullptr;
+  const FaceFile* file = nullptr;
+};
+
+// The font's number given a glyph that a lender drew: none that a font's
+// glyph has, which are 16 bits, so that the face's kerning and ligatures,
+// which are its own font's, find none of them.
+constexpr std::uint32_t kLentGlyph = 0x10000;
 
 // One face, drawn: its glyphs in order, and the code points they are for,
 // glyph 0 being for none.
@@ -360,13 +374,20 @@ std::vector<GlyphOf> SmallCapitalsOf(FT_Face face, const FaceFile& file, const s
 
 // Draws one face of the preset at one size: its characters, among which
 // `smallCapitals`, which are in order of their characters, are put in the
-// order of theirs; and then `others`.
-bool DrawFace(FT_Face face, const FaceFile& file, std::uint16_t size, const std::vector<CodePoints>& characters,
-              const std::vector<GlyphOf>& smallCapitals, const std::vector<std::uint16_t>& others, DrawnFace& drawn,
-              std::string& error) {
+// order of theirs; and then `others`. A character `face` has no glyph for
+// is drawn from the first of `lenders` that has one.
+bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lenders, std::uint16_t size,
+              const std::vector<CodePoints>& characters, const std::vector<GlyphOf>& smallCapitals,
+              const std::vector<std::uint16_t>& others, DrawnFace& drawn, std::string& error) {
   if (FT_Set_Pixel_Sizes(face, 0, size) != 0) {
     error = file.path + ": FreeType could not set the size " + std::to_string(size);
     return false;
+  }
+  for (const Lender& lender : lenders) {
+    if (FT_Set_Pixel_Sizes(lender.face, 0, size) != 0) {
+      error = lender.file->path + ": FreeType could not set the size " + std::to_string(size);
+      return false;
+    }
   }
   const FT_Size_Metrics& metrics = face->size->metrics;
   drawn.built = BuiltFace{.role = file.role,
@@ -384,10 +405,11 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::uint16_t size, const std:
   drawn.built.pictureBytes = missing.bytes.size();
   drawn.glyphs.push_back(std::move(missing));
   drawn.fontGlyphs.push_back(0);
-  const auto drawOne = [&](std::uint32_t codePoint, FT_UInt index) {
+  const auto drawFrom = [&](FT_Face from, const FaceFile& fromFile, std::uint32_t codePoint, FT_UInt index,
+                            std::uint32_t fontGlyph) {
     Picture picture;
-    if (!Draw(face, index, picture, error)) {
-      error.insert(0, file.path + ": ");
+    if (!Draw(from, index, picture, error)) {
+      error.insert(0, fromFile.path + ": ");
       return false;
     }
     if (codePoint == 'x') {
@@ -396,8 +418,22 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::uint16_t size, const std:
     drawn.built.pictureBytes += picture.bytes.size();
     drawn.glyphs.push_back(std::move(picture));
     drawn.codePoints.push_back(codePoint);
-    drawn.fontGlyphs.push_back(index);
+    drawn.fontGlyphs.push_back(fontGlyph);
     return true;
+  };
+  const auto drawOne = [&](std::uint32_t codePoint, FT_UInt index) {
+    return drawFrom(face, file, codePoint, index, index);
+  };
+  // The first lender with a glyph for a character the face's own font
+  // lacks, and the glyph; none if no lender has one.
+  const auto lenderOf = [&](std::uint32_t codePoint, FT_UInt& index) -> const Lender* {
+    for (const Lender& lender : lenders) {
+      index = FT_Get_Char_Index(lender.face, codePoint);
+      if (index != 0) {
+        return &lender;
+      }
+    }
+    return nullptr;
   };
   // A small capital comes where its character does among the rest, and
   // takes the place of a character's own glyph there if there is one.
@@ -413,13 +449,22 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::uint16_t size, const std:
         continue;
       }
       const FT_UInt index = FT_Get_Char_Index(face, codePoint);
-      if (index == 0) {
+      if (index != 0) {
+        if (!drawOne(codePoint, index)) {
+          return false;
+        }
+        continue;
+      }
+      FT_UInt lentIndex = 0;
+      const Lender* lender = lenderOf(codePoint, lentIndex);
+      if (lender == nullptr) {
         ++drawn.built.lacking;
         continue;
       }
-      if (!drawOne(codePoint, index)) {
+      if (!drawFrom(lender->face, *lender->file, codePoint, lentIndex, kLentGlyph)) {
         return false;
       }
+      ++drawn.built.lent;
     }
   }
   for (; small < smallCapitals.size(); ++small) {
@@ -484,6 +529,11 @@ std::vector<CodePoints> InOrder(std::vector<CodePoints> characters) {
     }
   }
   return merged;
+}
+
+// What is said of a file FreeType cannot read.
+std::string Unreadable(const FaceFile& file) {
+  return file.path + ": FreeType cannot read it as a font (named on line " + std::to_string(file.line) + ")";
 }
 
 // Lays one face of outlines out after what the image has, and fills in its
@@ -695,18 +745,36 @@ Built BuildImage(const Preset& preset) {
     built.warnings.push_back("no role has a regular face");
   }
 
+  // In order of role and style, and the files of one face in the order
+  // they were named: the first is the face's font, and those after it lend
+  // it what it lacks.
   std::vector<FaceFile> files = preset.faces;
-  std::sort(files.begin(), files.end(), [](const FaceFile& a, const FaceFile& b) {
+  std::stable_sort(files.begin(), files.end(), [](const FaceFile& a, const FaceFile& b) {
     return std::pair(a.role, a.style) < std::pair(b.role, b.style);
   });
+  const auto sameFace = [](const FaceFile& a, const FaceFile& b) { return a.role == b.role && a.style == b.style; };
   const std::vector<CodePoints> outlineCharacters = InOrder(preset.outlines);
   std::vector<DrawnFace> faces;
   std::vector<OutlinedFace> outlines;
-  for (const FaceFile& file : files) {
+  for (std::size_t named = 0; named < files.size(); ++named) {
+    const FaceFile& file = files[named];
+    if (named > 0 && sameFace(files[named - 1], file)) {
+      continue;
+    }
     const Font font(library.Get(), file.path);
     if (!font.Ok()) {
-      built.error = file.path + ": FreeType cannot read it as a font (named on line " + std::to_string(file.line) + ")";
+      built.error = Unreadable(file);
       return built;
+    }
+    std::vector<std::unique_ptr<Font>> lenderFonts;
+    std::vector<Lender> lenders;
+    for (std::size_t after = named + 1; after < files.size() && sameFace(files[after], file); ++after) {
+      lenderFonts.push_back(std::make_unique<Font>(library.Get(), files[after].path));
+      if (!lenderFonts.back()->Ok()) {
+        built.error = Unreadable(files[after]);
+        return built;
+      }
+      lenders.push_back({.face = lenderFonts.back()->Get(), .file = &files[after]});
     }
     // A monospace face has no outlines: a paragraph's capital is not set in
     // one.
@@ -756,7 +824,7 @@ Built BuildImage(const Preset& preset) {
     }
     for (const std::uint16_t size : preset.sizes) {
       DrawnFace drawn;
-      if (!DrawFace(font.Get(), file, size, characters, smallCapitals, others, drawn, built.error)) {
+      if (!DrawFace(font.Get(), file, lenders, size, characters, smallCapitals, others, drawn, built.error)) {
         return built;
       }
       drawn.ligatures = FaceLigaturesOf(ligatures, drawn.fontGlyphs);

@@ -17,6 +17,12 @@
 // line's characters add up to what the face says the line is wide, at any
 // size. Glyph 0 of each face is the font's own glyph for what it lacks.
 //
+// The fallback may be named more than once for a style (font/preset.h):
+// its face is the first file's, with its measures, its lines, its glyph 0,
+// its kerning and its ligatures, and a character that font has no glyph
+// for is drawn from the first of the others that has one, at the same
+// size, and is neither kerned nor joined with anything.
+//
 // A face is kerned as its font is (font/kerning.h says what is read of a
 // font's kerning, and what is left out): each pair to the nearest quarter of
 // a pixel at the face's size, so a pair kerned by less than an eighth of a
@@ -58,7 +64,8 @@ struct BuiltFace {
   std::uint8_t style = 0;
   std::uint16_t size = 0;
   std::size_t glyphs = 0;   // Glyph 0 among them.
-  std::size_t lacking = 0;  // Characters asked for that the font has no glyph for.
+  std::size_t lacking = 0;  // Characters asked for that the font has no glyph for, nor any that lends to it.
+  std::size_t lent = 0;     // Of its glyphs, those drawn from the fonts named after its own.
   std::size_t pictureBytes = 0;
   std::int16_t ascent = 0;
   std::int16_t descent = 0;

@@ -274,6 +274,7 @@ void ChapterPager::ResetBlock(std::uint32_t block) noexcept {
   droppedWidth_ = 0;
   droppedBytes_ = 0;
   hasHeld_ = false;
+  carriedOn_ = false;
 }
 
 void ChapterPager::GoTo(std::uint32_t block, Feed then) noexcept {
@@ -669,6 +670,7 @@ void ChapterPager::StepItems() noexcept {
       }
       placed_ = true;
       nextBlock_ = block_ + 1;
+      carriedOn_ = item.carriedOn;
       feed_ = Feed::kFinish;
       break;
     case ItemKind::kLinkStart:
@@ -759,17 +761,21 @@ void ChapterPager::FeedStep() noexcept {
       return;
     case Feed::kFinish:
       ++step_.setterCalls;
-      if (setter_.Finish()) {
+      // A block carried on in the next ends no paragraph: its last line is
+      // set as any other line of it is.
+      if (setter_.Finish(carriedOn_)) {
         if (blockLines_ == 0 && !stop_) {
           // A rule, or a block of nothing but spaces: one line, of nothing.
-          OnLine(TextLine{.last = true});
+          OnLine(TextLine{.last = !carriedOn_});
         }
         if (hasHeld_ && !stop_) {
           // The line kept back is the block's last: kept with the one before
-          // it, if there is one; and if the block has fewer lines than its
-          // capital stands beside, as high as those it lacks as well.
+          // it, if there is one, which for a block that carries on another
+          // is that one's last, unless the paragraph goes on in the next;
+          // and if the block has fewer lines than its capital stands beside,
+          // as high as those it lacks as well.
           hasHeld_ = false;
-          if (blockLines_ > 1) {
+          if ((blockLines_ > 1 || Has(head_.style.breaking, epub::kBreakCarriesOn)) && !carriedOn_) {
             held_.flags = static_cast<std::uint8_t>(std::uint32_t{held_.flags} | std::uint32_t{kLineKept});
           }
           if (blockLines_ < beside_) {
@@ -803,22 +809,28 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   std::uint32_t flags = (line.hyphen ? std::uint32_t{kLineHyphen} : 0U) | (line.last ? std::uint32_t{kLineLast} : 0U) |
                         (line.overfull ? std::uint32_t{kLineOverfull} : 0U);
   const std::uint16_t breaking = head_.style.breaking;
+  const bool carriesOn = Has(breaking, epub::kBreakCarriesOn);
   if (blockLines_ == 0) {
     // The block's first line: the space above the block is above it, it is
     // kept with the line before if the block before asks that, and it
-    // starts a page if the block does or the chapter begins with it.
-    made.gap = static_cast<std::uint16_t>(
-        std::min<std::uint32_t>(std::uint32_t{measures_.spaceBefore} + std::uint32_t{spaceAbove_}, 65535U));
+    // starts a page if the block does or the chapter begins with it. Of a
+    // block that carries on the one before, the line before is of its
+    // paragraph: there is no space between them, and it is kept with it
+    // as the paragraph's lines are with each other.
+    made.gap = carriesOn ? std::uint16_t{0}
+                         : static_cast<std::uint16_t>(std::min<std::uint32_t>(
+                               std::uint32_t{measures_.spaceBefore} + std::uint32_t{spaceAbove_}, 65535U));
     flags |= std::uint32_t{kLineFirst};
-    flags |= keptWithBefore_ ? std::uint32_t{kLineKept} : 0U;
+    flags |= (carriesOn ? Has(breaking, epub::kBreakKeepTogether) : keptWithBefore_) ? std::uint32_t{kLineKept} : 0U;
     flags |= block_ == 0 || Has(breaking, epub::kBreakPageBefore) ? std::uint32_t{kLineStarts} : 0U;
     if (beside_ != 0) {
       made.begin = 0;  // The capital's characters are the first of it.
     }
   } else {
-    // The block's second line is kept with its first, and so is a line
-    // beside a dropped capital with the one above it.
-    flags |= Has(breaking, epub::kBreakKeepTogether) || blockLines_ == 1 || blockLines_ < beside_
+    // The block's second line is kept with its first, unless the block
+    // carries on another, the paragraph's second line being in that; and a
+    // line beside a dropped capital is kept with the one above it.
+    flags |= Has(breaking, epub::kBreakKeepTogether) || (blockLines_ == 1 && !carriesOn) || blockLines_ < beside_
                  ? std::uint32_t{kLineKept}
                  : 0U;
   }

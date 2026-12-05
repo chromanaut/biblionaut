@@ -31,6 +31,8 @@ How wide text is, is asked of a `TextMeasure` that the caller provides, in whate
   The rules for a domain's last two labels keep out abbreviations run into a word, such as `e.g.`, `A.B.ish` or `St.John`; and a name with a letter after it (`Example.com’s`) is not taken for an address.
   The rest of a run of bytes too long to be one word is an address if the part before it was, and a line may end where it begins by the same rule, with the last bytes of the part before.
 - **What it says of a line**: where its text begins and ends in the paragraph, how wide it is, how many places between words it has (which is what spreading it out to the full width needs), whether a hyphen is to be shown after it, and whether it ends the paragraph or ends where the text asked.
+- **A paragraph that goes on** after the text it was given, to be set by itself from there (a block a paragraph too long for one was cut into), is finished as such (`Finish(true)`): its last line is chosen and charged as any other line is, not left short as a paragraph's last line may be, and is not said to end the paragraph, so that it is spread as the others are.
+  A line the text asked to end is a last line still.
   A line begins with the first character of its first word and ends with the last of its last.
 - **Nothing runs off the end of a line.**
   A stretch with nowhere to end a line that is wider than the paragraph's narrowest line may be ended between any two of its characters, as a last resort, and the lines it runs over are then filled as lines of words are.
@@ -82,6 +84,7 @@ bytes measured 82; checksum of the lines 65aeed32
 Its tests set paragraphs written out by hand for each rule, and compare it with a second way of making a paragraph's items, written for the tests: the whole paragraph at once, every word found, cut and measured before the breaker is given anything, on 600 made-up paragraphs, half of them with addresses among their words, and 600 more made mostly of addresses and words like them, on lines that hold one or two.
 The second way knows an address by a reading of its own (`tests/support/address_reading.h`), which takes a word apart with the standard library's searches and shares nothing with the setter's one look over its bytes.
 Another 400, with lines as narrow as a letter, little memory, and the text offered a byte or a few at a time, have to come out as lines that hold all the text once and add up.
+A paragraph that goes on has its last line evened out with the one before it, and not said to be last.
 Every call is held to what one call may do, on text made to be awkward as well: one run of 5,000 letters with every letter wider than the line, 500 soft hyphens end to end, 700 line feeds, a word in a new style at every other letter.
 
 An end-to-end test (`tests/e2e/lines_tool.py`) sets `bn-lines` beside a second reading of the same paragraphs in Python that shares none of its code.

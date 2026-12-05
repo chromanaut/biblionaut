@@ -294,8 +294,10 @@ class ParagraphSetter final : private LineSink {
 
   // Ends the paragraph: every line not yet given out is given out. Returns
   // true when the paragraph is finished, and false if it has to be called
-  // again.
-  [[nodiscard]] bool Finish() noexcept;
+  // again. `goesOn` where the paragraph goes on after this text, to be set
+  // by itself (LineBreaker::Finish()): its last line is chosen and given
+  // out as any other line is, and not marked last.
+  [[nodiscard]] bool Finish(bool goesOn = false) noexcept;
 
   ParagraphStatus Status() const noexcept { return status_; }
   // How many bytes of text the paragraph has been given so far.

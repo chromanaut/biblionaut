@@ -211,6 +211,7 @@ struct GotBlock {
   BlockStyle style;
   std::uint32_t source = 0;
   std::uint32_t characters = 0;
+  bool carriedOn = false;  // Its end says the next block carries it on.
   // Its items as text: text as it is, with \n for a line feed; a style
   // item as {bits/the book's/family/language/size}, the family with a star
   // if the book named it; a picture as [the text that stands for it],
@@ -388,6 +389,7 @@ struct ImportFixture {
             break;
           case ItemKind::kEnd:
             read.characters = item.characters;
+            read.carriedOn = item.carriedOn;
             ended = true;
             break;
           default:
@@ -1875,17 +1877,293 @@ TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysAfterADeclarationLongerThanAPie
   EXPECT_LE(f.mostRead, ChapterImporter::kMostBytesPerStep);
 }
 
-TEST(ChapterImport, WritesAParagraphLongerThanAnyBufferItHas) {
+// ---- A paragraph longer than a block may be ----
+
+constexpr std::uint32_t kMost = bn::epub::kSegmentMostBlockCharacters;
+
+// Text of so many bytes at the least, made of `piece` over and over.
+std::string Repeated(std::string_view piece, std::size_t bytes) {
   std::string text;
-  while (text.size() < 200000) {
-    text += "words and more words \xE2\x80\x94 ";
+  while (text.size() < bytes) {
+    text += piece;
   }
+  return text;
+}
+
+// The blocks from `from`, `count` of them, are one paragraph carried on:
+// none longer than a block may be, each but the last said to be carried
+// on, and cut no further from the most than a place may be; each after the
+// first saying it carries on the one before, with none of what only a
+// paragraph's first block has. And their texts.
+Strings CarriedOn(const ImportFixture& f, std::size_t from, std::size_t count) {
+  Strings texts;
+  for (std::size_t i = from; i < from + count; ++i) {
+    const GotBlock& block = f.blocks.at(i);
+    const bool carries = Has(block.style.breaking, bn::epub::kBreakCarriesOn);
+    EXPECT_LE(block.characters, kMost) << "block " << i;
+    EXPECT_EQ(block.carriedOn, i + 1 < from + count) << "block " << i;
+    EXPECT_EQ(carries, i > from) << "block " << i;
+    if (block.carriedOn) {
+      EXPECT_GE(block.characters + ChapterImporter::kCarryNear, kMost) << "block " << i;
+    }
+    if (carries) {
+      EXPECT_FALSE(Has(block.style.has, bn::epub::kBlockSpaceBefore) || Has(block.style.has, bn::epub::kBlockMarker))
+          << "block " << i;
+      EXPECT_TRUE(Has(block.style.has, bn::epub::kBlockIndent) && block.style.indent.IsZero() &&
+                  !Has(block.style.fromBook, bn::epub::kBlockIndent))
+          << "block " << i;
+      EXPECT_FALSE(Has(block.style.breaking, bn::epub::kBreakPageBefore) ||
+                   Has(block.style.breaking, bn::epub::kBreakDropped))
+          << "block " << i;
+    }
+    texts.push_back(block.items);
+  }
+  return texts;
+}
+
+std::string Joined(const Strings& texts, std::string_view between) {
+  std::string joined;
+  for (std::size_t i = 0; i < texts.size(); ++i) {
+    joined += (i == 0 ? "" : std::string(between)) + texts[i];
+  }
+  return joined;
+}
+
+TEST(ChapterImport, CarriesALongParagraphOnAfterASentencesEndNearTheMost) {
+  // Sentences of 24 bytes: the paragraph is cut after the first full stop
+  // once a block is within kCarryNear of the most, the space after it left
+  // out, and each block after the first begins with the next sentence.
+  const std::string text = Repeated("The words go on and on. ", 30000);
+  ImportFixture f;
+  const std::string page = Page("<p>" + text + "</p><p>After.</p>");
+  ASSERT_EQ(f.Import(page), ImportStatus::kOk);
+  ASSERT_GT(f.blocks.size(), 4U);
+  const std::size_t parts = f.blocks.size() - 1;
+  const Strings texts = CarriedOn(f, 0, parts);
+  for (std::size_t i = 0; i + 1 < parts; ++i) {
+    EXPECT_EQ(texts[i].back(), '.') << "block " << i;
+    EXPECT_EQ(texts[i + 1].substr(0, 4), "The ") << "block " << i + 1;
+    EXPECT_LE(f.blocks[i].characters, kMost - ChapterImporter::kCarryNear + 24) << "block " << i;
+  }
+  EXPECT_EQ(Joined(texts, " "), text.substr(0, text.size() - 1));
+  EXPECT_EQ(f.importer.CarriedOn(), parts - 1);
+  // Each part began where the paragraph did, at the last tag before its
+  // first text.
+  for (std::size_t i = 0; i < parts; ++i) {
+    EXPECT_EQ(f.blocks[i].source, page.find("<p>")) << "block " << i;
+  }
+  EXPECT_EQ(f.blocks.back().items, "After.");
+  EXPECT_FALSE(f.blocks.back().carriedOn);
+  EXPECT_FALSE(Has(f.blocks.back().style.breaking, bn::epub::kBreakCarriesOn));
+}
+
+TEST(ChapterImport, CarriesALongParagraphOnAtASpaceWhereNoSentenceEnds) {
+  // No full stop: cut at the first space once a block is within kCarrySoon
+  // of the most, the space left out. Text as written is cut after a space,
+  // which it keeps, and each of its blocks begins in its own style again.
+  const std::string text = Repeated("words and more words \xE2\x80\x94 ", 30000);
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p>" + text + "</p><pre>" + text + "</pre>")), ImportStatus::kOk);
+  std::size_t paragraph = 0;
+  while (paragraph < f.blocks.size() && !Has(f.blocks[paragraph].style.breaking, bn::epub::kBreakSpaceAsWritten)) {
+    ++paragraph;
+  }
+  ASSERT_GT(paragraph, 3U);
+  const Strings words = CarriedOn(f, 0, paragraph);
+  for (std::size_t i = 0; i + 1 < paragraph; ++i) {
+    EXPECT_GE(f.blocks[i].characters + ChapterImporter::kCarrySoon, kMost) << "block " << i;
+    EXPECT_NE(words[i].back(), ' ') << "block " << i;
+  }
+  EXPECT_EQ(Joined(words, " "), text.substr(0, text.size() - 1));
+
+  Strings written = CarriedOn(f, paragraph, f.blocks.size() - paragraph);
+  for (std::string& part : written) {
+    const std::string style = "{0/0/3/0/1000}";
+    EXPECT_EQ(part.substr(0, style.size()), style);
+    part.erase(0, style.size());
+  }
+  for (std::size_t i = 0; i + 1 < written.size(); ++i) {
+    EXPECT_EQ(written[i].back(), ' ') << "block " << paragraph + i;
+  }
+  EXPECT_EQ(Joined(written, ""), text);
+}
+
+TEST(ChapterImport, CarriesChineseOnAfterAFullStopAndWhatClosesAfterIt) {
+  // No space at all: cut after a full stop of Chinese, and the quotation
+  // mark that closes after it, with nothing left out between the blocks.
+  std::string text;
+  for (int sentence = 0; text.size() < 40000; ++sentence) {
+    text +=
+        "\xE5\xAF\xB6\xE7\x8E\x89\xE9\x81\x93\xEF\xBC\x8C\xE3\x80\x8C\xE4\xBD\xA0\xE5\xA5\xBD"
+        "\xE3\x80\x82";                               // 寶玉道，「你好。
+    text += sentence % 2 == 0 ? "\xE3\x80\x8D" : "";  // 」
+  }
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>" + text + "</p>")), ImportStatus::kOk);
+  ASSERT_GT(f.blocks.size(), 4U);
+  const Strings texts = CarriedOn(f, 0, f.blocks.size());
+  for (std::size_t i = 0; i + 1 < texts.size(); ++i) {
+    const std::string& part = texts[i];
+    const bool stop = part.ends_with("\xE3\x80\x82") || part.ends_with("\xE3\x80\x82\xE3\x80\x8D");
+    EXPECT_TRUE(stop) << "block " << i;
+    EXPECT_TRUE(texts[i + 1].starts_with("\xE5\xAF\xB6")) << "block " << i + 1;
+  }
+  EXPECT_EQ(Joined(texts, ""), text);
+}
+
+TEST(ChapterImport, CarriesTextWithNoPlaceToBeCutOnBetweenTwoCharacters) {
+  // A block leaves room for one character, a line end's.
+  for (const std::string& text : {std::string(20000, 'x'), Repeated("\xE6\xBC\xA2", 20000)}) {
+    ImportFixture f;
+    ASSERT_EQ(f.Import(Page("<p>" + text + "</p>")), ImportStatus::kOk);
+    ASSERT_EQ(f.blocks.size(), 3U);
+    const Strings texts = CarriedOn(f, 0, 3);
+    EXPECT_EQ(texts[0].size(), text[0] == 'x' ? kMost - 1 : kMost - 2);
+    EXPECT_EQ(Joined(texts, ""), text);
+  }
+}
+
+TEST(ChapterImport, CarriesAParagraphOfLinesOnAfterALineEnd) {
+  // A line end after the text a block is cut at ends the block's last
+  // line; and so, as written, does a line feed.
+  const std::string lines = Repeated("A line of verse that goes on<br/>", 40000);
+  const std::string verse = Repeated("A line of verse that goes on\n", 20000);
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>" + lines + "</p>")), ImportStatus::kOk);
+  const Strings texts = CarriedOn(f, 0, f.blocks.size());
+  ASSERT_GT(texts.size(), 1U);
+  for (std::size_t i = 0; i + 1 < texts.size(); ++i) {
+    EXPECT_TRUE(texts[i].ends_with("goes on\\n")) << "block " << i;
+    EXPECT_TRUE(texts[i + 1].starts_with("A line")) << "block " << i + 1;
+  }
+  std::string every;
+  for (std::size_t line = 0; line < lines.size() / 33; ++line) {
+    every += "A line of verse that goes on\\n";
+  }
+  EXPECT_EQ(Joined(texts, ""), every);
+
+  ImportFixture g;
+  ASSERT_EQ(g.Import(Page("<pre>" + verse + "</pre>")), ImportStatus::kOk);
+  const Strings written = CarriedOn(g, 0, g.blocks.size());
+  ASSERT_GT(written.size(), 1U);
+  for (std::size_t i = 0; i + 1 < written.size(); ++i) {
+    EXPECT_TRUE(written[i].ends_with("goes on\\n")) << "block " << i;
+  }
+
+  // Where a block is full but for the one character a line end takes, the
+  // line end is its last; and the text after begins the next.
+  ImportFixture h;
+  ASSERT_EQ(h.Import(Page("<p>" + std::string(kMost - 1, 'x') + "<br/><br/>y</p>")), ImportStatus::kOk);
+  ASSERT_EQ(h.blocks.size(), 2U);
+  EXPECT_EQ(h.blocks[0].items, std::string(kMost - 1, 'x') + "\\n");
+  EXPECT_EQ(h.blocks[0].characters, kMost);
+  EXPECT_EQ(h.blocks[1].items, "\\ny");
+}
+
+TEST(ChapterImport, CarriesAParagraphOnInTheStyleItsTextIsIn) {
+  const std::string text = Repeated("The words go on and on. ", 20000);
+  ImportFixture f;
+  const std::string page = Page("<p>Plain. <i>" + text + "</i></p>");
+  ASSERT_EQ(f.Import(page), ImportStatus::kOk);
+  const Strings texts = CarriedOn(f, 0, f.blocks.size());
+  ASSERT_GT(texts.size(), 2U);
+  EXPECT_TRUE(texts[0].starts_with("Plain. {2/0/0/0/1000}The"));
+  for (std::size_t i = 1; i < texts.size(); ++i) {
+    EXPECT_TRUE(texts[i].starts_with("{2/0/0/0/1000}The")) << "block " << i;
+    // It began at the last tag before its first text.
+    EXPECT_EQ(f.blocks[i].source, page.find("<i>")) << "block " << i;
+  }
+}
+
+TEST(ChapterImport, CarriesAParagraphOnNeitherInsideALinkNorAfterAnId) {
+  // The first two full stops a block may be cut after are inside a link,
+  // and the next has an id after it: the paragraph is cut after the one
+  // after that. The text before them ends a few characters short of where
+  // a full stop is near enough.
+  const std::uint32_t near = kMost - ChapterImporter::kCarryNear;
+  std::string before = Repeated("The words go on and on. ", near - 40);
+  while (before.size() + 7 < near) {
+    before += "x ";
+  }
+  ASSERT_LT(before.size(), near);
+  const std::string page = Page("<p>" + before + "<a href='https://example.org/'>Linked. Text.</a> " +
+                                "<span id='mark'>Marked.</span> On. " + Repeated("More words. ", 10000) + "</p>");
+  ImportFixture f;
+  ASSERT_EQ(f.Import(page), ImportStatus::kOk);
+  const Strings texts = CarriedOn(f, 0, f.blocks.size());
+  ASSERT_GT(texts.size(), 1U);
+  EXPECT_TRUE(texts[0].ends_with("<o0:Linked. Text.> Marked.")) << texts[0].substr(texts[0].size() - 80);
+  EXPECT_TRUE(texts[1].starts_with("On. More"));
+  // The id is where its element began, before the space that came before
+  // it: in the first block, and not at its end.
+  const std::string mark = "mark 0 " + std::to_string(f.blocks[0].characters - 8);
+  EXPECT_NE(std::find(f.anchors.begin(), f.anchors.end(), mark), f.anchors.end());
+
+  // A link that goes past where nothing else will do ends with the block,
+  // as a link does at a block's end; what is left of it is no link.
+  ImportFixture g;
+  ASSERT_EQ(g.Import(Page("<p><a href='https://example.org/'>" + std::string(kMost + 100, 'x') + "</a> y</p>")),
+            ImportStatus::kOk);
+  ASSERT_EQ(g.blocks.size(), 2U);
+  EXPECT_EQ(g.blocks[0].items, "<o0:" + std::string(kMost - 1, 'x') + ">");
+  EXPECT_EQ(g.blocks[1].items, std::string(101, 'x') + " y");
+  EXPECT_EQ(g.importer.LinksWritten(), 1U);
+}
+
+TEST(ChapterImport, CarriesAParagraphOnWithItsRecordButForWhatOnlyItsFirstBlockHas) {
+  const std::string text = Repeated("The words go on and on. ", 20000);
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<ol><li class='f'>" + text + "</li></ol><p>After.</p>"),
+                     "li { text-indent: 2em; margin-top: 3em; margin-left: 2em; page-break-before: always;"
+                     " page-break-inside: avoid; text-align: justify } .f::first-letter { float: left;"
+                     " font-size: 3em }"),
+            ImportStatus::kOk);
+  const std::size_t parts = f.blocks.size() - 1;
+  ASSERT_GT(parts, 2U);
+  static_cast<void>(CarriedOn(f, 0, parts));
+  const BlockStyle& first = f.blocks[0].style;
+  EXPECT_TRUE(Has(first.has, bn::epub::kBlockMarker));
+  EXPECT_TRUE(Has(first.has, bn::epub::kBlockSpaceBefore));
+  EXPECT_FALSE(first.indent.IsZero());
+  EXPECT_TRUE(Has(first.breaking, bn::epub::kBreakPageBefore));
+  EXPECT_EQ(f.Dropped(0), 1U);
+  for (std::size_t i = 1; i < parts; ++i) {
+    const BlockStyle& carrying = f.blocks[i].style;
+    EXPECT_EQ(f.blocks[i].kind, f.blocks[0].kind);
+    EXPECT_EQ(f.Dropped(i), 0U);
+    EXPECT_TRUE(Has(carrying.breaking, bn::epub::kBreakKeepTogether));
+    EXPECT_EQ(carrying.align, first.align);
+    EXPECT_EQ(carrying.marginLeft, first.marginLeft);
+    EXPECT_EQ(carrying.listDepth, first.listDepth);
+  }
+}
+
+TEST(ChapterImport, CarriesAParagraphInACellOnInItsCellAndRow) {
+  const std::string text = Repeated("The words go on and on. ", 20000);
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<table><tr><td>" + text + "</td><td>Beside.</td></tr><tr><td>Below.</td></tr></table>")),
+            ImportStatus::kOk);
+  const std::size_t parts = f.blocks.size() - 2;
+  ASSERT_GT(parts, 2U);
+  static_cast<void>(CarriedOn(f, 0, parts));
+  for (std::size_t i = 0; i < parts + 2; ++i) {
+    const BlockStyle& style = f.blocks[i].style;
+    ASSERT_TRUE(Has(style.has, bn::epub::kBlockTable) && Has(style.has, bn::epub::kBlockTableStart)) << i;
+    EXPECT_EQ(f.blocks[i].kind, SegmentBlockKind::kTableCell) << i;
+    EXPECT_EQ(style.row, i <= parts ? 0U : 1U) << i;
+    EXPECT_EQ(style.column, i < parts ? 0U : i == parts ? 1U : 0U) << i;
+    EXPECT_EQ(style.rowStart, i <= parts ? i : 0U) << i;
+    EXPECT_EQ(style.tableStart, i) << i;
+  }
+}
+
+TEST(ChapterImport, CarriesAParagraphOnBeforeAPictureThatWouldTakeItsLastCharacter) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>" + std::string(kMost - 1, 'x') + "<img src='a.png' alt='a'/>y</p>")), ImportStatus::kOk);
   ASSERT_EQ(f.blocks.size(), 2U);
-  text.pop_back();  // The space at its end.
-  EXPECT_EQ(f.blocks[0].items, text);
-  EXPECT_EQ(f.blocks[1].items, "{0/0/3/0/1000}" + text + " ");
+  EXPECT_EQ(f.blocks[0].characters, kMost - 1);
+  EXPECT_TRUE(f.blocks[0].carriedOn);
+  EXPECT_EQ(f.blocks[1].items, "[a]y");
 }
 
 TEST(ChapterImport, CutsAPieceOfTextLongerThanTheWriterTakesWhereACharacterEnds) {
@@ -1894,7 +2172,7 @@ TEST(ChapterImport, CutsAPieceOfTextLongerThanTheWriterTakesWhereACharacterEnds)
   // word that follows comes in one piece of several kilobytes, more than
   // the writer takes at once; and where the most it takes ends, the word
   // has its one character of two bytes.
-  const std::string word = std::string(bn::epub::kSegmentMostText - 1, 'x') + "\xCE\xA9" + std::string(5000, 'x');
+  const std::string word = std::string(bn::epub::kSegmentMostText - 1, 'x') + "\xCE\xA9" + std::string(3000, 'x');
   ImportFixture f(131072);
   ASSERT_EQ(f.Import(Page("<!--" + std::string(9000, 'c') + "--><p>" + word + "</p>")), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.state, ChapterState::kWhole);

@@ -329,7 +329,7 @@ bool ParagraphSetter::EndLine() noexcept {
   return done;
 }
 
-bool ParagraphSetter::Finish() noexcept {
+bool ParagraphSetter::Finish(bool goesOn) noexcept {
   if (status_ != ParagraphStatus::kOk) {
     return true;
   }
@@ -340,7 +340,7 @@ bool ParagraphSetter::Finish() noexcept {
   bool done = false;
   if (!Step()) {
     // Spaces that nothing followed are on no line.
-    (void)breaker_.Finish();
+    (void)breaker_.Finish(goesOn);
     status_ = ParagraphStatus::kNotStarted;
     done = true;
   }

@@ -245,6 +245,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
                                                                  len(block["characters"])))
         elif what == "end":
             block["count"] = max(len(block["characters"]), 1)
+            block["carried_on"] = thing[1:] == ("carried-on",)
             before += block["count"]
             block = None
     after_before = 0
@@ -288,10 +289,13 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["line"] = held(line, 1, 65535)
         most_space = min(share(most_space, height, 65535), 65535)
         space = held(pixels(said["before"][0], width), 0, most_space) if "before" in said else 0
-        made["gap"] = held(space + after_before, 0, 65535)
         breaking = said["breaking"][0][0] if "breaking" in said else 0
-        made["kept"] = kept
+        # A block that carries on the one before is of its paragraph: no space between them, and its first line
+        # kept with the line before as the paragraph's lines are with each other.
+        made["carries"] = bool(breaking & 0x80)
         made["together"] = bool(breaking & 4)
+        made["gap"] = 0 if made["carries"] else held(space + after_before, 0, 65535)
+        made["kept"] = made["together"] if made["carries"] else kept
         made["starts"] = number == 0 or bool(breaking & 1)
         after_before = held(pixels(said["after"][0], width), 0, most_space) if "after" in said else 0
         kept = bool(breaking & 2)
@@ -522,14 +526,19 @@ def check_lines(what: str, printed: list, blocks: list[dict], width_of=None) -> 
             in_row = "cell" in block and not (index == 0 and block["row"]["first"] == number)
             expect(line["row"] == in_row, f"{here}: one line with the row's first, or not")
             # A block's second line and its last are kept with the line before, so that no page ends after its
-            # first line nor begins with its last.
-            expect(line["keep"] == (not in_row and (block["kept"] if index == 0 else block["together"] or
-                                                    index < beside or index == 1 or index == len(lines) - 1)),
-                   f"{here}: kept, or not")
+            # first line nor begins with its last: of its paragraph, where a block carries on the one before and
+            # is carried on in the next, the second line of the one being in the block before, and the last of
+            # the other in the block after.
+            carries, carried_on, final = block.get("carries", False), block.get("carried_on", False), \
+                index == len(lines) - 1
+            kept = (block["kept"] or (final and carries and not carried_on) if index == 0 else
+                    block["together"] or index < beside or (index == 1 and not carries) or (final and not carried_on))
+            expect(line["keep"] == (not in_row and kept), f"{here}: kept, or not")
             expect(line["starts"] == (not in_row and index == 0 and block["starts"]), f"{here}: starts a page, or not")
-            # The last of its block, or one the text asked to end.
-            asked = index + 1 < len(lines) and b"\n" in characters[line["end"]:lines[index + 1]["begin"]]
-            expect(line["last"] == (index == len(lines) - 1 or asked), f"{here}: the last of its paragraph, or not")
+            # The last of its paragraph, which a block carried on in the next does not end, or one the text asked
+            # to end.
+            asked = b"\n" in characters[line["end"]:len(characters) if final else lines[index + 1]["begin"]]
+            expect(line["last"] == ((final and not carried_on) or asked), f"{here}: the last of its paragraph, or not")
         expect(not characters[at:].strip(b" \t\r\n"), f"{where}: something was left out after its last line")
         every += lines
     return every

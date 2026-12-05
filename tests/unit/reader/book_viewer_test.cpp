@@ -2016,8 +2016,9 @@ TEST(BookViewer, SetsARunInItsBlocksOwnFaceWhereThereIsNoRoomForItsFace) {
 
 TEST(BookViewer, WorksASliceAtATimeHoweverLongABlockIs) {
   Fixture fixture;
+  // As long a block as may be, but for the line end it leaves room for.
   std::string text;
-  for (int word = 0; word < 4000; ++word) {
+  for (std::uint32_t word = 0; word < (bn::epub::kSegmentMostBlockCharacters - 1) / 5; ++word) {
     text += "xxxx ";
   }
   fixture.Book("book", {{.imported = true, .blocks = {BookParagraph(text)}}});
@@ -2043,8 +2044,9 @@ TEST(BookViewer, WorksASliceAtATimeHoweverLongABlockIs) {
 
 TEST(BookViewer, SetsThePageAfterAheadInTurnsShorterThanASlice) {
   Fixture fixture;
+  // As long a block as may be, but for the line end it leaves room for.
   std::string text;
-  for (int word = 0; word < 4000; ++word) {
+  for (std::uint32_t word = 0; word < (bn::epub::kSegmentMostBlockCharacters - 1) / 5; ++word) {
     text += "xxxx ";
   }
   fixture.Book("book", {{.imported = true, .blocks = {BookParagraph(text)}}});

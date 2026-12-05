@@ -30,6 +30,28 @@ Blocks, their text, how the text is set, ids, languages, pictures and links are 
   A soft hyphen stays, a no-break space is no white space, and no character is composed with another.
 - **A rule** (`hr`) has nothing in it: what a document writes inside one is left out.
 
+## A paragraph longer than a block may be
+
+A block has 8,192 characters at the most ([A chapter's bytes](segment.md)), since a page that begins part of the way down a block has the block set from its start, and the block's length is what bounds that work ([A chapter in pages, on a device](chapter-pager.md)).
+A longer paragraph is carried on in another block, and that in another, for as long as it goes on.
+
+- **What a block that carries on another is.**
+  It says so (`kBreakCarriesOn`, in the low byte of its bits for breaking, so that the index has it), and the end of the block before says that the next carries it on.
+  Its record is the paragraph's, but for what only a paragraph's first block has: its indent is nothing, and not the book's; it has no space above it, no page break before it, no marker and no capital dropped.
+  It is of the paragraph's kind, a heading's or an item's of a list among them; in a cell of a table, of the same cell, its row and its table beginning as far back as the cell's blocks do; and it begins in the style its text is in.
+  It began where the last tag before its first text began, as any block did.
+- **Where a paragraph is cut** is as near the most as the text lets a reader see it least: after a line end (a `br`, or a line feed as written), or a sentence's end, once the block is 512 characters short of the most (`kCarryNear`); at any space once it is 256 short (`kCarrySoon`); and in text with no such place, between two characters, never inside one.
+  So a paragraph is cut only if it is longer than 7,680 characters, a few sentences short of the most, which leaves whole all but the longest paragraphs: those that are no more than the most may be cut as well, since what comes after a place is not known when the text there is written.
+  A sentence's end is a full stop, a question or an exclamation mark or an ellipsis, with the closing quotation marks and brackets after it, and then a space; or the full stop, question or exclamation mark of Chinese and Japanese, with what closes after it, which no space follows.
+  At a space the space is left out, the line breaking there in any case; where no space is, nothing is, and the next block goes on with the next character.
+  Text as written (`pre`) is cut at a line end or at a space, which it keeps.
+- **What it is never cut at**, but where nothing else will do: inside a link, which would end with the block as a link does; and where an id has been put since the last text, which would leave the id at the end of the block before and not before the text it is of.
+  A word is never cut in text that has spaces, so a soft hyphen is never at the place a paragraph is cut.
+- **A block leaves room for a line end**: text and pictures take a block to one character short of the most, and only a line end takes the last.
+  So a line end after the text where a block is cut ends the block's last line, and is never at the start of the next, where it would make a line more.
+
+A step of importing carries a paragraph on once at the most, since the text a step writes is far less than a block has before it is carried on.
+
 ## How text is set
 
 A style item is written where the setting of text changes, and none for text set as a block begins: plain, in the book's own language, at the block's size.
@@ -138,7 +160,7 @@ The chapter's record has one count of what was left out for a limit: what the wr
 
 **The versions.**
 A bundle's header page says which rules it was made under (`kImportTextRules`, `kImportVersion`): the first is raised by a change that can move text within a paragraph or change which paragraphs there are, the second by one that makes importing better without moving any.
-The first is 1.
+The first is 2 since a paragraph longer than a block may be is carried on in blocks after it.
 The second is 9: it was 2 when pictures were imported with their numbers and their declared sizes, and a paragraph of one picture as the picture standing by itself, 3 when a picture's size was read from its file, 4 when a block in a table's cell said where the cell is in its table, 5 when a rule said whether the book shows it as a line, 6 when a block in a cell said how many blocks back its row and its table begin, 7 when links were written, 8 when a block in a cell said how many columns its table's first row reaches, and is 9 since a table's columns are measured for the pager ([A chapter's bytes](segment.md)).
 
 **Where a cell's row and table begin.**
@@ -160,7 +182,7 @@ One `Step()` opens the document, or has the finder of sheets do a step, or has t
 Once the document is done, a step opens one picture's file, or has the sizer do one step, which reads what its `MostBytesPerStep()` says at the most: 1,540 bytes for `draw::PictureSizes`.
 And a step writes twelve pages of the bundle at the most.
 The parser tells a step of its own piece of the document and of the one tag an earlier piece began and it finishes ([XML](xml.md)), and those can begin a block with every three bytes (`<hr/>a` is two blocks): about 170 rules and blocks of one character, about 210 bytes of the segment a pair with the longest records a block may have.
-Their records in the index go into the segment a page at a time, when a page has 256, and the step can finish two such pages, of 4 KB; an id in it can finish a page of ids that earlier steps filled, 4 KB more.
+Their records in the index go into the segment a page at a time, when a page has 256, and the step can finish two such pages, of 4 KB; an id in it can finish a page of ids that earlier steps filled, 4 KB more; and a paragraph carried on in another block is an end, a link's end, a head and a style item more.
 That is under 48 KB, and a page is written when it is full: with what the step before left of one, twelve pages.
 `epub/src/chapter_import.cpp` works the figures out from the sizes of the segment's records, and the build fails if they come to more than twelve pages or to 48 KB.
 A chapter of ordinary prose writes a page for about every four pieces it reads.
@@ -258,6 +280,7 @@ Every run is of a serif face, which the book's sheet named for the whole body.
 
 - `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test holds, and reads the chapter back with the segment's reader: white space of every kind, text as written, names, how text is set, languages, ids, pictures (which of the book's by every kind of address, their sizes as declared, and each way a block of a picture stands by itself or does not, and their sizes read once the document is done, from no file, an unreadable one, one too large, in a chapter cut short, and with no sizer), each thing of a block's record, where a block began, and every way a capital is and is not dropped.
   Links: to other chapters, to places in their own document, out of the book and to files that are no chapter, with no chapters given; each way a link is a note's reference and some that are not; white space at a link's edges, a link around blocks, inside another, with nothing shown in it, around a picture standing by itself or in a line, and around or inside a capital that is dropped; and a place's name too long to keep.
+  A paragraph longer than a block may be: carried on after a sentence's end, at a space where no sentence ends, after a full stop of Chinese and what closes after it, between two characters where there is no other place, and after a line end, in text that is combined and as written; in the style its text is in; neither inside a link nor after an id, but where nothing else will do; with its record but for what only its first block has, in a list's item; in a cell of a table, in its cell and row; and before a picture, or the second of two line ends, that would take the block past the most.
   And what goes wrong: a document that is not XML from somewhere on, one that cannot be read to its end, one of which nothing is read, a parser with too little memory, storage failing at each of a chapter's first writes.
   Every step of every import is held to what a step may read and write, and one document is written to come as near the most as importing can.
   A document read a byte at a time comes to the chapter it does read whole.
@@ -265,5 +288,7 @@ Every run is of a serif face, which the book's sheet named for the whole body.
   Where the firmware's code goes through a document once, holding back only a space, a few bytes of white space and a block's first characters, the test keeps the whole document, gathers everything that lies in a block into one list, and answers from the list.
   `bn-bundle chapter` has to print what that comes to, line for line, and `bn-bundle import` to count what it counts: for a document written to bring up every rule, the one the test of blocks was written for, 60 documents and their sheets made at random, documents cut short part way, and the documents that are refused.
   The book's manifest lists pictures of each kind, some twice, one the book has not got and a file that is no picture, and the test works out each picture's number from the manifest by itself, and each size from the picture's file: a PNG's and a JPEG's by the second readings of [Pictures](pictures.md), a GIF's and a drawing's by hand.
-- The fuzz target `chapter_import` imports whatever document and sheets it is given, with storage and the book failing where the input says, and reads the chapter back ([Fuzzing](fuzzing.md)).
+- `e2e.CarryTool` (`tests/e2e/carry_tool.py`) has `bn-bundle` import a chapter of paragraphs past the most a block may have, of every kind the rules speak of (prose with sentences and with none, Chinese with stops and with none, text as written with line ends and without, lines ended by `br`, a link and an id where a paragraph would be cut, a link longer than the room near the most, and a paragraph in a cell), and reads the bundle with the reader of the format in `tests/e2e/segment_tool.py`.
+  From the document's own text, and with nothing of the importer's, it holds each paragraph to what the rules promise: no block past the most, nor at it but for a line end; the blocks of a cut paragraph saying they carry it on, their ends saying so, and their text, with the spaces left out put back, the paragraph's; each cut at the first place the rules allow, or between two characters where there is none; an id where its element is and at no block's end; and a link whole in a block, but where nothing but cutting inside it would do.
+- The fuzz target `chapter_import` imports whatever document and sheets it is given, with storage and the book failing where the input says, and reads the chapter back ([Fuzzing](fuzzing.md)): a block that carries on another follows one whose end says so, and has none of what only a paragraph's first block has.
 - `tools/check-books.py` imports every document of the spine of each real book it is given, and sets how each ended (whole, cut short, refused, no document) beside what Python's reading of the book says it should; and each chapter's pictures, read from its segment a second way, have to be in their order among those Python finds in the document, each with the number the manifest gives the file its address is to, and each the size a second reading of its file gives it ([Real books](real-books.md)).

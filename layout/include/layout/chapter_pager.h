@@ -69,6 +69,18 @@
 //     is known when the block ends: the setter marks it, as it marks a
 //     line the text asked to end (TextLine::last), and such a line is kept
 //     back until the line after it comes or the block ends.
+//   - A paragraph longer than a block may be is in blocks that carry it on
+//     (epub::kBreakCarriesOn), and is set as one paragraph as far as that
+//     can be done a block at a time. A block whose end says the next
+//     carries it on (SegmentItem::carriedOn) ends no paragraph: its last
+//     line is chosen and set as any other line is (ParagraphSetter::
+//     Finish()), is not marked last, and is not kept with the line before.
+//     The first line of a block that carries on another has no space above
+//     it, whatever either block says, and is kept with the line before only
+//     where the block keeps its lines together, whatever the block before
+//     asks; its second line is not kept with its first; and its last line,
+//     where the paragraph ends, is kept with the line before even where
+//     that is the block before's.
 //   - A capital that is dropped. Where a block's record says that so many
 //     of its first characters are one (epub::kBreakDropped), the setting is
 //     asked what it comes to: how many of the block's first lines stand
@@ -489,6 +501,20 @@ class ChapterPager final : private TextLineSink {
   // a capital has: three characters of four.
   static constexpr std::size_t kMostBeside = LineBreaker::kMaxFirstLines;
   static constexpr std::size_t kMostCapitalBytes = CapitalGatherer::kMostBytes;
+  // The most characters a page sets that it does not show, of the blocks
+  // its lines are in: a block is set from its start and as far as a page
+  // needs, and has epub::kSegmentMostBlockCharacters at the most, which
+  // the reader holds a segment to. Filling a page down, that is what is
+  // above its first line in that line's block, and what is set below its
+  // last, in that line's block or, where the last line ends its block, in
+  // the block after: two blocks' worth, however long the paragraph is.
+  // Filling one up, or about a place, the page is found first and then
+  // filled down, which sets its own lines twice and twice that besides.
+  // Lines kept together that go over to the next page together are set
+  // besides, as a row of a table is that is set in order once it has been
+  // set side by side.
+  static constexpr std::uint64_t kMostUnshownDown = 2ULL * epub::kSegmentMostBlockCharacters;
+  static constexpr std::uint64_t kMostUnshown = 2 * kMostUnshownDown;
 
   // What a step did.
   struct StepWork {
@@ -814,6 +840,8 @@ class ChapterPager final : private TextLineSink {
   // the text asked or with the block.
   bool hasHeld_ = false;
   ChapterLine held_;
+  // Its end says the block after carries it on.
+  bool carriedOn_ = false;
 
   // Rows of tables remembered.
   std::array<Row, kRowsRemembered> rows_{};

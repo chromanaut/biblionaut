@@ -22,15 +22,39 @@
 
 namespace bn::test {
 
-// A chapter is its blocks' text; or, with `imported` false, a document of
-// the spine that was never imported.
+// A chapter is its paragraphs' text; or, with `imported` false, a document
+// of the spine that was never imported. A paragraph is written as a block,
+// or, where it is longer than a block may be, in blocks that carry it on,
+// as the importer writes it (CutIntoBlocks()).
 struct TestChapter {
-  std::vector<std::string> blocks;
+  std::vector<std::string> paragraphs;
   bool imported = true;
 };
 
-// Blocks of made-up words, some of them long.
-inline TestChapter MadeUpChapter(unsigned seed, int blocks) {
+// A paragraph's text cut into the blocks it is written in, where it is
+// longer than a block may be (epub::kSegmentMostBlockCharacters): at the
+// last space before the most, the space left out, or at the most where
+// there is no space, a byte being taken for a character. The importer
+// chooses where to cut by rules of its own (epub/chapter_import.h), which
+// a test of what reads a bundle has no need of.
+inline std::vector<std::string_view> CutIntoBlocks(std::string_view text) {
+  // A block leaves room for a line end after its text.
+  constexpr std::size_t kMost = epub::kSegmentMostBlockCharacters - 1;
+  std::vector<std::string_view> parts;
+  std::size_t at = 0;
+  while (text.size() - at > kMost) {
+    const std::size_t space = text.rfind(' ', at + kMost);
+    const bool spaced = space != std::string_view::npos && space > at;
+    const std::size_t end = spaced ? space : at + kMost;
+    parts.push_back(text.substr(at, end - at));
+    at = spaced ? end + 1 : end;
+  }
+  parts.push_back(text.substr(at));
+  return parts;
+}
+
+// Paragraphs of made-up words, some of them long.
+inline TestChapter MadeUpChapter(unsigned seed, int paragraphs) {
   static const std::array<std::string, 12> kWords = {"the",     "harbour", "lamp",         "abababababab",
                                                      "evening", "was",     "ababbaababab", "lit",
                                                      "before",  "anyone",  "had",          "baobabbaobab"};
@@ -40,26 +64,26 @@ inline TestChapter MadeUpChapter(unsigned seed, int blocks) {
     state = (state * 1103515245U) + 12345U;
     return (state >> 16U) % below;
   };
-  for (int block = 0; block < blocks; ++block) {
+  for (int paragraph = 0; paragraph < paragraphs; ++paragraph) {
     std::string text;
     const unsigned words = 1 + next(160);
     for (unsigned word = 0; word < words; ++word) {
       text += kWords[next(static_cast<unsigned>(kWords.size()))];
       text += word + 1 < words ? " " : ".";
     }
-    chapter.blocks.push_back(std::move(text));
+    chapter.paragraphs.push_back(std::move(text));
   }
   return chapter;
 }
 
-// One block of very many words.
-inline TestChapter OneLongBlock(unsigned words) {
+// One paragraph of very many words.
+inline TestChapter OneLongParagraph(unsigned words) {
   TestChapter chapter;
   std::string text;
   for (unsigned word = 0; word < words; ++word) {
     text += word % 7 == 3 ? "harbour " : "lamp ";
   }
-  chapter.blocks.push_back(text + "lit.");
+  chapter.paragraphs.push_back(text + "lit.");
   return chapter;
 }
 
@@ -99,13 +123,23 @@ inline void PutBundle(FakeStorage& storage, const std::string& path, const std::
     epub::SegmentWriter writer{memory};
     ASSERT_EQ(writer.Begin(file, bundle.DataEnd()), epub::SegmentStatus::kOk);
     std::uint32_t source = 0;
-    for (const std::string& text : chapters[number].blocks) {
+    for (const std::string& paragraph : chapters[number].paragraphs) {
       source += 100;
-      ASSERT_EQ(writer.BeginBlock(epub::SegmentBlockKind::kParagraph, 0, {}, source), epub::SegmentStatus::kOk);
-      for (std::size_t at = 0; at < text.size(); at += 700) {
-        ASSERT_EQ(writer.Text(std::string_view(text).substr(at, 700)), epub::SegmentStatus::kOk);
+      const std::vector<std::string_view> parts = CutIntoBlocks(paragraph);
+      for (std::size_t part = 0; part < parts.size(); ++part) {
+        // A block that carries on the one before says so, and has no
+        // indent, as the importer writes it.
+        epub::BlockStyle style;
+        if (part > 0) {
+          style.has = static_cast<std::uint16_t>(epub::kBlockIndent | epub::kBlockBreaking);
+          style.breaking = epub::kBreakCarriesOn;
+        }
+        ASSERT_EQ(writer.BeginBlock(epub::SegmentBlockKind::kParagraph, 0, style, source), epub::SegmentStatus::kOk);
+        for (std::size_t at = 0; at < parts[part].size(); at += 700) {
+          ASSERT_EQ(writer.Text(parts[part].substr(at, 700)), epub::SegmentStatus::kOk);
+        }
+        ASSERT_EQ(writer.EndBlock(part + 1 < parts.size()), epub::SegmentStatus::kOk);
       }
-      ASSERT_EQ(writer.EndBlock(), epub::SegmentStatus::kOk);
     }
     ASSERT_EQ(writer.BeginEndBlocks(), epub::SegmentStatus::kOk);
     while (writer.Step()) {

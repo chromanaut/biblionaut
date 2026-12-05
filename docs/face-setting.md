@@ -50,6 +50,7 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
   The three are added and put to the nearest pixel.
 - **A block's lines** are as wide as the page's text less its margins, and its first line less its indent as well, each held as below.
 - **A row of a table** that the pager sets side by side ([A chapter in pages, on a device](chapter-pager.md)) has half the reader's size between its columns, and none of them may be narrower than twice the reader's size, or the table is set in order.
+  A character of a block in a cell is as wide as the advances of `etaoinshrdlu`, the letters most used in English, on the average, in the reader's face at the block's size, or half that size where the face has none of them: what the pager makes the widths of a table's columns of, from the characters their cells have.
 - **A line is as high as its block says**: a multiple of the step its own text is set at, or a length, held as below.
   Where the block says nothing, or says `line-height: normal`, it is what the regular face of the reader's kind gives from one baseline to the next at that step, so that a paragraph the book sets in the other kind of face has lines as far apart as the rest.
 - **The space above a block and the space after it** are the lengths its record gives, never less than nothing, and held as below.

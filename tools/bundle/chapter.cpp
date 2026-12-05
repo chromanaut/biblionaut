@@ -568,6 +568,22 @@ int PrintChapter(const std::string& path, std::size_t number) {
       std::printf("# picture %u has no size\n", static_cast<unsigned>(picture.number));
     }
   }
+  // What each table's columns come to, which the writer measures: each
+  // column's longest word and longest block.
+  for (std::size_t i = 0; i < reader.Tables(); ++i) {
+    std::uint32_t table = 0;
+    std::array<epub::SegmentColumn, epub::kSegmentTableColumns> columns{};
+    std::size_t count = 0;
+    if (const SegmentStatus status = reader.ReadColumnsAt(i, table, columns, count); status != SegmentStatus::kOk) {
+      return Failed("a table's columns", status);
+    }
+    std::printf("# columns of the table at block %u:", static_cast<unsigned>(table));
+    for (std::size_t column = 0; column < count; ++column) {
+      std::printf(" %u/%u", static_cast<unsigned>(columns.at(column).word),
+                  static_cast<unsigned>(columns.at(column).line));
+    }
+    std::printf("\n");
+  }
 
   // Every id, in the order the document has them: each is printed where
   // it is, in its block or between two.

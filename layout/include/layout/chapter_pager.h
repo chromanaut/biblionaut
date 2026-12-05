@@ -260,6 +260,10 @@ struct BlockMeasures {
   // How wide the page's text is, which the lines of a block with no
   // margins are: what a table's columns share.
   std::uint16_t pageWidth = 0;
+  // Of the first block of a row of a table: how wide a character of the
+  // text is, about, in the measure's unit, which the table's columns are
+  // measured in (epub::SegmentColumn). 0 shares the columns evenly.
+  std::uint16_t characterWidth = 0;
 };
 
 // What a block's dropped capital comes to.
@@ -479,6 +483,8 @@ class ChapterPager final : private TextLineSink {
   // and how many tables' first rows how many columns they reach.
   static constexpr std::size_t kRowsRemembered = 4;
   static constexpr std::size_t kFirstRowsRemembered = 4;
+  // How many tables it remembers what their columns come to of.
+  static constexpr std::size_t kTablesRemembered = 4;
   // The most lines that stand beside a dropped capital, and the most bytes
   // a capital has: three characters of four.
   static constexpr std::size_t kMostBeside = LineBreaker::kMaxFirstLines;
@@ -593,6 +599,7 @@ class ChapterPager final : private TextLineSink {
     kRowHead,     // The head of a block of a row, for where it ends and how far its cells reach.
     kRowGive,     // Going up: a row's blocks after its first, each given to the chooser with no line.
     kHeadInHand,  // The head of the block after a row, read to find where the row ended, is taken.
+    kColumns,     // What a table's columns come to, for the row whose first block's head is in hand.
   };
   // What a block gives the one after it.
   struct Remembered {
@@ -678,6 +685,14 @@ class ChapterPager final : private TextLineSink {
   // reaches, if that is remembered; 0 if not.
   std::uint16_t FirstRowColumns(std::uint32_t table) const noexcept;
   void RememberRow(const Row& row) noexcept;
+  // What the columns of the table that begins with a block come to, if that
+  // is remembered; and the step that reads it for the row in hand.
+  struct TableColumns;
+  const TableColumns* ColumnsOf(std::uint32_t table) const noexcept;
+  void StepColumns() noexcept;
+  // Shares the page's text among the row's columns: false if they would be
+  // too narrow.
+  bool ShareColumns() noexcept;
   // The head of the block in hand has been read: false if it is set as
   // any other block is, true if the work goes another way (setting its row
   // from its first block).
@@ -811,6 +826,16 @@ class ChapterPager final : private TextLineSink {
   };
   std::array<FirstRow, kFirstRowsRemembered> firstRows_{};
   std::size_t firstRowNext_ = 0;
+  // Tables, by their first block: what their columns come to, as the
+  // chapter's columns page says; none, where it has none.
+  struct TableColumns {
+    std::uint32_t first = Kept::kNoBlock;
+    std::uint8_t count = 0;
+    std::array<epub::SegmentColumn, epub::kSegmentTableColumns> columns{};
+  };
+  std::array<TableColumns, kTablesRemembered> tables_{};
+  std::size_t tableNext_ = 0;
+  std::uint32_t rowTable_ = 0;  // The first block of the table of the row in hand.
   // The row set side by side that the block in hand is of.
   bool inRow_ = false;
   Row row_;
@@ -825,21 +850,23 @@ class ChapterPager final : private TextLineSink {
   std::uint16_t rowLeft_ = 0;       // Where its columns begin, how wide all of them are with the
   std::uint16_t rowWidth_ = 0;      // gaps between them, in the measure's unit,
   std::uint16_t rowColumnGap_ = 0;  // the gap,
-  std::uint16_t rowColumn_ = 0;     // how wide one column is,
-  bool rowFromRight_ = false;       // and whether they go from the right.
-  std::uint32_t rowRecord_ = 0;     // The record its first line is in, and how many lines it has.
-  std::uint32_t rowLines_ = 0;      //
-  std::uint32_t rowHeight_ = 0;     // How high its highest cell is so far,
-  std::uint16_t rowGap_ = 0;        // the space above it,
-  std::uint8_t rowFlags_ = 0;       // and what is kept of its first line.
-  std::uint16_t cellColumn_ = 0;    // The cell in hand: its column,
-  bool cellFirst_ = false;          // whether the block in hand is its first,
-  std::uint32_t cellHeight_ = 0;    // and how high its lines stand so far.
-  std::uint16_t cellLeft_ = 0;      // Where the block in hand's lines are, and how wide.
-  std::uint16_t cellRoom_ = 0;      //
-  bool rowSeeking_ = false;         // The work was seeking a place when it came to the row,
-  bool rowGivenFirst_ = false;      // or, going up, the row is the first block given;
-  std::uint32_t toGive_ = 0;        // and so many of its blocks are still to be given with no line.
+  std::uint16_t rowColumn_ = 0;     // how wide one column is, where they are even;
+  bool rowShared_ = false;          // where they are not, where each begins, and the last ends,
+  std::array<std::uint32_t, epub::kSegmentTableColumns + 1> rowEdges_{};  // with a gap after it;
+  bool rowFromRight_ = false;                                             // and whether they go from the right.
+  std::uint32_t rowRecord_ = 0;   // The record its first line is in, and how many lines it has.
+  std::uint32_t rowLines_ = 0;    //
+  std::uint32_t rowHeight_ = 0;   // How high its highest cell is so far,
+  std::uint16_t rowGap_ = 0;      // the space above it,
+  std::uint8_t rowFlags_ = 0;     // and what is kept of its first line.
+  std::uint16_t cellColumn_ = 0;  // The cell in hand: its column,
+  bool cellFirst_ = false;        // whether the block in hand is its first,
+  std::uint32_t cellHeight_ = 0;  // and how high its lines stand so far.
+  std::uint16_t cellLeft_ = 0;    // Where the block in hand's lines are, and how wide.
+  std::uint16_t cellRoom_ = 0;    //
+  bool rowSeeking_ = false;       // The work was seeking a place when it came to the row,
+  bool rowGivenFirst_ = false;    // or, going up, the row is the first block given;
+  std::uint32_t toGive_ = 0;      // and so many of its blocks are still to be given with no line.
 
   // The page being made.
   ChapterPage page_;

@@ -1,6 +1,7 @@
 #include "layout/made_up_setting.h"
 
 #include <algorithm>
+#include <string_view>
 #include <utility>
 
 #include "layout/made_up_face.h"
@@ -57,6 +58,16 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
   measures.columnGap = static_cast<std::uint16_t>(kTextSize * 2);
   measures.narrowestColumn = static_cast<std::uint16_t>(narrowest);
   measures.pageWidth = static_cast<std::uint16_t>(pageWidth);
+  // A character of a block in a cell is as wide as the letters most used in
+  // English are in the made-up face, on the average.
+  if ((said.has & epub::kBlockTable) != 0) {
+    constexpr std::string_view kLetters = "etaoinshrdlu";
+    std::uint32_t widths = 0;
+    for (const char letter : kLetters) {
+      widths += MadeUpFace::CharacterWidth(letter, 0);
+    }
+    measures.characterWidth = static_cast<std::uint16_t>((widths + (kLetters.size() / 2)) / kLetters.size());
+  }
   // So many thousandths of the block's text size, what is left over dropped.
   const auto ofSize = [size](std::int64_t thousandths) { return (kTextSize * size * thousandths) / 1000000; };
   std::int64_t lineHeight = ofSize(kUsualLineHeight);

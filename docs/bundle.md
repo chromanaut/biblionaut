@@ -19,7 +19,7 @@ A + 2S     the chapters' segments         each begins on a multiple of 512
 Numbers are little-endian.
 A checksum is a CRC-32, the one a ZIP file uses.
 
-**The format's version** is `kBundleFormat`, 2, kept in the header page.
+**The format's version** is `kBundleFormat`, 3, kept in the header page.
 A change to what a bundle or a segment holds, byte for byte, raises it.
 A bundle of another version is refused (`kOtherVersion`), to be made again from its EPUB: nothing reads an older one.
 

@@ -23,6 +23,7 @@
 //   blocks ...
 //      an index page after every 256 blocks
 //      an anchor page whenever one is full
+//      a table's columns after the table's last block
 //   ... more blocks ...
 //   the last index page and the last anchor page, as full as they are
 //   the directory
@@ -37,11 +38,13 @@
 //                      of a block is its end, which has how many characters
 //                      the block is and the checksum of the block from its
 //                      first byte to the one before that checksum.
-//   A page             kSegmentIndexPage or kSegmentAnchorPage; nothing; the
-//                      length of the page, which follows. It lies between
-//                      two blocks or between two items of one, is no part
-//                      of the block or of its checksum, and whoever goes
-//                      from block to block passes over it.
+//   A page             kSegmentIndexPage, kSegmentAnchorPage or
+//                      kSegmentColumnsPage; for the last, how many columns,
+//                      and for the others nothing; the length of the page,
+//                      which follows. It lies between two blocks or between
+//                      two items of one, is no part of the block or of its
+//                      checksum, and whoever goes from block to block passes
+//                      over it.
 //
 // An index page is a record of 16 bytes for each of up to 256 blocks: where
 // the block begins in the segment, how many characters the chapter has
@@ -57,11 +60,18 @@
 // the last block is at the chapter's end: the block it names is one past
 // the last. There are 128 pages at the most.
 //
+// A table's columns page is, for each column of a table, what its cells
+// come to (SegmentColumn): the longest word and the longest block, in two
+// bytes each. The writer measures them as the blocks go by and writes the
+// page once the table's last block has been written (SegmentWriter, "A
+// table's columns").
+//
 // The directory, at the end:
 //
 //   2, 2, 2, 2   how many index pages, anchor pages, pictures, languages
 //   4, 4         the chapter's blocks and characters
 //   4            the source document's length
+//   2, 2         how many tables have a columns page; nothing
 //   12 each      for each index page: where it is, the chapter's
 //                characters before its first block, its checksum
 //   12 each      for each anchor page: where it is (4), how long (2), how
@@ -69,6 +79,8 @@
 //   8 each       for each picture the chapter shows, in the order of their
 //                numbers: its number (2), its width and height in pixels
 //                (2, 2), whether they could be read (1), nothing (1)
+//   12 each      for each table with a columns page, in the order of the
+//                chapter: its first block, where the page is, its checksum
 //   the rest     the tags of the languages the text names, each a length
 //                in a byte and its bytes
 //
@@ -114,10 +126,15 @@ inline constexpr std::size_t kSegmentMostLanguage = 23;
 inline constexpr std::size_t kSegmentMostItem = 4088;
 // The number of a picture the book does not have.
 inline constexpr std::uint16_t kSegmentNoPicture = 65535;
+// The most tables a chapter's directory has columns for, and the most
+// columns a table's page has.
+inline constexpr std::size_t kSegmentTables = 64;
+inline constexpr std::size_t kSegmentTableColumns = 16;
 
 // The kinds of record that are pages.
 inline constexpr std::uint8_t kSegmentIndexPage = 0xF0;
 inline constexpr std::uint8_t kSegmentAnchorPage = 0xF1;
+inline constexpr std::uint8_t kSegmentColumnsPage = 0xF2;
 
 // The kinds of block, as the numbers a segment has for them: the kinds a
 // document's blocks are (document_blocks.h) and a picture standing by
@@ -279,8 +296,19 @@ struct SegmentPicture {
   bool sized = false;  // Its size could be read.
 };
 
+// What the cells of a column of a table come to, in characters (a
+// character being a byte that does not go on with the one before; a
+// picture is one), each held at 65535: its longest word, a run of
+// characters with no space, tab or line end in it; and its longest block.
+struct SegmentColumn {
+  std::uint16_t word = 0;
+  std::uint16_t line = 0;
+
+  bool operator==(const SegmentColumn& other) const noexcept = default;
+};
+
 // What the caller must give a SegmentWriter to work in.
-inline constexpr std::size_t kSegmentWriterBytes = 19304;
+inline constexpr std::size_t kSegmentWriterBytes = 20072;
 // The most text one call of SegmentWriter::Text() takes.
 inline constexpr std::size_t kSegmentMostText = kSegmentMostItem;
 
@@ -307,9 +335,21 @@ inline constexpr std::size_t kSegmentMostText = kSegmentMostItem;
 // call writes two pages at the most, and a Step() one.
 //
 // Text is written as it is given: nothing here looks at what it says but
-// to count the characters it uses. It has to be whole characters at each
-// call. Text given in several calls with nothing between them is put
-// together into items of about a kilobyte.
+// to count the characters it uses and to measure a table's columns. It has
+// to be whole characters at each call. Text given in several calls with
+// nothing between them is put together into items of about a kilobyte.
+//
+// A table's columns: a table is the blocks from one whose style says it
+// is in a cell and begins its table (kBlockTable and kBlockTableStart, a
+// tableStart of 0) up to the next that is in no cell, or begins another
+// table, or the blocks' end. What each column of its outermost table comes
+// to (SegmentColumn) is measured over the blocks that say they are in
+// that table's cells (tableDepth 1) and span one column, a column past
+// kSegmentTableColumns counted as the last; and where the columns measured
+// reach past the first, a columns page of as many columns as they reach
+// (those with no block measured having nothing) is written after the
+// table's last block, for kSegmentTables tables at the most, a table after
+// those being counted as left out.
 //
 // Once a call has ended in anything but kOk, every later one ends the
 // same way, until Begin().
@@ -394,6 +434,8 @@ class SegmentWriter {
   std::uint32_t Bytes() const noexcept { return flushed_ + static_cast<std::uint32_t>(fill_); }
   // How many things have been left out for a limit.
   std::uint32_t LeftOut() const noexcept { return leftOut_; }
+  // How many tables have had their columns page written.
+  std::size_t Tables() const noexcept { return tables_; }
 
   // The chapter's record, to be committed: once BeginFinish() and its
   // steps have ended kOk.
@@ -431,6 +473,12 @@ class SegmentWriter {
   bool Drain() noexcept;
   void CountCharacters(std::string_view text) noexcept;
   void NotePicture(std::uint16_t number) noexcept;
+  // A table's columns: what the block about to begin does to the table in
+  // hand, and what the block that has ended adds to its column. False if
+  // writing a columns page failed.
+  bool TableBefore(const BlockStyle& style) noexcept;
+  void MeasureBlock() noexcept;
+  bool EndTable() noexcept;
 
   // The caller's memory, in its parts.
   std::span<std::uint8_t> out_;            // The page being filled.
@@ -441,6 +489,7 @@ class SegmentWriter {
   std::span<std::uint8_t> anchorEntries_;  // and for the anchor pages.
   std::span<std::uint8_t> pictures_;       // The numbers of the pictures met, in rising order.
   std::span<std::uint8_t> tags_;           // The languages' tags, each with its length before it.
+  std::span<std::uint8_t> tableEntries_;   // The directory's entries for the tables' columns pages.
 
   core::BlockFile* file_ = nullptr;
   SegmentStatus status_ = SegmentStatus::kMisused;
@@ -460,6 +509,21 @@ class SegmentWriter {
   std::uint32_t blockCharacters_ = 0;
   std::uint32_t blockChecksum_ = 0;
   std::size_t textFill_ = 0;
+  // Of a block measured for its table's column: which column, its
+  // characters, the word it is in and its longest.
+  bool blockMeasured_ = false;
+  std::uint8_t blockColumn_ = 0;
+  std::uint32_t blockLetters_ = 0;
+  std::uint32_t wordRun_ = 0;
+  std::uint32_t blockWord_ = 0;
+
+  // The table in hand: whether there is one, its first block, its columns
+  // so far and how many of them have been measured.
+  bool tableOpen_ = false;
+  std::uint32_t tableFirst_ = 0;
+  std::array<SegmentColumn, kSegmentTableColumns> columns_{};
+  std::size_t columnsMeasured_ = 0;
+  std::size_t tables_ = 0;  // Columns pages written.
 
   // The chapter so far.
   std::uint32_t blocks_ = 0;
@@ -625,6 +689,29 @@ class SegmentReader {
   // order: for whoever goes through them all.
   [[nodiscard]] SegmentStatus ReadPictureAt(std::size_t index, SegmentPicture& picture) noexcept;
 
+  // How many tables have a columns page.
+  std::size_t Tables() const noexcept { return tables_; }
+  // Begins reading what the columns page of the table whose first block is
+  // `table` says; then Step(), and Columns(). A step reads the directory's
+  // entries for the tables, and one more the page, checked, into the page:
+  // what the last item gave is gone.
+  [[nodiscard]] SegmentStatus BeginReadColumns(std::uint32_t table) noexcept;
+  // What the last reading of a table's columns found, once it has ended
+  // kOk: its columns, in their order; none, if the chapter has no page for
+  // that table.
+  std::span<const SegmentColumn> Columns() const noexcept { return std::span(columns_).first(columnCount_); }
+  // The same, to its end, in one call: `count` of the columns, put in
+  // `columns`. For a tool or a test.
+  [[nodiscard]] SegmentStatus ReadColumns(std::uint32_t table, std::span<SegmentColumn, kSegmentTableColumns> columns,
+                                          std::size_t& count) noexcept;
+  // The same for the table at a place among the directory's, in the
+  // chapter's order, with its first block: for a tool that goes through
+  // them all. It reads the table's entry and then its page: two reads of
+  // the file, which may be four of storage.
+  [[nodiscard]] SegmentStatus ReadColumnsAt(std::size_t index, std::uint32_t& table,
+                                            std::span<SegmentColumn, kSegmentTableColumns> columns,
+                                            std::size_t& count) noexcept;
+
   // Begins looking for a place; then Step(), and Place().
   //
   // The block of that number: one of the indexed ones.
@@ -688,10 +775,11 @@ class SegmentReader {
     kFindSource,
     kFindAnchor,
     kReadAnchors,
+    kReadColumns,
   };
   enum class Stage : std::uint8_t {
     kDirectory,  // Opening: the directory, a page at a time.
-    kEntries,    // Looking: the directory's entries for the index pages,
+    kEntries,    // Looking: the directory's entries for the index pages (or the tables),
     kEntry,      // the entry of one page,
     kPage,       // and the page.
   };
@@ -710,7 +798,12 @@ class SegmentReader {
   SegmentStatus BeginFind(Job job) noexcept;
   void StepOpen() noexcept;
   void StepFind() noexcept;
+  void StepColumns() noexcept;
   bool CheckDirectory() noexcept;
+  // Reads a table's columns page, from where and with the checksum its
+  // entry says.
+  SegmentStatus LoadColumns(std::uint32_t offset, std::uint32_t checksum,
+                            std::span<SegmentColumn, kSegmentTableColumns> columns, std::size_t& count) noexcept;
   // The entry of the index page or the anchor page `number`.
   bool LoadEntry(bool anchors, std::size_t number, Entry& entry) noexcept;
   // Reads the index page `number`, checked, into the page; and says how
@@ -745,6 +838,7 @@ class SegmentReader {
   std::size_t anchorPages_ = 0;
   std::size_t pictures_ = 0;
   std::size_t languages_ = 0;
+  std::size_t tables_ = 0;
   std::array<std::uint8_t, kSegmentLanguages*(kSegmentMostLanguage + 1)> tags_{};
   std::size_t tagsBytes_ = 0;
 
@@ -770,6 +864,9 @@ class SegmentReader {
   std::size_t anchorsBytes_ = 0;
   std::size_t anchorsAt_ = 0;
   SegmentPlace place_;
+  // The last table's columns read.
+  std::array<SegmentColumn, kSegmentTableColumns> columns_{};
+  std::size_t columnCount_ = 0;
 
   // A few of the directory's entries, as last read: which table, from
   // which entry, how many.

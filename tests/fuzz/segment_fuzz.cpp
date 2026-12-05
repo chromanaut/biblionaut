@@ -68,7 +68,10 @@
 //     link's name and a picture's text no longer than a name, and a
 //     style's language one the chapter has;
 //   - a place that is found is of a block that begins before the
-//     directory.
+//     directory;
+//   - a table's columns, by its place among the directory's or looked for
+//     by a first block, end in a status, in two steps at the most for one
+//     looked for, and are 2 to 16 where one is found.
 
 #include <algorithm>
 #include <array>
@@ -837,13 +840,15 @@ void WrittenAndRead(bn::fuzz::Input& input, unsigned choices) {
 // Puts right the checksums a directory carries of its pages, and says
 // what the directory's own is: by where the format has them.
 void Mend(Bytes& segment, std::size_t directory, bool pages) {
-  if (!pages || segment.size() < directory + 20) {
+  if (!pages || segment.size() < directory + 24) {
     return;
   }
   const std::size_t indexPages = Get16(segment, directory);
   const std::size_t anchorPages = Get16(segment, directory + 2);
+  const std::size_t pictures = Get16(segment, directory + 4);
   const std::size_t blocks = std::min<std::size_t>(Get32(segment, directory + 8), 65536);
-  std::size_t at = directory + 20;
+  const std::size_t tables = Get16(segment, directory + 20);
+  std::size_t at = directory + 24;
   for (std::size_t page = 0; page < indexPages + anchorPages && at + 12 <= segment.size(); ++page, at += 12) {
     const std::size_t where = Get32(segment, at);
     std::size_t length = Get16(segment, at + 4);
@@ -852,6 +857,18 @@ void Mend(Bytes& segment, std::size_t directory, bool pages) {
     }
     if (where <= directory && length <= directory - where) {
       Put32(segment, at + 8, bn::core::Crc32(std::span(segment).subspan(where, length)));
+    }
+  }
+  // A table's columns page: as many columns as the byte before its length
+  // says.
+  at += pictures * 8;
+  for (std::size_t table = 0; table < tables && at + 12 <= segment.size(); ++table, at += 12) {
+    const std::size_t where = Get32(segment, at + 4);
+    if (where >= 4 && where <= directory) {
+      const std::size_t length = std::size_t{segment[where - 3]} * 4;
+      if (length <= directory - where) {
+        Put32(segment, at + 8, bn::core::Crc32(std::span(segment).subspan(where, length)));
+      }
     }
   }
 }
@@ -871,7 +888,7 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
   record.directoryOffset = static_cast<std::uint32_t>(segment.size() - std::min(directoryBytes, segment.size()));
   record.blocks = block;
   record.characters = place;
-  if (directoryBytes >= 20 && directoryBytes <= segment.size()) {
+  if (directoryBytes >= 24 && directoryBytes <= segment.size()) {
     Mend(segment, record.directoryOffset, (choices & 4U) != 0);
     if ((choices & 2U) != 0) {
       record.directoryChecksum = bn::core::Crc32(std::span(segment).subspan(record.directoryOffset));
@@ -899,9 +916,29 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
                     reader.IndexPages() <= bn::epub::kSegmentIndexPages &&
                     reader.AnchorPages() <= bn::epub::kSegmentAnchorPages &&
                     reader.Pictures() <= bn::epub::kSegmentPictures &&
-                    reader.Languages() <= bn::epub::kSegmentLanguages &&
+                    reader.Languages() <= bn::epub::kSegmentLanguages && reader.Tables() <= bn::epub::kSegmentTables &&
                     reader.IndexedBlocks() == std::min<std::uint32_t>(reader.Blocks(), 65536),
                 "a directory was taken that says what cannot be");
+  // Each table's columns, by its place among the directory's and by its
+  // first block; and a table looked for by a number the input gives.
+  for (std::size_t i = 0; i < reader.Tables(); ++i) {
+    std::uint32_t first = 0;
+    std::array<bn::epub::SegmentColumn, bn::epub::kSegmentTableColumns> columns{};
+    std::size_t count = 0;
+    const SegmentStatus atPlace = reader.ReadColumnsAt(i, first, columns, count);
+    BN_FUZZ_CHECK((atPlace == SegmentStatus::kOk || atPlace == SegmentStatus::kDamaged) &&
+                      (atPlace != SegmentStatus::kOk || (count >= 2 && count <= bn::epub::kSegmentTableColumns)),
+                  "a table's columns page was read as what it cannot be");
+    if (atPlace == SegmentStatus::kOk) {
+      const SegmentStatus byFirst = card.Steps(reader.BeginReadColumns(first), 2);
+      BN_FUZZ_CHECK(byFirst == SegmentStatus::kOk || byFirst == SegmentStatus::kDamaged,
+                    "a table's columns, looked for by its first block, ended in a status it should not");
+    }
+  }
+  const SegmentStatus looked = card.Steps(reader.BeginReadColumns(block), 2);
+  BN_FUZZ_CHECK((looked == SegmentStatus::kOk || looked == SegmentStatus::kDamaged) &&
+                    reader.Columns().size() <= bn::epub::kSegmentTableColumns,
+                "a table's columns, looked for, ended in a status or a count they should not");
   for (std::size_t i = 0; i <= reader.Languages() + 1; ++i) {
     const std::string_view tag = reader.Language(i);
     BN_FUZZ_CHECK(tag.empty() == (i == 0 || i > reader.Languages()) && tag.size() <= bn::epub::kSegmentMostLanguage,

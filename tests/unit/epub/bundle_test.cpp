@@ -327,7 +327,7 @@ TEST(Bundle, IsLaidOutAsTheFormatSays) {
 
   // The header page.
   EXPECT_EQ(std::string(bytes.begin(), bytes.begin() + 4), "BNBK");
-  EXPECT_EQ(U16(bytes, 4), 2u) << "the format's version";
+  EXPECT_EQ(U16(bytes, 4), 3u) << "the format's version";
   EXPECT_EQ(U16(bytes, 6), 3u);
   EXPECT_EQ(U16(bytes, 8), 7u);
   EXPECT_EQ(U32(bytes, 12), 1'234'567u);
@@ -752,9 +752,9 @@ TEST(Bundle, SaysWhenAFileIsNoBundleOrOneOfAnotherVersion) {
 
   ASSERT_EQ(fixture.Make(5, 0), BundleStatus::kOk);
   Bytes& bytes = fixture.storage.entries.at(kPath).data;
-  bytes[4] = 1;
-  EXPECT_EQ(fixture.Open(), BundleStatus::kOtherVersion) << "whatever else it holds, as the format before";
   bytes[4] = 2;
+  EXPECT_EQ(fixture.Open(), BundleStatus::kOtherVersion) << "whatever else it holds, as the format before";
+  bytes[4] = 3;
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   // Cut off part way through the second slot, and before the first.
   fixture.bundle.Close();

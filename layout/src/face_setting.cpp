@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <utility>
 
 #include "draw/letter.h"
@@ -355,6 +356,9 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
   measures.narrowestColumn =
       static_cast<std::uint16_t>(std::min<std::int64_t>(std::int64_t{size_} * 2, 1000) * FaceMeasure::kUnitsToAPixel);
   measures.pageWidth = static_cast<std::uint16_t>(choices_.pageWidth * FaceMeasure::kUnitsToAPixel);
+  if ((said.has & epub::kBlockTable) != 0) {
+    measures.characterWidth = CharacterWidth(said);
+  }
 
   measures.lineHeight = LineHeightOf(said);
   measures.spaceBefore =
@@ -459,6 +463,26 @@ void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunSty
     }
   }
   measures.style = Take(number);
+}
+
+std::uint16_t FaceSetting::CharacterWidth(const epub::BlockStyle& said) const noexcept {
+  // The advances of the letters most used in English, on the average, in
+  // the block's face; half its size where the face has none of them.
+  constexpr std::string_view kLetters = "etaoinshrdlu";
+  const std::uint16_t step = StepFor(said.size, 1000);
+  const draw::Face face = image_.Nearest(choices_.kind, 0, step);
+  std::uint32_t advances = 0;
+  std::uint32_t found = 0;
+  draw::Glyph glyph;
+  for (const char letter : kLetters) {
+    if (face.Valid() && face.Find(static_cast<std::uint8_t>(letter), glyph) && glyph.index != 0) {
+      advances += glyph.advance;
+      ++found;
+    }
+  }
+  const std::uint32_t width =
+      found != 0 ? (advances + (found / 2)) / found : (std::uint32_t{step} * FaceMeasure::kUnitsToAPixel) / 2U;
+  return static_cast<std::uint16_t>(std::clamp<std::uint32_t>(width, 1, 65535));
 }
 
 std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noexcept {

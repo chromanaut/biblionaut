@@ -119,6 +119,8 @@ void ChapterPager::Forget() noexcept {
   rowNext_ = 0;
   firstRows_ = {};
   firstRowNext_ = 0;
+  tables_ = {};
+  tableNext_ = 0;
   placed_ = false;
 }
 
@@ -452,6 +454,17 @@ void ChapterPager::TakeHead() noexcept {
   }
   measures_ = BlockMeasures{};
   setting_.MeasureBlock(head_, measures_);
+  if (inRow_ && block_ == row_.first && measures_.characterWidth != 0 && reader_.Tables() != 0 &&
+      ColumnsOf(rowTable_) == nullptr) {
+    // What the table's columns come to is read first, a step at a time, and
+    // the head in hand taken again.
+    if (const SegmentStatus status = reader_.BeginReadColumns(rowTable_); status != SegmentStatus::kOk) {
+      FailRead(status);
+      return;
+    }
+    feed_ = Feed::kColumns;
+    return;
+  }
   Remember(block_, Has(head_.style.breaking, epub::kBreakKeepWithNext), measures_.spaceAfter);
   lineHeight_ = AtLeastOne(measures_.lineHeight);
   // With a capital that may be dropped, how wide the block's first lines
@@ -740,6 +753,9 @@ void ChapterPager::FeedStep() noexcept {
       return;
     case Feed::kHeadInHand:
       TakeHead();
+      return;
+    case Feed::kColumns:
+      StepColumns();
       return;
     case Feed::kFinish:
       ++step_.setterCalls;
@@ -1195,6 +1211,7 @@ bool ChapterPager::EnterRow() noexcept {
   // Come to by its first block, in a row whose columns are known, the row is
   // set from the head in hand.
   const bool inHand = row == block_ && columns != 0;
+  rowTable_ = table;
   StartRow(row, columns, inHand);
   return !inHand || RowHead();
 }
@@ -1334,23 +1351,106 @@ void ChapterPager::RowInOrder() noexcept {
   StartBlock(rowFrom_);
 }
 
+const ChapterPager::TableColumns* ChapterPager::ColumnsOf(std::uint32_t table) const noexcept {
+  for (const TableColumns& kept : tables_) {
+    if (kept.first == table) {
+      return &kept;
+    }
+  }
+  return nullptr;
+}
+
+void ChapterPager::StepColumns() noexcept {
+  ++step_.readerCalls;
+  if (reader_.Step()) {
+    return;
+  }
+  if (reader_.Status() != SegmentStatus::kOk) {
+    FailRead(reader_.Status());
+    return;
+  }
+  // Kept even where the table has none, so that it is not asked again.
+  TableColumns kept{.first = rowTable_};
+  const std::span<const epub::SegmentColumn> said = reader_.Columns();
+  std::copy(said.begin(), said.end(), kept.columns.begin());
+  kept.count = static_cast<std::uint8_t>(said.size());
+  tables_[tableNext_] = kept;
+  tableNext_ = (tableNext_ + 1) % tables_.size();
+  feed_ = Feed::kHeadInHand;
+}
+
+bool ChapterPager::ShareColumns() noexcept {
+  // The columns share the page's text, less the gaps between them, and are
+  // not to be too narrow.
+  const std::uint32_t columns = row_.columns;
+  const std::uint64_t gaps = std::uint64_t{measures_.columnGap} * (columns - 1U);
+  if (gaps >= measures_.pageWidth) {
+    return false;
+  }
+  const std::uint64_t room = measures_.pageWidth - gaps;
+  const std::uint64_t narrowest = std::max<std::uint16_t>(measures_.narrowestColumn, 1);
+  rowLeft_ = 0;
+  rowWidth_ = measures_.pageWidth;
+  rowColumnGap_ = measures_.columnGap;
+  rowShared_ = false;
+  // By what their cells come to, where the chapter says: each at least its
+  // longest word and at most its longest block, as wide as a character is
+  // times their characters, a word's taken as half as wide again, for the
+  // capitals and wide letters it may have, which a line's even out; a
+  // column past those it says of being as if it had nothing, and those it
+  // says of past the row's last being the last's.
+  const TableColumns* known =
+      measures_.characterWidth != 0 && columns <= epub::kSegmentTableColumns ? ColumnsOf(rowTable_) : nullptr;
+  if (known != nullptr && known->count != 0) {
+    std::array<std::uint64_t, epub::kSegmentTableColumns> least{};
+    std::array<std::uint64_t, epub::kSegmentTableColumns> most{};
+    std::uint64_t allLeast = 0;
+    std::uint64_t allMost = 0;
+    for (std::size_t i = 0; i < columns; ++i) {
+      epub::SegmentColumn said = i < known->count ? known->columns[i] : epub::SegmentColumn{};
+      for (std::size_t further = columns; i + 1 == columns && further < known->count; ++further) {
+        said.word = std::max(said.word, known->columns[further].word);
+        said.line = std::max(said.line, known->columns[further].line);
+      }
+      least[i] = std::max<std::uint64_t>(narrowest, (std::uint64_t{said.word} * measures_.characterWidth * 3) / 2);
+      most[i] = std::max<std::uint64_t>(least[i], std::uint64_t{said.line} * measures_.characterWidth);
+      allLeast += least[i];
+      allMost += most[i];
+    }
+    if (allLeast <= room) {
+      // Where every column fits at its most, the room over goes to each in
+      // proportion to its most; otherwise each has its least, and the room
+      // over goes in proportion to how much more its most is.
+      const bool atMost = allMost <= room;
+      const std::uint64_t over = room - (atMost ? allMost : allLeast);
+      const std::uint64_t shares = atMost ? allMost : allMost - allLeast;
+      std::uint64_t edge = 0;
+      for (std::size_t i = 0; i < columns; ++i) {
+        const std::uint64_t share = atMost ? most[i] : most[i] - least[i];
+        const std::uint64_t width = (atMost ? most[i] : least[i]) + (over * share / shares);
+        rowEdges_[i] = static_cast<std::uint32_t>(edge);
+        edge += width + measures_.columnGap;
+      }
+      rowEdges_[columns] = static_cast<std::uint32_t>(edge);
+      rowShared_ = true;
+      return true;
+    }
+  }
+  // Evenly.
+  const std::uint64_t column = room / columns;
+  if (column < narrowest) {
+    return false;
+  }
+  rowColumn_ = static_cast<std::uint16_t>(column);
+  return true;
+}
+
 bool ChapterPager::MeasureCell() noexcept {
   const epub::BlockStyle& style = head_.style;
   if (block_ == row_.first) {
-    // The columns share the page's text evenly, less the gaps between them,
-    // and are not to be too narrow.
-    const std::uint64_t gaps = std::uint64_t{measures_.columnGap} * (row_.columns - 1U);
-    if (gaps >= measures_.pageWidth) {
+    if (!ShareColumns()) {
       return false;
     }
-    const std::uint64_t column = (measures_.pageWidth - gaps) / row_.columns;
-    if (column < std::max<std::uint16_t>(measures_.narrowestColumn, 1)) {
-      return false;
-    }
-    rowLeft_ = 0;
-    rowWidth_ = measures_.pageWidth;
-    rowColumnGap_ = measures_.columnGap;
-    rowColumn_ = static_cast<std::uint16_t>(column);
     rowFromRight_ = style.direction != 0;
   }
   // A cell further over than the columns is in the last.
@@ -1362,8 +1462,9 @@ bool ChapterPager::MeasureCell() noexcept {
     cellHeight_ = 0;
   }
   const std::uint32_t span = std::min<std::uint32_t>(style.columnSpan == 0 ? 1U : style.columnSpan, columns - column);
-  const std::uint32_t cell = (span * rowColumn_) + ((span - 1) * rowColumnGap_);
-  const std::uint32_t from = column * (std::uint32_t{rowColumn_} + rowColumnGap_);
+  const std::uint32_t cell = rowShared_ ? rowEdges_[column + span] - rowEdges_[column] - rowColumnGap_
+                                        : (span * rowColumn_) + ((span - 1) * rowColumnGap_);
+  const std::uint32_t from = rowShared_ ? rowEdges_[column] : column * (std::uint32_t{rowColumn_} + rowColumnGap_);
   const std::uint32_t cellLeft = rowFromRight_ ? rowLeft_ + rowWidth_ - from - cell : rowLeft_ + from;
   // The block's own margins, its cell's padding among them, are taken inside
   // its cell, unless they leave it no room; and its first line is as much

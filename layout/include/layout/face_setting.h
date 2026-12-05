@@ -501,6 +501,9 @@ class FaceSetting final : public BlockSetting {
   std::uint16_t ItemIn(const epub::SegmentBlock& block) noexcept;
   // How high a block's lines are, in pixels, and a pixel at the least.
   std::uint16_t LineHeightOf(const epub::BlockStyle& said) const noexcept;
+  // How wide a character of a block's text is, about, in the measure's unit:
+  // what a table's columns are measured in.
+  std::uint16_t CharacterWidth(const epub::BlockStyle& said) const noexcept;
 
   // The step nearest a size in thousandths of a pixel; 0 with no steps.
   std::uint16_t NearestStep(std::uint64_t wanted) const noexcept;

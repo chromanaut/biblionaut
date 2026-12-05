@@ -198,6 +198,7 @@ class Rules final : public BlockSetting {
     measures.columnGap = columnGap;
     measures.narrowestColumn = narrowestColumn;
     measures.pageWidth = static_cast<std::uint16_t>(width);
+    measures.characterWidth = characterWidth;
     if (badWidths) {
       measures.restWidth = 0;
     }
@@ -237,6 +238,7 @@ class Rules final : public BlockSetting {
   std::uint16_t droppedWidth = 100;
   std::uint16_t columnGap = 20;
   std::uint16_t narrowestColumn = 100;
+  std::uint16_t characterWidth = 0;  // None: a table's columns are even.
   bool badWidths = false;
   // Each capital asked of, the style item it was said to stand under, and
   // how many runs had been asked of by then.
@@ -1860,6 +1862,59 @@ TEST(ChapterPager, SetsTheCellsOfARowSideBySide) {
   EXPECT_EQ(got.page.height, 106U);
   EXPECT_EQ(f.pager.RowsSideBySide(), 2U);
   EXPECT_EQ(f.pager.RowsInOrder(), 0U);
+}
+
+TEST(ChapterPager, SharesATablesColumnsByWhatTheirCellsComeTo) {
+  PagerFixture f;
+  f.rules.width = 1220;  // 1210 for the columns, and a gap of 10.
+  f.rules.columnGap = 10;
+  f.rules.characterWidth = 10;
+  // Three tables of two columns; a word is taken as half as wide again as
+  // its characters. In the first, the second column's longest block is far
+  // more than there is room for: each column has its least, its longest
+  // word (12 characters, 180) or the narrowest a column may be (100), and
+  // the second the rest, 930 more. In the second, both fit at their most,
+  // the first 100 (its longest block of 2 characters being narrower than
+  // the narrowest) and the second 210: the 900 over goes in proportion to
+  // those, 290 and 609. In the third, a word of 150 characters is wider
+  // than the page, and the columns are even, 605.
+  std::string speech;
+  for (int i = 0; i < 40; ++i) {
+    speech += "words ";
+  }
+  f.Write({Cell("GUILDENSTERN", 0, 0), Cell(speech, 0, 1), Paragraph("Between."), Cell("ab", 0, 0),
+           Cell("abcdefghij klmnopqrst", 0, 1), Paragraph("Between."), Cell(std::string(150, 'w'), 0, 0),
+           Cell("short", 0, 1)});
+  struct Want {
+    std::uint32_t block;
+    std::uint16_t left;
+    std::uint16_t room;
+  };
+  const std::array<Want, 6> want = {
+      {{0, 0, 180}, {1, 190, 1030}, {3, 0, 390}, {4, 400, 819}, {6, 0, 605}, {7, 615, 605}}};
+  for (const Want& cell : want) {
+    PagerFixture::Got got = f.Down({.block = cell.block, .into = 0});
+    ASSERT_EQ(got.status, PagerStatus::kOk) << cell.block;
+    const auto line = std::find_if(got.lines.begin(), got.lines.end(),
+                                   [&cell](const ChapterLine& one) { return one.block == cell.block; });
+    ASSERT_NE(line, got.lines.end()) << cell.block;
+    EXPECT_EQ(line->left, cell.left) << cell.block;
+    EXPECT_EQ(line->room, cell.room) << cell.block;
+  }
+  EXPECT_EQ(f.pager.RowsInOrder(), 0U);
+}
+
+TEST(ChapterPager, SharesATablesColumnsEvenlyWhereTheSettingSaysNothingOfACharactersWidth) {
+  PagerFixture f;
+  f.rules.width = 1220;
+  f.rules.columnGap = 10;
+  f.Write({Cell("GUILDENSTERN", 0, 0), Cell("a speech of words " + std::string(190, 'y'), 0, 1)});
+  const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  ASSERT_GE(got.lines.size(), 2U);
+  EXPECT_EQ(got.lines[0].room, 605U);
+  EXPECT_EQ(got.lines[1].left, 615U);
+  EXPECT_EQ(got.lines[1].room, 605U);
 }
 
 TEST(ChapterPager, SetsTheColumnsOfARowThatReadsFromTheRightFromTheRight) {

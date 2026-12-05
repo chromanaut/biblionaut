@@ -39,6 +39,7 @@ using bn::epub::LinkKind;
 using bn::epub::RunStyle;
 using bn::epub::SegmentBlock;
 using bn::epub::SegmentBlockKind;
+using bn::epub::SegmentColumn;
 using bn::epub::SegmentItem;
 using bn::epub::SegmentPicture;
 using bn::epub::SegmentPlace;
@@ -200,11 +201,21 @@ struct WantAnchor {
 
   bool operator==(const WantAnchor&) const = default;
 };
+// A table's columns page: its first block, and each column's longest word
+// and longest block.
+struct WantTable {
+  std::uint32_t first = 0;
+  std::vector<SegmentColumn> columns;
+
+  bool operator==(const WantTable&) const = default;
+};
 struct Want {
   std::vector<WantBlock> blocks;
   std::vector<WantAnchor> anchors;
   std::set<std::uint16_t> pictures;
   std::uint32_t characters = 0;
+  std::vector<WantTable> tables;
+  std::uint32_t tablesLeftOut = 0;
 };
 
 WantItem ItemOf(ItemKind kind, std::string text = {}) {
@@ -228,13 +239,95 @@ bool IsWholeCharacters(std::string_view text) {
   return length == text.size() - lead;
 }
 
+// A table is the blocks from one whose style says it is in a cell and
+// begins its table, to the next that says it is in no cell or begins
+// another; each of its columns is measured over its blocks one table deep
+// that span one column, a column past the sixteenth being the last; and a
+// table whose columns so measured reach past its first has a page, of as
+// many columns as they reach, sixty-four to a chapter.
+struct TableKept {
+  bool open = false;
+  std::uint32_t first = 0;
+  std::map<std::size_t, SegmentColumn> columns;
+  // The block in hand, if it is measured: its column, its characters, its
+  // longest word and the word in hand.
+  bool measured = false;
+  std::size_t column = 0;
+  std::uint32_t letters = 0;
+  std::uint32_t longest = 0;
+  std::uint32_t run = 0;
+
+  void End(Want& want) {
+    if (open && !columns.empty() && columns.rbegin()->first >= 1) {
+      if (want.tables.size() == 64) {
+        ++want.tablesLeftOut;
+      } else {
+        WantTable table{.first = first};
+        table.columns.resize(columns.rbegin()->first + 1);
+        for (const auto& [at, measuredColumn] : columns) {
+          table.columns.at(at) = measuredColumn;
+        }
+        want.tables.push_back(table);
+      }
+    }
+    open = false;
+    columns.clear();
+  }
+  void Begin(Want& want, const BlockStyle& style) {
+    const bool inCell = (style.has & bn::epub::kBlockTable) != 0 && (style.has & bn::epub::kBlockTableStart) != 0;
+    const bool begins = inCell && style.tableStart == 0;
+    if (open && (!inCell || begins)) {
+      End(want);
+    }
+    if (begins) {
+      open = true;
+      first = static_cast<std::uint32_t>(want.blocks.size());
+    }
+    measured = open && inCell && style.tableDepth == 1 && style.columnSpan <= 1;
+    column = std::min<std::size_t>(style.column, 15);
+    letters = 0;
+    longest = 0;
+    run = 0;
+  }
+  void Text(std::string_view text) {
+    for (const char byte : text) {
+      if (!measured || (static_cast<std::uint8_t>(byte) & 0xC0U) == 0x80U) {
+        continue;
+      }
+      ++letters;
+      if (byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r') {
+        longest = std::max(longest, run);
+        run = 0;
+      } else {
+        ++run;
+      }
+    }
+  }
+  void Picture() {
+    letters += measured ? 1 : 0;
+    run += measured ? 1 : 0;
+  }
+  void EndBlock() {
+    if (measured) {
+      SegmentColumn& said = columns[column];
+      said.word = static_cast<std::uint16_t>(
+          std::max<std::uint32_t>(said.word, std::min<std::uint32_t>(std::max(longest, run), 65535)));
+      said.line =
+          static_cast<std::uint16_t>(std::max<std::uint32_t>(said.line, std::min<std::uint32_t>(letters, 65535)));
+    }
+    measured = false;
+  }
+};
+
 Want Expected(const std::vector<Op>& ops) {
   Want want;
   bool inBlock = false;
   std::uint32_t lastSource = 0;
+  TableKept table;
   for (const Op& op : ops) {
     switch (op.what) {
       case Op::What::kBegin: {
+        table.Begin(want, op.style);
         WantBlock block;
         block.kind = std::to_underlying(op.kind);
         block.level = op.level;
@@ -255,6 +348,7 @@ Want Expected(const std::vector<Op>& ops) {
           block.items.push_back(ItemOf(ItemKind::kText, op.text));
         }
         block.characters += static_cast<std::uint32_t>(op.text.size());
+        table.Text(op.text);
         break;
       }
       case Op::What::kStyle: {
@@ -281,6 +375,7 @@ Want Expected(const std::vector<Op>& ops) {
         item.height = op.height;
         want.blocks.back().items.push_back(item);
         ++want.blocks.back().characters;
+        table.Picture();
         if (op.picture != bn::epub::kSegmentNoPicture) {
           want.pictures.insert(op.picture);
         }
@@ -291,6 +386,7 @@ Want Expected(const std::vector<Op>& ops) {
         block.characters = std::max<std::uint32_t>(block.characters, 1);
         want.characters += block.characters;
         inBlock = false;
+        table.EndBlock();
         break;
       }
       case Op::What::kAnchor:
@@ -303,6 +399,7 @@ Want Expected(const std::vector<Op>& ops) {
         break;
     }
   }
+  table.End(want);
   return want;
 }
 
@@ -517,6 +614,7 @@ struct Walked {
   std::uint32_t sourceBytes = 0;
   std::size_t indexPages = 0;
   std::size_t anchorPages = 0;
+  std::vector<WantTable> tables;
   std::vector<std::string> wrong;  // Everything that is not as the format has it.
 };
 
@@ -544,7 +642,11 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
   walked.blocksSaid = U32(bytes, directory + 8);
   walked.charactersSaid = U32(bytes, directory + 12);
   walked.sourceBytes = U32(bytes, directory + 16);
-  std::size_t at = directory + 20;
+  const std::size_t tables = U16(bytes, directory + 20);
+  if (U16(bytes, directory + 22) != 0 || tables > 64) {
+    wrong("the directory's count of tables, or the bytes after it");
+  }
+  std::size_t at = directory + 24;
   std::set<std::size_t> pageOffsets;  // Where the directory says pages are.
   const std::size_t indexed = std::min<std::size_t>(walked.blocksSaid, 65536);
   for (std::size_t page = 0; page < walked.indexPages; ++page, at += 12) {
@@ -593,6 +695,25 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
       wrong("a picture's spare byte");
     }
   }
+  std::set<std::size_t> tablePages;
+  for (std::size_t i = 0; i < tables; ++i, at += 12) {
+    const std::size_t where = U32(bytes, at + 4);
+    const std::size_t count = bytes.at(where - 3);
+    tablePages.insert(where);
+    if (bytes.at(where - 4) != 0xF2 || count < 2 || count > 16 || U16(bytes, where - 2) != count * 4 ||
+        Crc(bytes, where, where + (count * 4)) != U32(bytes, at + 8)) {
+      wrong("a table's columns page");
+    }
+    WantTable table{.first = U32(bytes, at)};
+    for (std::size_t column = 0; column < count; ++column) {
+      table.columns.push_back({.word = static_cast<std::uint16_t>(U16(bytes, where + (column * 4))),
+                               .line = static_cast<std::uint16_t>(U16(bytes, where + (column * 4) + 2))});
+    }
+    if (!walked.tables.empty() && walked.tables.back().first >= table.first) {
+      wrong("the tables are not in the chapter's order");
+    }
+    walked.tables.push_back(table);
+  }
   for (std::size_t i = 0; i < languages; ++i) {
     walked.languages.push_back(Text(bytes, at + 1, bytes.at(at)));
     at += 1 + bytes.at(at);
@@ -611,6 +732,14 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
     if (kind == 0xF0 || kind == 0xF1) {
       if (!pageOffsets.contains(at + 4) || bytes.at(at + 1) != 0) {
         wrong("a page is not where the directory says one is");
+      }
+      ++pagesMet;
+      at += 4 + length;
+      continue;
+    }
+    if (kind == 0xF2) {
+      if (!tablePages.contains(at + 4) || inBlock) {
+        wrong("a columns page is not where the directory says one is, or is inside a block");
       }
       ++pagesMet;
       at += 4 + length;
@@ -773,7 +902,7 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
   if (inBlock || at != directory) {
     wrong("the records do not end at the directory, between two blocks");
   }
-  if (pagesMet != walked.indexPages + walked.anchorPages) {
+  if (pagesMet != walked.indexPages + walked.anchorPages + walked.tables.size()) {
     wrong("not as many pages among the records as the directory has");
   }
   // The index says where each block was met, and what was before it.
@@ -797,7 +926,7 @@ bool BlockChecksumsHold(const Bytes& file, const BundleChapter& record) {
   for (std::size_t at = 0; at < record.directoryOffset;) {
     const std::uint32_t kind = bytes.at(at);
     const std::size_t length = U16(bytes, at + 2);
-    if (kind == 0xF0 || kind == 0xF1) {
+    if (kind == 0xF0 || kind == 0xF1 || kind == 0xF2) {
       at += 4 + length;
       continue;
     }
@@ -826,6 +955,8 @@ std::array<std::size_t, 3> CountRecords(const Bytes& file, const BundleChapter& 
     const std::uint32_t kind = file[at];
     if (kind == 0xF0 || kind == 0xF1) {
       ++counts.at(kind == 0xF0 ? 1 : 2);
+    } else if (kind == 0xF2) {
+      // A table's columns page: no block.
     } else if (!inBlock) {
       ++counts[0];
       inBlock = true;
@@ -1286,11 +1417,11 @@ TEST(Segment, IsLaidOutAsTheFormatSays) {
 
   // The directory.
   EXPECT_EQ(record.directoryOffset, at);
-  EXPECT_EQ(record.directoryBytes, 20U + 12 + 12 + 8);
-  EXPECT_EQ(record.segmentBytes, at + 52);
+  EXPECT_EQ(record.directoryBytes, 24U + 12 + 12 + 8);
+  EXPECT_EQ(record.segmentBytes, at + 56);
   EXPECT_EQ(record.segmentOffset, begin);
-  ASSERT_EQ(bytes.size(), at + 52);
-  EXPECT_EQ(record.directoryChecksum, Crc(bytes, at, at + 52));
+  ASSERT_EQ(bytes.size(), at + 56);
+  EXPECT_EQ(record.directoryChecksum, Crc(bytes, at, at + 56));
   EXPECT_EQ(U16(bytes, at), 1U);
   EXPECT_EQ(U16(bytes, at + 2), 1U);
   EXPECT_EQ(U16(bytes, at + 4), 1U);
@@ -1298,14 +1429,16 @@ TEST(Segment, IsLaidOutAsTheFormatSays) {
   EXPECT_EQ(U32(bytes, at + 8), 3U);
   EXPECT_EQ(U32(bytes, at + 12), 8U);
   EXPECT_EQ(U32(bytes, at + 16), 4321U);
-  EXPECT_EQ(U32(bytes, at + 20), index);
-  EXPECT_EQ(U32(bytes, at + 24), 0U);
-  EXPECT_EQ(U32(bytes, at + 28), Crc(bytes, index, index + 48));
-  EXPECT_EQ(U32(bytes, at + 32), anchorPage);
-  EXPECT_EQ(U16(bytes, at + 36), 20U);
-  EXPECT_EQ(U16(bytes, at + 38), 2U);
-  EXPECT_EQ(U32(bytes, at + 40), Crc(bytes, anchorPage, anchorPage + 20));
-  EXPECT_EQ(Bytes(bytes.begin() + static_cast<std::ptrdiff_t>(at + 44), bytes.end()),
+  EXPECT_EQ(U16(bytes, at + 20), 0U) << "no table";
+  EXPECT_EQ(U16(bytes, at + 22), 0U);
+  EXPECT_EQ(U32(bytes, at + 24), index);
+  EXPECT_EQ(U32(bytes, at + 28), 0U);
+  EXPECT_EQ(U32(bytes, at + 32), Crc(bytes, index, index + 48));
+  EXPECT_EQ(U32(bytes, at + 36), anchorPage);
+  EXPECT_EQ(U16(bytes, at + 40), 20U);
+  EXPECT_EQ(U16(bytes, at + 42), 2U);
+  EXPECT_EQ(U32(bytes, at + 44), Crc(bytes, anchorPage, anchorPage + 20));
+  EXPECT_EQ(Bytes(bytes.begin() + static_cast<std::ptrdiff_t>(at + 48), bytes.end()),
             (Bytes{9, 0, 0x80, 0x02, 0xE0, 0x01, 1, 0}));
 
   // And the chapter's record.
@@ -1386,6 +1519,7 @@ TEST(Segment, HoldsWhatWasWrittenWhateverTheChapter) {
           << i;
     }
     EXPECT_TRUE(walked.anchors == want.anchors) << seed;
+    EXPECT_TRUE(walked.tables == want.tables) << seed;
     EXPECT_EQ(walked.languages, (std::vector<std::string>{"fr", "grc", "en-GB"}));
     ASSERT_EQ(walked.pictures.size(), want.pictures.size());
     place = 0;
@@ -1754,6 +1888,119 @@ TEST(SegmentWriter, WritesAPageFromWhicheverCallFillsOne) {
   }
 }
 
+// A block's style in a cell of a table: its column, how many it spans, how
+// deep in tables, and how far back its table begins.
+BlockStyle CellStyle(std::uint16_t column, std::uint8_t span, std::uint8_t depth, std::uint16_t tableStart) {
+  BlockStyle style;
+  style.has = bn::epub::kBlockTable | bn::epub::kBlockTableStart;
+  style.column = column;
+  style.columnSpan = span;
+  style.tableDepth = depth;
+  style.tableStart = tableStart;
+  return style;
+}
+
+TEST(SegmentWriter, MeasuresEachTablesColumnsAndTheReaderGivesThemBack) {
+  SegmentFixture f;
+  f.MakeBundle(2);
+  const auto cell = [](std::vector<Op>& ops, std::uint16_t column, std::uint8_t span, std::uint8_t depth,
+                       std::uint16_t tableStart, const std::vector<std::string>& pieces, bool picture = false) {
+    ops.push_back(Begin(SegmentBlockKind::kTableCell, 0, CellStyle(column, span, depth, tableStart)));
+    for (const std::string& piece : pieces) {
+      ops.push_back(TextOp(piece));
+    }
+    if (picture) {
+      ops.push_back(PictureOp(3, bn::epub::kPictureInLine, {}, {}, "alt"));
+    }
+    ops.push_back(Simple(Op::What::kEnd));
+  };
+  std::vector<Op> ops;
+  ops.push_back(Begin(SegmentBlockKind::kParagraph, 0));
+  ops.push_back(TextOp("before the tables"));
+  ops.push_back(Simple(Op::What::kEnd));
+  // A table from block 1: a word given in two pieces; a tab between words,
+  // and a picture that goes on with the word before it; a cell that spans
+  // two columns and a block a table deeper, which are not measured; a
+  // column past the sixteenth, which is the last; and a character of two
+  // bytes, which is one.
+  cell(ops, 0, 1, 1, 0, {"GUILD", "ENSTERN speaks"});
+  cell(ops, 1, 1, 1, 1, {"a b c\tdef"}, true);
+  cell(ops, 1, 2, 1, 2, {"a cell across two columns of the table"});
+  cell(ops, 0, 1, 2, 3, {"a block in a table inside a cell"});
+  cell(ops, 20, 1, 1, 4, {"xy"});
+  cell(ops, 1, 0, 1, 5, {"na\xC3\xAFve"});
+  ops.push_back(Begin(SegmentBlockKind::kParagraph, 0));
+  ops.push_back(TextOp("between them"));
+  ops.push_back(Simple(Op::What::kEnd));
+  // A table of one column, which has no page; and one that begins straight
+  // after it, which ends with the chapter.
+  cell(ops, 0, 1, 1, 0, {"one column"});
+  cell(ops, 0, 1, 1, 1, {"only"});
+  cell(ops, 0, 1, 1, 0, {"left"});
+  cell(ops, 1, 1, 1, 1, {"right side"});
+  const Want want = Expected(ops);
+  ASSERT_EQ(want.tables.size(), 2U);
+  // What is worked out here, by hand.
+  std::vector<SegmentColumn> first(16);
+  first[0] = {.word = 12, .line = 19};
+  first[1] = {.word = 5, .line = 10};
+  first[15] = {.word = 2, .line = 2};
+  EXPECT_TRUE(want.tables[0] == (WantTable{.first = 1, .columns = first}));
+  EXPECT_TRUE(want.tables[1] == (WantTable{.first = 10, .columns = {{.word = 4, .line = 4}, {.word = 5, .line = 10}}}));
+
+  f.WriteAndCommit(0, ops);
+  EXPECT_EQ(f.writer.Tables(), 2U);
+  EXPECT_EQ(f.writer.Chapter().leftOut, 0U);
+  const Walked walked = Walk(f.OnCard(), f.writer.Chapter());
+  EXPECT_TRUE(walked.wrong.empty()) << (walked.wrong.empty() ? "" : walked.wrong.front());
+  EXPECT_TRUE(walked.tables == want.tables);
+  EXPECT_TRUE(BlockChecksumsHold(f.OnCard(), f.writer.Chapter()));
+
+  // The reader gives each table's columns by its first block, and none for
+  // a block that begins no table with a page; and the pages are passed over
+  // as the blocks are read.
+  ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
+  EXPECT_EQ(f.reader.Tables(), 2U);
+  std::array<SegmentColumn, 16> columns{};
+  std::size_t count = 99;
+  for (const WantTable& table : want.tables) {
+    ASSERT_EQ(f.reader.ReadColumns(table.first, columns, count), SegmentStatus::kOk);
+    ASSERT_EQ(count, table.columns.size());
+    EXPECT_TRUE(std::equal(table.columns.begin(), table.columns.end(), columns.begin()));
+  }
+  for (const std::uint32_t none : {0U, 2U, 8U, 11U, 400U}) {
+    ASSERT_EQ(f.reader.ReadColumns(none, columns, count), SegmentStatus::kOk);
+    EXPECT_EQ(count, 0U) << none;
+  }
+  ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
+  for (const WantBlock& block : want.blocks) {
+    WantBlock read;
+    ASSERT_EQ(f.ReadWholeBlock(read), SegmentStatus::kOk);
+    EXPECT_EQ(read.items, block.items);
+  }
+
+  // A chapter of seventy tables has pages for the first sixty-four, and the
+  // others are counted as left out.
+  std::vector<Op> many;
+  for (std::uint16_t table = 0; table < 70; ++table) {
+    cell(many, 0, 1, 1, 0, {"a"});
+    cell(many, 1, 1, 1, 1, {"bb"});
+  }
+  const Want wantMany = Expected(many);
+  EXPECT_EQ(wantMany.tables.size(), 64U);
+  EXPECT_EQ(wantMany.tablesLeftOut, 6U);
+  f.WriteAndCommit(1, many);
+  EXPECT_EQ(f.writer.Chapter().leftOut, 6U);
+  const Walked walkedMany = Walk(f.OnCard(), f.writer.Chapter());
+  EXPECT_TRUE(walkedMany.wrong.empty()) << (walkedMany.wrong.empty() ? "" : walkedMany.wrong.front());
+  EXPECT_TRUE(walkedMany.tables == wantMany.tables);
+  ASSERT_EQ(f.OpenChapter(1), SegmentStatus::kOk);
+  ASSERT_EQ(f.reader.ReadColumns(126, columns, count), SegmentStatus::kOk);
+  EXPECT_EQ(count, 2U);
+  ASSERT_EQ(f.reader.ReadColumns(128, columns, count), SegmentStatus::kOk);
+  EXPECT_EQ(count, 0U) << "the sixty-fifth table";
+}
+
 TEST(SegmentWriter, WritesAnIndexPageAfterEvery256BlocksAndLeavesBlocksPast65536OutOfTheIndex) {
   SegmentFixture f;
   f.MakeBundle(1);
@@ -1794,8 +2041,8 @@ TEST(SegmentWriter, WritesAnIndexPageAfterEvery256BlocksAndLeavesBlocksPast65536
   const std::size_t directory = record.segmentOffset + record.directoryOffset;
   EXPECT_EQ(U16(f.OnCard(), directory), 256U);
   EXPECT_EQ(U16(f.OnCard(), directory + 2), 1U);
-  EXPECT_EQ(record.directoryBytes, 20U + (256 * 12) + 12);
-  const std::size_t lastIndexPage = record.segmentOffset + U32(f.OnCard(), directory + 20 + (std::size_t{255} * 12));
+  EXPECT_EQ(record.directoryBytes, 24U + (256 * 12) + 12);
+  const std::size_t lastIndexPage = record.segmentOffset + U32(f.OnCard(), directory + 24 + (std::size_t{255} * 12));
   EXPECT_EQ(U16(f.OnCard(), lastIndexPage - 2), 4096U) << "the last index page is full";
   EXPECT_EQ(U32(f.OnCard(), lastIndexPage + (std::size_t{255} * 16) + 8), 655350U)
       << "and its last record is of block 65,535";
@@ -2012,7 +2259,7 @@ TEST(SegmentWriter, RefusesWhatIsOutOfTurnAndStaysRefused) {
   while (writer->Step()) {
   }
   ASSERT_EQ(writer->Status(), SegmentStatus::kOk);
-  EXPECT_EQ(writer->Chapter().segmentBytes, 20U);
+  EXPECT_EQ(writer->Chapter().segmentBytes, 24U);
   EXPECT_EQ(writer->Chapter().directoryOffset, 0U);
   ASSERT_EQ(f.bundle.Commit(0, writer->Chapter()), BundleStatus::kOk);
   ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
@@ -2303,6 +2550,7 @@ void CommitOneBlock(SegmentFixture& f, Bytes block, std::uint32_t characters, st
   add32(directory, 1);
   add32(directory, characters);
   add32(directory, 0);
+  add32(directory, 0);  // No table.
   add32(directory, indexAt);
   add32(directory, 0);
   add32(directory, bn::core::Crc32(index));

@@ -3287,8 +3287,13 @@ def segment_seeds() -> None:
     given("a-directory-with-a-page-more", 7, changed(segment, at, b"\x02\x00"), directory)
     given("a-directory-with-pictures-it-has-not", 3, changed(segment, at + 4, b"\x40\x00"), directory)
     given("blocks-that-end-early", 7, changed(segment, at + 8, struct.pack("<I", record["blocks"] + 1)), directory)
-    given("nothing-but-a-directory", 3, struct.pack("<HHHHIII", 0, 0, 0, 0, 0, 0, 0), 20)
+    given("nothing-but-a-directory", 3, struct.pack("<HHHHIIIHH", 0, 0, 0, 0, 0, 0, 0, 0, 0), 24)
     given("nothing", 3, b"", 0)
+
+    # Tables, with a columns page for each of two columns or more.
+    tables = segment_tool.with_tables(segment_tool.make_chapter(13, 30, [], False), 13)
+    segment, record = segment_tool.write_segment(tables, 4)
+    given("tables-and-their-columns", 3, segment, record["directory_bytes"], block=2)
 
     # A style of a language the chapter does not name: the item is given
     # before the block's checksum is looked at.
@@ -3310,8 +3315,8 @@ def segment_seeds() -> None:
     directory = record["directory_bytes"]
     at = record["directory_offset"]
     given("two-index-pages-and-two-anchor-pages", 3, segment, directory, block=260, place=700, looked_for=b"id-38" + b"q" * 120)
-    index_page = struct.unpack_from("<I", segment, at + 20)[0]
-    anchor_page = struct.unpack_from("<I", segment, at + 20 + 24)[0]
+    index_page = struct.unpack_from("<I", segment, at + 24)[0]
+    anchor_page = struct.unpack_from("<I", segment, at + 24 + 24)[0]
     given("an-index-page-with-a-byte-changed", 3, changed(segment, index_page + 37, b"\x99"), directory, block=2)
     given("an-index-page-changed-and-its-checksum-put-right", 7, changed(segment, index_page + 32, b"\xff\xff\xff\x7f"),
           directory, block=2)
@@ -3327,7 +3332,7 @@ def segment_seeds() -> None:
     block += struct.pack("<I", zlib.crc32(block))
     index = struct.pack("<IIIBBH", 0, 0, 0, 1, 0, 0)
     body = block + struct.pack("<BBH", 0xF0, 0, 16) + index
-    directory_bytes = struct.pack("<HHHHIII", 1, 0, 0, 0, 1, 2, 9) + struct.pack("<III", len(block) + 4, 0, zlib.crc32(index))
+    directory_bytes = struct.pack("<HHHHIIIHH", 1, 0, 0, 0, 1, 2, 9, 0, 0) + struct.pack("<III", len(block) + 4, 0, zlib.crc32(index))
     given("an-item-of-a-kind-there-is-none-of", 3, body + directory_bytes, len(directory_bytes), block=0, place=1)
 
 
@@ -3510,7 +3515,7 @@ def chapter_pager_seeds() -> None:
     given("a-directory-with-a-page-more", changed(segment, at, b"\x02\x00"), directory)
     given("blocks-that-end-early", changed(segment, at + 8, struct.pack("<I", record["blocks"] + 1)), directory)
     given("more-blocks-than-the-index-has", changed(segment, at + 8, struct.pack("<I", 70000)), directory)
-    given("nothing-but-a-directory", struct.pack("<HHHHIII", 0, 0, 0, 0, 0, 0, 0), 20)
+    given("nothing-but-a-directory", struct.pack("<HHHHIIIHH", 0, 0, 0, 0, 0, 0, 0, 0, 0), 24)
     given("nothing", b"", 0)
     longer = segment_tool.make_chapter(11, 9, [], True)
     segment, record = segment_tool.write_segment(longer, 1)

@@ -50,8 +50,9 @@ MOST_ITEM = 4088
 KINDS = ["paragraph", "heading", "list-item", "picture", "rule", "table-cell"]
 LINKS = ["inside", "note", "outside"]
 TEXT, STYLE, LINK, ENDLINK, PICTURE, END = 1, 2, 3, 4, 5, 6
-INDEX_PAGE, ANCHOR_PAGE = 0xF0, 0xF1
+INDEX_PAGE, ANCHOR_PAGE, COLUMNS_PAGE = 0xF0, 0xF1, 0xF2
 NO_PICTURE = 0xFFFF
+MOST_TABLES, MOST_COLUMNS = 64, 16
 # A block's fields, in the order of their bits: the name bn-bundle gives
 # each, and how its values are packed.
 FIELDS = [("align", "<B"), ("direction", "<B"), ("size", "<H"), ("line", "<Hhhh"), ("indent", "<hhh"),
@@ -153,6 +154,31 @@ def with_starts(chapter: dict) -> dict:
         things[index] = thing[:4] + (style,)
         number += 1
     return chapter
+
+
+def with_tables(chapter: dict, seed: int) -> dict:
+    """The chapter with runs of its blocks made the cells of tables, rows of two to eighteen cells (a cell now and
+    then spanning two columns, a block now and then a table deeper), and its blocks then marked as the importer
+    marks them."""
+    rng = random.Random(seed)
+    table = left = row = column = across = 0
+    for index, thing in enumerate(chapter["things"]):
+        if thing[0] != "block":
+            continue
+        style = dict(thing[4])
+        style.pop("table", None)
+        if left == 0 and rng.random() < 0.3:
+            table, left, row, column, across = table + 1, 2 + rng.randrange(30), 0, 0, rng.choice([2, 2, 3, 4, 18])
+        if left > 0:
+            span = 2 if rng.random() < 0.1 else 1
+            depth = 2 if rng.random() < 0.1 else 1
+            style["table"] = ((table, row, column, 1, span, 0, depth), False)
+            column += 1
+            if column >= across:
+                row, column = row + 1, 0
+            left -= 1
+        chapter["things"][index] = thing[:4] + (style,)
+    return with_starts(chapter)
 
 
 def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool) -> dict:
@@ -265,7 +291,15 @@ def to_text(chapter: dict) -> bytes:
 def facts_of(chapter: dict) -> dict:
     """What a chapter comes to, worked out from the things it is made of: for each block where it began, its
     kind, its bits for breaking, the characters before it and in it; every id's block and place; the
-    characters by class of family and the rows of characters used."""
+    characters by class of family and the rows of characters used; and its tables' columns.
+
+    A table is the blocks from one whose style has the fields "table" and "starts", the second saying its table
+    begins with it, to the next with no such fields or that begins another. Each column of it is its longest
+    word (a run of characters with no space, tab or line end) and its longest block, in characters (bytes that
+    are not 10xxxxxx, a picture being one), over the blocks one table deep that span a column, a column past the
+    sixteenth counted as the last. A table whose columns so measured reach past its first has a columns page, of as
+    many columns as they reach, written after its last block, before the block after it or before the chapter's last pages: the block before which it comes, or
+    None for the end, is in "after"."""
     blocks: list[dict] = []
     ids: list[tuple] = []
     classes = [0] * 6
@@ -273,10 +307,36 @@ def facts_of(chapter: dict) -> dict:
     characters = 0
     block = None
     family = 0
+    tables: list[dict] = []
+    left_out = 0
+    table = None
+    measured = None  # The block in hand's column, its characters, its longest word and the word in hand.
+
+    def end_table(before) -> None:
+        nonlocal table, left_out
+        if table is not None and table["columns"] and max(table["columns"]) >= 1:
+            if len(tables) == MOST_TABLES:
+                left_out += 1
+            else:
+                count = max(table["columns"]) + 1
+                tables.append({"first": table["first"], "before": before,
+                               "columns": [table["columns"].get(i, (0, 0)) for i in range(count)]})
+        table = None
+
     for thing in chapter["things"]:
         what = thing[0]
         if what == "block":
-            breaking = thing[4]["breaking"][0][0] & 0xFF if "breaking" in thing[4] else 0
+            style = thing[4]
+            in_cell = "table" in style and "starts" in style
+            begins = in_cell and style["starts"][0][1] == 0
+            if table is not None and (not in_cell or begins):
+                end_table(len(blocks))
+            if begins:
+                table = {"first": len(blocks), "columns": {}}
+            measured = None
+            if table is not None and in_cell and style["table"][0][6] == 1 and style["table"][0][4] <= 1:
+                measured = [min(style["table"][0][2], MOST_COLUMNS - 1), 0, 0, 0]
+            breaking = style["breaking"][0][0] & 0xFF if "breaking" in style else 0
             block = {"kind": thing[1], "source": thing[3], "breaking": breaking, "before": characters, "characters": 0}
             blocks.append(block)
             family = 0
@@ -287,10 +347,23 @@ def facts_of(chapter: dict) -> dict:
             for letter in thing[1].decode():
                 row = ord(letter) >> 8 if ord(letter) < 65536 else 255
                 rows[row // 8] |= 1 << (row % 8)
+            if measured is not None:
+                for byte in thing[1]:
+                    if byte & 0xC0 == 0x80:
+                        continue
+                    measured[1] += 1
+                    if byte in b" \t\n\r":
+                        measured[2] = max(measured[2], measured[3])
+                        measured[3] = 0
+                    else:
+                        measured[3] += 1
         elif what == "style":
             family = thing[3]
         elif what == "picture":
             block["characters"] += 1
+            if measured is not None:
+                measured[1] += 1
+                measured[3] += 1
         elif what == "id":
             ids.append((thing[1], len(blocks) - 1 if block is not None else len(blocks),
                         block["characters"] if block is not None else 0))
@@ -298,7 +371,14 @@ def facts_of(chapter: dict) -> dict:
             block["characters"] = max(block["characters"], 1)
             characters += block["characters"]
             block = None
-    return {"blocks": blocks, "ids": ids, "characters": characters, "classes": classes, "rows": bytes(rows)}
+            if measured is not None:
+                column, letters, longest, run = measured
+                word, line = table["columns"].get(column, (0, 0))
+                table["columns"][column] = (max(word, min(max(longest, run), 65535)), max(line, min(letters, 65535)))
+                measured = None
+    end_table(None)
+    return {"blocks": blocks, "ids": ids, "characters": characters, "classes": classes, "rows": bytes(rows),
+            "tables": tables, "left_out": left_out}
 
 
 # ---- A segment, written from the format ----
@@ -354,16 +434,27 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
         block_crc = zlib.crc32(whole, block_crc)
         out.extend(whole)
 
-    def page(kind: int, data: bytes) -> int:
+    def page(kind: int, data: bytes, byte: int = 0) -> int:
         """Writes a page, which is no part of a block, and says where it is."""
-        out.extend(struct.pack("<BBH", kind, 0, len(data)))
+        out.extend(struct.pack("<BBH", kind, byte, len(data)))
         out.extend(data)
         return len(out) - len(data)
+
+    table_entries = []
+
+    def columns_pages(before) -> None:
+        """The columns page of a table that ends before this block, or before the chapter's last pages."""
+        for table in facts["tables"]:
+            if table["before"] == before:
+                data = b"".join(struct.pack("<HH", *column) for column in table["columns"])
+                where = page(COLUMNS_PAGE, data, len(table["columns"]))
+                table_entries.append(struct.pack("<III", table["first"], where, zlib.crc32(data)))
 
     for thing in chapter["things"]:
         what = thing[0]
         if what == "block":
             _, kind, level, _, style = thing
+            columns_pages(blocks)
             block_at, block_crc = len(out), 0
             record(kind, level, pack_style(style))
         elif what == "text":
@@ -404,6 +495,7 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
             if len(index) == PAGE:
                 index_entries.append(struct.pack("<III", page(INDEX_PAGE, index), index_first, zlib.crc32(index)))
                 index = bytearray()
+    columns_pages(None)
     if index:
         index_entries.append(struct.pack("<III", page(INDEX_PAGE, index), index_first, zlib.crc32(index)))
     if anchors:
@@ -411,11 +503,12 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
         anchor_entries.append(struct.pack("<IHHI", where, len(anchors), anchor_ids, zlib.crc32(anchors)))
     pictures = b"".join(struct.pack("<HHHBB", number, *chapter["sizes"].get(number, (0, 0)),
                                     1 if number in chapter["sizes"] else 0, 0) for number in sorted(shown))
-    directory = struct.pack("<HHHHIII", len(index_entries), len(anchor_entries), len(shown),
-                            len(chapter["languages"]), blocks, facts["characters"], chapter["source_bytes"])
-    directory += b"".join(index_entries) + b"".join(anchor_entries) + pictures
+    directory = struct.pack("<HHHHIIIHH", len(index_entries), len(anchor_entries), len(shown),
+                            len(chapter["languages"]), blocks, facts["characters"], chapter["source_bytes"],
+                            len(table_entries), 0)
+    directory += b"".join(index_entries) + b"".join(anchor_entries) + pictures + b"".join(table_entries)
     directory += b"".join(bytes([len(tag)]) + tag for tag in chapter["languages"])
-    said = {"state": 1 if chapter["state"] == "whole" else 2, "reason": chapter["reason"], "left_out": 0,
+    said = {"state": 1 if chapter["state"] == "whole" else 2, "reason": chapter["reason"], "left_out": facts["left_out"],
             "segment_bytes": len(out) + len(directory), "directory_offset": len(out),
             "directory_bytes": len(directory), "directory_checksum": zlib.crc32(directory), "blocks": blocks,
             "characters": facts["characters"], "classes": facts["classes"], "rows": facts["rows"]}
@@ -500,10 +593,11 @@ def read_segment(data: bytes, record: dict) -> dict:
     directory = segment[end:end + record["directory_bytes"]]
     expect(end + record["directory_bytes"] == len(segment), "the directory does not end where the segment does")
     expect(zlib.crc32(directory) == record["directory_checksum"], "the directory fails its checksum")
-    index_pages, anchor_pages, pictures, languages, blocks, characters, source_bytes = \
-        struct.unpack_from("<HHHHIII", directory, 0)
+    index_pages, anchor_pages, pictures, languages, blocks, characters, source_bytes, table_count, spare = \
+        struct.unpack_from("<HHHHIIIHH", directory, 0)
     expect((blocks, characters) == (record["blocks"], record["characters"]), "the record and the directory differ")
-    at = 20
+    expect(table_count <= MOST_TABLES and spare == 0, "the directory's count of tables, or the bytes after it")
+    at = 24
     index: list[tuple] = []
     page_places = set()
     for number in range(index_pages):
@@ -544,6 +638,18 @@ def read_segment(data: bytes, record: dict) -> dict:
         if sized:
             sizes[number] = (width, height)
     expect(shown == sorted(set(shown)), f"the pictures are not in the order of their numbers: {shown}")
+    tables = []
+    table_places = set()
+    for number in range(table_count):
+        first, where, checksum = struct.unpack_from("<III", directory, at)
+        at += 12
+        kind, count, size = struct.unpack_from("<BBH", segment, where - 4)
+        expect(kind == COLUMNS_PAGE and 2 <= count <= MOST_COLUMNS and size == 4 * count, f"table {number}'s page head")
+        page = segment[where:where + size]
+        expect(zlib.crc32(page) == checksum, f"table {number}'s page fails its checksum")
+        expect(not tables or tables[-1]["first"] < first, "the tables are not in the chapter's order")
+        table_places.add(where)
+        tables.append({"first": first, "columns": [struct.unpack_from("<HH", page, 4 * i) for i in range(count)]})
     tags = []
     for _ in range(languages):
         tags.append(directory[at + 1:at + 1 + directory[at]])
@@ -563,6 +669,11 @@ def read_segment(data: bytes, record: dict) -> dict:
         expect(at + 4 + size <= end, "a record runs into the directory")
         if kind in (INDEX_PAGE, ANCHOR_PAGE):
             expect(at + 4 in page_places and byte == 0, "a page that the directory does not have")
+            pages += 1
+            at += 4 + size
+            continue
+        if kind == COLUMNS_PAGE:
+            expect(at + 4 in table_places and block is None, "a columns page that the directory does not have")
             pages += 1
             at += 4 + size
             continue
@@ -615,7 +726,7 @@ def read_segment(data: bytes, record: dict) -> dict:
         at += 4 + size
     expect(block is None and at == end, "the records do not end at the directory, between two blocks")
     expect(len(blocks_read) == blocks and before == characters, "not the blocks or characters the directory says")
-    expect(pages == index_pages + anchor_pages, "pages among the records that the directory does not have")
+    expect(pages == index_pages + anchor_pages + table_count, "pages among the records that the directory does not have")
     expect(len(index) == min(blocks, 65536), "the index has not a record for each block")
     for number, entry in enumerate(index):
         found = blocks_read[number]
@@ -656,7 +767,7 @@ def read_segment(data: bytes, record: dict) -> dict:
     things += [("id", name) for name, _, _ in waiting]
     return {"state": "whole" if record["state"] == 1 else "cut-short", "reason": record["reason"],
             "source_bytes": source_bytes, "languages": tags, "sizes": sizes, "shown": shown, "things": things,
-            "blocks": blocks_read, "ids": ids, "pages": sorted(page_places)}
+            "blocks": blocks_read, "ids": ids, "pages": sorted(page_places | table_places), "tables": tables}
 
 
 # ---- The comparisons ----
@@ -749,9 +860,10 @@ def main() -> int:
         documents = slots_of(bundle.read_bytes())["documents"]
         expect(documents >= 12, f"the book has {documents} documents")
 
-        chapters = [make_chapter(1, 40, [], True), make_chapter(2, 300, [b"fr", b"grc", b"en-GB"], False),
+        chapters = [make_chapter(1, 40, [], True),
+                    with_tables(make_chapter(2, 300, [b"fr", b"grc", b"en-GB"], False), 2),
                     make_chapter(3, 0, [], False), make_chapter(4, 120, [b"de"], True),
-                    make_chapter(5, 600, [], False)]
+                    with_tables(make_chapter(5, 600, [], False), 5)]
         blocks = looked = 0
         for number, chapter in enumerate(chapters):
             text = to_text(chapter)
@@ -767,8 +879,16 @@ def main() -> int:
             record = record_of(data, 2 * number)
             read = read_segment(data, record)
             same_text(to_text(read), text, f"chapter {number} as the tool wrote it")
+            tables = [{"first": table["first"], "columns": table["columns"]} for table in facts["tables"]]
+            expect(read["tables"] == tables, f"chapter {number}'s tables as the tool wrote them: {read['tables'][:3]}, "
+                   f"and they are {tables[:3]}")
             expect((record["blocks"], record["characters"], record["left_out"]) ==
-                   (len(facts["blocks"]), facts["characters"], 0), f"chapter {number}'s record: {record}")
+                   (len(facts["blocks"]), facts["characters"], facts["left_out"]), f"chapter {number}'s record: {record}")
+            columns = [line for line in run(tool, "chapter", bundle, 2 * number).stdout.split(b"\n")
+                       if line.startswith(b"# columns ")]
+            expect(columns == [b"# columns of the table at block %d:" % table["first"]
+                               + b"".join(b" %d/%d" % column for column in table["columns"]) for table in tables],
+                   f"the columns bn-bundle prints of chapter {number}: {columns[:3]}")
             expect(record["classes"] == facts["classes"], f"chapter {number}'s text by class: {record['classes']}, "
                    f"and it is {facts['classes']}")
             expect(record["rows"] == facts["rows"], f"chapter {number}'s rows of characters")
@@ -787,13 +907,14 @@ def main() -> int:
             bundle.write_bytes(data)
             mine = read_segment(data, record_of(data, 2 * number + 1))
             same_text(to_text(mine), text, f"chapter {number} as this wrote it, read here")
+            expect(mine["tables"] == tables, f"chapter {number}'s tables as this wrote them")
             same_text(printed(tool, bundle, 2 * number + 1), text, f"chapter {number} as this wrote it")
             if facts["blocks"]:
                 looked += check_finds(tool, bundle, 2 * number + 1, chapter,
                                       [found["offset"] for found in mine["blocks"]], number + 100, number == 1)
             info = run(tool, "info", bundle).stdout.decode()
             line = (f"chapter {2 * number + 1}: {'whole' if said['state'] == 1 else 'cut short'}, {said['blocks']} "
-                    f"blocks, {said['characters']} characters, 0 left out, {len(segment)} bytes at ")
+                    f"blocks, {said['characters']} characters, {said['left_out']} left out, {len(segment)} bytes at ")
             expect(line in info, f"bn-bundle info has no line beginning {line!r}")
 
         # A chapter that is printed is written again as the same chapter.

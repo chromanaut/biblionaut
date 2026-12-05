@@ -46,11 +46,14 @@ The list's title is at the top in bold, with a line under it; below them its ite
 A square of ink stands before the item marked, and an option in force is in bold.
 A label too long for the page is cut where its next glyph would pass the right margin.
 
+It draws a note of a screen's own the same way, such as the book viewer's that part of a book could not be imported ([A book on the panel](book-viewer.md)): its title in bold at the top with a line under it, and its text below them as far as a menu's first item stands below its title.
+Each is broken into lines at its spaces, as many words on a line as fit between the margins, and as many lines as the page has room for; a word too long for a line by itself is cut at the margin.
+
 The line and the square are pieces of one strip all ink, 255 pixels wide and as thick as the square, made in the bytes the screen keeps for a page's own pictures: a few hundred bytes at the sizes text is read at, and with no room for it there they are not drawn.
-A list is drawn in one call, with no steps: its rows are as many as a page has room for, and each is one of the screen's labels.
+A list or a note is drawn in one call, with no steps: a list's rows are as many as a page has room for, and each is one of the screen's labels.
 
 ## Checked
 
 `tests/unit/reader/actions_test.cpp` holds each of an X4's buttons to its action, and a release and a hold to none.
 `tests/unit/reader/menu_test.cpp` goes through a menu of the kind a reader has (a font list with lists of sizes and typefaces in it, an action, a list with nothing in it, and one that opens itself): the mark moved round a list either way, a list opened at the option in force, an option chosen and the menu gone up a list, an action that keeps the menu or closes it, back up to the top and out, the menu closed from any list, a list with nothing in it, the most lists deep, a list grown shorter, and the window of a long list that holds the mark.
-A menu's drawing is checked through the book viewer's tests, which draw its lists in the glyph panel and count their rows there ([A book on the panel](book-viewer.md#checked)).
+A menu's drawing, and a note's, are checked through the book viewer's tests, which draw its lists and its notes in the glyph panel and count their rows there ([A book on the panel](book-viewer.md#checked)).

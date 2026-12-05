@@ -81,6 +81,16 @@ namespace bn::reader {
 // being gone. The page after a chapter's last is the first of the chapter
 // after, and the page before its first is the last of the chapter before.
 //
+// Where the import could not take all of a chapter, a note says so, and
+// why, as its bundle's record gives it (epub/chapter_import.h): a page drawn
+// as the menu is, of the viewer's own words. A chapter refused, of which
+// nothing could be imported, is that note and nothing else; a chapter cut
+// short has the note as the page after its last. Paging comes to a note and
+// goes past it as to any other page: the page after it is the first of the
+// chapter after, and the page before the note after a chapter cut short is
+// that chapter's last. No place is saved on a note: the place saved stays
+// that of the page before it.
+//
 // A page is chosen by the chapter pager (layout/chapter_pager.h): filled
 // down from the line after the page shown, filled up to the line before
 // it, or, where the size or the face has changed, the page about the place
@@ -161,6 +171,13 @@ class BookViewer final : public Screen, private MenuSource {
     kAsleep,
   };
 
+  // Which note a page is, if it is one.
+  enum class Note : std::uint8_t {
+    kNone,      // A page of the chapter's text.
+    kRefused,   // That nothing of the chapter could be imported.
+    kCutShort,  // That the rest of the chapter, after the page before, could not be.
+  };
+
   // The widest margin left round the text, on a panel whose page is `width`
   // by `height`: a quarter of its narrower side, 120 pixels on an X4. A
   // margin given wider is held to it.
@@ -233,6 +250,10 @@ class BookViewer final : public Screen, private MenuSource {
   std::size_t Chapter() const noexcept { return chapter_; }
   layout::ChapterPlace First() const noexcept { return page_.first; }
   layout::ChapterPlace Next() const noexcept { return page_.next; }
+  // Whether that page is a note, and what the last note drawn says.
+  Note PageNote() const noexcept { return note_; }
+  const std::string& NoteTitle() const noexcept { return noteTitle_; }
+  const std::string& NoteText() const noexcept { return noteText_; }
   // How many pages have been fully shown, and how many places saved.
   std::size_t Shown() const noexcept { return shown_; }
   std::size_t PlacesSaved() const noexcept { return placesSaved_; }
@@ -388,6 +409,9 @@ class BookViewer final : public Screen, private MenuSource {
   void Stay() noexcept;
   // Shows a page with nothing on it, and says why.
   void EmptyPage(std::string_view why) noexcept;
+  // Shows the note `note` of the chapter looked for, whose record is
+  // `record`, as its page.
+  void ShowNote(Note note, const epub::BundleChapter& record) noexcept;
   void BeginPaging() noexcept;
   void PagingDone() noexcept;
   void BeginDrawing() noexcept;
@@ -472,8 +496,9 @@ class BookViewer final : public Screen, private MenuSource {
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> readerPage_{};
   epub::SegmentReader reader_{readerPage_};
   std::size_t chapters_ = 0;
-  bool chapterOpen_ = false;     // The reader has a chapter open,
-  std::size_t openChapter_ = 0;  // which is this one.
+  bool chapterOpen_ = false;        // The reader has a chapter open,
+  std::size_t openChapter_ = 0;     // which is this one,
+  epub::BundleChapter openRecord_;  // whose record is this.
 
   // Where the book was left, and the page shown saved.
   epub::PlaceFile places_{storage_};
@@ -490,12 +515,17 @@ class BookViewer final : public Screen, private MenuSource {
   bool hasPage_ = false;
   bool needsShow_ = false;  // It was given up, or gone past, before the panel showed it.
   std::size_t chapter_ = 0;
+  Note note_ = Note::kNone;         // It is a note,
+  std::uint8_t noteReason_ = 0;     // for the reason its chapter's record gave,
+  std::string noteTitle_;           // and the last note drawn said this,
+  std::string noteText_;            // and this.
   GlyphPanel::Press press_;         // The press it was asked for by, if any,
   Asked flight_ = Asked::kNothing;  // and what that press asked for.
   bool hasShown_ = false;           // The page on the panel is of a chapter:
   std::size_t shownBook_ = 0;       // of this book,
   std::size_t shownChapter_ = 0;    // this chapter,
-  layout::ChapterPage shownPage_;   // and where in it.
+  layout::ChapterPage shownPage_;   // where in it,
+  Note shownNote_ = Note::kNone;    // and whether it is a note.
   layout::ChapterPage page_;
   std::size_t lineCount_ = 0;
   std::size_t shown_ = 0;

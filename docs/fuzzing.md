@@ -274,7 +274,7 @@ For each target, what it reads its input with, and then what it holds the reader
   A row out of turn stops it.
   Every new pixel is within a gray of the working-out in real numbers, and a picture of one gray stays that gray.
 
-- `picture_maker` reads its input with `draw::PictureMaker`: a file read as a PNG or a JPEG, as the input says, its header and then the picture made a size from nothing to 96 either way, in one of eight numbers of levels from 2 to 256, with one of four rooms for its rows, through pieces of the size the input says.
+- `picture_maker` reads its input with `draw::PictureMaker`: a file read as a PNG, a JPEG or a GIF, as the input says, its header and then the picture made a size from nothing to 96 either way, in one of eight numbers of levels from 2 to 256, with one of four rooms for its rows, through pieces of the size the input says.
 
   Reading the header ends, and a header known says a picture of some size.
   A picture that cannot be made is refused and gives no row.

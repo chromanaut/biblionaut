@@ -4,6 +4,9 @@
 
 namespace bn::draw {
 
+// GIF's tables are undone in the memory PNG's inflater has for its window.
+static_assert(GifReader::kTableBytes <= PngReader::kWindowBytes);
+
 const char* PictureMakeStatusName(PictureMakeStatus status) noexcept {
   switch (status) {
     case PictureMakeStatus::kOk:
@@ -29,6 +32,7 @@ PictureMaker::PictureMaker(const Memory& memory, core::Clock* clock) noexcept
       clock_(clock),
       png_(memory.window, memory.rows),
       jpeg_(memory.rows),
+      gif_(memory.window, memory.rows),
       scaler_(memory.sums, memory.scaled),
       taken_(*this),
       dithered_(*this) {}
@@ -42,17 +46,23 @@ void PictureMaker::BeginHeader(core::ByteSource& source, core::PictureKind kind)
   readHeight_ = 0;
   times_ = {};
   sink_ = nullptr;
-  if (kind != core::PictureKind::kPng && kind != core::PictureKind::kJpeg) {
-    status_ = PictureMakeStatus::kNotMade;
-    return;
-  }
-  jpegKind_ = kind == core::PictureKind::kJpeg;
+  kind_ = kind;
   status_ = PictureMakeStatus::kOk;
   // Without a sink, a reader stops once the header is read.
-  if (jpegKind_) {
-    jpeg_.Begin(source, nullptr);
-  } else {
-    png_.Begin(source, nullptr);
+  switch (kind_) {
+    case core::PictureKind::kPng:
+      png_.Begin(source, nullptr);
+      break;
+    case core::PictureKind::kJpeg:
+      jpeg_.Begin(source, nullptr);
+      break;
+    case core::PictureKind::kGif:
+      gif_.Begin(source, nullptr);
+      break;
+    default:
+      kind_ = core::PictureKind::kOther;
+      status_ = PictureMakeStatus::kNotMade;
+      return;
   }
   phase_ = Phase::kHeader;
 }
@@ -61,7 +71,14 @@ const char* PictureMaker::KindName() const noexcept {
   if (!headerKnown_) {
     return "?";
   }
-  return jpegKind_ ? JpegKindName(jpegHeader_) : PngColourName(pngHeader_.colour);
+  switch (kind_) {
+    case core::PictureKind::kJpeg:
+      return JpegKindName(jpegHeader_);
+    case core::PictureKind::kGif:
+      return gifHeader_.version89 ? "89a" : "87a";
+    default:
+      return PngColourName(pngHeader_.colour);
+  }
 }
 
 bool PictureMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint32_t height, std::uint32_t levels,
@@ -79,16 +96,24 @@ bool PictureMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint
   }
   std::uint64_t room = 0;
   JpegReduction reduction = JpegReduction::kNone;
-  if (jpegKind_) {
-    // As small as it can be read and still be as large as it is made.
-    reduction = JpegReader::ReductionFor(jpegHeader_, width, height);
-    readWidth_ = JpegReader::WidthAt(jpegHeader_, reduction);
-    readHeight_ = JpegReader::HeightAt(jpegHeader_, reduction);
-    room = JpegReader::RowBytesFor(jpegHeader_, reduction);
-  } else {
-    readWidth_ = pngHeader_.width;
-    readHeight_ = pngHeader_.height;
-    room = PngReader::RowBytesFor(pngHeader_);
+  switch (kind_) {
+    case core::PictureKind::kJpeg:
+      // As small as it can be read and still be as large as it is made.
+      reduction = JpegReader::ReductionFor(jpegHeader_, width, height);
+      readWidth_ = JpegReader::WidthAt(jpegHeader_, reduction);
+      readHeight_ = JpegReader::HeightAt(jpegHeader_, reduction);
+      room = JpegReader::RowBytesFor(jpegHeader_, reduction);
+      break;
+    case core::PictureKind::kGif:
+      readWidth_ = gifHeader_.width;
+      readHeight_ = gifHeader_.height;
+      room = GifReader::RowBytesFor(gifHeader_);
+      break;
+    default:
+      readWidth_ = pngHeader_.width;
+      readHeight_ = pngHeader_.height;
+      room = PngReader::RowBytesFor(pngHeader_);
+      break;
   }
   rowRoom_ = room;
   if (room > memory_.rows.size()) {
@@ -103,23 +128,63 @@ bool PictureMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint
   newWidth_ = width;
   sink_ = &sink;
   times_ = {};
-  if (jpegKind_) {
-    jpeg_.Begin(source, &taken_, reduction);
-  } else {
-    png_.Begin(source, &taken_);
+  switch (kind_) {
+    case core::PictureKind::kJpeg:
+      jpeg_.Begin(source, &taken_, reduction);
+      break;
+    case core::PictureKind::kGif:
+      gif_.Begin(source, &taken_);
+      break;
+    default:
+      png_.Begin(source, &taken_);
+      break;
   }
   phase_ = Phase::kMaking;
   return true;
 }
 
-bool PictureMaker::ReaderStep() noexcept { return jpegKind_ ? jpeg_.Step() : png_.Step(); }
+bool PictureMaker::ReaderStep() noexcept {
+  switch (kind_) {
+    case core::PictureKind::kJpeg:
+      return jpeg_.Step();
+    case core::PictureKind::kGif:
+      return gif_.Step();
+    default:
+      return png_.Step();
+  }
+}
 
 bool PictureMaker::ReaderOk() const noexcept {
-  return jpegKind_ ? jpeg_.Status() == JpegStatus::kOk : png_.Status() == PngStatus::kOk;
+  switch (kind_) {
+    case core::PictureKind::kJpeg:
+      return jpeg_.Status() == JpegStatus::kOk;
+    case core::PictureKind::kGif:
+      return gif_.Status() == GifStatus::kOk;
+    default:
+      return png_.Status() == PngStatus::kOk;
+  }
+}
+
+bool PictureMaker::ReaderHeaderKnown() const noexcept {
+  switch (kind_) {
+    case core::PictureKind::kJpeg:
+      return jpeg_.HeaderKnown();
+    case core::PictureKind::kGif:
+      return gif_.HeaderKnown();
+    default:
+      return png_.HeaderKnown();
+  }
 }
 
 const char* PictureMaker::ReaderStatusName() const noexcept {
-  return jpegKind_ ? JpegStatusName(jpeg_.Status()) : PngStatusName(png_.Status());
+  switch (kind_) {
+    case core::PictureKind::kJpeg:
+      return JpegStatusName(jpeg_.Status());
+    case core::PictureKind::kGif:
+      return GifStatusName(gif_.Status());
+    default:
+      return PngStatusName(png_.Status());
+  }
 }
 
 bool PictureMaker::Finished() const noexcept {
@@ -137,22 +202,29 @@ bool PictureMaker::Step() noexcept {
         return true;
       }
       phase_ = Phase::kIdle;
-      const bool known = jpegKind_ ? jpeg_.HeaderKnown() : png_.HeaderKnown();
-      if (!known || !ReaderOk()) {
+      if (!ReaderHeaderKnown() || !ReaderOk()) {
         status_ = PictureMakeStatus::kUnreadable;
         return false;
       }
-      if (jpegKind_) {
-        jpegHeader_ = jpeg_.Header();
-        width_ = jpegHeader_.width;
-        height_ = jpegHeader_.height;
-      } else {
-        pngHeader_ = png_.Header();
-        width_ = pngHeader_.width;
-        height_ = pngHeader_.height;
-        if (pngHeader_.interlaced) {
-          status_ = PictureMakeStatus::kInterlaced;
-        }
+      switch (kind_) {
+        case core::PictureKind::kJpeg:
+          jpegHeader_ = jpeg_.Header();
+          width_ = jpegHeader_.width;
+          height_ = jpegHeader_.height;
+          break;
+        case core::PictureKind::kGif:
+          gifHeader_ = gif_.Header();
+          width_ = gifHeader_.width;
+          height_ = gifHeader_.height;
+          break;
+        default:
+          pngHeader_ = png_.Header();
+          width_ = pngHeader_.width;
+          height_ = pngHeader_.height;
+          if (pngHeader_.interlaced) {
+            status_ = PictureMakeStatus::kInterlaced;
+          }
+          break;
       }
       headerKnown_ = true;
       return false;
@@ -178,7 +250,9 @@ bool PictureMaker::Step() noexcept {
         if (!more && !scaler_.Ready()) {
           phase_ = Phase::kIdle;
           if (!ReaderOk()) {
-            status_ = PictureMakeStatus::kUnreadable;
+            // A GIF's rows are found to be interlaced only as they begin.
+            const bool interlaced = kind_ == core::PictureKind::kGif && gif_.Status() == GifStatus::kInterlaced;
+            status_ = interlaced ? PictureMakeStatus::kInterlaced : PictureMakeStatus::kUnreadable;
           }
           return false;
         }

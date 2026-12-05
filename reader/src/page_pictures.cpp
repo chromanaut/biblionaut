@@ -101,7 +101,7 @@ bool PagePictures::MakingMemory() noexcept {
   }
   // The largest first, while the heap has the most room in one piece.
   zipWindow_.reset(new (std::nothrow) std::uint8_t[core::Inflater::kWindowBytes]);
-  pngWindow_.reset(new (std::nothrow) std::uint8_t[draw::PngReader::kWindowBytes]);
+  pictureWindow_.reset(new (std::nothrow) std::uint8_t[draw::PngReader::kWindowBytes]);
   rows_.reset(new (std::nothrow) std::uint8_t[kRowBytes]);
   block_.reset(new (std::nothrow) std::uint8_t[kBlockBytes]);
   const std::size_t sums = draw::Scaler::SumsFor(pageWidth_);
@@ -110,13 +110,13 @@ bool PagePictures::MakingMemory() noexcept {
   scaled_.reset(new (std::nothrow) std::uint8_t[pageWidth_]);
   row_.reset(new (std::nothrow) std::uint8_t[pageWidth_]);
   errors_.reset(new (std::nothrow) std::int16_t[errors]);
-  if (zipWindow_ && pngWindow_ && rows_ && block_ && sums_ && scaled_ && row_ && errors_) {
+  if (zipWindow_ && pictureWindow_ && rows_ && block_ && sums_ && scaled_ && row_ && errors_) {
     epubFile_.reset(new (std::nothrow) core::BlockFile({block_.get(), kBlockBytes}));
     archive_.reset(new (std::nothrow) epub::ZipArchive());
     sum_.reset(new (std::nothrow) epub::ZipDirectorySum());
     entry_.reset(new (std::nothrow) epub::ZipEntryReader({zipWindow_.get(), core::Inflater::kWindowBytes}));
     const draw::PictureMaker::Memory memory{
-        .window = {pngWindow_.get(), draw::PngReader::kWindowBytes},
+        .window = {pictureWindow_.get(), draw::PngReader::kWindowBytes},
         .rows = {rows_.get(), kRowBytes},
         .sums = {sums_.get(), sums},
         .scaled = {scaled_.get(), pageWidth_},
@@ -133,7 +133,7 @@ bool PagePictures::MakingMemory() noexcept {
     archive_.reset();
     epubFile_.reset();
     zipWindow_.reset();
-    pngWindow_.reset();
+    pictureWindow_.reset();
     rows_.reset();
     block_.reset();
     sums_.reset();
@@ -199,8 +199,8 @@ void PagePictures::MakeStep() noexcept {
           picture.fileKind = core::PictureKind::kPng;
           break;
         case epub::MediaType::kGif:
-          Done("a GIF, which is not read");
-          return;
+          picture.fileKind = core::PictureKind::kGif;
+          break;
         case epub::MediaType::kSvg:
           Done("a drawing, which is not drawn in a page yet");
           return;

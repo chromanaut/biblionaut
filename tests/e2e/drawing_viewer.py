@@ -9,20 +9,21 @@ beside what the drawing should come to there, worked out here: `bn-svg
 draw` draws the file at the size it should have on the page, which is held
 as a book is read, and that picture is turned a quarter, as the X4's panel
 is, and put in the middle of the page. The pictures are set beside what
-`bn-png read` or `bn-jpeg read` makes of each at the size it should be
-shown at, in the same way: a PNG file; a baseline JPEG large enough to be
-read at a half; and a progressive JPEG, read from its first scan at an
-eighth and made larger. The simulated X4 shows four levels: each drawing
-and picture, all of which have grays, is dithered to the four, shown first
-in black and white and then by a gray pass, which saves a second picture
-of the panel. So the two are compared in blocks of pixels: how dark each
-block is, on the whole. The lines of log text the viewer sends are read
+`bn-png read`, `bn-jpeg read` or `bn-gif read` makes of each at the size it
+should be shown at, in the same way: a PNG file; a baseline JPEG large
+enough to be read at a half; a progressive JPEG, read from its first scan
+at an eighth and made larger; and a GIF whose image does not fill its
+screen, with a colour that stands for none. The simulated X4 shows four
+levels: each drawing and picture, all of which have grays, is dithered to
+the four, shown first in black and white and then by a gray pass, which
+saves a second picture of the panel. So the two are compared in blocks of
+pixels: how dark each block is, on the whole. The lines of log text the viewer sends are read
 back with bn-trace.
 
 The presses are timed by the clock, not by the application's turns, and a
 run that has not shown every drawing in time is run again with more.
 
-usage: drawing_viewer.py APP BN_SVG BN_PNG BN_JPEG BN_TRACE WORK_DIR
+usage: drawing_viewer.py APP BN_SVG BN_PNG BN_JPEG BN_GIF BN_TRACE WORK_DIR
 """
 
 from __future__ import annotations
@@ -38,7 +39,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Or Python leaves a compiled copy of jpeg_tool beside it.
 
-import jpeg_tool  # noqa: E402  (found through the path set just above)
+import gif_tool  # noqa: E402  (found through the path set just above)
+import jpeg_tool  # noqa: E402
 
 
 class Failure(Exception):
@@ -135,7 +137,31 @@ def made_jpegs() -> dict[str, bytes]:
             "f-progressive.jpeg": jpeg_tool.encode(progressive, rng, extras=False)}
 
 
-PICTURES = {"d-picture.png": made_picture(), **made_jpegs()}
+def made_gif() -> bytes:
+    """A GIF picture, made by gif_tool's encoder, of 160 by 120, wider than the page is for its height, so that it
+    is as wide as the page and made three times as large. Its image is 128 by 96, in the middle of its screen, which
+    is white around it; in a table of sixteen grays, the first of them black and standing for none, which is white
+    too: a dark disc and bars of grays on a ground of none."""
+    width, height = 128, 96
+    indices = bytearray()
+    for y in range(height):
+        for x in range(width):
+            if (x - 40) ** 2 + (y - 48) ** 2 < 30 ** 2:
+                indices.append(3)
+            elif 80 <= x < 120 and (y // 8) % 2 == 0:
+                indices.append(1 + (y // 8) % 15)
+            else:
+                indices.append(0)
+    rng = jpeg_tool.random.Random(2)
+    table = b"".join(bytes([level * 17] * 3) for level in range(16))
+    screen = b"GIF89a" + struct.pack("<HHBBB", 160, 120, 0xF3, 0, 0) + table
+    control = b"\x21\xf9\x04\x01\x00\x00\x00\x00"
+    image = b"\x2c" + struct.pack("<HHHHB", 16, 12, width, height, 0) + b"\x04" + \
+        gif_tool.blocks(gif_tool.lzw(bytes(indices), 4, rng), rng)
+    return screen + control + image + b"\x3b"
+
+
+PICTURES = {"d-picture.png": made_picture(), **made_jpegs(), "g-rings.gif": made_gif()}
 
 
 def run(command: list, **more) -> subprocess.CompletedProcess:
@@ -209,8 +235,8 @@ def expected_panel(bn_svg: str, work: Path, name: str) -> list[list[float]]:
 
 
 def expected_picture(reader: str, work: Path, name: str) -> list[list[float]]:
-    """The same for a picture: as `bn-png` or `bn-jpeg` reads it and scales it to the size it is shown at, as large
-    as fits on the page and in the middle of it, turned into the panel's rows."""
+    """The same for a picture: as `bn-png`, `bn-jpeg` or `bn-gif` reads it and scales it to the size it is shown
+    at, as large as fits on the page and in the middle of it, turned into the panel's rows."""
     file = work / "card" / "drawings" / name
     header = run([reader, "header", file]).stdout.split()
     across, down = int(header[1]), int(header[2])
@@ -261,11 +287,11 @@ def log_lines(bn_trace: str, capture: Path, kind: str = "what") -> list[str]:
 
 
 def main() -> int:
-    if len(sys.argv) != 7:
+    if len(sys.argv) != 8:
         print(__doc__, file=sys.stderr)
         return 2
-    app, bn_svg, bn_png, bn_jpeg, bn_trace = sys.argv[1:6]
-    work = Path(sys.argv[6])
+    app, bn_svg, bn_png, bn_jpeg, bn_gif, bn_trace = sys.argv[1:7]
+    work = Path(sys.argv[7])
     shutil.rmtree(work, ignore_errors=True)
     folder = work / "card" / "drawings"
     folder.mkdir(parents=True)
@@ -311,6 +337,7 @@ def main() -> int:
         expect(", 960x576 gray read at 1/2 shown 480x288: reading " in lines[4], f"the baseline JPEG's line: {lines[4]!r}")
         expect(", 240x384 progressive 4:2:0 read at 1/8 shown 480x768: reading " in lines[5],
                f"the progressive JPEG's line: {lines[5]!r}")
+        expect(", 160x120 89a shown 480x360: reading " in lines[6], f"the GIF's line: {lines[6]!r}")
         # Each says its gray pass: a picture on its timed line, a drawing on
         # a line of its own.
         timed = log_lines(bn_trace, work / "serial.bin", "timed")
@@ -326,15 +353,16 @@ def main() -> int:
             depth, levels = read_png(second)
             expect(depth == 2, f"{second.name} ({name}) shows no grays")
             if name in PICTURES:
-                dark = expected_picture(bn_png if name.endswith(".png") else bn_jpeg, work, name)
+                reader = bn_png if name.endswith(".png") else bn_gif if name.endswith(".gif") else bn_jpeg
+                dark = expected_picture(reader, work, name)
             else:
                 dark = expected_panel(bn_svg, work, name)
             worst = max(worst, compare(levels, dark, f"{second.name} ({name})"))
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print(f"3 drawings and 3 pictures shown and gone round, the first again from the cache, each as bn-svg draws it "
-          f"or bn-png or bn-jpeg reads it turned onto the panel, in four levels, every block of "
+    print(f"3 drawings and 4 pictures shown and gone round, the first again from the cache, each as bn-svg draws it "
+          f"or bn-png, bn-jpeg or bn-gif reads it turned onto the panel, in four levels, every block of "
           f"{BLOCK} by {BLOCK} pixels within {worst:.3f} of as dark as it should be")
     return 0
 

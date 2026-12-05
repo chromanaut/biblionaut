@@ -22,6 +22,7 @@
 #include "draw/font.h"
 #include "draw/letter.h"
 #include "epub/bundle.h"
+#include "epub/chapter_import.h"
 #include "epub/css.h"
 #include "epub/place_file.h"
 #include "epub/segment.h"
@@ -43,6 +44,8 @@ using bn::core::InputEvent;
 using bn::core::InputEventKind;
 using bn::core::RefreshMode;
 using bn::epub::BlockStyle;
+using bn::epub::ChapterState;
+using bn::epub::ImportReason;
 using bn::epub::RunStyle;
 using bn::epub::SavedPlace;
 using bn::layout::ChapterPlace;
@@ -182,6 +185,23 @@ BookChapter Short(std::size_t count) {
   for (std::size_t i = 0; i < count; ++i) {
     chapter.blocks.push_back(BookParagraph("xx"));
   }
+  return chapter;
+}
+
+// A chapter of which nothing could be imported, for `reason`.
+BookChapter Refused(ImportReason reason) {
+  BookChapter chapter;
+  chapter.state = ChapterState::kRefused;
+  chapter.reason = std::to_underlying(reason);
+  return chapter;
+}
+
+// A chapter of `count` paragraphs as Short() has, cut short after them for
+// `reason`.
+BookChapter CutShort(std::size_t count, ImportReason reason) {
+  BookChapter chapter = Short(count);
+  chapter.state = ChapterState::kCutShort;
+  chapter.reason = std::to_underlying(reason);
   return chapter;
 }
 
@@ -1341,6 +1361,141 @@ TEST(BookViewer, TurnsThePageOnAndBackAcrossChaptersAndPassesOverThoseWithNothin
   // another by a half one.
   EXPECT_EQ(fixture.Refreshes(), (std::vector<RefreshMode>{RefreshMode::kFull, RefreshMode::kFast, RefreshMode::kHalf,
                                                            RefreshMode::kHalf, RefreshMode::kFast}));
+}
+
+TEST(BookViewer, ShowsAChapterRefusedAsANoteThatSaysWhyAndPagesPastItEitherWay) {
+  Fixture fixture;
+  fixture.Book("book", {Short(2), Refused(ImportReason::kNoMemory), Short(2)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
+
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  EXPECT_EQ(fixture.viewer->Chapter(), 1U);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 could not be imported");
+  EXPECT_EQ(fixture.viewer->NoteText(), "It needs more memory to import than this device has.");
+  // The viewer's own words, and none of the book's lines.
+  EXPECT_TRUE(fixture.viewer->Lines().empty());
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
+  EXPECT_TRUE(fixture.Said("book: chapter 2: the note that it is refused (no memory), made in ")) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+
+  // On past it, and back to it and past it the other way.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  EXPECT_EQ(fixture.viewer->Chapter(), 1U);
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+
+  // The chapter after is the note too.
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
+  EXPECT_EQ(fixture.PagesSaid(),
+            (std::vector<std::string>{"chapter 1 at 0+0", "chapter 3 at 0+0", "chapter 1 at 0+0", "chapter 3 at 0+0"}));
+}
+
+TEST(BookViewer, EndsAChapterCutShortWithANoteThatSaysWhyAfterItsLastPage) {
+  Fixture fixture;
+  fixture.Book("book", {CutShort(12, ImportReason::kNotXml), Short(2)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+
+  // After its last line, the note, as a page of the same chapter.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 1 of 2 stops here");
+  EXPECT_EQ(fixture.viewer->NoteText(),
+            "The rest of its file in the book is not written as it should be, and could not be read.");
+  EXPECT_TRUE(fixture.Said("book: chapter 1: the note that it is cut short (not XML), made in ")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
+
+  // Then the chapter after; back to the note, and above it the chapter's
+  // last page, which ends with its last line.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0");
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 3+0");
+  EXPECT_EQ(fixture.viewer->Lines().size(), 9U);
+}
+
+TEST(BookViewer, ShowsANoteAgainWhenTheMenuIsClosedOnItAndAfterAChangeOfSize) {
+  Fixture fixture;
+  fixture.Book("book", {CutShort(2, ImportReason::kNoMemory), Refused(ImportReason::kUnreadable)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
+
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  fixture.Go(Button::kBack);
+  ASSERT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 2+0");
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20"}));
+  EXPECT_EQ(fixture.viewer->Size(), 20U);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 2+0");
+
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  EXPECT_EQ(fixture.viewer->NoteText(), "Its file in the book is damaged, and could not be read.");
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "30"}));
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  EXPECT_EQ(fixture.viewer->Chapter(), 1U);
+}
+
+TEST(BookViewer, SavesNoPlaceOnANoteAndKeepsThePlaceOfThePageBefore) {
+  Fixture fixture;
+  fixture.Book("book", {Short(2), Refused(ImportReason::kNotXml)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.LeftAt("book"), "chapter 1 at 0+0");
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  fixture.Wait(5'000'000);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 1U);
+}
+
+TEST(BookViewer, BreaksANotesWordsIntoLinesBetweenTheMargins) {
+  Fixture fixture;
+  fixture.Book("book", {Refused(ImportReason::kNotXml)});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
+  std::vector<int> tops;
+  for (const BookViewer::Placed& glyph : fixture.viewer->Glyphs()) {
+    if (glyph.own) {
+      continue;
+    }
+    EXPECT_GE(glyph.x, kMargin);
+    EXPECT_LE(glyph.x + glyph.width, 240 - kMargin);
+    // A line's top, from its letters but the taller y.
+    if (glyph.height == HeightIn(kSerif, 30) && std::find(tops.begin(), tops.end(), glyph.y) == tops.end()) {
+      tops.push_back(glyph.y);
+    }
+  }
+  // The title on more than one line, and the text on more lines below it,
+  // each line below the one before: nothing is cut at the margin but a word
+  // too long for a line.
+  EXPECT_GE(tops.size(), 5U);
+  EXPECT_TRUE(std::is_sorted(tops.begin(), tops.end()));
 }
 
 TEST(BookViewer, ShowsTheFirstPageOfAnotherBookByAHalfRefresh) {

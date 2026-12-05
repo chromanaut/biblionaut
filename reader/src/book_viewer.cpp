@@ -5,6 +5,7 @@
 #include <new>
 
 #include "draw/font.h"
+#include "epub/chapter_import.h"
 #include "hyphenation/built_in.h"
 #include "log_line.h"
 
@@ -22,6 +23,41 @@ using layout::PagerStatus;
 constexpr std::size_t kLongestName = 255;
 
 const char* KindName(draw::FaceRole kind) noexcept { return kind == draw::FaceRole::kSans ? "sans" : "serif"; }
+
+// The reason a chapter's record gives, as the importer means it: none for a
+// number it has no reason of.
+epub::ImportReason ReasonOf(std::uint8_t reason) noexcept {
+  return reason < epub::kImportReasons ? static_cast<epub::ImportReason>(reason) : epub::ImportReason::kNone;
+}
+
+// What a note says: of which chapter, and why, in words a reader is to
+// understand without knowing how a book is imported.
+void NoteWords(BookViewer::Note note, epub::ImportReason reason, std::size_t chapter, std::size_t chapters,
+               std::string& title, std::string& text) {
+  const bool refused = note == BookViewer::Note::kRefused;
+  title = "Chapter " + std::to_string(chapter + 1) + " of " + std::to_string(chapters) +
+          (refused ? " could not be imported" : " stops here");
+  switch (reason) {
+    case epub::ImportReason::kNoMemory:
+      text = refused ? "It needs more memory to import than this device has."
+                     : "The rest of it needs more memory to import than this device has.";
+      return;
+    case epub::ImportReason::kNotXml:
+      text = refused ? "Its file in the book is not written as it should be, and could not be read."
+                     : "The rest of its file in the book is not written as it should be, and could not be read.";
+      return;
+    case epub::ImportReason::kUnreadable:
+      text = refused ? "Its file in the book is damaged, and could not be read."
+                     : "The rest of its file in the book is damaged, and could not be read.";
+      return;
+    case epub::ImportReason::kNoFile:
+      text = refused ? "The book does not have its file." : "The rest of it could not be imported.";
+      return;
+    case epub::ImportReason::kNone:
+      break;
+  }
+  text = refused ? "Why was not recorded." : "The rest of it could not be imported.";
+}
 
 // The ways lines are justified, in the order the menu has them, and what it
 // calls each.
@@ -185,6 +221,7 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
   chapterOpen_ = false;
   DropAhead();
   hasPage_ = false;
+  note_ = Note::kNone;
   needsShow_ = false;
   hasSaved_ = false;
   savePending_ = false;
@@ -318,8 +355,9 @@ void BookViewer::FindLeft() noexcept {
 
 void BookViewer::KeepPlace() noexcept {
   // A page that could not be drawn as far as its first block is not known
-  // well enough to be saved; nor is a page of nothing.
-  if (tour_ || !hasPage_ || !drawer_.SourceKnown() || !bundle_.IsOpen()) {
+  // well enough to be saved; nor is a page of nothing, nor a note, which is
+  // no place in the book.
+  if (tour_ || !hasPage_ || note_ != Note::kNone || !drawer_.SourceKnown() || !bundle_.IsOpen()) {
     return;
   }
   epub::PlaceTheBook(bundle_.Book(), pending_);
@@ -438,15 +476,20 @@ bool BookViewer::TakeAsked() noexcept {
     case Asked::kNextPage:
       if (hasPage_) {
         // After a chapter's last line there is nothing, which looking for a
-        // page there finds, and the chapter after is gone on to.
-        goal = Goal{.chapter = chapter_, .entry = Entry::kDown, .place = page_.next, .direction = 1};
+        // page there finds, and the chapter after is gone on to; after a
+        // note, which is the chapter's last page, the chapter after at once.
+        goal = note_ != Note::kNone
+                   ? Goal{.chapter = chapter_ + 1, .entry = Entry::kStart, .place = {}, .direction = 1}
+                   : Goal{.chapter = chapter_, .entry = Entry::kDown, .place = page_.next, .direction = 1};
         go = true;
       }
       break;
     case Asked::kPreviousPage:
       if (hasPage_) {
         // Before a chapter's first line there is the chapter before; before
-        // the first chapter there is none, which looking for it finds.
+        // the first chapter there is none, which looking for it finds. A
+        // chapter refused has its note at its start, and the note after a
+        // chapter cut short is at its end, above which is its last page.
         goal = page_.first == ChapterPlace{}
                    ? Goal{.chapter = chapter_ - 1, .entry = Entry::kEnd, .place = {}, .direction = -1}
                    : Goal{.chapter = chapter_, .entry = Entry::kUp, .place = page_.first, .direction = -1};
@@ -578,6 +621,7 @@ void BookViewer::BackToShown() noexcept {
   pictures_->Clear();
   page_ = shownPage_;
   chapter_ = shownChapter_;
+  note_ = shownNote_;
   hasPage_ = true;
   needsShow_ = false;
   lineCount_ = 0;
@@ -589,8 +633,10 @@ void BookViewer::BackToShown() noexcept {
 // ---- Setting the page after the one shown ahead ----
 
 bool BookViewer::AheadWanted() const noexcept {
-  if ((ahead_ != Ahead::kNone && ahead_ != Ahead::kSetting) || !hasPage_ || needsShow_ || sleepAsked_ ||
-      !chapterOpen_ || openChapter_ != chapter_ || (asked_ != Asked::kNothing && asked_ != Asked::kNextPage)) {
+  // After a note is another chapter, which is not opened ahead.
+  if ((ahead_ != Ahead::kNone && ahead_ != Ahead::kSetting) || !hasPage_ || note_ != Note::kNone || needsShow_ ||
+      sleepAsked_ || !chapterOpen_ || openChapter_ != chapter_ ||
+      (asked_ != Asked::kNothing && asked_ != Asked::kNextPage)) {
     return false;
   }
   switch (phase_) {
@@ -906,6 +952,11 @@ void BookViewer::SeekStep() noexcept {
         Advance();
         return;
       }
+      // A chapter refused is its note, whichever way it is come into.
+      if (record_.state == ChapterState::kRefused) {
+        ShowNote(Note::kRefused, record_);
+        return;
+      }
       // A document that was not imported, or has nothing in it, is no
       // chapter to show.
       if ((record_.state != ChapterState::kWhole && record_.state != ChapterState::kCutShort) ||
@@ -946,6 +997,7 @@ void BookViewer::SeekStep() noexcept {
       }
       chapterOpen_ = true;
       openChapter_ = goal_.chapter;
+      openRecord_ = record_;
       setting_.HyphenateIn(
           layout::ChapterHyphenators({hyphenators_.get(), hyphenatorCount_}, defaultLanguage_, bookLanguage_, reader_));
       ForgetBlocks();
@@ -1023,6 +1075,7 @@ void BookViewer::EmptyPage(std::string_view why) noexcept {
   line.Text("book: ").Text(names_[book_]).Text(": nothing to show (").Text(why).Text(")");
   stream_.SendText(line.View());
   hasPage_ = false;
+  note_ = Note::kNone;
   needsShow_ = false;
   lineCount_ = 0;
   panel_.Clear();
@@ -1030,9 +1083,37 @@ void BookViewer::EmptyPage(std::string_view why) noexcept {
   phase_ = Phase::kShowing;
 }
 
+void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept {
+  note_ = note;
+  noteReason_ = record.reason;
+  chapter_ = goal_.chapter;
+  // A chapter refused has no lines, and its note is all of it; the note
+  // after a chapter cut short stands at its end, after its last line.
+  page_ = layout::ChapterPage{};
+  page_.found = true;
+  page_.first = note == Note::kCutShort ? pager_->End() : ChapterPlace{};
+  page_.next = page_.first;
+  lineCount_ = 0;
+  hasPage_ = true;
+  DropAhead();
+  NoteWords(note, ReasonOf(record.reason), chapter_, chapters_, noteTitle_, noteText_);
+  // Nothing of the page before is kept on the panel, its pictures among it.
+  pictures_->Clear();
+  menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, {letters_.get(), kLetterBytes}, margin_);
+  ShowDrawn();
+}
+
 void BookViewer::BeginPaging() noexcept {
   KeepFewFaces();
   lineCount_ = 0;
+  // The end of a chapter cut short is its note: come into at its end, or
+  // asked for down from its last line or about its end.
+  if (openRecord_.state == ChapterState::kCutShort &&
+      (goal_.entry == Entry::kEnd ||
+       ((goal_.entry == Entry::kDown || goal_.entry == Entry::kAbout) && goal_.place == pager_->End()))) {
+    ShowNote(Note::kCutShort, openRecord_);
+    return;
+  }
   const std::uint16_t height = choices_.pageHeight;
   PagerStatus begun = PagerStatus::kOk;
   switch (goal_.entry) {
@@ -1089,6 +1170,7 @@ void BookViewer::PagingDone() noexcept {
   }
   page_ = page;
   chapter_ = goal_.chapter;
+  note_ = Note::kNone;
   // Drawn from a copy, so that the pager can set the page after while this
   // one is drawn and shown.
   const std::span<const ChapterLine> lines = pager_->Lines();
@@ -1199,7 +1281,20 @@ void BookViewer::Finished() noexcept {
   ++shown_;
   needsShow_ = false;
   LogLine line;
-  if (hasPage_) {
+  if (note_ != Note::kNone) {
+    line.Text("book: chapter ")
+        .Number(chapter_ + 1)
+        .Text(": the note that it is ")
+        .Text(note_ == Note::kRefused ? "refused" : "cut short")
+        .Text(" (")
+        .Text(epub::ImportReasonName(ReasonOf(noteReason_)))
+        .Text("), made in ")
+        .Number(openUs_ / 1000)
+        .Text(" ms");
+    stream_.SendText(line.View());
+    line.Clear();
+    line.Text("book: the panel: planes ");
+  } else if (hasPage_) {
     line.Text("book: chapter ")
         .Number(chapter_ + 1)
         .Text(" at ")
@@ -1248,7 +1343,9 @@ void BookViewer::Finished() noexcept {
   stream_.SendText(line.View());
   // What did not fit has a line of its own, which the figures above leave
   // no room for.
-  const PageDrawer::LeftOut& left = drawer_.Left();
+  // A note was not drawn by the page's drawer, whose counts are another
+  // page's.
+  const PageDrawer::LeftOut left = note_ == Note::kNone ? drawer_.Left() : PageDrawer::LeftOut{};
   if (panel_.LeftOut() > 0 || left.letters > 0 || left.markers > 0 || left.rules > 0 || left.lines > 0 ||
       left.pictures > 0) {
     LogLine notes;
@@ -1281,6 +1378,7 @@ void BookViewer::Finished() noexcept {
   shownBook_ = book_;
   shownChapter_ = chapter_;
   shownPage_ = page_;
+  shownNote_ = note_;
   press_ = {};
   flight_ = Asked::kNothing;
   cameAhead_ = false;

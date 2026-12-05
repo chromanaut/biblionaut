@@ -123,6 +123,7 @@ CTest runs it over `corpus/` as `e2e.Corpus`.
 It is as useful over any folder of books on the computer at hand: a few hundred take some seconds with the `host-release` tools.
 
 What importing these books and setting them in pages costs a device, as the import check and the pages check count it, is kept in `tests/corpus-costs.txt`, and `e2e.CorpusCosts` holds every change to it ([What the real books cost](costs.md)).
+A handful of their pages, drawn as a device draws them, are kept in `tests/drawn-pages/`, and `e2e.DrawnPages` holds every change to them ([Pages as a device draws them](drawn-pages.md)).
 
 Its readings by Python have to be as careful as the tools are.
 The first book it met whose names are UTF-8 without the ZIP file saying so was read rightly by the tools and wrongly by Python's `zipfile`, which takes such names for another encoding; the readings now take a name's bytes as UTF-8 whatever the flag says, and `e2e.EpubTool` makes a book of that kind.

@@ -156,7 +156,8 @@ void PrintUsage(const char* program) {
                "                      simulates: x4 or x3 (default: x4)\n"
                "  --margin N          the room left round the text, in pixels (default: 8, the\n"
                "                      reader's), at most a quarter of the panel's narrower side\n"
-               "  --glyphs            print each glyph placed, where and how large\n"
+               "  --glyphs            print each glyph placed: where and how large, its face\n"
+               "                      and the character it is\n"
                "\n"
                "A page is printed as a line that says the chapter, where the page begins and\n"
                "ends (a block and a character of it, or \"end\"), how many lines it has, how\n"
@@ -592,9 +593,11 @@ int DrawImage(const Out& out, std::size_t number, OpenChapter& chapter, const Pa
     }
   }
   if (options.glyphs) {
-    for (const bn::reader::GlyphPanel::Placed& glyph : drawn.glyphs) {
-      std::printf("glyph %d %d %u %u%s\n", static_cast<int>(glyph.x), static_cast<int>(glyph.y),
-                  static_cast<unsigned>(glyph.width), static_cast<unsigned>(glyph.height), glyph.own ? " own" : "");
+    const std::vector<std::string> names = bn::tools::GlyphNames(out.setting.Fonts(), drawn.glyphs);
+    for (std::size_t i = 0; i < drawn.glyphs.size(); ++i) {
+      const bn::reader::GlyphPanel::Placed& glyph = drawn.glyphs[i];
+      std::printf("glyph %d %d %u %u %s\n", static_cast<int>(glyph.x), static_cast<int>(glyph.y),
+                  static_cast<unsigned>(glyph.width), static_cast<unsigned>(glyph.height), names[i].c_str());
     }
   }
   return 0;

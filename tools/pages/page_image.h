@@ -86,4 +86,14 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
 // The page as the bytes of a PNG file: gray, two bits a pixel.
 std::vector<std::uint8_t> PagePng(const DrawnPage& drawn);
 
+// What each glyph placed is, in words, in the order they were placed: the
+// face of `fonts` its picture is of, by its role, style and size, and the
+// character the face draws it for, as U+ and the character's number; or,
+// for a glyph that is no character's of the Basic Multilingual Plane in its
+// face, such as a ligature, # and its number among the face's glyphs; or
+// `own` for a picture the drawer made itself. A picture that two of the
+// image's glyphs share is named as the first, and the lowest character is
+// named of those a face draws as one glyph.
+std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const reader::GlyphPanel::Placed> glyphs);
+
 }  // namespace bn::tools

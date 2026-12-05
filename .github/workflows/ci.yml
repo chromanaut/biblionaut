@@ -265,6 +265,17 @@ jobs:
         shell: bash
         run: ctest --preset ${{ matrix.preset }} --parallel "${NUMBER_OF_PROCESSORS:-$(getconf _NPROCESSORS_ONLN)}"
 
+      # The pages drawn that are not the baseline's, each with its image
+      # (docs/drawn-pages.md): to be had from the run's page, or with
+      # `gh run download`.
+      - name: Keep the pages drawn otherwise
+        if: failure() && steps.test.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drawn-pages-${{ runner.os }}-${{ matrix.preset }}
+          path: build/${{ matrix.preset }}/tests/drawn_pages/differing
+          if-no-files-found: ignore
+
       # Kept for the runs that come after, with this run's times taken into
       # them, whether or not the tests passed: those that failed start
       # first the next time.

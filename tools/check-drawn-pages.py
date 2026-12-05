@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Checks a handful of pages of the books of corpus/, drawn as a device draws them, against the baseline.
+
+Each page is drawn by bn-pages --image, with the book viewer's own code, in
+a fonts image made of the fonts the build downloads for its tests, and set
+beside what tests/drawn-pages/ keeps of it: the page's lines, the line that
+says what the image came to, with a checksum of its pixels, and every glyph
+placed on it, where it is, its face and the character it is. A line that
+differs is a page that is drawn otherwise, and the run says which page and
+how, keeps that page's image and what bn-pages said of it in a folder of
+their own, and ends with 1.
+
+With --rewrite it writes the baseline instead, from what bn-pages says.
+
+usage: tools/check-drawn-pages.py [--rewrite] [--tools BUILD] [--pages BN_PAGES] [--bundle BN_BUNDLE]
+                                  [--font BN_FONT] [--noto FOLDER] [--courier FOLDER] [--table TABLE]
+                                  [--work DIR]
+
+BUILD is a build folder to take the tools, the fonts and the hyphenation
+table from: build/host-release if it has bn-pages, or else build/host. Each
+can be named by itself: the three tools; the folders the build downloads
+Noto and Courier Prime to for its tests; and American English's table,
+which bn-hyphen makes. DIR is the folder to make the bundles, the fonts
+image and the pages in, which is emptied first (default: a temporary
+folder, which is kept if a page differs).
+
+It ends with 0 if every page is the baseline's, 1 if any is not or a tool
+failed, 2 if it could not start.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+REPOSITORY = Path(__file__).resolve().parent.parent
+CORPUS = REPOSITORY / "corpus"
+BASELINE = REPOSITORY / "tests" / "drawn-pages"
+REWRITE = "tools/check-drawn-pages.py --rewrite"
+# Where the pages that differ are kept, in the work folder.
+DIFFERING = "differing"
+# How long a tool may take, in seconds, before the run is given up.
+LIMIT = 300
+# The most lines that differ shown of a page.
+MOST_SHOWN = 30
+
+
+@dataclass(frozen=True)
+class Page:
+    name: str  # Its file in the baseline, without .txt.
+    book: str  # Its place under corpus/.
+    chapter: int
+    place: tuple[str, ...]  # How bn-pages comes to it: the command and the place.
+    device: str
+    margin: int
+    justify: str
+    size: int
+
+
+# The pages, each for something the others have less of.
+PAGES = (
+    # A picture, a heading, italic, and words broken at the end of a line.
+    Page("rackham-picture", "gutenberg/pg28885-images-3.epub", 2, ("page", "start"), "x4", 8, "ragged", 30),
+    # A capital dropped beside two lines, filled from its outline; German,
+    # in lines justified.
+    Page("kafka-dropped-capital", "gutenberg/pg22367-images-3.epub", 1, ("page", "block", "16"), "x4", 8,
+         "justified", 30),
+    # Lines centred, in italic.
+    Page("hamlet-persons", "standard-ebooks/william-shakespeare_hamlet.epub", 2, ("page", "start"), "x4", 8,
+         "ragged", 30),
+    # A table's rows, their cells set side by side.
+    Page("hamlet-table", "standard-ebooks/william-shakespeare_hamlet.epub", 4, ("page", "block", "40"), "x4", 8,
+         "ragged", 30),
+    # Cyrillic in a heading, and a line under a link, on the X3's panel with
+    # a wider margin, in lines justified.
+    Page("pushkin-x3", "gutenberg/pg5316-images-3.epub", 1, ("page", "start"), "x3", 24, "justified", 30),
+    # A chapter's last page, filled up from its end, at the smallest size.
+    Page("alice-last-page", "gutenberg/pg11-images-3.epub", 2, ("back", "end"), "x4", 8, "ragged", 22),
+)
+
+# The fonts image the pages are drawn in: the sizes of the reader's ladder,
+# and the faces of the fonts the build downloads for its tests, Noto Sans
+# as the serif's regular.
+PRESET = """sizes 22 26 30 34 38
+outlines capitals
+serif regular {noto}/NotoSans-Regular.ttf
+serif italic {noto}/NotoSerif-Italic.ttf
+mono regular {courier}/CourierPrime-Regular.ttf
+mono bold {courier}/CourierPrime-Bold.ttf
+"""
+
+
+class Failure(Exception):
+    pass
+
+
+def built(given: str | None, builds: list[Path], part: str, program: bool = True) -> Path | None:
+    if given:
+        return Path(given).resolve()
+    for folder in builds:
+        found = folder / (part + (".exe" if program and os.name == "nt" else ""))
+        if found.exists():
+            return found.resolve()
+    return None
+
+
+def run(work: Path, *arguments: object) -> list[str]:
+    """Runs a tool in the work folder, and gives the lines it printed."""
+    done = subprocess.run([str(argument) for argument in arguments], cwd=work, capture_output=True, timeout=LIMIT,
+                          check=False)
+    if done.returncode != 0:
+        raise Failure(f"{Path(str(arguments[0])).name} {' '.join(str(a) for a in arguments[1:])} ended with "
+                      f"{done.returncode}: {done.stderr.decode('utf-8', 'replace')[-400:]!r}")
+    return done.stdout.decode("utf-8", "replace").splitlines()
+
+
+def stem(page: Page) -> str:
+    return Path(page.book).stem
+
+
+def heading(page: Page) -> str:
+    """The first line of a page's file: its book, and what bn-pages is given to draw it."""
+    return (f"{page.book}: {page.place[0]} {page.chapter} {' '.join(page.place[1:])} --device {page.device} "
+            f"--margin {page.margin} --justify {page.justify} --size {page.size}")
+
+
+def draw(tools: dict[str, Path], work: Path) -> dict[str, list[str]]:
+    """Each page's lines, as bn-pages draws it now."""
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    (work / "pages.preset").write_text(PRESET.format(noto=tools["noto"].as_posix(),
+                                                     courier=tools["courier"].as_posix()), encoding="utf-8")
+    run(work, tools["font"], "build", "pages.preset", "--out", "pages.bnfn")
+    # Each book's bundle, with the chapters its pages are in imported, and
+    # its EPUB beside it, where its pictures are found.
+    chapters: dict[str, set[int]] = {}
+    for page in PAGES:
+        chapters.setdefault(page.book, set()).add(page.chapter)
+    for book, numbers in chapters.items():
+        name = Path(book).stem
+        shutil.copyfile(CORPUS / book, work / f"{name}.epub")
+        run(work, tools["bundle"], "make", f"{name}.epub", f"{name}.bundle")
+        for number in sorted(numbers):
+            run(work, tools["bundle"], "import", f"{name}.epub", f"{name}.bundle", number)
+    drawn: dict[str, list[str]] = {}
+    for page in PAGES:
+        said = run(work, tools["pages"], page.place[0], f"{stem(page)}.bundle", page.chapter, *page.place[1:],
+                   "--fonts", "pages.bnfn", "--table", tools["table"], "--device", page.device, "--margin",
+                   page.margin, "--justify", page.justify, "--size", page.size, "--image", f"{page.name}.png",
+                   "--glyphs")
+        drawn[page.name] = [heading(page), *said]
+    return drawn
+
+
+def baseline_files() -> list[str]:
+    return sorted(path.stem for path in BASELINE.glob("*.txt")) if BASELINE.is_dir() else []
+
+
+def differences(expected: list[str], got: list[str]) -> list[str]:
+    """The lines that differ, as a unified diff has them but with each line taken out followed by the one in its
+    place, so that a glyph that moved is shown where it was and where it is."""
+    lines: list[str] = []
+    matcher = difflib.SequenceMatcher(a=expected, b=got, autojunk=False)
+    for tag, first, last, new_first, new_last in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        lines.append(f"@@ -{first + 1},{last - first} +{new_first + 1},{new_last - new_first} @@")
+        old, new = expected[first:last], got[new_first:new_last]
+        for k in range(max(len(old), len(new))):
+            lines += [f"-{old[k]}"] if k < len(old) else []
+            lines += [f"+{new[k]}"] if k < len(new) else []
+    return lines
+
+
+def compare(drawn: dict[str, list[str]], work: Path) -> int:
+    """Sets each page beside its baseline; says how those that differ do, and keeps them. 0 if none does."""
+    differing = 0
+    baseline = BASELINE.relative_to(REPOSITORY).as_posix()
+    for name, got in drawn.items():
+        file = BASELINE / f"{name}.txt"
+        expected = file.read_text(encoding="utf-8").splitlines() if file.is_file() else []
+        if expected == got:
+            continue
+        differing += 1
+        kept = work / DIFFERING
+        kept.mkdir(exist_ok=True)
+        shutil.copyfile(work / f"{name}.png", kept / f"{name}.png")
+        (kept / f"{name}.txt").write_text("\n".join(got) + "\n", encoding="utf-8", newline="\n")
+        lines = differences(expected, got)
+        print(f"{name}: the page is not the baseline's ({baseline}/{name}.txt): - is the baseline, + what bn-pages "
+              "draws now.")
+        for line in lines[:MOST_SHOWN]:
+            print(line)
+        if len(lines) > MOST_SHOWN:
+            print(f"... and {len(lines) - MOST_SHOWN} lines more")
+        print(f"Kept in {kept}: {name}.png, the page as it is drawn now, and {name}.txt, what bn-pages said.")
+    stray = sorted(set(baseline_files()) - set(drawn))
+    for name in stray:
+        print(f"{baseline}/{name}.txt is no page this draws")
+    if differing or stray:
+        print(f"If the change is meant to draw them so, rewrite the baseline in the same change: {REWRITE}")
+        return 1
+    print(f"{len(drawn)} pages, every one the baseline's")
+    return 0
+
+
+def rewrite(drawn: dict[str, list[str]]) -> None:
+    BASELINE.mkdir(parents=True, exist_ok=True)
+    for name in set(baseline_files()) - set(drawn):
+        (BASELINE / f"{name}.txt").unlink()
+    for name, got in drawn.items():
+        (BASELINE / f"{name}.txt").write_text("\n".join(got) + "\n", encoding="utf-8", newline="\n")
+    print(f"{BASELINE.relative_to(REPOSITORY).as_posix()}: {len(drawn)} pages written")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(usage=__doc__, add_help=False)
+    parser.add_argument("--rewrite", action="store_true")
+    for option in ("--tools", "--pages", "--bundle", "--font", "--noto", "--courier", "--table", "--work"):
+        parser.add_argument(option)
+    options = parser.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stderr.reconfigure(encoding="utf-8", newline="\n")
+    builds = [Path(options.tools)] if options.tools else [
+        folder for folder in (REPOSITORY / "build" / "host-release", REPOSITORY / "build" / "host")
+        if built(None, [folder], "tools/pages/bn-pages")] or [REPOSITORY / "build" / "host"]
+    tools = {
+        "pages": built(options.pages, builds, "tools/pages/bn-pages"),
+        "bundle": built(options.bundle, builds, "tools/bundle/bn-bundle"),
+        "font": built(options.font, builds, "tools/font/bn-font"),
+        "noto": built(options.noto, builds, "_deps/fonts/noto", program=False),
+        "courier": built(options.courier, builds, "_deps/courier-prime", program=False),
+        "table": built(options.table, builds, "parts/third_party/hyph-en-us/american_english.bnhy", program=False),
+    }
+    missing = [what for what, path in tools.items() if path is None]
+    if missing:
+        print(f"check-drawn-pages: not found in {builds[0]}: {', '.join(missing)}; build it with its tests, "
+              "cmake --build --preset host-release", file=sys.stderr)
+        return 2
+
+    work = Path(options.work).resolve() if options.work else Path(tempfile.mkdtemp(prefix="bn-check-drawn-pages-"))
+    try:
+        drawn = draw(tools, work)
+        if options.rewrite:
+            rewrite(drawn)
+            ended = 0
+        else:
+            ended = compare(drawn, work)
+    except (Failure, subprocess.TimeoutExpired) as failure:
+        print(f"FAILED: {failure}")
+        ended = 1
+    if not options.work and ended == 0:
+        shutil.rmtree(work, ignore_errors=True)
+    elif not options.work:
+        print(f"The pages are in {work}")
+    return ended
+
+
+if __name__ == "__main__":
+    sys.exit(main())

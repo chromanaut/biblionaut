@@ -41,7 +41,7 @@ Where to start:
 | The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/menus.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
 | The device checks and their desktop twins | `docs/building.md` (Firmwares that check one thing), `docs/book-check.md`, `docs/layout-check.md`, `docs/pages-check.md`, `docs/import-check.md` |
 | Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md` |
-| The real books the tests read, and what they cost | `docs/real-books.md`, `docs/costs.md` |
+| The real books the tests read, what they cost, and pages of them drawn | `docs/real-books.md`, `docs/costs.md`, `docs/drawn-pages.md` |
 
 ## Commands
 
@@ -80,6 +80,8 @@ Opening the window puts it on the screen of whoever is at the computer; the test
 CTest runs it over `corpus/` as `e2e.Corpus`; run it over any larger collection of books a change could affect, with the `host-release` tools.
 `e2e.CorpusCosts` holds what importing and setting the books in `corpus/` costs, as the import check and the pages check count it, to the baseline `tests/corpus-costs.txt`.
 A change that moves a count rewrites the baseline in the same change, `tools/check-costs.py --rewrite`, and its diff is what review reads (`docs/costs.md`).
+`e2e.DrawnPages` holds a handful of pages of those books, drawn as the book viewer draws them, to the baseline `tests/drawn-pages/`: their lines, each glyph's place, face and character, and a checksum of their pixels.
+A change that draws one otherwise rewrites the baseline in the same change, `tools/check-drawn-pages.py --rewrite` (`docs/drawn-pages.md`).
 
 The other checks.
 CI runs all of them (`.github/workflows/ci.yml`), and all of them are run before work is handed over:

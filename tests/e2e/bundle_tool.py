@@ -51,6 +51,8 @@ import epub_tool  # noqa: E402  (found through the path set just above)
 from epub_tool import Failure, expect, kind, local, tidy  # noqa: E402
 
 PAGE = 4096
+# The version of the format this reads.
+FORMAT = 4
 # A kind of file, as a bundle has it: the number the package reader gives it.
 KIND_NUMBERS = {"other": 0, "xhtml": 1, "css": 2, "ncx": 3, "jpeg": 4, "png": 5, "gif": 6, "svg": 7, "font": 8}
 KIND_NAMES = {number: name for name, number in KIND_NUMBERS.items()}
@@ -86,7 +88,7 @@ def read_bundle(data: bytes) -> dict:
     """What a new bundle's bytes say. Raises Failure where they are not laid out as a new bundle is."""
     expect(len(data) >= PAGE and data[:4] == b"BNBK", "the file does not begin as a bundle does")
     version, text_rules, importer = struct.unpack_from("<HHH", data, 4)
-    expect(version == 3, f"the format's version is {version}")
+    expect(version == FORMAT, f"the format's version is {version}")
     expect(struct.unpack_from("<I", data, 4092)[0] == zlib.crc32(data[:4092]), "the header page fails its checksum")
     epub_bytes, epub_written, epub_directory, package = struct.unpack_from("<IIII", data, 12)
     documents, pictures, contents, amiss = struct.unpack_from("<HHHH", data, 28)
@@ -245,7 +247,7 @@ def info_lines(bundle: dict) -> list[str]:
 
     amiss = [what for bit, what in ((CONTENTS_NOT_WHOLE, "contents not whole"), (PACKAGE_CUT_SHORT, "package cut short"))
              if bundle["amiss"] & bit]
-    lines = ["format: 3", f"text rules: {bundle['text_rules']}", f"importer: {bundle['importer']}",
+    lines = [f"format: {FORMAT}", f"text rules: {bundle['text_rules']}", f"importer: {bundle['importer']}",
              f"made by: {printable(bundle['made_by']) or '-'}",
              f"epub: {bundle['epub_bytes']} bytes, written {bundle['epub_written']}, "
              f"directory {bundle['epub_directory']:08x}",

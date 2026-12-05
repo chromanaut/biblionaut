@@ -793,8 +793,7 @@ TEST(LineBreaker, FindsACheapestWayForAParagraphThatGoesOnWhereEveryWayCanBeTrie
     ASSERT_FALSE(broken.lines.empty());
     EXPECT_FALSE(broken.lines.back().last) << "round " << round;
     const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest, true);
-    ASSERT_TRUE(cheapest.has_value()) << "round " << round;
-    EXPECT_EQ(CostOf(items, broken.lines, first, rest), *cheapest) << "round " << round;
+    EXPECT_EQ(CostOf(items, broken.lines, first, rest), cheapest) << "round " << round;
     if (::testing::Test::HasFailure()) {
       return;
     }

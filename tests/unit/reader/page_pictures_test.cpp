@@ -12,6 +12,7 @@
 #include "core/block_file.h"
 #include "epub/bundle.h"
 #include "epub/package.h"
+#include "gif_builder.h"
 #include "picture_books.h"
 #include "png_builder.h"
 #include "storage_fakes.h"
@@ -43,6 +44,28 @@ Bytes LevelsPng(std::uint32_t width, std::uint32_t height) {
   }
   const std::vector<std::uint8_t> filters(height, 0);
   return bn::test::PngFor(picture, filters);
+}
+
+// A GIF of those levels, in a table of the four, or with its rows
+// interlaced.
+Bytes LevelsGif(std::uint32_t width, std::uint32_t height, bool interlaced = false) {
+  bn::test::GifImage image;
+  image.width = static_cast<std::uint16_t>(width);
+  image.height = static_cast<std::uint16_t>(height);
+  image.interlaced = interlaced;
+  for (std::uint32_t y = 0; y < height; ++y) {
+    for (std::uint32_t x = 0; x < width; ++x) {
+      image.indices.push_back(static_cast<std::uint8_t>(LevelAt(x, y)));
+    }
+  }
+  std::vector<bn::test::GifColour> table;
+  table.reserve(kLevels.size());
+  for (const std::uint8_t level : kLevels) {
+    table.push_back({level, level, level});
+  }
+  bn::test::GifFile gif;
+  gif.Screen(image.width, image.height, table).Image(image).End();
+  return gif.Bytes();
 }
 
 // Whether picture `index`, `width` wide, gives its first row.
@@ -122,6 +145,28 @@ TEST(PagePictures, MakesAPictureFromTheEpubBesideItsBundleAndGivesItsRowsAsInk) 
     }
     // And again from its first row, as the panel asks for its grays.
     EXPECT_EQ(fixture.Rows(0, 12, 6), rows);
+  }
+}
+
+TEST(PagePictures, MakesAGifAsItMakesAPng) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.gif", .bytes = LevelsGif(12, 6), .kind = MediaType::kGif}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  EXPECT_EQ(fixture.pictures.Add(0, 12, 6), 0U);
+  fixture.Make();
+  ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
+  EXPECT_TRUE(fixture.pictures.Made(0));
+  EXPECT_STREQ(fixture.pictures.FileName(0), "GIF");
+  EXPECT_STREQ(fixture.pictures.KindName(0), "89a");
+  EXPECT_EQ(fixture.pictures.ReadWidth(0), 12U);
+  EXPECT_EQ(fixture.pictures.ReadHeight(0), 6U);
+  const std::vector<Bytes> rows = fixture.Rows(0, 12, 6);
+  ASSERT_EQ(rows.size(), 6U);
+  for (std::uint32_t y = 0; y < 6; ++y) {
+    for (std::uint32_t x = 0; x < 12; ++x) {
+      EXPECT_EQ(rows[y][x], 3 - LevelAt(x, y)) << x << "," << y;
+    }
   }
 }
 
@@ -219,6 +264,7 @@ TEST(PagePictures, SaysWhyAPictureIsNotShown) {
       {.name = "c.png", .bytes = Bytes(20, 3), .kind = MediaType::kPng},
       {.name = "d.css", .bytes = Bytes(20, 4), .kind = MediaType::kCss},
       {.name = "e.png", .bytes = LevelsPng(4, 4), .kind = MediaType::kPng},
+      {.name = "f.gif", .bytes = LevelsGif(4, 4, true), .kind = MediaType::kGif},
   };
   fixture.storage.Put("/pages/book.epub", bn::test::PictureEpub(files));
   bn::epub::BundleBook book;
@@ -227,17 +273,18 @@ TEST(PagePictures, SaysWhyAPictureIsNotShown) {
   records[4].flags = 0;  // The package names it, and the EPUB has not got it.
   ASSERT_TRUE(bn::test::WriteBundle(fixture.storage, "/pages/book.bundle", {}, 700, book, records));
   fixture.Open("/pages/book.bundle");
-  for (std::uint16_t number = 0; number < 6; ++number) {
+  for (std::uint16_t number = 0; number < 7; ++number) {
     ASSERT_EQ(fixture.pictures.Add(number, 4, 4), number);
   }
   fixture.Make();
-  const std::vector<std::string> said = {"a GIF, which is not read",
+  const std::vector<std::string> said = {"not gif",
                                          "a drawing, which is not drawn in a page yet",
                                          "not png",
                                          "not a picture that is read",
                                          "its file is not in the book",
+                                         "interlaced",
                                          "its file is not in the book"};
-  for (std::uint32_t i = 0; i < 6; ++i) {
+  for (std::uint32_t i = 0; i < 7; ++i) {
     EXPECT_EQ(fixture.pictures.StateOf(i), State::kNotShown) << i;
     ASSERT_NE(fixture.pictures.Note(i), nullptr) << i;
     EXPECT_EQ(std::string(fixture.pictures.Note(i)), said[i]) << i;

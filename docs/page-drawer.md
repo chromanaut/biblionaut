@@ -34,7 +34,7 @@ For each page it is given the chapter's reader with the chapter open, the page's
   It is added to the page's pictures ([The pictures of a book's pages](page-pictures.md)) and placed in the list as a box whose rows they give, once the viewer has had them made.
   A page has eight pictures at the most; one whose size the chapter does not know is not drawn, and is counted as not placed.
 
-What it does not draw yet: a picture among the words of a line, whose place is left empty but for the mark a face has for a character it lacks; a drawing (SVG) or a GIF, whose place is left empty; and a line under or through a dropped capital, which is drawn as its picture alone.
+What it does not draw yet: a picture among the words of a line, whose place is left empty but for the mark a face has for a character it lacks; a drawing (SVG), whose place is left empty; and a line under or through a dropped capital, which is drawn as its picture alone.
 Small capitals are drawn where the fonts image has them, as the setting says ([A book's blocks in an image's faces](face-setting.md)), and as the text is written in a face that has none.
 
 ## A step at a time

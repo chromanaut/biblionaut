@@ -52,10 +52,10 @@ namespace bn::reader {
 //
 // Memory. Reading a page's pictures from the cache takes about 4.5 KB, and
 // making one the cache does not have about 106 KB more: the EPUB's 4 KB
-// block and the ZIP reader's 32 KB window, PNG's 32 KB window, 16 KB for
-// the rows of a picture as it is read, the maker of 12.4 KB, and the
-// scaler's and the ditherer's rows. Each is taken from the heap the first
-// time it is wanted, and kept.
+// block and the ZIP reader's 32 KB window, PNG's 32 KB window (where a
+// GIF's tables are undone), 16 KB for the rows of a picture as it is read,
+// the maker of 13.0 KB, and the scaler's and the ditherer's rows. Each is
+// taken from the heap the first time it is wanted, and kept.
 //
 // Nothing here waits. Making the page's pictures is begun (BeginMaking())
 // and done a step at a time (Step()): a step is one look for the EPUB (a
@@ -113,9 +113,9 @@ class PagePictures final : public GlyphPanel::PictureRows {
 
   // Of picture `index`: its number in the book, what became of it, why not
   // if it is not shown, whether it was made just now (and not found in the
-  // cache), how large it was read, what kind of file it is ("JPEG" or
-  // "PNG") and of picture ("4:2:0", "palette"), and how long making it took
-  // and in what.
+  // cache), how large it was read, what kind of file it is ("JPEG", "PNG"
+  // or "GIF") and of picture ("4:2:0", "palette", "89a"), and how long
+  // making it took and in what.
   std::uint16_t Number(std::uint32_t index) const noexcept { return pictures_[index].number; }
   std::uint16_t Width(std::uint32_t index) const noexcept { return pictures_[index].width; }
   std::uint16_t Height(std::uint32_t index) const noexcept { return pictures_[index].height; }
@@ -125,7 +125,14 @@ class PagePictures final : public GlyphPanel::PictureRows {
   std::uint32_t ReadWidth(std::uint32_t index) const noexcept { return pictures_[index].readWidth; }
   std::uint32_t ReadHeight(std::uint32_t index) const noexcept { return pictures_[index].readHeight; }
   const char* FileName(std::uint32_t index) const noexcept {
-    return pictures_[index].fileKind == core::PictureKind::kJpeg ? "JPEG" : "PNG";
+    switch (pictures_[index].fileKind) {
+      case core::PictureKind::kJpeg:
+        return "JPEG";
+      case core::PictureKind::kGif:
+        return "GIF";
+      default:
+        return "PNG";
+    }
   }
   const char* KindName(std::uint32_t index) const noexcept { return pictures_[index].kind; }
   const draw::PictureMaker::Times& Timing(std::uint32_t index) const noexcept { return pictures_[index].times; }
@@ -238,7 +245,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // For making.
   std::unique_ptr<std::uint8_t[]> block_;
   std::unique_ptr<std::uint8_t[]> zipWindow_;
-  std::unique_ptr<std::uint8_t[]> pngWindow_;
+  std::unique_ptr<std::uint8_t[]> pictureWindow_;
   std::unique_ptr<std::uint8_t[]> rows_;
   std::unique_ptr<std::uint32_t[]> sums_;
   std::unique_ptr<std::uint8_t[]> scaled_;

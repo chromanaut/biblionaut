@@ -2,7 +2,8 @@
 //
 // What it is given:
 //
-//   byte 0          bit 0: the file is read as a JPEG, else as a PNG
+//   byte 0          bit 0: the file is read as a JPEG, else as a PNG,
+//                   unless byte 5 says it is a GIF
 //                   bits 1 to 3: the levels, 2, 3, 4, 5, 8, 16, 255 or 256
 //                   bits 4 to 7: the most bytes the source gives at a call,
 //                   one more than this, or all it is asked for if 15
@@ -10,7 +11,8 @@
 //                   number of 16 bits, the low byte first, 0 as it is and
 //                   anything else brought into 1 to 96
 //   byte 5          the room for its rows as they are read: 16 KB, 4 KB,
-//                   512 bytes or nothing, by its low two bits
+//                   512 bytes or nothing, by its low two bits; and bit 2:
+//                   the file is read as a GIF
 //   the rest        the file
 //
 // The file is the book's and the size is what layout asks for. What has to
@@ -86,7 +88,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::uint32_t width = Side(input.Number16());
   const std::uint32_t height = Side(input.Number16());
   constexpr std::size_t kRooms[] = {16384, 4096, 512, 0};
-  const std::size_t room = kRooms[std::uint32_t{input.Byte()} & 3U];
+  const std::uint32_t roomChoice = input.Byte();
+  const std::size_t room = kRooms[roomChoice & 3U];
+  const bool gif = (roomChoice & 4U) != 0;
   const std::span<const std::uint8_t> file = input.Rest();
   const std::size_t piece = pieceChoice == 15 ? file.size() + 1 : pieceChoice + 1;
 
@@ -100,7 +104,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       .window = window, .rows = rowMemory, .sums = sums, .scaled = scaled, .row = row, .errors = errors};
   // It is large: off the stack.
   const auto maker = std::make_unique<PictureMaker>(memory, nullptr);
-  const bn::core::PictureKind kind = jpeg ? bn::core::PictureKind::kJpeg : bn::core::PictureKind::kPng;
+  const bn::core::PictureKind kind = gif    ? bn::core::PictureKind::kGif
+                                     : jpeg ? bn::core::PictureKind::kJpeg
+                                            : bn::core::PictureKind::kPng;
 
   bn::fuzz::PiecewiseSource header(file, piece);
   maker->BeginHeader(header, kind);

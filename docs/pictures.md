@@ -2,9 +2,8 @@
 
 `PngReader` (`draw/png.h`) reads a PNG picture.
 It is the first of the pieces that will turn a book's pictures into what a panel shows: a reader of each format gives rows of 8-bit gray, the scaler (below) makes them the size the picture is shown at, and the ditherer (`draw/dither.h`, "Fewer grays", below) brings them down to the grays a panel has.
-`JpegReader` (`draw/jpeg.h`, below) is the second, `GifReader` (`draw/gif.h`, below) the third, and the picture maker (below) puts the first two together.
-The drawing viewer shows the PNG and JPEG files on its card this way ([Drawings and pictures on the panel](drawing-viewer.md)), and the book viewer a book's pictures ([The pictures of a book's pages](page-pictures.md)).
-Neither shows a GIF yet: the picture maker does not take one.
+`JpegReader` (`draw/jpeg.h`, below) is the second, `GifReader` (`draw/gif.h`, below) the third, and the picture maker (below) puts them together.
+The drawing viewer shows the PNG, JPEG and GIF files on its card this way ([Drawings and pictures on the panel](drawing-viewer.md)), and the book viewer a book's pictures ([The pictures of a book's pages](page-pictures.md)).
 The pieces hand rows on to one another through one interface, `RowSink` (`draw/row_sink.h`).
 
 A picture is read from a `ByteSource`, such as an entry of the ZIP file, a piece at a time, and never held whole: first its header, then its rows, top first, each given to a `RowSink` as soon as it is whole.
@@ -179,14 +178,11 @@ What it keeps of a picture is the row being read, and the tables its compressed 
 - **What it leaves out**: interlaced images, whose rows come in four passes over the whole of the image: the header is read, and the rows refused (`kInterlaced`) once the image's descriptor says it is one.
   Every image after the first: an animated picture is read as its first, and the rest of the file is not read.
   The screen's background colour and its aspect ratio, since the picture is laid on the page; and comments, text drawn over the picture and applications' extensions, which are passed over and counted.
-  Of the 924 GIF files in the library, two are interlaced, none is animated, and the first image of every one fills its screen; 624 have a colour that stands for none.
-  The public books have none.
 - **Bad input**: whatever bytes it is given, it ends in a status: `kNotGif`, `kBadHeader`, `kBadBlock`, `kNoImage`, `kBadData`, `kTruncated`, `kInterlaced`, `kNoRoom` or `kSourceFailed`.
   A code that cannot come where it does (a code of the table's before the table has any, or one past the next it will give) and a code size GIF has not are bad data.
   Compressed data that ends before the image's last pixel, by its end code or by its last block, is cut short, as a file that ends is; the rows before were given.
   What comes after the image's last pixel is not read.
 - **Memory**: the tables its compressed data is undone with, 16 KB (`GifReader::kTableBytes`), and room for one row, a byte a pixel (`GifReader::RowBytesFor()`), both the caller's.
-  The widest GIF in the library is 3,900 pixels wide.
   The object itself is 648 bytes on the device, most of it the colour table as grays and a block of the data.
   Reading only the header needs neither, and reads 13 bytes of the file.
 - **One call's work**: `Step()` reads the signature and the screen's descriptor; or a colour table; or the start of a block, with an extension's label or an image's descriptor; or one block of an extension; or the image's code size; or gives a row of the screen above or below the image, which is white; or undoes up to 1,024 of the image's pixels from up to 1 KB of its compressed data, and gives the row if that completes one.
@@ -295,7 +291,7 @@ The unit tests hold it to patches as light as their grays, a ramp as light as it
 
 ## Making a picture
 
-`PictureMaker` (`draw/picture_maker.h`) is the four pieces above put together, as both viewers that show a picture use them ([Drawings and pictures on the panel](drawing-viewer.md), [A book on the panel](book-viewer.md)): a PNG or JPEG file read, made the size it is shown and dithered to a panel's levels, its rows given out from the top, each as it is made.
+`PictureMaker` (`draw/picture_maker.h`) is the pieces above put together, as both viewers that show a picture use them ([Drawings and pictures on the panel](drawing-viewer.md), [A book on the panel](book-viewer.md)): a PNG, JPEG or GIF file read, made the size it is shown and dithered to a panel's levels, its rows given out from the top, each as it is made.
 
 ```
 BeginHeader(source, kind); while (Step()) {}           // how large it is
@@ -304,15 +300,17 @@ Make(source, width, height, levels, sink); while (Step()) {}
 
 - **Twice from its start**: the header is read alone, so that the size a picture is shown can depend on how large it is, and then the file is read through again from its start, which a caller reading a ZIP entry opens again.
   A JPEG is read as small as it can be and still be as large as it is shown (`JpegReader::ReductionFor()`).
+  A GIF is read as its first image, on white, the size of its screen.
 - **What it gives**: a byte a pixel, each the gray of its level, 0 for black and 255 for white; the row stays the sink's until the next step.
   A picture is finished (`Finished()`) once every row is given and the file has been read to its end, so that what comes after its rows is checked as well.
-- **What it refuses**: a kind of file that is neither (`kNotMade`), an interlaced PNG (`kInterlaced`), one whose rows as they are read need more than the room given (`kNoRoom`, and `RowRoom()` says how much they need), and a size of nothing or wider than its memory (`kBadSize`).
+- **What it refuses**: a kind of file that is none of the three (`kNotMade`), an interlaced PNG or GIF (`kInterlaced`), one whose rows as they are read need more than the room given (`kNoRoom`, and `RowRoom()` says how much they need), and a size of nothing or wider than its memory (`kBadSize`).
+  A GIF's header does not say whether its rows are interlaced, as a PNG's does: `Make()` takes an interlaced GIF, and its steps end with `kInterlaced` once the image's own descriptor says so, before any row.
   A file its reader stops on is `kUnreadable`, and `ReaderStatusName()` says why, in the reader's words: "truncated", "not png", "unsupported".
-- **Memory**: the caller's (`PictureMaker::Memory`): PNG's 32 KB window, the room for a picture's rows as it is read, and for the widest picture made the scaler's nine bytes a pixel and two more rows, a byte a pixel and two 16-bit numbers.
-  The object holds both readers, the scaler and the ditherer: 12,688 bytes on the device.
+- **Memory**: the caller's (`PictureMaker::Memory`): PNG's 32 KB window, in which a GIF's 16 KB of tables are undone, the room for a picture's rows as it is read, and for the widest picture made the scaler's nine bytes a pixel and two more rows, a byte a pixel and two 16-bit numbers.
+  The object holds the three readers, the scaler and the ditherer: 13,344 bytes on the device.
 - **One call's work**: `Step()` gives out one row of the picture at its new size, made and dithered, if one is ready; else it takes one step of the reader, which takes at most `MostInputPerStep()` from its source and gives one row at the most, which the scaler takes as it comes.
   How many steps there are is the picture's: about one for each of its rows and each new one, and the steps of reading what lies between.
 - **Timed**, given a clock: reading, scaling and dithering, each by itself, and none of the sink's own time.
 
-The unit tests hold it to a picture of levels made its own size coming out as it is; to what the reader, the scaler and the ditherer give one after another, at three sizes; to a JPEG read at a quarter; to each refusal and what it says; to a picture cut short not finished; to one row a step and the reader's bound; and to none of the sink's time in its own.
-It has a fuzz target ([Fuzzing](fuzzing.md)), which makes the PNG and JPEG targets' seeds at sizes, levels and rooms of its own and holds each step to its bound and one row, the rows to their order, their width and their number, and every pixel to one of the levels.
+The unit tests hold it to a picture of levels made its own size coming out as it is; to what the reader, the scaler and the ditherer give one after another, at three sizes; to a JPEG read at a quarter; to a GIF's first image on white, of either version, and a GIF made at three sizes as a PNG of the same grays is; to each refusal and what it says, an interlaced GIF's among them; to a PNG and a GIF cut short not finished; to one row a step and the reader's bound, for a GIF in blocks of a byte; and to none of the sink's time in its own.
+It has a fuzz target ([Fuzzing](fuzzing.md)), which makes the PNG and JPEG targets' seeds and GIFs of its own at sizes, levels and rooms of its own and holds each step to its bound and one row, the rows to their order, their width and their number, and every pixel to one of the levels.

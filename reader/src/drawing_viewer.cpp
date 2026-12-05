@@ -42,7 +42,16 @@ bool EndsWith(std::string_view name, std::string_view ending) noexcept {
 
 bool IsDrawing(std::string_view name) noexcept { return EndsWith(name, ".svg"); }
 bool IsJpeg(std::string_view name) noexcept { return EndsWith(name, ".jpg") || EndsWith(name, ".jpeg"); }
-bool IsPicture(std::string_view name) noexcept { return EndsWith(name, ".png") || IsJpeg(name); }
+bool IsGif(std::string_view name) noexcept { return EndsWith(name, ".gif"); }
+bool IsPicture(std::string_view name) noexcept { return EndsWith(name, ".png") || IsJpeg(name) || IsGif(name); }
+
+// The kind of picture a file is by its name, if it is one.
+core::PictureKind PictureKindOf(std::string_view name) noexcept {
+  if (IsJpeg(name)) {
+    return core::PictureKind::kJpeg;
+  }
+  return IsGif(name) ? core::PictureKind::kGif : core::PictureKind::kPng;
+}
 
 // The buffer a picture's file is read through: a part of the memory a
 // drawing's file is read into.
@@ -667,7 +676,7 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
   current_ = index;
   wanted_ = index;
   picture_ = IsPicture(names_[index]);
-  jpeg_ = IsJpeg(names_[index]);
+  pictureKind_ = PictureKindOf(names_[index]);
   // What it would be kept in the cache as, so far: its file.
   {
     const std::string path = folder_ + "/" + names_[index];
@@ -1248,7 +1257,7 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
 
 bool DrawingViewer::ReadPictureHeader() noexcept {
   // The header alone, which says how large it is: a few steps.
-  maker_->BeginHeader(*pictureFile_, jpeg_ ? core::PictureKind::kJpeg : core::PictureKind::kPng);
+  maker_->BeginHeader(*pictureFile_, pictureKind_);
   while (maker_->Step()) {
   }
   switch (maker_->Status()) {

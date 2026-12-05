@@ -14,6 +14,7 @@
 #include "draw/dither.h"
 #include "draw/png.h"
 #include "draw/scale.h"
+#include "gif_builder.h"
 #include "jpeg_builder.h"
 #include "png_builder.h"
 #include "trace_fakes.h"
@@ -77,6 +78,34 @@ Bytes GrayPng(std::uint32_t width, std::uint32_t height, Gray gray) {
   }
   const std::vector<std::uint8_t> filters(height, 0);
   return bn::test::PngFor(picture, filters);
+}
+
+// A table of GIF colours that are each the gray of their index.
+std::vector<bn::test::GifColour> GrayTable() {
+  std::vector<bn::test::GifColour> table;
+  table.reserve(256);
+  for (unsigned i = 0; i < 256; ++i) {
+    const auto gray = static_cast<std::uint8_t>(i);
+    table.push_back({gray, gray, gray});
+  }
+  return table;
+}
+
+// A GIF whose pixel at (x, y) is `gray(x, y)`, its data in blocks of
+// `blockBytes` at the most.
+template <typename Gray>
+Bytes GrayGif(std::uint32_t width, std::uint32_t height, Gray gray, std::size_t blockBytes = 255) {
+  bn::test::GifImage image;
+  image.width = static_cast<std::uint16_t>(width);
+  image.height = static_cast<std::uint16_t>(height);
+  for (std::uint32_t y = 0; y < height; ++y) {
+    for (std::uint32_t x = 0; x < width; ++x) {
+      image.indices.push_back(gray(x, y));
+    }
+  }
+  bn::test::GifFile gif;
+  gif.Screen(image.width, image.height, GrayTable()).Image(image, blockBytes).End();
+  return gif.Bytes();
 }
 
 // Reads the header of `file`, then makes it `width` by `height` in
@@ -200,9 +229,111 @@ TEST(PictureMaker, ReadsAJpegAsSmallAsItCanAndStillBeAsLargeAsItIsMade) {
   EXPECT_LT(black, 16U * 12U * 3U / 4U);
 }
 
+TEST(PictureMaker, MakesAGifAsItsFirstImageOnWhite) {
+  // Four grays, the third standing for none; the image does not fill the
+  // screen, and a second image after it is not read.
+  const std::vector<bn::test::GifColour> table = {{0, 0, 0}, {85, 85, 85}, {170, 170, 170}, {255, 255, 255}};
+  bn::test::GifImage image;
+  image.left = 2;
+  image.top = 1;
+  image.width = 8;
+  image.height = 5;
+  for (std::uint32_t y = 0; y < 5; ++y) {
+    for (std::uint32_t x = 0; x < 8; ++x) {
+      image.indices.push_back(static_cast<std::uint8_t>((x + (2 * y)) % 4));
+    }
+  }
+  bn::test::GifImage second;
+  second.width = 12;
+  second.height = 7;
+  second.indices.assign(std::size_t{12} * 7, 0);
+  for (const bool version89 : {true, false}) {
+    bn::test::GifFile gif;
+    gif.Screen(12, 7, table, version89);
+    if (version89) {
+      gif.Control(true, 2);
+    }
+    gif.Image(image).Image(second).End();
+    Maker m;
+    Rows rows;
+    ASSERT_EQ(Make(m, gif.Bytes(), PictureKind::kGif, 12, 7, 4, rows), PictureMakeStatus::kOk);
+    EXPECT_TRUE(m.maker.Finished());
+    EXPECT_EQ(m.maker.Width(), 12U);
+    EXPECT_EQ(m.maker.Height(), 7U);
+    EXPECT_STREQ(m.maker.KindName(), version89 ? "89a" : "87a");
+    EXPECT_EQ(m.maker.ReadWidth(), 12U);
+    EXPECT_EQ(m.maker.ReadHeight(), 7U);
+    EXPECT_EQ(m.maker.Reduction(), bn::draw::JpegReduction::kNone);
+    const Bytes expected = bn::test::PlainGifRows(12, 7, image, table, version89, 2);
+    ASSERT_EQ(rows.rows.size(), 7U);
+    EXPECT_TRUE(rows.inOrder);
+    for (std::size_t y = 0; y < 7; ++y) {
+      const auto row = expected.begin() + static_cast<std::ptrdiff_t>(y * 12);
+      EXPECT_EQ(rows.rows[y], Bytes(row, row + 12)) << y;
+    }
+  }
+}
+
+TEST(PictureMaker, MakesAGifAsItMakesAPngOfTheSameGrays) {
+  const auto gray = [](std::uint32_t x, std::uint32_t y) {
+    return static_cast<std::uint8_t>(((x * 37) + (y * 11)) % 256);
+  };
+  const Bytes png = GrayPng(40, 30, gray);
+  const Bytes gif = GrayGif(40, 30, gray);
+  for (const auto& [width, height] : {std::pair{40U, 30U}, std::pair{17U, 9U}, std::pair{64U, 50U}}) {
+    Maker fromPng;
+    Rows pngRows;
+    ASSERT_EQ(Make(fromPng, png, PictureKind::kPng, width, height, 4, pngRows), PictureMakeStatus::kOk);
+    Maker fromGif;
+    Rows gifRows;
+    ASSERT_EQ(Make(fromGif, gif, PictureKind::kGif, width, height, 4, gifRows), PictureMakeStatus::kOk);
+    EXPECT_TRUE(fromGif.maker.Finished());
+    EXPECT_EQ(gifRows.rows.size(), height);
+    EXPECT_EQ(gifRows.rows, pngRows.rows) << width << "x" << height;
+  }
+}
+
+TEST(PictureMaker, SaysAGifIsInterlacedOnceItsRowsBegin) {
+  bn::test::GifImage image;
+  image.width = 4;
+  image.height = 4;
+  image.interlaced = true;
+  image.indices.assign(16, 1);
+  bn::test::GifFile gif;
+  gif.Screen(4, 4, GrayTable()).Image(image).End();
+  Maker m;
+  MemoryByteSource header(gif.Bytes());
+  m.maker.BeginHeader(header, PictureKind::kGif);
+  while (m.maker.Step()) {
+  }
+  // Its header does not say.
+  ASSERT_EQ(m.maker.Status(), PictureMakeStatus::kOk);
+  MemoryByteSource source(gif.Bytes());
+  Rows rows;
+  ASSERT_TRUE(m.maker.Make(source, 4, 4, 2, rows));
+  while (m.maker.Step()) {
+  }
+  EXPECT_EQ(m.maker.Status(), PictureMakeStatus::kInterlaced);
+  EXPECT_STREQ(m.maker.ReaderStatusName(), "interlaced");
+  EXPECT_FALSE(m.maker.Finished());
+  EXPECT_TRUE(rows.rows.empty());
+}
+
+TEST(PictureMaker, SaysAGifCutShortWasNotMadeWhole) {
+  Bytes file = GrayGif(
+      20, 20, [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>(((x * 97) + (y * 31)) % 256); });
+  file.resize(file.size() / 2);
+  Maker m;
+  Rows rows;
+  EXPECT_EQ(Make(m, file, PictureKind::kGif, 10, 10, 4, rows), PictureMakeStatus::kUnreadable);
+  EXPECT_FALSE(m.maker.Finished());
+  EXPECT_STREQ(m.maker.ReaderStatusName(), "truncated");
+  EXPECT_LT(rows.rows.size(), 10U);
+}
+
 TEST(PictureMaker, RefusesAFileOfAKindItDoesNotRead) {
   const Bytes file = GrayPng(4, 4, [](std::uint32_t, std::uint32_t) { return std::uint8_t{0}; });
-  for (const PictureKind kind : {PictureKind::kGif, PictureKind::kSvg, PictureKind::kOther}) {
+  for (const PictureKind kind : {PictureKind::kSvg, PictureKind::kOther}) {
     Maker m;
     MemoryByteSource source(file);
     m.maker.BeginHeader(source, kind);
@@ -221,6 +352,9 @@ TEST(PictureMaker, SaysWhyAFileItCannotReadIsNotMade) {
   const Bytes notPng = {'n', 'o', 't', ' ', 'a', ' ', 'p', 'n', 'g'};
   EXPECT_EQ(Make(m, notPng, PictureKind::kPng, 4, 4, 2, rows), PictureMakeStatus::kUnreadable);
   EXPECT_STREQ(m.maker.ReaderStatusName(), "not png");
+  EXPECT_FALSE(m.maker.HeaderKnown());
+  EXPECT_EQ(Make(m, notPng, PictureKind::kGif, 4, 4, 2, rows), PictureMakeStatus::kUnreadable);
+  EXPECT_STREQ(m.maker.ReaderStatusName(), "not gif");
   EXPECT_FALSE(m.maker.HeaderKnown());
 
   bn::test::PngFile interlaced;
@@ -242,11 +376,15 @@ TEST(PictureMaker, SaysAPictureCutShortWasNotMadeWhole) {
 }
 
 TEST(PictureMaker, RefusesAPictureWhoseRowsNeedMoreThanItsRoom) {
-  const Bytes file = GrayPng(200, 4, [](std::uint32_t, std::uint32_t) { return std::uint8_t{9}; });
-  Maker m(nullptr, 300);
-  Rows rows;
-  EXPECT_EQ(Make(m, file, PictureKind::kPng, 20, 4, 2, rows), PictureMakeStatus::kNoRoom);
-  EXPECT_TRUE(rows.rows.empty());
+  const auto nine = [](std::uint32_t, std::uint32_t) { return std::uint8_t{9}; };
+  for (const auto& [file, kind] :
+       {std::pair{GrayPng(200, 4, nine), PictureKind::kPng}, std::pair{GrayGif(400, 4, nine), PictureKind::kGif}}) {
+    Maker m(nullptr, 300);
+    Rows rows;
+    EXPECT_EQ(Make(m, file, kind, 20, 4, 2, rows), PictureMakeStatus::kNoRoom);
+    EXPECT_GT(m.maker.RowRoom(), 300U);
+    EXPECT_TRUE(rows.rows.empty());
+  }
 }
 
 TEST(PictureMaker, RefusesASizeOfNothingOrWiderThanItsMemory) {
@@ -271,9 +409,9 @@ TEST(PictureMaker, RefusesToMakeAPictureWhoseHeaderIsNotKnown) {
 }
 
 TEST(PictureMaker, GivesOneRowAStepAtTheMostAndTakesNoMoreThanItsBound) {
-  // Made much taller, so that each row read makes many.
-  const Bytes file =
-      GrayPng(30, 3, [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>((x * 8) + (y * 60)); });
+  // Made much taller, so that each row read makes many; the GIF's data in
+  // blocks of a byte, which is when a step of its reader takes the most.
+  const auto gray = [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>((x * 8) + (y * 60)); };
   class Counted final : public bn::core::ByteSource {
    public:
     explicit Counted(const Bytes& b) : source(b) {}
@@ -285,25 +423,28 @@ TEST(PictureMaker, GivesOneRowAStepAtTheMostAndTakesNoMoreThanItsBound) {
     MemoryByteSource source;
     std::size_t taken = 0;
   };
-  Maker m;
-  Counted header(file);
-  m.maker.BeginHeader(header, PictureKind::kPng);
-  while (m.maker.Step()) {
+  for (const auto& [file, kind] :
+       {std::pair{GrayPng(30, 3, gray), PictureKind::kPng}, std::pair{GrayGif(30, 3, gray, 1), PictureKind::kGif}}) {
+    Maker m;
+    Counted header(file);
+    m.maker.BeginHeader(header, kind);
+    while (m.maker.Step()) {
+    }
+    Counted source(file);
+    Rows rows;
+    ASSERT_TRUE(m.maker.Make(source, 30, 60, 4, rows));
+    bool more = true;
+    while (more) {
+      rows.sinceStep = 0;
+      source.taken = 0;
+      more = m.maker.Step();
+      EXPECT_LE(rows.sinceStep, 1U);
+      EXPECT_LE(source.taken, PictureMaker::MostInputPerStep());
+    }
+    EXPECT_TRUE(m.maker.Finished());
+    EXPECT_EQ(rows.rows.size(), 60U);
+    EXPECT_EQ(m.maker.RowsMade(), 60U);
   }
-  Counted source(file);
-  Rows rows;
-  ASSERT_TRUE(m.maker.Make(source, 30, 60, 4, rows));
-  bool more = true;
-  while (more) {
-    rows.sinceStep = 0;
-    source.taken = 0;
-    more = m.maker.Step();
-    EXPECT_LE(rows.sinceStep, 1U);
-    EXPECT_LE(source.taken, PictureMaker::MostInputPerStep());
-  }
-  EXPECT_TRUE(m.maker.Finished());
-  EXPECT_EQ(rows.rows.size(), 60U);
-  EXPECT_EQ(m.maker.RowsMade(), 60U);
 }
 
 TEST(PictureMaker, CountsNoneOfTheSinksTimeInItsOwn) {

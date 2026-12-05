@@ -51,7 +51,7 @@ void PrintUsage(const char* program) {
                "made a bundle and every chapter of it imported, at the same moments: the\n"
                "bundles go in the folder's imported folder, or in the one that\n"
                "BN_IMPORT_CHECK_FOLDER names (/pages).\n"
-               "Set BN_DRAWINGS instead to have the SVG, PNG and JPEG files in that\n"
+               "Set BN_DRAWINGS instead to have the SVG, PNG, JPEG and GIF files in that\n"
                "folder's drawings folder shown in place of the test pattern, Down and Up\n"
                "going from one to the next; and BN_DRAWING_TOUR as well to have it go\n"
                "round them twice by itself.\n"

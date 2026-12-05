@@ -1,6 +1,6 @@
 # Drawings and pictures on the panel
 
-In place of the test pattern ([The panel and the buttons](panel-and-buttons.md)), the application can show the SVG, PNG and JPEG files in the card's `drawings` folder (`reader/drawing_viewer.h`): a drawing drawn as a drawing in a book is, and a picture read (`draw/png.h`, `draw/jpeg.h`, a JPEG made as small as it can be as it is read and still be as large as it is shown) and scaled (`draw/scale.h`).
+In place of the test pattern ([The panel and the buttons](panel-and-buttons.md)), the application can show the SVG, PNG, JPEG and GIF files in the card's `drawings` folder (`reader/drawing_viewer.h`): a drawing drawn as a drawing in a book is, and a picture read (`draw/png.h`, `draw/jpeg.h`, a JPEG made as small as it can be as it is read and still be as large as it is shown, `draw/gif.h`) and scaled (`draw/scale.h`).
 Each is fitted to the page the way the device is held to be read, as large as fits and in the middle of it, turned into the panel's rows, and its grays dithered to the panel's black and white (`draw/dither.h`).
 It is for seeing the renderer's and the picture reader's work on a panel, and the first place they run in the application's loop.
 On the desktop, with `BN_STORAGE` naming the folder that stands for the card:
@@ -82,6 +82,7 @@ A strip is eight of the page's rows: on a panel turned a quarter, eight of the p
 The strips above and below the picture are white.
 So nothing of the panel is kept but the strip being filled.
 A picture whose rows would need more than 16 KB of the reader's memory, an interlaced PNG, a JPEG of a kind that is not read, and a file that is not a picture are not shown, and a line says why.
+A GIF's header does not say whether it is interlaced: one that is is found so as its rows begin, and the page is shown white, its line saying why.
 
 A picture is dithered to as many levels as the panel shows (`core::Display::Levels()`): on the X4, and the desktop's X4, four, the grays by a gray pass ([Grays](panel-and-buttons.md#grays)).
 It is shown first by a half or full refresh in black and white, each of its grays black, and kept in the cache at two bits a pixel; the drive voltages stay up.
@@ -98,6 +99,6 @@ picture 3 timed: refreshing 1577 ms; gray planes 4 ms, gray pass 209 ms
 
 That is an illustration from a Project Gutenberg book in `corpus/`, made larger to fill the page, on the optimised desktop application, where the refresh and the gray pass take as long as on the X4.
 A picture is read, scaled and dithered by the picture maker ([Making a picture](pictures.md#making-a-picture)), which the book viewer's pictures are made by too.
-What a picture needs is taken from the heap the first time one is shown, and kept: about 45 KB, 32 KB of it PNG's window, 12.4 KB the maker, which holds the JPEG reader, the PNG reader, the scaler and the ditherer, and 0.8 KB for a row at the size shown.
+What a picture needs is taken from the heap the first time one is shown, and kept: about 46 KB, 32 KB of it PNG's window, in which a GIF's tables are undone too, 13.0 KB the maker, which holds the JPEG, PNG and GIF readers, the scaler and the ditherer, and 0.8 KB for a row at the size shown.
 The rest of what a picture needs it has only while it is read, and that lies in memory the drawings have, which a picture leaves idle, since one thing is shown at a time and each begins with nothing left of the one before: the reader's rows, 16 KB, and the scaler's sums, 6 KB, in the 24 KB for what a drawing defines, a row being dithered in a band's grays, and the 4 KB buffer its file is read through in the 8 KB a drawing's file is read into.
 (On a panel longer than 1,024 pixels the sums would not fit there, and are taken from the heap.)

@@ -30,7 +30,7 @@ It reads EPUB and nothing else, and it has no wireless.
 
 ## What there is so far
 
-There are the readers of a book's own files (ZIP, XML, its package, its table of contents, its style sheets and what their rules come to); the importing of a book into one file on the card, its chapters as blocks of text with how each is set; the pieces that set text (hyphenation, the lines of a paragraph, the pages of a chapter, the fonts); and the pieces that draw (SVG drawings, PNG and JPEG pictures, scaled and dithered to the panel's grays, and what was drawn kept on the card).
+There are the readers of a book's own files (ZIP, XML, its package, its table of contents, its style sheets and what their rules come to); the importing of a book into one file on the card, its chapters as blocks of text with how each is set; the pieces that set text (hyphenation, the lines of a paragraph, the pages of a chapter, the fonts); and the pieces that draw (SVG drawings, PNG, JPEG and GIF pictures, scaled and dithered to the panel's grays, and what was drawn kept on the card).
 The X4's panel, buttons and card are driven, and the X3's: one firmware runs on both, and drives the panel of the one it finds itself in.
 The T5 has a firmware of its own (`tools/idf --board t5`), which is begun; [The T5](docs/t5.md) says what of the board it drives.
 The application shows a test pattern; it can be built to show in its place the drawings and pictures on a card, the card's text set in the faces of a fonts image, which a device has in a partition of its flash, or books a page at a time, set in those faces and opened where each was left.
@@ -43,7 +43,7 @@ The books it shows are imported on the desktop (`bn-bundle`); on a device, only 
 | `core/` | Shared foundation: arenas, a heap within a fixed block of memory, the timing trace, counters and gauges, the framed diagnostic stream, checksums, the inflater, the heap-failure hook, and the interfaces through which the portable parts reach the outside world |
 | `hw/` | Hardware abstraction layer: the interface (`hw/include`), the host's (`hw/desktop`), every ESP32's (`hw/esp32`), the X4's and the X3's (`hw/xteink`, `hw/x4`, `hw/x3`), the T5's (`hw/t5`), and `hw/panel`, which shows pictures on a panel whose controller keeps two planes |
 | `epub/` | Book parsing: zip, XML, OPF / TOC, CSS, the importer and the intermediate format |
-| `draw/` | Fonts and drawing: the fonts image's faces, glyphs, metrics, kerning, ligatures and outlines; SVG drawings, and PNG and JPEG pictures, scaled and dithered |
+| `draw/` | Fonts and drawing: the fonts image's faces, glyphs, metrics, kerning, ligatures and outlines; SVG drawings, and PNG, JPEG and GIF pictures, scaled and dithered |
 | `layout/` | Book layout: hyphenation, line breaking, the lines of a paragraph, the pages of a chapter, and where each glyph of a line goes. Gives lines and glyphs, never pixels |
 | `reader/` | The application: its screens (the test pattern, and the viewers of drawings, text and books), the showing of a page from the list of its glyphs and its pictures, and the device checks. The only part that knows about all the others |
 | `app/` | Entry points: `app/desktop` for the host, and `app/firmware`, the ESP-IDF project that builds one firmware for the X4 and the X3 and another for the T5 |

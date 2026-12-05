@@ -13,6 +13,7 @@
 #include "core/clock.h"
 #include "core/display.h"
 #include "core/input.h"
+#include "core/picture_size.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/dither.h"
@@ -30,8 +31,8 @@
 namespace bn::reader {
 
 // What the application shows in place of the test pattern when it is given
-// a folder of drawings (App::ViewDrawings()): the SVG, PNG and JPEG files in it,
-// one at a time, drawn as the firmware draws a drawing in a book, and a
+// a folder of drawings (App::ViewDrawings()): the SVG, PNG, JPEG and GIF files
+// in it, one at a time, drawn as the firmware draws a drawing in a book, and a
 // picture read, scaled and dithered as the firmware will show one.
 //
 //   at start         the first, by a full refresh
@@ -40,8 +41,8 @@ namespace bn::reader {
 //   Confirm, Back    the same one again, by a half or a full refresh
 //
 // The files are those in the folder whose names end in `.svg`, `.png`,
-// `.jpg` or `.jpeg`, in the order of their names; going past the last comes round to the
-// first.
+// `.jpg`, `.jpeg` or `.gif`, in the order of their names; going past the
+// last comes round to the first.
 //
 // A drawing is fitted to the page the way the device is held to be read
 // (core::Display::ReadingTurn()), as large as fits and in the middle of it,
@@ -51,15 +52,15 @@ namespace bn::reader {
 // as a strip of what it shows (core::PanelPicture), which takes it at once.
 //
 // A picture is fitted to the page in the same way, and read through once.
-// Its rows are read (draw::PngReader, or draw::JpegReader: a JPEG at the
-// most it can be made smaller as it is read and still be as large as it is
-// shown, and a progressive one from its first scan, at an eighth), made the
-// size it is shown at (draw::Scaler) and made the panel's levels
-// (draw::Ditherer), and given to the panel as they come, a strip at a
-// time: eight of the page's rows, which on a panel turned a quarter are
-// eight of the panel's columns, the panel's height, and otherwise eight of
-// its rows. The strips of the page above and below the picture are white.
-// So no copy of the panel is kept.
+// Its rows are read (draw::PngReader, draw::GifReader, or draw::JpegReader:
+// a JPEG at the most it can be made smaller as it is read and still be as
+// large as it is shown, and a progressive one from its first scan, at an
+// eighth), made the size it is shown at (draw::Scaler) and made the
+// panel's levels (draw::Ditherer), and given to the panel as they come, a
+// strip at a time: eight of the page's rows, which on a panel turned a
+// quarter are eight of the panel's columns, the panel's height, and
+// otherwise eight of its rows. The strips of the page above and below the
+// picture are white. So no copy of the panel is kept.
 //
 // A drawing or picture is made as many levels as the panel shows
 // (core::Display::Levels()), if that is two or four. Every one is shown by
@@ -71,7 +72,8 @@ namespace bn::reader {
 // that could not be kept has its grays left out, and a line says why. A
 // picture whose rows need more than kPictureRowBytes, an interlaced PNG, a
 // JPEG of a kind that is not read, and a file that is not a picture are not
-// shown, and a line says why.
+// shown, and a line says why. A GIF is found to be interlaced only as its
+// rows begin: the page is shown white, and its line says why.
 //
 // Nothing here waits. Tick() draws for about kSliceUs and returns, so the
 // buttons and the rest of the application go on around it, a drawing of
@@ -104,12 +106,12 @@ namespace bn::reader {
 // The memory for the bands, for the renderer, for what a drawing defines
 // and for which band each chunk kept is of is taken from the heap at Start():
 // about 97 KB for the X4's panel, most of it the filler's cells and the
-// definitions. What a picture needs besides is taken the
-// first time one is shown: about 45 KB, PNG's window the most of it. A
-// picture's rows as they are read, the sums it is scaled with and the
-// buffer its file is read through are not: they lie in the memory for what
-// a drawing defines and for reading a drawing's file, since one thing is
-// shown at a time.
+// definitions. What a picture needs besides is taken the first time one is
+// shown: about 46 KB, PNG's window, where a GIF's tables are undone too,
+// the most of it. A picture's rows as they are read, the sums it is scaled
+// with and the buffer its file is read through are not: they lie in the
+// memory for what a drawing defines and for reading a drawing's file,
+// since one thing is shown at a time.
 class DrawingViewer final : public Screen {
  public:
   // Where on storage the drawings are looked for, by the firmware and the
@@ -126,8 +128,8 @@ class DrawingViewer final : public Screen {
   // Rows of the panel drawn at a time.
   static constexpr std::size_t kBandRows = 16;
   // The memory for a picture's rows as it is read (draw::PngReader::
-  // RowBytesFor(), draw::JpegReader::RowBytesFor()). A picture that needs
-  // more is not shown.
+  // RowBytesFor(), draw::JpegReader::RowBytesFor(), draw::GifReader::
+  // RowBytesFor()). A picture that needs more is not shown.
   static constexpr std::size_t kPictureRowBytes = 16384;
   // About how long one Tick() draws for.
   static constexpr std::uint64_t kSliceUs = 20'000;
@@ -285,8 +287,8 @@ class DrawingViewer final : public Screen {
   // begins reading it through. False if it cannot be shown.
   bool BeginPicture(std::size_t index) noexcept;
   bool PictureMemory() noexcept;
-  // Its header, a PNG's or a JPEG's. False, with a line saying why, if it
-  // cannot be shown.
+  // Its header, a PNG's, a JPEG's or a GIF's. False, with a line saying
+  // why, if it cannot be shown.
   bool ReadPictureHeader() noexcept;
   // How its reading went: its reader's status.
   const char* PictureStatusName() const noexcept;
@@ -451,9 +453,9 @@ class DrawingViewer final : public Screen {
   std::uint64_t turnsUs_ = 0;
   std::uint64_t turnsAtRefreshUs_ = 0;
 
-  // A picture: whether it is a JPEG, and where it goes on the page.
+  // A picture: its kind, and where it goes on the page.
   bool picture_ = false;
-  bool jpeg_ = false;
+  core::PictureKind pictureKind_ = core::PictureKind::kPng;
   std::uint32_t shownWidth_ = 0;
   std::uint32_t shownHeight_ = 0;
   std::size_t pageWidth_ = 0;

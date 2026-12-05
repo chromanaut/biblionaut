@@ -3127,27 +3127,60 @@ def scale_seeds() -> None:
 
 
 # ---- picture_maker: byte 0 (JPEG or PNG, the levels, the piece), the size
-# made, byte 5 (the room for rows), then the file ----
+# made, byte 5 (the room for rows, and GIF), then the file ----
+
+
+def picture_maker_gifs() -> list[tuple[str, bytes]]:
+    """GIF files as an encoder writes them, for the picture maker: the gif target's seeds hold indices for it to
+    compress, which are no GIF as they are."""
+
+    def image(indices: bytes, size: int, block: int = 255) -> bytes:
+        return bytes([size]) + gif_blocks(gif_lzw(indices, size), block) + b"\x3b"
+
+    gifs = [(f"code-size-{size}", gif_screen(19, 11, 1 << size, 80 + size) + gif_image(0, 0, 19, 11) +
+             image(gif_indices(19 * 11, 1 << size, 90 + size), size)) for size in range(2, 9)]
+    plain = gif_indices(30 * 20, 16, 100)
+    gifs += [
+        ("transparent", gif_screen(30, 20, 16, 101) + gif_control(True, 3) + gif_image(0, 0, 30, 20) + image(plain, 4)),
+        ("extensions", gif_screen(30, 20, 16, 102) + b"\x21\xfe\x05hello\x00" + gif_control(True, 5) +
+         gif_image(0, 0, 30, 20) + image(plain, 4)),
+        ("its-own-table", gif_screen(30, 20, 4, 103) + gif_image(0, 0, 30, 20, entries=16, seed=104) + image(plain, 4)),
+        ("no-table", gif_screen(30, 20) + gif_image(0, 0, 30, 20) + image(plain, 4)),
+        ("smaller-than-the-screen", gif_screen(50, 40, 16, 105) + gif_image(7, 9, 30, 20) + image(plain, 4)),
+        ("past-the-screen", gif_screen(25, 15, 16, 106) + gif_image(10, 5, 30, 20) + image(plain, 4)),
+        ("version-87a", gif_screen(30, 20, 16, 107, b"87a") + gif_image(0, 0, 30, 20) + image(plain, 4)),
+        ("blocks-of-a-byte", gif_screen(30, 20, 16, 108) + gif_image(0, 0, 30, 20) + image(plain, 4, 1)),
+        ("the-table-filled", gif_screen(64, 64, 256, 109) + gif_image(0, 0, 64, 64) +
+         image(random.Random(110).randbytes(64 * 64), 8)),
+        ("interlaced", gif_screen(8, 8, 4, 111) + gif_image(0, 0, 8, 8, interlaced=True) +
+         image(gif_indices(64, 4, 112), 2)),
+        ("a-wide-screen", gif_screen(65535, 65535) + gif_image(0, 0, 1, 1) + image(b"\x00", 2)),
+    ]
+    # Cut short in its data, which in blocks of a byte gives some rows first.
+    whole = dict(gifs)["blocks-of-a-byte"]
+    gifs.append(("cut-short", whole[: len(whole) // 2]))
+    return gifs
 
 
 def picture_maker_seeds() -> None:
-    """The PNG and JPEG targets' seeds, made sizes of their own: larger and
-    smaller, in levels from two to all of them, through pieces of one byte
-    and of all, and with too little room for their rows."""
+    """The PNG, JPEG and GIF targets' seeds, made sizes of their own: larger
+    and smaller, in levels from two to all of them, through pieces of one
+    byte and of all, and with too little room for their rows."""
     clear("picture_maker")
     levels = {2: 0, 3: 1, 4: 2, 5: 3, 8: 4, 16: 5, 255: 6, 256: 7}
     rooms = {16384: 0, 4096: 1, 512: 2, 0: 3}
 
     def seed(name: str, file: bytes, *, jpeg: bool, width: int, height: int, level: int = 4, piece: int = 15,
-             room: int = 16384) -> None:
+             room: int = 16384, gif: bool = False) -> None:
         # Sizes as the target reads them: 1 to 96 come out one more than
         # given, and 0 as it is.
         first = int(jpeg) | (levels[level] << 1) | (piece << 4)
-        header = bytes([first]) + struct.pack("<2H", width, height) + bytes([rooms[room]])
+        header = bytes([first]) + struct.pack("<2H", width, height) + bytes([rooms[room] | (4 if gif else 0)])
         write("picture_maker", name, header + file)
 
     pngs = sorted((INPUTS / "png").glob("seed-*"))
     jpegs = sorted((INPUTS / "jpeg").glob("seed-*"))
+    gifs = picture_maker_gifs()
     shapes = [(29, 19, 4), (95, 63, 2), (5, 80, 16), (0, 9, 4), (63, 0, 256), (40, 30, 3), (95, 95, 255), (11, 11, 5),
               (1, 1, 8)]
     for number, path in enumerate(pngs[:24]):
@@ -3158,10 +3191,16 @@ def picture_maker_seeds() -> None:
         width, height, level = shapes[(number + 3) % len(shapes)]
         seed(f"jpeg-{path.name[5:]}", path.read_bytes()[2:], jpeg=True, width=width, height=height, level=level,
              piece=(0 if number % 5 == 0 else 15))
+    for number, (name, file) in enumerate(gifs):
+        width, height, level = shapes[(number + 6) % len(shapes)]
+        seed(f"gif-{name}", file, jpeg=False, width=width, height=height, level=level,
+             piece=(0 if number % 5 == 0 else 15), gif=True)
     png = pngs[0].read_bytes()[2:]
     seed("png-too-little-room", png, jpeg=False, width=29, height=29, room=0)
     seed("png-a-little-room", png, jpeg=False, width=29, height=29, room=512)
     seed("png-read-as-jpeg", png, jpeg=True, width=29, height=29)
+    seed("png-read-as-gif", png, jpeg=False, width=29, height=29, gif=True)
+    seed("gif-too-little-room", gifs[0][1], jpeg=False, width=29, height=29, room=0, gif=True)
     seed("nothing", b"", jpeg=False, width=29, height=29)
 
 

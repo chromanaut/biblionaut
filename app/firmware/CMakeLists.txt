@@ -131,7 +131,8 @@ set(BN_IMPORT_CHECK_FOLDER "" CACHE STRING "With BN_IMPORT_CHECK: the folder of 
 # nobody at the buttons:
 #
 #   tools/idf -DBN_DRAWING_VIEWER=ON -DBN_DRAWING_TOUR=ON build flash
-option(BN_DRAWING_VIEWER "Show the SVG, PNG and JPEG files in /drawings on the SD card in place of the test pattern" OFF)
+option(BN_DRAWING_VIEWER "Show the SVG, PNG, JPEG and GIF files in /drawings on the SD card in place of the test pattern"
+       OFF)
 option(BN_DRAWING_TOUR "With BN_DRAWING_VIEWER: go round the drawings twice by itself" OFF)
 
 # A firmware that shows the text of /layout/paragraphs.txt on the SD card,

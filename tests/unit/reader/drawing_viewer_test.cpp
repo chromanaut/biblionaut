@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "display_fakes.h"
+#include "gif_builder.h"
 #include "hw/plane_controller.h"
 #include "hw/plane_panel.h"
 #include "jpeg_builder.h"
@@ -604,6 +605,30 @@ std::vector<std::uint8_t> GrayPng(std::uint32_t width, std::uint32_t height, Gra
   return file;
 }
 
+// A GIF of gray, `width` by `height`, each pixel what `gray` says of it,
+// in a table of every gray; interlaced if asked.
+template <typename Gray>
+std::vector<std::uint8_t> GrayGif(std::uint32_t width, std::uint32_t height, Gray gray, bool interlaced = false) {
+  bn::test::GifImage image;
+  image.width = static_cast<std::uint16_t>(width);
+  image.height = static_cast<std::uint16_t>(height);
+  image.interlaced = interlaced;
+  for (std::uint32_t y = 0; y < height; ++y) {
+    for (std::uint32_t x = 0; x < width; ++x) {
+      image.indices.push_back(static_cast<std::uint8_t>(gray(x, y)));
+    }
+  }
+  std::vector<bn::test::GifColour> table;
+  table.reserve(256);
+  for (unsigned level = 0; level < 256; ++level) {
+    const auto shade = static_cast<std::uint8_t>(level);
+    table.push_back({shade, shade, shade});
+  }
+  bn::test::GifFile gif;
+  gif.Screen(image.width, image.height, table).Image(image).End();
+  return gif.Bytes();
+}
+
 TEST(DrawingViewer, ShowsAPictureFittedToThePageInTheMiddle) {
   // Black, twice as wide as high: the page's width, and half its height
   // and a bit, in the middle down it.
@@ -799,6 +824,59 @@ TEST(DrawingViewer, SaysWhyAPictureIsNotShownAndLeavesThePanelAlone) {
   // Wider than the memory for its rows allows.
   EXPECT_EQ(notShown(GrayPng(9000, 1, [](auto, auto) { return 0; })),
             "picture 1 of 1: p.png, not shown: its rows need 18002 bytes");
+}
+
+TEST(DrawingViewer, ShowsAGifAsItShowsAPngOfTheSameGrays) {
+  const auto gray = [](std::uint32_t x, std::uint32_t y) {
+    return static_cast<std::uint8_t>(((x * 7) + (y * 13)) % 256);
+  };
+  std::vector<std::vector<std::uint8_t>> shown;
+  for (const char* name : {"p.png", "p.gif"}) {
+    Fixture fixture;
+    const std::string_view kind(name);
+    fixture.storage.Put(std::string("/drawings/") + name,
+                        kind.ends_with(".gif") ? GrayGif(30, 20, gray) : GrayPng(30, 20, gray));
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_EQ(fixture.viewer->Shown(), 1U) << name;
+    shown.push_back(fixture.display.shown);
+    if (kind.ends_with(".gif")) {
+      ASSERT_FALSE(fixture.Lines().empty());
+      const std::string line = fixture.Lines().back();
+      EXPECT_EQ(line.rfind("picture 1 of 1: p.gif, ok, 30x20 89a shown 36x24: reading ", 0), 0U) << line;
+    }
+  }
+  EXPECT_EQ(shown[0], shown[1]);
+}
+
+TEST(DrawingViewer, SaysWhyAGifIsNotShown) {
+  const auto notShown = [](const std::vector<std::uint8_t>& file) {
+    Fixture fixture;
+    fixture.storage.Put("/drawings/p.gif", file);
+    fixture.Start();
+    fixture.Settle();
+    EXPECT_EQ(fixture.viewer->Shown(), 0U);
+    EXPECT_TRUE(fixture.Refreshes().empty());
+    return fixture.Lines().empty() ? std::string() : fixture.Lines().back();
+  };
+  const std::string text = "Not a picture.";
+  EXPECT_EQ(notShown({text.begin(), text.end()}), "picture 1 of 1: p.gif, not shown: not gif");
+  // Wider than the memory for its rows allows.
+  EXPECT_EQ(notShown(GrayGif(17000, 1, [](auto, auto) { return 0; })),
+            "picture 1 of 1: p.gif, not shown: its rows need 17000 bytes");
+}
+
+TEST(DrawingViewer, ShowsAnInterlacedGifAsWhiteAndSaysWhy) {
+  // Its header does not say it is interlaced: its image's descriptor does,
+  // once its rows are begun.
+  Fixture fixture;
+  fixture.storage.Put("/drawings/p.gif", GrayGif(20, 10, [](auto, auto) { return 0; }, true));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.BlackCount(), 0U);
+  ASSERT_FALSE(fixture.Lines().empty());
+  const std::string line = fixture.Lines().back();
+  EXPECT_EQ(line.rfind("picture 1 of 1: p.gif, interlaced, 20x10 89a shown 40x20: reading ", 0), 0U) << line;
 }
 
 // A gray JPEG, `width` by `height`, each block of 8 by 8 black or white as
@@ -1385,16 +1463,20 @@ TEST(DrawingViewer, ADrawingAndAPictureShownInTurnEachComeOutAsItDoesAlone) {
       80, 48, [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>(((x * 3) + (y * 5)) % 256); });
   const std::vector<std::uint8_t> jpeg =
       GrayJpeg(160, 96, [](std::uint32_t x, std::uint32_t y) { return ((x / 3) + (y / 2)) % 2 == 0; });
+  const std::vector<std::uint8_t> gif = GrayGif(
+      40, 24, [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>(((x * 11) + (y * 2)) % 256); });
   const auto put = [&](Fixture& fixture, const std::string& name) {
     if (name == "a.svg") {
       fixture.Put(name, defined);
     } else if (name == "c.svg") {
       fixture.Put(name, plain);
+    } else if (name == "e.gif") {
+      fixture.storage.Put("/drawings/" + name, gif);
     } else {
       fixture.storage.Put("/drawings/" + name, name == "b.png" ? png : jpeg);
     }
   };
-  const std::vector<std::string> names = {"a.svg", "b.png", "c.svg", "d.jpg"};
+  const std::vector<std::string> names = {"a.svg", "b.png", "c.svg", "d.jpg", "e.gif"};
   std::vector<std::vector<std::uint8_t>> alone;
   for (const std::string& name : names) {
     Fixture fixture;
@@ -1421,7 +1503,7 @@ TEST(DrawingViewer, ADrawingAndAPictureShownInTurnEachComeOutAsItDoesAlone) {
   ASSERT_EQ(fixture.viewer->Drawings(), names.size());
   // Twice round, and then back the other way: a picture after a drawing,
   // a drawing after a picture, and each after itself was shown before.
-  const std::vector<std::size_t> order = {0, 1, 2, 3, 0, 1, 2, 3, 0, 3, 2, 1, 0};
+  const std::vector<std::size_t> order = {0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 4, 3, 2, 1, 0};
   std::size_t at = 0;
   for (std::size_t step = 0; step < order.size(); ++step) {
     if (step != 0) {

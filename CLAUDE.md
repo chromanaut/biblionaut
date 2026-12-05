@@ -277,6 +277,7 @@ No font is in the repository: the presets' fonts are fetched, each pinned by com
   No book from anyone's own library goes into the repository, and no captures from a device: a capture names the books on its owner's card.
 - clang-tidy treats its findings as errors.
   Two that come up often: write a size as a literal (`32768`, not `32 * 1024`), and search for a character as a character (`find('.')`).
+  GoogleTest's `ASSERT_TRUE` hides from clang-tidy that an `optional` has a value, so `*x` after `ASSERT_TRUE(x.has_value())` is a finding: compare with the optional itself (`EXPECT_EQ(cost, x)`), or stop the test with `if (!x) { FAIL() << ...; }`, which it can see.
 - **What only one build refuses.**
   The device's compiler makes `int32_t` a `long`, where both desktops make it an `int`: `std::max(x, 0)` with an `int32_t` builds on the desktop and only `tools/idf build` refuses it, so give `std::min`, `std::max` and `std::clamp` their type (`std::max<std::int32_t>(x, 0)`), and mind `printf`'s formats for it.
   GCC reads `T x(std::span(v).first(n), y);` as the declaration of a function, and only the Linux check says so: give the span its type (`std::span<std::int16_t>(v)`).

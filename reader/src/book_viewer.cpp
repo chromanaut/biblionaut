@@ -13,11 +13,7 @@ namespace bn::reader {
 
 namespace {
 
-using epub::ChapterState;
-using epub::SegmentStatus;
-using layout::ChapterLine;
 using layout::ChapterPlace;
-using layout::PagerStatus;
 
 // The longest name of a book that is listed.
 constexpr std::size_t kLongestName = 255;
@@ -79,6 +75,7 @@ BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage
       defaultLanguage_(defaultLanguage),
       margin_(margin),
       setting_(fonts_, measure_),
+      finder_(clock, stream, fonts_, measure_, setting_, choices_, defaultLanguage),
       panel_(display, clock, fonts_),
       drawer_(clock, stream, setting_, measure_),
       menuDrawer_(setting_, measure_) {
@@ -112,20 +109,7 @@ void BookViewer::Start() noexcept {
     Fail();
     return;
   }
-  nodes_.reset(new (std::nothrow) layout::LineBreaker::Node[layout::LineBreaker::kUsualNodes]);
-  records_.reset(new (std::nothrow) layout::ParagraphSetter::Record[layout::ParagraphSetter::kUsualRecords]);
-  entries_.reset(new (std::nothrow) layout::PageFromBottom::Entry[layout::PageFromBottom::kUsualEntries]);
-  pagerLines_.reset(new (std::nothrow) ChapterLine[kMostLines]);
-  lines_.reset(new (std::nothrow) ChapterLine[kMostLines]);
-  if (nodes_ && records_ && entries_ && pagerLines_ && lines_) {
-    setter_.reset(new (std::nothrow) layout::ParagraphSetter({nodes_.get(), layout::LineBreaker::kUsualNodes},
-                                                             {records_.get(), layout::ParagraphSetter::kUsualRecords}));
-  }
-  if (setter_) {
-    pager_.reset(new (std::nothrow) layout::ChapterPager(reader_, *setter_, measure_, setting_,
-                                                         {entries_.get(), layout::PageFromBottom::kUsualEntries},
-                                                         {pagerLines_.get(), kMostLines}));
-  }
+  const bool finder = finder_.Start({hyphenators_.get(), hyphenatorCount_});
   const bool drawer = drawer_.Start();
   letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
   if (letters_) {
@@ -136,7 +120,7 @@ void BookViewer::Start() noexcept {
   if (pictures_) {
     panel_.UsePictureRows(pictures_.get());
   }
-  if (!pager_ || !drawer || !letters_ || !pictures_) {
+  if (!finder || !drawer || !letters_ || !pictures_) {
     stream_.SendText("book: no memory to set it in");
     Fail();
     return;
@@ -215,18 +199,15 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
   book_ = index;
   pictures_->NoBook();
   epubSaid_ = false;
-  reader_.Close();
+  finder_.Close();
   bundle_.Close();
   file_.Close();
-  chapterOpen_ = false;
-  DropAhead();
   hasPage_ = false;
   note_ = Note::kNone;
   needsShow_ = false;
   hasSaved_ = false;
   savePending_ = false;
   chapters_ = 0;
-  lineCount_ = 0;
   openUs_ = 0;
   pagedUs_ = 0;
   drawnUs_ = 0;
@@ -262,7 +243,8 @@ void BookViewer::BookOpened() noexcept {
   choices_.body = layout::BodyClassOf(bundle_.Totals());
   fonts_.ReleaseFaces();
   static_cast<void>(Choose());
-  ForgetBlocks();
+  finder_.Book(bundle_, file_, bookLanguage_);
+  finder_.Forget();
   LogLine line;
   line.Text("book: ")
       .Text(names_[book_])
@@ -277,8 +259,8 @@ void BookViewer::BookOpened() noexcept {
       .Text(" px");
   stream_.SendText(line.View());
   if (!tour_ && ReadPlace()) {
-    // Down from the place: the page shown when it was saved began there.
-    Go({.chapter = left_.chapter, .entry = Entry::kDown, .place = {}, .direction = 1, .left = true});
+    finder_.GoWhereLeft(left_);
+    phase_ = Phase::kSeeking;
     return;
   }
   Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
@@ -335,22 +317,6 @@ bool BookViewer::ReadPlace() noexcept {
   }
   stream_.SendText(line.View());
   return true;
-}
-
-void BookViewer::FindLeft() noexcept {
-  goal_.left = false;
-  if (left_.textRules == bundle_.Book().textRules) {
-    const epub::PlaceInChapter place = epub::PlaceUnderItsRules(left_, reader_.Blocks());
-    goal_.place = ChapterPlace{.block = place.block, .into = place.into};
-    seek_ = Seek::kBegin;
-    return;
-  }
-  if (reader_.BeginFindSource(left_.source) != SegmentStatus::kOk) {
-    goal_.place = {};
-    seek_ = Seek::kBegin;
-    return;
-  }
-  seek_ = Seek::kLeft;
 }
 
 void BookViewer::KeepPlace() noexcept {
@@ -557,9 +523,10 @@ bool BookViewer::TakeAsked() noexcept {
   openUs_ = 0;
   pagedUs_ = 0;
   drawnUs_ = 0;
-  cameAhead_ = false;
+  finder_.ForgetCameAhead();
   flight_ = asked;
-  if (asked == Asked::kNextPage && TakeAhead(goal)) {
+  if (asked == Asked::kNextPage && finder_.CanTakeAhead(goal)) {
+    Looked(finder_.TakeAhead(goal));
     return true;
   }
   Go(goal);
@@ -624,7 +591,7 @@ void BookViewer::BackToShown() noexcept {
   note_ = shownNote_;
   hasPage_ = true;
   needsShow_ = false;
-  lineCount_ = 0;
+  finder_.ForgetPage();
   press_ = {};
   flight_ = Asked::kNothing;
   phase_ = Phase::kIdle;
@@ -634,8 +601,7 @@ void BookViewer::BackToShown() noexcept {
 
 bool BookViewer::AheadWanted() const noexcept {
   // After a note is another chapter, which is not opened ahead.
-  if ((ahead_ != Ahead::kNone && ahead_ != Ahead::kSetting) || !hasPage_ || note_ != Note::kNone || needsShow_ ||
-      sleepAsked_ || !chapterOpen_ || openChapter_ != chapter_ ||
+  if (!finder_.CanSetAhead(chapter_) || !hasPage_ || note_ != Note::kNone || needsShow_ || sleepAsked_ ||
       (asked_ != Asked::kNothing && asked_ != Asked::kNextPage)) {
     return false;
   }
@@ -645,7 +611,7 @@ bool BookViewer::AheadWanted() const noexcept {
     case Phase::kShowing:
       // Faces are given up only once the panel has let go of the page
       // shown, which may be drawn from them until then.
-      return ahead_ == Ahead::kSetting || fonts_.Held() <= kKeptFaces;
+      return finder_.SettingAhead() || fonts_.Held() <= kKeptFaces;
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
@@ -655,70 +621,6 @@ bool BookViewer::AheadWanted() const noexcept {
       break;
   }
   return false;
-}
-
-void BookViewer::AheadStep(std::uint64_t until) noexcept {
-  const std::uint64_t began = clock_.NowUs();
-  if (ahead_ == Ahead::kNone) {
-    // The page after a chapter's last is the first of another chapter,
-    // which is not opened ahead.
-    if (page_.next == pager_->End()) {
-      ahead_ = Ahead::kDone;
-      return;
-    }
-    // As BeginPaging() does, so that the page is set as it would be after
-    // the press.
-    KeepFewFaces();
-    if (pager_->BeginDown(page_.next, choices_.pageHeight) != PagerStatus::kOk) {
-      ahead_ = Ahead::kDone;
-      return;
-    }
-    ahead_ = Ahead::kSetting;
-    aheadChapter_ = chapter_;
-    aheadFrom_ = page_.next;
-    aheadUs_ = 0;
-  }
-  bool more = true;
-  do {
-    more = pager_->Step();
-  } while (more && clock_.NowUs() < until);
-  aheadUs_ += clock_.NowUs() - began;
-  if (!more) {
-    // One that could not be set is set again when it is asked for, and
-    // what became of it said then.
-    ahead_ = pager_->Status() == PagerStatus::kOk ? Ahead::kSet : Ahead::kDone;
-  }
-}
-
-bool BookViewer::TakeAhead(const Goal& goal) noexcept {
-  if ((ahead_ != Ahead::kSetting && ahead_ != Ahead::kSet) || aheadChapter_ != goal.chapter ||
-      aheadFrom_ != goal.place || !chapterOpen_ || openChapter_ != goal.chapter) {
-    return false;
-  }
-  const bool set = ahead_ == Ahead::kSet;
-  DropAhead();
-  goal_ = goal;
-  cameAhead_ = true;
-  cameAheadUs_ = aheadUs_;
-  phase_ = Phase::kPaging;
-  if (set) {
-    PagingDone();
-  }
-  return true;
-}
-
-void BookViewer::KeepFewFaces() noexcept {
-  // The setting holds each face a page asks for and gives none up. The
-  // page before has been shown, or is to be made again.
-  if (fonts_.Held() > kKeptFaces) {
-    fonts_.ReleaseFaces();
-    setting_.Forget();
-  }
-}
-
-void BookViewer::ForgetBlocks() noexcept {
-  pager_->Forget();
-  DropAhead();
 }
 
 bool BookViewer::WorkWaiting() const noexcept {
@@ -782,7 +684,7 @@ void BookViewer::Tick() noexcept {
         }
       }
       if (AheadWanted()) {
-        AheadStep(clock_.NowUs() + kAheadSliceUs);
+        finder_.AheadStep(chapter_, page_.next, clock_.NowUs() + kAheadSliceUs);
       }
       return;
     }
@@ -801,7 +703,7 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kSeeking:
       do {
-        SeekStep();
+        Looked(finder_.SeekStep());
       } while (phase_ == Phase::kSeeking && clock_.NowUs() < until);
       openUs_ += clock_.NowUs() - now;
       return;
@@ -809,11 +711,11 @@ void BookViewer::Tick() noexcept {
     case Phase::kPaging: {
       bool more = true;
       do {
-        more = pager_->Step();
+        more = finder_.PageStep();
       } while (more && clock_.NowUs() < until);
       pagedUs_ += clock_.NowUs() - now;
       if (!more) {
-        PagingDone();
+        Looked(finder_.PagingDone());
       }
       return;
     }
@@ -857,7 +759,7 @@ void BookViewer::Tick() noexcept {
           // The panel is busy with nothing to be written now: the page
           // after is set ahead meanwhile.
           if (AheadWanted()) {
-            AheadStep(std::min(until, clock_.NowUs() + kAheadSliceUs));
+            finder_.AheadStep(chapter_, page_.next, std::min(until, clock_.NowUs() + kAheadSliceUs));
           }
           return;
         case GlyphPanel::Turn::kIdle:
@@ -920,129 +822,35 @@ void BookViewer::Sleep() noexcept {
 // ---- Looking for a page ----
 
 void BookViewer::Go(const Goal& goal) noexcept {
-  // The pager is given other work.
-  DropAhead();
-  goal_ = goal;
-  seek_ = Seek::kRecord;
+  finder_.Go(goal);
   phase_ = Phase::kSeeking;
 }
 
-void BookViewer::SeekStep() noexcept {
-  switch (seek_) {
-    case Seek::kRecord: {
-      // One before the first chapter is one past every chapter, as a count
-      // that cannot go below nothing has it.
-      if (goal_.chapter >= chapters_) {
-        Stay();
-        return;
-      }
-      if (chapterOpen_ && openChapter_ == goal_.chapter) {
-        seek_ = Seek::kBegin;
-        return;
-      }
-      if (const epub::BundleStatus status = bundle_.ReadChapter(goal_.chapter, record_);
-          status != epub::BundleStatus::kOk) {
-        LogLine line;
-        line.Text("book: the record of chapter ")
-            .Number(goal_.chapter + 1)
-            .Text(" could not be read (")
-            .Text(epub::BundleStatusName(status))
-            .Text(")");
-        stream_.SendText(line.View());
-        Advance();
-        return;
-      }
-      // A chapter refused is its note, whichever way it is come into.
-      if (record_.state == ChapterState::kRefused) {
-        ShowNote(Note::kRefused, record_);
-        return;
-      }
-      // A document that was not imported, or has nothing in it, is no
-      // chapter to show.
-      if ((record_.state != ChapterState::kWhole && record_.state != ChapterState::kCutShort) ||
-          record_.segmentBytes == 0 || record_.blocks == 0) {
-        Advance();
-        return;
-      }
-      chapterOpen_ = false;
-      if (const SegmentStatus status = reader_.BeginOpen(file_, record_); status != SegmentStatus::kOk) {
-        LogLine line;
-        line.Text("book: chapter ")
-            .Number(goal_.chapter + 1)
-            .Text(" could not be opened (")
-            .Text(epub::SegmentStatusName(status))
-            .Text(")");
-        stream_.SendText(line.View());
-        Advance();
-        return;
-      }
-      seek_ = Seek::kOpen;
+void BookViewer::Looked(PageFinder::Found found) noexcept {
+  switch (found) {
+    case PageFinder::Found::kSeeking:
+      phase_ = Phase::kSeeking;
       return;
-    }
-
-    case Seek::kOpen:
-      if (reader_.Step()) {
-        return;
-      }
-      if (reader_.Status() != SegmentStatus::kOk || reader_.Blocks() == 0) {
-        LogLine line;
-        line.Text("book: chapter ")
-            .Number(goal_.chapter + 1)
-            .Text(" could not be opened (")
-            .Text(epub::SegmentStatusName(reader_.Status()))
-            .Text(")");
-        stream_.SendText(line.View());
-        Advance();
-        return;
-      }
-      chapterOpen_ = true;
-      openChapter_ = goal_.chapter;
-      openRecord_ = record_;
-      setting_.HyphenateIn(
-          layout::ChapterHyphenators({hyphenators_.get(), hyphenatorCount_}, defaultLanguage_, bookLanguage_, reader_));
-      ForgetBlocks();
-      seek_ = Seek::kBegin;
+    case PageFinder::Found::kPaging:
+      phase_ = Phase::kPaging;
       return;
-
-    case Seek::kLeft:
-      if (reader_.Step()) {
-        return;
-      }
-      if (reader_.Status() == SegmentStatus::kOk) {
-        const epub::PlaceInChapter place = epub::PlaceFromSource(left_, reader_.Place(), reader_.Blocks());
-        goal_.place = ChapterPlace{.block = place.block, .into = place.into};
-      } else {
-        goal_.place = {};
-      }
-      seek_ = Seek::kBegin;
+    case PageFinder::Found::kPage:
+      PageFound();
       return;
-
-    case Seek::kBegin:
-      if (goal_.left) {
-        FindLeft();
-        return;
-      }
-      BeginPaging();
+    case PageFinder::Found::kRefused:
+      ShowNote(Note::kRefused, finder_.Record());
+      return;
+    case PageFinder::Found::kCutShort:
+      ShowNote(Note::kCutShort, finder_.OpenRecord());
+      return;
+    case PageFinder::Found::kNoChapter:
+      Stay();
+      return;
+    case PageFinder::Found::kNotAgain:
+      // The page that was shown cannot be made again.
+      EmptyPage("the page could not be set");
       return;
   }
-}
-
-void BookViewer::Advance() noexcept {
-  if (goal_.direction == 0) {
-    // The page that was shown cannot be made again.
-    EmptyPage("the page could not be set");
-    return;
-  }
-  // Going back for a page comes into a chapter at its end; going to a
-  // chapter, back or forward, at its start.
-  goal_.entry = goal_.direction > 0 || goal_.entry == Entry::kStart ? Entry::kStart : Entry::kEnd;
-  goal_.chapter = goal_.direction > 0 ? goal_.chapter + 1 : goal_.chapter - 1;
-  goal_.place = {};
-  goal_.left = false;
-  // A page set ahead that came to nothing: the page now looked for is not.
-  cameAhead_ = false;
-  seek_ = Seek::kRecord;
-  phase_ = Phase::kSeeking;
 }
 
 void BookViewer::Stay() noexcept {
@@ -1052,7 +860,7 @@ void BookViewer::Stay() noexcept {
   }
   LogLine line;
   line.Text("book: nothing ")
-      .Text(goal_.direction < 0 ? "before" : "after")
+      .Text(finder_.Wanted().direction < 0 ? "before" : "after")
       .Text(" chapter ")
       .Number(chapter_ + 1)
       .Text(" to show");
@@ -1077,7 +885,7 @@ void BookViewer::EmptyPage(std::string_view why) noexcept {
   hasPage_ = false;
   note_ = Note::kNone;
   needsShow_ = false;
-  lineCount_ = 0;
+  finder_.ForgetPage();
   panel_.Clear();
   panel_.Show(GlyphPanel::Change::kAnew, press_);
   phase_ = Phase::kShowing;
@@ -1086,16 +894,15 @@ void BookViewer::EmptyPage(std::string_view why) noexcept {
 void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept {
   note_ = note;
   noteReason_ = record.reason;
-  chapter_ = goal_.chapter;
+  chapter_ = finder_.Chapter();
   // A chapter refused has no lines, and its note is all of it; the note
-  // after a chapter cut short stands at its end, after its last line.
+  // after a chapter cut short stands at its end, after its last line. The
+  // finder has no lines of it, and nothing set ahead.
   page_ = layout::ChapterPage{};
   page_.found = true;
-  page_.first = note == Note::kCutShort ? pager_->End() : ChapterPlace{};
+  page_.first = note == Note::kCutShort ? finder_.End() : ChapterPlace{};
   page_.next = page_.first;
-  lineCount_ = 0;
   hasPage_ = true;
-  DropAhead();
   NoteWords(note, ReasonOf(record.reason), chapter_, chapters_, noteTitle_, noteText_);
   // Nothing of the page before is kept on the panel, its pictures among it.
   pictures_->Clear();
@@ -1103,81 +910,11 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
   ShowDrawn();
 }
 
-void BookViewer::BeginPaging() noexcept {
-  KeepFewFaces();
-  lineCount_ = 0;
-  // The end of a chapter cut short is its note: come into at its end, or
-  // asked for down from its last line or about its end.
-  if (openRecord_.state == ChapterState::kCutShort &&
-      (goal_.entry == Entry::kEnd ||
-       ((goal_.entry == Entry::kDown || goal_.entry == Entry::kAbout) && goal_.place == pager_->End()))) {
-    ShowNote(Note::kCutShort, openRecord_);
-    return;
-  }
-  const std::uint16_t height = choices_.pageHeight;
-  PagerStatus begun = PagerStatus::kOk;
-  switch (goal_.entry) {
-    case Entry::kStart:
-      begun = pager_->BeginDown(ChapterPlace{}, height);
-      break;
-    case Entry::kEnd:
-      begun = pager_->BeginUp(pager_->End(), height);
-      break;
-    case Entry::kDown:
-      begun = pager_->BeginDown(goal_.place, height);
-      break;
-    case Entry::kUp:
-      begun = pager_->BeginUp(goal_.place, height);
-      break;
-    case Entry::kAbout:
-      begun = pager_->BeginAbout(goal_.place, height);
-      break;
-  }
-  if (begun != PagerStatus::kOk) {
-    LogLine line;
-    line.Text("book: chapter ")
-        .Number(goal_.chapter + 1)
-        .Text(" could not be set (")
-        .Text(layout::PagerStatusName(begun))
-        .Text(")");
-    stream_.SendText(line.View());
-    Advance();
-    return;
-  }
-  phase_ = Phase::kPaging;
-}
-
-void BookViewer::PagingDone() noexcept {
-  const PagerStatus status = pager_->Status();
-  if (status != PagerStatus::kOk) {
-    LogLine line;
-    line.Text("book: chapter ")
-        .Number(goal_.chapter + 1)
-        .Text(" could not be set (")
-        .Text(status == PagerStatus::kReadFailed  ? epub::SegmentStatusName(pager_->ReaderStatus())
-              : status == PagerStatus::kSetFailed ? layout::ParagraphStatusName(pager_->SetterStatus())
-                                                  : layout::PagerStatusName(status))
-        .Text(")");
-    stream_.SendText(line.View());
-    Advance();
-    return;
-  }
-  const layout::ChapterPage& page = pager_->Page();
-  if (!page.found || page.lines == 0) {
-    // Nothing above a chapter's first line, and nothing from its end on.
-    Advance();
-    return;
-  }
-  page_ = page;
-  chapter_ = goal_.chapter;
+void BookViewer::PageFound() noexcept {
+  page_ = finder_.Page();
+  chapter_ = finder_.Chapter();
   note_ = Note::kNone;
-  // Drawn from a copy, so that the pager can set the page after while this
-  // one is drawn and shown.
-  const std::span<const ChapterLine> lines = pager_->Lines();
-  std::copy(lines.begin(), lines.end(), lines_.get());
-  lineCount_ = lines.size();
   hasPage_ = true;
-  DropAhead();
   // A press the same way as the one this page was asked for by, waiting
   // for where it ends, goes past it before anything of it is drawn: the
   // next turn begins with it (TakeOver()).
@@ -1188,7 +925,7 @@ void BookViewer::PagingDone() noexcept {
 
 void BookViewer::BeginDrawing() noexcept {
   picturedUs_ = 0;
-  drawer_.Begin(reader_, chapter_, {lines_.get(), lineCount_},
+  drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
                 {.panel = panel_, .own = {letters_.get(), kLetterBytes}, .pictures = *pictures_}, margin_,
                 choices_.pageHeight);
   phase_ = Phase::kDrawing;
@@ -1309,8 +1046,8 @@ void BookViewer::Finished() noexcept {
         .Text(" ms, paged ")
         .Number(pagedUs_ / 1000)
         .Text(" ms");
-    if (cameAhead_) {
-      line.Text(" (set ahead in ").Number(cameAheadUs_ / 1000).Text(" ms)");
+    if (finder_.CameAhead()) {
+      line.Text(" (set ahead in ").Number(finder_.CameAheadUs() / 1000).Text(" ms)");
     }
     line.Text(", drawn ").Number(drawnUs_ / 1000).Text(" ms");
     // What the panel took has a line of its own: with it, a page's line
@@ -1381,7 +1118,7 @@ void BookViewer::Finished() noexcept {
   shownNote_ = note_;
   press_ = {};
   flight_ = Asked::kNothing;
-  cameAhead_ = false;
+  finder_.ForgetCameAhead();
   SayFaces();
   KeepPlace();
   phase_ = Phase::kIdle;
@@ -1616,7 +1353,7 @@ MenuAfter BookViewer::MenuChoose(std::uint16_t list, std::size_t index) {
         // Where lines break is the same however they are justified.
         choices_.justification = kJustifications[index];
         static_cast<void>(Choose());
-        ForgetBlocks();
+        finder_.Forget();
         menuChanged_ = true;
         LogLine line;
         line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
@@ -1640,7 +1377,7 @@ bool BookViewer::ChooseSetting() noexcept {
   if (!Choose()) {
     return false;
   }
-  ForgetBlocks();
+  finder_.Forget();
   menuChanged_ = true;
   LogLine line;
   line.Text("book: read in the ").Text(KindName(choices_.kind)).Text(" at ").Number(setting_.Size()).Text(" px");

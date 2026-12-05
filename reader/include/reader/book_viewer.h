@@ -19,20 +19,16 @@
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/place_file.h"
-#include "epub/segment.h"
-#include "layout/chapter_hyphenators.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
-#include "layout/line_breaker.h"
-#include "layout/page_chooser.h"
-#include "layout/paragraph_setter.h"
 #include "reader/actions.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
 #include "reader/page_drawer.h"
+#include "reader/page_finder.h"
 #include "reader/page_pictures.h"
 #include "reader/screen.h"
 
@@ -91,24 +87,18 @@ namespace bn::reader {
 // that chapter's last. No place is saved on a note: the place saved stays
 // that of the page before it.
 //
-// A page is chosen by the chapter pager (layout/chapter_pager.h): filled
-// down from the line after the page shown, filled up to the line before
-// it, or, where the size or the face has changed, the page about the place
-// the page shown began at; and drawn by reader::PageDrawer
-// (reader/page_drawer.h), which reads the blocks of the page's lines again
-// from the chapter and places their glyphs, dropped capitals, markers,
-// rules, lines under text and pictures. The page's text is as far in from
-// each edge of the panel as the margin the viewer is given, and a run's
-// words are broken by the built-in table of its language, and not at all
-// where no table is of it (layout/chapter_hyphenators.h): the book's own
-// language is read from its bundle when it is opened, the reader's default
-// language standing for it where it names none, and which table each of a
-// chapter's languages has is worked out when the chapter is.
+// A page is found and set by reader::PageFinder (reader/page_finder.h),
+// which also finds the notes: filled down from the line after the page
+// shown, filled up to the line before it, or, where the size or the face
+// has changed, the page about the place the page shown began at; and drawn
+// by reader::PageDrawer (reader/page_drawer.h), which reads the blocks of
+// the page's lines again from the chapter and places their glyphs, dropped
+// capitals, markers, rules, lines under text and pictures. The page's text
+// is as far in from each edge of the panel as the margin the viewer is
+// given. The book's own language is read from its bundle when it is opened,
+// and given to the finder, whose chapters are set in it.
 //
-// The fonts image is read through a core::ByteMap, as a device has it. The
-// setting holds the faces a page asks for; when more than kKeptFaces are
-// held as a page is begun, all are given up, and the page holds its own
-// again.
+// The fonts image is read through a core::ByteMap, as a device has it.
 //
 // Each picture the drawer placed on the page is made the size it is shown,
 // from the book's EPUB, unless the picture cache has it, and its rows go
@@ -121,13 +111,13 @@ namespace bn::reader {
 // written a piece at a time, and the buttons go on around it.
 //
 // While nothing else is asked, and the panel is refreshing or has the page
-// shown, the page after it is set ahead, in turns of kAheadSliceUs: Down
-// then has only to draw it, and the setting is done while the page shown
-// is read. Anything else asked leaves what was set ahead, and so does
-// anything that changes how pages are set. It is set as it would be after
-// the press, faces and all: a page begun with more faces held than
-// kKeptFaces gives them up first, which waits for the panel to let go of
-// the page shown.
+// shown, the finder sets the page after it ahead, in turns of
+// kAheadSliceUs: Down then has only to draw it, and the setting is done
+// while the page shown is read. Anything else asked leaves what was set
+// ahead, and so does anything that changes how pages are set. It is set as
+// it would be after the press, faces and all: a page begun with more faces
+// held than kKeptFaces gives them up first, so setting it ahead waits for
+// the panel to let go of the page shown.
 //
 // What a button asks for while a page is on its way is done at once:
 //   - a press the same way as the one that asked for the page (Down after
@@ -147,10 +137,10 @@ namespace bn::reader {
 // where it is and how long making it took, and another what the panel took
 // to show it.
 //
-// The memory for the glyphs of a page, the bands, the breaker, the setter,
-// the pager's records, the lines of the page drawn, the bytes of the page's
-// own pictures and the drawer's painter is taken from the heap at Start():
-// about 92 KB for the X4's panel. What a page's
+// The memory for the glyphs of a page, the bands, the bytes of the page's
+// own pictures, the finder's breaker, setter, pager's records and lines of
+// the page found, and the drawer's painter is taken from the heap at
+// Start(): about 92 KB for the X4's panel. What a page's
 // pictures need is taken the first time it is wanted, and kept: about 4.5
 // KB to show one the cache has, and about 106 KB more to make one
 // (reader/page_pictures.h).
@@ -189,9 +179,9 @@ class BookViewer final : public Screen, private MenuSource {
   // The most books of the folder that are listed.
   static constexpr std::size_t kMostBooks = 64;
   // The most lines of a page: one of more is cut short there.
-  static constexpr std::size_t kMostLines = 128;
+  static constexpr std::size_t kMostLines = PageFinder::kMostLines;
   // When a page is begun with more faces than this held, all are given up.
-  static constexpr std::size_t kKeptFaces = 8;
+  static constexpr std::size_t kKeptFaces = PageFinder::kKeptFaces;
   // Bytes kept for a page's own pictures (PageDrawer::Target::own): its
   // dropped capitals, one as large as a letter's may be, 255 pixels either
   // way, or several smaller; its markers drawn as pictures; and its strip
@@ -264,7 +254,7 @@ class BookViewer final : public Screen, private MenuSource {
   bool GrayShown() const noexcept { return panel_.GrayShown(); }
   // The page last drawn, or being drawn: its lines, until another is to be
   // drawn, its glyphs, and its size.
-  std::span<const layout::ChapterLine> Lines() const noexcept { return {lines_.get(), lineCount_}; }
+  std::span<const layout::ChapterLine> Lines() const noexcept { return finder_.Lines(); }
   std::span<const Placed> Glyphs() const noexcept { return panel_.Glyphs(); }
   std::uint16_t PageWidth() const noexcept { return panel_.PageWidth(); }
   std::uint16_t PageHeight() const noexcept { return panel_.PageHeight(); }
@@ -316,42 +306,8 @@ class BookViewer final : public Screen, private MenuSource {
     kReturn,  // The page shown before the menu, shown again.
   };
 
-  // How a chapter is come into.
-  enum class Entry : std::uint8_t {
-    kStart,  // Its first page.
-    kEnd,    // Its last.
-    kDown,   // The page that begins with the line holding a place.
-    kUp,     // The page that ends above a place.
-    kAbout,  // The page about a place.
-  };
-
-  // The page that is wanted: of which chapter, come into how; and where
-  // to look if that chapter has nothing to show: at the chapter after (1),
-  // the one before (-1), or nowhere (0). Where the place is the one a book
-  // was left at, it is found once the chapter is open.
-  struct Goal {
-    std::size_t chapter = 0;
-    Entry entry = Entry::kStart;
-    layout::ChapterPlace place;
-    int direction = 0;
-    bool left = false;
-  };
-
-  // How far looking for a chapter has got.
-  enum class Seek : std::uint8_t {
-    kRecord,  // Its record is to be read.
-    kOpen,    // Its segment is being opened.
-    kLeft,    // The place the book was left at is being found in it, by its source.
-    kBegin,   // The pager is to be begun.
-  };
-
-  // How far the page after the one shown has been set ahead.
-  enum class Ahead : std::uint8_t {
-    kNone,     // Not begun.
-    kSetting,  // The pager is setting it.
-    kSet,      // The pager has it, or has found that there is none there.
-    kDone,     // It is the next chapter's, or could not be set: not tried again.
-  };
+  using Goal = PageFinder::Goal;
+  using Entry = PageFinder::Entry;
 
   // Whether a press goes the same way as the one before it (Down after
   // Down), or the other way (Up after Down, Left after Right).
@@ -367,8 +323,6 @@ class BookViewer final : public Screen, private MenuSource {
   std::string PlacePath() const;
   // Reads where the open book was left. True if it is to be opened there.
   bool ReadPlace() noexcept;
-  // The chapter the book was left in is open: where in it.
-  void FindLeft() noexcept;
   // Keeps the place of the page just shown, to be saved.
   void KeepPlace() noexcept;
   // Saves the place kept, if it is not the one saved already.
@@ -387,24 +341,14 @@ class BookViewer final : public Screen, private MenuSource {
   bool TakeOver() noexcept;
   // What was on its way is given up, and the page on the panel stays.
   void BackToShown() noexcept;
-  // Whether the page after the one shown is to be set ahead now; a turn of
-  // setting it, until `until`; and what was set ahead given up.
+  // Whether the page after the one shown is to be set ahead now.
   bool AheadWanted() const noexcept;
-  void AheadStep(std::uint64_t until) noexcept;
-  void DropAhead() noexcept { ahead_ = Ahead::kNone; }
-  // Takes what was set ahead as the page for `goal`, if it is that page.
-  // True if it did.
-  bool TakeAhead(const Goal& goal) noexcept;
-  // When a page is begun with more faces held than kKeptFaces, all are
-  // given up.
-  void KeepFewFaces() noexcept;
-  // What the pager remembered of blocks is forgotten, and what was set
-  // ahead with it.
-  void ForgetBlocks() noexcept;
+  // The finder is to look for the page of `goal`; and what a step of its
+  // came to, taken up.
   void Go(const Goal& goal) noexcept;
-  void SeekStep() noexcept;
-  // The chapter looked at has nothing to show: on to the next, or none.
-  void Advance() noexcept;
+  void Looked(PageFinder::Found found) noexcept;
+  // The finder has found the page: it is drawn.
+  void PageFound() noexcept;
   // Nothing new can be shown.
   void Stay() noexcept;
   // Shows a page with nothing on it, and says why.
@@ -412,8 +356,6 @@ class BookViewer final : public Screen, private MenuSource {
   // Shows the note `note` of the chapter looked for, whose record is
   // `record`, as its page.
   void ShowNote(Note note, const epub::BundleChapter& record) noexcept;
-  void BeginPaging() noexcept;
-  void PagingDone() noexcept;
   void BeginDrawing() noexcept;
   // The page's pictures are made, or were given up: what became of them
   // said.
@@ -493,12 +435,7 @@ class BookViewer final : public Screen, private MenuSource {
   // The open book's own language, as its bundle has it.
   std::array<std::uint8_t, epub::kSegmentMostLanguage> bookLanguageRoom_{};
   std::string_view bookLanguage_;
-  alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> readerPage_{};
-  epub::SegmentReader reader_{readerPage_};
   std::size_t chapters_ = 0;
-  bool chapterOpen_ = false;        // The reader has a chapter open,
-  std::size_t openChapter_ = 0;     // which is this one,
-  epub::BundleChapter openRecord_;  // whose record is this.
 
   // Where the book was left, and the page shown saved.
   epub::PlaceFile places_{storage_};
@@ -527,39 +464,14 @@ class BookViewer final : public Screen, private MenuSource {
   layout::ChapterPage shownPage_;   // where in it,
   Note shownNote_ = Note::kNone;    // and whether it is a note.
   layout::ChapterPage page_;
-  std::size_t lineCount_ = 0;
   std::size_t shown_ = 0;
-
-  // The page being looked for.
-  Goal goal_;
-  Seek seek_ = Seek::kRecord;
-  epub::BundleChapter record_;
-
-  // The page after the one shown, set ahead: of which chapter, from where,
-  // and how long setting it has taken.
-  Ahead ahead_ = Ahead::kNone;
-  std::size_t aheadChapter_ = 0;
-  layout::ChapterPlace aheadFrom_;
-  std::uint64_t aheadUs_ = 0;
-  // The page being made came set ahead, in part or wholly, which took this
-  // long before it was asked for.
-  bool cameAhead_ = false;
-  std::uint64_t cameAheadUs_ = 0;
 
   // The page's pictures.
   std::unique_ptr<PagePictures> pictures_;
   bool epubSaid_ = false;  // A line has said where the open book's EPUB is.
 
-  // The setter, the pager and what they work in. The pager gives a page's
-  // lines in records of its own, and they are copied for the page to be
-  // drawn from, so that the page after can be set while it is shown.
-  std::unique_ptr<layout::LineBreaker::Node[]> nodes_;
-  std::unique_ptr<layout::ParagraphSetter::Record[]> records_;
-  std::unique_ptr<layout::ParagraphSetter> setter_;
-  std::unique_ptr<layout::PageFromBottom::Entry[]> entries_;
-  std::unique_ptr<layout::ChapterLine[]> pagerLines_;
-  std::unique_ptr<layout::ChapterLine[]> lines_;
-  std::unique_ptr<layout::ChapterPager> pager_;
+  // What finds and sets the pages.
+  PageFinder finder_;
   // The bytes of the page's own pictures, which the panel places them from.
   std::unique_ptr<std::uint8_t[]> letters_;
 

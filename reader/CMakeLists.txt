@@ -1,9 +1,9 @@
 # reader: the application. The switchboard that runs the screen or the check
 # a build asks for (App), the screens (the test pattern, and the viewers of
-# drawings, text and books), the drawing of a book's page and the showing
-# of a page from the list of its glyphs and its pictures, and the device
-# checks. The only part that knows about all the others and wires them
-# together.
+# drawings, text and books), the finding and drawing of a book's page and
+# the showing of a page from the list of its glyphs and its pictures, and
+# the device checks. The only part that knows about all the others and
+# wires them together.
 add_library(bn_reader STATIC
   src/actions.cpp
   src/app.cpp
@@ -18,6 +18,7 @@ add_library(bn_reader STATIC
   src/menu.cpp
   src/menu_drawer.cpp
   src/page_drawer.cpp
+  src/page_finder.cpp
   src/page_pictures.cpp
   src/pages_check.cpp
   src/pattern_viewer.cpp

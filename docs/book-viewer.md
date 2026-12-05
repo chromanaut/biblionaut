@@ -69,19 +69,14 @@ A margin is held to a quarter of the panel's narrower side (`BookViewer::MostMar
 
 - **The books** are the files of the folder, in the order of their names, 64 at the most; a name that begins with a dot is passed over, and so is one that ends in `.epub`, which is a book's, beside its bundle for its pictures.
   A file that is no bundle is shown as an empty page, and a line says why.
-- **A chapter** is a document of the book's spine that was imported and has something in it.
-  The others are passed over, in whichever direction is being gone: the page after a chapter's last is the first of the next chapter there is, and the page before its first is the last of the one before.
+- **A page is found and set** ([Finding a book's page](page-finder.md)): of a chapter, a document of the book's spine that was imported and has something in it, the others being passed over but for a note (below); filled down from the line after the page shown, filled up to the line before it, or, where the size or the face has changed, the page about the place the page shown began at; and set as each block's record asks ([A book's blocks in an image's faces](face-setting.md)), a run's words broken by the built-in table of its language.
   At either end of the book the page shown stays, and a line says there is nothing further.
+  The page's text is the margin in from each edge of the panel (above): 464 by 784 on an X4, at 8 pixels.
 - **A note says where the import could not take all of a chapter**, and why, as the chapter's record in the bundle gives it ([Importing a chapter](chapter-import.md)): a page of the viewer's own words, drawn as the menu is ([Drawing a menu](menus.md#drawing-a-menu)), its title naming the chapter by its place in the book's spine.
   A chapter refused, of which nothing could be imported, is its note and nothing else ("Chapter 2 of 3 could not be imported"); a chapter cut short has its note as the page after its last ("Chapter 1 of 2 stops here").
   The note says which of four things it was: more memory needed than the device has, the chapter's file in the book not written as it should be or damaged, or the book without the file.
   Paging comes to a note and goes past it as to any page: the page after it is the first of the chapter after, the page before the note of a chapter refused is the last of the chapter before, and the page before the note after a chapter cut short is that chapter's last.
   The menu closed on a note, or a size chosen there, shows the note again.
-- **A page is the pager's** ([A chapter in pages, on a device](chapter-pager.md)): filled down from the line after the page shown; filled up to the line before it, which where it comes to a line that starts a page is that line's page; or, where the size or the face has changed, the page about the place the page shown began at.
-  The page's text is the margin in from each edge of the panel (above): 464 by 784 on an X4, at 8 pixels.
-  A page has 128 lines at the most.
-- **A block is set as its record asks** ([A book's blocks in an image's faces](face-setting.md)): its size, the height of its lines, its margins and its first line's indent, the space above and below it, and each run in the face its style comes to, its spacing held to what a small page can give.
-  A run's words are broken by the built-in table of its language, and not at all where no table is of it ([Where a word may be broken](hyphenation.md), "Which text a table is for"): the book's own language is read from its bundle as the book is opened, the reader's default language standing for it where the book names none, and which table each of a chapter's languages has is worked out as the chapter is.
 - **A page is drawn from the chapter again** ([Drawing a book's page](page-drawer.md)): the pager says which lines are on a page and not their text, so the blocks the lines are of are read again, and each line's glyphs placed where the block and the line's top put them, with a capital dropped beside its lines, the marker before an item of a list, a rule's line, the lines under and through text, and a picture standing by itself, each as the setting says it comes to.
   A capital, a marker or a line there is no room left for is not drawn, and a line after the page's says so.
 - **A page's pictures are made before it is shown.**
@@ -90,7 +85,7 @@ A margin is held to a quarter of the panel's narrower side (`BookViewer::MostMar
   A line of log text says what became of each picture, and one after them how many the page had and how long they took to be ready.
   A page has eight pictures at the most; one whose size the chapter does not know is not drawn, and a line after the page's counts it as not placed.
 - **It reads the image a face at a time**, as a device has to ([Reading the image](fonts.md#reading-the-image)).
-  The setting holds each face a page asks for and gives none up; when a page is begun with more than eight held, all are given up, and the page holds its own again.
+  When a page is begun with more than eight held, all are given up ([Finding a book's page](page-finder.md)), and the page holds its own again.
   A line says what is held whenever that has changed.
 
 What it does not draw yet is said in [Drawing a book's page](page-drawer.md).
@@ -107,8 +102,7 @@ A page's place is where it begins, and it is saved:
 
 A note is no place in the book, and none is saved on it: the place saved stays that of the page shown before it.
 
-A book is opened where it was left, if the place saved is of the same EPUB as its bundle and of a chapter the bundle has; otherwise from its start, and a line says why.
-A bundle made again under other text rules has the place found again in it by where it began in the source.
+A book is opened where it was left, if the place saved is of the same EPUB as its bundle and of a chapter the bundle has, the place found again in its chapter ([Finding a book's page](page-finder.md)); otherwise from its start, and a line says why.
 A run begins in the first size and the serif, whatever a book was left in, and then a page begins with the line that holds the place: so a book left in another size has its place saved again as that line's.
 On a tour no place is read or saved, so that a tour is the same every time.
 
@@ -118,12 +112,11 @@ Nothing in it waits.
 A turn of the loop works for about 20 ms: a bundle and a chapter are opened a step at a turn's worth, the pager stepped, a block read an item at a step and its text given to the placer 512 bytes at a step, and the panel given a band of the page at a step.
 
 **The page after is set ahead.**
-While nothing else is asked, and the panel is refreshing or has the page shown, the pager sets the page after the one shown, in turns of 5 ms.
+While nothing else is asked, and the panel is refreshing or has the page shown, the finder sets the page after the one shown, in turns of 5 ms ([Finding a book's page](page-finder.md#the-page-after-set-ahead)).
 Down then has only to draw it, and the setting, which in a long paragraph is the longest part of a page, is done while the page shown is read.
 A press waits behind a turn of it for 5 ms at the most and a step of the pager.
-The page is set as it would be after the press: one begun with more than eight faces held gives them up first, which waits until the panel has let go of the page shown, whose glyphs are in them.
-The pager gives a page's lines in records of its own, and they are copied for the page to be drawn from, so that the page after can be set while it is shown.
-Anything else asked leaves what was set ahead, and so does anything that changes how pages are set; the first page of the chapter after is not set ahead.
+A page set ahead that would give up the faces held waits until the panel has let go of the page shown, whose glyphs are in them.
+Anything else asked leaves what was set ahead, and so does anything that changes how pages are set; the first page of the chapter after is not set ahead, nor any page after a note.
 
 **A press while a page is on its way** is done at once:
 
@@ -244,9 +237,9 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is about 17 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, and about 0.6 KB the file of a book's place is read and saved through; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, the setter's nodes and records, the pager's entries, records for 128 lines twice (the pager's, and the page drawn's), 16 KB that a page's own pictures are made in (its dropped capitals', its markers' and its strip of ink), 12 KB that the drawer's painter fills a capital in ([Drawing a book's page](page-drawer.md)), and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
+- **Memory**: the viewer is about 18 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, and about 0.6 KB the file of a book's place is read and saved through; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, about 24 KB the finder sets pages in (the breaker's nodes and the setter's records, the pager's entries, and records for 128 lines twice, [Finding a book's page](page-finder.md)), 16 KB that a page's own pictures are made in (its dropped capitals', its markers' and its strip of ink), 12 KB that the drawer's painter fills a capital in ([Drawing a book's page](page-drawer.md)), and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
   A page's pictures take about 4.5 KB more the first time one is shown, and about 106 KB more the first time one is made, which are kept ([The pictures of a book's pages](page-pictures.md)).
-- **Flash**: about 50 KB, as compiled for the device, of which the menu's lists are about 6 KB; about 8 KB for drawing its pages, with what fills a dropped capital besides ([Drawing a book's page](page-drawer.md)); about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md)); the 4 KB or so of the glyph panel, which the text viewer shares; about 1 KB for the file of a book's place; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
+- **Flash**: about 50 KB, as compiled for the device, of which the menu's lists are about 6 KB; about 6 KB for finding its pages ([Finding a book's page](page-finder.md)); about 8 KB for drawing its pages, with what fills a dropped capital besides ([Drawing a book's page](page-drawer.md)); about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md)); the 4 KB or so of the glyph panel, which the text viewer shares; about 1 KB for the file of a book's place; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
   A firmware built with it and its tour is a little over half a megabyte.
 - **What a book can do to it**: be shown wrong, and nothing worse.
   A chapter refused or cut short by its import has a note on the panel that says so (above); one that cannot be opened or set is said in a line and passed over, as one not imported is; one that cannot be read again to be drawn is shown as far as it could be; a page of more glyphs than the list holds has the rest left out, which the page's line says.

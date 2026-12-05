@@ -189,11 +189,12 @@
 // before where the item's first line begins, or, in a block read from right
 // to left, begins a space after where it ends. A marker is its text
 // (layout/list_marker.h) in the block's own face: a number or letters, and
-// a disc, a circle or a square where the face or its fallback has its
-// character, U+2022, U+25E6 or U+25AA. One it has no character for is
-// drawn (draw/marker.h): in the box of the face's bullet, the disc and the
-// circle as large as that and the square seven eighths of it, in its
-// middle, each going on as far as the bullet does. A
+// a disc, a circle or a square where the face itself has its character,
+// U+2022, U+25E6 or U+25AA. One it has no character for is drawn
+// (draw/marker.h), even where its fallback has the character, so that a
+// marker is the size it is made to be: in the box of the face's bullet,
+// the disc and the circle as large as that and the square seven eighths of
+// it, in its middle, each going on as far as the bullet does. A
 // face with no bullet has the box of a disc half its x-height and a pixel
 // across, its middle half the x-height above the baseline, with a quarter
 // of its width on either side. A marker whose block leaves

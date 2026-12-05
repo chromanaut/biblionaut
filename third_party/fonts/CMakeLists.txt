@@ -39,7 +39,9 @@ function(bn_font_file family url hash)
 endfunction()
 
 
-# Noto Serif, Noto Sans and Noto Sans Mono.
+# Noto Serif, Noto Sans and Noto Sans Mono; and Noto Sans Math, Noto Sans
+# Symbols and Noto Sans Symbols 2, the fallback for symbols
+# (tools/font/presets/symbols.preset).
 set(bn_noto_url "https://raw.githubusercontent.com/notofonts/notofonts.github.io/d14cc173a70dc57962ed2d4ad278fc9df83bf9f3")
 bn_font_file(noto "${bn_noto_url}/fonts/NotoSerif/unhinted/ttf/NotoSerif-Regular.ttf"
              a15cfbbc1539d707115111d672d590a3d70d4f74b4c0a315956da20ae19a14e1)
@@ -61,6 +63,12 @@ bn_font_file(noto "${bn_noto_url}/fonts/NotoSansMono/unhinted/ttf/NotoSansMono-R
              87f8ce0522a6c99b743ee5fc75b4073cfdd575639119672828b7b9944b65b4f4)
 bn_font_file(noto "${bn_noto_url}/fonts/NotoSansMono/unhinted/ttf/NotoSansMono-Bold.ttf"
              1100772b2f79c102402a1011df5e2226517d0f40ac553a25fb12fdbad8c11b85)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansMath/unhinted/ttf/NotoSansMath-Regular.ttf"
+             b127e84699212b6b2ef50aff58e0ebebeec04ffe6db1b9eb9e209c8c3d97b4aa)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansSymbols/unhinted/ttf/NotoSansSymbols-Regular.ttf"
+             6eea9cb4cd39269ea9f95ba5c2735f80ae74049dfc9e1a7c932a5cfc8f0c3030)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansSymbols2/unhinted/ttf/NotoSansSymbols2-Regular.ttf"
+             c4a0a80f0041ce4be81e2478faad22776d23edb98ae3f0d19bd37044820ecf9d)
 
 # IBM Plex Serif, Sans and Mono.
 set(bn_plex_url "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b")
@@ -127,8 +135,9 @@ endforeach()
 
 # The tests try bn-font's reading of kerning on two real fonts that kern:
 # Noto Serif Italic, which kerns Greek by other lookups than Latin, and
-# Noto Sans Regular, which has a rule an image cannot hold. So a build with
-# tests downloads those two when it is built, and no others.
+# Noto Sans Regular, which has a rule an image cannot hold; and a fallback
+# drawn from two files on Noto Sans Regular and Courier Prime. So a build
+# with tests downloads those two when it is built, and no others.
 set(BN_FONT_FILES_TESTS "${BN_FONTS_DIR}/noto/NotoSerif-Italic.ttf" "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf")
 set(BN_FONT_FILES_TESTS "${BN_FONT_FILES_TESTS}" PARENT_SCOPE)
 if(BN_BUILD_TESTS)

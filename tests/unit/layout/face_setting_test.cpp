@@ -1865,8 +1865,10 @@ TEST_F(FaceSettingTest, ALinesBaselineIsWhereTheReadersFaceAtTheBlocksStepWouldH
 // stop of 3, figures of 10, the letters of roman numerals of 7, and, if
 // `bullet`, a bullet whose ink is `across` pixels square, a pixel on from
 // its pen and 3 more than that up from the baseline, which goes on 2 more;
-// and if `circle`, a white bullet that goes on 9.
-std::vector<std::uint8_t> MarkerImage(bool bullet, bool circle = false, std::uint8_t across = 6) {
+// and if `circle`, a white bullet that goes on 9. If `lent`, a fallback
+// face at 20 too, with a bullet, a white bullet and a small black square,
+// each 12 pixels square and going on 14.
+std::vector<std::uint8_t> MarkerImage(bool bullet, bool circle = false, std::uint8_t across = 6, bool lent = false) {
   ImageFace face = bn::test::EmptyFace(kSerif, kRegular, 20);
   face.lineHeight = LineOf(kSerif, 20);
   face.glyphs[' '] = bn::test::Blank(4 * 5);
@@ -1886,13 +1888,21 @@ std::vector<std::uint8_t> MarkerImage(bool bullet, bool circle = false, std::uin
   if (circle) {
     face.glyphs[0x25E6] = bn::test::Block(4 * 9, 6, 6, 2);
   }
-  return bn::test::FontImageBytes({face});
+  if (!lent) {
+    return bn::test::FontImageBytes({face});
+  }
+  ImageFace fallback = bn::test::EmptyFace(kFallback, kRegular, 20);
+  fallback.lineHeight = LineOf(kSerif, 20);
+  for (const std::uint32_t shape : {0x2022U, 0x25E6U, 0x25AAU}) {
+    fallback.glyphs[shape] = bn::test::Block(4 * 14, 12, 12);
+  }
+  return bn::test::FontImageBytes({face, fallback});
 }
 
 class MarkerTest : public testing::Test {
  protected:
-  void Open(bool bullet, bool circle = false, std::uint8_t across = 6) {
-    image_ = MarkerImage(bullet, circle, across);
+  void Open(bool bullet, bool circle = false, std::uint8_t across = 6, bool lent = false) {
+    image_ = MarkerImage(bullet, circle, across, lent);
     ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
     ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
                                  .size = 20,
@@ -1983,6 +1993,43 @@ TEST_F(MarkerTest, ACircleIsTheFacesOwnWhereItHasOne) {
   EXPECT_EQ(marker.pen, 50 - 5 - 9);
   // The square it has no glyph for is still drawn.
   EXPECT_TRUE(MarkerOf(Item(StyleMarker::kSquare, 1)).picture);
+}
+
+TEST_F(MarkerTest, AShapeOnlyTheFallbackHasIsDrawnAsTheFacesOwnWouldBe) {
+  // The fallback has a circle and a square, twice the size of the face's
+  // bullet: they are drawn in the bullet's box all the same, as they are
+  // where there is no fallback.
+  Open(true, false, 6, true);
+  const ListMarker circle = MarkerOf(Item(StyleMarker::kCircle, 1));
+  ASSERT_TRUE(measure_.FallbackOf(own_).Valid());
+  EXPECT_TRUE(circle.picture);
+  EXPECT_EQ(circle.shape, bn::draw::MarkerShape::kCircle);
+  EXPECT_EQ((std::array<int, 4>{circle.width, circle.height, circle.left, circle.top}),
+            (std::array<int, 4>{6, 6, 1, 9}));
+  EXPECT_EQ(circle.advance, 8);
+  const ListMarker square = MarkerOf(Item(StyleMarker::kSquare, 1));
+  EXPECT_TRUE(square.picture);
+  EXPECT_EQ((std::array<int, 4>{square.width, square.height, square.left, square.top}),
+            (std::array<int, 4>{5, 5, 1, 9}));
+  // The disc is the face's own bullet, not the fallback's.
+  const ListMarker disc = MarkerOf(Item(StyleMarker::kDisc, 1));
+  EXPECT_FALSE(disc.picture);
+  EXPECT_EQ(disc.advance, 8);
+
+  // A face with no bullet of its own has its disc drawn by its x-height,
+  // though its fallback has a bullet.
+  Open(false, false, 6, true);
+  const ListMarker drawn = MarkerOf(Item(StyleMarker::kDisc, 1));
+  EXPECT_TRUE(drawn.picture);
+  EXPECT_EQ((std::array<int, 4>{drawn.width, drawn.height, drawn.left, drawn.top}), (std::array<int, 4>{6, 6, 2, 8}));
+  EXPECT_EQ(drawn.advance, 10);
+
+  // And a face that has the circle itself has it as text, whatever its
+  // fallback has.
+  Open(true, true, 6, true);
+  const ListMarker own = MarkerOf(Item(StyleMarker::kCircle, 1));
+  EXPECT_FALSE(own.picture);
+  EXPECT_EQ(own.advance, 9);
 }
 
 TEST_F(MarkerTest, ASquareIsSevenEighthsOfTheBulletsBoxInItsMiddle) {

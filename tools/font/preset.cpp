@@ -169,12 +169,15 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
       while (!line.empty()) {
         const std::string_view range = FirstWord(line);
         CodePoints codePoints;
-        if (!ReadCodePoints(range, codePoints)) {
-          preset.error =
-              At(lineNumber, "characters are written U+0041 or U+0041-U+005A, not '" + std::string(range) + "'");
+        if (range == "default") {
+          preset.characters.insert(preset.characters.end(), DefaultCharacters().begin(), DefaultCharacters().end());
+        } else if (ReadCodePoints(range, codePoints)) {
+          preset.characters.push_back(codePoints);
+        } else {
+          preset.error = At(
+              lineNumber, "characters are written default, U+0041 or U+0041-U+005A, not '" + std::string(range) + "'");
           return false;
         }
-        preset.characters.push_back(codePoints);
       }
       continue;
     }
@@ -226,8 +229,10 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
         .style = static_cast<std::uint8_t>(style - kStyleNames.begin()),
         .path = IsAbsolute(line) || folder.empty() ? std::string(line) : std::string(folder) + "/" + std::string(line),
         .line = lineNumber};
+    // The fallback may be named more than once for a style: each file after
+    // the first draws what those before it lack.
     for (const FaceFile& named : preset.faces) {
-      if (named.role == face.role && named.style == face.style) {
+      if (named.role == face.role && named.style == face.style && face.role != draw::FaceRole::kFallback) {
         preset.error = At(lineNumber, std::string(RoleName(face.role)) + " " + std::string(StyleName(face.style)) +
                                           " was named already, on line " + std::to_string(named.line));
         return false;

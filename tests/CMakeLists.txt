@@ -247,7 +247,9 @@ bn_add_unit_test(tools_tests
   LIBS bn_hyphen_tool bn_trace_tool)
 # The font builder, in a build that has it (BN_FONT_TOOL), is tried on a
 # real font: Courier Prime, which the build downloads for the tests and
-# nothing else.
+# nothing else; and a fallback drawn from two files on Courier Prime and
+# Noto Sans, one of the two files of Noto a build with tests downloads
+# (third_party/fonts).
 if(BN_FONT_TOOL)
   add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/courier-prime ${CMAKE_BINARY_DIR}/third_party/courier-prime)
   target_sources(tools_tests PRIVATE unit/tools/font_kerning_test.cpp unit/tools/font_ligatures_test.cpp
@@ -256,6 +258,8 @@ if(BN_FONT_TOOL)
   # What bn-font says pictures compress to is checked against zlib.
   target_link_libraries(tools_tests PRIVATE bn_font_tool ZLIB::ZLIB)
   target_compile_definitions(tools_tests PRIVATE "BN_COURIER_PRIME_DIR=\"${BN_COURIER_PRIME_DIR}\"")
+  add_dependencies(tools_tests bn_font_files_tests)
+  target_compile_definitions(tools_tests PRIVATE "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
   # And the repository's own presets are read, each with either monospace
   # face.
   target_compile_definitions(tools_tests PRIVATE

@@ -575,10 +575,14 @@ bool FaceSetting::Marker(const epub::SegmentBlock& block, std::uint16_t style, L
                                : kind == epub::StyleMarker::kCircle ? 0x25E6U
                                : kind == epub::StyleMarker::kSquare ? 0x25AAU
                                                                     : 0U;
-  // Whether the face has a glyph for a character: glyph 0 is the mark a face
-  // has for what it lacks.
-  const auto has = [this, style](std::uint32_t codePoint, draw::Glyph& glyph) {
-    return measure_.GlyphFor(style, codePoint, glyph) && glyph.index != 0 && glyph.width != 0;
+  // Whether the block's own face has a glyph for a character, which is
+  // never glyph 0, the mark a face has for what it lacks. Its fallback's is
+  // not asked for: a shape the face has no glyph for is drawn by the face's
+  // bullet, and so is as large as its text wants, where a fallback's glyph
+  // would be as large as another font made it.
+  const draw::Face face = measure_.FaceOf(style);
+  const auto has = [&face](std::uint32_t codePoint, draw::Glyph& glyph) {
+    return face.Find(codePoint, glyph) && glyph.index != 0 && glyph.width != 0;
   };
   draw::Glyph bullet;
   draw::Glyph own;

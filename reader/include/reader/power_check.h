@@ -35,6 +35,11 @@ namespace bn::reader {
 //     read and the longest between two readings, how many changes a
 //     reading showed that came to nothing, and how many button events and
 //     refreshes there were;
+//   - on a device whose battery has a gauge (core::Power::Current()), a
+//     line after each of those with what the gauge measured of the
+//     current, asked once a second: the mean of its readings since the
+//     last line, the least and the most of them, how many there were, and
+//     the charge the gauge counts as left;
 //   - a line for each button event when it happens, with how long after
 //     the reading that first showed it the application had it;
 //   - a line for each refresh, with how long it took;
@@ -83,6 +88,9 @@ class PowerCheck final : public DeviceCheck {
   // How much of the end of the file before is sent on the stream.
   static constexpr std::size_t kTailBytes = 1024;
   static constexpr std::string_view kFolder = "/biblionaut-power";
+  // How often the battery's gauge is asked what it measured: as often as
+  // it measures.
+  static constexpr std::uint64_t kCurrentEveryUs = 1'000'000;
 
   PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input,
              const PatternViewer& viewer, core::TraceStream& stream, core::StartCause startCause,
@@ -116,6 +124,10 @@ class PowerCheck final : public DeviceCheck {
   void KeepTailOf(std::uint32_t number) noexcept;
   void SendSomeOfTheTail() noexcept;
   void WriteIntervalLine(std::uint64_t now) noexcept;
+  // Asks the gauge, if there is one, and counts what it says.
+  void ReadCurrent() noexcept;
+  // After the interval line, on a device that has a gauge.
+  void WriteGaugeLine(std::uint64_t now) noexcept;
   // Writes a line to the file, if there is one, and sends it on the stream.
   void Put(std::string_view line) noexcept;
   // Only on the stream.
@@ -149,6 +161,15 @@ class PowerCheck final : public DeviceCheck {
   std::uint64_t longestTurnGapUs_ = 0;
   std::uint32_t events_ = 0;
   std::uint32_t refreshes_ = 0;
+  // The gauge's readings since the last line.
+  std::int64_t currentSum_ = 0;
+  std::uint32_t currentAsks_ = 0;
+  std::uint32_t currentReadings_ = 0;  // Of those asks, the ones it answered.
+  std::int16_t leastMilliamps_ = 0;
+  std::int16_t mostMilliamps_ = 0;
+  std::uint16_t remainingMah_ = 0;  // As the last reading had it.
+  bool hasGauge_ = false;           // A reading has come back since the start.
+  std::uint64_t nextCurrentUs_ = 0;
   // As they stood at the last line, or at the last look.
   core::SleepStats sleepBefore_;
   core::InputStats inputBefore_;

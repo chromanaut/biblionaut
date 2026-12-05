@@ -7,6 +7,7 @@
 get_filename_component(bn_root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
 set(bn_hw_sources
+  "${bn_root}/hw/esp32/battery_gauge.cpp"
   "${bn_root}/hw/esp32/clock.cpp"
   "${bn_root}/hw/esp32/crash.cpp"
   "${bn_root}/hw/esp32/fonts.cpp"
@@ -36,7 +37,8 @@ if(BN_BOARD STREQUAL "t5")
     "${bn_root}/hw/t5/panel_bus.cpp"
     "${bn_root}/hw/t5/panel_controller.cpp"
     "${bn_root}/hw/t5/panel_power.cpp"
-    "${bn_root}/hw/t5/platform.cpp")
+    "${bn_root}/hw/t5/platform.cpp"
+    "${bn_root}/hw/t5/power.cpp")
 else()
   # The X4 and the X3: one image for both.
   list(APPEND bn_hw_sources

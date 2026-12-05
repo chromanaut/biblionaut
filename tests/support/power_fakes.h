@@ -28,6 +28,11 @@ class FakePower final : public core::Power {
     return battery;
   }
 
+  [[nodiscard]] core::BatteryCurrent Current() noexcept override {
+    ++currentReads;
+    return current;
+  }
+
   [[nodiscard]] bool ExternalPower() noexcept override { return external; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeping; }
@@ -45,11 +50,13 @@ class FakePower final : public core::Power {
   bool modesWork = true;
   bool external = true;
   core::BatteryReading battery{.ok = true, .calibrated = true, .millivolts = 4000, .least = 3990, .most = 4010};
+  core::BatteryCurrent current;  // No gauge, unless a test gives it one.
   core::SleepStats sleeping;
   bool canSleep = false;
   int sleeps = 0;
   int starts = 0;
   int batteryReads = 0;
+  int currentReads = 0;
   int switchedOff = 0;
   std::vector<core::PowerMode> modesAsked;
 };

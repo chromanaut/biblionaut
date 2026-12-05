@@ -6,6 +6,13 @@
 
 namespace bn::hw {
 
+namespace {
+
+// What the stand-in's gauge counts as left in its battery.
+constexpr std::uint16_t kSimRemainingMah = 1000;
+
+}  // namespace
+
 bool SimPower::Start() noexcept {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, by the one thread that asks about power.
   if (const char* text = std::getenv("BN_BATTERY_MV"); text != nullptr) {
@@ -13,6 +20,14 @@ bool SimPower::Start() noexcept {
     const long value = std::strtol(text, &end, 10);
     if (end != text && *end == '\0' && value >= 0 && value <= UINT16_MAX) {
       millivolts_ = static_cast<std::uint16_t>(value);
+    }
+  }
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): as above.
+  if (const char* text = std::getenv("BN_BATTERY_MA"); text != nullptr) {
+    char* end = nullptr;
+    const long value = std::strtol(text, &end, 10);
+    if (end != text && *end == '\0' && value >= INT16_MIN && value <= INT16_MAX) {
+      current_ = {.ok = true, .milliamps = static_cast<std::int16_t>(value), .remainingMah = kSimRemainingMah};
     }
   }
   // NOLINTNEXTLINE(concurrency-mt-unsafe): as above.

@@ -34,6 +34,15 @@ class LogLine {
     }
     return *this;
   }
+  // A number that may be less than none, with a minus sign then.
+  LogLine& Signed(std::int64_t value) noexcept {
+    if (value < 0) {
+      Put('-');
+      // As an unsigned number, so that the least there is has its own.
+      return Number(0 - static_cast<std::uint64_t>(value));
+    }
+    return Number(static_cast<std::uint64_t>(value));
+  }
   // Eight digits of hexadecimal, as checksums are written.
   LogLine& Hex8(std::uint32_t value) noexcept {
     constexpr std::string_view kDigits = "0123456789abcdef";

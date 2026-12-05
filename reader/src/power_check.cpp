@@ -111,6 +111,7 @@ void PowerCheck::Begin() noexcept {
     beganUs_ = now;
     lastLineUs_ = now;
     nextLineUs_ = now + settings_.lineUs;
+    nextCurrentUs_ = now + kCurrentEveryUs;
     holdingAwake_ = true;
     started = power_.Start();
     modeSet = power_.SetMode(settings_.mode);
@@ -317,6 +318,15 @@ void PowerCheck::Tick() noexcept {
   }
 
   SendSomeOfTheTail();
+  // On the same footing as the lines, so that a line every second has a
+  // reading in it, taken before it.
+  if (now >= nextCurrentUs_) {
+    ReadCurrent();
+    nextCurrentUs_ += kCurrentEveryUs;
+    if (nextCurrentUs_ <= now) {
+      nextCurrentUs_ = now + kCurrentEveryUs;  // Readings were missed: no making up for them.
+    }
+  }
   if (now >= nextLineUs_) {
     WriteIntervalLine(now);
   }
@@ -350,6 +360,7 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
     line.Text(" uncalibrated");
   }
   Put(line.View());
+  WriteGaugeLine(now);
 
   ++lines_;
   lastLineUs_ = now;
@@ -382,6 +393,42 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
   }
   state_ = State::kSwitchedOff;
   power_.SwitchOff();
+}
+
+void PowerCheck::ReadCurrent() noexcept {
+  const core::BatteryCurrent current = power_.Current();
+  ++currentAsks_;
+  if (!current.ok) {
+    return;
+  }
+  hasGauge_ = true;
+  const bool first = currentReadings_ == 0;
+  leastMilliamps_ = first ? current.milliamps : std::min(leastMilliamps_, current.milliamps);
+  mostMilliamps_ = first ? current.milliamps : std::max(mostMilliamps_, current.milliamps);
+  currentSum_ += current.milliamps;
+  ++currentReadings_;
+  remainingMah_ = current.remainingMah;
+}
+
+void PowerCheck::WriteGaugeLine(std::uint64_t now) noexcept {
+  if (!hasGauge_ || currentAsks_ == 0) {
+    return;  // No gauge, none yet that answered, or nothing asked of it since the last line.
+  }
+  LogLine line;
+  line.Text("t=").Number(Seconds(now)).Text(" gauge");
+  if (currentReadings_ == 0) {
+    line.Text(" unread");
+  } else {
+    // The mean to the nearest milliamp, a half away from none.
+    const auto count = static_cast<std::int64_t>(currentReadings_);
+    const std::int64_t mean = (currentSum_ >= 0 ? currentSum_ + (count / 2) : currentSum_ - (count / 2)) / count;
+    line.Text(" ma=").Signed(mean).Text(" lo=").Signed(leastMilliamps_).Text(" hi=").Signed(mostMilliamps_);
+    line.Text(" readings=").Number(currentReadings_).Text(" mah=").Number(remainingMah_);
+  }
+  Put(line.View());
+  currentSum_ = 0;
+  currentAsks_ = 0;
+  currentReadings_ = 0;
 }
 
 void PowerCheck::Put(std::string_view line) noexcept {

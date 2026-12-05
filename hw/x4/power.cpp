@@ -162,6 +162,10 @@ class X4PowerPort final : public core::Power {
     return result;
   }
 
+  // The X4 has no gauge: its battery is measured on an analogue pin, which
+  // says nothing of the current.
+  [[nodiscard]] core::BatteryCurrent Current() noexcept override { return {}; }
+
   [[nodiscard]] bool ExternalPower() noexcept override { return gpio_get_level(kPinUsbPower) != 0; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override {

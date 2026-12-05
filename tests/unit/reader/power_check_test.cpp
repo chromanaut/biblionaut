@@ -220,6 +220,60 @@ TEST(PowerCheck, SaysWhenTheBatteryCouldNotBeReadOrWasReadWithoutCalibration) {
   EXPECT_TRUE(fixture.FileLines("/biblionaut-power/0001.log").back().ends_with(" refreshes=0 uncalibrated"));
 }
 
+TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine) {
+  PowerFixture fixture;
+  fixture.power.external = false;
+  fixture.power.current = {.ok = true, .milliamps = -40, .remainingMah = 1200};
+  fixture.Make();
+  fixture.check->Begin();
+
+  // The loop turns four times a second, and the gauge is asked once a
+  // second: 60 readings in the minute, the first 30 of 40 mA drawn and the
+  // last 30 of 45, with a milliamp hour gone by the end.
+  for (int turn = 1; turn <= 240; ++turn) {
+    if (turn == 121) {
+      fixture.power.current = {.ok = true, .milliamps = -45, .remainingMah = 1199};
+    }
+    fixture.TickAfter(250'000);
+  }
+  EXPECT_EQ(fixture.power.currentReads, 60);
+  std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
+  ASSERT_EQ(lines.size(), 3U);
+  EXPECT_TRUE(lines[1].starts_with("t=60 usb=0 mv=4000 "));
+  // The mean, 42.5 mA drawn, to the nearest milliamp a half away from none.
+  EXPECT_EQ(lines[2], "t=60 gauge ma=-43 lo=-45 hi=-40 readings=60 mah=1199");
+  EXPECT_EQ(fixture.Said().back(), "power: " + lines[2]);
+
+  // The next line counts only what came after this one; charging, the
+  // current is more than none.
+  fixture.power.current = {.ok = true, .milliamps = 250, .remainingMah = 1210};
+  fixture.TickAfter(kMinute / 2);
+  fixture.TickAfter(kMinute / 2);
+  lines = fixture.FileLines("/biblionaut-power/0001.log");
+  ASSERT_EQ(lines.size(), 5U);
+  EXPECT_EQ(lines[4], "t=120 gauge ma=250 lo=250 hi=250 readings=2 mah=1210");
+
+  // A gauge that has answered and then does not is said to have gone
+  // unread.
+  fixture.power.current = {};
+  fixture.TickAfter(kMinute);
+  lines = fixture.FileLines("/biblionaut-power/0001.log");
+  ASSERT_EQ(lines.size(), 7U);
+  EXPECT_EQ(lines[6], "t=180 gauge unread");
+}
+
+TEST(PowerCheck, WritesNoGaugeLineOnADeviceWithoutAGauge) {
+  PowerFixture fixture;
+  fixture.Make();
+  fixture.check->Begin();
+  fixture.TickAfter(kSecond);
+  fixture.TickAfter(kMinute);
+  const std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
+  ASSERT_EQ(lines.size(), 2U);
+  EXPECT_TRUE(lines[1].starts_with("t=61 usb=1 "));
+  EXPECT_GT(fixture.power.currentReads, 0);
+}
+
 TEST(PowerCheck, MakesEveryLineSafeBeforeGoingOnSoThatALossOfPowerLosesNone) {
   PowerFixture fixture;
   fixture.Make();

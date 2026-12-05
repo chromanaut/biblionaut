@@ -6,6 +6,7 @@
 #include "t5/first_light.h"
 #include "t5/light.h"
 #include "t5/panel_controller.h"
+#include "t5/power.h"
 
 #ifndef BN_T5_PANEL
 #define BN_T5_PANEL 0
@@ -22,9 +23,7 @@
 // there, so that whatever draws finds the panel cannot be set up, and the
 // rest (the card, the buttons, the checks) runs as on any device.
 //
-// Its power: a BQ27220 gauge and a BQ25896 charger on I2C, read by nothing
-// yet but the report at start (t5/board.h). So it reads nothing, stays
-// awake and at full speed, and is not put to sleep or switched off.
+// Its power is t5/power.h's.
 
 namespace bn::hw {
 
@@ -55,18 +54,6 @@ class AbsentPanel final : public PlaneController {
   [[nodiscard]] bool Sleep() noexcept override { return true; }
 };
 
-class T5PowerPort final : public core::Power {
- public:
-  [[nodiscard]] bool Start() noexcept override { return false; }
-  [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override { return mode == core::PowerMode::kAwake; }
-  [[nodiscard]] core::BatteryReading Battery() noexcept override { return {}; }
-  [[nodiscard]] bool ExternalPower() noexcept override { return false; }
-  [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
-  bool CanSleep() noexcept override { return false; }
-  void Sleep() noexcept override {}
-  void SwitchOff() noexcept override {}
-};
-
 }  // namespace
 
 PlaneController& SystemPlaneController() noexcept {
@@ -78,10 +65,7 @@ PlaneController& SystemPlaneController() noexcept {
 #endif
 }
 
-core::Power& SystemPower() noexcept {
-  static T5PowerPort instance;
-  return instance;
-}
+core::Power& SystemPower() noexcept { return T5Power(); }
 
 const char* PortName() noexcept { return IsT5() ? "t5" : "not a t5"; }
 

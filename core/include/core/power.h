@@ -45,6 +45,15 @@ struct BatteryReading {
   std::uint16_t most = 0;        // and the most.
 };
 
+// What a battery gauge measures of the current through the battery, on a
+// device that has one: a chip of its own that measures the battery, not the
+// processor. It says what it last measured, which may be a second old.
+struct BatteryCurrent {
+  bool ok = false;                 // False with no gauge, or one that could not be read: the rest is then 0.
+  std::int16_t milliamps = 0;      // Positive while the battery is charged, negative while it is drawn on.
+  std::uint16_t remainingMah = 0;  // The charge the gauge counts as left in the battery.
+};
+
 // The light sleeping the device has done since it started.
 struct SleepStats {
   std::uint64_t asleepUs = 0;  // All the time spent asleep.
@@ -67,6 +76,12 @@ class Power {
   // for it whatever the mode, so that one reading can be set beside
   // another. Takes some milliseconds.
   [[nodiscard]] virtual BatteryReading Battery() noexcept = 0;
+
+  // What the battery's gauge measures of the current through it; "not ok"
+  // on a device without one. Quick enough to ask once a second whatever
+  // the mode: the gauge is asked what it measured, and the processor
+  // measures nothing itself.
+  [[nodiscard]] virtual BatteryCurrent Current() noexcept = 0;
 
   // Whether the device is fed from outside, by its USB port: its battery
   // is then being charged, not drawn on.

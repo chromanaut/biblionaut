@@ -4,7 +4,7 @@
 The power check (reader/power_check.h) is what a device runs to keep a
 record of what its battery is used for. Here the desktop application runs
 it over a folder standing for the card, with a battery that reads whatever
-the environment says, and the record it leaves is read back here, by
+the environment says, and a gauge that measures what it says, and the record it leaves is read back here, by
 nothing that shares its code: the file's lines are taken apart with
 regular expressions, and what the stream carried is set beside them.
 
@@ -32,6 +32,7 @@ INTERVAL = re.compile(r"t=(\d+) usb=([01]) mv=(\d+) lo=(\d+) hi=(\d+) asleep_ms=
 EVENT = re.compile(r"t=(\d+) (press|release|hold) (back|confirm|left|right|up|down|power), with the loop (\d+) us "
                    r"after it was first read$")
 REFRESH = re.compile(r"t=(\d+) refresh (\d+) took (\d+) us$")
+GAUGE = re.compile(r"t=(\d+) gauge ma=(-?\d+) lo=(-?\d+) hi=(-?\d+) readings=(\d+) mah=(\d+)$")
 
 
 class Failure(Exception):
@@ -95,7 +96,7 @@ def main() -> int:
         for milliseconds in (4_500, 12_000, 40_000):
             shutil.rmtree(folder, ignore_errors=True)
             code, _, printed = run_application(app, card, capture, milliseconds, BN_POWER_CHECK="light",
-                                               BN_BATTERY_MV="3987", BN_ON_BATTERY="1",
+                                               BN_BATTERY_MV="3987", BN_BATTERY_MA="-38", BN_ON_BATTERY="1",
                                                BN_INPUT="400:down,1500:back:700")
             expect(code == 0, f"the desktop application ended with {code}")
             version = re.match(r"Biblionaut (\S+) \(desktop\)", printed)[1]
@@ -126,8 +127,17 @@ def main() -> int:
         refreshes = [REFRESH.match(line) for line in lines if REFRESH.match(line)]
         expect(len(refreshes) >= 2 and [int(r[2]) for r in refreshes] == list(range(1, len(refreshes) + 1)) and
                all(int(r[3]) > 0 for r in refreshes), f"the first picture's refresh and each press's:\n{said}")
+        # After each interval line, what the gauge measured since the last: asked once a second, as often as the
+        # lines come here.
+        for at, line in enumerate(lines):
+            if INTERVAL.match(line):
+                gauge = GAUGE.match(lines[at + 1]) if at + 1 < len(lines) else None
+                expect(gauge is not None and gauge[1] == INTERVAL.match(line)[1],
+                       f"the gauge's line after {line!r}:\n{said}")
+                expect(gauge[2] == gauge[3] == gauge[4] == "-38" and int(gauge[5]) >= 1 and gauge[6] == "1000",
+                       f"the current it was told, drawn, and the charge the desktop's gauge counts: {gauge[0]}")
         for line in lines[1:]:
-            expect(bool(INTERVAL.match(line) or EVENT.match(line) or REFRESH.match(line)),
+            expect(bool(INTERVAL.match(line) or GAUGE.match(line) or EVENT.match(line) or REFRESH.match(line)),
                    f"a line that is not understood: {line!r}")
 
         # What went out on the stream is the same lines, marked.

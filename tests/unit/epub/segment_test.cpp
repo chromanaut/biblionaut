@@ -262,7 +262,7 @@ struct TableKept {
       if (want.tables.size() == 64) {
         ++want.tablesLeftOut;
       } else {
-        WantTable table{.first = first};
+        WantTable table{.first = first, .columns = {}};
         table.columns.resize(columns.rbegin()->first + 1);
         for (const auto& [at, measuredColumn] : columns) {
           table.columns.at(at) = measuredColumn;
@@ -704,7 +704,7 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
         Crc(bytes, where, where + (count * 4)) != U32(bytes, at + 8)) {
       wrong("a table's columns page");
     }
-    WantTable table{.first = U32(bytes, at)};
+    WantTable table{.first = U32(bytes, at), .columns = {}};
     for (std::size_t column = 0; column < count; ++column) {
       table.columns.push_back({.word = static_cast<std::uint16_t>(U16(bytes, where + (column * 4))),
                                .line = static_cast<std::uint16_t>(U16(bytes, where + (column * 4) + 2))});

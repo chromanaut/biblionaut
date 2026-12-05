@@ -6,6 +6,7 @@
 
 #include "built_in_tables.h"
 #include "core/metrics.h"
+#include "epub/memory_budget.h"
 #include "hw/platform.h"
 #include "hyphenation/built_in.h"
 #include "reader/book_check.h"
@@ -79,7 +80,8 @@ Services DefaultServices() noexcept {
                   .storage = hw::SystemStorage(),
                   .fonts = hw::SystemFonts(),
                   .power = hw::SystemPower(),
-                  .startCause = hw::WhyStarted()};
+                  .startCause = hw::WhyStarted(),
+                  .heapPsramBytes = hw::HeapPsramBytes()};
 }
 
 App::App(const Services& services) noexcept
@@ -133,7 +135,8 @@ void App::CheckPages() noexcept {
 
 void App::CheckImport(std::string_view folder) noexcept {
   if (importCheck_ == nullptr) {
-    importCheck_ = new (std::nothrow) ImportCheck(services_.storage, services_.clock, stream_, folder);
+    importCheck_ = new (std::nothrow) ImportCheck(services_.storage, services_.clock, stream_, folder,
+                                                  epub::BudgetForPsram(services_.heapPsramBytes));
     // Without the pieces it takes besides itself it does not run.
     if (importCheck_ != nullptr && !importCheck_->HasMemory()) {
       delete importCheck_;

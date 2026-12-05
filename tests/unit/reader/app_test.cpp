@@ -41,6 +41,11 @@ using bn::core::FrameType;
 using bn::test::StreamItem;
 
 struct AppFixture {
+  AppFixture() = default;
+  // A device whose heap gives an ordinary request that much PSRAM.
+  explicit AppFixture(std::size_t psram) : heapPsramBytes(psram) {}
+
+  std::size_t heapPsramBytes = 0;  // None, as on an X4.
   bn::test::FakeClock clock;
   bn::test::FakeSync sync;
   bn::test::FakeSink sink;
@@ -62,7 +67,8 @@ struct AppFixture {
                                            .storage = storage,
                                            .fonts = fonts,
                                            .power = power,
-                                           .startCause = bn::core::StartCause::kWatchdog}};
+                                           .startCause = bn::core::StartCause::kWatchdog,
+                                           .heapPsramBytes = heapPsramBytes}};
 
   // The bytes of every crash frame sent so far, joined, after checking that
   // each piece continues the one before.
@@ -626,6 +632,28 @@ TEST(App, CanHaveTheBooksOnTheCardImportedAtStartAndAtEachPressOfPower) {
   EXPECT_EQ(fixture.app.ImportChecker()->CurrentState(), ImportState::kPassed);
   EXPECT_EQ(passedLines(), 2);
   EXPECT_EQ(fixture.storage.Contents("/imported/a.bundle"), first);
+}
+
+TEST(App, GivesTheImportCheckTheBudgetOfTheMemoryTheDeviceHas) {
+  const auto firstLine = [](std::size_t psram) {
+    AppFixture fixture{psram};
+    fixture.storage.Put("/books/a.epub", bn::test::Epub(bn::test::BookOfEveryKind()));
+    fixture.app.CheckImport();
+    fixture.app.Start();
+    fixture.RunFor(5'100'000);
+    for (const StreamItem& item : fixture.ItemsOfType(FrameType::kText)) {
+      if (item.Text().starts_with("import check: every EPUB")) {
+        return item.Text();
+      }
+    }
+    return std::string();
+  };
+  const std::string without = firstLine(0);
+  EXPECT_TRUE(without.ends_with("the parser has 24576 bytes, the table of rules 24576, the package reader 24576."))
+      << without;
+  const std::string with = firstLine(8388608);
+  EXPECT_TRUE(with.ends_with("the parser has 65536 bytes, the table of rules 65536, the package reader 131072."))
+      << with;
 }
 
 TEST(App, MakesTheImportedBooksBundlesInTheFolderItIsTold) {

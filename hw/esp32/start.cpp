@@ -1,4 +1,8 @@
+#include <esp_heap_caps.h>
 #include <esp_system.h>
+#include <sdkconfig.h>
+
+#include <cstddef>
 
 #include "hw/platform.h"
 
@@ -32,6 +36,17 @@ core::StartCause WhyStarted() noexcept {
     default:
       return core::StartCause::kUnknown;
   }
+}
+
+// Only a build whose heap gives `new` PSRAM by itself counts it: in one that
+// adds PSRAM to the heap for requests that name it, an ordinary request is
+// given none.
+std::size_t HeapPsramBytes() noexcept {
+#if CONFIG_SPIRAM_USE_MALLOC
+  return heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
+#else
+  return 0;
+#endif
 }
 
 }  // namespace bn::hw

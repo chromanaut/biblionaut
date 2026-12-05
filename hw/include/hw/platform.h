@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+
 #include "core/byte_map.h"
 #include "core/byte_sink.h"
 #include "core/clock.h"
@@ -117,6 +119,13 @@ const char* PortName() noexcept;
 // The device this is running in, as found when first asked: "x4", "x3" or
 // "t5" on a device; on the desktop, the device it simulates (BN_DEVICE).
 const char* DeviceFound() noexcept;
+
+// How much PSRAM the heap gives an ordinary request (`new`, `malloc`): on a
+// device, what the chip found at start, and none where there is none or
+// the build keeps it for requests that ask for it by name; on the desktop,
+// the PSRAM of the device it simulates. It says how much memory an import
+// is given (epub/memory_budget.h).
+std::size_t HeapPsramBytes() noexcept;
 
 // At start, before the application, what bringing a board up asks: the
 // T5 says on the console what of its parts it found and what they read,

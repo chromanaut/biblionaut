@@ -107,6 +107,7 @@ Reading a book:
 - [Importing a chapter](docs/chapter-import.md): a document made into a chapter of the bundle, and what becomes of its text.
 - [Reading the books on a card](docs/book-check.md): the book check.
 - [Importing books on a device](docs/import-check.md): the import check.
+- [What a device gives an import](docs/memory-budgets.md): the memory a device with PSRAM and one without give the readers a book can outgrow.
 
 Setting text:
 

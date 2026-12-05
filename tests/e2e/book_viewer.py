@@ -134,12 +134,15 @@ def log_lines(bn_trace: str, capture: Path) -> list[str]:
 
 
 def pages_said(lines: list[str]) -> list[dict]:
+    """Each page the viewer says it showed, and whether with its grays: what the panel took is said on the line
+    after the page's own."""
     said = []
-    for line in lines:
+    for at, line in enumerate(lines):
         if match := PAGE.match(line):
             chapter, block, into, count, glyphs = (int(number) for number in match.groups())
+            panel = lines[at + 1] if at + 1 < len(lines) and lines[at + 1].startswith("book: the panel: ") else ""
             said.append({"chapter": chapter - 1, "from": f"{block}+{into}", "lines": count, "glyphs": glyphs,
-                         "grays": "gray pass" in line, "line": line})
+                         "grays": "gray pass" in panel, "line": line})
     return said
 
 
@@ -382,6 +385,9 @@ def main() -> int:
         pictures = sorted(work.glob("panel-*.png"))
         expect(len(said) == shown and len(pictures) == 2 * shown,
                f"{len(said)} pages were shown, not {shown}, in {len(pictures)} refreshes: {lines}")
+        # Held here as well as above: were the grays not read from what was
+        # said, no run would be taken as enough but the slowest.
+        expect(all(page["grays"] for page in said), f"a page was said to be shown without its grays: {lines}")
         # Not every document of the book is imported, so what kind of face
         # its text is mostly in is not known.
         expect(any(line.startswith("book: book.bundle: ") and f"{documents} chapters, its body undetermined; read in the "

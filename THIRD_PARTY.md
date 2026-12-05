@@ -139,10 +139,10 @@ Add an entry, with the licence checked against the component's own licence file,
 - **Used for**: On the computer that builds only.
   `bn-font sizes` (`tools/font`) compresses a fonts image's pictures with it, to say what they would take compressed.
   In the host tests, what our own inflater produces is compared with what zlib does, in the unit tests and in the inflater's fuzz target, and the tests' ZIP files are made with it; so are the PNG reader's test pictures, and its fuzz target reads each picture a second way with it.
-- **Licence**: zlib licence, read from `LICENSE` in the 1.3.2 release: Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler.
+- **Licence**: zlib licence, read from `LICENSE` in the 1.4 release: Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler.
   It asks that its origin not be misrepresented, that changed copies be marked as such, and that the notice stay with the source; nothing of a program built with it.
 - **How it is obtained**: The computer's own copy, whatever its version: macOS has one (1.2.12 when this was written), and on Linux it is the `zlib1g-dev` package (1.3 on Ubuntu 24.04).
-  Windows has none, and there 1.3.2 is downloaded by CMake when a build with the tests or `bn-font` is configured, from zlib's releases on GitHub, checked against the SHA-256 in `third_party/zlib/CMakeLists.txt`, and compiled as it comes.
+  Windows has none, and there 1.4 is downloaded by CMake when a build with the tests or `bn-font` is configured, from zlib's releases on GitHub, checked against the SHA-256 in `third_party/zlib/CMakeLists.txt`, and compiled as it comes.
   Not in this repository.
 - **Shipped in firmware**: No.
 

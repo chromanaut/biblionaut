@@ -15,8 +15,8 @@
 # The hash is the SHA-256 of the .tar.gz on zlib's releases page on GitHub.
 include(BnDownload)
 include(FetchContent)
-set(bn_zlib_version 1.3.2)
-set(bn_zlib_hash bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16)
+set(bn_zlib_version 1.4)
+set(bn_zlib_hash 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584)
 bn_download("https://github.com/madler/zlib/releases/download/v${bn_zlib_version}/zlib-${bn_zlib_version}.tar.gz"
             ${bn_zlib_hash} bn_zlib_archive)
 FetchContent_Declare(

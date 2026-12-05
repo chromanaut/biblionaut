@@ -21,7 +21,9 @@
 //            input of a few bytes comes to a chapter of several index
 //            pages. What would be out of turn (text outside a block, a
 //            link in a link) is not given, nor more than 3,000 blocks or
-//            300,000 characters.
+//            300,000 characters, nor more characters in a block than a
+//            block may have; and some blocks' ends say the next carries
+//            them on.
 //
 //   and for a segment that is the input's bytes:
 //
@@ -45,7 +47,8 @@
 //     characters, what was left out; and the file is the segment;
 //   - read back, every block is what was given, with its style, its items
 //     (text given piece after piece as one run), its characters and the
-//     characters before it; text items are of a kilobyte at the most, and
+//     characters before it, and whether its end says the next carries it
+//     on; text items are of a kilobyte at the most, and
 //     where every piece of a block's text was whole characters, so is
 //     every text item of it;
 //   - a block looked for by its number, its characters, or where it began
@@ -64,7 +67,8 @@
 //     for a place in the source, two for each anchor page and two more for
 //     an id), and no call asks the file for more than a page's worth;
 //   - going from block to block ends, in no more calls than the segment
-//     has records; an item's text is no longer than an item may be, a
+//     has records; a block read to its end has no more characters than a
+//     block may have; an item's text is no longer than an item may be, a
 //     link's name and a picture's text no longer than a name, and a
 //     style's language one the chapter has;
 //   - a place that is found is of a block that begins before the
@@ -152,6 +156,7 @@ struct Block {
   std::uint32_t source = 0;
   std::uint32_t before = 0;
   std::uint32_t characters = 0;
+  bool carriedOn = false;    // Its end says the block after carries it on.
   std::uint32_t offset = 0;  // Where it was read from.
   // Every piece of its text that was given, and every text item of it
   // that was read, was whole characters.
@@ -254,7 +259,10 @@ struct Card {
       BN_FUZZ_CHECK(item.text.size() <= bn::epub::kSegmentMostItem, "an item longer than an item may be");
       switch (item.kind) {
         case ItemKind::kEnd:
+          BN_FUZZ_CHECK(item.characters <= bn::epub::kSegmentMostBlockCharacters,
+                        "a block of more characters than a block may have");
           block.characters = item.characters;
+          block.carriedOn = item.carriedOn;
           return SegmentStatus::kOk;
         case ItemKind::kText:
           longestText = std::max(longestText, item.text.size());
@@ -420,8 +428,14 @@ class Giver {
     inBlock_ = true;
   }
 
-  void Text(const std::string& text) {
+  void Text(std::string text) {
     if (!inBlock_ || text.empty() || chapter_.characters + chapter_.blocks.back().characters > kMostCharacters) {
+      return;
+    }
+    // No more than a block may have, which may cut a character.
+    text.resize(
+        std::min<std::size_t>(text.size(), bn::epub::kSegmentMostBlockCharacters - chapter_.blocks.back().characters));
+    if (text.empty()) {
       return;
     }
     Held(writer_.Text(text), 2);
@@ -467,7 +481,7 @@ class Giver {
   }
 
   void Picture(std::uint16_t number, std::uint16_t bits, const std::string& alt) {
-    if (!inBlock_) {
+    if (!inBlock_ || chapter_.blocks.back().characters >= bn::epub::kSegmentMostBlockCharacters) {
       return;
     }
     Item item = ItemOf(ItemKind::kPicture, alt);
@@ -506,8 +520,11 @@ class Giver {
       return;
     }
     LinkEnd();
-    Held(writer_.EndBlock(), 2);
+    // Some blocks are said to be carried on in the next, which is nothing
+    // to the segment but a bit of the end.
     Block& block = chapter_.blocks.back();
+    block.carriedOn = (block.source % 3U) == 0;
+    Held(writer_.EndBlock(block.carriedOn), 2);
     block.characters = std::max<std::uint32_t>(block.characters, 1);
     chapter_.characters += block.characters;
     inBlock_ = false;
@@ -676,7 +693,8 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
       return false;
     }
     BN_FUZZ_CHECK(read.kind == given.kind && read.level == given.level && read.style == given.style &&
-                      read.before == given.before && read.characters == given.characters && read.items == given.items,
+                      read.before == given.before && read.characters == given.characters &&
+                      read.carriedOn == given.carriedOn && read.items == given.items,
                   "a block was read, and is not what was given");
     BN_FUZZ_CHECK(changed || !given.wholeText || read.wholeText,
                   "text that was whole characters was cut part way through one");

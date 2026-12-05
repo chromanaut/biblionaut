@@ -871,7 +871,7 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
     // The block's characters, and the checksum of everything of the
     // block before the checksum itself.
     inBlock_ = false;
-    if (length != segment_format::kEndBytes) {
+    if (length != segment_format::kEndBytes || (head[1] != 0 && head[1] != kEndCarriedOn)) {
       return SegmentStatus::kDamaged;
     }
     const std::uint32_t characters = Get32(bytes, 0);
@@ -881,6 +881,7 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
     }
     item.kind = ItemKind::kEnd;
     item.characters = characters;
+    item.carriedOn = head[1] == kEndCarriedOn;
     ++blockIndex_;
     charactersBefore_ += characters;
     return SegmentStatus::kOk;
@@ -937,7 +938,9 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
       ++unknownItems_;
       return SegmentStatus::kMore;
   }
-  if (!sound) {
+  // A block of more characters than any is written with: whoever reads it
+  // is held to what a block may cost.
+  if (!sound || blockCharacters_ > kSegmentMostBlockCharacters) {
     inBlock_ = false;
     return SegmentStatus::kDamaged;
   }

@@ -47,12 +47,21 @@ constexpr std::size_t kCharacterBytes =
 // As many as a piece holds, one more that the tag the piece finishes ends,
 // and one more for what is left at the piece's end.
 constexpr std::size_t kMostPairs = (XmlParser::kChunkBytes / 6) + 2;
+// A paragraph carried on in another block, which a step does once at the
+// most, since it writes less text than a block has before it is carried
+// on: a piece's own, and what was held of a block's start. It is the
+// block's end, a link's end, and the next block's head with the longest
+// record and a style item.
+static_assert(XmlParser::kChunkBytes + ChapterImporter::kMostHeld + ChapterImporter::kMostFirst <
+                  kSegmentMostBlockCharacters - ChapterImporter::kCarryNear,
+              "a step can carry a paragraph on more than once");
+constexpr std::size_t kCarryBytes = kHead + kEndBytes + kHead + kHead + kBlockStyleMostBytes + kHead + kStyleBytes;
 // Their records in the index, a page at a time; and a page of ids.
 constexpr std::size_t kIndexPageBytes = kHead + (kSegmentBlocksInPage * kIndexRecord);
-constexpr std::size_t kMostIndexPages = (kSegmentBlocksInPage - 1 + (2 * kMostPairs)) / kSegmentBlocksInPage;
+constexpr std::size_t kMostIndexPages = (kSegmentBlocksInPage + (2 * kMostPairs)) / kSegmentBlocksInPage;
 constexpr std::size_t kAnchorPageBytes = kHead + kPage;
-constexpr std::size_t kMostBytes =
-    (kMostPairs * (kRuleBytes + kCharacterBytes)) + (kMostIndexPages * kIndexPageBytes) + kAnchorPageBytes;
+constexpr std::size_t kMostBytes = (kMostPairs * (kRuleBytes + kCharacterBytes)) + kCarryBytes +
+                                   (kMostIndexPages * kIndexPageBytes) + kAnchorPageBytes;
 // A page is written when it is full, the first with what the step before
 // left of it.
 static_assert((kPage - 1 + kMostBytes) / kPage <= ChapterImporter::kMostPagesPerStep,
@@ -120,6 +129,25 @@ bool IsMark(std::uint32_t character) noexcept {
   constexpr std::array<std::uint32_t, 14> kMarks = {0x22,   0x27,   0xA1,   0xAB,   0xBB,   0xBF,   0x2018,
                                                     0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A};
   return std::ranges::contains(kMarks, character);
+}
+
+// What closes after a sentence's end: a quotation mark or a bracket, of
+// the Latin alphabets or of Chinese and Japanese.
+bool IsCloser(std::uint32_t character) noexcept {
+  constexpr std::array<std::uint32_t, 14> kClosers = {0x22,   0x27,   0x29,   0x5D,   0xBB,   0x2019, 0x201D,
+                                                      0x203A, 0x3009, 0x300B, 0x300D, 0x300F, 0xFF09, 0xFF63};
+  return std::find(kClosers.begin(), kClosers.end(), character) != kClosers.end();
+}
+
+// A full stop, a question or an exclamation mark, or an ellipsis; and the
+// full stop, question and exclamation marks of Chinese and Japanese, which
+// no space follows.
+bool IsStop(std::uint32_t character) noexcept {
+  return character == '.' || character == '!' || character == '?' || character == 0x2026;
+}
+
+bool IsWideStop(std::uint32_t character) noexcept {
+  return character == 0x3002 || character == 0xFF01 || character == 0xFF1F || character == 0xFF61;
 }
 
 bool IsDigit(std::uint32_t character) noexcept { return character >= '0' && character <= '9'; }
@@ -736,6 +764,8 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
     return;
   }
   hand_.inBlock = true;
+  hand_.ending = Ending::kWord;
+  hand_.anchored = false;
   hand_.dropped += said != 0 ? 1 : 0;
   // What it waited with: a picture; or its first characters, the letter in
   // its own style or as they were set. A link may begin and end among
@@ -817,6 +847,89 @@ void ChapterImporter::Ended() noexcept {
   }
 }
 
+bool ChapterImporter::CarryBefore(std::uint32_t character, std::size_t bytes, std::uint32_t at) const noexcept {
+  if (!hand_.inBlock || InRule()) {
+    return false;
+  }
+  // Room for it: a line end may take a block's last character, and nothing
+  // else may, so that a line end after the text where a block is cut is
+  // never at the start of the next, where it would make a line more.
+  const std::uint32_t room = kSegmentMostBlockCharacters - (character == '\n' ? 0U : 1U);
+  if (at + bytes > room) {
+    return true;
+  }
+  if (hand_.waiting != Waiting::kNothing || hand_.anchored || hand_.linkWritten || character == '\n') {
+    return false;
+  }
+  if (at + kCarryNear >= kSegmentMostBlockCharacters &&
+      (hand_.ending == Ending::kLineEnd || (hand_.ending == Ending::kWideStop && !IsCloser(character)))) {
+    return true;
+  }
+  return at + kCarrySoon >= kSegmentMostBlockCharacters && hand_.ending == Ending::kSpace &&
+         hand_.record.spacesAsWritten;
+}
+
+bool ChapterImporter::CarryAtSpace() const noexcept {
+  if (!hand_.inBlock || InRule() || hand_.waiting != Waiting::kNothing || hand_.anchored || hand_.linkWritten) {
+    return false;
+  }
+  const bool stop = hand_.ending == Ending::kStop || hand_.ending == Ending::kWideStop;
+  return writer_.BlockCharacters() + (stop ? kCarryNear : kCarrySoon) >= kSegmentMostBlockCharacters;
+}
+
+std::size_t ChapterImporter::CarryWithin(std::string_view text) noexcept {
+  const std::uint32_t at = writer_.BlockCharacters();
+  for (std::size_t i = 0; i < text.size();) {
+    const std::string_view rest = Mid(text, i, text.size() - i);
+    const std::size_t bytes = std::min(CharacterBytes(rest.front()), rest.size());
+    const std::uint32_t character = CharacterOf(rest);
+    if (CarryBefore(character, bytes, at + static_cast<std::uint32_t>(i))) {
+      return i;
+    }
+    hand_.anchored = false;
+    const bool stopped = hand_.ending == Ending::kStop || hand_.ending == Ending::kWideStop;
+    hand_.ending = character == '\n'                       ? Ending::kLineEnd
+                   : character == ' ' || character == '\t' ? Ending::kSpace
+                   : IsStop(character)                     ? Ending::kStop
+                   : IsWideStop(character)                 ? Ending::kWideStop
+                   : stopped && IsCloser(character)        ? hand_.ending
+                                                           : Ending::kWord;
+    i += bytes;
+  }
+  return text.size();
+}
+
+void ChapterImporter::Carry() noexcept {
+  // A link ends with the block it began in, as at any block's end.
+  if (hand_.linkWritten) {
+    WriteLinkEnd();
+    hand_.linkOpen = false;
+  }
+  if (!Wrote(writer_.EndBlock(true))) {
+    return;
+  }
+  // The paragraph's record, but for what only its first block has.
+  BlockStyle style = StyleOf(hand_.record, 0);
+  constexpr std::uint32_t kFirstOnly = std::uint32_t{kBlockSpaceBefore} | kBlockMarker;
+  constexpr std::uint32_t kOwn = std::uint32_t{kBlockIndent} | kBlockBreaking;
+  style.has = static_cast<std::uint16_t>((std::uint32_t{style.has} | kOwn) & ~kFirstOnly);
+  style.fromBook = static_cast<std::uint16_t>(std::uint32_t{style.fromBook} & ~(kFirstOnly | kOwn));
+  style.indent = StyleLength{};
+  style.spaceBefore = StyleLength{};
+  style.marker = 0;
+  style.markerNumber = 0;
+  style.breaking = static_cast<std::uint16_t>(
+      (std::uint32_t{style.breaking} & ~(std::uint32_t{kBreakPageBefore} | kBreakDropped)) | kBreakCarriesOn);
+  // It began at the last tag before its first text.
+  if (!Wrote(writer_.BeginBlock(KindOf(hand_.record.kind), hand_.record.headingLevel, style, hand_.tag))) {
+    return;
+  }
+  hand_.run = RunStyle{};
+  hand_.ending = Ending::kWord;
+  hand_.anchored = false;
+  ++hand_.carried;
+}
+
 void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool content) noexcept {
   while (hand_.waiting != Waiting::kNothing && !text.empty()) {
     if (hand_.waiting == Waiting::kAlone) {
@@ -848,36 +961,50 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool con
       Settle(hand_.firstCount, true);
     }
   }
-  if (text.empty() || status_ != ImportStatus::kOk) {
-    return;
-  }
-  if (content) {
-    StartLink((run.bits & kTextRaised) != 0);
-  }
-  if (!(run == hand_.run) && !Emit(run)) {
-    return;
-  }
-  while (!text.empty()) {
-    // As much as the writer takes at a time, ending where a character does.
+  bool begun = false;  // In the block in hand, the link and the style it is written in.
+  while (!text.empty() && status_ == ImportStatus::kOk) {
+    // As much as the writer takes at a time, ending where a character does;
+    // and of that, what goes in the block in hand before it is carried on.
     std::size_t bytes = std::min(text.size(), kSegmentMostText);
     while (bytes < text.size() && bytes > 0 && (static_cast<std::uint8_t>(text[bytes]) & 0xC0U) == 0x80U) {
       --bytes;
     }
     bytes = bytes == 0 ? std::min(text.size(), kSegmentMostText) : bytes;
-    if (!Wrote(writer_.Text(Mid(text, 0, bytes)))) {
-      return;
+    const std::size_t before = CarryWithin(Mid(text, 0, bytes));
+    if (before != 0) {
+      if (!begun) {
+        begun = true;
+        if (content) {
+          StartLink((run.bits & kTextRaised) != 0);
+        }
+        if (!(run == hand_.run) && !Emit(run)) {
+          return;
+        }
+      }
+      if (!Wrote(writer_.Text(Mid(text, 0, before)))) {
+        return;
+      }
+      text.remove_prefix(before);
     }
-    text.remove_prefix(bytes);
+    if (before < bytes) {
+      Carry();
+      begun = false;
+    }
   }
 }
 
 void ChapterImporter::Put(const RunStyle& run, std::string_view text) noexcept {
   // Whatever is written takes with it what waited to be: the space that
   // white space became, set as that was, and white space that was held,
-  // set as this is. There is never both.
+  // set as this is. There is never both. A paragraph long enough is
+  // carried on in another block in place of the space.
   if (hand_.spaced) {
     hand_.spaced = false;
-    Write(hand_.spaceStyle, " ", false);
+    if (CarryAtSpace() || CarryBefore(' ', 1, writer_.BlockCharacters())) {
+      Carry();
+    } else {
+      Write(hand_.spaceStyle, " ", false);
+    }
   }
   if (hand_.heldFill != 0) {
     const std::size_t bytes = hand_.heldFill;
@@ -1027,6 +1154,11 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
   if (hand_.waiting != Waiting::kNothing) {
     Settle(0, false);
   }
+  // A picture is a character of its block, as the character that stands
+  // for an object would be.
+  if (CarryBefore(0xFFFC, 1, writer_.BlockCharacters())) {
+    Carry();
+  }
   StartLink(false);
   WritePicture(picture, kPictureInLine);
 }
@@ -1034,6 +1166,8 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
 void ChapterImporter::WritePicture(const HeldPicture& picture, std::uint16_t bits) noexcept {
   static_cast<void>(Wrote(
       writer_.Picture(picture.number, bits, picture.width, picture.height, {picture.alt.data(), picture.altFill})));
+  hand_.ending = Ending::kWord;
+  hand_.anchored = false;
 }
 
 void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
@@ -1156,6 +1290,7 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   std::string_view id;
   if (attributes.Find("id", id) || (Is(name, "a") && attributes.Find("name", id))) {
     static_cast<void>(Wrote(writer_.Anchor(id)));
+    hand_.anchored = hand_.inBlock && !id.empty();
   }
   if (change.begins) {
     Began();
@@ -1175,7 +1310,12 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
     hand_.spaced = false;
     hand_.heldFill = 0;
     hand_.heldOver = 0;
+    if (CarryBefore('\n', 1, writer_.BlockCharacters())) {
+      Carry();  // The block is full to its last character, which is a line end.
+    }
     static_cast<void>(Wrote(writer_.Text("\n")));
+    hand_.ending = Ending::kLineEnd;
+    hand_.anchored = false;
     hand_.atStart = true;
     hand_.fresh = false;
   }

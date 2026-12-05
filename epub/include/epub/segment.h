@@ -37,7 +37,10 @@
 //                      follows, kSegmentMostItem at the most. The last item
 //                      of a block is its end, which has how many characters
 //                      the block is and the checksum of the block from its
-//                      first byte to the one before that checksum.
+//                      first byte to the one before that checksum; its
+//                      byte is kEndCarriedOn where the block after carries
+//                      the block on, and 0 otherwise. A block has
+//                      kSegmentMostBlockCharacters at the most.
 //   A page             kSegmentIndexPage, kSegmentAnchorPage or
 //                      kSegmentColumnsPage; for the last, how many columns,
 //                      and for the others nothing; the length of the page,
@@ -124,6 +127,19 @@ inline constexpr std::size_t kSegmentLanguages = 15;
 inline constexpr std::size_t kSegmentMostLanguage = 23;
 // The most bytes an item has after its first four.
 inline constexpr std::size_t kSegmentMostItem = 4088;
+// The most characters a block has. A page that begins part of the way down
+// a block has the block set from its start, since a paragraph's lines are
+// chosen together; so this is what bounds the work of a page, however long
+// a paragraph is. The importer cuts a longer paragraph into blocks of no
+// more, each after the first carrying on the one before (kBreakCarriesOn),
+// and the reader takes a block of more as damaged. 8,192 leaves whole the
+// paragraphs of ordinary prose, the longest of which are about half that
+// (in the books of corpus/, 148 blocks of 53,355 are longer, 91 of them in
+// one Chinese novel); and the most a page then sets that it does not show
+// is a few such blocks (layout/chapter_pager.h), where a block of 8,192
+// characters is about an eighth of a second's setting on an X4 (worked out
+// from the 15 microseconds a character the X4 was measured to set text in).
+inline constexpr std::uint32_t kSegmentMostBlockCharacters = 8192;
 // The number of a picture the book does not have.
 inline constexpr std::uint16_t kSegmentNoPicture = 65535;
 // The most tables a chapter's directory has columns for, and the most
@@ -183,6 +199,12 @@ inline constexpr std::uint16_t kBreakSpaceAsWritten = 1U << 3U;  // `pre`.
 inline constexpr std::uint16_t kBreakFloated = 1U << 4U;
 inline constexpr std::uint16_t kBreakNote = 1U << 5U;     // It is a note's text.
 inline constexpr std::uint16_t kBreakCentred = 1U << 6U;  // By margins that are `auto`.
+// It carries on the block before it: the two are one paragraph, cut where
+// it was longer than a block may be (kSegmentMostBlockCharacters). Its
+// record is the paragraph's, but for what only the paragraph's first block
+// has: it has no indent, no space above, no page break before, no marker
+// and no capital dropped.
+inline constexpr std::uint16_t kBreakCarriesOn = 1U << 7U;
 // How many of the block's first characters are a capital that is dropped,
 // none to three, in two bits. The characters are in the block's text, set
 // as the style item they stand under says; a picture is one character.
@@ -374,7 +396,8 @@ class SegmentWriter {
   // that is before the last block's is taken as the last block's.
   [[nodiscard]] SegmentStatus BeginBlock(SegmentBlockKind kind, std::uint8_t level, const BlockStyle& style,
                                          std::uint32_t source) noexcept;
-  // Text of the block in hand: kSegmentMostText bytes at the most.
+  // Text of the block in hand: kSegmentMostText bytes at the most, and no
+  // more than take the block to kSegmentMostBlockCharacters.
   [[nodiscard]] SegmentStatus Text(std::string_view text) noexcept;
   // How the text after this is set.
   [[nodiscard]] SegmentStatus Style(const RunStyle& style) noexcept;
@@ -386,10 +409,14 @@ class SegmentWriter {
   // A picture: its number among the book's (kSegmentNoPicture for one the
   // book does not have), kPictureInLine or not, its width and height as
   // the document declares them, and the text that stands for it, of
-  // kSegmentMostName bytes at the most.
+  // kSegmentMostName bytes at the most. It is a character of the block.
   [[nodiscard]] SegmentStatus Picture(std::uint16_t number, std::uint16_t bits, const StyleLength& width,
                                       const StyleLength& height, std::string_view alt) noexcept;
-  [[nodiscard]] SegmentStatus EndBlock() noexcept;
+  // Ends the block in hand: `carriedOn` where the block after it carries
+  // it on (kBreakCarriesOn), which its end says (SegmentItem::carriedOn).
+  [[nodiscard]] SegmentStatus EndBlock(bool carriedOn = false) noexcept;
+  // How many characters the block in hand has so far.
+  std::uint32_t BlockCharacters() const noexcept { return inBlock_ ? blockCharacters_ : 0U; }
 
   // An id of the document: here, in the block in hand; or, between blocks,
   // at the start of the next. One that cannot be kept is left out and
@@ -561,6 +588,9 @@ enum class ItemKind : std::uint8_t {
   kEnd,
 };
 
+// The byte of a block's end where the block after it carries it on.
+inline constexpr std::uint8_t kEndCarriedOn = 1;
+
 // An item of a block, as a reader gives it. What is not of the item's
 // kind is as nothing said.
 struct SegmentItem {
@@ -577,7 +607,8 @@ struct SegmentItem {
   std::uint16_t pictureBits = 0;      // and its size as declared.
   StyleLength width;
   StyleLength height;
-  std::uint32_t characters = 0;  // kEnd: how many characters the block is.
+  std::uint32_t characters = 0;  // kEnd: how many characters the block is,
+  bool carriedOn = false;        // and whether the block after it carries it on.
 };
 
 // A block's head, as a reader gives it.

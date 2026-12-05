@@ -28,12 +28,30 @@ Usage: tests/fuzz/make_seeds.py
 from __future__ import annotations
 
 import random
+import re
 import struct
 import sys
 import zlib
 from pathlib import Path
 
 INPUTS = Path(__file__).resolve().parent / "inputs"
+REPOSITORY = Path(__file__).resolve().parent.parent.parent
+
+
+def declared(header: str, name: str) -> int:
+    """The number a header of the repository declares a constant to be
+    (`inline constexpr std::uint16_t kName = 3;`), so that a seed carries
+    the version the code reads and not one that it once did."""
+    match = re.search(r"\b" + name + r"\s*=\s*(\d+)\s*;", (REPOSITORY / header).read_text())
+    assert match, f"{header} declares no {name}"
+    return int(match.group(1))
+
+
+# The versions a bundle's header page and a place's slot carry.
+BUNDLE_FORMAT = declared("epub/include/epub/bundle.h", "kBundleFormat")
+TEXT_RULES = declared("epub/include/epub/chapter_import.h", "kImportTextRules")
+IMPORT_VERSION = declared("epub/include/epub/chapter_import.h", "kImportVersion")
+PLACE_FORMAT = declared("epub/include/epub/place_file.h", "kPlaceFormat")
 
 TEXT = (
     "The lamp was lit before anyone had asked for it, and the harbour went on with its evening. "
@@ -3548,13 +3566,15 @@ def chapter_pager_seeds() -> None:
     # that is dropped. By the target's rules such a capital stands beside
     # as many lines as its first byte and its style's bits come to, over
     # 11 (D and O beside 2, E beside 3, W beside 10, B beside none), and is
-    # five times its last byte wide.
+    # five times its last byte wide. `carries` is that the block carries on
+    # the one before, whose end then says so.
     def begin(kind: int = 1, breaking: int = 0, line: int | None = None, before: int | None = None,
               after: int | None = None, indent: int | None = None, left: int | None = None,
-              right: int | None = None, dropped: int = 0) -> bytes:
+              right: int | None = None, dropped: int = 0, carries: bool = False) -> bytes:
         lengths = [line, before, after, indent, left, right]
         has = sum(1 << bit for bit, length in enumerate(lengths) if length is not None) | (dropped << 6)
-        return bytes([0, (kind - 1) | (breaking << 3), has]) + bytes(length for length in lengths if length is not None)
+        return (bytes([0, (kind - 1) | (breaking << 3) | (0x40 if carries else 0), has])
+                + bytes(length for length in lengths if length is not None))
 
     def said(data: bytes) -> bytes:
         return bytes([1, len(data)]) + data
@@ -3605,6 +3625,13 @@ def chapter_pager_seeds() -> None:
     written("a-page-for-every-block", b"".join(begin(1, page_before, before=number) + made(3) + end
                                                  for number in range(12)), height=250)
     written("a-run-of-small-blocks", run(200), height=97, places=0x0777)
+    # A paragraph cut into blocks that carry it on, as the importer cuts one
+    # too long for a block: its last part one line, and one kept together.
+    carried = (begin(1, keep_with_next, indent=40, before=20, after=10) + made(60) + begin(carries=True, before=9)
+               + made(60) + begin(carries=True) + said(b"the end.") + end + begin() + made(10) + end
+               + begin(1, keep_together) + made(30) + begin(1, keep_together, carries=True) + made(30) + end)
+    written("a-paragraph-carried-on-in-blocks", carried, places=0x0315)
+    written("a-paragraph-carried-on-in-blocks-on-short-pages", carried, height=91, width=600, places=0x0513)
     # A capital that is dropped, each way one comes.
     written("a-capital-dropped", begin(dropped=1, before=10) + style(4) + said(b"O") + style(0) + said(b"nce ")
             + made(40) + end + begin() + made(20) + end + begin(dropped=1) + said(b"Entered ") + made(30) + end,
@@ -3772,7 +3799,7 @@ def bundle_file(documents: int, pictures: int, strings: bytes, contents: bytes,
 
     header = bytearray(4096)
     header[0:4] = b"BNBK"
-    struct.pack_into("<HHH", header, 4, 1, 2, 3)
+    struct.pack_into("<HHH", header, 4, BUNDLE_FORMAT, TEXT_RULES, IMPORT_VERSION)
     struct.pack_into("<IIII", header, 12, 123456, 0x5B7A1234, 0xD1EC7000, 0x9AC4A6E0)
     struct.pack_into("<HHH", header, 28, documents, pictures, 7)
     struct.pack_into("<III", header, 36, slot_offset, slot_bytes, data_begin)
@@ -3850,8 +3877,8 @@ def bundle_seeds() -> None:
     seed("a-page-of-nothing", 0, bytes(4096))
     seed("a-header-page-and-no-more", 0, small[:4096])
     seed("cut-short-in-the-second-slot", 0, small[:14000])
-    seed("another-version", 0x0C, changed(small, 4, b"\x02"))
-    seed("another-version-with-its-checksum-mended", 0x0D, changed(small, 4, b"\x02"))
+    seed("another-version", 0x0C, changed(small, 4, struct.pack("<H", BUNDLE_FORMAT + 1)))
+    seed("another-version-with-its-checksum-mended", 0x0D, changed(small, 4, struct.pack("<H", BUNDLE_FORMAT + 1)))
     seed("a-header-with-a-byte-changed", 0x0C, changed(small, 21, b"\x55"))
     seed("that-header-mended", 0x0D, changed(small, 21, b"\x55"))
     # The slot in force is the first again, after four commits.
@@ -3890,8 +3917,8 @@ def bundle_seeds() -> None:
 
 def place_slot(sequence: int, chapter: int, block: int, into: int, source: int, rules: int = 3) -> bytes:
     """A slot of the file of a book's place, whole."""
-    head = b"BNPL" + struct.pack("<HHIIIIIIII", 1, rules, sequence, 81234, 0x5A2B1C3D, 0xCAFEF00D, chapter, block,
-                                 into, source)
+    head = b"BNPL" + struct.pack("<HHIIIIIIII", PLACE_FORMAT, rules, sequence, 81234, 0x5A2B1C3D, 0xCAFEF00D, chapter,
+                                 block, into, source)
     body = head + bytes(508 - len(head))
     return body + struct.pack("<I", zlib.crc32(body))
 
@@ -3916,7 +3943,7 @@ def place_file_seeds() -> None:
     seed("both-slots-spoiled-and-mended", 3, first[:40] + b"\x99" + first[41:] + second[:40] + b"\x99" + second[41:])
     seed("the-last-number-there-is-and-the-first", 0, place_slot(0xFFFFFFFF, 1, 1, 1, 100) + place_slot(0, 1, 2, 0, 200))
     seed("numbers-half-round-apart", 0, place_slot(5, 1, 1, 1, 100) + place_slot(0x80000005, 1, 2, 0, 200))
-    seed("another-version", 0, first[:4] + b"\x02" + first[5:])
+    seed("another-version", 0, first[:4] + struct.pack("<H", PLACE_FORMAT + 1) + first[6:])
     seed("a-file-cut-short", 0, first[:300])
     seed("a-file-longer-than-two-slots", 0, first + second + TEXT.encode()[:400])
     seed("nothing", 0, b"")

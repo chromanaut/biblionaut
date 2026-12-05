@@ -255,13 +255,14 @@ void LineBreaker::PlaceWaiting() noexcept {
   AddPlace(place, nodes_.size() - count_);
 }
 
-BreakStatus LineBreaker::Finish() noexcept {
+BreakStatus LineBreaker::Finish(bool goesOn) noexcept {
   if (status_ != BreakStatus::kOk) {
     return BreakStatus::kNotStarted;
   }
   work_ = 0;
   if (boxSincePlace_) {
     // The last line: what has come since the latest place a line could end.
+    // Where the paragraph goes on, it is no last line.
     MakeRoom();
     const bool afterSpace = waiting_ == Waiting::kSpace;
     Place place;
@@ -269,7 +270,7 @@ BreakStatus LineBreaker::Finish() noexcept {
     place.start = total_;
     place.endItem = afterSpace ? waitingItem_ : items_;
     place.nextItem = items_;
-    place.flags = With(std::uint8_t{0}, kLast);
+    place.flags = goesOn ? std::uint8_t{0} : With(std::uint8_t{0}, kLast);
     AddPlace(place, nodes_.size() - count_);
   }
   waiting_ = Waiting::kNothing;

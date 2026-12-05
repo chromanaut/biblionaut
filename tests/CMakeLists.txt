@@ -475,6 +475,16 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:bn-bundle> $<TARGET_FILE:bn-css> ${CMAKE_CURRENT_BINARY_DIR}/import_tool)
   set_tests_properties(e2e.ImportTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
+  # bn-bundle import, and through it how a paragraph longer than a block
+  # may be is carried on in blocks after it: the bundle read by the test's
+  # own reader of the format and held to what the rules promise, from the
+  # document's own text.
+  add_test(
+    NAME e2e.CarryTool
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/carry_tool.py
+      $<TARGET_FILE:bn-bundle> ${CMAKE_CURRENT_BINARY_DIR}/carry_tool)
+  set_tests_properties(e2e.CarryTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
   # bn-pages, and through it a chapter read by the reader of its segment
   # and set in pages by the setter and the page chooser: the lines of each
   # block against the block as the test has it, and the pages against ones

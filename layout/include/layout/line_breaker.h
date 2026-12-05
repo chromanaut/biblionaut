@@ -213,8 +213,11 @@ class LineBreaker final {
   void Settle(std::uint32_t item) noexcept;
 
   // Ends the paragraph: every line not yet given out is given out. Returns
-  // kOk, or kNotStarted if there was no paragraph to end.
-  [[nodiscard]] BreakStatus Finish() noexcept;
+  // kOk, or kNotStarted if there was no paragraph to end. `goesOn` where
+  // the paragraph goes on, to be broken by itself from there (a block a
+  // paragraph too long for one was cut into): its last line is then no
+  // last line, and costs what any other line does.
+  [[nodiscard]] BreakStatus Finish(bool goesOn = false) noexcept;
 
   BreakStatus Status() const noexcept { return status_; }
   // How many items the paragraph has been given so far.

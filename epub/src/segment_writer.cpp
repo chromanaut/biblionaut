@@ -255,7 +255,8 @@ SegmentStatus SegmentWriter::Text(std::string_view text) noexcept {
   if (status_ != SegmentStatus::kOk) {
     return status_;
   }
-  if (stage_ != Stage::kBlocks || !inBlock_ || text.size() > kSegmentMostText) {
+  if (stage_ != Stage::kBlocks || !inBlock_ || text.size() > kSegmentMostText ||
+      text.size() > kSegmentMostBlockCharacters - blockCharacters_) {
     return Fail(SegmentStatus::kMisused);
   }
   CountCharacters(text);
@@ -385,7 +386,8 @@ SegmentStatus SegmentWriter::Picture(std::uint16_t number, std::uint16_t bits, c
   if (status_ != SegmentStatus::kOk) {
     return status_;
   }
-  if (stage_ != Stage::kBlocks || !inBlock_ || alt.size() > kSegmentMostName) {
+  if (stage_ != Stage::kBlocks || !inBlock_ || alt.size() > kSegmentMostName ||
+      blockCharacters_ >= kSegmentMostBlockCharacters) {
     return Fail(SegmentStatus::kMisused);
   }
   std::array<std::uint8_t, segment_format::kPictureBytes> start{};
@@ -440,7 +442,7 @@ std::span<const std::uint8_t> SegmentWriter::BeginAnchorPage() noexcept {
   return page;
 }
 
-SegmentStatus SegmentWriter::EndBlock() noexcept {
+SegmentStatus SegmentWriter::EndBlock(bool carriedOn) noexcept {
   if (status_ != SegmentStatus::kOk) {
     return status_;
   }
@@ -451,7 +453,9 @@ SegmentStatus SegmentWriter::EndBlock() noexcept {
   const std::uint32_t characters = blockCharacters_ == 0 ? 1U : blockCharacters_;
   std::array<std::uint8_t, 4> number{};
   Put32(number, 0, characters);
-  if (!EmitText() || !AppendToBlock(HeadOf(std::to_underlying(ItemKind::kEnd), 0, segment_format::kEndBytes)) ||
+  if (!EmitText() ||
+      !AppendToBlock(HeadOf(std::to_underlying(ItemKind::kEnd), carriedOn ? kEndCarriedOn : std::uint8_t{0},
+                            segment_format::kEndBytes)) ||
       !AppendToBlock(number)) {
     return status_;
   }

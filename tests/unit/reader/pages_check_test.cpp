@@ -59,7 +59,7 @@ using bn::layout::ParagraphSetter;
 using bn::reader::PagesCheck;
 using bn::test::FakeStorage;
 using bn::test::MadeUpChapter;
-using bn::test::OneLongBlock;
+using bn::test::OneLongParagraph;
 using bn::test::PutBundle;
 using bn::test::TestChapter;
 using Bytes = std::vector<std::uint8_t>;
@@ -259,9 +259,14 @@ TEST(PagesCheck, DoesNothingUntilItIsBegun) {
 TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
   CheckFixture fixture;
   const std::string path = "/pages/a.bundle";
+  const TestChapter longOne = OneLongParagraph(4000);
+  // The long paragraph is written in blocks that carry it on.
+  const std::size_t longBlocks = bn::test::CutIntoBlocks(longOne.paragraphs[0]).size();
+  ASSERT_GT(longBlocks, 1U);
+  const std::size_t blocks = 90U + 40U + longBlocks;
   PutBundle(fixture.storage, path,
-            {MadeUpChapter(2, 90), TestChapter{.blocks = {}, .imported = false}, MadeUpChapter(3, 40),
-             TestChapter{.blocks = {}, .imported = true}, OneLongBlock(4000)});
+            {MadeUpChapter(2, 90), TestChapter{.paragraphs = {}, .imported = false}, MadeUpChapter(3, 40),
+             TestChapter{.paragraphs = {}, .imported = true}, longOne});
   const std::array<Walked, 3> byHand = WalkByHand(fixture.storage, path, {});
   ASSERT_GT(byHand[0].pages, 8U);
 
@@ -274,7 +279,7 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
   const PagesCheck::BundleFigures& bundle = fixture.check->LastBundle();
   EXPECT_EQ(bundle.documents, 5U);
   EXPECT_EQ(bundle.chapters, 4U);
-  EXPECT_EQ(bundle.blocks, 90U + 40U + 1U);
+  EXPECT_EQ(bundle.blocks, blocks);
   EXPECT_GT(bundle.openReads, 0U);
   EXPECT_GT(bundle.chaptersReads, 4U);
   EXPECT_GT(bundle.openUs, 0U);
@@ -292,7 +297,7 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
     EXPECT_GT(figures.reads, 0U) << name;
     EXPECT_EQ(figures.steps, figures.readerCalls + figures.setterCalls) << name;
     EXPECT_GE(figures.linesSet, figures.lines) << name;
-    EXPECT_GE(figures.blocksSet, 131U) << name;
+    EXPECT_GE(figures.blocksSet, blocks) << name;
     // A page's first block is gone to by the index or by a place that was
     // kept, and a block of more than one page by its place every time
     // after the first.
@@ -326,9 +331,11 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
   EXPECT_EQ(fixture.Figures(Way::kDown).longestStepUs, 0U);
 
   EXPECT_NE(fixture.LineWith("pages check: bundle 1 is /pages/a.bundle."), "") << fixture.AllLines();
-  EXPECT_NE(fixture.LineWith("pages check: bundle 1: 4 chapters of 5 documents, 131 blocks, "), "");
+  EXPECT_NE(
+      fixture.LineWith("pages check: bundle 1: 4 chapters of 5 documents, " + std::to_string(blocks) + " blocks, "),
+      "");
   EXPECT_NE(fixture.LineWith("pages check: bundle 1: down again, every step timed: the longest step "), "");
-  EXPECT_NE(fixture.LineWith("pages check: 1 bundle, 4 chapters, 131 blocks, "), "");
+  EXPECT_NE(fixture.LineWith("pages check: 1 bundle, 4 chapters, " + std::to_string(blocks) + " blocks, "), "");
   EXPECT_NE(fixture.LineWith("pages check: passed."), "");
   EXPECT_NE(fixture.LineWith("words are not broken."), "");
   EXPECT_EQ(fixture.Recorded(bn::reader::kSpanPagesCheck), std::vector<std::uint32_t>{1});
@@ -336,7 +343,12 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
 
 TEST(PagesCheck, SetsABlockFromItsStartForEveryPageFurtherDownIt) {
   CheckFixture fixture;
-  PutBundle(fixture.storage, "/pages/long.bundle", {OneLongBlock(6000)});
+  // As long a block as may be, near enough: every seven words of the
+  // paragraph take 38 characters with their spaces, and it ends in four
+  // more, before the line end a block leaves room for.
+  const TestChapter one = OneLongParagraph((bn::epub::kSegmentMostBlockCharacters - 5) / 38 * 7);
+  ASSERT_EQ(bn::test::CutIntoBlocks(one.paragraphs[0]).size(), 1U);
+  PutBundle(fixture.storage, "/pages/long.bundle", {one});
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
@@ -401,7 +413,7 @@ TEST(PagesCheck, BreaksTheWordsOfTextInTheTablesLanguageAndOfNoOther) {
     if (!tag.empty()) {
       chapter.languages.emplace_back(tag);
     }
-    for (const std::string& text : MadeUpChapter(5, 60).blocks) {
+    for (const std::string& text : MadeUpChapter(5, 60).paragraphs) {
       bn::test::BookBlock block;
       if (!tag.empty()) {
         block.pieces.push_back(bn::test::BookStyle(bn::epub::RunStyle{.language = 1}));
@@ -532,7 +544,7 @@ TEST(PagesCheck, EndsInAFailureWhereverTheCardStopsAnswering) {
 
 TEST(PagesCheck, StopsATurnOnceItHasWorkedASliceAndSaysNoMoreThanTheSerialLineHolds) {
   CheckFixture fixture;
-  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(13, 120), OneLongBlock(3000)});
+  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(13, 120), OneLongParagraph(3000)});
   fixture.check->Begin();
   int turns = 0;
   std::uint64_t longestTurnUs = 0;
@@ -587,7 +599,7 @@ TEST(PagesCheck, ComesToTheSameAgainAndCannotBeBegunWhileItRuns) {
 
 TEST(PagesCheck, SaysEachThingInALineThatIsWhole) {
   CheckFixture fixture;
-  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(15, 80), OneLongBlock(2000)});
+  PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(15, 80), OneLongParagraph(2000)});
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();

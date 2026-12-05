@@ -79,6 +79,7 @@ For each target, what it reads its input with, and then what it holds the reader
   Unless storage failed it ends well, with a chapter that is whole, cut short or refused: whole only if the document was read to its end, refused with no segment, and for a reason there is.
   A chapter that was imported reads back, every checksum holding, with the blocks and characters its record counts; a block is of a kind importing writes, a heading alone has a level, and a rule has nothing in it; text is whole characters with no byte no text has; a style item is followed by text and says something the one before it did not; a picture is one the book has not, with no more text standing for it than is kept; a block has as many characters as it says are dropped; an id is in a block there is, no further in than the block is long, and the ids are in the document's order; where a block began is in the document and not before where the last did.
   A link is begun inside no other, with text, a style or a picture after its start, and ends before its block does; one out of the book says nothing of where it leads, and any other leads to a chapter the book's chapters gave, by a name no longer than is kept.
+  A block that carries on another follows one whose end says so, and only such a block does; it has none of what only a paragraph's first block has; and the block it carries on was cut no further from the most a block may have than a paragraph is cut.
   A document that is XML to its end is so in pieces of any size, and comes to the same chapter.
 
 - `bundle` reads its input with `epub::Bundle`: a file opened a step at a time, its records and the book's strings read, its tables checked, a chapter committed to it and the file opened again.
@@ -110,8 +111,8 @@ For each target, what it reads its input with, and then what it holds the reader
 
 - `segment` reads its input with `epub::SegmentWriter` and `epub::SegmentReader`: a chapter's segment written from what the input describes (blocks, text, styles, links, pictures, ids, and runs of small blocks) and read back; or the input's own bytes read as a segment, with the checksums the chapter's record and the directory carry put right or not.
 
-  Of a segment that was written: every call of the writer writes two whole pages at the most, in order; the record says what was given; every block reads back as it was given, with no text item of more than a kilobyte or cut part way through a character, and each block, count of characters, place in the source and id is found where it is; and with one byte changed, whatever is asked ends in a status that is not kOk or gives what the chapter held.
-  Of any bytes: everything ends in a status, in no more steps than the format allows and with no call asking the file for more than a page's worth; going from block to block ends; no item, name or language is past its limit; and a place that is found is of a block before the directory.
+  Of a segment that was written: every call of the writer writes two whole pages at the most, in order; the record says what was given; every block reads back as it was given, whether its end says the next carries it on among it, with no text item of more than a kilobyte or cut part way through a character, and each block, count of characters, place in the source and id is found where it is; and with one byte changed, whatever is asked ends in a status that is not kOk or gives what the chapter held.
+  Of any bytes: everything ends in a status, in no more steps than the format allows and with no call asking the file for more than a page's worth; going from block to block ends; no item, name or language is past its limit, nor a block that is read to its end past the most characters a block may have; and a place that is found is of a block before the directory.
 
 - `region_heap` reads its input with `core::RegionHeap`, given a made-up run of requests and of mistakes.
 
@@ -318,6 +319,8 @@ A target is built two ways.
 - **In every ordinary build** it is a program that goes through the inputs kept for it in `tests/fuzz/inputs/<target>/`, once, and CTest runs it as `fuzz.<Target>`.
   So the targets are built by both compilers and run with the sanitizers and without, on every change, and a fault that an input once found stays found.
   The kept inputs are the seeds, which `tests/fuzz/make_seeds.py` makes out of text written for the purpose (a stream of each kind, a book of each kind, a table of contents with entries in it, a language's table and words for it, paragraphs of text, a drawing with something of everything), and any input that ever found a fault, cut down to the least that shows it and named `found-` and what it found.
+  A version a seed carries, of a bundle's format, of importing's text rules or of a place's file, is read from the header that declares it (`kBundleFormat`, `kImportTextRules`, `kImportVersion`, `kPlaceFormat`), so that a change to the format leaves no seed refused for its version; a seed meant to be of another version carries the one after the current.
+  The script is run again after such a change, and after one to what a target reads, and what it writes is committed.
 - **For fuzzing** it is linked with LLVM's fuzzing engine, libFuzzer, which makes up new inputs by changing the ones it has, keeps each one that reaches code none reached before, and goes on from those.
   `tools/fuzz.py` builds the targets that way and runs them:
 

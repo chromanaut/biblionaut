@@ -25,8 +25,9 @@
 //
 //   then, for a chapter the target writes, things given to the writer,
 //   each a byte whose low three bits say what, and what that kind needs:
-//   a block begun (its kind and what it asks of pages, and which of six
-//   lengths it has, each a byte); text, of bytes that follow; text made up
+//   a block begun (its kind and what it asks of pages, whether it carries
+//   on the block before, whose end then says so, and which of six lengths
+//   it has, each a byte); text, of bytes that follow; text made up
 //   here to a length; a style; a picture; a block ended; a run of small
 //   blocks; and a link begun or ended. What would be out of turn is not
 //   given, nor more than 300 blocks or 4,000 characters.
@@ -237,6 +238,8 @@ struct Block {
   // the bits of the last style item that has none before it.
   std::size_t capitalEnd = std::string::npos;
   std::uint16_t capitalBits = 0;
+  // Its end says the block after carries it on.
+  bool carriedOn = false;
 };
 
 using Sizes = std::map<std::uint16_t, std::pair<std::uint16_t, std::uint16_t>>;
@@ -329,13 +332,16 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
       }
       from = end;
     }
-    while (!setter.Finish()) {
+    // A block carried on in the next ends no paragraph.
+    while (!setter.Finish(block.carriedOn)) {
     }
     if (gathered.text.empty()) {
-      gathered.text.push_back(TextLine{.last = true});
+      gathered.text.push_back(TextLine{.last = !block.carriedOn});
     }
+    const bool carries = Asks(block.style, bn::epub::kBreakCarriesOn);
     for (std::size_t i = 0; i < gathered.text.size(); ++i) {
       const TextLine& line = gathered.text[i];
+      const bool last = i + 1 == gathered.text.size();
       ChapterLine made;
       made.block = number;
       made.begin = i == 0 && beside != 0 ? 0 : line.begin + droppedBytes;
@@ -347,19 +353,26 @@ Lines LinesByHand(const std::vector<Block>& chapter, const Sizes& sizes, Rules& 
                             (line.last ? std::uint32_t{bn::layout::kLineLast} : 0U) |
                             (line.overfull ? std::uint32_t{bn::layout::kLineOverfull} : 0U);
       if (i == 0) {
-        made.gap = static_cast<std::uint16_t>(std::min<std::uint32_t>(measures.spaceBefore + spaceAbove, 65535));
+        // A block that carries on another has no space above it, and its
+        // first line is kept with the line before as a paragraph's lines
+        // are with each other.
+        made.gap = carries
+                       ? std::uint16_t{0}
+                       : static_cast<std::uint16_t>(std::min<std::uint32_t>(measures.spaceBefore + spaceAbove, 65535));
         flags |= std::uint32_t{bn::layout::kLineFirst};
-        flags |= keptWithBefore ? std::uint32_t{bn::layout::kLineKept} : 0U;
+        const bool kept = carries ? Asks(block.style, bn::epub::kBreakKeepTogether) : keptWithBefore;
+        flags |= kept || (last && carries && !block.carriedOn) ? std::uint32_t{bn::layout::kLineKept} : 0U;
         flags |=
             number == 0 || Asks(block.style, bn::epub::kBreakPageBefore) ? std::uint32_t{bn::layout::kLineStarts} : 0U;
       } else {
         // The block's second line and its last are kept with the line
         // before, so that no page ends after its first line nor begins with
-        // its last.
-        flags |=
-            Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside || i == 1 || i + 1 == gathered.text.size()
-                ? std::uint32_t{bn::layout::kLineKept}
-                : 0U;
+        // its last: of its paragraph, where it carries on the block before
+        // or is carried on in the next.
+        flags |= Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside || (i == 1 && !carries) ||
+                         (last && !block.carriedOn)
+                     ? std::uint32_t{bn::layout::kLineKept}
+                     : 0U;
       }
       if (i < beside) {
         made.beside = static_cast<std::uint8_t>(beside - i);
@@ -714,13 +727,16 @@ class Giver {
     set(32, bn::epub::kBlockMarginRight, style.marginRight);
     // How to break, and how many of its first characters are a capital
     // that is dropped.
+    // And whether it carries on the block before.
+    const bool carries = (kind & 0x40U) != 0;
     const auto breaking =
-        static_cast<std::uint16_t>(((kind >> 3U) & 7U) | (((has >> 6U) & 3U) << bn::epub::kBreakDroppedShift));
+        static_cast<std::uint16_t>(((kind >> 3U) & 7U) | (((has >> 6U) & 3U) << bn::epub::kBreakDroppedShift) |
+                                   (carries ? std::uint32_t{bn::epub::kBreakCarriesOn} : 0U));
     if (breaking != 0) {
       style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockBreaking);
       style.breaking = breaking;
     }
-    End();
+    End(carries);
     BeginWith(static_cast<SegmentBlockKind>(1 + ((kind & 7U) % 6)), style);
   }
 
@@ -798,14 +814,15 @@ class Giver {
     inLink_ = !inLink_;
   }
 
-  void End() {
+  void End(bool carriedOn = false) {
     if (!inBlock_) {
       return;
     }
     if (inLink_) {
       Ok(writer_.LinkEnd());
     }
-    Ok(writer_.EndBlock());
+    Ok(writer_.EndBlock(carriedOn));
+    chapter_.back().carriedOn = carriedOn;
     inBlock_ = false;
   }
 

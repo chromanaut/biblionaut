@@ -60,6 +60,8 @@ struct Setting {
   // How many bytes of a run are offered in one call: 0 for all there are.
   std::size_t atATime = 0;
   Hyphenator* hyphenator = nullptr;
+  // The paragraph goes on after this text (ParagraphSetter::Finish()).
+  bool goesOn = false;
 };
 
 class Kept final : public TextLineSink {
@@ -162,7 +164,7 @@ Set SetRuns(const Runs& runs, TestMeasure& measure, const Setting& setup = {}) {
   bool finished = false;
   while (!finished && set.calls < callsAllowed) {
     watch.Before();
-    finished = setter.Finish();
+    finished = setter.Finish(setup.goesOn);
     watch.After();
   }
   set.tooManyCalls = !finished;
@@ -239,6 +241,21 @@ TEST(ParagraphSetter, SaysWhichOfTheTextIsOnEachLine) {
   EXPECT_TRUE(set.lines[1].last);
   EXPECT_FALSE(set.lines[1].hyphen);
   EXPECT_FALSE(set.lines[1].overfull);
+}
+
+TEST(ParagraphSetter, SetsTheLastLineOfAParagraphThatGoesOnAsItSetsAnyOther) {
+  // Ended here, the paragraph's last line may be short; where it goes on
+  // after this text, its last line here is no last line, and costs as the
+  // others do: the two are evened out.
+  TestMeasure measure = Tens();
+  EXPECT_EQ(SetText("aaaaaa bbb c", measure, {.width = 100}).shown, (Shown{"aaaaaa bbb", "c"}));
+  const Set set = SetText("aaaaaa bbb c", measure, {.width = 100, .goesOn = true});
+  EXPECT_EQ(set.shown, (Shown{"aaaaaa", "bbb c"}));
+  ASSERT_EQ(set.lines.size(), 2U);
+  EXPECT_FALSE(set.lines[1].last);
+  EXPECT_EQ(set.lines[1].spaces, 1U);
+  // A line the text asked to end is a last line still.
+  EXPECT_TRUE(SetText("aaaaaa bbb c\n", measure, {.width = 100, .goesOn = true}).lines.back().last);
 }
 
 TEST(ParagraphSetter, MakesTheLinesEvenRatherThanFillingEachInTurn) {

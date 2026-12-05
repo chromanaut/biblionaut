@@ -9,6 +9,8 @@ It gives back the lines, each as a range of those items.
   Filling each line as full as it will go leaves some lines tight and others with a great gap.
   `LineBreaker` makes the sum of the squares of the space left on each line as small as it can be, so a word is taken down early where that evens out the lines after it.
   The last line of a paragraph is allowed to be short.
+- **A paragraph that goes on** after the items it was given, to be broken by itself from there, is finished as such (`Finish(true)`): its last line is no last line, and costs what any other does, so that it is not left short.
+  That is how a paragraph too long for one block is set a block at a time ([A chapter in pages, on a device](chapter-pager.md)).
 - **The first lines can have widths of their own**, up to eight of them, and the rest share one.
   That is how a first line is indented, and how room is left beside a large first letter that stands several lines high.
 - **Memory**: the caller provides an array of nodes, 32 bytes each, one for each place a line could end that is still in play.
@@ -37,7 +39,7 @@ It gives back the lines, each as a range of those items.
 - **Not done**: spaces are not squeezed to get more on a line, two hyphenated lines in a row cost no more than two apart, and a last line of one short word is not avoided.
 
 Its tests break paragraphs written out by hand for each rule, and compare it with two other ways of finding the cheapest breaking, written for the tests.
-One tries every way there is, on 600 made-up paragraphs short enough for that.
+One tries every way there is, on 600 made-up paragraphs short enough for that, and on 300 more that go on after their items.
 The other works forwards through the whole paragraph, keeping everything, on paragraphs of up to 60,000 words.
 With the fewest nodes it accepts, and with a caller that asks for lines early, the lines still have to fit and to hold every item once.
 

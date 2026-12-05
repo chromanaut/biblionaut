@@ -17,18 +17,23 @@ A block is its kind, a heading's level, a **style record**, and then **items**:
 | Style | How the text after it is set, until the next style or the block's end (below) |
 | Link start, link end | The text between them is a link: inside the book, a note's reference, or out of the book; with the chapter it leads to and the name of the place there. Nothing is kept of where a link out of the book leads |
 | Picture | Its number among the book's pictures, whether it stands in a line of text, its width and height as the document declares them, and the text that stands for it |
-| End | How many characters the block is, and the checksum of the block |
+| End | How many characters the block is, whether the block after it carries it on, and the checksum of the block |
 
 A style item has bits for bold, italic, underline, line-through, small capitals, raised and lowered; the same bits for which the book's own style sheets asked for; the class of the font family, and whether the book named it; which of the chapter's languages; and the size, of the block's.
 
 A style record has only the fields a block was given, and two masks: which fields are there, and which of them came from the book's own style sheets and not from what the element is, so that the book's styles can be set aside without importing again.
-The fields are the alignment, the direction, the size, the height of a line, the indent of the first line, the margins to left and right, the space before and after, bits for breaking (a page break before, keep with the next, keep together, white space as written, floated, a note's text, centred, in two bits how many of the block's first characters are a capital that is dropped, and, of a rule, that the book shows it as a line rather than a space), how deep in quotations and in lists, what stands before an item of a list, where a cell is in its table, a declared width and height, and, of a block in a cell, how many blocks back its row and its table begin and, after its table's first row, how many columns that row reaches.
+The fields are the alignment, the direction, the size, the height of a line, the indent of the first line, the margins to left and right, the space before and after, bits for breaking (a page break before, keep with the next, keep together, white space as written, floated, a note's text, centred, that it carries on the block before, in two bits how many of the block's first characters are a capital that is dropped, and, of a rule, that the book shows it as a line rather than a space), how deep in quotations and in lists, what stands before an item of a list, where a cell is in its table, a declared width and height, and, of a block in a cell, how many blocks back its row and its table begin and, after its table's first row, how many columns that row reaches.
 A **length** is three amounts that are added together: so much of the reader's text size, so many CSS pixels, and so much of the page's width.
 It is the length a document's styles come to ([What each element comes to](element-styles.md)), and the bits of how text is set are the same ones too (`epub/style_values.h` has both), so what imports a chapter hands them over as they are.
 A record with every field is 82 bytes, and one with none is not written.
 
 **Characters** are what a place in a chapter is counted in: the bytes of its text, one for each picture, and one for a block that has neither.
 A style or a link counts nothing.
+
+**A block has 8,192 characters at the most** (`kSegmentMostBlockCharacters`).
+A page that begins part of the way down a block has the block set from its start, since a paragraph's lines are chosen together, so this is what bounds the work of a page however long a paragraph is ([A chapter in pages, on a device](chapter-pager.md)).
+A longer paragraph is in blocks that carry it on (`kBreakCarriesOn`), each after the first with the paragraph's record but for what only its first block has, as importing cuts one ([Importing a chapter](chapter-import.md)); the end of each but the last says that the next carries it on (`kEndCarriedOn`, `SegmentItem::carriedOn`).
+8,192 leaves whole the paragraphs of ordinary prose, the longest of which are about half that.
 
 ## The segment
 
@@ -69,7 +74,7 @@ What is left out for a limit is counted, and the count goes into the chapter's r
 Begin(file, bundle.DataEnd())
 for each block:
   BeginBlock(), then Text(), Style(), LinkStart(), LinkEnd() and
-  Picture() as the block has them, then EndBlock()
+  Picture() as the block has them, then EndBlock(carriedOn)
 Anchor() wherever an id is met, in a block or between two
 BeginEndBlocks(), then Step() until it says there is no more
 SetPictureSize() for each of Pictures() whose size could be read
@@ -84,6 +89,7 @@ bundle.Commit(chapter, writer.Chapter())
   It is 20,072 bytes the caller gives: the page being filled, the index page and the anchor page being filled, a kilobyte for the text item being put together, the directory's entries for every page there may be, the numbers of the pictures met, and the languages' tags.
   The object is 528 bytes besides in a desktop build, and less on the device.
 - **Text given piece after piece is put together** into items of a kilobyte at the most, each ending where a character does: a document gives its text in small pieces, and an item for each would be four bytes of head for every few words.
+- **A block of more characters than a block may have is not written**: text or a picture that would take a block past the most is refused (`kMisused`), and whoever writes one carries the block on in another first.
 - **The pictures' sizes are given at the end**, when the document has been read through and whatever reads a picture's file is free.
   The memory the index page had holds them, so they are given only once the blocks are ended.
 - **It counts what the chapter's record wants** as the text goes by: the characters, the text by class of font family (headings left out), and which rows of 256 characters the text uses.
@@ -107,6 +113,7 @@ to read: Seek(place) or SeekStart(); then, for each block,
 
 - **Whatever the bytes are, everything asked ends in a status.**
   A segment that fails a checksum, or says of itself what cannot be, is damaged; a checksum says when a chapter is to be imported again, and is not what makes reading one safe.
+  A block is damaged as soon as its items come to more characters than a block may have, so that whoever reads one is held to what a block may cost, whatever the bytes.
 - **Its memory is one page** the caller gives, and 840 bytes of its own in a desktop build (less on the device), 360 of them the languages' tags and 64 the columns of the last table read.
   A `Step()`, a `ReadBlock()` and a `NextItem()` each ask the file for a page's worth of bytes at the most, which is two reads of storage where they lie across two of the file's blocks.
 - **A block's items are given as they are read**, before its checksum can be known: the item that is the block's end is given only if the block is what was written, and otherwise the reading ends there as damaged.
@@ -169,6 +176,7 @@ id after
 
 The first line is the chapter's state, the reason its record gives, and the length of its source.
 A block's line has its kind, its level, where it began in the source, and the fields of its style, each with a star if the book's style sheets gave it.
+A block's end is `end`, or `end carried-on` where the block after carries it on.
 A run of text is one line, whatever items it is kept in, and an id is where it is: in a block, or between two.
 The lines that begin with `#` are what the chapter's record and directory say of it, and `write-chapter` does not read them.
 A chapter with tables has one for each table's columns page as well, after the pictures' sizes: the block the table begins with, and each column's longest word and longest block as `word/line`.

@@ -216,7 +216,7 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
             line = min(line, PAGE[1])
         block["line"] = held(line, 1, 65535)
         most_space = min(pages_tool.share(most_space, PAGE[1], 65535), 65535)
-        block["gap"] = held(held(length("before"), 0, most_space) + after_before, 0, 65535)
+        block["gap"] = 0 if block["carries"] else held(held(length("before"), 0, most_space) + after_before, 0, 65535)
         after_before = held(length("after"), 0, most_space)
     return blocks
 

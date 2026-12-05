@@ -52,6 +52,27 @@
 //     counted.
 //   - Nothing else is changed: a soft hyphen stays, and no character is
 //     composed with another.
+//   - A paragraph longer than a block may be (kSegmentMostBlockCharacters)
+//     is carried on in another block, and that in another, for as long as
+//     it goes on: each after the first says it carries on the one before
+//     (kBreakCarriesOn), with the paragraph's record but for what only its
+//     first block has (an indent, the space above, a page break before, a
+//     marker, a capital dropped), and the end of the one before says so
+//     too. Where it is cut is as near the most as the text lets a reader
+//     see it least: after a line end, or a sentence's end, once the block
+//     is kCarryNear characters short of the most; at a space once it is
+//     kCarrySoon short, where the space is left out; and in text with no
+//     such place, between two characters, so that a block always leaves
+//     room for a line end after its text. A sentence's end is a full stop,
+//     a question or an exclamation mark, the closing quotation marks and
+//     brackets after it, and a space; or one of the full stop, question
+//     and exclamation marks of Chinese and Japanese and what closes after
+//     them, with no space. Text that is as written (`pre`) is cut at a
+//     line end or a space. It is cut inside a link, or where an id has
+//     been put since the last text, only where nothing else will do: the
+//     link ends with the block, as a link does, and the id is left at the
+//     end of the block before. A block in a table's cell is carried on in
+//     its cell.
 //
 // What becomes of the rest:
 //
@@ -297,8 +318,10 @@ class BundlePictures final : public BookPictures {
 // in a cell said how far back its row and its table begin
 // (kBlockTableStart); 7 when links were written; 8 when a block in a cell
 // said how many columns its table's first row reaches; and it is 9 since a
-// table's columns are measured and written for the pager to share out.
-inline constexpr std::uint16_t kImportTextRules = 1;
+// table's columns are measured and written for the pager to share out. The
+// first is 2 since a paragraph longer than a block may be is carried on in
+// blocks after it.
+inline constexpr std::uint16_t kImportTextRules = 2;
 inline constexpr std::uint16_t kImportVersion = 9;
 
 // What becomes of a document of the spine that is not imported at all, by
@@ -341,7 +364,10 @@ inline constexpr std::uint16_t kImportVersion = 9;
 // records in the index go into the segment a page at a time, when a page
 // has 256, and the step can finish two such pages, of 4 KB; and an id in
 // it can finish a page of the ids that earlier steps filled, 4 KB more.
-// That is under 48 KB, and a page is written when it is full: with what
+// A step carries a paragraph on in another block once at the most, since
+// it writes far less text than a block has before it is carried on: an
+// end, a link's end, a head and a style item. That is
+// under 48 KB, and a page is written when it is full: with what
 // the step before left of one, twelve pages. (chapter_import.cpp works
 // the figures out from the sizes of the segment's records, and the build
 // fails if they come to more.)
@@ -366,6 +392,14 @@ class ChapterImporter final : private XmlHandler {
   static constexpr std::size_t kMostFirst = 64;
   static constexpr std::size_t kMostBytesPerStep = DocumentSheets::kMostBytesPerStep;
   static constexpr std::size_t kMostPagesPerStep = 12;
+  // How near the most characters a block may have (kSegmentMostBlockCharacters)
+  // a paragraph is carried on in another block: after a line end or a
+  // sentence's end from this many short of it, which in prose is a few
+  // sentences, so that a paragraph shorter than the most by more than that
+  // is cut only where one is so long that a sentence ends nowhere in it; and
+  // at any space from this many short.
+  static constexpr std::uint32_t kCarryNear = 512;
+  static constexpr std::uint32_t kCarrySoon = 256;
 
   // `rules` is the table the book's sheets are read into, and `work`
   // kWorkBytes that begin at a multiple of four: both the caller's, alive
@@ -425,6 +459,8 @@ class ChapterImporter final : private XmlHandler {
   std::uint32_t LinksWritten() const noexcept { return hand_.links; }
   std::uint32_t LinksToNotes() const noexcept { return hand_.linksToNotes; }
   std::uint32_t LinksOutside() const noexcept { return hand_.linksOutside; }
+  // Blocks that carry on the one before, a paragraph being too long for one.
+  std::uint32_t CarriedOn() const noexcept { return hand_.carried; }
 
  private:
   enum class Stage : std::uint8_t {
@@ -450,6 +486,16 @@ class ChapterImporter final : private XmlHandler {
   // What a link's place in the first characters of a block that waits is,
   // while it has none there.
   static constexpr std::size_t kNotHeld = static_cast<std::size_t>(-1);
+
+  // What the text of the block in hand ends with, for where it may be
+  // carried on in another.
+  enum class Ending : std::uint8_t {
+    kWord,      // Anything else.
+    kSpace,     // A space or a tab, as written.
+    kLineEnd,   // A line feed.
+    kStop,      // A full stop, a question or an exclamation mark, and what closes after it.
+    kWideStop,  // One of Chinese and Japanese, and what closes after it.
+  };
 
   // A picture of the document, as it is written.
   struct HeldPicture {
@@ -531,6 +577,12 @@ class ChapterImporter final : private XmlHandler {
     // that row is over.
     std::uint8_t firstRowColumns = 0;
     bool firstRowOver = false;
+
+    // What the block in hand's text ends with, whether an id has been put
+    // at its end since, and how many blocks have carried on another.
+    Ending ending = Ending::kWord;
+    bool anchored = false;
+    std::uint32_t carried = 0;
   };
 
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override;
@@ -573,6 +625,16 @@ class ChapterImporter final : private XmlHandler {
   void WriteLinkEnd() noexcept;
   // The block in hand is a rule.
   bool InRule() const noexcept { return hand_.inBlock && hand_.record.kind == BlockKind::kRule; }
+  // Whether the block in hand is to be carried on in another before a
+  // character of so many bytes that would be written `at` so many
+  // characters into it, or in place of the space that waits to be
+  // written; and how much of `text` is written before it is carried on,
+  // which is all of it where it is not, the ending noted as it goes.
+  bool CarryBefore(std::uint32_t character, std::size_t bytes, std::uint32_t at) const noexcept;
+  bool CarryAtSpace() const noexcept;
+  std::size_t CarryWithin(std::string_view text) noexcept;
+  // Ends the block in hand as carried on, and begins the one that carries it on.
+  void Carry() noexcept;
   // The block that waits is begun in the writer, with so many of its
   // first characters dropped, and what it waited with is written.
   // `alone` is for a block that waited for whether it is nothing but a

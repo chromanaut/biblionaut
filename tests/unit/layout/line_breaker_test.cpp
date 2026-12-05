@@ -115,11 +115,12 @@ void Add(LineBreaker& breaker, const Item& item) {
 
 // Breaks a paragraph in `nodeCount` nodes. If `held` is not 0 the caller is
 // one with room for only so many items: whenever more than that are not yet
-// on a line given out, it asks for lines until half as many are.
+// on a line given out, it asks for lines until half as many are. With
+// `goesOn` the paragraph goes on after these items (LineBreaker::Finish()).
 //
 // Every call is held to the work the breaker says one call may do.
 Broken BreakWith(const Items& items, const Widths& first, std::uint16_t rest, std::size_t nodeCount = 16384,
-                 std::uint32_t held = 0) {
+                 std::uint32_t held = 0, bool goesOn = false) {
   std::vector<LineBreaker::Node> nodes(nodeCount);
   LineBreaker breaker(nodes);
   Collector collector;
@@ -136,7 +137,7 @@ Broken BreakWith(const Items& items, const Widths& first, std::uint16_t rest, st
     broken.furthestBehind = std::max(broken.furthestBehind, breaker.Items() - pending);
     pendingBefore = pending;
   }
-  broken.finished = breaker.Finish();
+  broken.finished = breaker.Finish(goesOn);
   broken.pendingInOrder = broken.pendingInOrder && breaker.Pending() == breaker.Items();
   broken.lines = collector.lines;
   broken.settledEarly = breaker.SettledEarly();
@@ -195,7 +196,8 @@ std::uint32_t WidthOn(const Items& items, const Line& line) {
 // Checks that the lines hold every box once, in order, that each says truly
 // how wide it is and how it ends, and that each fits unless it says it does
 // not.
-void ExpectSound(const Items& items, const std::vector<Line>& lines, const Widths& first, std::uint16_t rest) {
+void ExpectSound(const Items& items, const std::vector<Line>& lines, const Widths& first, std::uint16_t rest,
+                 bool goesOn = false) {
   std::uint32_t at = 0;
   for (std::size_t n = 0; n < lines.size(); ++n) {
     const Line& line = lines[n];
@@ -213,7 +215,8 @@ void ExpectSound(const Items& items, const std::vector<Line>& lines, const Width
     } else {
       EXPECT_LE(line.width, allowed) << "line " << n;
     }
-    if (line.last) {
+    if (line.last || (goesOn && n + 1 == lines.size() && line.endItem == items.size())) {
+      // The paragraph's end, or where it goes on.
       EXPECT_FALSE(line.hyphenated);
     } else {
       ASSERT_LT(line.endItem, items.size());
@@ -312,7 +315,8 @@ bool EndsALine(const Item& item) { return item.kind != Kind::kBox; }
 
 // The least any breaking can cost, found by trying every one of them: each
 // space and each break either ends a line or does not.
-std::optional<std::uint64_t> CheapestOfEveryWay(const Items& items, const Widths& first, std::uint16_t rest) {
+std::optional<std::uint64_t> CheapestOfEveryWay(const Items& items, const Widths& first, std::uint16_t rest,
+                                                bool goesOn = false) {
   std::vector<std::size_t> optional;
   for (std::size_t i = 0; i < items.size(); ++i) {
     if (items[i].kind == Kind::kSpace || items[i].kind == Kind::kBreak) {
@@ -345,7 +349,7 @@ std::optional<std::uint64_t> CheapestOfEveryWay(const Items& items, const Widths
         continue;
       }
       const bool atBreak = i < items.size() && items[i].kind == Kind::kBreak;
-      const bool last = i == items.size() || items[i].kind == Kind::kForced;
+      const bool last = (i == items.size() && !goesOn) || (i < items.size() && items[i].kind == Kind::kForced);
       if (atBreak) {
         width += items[i].width;
       }
@@ -466,6 +470,22 @@ TEST(LineBreaker, LetsTheLastLineBeShort) {
   // "aaaaaa bbb" fills a line exactly and leaves one letter for the last.
   // That costs nothing, where evening the two lines out would.
   EXPECT_EQ(LinesOf("aaaaaa bbb c", {}, 10), (Text{"aaaaaa bbb", "c"}));
+}
+
+TEST(LineBreaker, ChargesTheLastLineOfAParagraphThatGoesOn) {
+  // Where the paragraph goes on after these items, set by itself, its last
+  // line here is no last line: the two lines are evened out, and neither
+  // says it ends the paragraph.
+  const Items items = FromText("aaaaaa bbb c");
+  const Broken broken = BreakWith(items, {}, 10, 16384, 0, true);
+  ASSERT_EQ(broken.finished, BreakStatus::kOk);
+  EXPECT_EQ(AsText(items, broken.lines), (Text{"aaaaaa", "bbb c"}));
+  ASSERT_EQ(broken.lines.size(), 2U);
+  EXPECT_FALSE(broken.lines[0].last);
+  EXPECT_FALSE(broken.lines[1].last);
+  // A line a forced break ends is a last line still.
+  const Items ended = FromText("aaaaaa bbb c|");
+  EXPECT_TRUE(BreakWith(ended, {}, 10, 16384, 0, true).lines.back().last);
 }
 
 TEST(LineBreaker, GivesEachOfTheFirstLinesItsOwnWidth) {
@@ -754,6 +774,27 @@ TEST(LineBreaker, FindsACheapestWayWhereEveryWayCanBeTried) {
 
     const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest);
     EXPECT_EQ(CostOf(items, broken.lines, first, rest), cheapest) << "round " << round;
+    if (::testing::Test::HasFailure()) {
+      return;
+    }
+  }
+}
+
+TEST(LineBreaker, FindsACheapestWayForAParagraphThatGoesOnWhereEveryWayCanBeTried) {
+  Dice dice(2027);
+  for (int round = 0; round < 300; ++round) {
+    const Items items = MadeUp(dice, dice.Between(1, 7), 8, round % 3 == 0);
+    const Widths first = MadeUpWidths(dice, 8, 20);
+    const auto rest = static_cast<std::uint16_t>(dice.Between(8, 20));
+
+    const Broken broken = BreakWith(items, first, rest, 16384, 0, true);
+    ASSERT_EQ(broken.finished, BreakStatus::kOk);
+    ExpectSound(items, broken.lines, first, rest, true);
+    ASSERT_FALSE(broken.lines.empty());
+    EXPECT_FALSE(broken.lines.back().last) << "round " << round;
+    const std::optional<std::uint64_t> cheapest = CheapestOfEveryWay(items, first, rest, true);
+    ASSERT_TRUE(cheapest.has_value()) << "round " << round;
+    EXPECT_EQ(CostOf(items, broken.lines, first, rest), *cheapest) << "round " << round;
     if (::testing::Test::HasFailure()) {
       return;
     }

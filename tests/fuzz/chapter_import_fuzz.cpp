@@ -58,6 +58,12 @@
 //   - a block that says its first characters are a dropped capital has
 //     that many characters at the least, and begins with text or with a
 //     picture;
+//   - a block that carries on another follows one whose end says so, and
+//     only such a block does, the last of the chapter's never; it has none
+//     of what only a paragraph's first block has (no space before, no
+//     marker, an indent of nothing, no page break before, no capital
+//     dropped); and the block it carries on is no further short of the
+//     most a block may have than a paragraph is cut;
 //   - an id is in a block there is, or after the last, no further into it
 //     than it is long, and the ids are in the order of the document;
 //   - a document that is XML to its end is so whatever pieces it is read
@@ -240,6 +246,7 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
 
   std::vector<std::uint32_t> lengths;
   std::uint32_t characters = 0;
+  bool carriedOn = false;  // The end of the block before says this one carries it on.
   BN_FUZZ_CHECK(reader.SeekStart() == SegmentStatus::kOk, "the chapter's start is not found");
   for (;;) {
     SegmentBlock block;
@@ -248,9 +255,18 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
       status = reader.ReadBlock(block);
     }
     if (status == SegmentStatus::kEnd) {
+      BN_FUZZ_CHECK(!carriedOn, "the last block says the one after it carries it on");
       break;
     }
     BN_FUZZ_CHECK(status == SegmentStatus::kOk, "a block does not read");
+    const std::uint32_t has = block.style.has;
+    const std::uint32_t breaking = block.style.breaking;
+    const bool carries = (breaking & bn::epub::kBreakCarriesOn) != 0;
+    BN_FUZZ_CHECK(carries == carriedOn, "a block that carries on one whose end does not say so, or the reverse");
+    BN_FUZZ_CHECK(!carries || ((has & (std::uint32_t{bn::epub::kBlockSpaceBefore} | bn::epub::kBlockMarker)) == 0 &&
+                               (has & bn::epub::kBlockIndent) != 0 && block.style.indent.IsZero() &&
+                               (breaking & (std::uint32_t{bn::epub::kBreakPageBefore} | bn::epub::kBreakDropped)) == 0),
+                  "a block that carries on another with what only a paragraph's first block has");
     const auto kind = static_cast<SegmentBlockKind>(block.kind);
     BN_FUZZ_CHECK(kind == SegmentBlockKind::kParagraph || kind == SegmentBlockKind::kHeading ||
                       kind == SegmentBlockKind::kListItem || kind == SegmentBlockKind::kRule ||
@@ -352,6 +368,10 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
           BN_FUZZ_CHECK(!inLink, "a block that ends inside a link");
           BN_FUZZ_CHECK(item.characters == std::max<std::uint32_t>(counted, 1),
                         "a block's characters are not those of its items");
+          BN_FUZZ_CHECK(
+              !item.carriedOn || item.characters + ChapterImporter::kCarryNear >= bn::epub::kSegmentMostBlockCharacters,
+              "a block carried on in another short of where one is");
+          carriedOn = item.carriedOn;
           BN_FUZZ_CHECK(dropped <= counted, "more characters dropped than the block has");
           ended = true;
           break;

@@ -459,8 +459,9 @@ BlockStyle SomeStyle(Random& random) {
   return style;
 }
 
-// Adds text to a block, given a piece at a time as a document's is.
-void AddText(std::vector<Op>& ops, Random& random, std::size_t bytes) {
+// Adds text to a block, given a piece at a time as a document's is; and
+// says how much.
+std::size_t AddText(std::vector<Op>& ops, Random& random, std::size_t bytes) {
   const std::string text = Words(random, bytes);
   for (std::size_t at = 0; at < text.size();) {
     std::size_t end = std::min(text.size(), at + 1 + random.Below(1500));
@@ -470,6 +471,7 @@ void AddText(std::vector<Op>& ops, Random& random, std::size_t bytes) {
     ops.push_back(TextOp(text.substr(at, end - at)));
     at = end;
   }
+  return text.size();
 }
 
 // A chapter of so many blocks, of every kind and with everything a block
@@ -515,6 +517,9 @@ std::vector<Op> MakeChapter(std::uint32_t seed, std::size_t blocks, std::uint8_t
       const std::uint32_t altBytes = random.OneIn(2) ? random.Below(200) : 0;
       ops.push_back(PictureOp(number, 0, width, height, altBytes == 0 ? std::string() : Words(random, altBytes)));
     } else if (kind != SegmentBlockKind::kRule) {
+      // No more than a block may have: what Words() goes past what it is
+      // asked for, and a picture in each run, are left room for.
+      std::size_t room = bn::epub::kSegmentMostBlockCharacters - 16;
       const std::uint32_t runs = 1 + random.Below(5);
       for (std::uint32_t run = 0; run < runs; ++run) {
         if (random.OneIn(2)) {
@@ -536,10 +541,11 @@ std::vector<Op> MakeChapter(std::uint32_t seed, std::size_t blocks, std::uint8_t
         }
         // Mostly a sentence or two; now and then pages of it.
         const std::uint32_t size = longText ? random.Below(30) : 9;
-        AddText(ops, random,
-                size == 0  ? 9000 + random.Below(9000)
-                : size < 3 ? 1500 + random.Below(3000)
-                           : random.Below(300));
+        const std::size_t wanted = size == 0  ? 9000 + random.Below(9000)
+                                   : size < 3 ? 1500 + random.Below(3000)
+                                              : random.Below(300);
+        const std::size_t added = AddText(ops, random, std::min(wanted, room));
+        room -= std::min(added, room);
         if (random.OneIn(6)) {
           anchor();
         }
@@ -2525,16 +2531,18 @@ TEST(SegmentReader, ForgetsOneChapterWhenItOpensAnother) {
 // Writes a segment of one block made of the bytes given (its head, its
 // style record and its items, but not its end), with the end, the
 // checksum, an index page and a directory worked out here; and commits it
-// as the chapter. `characters` is what the block's end says it is, and
-// `languages` how many languages the directory names.
-void CommitOneBlock(SegmentFixture& f, Bytes block, std::uint32_t characters, std::uint8_t languages = 0) {
+// as the chapter. `characters` is what the block's end says it is,
+// `languages` how many languages the directory names, and `endByte` the
+// byte its end has.
+void CommitOneBlock(SegmentFixture& f, Bytes block, std::uint32_t characters, std::uint8_t languages = 0,
+                    std::uint8_t endByte = 0) {
   const auto add32 = [](Bytes& to, std::uint32_t value) {
     for (unsigned shift = 0; shift < 32; shift += 8) {
       to.push_back(static_cast<std::uint8_t>(value >> shift));
     }
   };
   const std::uint8_t kind = block.at(0);
-  block.insert(block.end(), {6, 0, 8, 0});
+  block.insert(block.end(), {6, endByte, 8, 0});
   add32(block, characters);
   add32(block, bn::core::Crc32(block));
   Bytes index;
@@ -2650,6 +2658,130 @@ TEST(SegmentReader, TakesABlockThatSaysWhatCannotBeForDamaged) {
       EXPECT_EQ(got.characters, made.characters) << made.what;
       EXPECT_EQ(f.ReadWholeBlock(got), SegmentStatus::kEnd) << made.what;
     }
+  }
+}
+
+TEST(SegmentReader, HoldsABlockToTheMostCharactersABlockMayHaveAndSaysWhetherItIsCarriedOn) {
+  // A block of text items of 4,088 bytes, the most an item has, and what
+  // is left; each with the checksum its bytes come to.
+  const auto blockOf = [](std::uint32_t characters) {
+    Bytes block = {1, 0, 0, 0};
+    for (std::uint32_t left = characters; left > 0;) {
+      const std::uint32_t item = std::min<std::uint32_t>(left, 4088);
+      block.insert(block.end(), {1, 0, static_cast<std::uint8_t>(item & 0xFFU), static_cast<std::uint8_t>(item >> 8U)});
+      block.resize(block.size() + item, 'x');
+      left -= item;
+    }
+    return block;
+  };
+  struct Case {
+    const char* what;
+    std::uint32_t characters;
+    std::uint8_t endByte;
+    SegmentStatus status;
+  };
+  const std::vector<Case> cases = {
+      {"the most a block may have", bn::epub::kSegmentMostBlockCharacters, 0, SegmentStatus::kOk},
+      {"one more", bn::epub::kSegmentMostBlockCharacters + 1, 0, SegmentStatus::kDamaged},
+      {"far more", 3 * bn::epub::kSegmentMostBlockCharacters, 0, SegmentStatus::kDamaged},
+      {"an end that says the next block carries it on", 5, bn::epub::kEndCarriedOn, SegmentStatus::kOk},
+      {"an end that says what there is not", 5, 2, SegmentStatus::kDamaged},
+  };
+  for (const Case& made : cases) {
+    SegmentFixture f;
+    f.MakeBundle(1);
+    CommitOneBlock(f, blockOf(made.characters), made.characters, 0, made.endByte);
+    ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk) << made.what;
+    ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
+    SegmentBlock head;
+    ASSERT_EQ(f.reader.ReadBlock(head), SegmentStatus::kOk) << made.what;
+    SegmentItem item;
+    SegmentStatus status = SegmentStatus::kOk;
+    std::uint32_t read = 0;
+    do {
+      status = f.reader.NextItem(item);
+      read += status == SegmentStatus::kOk && item.kind == ItemKind::kText
+                  ? static_cast<std::uint32_t>(item.text.size())
+                  : 0U;
+    } while (status == SegmentStatus::kOk && item.kind != ItemKind::kEnd);
+    EXPECT_EQ(status, made.status) << made.what;
+    // No more is given than a block may have, before it is found damaged.
+    EXPECT_LE(read, bn::epub::kSegmentMostBlockCharacters + 4088) << made.what;
+    if (made.status == SegmentStatus::kOk) {
+      EXPECT_EQ(item.characters, made.characters) << made.what;
+      EXPECT_EQ(item.carriedOn, made.endByte == bn::epub::kEndCarriedOn) << made.what;
+    }
+  }
+}
+
+TEST(SegmentWriter, WritesNoBlockOfMoreCharactersThanABlockMayHaveAndSaysWhereOneIsCarriedOn) {
+  constexpr std::uint32_t kMost = bn::epub::kSegmentMostBlockCharacters;
+  SegmentFixture f;
+  f.MakeBundle(1);
+  ASSERT_EQ(f.writer.Begin(f.file, f.bundle.DataEnd()), SegmentStatus::kOk);
+  ASSERT_EQ(f.writer.BeginBlock(SegmentBlockKind::kParagraph, 0, {}, 0), SegmentStatus::kOk);
+  ASSERT_EQ(f.writer.Text(std::string(4000, 'x')), SegmentStatus::kOk);
+  ASSERT_EQ(f.writer.Text(std::string(4000, 'x')), SegmentStatus::kOk);
+  ASSERT_EQ(f.writer.Text(std::string(kMost - 8001, 'x')), SegmentStatus::kOk);
+  EXPECT_EQ(f.writer.BlockCharacters(), kMost - 1);
+  ASSERT_EQ(f.writer.Picture(bn::epub::kSegmentNoPicture, 0, {}, {}, ""), SegmentStatus::kOk);
+  EXPECT_EQ(f.writer.BlockCharacters(), kMost);
+  ASSERT_EQ(f.writer.EndBlock(true), SegmentStatus::kOk);
+  EXPECT_EQ(f.writer.BlockCharacters(), 0U);
+  BlockStyle carries;
+  carries.has = bn::epub::kBlockBreaking;
+  carries.breaking = bn::epub::kBreakCarriesOn;
+  ASSERT_EQ(f.writer.BeginBlock(SegmentBlockKind::kParagraph, 0, carries, 0), SegmentStatus::kOk);
+  ASSERT_EQ(f.writer.Text("and on."), SegmentStatus::kOk);
+  ASSERT_EQ(f.writer.EndBlock(), SegmentStatus::kOk);
+  ASSERT_EQ(f.writer.BeginEndBlocks(), SegmentStatus::kOk);
+  while (f.writer.Step()) {
+  }
+  ASSERT_EQ(f.writer.BeginFinish(ChapterState::kWhole, 0, 0), SegmentStatus::kOk);
+  while (f.writer.Step()) {
+  }
+  ASSERT_EQ(f.writer.Status(), SegmentStatus::kOk);
+  ASSERT_EQ(f.bundle.Commit(0, f.writer.Chapter()), BundleStatus::kOk);
+  ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
+  ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
+  WantBlock got;
+  ASSERT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
+  EXPECT_EQ(got.characters, kMost);
+  ASSERT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
+  EXPECT_EQ(got.characters, 7U);
+  // The index has the bit that says the second carries on the first.
+  ASSERT_EQ(f.reader.FindBlock(1), SegmentStatus::kOk);
+  EXPECT_EQ(f.reader.Place().breaking, bn::epub::kBreakCarriesOn);
+  // What each end says, read item by item.
+  ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
+  for (const bool carriedOn : {true, false}) {
+    SegmentBlock head;
+    SegmentStatus status = SegmentStatus::kMore;
+    while (status == SegmentStatus::kMore) {
+      status = f.reader.ReadBlock(head);
+    }
+    ASSERT_EQ(status, SegmentStatus::kOk);
+    SegmentItem item;
+    do {
+      status = f.reader.NextItem(item);
+    } while ((status == SegmentStatus::kOk || status == SegmentStatus::kMore) && item.kind != ItemKind::kEnd);
+    ASSERT_EQ(status, SegmentStatus::kOk);
+    EXPECT_EQ(item.carriedOn, carriedOn);
+  }
+
+  // Text, or a picture, that would take a block past the most is refused,
+  // and the writer stays refused.
+  for (const bool picture : {false, true}) {
+    SegmentFixture g;
+    g.MakeBundle(1);
+    ASSERT_EQ(g.writer.Begin(g.file, g.bundle.DataEnd()), SegmentStatus::kOk);
+    ASSERT_EQ(g.writer.BeginBlock(SegmentBlockKind::kParagraph, 0, {}, 0), SegmentStatus::kOk);
+    ASSERT_EQ(g.writer.Text(std::string(4088, 'x')), SegmentStatus::kOk);
+    ASSERT_EQ(g.writer.Text(std::string(4088, 'x')), SegmentStatus::kOk);
+    ASSERT_EQ(g.writer.Text(std::string(kMost - 8176, 'x')), SegmentStatus::kOk);
+    EXPECT_EQ(picture ? g.writer.Picture(bn::epub::kSegmentNoPicture, 0, {}, {}, "") : g.writer.Text("x"),
+              SegmentStatus::kMisused);
+    EXPECT_EQ(g.writer.EndBlock(), SegmentStatus::kMisused);
   }
 }
 

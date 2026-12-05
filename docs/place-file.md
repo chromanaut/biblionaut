@@ -57,7 +57,8 @@ A place read may name any chapter, block and characters, and whoever uses one ho
 - **A place is where a page began, at the size and in the face it was read in.**
   Neither is saved: read in another, the page begins with the line that holds the place.
 - **The place of a block past the 65,536th of a chapter**, which the segment's index does not have, is saved with where the last that is indexed began.
-- **Where two blocks began at the same place in the source**, as the pieces of a paragraph around a picture can, a place in the earlier is found under other rules in the later.
+- **Where two blocks began at the same place in the source**, as the pieces of a paragraph around a picture can, and as the blocks a long paragraph is carried on in do where no tag is among its text ([Importing a chapter](chapter-import.md)), a place in the earlier is found under other rules in the later.
+  So a place in a paragraph that other rules cut otherwise, or not at all, is found in the paragraph, so far into the block found, and held to its last line.
 
 ## Checked
 

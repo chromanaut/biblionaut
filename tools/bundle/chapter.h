@@ -21,7 +21,7 @@
 //   endlink
 //   picture NUMBER BITS W W W H H H [ALT] the three amounts of its width, and of its height
 //   id NAME                               in a block, or between two
-//   end                                   of a block
+//   end [carried-on]                      of a block; carried-on where the next carries it on
 //
 // A FIELD of a block's style is NAME=VALUES, with a star after it if the
 // book's own style sheets gave it: align, direction, size, line, indent,

@@ -87,6 +87,8 @@ struct TestBlock {
   SegmentBlockKind kind = SegmentBlockKind::kParagraph;
   BlockStyle style;
   std::vector<Piece> pieces;
+  // Its end says the block after carries it on (epub::kEndCarriedOn).
+  bool carriedOn = false;
 };
 
 using Chapter = std::vector<TestBlock>;
@@ -398,13 +400,20 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
         somethingSeen = true;
       }
     }
-    while (!setter.Finish()) {
+    // A block carried on in the next ends no paragraph: its last line is
+    // set as any other is.
+    while (!setter.Finish(block.carriedOn)) {
     }
     if (gathered.text.empty()) {
-      gathered.text.push_back(TextLine{.last = true});
+      gathered.text.push_back(TextLine{.last = !block.carriedOn});
     }
+    // A block that carries on the one before is of its paragraph: no space
+    // between them, and its first line kept with the line before as a
+    // paragraph's lines are with each other.
+    const bool carries = Asks(block.style, bn::epub::kBreakCarriesOn);
     for (std::size_t i = 0; i < gathered.text.size(); ++i) {
       const TextLine& line = gathered.text[i];
+      const bool last = i + 1 == gathered.text.size();
       ChapterLine made;
       made.block = number;
       made.begin = i == 0 && beside != 0 ? 0 : line.begin + droppedBytes;
@@ -416,19 +425,23 @@ std::vector<ChapterLine> LinesByHand(const Chapter& chapter, const Sizes& sizes,
                             (line.last ? std::uint32_t{bn::layout::kLineLast} : 0U) |
                             (line.overfull ? std::uint32_t{bn::layout::kLineOverfull} : 0U);
       if (i == 0) {
-        made.gap = static_cast<std::uint16_t>(std::min<std::uint32_t>(measures.spaceBefore + spaceAbove, 65535));
+        made.gap = carries
+                       ? std::uint16_t{0}
+                       : static_cast<std::uint16_t>(std::min<std::uint32_t>(measures.spaceBefore + spaceAbove, 65535));
         flags |= std::uint32_t{bn::layout::kLineFirst};
-        flags |= keptWithBefore ? std::uint32_t{bn::layout::kLineKept} : 0U;
+        const bool kept = carries ? Asks(block.style, bn::epub::kBreakKeepTogether) : keptWithBefore;
+        flags |= kept || (last && carries && !block.carriedOn) ? std::uint32_t{bn::layout::kLineKept} : 0U;
         flags |=
             number == 0 || Asks(block.style, bn::epub::kBreakPageBefore) ? std::uint32_t{bn::layout::kLineStarts} : 0U;
       } else {
         // The block's second line and its last are kept with the line
         // before, so that no page ends after its first line nor begins with
-        // its last.
-        flags |=
-            Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside || i == 1 || i + 1 == gathered.text.size()
-                ? std::uint32_t{bn::layout::kLineKept}
-                : 0U;
+        // its last: of its paragraph, where it carries on the block before
+        // or is carried on in the next.
+        flags |= Asks(block.style, bn::epub::kBreakKeepTogether) || i < beside || (i == 1 && !carries) ||
+                         (last && !block.carriedOn)
+                     ? std::uint32_t{bn::layout::kLineKept}
+                     : 0U;
       }
       if (i < beside) {
         made.beside = static_cast<std::uint8_t>(beside - i);
@@ -616,6 +629,9 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
       block.pieces.push_back(Words("   "));
     } else {
       block.kind = pick == 3 ? SegmentBlockKind::kHeading : SegmentBlockKind::kParagraph;
+      // No more than a block may have: what SomeWords() goes past what it
+      // is asked for, a picture in each run and a capital are left room for.
+      std::size_t room = bn::epub::kSegmentMostBlockCharacters - 64;
       const std::uint32_t runs = 1 + dice.Below(4);
       for (std::uint32_t run = 0; run < runs; ++run) {
         if (dice.OneIn(2)) {
@@ -625,7 +641,15 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
         const std::size_t bytes = size == 0  ? 3000 + dice.Below(4000)
                                   : size < 3 ? 400 + dice.Below(900)
                                              : dice.Below(160);
-        block.pieces.push_back(Words(SomeWords(dice, bytes)));
+        // Cut at a space where it would take the block past the most, the
+        // numbers drawn being the same either way.
+        std::string words = SomeWords(dice, bytes);
+        if (words.size() > room) {
+          const std::size_t space = room == 0 ? std::string::npos : words.rfind(' ', room - 1);
+          words.resize(space == std::string::npos ? 0 : space + 1);
+        }
+        room -= words.size();
+        block.pieces.push_back(Words(std::move(words)));
         if (dice.OneIn(8)) {
           block.pieces.push_back(Picture(static_cast<std::uint16_t>(dice.Below(12))));
         }
@@ -653,6 +677,74 @@ Chapter MadeUpChapter(std::uint32_t seed, std::size_t blocks) {
       }
     }
     chapter.push_back(std::move(block));
+  }
+  return chapter;
+}
+
+// The style of a block that carries on another of `style`, as the importer
+// writes one: the paragraph's, but for what only its first block has.
+BlockStyle CarryingOn(BlockStyle style) {
+  style.has =
+      static_cast<std::uint16_t>((std::uint32_t{style.has} | bn::epub::kBlockIndent | bn::epub::kBlockBreaking) &
+                                 ~(std::uint32_t{bn::epub::kBlockSpaceBefore} | bn::epub::kBlockMarker));
+  style.indent = StyleLength{};
+  style.spaceBefore = StyleLength{};
+  style.breaking = static_cast<std::uint16_t>(
+      (std::uint32_t{style.breaking} & ~(std::uint32_t{bn::epub::kBreakPageBefore} | bn::epub::kBreakDropped)) |
+      bn::epub::kBreakCarriesOn);
+  return style;
+}
+
+// A chapter made up as MadeUpChapter() makes one, with some of its
+// paragraphs cut in two or three where a space is, as the importer cuts a
+// paragraph too long for a block: each part after the first carries on the
+// one before, and begins in the style the text it carries on was in. Each
+// number is drawn in a statement of its own.
+Chapter WithParagraphsCarriedOn(const Chapter& made, std::uint32_t seed) {
+  Dice dice((seed * 29U) + 3U);
+  Chapter chapter;
+  for (const TestBlock& block : made) {
+    if (block.kind != SegmentBlockKind::kParagraph || !dice.OneIn(3)) {
+      chapter.push_back(block);
+      continue;
+    }
+    TestBlock rest = block;
+    const std::uint32_t cuts = 1 + dice.Below(2);
+    for (std::uint32_t cut = 0; cut < cuts; ++cut) {
+      // The spaces it may be cut at: with text of the block before them.
+      std::vector<std::pair<std::size_t, std::size_t>> spaces;
+      for (std::size_t p = 0; p < rest.pieces.size(); ++p) {
+        const std::string& text = rest.pieces[p].text;
+        for (std::size_t at = 1; rest.pieces[p].what == Piece::What::kText && at + 1 < text.size(); ++at) {
+          if (text[at] == ' ' && text[at - 1] != ' ' && text[at + 1] != ' ') {
+            spaces.emplace_back(p, at);
+          }
+        }
+      }
+      if (spaces.empty()) {
+        break;
+      }
+      const auto [piece, at] = spaces[dice.Below(static_cast<std::uint32_t>(spaces.size()))];
+      TestBlock first = rest;
+      first.pieces.resize(piece + 1);
+      first.pieces[piece].text.resize(at);
+      first.carriedOn = true;
+      TestBlock next = rest;
+      next.style = CarryingOn(rest.style);
+      next.pieces.clear();
+      for (std::size_t p = piece; p-- > 0;) {
+        if (rest.pieces[p].what == Piece::What::kStyle) {
+          next.pieces.push_back(rest.pieces[p]);  // The style the text is in.
+          break;
+        }
+      }
+      next.pieces.push_back(Words(rest.pieces[piece].text.substr(at + 1)));
+      next.pieces.insert(next.pieces.end(), rest.pieces.begin() + static_cast<std::ptrdiff_t>(piece) + 1,
+                         rest.pieces.end());
+      chapter.push_back(std::move(first));
+      rest = std::move(next);
+    }
+    chapter.push_back(std::move(rest));
   }
   return chapter;
 }
@@ -788,7 +880,7 @@ struct PagerFixture {
             break;
         }
       }
-      ASSERT_EQ(writer.EndBlock(), SegmentStatus::kOk);
+      ASSERT_EQ(writer.EndBlock(block.carriedOn), SegmentStatus::kOk);
     }
     Finish();
   }
@@ -1563,6 +1655,8 @@ struct PagesCase {
   std::size_t blocks;
   std::uint16_t pageHeight;
   int width;
+  // Some of its paragraphs cut into blocks that carry them on.
+  bool carried = false;
 };
 
 class ChapterPagerPages : public testing::TestWithParam<PagesCase> {};
@@ -1572,7 +1666,9 @@ TEST_P(ChapterPagerPages, AreTheOnesAddingTheLinesHeightsUpChooses) {
   PagerFixture f;
   f.rules.width = given.width;
   f.pageHeight = given.pageHeight;
-  f.Write(MadeUpChapter(given.seed, given.blocks), {{1, {300, 200}}, {4, {800, 2000}}, {7, {10, 10}}});
+  const Chapter made = MadeUpChapter(given.seed, given.blocks);
+  f.Write(given.carried ? WithParagraphsCarriedOn(made, given.seed) : made,
+          {{1, {300, 200}}, {4, {800, 2000}}, {7, {10, 10}}});
   const Lines all = f.ByHand();
   const std::uint32_t blocks = f.Blocks();
   Dice dice(given.seed * 7);
@@ -1647,6 +1743,10 @@ INSTANTIATE_TEST_SUITE_P(MadeUp, ChapterPagerPages,
                                          PagesCase{.seed = 2, .blocks = 90, .pageHeight = 760, .width = 1760},
                                          PagesCase{.seed = 3, .blocks = 30, .pageHeight = 130, .width = 700},
                                          PagesCase{.seed = 4, .blocks = 14, .pageHeight = 33, .width = 1000}));
+INSTANTIATE_TEST_SUITE_P(
+    CarriedOn, ChapterPagerPages,
+    testing::Values(PagesCase{.seed = 5, .blocks = 60, .pageHeight = 400, .width = 1200, .carried = true},
+                    PagesCase{.seed = 6, .blocks = 40, .pageHeight = 130, .width = 700, .carried = true}));
 
 // ---- Rows of tables ----
 
@@ -2510,15 +2610,148 @@ TEST(ChapterPager, SetsNoBlockBelowThePageItFillsUp) {
 TEST(ChapterPager, SetsOnlyAsMuchOfABlockAsAPageNeeds) {
   PagerFixture f;
   f.pageHeight = 100;
-  f.Write({Paragraph(WordsFrom(8, 60000))});
+  f.Write({Paragraph(WordsFrom(8, bn::epub::kSegmentMostBlockCharacters - 16))});
   const std::uint64_t before = f.face.BytesMeasured();
   const PagerFixture::Got page = f.Down({0, 0});
   ASSERT_EQ(page.page.lines, 5U);
   // Five lines of some thirty characters, and what the breaker held
-  // beyond them: nothing like the block's 60,000.
-  EXPECT_LT(f.face.BytesMeasured() - before, 8000U);
-  EXPECT_LT(f.pager.CharactersSet(), 8000U);
+  // beyond them: nothing like the block's 8,000.
+  EXPECT_LT(f.face.BytesMeasured() - before, 4000U);
+  EXPECT_LT(f.pager.CharactersSet(), 4000U);
   EXPECT_GE(f.pager.CharactersSet(), page.page.next.into);
+}
+
+// A paragraph cut as the importer cuts one too long for a block: at the
+// last space before the most a block may have, the space left out, each
+// block after the first carrying on the one before.
+Chapter ParagraphCarriedOn(const std::string& text, const BlockStyle& style = {}) {
+  Chapter chapter;
+  for (std::size_t at = 0; at < text.size();) {
+    std::size_t end = text.size();
+    if (end - at > bn::epub::kSegmentMostBlockCharacters - 1) {
+      end = text.rfind(' ', at + bn::epub::kSegmentMostBlockCharacters - 1);
+    }
+    chapter.push_back(Paragraph(text.substr(at, end - at), chapter.empty() ? style : CarryingOn(style)));
+    at = end < text.size() ? end + 1 : end;
+  }
+  for (std::size_t i = 0; i + 1 < chapter.size(); ++i) {
+    chapter[i].carriedOn = true;
+  }
+  return chapter;
+}
+
+TEST(ChapterPager, SetsAParagraphCarriedOnInBlocksAsOneParagraph) {
+  PagerFixture f;
+  // A paragraph of three blocks: indented, with space before it and after,
+  // and kept with what follows. The second block says it has space before
+  // it as well, as no block the importer writes does.
+  const BlockStyle style =
+      StyleThat({.indent = 60, .before = 12, .after = 30, .breaking = bn::epub::kBreakKeepWithNext});
+  BlockStyle spaced = CarryingOn(style);
+  spaced.has = static_cast<std::uint16_t>(spaced.has | bn::epub::kBlockSpaceBefore);
+  spaced.spaceBefore.px = 25;
+  Chapter chapter = {Paragraph(WordsFrom(31, 900), style), Paragraph(WordsFrom(32, 900), spaced),
+                     Paragraph("the end.", CarryingOn(style)), Paragraph("After.")};
+  chapter[0].carriedOn = true;
+  chapter[1].carriedOn = true;
+  f.Write(chapter);
+  const Lines all = f.ByHand();
+  for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
+    const Lines lines = f.LinesOf(block);
+    std::size_t at = 0;
+    while (all[at].block != block) {
+      ++at;
+    }
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      ExpectSameLine(lines[i], all.at(at + i), "block " + std::to_string(block) + ", line " + std::to_string(i));
+    }
+  }
+  const Lines first = f.LinesOf(0);
+  const Lines second = f.LinesOf(1);
+  const Lines third = f.LinesOf(2);
+  ASSERT_GT(first.size(), 3U);
+  ASSERT_GT(second.size(), 3U);
+  // The first block's last line ends no paragraph: it is set as the others
+  // are, about as wide, and a page may end after it.
+  EXPECT_FALSE(first.back().Is(bn::layout::kLineLast));
+  EXPECT_FALSE(first.back().Is(bn::layout::kLineKept));
+  EXPECT_GT(first.back().width * 4, 1200U * 3);
+  // The second's first line has no space above it, though the block before
+  // has space after it and it has space before; it is kept with the line
+  // before only as the paragraph's other lines are, though the block before
+  // asks to be kept with the next; and so is its second line.
+  EXPECT_TRUE(second.front().Is(bn::layout::kLineFirst));
+  EXPECT_EQ(second.front().gap, 0U);
+  EXPECT_FALSE(second.front().Is(bn::layout::kLineKept));
+  EXPECT_FALSE(second[1].Is(bn::layout::kLineKept));
+  EXPECT_FALSE(second.back().Is(bn::layout::kLineLast));
+  EXPECT_FALSE(second.back().Is(bn::layout::kLineKept));
+  // The third is the paragraph's last line alone, which is kept with the
+  // line before it, in the block before.
+  ASSERT_EQ(third.size(), 1U);
+  EXPECT_EQ(third[0].gap, 0U);
+  EXPECT_TRUE(third[0].Is(bn::layout::kLineLast));
+  EXPECT_TRUE(third[0].Is(bn::layout::kLineKept));
+  // After the paragraph, the space after it, which its last block has.
+  EXPECT_EQ(f.LinesOf(3).front().gap, 30U);
+}
+
+TEST(ChapterPager, SetsNoMoreForAPageOfAParagraphOfAnyLengthThanItsBlocksBound) {
+  // A paragraph of 120,000 characters, in blocks of no more than a block
+  // may have, entered at many places: what a page sets that it does not
+  // show is no more than ChapterPager says, however far into the paragraph
+  // the page is.
+  PagerFixture f;
+  f.Write(ParagraphCarriedOn(WordsFrom(41, 120000)));
+  ASSERT_GT(f.Blocks(), 14U);
+  const Lines all = f.ByHand();
+  std::vector<std::uint64_t> before(f.Blocks() + 1, 0);
+  for (std::uint32_t block = 0; block < f.Blocks(); ++block) {
+    before[block + 1] = before[block] + f.chapter[block].pieces.front().text.size();
+  }
+  // From the first character of a page's first line to the last of its
+  // last, the paragraph's characters between them among them.
+  const auto shown = [&before](const PagerFixture::Got& got) -> std::uint64_t {
+    if (got.lines.empty()) {
+      return 0;
+    }
+    return (before[got.lines.back().block] + got.lines.back().end) -
+           (before[got.lines.front().block] + got.lines.front().begin);
+  };
+  std::array<std::uint64_t, 3> most{};
+  for (std::size_t i = 0; i < all.size(); i += 5) {
+    const ChapterPlace place{.block = all[i].block, .into = all[i].begin + static_cast<std::uint32_t>((i / 5) % 3)};
+    std::uint64_t set = f.pager.CharactersSet();
+    const PagerFixture::Got down = f.Down(place);
+    ASSERT_EQ(down.status, PagerStatus::kOk);
+    set = f.pager.CharactersSet() - set;
+    EXPECT_LE(set, shown(down) + ChapterPager::kMostUnshownDown) << Named("down from", place);
+    most[0] = std::max(most[0], set - std::min(set, shown(down)));
+
+    f.pager.Forget();
+    set = f.pager.CharactersSet();
+    const PagerFixture::Got up = f.Up(place);
+    ASSERT_EQ(up.status, PagerStatus::kOk);
+    set = f.pager.CharactersSet() - set;
+    EXPECT_LE(set, (2 * shown(up)) + ChapterPager::kMostUnshown) << Named("up to", place);
+    most[1] = std::max(most[1], set - std::min(set, 2 * shown(up)));
+
+    f.pager.Forget();
+    set = f.pager.CharactersSet();
+    const PagerFixture::Got about = f.About(place);
+    ASSERT_EQ(about.status, PagerStatus::kOk);
+    set = f.pager.CharactersSet() - set;
+    EXPECT_LE(set, (2 * shown(about)) + ChapterPager::kMostUnshown) << Named("about", place);
+    most[2] = std::max(most[2], set - std::min(set, 2 * shown(about)));
+    if (testing::Test::HasFailure()) {
+      return;
+    }
+  }
+  // Deep in the paragraph a page sets about as much as one at its start:
+  // a block's worth or two more than it shows, and nothing like the
+  // paragraph.
+  EXPECT_GT(most[0], bn::epub::kSegmentMostBlockCharacters / 2);
+  EXPECT_LT(most[2], 120000U / 4);
 }
 
 TEST(ChapterPager, ComesToABlockPastTheIndexByReadingOnFromTheLastTheIndexHas) {

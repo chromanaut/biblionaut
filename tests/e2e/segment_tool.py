@@ -47,6 +47,8 @@ from epub_tool import Failure, expect  # noqa: E402
 PAGE = 4096
 SECTOR = 512
 MOST_ITEM = 4088
+MOST_BLOCK = 8192  # The most characters a block has.
+CARRIED_ON = 1  # The byte of a block's end where the next block carries it on.
 KINDS = ["paragraph", "heading", "list-item", "picture", "rule", "table-cell"]
 LINKS = ["inside", "note", "outside"]
 TEXT, STYLE, LINK, ENDLINK, PICTURE, END = 1, 2, 3, 4, 5, 6
@@ -75,7 +77,8 @@ WORDS = ["the ", "quick ", "brown ", "fox ", "café ", "naïve ", "— ", "漢�
 #   ("style", bits, book_bits, family, family_from_book, language, size)
 #   ("link", kind, chapter, fragment)        ("endlink",)
 #   ("picture", number, bits, width, height, alt)
-#   ("id", name)                             ("end",)
+#   ("id", name)                             ("end",), or ("end", "carried-on") where the next block carries
+#                                            the block on
 
 def words(rng: random.Random, size: int) -> bytes:
     text = ""
@@ -196,11 +199,13 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
         ids += 1
         things.append(("id", name))
 
-    def some_text(size: int) -> None:
+    def some_text(size: int) -> int:
+        added = words(rng, size)
         if things[-1][0] == "text":
-            things[-1] = ("text", things[-1][1] + words(rng, size))
+            things[-1] = ("text", things[-1][1] + added)
         else:
-            things.append(("text", words(rng, size)))
+            things.append(("text", added))
+        return len(added)
 
     for _ in range(blocks):
         for _ in range(rng.choice([0, 0, 0, 0, 0, 1, 2])):
@@ -213,6 +218,7 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
             shown.add(number)
             things.append(("picture", number, 0, length(rng), length(rng), words(rng, rng.randrange(100))))
         elif kind != 5:
+            room = MOST_BLOCK - 256  # What words() goes past what it is asked for, and the pictures, are left room.
             for _ in range(1 + rng.randrange(4)):
                 if rng.random() < 0.5:
                     things.append(("style", rng.randrange(128), rng.randrange(128), rng.randrange(6),
@@ -224,11 +230,11 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
                 size = rng.randrange(30) if long_text else 9
                 size = 9000 + rng.randrange(9000) if size == 0 else 1500 + rng.randrange(3000) if size < 3 else \
                     1 + rng.randrange(300)
-                some_text(size)
+                room -= some_text(max(min(size, room), 1))
                 if rng.random() < 0.3:
                     an_id()
                     if rng.random() < 0.5:
-                        some_text(1 + rng.randrange(40))
+                        room -= some_text(max(min(1 + rng.randrange(40), room), 1))
                 if rng.random() < 0.15:
                     number = NO_PICTURE if rng.random() < 0.2 else rng.randrange(40)
                     if number != NO_PICTURE:
@@ -238,7 +244,8 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
                         an_id()
                 if link:
                     things.append(("endlink",))
-        things.append(("end",))
+        # Now and then a block says the next carries it on, which is nothing to a segment but a byte of the end.
+        things.append(("end", "carried-on") if rng.random() < 0.1 else ("end",))
     if rng.random() < 0.6:
         an_id()
     sizes = {number: (100 + number, 200 + number) for number in sorted(shown) if number % 3 != 0}
@@ -284,7 +291,7 @@ def to_text(chapter: dict) -> bytes:
         elif what == "id":
             lines.append(b"id " + printable(thing[1]))
         else:
-            lines.append(what.encode())
+            lines.append(b" ".join(part.encode() for part in thing))
     return b"\n".join(lines) + b"\n"
 
 
@@ -484,7 +491,7 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
             anchor_ids += 1
         else:
             said = facts["blocks"][blocks]
-            end = struct.pack("<BBHI", END, 0, 8, said["characters"])
+            end = struct.pack("<BBHI", END, CARRIED_ON if thing[1:] == ("carried-on",) else 0, 8, said["characters"])
             block_crc = zlib.crc32(end, block_crc)
             out.extend(end + struct.pack("<I", block_crc))
             if not index:
@@ -684,12 +691,14 @@ def read_segment(data: bytes, record: dict) -> dict:
             at += 4 + size
             continue
         if kind == END:
-            expect(size == 8, "a block's end is not 8 bytes")
+            expect(size == 8 and byte in (0, CARRIED_ON), "a block's end is not 8 bytes, or says what there is not")
             said, checksum = struct.unpack("<II", body)
             crc = zlib.crc32(segment[at:at + 8], crc)
             expect(checksum == crc, f"block {len(blocks_read)} fails its checksum")
             expect(said == max(block["characters"], 1), f"block {len(blocks_read)} says it is {said} characters")
+            expect(said <= MOST_BLOCK, f"block {len(blocks_read)} is longer than a block may be")
             block["characters"] = said
+            block["carried_on"] = byte == CARRIED_ON
             before += said
             blocks_read.append(block)
             block = None
@@ -763,7 +772,7 @@ def read_segment(data: bytes, record: dict) -> dict:
                 into += piece
                 ids_as_far_as(number, into)
         ids_as_far_as(number, 1 << 40)
-        things.append(("end",))
+        things.append(("end", "carried-on") if found["carried_on"] else ("end",))
     things += [("id", name) for name, _, _ in waiting]
     return {"state": "whole" if record["state"] == 1 else "cut-short", "reason": record["reason"],
             "source_bytes": source_bytes, "languages": tags, "sizes": sizes, "shown": shown, "things": things,

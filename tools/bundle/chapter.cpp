@@ -516,8 +516,8 @@ bool GiveLine(SegmentWriter& writer, std::string_view line, Described& described
     status = writer.Anchor(text);
     return true;
   }
-  if (what == "end" && words.size() == 1) {
-    status = writer.EndBlock();
+  if (what == "end" && (words.size() == 1 || (words.size() == 2 && words[1] == "carried-on"))) {
+    status = writer.EndBlock(words.size() == 2);
     return true;
   }
   return false;
@@ -711,7 +711,7 @@ int PrintChapter(const std::string& path, std::size_t number) {
         case ItemKind::kEnd:
           // Whatever ids the block has left are at its end.
           printIds(block.index, 0xFFFFFFFFU);
-          std::printf("end\n");
+          std::printf("end%s\n", item.carriedOn ? " carried-on" : "");
           ended = true;
           break;
       }

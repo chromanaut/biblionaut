@@ -136,6 +136,9 @@ CI is not changed by any of this: each of its jobs has a machine to itself, wher
 CI gives each host build a job of its own, so that they run at the same time (but for the two for macOS on the project's own Mac, which take turns), and runs the tests one to a core, as `tools/linux-check.sh --tests` does.
 A local run is much the same: the `host` and `host-release` test presets run eight tests at a time, where ctest left to itself runs one (`-j N` on the command line for another number).
 On a Mac with ten cores `ctest --preset host` takes about a minute, and the same tests one at a time take six.
+Run side by side, CTest starts first the tests that failed the last time and then those that took longest, by the times it keeps in the build's `Testing/Temporary/CTestCostData.txt`; with none, it starts them in the order they are declared, the end-to-end tests after every unit test, and the longest of them end the run on their own.
+A local build keeps its times, and orders its tests so from its second run.
+A CI job begins from a clean checkout, so each host build brings back from GitHub's cache the newest file of times it kept before its tests (`test-times-` and the system and the preset), and keeps it again after them, whether they passed or not, as it does the downloads ([CI's downloads](#cis-downloads)); deleting the caches whose names begin with `test-times-` starts the times afresh.
 So that tests can run side by side, each writes only files no other test writes, in a directory or under names of its own.
 
 Fuzzing itself (`tools/fuzz.py`, [Fuzzing](fuzzing.md)) is not among them: these checks only take the targets through the inputs they have kept.

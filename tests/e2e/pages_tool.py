@@ -167,13 +167,47 @@ def table_of(blocks: list[dict], first: int) -> int:
     return columns
 
 
+def column_edges(columns: int, said: list | None, width: int, gap: int) -> list | None:
+    """Where each of a row's columns begins, and the last ends with a gap after it, on a page whose text is so
+    wide: by what the table's columns come to (`said`, each column's longest word and longest block in
+    characters), each at least its longest word and a tenth of the page and at most its longest block, as wide as
+    the made-up face's average of `etaoinshrdlu` makes them, a word half as wide again, what is over going in proportion to the most where
+    all fit at their most and otherwise to how much more the most is; and evenly where the table has no columns
+    page, more than sixteen columns, or the least do not fit. None where even columns would be too narrow."""
+    room = width - gap * (columns - 1)
+    narrowest = max(width // 10, 1)
+    letter = (sum(character_width(byte, 0) for byte in b"etaoinshrdlu") + 6) // 12
+    if said and columns <= segment_tool.MOST_COLUMNS:
+        least, most = [], []
+        for i in range(columns):
+            word, line = said[i] if i < len(said) else (0, 0)
+            if i == columns - 1:
+                for further in said[columns:]:
+                    word, line = max(word, further[0]), max(line, further[1])
+            least.append(max(narrowest, word * letter * 3 // 2))
+            most.append(max(least[-1], line * letter))
+        if sum(least) <= room:
+            at_most = sum(most) <= room
+            over = room - (sum(most) if at_most else sum(least))
+            shares = sum(most) if at_most else sum(most) - sum(least)
+            edges = [0]
+            for i in range(columns):
+                share = most[i] if at_most else most[i] - least[i]
+                edges.append(edges[-1] + (most[i] if at_most else least[i]) + over * share // shares + gap)
+            return edges
+    column = room // columns
+    if column < narrowest:
+        return None
+    return [i * (column + gap) for i in range(columns + 1)]
+
+
 def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = frozenset(),
               limits: tuple = LIMITS) -> list[dict]:
     """Each block of a chapter: its characters, the style each byte is in, and what its record comes to on a
     page whose text is so wide and so high. A row of a table that the made-up rules would set side by side is,
     but for those whose first blocks are `in_order`: each block of it in its cell's columns, as many as its table's
-    first row has, sharing the page's text evenly less 32 between each two, none narrower than a tenth of the page,
-    its own margins inside them unless they leave no room, and with no capital dropped."""
+    first row has, sharing the page's text less 32 between each two as column_edges() has it, its own margins
+    inside them unless they leave no room, and with no capital dropped."""
     blocks: list[dict] = []
     block = None
     style = 0
@@ -286,6 +320,8 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         made["capital"] = capital if beside else 0
         made["narrower"] = narrower if beside else 0
     gap = TEXT_SIZE * 2
+    # What each table's columns come to, as the writer measures them for its columns page.
+    said = {table["first"]: table["columns"] for table in segment_tool.facts_of(chapter)["tables"]}
     # How wide each block's lines are before any is set in a cell: a row's columns share its first block's width.
     for row in rows_of(blocks):
         for number in range(row["first"], row["last"] + 1):
@@ -294,8 +330,8 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         if row["deeper"] or columns == 0 or row["first"] in in_order or gap * (columns - 1) >= width:
             continue
         first = blocks[row["first"]]
-        column = (width - gap * (columns - 1)) // columns
-        if column < max(width // 10, 1):
+        edges = column_edges(columns, said.get(row["table"]), width, gap)
+        if edges is None:
             continue
         row["side"] = True
         from_right = "direction" in first["style"] and first["style"]["direction"][0][0] != 0
@@ -304,8 +340,8 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             _, _, _, at, span = table_place(block)
             at = min(at, columns - 1)
             span = min(span, columns - at)
-            cell = span * column + (span - 1) * gap
-            start = at * (column + gap)
+            cell = edges[at + span] - edges[at] - gap
+            start = edges[at]
             cell_left = width - start - cell if from_right else start
             # The block's own margins, its cell's padding among them, inside its cell unless they leave no room.
             margins = width - block["rest"]

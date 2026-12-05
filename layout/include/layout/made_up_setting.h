@@ -42,6 +42,11 @@
 //     its language (layout/chapter_hyphenators.h, HyphenateIn()), but a
 //     heading's, which are not.
 //   - Ending a line inside a word costs nothing.
+//   - A row of a table has 32 quarters (half the reader's text size)
+//     between its columns, none of which may be narrower than a tenth of
+//     the page's text; and a character of a block in a cell is as wide as
+//     the letters `etaoinshrdlu` are in the made-up face, on the average,
+//     which is what the pager makes a table's columns of.
 //   - A capital that a block's record says is dropped is read by its size,
 //     which its style item gives as so much of the block's: under 1.8
 //     times, it is not dropped; up to four times, it stands beside two of

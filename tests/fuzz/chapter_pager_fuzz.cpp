@@ -55,10 +55,12 @@
 //     work an input may be allows (`kMostWork`, below), which in all but
 //     the longest chapters is every line on one page.
 //
-// And of any bytes at all: every piece of work ends kOk, or says that the
-// chapter could not be read or has no such block; and a page it gives has
-// lines that follow one another down it, the lines of a row of a table set
-// side by side being one, each in a cell and none above the row's first.
+// And of any bytes at all, set with a table's rows sharing the page by what
+// the chapter says their columns come to (or evenly, for one seed in
+// three): every piece of work ends kOk, or says that the chapter could not
+// be read or has no such block; and a page it gives has lines that follow
+// one another down it, the lines of a row of a table set side by side being
+// one, each in a cell and none above the row's first.
 //
 // And of both: no step makes more than one call of the reader or of the
 // setter, asks the file for more than a page's worth, or takes in more
@@ -180,6 +182,10 @@ class Rules final : public BlockSetting {
     measures.spaceBefore = Pixels(block.style.spaceBefore);
     measures.spaceAfter = Pixels(block.style.spaceAfter);
     measures.hyphenPenalty = 0;
+    measures.pageWidth = pageWidth;
+    measures.columnGap = columnGap;
+    measures.narrowestColumn = narrowestColumn;
+    measures.characterWidth = characterWidth;
   }
 
   void MeasureRun(const SegmentBlock& /*block*/, const RunStyle& run, RunMeasures& measures) noexcept override {
@@ -205,6 +211,12 @@ class Rules final : public BlockSetting {
 
   int width = 1200;
   std::uint16_t usualLineHeight = 20;
+  // What a table's rows share, which for a chapter the target writes is
+  // nothing: those rows are set in order.
+  std::uint16_t pageWidth = 0;
+  std::uint16_t columnGap = 0;
+  std::uint16_t narrowestColumn = 0;
+  std::uint16_t characterWidth = 0;
 };
 
 // ---- A chapter as the target gave it to the writer ----
@@ -1035,13 +1047,15 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
 // Puts right the checksum of each page the directory names, as far as the
 // directory can be followed.
 void Mend(Bytes& segment, std::size_t directory) {
-  if (segment.size() < directory + 20) {
+  if (segment.size() < directory + 24) {
     return;
   }
   const std::size_t indexPages = Get16(segment, directory);
   const std::size_t anchorPages = Get16(segment, directory + 2);
+  const std::size_t pictures = Get16(segment, directory + 4);
   const std::size_t blocks = std::min<std::size_t>(Get32(segment, directory + 8), 65536);
-  std::size_t at = directory + 20;
+  const std::size_t tables = Get16(segment, directory + 20);
+  std::size_t at = directory + 24;
   for (std::size_t page = 0; page < indexPages + anchorPages && at + 12 <= segment.size(); ++page, at += 12) {
     const std::size_t where = Get32(segment, at);
     std::size_t length = Get16(segment, at + 4);
@@ -1052,9 +1066,28 @@ void Mend(Bytes& segment, std::size_t directory) {
       Put32(segment, at + 8, bn::core::Crc32(std::span(segment).subspan(where, length)));
     }
   }
+  // A table's columns page: as many columns as the byte before its length
+  // says.
+  at += pictures * 8;
+  for (std::size_t table = 0; table < tables && at + 12 <= segment.size(); ++table, at += 12) {
+    const std::size_t where = Get32(segment, at + 4);
+    if (where >= 4 && where <= directory) {
+      const std::size_t length = std::size_t{segment[where - 3]} * 4;
+      if (length <= directory - where) {
+        Put32(segment, at + 8, bn::core::Crc32(std::span(segment).subspan(where, length)));
+      }
+    }
+  }
 }
 
-void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, const Rules& rules, std::uint32_t seed) {
+void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, const Rules& given, std::uint32_t seed) {
+  // A table's rows are shared out here: the page as wide as a block's
+  // lines, and a character as wide as the seed says, or of no width.
+  Rules rules = given;
+  rules.pageWidth = static_cast<std::uint16_t>(rules.width);
+  rules.columnGap = 10;
+  rules.narrowestColumn = 40;
+  rules.characterWidth = static_cast<std::uint16_t>(seed % 3U == 0 ? 0U : 1U + (seed % 23U));
   const std::size_t directoryBytes = input.Number16();
   const std::span<const std::uint8_t> rest = input.Rest();
   Bytes segment(rest.begin(), rest.end());
@@ -1063,7 +1096,7 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
   record.segmentBytes = static_cast<std::uint32_t>(segment.size());
   record.directoryBytes = static_cast<std::uint32_t>(directoryBytes);
   record.directoryOffset = static_cast<std::uint32_t>(segment.size() - std::min(directoryBytes, segment.size()));
-  if (directoryBytes >= 20 && directoryBytes <= segment.size()) {
+  if (directoryBytes >= 24 && directoryBytes <= segment.size()) {
     if ((bits & 0x40U) != 0) {
       Mend(segment, record.directoryOffset);
     }

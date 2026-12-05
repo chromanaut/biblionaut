@@ -41,7 +41,7 @@ Without a fonts image, these are rules made up for the purpose, in the made-up f
 - A capital that a block's record says is dropped is read by the size its style item gives it, of the block's text: under 1.8 times, it is not dropped, and stays in its line; up to four times, it stands beside two of the block's lines; over that, beside three.
   Those lines are narrower by its characters' widths in the made-up face, once for each line it stands beside, and by 16 quarters more.
   It is not dropped where that would leave a line narrower than a tenth of the page.
-- A row of a table is set side by side as the pager sets one ([A chapter in pages, on a device](chapter-pager.md)): its table's columns, as many as its first row has, share the page's text, less 32 quarters (half the reader's text size) between each two, and none may be narrower than a tenth of the page, or the table is set in order; a block's own margins are inside its cell.
+- A row of a table is set side by side as the pager sets one ([A chapter in pages, on a device](chapter-pager.md)): its table's columns, as many as its first row has, share the page's text, less 32 quarters (half the reader's text size) between each two, by what their cells come to, a character being as wide as the made-up face's `etaoinshrdlu` on the average (32 quarters); none may be narrower than a tenth of the page, or the table is set in order; and a block's own margins are inside its cell.
 
 With `--fonts`, a block's widths, heights and spaces and each run's face are `layout::FaceSetting`'s, in real pixels of the size text is read at, and its text is measured in the image's faces, kerned and with its letters joined ([Fonts](fonts.md)).
 The page is still given in quarters of a pixel across and pixels down.
@@ -85,20 +85,20 @@ page chapter 0 from 0+0 to 1+99 lines 4 height 92 down
 ```
 
 A table of two rows of three cells, the page down from its first row (`forward book.bundle 0 2 0`).
-Each row is set side by side: three columns of 312 quarters with 32 between them.
+Each row is set side by side, in three columns with 32 quarters between them, each at least as wide as its longest word: 312, 288 and 336 quarters, the first taking the little that is over, its longest cell being far the longest.
 The second row is as high as its first cell, of three lines; the cells beside it are of one.
 The chapter's first page holds the heading, the paragraph and the first row, and ends there (`to 5+0`): the second row does not fit below them, and a page breaks between rows, never inside one.
 
 ```
 page chapter 0 from 2+0 to end lines 9 height 100 down
 2 0 4 170 20 0 l cell 0+312 |Town
-3 0 6 224 20 0 lr cell 344+312 |Leaves
-4 0 7 242 20 0 lr cell 688+312 |Arrives
+3 0 6 224 20 0 lr cell 344+288 |Leaves
+4 0 7 242 20 0 lr cell 664+336 |Arrives
 5 0 6 234 20 0 - cell 0+312 |Marlow
 5 7 13 180 20 0 r cell 0+312 |on the
 5 14 19 162 20 0 lr cell 0+312 |river
-6 0 6 162 20 0 lr cell 344+312 |at six
-7 0 7 234 20 0 lr cell 688+312 |by noon
+6 0 6 162 20 0 lr cell 344+288 |at six
+7 0 7 234 20 0 lr cell 664+336 |by noon
 8 0 20 584 20 0 l |And then it went on.
 ```
 

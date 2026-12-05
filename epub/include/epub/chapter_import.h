@@ -295,10 +295,11 @@ class BundlePictures final : public BookPictures {
 // table's cell said where the cell is in its table; 5 when a rule said
 // whether the book shows it as a line (kBreakRuleLine); 6 when a block
 // in a cell said how far back its row and its table begin
-// (kBlockTableStart); 7 when links were written; and it is 8 since a block
-// in a cell says how many columns its table's first row reaches.
+// (kBlockTableStart); 7 when links were written; 8 when a block in a cell
+// said how many columns its table's first row reaches; and it is 9 since a
+// table's columns are measured and written for the pager to share out.
 inline constexpr std::uint16_t kImportTextRules = 1;
-inline constexpr std::uint16_t kImportVersion = 8;
+inline constexpr std::uint16_t kImportVersion = 9;
 
 // What becomes of a document of the spine that is not imported at all, by
 // its record in the bundle's table: one whose file the book does not have

@@ -28,7 +28,7 @@ inline constexpr std::size_t kIndexAtBreaking = 13;
 inline constexpr std::size_t kAnchorOther = 7;
 
 // The directory: what it begins with, and its entries.
-inline constexpr std::size_t kDirectoryHead = 20;
+inline constexpr std::size_t kDirectoryHead = 24;
 inline constexpr std::size_t kDirectoryAtIndexPages = 0;
 inline constexpr std::size_t kDirectoryAtAnchorPages = 2;
 inline constexpr std::size_t kDirectoryAtPictures = 4;
@@ -36,8 +36,14 @@ inline constexpr std::size_t kDirectoryAtLanguages = 6;
 inline constexpr std::size_t kDirectoryAtBlocks = 8;
 inline constexpr std::size_t kDirectoryAtCharacters = 12;
 inline constexpr std::size_t kDirectoryAtSourceBytes = 16;
+inline constexpr std::size_t kDirectoryAtTables = 20;
 inline constexpr std::size_t kPageEntry = 12;
 inline constexpr std::size_t kPictureEntry = 8;
+// A table's entry: its first block, where its columns' record is, and the
+// record's checksum.
+inline constexpr std::size_t kTableEntry = 12;
+// A column in a table's record: its longest word and its longest block.
+inline constexpr std::size_t kColumnBytes = 4;
 
 // The items whose lengths are fixed, and what the others have before
 // their text.

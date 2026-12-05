@@ -19,12 +19,14 @@ namespace {
 
 using segment_format::Get16;
 using segment_format::kAnchorOther;
+using segment_format::kColumnBytes;
 using segment_format::kDirectoryHead;
 using segment_format::kHead;
 using segment_format::kIndexRecord;
 using segment_format::kPage;
 using segment_format::kPageEntry;
 using segment_format::kPictureEntry;
+using segment_format::kTableEntry;
 using segment_format::Put16;
 using segment_format::Put32;
 
@@ -35,7 +37,8 @@ constexpr std::size_t kIndexEntries = kSegmentIndexPages * kPageEntry;
 constexpr std::size_t kAnchorEntries = kSegmentAnchorPages * kPageEntry;
 constexpr std::size_t kPictureNumbers = kSegmentPictures * 2;
 constexpr std::size_t kTags = kSegmentLanguages * (kSegmentMostLanguage + 1);
-static_assert((3 * kPage) + kTextItem + kIndexEntries + kAnchorEntries + kPictureNumbers + kTags ==
+constexpr std::size_t kTableEntries = kSegmentTables * kTableEntry;
+static_assert((3 * kPage) + kTextItem + kIndexEntries + kAnchorEntries + kPictureNumbers + kTags + kTableEntries ==
               kSegmentWriterBytes);
 static_assert(kSegmentPictures * kPictureEntry <= kPage);
 
@@ -51,6 +54,13 @@ std::span<const std::uint8_t> BytesOf(std::string_view text) noexcept {
 // A byte that is neither a character of one byte nor the first of a
 // longer one.
 bool IsInsideCharacter(char byte) noexcept { return (static_cast<std::uint8_t>(byte) & 0xC0U) == 0x80U; }
+
+// What ends a word, for a table's columns.
+bool EndsWord(char byte) noexcept { return byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r'; }
+
+std::uint16_t Held(std::uint32_t count) noexcept {
+  return static_cast<std::uint16_t>(std::min<std::uint32_t>(count, 65535));
+}
 
 std::array<std::uint8_t, kHead> HeadOf(std::uint8_t kind, std::uint8_t byte, std::size_t bytes) noexcept {
   std::array<std::uint8_t, kHead> head{};
@@ -79,6 +89,7 @@ SegmentWriter::SegmentWriter(std::span<std::uint8_t> memory) noexcept {
   anchorEntries_ = take(kAnchorEntries);
   pictures_ = take(kPictureNumbers);
   tags_ = take(kTags);
+  tableEntries_ = take(kTableEntries);
 }
 
 SegmentStatus SegmentWriter::Fail(SegmentStatus status) noexcept {
@@ -115,6 +126,10 @@ SegmentStatus SegmentWriter::Begin(core::BlockFile& file, std::uint32_t offset) 
   pictureCount_ = 0;
   languages_ = 0;
   tagsFill_ = 0;
+  blockMeasured_ = false;
+  tableOpen_ = false;
+  columnsMeasured_ = 0;
+  tables_ = 0;
   waiting_ = {};
   waitingInDirectory_ = false;
   chapter_ = BundleChapter{};
@@ -200,6 +215,9 @@ SegmentStatus SegmentWriter::BeginBlock(SegmentBlockKind kind, std::uint8_t leve
   }
   std::array<std::uint8_t, kBlockStyleMostBytes> record{};
   const std::size_t bytes = StoreBlockStyle(style, record);
+  if (!TableBefore(style)) {
+    return status_;
+  }
   inBlock_ = true;
   linkOpen_ = false;
   blockKind_ = std::to_underlying(kind);
@@ -242,6 +260,20 @@ SegmentStatus SegmentWriter::Text(std::string_view text) noexcept {
   }
   CountCharacters(text);
   blockCharacters_ += static_cast<std::uint32_t>(text.size());
+  if (blockMeasured_) {
+    for (const char byte : text) {
+      if (IsInsideCharacter(byte)) {
+        continue;
+      }
+      ++blockLetters_;
+      if (EndsWord(byte)) {
+        blockWord_ = std::max(blockWord_, wordRun_);
+        wordRun_ = 0;
+      } else {
+        ++wordRun_;
+      }
+    }
+  }
   while (!text.empty()) {
     const std::size_t room = kTextBytes - textFill_;
     std::size_t take = std::min(room, text.size());
@@ -367,6 +399,10 @@ SegmentStatus SegmentWriter::Picture(std::uint16_t number, std::uint16_t bits, c
   Put16(start, 14, static_cast<std::uint16_t>(height.percent));
   NotePicture(number);
   ++blockCharacters_;
+  if (blockMeasured_) {
+    ++blockLetters_;
+    ++wordRun_;
+  }
   if (!EmitText() || !AppendToBlock(HeadOf(std::to_underlying(ItemKind::kPicture), 0, start.size() + alt.size())) ||
       !AppendToBlock(start) || !AppendToBlock(BytesOf(alt))) {
     return status_;
@@ -424,6 +460,7 @@ SegmentStatus SegmentWriter::EndBlock() noexcept {
     return status_;
   }
   inBlock_ = false;
+  MeasureBlock();
   if (blocks_ < kSegmentIndexedBlocks) {
     if (indexRecords_ == 0) {
       indexFirst_ = characters_;
@@ -450,6 +487,67 @@ SegmentStatus SegmentWriter::EndBlock() noexcept {
     }
   }
   return SegmentStatus::kOk;
+}
+
+bool SegmentWriter::TableBefore(const BlockStyle& style) noexcept {
+  const bool inCell = (style.has & kBlockTable) != 0 && (style.has & kBlockTableStart) != 0;
+  const bool begins = inCell && style.tableStart == 0;
+  if (tableOpen_ && (!inCell || begins) && !EndTable()) {
+    return false;
+  }
+  if (begins) {
+    tableOpen_ = true;
+    tableFirst_ = blocks_;
+    columns_ = {};
+    columnsMeasured_ = 0;
+  }
+  blockMeasured_ = tableOpen_ && inCell && style.tableDepth == 1 && style.columnSpan <= 1;
+  blockColumn_ = static_cast<std::uint8_t>(std::min<std::size_t>(style.column, kSegmentTableColumns - 1));
+  blockLetters_ = 0;
+  wordRun_ = 0;
+  blockWord_ = 0;
+  return true;
+}
+
+void SegmentWriter::MeasureBlock() noexcept {
+  if (!blockMeasured_) {
+    return;
+  }
+  blockMeasured_ = false;
+  SegmentColumn& column = columns_[blockColumn_];
+  column.word = std::max(column.word, Held(std::max(blockWord_, wordRun_)));
+  column.line = std::max(column.line, Held(blockLetters_));
+  columnsMeasured_ = std::max<std::size_t>(columnsMeasured_, blockColumn_ + std::size_t{1});
+}
+
+bool SegmentWriter::EndTable() noexcept {
+  if (!tableOpen_) {
+    return true;
+  }
+  tableOpen_ = false;
+  if (columnsMeasured_ < 2) {
+    return true;  // Nothing to share out.
+  }
+  if (tables_ == kSegmentTables) {
+    CountLeftOut(1);
+    return true;
+  }
+  std::array<std::uint8_t, kSegmentTableColumns * kColumnBytes> body{};
+  const std::size_t bytes = columnsMeasured_ * kColumnBytes;
+  for (std::size_t i = 0; i < columnsMeasured_; ++i) {
+    Put16(body, i * kColumnBytes, columns_[i].word);
+    Put16(body, (i * kColumnBytes) + 2, columns_[i].line);
+  }
+  const std::span<const std::uint8_t> page = std::span<const std::uint8_t>(body).first(bytes);
+  if (!Append(HeadOf(kSegmentColumnsPage, static_cast<std::uint8_t>(columnsMeasured_), bytes))) {
+    return false;
+  }
+  const std::span<std::uint8_t> entry = tableEntries_.subspan(tables_ * kTableEntry, kTableEntry);
+  Put32(entry, 0, tableFirst_);
+  Put32(entry, 4, Bytes());
+  Put32(entry, 8, core::Crc32(page));
+  ++tables_;
+  return Append(page);
 }
 
 SegmentStatus SegmentWriter::Anchor(std::string_view name) noexcept {
@@ -526,6 +624,9 @@ SegmentStatus SegmentWriter::BeginEndBlocks() noexcept {
   if (stage_ != Stage::kBlocks || inBlock_) {
     return Fail(SegmentStatus::kMisused);
   }
+  if (!EndTable()) {
+    return status_;
+  }
   stage_ = Stage::kEndIndex;
   waitingInDirectory_ = false;
   return SegmentStatus::kOk;
@@ -568,6 +669,7 @@ SegmentStatus SegmentWriter::BeginFinish(ChapterState state, std::uint8_t reason
   Put32(head, segment_format::kDirectoryAtBlocks, blocks_);
   Put32(head, segment_format::kDirectoryAtCharacters, characters_);
   Put32(head, segment_format::kDirectoryAtSourceBytes, sourceBytes);
+  Put16(head, segment_format::kDirectoryAtTables, static_cast<std::uint16_t>(tables_));
   directoryChecksum_ = core::Crc32(head);
   if (!Append(head)) {
     return status_;
@@ -622,6 +724,9 @@ bool SegmentWriter::Step() noexcept {
           waiting_ = index_.first(pictureCount_ * kPictureEntry);
           return true;
         case 3:
+          waiting_ = tableEntries_.first(tables_ * kTableEntry);
+          return true;
+        case 4:
           waiting_ = tags_.first(tagsFill_);
           return true;
         default:

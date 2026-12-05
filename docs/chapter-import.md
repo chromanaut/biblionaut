@@ -139,7 +139,7 @@ The chapter's record has one count of what was left out for a limit: what the wr
 **The versions.**
 A bundle's header page says which rules it was made under (`kImportTextRules`, `kImportVersion`): the first is raised by a change that can move text within a paragraph or change which paragraphs there are, the second by one that makes importing better without moving any.
 The first is 1.
-The second is 8: it was 2 when pictures were imported with their numbers and their declared sizes, and a paragraph of one picture as the picture standing by itself, 3 when a picture's size was read from its file, 4 when a block in a table's cell said where the cell is in its table, 5 when a rule said whether the book shows it as a line, 6 when a block in a cell said how many blocks back its row and its table begin, 7 when links were written, and is 8 since a block in a cell says how many columns its table's first row reaches.
+The second is 9: it was 2 when pictures were imported with their numbers and their declared sizes, and a paragraph of one picture as the picture standing by itself, 3 when a picture's size was read from its file, 4 when a block in a table's cell said where the cell is in its table, 5 when a rule said whether the book shows it as a line, 6 when a block in a cell said how many blocks back its row and its table begin, 7 when links were written, 8 when a block in a cell said how many columns its table's first row reaches, and is 9 since a table's columns are measured for the pager ([A chapter's bytes](segment.md)).
 
 **Where a cell's row and table begin.**
 Each block in a cell says how many blocks back its row of the outermost table begins, and that table, so that the pager can go to them by the chapter's index ([A chapter in pages, on a device](chapter-pager.md)).
@@ -150,9 +150,9 @@ A block after its table's first row says as well how far the cells of the outerm
 ## What it costs
 
 **Memory.**
-The importer takes 25,168 bytes from its caller, none of which grows with the chapter or with a paragraph: 19,304 for the segment's writer, 2,048 for the cascade, 2,792 for the blocks (32 open elements), 512 for the document's path and 512 for a picture's.
+The importer takes 25,936 bytes from its caller, none of which grows with the chapter or with a paragraph: 20,072 for the segment's writer, 2,048 for the cascade, 2,792 for the blocks (32 open elements), 512 for the document's path and 512 for a picture's.
 Beside it stand what reading any file of a book takes: the parser's memory, the table of the book's rules, the inflater's 32 KB window, a 4 KB buffer for each of the book's two files and for the bundle, the finder of sheets' 6 KB and the bundle's page.
-`bn-bundle import` gives the parser and the table 24 KB each, 129,616 bytes in all, and says how much of those two the book used.
+`bn-bundle import` gives the parser and the table 24 KB each, 130,384 bytes in all, and says how much of those two the book used.
 It reads the book's package too, for its pictures, as a device would, and reads their sizes with `draw::PictureSizes`.
 
 **A step.**

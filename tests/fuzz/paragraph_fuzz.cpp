@@ -42,11 +42,13 @@
 //     characters, in however many styles a character's bytes are given;
 //   - a character is in the style its first byte was given in;
 //   - no line ends after a hyphen or a dash that a word joiner or U+FEFF
-//     follows, unless the text asks for it to: where every word is one the
-//     setter takes whole, and no line was ended where nothing lets one end
-//     (a stretch too wide for a line, or too little memory). A joiner that
-//     a line end is asked for among the bytes of is none: its word ends
-//     there;
+//     follows, or punctuation that ends a sentence or closes a bracket or
+//     a quotation, unless the text asks for it to, or an address lets a
+//     line end before that punctuation: where every word is one the setter
+//     takes whole, and no line was ended where nothing lets one end (a
+//     stretch too wide for a line, or too little memory). A joiner or a
+//     mark that a line end is asked for among the bytes of is none: its
+//     word ends there;
 //   - no line that ends inside an address shows a hyphen, but at a soft
 //     hyphen; and where every word is one the setter takes whole and no
 //     line was ended where nothing lets one end, a line ends inside an
@@ -95,6 +97,10 @@ constexpr std::string_view kZeroWidthSpace = "\xE2\x80\x8B";
 // The two joiners: U+2060, and U+FEFF, the zero width no-break space.
 constexpr std::string_view kWordJoiner = "\xE2\x81\xA0";
 constexpr std::string_view kNoBreakNothing = "\xEF\xBB\xBF";
+// What ends a sentence or closes a bracket or a quotation, which no line is
+// to begin with after a dash.
+constexpr std::array<std::string_view, 15> kClosing = {
+    ".", ",", ";", ":", "!", "?", ")", "]", "}", ">", "\"", "'", "\xE2\x80\x99", "\xE2\x80\x9D", "\xC2\xBB"};
 
 // One thing a paragraph is made of: some text in a style, or a line end
 // that is asked for and is no byte of the text.
@@ -307,26 +313,36 @@ bool WordsAreTakenWhole(const std::string& text, const std::vector<std::uint16_t
 }
 
 // No line ends after a hyphen or a dash that a word joiner or U+FEFF
-// follows, but where the text asks for it to. `asked` is where in the text
-// a line end was asked for: before the byte of that number. A joiner with
-// one among its bytes is none, since the word ends there.
-void CheckJoiners(const std::vector<TextLine>& lines, const std::string& text, const std::vector<std::size_t>& asked) {
+// follows, or punctuation that no line is to begin with, but where the text
+// asks for it to; or, before such punctuation, where the reading of
+// addresses lets a line end before it (`breaks`, as WordsOf() gives it).
+// `asked` is where in the text a line end was asked for: before the byte of
+// that number. A joiner or a mark with one among its bytes is none, since
+// the word ends there.
+void CheckAfterDashes(const std::vector<TextLine>& lines, const std::string& text,
+                      const std::vector<std::size_t>& asked, const std::vector<bool>& breaks) {
   for (const TextLine& line : lines) {
     if (line.last || line.end > text.size() || line.end <= line.begin) {
       continue;
     }
-    const bool parted = std::any_of(asked.begin(), asked.end(), [&line](std::size_t at) {
-      return at > line.end && at < line.end + kWordJoiner.size();
-    });
-    if (parted) {
-      continue;
-    }
+    const auto parted = [&asked, &line](std::size_t bytes) {
+      return std::any_of(asked.begin(), asked.end(),
+                         [&line, bytes](std::size_t at) { return at > line.end && at < line.end + bytes; });
+    };
     const std::string_view on(text.data() + line.begin, line.end - line.begin);
     const std::string_view after(text.data() + line.end, text.size() - line.end);
     const bool dash = on.ends_with('-') || on.ends_with("\xE2\x80\x90") || on.ends_with("\xE2\x80\x92") ||
                       on.ends_with("\xE2\x80\x93") || on.ends_with("\xE2\x80\x94");
-    BN_FUZZ_CHECK(!dash || !(after.starts_with(kWordJoiner) || after.starts_with(kNoBreakNothing)),
-                  "a line ends after a dash that a joiner follows");
+    if (!dash) {
+      continue;
+    }
+    const bool joiner =
+        (after.starts_with(kWordJoiner) || after.starts_with(kNoBreakNothing)) && !parted(kWordJoiner.size());
+    BN_FUZZ_CHECK(!joiner, "a line ends after a dash that a joiner follows");
+    const auto mark = std::find_if(kClosing.begin(), kClosing.end(),
+                                   [&after](std::string_view closing) { return after.starts_with(closing); });
+    const bool closing = mark != kClosing.end() && !parted(mark->size()) && !breaks[line.end];
+    BN_FUZZ_CHECK(!closing, "a line ends after a dash that punctuation no line begins with follows");
   }
 }
 
@@ -477,11 +493,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 "the measure was given a piece that begins inside a character");
   CheckLines(lines, text, styles, how, measure);
   const bool takenWhole = !forced && WordsAreTakenWhole(text, styles);
-  if (takenWhole) {
-    CheckJoiners(lines, text, asked);
-  }
   std::vector<bool> breaks;
   const std::vector<WordOf> words = WordsOf(text, asked, breaks);
+  if (takenWhole) {
+    CheckAfterDashes(lines, text, asked, breaks);
+  }
   CheckAddresses(lines, text, words, breaks, takenWhole);
 
   // And with all the text of each part offered at once, if it was not.

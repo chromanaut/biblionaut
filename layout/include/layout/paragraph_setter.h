@@ -46,11 +46,15 @@
 //   - A line may end after a hyphen or a dash written in a word (U+002D,
 //     U+2010, U+2012, U+2013, U+2014) at no price, with nothing more shown:
 //     but not before the word's first character that is neither, not
-//     between two of them, not between a hyphen-minus and a figure, and not
-//     where a word joiner (U+2060) or U+FEFF comes straight after it, which
-//     a book puts where no line is to end: on either side of the dash
-//     between two years, say. A joiner keeps a line from ending nowhere
-//     else: one may still end at a space beside it.
+//     between two of them, not between a hyphen-minus and a figure, not
+//     before punctuation that ends a sentence or closes a bracket or a
+//     quotation (. , ; : ! ? ) ] } > " ' and U+2019, U+201D, U+00BB), which
+//     no line is to begin with: a question mark after a dash, or the
+//     quotation mark that closes speech broken off. And not where a word
+//     joiner (U+2060) or U+FEFF comes straight after it, which a book puts
+//     where no line is to end: on either side of the dash between two
+//     years, say. A joiner keeps a line from ending nowhere else: one may
+//     still end at a space beside it.
 //   - A line may end at a zero width space (U+200B) the same way, which is
 //     on no line either.
 //   - An address on the web or for e-mail is never broken with a hyphen

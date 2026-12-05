@@ -16,7 +16,8 @@ How wide text is, is asked of a `TextMeasure` that the caller provides, in whate
 - **Where a line may end inside a word**: where the hyphenator says, at a price the caller sets, with a hyphen shown.
   At a soft hyphen, the same way; and a word that has one is broken at those and nowhere the hyphenator would have chosen.
   A hyphen is as wide as the measure says one is at that place: the measure gives, with each piece's width, what a hyphen shown after the piece comes to, so that one which draws a word's letters otherwise where a line ends among them (kerned with the hyphen, or not joined across the line's end) can have the line counted as it will be drawn.
-  After a hyphen or a dash that is written in the word, at no price and with nothing more shown: but not after one the word begins with, between two of them, between a minus and a figure, or where a word joiner (U+2060) or U+FEFF comes straight after it.
+  After a hyphen or a dash that is written in the word, at no price and with nothing more shown: but not after one the word begins with, between two of them, between a minus and a figure, before punctuation that no line is to begin with, or where a word joiner (U+2060) or U+FEFF comes straight after it.
+  That punctuation ends a sentence or closes a bracket or a quotation (`. , ; : ! ? ) ] } > " '` and U+2019, U+201D, U+00BB): a question mark after a dash, or the quotation mark that closes speech broken off, stays on the line with the dash.
   A book puts a joiner where no line is to end, on either side of the dash between two years for one; and after a dash is the only place a line could have ended that one keeps it from ending: a joiner beside a space does not hold the words on either side of the space together.
   And at a zero width space.
 - **Addresses** on the web and for e-mail are never broken with a hyphen shown, but at a soft hyphen the book put in one, and the hyphenator is not asked about them.

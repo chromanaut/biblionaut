@@ -254,9 +254,11 @@ bool Pager::Take(Page& page) {
   page.height = made.height;
   page.lines.clear();
   page.tops.clear();
+  page.laid.clear();
   if (!made.found) {
     return true;
   }
+  page.laid = lines;
   if (!RefOf(made.first, page.first) || !RefOf(made.next, page.next)) {
     return false;
   }

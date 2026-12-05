@@ -117,7 +117,7 @@ Setting text:
 - [Choosing the lines of a page](docs/page-chooser.md): the page chooser.
 - [A chapter in pages, on a device](docs/chapter-pager.md): the pager, which reads a chapter's blocks, has them set and chooses pages among their lines.
 - [A book's blocks in an image's faces](docs/face-setting.md): what each block of a chapter comes to on a page, and which face each run of its text is in.
-- [A chapter in pages](docs/pages.md): `bn-pages`, which reads a chapter of a bundle and sets it in pages on the desktop.
+- [A chapter in pages](docs/pages.md): `bn-pages`, which reads a chapter of a bundle and sets it in pages on the desktop, and draws a page as a device would show it.
 - [Where a line's glyphs go](docs/line-placer.md): the placer, which says where each glyph of a line that was set is drawn.
 - [Timing layout on a device](docs/layout-check.md): the layout check.
 - [Timing pages on a device](docs/pages-check.md): the pages check.

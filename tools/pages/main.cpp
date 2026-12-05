@@ -24,6 +24,7 @@
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/storage.h"
+#include "desktop/device_profile.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
@@ -37,10 +38,16 @@
 #include "layout/made_up_setting.h"
 #include "layout/page_digest.h"
 #include "layout/paragraph_setter.h"
+#include "page_image.h"
 #include "pager.h"
+#include "reader/book_viewer.h"
 #include "support/one_file.h"
 
 namespace {
+
+// The margin the reader leaves round a book's text unless told otherwise,
+// in pixels (reader/src/app.cpp).
+constexpr std::uint16_t kReaderMargin = 8;
 
 using bn::core::StorageStatus;
 using bn::epub::Bundle;
@@ -135,6 +142,21 @@ void PrintUsage(const char* program) {
                "                      page's height; and the least and the most a line's\n"
                "                      height may be, of its text's size (default: the\n"
                "                      reader's, layout::SpacingLimits)\n"
+               "  --justify HOW       ragged, book or justified: how lines stand that the book\n"
+               "                      sets at the side lines start from or spreads, with\n"
+               "                      --fonts (default: book; the reader's is ragged)\n"
+               "\n"
+               "With --image FILE, page, forward, back and contents also draw the page as the\n"
+               "book viewer does on a device and write it to FILE as a PNG; it needs --fonts,\n"
+               "and the page is the device's, less the margin, in place of --width and\n"
+               "--height. The book's pictures are made from its EPUB, found beside the bundle\n"
+               "as the viewer finds it, and kept in .picture-cache beside the bundle.\n"
+               "\n"
+               "  --device NAME       the device it is drawn for, of those the desktop\n"
+               "                      simulates: x4 or x3 (default: x4)\n"
+               "  --margin N          the room left round the text, in pixels (default: 8, the\n"
+               "                      reader's), at most a quarter of the panel's narrower side\n"
+               "  --glyphs            print each glyph placed, where and how large\n"
                "\n"
                "A page is printed as a line that says the chapter, where the page begins and\n"
                "ends (a block and a character of it, or \"end\"), how many lines it has, how\n"
@@ -177,13 +199,22 @@ bool Number(const std::string& word, std::uint64_t most, std::uint32_t& value) {
 
 struct Options {
   PageGeometry geometry;
+  bool geometryGiven = false;  // --width or --height.
   bn::layout::SpacingLimits spacing;
   std::string tablePath;
   std::optional<std::string> defaultLanguage;
   std::string fontsPath;
   bn::draw::FaceRole kind = bn::draw::FaceRole::kSerif;
   std::uint16_t size = 30;
+  bn::layout::Justification justification = bn::layout::Justification::kAsTheBook;
   bool pages = false;
+  // A page drawn as an image: where it is written, and the device and the
+  // margin it is drawn for.
+  std::string imagePath;
+  std::string device = "x4";
+  std::uint16_t margin = kReaderMargin;
+  bool glyphs = false;
+  bn::tools::ImagePanel panel;
   std::vector<std::string> words;  // What is not an option, after the command.
 };
 
@@ -217,6 +248,20 @@ bool Limits(const std::string& word, bn::layout::SpacingLimits& limits) {
   return true;
 }
 
+// How lines stand, as --justify names it.
+bool Justification(const std::string& word, bn::layout::Justification& justification) {
+  if (word == "ragged") {
+    justification = bn::layout::Justification::kRagged;
+  } else if (word == "book") {
+    justification = bn::layout::Justification::kAsTheBook;
+  } else if (word == "justified") {
+    justification = bn::layout::Justification::kJustified;
+  } else {
+    return false;
+  }
+  return true;
+}
+
 bool Parse(const std::vector<std::string>& arguments, Options& options) {
   for (std::size_t i = 0; i < arguments.size(); ++i) {
     const std::string& argument = arguments[i];
@@ -226,8 +271,20 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
       options.pages = true;
     } else if (argument == "--width" && hasValue && Number(arguments[++i], 65535, number) && number >= 40) {
       options.geometry.width = static_cast<std::uint16_t>(number);
+      options.geometryGiven = true;
     } else if (argument == "--height" && hasValue && Number(arguments[++i], 65535, number) && number >= 1) {
       options.geometry.height = static_cast<std::uint16_t>(number);
+      options.geometryGiven = true;
+    } else if (argument == "--justify" && hasValue && Justification(arguments[i + 1], options.justification)) {
+      ++i;
+    } else if (argument == "--image" && hasValue) {
+      options.imagePath = arguments[++i];
+    } else if (argument == "--device" && hasValue) {
+      options.device = arguments[++i];
+    } else if (argument == "--margin" && hasValue && Number(arguments[++i], 65535, number)) {
+      options.margin = static_cast<std::uint16_t>(number);
+    } else if (argument == "--glyphs") {
+      options.glyphs = true;
     } else if (argument == "--table" && hasValue) {
       options.tablePath = arguments[++i];
     } else if (argument == "--default-language" && hasValue) {
@@ -315,6 +372,8 @@ class Setting {
         .body = body_,
         .pageWidth = static_cast<std::uint16_t>(options.geometry.width / bn::layout::FaceMeasure::kUnitsToAPixel),
         .pageHeight = options.geometry.height,
+        .pageMargin = options.imagePath.empty() ? bn::layout::kAnyMargin : options.margin,
+        .justification = options.justification,
         .spacing = options.spacing};
     if (!faces_.Choose(choices)) {
       std::fprintf(stderr, "error: %s has no regular %s face\n", options.fontsPath.c_str(),
@@ -336,6 +395,10 @@ class Setting {
   bn::layout::TextMeasure& Measure() {
     return inFaces_ ? static_cast<bn::layout::TextMeasure&>(measure_) : madeUpFace_;
   }
+  // The image's faces, and what sets and measures text in them.
+  const bn::draw::FontImage& Fonts() const { return fonts_; }
+  bn::layout::FaceSetting& Faces() { return faces_; }
+  bn::layout::FaceMeasure& FaceMeasure() { return measure_; }
 
   // Says what the text was set in, if that was an image's faces.
   void Print() const {
@@ -467,6 +530,85 @@ int PrintPage(std::size_t chapter, Pager& pager, const Page& page) {
   return 0;
 }
 
+// What a page is given out with besides its text: the bundle it is of, and
+// what it is set in, for --image.
+struct Out {
+  const Options& options;
+  OpenBundle& opened;
+  Setting& setting;
+};
+
+// Draws `page` of `chapter` as the book viewer would on the device, writes
+// it as an image, and says what it came to.
+int DrawImage(const Out& out, std::size_t number, OpenChapter& chapter, const Page& page) {
+  const Options& options = out.options;
+  if (!page.found) {
+    std::fprintf(stderr, "error: there is no page to draw\n");
+    return 1;
+  }
+  const bn::tools::PageSource source{.reader = chapter.reader,
+                                     .chapter = number,
+                                     .lines = page.laid,
+                                     .fonts = out.setting.Fonts(),
+                                     .setting = out.setting.Faces(),
+                                     .measure = out.setting.FaceMeasure(),
+                                     .bundle = out.opened.bundle,
+                                     .bundlePath = options.words[0],
+                                     .margin = options.margin,
+                                     .height = options.geometry.height};
+  bn::tools::DrawnPage drawn;
+  std::string error;
+  if (!bn::tools::DrawPage(source, options.panel, drawn, error)) {
+    std::fprintf(stderr, "error: %s\n", error.c_str());
+    return 1;
+  }
+  const std::vector<std::uint8_t> png = bn::tools::PagePng(drawn);
+  std::ofstream file(options.imagePath, std::ios::binary);
+  file.write(reinterpret_cast<const char*>(png.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+             static_cast<std::streamsize>(png.size()));
+  file.close();
+  if (!file) {
+    std::fprintf(stderr, "error: cannot write %s\n", options.imagePath.c_str());
+    return 1;
+  }
+  std::size_t shown = 0;
+  for (const bn::tools::DrawnPicture& picture : drawn.pictures) {
+    shown += picture.shown ? 1 : 0;
+  }
+  std::printf("image %s: %ux%u, %s, margin %u, %u levels: glyphs %zu, pictures %zu of %zu, checksum %08x\n",
+              options.imagePath.c_str(), static_cast<unsigned>(drawn.panel.width),
+              static_cast<unsigned>(drawn.panel.height), options.device.c_str(), static_cast<unsigned>(options.margin),
+              static_cast<unsigned>(drawn.panel.levels), drawn.glyphs.size(), shown, drawn.pictures.size(),
+              static_cast<unsigned>(bn::core::Crc32(drawn.levels)));
+  const bn::reader::PageDrawer::LeftOut& left = drawn.drawerLeftOut;
+  if (drawn.glyphsLeftOut + left.letters + left.markers + left.rules + left.lines + left.pictures != 0) {
+    std::printf("left out: glyphs %zu, capitals' glyphs %zu, markers %zu, rules %zu, lines %zu, pictures %zu\n",
+                drawn.glyphsLeftOut, left.letters, left.markers, left.rules, left.lines, left.pictures);
+  }
+  for (const bn::tools::DrawnPicture& picture : drawn.pictures) {
+    if (!picture.shown) {
+      std::printf("picture %u, %ux%u: not shown, %s\n", static_cast<unsigned>(picture.number) + 1,
+                  static_cast<unsigned>(picture.width), static_cast<unsigned>(picture.height), picture.note.c_str());
+    }
+  }
+  if (options.glyphs) {
+    for (const bn::reader::GlyphPanel::Placed& glyph : drawn.glyphs) {
+      std::printf("glyph %d %d %u %u%s\n", static_cast<int>(glyph.x), static_cast<int>(glyph.y),
+                  static_cast<unsigned>(glyph.width), static_cast<unsigned>(glyph.height), glyph.own ? " own" : "");
+    }
+  }
+  return 0;
+}
+
+// Prints a page, and draws it if an image of it is asked for.
+int Give(const Out& out, std::size_t number, OpenChapter& chapter, const Page& page) {
+  const int printed = PrintPage(number, chapter.pager, page);
+  if (printed != 0 || out.options.imagePath.empty()) {
+    return printed;
+  }
+  return DrawImage(out, number, chapter, page);
+}
+
 int Lines(OpenChapter& chapter, std::uint32_t first, std::uint32_t count) {
   const std::uint32_t blocks = chapter.reader.Blocks();
   for (std::uint32_t block = first; block < blocks && block - first < count; ++block) {
@@ -534,12 +676,13 @@ int FindPlace(OpenChapter& chapter, const std::vector<std::string>& words, std::
 
 // The page a chapter entered at a place is shown; at its end, its last
 // page, filled up.
-int Enter(std::size_t number, OpenChapter& chapter, std::uint32_t block, std::uint32_t into, bool atEnd) {
+int Enter(const Out& out, std::size_t number, OpenChapter& chapter, std::uint32_t block, std::uint32_t into,
+          bool atEnd) {
   Page page;
   if (atEnd ? !chapter.pager.Back(chapter.pager.End(), page) : !chapter.pager.Entering(block, into, page)) {
     return Failed(chapter.pager);
   }
-  return PrintPage(number, chapter.pager, page);
+  return Give(out, number, chapter, page);
 }
 
 Hyphenator* OpenTable(const Options& options, std::string& bytes, Hyphenator& hyphenator, bool& failed) {
@@ -864,6 +1007,7 @@ int Run(const std::string& command, const Options& options) {
   if (!setting.ok) {
     return 1;
   }
+  const Out out{.options = options, .opened = opened, .setting = setting};
   std::uint32_t number = 0;
 
   if (command == "walk" && words.size() <= 2) {
@@ -957,7 +1101,7 @@ int Run(const std::string& command, const Options& options) {
         std::printf("# the chapter has no place of that name: its start\n");
       }
     }
-    return Enter(chapterNumber, chapter, block, into, atEnd);
+    return Enter(out, chapterNumber, chapter, block, into, atEnd);
   }
 
   if (words.size() < 2 || !Number(words[1], 65535, number)) {
@@ -983,7 +1127,7 @@ int Run(const std::string& command, const Options& options) {
     if (const int found = FindPlace(chapter, words, 2, block, into, atEnd); found != 0) {
       return found;
     }
-    return Enter(number, chapter, block, into, atEnd);
+    return Enter(out, number, chapter, block, into, atEnd);
   }
   if (command == "forward" || command == "back") {
     LineRef line = chapter.pager.End();
@@ -1001,7 +1145,7 @@ int Run(const std::string& command, const Options& options) {
       return Failed(chapter.pager);
     }
     if (page.found || command == "forward") {
-      return PrintPage(number, chapter.pager, page);
+      return Give(out, number, chapter, page);
     }
     // Above a chapter's first line: the last page of the chapter before
     // that has one.
@@ -1019,11 +1163,53 @@ int Run(const std::string& command, const Options& options) {
       if (!earlier.pager.Back(earlier.pager.End(), page)) {
         return Failed(earlier.pager);
       }
-      return PrintPage(before, earlier.pager, page);
+      return Give(out, before, earlier, page);
     }
-    return PrintPage(number, chapter.pager, page);
+    return Give(out, number, chapter, page);
   }
   return 2;
+}
+
+// For --image: the page is the device's panel, held the way a book is read
+// on it, less the margin, which is held to the reader's widest, as the book
+// viewer has it (reader/book_viewer.h). False, saying why, if the image
+// cannot be drawn as asked.
+bool PlaceOnDevice(const std::string& command, Options& options) {
+  if (options.imagePath.empty()) {
+    return true;
+  }
+  if (command != "page" && command != "forward" && command != "back" && command != "contents") {
+    std::fprintf(stderr, "error: --image draws one page: of page, forward, back or contents\n");
+    return false;
+  }
+  if (options.fontsPath.empty()) {
+    std::fprintf(stderr, "error: --image draws a page in a fonts image's faces: give --fonts\n");
+    return false;
+  }
+  if (options.geometryGiven) {
+    std::fprintf(stderr, "error: with --image the page is the device's less the margin: no --width or --height\n");
+    return false;
+  }
+  const bn::hw::DeviceProfile* device = bn::hw::FindDevice(options.device);
+  if (device == nullptr) {
+    std::string names;
+    for (const bn::hw::DeviceProfile& known : bn::hw::Devices()) {
+      names += names.empty() ? "" : ", ";
+      names += known.name;
+    }
+    std::fprintf(stderr, "error: no device is called %s: %s\n", options.device.c_str(), names.c_str());
+    return false;
+  }
+  const bool quarter =
+      device->turn == bn::core::PanelTurn::kClockwise || device->turn == bn::core::PanelTurn::kAnticlockwise;
+  const std::uint16_t width = quarter ? device->panel.height : device->panel.width;
+  const std::uint16_t height = quarter ? device->panel.width : device->panel.height;
+  options.margin = std::min(options.margin, bn::reader::BookViewer::MostMargin(width, height));
+  options.panel = {.width = width, .height = height, .levels = device->levels};
+  options.geometry.width =
+      static_cast<std::uint16_t>((width - (2 * options.margin)) * bn::layout::FaceMeasure::kUnitsToAPixel);
+  options.geometry.height = static_cast<std::uint16_t>(height - (2 * options.margin));
+  return true;
 }
 
 }  // namespace
@@ -1034,6 +1220,9 @@ int main(int argc, char** argv) {
   if (all.size() < 2 || !Parse({all.begin() + 2, all.end()}, options)) {
     PrintUsage(all.empty() ? "bn-pages" : all[0].c_str());
     return 2;
+  }
+  if (!PlaceOnDevice(all[1], options)) {
+    return 1;
   }
   const int result = Run(all[1], options);
   if (result == 2) {

@@ -9,6 +9,7 @@ namespace {
 class DesktopMemoryProbe final : public core::MemoryProbe {
  public:
   std::optional<core::HeapStats> Heap() noexcept override { return std::nullopt; }
+  std::optional<core::HeapStats> Psram() noexcept override { return std::nullopt; }
   std::optional<std::uint32_t> StackHeadroom() noexcept override { return std::nullopt; }
 };
 

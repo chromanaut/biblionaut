@@ -14,7 +14,9 @@
 namespace bn::reader {
 
 // Draws the list a menu (reader/menu.h) shows as a page of its own, placed
-// in a glyph panel (reader/glyph_panel.h), for any screen that has a menu.
+// in a glyph panel (reader/glyph_panel.h), for any screen that has a menu;
+// and a note of the screen's own, such as why part of a book is not there,
+// as a page of the same look.
 //
 // Its text is set in the faces the screen reads in, as a paragraph that
 // says nothing of how it is set: the list's title in bold at the top, with
@@ -24,14 +26,20 @@ namespace bn::reader {
 // marked, and an option in force in bold. A label too long for the page is
 // cut where its next glyph would pass the right margin.
 //
+// A note is its title in bold at the top, with a line under it, and below
+// them its text; each broken into lines at its spaces, with as many words
+// on a line as fit between the margins, and as many lines as the page has
+// room for. A word too long for a line by itself is cut where its next
+// glyph would pass the right margin.
+//
 // The line and the square are pieces of one strip all ink, made in the
 // bytes the screen gives for the page's own pictures, which the panel
 // places them from (GlyphPanel::UseOwnPictures()): 255 pixels wide and as
 // thick as the square, a few hundred bytes. With no room for it there they
 // are not drawn.
 //
-// A list is drawn at once, in one call: its rows are as many as the page
-// has room for, and each is a label of the screen's.
+// A list or a note is drawn at once, in one call: a list's rows are as many
+// as the page has room for, and each is a label of the screen's.
 class MenuDrawer final : private layout::GlyphSink {
  public:
   // `setting` sets text as the screen reads it, in the faces `measure`
@@ -44,10 +52,43 @@ class MenuDrawer final : private layout::GlyphSink {
   // menu has to be open.
   void Draw(const Menu& menu, GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin) noexcept;
 
+  // Draws a note, `title` and then `text`, into `panel` as Draw() does a
+  // list.
+  void DrawNote(std::string_view title, std::string_view text, GlyphPanel& panel, std::span<std::uint8_t> own,
+                std::uint16_t margin) noexcept;
+
  private:
+  // What a page of either kind is drawn with: its text's styles, its
+  // measures, and its edges.
+  struct Look {
+    std::uint16_t plain = 0;
+    std::uint16_t bold = 0;
+    std::int32_t lineHeight = 1;
+    std::int32_t pitch = 1;  // A line and a half.
+    std::int32_t below = 0;  // From the top of a line to its baseline.
+    std::int32_t edge = 0;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+    std::uint8_t box = 0;  // The square's side, and the strip's thickness.
+  };
+
+  // Clears `panel`, makes the strip of ink in `own` if there is room, and
+  // says how a page is to be drawn.
+  Look Begin(GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin) noexcept;
+  // Places a line under a title whose last line's top is `top`.
+  void PlaceRule(const Look& look, std::int32_t top) noexcept;
   // Places `text` in `style`, its first glyph's pen at `pen` and its
   // baseline at `baseline`: as much of it as fits before the right margin.
   void PlaceText(std::string_view text, std::int32_t pen, std::int32_t baseline, std::uint16_t style) noexcept;
+  // Places `text` in `style` broken into lines at its spaces, each line's
+  // first glyph's pen at `pen`, the first line's baseline at `baseline` and
+  // each `step` below the one before, none whose baseline is below
+  // `bottom`. Returns how many lines it placed.
+  std::int32_t PlaceWrapped(std::string_view text, std::int32_t pen, std::int32_t baseline, std::int32_t step,
+                            std::int32_t bottom, std::uint16_t style) noexcept;
+  // How far right the glyphs of `text` in `style` would reach, from a pen
+  // at `pen`.
+  std::int32_t Reach(std::string_view text, std::int32_t pen, std::uint16_t style) noexcept;
   // Places ink `width` pixels long and `thickness` thick, its left end at
   // `left` and its top at `top`, in as many pieces of the strip as it takes.
   void PlaceInk(std::int32_t left, std::int32_t top, std::uint32_t width, std::uint8_t thickness) noexcept;
@@ -59,6 +100,8 @@ class MenuDrawer final : private layout::GlyphSink {
   GlyphPanel* panel_ = nullptr;
   std::int32_t baseline_ = 0;      // Of the text being placed,
   std::int32_t clipRight_ = 0;     // and the edge no glyph of it passes.
+  bool measuring_ = false;         // Its glyphs are only measured, not placed,
+  std::int32_t reach_ = 0;         // and this is as far right as they reach.
   std::uint8_t inkThickness_ = 0;  // The strip's, at the start of the own bytes: 0 for none.
 };
 

@@ -43,12 +43,16 @@ struct BookBlock {
 
 // A chapter: its blocks, or a document that was not imported; and the tags
 // of the languages its style items name, the first being the language 1.
+// One imported is whole, or cut short after its blocks, or refused with no
+// blocks, as `state` says, for the reason `reason` (epub::ImportReason).
 struct BookChapter {
   bool imported = true;
   std::vector<BookBlock> blocks;
   // The compilers want every member that a list of named ones leaves out
   // to have a value here, and clang-tidy calls this one redundant.
   std::vector<std::string> languages = {};  // NOLINT(readability-redundant-member-init)
+  epub::ChapterState state = epub::ChapterState::kWhole;
+  std::uint8_t reason = 0;
 };
 
 inline BookPiece BookText(std::string text) {
@@ -161,6 +165,15 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     if (!chapter.imported) {
       continue;
     }
+    if (chapter.state == epub::ChapterState::kRefused) {
+      epub::BundleChapter record;
+      record.state = chapter.state;
+      record.reason = chapter.reason;
+      if (bundle.Commit(number, record) != epub::BundleStatus::kOk) {
+        return false;
+      }
+      continue;
+    }
     // The writer's memory begins at a multiple of four, as a vector's does.
     epub::SegmentWriter writer(std::span<std::uint8_t>(memory).first(epub::kSegmentWriterBytes));
     if (writer.Begin(file, bundle.DataEnd()) != epub::SegmentStatus::kOk) {
@@ -223,7 +236,7 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
       }
     }
     if (writer.Status() != epub::SegmentStatus::kOk ||
-        writer.BeginFinish(epub::ChapterState::kWhole, 0, 0) != epub::SegmentStatus::kOk) {
+        writer.BeginFinish(chapter.state, chapter.reason, 0) != epub::SegmentStatus::kOk) {
       return false;
     }
     while (writer.Step()) {

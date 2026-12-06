@@ -66,6 +66,7 @@ inline constexpr std::uint16_t kTextLineThrough = 1U << 3U;
 inline constexpr std::uint16_t kTextSmallCaps = 1U << 4U;
 inline constexpr std::uint16_t kTextRaised = 1U << 5U;
 inline constexpr std::uint16_t kTextLowered = 1U << 6U;
-inline constexpr std::uint16_t kTextBits = 0x7FU;
+inline constexpr std::uint16_t kTextOldstyleFigures = 1U << 7U;
+inline constexpr std::uint16_t kTextBits = 0xFFU;
 
 }  // namespace bn::epub

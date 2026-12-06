@@ -9,6 +9,7 @@
 //                          last there can be
 //            bit 2:        there is no fallback face
 //            bit 3:        the style is in small capitals
+//            bit 4:        the style has old-style figures
 //
 //   then the text. A byte of 0 in it is not text: the stretch is cut into
 //   pieces there. Text past 255 bytes is left out, and so are cuts past the
@@ -21,7 +22,9 @@
 // letters neither has. The serif and the fallback each have a glyph for a
 // character that is never drawn. The serif has small capitals of a to h,
 // some of them kerned with each other; the fallback has one of i, which is
-// never drawn for an i in small capitals; the italic has none.
+// never drawn for an i in small capitals; the italic has none. Likewise the
+// serif has old-style figures of 0 to 4, two of them kerned, and the
+// fallback one of 5, never drawn for a 5.
 //
 // What has to hold, whatever the bytes are:
 //
@@ -32,7 +35,8 @@
 //     drawn or across two faces, no glyph for a character that is never
 //     drawn, though a face has one for it, and in small capitals a small
 //     letter's the style's own face's small capital of it where that has
-//     one, and the letter as it is written where it has not;
+//     one, and the letter as it is written where it has not, as a figure's
+//     with old-style figures is its old-style figure;
 //   - each piece is as wide, and each piece's hyphen comes to as much, as
 //     the plain setting makes them: the text from a cut on set by itself,
 //     the text up to a cut with a hyphen after it, and the glyphs after a
@@ -109,6 +113,14 @@ std::vector<ImageFace> Faces() {
   serif.kerning[{bn::draw::kFirstSmallCapital, bn::draw::kFirstSmallCapital + 1}] = -5;
   serif.kerning[{bn::draw::kFirstSmallCapital + 1, bn::draw::kFirstSmallCapital}] = 3;
   serif.kerning[{bn::draw::kFirstSmallCapital + 2, bn::draw::kFirstSmallCapital + 2}] = -2;
+  for (std::uint32_t figure = 0; figure < 10; ++figure) {
+    serif.glyphs['0' + figure] = Block(static_cast<std::uint16_t>(40 + figure), 8, 10);
+  }
+  for (std::uint32_t figure = 0; figure < 5; ++figure) {
+    serif.glyphs[bn::draw::kFirstOldstyleFigure + figure] = Block(static_cast<std::uint16_t>(30 + figure), 7, 7);
+  }
+  serif.kerning[{bn::draw::kFirstOldstyleFigure + 1, bn::draw::kFirstOldstyleFigure + 1}] = -4;
+  serif.kerning[{'1', '1'}] = -1;
   italic.glyphs['-'] = Block(28, 5, 2);
   italic.missing = Block(38, 8, 12);
   italic.extras = {Block(90, 16, 10)};
@@ -123,6 +135,7 @@ std::vector<ImageFace> Faces() {
   fallback.glyphs[0x3B5] = Block(44, 8, 10);
   fallback.glyphs[0xFE0E] = Block(37, 4, 4);
   fallback.glyphs[bn::draw::kFirstSmallCapital + ('i' - 'a')] = Block(64, 9, 9);
+  fallback.glyphs[bn::draw::kFirstOldstyleFigure + 5] = Block(33, 7, 7);
   fallback.extras = {Block(70, 14, 10)};
   fallback.ligatures = {{.letters = {0x3B4, 0x3B5}, .extra = 0}};
   fallback.kerning[{0x3B1, 0x3B3}] = -8;
@@ -181,10 +194,12 @@ struct Setting {
   const ImageFace* own = nullptr;
   const ImageFace* fallback = nullptr;
   bool smallCapitals = false;
+  bool oldstyleFigures = false;
 
   // A character's own glyph: its style's face's, the fallback's, or the
   // style's face's glyph for what it lacks; and a small letter's in small
-  // capitals the style's face's small capital of it, where that has one.
+  // capitals the style's face's small capital of it, where that has one,
+  // and a figure's with old-style figures likewise.
   Plain GlyphOf(std::uint32_t codePoint) const {
     Plain glyph;
     if (NeverDrawn(codePoint)) {
@@ -193,6 +208,12 @@ struct Setting {
     if (smallCapitals && codePoint >= 'a' && codePoint <= 'z' &&
         own->glyphs.contains(bn::draw::kFirstSmallCapital + (codePoint - 'a'))) {
       glyph.code = bn::draw::kFirstSmallCapital + (codePoint - 'a');
+      glyph.face = own;
+      return glyph;
+    }
+    if (oldstyleFigures && codePoint >= '0' && codePoint <= '9' &&
+        own->glyphs.contains(bn::draw::kFirstOldstyleFigure + (codePoint - '0'))) {
+      glyph.code = bn::draw::kFirstOldstyleFigure + (codePoint - '0');
       glyph.face = own;
       return glyph;
     }
@@ -385,6 +406,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const bool withFallback = (choices & 4U) == 0;
   // A style past the last there can be is in nothing.
   const bool small = (choices & 8U) != 0 && style < FaceMeasure::kMostStyles;
+  const bool oldstyle = (choices & 16U) != 0 && style < FaceMeasure::kMostStyles;
 
   // The text, and where it is cut.
   std::string text;
@@ -412,9 +434,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   measure.SetSmallCapitals(style, (choices & 8U) != 0);
   BN_FUZZ_CHECK(measure.SmallCapitalsOf(style) == small, "a style is in small capitals against what it was set");
+  measure.SetOldstyleFigures(style, (choices & 16U) != 0);
+  BN_FUZZ_CHECK(measure.OldstyleFiguresOf(style) == oldstyle, "a style has old-style figures against what was set");
+  BN_FUZZ_CHECK(measure.SmallCapitalsOf(style) == small, "setting old-style figures changed small capitals");
   const Setting setting{.own = style == 1 ? &kFaces[1] : &kFaces[0],
                         .fallback = withFallback ? &kFaces[2] : nullptr,
-                        .smallCapitals = small};
+                        .smallCapitals = small,
+                        .oldstyleFigures = oldstyle};
 
   // A glyph at a time.
   const std::vector<Plain> wanted = setting.Glyphs(text, 0, text.size());

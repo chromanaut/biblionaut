@@ -21,6 +21,7 @@
 //   characters default U+2070-U+209F
 //   outlines capitals U+0061-U+007A
 //   small-capitals
+//   oldstyle-figures
 //
 // A face's line is its role (serif, sans, mono or fallback), its style
 // (regular, italic, bold or bold-italic) and the file, which is the rest of
@@ -42,7 +43,9 @@
 // the serif and the sans draw its font's small capitals of the letters a
 // to z besides, those of them it draws and its font has, as the characters
 // U+F761 to U+F77A (font/small_capitals.h); a monospace face and the
-// fallback have none.
+// fallback have none. `oldstyle-figures`, by itself on its line, has each
+// face of the serif and the sans draw its font's old-style figures of 0 to
+// 9 besides, likewise, as the characters U+F730 to U+F739.
 //
 // `bn-font build` takes several presets and reads them as one
 // (ReadPresets()), and with `--fonts FOLDER` finds the files of all of them
@@ -68,6 +71,7 @@ struct Preset {
   std::vector<CodePoints> characters;
   std::vector<CodePoints> outlines;
   bool smallCapitals = false;
+  bool oldstyleFigures = false;
 };
 
 // Reads code points as a preset writes them: U+0041 for one, or

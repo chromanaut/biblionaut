@@ -34,6 +34,8 @@ An image made before there were lines says none, and a face whose font says noth
 A face of the serif or the sans may have its font's small capitals of the letters a to z: the capitals a font draws at about the height of its small letters, for text a book sets in small capitals.
 They are characters of the face like any other, U+F761 to U+F77A, which is where the Adobe Glyph List puts small capitals A to Z, so that a reader of the image finds one as it finds any character, and kerned with the rest.
 A face whose font has none, a monospace face and the fallback have none.
+So may it have its font's old-style figures of 0 to 9: figures drawn as small letters are, some of them standing on the baseline and some below it, for text a book sets with old-style figures.
+They are U+F730 to U+F739, where the Adobe Glyph List puts them (`zerooldstyle` to `nineoldstyle`), and are kept as small capitals are.
 
 ## Making the image
 
@@ -54,7 +56,7 @@ A face is named once, but for the fallback, which may be named more than once fo
 `default` among the characters is that set, so `characters default U+2070-U+209F` draws the superscripts and subscripts besides.
 A character the font has no glyph for is left out and counted.
 `outlines capitals`, or `outlines` and characters written the same way, has the image keep those characters' outlines besides, for letters far larger than text (Outlines, below).
-`small-capitals`, a line by itself, has each face of the serif and the sans draw its font's small capitals of a to z besides.
+`small-capitals`, a line by itself, has each face of the serif and the sans draw its font's small capitals of a to z besides; `oldstyle-figures` its old-style figures of 0 to 9.
 Anything from a `#` to the end of a line is passed over.
 
 ```
@@ -110,6 +112,8 @@ A letter a font changes nothing of has no small capital.
 They are drawn and kerned as the face's other characters are, and are kerned with them: a capital before a small capital as the font kerns the two.
 Noto has small capitals of a to z in all eight of its faces and Source in the upright four, its italics having none; IBM Plex and Courier Prime have none.
 Of the small letters books set in small capitals, nearly all are a to z, which is why no others are drawn: an accented letter or another script's stays as it is written.
+
+A face's old-style figures are read the same way, under the feature called `onum`, of the figures 0 to 9 it draws, and are drawn and kerned the same way.
 
 `bn-font info` says what an image holds, reading it by the code the firmware reads it with; with `--glyphs` and some characters, what each face has for them: the glyph's number, its advance in quarters of a pixel, its picture's size and where its top left corner lies from the pen on the baseline, its levels of ink added up, and its two classes for kerning.
 A face's own line ends with how many classes of each kind its kerning has, and how many ligatures.
@@ -243,8 +247,8 @@ Which typefaces is chosen when the build is configured:
 | `-DBN_FONTS_MONO=courier-prime` | Courier Prime as the monospace face. This is so unless something else is asked for |
 | `-DBN_FONTS_MONO=family` | The family's own: Noto Sans Mono, IBM Plex Mono or Source Code Pro |
 
-A preset here is three files of `tools/font/presets` read as one: `ladder.preset`, which has the sizes; the family's faces; and a monospace face.
-A fourth, `small-capitals.preset`, asks for small capitals, and a fifth, `symbols.preset`, for symbols (below); both are read with every one of them but `noto` with Noto Sans Mono, whose image would then be larger than the partition.
+A preset here is four files of `tools/font/presets` read as one: `ladder.preset`, which has the sizes; the family's faces; a monospace face; and `oldstyle-figures.preset`, which asks for old-style figures.
+A fifth, `small-capitals.preset`, asks for small capitals, and a sixth, `symbols.preset`, for symbols (below); both are read with every one of them but `noto` with Noto Sans Mono, whose image would then be larger than the partition.
 `bn-font build` takes any number of presets and reads them so, and with `--fonts FOLDER` finds their files from that folder, which is how the build points them at what it downloaded.
 The sizes are five, 22, 26, 30, 34 and 38 pixels to the em, each about an eighth larger than the one before, 30 being the size text is first read in: on the X4's panel, about 7, 8.5, 10, 11.5 and 12.5 points as printed.
 Plex and Source have fewer of the characters an image is made with than Noto has (about 900 and about 900 to 1,500 a face, against about 2,030), so their images have Noto Sans besides, as the fallback face, for what they lack.
@@ -257,25 +261,26 @@ As built, with the 12 MB (12.58 million bytes) of the `fonts` partition to fit i
 
 | Preset | Monospace face | Faces | Image | Of it kerning | Of it outlines |
 |---|---|---|---|---|---|
-| `noto` | Courier Prime | 55 | 11.82 MB | 0.63 MB | 0.45 MB |
-| `noto` | Noto Sans Mono | 50 | 12.48 MB | 0.49 MB | 0.45 MB |
-| `plex` | Courier Prime | 55 | 8.40 MB | 1.71 MB | 0.30 MB |
-| `plex` | IBM Plex Mono | 55 | 8.90 MB | 1.71 MB | 0.30 MB |
-| `source` | Courier Prime | 55 | 8.59 MB | 1.18 MB | 0.29 MB |
-| `source` | Source Code Pro | 55 | 9.28 MB | 1.18 MB | 0.29 MB |
+| `noto` | Courier Prime | 55 | 11.86 MB | 0.63 MB | 0.45 MB |
+| `noto` | Noto Sans Mono | 50 | 12.52 MB | 0.49 MB | 0.45 MB |
+| `plex` | Courier Prime | 55 | 8.44 MB | 1.71 MB | 0.30 MB |
+| `plex` | IBM Plex Mono | 55 | 8.94 MB | 1.71 MB | 0.30 MB |
+| `source` | Courier Prime | 55 | 8.62 MB | 1.18 MB | 0.29 MB |
+| `source` | Source Code Pro | 55 | 9.32 MB | 1.18 MB | 0.29 MB |
 
-Each has the outlines of the capitals a paragraph may begin with, for every style of its serif, its sans and its fallback (`ladder.preset` asks for them: "Outlines, for letters larger than text", below); the small capitals of a to z of each face of its serif and its sans that has them (`small-capitals.preset`); and the characters and the fallback of `symbols.preset`.
+Each has the outlines of the capitals a paragraph may begin with, for every style of its serif, its sans and its fallback (`ladder.preset` asks for them: "Outlines, for letters larger than text", below); the old-style figures of 0 to 9 of each face of its serif and its sans, which all three families have in every face (`oldstyle-figures.preset`); the small capitals of a to z of each face of its serif and its sans that has them (`small-capitals.preset`); and the characters and the fallback of `symbols.preset`.
 `noto` with its own monospace face is within 0.1 MB of the partition's size, and has neither small capitals nor symbols.
+Old-style figures take 0.04 MB of each image, and nothing of its kerning.
 Small capitals take 0.22 MB of a `noto` image, 0.12 MB of it in kerning, since a face's small capitals bring classes of their own to its table; and 0.17 MB of a `source`.
 `plex` has none to take.
-The symbols take 0.95 MB of a `noto` image, 0.1 MB of it the superscripts and the dashes that its serif and its sans draw and the rest the fallback, which leaves 0.76 MB of the partition free; 1.07 MB of a `plex`, 0.28 MB of it in kerning, since IBM Plex kerns its superscripts; and 0.98 MB of a `source`.
+The symbols take 0.95 MB of a `noto` image, 0.1 MB of it the superscripts and the dashes that its serif and its sans draw and the rest the fallback, which leaves 0.73 MB of the partition free; 1.07 MB of a `plex`, 0.28 MB of it in kerning, since IBM Plex kerns its superscripts; and 0.98 MB of a `source`.
 
 Ligatures are little of an image: eight bytes each, 2 KB of a `noto` image and under 1 KB of a `plex`; and 45 KB of a `source`, where the glyphs of most are drawn for them and kerned.
 
 ```
-$ bn-font build ladder.preset noto.preset mono-courier-prime.preset small-capitals.preset symbols.preset --fonts FOLDER --out fonts.bnfn
-serif    regular     22 px: 2053 glyphs (1279 lacking), pictures  108815 bytes; ascent 24, descent 7, line 30, x-height 12; underline at -2, 1 thick, strike-out at 7, 1 thick; 26 small capitals; kerning 43337 pairs, 131 by 104; 5 ligatures
-serif    regular     26 px: 2053 glyphs (1279 lacking), pictures  146053 bytes; ascent 28, descent 8, line 35, x-height 14; underline at -3, 1 thick, strike-out at 8, 1 thick; 26 small capitals; kerning 43368 pairs, 131 by 104; 5 ligatures
+$ bn-font build ladder.preset noto.preset mono-courier-prime.preset oldstyle-figures.preset small-capitals.preset symbols.preset --fonts FOLDER --out fonts.bnfn
+serif    regular     22 px: 2063 glyphs (1279 lacking), pictures  109257 bytes; ascent 24, descent 7, line 30, x-height 12; underline at -2, 1 thick, strike-out at 7, 1 thick; 26 small capitals; 10 old-style figures; kerning 43337 pairs, 131 by 104; 5 ligatures
+serif    regular     26 px: 2063 glyphs (1279 lacking), pictures  146654 bytes; ascent 28, descent 8, line 35, x-height 14; underline at -3, 1 thick, strike-out at 8, 1 thick; 26 small capitals; 10 old-style figures; kerning 43368 pairs, 131 by 104; 5 ligatures
 ...
 mono     bold        38 px:  383 glyphs (2923 lacking), pictures   47300 bytes; ascent 30, descent 13, line 43, x-height 18; underline at -3, 2 thick, strike-out at 10, 2 thick; no kerning; no ligatures
 fallback regular     22 px: 1458 glyphs (1848 lacking, 537 from the files after the first), pictures   79971 bytes; ascent 24, descent 10, line 33, x-height 12; underline at -4, 2 thick, strike-out at 7, 2 thick; kerning 2 pairs, 2 by 2; no ligatures
@@ -284,7 +289,7 @@ serif    regular     outlines:  451 glyphs (7 lacking, 0 left out), 22160 points
 ...
 fallback regular     outlines:   68 glyphs (390 lacking, 0 left out), 1374 points, 4475 bytes; 1000 units to the em, ascent 1069, descent 423, capitals 714, x-height 536
 faces of outlines 9, outlines 451548 bytes
-faces 55, pictures 9528204 bytes, kerning 631257 bytes, image 11817931 bytes
+faces 55, pictures 9562497 bytes, kerning 631257 bytes, image 11857487 bytes
 ```
 
 (which is what the `fonts` target runs.)
@@ -328,6 +333,7 @@ Nothing chooses a face to give up for another when room runs out; that is for wh
 Each of the paragraph setter's styles is given a face, and a fallback face of its own, since a page's styles may be of more sizes than one ([A book's blocks in an image's faces](face-setting.md) is what gives a book's styles their faces); and a style may be given how far above its line's baseline, or below it, its text is drawn (`SetRise()`), which changes nothing that is measured.
 A style may be set in small capitals (`SetSmallCapitals()`): its small letters a to z are then drawn and measured as its face's small capitals of them, where the face has them (U+F761 to U+F77A), and as they are written where it has not; never as the fallback face's.
 Looking a letter up so is one search of the face's ranges in place of the letter's own, or the two where the face has no small capital of it; text not in small capitals is looked up as it was, but for a test of its style.
+A style may be set with old-style figures (`SetOldstyleFigures()`), and its figures 0 to 9 are then drawn and measured as its face's old-style figures (U+F730 to U+F739) in the same way.
 A character is drawn with its style's face if that has a glyph for it, with the style's fallback face if that has, and otherwise with its style's face's glyph 0; a byte that is not UTF-8 is drawn as U+FFFD, which is found as any other character is (of the presets' typefaces Noto and IBM Plex have a glyph for it, and Source and Courier Prime have not).
 
 Some characters are never drawn and take no room, whatever glyph a face has for them: the 4,174 that Unicode says are shown as nothing where there is no glyph for them (its property `Default_Ignorable_Code_Point`; `FaceMeasure::Drawn()`).
@@ -372,7 +378,7 @@ Each of those images is opened through a map as well, one that gives every stret
 Kerning has tests of its own besides: a face kerns the pairs it was given and no others, no glyph of another face, and nothing by a class its table has not.
 The builder's reading of a font's kerning is tried on tables written for it a number at a time, each thing it has to know of them by itself, and on tables cut short at every byte and with every byte changed; and `e2e.FontKerning` sets `bn-font` beside a second reading of two real fonts that kern, Noto Serif Italic and Noto Sans Regular, which shares none of its code: the fonts' tables are read there from the description of their layout, and every two characters of every face have to be kerned in the image by what the tables come to at the face's size, as `bn-font info --kerning` has to say too.
 Ligatures are tried in the same three ways: a face makes the first of its list that fits, of its own glyphs only, and none whose glyph it cannot give; the builder's reading of a font's ligatures is given tables written for it, cut short and changed as the kerning's are; and `e2e.FontLigatures` reads the same two fonts' tables a second way and holds an image's lists to them, once with the ligatures' own characters among those drawn and once without, when their glyphs are no character's, and `bn-font info --ligatures` to saying the same.
-So are small capitals: the builder's reading of `smcp` is given tables written for it, in both forms, through lookups in turn, cut short and changed; and `e2e.FontSmallCapitals` reads the same two fonts' `smcp` a second way and holds an image's small capitals to it: each as wide as the font's glyph for it, kerned with every other and after every capital as the fonts' tables come to, none in Courier Prime's face, and none in an image made without asking.
+So are small capitals and old-style figures: the builder's reading of `smcp` is given tables written for it, in both forms, through lookups in turn, cut short and changed, and of `onum` read under that feature and no other; and `e2e.FontSmallCapitals` reads the same two fonts' `smcp` and `onum` a second way and holds an image's small capitals and old-style figures to them: each as wide as the font's glyph for it, kerned with every other of its kind, and a small capital after every capital, as the fonts' tables come to, none in Courier Prime's face, and none in an image made without asking.
 The measure's tests give it faces written by hand that kern and join, and hold what it says of a word to figures worked out in the test; and then 3,000 words made at random of the letters those faces join and kern, cut at random, where every line a word could be broken into has to be as wide as a plain second setting of that line's text, by itself, makes it; and a paragraph of words the hyphenator breaks between two f's, set by the paragraph setter at many widths, every line of it held to the same.
 The measure has a fuzz target of its own (`face_measure`).
 The builder's tests, and `e2e.FontTool`, try `bn-font` on a real font, Courier Prime, which the build downloads for them (`third_party/courier-prime`): the test takes the image apart itself, and the font file as far as its tables of characters and widths and of its underline and strike-out, and holds the image to having a glyph for exactly the characters the font has, each moving the pen as far as the font's width for it comes to at that size, and each face to having the lines the font's tables come to at its size; `bn-font info --glyphs` to saying of every glyph what the image's bytes say; and `bn-font sizes` to the sizes the test works out again, the runs written out a second time and the compressing done by Python's zlib.

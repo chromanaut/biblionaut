@@ -27,6 +27,7 @@ What makes blocks of text out of what it says, which elements' text goes into wh
 - **How text is set.**
   Bold is a weight of 600 or over, or `bolder`.
   Underlining and striking add up through the elements a text is inside, and nothing takes away a line drawn by an element outside.
+  Figures are old-style where the book says `font-variant-numeric: oldstyle-nums`, as Standard Ebooks says of a book's `body`, and through what is inside it until something says otherwise; `font` and `font-variant` say otherwise, as CSS has them.
   Text is raised or lowered by `vertical-align` on something that is part of a line (`super`, `top`, `text-top` or a length above nothing raise it; `sub`, `bottom`, `text-bottom` or a length below nothing lower it), and stays so through what is inside it as far as the next block.
   The kind of face is the book's ([Kinds of face](css-families.md)), or the element's: `pre`, `code`, `kbd`, `samp` and `tt` are monospace.
 - **A language** is the nearest said, by `xml:lang` before `lang`.

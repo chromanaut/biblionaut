@@ -104,15 +104,26 @@ void FaceMeasure::SetRise(std::uint16_t style, std::int16_t pixels) noexcept {
 
 std::int16_t FaceMeasure::RiseOf(std::uint16_t style) const noexcept { return rises_[Own(style)]; }
 
-void FaceMeasure::SetSmallCapitals(std::uint16_t style, bool small) noexcept {
+void FaceMeasure::SetForm(std::uint16_t style, std::uint8_t form, bool on) noexcept {
   if (style < kMostStyles) {
-    smallCapitals_[style] = small;
+    const std::uint32_t forms = forms_[style];
+    forms_[style] = static_cast<std::uint8_t>(on ? forms | std::uint32_t{form} : forms & ~std::uint32_t{form});
   }
 }
 
-bool FaceMeasure::SmallCapitalsOf(std::uint16_t style) const noexcept {
-  return style < kMostStyles && smallCapitals_[style];
+bool FaceMeasure::HasForm(std::uint16_t style, std::uint8_t form) const noexcept {
+  return style < kMostStyles && (std::uint32_t{forms_[style]} & std::uint32_t{form}) != 0;
 }
+
+void FaceMeasure::SetSmallCapitals(std::uint16_t style, bool small) noexcept { SetForm(style, kSmallCapitals, small); }
+
+bool FaceMeasure::SmallCapitalsOf(std::uint16_t style) const noexcept { return HasForm(style, kSmallCapitals); }
+
+void FaceMeasure::SetOldstyleFigures(std::uint16_t style, bool oldstyle) noexcept {
+  SetForm(style, kOldstyleFigures, oldstyle);
+}
+
+bool FaceMeasure::OldstyleFiguresOf(std::uint16_t style) const noexcept { return HasForm(style, kOldstyleFigures); }
 
 bool FaceMeasure::Drawn(std::uint32_t codePoint) noexcept {
   // The first run a character is not past says which it is: for nearly all
@@ -134,6 +145,11 @@ bool FaceMeasure::GlyphFor(std::uint16_t style, std::uint32_t codePoint, draw::G
   // has one, and never the fallback's.
   if (codePoint >= 'a' && codePoint <= 'z' && SmallCapitalsOf(style) &&
       faces_[own].Find(draw::kFirstSmallCapital + (codePoint - 'a'), glyph)) {
+    return true;
+  }
+  // So is a figure with old-style figures.
+  if (codePoint >= '0' && codePoint <= '9' && OldstyleFiguresOf(style) &&
+      faces_[own].Find(draw::kFirstOldstyleFigure + (codePoint - '0'), glyph)) {
     return true;
   }
   return faces_[own].Find(codePoint, glyph) || fallbacks_[own].Find(codePoint, glyph) || faces_[own].Missing(glyph);

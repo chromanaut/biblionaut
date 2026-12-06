@@ -29,6 +29,11 @@
 // kerned with what is beside it in that text only, as its face kerns them,
 // and joined with nothing that is not.
 //
+// A style may be set with old-style figures (SetOldstyleFigures()): each of
+// its figures 0 to 9 is then drawn, and measured, as its face's old-style
+// figure, where the face has one (draw::kFirstOldstyleFigure), and as it is
+// written where it has not, as small capitals are.
+//
 // Some characters are never drawn and take no room, whatever glyph a face
 // has for them: those Unicode says are shown as nothing where there is no
 // glyph for them (its property Default_Ignorable_Code_Point). A soft hyphen
@@ -135,6 +140,9 @@ class FaceMeasure final : public TextMeasure {
   // and of the style itself, whatever face it has.
   void SetSmallCapitals(std::uint16_t style, bool small) noexcept;
   bool SmallCapitalsOf(std::uint16_t style) const noexcept;
+  // Whether text in `style` is set with old-style figures, likewise.
+  void SetOldstyleFigures(std::uint16_t style, bool oldstyle) noexcept;
+  bool OldstyleFiguresOf(std::uint16_t style) const noexcept;
 
   // The glyph `codePoint` is drawn with in `style` when it is joined with
   // nothing, into `glyph`. False for a character that is not drawn, or when
@@ -223,7 +231,13 @@ class FaceMeasure final : public TextMeasure {
   std::array<draw::Face, kMostStyles> faces_{};
   std::array<draw::Face, kMostStyles> fallbacks_{};
   std::array<std::int16_t, kMostStyles> rises_{};
-  std::array<bool, kMostStyles> smallCapitals_{};
+  // Of each style, kSmallCapitals and kOldstyleFigures, as bits; and the
+  // setting and asking of one.
+  static constexpr std::uint8_t kSmallCapitals = 1;
+  static constexpr std::uint8_t kOldstyleFigures = 2;
+  void SetForm(std::uint16_t style, std::uint8_t form, bool on) noexcept;
+  bool HasForm(std::uint16_t style, std::uint8_t form) const noexcept;
+  std::array<std::uint8_t, kMostStyles> forms_{};
   mutable std::array<Kept, kMostStyles> kept_{};
   std::uint64_t bytesMeasured_ = 0;
 };

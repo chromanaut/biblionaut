@@ -63,8 +63,8 @@ std::string Length(const StyleLength& length) {
 }
 
 std::string Bits(std::uint16_t bits) {
-  constexpr std::array<const char*, 7> kNames = {"bold",       "italic", "underline", "line-through",
-                                                 "small-caps", "raised", "lowered"};
+  constexpr std::array<const char*, 8> kNames = {"bold",       "italic", "underline", "line-through",
+                                                 "small-caps", "raised", "lowered",   "oldstyle-nums"};
   std::string out;
   for (std::size_t i = 0; i < kNames.size(); ++i) {
     if (((std::uint32_t{bits} >> i) & 1U) != 0) {
@@ -561,10 +561,10 @@ TEST(StyleStack, TextIsSlantedAndInSmallCapitalsAsTheBookOrTheElementSays) {
                    "<d><a class='i sc'><a/><a class='n nc'/><a class='same'/></a><a class='o'/><i/><em/><cite/><var/>"
                    "<dfn/><address/><em class='n'><i/></em></d>"),
             "d\n"
-            " a: text italic small-caps; book italic small-caps\n"
-            "  a: text italic small-caps; book italic small-caps\n"
-            "  a: book italic small-caps\n"
-            "  a: text italic small-caps; book italic small-caps\n"
+            " a: text italic small-caps; book italic small-caps oldstyle-nums\n"
+            "  a: text italic small-caps; book italic small-caps oldstyle-nums\n"
+            "  a: book italic small-caps oldstyle-nums\n"
+            "  a: text italic small-caps; book italic small-caps oldstyle-nums\n"
             " a: text italic; book italic\n"
             " i: text italic\n"
             " em: text italic\n"
@@ -575,6 +575,26 @@ TEST(StyleStack, TextIsSlantedAndInSmallCapitalsAsTheBookOrTheElementSays) {
             " em: book italic\n"
             // An element's own slant is the element's, whoever said what outside it.
             "  i: text italic\n");
+}
+
+TEST(StyleStack, FiguresAreOldStyleAsTheBookSaysUntilAFontOrAVariantOfItSaysOtherwise) {
+  EXPECT_EQ(Styles("text book",
+                   "body { font-variant-numeric: oldstyle-nums } .t { font-variant-numeric: tabular-nums } "
+                   ".sc { font-variant: small-caps } .f { font: 1em serif } "
+                   ".same { font-variant-numeric: inherit } .o { font-variant-numeric: oldstyle-nums }",
+                   "<body><p><a class='t'><a class='same'/><a class='o'/></a><a class='sc'/><a class='f'/>"
+                   "<a class='same'/></p></body>"),
+            "body: text oldstyle-nums; book oldstyle-nums\n"
+            // Taken in by what is inside it, as the book said it.
+            " p: text oldstyle-nums; book oldstyle-nums\n"
+            // The book says of these that their figures are not old-style.
+            "  a: book oldstyle-nums\n"
+            "   a: book oldstyle-nums\n"
+            "   a: text oldstyle-nums; book oldstyle-nums\n"
+            // A value of `font-variant`, or of `font`, sets figures to normal.
+            "  a: text small-caps; book small-caps oldstyle-nums\n"
+            "  a: book bold italic small-caps oldstyle-nums\n"
+            "  a: text oldstyle-nums; book oldstyle-nums\n");
 }
 
 TEST(StyleStack, LinesUnderAndThroughAddUpThroughTheElementsATextIsInside) {
@@ -1110,7 +1130,8 @@ TEST(StyleStack, AFirstLetterIsSetAsItsElementsTextThenAsItsOwnRuleSays) {
             "family serif book\n"
             // Which is the element's alone, and nothing of what is inside it.
             "  i: size 2000 book; text italic\n"
-            " p: size 2000 book; text italic; letter set, size 2000 book, text small-caps, book italic small-caps\n"
+            " p: size 2000 book; text italic; letter set, size 2000 book, text small-caps, book italic small-caps "
+            "oldstyle-nums\n"
             " p: size 2000 book; text italic; letter floated, size 2000 book, text italic raised, "
             "book italic raised lowered\n"
             " p: size 2000 book; text italic; letter set, size 1000 book, text italic underline, "

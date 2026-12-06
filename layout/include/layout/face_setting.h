@@ -68,6 +68,11 @@
 // figures and other letters are as they are written. It is set in a number
 // of its own, as raised text is, since its widths are its own.
 //
+// So is a run the book sets with old-style figures
+// (FaceMeasure::SetOldstyleFigures()): its figures 0 to 9 are drawn as the
+// face's old-style figures where the face has them, and as they are written
+// where it has not, as in a monospace face.
+//
 // Numbers. The measure has FaceMeasure::kMostStyles numbers, which is as
 // many faces as a block is set in. A run whose face already has a number
 // takes it. Another is given a number no run of the block has taken yet,
@@ -386,7 +391,8 @@ class FaceSetting final : public BlockSetting {
     std::uint8_t style = 0;
     std::uint16_t size = 0;
     std::int16_t rise = 0;
-    bool smallCapitals = false;  // Its small letters drawn as its small capitals.
+    bool smallCapitals = false;    // Its small letters drawn as its small capitals.
+    bool oldstyleFigures = false;  // Its figures drawn as its old-style figures.
 
     bool operator==(const Which&) const noexcept = default;
   };

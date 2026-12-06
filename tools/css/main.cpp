@@ -455,8 +455,8 @@ std::string LengthText(const bn::epub::StyleLength& length) {
 
 // The names of the bits of how text is set, with spaces between.
 std::string BitsText(std::uint16_t bits) {
-  constexpr std::array<const char*, 7> kNames = {"bold",       "italic", "underline", "line-through",
-                                                 "small-caps", "raised", "lowered"};
+  constexpr std::array<const char*, 8> kNames = {"bold",       "italic", "underline", "line-through",
+                                                 "small-caps", "raised", "lowered",   "oldstyle-nums"};
   std::string out;
   for (std::size_t i = 0; i < kNames.size(); ++i) {
     if (((std::uint32_t{bits} >> i) & 1U) != 0) {

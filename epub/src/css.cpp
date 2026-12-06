@@ -103,6 +103,20 @@ constexpr std::array<Word, 4> kFontWeights = {{{"normal", CssKeyword::kNormal},
                                                {"lighter", CssKeyword::kLighter}}};
 constexpr std::array<Word, 2> kFontVariants = {
     {{"normal", CssKeyword::kNormal}, {"small-caps", CssKeyword::kSmallCaps}}};
+// The words `font-variant-numeric` may have besides normal, each of a kind:
+// no two of one kind are given together.
+struct NumericWord {
+  std::string_view name;
+  std::uint32_t kind;
+};
+constexpr std::array<NumericWord, 8> kNumericWords = {{{"lining-nums", 0},
+                                                       {"oldstyle-nums", 0},
+                                                       {"proportional-nums", 1},
+                                                       {"tabular-nums", 1},
+                                                       {"diagonal-fractions", 2},
+                                                       {"stacked-fractions", 2},
+                                                       {"ordinal", 3},
+                                                       {"slashed-zero", 4}}};
 constexpr std::array<Word, 9> kFontSizes = {{{"xx-small", CssKeyword::kXxSmall},
                                              {"x-small", CssKeyword::kXSmall},
                                              {"small", CssKeyword::kSmall},
@@ -447,14 +461,63 @@ class Declaring {
     return true;
   }
 
+  // `font-variant`: its words, and how figures are drawn set to normal, as
+  // a value of `font-variant` sets it in CSS.
+  bool FontVariant(std::string_view text) const noexcept {
+    CssValue value;
+    if (Everywhere(text, value)) {
+      sink_.Declare(CssProperty::kFontVariant, value, important_);
+      sink_.Declare(CssProperty::kFontVariantNumeric, value, important_);
+      return true;
+    }
+    if (!FindWord(kFontVariants, text, value)) {
+      return false;
+    }
+    sink_.Declare(CssProperty::kFontVariant, value, important_);
+    sink_.Declare(CssProperty::kFontVariantNumeric, KeywordValue(CssKeyword::kNormal), important_);
+    return true;
+  }
+
+  // `font-variant-numeric`: normal, or a word or more for how figures are
+  // drawn, no two of one kind. Of those only `oldstyle-nums` is kept; a
+  // value without it comes to normal.
+  bool FontVariantNumeric(std::string_view text) const noexcept {
+    CssValue value = KeywordValue(CssKeyword::kNormal);
+    if (!Everywhere(text, value) && !SameButForCase(Trimmed(text), "normal")) {
+      std::uint32_t kinds = 0;
+      std::string_view rest = text;
+      for (std::string_view piece = NextPiece(rest); !piece.empty(); piece = NextPiece(rest)) {
+        const NumericWord* found = nullptr;
+        for (const NumericWord& word : kNumericWords) {
+          if (SameButForCase(piece, word.name)) {
+            found = &word;
+          }
+        }
+        if (found == nullptr || (kinds & (1U << found->kind)) != 0) {
+          return false;
+        }
+        kinds |= 1U << found->kind;
+        if (found->name == "oldstyle-nums") {
+          value = KeywordValue(CssKeyword::kOldstyleNums);
+        }
+      }
+      if (kinds == 0) {
+        return false;
+      }
+    }
+    sink_.Declare(CssProperty::kFontVariantNumeric, value, important_);
+    return true;
+  }
+
   // `font`: style, variant and weight in any order, then the size, with
   // the line's height after a `/` if it is given, then the family. What
   // is left out is set to normal, as CSS has it.
   bool Font(std::string_view text) const noexcept {
     CssValue all;
     if (Everywhere(text, all)) {
-      for (const CssProperty property : {CssProperty::kFontStyle, CssProperty::kFontVariant, CssProperty::kFontWeight,
-                                         CssProperty::kFontSize, CssProperty::kLineHeight, CssProperty::kFontFamily}) {
+      for (const CssProperty property :
+           {CssProperty::kFontStyle, CssProperty::kFontVariant, CssProperty::kFontVariantNumeric,
+            CssProperty::kFontWeight, CssProperty::kFontSize, CssProperty::kLineHeight, CssProperty::kFontFamily}) {
         sink_.Declare(property, all, important_);
       }
       return true;
@@ -501,6 +564,7 @@ class Declaring {
     }
     sink_.Declare(CssProperty::kFontStyle, style, important_);
     sink_.Declare(CssProperty::kFontVariant, variant, important_);
+    sink_.Declare(CssProperty::kFontVariantNumeric, normal, important_);
     sink_.Declare(CssProperty::kFontWeight, weight, important_);
     sink_.Declare(CssProperty::kFontSize, size, important_);
     sink_.Declare(CssProperty::kLineHeight, lineHeight, important_);
@@ -728,7 +792,9 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
   } else if (is("font-weight")) {
     understood = declaring.FontWeight(value);
   } else if (is("font-variant")) {
-    understood = declaring.Words(CssProperty::kFontVariant, kFontVariants, value);
+    understood = declaring.FontVariant(value);
+  } else if (is("font-variant-numeric")) {
+    understood = declaring.FontVariantNumeric(value);
   } else if (is("font-family")) {
     understood = declaring.FontFamily(value);
   } else if (is("font-size")) {
@@ -1428,6 +1494,8 @@ const char* CssPropertyName(CssProperty property) noexcept {
       return "border-top-width";
     case CssProperty::kBorderBottomWidth:
       return "border-bottom-width";
+    case CssProperty::kFontVariantNumeric:
+      return "font-variant-numeric";
   }
   return "unknown";
 }
@@ -1556,6 +1624,8 @@ const char* CssKeywordName(CssKeyword keyword) noexcept {
       return "inset";
     case CssKeyword::kOutset:
       return "outset";
+    case CssKeyword::kOldstyleNums:
+      return "oldstyle-nums";
   }
   return "unknown";
 }

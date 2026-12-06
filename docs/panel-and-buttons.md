@@ -60,7 +60,7 @@ A button wired to more than one spot, as Up and Down are where a device has them
 The simulated panel and the window take everything they need from it.
 It also says how the panel's controller keeps its two planes, swapping or copying ("The panel's two planes", below).
 Each device's times are as measured on one, the X3's with its driver, and the buttons' places along the edges are drawn near enough.
-A panel's grays are its own business: the drawing code draws in 256 and dithers to as many as a panel shows, which on the X4 is four, by a gray pass.
+A panel's grays are its own business: the drawing code draws in 256 and dithers to as many as a panel shows, which on the X4, the X3 and the T5 is four, by a gray pass.
 The simulated panel keeps a level for each pixel and shows them in the window; it saves its picture at one bit a pixel while it shows only black and white, and at two once it shows grays.
 
 ## A window on the desktop
@@ -260,6 +260,7 @@ The pass runs a waveform the driver gives the controller in place of the panel's
 The next full or half refresh loads the panel's waveform again and shows black and white, leaving nothing of the grays.
 A panel that shows no grays refuses the pass.
 The desktop's X4 takes it as the X4 does, the marked pixels moved one level towards white or two.
+The T5's pass is frames of the firmware's own, every gray pixel driven towards white for two and the light grays for two more ([The panel](t5.md#the-panel)); its fast refresh drives the pixels staying black as well as those changing, so that a pixel the last pass left gray is made black again before the next.
 
 A firmware built with `-DBN_GRAY_CHECK=ON` shows, at start, a picture made for looking at, at the panel's size: four patches of the four levels, a ramp from black to white dithered to the four, and the same ramp dithered to black and white.
 It shows it in black and white, then gives it the gray pass and holds it for 30 seconds; then shows large squares by a half refresh, in which any gray left behind would show; then the picture again with the drive voltages kept up from the half refresh to the gray pass.

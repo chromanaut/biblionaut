@@ -254,6 +254,102 @@ TEST(GlyphPanel, ShowsAPageTurnedByAFastRefreshForWhichOnlyTheNewImagePlaneIsWri
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
 }
 
+TEST(GlyphPanel, WritesAPageAheadSoThatShowingItTurnedStartsItsRefreshAtOnce) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  fixture.ShowAt(5, fixture.letter, Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+
+  panel.Clear();
+  panel.Place(fixture.letter, 30, 20);
+  const std::size_t ahead = fixture.display.calls.size();
+  ASSERT_TRUE(panel.Prepare());
+  EXPECT_TRUE(panel.Prepared());
+  EXPECT_EQ(fixture.Finish(), Turn::kIdle);
+  // Written into the new-image plane, and the glass as it was.
+  EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 3U);
+  EXPECT_EQ(fixture.display.Count(Op::kRefresh), 1U);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 0);
+  EXPECT_EQ(fixture.display.LevelAt(30, 12), 3);
+
+  const std::size_t shown = fixture.display.calls.size();
+  panel.Show(Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_FALSE(panel.Prepared());
+  // Its refresh came first, with nothing written before it.
+  ASSERT_LT(shown, fixture.display.calls.size());
+  EXPECT_EQ(fixture.display.calls[shown].op, Op::kRefresh);
+  EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
+  EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
+}
+
+TEST(GlyphPanel, WritesAPageChangedAfterItWasWrittenAheadAsAnyOtherPage) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  fixture.ShowAt(5, fixture.letter, Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  panel.Clear();
+  panel.Place(fixture.letter, 30, 20);
+  ASSERT_TRUE(panel.Prepare());
+  ASSERT_EQ(fixture.Finish(), Turn::kIdle);
+
+  // Another page in the list, as for Up: what was written ahead is not it.
+  panel.Clear();
+  panel.Place(fixture.letter, 45, 20);
+  EXPECT_FALSE(panel.Prepared());
+  const std::size_t shown = fixture.display.calls.size();
+  panel.Show(Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, shown), 3U);
+  EXPECT_EQ(fixture.display.LevelAt(45, 12), 0);
+  EXPECT_EQ(fixture.display.LevelAt(30, 12), 3);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
+}
+
+TEST(GlyphPanel, ShowsAPageAskedForWhileItIsWrittenAheadOnceTheWritingIsDone) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  fixture.ShowAt(5, fixture.letter, Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  panel.Clear();
+  panel.Place(fixture.letter, 30, 20);
+  const std::size_t ahead = fixture.display.calls.size();
+  ASSERT_TRUE(panel.Prepare());
+  // Asked for before any of it is written: written once, not twice.
+  panel.Show(Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 3U);
+  EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
+  EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
+}
+
+TEST(GlyphPanel, WritesNothingAheadOfTheFirstPageNorWhileOneIsShownNorOfOneTheCadenceRefreshesByHalf) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  panel.Place(fixture.letter, 5, 20);
+  EXPECT_FALSE(panel.Prepare());
+  panel.Show(Change::kAnew);
+  EXPECT_FALSE(panel.Prepare());
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  // The cadence's turns: written ahead up to the one it shows by a half
+  // refresh, and not that one.
+  for (std::uint32_t page = 1; page < GlyphPanel::kHalfEvery; ++page) {
+    panel.Clear();
+    panel.Place(fixture.letter, page % 2 == 0 ? 5 : 30, 20);
+    ASSERT_TRUE(panel.Prepare()) << page;
+    panel.Show(Change::kTurn);
+    ASSERT_EQ(fixture.Finish(), Turn::kShown) << page;
+    EXPECT_EQ(panel.Mode(), RefreshMode::kFast) << page;
+  }
+  panel.Clear();
+  panel.Place(fixture.letter, 45, 20);
+  EXPECT_FALSE(panel.Prepare());
+  panel.Show(Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(panel.Mode(), RefreshMode::kHalf);
+}
+
 TEST(GlyphPanel, ShowsAPageAnewByAHalfRefreshForWhichBothPlanesAreWritten) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;

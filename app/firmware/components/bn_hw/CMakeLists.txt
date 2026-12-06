@@ -16,9 +16,7 @@ set(bn_hw_sources
   "${bn_root}/hw/esp32/sd_storage.cpp"
   "${bn_root}/hw/esp32/serial.cpp"
   "${bn_root}/hw/esp32/start.cpp"
-  "${bn_root}/hw/esp32/trace_sync.cpp"
-  "${bn_root}/hw/panel/plane_panel.cpp"
-  "${bn_root}/hw/panel/system_display.cpp")
+  "${bn_root}/hw/esp32/trace_sync.cpp")
 set(bn_hw_requires
   esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
   esp_hw_support esp_partition esp_pm esp_rom esp_system esp_timer fatfs freertos sdmmc soc spi_flash)
@@ -26,8 +24,8 @@ if(BN_BOARD STREQUAL "t5")
   list(APPEND bn_hw_sources
     "${bn_root}/hw/panel/drive_codes.cpp"
     "${bn_root}/hw/panel/frame_clock.cpp"
-    "${bn_root}/hw/panel/plane_frames.cpp"
-    "${bn_root}/hw/panel/soft_planes.cpp"
+    "${bn_root}/hw/panel/level_frames.cpp"
+    "${bn_root}/hw/panel/level_panel.cpp"
     "${bn_root}/hw/panel/touch_turns.cpp"
     "${bn_root}/hw/t5/board.cpp"
     "${bn_root}/hw/t5/card_bus.cpp"
@@ -40,8 +38,10 @@ if(BN_BOARD STREQUAL "t5")
     "${bn_root}/hw/t5/platform.cpp"
     "${bn_root}/hw/t5/power.cpp")
 else()
-  # The X4 and the X3: one image for both.
+  # The X4 and the X3: one image for both, their panels under PlanePanel.
   list(APPEND bn_hw_sources
+    "${bn_root}/hw/panel/plane_panel.cpp"
+    "${bn_root}/hw/panel/system_display.cpp"
     "${bn_root}/hw/x3/display.cpp"
     "${bn_root}/hw/x3/power.cpp"
     "${bn_root}/hw/x4/display.cpp"

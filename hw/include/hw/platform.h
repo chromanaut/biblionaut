@@ -46,7 +46,8 @@ core::MemoryProbe& SystemMemoryProbe() noexcept;
 core::CrashStore& SystemCrashStore() noexcept;
 
 // The e-ink panel, shown pictures (core/display.h): the panel over the
-// controller below (hw/plane_panel.h). Whatever draws uses this.
+// controller below (hw/plane_panel.h), or on the T5 over its own
+// controller of four levels (hw/level_panel.h). Whatever draws uses this.
 core::Display& SystemDisplay() noexcept;
 
 // Has the panel read its planes back whenever it comes to rest, and check

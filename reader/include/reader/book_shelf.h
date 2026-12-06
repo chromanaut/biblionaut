@@ -66,6 +66,11 @@ class BookShelf final {
   std::string_view BeginOpen(std::size_t index) noexcept;
   // A step of opening it. False once it is open, or could not be.
   bool OpenStep() noexcept { return bundle_.Step(); }
+  // Closes the open book's bundle, for something else to write to it, and
+  // begins opening it again once that is done, the place kept or read
+  // staying as it is: then OpenStep() and Opened() as for BeginOpen().
+  void CloseBundle() noexcept;
+  std::string_view BeginReopen() noexcept;
   // Once the steps are done: whether it is open, and then its count of
   // chapters and its own language read, a language that cannot be read
   // being taken as none named.

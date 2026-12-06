@@ -5,7 +5,7 @@
 ## Where a picture comes from
 
 A bundle has no picture in it, only where each is in the book's EPUB ([The file a book is imported into](bundle.md)): the entry in the EPUB's ZIP file, from which it is read without the directory being searched.
-So a picture the cache does not have is read from the EPUB, and the EPUB is found by the bundle's name, as the import check names a bundle after its book ([Importing books on a device](import-check.md)).
+So a picture the cache does not have is read from the EPUB, and the EPUB is found by the bundle's name, as the import check names a bundle after its book ([Importing books on a device](import-check.md)); `reader/book_epub.h` gives the names, which the viewer looks under too for the EPUB a chapter not imported yet is imported from ([Importing a book](book-importer.md)).
 For a bundle `NAME.bundle`, or `NAME`, these are looked at in turn:
 
 - `NAME.epub` beside it;
@@ -34,7 +34,7 @@ So a picture made for one bundle serves every bundle of the same EPUB, and one w
 
 Reading a page's pictures from the cache takes about 4.5 KB from the heap: the cache's sectors gathered into reads of 4 KB, and a row as it keeps it.
 Making one the cache does not have takes about 106 KB more: the EPUB's block of 4 KB and the ZIP reader's window of 32 KB, PNG's window of 32 KB, in which a GIF's tables are undone, 16 KB for the rows of a picture as it is read, the picture maker of 13,344 bytes, and the scaler's and the ditherer's rows for a picture as wide as the page.
-Each is taken the first time it is wanted, and kept.
+Each is taken the first time it is wanted, and kept; the viewer has them given back while it imports a chapter where the importer cannot have its memory beside them, and they are taken again as they are next wanted.
 A picture whose rows as it is read need more than 16 KB is not shown: of the public books' 2,435 PNG files all but 73 fit.
 
 Nothing waits.

@@ -39,6 +39,7 @@ namespace bn::reader {
 // more. In the order they are done:
 //
 //   OpenBook()      the EPUB opened, and its package read
+//   OpenBookOf()    the same, if it is the EPUB a bundle was made of
 //   BeginBundle()   its bundle made; the bundle's file is closed once it is
 //   BeginAdding()   a bundle of the book opened to be added to
 //   BeginChapter()  a document of its spine imported, and committed
@@ -47,8 +48,10 @@ namespace bn::reader {
 //   Close()         all of it closed
 //
 // A bundle may be added to whether it was made a moment ago or long
-// before, but it has to be of the book that is open: which EPUB a bundle
-// is of is the caller's to know (epub::Bundle::IsOf()).
+// before, but it has to be of the book that is open. OpenBookOf() opens an
+// EPUB only if it is the one a bundle says it was made of: as long as the
+// bundle says, and with the checksum of its ZIP directory the bundle says
+// (epub::ZipDirectorySum), which is summed first, a step at a time.
 //
 // A step is one call into one of the readers: a step of the package reader,
 // of the bundle's maker, of opening the bundle, of the chapter importer or
@@ -73,7 +76,8 @@ class BookImporter {
   // What it is doing, or has open.
   enum class State : std::uint8_t {
     kNothing,         // No book is open.
-    kReadingPackage,  // A book is being opened.
+    kSumming,         // A book is being opened: its ZIP directory summed,
+    kReadingPackage,  // and its package read.
     kBookOpen,        // A book is open, and no bundle.
     kMakingBundle,    // Its bundle is being made.
     kOpeningToAdd,    // A bundle is being opened to be added to,
@@ -99,6 +103,7 @@ class BookImporter {
     kNotImported,       // A chapter, which the importer could not go on with.
     kNotCommitted,      // A chapter's commit.
     kNotRead,           // The bundle, opened to be read.
+    kNotTheBook,        // The EPUB, which is not the one the bundle was made of.
   };
 
   // What failed, as the import check says it: "its package cannot be read".
@@ -121,6 +126,11 @@ class BookImporter {
   // Opens the EPUB at `path`, and begins reading its package; whatever was
   // open is closed first. False if it failed at once.
   [[nodiscard]] bool OpenBook(std::string_view path) noexcept;
+  // Opens the EPUB at `path` as OpenBook() does, if it is the one `book`
+  // says a bundle was made of: it fails kNotTheBook if it is not as long,
+  // and once its directory is summed if that has another checksum. False
+  // if it failed at once.
+  [[nodiscard]] bool OpenBookOf(std::string_view path, const epub::BundleBook& book) noexcept;
   // Begins making the bundle of the book that is open, at `path`: whatever
   // is there is made again from nothing. The bundle says the EPUB was last
   // written at `epubModified`, and that `madeBy` made it, as much of it as
@@ -182,7 +192,13 @@ class BookImporter {
   void Fail(Failure failure, const char* status) noexcept;
   // Begins committing record_ as the chapter in hand.
   bool BeginCommit() noexcept;
+  // Opens the EPUB at `path` twice and reads its ZIP directory, whatever
+  // was open closed first. False if it failed.
+  bool OpenFiles(std::string_view path) noexcept;
+  // Begins reading the package of the EPUB open.
+  bool BeginPackage() noexcept;
   // The step taken in each thing being done.
+  bool SumDirectory() noexcept;
   bool ReadPackage() noexcept;
   bool MakeBundle() noexcept;
   bool OpenBundle() noexcept;
@@ -247,6 +263,10 @@ class BookImporter {
   core::BlockFile directoryFile_;
   core::BlockFile entriesFile_;
   epub::ZipArchive archive_;
+  // What sums its directory, for OpenBookOf(), and the checksum the bundle
+  // says it has.
+  epub::ZipDirectorySum sum_;
+  std::uint32_t directoryChecksum_ = 0;
   epub::ZipEntryReader entryReader_;
   epub::ZipBookFiles files_;
   epub::XmlParser xml_;

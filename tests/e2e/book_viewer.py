@@ -4,7 +4,9 @@
 `bn-font` makes a fonts image of a real font, Courier Prime, which the
 build downloads: its regular as the serif and its bold as the serif's bold,
 at two sizes. `bn-bundle` makes the bundle of a book and writes into it two
-chapters described here, with a document between them that is not imported:
+chapters described here, with a document between them that has nothing in
+it, and every other document as nothing too, so that no chapter is left
+for the viewer to import, its EPUB being on no card here:
 a heading in bold that stands in the middle, paragraphs with margins and an
 indent, one spread to both sides, enough for several pages. The desktop
 application is run with BN_BOOK naming the image and BN_BOOK_JUSTIFY as
@@ -34,7 +36,7 @@ What is held to:
   - Down at the book's end shows nothing new, and says so; Up from the
     second chapter's first page shows the first chapter's last, as
     `bn-pages back ... end` has it; Right and Left go to the starts of
-    chapters, over the document that was not imported;
+    chapters, over the document that has nothing in it;
   - in the menu, from where the book was left: the other size chosen sets
     the page about where the page shown began, as `bn-pages page` has it,
     and the book chosen opens it again where it was left, which is that
@@ -319,8 +321,10 @@ def main() -> int:
             expect(keeps(character), f"the picture of {character!r} is wider than the pen moves for it in some face: "
                    f"the text here was written without such letters")
 
-        # The book: three documents at the least, the middle one left as it
-        # is made, not imported.
+        # The book: three documents at the least, the middle one, and every
+        # one after the third, with nothing in them. One left as it is made,
+        # not imported, would be imported by the viewer, which would say it
+        # could not be: the book's EPUB is not on the card.
         book = epub_tool.books(work)[0]
         bundle = work / "card" / "pages" / "book.bundle"
         ran = pages_tool.run(bn_bundle, "make", book, bundle, "--written", 1_795_000_000)
@@ -333,6 +337,13 @@ def main() -> int:
             wrote = pages_tool.run(bn_bundle, "write-chapter", bundle, number, described)
             expect(wrote.returncode == 0, f"write-chapter {number} ended with {wrote.returncode}: "
                    f"{wrote.stderr.decode()!r}")
+        nothing = work / "chapter-nothing.txt"
+        nothing.write_bytes(b"chapter whole 0 0\n")
+        for number in range(documents):
+            if number not in chapters:
+                wrote = pages_tool.run(bn_bundle, "write-chapter", bundle, number, nothing)
+                expect(wrote.returncode == 0 and b"blocks=0 " in wrote.stdout,
+                       f"write-chapter {number}, of nothing, ended with {wrote.returncode}: {wrote.stdout!r}")
 
         # The pages, as bn-pages has them: down from the first chapter's
         # start to its end, at each size.
@@ -388,9 +399,9 @@ def main() -> int:
         # Held here as well as above: were the grays not read from what was
         # said, no run would be taken as enough but the slowest.
         expect(all(page["grays"] for page in said), f"a page was said to be shown without its grays: {lines}")
-        # Not every document of the book is imported, so what kind of face
-        # its text is mostly in is not known.
-        expect(any(line.startswith("book: book.bundle: ") and f"{documents} chapters, its body undetermined; read in the "
+        # Every document of the book is imported, and its text is in no
+        # family a style sheet names: its body is taken for the serif.
+        expect(any(line.startswith("book: book.bundle: ") and f"{documents} chapters, its body serif; read in the "
                    f"serif at {SIZES[1]} px" in line for line in lines), f"what was said of the book: {lines[:2]}")
 
         # Each page said, beside the tool's.

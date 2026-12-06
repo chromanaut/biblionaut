@@ -62,10 +62,18 @@ std::string BookShelf::BundlePath() const {
 
 std::string_view BookShelf::BeginOpen(std::size_t index) noexcept {
   book_ = index;
-  bundle_.Close();
-  file_.Close();
   hasSaved_ = false;
   kept_ = false;
+  return BeginReopen();
+}
+
+void BookShelf::CloseBundle() noexcept {
+  bundle_.Close();
+  file_.Close();
+}
+
+std::string_view BookShelf::BeginReopen() noexcept {
+  CloseBundle();
   chapters_ = 0;
   const core::StorageStatus opened = file_.Open(storage_, BundlePath(), core::OpenMode::kRead);
   if (opened != core::StorageStatus::kOk) {

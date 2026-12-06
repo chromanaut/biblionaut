@@ -125,6 +125,9 @@ BookChapter NotImported() {
   return chapter;
 }
 
+// A chapter that was imported and has nothing in it.
+BookChapter Empty() { return {}; }
+
 // A chapter the import refused, for want of memory.
 BookChapter Refused() {
   BookChapter chapter;
@@ -146,9 +149,9 @@ void ExpectSameLines(const std::vector<ChapterLine>& got, const std::vector<Chap
   }
 }
 
-TEST(PageFinder, PassesOverAChapterThatWasNotImported) {
+TEST(PageFinder, PassesOverAChapterWithNothingInIt) {
   Fixture fixture;
-  fixture.Open({NotImported(), Paragraphs(3)});
+  fixture.Open({Empty(), Paragraphs(3)});
 
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
@@ -157,9 +160,48 @@ TEST(PageFinder, PassesOverAChapterThatWasNotImported) {
   EXPECT_EQ(fixture.finder.Lines().size(), 3U);
 }
 
-TEST(PageFinder, SaysWhenThereIsNoChapterFurtherTheWayItWasGoing) {
+TEST(PageFinder, SaysAChapterIsNotImportedAndFindsItsPageOnceItIs) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(3), NotImported(), Paragraphs(3)});
+
+  // Come to from the chapter before, it is not passed over.
+  fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kNotImported);
+  EXPECT_EQ(fixture.finder.Wanted().chapter, 1U);
+  EXPECT_EQ(fixture.finder.Wanted().entry, Entry::kStart);
+
+  // Imported, and the book opened again: the same page is looked for.
+  fixture.file.Close();
+  fixture.Open({Paragraphs(3), Paragraphs(2), Paragraphs(3)});
+  fixture.finder.Again();
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Chapter(), 1U);
+  EXPECT_EQ(fixture.finder.Lines().size(), 2U);
+}
+
+TEST(PageFinder, FindsThePageWhereABookWasLeftOnceItsChapterIsImported) {
   Fixture fixture;
   fixture.Open({Paragraphs(3), NotImported()});
+  bn::epub::SavedPlace place;
+  bn::epub::PlaceTheBook(fixture.bundle.Book(), place);
+  place.chapter = 1;
+  place.block = 7;
+  place.into = 0;
+
+  fixture.finder.GoWhereLeft(place);
+  ASSERT_EQ(fixture.Look(), Found::kNotImported);
+  EXPECT_EQ(fixture.finder.Wanted().chapter, 1U);
+  fixture.file.Close();
+  fixture.Open({Paragraphs(3), Paragraphs(12)});
+  fixture.finder.Again();
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Chapter(), 1U);
+  EXPECT_EQ(fixture.finder.Page().first, (ChapterPlace{.block = 7, .into = 0}));
+}
+
+TEST(PageFinder, SaysWhenThereIsNoChapterFurtherTheWayItWasGoing) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(3), Empty()});
 
   fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
   EXPECT_EQ(fixture.Look(), Found::kNoChapter);
@@ -171,7 +213,7 @@ TEST(PageFinder, SaysWhenThereIsNoChapterFurtherTheWayItWasGoing) {
 
 TEST(PageFinder, SaysWhenThePageOfAGoalThatGoesNowhereCannotBeSet) {
   Fixture fixture;
-  fixture.Open({NotImported(), Paragraphs(3)});
+  fixture.Open({Empty(), Paragraphs(3)});
 
   fixture.finder.Go({.chapter = 0, .entry = Entry::kAbout, .place = {}, .direction = 0});
   EXPECT_EQ(fixture.Look(), Found::kNotAgain);

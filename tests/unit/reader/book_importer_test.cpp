@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/block_file.h"
@@ -371,6 +372,44 @@ TEST(BookImporter, SaysWhatFailedAndWhy) {
   EXPECT_FALSE(importer.BeginBundle("/no-folder/a.bundle", 0, "a test"));
   EXPECT_EQ(importer.Failed(), Failure::kBundleNotCreated);
   EXPECT_FALSE(card.storage.Has("/no-folder/a.bundle"));
+}
+
+TEST(BookImporter, OpensAnEpubToAddToABundleOnlyIfItIsTheOneTheBundleWasMadeOf) {
+  Card card;
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  MakeBundle(importer);
+  const bn::epub::BundleBook of = importer.Bundler().Book();
+  importer.Close();
+
+  // Another book, of another length: refused at once.
+  card.storage.Put("/books/shorter.epub", Epub(BookOfEveryKind(3)));
+  EXPECT_FALSE(importer.OpenBookOf("/books/shorter.epub", of));
+  EXPECT_EQ(importer.Failed(), Failure::kNotTheBook);
+  EXPECT_STREQ(BookImporter::FailureName(importer.Failed()), "it is not the EPUB its bundle was made of");
+  EXPECT_STREQ(importer.FailedStatus(), "not as long as its bundle says");
+
+  // The same files in another order: as long, and refused once its
+  // directory is summed.
+  std::vector<bn::test::BookFile> files = BookOfEveryKind(40);
+  std::swap(files[4], files[5]);
+  card.storage.Put("/books/reordered.epub", Epub(files));
+  ASSERT_EQ(card.storage.Contents("/books/reordered.epub").size(), of.epubBytes);
+  ASSERT_TRUE(importer.OpenBookOf("/books/reordered.epub", of));
+  EXPECT_EQ(importer.CurrentState(), State::kSumming);
+  StepThrough(importer);
+  EXPECT_EQ(importer.CurrentState(), State::kFailed);
+  EXPECT_EQ(importer.Failed(), Failure::kNotTheBook);
+  EXPECT_STREQ(importer.FailedStatus(), "its directory is not the one its bundle says");
+
+  // The book itself: opened, and its bundle added to.
+  ASSERT_TRUE(importer.OpenBookOf(kBook, of));
+  StepThrough(importer);
+  ASSERT_EQ(importer.CurrentState(), State::kBookOpen);
+  EXPECT_EQ(importer.Failed(), Failure::kNone);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 4);
+  EXPECT_EQ(importer.Record().blocks, 40U);
 }
 
 TEST(BookImporter, SaysWhatMadeTheBundleAsMuchAsItHasRoomFor) {

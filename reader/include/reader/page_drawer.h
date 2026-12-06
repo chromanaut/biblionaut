@@ -134,6 +134,8 @@ class PageDrawer final : private layout::GlyphSink {
   // Takes the painter's memory from the heap. False if there is not the
   // memory, and then nothing is to be drawn.
   bool Start() noexcept;
+  // Gives it back: nothing is to be drawn until Start() again.
+  void Stop() noexcept;
 
   // Begins drawing the page of the chapter `reader` has open whose lines are
   // `lines`, into `target`, which is cleared first: the page's text is

@@ -27,19 +27,12 @@ namespace bn::reader {
 //
 // A bundle has no picture in it, only where each is in the book's EPUB
 // (epub/bundle.h), so a picture the cache does not have is read from the
-// EPUB. That is found by the bundle's name, as the import check names a
-// bundle after its book (reader/import_check.h): a bundle `NAME.bundle`, or
-// `NAME`, is of `NAME.epub` beside it; or of `/books/NAME.epub`, or of `/books/A/B.epub`
-// for a NAME that is `A-B`, which is what a book one folder down has its
-// bundle called; and the same from the top of the card, which the import
-// check looks in when `/books` has no book. The first such file that is as
-// long as the bundle says its EPUB is, and whose ZIP directory has the
-// checksum the bundle says (epub::ZipDirectorySum), is the one: when it was
-// last written is not looked at, since a bundle made on a computer has the
-// computer's time for its EPUB, which a card's file system keeps in
-// another form. So nothing of the EPUB is opened for a book whose pictures
-// the cache has, and only one of these names is ever looked for at a time,
-// no folder being listed.
+// EPUB. That is found by the bundle's name (reader/book_epub.h): the first
+// file of the names it may have that is as long as the bundle says its
+// EPUB is, and whose ZIP directory has the checksum the bundle says
+// (epub::ZipDirectorySum). So nothing of the EPUB is opened for a book
+// whose pictures the cache has, and only one of these names is ever looked
+// for at a time, no folder being listed.
 //
 // A picture is known to the cache by what the bundle says of it: its
 // source is the checksum of its EPUB's directory and where its entry
@@ -99,6 +92,10 @@ class PagePictures final : public GlyphPanel::PictureRows {
 
   // A page with no pictures. What was being made or read is given up.
   void Clear() noexcept;
+  // Gives back to the heap the memory it took: the page has no pictures,
+  // the EPUB is closed and looked for again when it is next wanted, and the
+  // memory is taken again as it is.
+  void GiveBackMemory() noexcept;
   // Adds picture `number` of the book to the page, to be shown `width` by
   // `height`: its index, which the glyph panel is given, or kNone if the
   // page has kMostPictures already or the size is nothing or wider than
@@ -198,9 +195,6 @@ class PagePictures final : public GlyphPanel::PictureRows {
   // if it is had.
   bool ReadingMemory() noexcept;
   bool MakingMemory() noexcept;
-  // The next name the EPUB may have, into epubPath_: false when there are
-  // no more.
-  bool NextName() noexcept;
   // One step of looking for the EPUB.
   void LookStep() noexcept;
   // The picture in hand is done with: kept, or not shown for `why`.

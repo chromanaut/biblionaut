@@ -64,7 +64,7 @@ A place in a chapter is a block and so many characters into it, counted as the s
     A word is taken as half as wide again as so many average characters, for the capitals and wide letters it may have, so that a name set in its column is not broken; a block's letters even out, and are taken as they are.
     Where every column fits at its most, what is over goes to each in proportion to its most; otherwise each has its least, and what is over goes in proportion to how much more its most is.
     Where the least do not fit, the chapter has no page for the table, the table has more columns than a page has room for (16), or the setting gives a character no width, the columns are even.
-    The page is read when a row of the table is first set, a step for the directory's entries and one for the page, and what it says is remembered for four tables, as is that a table has none.
+    The page is read when a row of the table is first set, in one step, the reader having kept the tables' entries when it opened the chapter, and nothing is read for a table that has none; what it says is remembered for four tables, as is that a table has none.
     Each block is set in its cell's columns, its own margins taken inside them (a cell's padding is among a block's margins, as a book's sheets give it) unless they leave no room, and its first line narrower by its indent as before.
     A margin outside the table, as of a quotation around it, is taken inside each cell too.
     The blocks of a cell stand one below another in it, with the space between two of them above the second and none above the cell's first.

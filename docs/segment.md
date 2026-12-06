@@ -114,7 +114,7 @@ to read: Seek(place) or SeekStart(); then, for each block,
 - **Whatever the bytes are, everything asked ends in a status.**
   A segment that fails a checksum, or says of itself what cannot be, is damaged; a checksum says when a chapter is to be imported again, and is not what makes reading one safe.
   A block is damaged as soon as its items come to more characters than a block may have, so that whoever reads one is held to what a block may cost, whatever the bytes.
-- **Its memory is one page** the caller gives, and 840 bytes of its own in a desktop build (less on the device), 360 of them the languages' tags and 64 the columns of the last table read.
+- **Its memory is one page** the caller gives, and 1,608 bytes of its own in a desktop build (less on the device): 768 of them the directory's entries for the tables, 360 the languages' tags, both kept as the directory is read when the segment is opened, and 64 the columns of the last table read.
   A `Step()`, a `ReadBlock()` and a `NextItem()` each ask the file for a page's worth of bytes at the most, which is two reads of storage where they lie across two of the file's blocks.
 - **A block's items are given as they are read**, before its checksum can be known: the item that is the block's end is given only if the block is what was written, and otherwise the reading ends there as damaged.
   Text is given as the bytes the segment has, which the reader has not looked at: whoever sets it has to take any bytes.
@@ -126,7 +126,7 @@ to read: Seek(place) or SeekStart(); then, for each block,
   | The block a count of characters falls in | 2: the directory's entries, and the index page |
   | The last block that began at or before a place in the source | 2 for each index page looked at, which is 9 pages at the most of 256 |
   | An id | 2 for each anchor page as far as the one that has it, and 2 for its block |
-  | A table's columns, by its first block | 2: the directory's entries for the tables, and the table's page; 1 for a table that has none |
+  | A table's columns, by its first block | 1: the table's page, its entry having been kept at opening; none for a table that has none |
 
   A place past the chapter's last character, and an id after its last block, are the chapter's end.
   Where a document has an id twice, the first is found.

@@ -938,7 +938,15 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
                     reader.IndexedBlocks() == std::min<std::uint32_t>(reader.Blocks(), 65536),
                 "a directory was taken that says what cannot be");
   // Each table's columns, by its place among the directory's and by its
-  // first block; and a table looked for by a number the input gives.
+  // first block; and a table looked for by a number the input gives. The
+  // tables' entries were kept at opening: beginning reads nothing, and the
+  // page is one step.
+  const auto readColumns = [&card, &reader](std::uint32_t table) {
+    const std::size_t mark = card.storage.reads.size();
+    const SegmentStatus begun = reader.BeginReadColumns(table);
+    BN_FUZZ_CHECK(card.storage.reads.size() == mark, "beginning to read a table's columns read the card");
+    return card.Steps(begun, 1);
+  };
   for (std::size_t i = 0; i < reader.Tables(); ++i) {
     std::uint32_t first = 0;
     std::array<bn::epub::SegmentColumn, bn::epub::kSegmentTableColumns> columns{};
@@ -948,12 +956,12 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
                       (atPlace != SegmentStatus::kOk || (count >= 2 && count <= bn::epub::kSegmentTableColumns)),
                   "a table's columns page was read as what it cannot be");
     if (atPlace == SegmentStatus::kOk) {
-      const SegmentStatus byFirst = card.Steps(reader.BeginReadColumns(first), 2);
+      const SegmentStatus byFirst = readColumns(first);
       BN_FUZZ_CHECK(byFirst == SegmentStatus::kOk || byFirst == SegmentStatus::kDamaged,
                     "a table's columns, looked for by its first block, ended in a status it should not");
     }
   }
-  const SegmentStatus looked = card.Steps(reader.BeginReadColumns(block), 2);
+  const SegmentStatus looked = readColumns(block);
   BN_FUZZ_CHECK((looked == SegmentStatus::kOk || looked == SegmentStatus::kDamaged) &&
                     reader.Columns().size() <= bn::epub::kSegmentTableColumns,
                 "a table's columns, looked for, ended in a status or a count they should not");

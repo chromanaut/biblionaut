@@ -387,14 +387,17 @@ int RunLetter(const std::vector<std::string>& arguments) {
       return -1;
     }
   }
+  if (words.size() != 6) {
+    return -1;
+  }
   bn::draw::FaceRole role = bn::draw::FaceRole::kSerif;
   std::uint8_t style = 0;
   bn::font_tool::CodePoints codePoints;
   char* end = nullptr;
-  const double size = words.size() == 6 ? std::strtod(words[4].c_str(), &end) : 0.0;
-  if (words.size() != 6 || !ReadRoleAndStyle(words[1], words[2], role, style) ||
-      !bn::font_tool::ReadCodePoints(words[3], codePoints) || codePoints.first != codePoints.second ||
-      end == words[4].c_str() || *end != '\0' || !(size > 0.0) || size > 1024.0 || rows == 0) {
+  const double size = std::strtod(words[4].c_str(), &end);
+  if (!ReadRoleAndStyle(words[1], words[2], role, style) || !bn::font_tool::ReadCodePoints(words[3], codePoints) ||
+      codePoints.first != codePoints.second || end == words[4].c_str() || *end != '\0' || !(size > 0.0) ||
+      size > 1024.0 || rows == 0) {
     return -1;
   }
   std::string bytes;

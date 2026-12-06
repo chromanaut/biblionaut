@@ -39,24 +39,39 @@ struct PanelTimes {
   std::uint64_t fullRefreshUs = 0;
   std::uint64_t halfRefreshUs = 0;
   std::uint64_t fastRefreshUs = 0;
-  std::uint64_t grayRefreshUs = 0;  // The gray pass, on a panel with grays.
+  std::uint64_t grayRefreshUs = 0;  // The gray pass, on a panel of planes with grays.
   std::uint64_t powerOffUs = 0;
+};
+
+// What kind of controller a panel has, and so which panel is put over it.
+enum class PanelKind : std::uint8_t {
+  // Two planes of a bit a pixel (hw/plane_controller.h), under a PlanePanel:
+  // the X4's and the X3's.
+  kPlanes,
+  // Two images of four levels (hw/level_controller.h), under a LevelPanel:
+  // the T5's, which is the firmware itself.
+  kLevels,
 };
 
 struct DeviceProfile {
   const char* name = "";      // As BN_DEVICE names it.
   core::DisplaySize panel{};  // In the panel's own orientation.
   ReadingTurn turn = ReadingTurn::kNone;
-  // The levels of gray the panel shows (hw::PlaneController::Levels()): 2, or 4
-  // with a gray pass.
+  // The levels of gray the panel shows: 2, or 4, by a gray pass on a panel
+  // of planes (hw::PlaneController::Levels()) and in the one refresh on a
+  // panel of levels.
   std::uint32_t levels = 2;
-  // How its controller keeps its two planes (hw::PlaneController::PlanesKept()).
+  PanelKind kind = PanelKind::kPlanes;
+  // How a panel of planes keeps its two planes (hw::PlaneController::PlanesKept()).
   hw::PlaneKeeping planes = hw::PlaneKeeping::kSwapping;
   PanelTimes times;
   // Every spot a button is at. A button wired to more than one spot, as
   // a device with Up and Down on both sides may have them, is listed once
   // for each, and is the same button whichever is pressed.
   std::span<const ButtonSpot> buttons;
+  // Whether a touch panel lies over the panel, a touch on which stands for
+  // a button as on the T5 (hw/touch_turns.h).
+  bool touch = false;
   // How many pages of kFontPageBytes of the fonts image can be mapped at
   // once: what the processor's address space has left beside the firmware.
   std::size_t fontPages = 0;
@@ -75,6 +90,9 @@ const DeviceProfile& X4() noexcept;
 
 // The Xteink X3.
 const DeviceProfile& X3() noexcept;
+
+// LilyGo's T5 S3 Pro Lite.
+const DeviceProfile& T5() noexcept;
 
 // Every device the desktop can simulate, the X4 first.
 std::span<const DeviceProfile> Devices() noexcept;

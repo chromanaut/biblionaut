@@ -32,6 +32,7 @@ The X4 and the X3 have their seven buttons in the same places but for Up, Down a
 | Sleep at a press of Power | No | No | No |
 | Crash reports | Yes | Yes | Yes |
 | What an import is given | The budget without PSRAM | The budget without PSRAM | The larger budget, with PSRAM |
+| Simulated on the desktop (`BN_DEVICE`) | Yes, and without `BN_DEVICE` | Yes | Yes: its panel, buttons, touch and PSRAM, but not its light |
 
 On every device the books are imported on the desktop, with `bn-bundle`; only the import check imports a book on a device ([Importing books on a device](import-check.md)).
 The budgets are in [What a device gives an import](memory-budgets.md).

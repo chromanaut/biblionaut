@@ -8,6 +8,7 @@
 
 #include "core/checksum.h"
 #include "core/trace.h"
+#include "hw/level_frames.h"
 #include "hw/plane_controller.h"
 #include "hw/trace_ids.h"
 
@@ -120,7 +121,9 @@ SimDisplay::SimDisplay(core::Clock& clock, const DeviceProfile& device, std::str
       shownBefore_(memory_[0]),
       shownLevels_(static_cast<std::size_t>(device.panel.width) * device.panel.height,
                    static_cast<std::uint8_t>(device.levels - 1)),
-      shownLevelsBefore_(shownLevels_) {}
+      shownLevelsBefore_(shownLevels_),
+      shownImage_(LevelRowBytes(device.panel.width) * device.panel.height, 0xFF),
+      next_(shownImage_) {}
 
 std::vector<std::uint8_t>& SimDisplay::Memory(hw::DisplayPlane plane) noexcept {
   return memory_[plane == hw::DisplayPlane::kNew ? newIs_ : 1 - newIs_];
@@ -141,6 +144,9 @@ bool SimDisplay::Start() noexcept {
   for (std::vector<std::uint8_t>& memory : memory_) {
     std::fill(memory.begin(), memory.end(), std::uint8_t{0xFF});
   }
+  // Every pixel white, level 3, in both images of a panel of levels.
+  std::fill(shownImage_.begin(), shownImage_.end(), std::uint8_t{0xFF});
+  std::fill(next_.begin(), next_.end(), std::uint8_t{0xFF});
   newIs_ = 0;
   started_ = true;
   powered_ = false;
@@ -150,7 +156,7 @@ bool SimDisplay::Start() noexcept {
 bool SimDisplay::WriteRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                            std::span<const std::uint8_t> rows) noexcept {
   const std::size_t rowBytes = device_.panel.RowBytes();
-  if (!started_ || Busy() || rows.empty() || rows.size() % rowBytes != 0 ||
+  if (!OfPlanes() || !started_ || Busy() || rows.empty() || rows.size() % rowBytes != 0 ||
       firstRow + (rows.size() / rowBytes) > device_.panel.height) {
     return false;
   }
@@ -161,7 +167,7 @@ bool SimDisplay::WriteRows(hw::DisplayPlane plane, std::uint16_t firstRow,
 
 bool SimDisplay::WriteWindow(hw::DisplayPlane plane, hw::DisplayWindow window,
                              std::span<const std::uint8_t> data) noexcept {
-  if (!started_ || Busy() || !window.Fits(device_.panel, data.size())) {
+  if (!OfPlanes() || !started_ || Busy() || !window.Fits(device_.panel, data.size())) {
     return false;
   }
   BN_TRACE_SCOPE_ARG(kSpanPanelWindow, static_cast<std::uint32_t>(data.size()));
@@ -176,7 +182,7 @@ bool SimDisplay::WriteWindow(hw::DisplayPlane plane, hw::DisplayWindow window,
 
 bool SimDisplay::ReadRows(hw::DisplayPlane plane, std::uint16_t firstRow, std::span<std::uint8_t> rows) noexcept {
   const std::size_t rowBytes = device_.panel.RowBytes();
-  if (!started_ || Busy() || rows.empty() || rows.size() % rowBytes != 0 ||
+  if (!OfPlanes() || !started_ || Busy() || rows.empty() || rows.size() % rowBytes != 0 ||
       firstRow + (rows.size() / rowBytes) > device_.panel.height) {
     return false;
   }
@@ -186,7 +192,7 @@ bool SimDisplay::ReadRows(hw::DisplayPlane plane, std::uint16_t firstRow, std::s
 }
 
 bool SimDisplay::StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) noexcept {
-  if (!started_ || Busy()) {
+  if (!OfPlanes() || !started_ || Busy()) {
     return false;
   }
   shownBefore_ = shown_;
@@ -235,7 +241,7 @@ void SimDisplay::KeepAfterRefresh() noexcept {
 }
 
 bool SimDisplay::StartGrayRefresh(hw::AfterRefresh after) noexcept {
-  if (device_.levels != 4 || !started_ || Busy()) {
+  if (!OfPlanes() || device_.levels != 4 || !started_ || Busy()) {
     return false;
   }
   shownBefore_ = shown_;
@@ -262,6 +268,57 @@ bool SimDisplay::StartGrayRefresh(hw::AfterRefresh after) noexcept {
   // planes say nothing of the picture afterwards either way.
   KeepAfterRefresh();
   Finish(device_.times.grayRefreshUs, kSpanRefreshGray, after, Refresh{.gray = true});
+  return true;
+}
+
+std::span<std::uint8_t> SimDisplay::NextImage() noexcept {
+  if (OfPlanes() || !started_ || Busy()) {
+    return {};
+  }
+  return next_;
+}
+
+bool SimDisplay::StartRefresh(core::RefreshMode mode) noexcept {
+  if (OfPlanes() || !started_ || Busy()) {
+    return false;
+  }
+  shownBefore_ = shown_;
+  shownLevelsBefore_ = shownLevels_;
+  // A pixel driven ends at its level in the next image, from whatever it
+  // showed; a fast refresh drives only those whose level the image shown
+  // does not already have. A gray counts as black in what is shown in black
+  // and white.
+  const bool fast = mode == core::RefreshMode::kFast;
+  const std::size_t width = device_.panel.width;
+  const std::size_t levelRowBytes = LevelRowBytes(width);
+  const std::size_t rowBytes = device_.panel.RowBytes();
+  for (std::size_t y = 0; y < device_.panel.height; ++y) {
+    for (std::size_t x = 0; x < width; ++x) {
+      const std::size_t byte = (y * levelRowBytes) + (x / 4);
+      const unsigned shift = 6U - (2U * (x % 4));
+      const unsigned level = (unsigned{next_[byte]} >> shift) & 3U;
+      if (fast && level == ((unsigned{shownImage_[byte]} >> shift) & 3U)) {
+        continue;
+      }
+      shownLevels_[(y * width) + x] = static_cast<std::uint8_t>(level);
+      std::uint8_t& bits = shown_[(y * rowBytes) + (x / 8)];
+      const unsigned bit = 0x80U >> (x % 8);
+      const unsigned was = bits;
+      bits = static_cast<std::uint8_t>(level == kWhiteLevel ? (was | bit) : (was & ~bit));
+    }
+  }
+  shownImage_ = next_;
+  std::uint64_t durationUs = device_.times.fullRefreshUs;
+  core::SpanId span = kSpanRefreshFull;
+  if (mode == core::RefreshMode::kFast) {
+    durationUs = device_.times.fastRefreshUs;
+    span = kSpanRefreshFast;
+  } else if (mode == core::RefreshMode::kHalf) {
+    durationUs = device_.times.halfRefreshUs;
+    span = kSpanRefreshHalf;
+  }
+  // The voltages go down after every refresh, as part of it.
+  Finish(durationUs, span, hw::AfterRefresh::kPowerOff, Refresh{.mode = mode});
   return true;
 }
 
@@ -314,7 +371,7 @@ bool SimDisplay::Busy() noexcept {
 }
 
 bool SimDisplay::PowerOff() noexcept {
-  if (!started_ || Busy()) {
+  if (!OfPlanes() || !started_ || Busy()) {
     return false;
   }
   if (powered_) {

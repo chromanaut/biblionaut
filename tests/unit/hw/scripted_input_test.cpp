@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "trace_fakes.h"
@@ -121,6 +123,37 @@ TEST(ScriptedInput, AnEmptyScriptPressesNothing) {
   clock.now = 60'000'000;
   EXPECT_TRUE(Drain(input).empty());
   EXPECT_TRUE(input.Problems().empty());
+}
+
+TEST(ScriptedInput, PlaysATouchAsTheButtonItStandsForWhereTheDeviceHasATouchPanel) {
+  bn::test::FakeClock clock;
+  ScriptedInput input(clock, "100:touch/800/500,200:touch/100/500:700,1000:touch/500/950,1100:touch/500/20", true);
+  EXPECT_TRUE(input.Problems().empty());
+  ASSERT_TRUE(input.Start());
+  clock.now = 10'000'000;
+  std::vector<std::pair<Button, InputEventKind>> told;
+  for (const InputEvent& event : Drain(input)) {
+    told.emplace_back(event.button, event.kind);
+  }
+  // Down on the right, Up on the left third held long enough to be a hold,
+  // Confirm on the band across the bottom, and nothing on the light's band.
+  EXPECT_EQ(told, (std::vector<std::pair<Button, InputEventKind>>{{Button::kDown, InputEventKind::kPress},
+                                                                  {Button::kDown, InputEventKind::kRelease},
+                                                                  {Button::kUp, InputEventKind::kPress},
+                                                                  {Button::kUp, InputEventKind::kHold},
+                                                                  {Button::kUp, InputEventKind::kRelease},
+                                                                  {Button::kConfirm, InputEventKind::kPress},
+                                                                  {Button::kConfirm, InputEventKind::kRelease}}));
+}
+
+TEST(ScriptedInput, ReadsNoTouchWhereTheDeviceHasNoTouchPanelOrOneOffThePage) {
+  bn::test::FakeClock clock;
+  const ScriptedInput without(clock, "100:touch/800/500");
+  EXPECT_EQ(without.Problems(), (std::vector<std::string>{"100:touch/800/500"}));
+  const ScriptedInput with(clock, "1:touch/1001/5,2:touch/5,3:touch/a/b,4:touch//5,5:touch/5/5/5,6:touch/1000/1000",
+                           true);
+  EXPECT_EQ(with.Problems(),
+            (std::vector<std::string>{"1:touch/1001/5", "2:touch/5", "3:touch/a/b", "4:touch//5", "5:touch/5/5/5"}));
 }
 
 }  // namespace

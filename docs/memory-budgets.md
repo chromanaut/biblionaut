@@ -19,7 +19,7 @@ The budget goes by the memory a device has, not by its name or its chip: an ESP3
 
 - **On a device** it is what the chip found at start, and none in a build whose heap does not give `new` PSRAM by itself (`CONFIG_SPIRAM_USE_MALLOC`): there a request has to ask for PSRAM by name to be given any.
   A new board with PSRAM gets the larger budget with no change here, once its build sets PSRAM up as the S3's does.
-- **In the desktop application** it is the PSRAM of the device simulated (`heapPsramBytes` in `hw/desktop/device_profile.h`): none on the X4 or the X3 ([The panel and the buttons](panel-and-buttons.md)).
+- **In the desktop application** it is the PSRAM of the device simulated (`heapPsramBytes` in `hw/desktop/device_profile.h`): none on the X4 or the X3, and 8 MB on the T5 ([The panel and the buttons](panel-and-buttons.md)).
 - **In `bn-bundle` and `bn-epub`** it is that of the device `BN_DEVICE` names, from a table of their own (`tools/support/device_budget.h`): the T5's 8 MB, and none on the X4, the X3 or a name not known, so that the desktop refuses what that device refuses:
 
 ```

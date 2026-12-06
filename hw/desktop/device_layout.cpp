@@ -1,5 +1,6 @@
 #include "desktop/device_layout.h"
 
+#include <algorithm>
 #include <array>
 #include <utility>
 
@@ -66,6 +67,7 @@ DeviceLayout::DeviceLayout(const DeviceProfile& device, ViewTurn turn) noexcept 
     // Turned back to the panel's own way: as many quarter-turns clockwise
     // as, with the turn for reading, make a whole turn.
     const unsigned turns = (4 - unsigned{std::to_underlying(device.turn)}) % 4;
+    turns_ = turns;
     for (unsigned i = 0; i < turns; ++i) {
       panel_ = TurnedClockwise(panel_, down);
       for (ButtonPlace& place : std::span(places_).first(count_)) {
@@ -93,6 +95,27 @@ std::optional<core::Button> DeviceLayout::ButtonAt(float x, float y) const noexc
     }
   }
   return std::nullopt;
+}
+
+std::optional<PagePlace> DeviceLayout::PlaceAt(float x, float y) const noexcept {
+  if (!panel_.Contains(x, y)) {
+    return std::nullopt;
+  }
+  // How far across and down the panel as the layout has it, from 0 to 1.
+  float across = (x - static_cast<float>(panel_.x)) / static_cast<float>(panel_.width);
+  float down = (y - static_cast<float>(panel_.y)) / static_cast<float>(panel_.height);
+  // Turned back to the page as read, a quarter-turn anticlockwise at a
+  // time: what is across a turned picture was down the one before, and
+  // what is down it was across, from its right.
+  for (unsigned i = 0; i < turns_; ++i) {
+    const float before = across;
+    across = down;
+    down = 1.0F - before;
+  }
+  const auto thousandths = [](float along) {
+    return static_cast<std::uint16_t>(std::clamp(along * 1000.0F, 0.0F, 1000.0F));
+  };
+  return PagePlace{.across = thousandths(across), .down = thousandths(down)};
 }
 
 }  // namespace bn::hw

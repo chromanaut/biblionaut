@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -181,8 +182,7 @@ class T5Input final : public core::Input {
     const TouchReport report = ReadTouch(kTouchReportRegister, bytes) ? ParseTouchReport(bytes) : TouchReport{};
     if (!report.fresh) {
       if (now - lastTouchUs_ > kTouchLostUs) {
-        touchDown_ = false;
-        sliding_ = false;
+        finger_.Lift();
         frontKeyDown_ = false;
       }
       return;
@@ -198,29 +198,17 @@ class T5Input final : public core::Input {
     }
     frontKeyDown_ = report.key;
     if (report.points == 0) {
-      touchDown_ = false;
-      sliding_ = false;
+      finger_.Lift();
       return;
     }
     const PagePlace place = PlaceOnPage(report.x, report.y, touchFrame_);
-    if (!touchDown_ && !sliding_) {
-      // Where it lands says what it is, for as long as it is down.
-      if (OnLightBand(place)) {
-        sliding_ = true;
-      } else {
-        touchDown_ = true;
-        touchButton_ = OnConfirmBand(place) ? core::Button::kConfirm : TouchTurn(place);
-      }
+    if (!finger_.IsDown()) {
       esp_rom_printf("touch: x %u, y %u; on the page %u across and %u down, in thousandths\n",
                      static_cast<unsigned>(report.x), static_cast<unsigned>(report.y),
                      static_cast<unsigned>(place.across), static_cast<unsigned>(place.down));
     }
-    if (sliding_) {
-      const std::uint16_t light = LightAcross(place.across);
-      if (light != lastLight_) {
-        lastLight_ = light;
-        SetT5Light(light);
-      }
+    if (const std::optional<std::uint16_t> light = finger_.Down(place)) {
+      SetT5Light(*light);
     }
   }
 
@@ -247,8 +235,8 @@ class T5Input final : public core::Input {
       reading |= core::ButtonBit(kKeyButton);
     }
     ReadTouchPanel(now);
-    if (touchDown_) {
-      reading |= core::ButtonBit(touchButton_);
+    if (const std::optional<core::Button> held = finger_.Held()) {
+      reading |= core::ButtonBit(*held);
     }
 
     const bool wasSettled = sampler_.Settled();
@@ -283,13 +271,10 @@ class T5Input final : public core::Input {
   // The touch panel, found by Start() and read by the timer's task alone.
   i2c_master_dev_handle_t touch_ = nullptr;
   TouchFrame touchFrame_;
-  bool touchDown_ = false;
-  core::Button touchButton_ = core::Button::kDown;
+  TouchFinger finger_;
   std::uint64_t lastTouchUs_ = 0;
   bool frontKeyDown_ = false;
   std::uint64_t lastLightUs_ = 0;
-  bool sliding_ = false;  // A touch that landed on the light's band, still down.
-  std::uint16_t lastLight_ = UINT16_MAX;
   // Kept by the timer's task, and read from the application's.
   std::uint64_t lastReadUs_ = 0;
   std::atomic<std::uint32_t> readings_{0};

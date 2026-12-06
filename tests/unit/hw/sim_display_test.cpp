@@ -4,15 +4,21 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "core/checksum.h"
+#include "core/display.h"
 #include "core/endian.h"
+#include "hw/level_controller.h"
+#include "hw/level_frames.h"
+#include "hw/level_panel.h"
 #include "hw/plane_controller.h"
 #include "hw/trace_ids.h"
 #include "trace_fakes.h"
@@ -892,6 +898,145 @@ TEST(SimDisplay, SavesItsPictureAtTwoBitsAPixelOnceItShowsGrays) {
       EXPECT_EQ(decoded.rows[(11 * 200) + 7], 0x00);
       EXPECT_EQ(decoded.rows[(9 * 200) + 7], 0xFF);
     }
+  }
+}
+
+// Sets the level of pixel `x` of row `y` of an image of levels, four pixels
+// a byte, the first in the top two bits (hw/level_frames.h).
+void SetLevel(std::span<std::uint8_t> image, std::size_t x, std::size_t y, unsigned level) {
+  std::uint8_t& byte = image[(y * bn::hw::LevelRowBytes(960)) + (x / 4)];
+  const unsigned shift = 6U - (2U * (x % 4));
+  byte = static_cast<std::uint8_t>((byte & ~(3U << shift)) | (level << shift));
+}
+
+TEST(SimDisplay, OnTheT5ARefreshShowsTheNextImageGraysAndAll) {
+  bn::test::FakeClock clock;
+  SimDisplay display(clock, bn::hw::T5(), "");
+  bn::hw::LevelController& levels = display.AsLevelController();
+  EXPECT_TRUE(levels.NextImage().empty());  // Nothing until it is started.
+  ASSERT_TRUE(levels.Start());
+  const std::span<std::uint8_t> next = levels.NextImage();
+  ASSERT_EQ(next.size(), bn::hw::LevelRowBytes(960) * 540);
+  EXPECT_TRUE(std::all_of(next.begin(), next.end(), [](std::uint8_t byte) { return byte == 0xFF; }));
+  // The first four pixels of row 10 at the four levels, black first.
+  for (unsigned level = 0; level < 4; ++level) {
+    SetLevel(next, level, 10, level);
+  }
+  ASSERT_TRUE(levels.StartRefresh(RefreshMode::kHalf));
+  EXPECT_TRUE(levels.Busy());
+  EXPECT_TRUE(levels.NextImage().empty());  // Nothing is taken meanwhile.
+  EXPECT_FALSE(levels.StartRefresh(RefreshMode::kFast));
+  clock.now += bn::hw::T5().times.halfRefreshUs - 1;
+  EXPECT_TRUE(levels.Busy());
+  clock.now += 1;
+  EXPECT_FALSE(levels.Busy());
+  EXPECT_TRUE(levels.LastSent());
+
+  for (unsigned level = 0; level < 4; ++level) {
+    EXPECT_EQ(display.ShownLevels()[(10 * 960) + level], level);
+  }
+  EXPECT_EQ(display.ShownLevels()[(10 * 960) + 4], 3);
+  // In black and white the grays count as black: of the row's first eight
+  // pixels, the first three are black.
+  EXPECT_EQ(display.Shown()[std::size_t{10} * (960 / 8)], 0x1F);
+  EXPECT_EQ(display.RefreshCount(), 1);
+  EXPECT_EQ(display.LastRefresh().mode, RefreshMode::kHalf);
+  EXPECT_FALSE(display.LastRefresh().gray);
+}
+
+TEST(SimDisplay, OnTheT5AFastRefreshLeavesWhatTheImageShownAlreadyHas) {
+  bn::test::FakeClock clock;
+  SimDisplay display(clock, bn::hw::T5(), "");
+  bn::hw::LevelController& levels = display.AsLevelController();
+  ASSERT_TRUE(levels.Start());
+  SetLevel(levels.NextImage(), 5, 10, 0);
+  ASSERT_TRUE(levels.StartRefresh(RefreshMode::kHalf));
+  clock.now += 10'000'000;
+  ASSERT_FALSE(levels.Busy());
+  ASSERT_EQ(display.ShownLevels()[(10 * 960) + 5], 0);
+
+  // Started again, both images are white, and the panel still shows the
+  // black pixel: a fast refresh to white does not drive it, and leaves it.
+  ASSERT_TRUE(levels.Start());
+  SetLevel(levels.NextImage(), 6, 10, 1);
+  ASSERT_TRUE(levels.StartRefresh(RefreshMode::kFast));
+  clock.now += 10'000'000;
+  EXPECT_EQ(display.ShownLevels()[(10 * 960) + 5], 0);
+  EXPECT_EQ(display.ShownLevels()[(10 * 960) + 6], 1);
+  // A half refresh drives every pixel, and puts it right.
+  ASSERT_TRUE(levels.StartRefresh(RefreshMode::kHalf));
+  clock.now += 10'000'000;
+  EXPECT_EQ(display.ShownLevels()[(10 * 960) + 5], 3);
+  EXPECT_EQ(display.ShownLevels()[(10 * 960) + 6], 1);
+  // And then a fast one drives what changed: the gray back to white.
+  SetLevel(levels.NextImage(), 6, 10, 3);
+  ASSERT_TRUE(levels.StartRefresh(RefreshMode::kFast));
+  clock.now += 10'000'000;
+  EXPECT_EQ(display.ShownLevels()[(10 * 960) + 6], 3);
+  EXPECT_EQ(display.Shown()[std::size_t{10} * (960 / 8)], 0xFF);
+}
+
+TEST(SimDisplay, APanelOfOneKindRefusesTheOthersCalls) {
+  bn::test::FakeClock clock;
+  SimDisplay t5(clock, bn::hw::T5(), "");
+  ASSERT_TRUE(t5.Start());
+  bn::hw::PlaneController& planes = t5;
+  std::vector<std::uint8_t> row(960 / 8, 0);
+  EXPECT_FALSE(planes.WriteRows(DisplayPlane::kNew, 0, row));
+  EXPECT_FALSE(planes.ReadRows(DisplayPlane::kNew, 0, row));
+  EXPECT_FALSE(planes.StartRefresh(RefreshMode::kFull, AfterRefresh::kPowerOff));
+  EXPECT_FALSE(planes.StartGrayRefresh(AfterRefresh::kPowerOff));
+  EXPECT_FALSE(planes.PowerOff());
+  EXPECT_EQ(t5.RefreshCount(), 0);
+
+  SimDisplay x4(clock, bn::hw::X4(), "");
+  ASSERT_TRUE(x4.Start());
+  bn::hw::LevelController& levels = x4.AsLevelController();
+  EXPECT_TRUE(levels.NextImage().empty());
+  EXPECT_FALSE(levels.StartRefresh(RefreshMode::kFull));
+  EXPECT_EQ(x4.RefreshCount(), 0);
+}
+
+// A picture of the T5's whole panel in four levels, a band of 240 columns
+// at each level, black on the left, given 30 rows at a time.
+class BandsPicture final : public bn::core::PanelPicture {
+ public:
+  std::uint32_t Levels() const noexcept override { return 4; }
+  std::size_t StripCount() const noexcept override { return 540 / 30; }
+  bn::core::PanelRect StripRect(std::size_t index) const noexcept override {
+    return {.firstRow = static_cast<std::uint16_t>(index * 30), .rows = 30, .firstColumn = 0, .columns = 960};
+  }
+  std::span<const std::uint8_t> Strip(std::size_t /*index*/) noexcept override {
+    constexpr std::size_t kBytes = 960 / 4;
+    strip_.resize(kBytes * 30);
+    for (std::size_t at = 0; at < strip_.size(); ++at) {
+      // Four pixels a byte, each the level of its band: 0x55 a byte is
+      // level 1 four times.
+      strip_[at] = static_cast<std::uint8_t>(((at % kBytes) / (kBytes / 4)) * 0x55);
+    }
+    return strip_;
+  }
+
+ private:
+  std::vector<std::uint8_t> strip_;
+};
+
+TEST(SimDisplay, UnderALevelPanelShowsAPicturesGraysInOneRefresh) {
+  bn::test::FakeClock clock;
+  SimDisplay display(clock, bn::hw::T5(), "");
+  bn::hw::LevelPanel panel(display.AsLevelController(), clock);
+  ASSERT_TRUE(panel.Start());
+  BandsPicture picture;
+  ASSERT_TRUE(panel.Show(picture, RefreshMode::kFull, 0));
+  for (int turn = 0; turn < 1000 && panel.Busy(); ++turn) {
+    clock.now += 10'000;
+    panel.Tick(clock.now + 5'000);
+  }
+  ASSERT_FALSE(panel.Busy());
+  EXPECT_FALSE(panel.Failed());
+  EXPECT_EQ(display.RefreshCount(), 1);
+  for (unsigned band = 0; band < 4; ++band) {
+    EXPECT_EQ(display.ShownLevels()[(270 * 960) + (band * 240) + 100], band) << band;
   }
 }
 

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace {
 
@@ -13,6 +14,7 @@ using bn::hw::OnConfirmBand;
 using bn::hw::OnLightBand;
 using bn::hw::ParseTouchReport;
 using bn::hw::PlaceOnPage;
+using bn::hw::TouchFinger;
 using bn::hw::TouchFrame;
 using bn::hw::TouchReport;
 using bn::hw::TouchTurn;
@@ -98,6 +100,45 @@ TEST(TouchTurns, TheLightRunsFromNoneAtTheLeftToAllAtTheRightOnACurve) {
   EXPECT_EQ(LightAcross(500), 250);
   EXPECT_EQ(LightAcross(1000), 1000);
   EXPECT_EQ(LightAcross(1200), 1000);
+}
+
+TEST(TouchTurns, WhereAFingerLandsSaysWhatItHoldsUntilItLifts) {
+  TouchFinger finger;
+  EXPECT_FALSE(finger.IsDown());
+  EXPECT_EQ(finger.Held(), std::nullopt);
+
+  // On the right of the page, Down, the page after, however it slides.
+  EXPECT_EQ(finger.Down({.across = 800, .down = 500}), std::nullopt);
+  EXPECT_TRUE(finger.IsDown());
+  EXPECT_EQ(finger.Held(), Button::kDown);
+  EXPECT_EQ(finger.Down({.across = 100, .down = 990}), std::nullopt);
+  EXPECT_EQ(finger.Held(), Button::kDown);
+  finger.Lift();
+  EXPECT_FALSE(finger.IsDown());
+  EXPECT_EQ(finger.Held(), std::nullopt);
+
+  // On the left third, Up; on the band across the bottom, Confirm.
+  (void)finger.Down({.across = 100, .down = 500});
+  EXPECT_EQ(finger.Held(), Button::kUp);
+  finger.Lift();
+  (void)finger.Down({.across = 100, .down = 950});
+  EXPECT_EQ(finger.Held(), Button::kConfirm);
+}
+
+TEST(TouchTurns, AFingerOnTheTopBandSetsTheLightAsItSlidesAndHoldsNoButton) {
+  TouchFinger finger;
+  // Where it lands, the light that place asks for.
+  EXPECT_EQ(finger.Down({.across = 500, .down = 40}), std::optional<std::uint16_t>(250));
+  EXPECT_TRUE(finger.IsDown());
+  EXPECT_EQ(finger.Held(), std::nullopt);
+  // Again only where it asks for another, onto the page or not.
+  EXPECT_EQ(finger.Down({.across = 500, .down = 60}), std::nullopt);
+  EXPECT_EQ(finger.Down({.across = 600, .down = 500}), std::optional<std::uint16_t>(360));
+  EXPECT_EQ(finger.Held(), std::nullopt);
+  // Landing again where it was, it sets the light again: something else may
+  // have changed it meanwhile.
+  finger.Lift();
+  EXPECT_EQ(finger.Down({.across = 600, .down = 10}), std::optional<std::uint16_t>(360));
 }
 
 }  // namespace

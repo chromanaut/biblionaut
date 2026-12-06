@@ -15,6 +15,7 @@ using bn::hw::Devices;
 using bn::hw::Edge;
 using bn::hw::FindDevice;
 using bn::hw::ReadingTurn;
+using bn::hw::T5;
 using bn::hw::X4;
 
 TEST(DeviceProfile, FindsEachDeviceByItsName) {
@@ -24,6 +25,7 @@ TEST(DeviceProfile, FindsEachDeviceByItsName) {
     EXPECT_EQ(FindDevice(device.name), &device) << device.name;
   }
   EXPECT_EQ(FindDevice("x4"), &X4());
+  EXPECT_EQ(FindDevice("t5"), &T5());
   EXPECT_EQ(FindDevice("X4"), nullptr);
   EXPECT_EQ(FindDevice(""), nullptr);
   EXPECT_EQ(FindDevice("x9"), nullptr);
@@ -36,7 +38,6 @@ TEST(DeviceProfile, PutsEachDevicesButtonsWithinItsEdgesAndApart) {
     EXPECT_GT(device.times.fullRefreshUs, 0u) << device.name;
     EXPECT_GT(device.times.halfRefreshUs, 0u) << device.name;
     EXPECT_GT(device.times.fastRefreshUs, 0u) << device.name;
-    EXPECT_GT(device.times.powerOffUs, 0u) << device.name;
     ASSERT_LE(device.buttons.size(), bn::hw::kMaxButtonSpots) << device.name;
 
     // Held for reading, the panel is this wide and high.
@@ -80,6 +81,51 @@ TEST(DeviceProfile, DescribesTheX4AsItWasMeasured) {
     EXPECT_TRUE(buttons.insert(spot.button).second) << spot.label;
   }
   EXPECT_EQ(buttons.size(), bn::core::kButtonCount);
+}
+
+TEST(DeviceProfile, DescribesTheT5AsItWasMeasured) {
+  const DeviceProfile& t5 = T5();
+  EXPECT_STREQ(t5.name, "t5");
+  EXPECT_EQ(t5.panel.width, 960);
+  EXPECT_EQ(t5.panel.height, 540);
+  EXPECT_EQ(t5.turn, ReadingTurn::kClockwise);
+  EXPECT_EQ(t5.levels, 4u);
+  EXPECT_EQ(t5.kind, bn::hw::PanelKind::kLevels);
+  EXPECT_EQ(t5.times.fullRefreshUs, 1'122'000u);
+  EXPECT_EQ(t5.times.halfRefreshUs, 747'000u);
+  EXPECT_EQ(t5.times.fastRefreshUs, 490'000u);
+  // No gray pass: the grays are in the one refresh. And every refresh takes
+  // the voltages down itself.
+  EXPECT_EQ(t5.times.grayRefreshUs, 0u);
+  EXPECT_EQ(t5.times.powerOffUs, 0u);
+  // BOOT and the user key, and touch for the rest.
+  std::set<bn::core::Button> buttons;
+  for (const ButtonSpot& spot : t5.buttons) {
+    buttons.insert(spot.button);
+  }
+  EXPECT_EQ(buttons, (std::set<bn::core::Button>{bn::core::Button::kLeft, bn::core::Button::kRight}));
+  // Both on the left edge, in its lower half, BOOT (Right) above the key.
+  ASSERT_EQ(t5.buttons.size(), 2u);
+  const ButtonSpot& boot = t5.buttons[0];
+  const ButtonSpot& key = t5.buttons[1];
+  EXPECT_EQ(boot.button, bn::core::Button::kRight);
+  EXPECT_EQ(key.button, bn::core::Button::kLeft);
+  for (const ButtonSpot& spot : t5.buttons) {
+    EXPECT_EQ(spot.edge, Edge::kLeft) << spot.label;
+    EXPECT_GE(spot.start, t5.panel.width / 2) << spot.label;
+  }
+  EXPECT_LT(boot.start + boot.length, key.start);
+  EXPECT_TRUE(t5.touch);
+  EXPECT_EQ(t5.heapPsramBytes, 8388608u);
+  // The whole of the fonts partition, 14 MB, mapped at once.
+  EXPECT_GE(t5.fontPages * bn::hw::kFontPageBytes, 14680064u);
+}
+
+TEST(DeviceProfile, GivesATouchPanelAndAPanelOfLevelsToTheT5Alone) {
+  for (const DeviceProfile& device : Devices()) {
+    EXPECT_EQ(device.touch, &device == &T5()) << device.name;
+    EXPECT_EQ(device.kind == bn::hw::PanelKind::kLevels, &device == &T5()) << device.name;
+  }
 }
 
 }  // namespace

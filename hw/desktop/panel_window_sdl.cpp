@@ -13,6 +13,7 @@
 #include "desktop/panel_view.h"
 #include "desktop/panel_window.h"
 #include "desktop/window_input.h"
+#include "hw/touch_turns.h"
 
 namespace bn::hw {
 
@@ -155,6 +156,7 @@ class SdlWindow final : public PanelWindow {
           // Keys let go elsewhere are not heard of.
           keys_ = 0;
           mouse_ = 0;
+          finger_.Lift();
           input_.Hold(0, nowUs);
           break;
         case SDL_EVENT_WINDOW_EXPOSED:
@@ -256,15 +258,24 @@ class SdlWindow final : public PanelWindow {
   }
 
   // A button drawn in the window is held while the mouse is, wherever it
-  // goes meanwhile.
+  // goes meanwhile. On a device with a touch panel, so is the button a
+  // finger stands for where the mouse goes down on the page; the desktop
+  // has no light, so one that goes down on the light's band holds none.
   void OnClick(const SDL_MouseButtonEvent& click, std::uint64_t timeUs) {
     if (click.button != SDL_BUTTON_LEFT) {
       return;
     }
     mouse_ = 0;
+    finger_.Lift();
     if (click.down) {
       if (const std::optional<core::Button> button = layout_.ButtonAt(click.x, click.y)) {
         mouse_ = core::ButtonBit(*button);
+      } else if (const std::optional<PagePlace> place = layout_.PlaceAt(click.x, click.y);
+                 place && display_.Device().touch) {
+        (void)finger_.Down(*place);
+        if (const std::optional<core::Button> held = finger_.Held()) {
+          mouse_ = core::ButtonBit(*held);
+        }
       }
     }
     input_.Hold(static_cast<core::ButtonSet>(keys_ | mouse_), timeUs);
@@ -294,6 +305,7 @@ class SdlWindow final : public PanelWindow {
   SDL_Texture* texture_ = nullptr;
   core::ButtonSet keys_ = 0;       // Held by keys.
   core::ButtonSet mouse_ = 0;      // Held by the mouse.
+  TouchFinger finger_;             // The mouse on the page, on a device with touch.
   core::ButtonSet drawnDown_ = 0;  // Drawn as held.
   bool stale_ = true;              // The window needs drawing again.
   const char* title_ = nullptr;    // The one TitleFor() gave that the window has.
@@ -304,7 +316,8 @@ class SdlWindow final : public PanelWindow {
 const char* PanelWindow::KeysHelp() noexcept {
   return "Click the buttons, or use the keys: the arrows for Left, Right, Up and Down; Page Up and\n"
          "Page Down for Up and Down too; Return for Confirm; Escape or Backspace for Back; P for Power.\n"
-         "R turns the device. Power puts it to sleep, and wakes it again.\n";
+         "R turns the device. Power puts it to sleep, and wakes it again.\n"
+         "On a device with a touch panel, clicking the page touches it.\n";
 }
 
 std::unique_ptr<PanelWindow> PanelWindow::Open(core::Clock& clock, SimDisplay& display, const SimPower& power,

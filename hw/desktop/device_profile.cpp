@@ -37,7 +37,17 @@ constexpr std::array<ButtonSpot, 7> kX3Buttons = {{
     {.button = core::Button::kDown, .label = "Down", .edge = Edge::kRight, .start = 96, .length = 120},
 }};
 
-constexpr std::array<DeviceProfile, 2> kDevices = {{
+// The T5 has two buttons the firmware reads: BOOT, which stands for Right,
+// and the user key, for Left; touch stands for the rest (hw/t5/input.cpp).
+// Held to be read, both are on its left edge toward the bottom, BOOT above
+// the key. Where along the edge is drawn from that description, not
+// measured.
+constexpr std::array<ButtonSpot, 2> kT5Buttons = {{
+    {.button = core::Button::kRight, .label = "Right", .edge = Edge::kLeft, .start = 700, .length = 110},
+    {.button = core::Button::kLeft, .label = "Left", .edge = Edge::kLeft, .start = 830, .length = 110},
+}};
+
+constexpr std::array<DeviceProfile, 3> kDevices = {{
     {.name = "x4",
      .panel = {.width = 800, .height = 480},
      // The panel's rows run across the device turned a quarter-turn
@@ -87,6 +97,33 @@ constexpr std::array<DeviceProfile, 2> kDevices = {{
      // The same chip, and the same firmware, as the X4.
      .fontPages = 120,
      .heapPsramBytes = 0},
+    {.name = "t5",
+     .panel = {.width = 960, .height = 540},
+     // Turned a quarter clockwise as the T5 is held, as the X4's is.
+     .turn = ReadingTurn::kClockwise,
+     // Black, two grays and white, the grays in the one refresh.
+     .levels = 4,
+     // The firmware is the panel's controller, and keeps the picture shown
+     // and the next in four levels (hw/t5/panel_controller.h).
+     .kind = PanelKind::kLevels,
+     // As measured on a T5 in the book viewer, in one capture: a fast
+     // refresh 477 to 504 ms, a half one 743 to 751, a full one 1,122. Each
+     // takes the voltages up and down again itself, so nothing is left to
+     // switch off, and it has no gray pass.
+     .times = {.fullRefreshUs = 1'122'000,
+               .halfRefreshUs = 747'000,
+               .fastRefreshUs = 490'000,
+               .grayRefreshUs = 0,
+               .powerOffUs = 0},
+     .buttons = kT5Buttons,
+     .touch = true,
+     // Of the 512 that an ESP32-S3 maps its flash and its PSRAM in
+     // together, less the 128 its 8 MB of PSRAM takes and the 8 a firmware
+     // with the book viewer takes: worked out from that firmware's build,
+     // not measured. The whole of the fonts partition, 224, fits at once.
+     .fontPages = 376,
+     // As the T5's firmware finds it at start: 8 MB.
+     .heapPsramBytes = 8388608},
 }};
 
 const DeviceProfile& Chosen() noexcept {
@@ -115,6 +152,8 @@ const DeviceProfile& ChosenDevice() noexcept {
 const DeviceProfile& X4() noexcept { return kDevices[0]; }
 
 const DeviceProfile& X3() noexcept { return kDevices[1]; }
+
+const DeviceProfile& T5() noexcept { return kDevices[2]; }
 
 std::span<const DeviceProfile> Devices() noexcept { return kDevices; }
 

@@ -6,8 +6,8 @@ namespace bn::hw {
 
 namespace {
 
-// The same on the desktop and on a device: the panel over the controller
-// the port gives.
+// On the X4 and the X3: the panel over the controller the port gives. The
+// desktop chooses its own by the device it simulates (hw/desktop/display.cpp).
 PlanePanel& Panel() noexcept {
   static PlanePanel instance(SystemPlaneController(), SystemClock());
   return instance;

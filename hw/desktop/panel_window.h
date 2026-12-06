@@ -26,6 +26,9 @@ namespace bn::hw {
 //   R                                turns the device between the way a
 //                                    book is read and the panel's own way
 //
+// On a device with a touch panel, the mouse held down on the page is a
+// finger there, which holds the button it stands for (hw/touch_turns.h).
+//
 // A button is drawn lit while the application has been told it is down,
 // however it was pressed, BN_INPUT's script included. A refresh is shown as
 // it goes (RefreshStage), and named in the window's title while it lasts,

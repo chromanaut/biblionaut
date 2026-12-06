@@ -195,7 +195,7 @@ set(BN_FONTS_IMAGE "" CACHE FILEPATH "The fonts image that the target fonts-flas
 #   tools/idf -DBN_PARTITION_CHECK=ON build flash    (back to normal: -DBN_PARTITION_CHECK=OFF)
 #
 # Flashing such a build fills the fonts partition with what the check
-# expects to find there (12 MB, about a minute over USB), in place of any
+# expects to find there (14 MB, about a minute over USB), in place of any
 # fonts image, which has to be flashed again afterwards (fonts-flash).
 option(BN_PARTITION_CHECK "Fill the fonts partition with a pattern when flashing, and check it at start" OFF)
 

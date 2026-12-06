@@ -17,7 +17,7 @@
 //
 // The processor maps flash in pages of 64 KB, 128 of them at the most, which
 // the firmware's own code and constants share: so the whole of a partition
-// of 12 MB cannot be mapped at once, and whoever reads it maps the stretch
+// of 14 MB cannot be mapped at once, and whoever reads it maps the stretch
 // that is wanted and gives it up afterwards. A stretch takes every page it
 // touches.
 

@@ -257,8 +257,7 @@ Which typefaces is chosen when the build is configured:
 | `-DBN_FONTS_MONO=courier-prime` | Courier Prime as the monospace face. This is so unless something else is asked for |
 | `-DBN_FONTS_MONO=family` | The family's own: Noto Sans Mono, IBM Plex Mono or Source Code Pro |
 
-A preset here is three files of `tools/font/presets` read as one: `ladder.preset`, which has the sizes; the family's faces; and a monospace face.
-Three more are read with every one of them but `noto` with Noto Sans Mono, whose image would then be larger than the partition: `oldstyle-figures.preset`, which asks for old-style figures; `small-capitals.preset`, for small capitals; and `symbols.preset`, for symbols (below).
+A preset here is six files of `tools/font/presets` read as one: `ladder.preset`, which has the sizes; the family's faces; a monospace face; `oldstyle-figures.preset`, which asks for old-style figures; `small-capitals.preset`, for small capitals; and `symbols.preset`, for symbols (below).
 `bn-font build` takes any number of presets and reads them so, and with `--fonts FOLDER` finds their files from that folder, which is how the build points them at what it downloaded.
 The sizes are five, 22, 26, 30, 34 and 38 pixels to the em, each about an eighth larger than the one before, 30 being the size text is first read in: on the X4's panel, about 7, 8.5, 10, 11.5 and 12.5 points as printed.
 Plex and Source have fewer of the characters an image is made with than Noto has (about 900 and about 900 to 1,500 a face, against about 2,030), so their images have Noto Sans besides, as the fallback face, for what they lack.
@@ -267,23 +266,23 @@ Plex and Source have fewer of the characters an image is made with than Noto has
 Of the supplemental punctuation the dashes are all that the books of `corpus/` use; the rest of it, editorial marks and old punctuation, would take 0.25 MB of a `noto` image, and the preset says where to widen it.
 Noto Serif and Noto Sans have the superscripts and the dashes, and next to none of the arrows, the mathematical operators or the symbols.
 So it adds three files of Noto's to the fallback, after Noto Sans where the family's preset names that: Noto Sans Math, which has every arrow and mathematical operator, the geometric shapes and over half the technical symbols; then Noto Sans Symbols and Noto Sans Symbols 2, which have between them the rest of the symbols and the dingbats, all but 19 characters, 15 of them emoji.
-As built, with the 12 MB (12.58 million bytes) of the `fonts` partition to fit in:
+As built, with the 14 MB (14.68 million bytes) of the `fonts` partition to fit in:
 
 | Preset | Monospace face | Faces | Image | Of it kerning | Of it outlines |
 |---|---|---|---|---|---|
 | `noto` | Courier Prime | 55 | 11.93 MB | 0.63 MB | 0.45 MB |
-| `noto` | Noto Sans Mono | 50 | 12.56 MB | 0.49 MB | 0.45 MB |
+| `noto` | Noto Sans Mono | 55 | 14.01 MB | 0.63 MB | 0.45 MB |
 | `plex` | Courier Prime | 55 | 8.48 MB | 1.71 MB | 0.30 MB |
 | `plex` | IBM Plex Mono | 55 | 8.98 MB | 1.71 MB | 0.30 MB |
 | `source` | Courier Prime | 55 | 8.68 MB | 1.18 MB | 0.29 MB |
 | `source` | Source Code Pro | 55 | 9.37 MB | 1.18 MB | 0.29 MB |
 
 Each has the outlines of the capitals a paragraph may begin with, for every style of its serif, its sans and its fallback (`ladder.preset` asks for them: "Outlines, for letters larger than text", below); the old-style figures of 0 to 9 of each face of its serif and its sans, which all three families have in every face (`oldstyle-figures.preset`); the small capitals of a to z of each face of its serif and its sans that has them (`small-capitals.preset`); and the characters and the fallback of `symbols.preset`.
-`noto` with its own monospace face is within 0.02 MB of the partition's size, and has no old-style figures, small capitals or symbols.
+`noto` with its own monospace face is the largest, and leaves 0.67 MB of the partition free.
 Old-style figures take 0.04 MB of each image, and nothing of its kerning.
 Small capitals take 0.22 MB of a `noto` image, 0.12 MB of it in kerning, since a face's small capitals bring classes of their own to its table; and 0.17 MB of a `source`.
 `plex` has none to take.
-The symbols take 0.97 MB of a `noto` image, 0.1 MB of it the superscripts and the dashes that its serif and its sans draw and the rest the fallback, which leaves 0.66 MB of the partition free; 1.08 MB of a `plex`, 0.28 MB of it in kerning, since IBM Plex kerns its superscripts; and 0.99 MB of a `source`.
+The symbols take 0.97 MB of a `noto` image, 0.1 MB of it the superscripts and the dashes that its serif and its sans draw and the rest the fallback, which leaves 2.75 MB of the partition free; 1.08 MB of a `plex`, 0.28 MB of it in kerning, since IBM Plex kerns its superscripts; and 0.99 MB of a `source`.
 
 Ligatures are little of an image: eight bytes each, 2 KB of a `noto` image and under 1 KB of a `plex`; and 45 KB of a `source`, where the glyphs of most are drawn for them and kerned.
 
@@ -503,7 +502,8 @@ Two fuzz targets ([Fuzzing](fuzzing.md)): `outline`, for the reader and the pain
 ## Fonts on a device
 
 The firmware's fonts live in a partition of the flash of their own, read where they lie through the processor's mapping of flash into its address space.
-The firmware's partition table (`app/firmware/partitions.csv`) has a 4 MB app partition and, after it, a 12 MB data partition, `fonts`.
+The firmware's partition table (`app/firmware/partitions.csv`) has an app partition of nearly 2 MB and, after it, a 14 MB data partition, `fonts`.
+The firmware has no second app partition to update itself into, since it is updated over USB, and takes under half of the one it has ([The firmware's size](checks.md#the-firmwares-size)); so the rest of the flash goes to the fonts, which is what every preset above needs to have every face and character it asks for.
 Flashing a firmware writes the table and leaves that partition as it was: an image is megabytes, and stays from one firmware to the next.
 It is written by a target of its own, from a file `bn-font` made:
 
@@ -535,7 +535,7 @@ tools/idf --device x4 -DBN_PARTITION_CHECK=OFF build flash      # back to the no
 tools/idf --device x4 -DBN_FONTS_IMAGE=... fonts-flash          # and the fonts image again
 ```
 
-Flashing it fills `fonts` with 12 MB of a pattern, in place of any image, in which every four bytes are a number worked out from where they are (`app/firmware/partition_pattern.py`).
+Flashing it fills `fonts` with 14 MB of a pattern, in place of any image, in which every four bytes are a number worked out from where they are (`app/firmware/partition_pattern.py`).
 At start, before the application, it says how large the flash chip is, what partitions there are, how much of `fonts` can be mapped at once, how long mapping a window takes, how fast the whole partition is read and whether every word of it is right, and what a read of 64 bytes costs where the cache has it and where it does not (`app/firmware/main/partition_check.h`).
 On an X4:
 

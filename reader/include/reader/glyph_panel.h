@@ -33,6 +33,13 @@ namespace bn::reader {
 // the strips asked for again; on one of two, a pixel with two or three
 // levels of ink is black.
 //
+// A page can be written into the panel ahead of its showing (Prepare(),
+// core::Display::Prepare()) while no page is being shown, so that showing
+// it as a page turned starts its refresh at once: only a page the cadence
+// below would show by a fast refresh. To the panel, a page written ahead
+// is the picture it was written as until it is shown; the list changed
+// before then is given as another picture, which the panel writes as any.
+//
 // The refresh that shows a page is a full one the first time. A page
 // turned (Change::kTurn) is shown by a fast refresh, which drives only the
 // pixels that change; but every kHalfEvery-th page turned, and a page shown
@@ -187,6 +194,16 @@ class GlyphPanel {
   // (press_to_shown).
   void Show(Change change, Press press) noexcept;
   void Show(Change change) noexcept { Show(change, Press{}); }
+  // Writes the page in the list into the panel ahead of its showing, so
+  // that Show() of it as a page turned starts the refresh at once: if no
+  // page is being shown, the next page turned would be shown by a fast
+  // refresh, and the panel takes it. Its strips are written in the turns
+  // after (Tick(), WorkWaiting()), and Show() while they are carries on
+  // from them. True if the panel took it.
+  [[nodiscard]] bool Prepare() noexcept;
+  // Whether the page in the list has been given to the panel to write ahead,
+  // and has not changed or been shown since.
+  bool Prepared() const noexcept { return prepared_; }
   // Goes on with it: gives the panel a turn until `until`, or until it has
   // nothing to do but wait. With `hurried`, a page shown in black and white
   // is left so, its grays given up, because something else is wanted.
@@ -230,8 +247,9 @@ class GlyphPanel {
  private:
   enum class Phase : std::uint8_t {
     kIdle,
-    kAsked,    // Show() was called while the panel was busy with what came before.
-    kShowing,  // The panel has the page.
+    kAsked,      // Show() was called while the panel was busy with what came before.
+    kShowing,    // The panel has the page.
+    kPreparing,  // The panel is writing the page ahead of its showing.
     kFailed,
   };
 
@@ -273,6 +291,10 @@ class GlyphPanel {
   void Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept;
   // The list is to change: a page being shown is let go.
   void LetGo() noexcept;
+  // The list changes: a page being shown is let go, and a page written
+  // ahead is no longer the list, which is given as the other picture.
+  void Changing() noexcept;
+  Page& CurrentPage() noexcept { return pages_[pageAt_]; }
   // How many bands the page is given in, and the one given `index`th.
   std::size_t BandCount() const noexcept;
   Band BandAt(std::size_t index) const noexcept;
@@ -294,7 +316,11 @@ class GlyphPanel {
   core::Display& display_;
   core::Clock& clock_;
   const draw::FontImage& fonts_;
-  Page page_{*this};
+  // The page as one picture or the other: the other once the list changes
+  // after it was written ahead, which the panel knows it by.
+  std::array<Page, 2> pages_{Page{*this}, Page{*this}};
+  std::size_t pageAt_ = 0;
+  bool prepared_ = false;  // The page given to the panel to write ahead, not yet shown.
 
   Phase phase_ = Phase::kIdle;
   bool refreshStarted_ = false;  // Of the page being shown.

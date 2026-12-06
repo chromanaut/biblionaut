@@ -56,13 +56,25 @@ void GlyphPanel::LetGo() noexcept {
   if (phase_ == Phase::kShowing) {
     static_cast<void>(display_.Abandon());
   }
-  if (phase_ == Phase::kShowing || phase_ == Phase::kAsked) {
+  // A page being written ahead is the panel's to finish writing, which it
+  // does before it takes anything else.
+  if (phase_ == Phase::kShowing || phase_ == Phase::kAsked || phase_ == Phase::kPreparing) {
     phase_ = Phase::kIdle;
   }
 }
 
-void GlyphPanel::Clear() noexcept {
+void GlyphPanel::Changing() noexcept {
   LetGo();
+  if (prepared_) {
+    // To the panel the page written ahead is the picture it was written as,
+    // until it is shown: the list, changed, is the other picture.
+    pageAt_ = 1 - pageAt_;
+    prepared_ = false;
+  }
+}
+
+void GlyphPanel::Clear() noexcept {
+  Changing();
   placedCount_ = 0;
   leftOut_ = 0;
   pictureCount_ = 0;
@@ -92,7 +104,7 @@ void GlyphPanel::PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t hei
 
 bool GlyphPanel::PlacePicture(std::uint32_t index, std::int32_t left, std::int32_t top, std::uint16_t width,
                               std::uint16_t height) noexcept {
-  LetGo();  // It would be a page other than the one shown.
+  Changing();  // It would be a page other than the one shown.
   if (pictureRows_ == nullptr || pictureCount_ == kMostPictures || width == 0 || height == 0 || width > pageWidth_) {
     return false;
   }
@@ -104,7 +116,7 @@ bool GlyphPanel::PlacePicture(std::uint32_t index, std::int32_t left, std::int32
 }
 
 void GlyphPanel::Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept {
-  LetGo();  // It would be a page other than the one shown.
+  Changing();  // It would be a page other than the one shown.
   if (!placed_ || left >= pageWidth_ || top >= pageHeight_ || left + placed.width <= 0 || top + placed.height <= 0 ||
       left > INT16_MAX || top > INT16_MAX || left < INT16_MIN || top < INT16_MIN) {
     return;  // None of it is on the page.
@@ -135,16 +147,33 @@ void GlyphPanel::Show(Change change, Press press) noexcept {
   Hand();
 }
 
+bool GlyphPanel::Prepare() noexcept {
+  // Only a page the next turn shows by a fast refresh is worth writing
+  // ahead: a half or full one writes both planes, whatever went before.
+  if (phase_ != Phase::kIdle || firstRefresh_ || sinceHalf_ + 1 >= kHalfEvery) {
+    return false;
+  }
+  if (!display_.Prepare(CurrentPage())) {
+    return false;
+  }
+  prepared_ = true;
+  phase_ = Phase::kPreparing;
+  return true;
+}
+
 void GlyphPanel::Hand() noexcept {
   if (phase_ != Phase::kAsked || display_.Busy()) {
     return;
   }
   // The voltages go off as soon as it is shown: the next page is some
   // seconds away, as a rule.
-  if (!display_.Show(page_, asked_, 0)) {
+  if (!display_.Show(CurrentPage(), asked_, 0)) {
     phase_ = Phase::kFailed;
     return;
   }
+  // The panel has done with what was written ahead, as the page shown or
+  // not.
+  prepared_ = false;
   phase_ = Phase::kShowing;
 }
 
@@ -157,6 +186,7 @@ bool GlyphPanel::WorkWaiting() const noexcept {
     case Phase::kAsked:
       return !display_.Busy() || display_.WorkWaiting();
     case Phase::kShowing:
+    case Phase::kPreparing:
       return display_.WorkWaiting();
     case Phase::kIdle:
     case Phase::kFailed:
@@ -193,6 +223,17 @@ GlyphPanel::Turn GlyphPanel::Tick(std::uint64_t until, bool hurried) noexcept {
         return Turn::kWaiting;
       }
       break;
+    case Phase::kPreparing:
+      display_.Tick(until);
+      if (display_.Failed()) {
+        phase_ = Phase::kFailed;
+        return Turn::kFailed;
+      }
+      if (display_.Busy()) {
+        return display_.WorkWaiting() ? Turn::kWorking : Turn::kWaiting;
+      }
+      phase_ = Phase::kIdle;
+      return Turn::kIdle;
     case Phase::kShowing:
       break;
   }

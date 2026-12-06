@@ -1,6 +1,6 @@
 standard-ebooks/william-shakespeare_hamlet.epub: page 2 start --device x4 --margin 8 --justify ragged --size 30
 page chapter 2 from 0+0 to 7+0 lines 8 height 759 down
-0 0 17 1368 52 135 sl |Dramatis Personae
+0 0 17 1364 52 135 sl |Dramatis Personae
 1 0 25 1484 41 135 kl |Claudius, king of Denmark
 2 0 28 1536 41 30 - |Hamlet, son to the late, and
 2 29 55 1508 41 0 kl |nephew to the present king
@@ -8,23 +8,23 @@ page chapter 2 from 0+0 to 7+0 lines 8 height 759 down
 4 0 25 1420 41 30 l |Horatio, friend to Hamlet
 5 0 24 1340 41 30 l |Laertes, son to Polonius
 6 0 19 1092 41 30 l |Voltimand, courtier
-image hamlet-persons.png: 480x800, x4, margin 8, 4 levels: glyphs 168, pictures 0 of 0, checksum c5809a0a
-glyph 72 156 23 27 serif regular 38 U+0044
-glyph 100 162 13 21 serif regular 38 U+0072
+image hamlet-persons.png: 480x800, x4, margin 8, 4 levels: glyphs 168, pictures 0 of 0, checksum ceec3b45
+glyph 73 156 22 27 serif regular 38 U+0044
+glyph 100 162 12 21 serif regular 38 U+0072
 glyph 113 162 18 21 serif regular 38 U+0061
-glyph 136 162 30 21 serif regular 38 U+006D
+glyph 137 162 30 21 serif regular 38 U+006D
 glyph 170 162 18 21 serif regular 38 U+0061
-glyph 190 157 13 26 serif regular 38 U+0074
+glyph 191 157 13 26 serif regular 38 U+0074
 glyph 206 154 5 29 serif regular 38 U+0069
 glyph 215 162 16 21 serif regular 38 U+0073
-glyph 245 156 19 27 serif regular 38 U+0050
+glyph 246 156 18 27 serif regular 38 U+0050
 glyph 267 162 18 21 serif regular 38 U+0065
-glyph 290 162 13 21 serif regular 38 U+0072
+glyph 290 162 12 21 serif regular 38 U+0072
 glyph 304 162 16 21 serif regular 38 U+0073
 glyph 323 162 19 21 serif regular 38 U+006F
 glyph 347 162 18 21 serif regular 38 U+006E
-glyph 369 162 18 21 serif regular 38 U+0061
-glyph 391 162 18 21 serif regular 38 U+0065
+glyph 368 162 18 21 serif regular 38 U+0061
+glyph 390 162 18 21 serif regular 38 U+0065
 glyph 55 340 19 22 serif italic 30 U+0043
 glyph 75 338 7 24 serif italic 30 U+006C
 glyph 83 345 17 17 serif italic 30 U+0061

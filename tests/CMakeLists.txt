@@ -264,7 +264,7 @@ if(BN_FONT_TOOL)
   add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/courier-prime ${CMAKE_BINARY_DIR}/third_party/courier-prime)
   target_sources(tools_tests PRIVATE unit/tools/font_kerning_test.cpp unit/tools/font_ligatures_test.cpp
                                      unit/tools/font_small_capitals_test.cpp
-                                     unit/tools/font_tool_test.cpp)
+                                     unit/tools/font_stems_test.cpp unit/tools/font_tool_test.cpp)
   # What bn-font says pictures compress to is checked against zlib.
   target_link_libraries(tools_tests PRIVATE bn_font_tool ZLIB::ZLIB)
   target_compile_definitions(tools_tests PRIVATE "BN_COURIER_PRIME_DIR=\"${BN_COURIER_PRIME_DIR}\"")

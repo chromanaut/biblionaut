@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -29,6 +30,9 @@ struct ImageGlyph {
   std::int8_t left = 0;
   std::int8_t top = 0;
   std::vector<std::uint8_t> ink;  // width * height levels, 0 to 3, row by row.
+  // How far its sides were moved to line its stems up, in 64ths of a pixel.
+  std::int8_t leftMoved = 0;
+  std::int8_t rightMoved = 0;
 };
 
 // A glyph `width` by `height` with every pixel `level`, the pen moved
@@ -39,7 +43,9 @@ inline ImageGlyph Block(std::uint16_t advance, std::uint8_t width, std::uint8_t 
           .height = height,
           .left = 0,
           .top = static_cast<std::int8_t>(height),
-          .ink = std::vector<std::uint8_t>(std::size_t{width} * height, level)};
+          .ink = std::vector<std::uint8_t>(std::size_t{width} * height, level),
+          .leftMoved = 0,
+          .rightMoved = 0};
 }
 
 // A glyph with nothing to draw, as a space is: the pen moved `advance`
@@ -95,6 +101,7 @@ struct ImageFacePlaces {
   std::size_t rangeCount = 0;
   std::size_t glyphs = 0;
   std::size_t glyphCount = 0;
+  std::size_t glyphBytes = 0;  // Each glyph's record: 14 with its moves, or 12.
   std::size_t pictures = 0;
   std::size_t pictureBytes = 0;
   std::size_t kerning = 0;  // The table, a byte for each of `kernFirsts` by `kernSeconds`.
@@ -134,7 +141,7 @@ inline std::vector<std::uint8_t> FontImageBytes(const std::vector<ImageFace>& fa
   out[1] = 'N';
   out[2] = 'F';
   out[3] = 'N';
-  out[4] = 1;
+  out[4] = 2;
   PutLe16(out, 6, static_cast<std::uint32_t>(faces.size()));
   if (places != nullptr) {
     places->clear();
@@ -191,12 +198,17 @@ inline std::vector<std::uint8_t> FontImageBytes(const std::vector<ImageFace>& fa
     for (auto& [codePoint, kernClass] : secondClass) {
       kernClass = ++next;
     }
+    // Records of 14 bytes, with each glyph's moves, where any glyph has
+    // some, and of 12 otherwise.
+    const bool moves = std::ranges::any_of(
+        glyphs, [](const ImageGlyph* glyph) { return glyph->leftMoved != 0 || glyph->rightMoved != 0; });
+    put.glyphBytes = moves ? 14 : 12;
     put.glyphs = out.size();
     put.glyphCount = glyphs.size();
-    out.resize(put.glyphs + (glyphs.size() * 12), 0);
+    out.resize(put.glyphs + (glyphs.size() * put.glyphBytes), 0);
     std::size_t numbered = 1;
     for (const auto& [codePoint, glyph] : face.glyphs) {
-      const std::size_t at = put.glyphs + (numbered * 12);
+      const std::size_t at = put.glyphs + (numbered * put.glyphBytes);
       out[at + 6] = firstClass.contains(codePoint) ? firstClass[codePoint] : 0;
       out[at + 7] = secondClass.contains(codePoint) ? secondClass[codePoint] : 0;
       ++numbered;
@@ -226,13 +238,17 @@ inline std::vector<std::uint8_t> FontImageBytes(const std::vector<ImageFace>& fa
     std::vector<std::uint8_t> pictures;
     for (std::size_t g = 0; g < glyphs.size(); ++g) {
       const ImageGlyph& glyph = *glyphs[g];
-      const std::size_t at = put.glyphs + (g * 12);
+      const std::size_t at = put.glyphs + (g * put.glyphBytes);
       PutLe16(out, at, glyph.advance);
       out[at + 2] = glyph.width;
       out[at + 3] = glyph.height;
       out[at + 4] = static_cast<std::uint8_t>(glyph.left);
       out[at + 5] = static_cast<std::uint8_t>(glyph.top);
       PutLe32(out, at + 8, static_cast<std::uint32_t>(pictures.size()));
+      if (moves) {
+        out[at + 12] = static_cast<std::uint8_t>(glyph.leftMoved);
+        out[at + 13] = static_cast<std::uint8_t>(glyph.rightMoved);
+      }
       const std::vector<std::uint8_t> packed = PackedInk(glyph.ink);
       pictures.insert(pictures.end(), packed.begin(), packed.end());
     }
@@ -262,6 +278,7 @@ inline std::vector<std::uint8_t> FontImageBytes(const std::vector<ImageFace>& fa
       out[put.record + 42] = static_cast<std::uint8_t>(put.ligatureCount);
       PutLe32(out, put.record + 44, static_cast<std::uint32_t>(put.ligatures));
     }
+    out[put.record + 43] = moves ? 1 : 0;
     if (places != nullptr) {
       places->push_back(put);
     }

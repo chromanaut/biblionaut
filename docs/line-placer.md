@@ -30,7 +30,7 @@ It is what both viewers draw with ([Trying faces on the panel](text-viewer.md), 
 
 - **A stretch longer than 252 bytes** (as much as the setter takes as one word) is drawn in parts of that many, a character under way being finished first, and nothing is kerned from one part to the next.
   The setter takes so long a word in parts too, and one wider than a line a character at a time, where it kerns nothing: so such a word may be drawn a few pixels narrower or wider than it was counted.
-- **Memory**: 392 bytes on the device, most of it the stretch being gathered and the marks of its bytes; and none of the caller's.
+- **Memory**: 396 bytes on the device, most of it the stretch being gathered and the marks of its bytes; and none of the caller's.
 - **Flash**: 1.4 KB, as compiled for the device.
 - **One call's work**: a call goes through the bytes it is given once, and looks up a glyph for each character of them at the most once more.
 

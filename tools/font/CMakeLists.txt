@@ -19,7 +19,8 @@ add_library(bn_font_tool STATIC
   opentype.cpp
   preset.cpp
   sizes.cpp
-  small_capitals.cpp)
+  small_capitals.cpp
+  stems.cpp)
 # Sources include each other as "font/<file>.h".
 target_include_directories(bn_font_tool PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(bn_font_tool
@@ -42,12 +43,12 @@ target_link_libraries(bn-font PRIVATE bn_font_tool bn_options)
 #                   monospace face, or family for the preset's own family's.
 #                   Nothing to a preset of one's own.
 #
-# A preset here is put together from four files: the sizes
-# (presets/ladder.preset), the family's faces, a monospace face, and
-# old-style figures (presets/oldstyle-figures.preset); and two more, which
-# ask for small capitals (presets/small-capitals.preset) and for symbols,
-# with faces that draw them (presets/symbols.preset), but for Noto with Noto
-# Sans Mono, whose image would then be larger than the fonts partition
+# A preset here is put together from three files: the sizes
+# (presets/ladder.preset), the family's faces and a monospace face; and three
+# more, which ask for old-style figures (presets/oldstyle-figures.preset),
+# for small capitals (presets/small-capitals.preset) and for symbols, with
+# faces that draw them (presets/symbols.preset), but for Noto with Noto Sans
+# Mono, whose image would then be larger than the fonts partition
 # (app/firmware/partitions.csv).
 set(BN_FONTS "noto" CACHE STRING "The fonts image's typefaces: noto, plex, source, or the path of a preset file")
 set(BN_FONTS_MONO "courier-prime" CACHE STRING "Its monospace face: courier-prime, or family for the preset's own")
@@ -64,9 +65,10 @@ if(BN_FONTS MATCHES "^(noto|plex|source)$")
     message(FATAL_ERROR "BN_FONTS_MONO is courier-prime or family, not '${BN_FONTS_MONO}'.")
   endif()
   set(bn_fonts_presets "${bn_presets}/ladder.preset" "${bn_presets}/${BN_FONTS}.preset"
-      "${bn_presets}/mono-${bn_fonts_mono}.preset" "${bn_presets}/oldstyle-figures.preset")
+      "${bn_presets}/mono-${bn_fonts_mono}.preset")
   if(NOT (BN_FONTS STREQUAL "noto" AND bn_fonts_mono STREQUAL "noto"))
-    list(APPEND bn_fonts_presets "${bn_presets}/small-capitals.preset" "${bn_presets}/symbols.preset")
+    list(APPEND bn_fonts_presets "${bn_presets}/oldstyle-figures.preset" "${bn_presets}/small-capitals.preset"
+         "${bn_presets}/symbols.preset")
   endif()
   # The family's files, the monospace face's, and Noto's, which has the
   # faces of the fallback.

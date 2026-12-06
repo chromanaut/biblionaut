@@ -12,10 +12,15 @@
 //
 // Each face of the preset is drawn at each size. A glyph's picture is
 // FreeType's, with light hinting (which moves outlines up and down to the
-// pixels, and not across), its 256 grays made four levels of ink. Its
-// advance is the outline's, in quarters of a pixel, so that the widths of a
-// line's characters add up to what the face says the line is wide, at any
-// size. Glyph 0 of each face is the font's own glyph for what it lacks.
+// pixels, and not across), its 256 grays made four levels of ink; in a face
+// that is not italic, its vertical stems are lined up with the pixels
+// across first (font/stems.h), and its record says how far that moved its
+// sides, for the pen's step to take in; but not in a font whose letters
+// are all one width, which keeps them so, each letter the same number of
+// pixels after the one before, its columns lined up. Its advance is the
+// outline's, in quarters of a pixel, so that the widths of a line's
+// characters add up to what the face says the line is wide, at any size.
+// Glyph 0 of each face is the font's own glyph for what it lacks.
 //
 // The fallback may be named more than once for a style (font/preset.h):
 // its face is the first file's, with its measures, its lines, its glyph 0,
@@ -100,6 +105,9 @@ struct BuiltFace {
   // figures (font/small_capitals.h).
   std::size_t smallCapitals = 0;
   std::size_t oldstyleFigures = 0;
+  // How many of its glyphs had stems lined up with the pixels
+  // (font/stems.h): none in an italic face.
+  std::size_t stemsLinedUp = 0;
 };
 
 // What went into one face of outlines.

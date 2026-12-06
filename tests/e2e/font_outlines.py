@@ -184,7 +184,7 @@ def read_outline(data: bytes) -> list[list[tuple[int, int, int]]]:
 
 
 def read_outline_faces(image: bytes) -> list[dict]:
-    expect(image[:4] == b"BNFN" and image[4] == 1, "not a fonts image")
+    expect(image[:4] == b"BNFN" and image[4] == 2, "not a fonts image")
     faces, length, count = struct.unpack_from("<HIH", image, 6)
     expect(length == len(image), "the image does not say how long it is")
     out = []

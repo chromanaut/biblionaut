@@ -61,16 +61,26 @@ Anything from a `#` to the end of a line is passed over.
 
 ```
 $ bn-font build courier.preset --out courier.bnfn
-mono     regular     26 px:  381 glyphs (2075 lacking), pictures   20833 bytes; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; no kerning; no ligatures
-mono     regular     30 px:  381 glyphs (2075 lacking), pictures   27877 bytes; ascent 24, descent 11, line 34, x-height 14; underline at -3, 2 thick, strike-out at 8, 2 thick; no kerning; no ligatures
-mono     regular     34 px:  381 glyphs (2075 lacking), pictures   35732 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures
-mono     bold        26 px:  381 glyphs (2075 lacking), pictures   22159 bytes; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; no kerning; no ligatures
-mono     bold        30 px:  381 glyphs (2075 lacking), pictures   29667 bytes; ascent 24, descent 11, line 34, x-height 14; underline at -2, 2 thick, strike-out at 8, 2 thick; no kerning; no ligatures
-mono     bold        34 px:  381 glyphs (2075 lacking), pictures   37570 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures
-faces 6, pictures 173838 bytes, kerning 0 bytes, image 204582 bytes
+mono     regular     26 px:  381 glyphs (2075 lacking), pictures   20715 bytes; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; no kerning; no ligatures; stems lined up in 173 glyphs
+mono     regular     30 px:  381 glyphs (2075 lacking), pictures   27837 bytes; ascent 24, descent 11, line 34, x-height 14; underline at -3, 2 thick, strike-out at 8, 2 thick; no kerning; no ligatures; stems lined up in 176 glyphs
+mono     regular     34 px:  381 glyphs (2075 lacking), pictures   35677 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures; stems lined up in 178 glyphs
+mono     bold        26 px:  381 glyphs (2075 lacking), pictures   22278 bytes; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; no kerning; no ligatures; stems lined up in 165 glyphs
+mono     bold        30 px:  381 glyphs (2075 lacking), pictures   29593 bytes; ascent 24, descent 11, line 34, x-height 14; underline at -2, 2 thick, strike-out at 8, 2 thick; no kerning; no ligatures; stems lined up in 166 glyphs
+mono     bold        34 px:  381 glyphs (2075 lacking), pictures   37483 bytes; ascent 27, descent 12, line 38, x-height 16; underline at -3, 2 thick, strike-out at 9, 2 thick; no kerning; no ligatures; stems lined up in 174 glyphs
+faces 6, pictures 173583 bytes, kerning 0 bytes, image 208897 bytes
 ```
 
-Glyphs are drawn with FreeType's light hinting, which moves an outline up and down to the pixels and not across, and its 256 grays are made the four levels.
+Glyphs are drawn with FreeType's light hinting, which for TrueType fonts is its auto-hinter in its light mode: it moves an outline up and down to the pixels and not across, and its 256 grays are made the four levels.
+Across, the builder moves a glyph's vertical stems itself before FreeType draws it, in every face but an italic one (`tools/font/stems.h`).
+Left where its outline puts it, a stem falls on a different fraction of a pixel in each letter, and the same stem is drawn as different columns of ink: on a panel that shows one bit, two pixels wide in one letter and three in the next.
+So each stem is moved until its left edge is on a pixel's edge, and keeps its width; what lies between two stems is moved in proportion, and what lies beyond them as the nearest is; and every stem of a width is then drawn alike in every letter of a face.
+The first stem of a glyph goes to one of the two pixel edges either side of it, and each after it to the whole number of pixels from the first that is nearest its own distance, so that the room between two stems of a letter is within half a pixel of the font's; of the two edges, the one that moves no stem further than the other does is taken.
+A glyph of one stem moves it half a pixel at the most, and one of several moves each by less than a pixel.
+The glyph's advance is its outline's, as before, and its record says how far its left side and its right were moved, in 64ths of a pixel, which the measure takes into the pen's step (below): two letters are then as far apart as the font sets them, to the nearest pixel.
+A font whose letters are all one width, as a monospace one is, keeps them so: its glyphs' records say nothing of their moves, and each letter is a whole number of pixels after the one before, the same for every letter, so that its columns line up.
+A face none of whose glyphs had its sides moved, an italic one or one of a font of one width, has glyphs' records two bytes shorter, which say nothing of moves, so that the moves take room only where there are some: 0.1 MB of a `noto` image.
+A stem is found by a straight vertical edge of the outline at least a sixth of the em long, and its other side where a line across meets the outline next, curve or straight edge, no more than a sixth of the em away; round and slanting strokes are left as they are.
+`build` says of each face but an italic one how many of its glyphs had stems lined up.
 A serif or a sans that is given a regular and not all of the other three styles is built, with a warning for each: the reader of the image gives the nearest style a role has.
 
 **A fallback of several files** is one face, its first file's: its measures, its underline and strike-out, its glyph 0, its kerning and its ligatures are that font's, and so are its outlines, where the preset asks for them.
@@ -78,7 +88,7 @@ A character that font has no glyph for is drawn from the first of the files afte
 What `build` says of such a face counts the glyphs those files lent it:
 
 ```
-fallback regular     30 px: 1458 glyphs (1848 lacking, 537 from the files after the first), pictures  146645 bytes; ascent 33, descent 13, line 45, x-height 17; underline at -5, 2 thick, strike-out at 10, 2 thick; kerning 2 pairs, 2 by 2; no ligatures
+fallback regular     30 px: 1458 glyphs (1848 lacking, 537 from the files after the first), pictures  145578 bytes; ascent 33, descent 13, line 45, x-height 17; underline at -5, 2 thick, strike-out at 10, 2 thick; kerning 2 pairs, 2 by 2; no ligatures; stems lined up in 575 glyphs
 ```
 The fonts a preset names are whoever builds's own business: no font is in this repository, and a preset that names fonts from the builder's computer need not be either.
 The pictures are not compressed; what they would take if they were is for `bn-font sizes` to say (below).
@@ -115,20 +125,20 @@ Of the small letters books set in small capitals, nearly all are a to z, which i
 
 A face's old-style figures are read the same way, under the feature called `onum`, of the figures 0 to 9 it draws, and are drawn and kerned the same way.
 
-`bn-font info` says what an image holds, reading it by the code the firmware reads it with; with `--glyphs` and some characters, what each face has for them: the glyph's number, its advance in quarters of a pixel, its picture's size and where its top left corner lies from the pen on the baseline, its levels of ink added up, and its two classes for kerning.
+`bn-font info` says what an image holds, reading it by the code the firmware reads it with; with `--glyphs` and some characters, what each face has for them: the glyph's number, its advance in quarters of a pixel, its picture's size and where its top left corner lies from the pen on the baseline, its levels of ink added up, its two classes for kerning, and how far its left side and its right were moved to line its stems up, in 64ths of a pixel.
 A face's own line ends with how many classes of each kind its kerning has, and how many ligatures.
 
 ```
 $ bn-font info courier.bnfn --glyphs U+0041 U+0067 U+0020 U+03B1
-image 204582 bytes, faces 6
+image 208897 bytes, faces 6
 mono     regular     26 px:  381 glyphs; ascent 21, descent 9, line 29, x-height 12; underline at -2, 2 thick, strike-out at 7, 2 thick; kerning 0 by 0; ligatures 0
-  U+0041: glyph 34, advance 62, 16 by 15 at 0, 15, ink 249, kerns as 0 and 0
-  U+0067: glyph 72, advance 62, 14 by 17 at 1, 12, ink 288, kerns as 0 and 0
-  U+0020: glyph 1, advance 62, 0 by 0 at 0, 0, ink 0, kerns as 0 and 0
+  U+0041: glyph 34, advance 62, 16 by 15 at 0, 15, ink 249, kerns as 0 and 0, sides moved 0 and 0
+  U+0067: glyph 72, advance 62, 14 by 17 at 1, 12, ink 288, kerns as 0 and 0, sides moved 0 and 0
+  U+0020: glyph 1, advance 62, 0 by 0 at 0, 0, ink 0, kerns as 0 and 0, sides moved 0 and 0
   U+03B1: no glyph
 mono     regular     30 px:  381 glyphs; ascent 24, descent 11, line 34, x-height 14; underline at -3, 2 thick, strike-out at 8, 2 thick; kerning 0 by 0; ligatures 0
-  U+0041: glyph 34, advance 72, 18 by 18 at 0, 18, ink 340, kerns as 0 and 0
-  U+0067: glyph 72, advance 72, 17 by 20 at 1, 14, ink 385, kerns as 0 and 0
+  U+0041: glyph 34, advance 72, 18 by 18 at 0, 18, ink 340, kerns as 0 and 0, sides moved 0 and 0
+  U+0067: glyph 72, advance 72, 16 by 20 at 2, 14, ink 392, kerns as 0 and 0, sides moved 0 and 0
 ```
 
 (and so on for the other four faces).
@@ -196,31 +206,31 @@ For the faces of each size, and for all of them:
 
 ```
 $ bn-font sizes courier.bnfn
-image 204582 bytes: tables 30744, pictures 173838
+image 204274 bytes: tables 30742, pictures 173532
 26 px: 2 faces, 762 glyphs
-  as they are                42992 bytes  100%
-  run-length, a glyph        63138 bytes  147%
-  DEFLATE, a glyph           39957 bytes   93%
-  the best, a glyph          38914 bytes   91%
-  DEFLATE, groups of 16      24473 bytes   57%
-  DEFLATE, groups of 64      21986 bytes   51%
-  DEFLATE, groups of 256     19218 bytes   45%
-  DEFLATE, a face            17647 bytes   41%
+  as they are                42936 bytes  100%
+  run-length, a glyph        59808 bytes  139%
+  DEFLATE, a glyph           40227 bytes   94%
+  the best, a glyph          39164 bytes   91%
+  DEFLATE, groups of 16      24637 bytes   57%
+  DEFLATE, groups of 64      22265 bytes   52%
+  DEFLATE, groups of 256     19509 bytes   45%
+  DEFLATE, a face            17993 bytes   42%
 ```
 
 (and the same for 30 px and 34 px)
 
 ```
 all: 6 faces, 2286 glyphs
-  as they are               173838 bytes  100%
-  run-length, a glyph       219738 bytes  126%
-  DEFLATE, a glyph          146463 bytes   84%
-  the best, a glyph         144369 bytes   83%
-  DEFLATE, groups of 16      86779 bytes   50%
-  DEFLATE, groups of 64      78341 bytes   45%
-  DEFLATE, groups of 256     68083 bytes   39%
-  DEFLATE, a face            62114 bytes   36%
-the best, a glyph: 691 as they are, 58 run-length, 1537 DEFLATE
+  as they are               173532 bytes  100%
+  run-length, a glyph       212260 bytes  122%
+  DEFLATE, a glyph          147191 bytes   85%
+  the best, a glyph         145003 bytes   84%
+  DEFLATE, groups of 16      87311 bytes   50%
+  DEFLATE, groups of 64      79295 bytes   46%
+  DEFLATE, groups of 256     69193 bytes   40%
+  DEFLATE, a face            63406 bytes   37%
+the best, a glyph: 699 as they are, 76 run-length, 1511 DEFLATE
 ```
 
 Letters drawn in grays are poor in runs: an edge is a pixel or two of each level, and a byte to a run comes to more than the picture as it is.
@@ -247,8 +257,8 @@ Which typefaces is chosen when the build is configured:
 | `-DBN_FONTS_MONO=courier-prime` | Courier Prime as the monospace face. This is so unless something else is asked for |
 | `-DBN_FONTS_MONO=family` | The family's own: Noto Sans Mono, IBM Plex Mono or Source Code Pro |
 
-A preset here is four files of `tools/font/presets` read as one: `ladder.preset`, which has the sizes; the family's faces; a monospace face; and `oldstyle-figures.preset`, which asks for old-style figures.
-A fifth, `small-capitals.preset`, asks for small capitals, and a sixth, `symbols.preset`, for symbols (below); both are read with every one of them but `noto` with Noto Sans Mono, whose image would then be larger than the partition.
+A preset here is three files of `tools/font/presets` read as one: `ladder.preset`, which has the sizes; the family's faces; and a monospace face.
+Three more are read with every one of them but `noto` with Noto Sans Mono, whose image would then be larger than the partition: `oldstyle-figures.preset`, which asks for old-style figures; `small-capitals.preset`, for small capitals; and `symbols.preset`, for symbols (below).
 `bn-font build` takes any number of presets and reads them so, and with `--fonts FOLDER` finds their files from that folder, which is how the build points them at what it downloaded.
 The sizes are five, 22, 26, 30, 34 and 38 pixels to the em, each about an eighth larger than the one before, 30 being the size text is first read in: on the X4's panel, about 7, 8.5, 10, 11.5 and 12.5 points as printed.
 Plex and Source have fewer of the characters an image is made with than Noto has (about 900 and about 900 to 1,500 a face, against about 2,030), so their images have Noto Sans besides, as the fallback face, for what they lack.
@@ -261,35 +271,35 @@ As built, with the 12 MB (12.58 million bytes) of the `fonts` partition to fit i
 
 | Preset | Monospace face | Faces | Image | Of it kerning | Of it outlines |
 |---|---|---|---|---|---|
-| `noto` | Courier Prime | 55 | 11.86 MB | 0.63 MB | 0.45 MB |
-| `noto` | Noto Sans Mono | 50 | 12.52 MB | 0.49 MB | 0.45 MB |
-| `plex` | Courier Prime | 55 | 8.44 MB | 1.71 MB | 0.30 MB |
-| `plex` | IBM Plex Mono | 55 | 8.94 MB | 1.71 MB | 0.30 MB |
-| `source` | Courier Prime | 55 | 8.62 MB | 1.18 MB | 0.29 MB |
-| `source` | Source Code Pro | 55 | 9.32 MB | 1.18 MB | 0.29 MB |
+| `noto` | Courier Prime | 55 | 11.93 MB | 0.63 MB | 0.45 MB |
+| `noto` | Noto Sans Mono | 50 | 12.56 MB | 0.49 MB | 0.45 MB |
+| `plex` | Courier Prime | 55 | 8.48 MB | 1.71 MB | 0.30 MB |
+| `plex` | IBM Plex Mono | 55 | 8.98 MB | 1.71 MB | 0.30 MB |
+| `source` | Courier Prime | 55 | 8.68 MB | 1.18 MB | 0.29 MB |
+| `source` | Source Code Pro | 55 | 9.37 MB | 1.18 MB | 0.29 MB |
 
 Each has the outlines of the capitals a paragraph may begin with, for every style of its serif, its sans and its fallback (`ladder.preset` asks for them: "Outlines, for letters larger than text", below); the old-style figures of 0 to 9 of each face of its serif and its sans, which all three families have in every face (`oldstyle-figures.preset`); the small capitals of a to z of each face of its serif and its sans that has them (`small-capitals.preset`); and the characters and the fallback of `symbols.preset`.
-`noto` with its own monospace face is within 0.1 MB of the partition's size, and has neither small capitals nor symbols.
+`noto` with its own monospace face is within 0.02 MB of the partition's size, and has no old-style figures, small capitals or symbols.
 Old-style figures take 0.04 MB of each image, and nothing of its kerning.
 Small capitals take 0.22 MB of a `noto` image, 0.12 MB of it in kerning, since a face's small capitals bring classes of their own to its table; and 0.17 MB of a `source`.
 `plex` has none to take.
-The symbols take 0.95 MB of a `noto` image, 0.1 MB of it the superscripts and the dashes that its serif and its sans draw and the rest the fallback, which leaves 0.73 MB of the partition free; 1.07 MB of a `plex`, 0.28 MB of it in kerning, since IBM Plex kerns its superscripts; and 0.98 MB of a `source`.
+The symbols take 0.97 MB of a `noto` image, 0.1 MB of it the superscripts and the dashes that its serif and its sans draw and the rest the fallback, which leaves 0.66 MB of the partition free; 1.08 MB of a `plex`, 0.28 MB of it in kerning, since IBM Plex kerns its superscripts; and 0.99 MB of a `source`.
 
 Ligatures are little of an image: eight bytes each, 2 KB of a `noto` image and under 1 KB of a `plex`; and 45 KB of a `source`, where the glyphs of most are drawn for them and kerned.
 
 ```
 $ bn-font build ladder.preset noto.preset mono-courier-prime.preset oldstyle-figures.preset small-capitals.preset symbols.preset --fonts FOLDER --out fonts.bnfn
-serif    regular     22 px: 2063 glyphs (1279 lacking), pictures  109257 bytes; ascent 24, descent 7, line 30, x-height 12; underline at -2, 1 thick, strike-out at 7, 1 thick; 26 small capitals; 10 old-style figures; kerning 43337 pairs, 131 by 104; 5 ligatures
-serif    regular     26 px: 2063 glyphs (1279 lacking), pictures  146654 bytes; ascent 28, descent 8, line 35, x-height 14; underline at -3, 1 thick, strike-out at 8, 1 thick; 26 small capitals; 10 old-style figures; kerning 43368 pairs, 131 by 104; 5 ligatures
+serif    regular     22 px: 2063 glyphs (1279 lacking), pictures  108426 bytes; ascent 24, descent 7, line 30, x-height 12; underline at -2, 1 thick, strike-out at 7, 1 thick; 26 small capitals; 10 old-style figures; kerning 43337 pairs, 131 by 104; 5 ligatures; stems lined up in 846 glyphs
+serif    regular     26 px: 2063 glyphs (1279 lacking), pictures  145955 bytes; ascent 28, descent 8, line 35, x-height 14; underline at -3, 1 thick, strike-out at 8, 1 thick; 26 small capitals; 10 old-style figures; kerning 43368 pairs, 131 by 104; 5 ligatures; stems lined up in 954 glyphs
 ...
-mono     bold        38 px:  383 glyphs (2923 lacking), pictures   47300 bytes; ascent 30, descent 13, line 43, x-height 18; underline at -3, 2 thick, strike-out at 10, 2 thick; no kerning; no ligatures
-fallback regular     22 px: 1458 glyphs (1848 lacking, 537 from the files after the first), pictures   79971 bytes; ascent 24, descent 10, line 33, x-height 12; underline at -4, 2 thick, strike-out at 7, 2 thick; kerning 2 pairs, 2 by 2; no ligatures
+mono     bold        38 px:  383 glyphs (2923 lacking), pictures   47209 bytes; ascent 30, descent 13, line 43, x-height 18; underline at -3, 2 thick, strike-out at 10, 2 thick; no kerning; no ligatures; stems lined up in 176 glyphs
+fallback regular     22 px: 1458 glyphs (1848 lacking, 537 from the files after the first), pictures   79742 bytes; ascent 24, descent 10, line 33, x-height 12; underline at -4, 2 thick, strike-out at 7, 2 thick; kerning 2 pairs, 2 by 2; no ligatures; stems lined up in 571 glyphs
 ...
 serif    regular     outlines:  451 glyphs (7 lacking, 0 left out), 22160 points, 63889 bytes; 1000 units to the em, ascent 1069, descent 293, capitals 714, x-height 536
 ...
 fallback regular     outlines:   68 glyphs (390 lacking, 0 left out), 1374 points, 4475 bytes; 1000 units to the em, ascent 1069, descent 423, capitals 714, x-height 536
 faces of outlines 9, outlines 451548 bytes
-faces 55, pictures 9562497 bytes, kerning 631257 bytes, image 11857487 bytes
+faces 55, pictures 9535097 bytes, kerning 631257 bytes, image 11927179 bytes
 ```
 
 (which is what the `fonts` target runs.)
@@ -373,6 +383,10 @@ An image has advances in quarters of a pixel, and the plain way to use them, add
 That is plain to the eye on a page, so it is the step that is rounded and not the pen; and the kerning is added before the rounding, since half a pixel of it rounded by itself would be a whole pixel or none.
 So a kerning of less than half a pixel moves a letter a whole pixel or not at all, by what the advance before it has over a pixel, and the same for that pair everywhere.
 
+The builder moves a glyph's stems across to line them up with the pixels (above), and the step takes that in: how far the first glyph's right side was moved and the second's left, in 64ths of a pixel, added before the rounding.
+So two letters are as far apart as the font sets them, to the nearest pixel, as they would be had nothing moved, and not out by their two moves added up.
+The last glyph of a stretch has its right side's move taken in too; the first is drawn where the pen is, its left side as far from where the font puts it as it was moved.
+
 Letters a face joins are drawn as its ligature.
 A stretch of text is gone through from its start, and at each place the first of the face's ligatures that is made of the two or three glyphs there is drawn in their place (`layout::GlyphRun`, which the measure counts by, and whoever draws the text goes by as well).
 A ligature moves the pen by its own step, and is kerned with the glyphs beside it as any glyph is.
@@ -407,6 +421,7 @@ So are small capitals and old-style figures: the builder's reading of `smcp` is 
 The measure's tests give it faces written by hand that kern and join, and hold what it says of a word to figures worked out in the test; and then 3,000 words made at random of the letters those faces join and kern, cut at random, where every line a word could be broken into has to be as wide as a plain second setting of that line's text, by itself, makes it; and a paragraph of words the hyphenator breaks between two f's, set by the paragraph setter at many widths, every line of it held to the same.
 The measure has a fuzz target of its own (`face_measure`).
 The builder's tests, and `e2e.FontTool`, try `bn-font` on a real font, Courier Prime, which the build downloads for them (`third_party/courier-prime`): the test takes the image apart itself, and the font file as far as its tables of characters and widths and of its underline and strike-out, and holds the image to having a glyph for exactly the characters the font has, each moving the pen as far as the font's width for it comes to at that size, and each face to having the lines the font's tables come to at its size; `bn-font info --glyphs` to saying of every glyph what the image's bytes say; and `bn-font sizes` to the sizes the test works out again, the runs written out a second time and the compressing done by Python's zlib.
+The lining up of stems is tried on outlines made for it, each thing it does by itself (`tests/unit/tools/font_stems_test.cpp`), and on Noto Sans, whose lowercase stems have to come out the same columns of ink in every letter at every size of the reader's ladder, and an italic's not at all.
 A fallback of two files is tried on Noto Sans and Courier Prime, each first: every character is drawn as an image of the first file that has it draws it, picture for picture; the face's measures and glyph 0 are its first file's, and so is its kerning; and a glyph lent kerns with nothing, though its number in its own file is that of a glyph of the first that kerns.
 Nothing draws a glyph a second way: that a picture is its letter is for whoever looks at it.
 The reader has a fuzz target as well (`font`, see [Fuzzing](fuzzing.md)).

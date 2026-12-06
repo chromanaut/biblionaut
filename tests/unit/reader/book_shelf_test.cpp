@@ -12,15 +12,19 @@
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
+#include "epub/memory_budget.h"
 #include "epub/place_file.h"
+#include "reader/book_importer.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
+#include "test_books.h"
 #include "trace_fakes.h"
 
 namespace {
 
 using bn::layout::ChapterPlace;
 using bn::reader::BookShelf;
+using Remake = BookShelf::Remake;
 using bn::test::BookChapter;
 using bn::test::BookParagraph;
 
@@ -48,6 +52,20 @@ struct Fixture {
     ASSERT_TRUE(bn::test::WriteBundle(storage, path, {chapter, chapter}, 700, {}, {}, language));
   }
 
+  // The EPUB of a book of two chapters at `epub`, and its bundle made at
+  // `bundle` by the book importer.
+  void EpubBook(const std::string& epub, const std::string& bundle) {
+    storage.Put(epub, bn::test::Epub(bn::test::BookOfChapters(2, 3)));
+    bn::reader::BookImporter importer(storage, bn::epub::kBudgetWithoutPsram);
+    ASSERT_TRUE(importer.OpenBook(epub));
+    while (importer.Step()) {
+    }
+    ASSERT_TRUE(importer.BeginBundle(bundle, 0, "a test"));
+    while (importer.Step()) {
+    }
+    ASSERT_EQ(importer.CurrentState(), bn::reader::BookImporter::State::kBookOpen);
+  }
+
   // A new shelf over the card, as at a new start.
   void NewShelf() { shelf = std::make_unique<BookShelf>(storage, clock, stream); }
 
@@ -69,7 +87,7 @@ struct Fixture {
   std::unique_ptr<BookShelf> shelf = std::make_unique<BookShelf>(storage, clock, stream);
 };
 
-TEST(BookShelf, ListsTheBooksInTheOrderOfTheirNamesAndPassesOverHiddenFilesAndEpubs) {
+TEST(BookShelf, ListsTheBooksInTheOrderOfTheirNamesAndPassesOverHiddenFilesAndTheEpubsBesideThem) {
   Fixture fixture;
   fixture.storage.Put("/pages/b.bundle", {1});
   fixture.storage.Put("/pages/a.bundle", {1});
@@ -81,6 +99,46 @@ TEST(BookShelf, ListsTheBooksInTheOrderOfTheirNamesAndPassesOverHiddenFilesAndEp
 
   fixture.shelf->List();
   EXPECT_EQ(fixture.shelf->Names(), (std::vector<std::string>{"a.bundle", "b.bundle"}));
+}
+
+TEST(BookShelf, ListsAnEpubWithNoBundleBesideItAsTheBundleItIsToHave) {
+  Fixture fixture;
+  fixture.storage.Put("/pages/a.bundle", {1});
+  fixture.storage.Put("/pages/a.epub", {1});
+  fixture.storage.Put("/pages/b.bundle", {1});
+  fixture.storage.Put("/pages/B.EPUB", {1});
+  fixture.storage.Put("/pages/c", {1});  // A bundle named for its book with no ending.
+  fixture.storage.Put("/pages/c.epub", {1});
+  fixture.storage.Put("/pages/d.Epub", {1});
+  fixture.storage.Put("/pages/._e.epub", {1});
+  fixture.storage.Put("/pages/0.epub", {1});
+
+  fixture.shelf->List();
+  ASSERT_EQ(fixture.shelf->Names(), (std::vector<std::string>{"0.bundle", "a.bundle", "b.bundle", "c", "d.bundle"}));
+  const std::vector<std::string> beside = {"/pages/0.epub", "/pages/a.epub", "/pages/B.EPUB", "/pages/c.epub",
+                                           "/pages/d.Epub"};
+  for (std::size_t book = 0; book < beside.size(); ++book) {
+    static_cast<void>(fixture.shelf->BeginOpen(book));
+    EXPECT_EQ(fixture.shelf->EpubBesidePath(), beside[book]) << book;
+  }
+  // A book listed for its EPUB is to be made, and where.
+  EXPECT_EQ(fixture.shelf->BeginOpen(4), "not found");
+  EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kNoBundle);
+  EXPECT_EQ(fixture.shelf->BundlePath(), "/pages/d.bundle");
+  EXPECT_FALSE(fixture.shelf->Opened());
+}
+
+TEST(BookShelf, ListsNoMoreBooksThanItKeepsOfBundlesAndEpubsTogether) {
+  Fixture fixture;
+  for (std::size_t i = 0; i < BookShelf::kMostBooks; ++i) {
+    const std::string name = std::to_string(100 + i);
+    fixture.storage.Put("/pages/" + name + ".bundle", {1});
+    fixture.storage.Put("/pages/" + name + "x.epub", {1});
+  }
+  fixture.shelf->List();
+  ASSERT_EQ(fixture.shelf->Names().size(), BookShelf::kMostBooks);
+  EXPECT_EQ(fixture.shelf->Names()[0], "100.bundle");
+  EXPECT_EQ(fixture.shelf->Names()[1], "100x.bundle");
 }
 
 TEST(BookShelf, OpensABookAndReadsItsChaptersAndItsLanguage) {
@@ -101,13 +159,71 @@ TEST(BookShelf, OpensABookAndReadsItsChaptersAndItsLanguage) {
   EXPECT_EQ(fixture.shelf->Language(), "");
 }
 
-TEST(BookShelf, OpensNoBookOfAFileThatIsNoBundle) {
+TEST(BookShelf, OpensNoBookOfAFileThatIsNoBundleAndSaysItIsToBeMadeAgain) {
   Fixture fixture;
   fixture.storage.Put("/pages/a.bundle", std::vector<std::uint8_t>(8192, 0x5A));
+  fixture.Book("/pages/b.bundle");
+  // Of another version of the format.
+  std::vector<std::uint8_t> bytes = fixture.storage.Contents("/pages/b.bundle");
+  bytes[4] = static_cast<std::uint8_t>(bytes[4] + 1);
+  fixture.storage.Put("/pages/b.bundle", bytes);
   fixture.shelf->List();
 
   EXPECT_FALSE(fixture.Open(0));
   EXPECT_EQ(fixture.shelf->Chapters(), 0U);
+  EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kUnusable);
+  EXPECT_EQ(fixture.shelf->Unusable(), bn::epub::BundleStatus::kNotBundle);
+  EXPECT_FALSE(fixture.Open(1));
+  EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kUnusable);
+  EXPECT_EQ(fixture.shelf->Unusable(), bn::epub::BundleStatus::kOtherVersion);
+  // Its file is closed, for the bundle to be made again there.
+  EXPECT_EQ(fixture.storage.OpenCount(), 0);
+}
+
+TEST(BookShelf, OpensABundleOfTheEpubBesideItAndSaysOneOfAnotherIsToBeMadeAgain) {
+  Fixture fixture;
+  fixture.EpubBook("/pages/a.epub", "/pages/a.bundle");
+  fixture.shelf->List();
+  ASSERT_TRUE(fixture.Open(0));
+  EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kNo);
+  EXPECT_EQ(fixture.storage.OpenCount(), 1);  // The bundle; the EPUB was looked at and closed.
+
+  // As long, and its directory another: the same files in another order.
+  const std::vector<std::uint8_t> same = fixture.storage.Contents("/pages/a.epub");
+  const std::vector<std::uint8_t> reordered = bn::test::Epub(bn::test::BookOfChapters(2, 3, "xx", true));
+  ASSERT_EQ(reordered.size(), same.size());
+  ASSERT_NE(reordered, same);
+  // As long, and no ZIP file at all; and another length.
+  const std::vector<std::vector<std::uint8_t>> others = {reordered, std::vector<std::uint8_t>(same.size(), 0x41),
+                                                         bn::test::Epub(bn::test::BookOfChapters(3, 3))};
+  for (std::size_t i = 0; i < others.size(); ++i) {
+    fixture.storage.Put("/pages/a.epub", others[i]);
+    EXPECT_FALSE(fixture.Open(0)) << i;
+    EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kOtherEpub) << i;
+    EXPECT_EQ(fixture.storage.OpenCount(), 0) << i;
+  }
+
+  // With no EPUB beside it, the bundle is taken as it is.
+  ASSERT_EQ(fixture.storage.Remove("/pages/a.epub"), bn::core::StorageStatus::kOk);
+  EXPECT_TRUE(fixture.Open(0));
+  EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kNo);
+}
+
+TEST(BookShelf, LooksAtTheEpubBesideABundleOnceEachTimeTheBookIsChosen) {
+  Fixture fixture;
+  fixture.EpubBook("/pages/a.epub", "/pages/a.bundle");
+  fixture.shelf->List();
+  ASSERT_TRUE(fixture.Open(0));
+  // Opened again after something else wrote to it: not looked at again.
+  fixture.storage.Put("/pages/a.epub", bn::test::Epub(bn::test::BookOfChapters(3, 3)));
+  fixture.shelf->CloseBundle();
+  ASSERT_TRUE(fixture.shelf->BeginReopen().empty());
+  while (fixture.shelf->OpenStep()) {
+  }
+  EXPECT_TRUE(fixture.shelf->Opened());
+  // Chosen again, it is.
+  EXPECT_FALSE(fixture.Open(0));
+  EXPECT_EQ(fixture.shelf->ToBeMade(), Remake::kOtherEpub);
 }
 
 TEST(BookShelf, SavesThePlaceKeptOnceAndReadsItBackAtTheNextStart) {

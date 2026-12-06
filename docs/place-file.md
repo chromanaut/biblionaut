@@ -9,7 +9,8 @@ A place is a block of a chapter and so many characters into it, the [pager's](ch
 It is saved in a form that a change to importing cannot move, since a bundle is made again whenever importing changes and the place is to outlive that:
 
 - **the book**, as the bundle's header page has it: the EPUB's size, when it was written, and the checksum of its ZIP directory.
-  A place of another EPUB of the same name is no place in this one;
+  A place of another EPUB of the same name is no place in this one: one of another size or another checksum.
+  When the EPUB was written is kept but not looked at, since a bundle made on a computer has the computer's time for it and one made on a device the card's, and the same EPUB copied has another;
 - **the text rules** of the bundle it was saved from (`BundleBook::textRules`, [The file a book is imported into](bundle.md));
 - **the chapter**, which is the document's place in the book's spine, and so the same in any bundle of the book;
 - **the block, and so many characters into it**, as they were under those rules, and **where in the chapter's source document** whatever began the block began, as the segment's index has it ([A chapter's bytes](segment.md)).

@@ -2,7 +2,7 @@
 
 `reader/book_importer.h` imports a book on the device.
 It makes the [bundle](bundle.md) of an EPUB, and imports the documents of its spine into it as chapters ([Importing a chapter](chapter-import.md)), one at a time and in whatever order they are asked for.
-The [import check](import-check.md) imports every book on a card with it, and the [book viewer](book-viewer.md) a chapter not imported yet when it is come to.
+The [import check](import-check.md) imports every book on a card with it, and the [book viewer](book-viewer.md) makes the bundle of a book that has none it can use, and imports a chapter not imported yet when it is come to.
 
 Its work is done a piece at a time, as the readers it drives do theirs: each piece is begun, and then `Step()` is called until it says there is no more.
 

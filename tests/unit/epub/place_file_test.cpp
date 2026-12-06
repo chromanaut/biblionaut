@@ -294,11 +294,16 @@ TEST(SavedPlace, IsOfTheBookWhoseEpubItWasSavedFromUnderAnyTextRules) {
   EXPECT_TRUE(bn::epub::PlaceIsOf(place, book));
   place.textRules = 3;
   EXPECT_TRUE(bn::epub::PlaceIsOf(place, book));
-  for (int field = 0; field < 3; ++field) {
+  for (int field = 0; field < 2; ++field) {
     BundleBook other = book;
-    (field == 0 ? other.epubBytes : field == 1 ? other.epubModified : other.epubDirectoryChecksum) += 1;
+    (field == 0 ? other.epubBytes : other.epubDirectoryChecksum) += 1;
     EXPECT_FALSE(bn::epub::PlaceIsOf(place, other)) << field;
   }
+  // The same EPUB, written at another time, or a bundle of it made on a
+  // device and not on a computer.
+  BundleBook copied = book;
+  copied.epubModified += 510;
+  EXPECT_TRUE(bn::epub::PlaceIsOf(place, copied));
 }
 
 TEST(SavedPlace, IsTakenAsItIsUnderItsOwnRules) {

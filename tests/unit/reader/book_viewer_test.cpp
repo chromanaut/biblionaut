@@ -256,6 +256,25 @@ struct Fixture {
       ASSERT_EQ(importer.CurrentState(), bn::reader::BookImporter::State::kAdding);
     }
   }
+  // What the bundle at /pages/NAME says of its book.
+  bn::epub::BundleBook AboutOf(const std::string& name) {
+    alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
+    alignas(4) std::array<std::uint8_t, 4096> page{};
+    bn::core::BlockFile file{fileBuffer};
+    bn::epub::Bundle bundle{page};
+    if (file.Open(storage, "/pages/" + name, bn::core::OpenMode::kRead) != bn::core::StorageStatus::kOk ||
+        bundle.Open(file) != bn::epub::BundleStatus::kOk) {
+      ADD_FAILURE() << "the bundle could not be read";
+    }
+    return bundle.Book();
+  }
+  // Makes the bundle at /pages/NAME one of another version of the format.
+  void OtherVersion(const std::string& name) {
+    std::vector<std::uint8_t> bytes = storage.Contents("/pages/" + name);
+    ASSERT_GT(bytes.size(), 4U);
+    bytes[4] = static_cast<std::uint8_t>(bytes[4] + 1);  // The format's number.
+    storage.Put("/pages/" + name, bytes);
+  }
   // What the bundle at /pages/NAME has of chapter `chapter`.
   bn::epub::ChapterState StateOf(const std::string& name, std::size_t chapter) {
     alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
@@ -3046,9 +3065,9 @@ TEST(BookViewer, OpensABookFromItsStartWhereThePlaceSavedIsNotOfItsEpub) {
   EXPECT_EQ(place.epubModified, 77U);
   EXPECT_EQ(place.epubDirectoryChecksum, 0xABCDU);
 
-  // The bundle is made again, of another EPUB of the same name.
+  // The bundle is made again, of another EPUB of the same name and length.
   fixture.viewer.reset();
-  about.epubModified = 78;
+  about.epubDirectoryChecksum = 0xABCE;
   fixture.Book("book", {Short(30)}, 700, about);
   fixture.StartAgain();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
@@ -3064,7 +3083,7 @@ TEST(BookViewer, OpensABookFromItsStartWhereThePlaceSavedIsNotOfItsEpub) {
 
   // A chapter the book has not.
   fixture.viewer.reset();
-  place.epubModified = 78;
+  place.epubDirectoryChecksum = 0xABCE;
   place.chapter = 1;
   bn::epub::PlaceFile file(fixture.storage);
   ASSERT_EQ(file.Write("/pages/.places/book", place), bn::epub::PlaceStatus::kOk);
@@ -3516,13 +3535,13 @@ TEST(BookViewer, ImportsTheChapterOfThePlaceABookWasLeftAtFirst) {
 TEST(BookViewer, ImportsFromTheEpubTheBundleWasMadeOfWhereverTheImportCheckWouldHaveFoundIt) {
   Fixture fixture;
   // The book one folder down in /books, as the import check names its
-  // bundle; beside the bundle, a file of the same name and length that is
-  // another EPUB.
+  // bundle; and looked at before it, a file of the same name and length in
+  // /books that is another EPUB.
   fixture.EpubBook("core-a", "/books/core/a.epub", 2, 3);
   const std::vector<std::uint8_t> other = bn::test::Epub(bn::test::BookOfChapters(2, 3, "xx", true));
   ASSERT_EQ(other.size(), fixture.storage.Contents("/books/core/a.epub").size());
   ASSERT_NE(other, fixture.storage.Contents("/books/core/a.epub"));
-  fixture.storage.Put("/pages/core-a.epub", other);
+  fixture.storage.Put("/books/core-a.epub", other);
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
@@ -3632,6 +3651,219 @@ TEST(BookViewer, GivesUpAChapterBeingImportedForAPressTheOtherWay) {
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
+}
+
+TEST(BookViewer, MakesTheBundleOfAnEpubThatHasNoneAsItIsOpened) {
+  Fixture fixture;
+  // Chapters of a page each.
+  fixture.storage.Put("/pages/book.epub", bn::test::Epub(bn::test::BookOfChapters(3, 5)));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Books(), (std::vector<std::string>{"book.bundle"}));
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
+  EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
+  EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
+  EXPECT_TRUE(fixture.Said("book: book.bundle: no bundle yet: making it from its EPUB"));
+  EXPECT_TRUE(fixture.Said("book: book.bundle: made from /pages/book.epub"));
+  EXPECT_TRUE(fixture.Said("book: book.bundle: its bundle made in ")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said(" ms, of 3 documents, none imported yet"));
+  EXPECT_EQ(fixture.StateOf("book.bundle", 0), ChapterState::kWhole);
+  EXPECT_EQ(fixture.StateOf("book.bundle", 1), ChapterState::kNotImported);
+  // What made it, and when its EPUB was last written, as the card says.
+  const bn::epub::BundleBook about = fixture.AboutOf("book.bundle");
+  EXPECT_EQ(std::string(about.madeBy.data()), "book viewer");
+  EXPECT_EQ(about.epubModified, fixture.storage.entries.at("/pages/book.epub").modified);
+  EXPECT_EQ(fixture.storage.OpenCount(), 1);  // The bundle, read.
+
+  // On into the next chapter, imported as it is come to.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  // At the next start it is a book like any other, opened where it was
+  // left and not made again.
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  EXPECT_EQ(fixture.viewer->BooksMade(), 0U);
+  EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
+}
+
+TEST(BookViewer, MakesABundleOfAnotherVersionAgainFromItsEpubAndOpensItWhereItWasLeft) {
+  Fixture fixture;
+  fixture.EpubBook("book", "/pages/book.epub", 3, 12, {0, 1, 2});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kRight);
+  fixture.Go(Button::kRight);
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_EQ(fixture.LeftAt("book"), "chapter 3 at 5+0");
+
+  // The bundle of another version of the format; and the EPUB copied to the
+  // card again since, so that the card has another time for it than the
+  // bundle and the place have.
+  fixture.viewer.reset();
+  fixture.OtherVersion("book");
+  fixture.storage.entries.at("/pages/book.epub").modified += 510;
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 5+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
+  EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
+  EXPECT_TRUE(fixture.Said("book: book: its bundle cannot be used (another version): making it from its EPUB"));
+  EXPECT_TRUE(fixture.Said("book: where it was left: chapter 3 at 5+0"));
+  EXPECT_EQ(fixture.StateOf("book", 0), ChapterState::kNotImported);
+  EXPECT_EQ(fixture.StateOf("book", 2), ChapterState::kWhole);
+}
+
+TEST(BookViewer, MakesTheBundleAgainWhereTheEpubBesideItIsAnother) {
+  Fixture fixture;
+  fixture.EpubBook("book", "/pages/book.epub", 2, 5, {0, 1});
+  // Another book put in its place, of four chapters.
+  fixture.storage.Put("/pages/book.epub", bn::test::Epub(bn::test::BookOfChapters(4, 5)));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
+  EXPECT_TRUE(
+      fixture.Said("book: book: the EPUB beside its bundle is not the one it was made of: making it from its EPUB"))
+      << fixture.AllLines();
+  for (int chapter = 0; chapter < 3; ++chapter) {
+    fixture.Go(Button::kRight);
+  }
+  EXPECT_EQ(fixture.Where(), "chapter 4 at 0+0");
+  EXPECT_EQ(fixture.viewer->ChaptersImported(), 4U);
+}
+
+TEST(BookViewer, ShowsANoteForABookThatCannotBeImportedAndTriesAgainWhenTheMenuIsClosedOnIt) {
+  Fixture fixture;
+  fixture.storage.Put("/pages/a-book.epub", std::vector<std::uint8_t>(5000, 0x41));
+  fixture.Book("b-book", {Short(3)});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported);
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kFailed);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book could not be imported");
+  EXPECT_EQ(fixture.viewer->NoteText(), "Importing it from its EPUB failed.");
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
+  EXPECT_TRUE(fixture.Said("book: a-book.bundle: its bundle could not be made (importing it failed: "))
+      << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: a-book.bundle: the note that it could not be imported (importing it failed)"));
+  EXPECT_FALSE(fixture.storage.Has("/pages/a-book.bundle"));
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  // The buttons that go about a book do nothing.
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  // Closing the menu on the note tries again.
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  fixture.Go(Button::kBack);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.LinesThatBegin("book: a-book.bundle: no bundle yet").size(), 2U);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported);
+  // Another book is opened from the menu as ever.
+  ASSERT_TRUE(fixture.Choose({"Books", "b-book"}));
+  EXPECT_TRUE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.viewer->BooksMade(), 0U);
+}
+
+TEST(BookViewer, ShowsANoteForABundleOfAnotherVersionWhoseEpubIsNotOnTheCardAndMakesItWhenItIs) {
+  Fixture fixture;
+  fixture.EpubBook("book", "/books/book.epub", 2, 5, {0, 1});
+  fixture.OtherVersion("book");
+  const std::vector<std::uint8_t> epub = fixture.storage.Contents("/books/book.epub");
+  ASSERT_EQ(fixture.storage.Remove("/books/book.epub"), bn::core::StorageStatus::kOk);
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported);
+  EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kNoEpub);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book needs importing again");
+  EXPECT_EQ(fixture.viewer->NoteText(),
+            "What was imported of it is of another version of the reader, or damaged, and the book's EPUB, which it "
+            "would be imported from again, is not on the card.");
+  EXPECT_TRUE(fixture.Said("book: book: its bundle could not be made (its EPUB is not on the card)"))
+      << fixture.AllLines();
+  // The bundle is left as it was.
+  EXPECT_TRUE(fixture.storage.Has("/pages/book"));
+
+  // Put back where the import check would have found it, it is made again
+  // from there once the menu is closed on the note.
+  fixture.storage.Put("/books/book.epub", epub);
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
+  EXPECT_TRUE(fixture.Said("book: book: made from /books/book.epub"));
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+}
+
+TEST(BookViewer, ShowsAnEmptyPageForAFileThatIsNoBundleWithNoEpubOfItsName) {
+  Fixture fixture;
+  fixture.storage.Put("/pages/a", std::vector<std::uint8_t>(10000, 0x5A));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_TRUE(fixture.viewer->Glyphs().empty());
+  EXPECT_TRUE(fixture.Said("book: a: its bundle cannot be used (not a bundle): making it from its EPUB"));
+  EXPECT_TRUE(fixture.Said("book: a: nothing to show (not a bundle)")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.storage.Has("/pages/a"));
+}
+
+TEST(BookViewer, SaysABookIsBeingImportedOnceMakingItsBundleHasTakenASecond) {
+  Fixture fixture;
+  fixture.storage.Put("/pages/book.epub", bn::test::Epub(bn::test::BookOfChapters(40, 5)));
+  // Every reading of the clock a tenth of a second on.
+  fixture.clock.step = 100'000;
+  fixture.Start();
+  for (int turn = 0; turn < 10000 && fixture.viewer->ImportTitle().empty(); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  const std::string title = fixture.viewer->ImportTitle();
+  // The book's title, once its package has been read.
+  EXPECT_TRUE(title == "Importing the book" || title == "Importing Chapters") << title;
+  EXPECT_TRUE(fixture.Said("book: book.bundle: its bundle is taking a while to make: a note says it is"));
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
+}
+
+TEST(BookViewer, GivesUpABundleBeingMadeToSleepAndLeavesNoneHalfMade) {
+  Fixture fixture;
+  fixture.storage.Put("/pages/book.epub", bn::test::Epub(bn::test::BookOfChapters(40, 5)));
+  fixture.clock.step = 100'000;
+  fixture.Start();
+  for (int turn = 0; turn < 10000 && !fixture.storage.Has("/pages/book.bundle"); ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_TRUE(fixture.viewer->Importing());
+  ASSERT_TRUE(fixture.storage.Has("/pages/book.bundle"));
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+  EXPECT_TRUE(fixture.Said("book: the bundle being made is given up for sleep")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: book.bundle: the bundle begun is taken away (ok)"));
+  EXPECT_FALSE(fixture.storage.Has("/pages/book.bundle"));
+  EXPECT_EQ(fixture.viewer->BooksMade(), 0U);
+  EXPECT_EQ(fixture.storage.OpenCount(), 0);
+}
+
+TEST(BookViewer, GivesUpTheMemoryOfItsPagesToMakeABundleWhereBothDoNotFit) {
+  Fixture fixture;
+  fixture.givePagesUp = true;
+  fixture.storage.Put("/pages/book.epub", bn::test::Epub(bn::test::BookOfChapters(2, 12)));
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
+  // Once for the bundle, and once for its first chapter.
+  EXPECT_EQ(fixture.viewer->PagesGivenUp(), 2U);
+  EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 5+0");
 }
 
 TEST(BookViewer, GivesUpAChapterBeingImportedToSleep) {

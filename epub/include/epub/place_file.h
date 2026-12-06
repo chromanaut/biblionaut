@@ -96,7 +96,11 @@ struct SavedPlace {
 // Fills in the book a place is of, from its bundle's header page.
 void PlaceTheBook(const BundleBook& book, SavedPlace& place) noexcept;
 // Whether a place was saved from a bundle of the same book: one made from
-// the same EPUB, under any text rules.
+// the same EPUB, under any text rules. The EPUB is the same if it is as
+// long, and its ZIP directory has the same checksum; when it was last
+// written is not looked at, since a bundle made on a computer has the
+// computer's time for it and one made on a device the card's, and the same
+// EPUB copied has another.
 bool PlaceIsOf(const SavedPlace& place, const BundleBook& book) noexcept;
 
 // A slot as it is in the file, and back. Reading one says false if it is

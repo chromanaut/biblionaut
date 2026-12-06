@@ -94,11 +94,14 @@ class GlyphPanel {
     kAnew,  // Anything else, such as another chapter or book: by a half refresh.
   };
 
-  // The press of a button a page was asked for by: when the button went
-  // down, on the clock this is given, and which it was. No time, no press.
+  // What a page was asked for by: the press of a button, when the button
+  // went down, on the clock this is given, and which it was; or, `asked`,
+  // no button, and when it was asked for, as a tour asks for its pages. No
+  // time, nothing.
   struct Press {
     std::uint64_t atUs = 0;
     core::Button button = core::Button::kDown;
+    bool asked = false;
   };
 
   // Gives the rows of the pictures placed on a page, as the strips are made.
@@ -184,7 +187,8 @@ class GlyphPanel {
   // follows the page on the panel, and `press` what it was asked for by. Of
   // a press, the trace has the span from it to the refresh started
   // (press_to_refresh) and to the page on the panel in black and white
-  // (press_to_shown).
+  // (press_to_shown); of a page asked for by no button, the same from when
+  // it was asked for (asked_to_refresh, asked_to_shown).
   void Show(Change change, Press press) noexcept;
   void Show(Change change) noexcept { Show(change, Press{}); }
   // Goes on with it: gives the panel a turn until `until`, or until it has
@@ -221,9 +225,9 @@ class GlyphPanel {
   std::uint64_t GrayPlanesUs() const noexcept { return report_.grayWriteUs; }
   std::uint64_t GrayPassUs() const noexcept { return report_.grayPassUs; }
   std::uint64_t OldPlaneUs() const noexcept { return report_.settleUs; }
-  // Of a page asked for by a press: from the press to its refresh being
-  // started, and to the page being on the panel in black and white. 0
-  // without a press.
+  // Of a page asked for by a press, or asked for at a time by no button:
+  // from then to its refresh being started, and to the page being on the
+  // panel in black and white. 0 without either.
   std::uint64_t PressToRefreshUs() const noexcept { return pressToRefreshUs_; }
   std::uint64_t PressToShownUs() const noexcept { return pressToShownUs_; }
 

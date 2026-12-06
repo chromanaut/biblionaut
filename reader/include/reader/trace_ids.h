@@ -78,7 +78,11 @@
   /* From a button going down to the page it led to being on the */            \
   /* panel in black and white, as the reader saw the refresh over: */          \
   /* at most a turn of the loop after the panel's BUSY line fell. */           \
-  X(23, kSpanPressToShown, "press_to_shown", "button")
+  X(23, kSpanPressToShown, "press_to_shown", "button")                         \
+  /* As press_to_refresh and press_to_shown, of a page asked for */            \
+  /* by no button, from when it was asked for: a tour's pages.   */            \
+  X(24, kSpanAskedToRefresh, "asked_to_refresh", "")                           \
+  X(25, kSpanAskedToShown, "asked_to_shown", "")
 
 namespace bn::reader {
 

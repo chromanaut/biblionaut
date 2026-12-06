@@ -81,6 +81,10 @@ EVERYWHERE = {"inherit": "inherit", "unset": "inherit", "initial": "initial"}
 FONT_STYLES = {"normal": "normal", "italic": "italic", "oblique": "oblique"}
 FONT_WEIGHTS = {"normal": "normal", "bold": "bold", "bolder": "bolder", "lighter": "lighter"}
 FONT_VARIANTS = {"normal": "normal", "small-caps": "small-caps"}
+# The words of font-variant-numeric, each with its kind: no two of a kind together.
+NUMERIC = {"lining-nums": "figure", "oldstyle-nums": "figure", "proportional-nums": "spacing",
+           "tabular-nums": "spacing", "diagonal-fractions": "fraction", "stacked-fractions": "fraction",
+           "ordinal": "ordinal", "slashed-zero": "zero"}
 FONT_SIZES = {name: name for name in ("xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large",
                                       "smaller", "larger")}
 NORMAL = {"normal": "normal"}
@@ -370,7 +374,8 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
 
     def font() -> bool:
         everywhere = EVERYWHERE.get(lower(value))
-        names = ("font-style", "font-variant", "font-weight", "font-size", "line-height", "font-family")
+        names = ("font-style", "font-variant", "font-variant-numeric", "font-weight", "font-size", "line-height",
+                 "font-family")
         if everywhere:
             for which in names:
                 say(which, everywhere)
@@ -406,7 +411,7 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         family = rest.strip(SPACE)
         if not family:
             return False
-        for which, what in zip(names, (style, variant, weight, size, height, family_value(family))):
+        for which, what in zip(names, (style, variant, "normal", weight, size, height, family_value(family))):
             say(which, what)
         return True
 
@@ -514,7 +519,20 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
     elif prop == "font-weight":
         understood = words("font-weight", FONT_WEIGHTS, is_weight)
     elif prop == "font-variant":
+        # It sets how figures are drawn to normal too, as CSS has it.
         understood = words("font-variant", FONT_VARIANTS)
+        if understood:
+            say("font-variant-numeric", EVERYWHERE.get(lower(value), "normal"))
+    elif prop == "font-variant-numeric":
+        written = [lower(word) for word in re.split(f"[{SPACE}]+", value.strip(SPACE)) if word]
+        kinds = [NUMERIC.get(word) for word in written]
+        if lower(value.strip(SPACE)) in EVERYWHERE or written == ["normal"]:
+            understood = words("font-variant-numeric", {"normal": "normal"})
+        elif written and None not in kinds and len(set(kinds)) == len(kinds):
+            say("font-variant-numeric", "oldstyle-nums" if "oldstyle-nums" in written else "normal")
+            understood = True
+        else:
+            understood = False
     elif prop == "font-family":
         understood = bool(value) and words("font-family", {}, family_value)
     elif prop == "font-size":
@@ -1192,6 +1210,7 @@ p.first::first-letter { float: left; font-size: 3em; line-height: 1; padding: 0 
 div#cover img, .full { width: 100%; height: auto; max-width: 100% }
 a:link, a:visited { text-decoration: none; color: #036 }
 .sc { font-variant: small-caps } .i { font-style: italic } sup { vertical-align: super; font-size: 75% }
+html { font-variant-numeric: oldstyle-nums } td { font-variant-numeric: tabular-nums lining-nums }
 table td[colspan], li::before, q:lang(fr) { display: none }
 """
     made["media.css"] = b"""@media not amzn-mobi { .k { margin-left: 12pt } }
@@ -1234,7 +1253,8 @@ p[a=b, b { margin: 0 }
                         "p" + " " * 1022 + "{ float: none }\n" + " > ".join("a" * 3 for _ in range(9)) + " {}\n" +
                         "p" + ".c" * 13 + ", p" + ".c" * 12 + " { margin: 99999999999999999999px -0.0005em }\n").encode()
     properties = ["margin", "margin-top", "padding", "padding-left", "font-size", "line-height", "text-indent", "width",
-                  "height", "vertical-align", "font-weight", "font-style", "font-variant", "font-family", "font",
+                  "height", "vertical-align", "font-weight", "font-style", "font-variant", "font-variant-numeric",
+                  "font-family", "font",
                   "text-align", "text-decoration", "display", "float", "page-break-before", "break-inside", "color",
                   "text-transform", "list-style-type", "list-style", "list-style-position", "border", "border-top",
                   "border-bottom", "border-style", "border-width", "border-top-style", "border-bottom-width",
@@ -1248,7 +1268,8 @@ p[a=b, b { margin: 0 }
               "1px solid", "solid 1px #000", "thin dotted red", "medium", "thick double", "hidden", "inset",
               "solid solid", "1px 2px solid", "rgb(0, 0, 0) dashed", "#abcd 0", "#ab 1px solid", "red blue solid",
               "solid inherit", "groove ridge outset", "none 3px", "1px solid currentColor", "solid 10%",
-              "1px 2px 3px 4px", "solid none dotted", "rgba(0,0,0,.5) 1px", "transparent"]
+              "1px 2px 3px 4px", "solid none dotted", "rgba(0,0,0,.5) 1px", "transparent", "oldstyle-nums",
+              "tabular-nums OldStyle-Nums", "lining-nums oldstyle-nums", "normal oldstyle-nums", "ordinal"]
     lines = []
     for _ in range(400):
         selector = rng.choice(["p", "div.a", ".b > i", "h1, h2", "a:link", "p::first-letter", "td[x]", "u + s", "*",

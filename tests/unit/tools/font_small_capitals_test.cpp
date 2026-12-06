@@ -15,7 +15,8 @@
 
 namespace {
 
-using bn::font_tool::FontSmallCapitals;
+using bn::font_tool::FontSubstitutes;
+using bn::font_tool::ReadOldstyleFigures;
 using bn::font_tool::ReadSmallCapitals;
 using bn::test::Append;
 using bn::test::Coverage;
@@ -77,8 +78,7 @@ using Found = std::vector<std::uint16_t>;
 const std::vector<std::uint16_t> kGlyphs = {68, 69, 70, 100};
 
 TEST(FontSmallCapitals, ReadsASubstitutionThatAddsANumberToEachGlyph) {
-  const FontSmallCapitals read =
-      ReadSmallCapitals(SmallCapitalsBy({Substituting({Delta({68, 69, 70}, 300)})}), kGlyphs);
+  const FontSubstitutes read = ReadSmallCapitals(SmallCapitalsBy({Substituting({Delta({68, 69, 70}, 300)})}), kGlyphs);
   EXPECT_EQ(read.glyphs, (Found{368, 369, 370, 0}));
   EXPECT_EQ(read.subtablesLeftOut, 0U);
   EXPECT_FALSE(read.damaged);
@@ -92,7 +92,7 @@ TEST(FontSmallCapitals, ReadsASubstitutionThatAddsANumberToEachGlyph) {
 }
 
 TEST(FontSmallCapitals, ReadsASubstitutionThatGivesAGlyphForEach) {
-  const FontSmallCapitals read =
+  const FontSubstitutes read =
       ReadSmallCapitals(SmallCapitalsBy({Substituting({Each({{68, 500}, {70, 502}})})}), kGlyphs);
   EXPECT_EQ(read.glyphs, (Found{500, 0, 502, 0}));
   // And one written as an extension.
@@ -120,7 +120,7 @@ TEST(FontSmallCapitals, ReadsOnlySmcpAndCountsWhatIsNotASingleSubstitution) {
   // and counted.
   Bytes third = Delta({68}, 1);
   Set16(third, 0, 3);
-  const FontSmallCapitals read =
+  const FontSubstitutes read =
       ReadSmallCapitals(SmallCapitalsBy({{.type = 4, .flag = 0, .subtables = {Delta({69}, 1)}, .extension = false},
                                          Substituting({third, Delta({70}, 1)})}),
                         kGlyphs);
@@ -128,17 +128,25 @@ TEST(FontSmallCapitals, ReadsOnlySmcpAndCountsWhatIsNotASingleSubstitution) {
   EXPECT_EQ(read.subtablesLeftOut, 2U);
 }
 
+TEST(FontSmallCapitals, ReadsOldstyleFiguresUnderOnumAndSmallCapitalsOnlyUnderSmcp) {
+  const Bytes figures = SmallCapitalsBy({Substituting({Delta({68}, 5)})}, "onum");
+  EXPECT_EQ(ReadOldstyleFigures(figures, kGlyphs).glyphs, (Found{73, 0, 0, 0}));
+  EXPECT_EQ(ReadSmallCapitals(figures, kGlyphs).glyphs, (Found{0, 0, 0, 0}));
+  EXPECT_EQ(ReadOldstyleFigures(SmallCapitalsBy({Substituting({Delta({68}, 5)})}), kGlyphs).glyphs,
+            (Found{0, 0, 0, 0}));
+}
+
 TEST(FontSmallCapitals, ReadsNothingFromOutsideATableThatIsCutShortOrHasAnyByteChanged) {
   const Bytes good =
       SmallCapitalsBy({Substituting({Each({{68, 500}, {70, 502}})}), Substituting({Delta({69}, 3)}, true)});
-  const FontSmallCapitals whole = ReadSmallCapitals(good, kGlyphs);
+  const FontSubstitutes whole = ReadSmallCapitals(good, kGlyphs);
   ASSERT_EQ(whole.glyphs, (Found{500, 72, 502, 0}));
   ASSERT_FALSE(whole.damaged);
   std::size_t damaged = 0;
   for (std::size_t length = 0; length < good.size(); ++length) {
     // In memory of its own size, so that a byte read past the cut is seen.
     const Bytes cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(length));
-    const FontSmallCapitals read = ReadSmallCapitals(cut, kGlyphs);
+    const FontSubstitutes read = ReadSmallCapitals(cut, kGlyphs);
     damaged += read.damaged ? 1U : 0U;
     ASSERT_EQ(read.glyphs.size(), kGlyphs.size()) << length;
   }

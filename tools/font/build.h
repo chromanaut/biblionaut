@@ -35,9 +35,10 @@
 // all of those, and is kerned as the font kerns it.
 //
 // Where the preset asks for them, a face of the serif or the sans has its
-// font's small capitals of the letters a to z it draws, those its font
-// has, as characters of their own (font/small_capitals.h), drawn and kerned
-// as its other characters are.
+// font's small capitals of the letters a to z it draws, and its font's
+// old-style figures of the figures 0 to 9 it draws, those its font has, as
+// characters of their own (font/small_capitals.h), drawn and kerned as its
+// other characters are.
 //
 // A face has its font's underline and strike-out: where the top of each is
 // and how thick, as the font's tables `post` and `OS/2` say in its units,
@@ -95,8 +96,10 @@ struct BuiltFace {
   std::size_t ligatures = 0;
   std::size_t ligatureGlyphs = 0;
   std::size_t ligaturesLeftOut = 0;
-  // How many of its characters are small capitals (font/small_capitals.h).
+  // How many of its characters are small capitals, and how many old-style
+  // figures (font/small_capitals.h).
   std::size_t smallCapitals = 0;
+  std::size_t oldstyleFigures = 0;
 };
 
 // What went into one face of outlines.

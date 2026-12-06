@@ -1,0 +1,5 @@
+# Each face of the serif and the sans has its font's old-style figures of 0
+# to 9 besides, where the font has them, for text a book sets with
+# old-style figures. The build puts this with every preset of its own
+# (tools/font/CMakeLists.txt).
+oldstyle-figures

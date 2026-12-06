@@ -844,6 +844,7 @@ div#cover img, .full { width: 100%; height: auto }
 a:link, a:visited { text-decoration: none; color: #036 }
 .sc { font-variant: small-caps } sup { vertical-align: super; font-size: 75% }
 table td[colspan], li::before { display: none }
+html { font-variant-numeric: oldstyle-nums } td { font-variant-numeric: tabular-nums lining-nums }
 """
 
 MEDIA_SHEET = b"""@media not amzn-mobi { .k { margin-left: 12pt } }
@@ -1435,6 +1436,7 @@ STYLES_WORDS = [
     (b"font-weight", b"normal bold bolder lighter 100 600 900 initial inherit"),
     (b"font-style", b"normal italic oblique initial inherit"),
     (b"font-variant", b"normal small-caps initial inherit"),
+    (b"font-variant-numeric", b"normal oldstyle-nums tabular-nums initial inherit"),
     (b"text-decoration", b"none underline line-through overline initial inherit"),
     (b"vertical-align", b"baseline sub super top text-top middle bottom text-bottom 2px -2px 50% initial inherit"),
     (b"font-family", b"serif sans-serif monospace cursive Georgia initial inherit"),
@@ -2394,9 +2396,12 @@ def paragraph_seeds() -> None:
 def face_measure_seeds() -> None:
     clear("face_measure")
 
-    def seed(name: str, written: bytes, *, style: int = 0, fallback: bool = True, small: bool = False) -> None:
-        """`style` is which of the target's four styles the text is in; `small`, whether it is in small capitals."""
-        write("face_measure", name, bytes([style | (0 if fallback else 4) | (8 if small else 0)]) + written)
+    def seed(name: str, written: bytes, *, style: int = 0, fallback: bool = True, small: bool = False,
+             oldstyle: bool = False) -> None:
+        """`style` is which of the target's four styles the text is in; `small`, whether it is in small capitals;
+        `oldstyle`, whether it has old-style figures."""
+        write("face_measure", name,
+              bytes([style | (0 if fallback else 4) | (8 if small else 0) | (16 if oldstyle else 0)]) + written)
 
     seed("a-word", b"hyphenation")
     seed("a-word-cut-in-pieces", b"hy\0phen\0ation")
@@ -2435,6 +2440,13 @@ def face_measure_seeds() -> None:
     seed("in-small-capitals-in-italic", b"abba\0fi", style=1, small=True)
     seed("in-small-capitals-with-no-face-of-its-own", b"ab\0ba", style=2, small=True)
     seed("in-small-capitals-past-the-last", b"ab\0ba", style=3, small=True)
+    # With old-style figures: the serif's of 0 to 4, two 1s kerned, and as
+    # written past them, the fallback's 5 never; with small capitals too; in
+    # the italic, which has none; and in a style with no face of its own.
+    seed("with-oldstyle-figures", b"1911\0" + b"2025\0" + b"56\0" + b"0a1", oldstyle=True)
+    seed("with-oldstyle-figures-and-small-capitals", b"ab12\0cd34\0" + b"9h", small=True, oldstyle=True)
+    seed("with-oldstyle-figures-in-italic", b"1911\0" + b"20", style=1, oldstyle=True)
+    seed("with-oldstyle-figures-with-no-face-of-its-own", b"11\0" + b"34", style=2, oldstyle=True)
     seed("from-the-fallback", "αγ\0δε\0f\0δ\0ε\0a".encode())
     seed("without-the-fallback", "αγ\0δ\0ε".encode(), fallback=False)
     seed("from-the-fallback-in-italic", "fi\0δ\0εf\0i".encode(), style=1)

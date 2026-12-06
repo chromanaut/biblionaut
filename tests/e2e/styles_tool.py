@@ -67,7 +67,7 @@ NAMED_SIZES = {"xx-small": 563, "x-small": 625, "small": 813, "medium": 1000, "l
 ALIGNS = ("left", "right", "center", "justify", "start", "end")
 MARKERS = ("none", "disc", "circle", "square", "decimal", "decimal-leading-zero", "lower-alpha", "upper-alpha",
            "lower-roman", "upper-roman")
-BITS = ("bold", "italic", "underline", "line-through", "small-caps", "raised", "lowered")
+BITS = ("bold", "italic", "underline", "line-through", "small-caps", "raised", "lowered", "oldstyle-nums")
 SIDES = ("top", "right", "bottom", "left")
 LENGTH = re.compile(r"^(-?)(\d+)(?:\.(\d+))?(px|em|rem|%)?$")
 
@@ -184,6 +184,10 @@ def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text
     if variant is not None:
         text.set_bit("small-caps", "small-caps" in outside.bits if variant == "inherit" else variant == "small-caps",
                      True)
+    figures = said.get("font-variant-numeric")
+    if figures is not None:
+        text.set_bit("oldstyle-nums",
+                     "oldstyle-nums" in outside.bits if figures == "inherit" else figures == "oldstyle-nums", True)
     if said.get("text-decoration") in ("underline", "line-through"):
         text.set_bit(said["text-decoration"], True, True)
     where = said.get("vertical-align")
@@ -585,6 +589,8 @@ p.plain::first-letter { font-variant: small-caps }
 .unset { font-family: initial; font-weight: initial; font-style: initial; text-align: initial; line-height: normal }
 .b6 { font-weight: 600 } .b5 { font-weight: 500 } .bolder { font-weight: bolder } .lighter { font-weight: lighter }
 .upright { font-style: normal } .oblique { font-style: oblique } .caps { font-variant: small-caps }
+.osf { font-variant-numeric: oldstyle-nums } .lining { font-variant-numeric: lining-nums tabular-nums }
+.figures { font-variant-numeric: inherit }
 .u { text-decoration: underline } .s { text-decoration: line-through } .o { text-decoration: overline }
 .nou { text-decoration: none } .same { font-weight: inherit; font-style: inherit; font-variant: inherit;
   font-size: inherit; text-align: inherit; text-indent: inherit; line-height: inherit; list-style-type: inherit;
@@ -614,6 +620,7 @@ DOCUMENT = """<?xml version="1.0" encoding="utf-8"?>
 written <span>inside</span></pre><p><tt>tt</tt><samp>s</samp><var>v</var><cite>c</cite><dfn>d</dfn></p></div>
 <p class="b6">six <span class="b5">five <span class="bolder">er <span class="lighter">light <strong>strong</strong>
 </span></span></span><span class="oblique caps">oc</span></p>
+<div class="osf"><p>78 <span class="lining">12 <span class="figures">34</span></span> <span class="caps">56</span></p></div>
 <p class="u">under <s>struck <u class="nou">both <ins>still</ins></u></s><del class="o">del</del><strike>x</strike>
 <span class="s">through</span><span class="nou">none takes nothing away</span></p>
 <p>e=mc<sup>2</sup> H<sub>2</sub>O <span class="up">up <span>still <i class="base">base</i></span></span>
@@ -717,7 +724,8 @@ def random_document(rng: random.Random, deep: bool = False) -> bytes:
         if rng.random() < 0.12:
             text += " style='" + rng.choice(["font-size: 2em; margin: 1em", "display: block", "float: left",
                                              "text-indent: inherit", "font-weight: 700 !important",
-                                             "list-style: none", "vertical-align: super; font-size: smaller"]) + "'"
+                                             "list-style: none", "vertical-align: super; font-size: smaller",
+                                             "font-variant-numeric: oldstyle-nums"]) + "'"
         text += ">"
         for _ in range((1 if deep else rng.choice([0, 0, 1, 2, 3])) if depth < (40 if deep else 6) else 0):
             text += element(depth + 1) + rng.choice(["", "", " words "])

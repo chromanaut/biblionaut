@@ -554,6 +554,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     Made face;
     std::int32_t rise = 0;
     bool smallCapitals = false;
+    bool oldstyleFigures = false;
 
     bool operator==(const Taken&) const = default;
   };
@@ -610,7 +611,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     Taken want{.face = plain.FaceFor(block.style.size, run),
                .rise = plain.RiseFor(block.style.size, run),
-               .smallCapitals = (run.bits & bn::epub::kTextSmallCaps) != 0};
+               .smallCapitals = (run.bits & bn::epub::kTextSmallCaps) != 0,
+               .oldstyleFigures = (run.bits & bn::epub::kTextOldstyleFigures) != 0};
     if (std::find(taken.begin(), taken.end(), want) == taken.end()) {
       if (taken.size() < FaceSetting::kMostFaces) {
         taken.push_back(want);
@@ -623,6 +625,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(measure.RiseOf(measures.style) == want.rise, "a run does not stand where the rules have it");
     BN_FUZZ_CHECK(measure.SmallCapitalsOf(measures.style) == want.smallCapitals,
                   "a run is in small capitals, or is not, against what its style says");
+    BN_FUZZ_CHECK(measure.OldstyleFiguresOf(measures.style) == want.oldstyleFigures,
+                  "a run has old-style figures, or has not, against what its style says");
     const Made fallback{.kind = 3, .style = 0, .size = want.face.size};
     const bn::draw::Face had = measure.FallbackOf(measures.style);
     BN_FUZZ_CHECK(Has(*plain.faces, fallback) ? Is(had, fallback) : !had.Valid(),
@@ -631,7 +635,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const Made rule = plain.FaceFor(block.style.size, run);
     BN_FUZZ_CHECK(std::to_underlying(said.kind) == rule.kind && said.style == rule.style && said.size == rule.size &&
                       said.rise == plain.RiseFor(block.style.size, run) &&
-                      said.smallCapitals == ((run.bits & bn::epub::kTextSmallCaps) != 0),
+                      said.smallCapitals == ((run.bits & bn::epub::kTextSmallCaps) != 0) &&
+                      said.oldstyleFigures == ((run.bits & bn::epub::kTextOldstyleFigures) != 0),
                   "the face a run is said to be wanted in is not the rules'");
   };
 

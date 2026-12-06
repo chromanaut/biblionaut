@@ -366,18 +366,22 @@ void LinesOf(FT_Face face, std::uint16_t size, BuiltFace& built) {
 // and that glyph.
 using GlyphOf = std::pair<std::uint32_t, std::uint16_t>;
 
-// The small capitals of a to z the font `face` has, as the characters the
-// image draws them as (font/small_capitals.h): of those of the letters in
-// `characters` it has. A table that is cut short is said in `warnings`.
-std::vector<GlyphOf> SmallCapitalsOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters,
-                                     std::vector<std::string>& warnings);
+// What the font `face` draws under `feature` in place of the characters
+// `from` to `to` (a to z for small capitals, 0 to 9 for old-style figures),
+// as the characters the image draws them as, `first` and those after it
+// (font/small_capitals.h): of those of the characters in `characters` it
+// has. A table that is cut short is said in `warnings`, as one of `what`.
+std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters,
+                             std::uint32_t feature, std::uint32_t from, std::uint32_t to, std::uint32_t first,
+                             const std::string& what, std::vector<std::string>& warnings);
 
 // Draws one face of the preset at one size: its characters, among which
-// `smallCapitals`, which are in order of their characters, are put in the
-// order of theirs; and then `others`. A character `face` has no glyph for
-// is drawn from the first of `lenders` that has one.
+// `forms`, its small capitals and old-style figures, which are in order of
+// their characters, are put in the order of theirs; and then `others`. A
+// character `face` has no glyph for is drawn from the first of `lenders`
+// that has one.
 bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lenders, std::uint16_t size,
-              const std::vector<CodePoints>& characters, const std::vector<GlyphOf>& smallCapitals,
+              const std::vector<CodePoints>& characters, const std::vector<GlyphOf>& forms,
               const std::vector<std::uint16_t>& others, DrawnFace& drawn, std::string& error) {
   if (FT_Set_Pixel_Sizes(face, 0, size) != 0) {
     error = file.path + ": FreeType could not set the size " + std::to_string(size);
@@ -435,17 +439,18 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
     }
     return nullptr;
   };
-  // A small capital comes where its character does among the rest, and
-  // takes the place of a character's own glyph there if there is one.
-  std::size_t small = 0;
+  // A small capital or an old-style figure comes where its character does
+  // among the rest, and takes the place of a character's own glyph there if
+  // there is one.
+  std::size_t form = 0;
   for (const auto& [first, last] : characters) {
     for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
-      for (; small < smallCapitals.size() && smallCapitals[small].first < codePoint; ++small) {
-        if (!drawOne(smallCapitals[small].first, smallCapitals[small].second)) {
+      for (; form < forms.size() && forms[form].first < codePoint; ++form) {
+        if (!drawOne(forms[form].first, forms[form].second)) {
           return false;
         }
       }
-      if (small < smallCapitals.size() && smallCapitals[small].first == codePoint) {
+      if (form < forms.size() && forms[form].first == codePoint) {
         continue;
       }
       const FT_UInt index = FT_Get_Char_Index(face, codePoint);
@@ -467,12 +472,18 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
       ++drawn.built.lent;
     }
   }
-  for (; small < smallCapitals.size(); ++small) {
-    if (!drawOne(smallCapitals[small].first, smallCapitals[small].second)) {
+  for (; form < forms.size(); ++form) {
+    if (!drawOne(forms[form].first, forms[form].second)) {
       return false;
     }
   }
-  drawn.built.smallCapitals = smallCapitals.size();
+  for (const GlyphOf& drawnForm : forms) {
+    if (drawnForm.first >= kFirstSmallCapital && drawnForm.first <= kFirstSmallCapital + ('z' - 'a')) {
+      ++drawn.built.smallCapitals;
+    } else {
+      ++drawn.built.oldstyleFigures;
+    }
+  }
   // The glyphs no character has, which stand for ligatures: after the rest.
   for (const std::uint16_t index : others) {
     Picture picture;
@@ -489,11 +500,12 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
   return true;
 }
 
-std::vector<GlyphOf> SmallCapitalsOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters,
-                                     std::vector<std::string>& warnings) {
+std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters,
+                             std::uint32_t feature, std::uint32_t from, std::uint32_t to, std::uint32_t first,
+                             const std::string& what, std::vector<std::string>& warnings) {
   std::vector<std::uint32_t> letters;
   std::vector<std::uint16_t> glyphs;
-  for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
+  for (std::uint32_t letter = from; letter <= to; ++letter) {
     const bool drawn = std::any_of(characters.begin(), characters.end(), [letter](const CodePoints& range) {
       return range.first <= letter && letter <= range.second;
     });
@@ -503,18 +515,18 @@ std::vector<GlyphOf> SmallCapitalsOf(FT_Face face, const FaceFile& file, const s
       glyphs.push_back(static_cast<std::uint16_t>(index));
     }
   }
-  const FontSmallCapitals found = ReadSmallCapitals(FontTable(face, 'G', 'S', 'U', 'B'), glyphs);
+  const FontSubstitutes found = ReadSubstitutes(FontTable(face, 'G', 'S', 'U', 'B'), feature, glyphs);
   if (found.damaged) {
-    warnings.push_back(file.path + ": its table of small capitals is cut short, or points outside itself: " +
-                       "what could be read of it is what is used");
+    warnings.push_back(file.path + ": its table of " + what +
+                       " is cut short, or points outside itself: " + "what could be read of it is what is used");
   }
-  std::vector<GlyphOf> small;
+  std::vector<GlyphOf> forms;
   for (std::size_t i = 0; i < letters.size(); ++i) {
     if (found.glyphs[i] != 0) {
-      small.emplace_back(kFirstSmallCapital + (letters[i] - 'a'), found.glyphs[i]);
+      forms.emplace_back(first + (letters[i] - from), found.glyphs[i]);
     }
   }
-  return small;
+  return forms;
 }
 
 // The code points of `characters` in order, each once.
@@ -790,15 +802,24 @@ Built BuildImage(const Preset& preset) {
     // The font's ligatures and its kerning are read once each, in its own
     // numbers and units, and made each size's. A glyph that stands for a
     // ligature and is no character's is drawn with the face's, and kerned.
-    // Its small capitals of a to z, where the preset asks for them, of a
-    // serif or a sans, are kerned as its other glyphs are.
-    std::vector<GlyphOf> smallCapitals;
-    if (preset.smallCapitals && (file.role == draw::FaceRole::kSerif || file.role == draw::FaceRole::kSans)) {
-      smallCapitals = SmallCapitalsOf(font.Get(), file, characters, built.warnings);
+    // Its old-style figures of 0 to 9 and its small capitals of a to z,
+    // where the preset asks for them, of a serif or a sans, in the order of
+    // the characters they are drawn as, are kerned as its other glyphs are.
+    std::vector<GlyphOf> forms;
+    if (file.role == draw::FaceRole::kSerif || file.role == draw::FaceRole::kSans) {
+      if (preset.oldstyleFigures) {
+        forms = FormsOf(font.Get(), file, characters, kOldstyleFiguresFeature, '0', '9', kFirstOldstyleFigure,
+                        "old-style figures", built.warnings);
+      }
+      if (preset.smallCapitals) {
+        const std::vector<GlyphOf> small = FormsOf(font.Get(), file, characters, kSmallCapitalsFeature, 'a', 'z',
+                                                   kFirstSmallCapital, "small capitals", built.warnings);
+        forms.insert(forms.end(), small.begin(), small.end());
+      }
     }
     std::vector<std::uint16_t> glyphs = GlyphsFor(font.Get(), characters);
-    for (const GlyphOf& small : smallCapitals) {
-      glyphs.push_back(small.second);
+    for (const GlyphOf& drawnForm : forms) {
+      glyphs.push_back(drawnForm.second);
     }
     std::sort(glyphs.begin(), glyphs.end());
     glyphs.erase(std::unique(glyphs.begin(), glyphs.end()), glyphs.end());
@@ -824,7 +845,7 @@ Built BuildImage(const Preset& preset) {
     }
     for (const std::uint16_t size : preset.sizes) {
       DrawnFace drawn;
-      if (!DrawFace(font.Get(), file, lenders, size, characters, smallCapitals, others, drawn, built.error)) {
+      if (!DrawFace(font.Get(), file, lenders, size, characters, forms, others, drawn, built.error)) {
         return built;
       }
       drawn.ligatures = FaceLigaturesOf(ligatures, drawn.fontGlyphs);

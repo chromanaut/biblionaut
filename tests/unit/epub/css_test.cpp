@@ -447,7 +447,17 @@ TEST(CssReader, ReadsEachPropertyItKnows) {
       {"font-weight: bold", "D font-weight: bold\n"},
       {"font-weight: 600", "D font-weight: 600\n"},
       {"font-weight: lighter", "D font-weight: lighter\n"},
-      {"font-variant: small-caps", "D font-variant: small-caps\n"},
+      // A value of `font-variant` sets how figures are drawn to normal, as
+      // CSS has it.
+      {"font-variant: small-caps", "D font-variant: small-caps\nD font-variant-numeric: normal\n"},
+      {"font-variant: inherit", "D font-variant: inherit\nD font-variant-numeric: inherit\n"},
+      // Of the words for figures, only old-style figures are kept.
+      {"font-variant-numeric: oldstyle-nums", "D font-variant-numeric: oldstyle-nums\n"},
+      {"font-variant-numeric: Tabular-Nums  OLDSTYLE-NUMS slashed-zero", "D font-variant-numeric: oldstyle-nums\n"},
+      {"font-variant-numeric: tabular-nums", "D font-variant-numeric: normal\n"},
+      {"font-variant-numeric: lining-nums ordinal diagonal-fractions", "D font-variant-numeric: normal\n"},
+      {"font-variant-numeric: normal", "D font-variant-numeric: normal\n"},
+      {"font-variant-numeric: unset", "D font-variant-numeric: inherit\n"},
       {"font-family: Georgia, \"Times New Roman\" , serif", "D font-family: georgia, times new roman, serif\n"},
       {"font-size: 1.25em", "D font-size: 1.25em\n"},
       {"font-size: x-small", "D font-size: x-small\n"},
@@ -640,16 +650,20 @@ TEST(CssReader, TakesOfBorderStyleAndWidthTheTopsAndTheBottoms) {
 
 TEST(CssReader, TakesFontApart) {
   EXPECT_EQ(Declared("font: 12px serif"),
-            "D font-style: normal\nD font-variant: normal\nD font-weight: normal\nD font-size: 12px\n"
+            "D font-style: normal\nD font-variant: normal\nD font-variant-numeric: normal\nD font-weight: normal\n"
+            "D font-size: 12px\n"
             "D line-height: normal\nD font-family: serif\n");
   EXPECT_EQ(Declared("font: italic small-caps bold 1.2em/1.5 \"Gill Sans\", sans-serif"),
-            "D font-style: italic\nD font-variant: small-caps\nD font-weight: bold\nD font-size: 1.2em\n"
+            "D font-style: italic\nD font-variant: small-caps\nD font-variant-numeric: normal\nD font-weight: bold\n"
+            "D font-size: 1.2em\n"
             "D line-height: 1.5\nD font-family: gill sans, sans-serif\n");
   EXPECT_EQ(Declared("font: 700 normal large/120% Georgia"),
-            "D font-style: normal\nD font-variant: normal\nD font-weight: 700\nD font-size: large\n"
+            "D font-style: normal\nD font-variant: normal\nD font-variant-numeric: normal\nD font-weight: 700\n"
+            "D font-size: large\n"
             "D line-height: 120%\nD font-family: georgia\n");
   EXPECT_EQ(Declared("font: inherit"),
-            "D font-style: inherit\nD font-variant: inherit\nD font-weight: inherit\nD font-size: inherit\n"
+            "D font-style: inherit\nD font-variant: inherit\nD font-variant-numeric: inherit\nD font-weight: inherit\n"
+            "D font-size: inherit\n"
             "D line-height: inherit\nD font-family: inherit\n");
   // With no size, or no family, it is not a font; nor is one of the
   // names for a system's own.
@@ -702,6 +716,10 @@ TEST(CssReader, DropsAValueItDoesNotUnderstand) {
                           "font-weight: 50%",
                           "font-style: bold",
                           "font-variant: all-small-caps",
+                          "font-variant-numeric: lining-nums oldstyle-nums",
+                          "font-variant-numeric: normal oldstyle-nums",
+                          "font-variant-numeric: small-caps",
+                          "font-variant-numeric:",
                           "font-family:",
                           "line-height: -1",
                           "text-align: disc",

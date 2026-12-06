@@ -206,6 +206,14 @@ inline constexpr std::uint8_t kItalic = 2;
 // capitals (layout/face_measure.h).
 inline constexpr std::uint32_t kFirstSmallCapital = 0xF761;
 
+// The character a face may have its old-style figure of 0 as, and those of
+// 1 to 9 after it in order, to U+F739: where the Adobe Glyph List has them
+// (`zerooldstyle` to `nineoldstyle`). `bn-font` draws a face's own
+// old-style figures there where it is asked to (tools/font/small_capitals.h),
+// and the measure draws them in place of figures in text set with old-style
+// figures (layout/face_measure.h).
+inline constexpr std::uint32_t kFirstOldstyleFigure = 0xF730;
+
 // One glyph, as a face has it.
 struct Glyph {
   std::uint32_t index = 0;    // Which of the face's glyphs.

@@ -460,6 +460,12 @@ void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::
         keyword == CssKeyword::kInherit ? (outside.bits & kTextSmallCaps) != 0 : keyword == CssKeyword::kSmallCaps;
     SetBit(text, kTextSmallCaps, small, true);
   }
+  if (style.Has(CssProperty::kFontVariantNumeric)) {
+    const CssKeyword keyword = style[CssProperty::kFontVariantNumeric].keyword;
+    const bool oldstyle = keyword == CssKeyword::kInherit ? (outside.bits & kTextOldstyleFigures) != 0
+                                                          : keyword == CssKeyword::kOldstyleNums;
+    SetBit(text, kTextOldstyleFigures, oldstyle, true);
+  }
   // A line under or through adds to what there is: nothing takes away
   // the one an element outside drew.
   if (Is(style, CssProperty::kTextDecoration, CssKeyword::kUnderline)) {

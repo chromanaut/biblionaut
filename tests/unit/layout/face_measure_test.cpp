@@ -574,6 +574,67 @@ TEST(FaceMeasure, DrawsSmallLettersInSmallCapitalsAsTheFacesSmallCapitalsWhereIt
   EXPECT_EQ(WidthIn(measure, "abd", 1), 30U);
 }
 
+// ---- Old-style figures ----
+
+TEST(FaceMeasure, DrawsFiguresWithOldStyleFiguresAsTheFacesOldStyleFiguresWhereItHasThem) {
+  // A serif with figures 0 to 2 of 10 pixels and old-style figures of 0
+  // and 1 of 9; and a fallback with an old-style 2, which the serif has not.
+  ImageFace serif = bn::test::EmptyFace(0, 0);
+  for (std::uint32_t figure = '0'; figure <= '2'; ++figure) {
+    serif.glyphs[figure] = Block(40, 8, 10);
+  }
+  for (std::uint32_t figure = 0; figure < 2; ++figure) {
+    serif.glyphs[bn::draw::kFirstOldstyleFigure + figure] = Block(36, 7, 8);
+  }
+  serif.glyphs[bn::draw::kFirstSmallCapital] = Block(52, 10, 11);
+  serif.glyphs['a'] = Block(40, 8, 10);
+  ImageFace fallback = bn::test::EmptyFace(3, 0);
+  fallback.glyphs[bn::draw::kFirstOldstyleFigure + 2] = Block(56, 10, 11);
+  const std::vector<std::uint8_t> image = FontImageBytes({serif, fallback});
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  FaceMeasure measure;
+  measure.SetFace(0, fonts.Find(FaceRole::kSerif, 0, 20));
+  measure.SetFace(1, fonts.Find(FaceRole::kSerif, 0, 20));
+  measure.SetFallback(fonts.Find(FaceRole::kFallback, 0, 20));
+  EXPECT_FALSE(measure.OldstyleFiguresOf(1));
+  measure.SetOldstyleFigures(1, true);
+  EXPECT_TRUE(measure.OldstyleFiguresOf(1));
+  EXPECT_FALSE(measure.OldstyleFiguresOf(0));
+  measure.SetOldstyleFigures(FaceMeasure::kMostStyles, true);
+  EXPECT_FALSE(measure.OldstyleFiguresOf(FaceMeasure::kMostStyles));
+  // Each is set by itself: small capitals and old-style figures together,
+  // then either taken away.
+  EXPECT_FALSE(measure.SmallCapitalsOf(1));
+  measure.SetSmallCapitals(1, true);
+  EXPECT_TRUE(measure.SmallCapitalsOf(1));
+  EXPECT_TRUE(measure.OldstyleFiguresOf(1));
+
+  Glyph glyph;
+  ASSERT_TRUE(measure.GlyphFor(0, '0', glyph));
+  EXPECT_EQ(glyph.advance, 40);
+  ASSERT_TRUE(measure.GlyphFor(1, '0', glyph));
+  EXPECT_EQ(glyph.advance, 36);
+  ASSERT_TRUE(measure.GlyphFor(1, 'a', glyph));
+  EXPECT_EQ(glyph.advance, 52);
+  // A figure the face has no old-style figure of is as it is written,
+  // though the fallback has one.
+  ASSERT_TRUE(measure.GlyphFor(1, '2', glyph));
+  EXPECT_EQ(glyph.advance, 40);
+  // Measured so: "012" is three of 10 as it is written, and 9, 9 and 10
+  // with old-style figures.
+  EXPECT_EQ(WidthIn(measure, "012", 0), 30U);
+  EXPECT_EQ(WidthIn(measure, "012", 1), 28U);
+
+  measure.SetSmallCapitals(1, false);
+  EXPECT_TRUE(measure.OldstyleFiguresOf(1));
+  ASSERT_TRUE(measure.GlyphFor(1, 'a', glyph));
+  EXPECT_EQ(glyph.advance, 40);
+  measure.SetOldstyleFigures(1, false);
+  EXPECT_FALSE(measure.OldstyleFiguresOf(1));
+  EXPECT_EQ(WidthIn(measure, "012", 1), 30U);
+}
+
 TEST_F(FaceMeasureTest, GivesAStyleWithNoFaceOfItsOwnStyleZeros) {
   EXPECT_EQ(measure_.FaceOf(2).Style(), 0);
   EXPECT_EQ(Width("abc", 2), 4 * (10 + 10 + 11));

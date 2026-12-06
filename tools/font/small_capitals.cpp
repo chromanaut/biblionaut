@@ -4,11 +4,11 @@
 
 namespace bn::font_tool {
 
-FontSmallCapitals ReadSmallCapitals(std::span<const std::uint8_t> gsubBytes, std::span<const std::uint16_t> glyphs) {
-  constexpr std::uint32_t kSmcp = 0x736D6370U;  // "smcp"
+FontSubstitutes ReadSubstitutes(std::span<const std::uint8_t> gsubBytes, std::uint32_t feature,
+                                std::span<const std::uint16_t> glyphs) {
   constexpr std::uint16_t kSingleSubstitution = 1;
   constexpr std::uint16_t kExtension = 7;
-  FontSmallCapitals found;
+  FontSubstitutes found;
   found.glyphs.assign(glyphs.size(), 0);
   const Table gsub(gsubBytes, found.damaged);
   if (gsub.Empty()) {
@@ -18,7 +18,7 @@ FontSmallCapitals ReadSmallCapitals(std::span<const std::uint8_t> gsubBytes, std
   std::vector<std::uint16_t> now(glyphs.begin(), glyphs.end());
   std::vector<bool> changed(glyphs.size(), false);
   const std::size_t list = gsub.U16(8);
-  for (const std::uint16_t index : FeatureLookups(gsub, kSmcp)) {
+  for (const std::uint16_t index : FeatureLookups(gsub, feature)) {
     if (list == 0 || index >= gsub.U16(list)) {
       continue;
     }
@@ -64,6 +64,14 @@ FontSmallCapitals ReadSmallCapitals(std::span<const std::uint8_t> gsubBytes, std
     found.glyphs[i] = changed[i] && now[i] != glyphs[i] ? now[i] : std::uint16_t{0};
   }
   return found;
+}
+
+FontSubstitutes ReadSmallCapitals(std::span<const std::uint8_t> gsubBytes, std::span<const std::uint16_t> glyphs) {
+  return ReadSubstitutes(gsubBytes, kSmallCapitalsFeature, glyphs);
+}
+
+FontSubstitutes ReadOldstyleFigures(std::span<const std::uint8_t> gsubBytes, std::span<const std::uint16_t> glyphs) {
+  return ReadSubstitutes(gsubBytes, kOldstyleFiguresFeature, glyphs);
 }
 
 }  // namespace bn::font_tool

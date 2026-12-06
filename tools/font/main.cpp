@@ -85,7 +85,9 @@ void PrintUsage(const char* program) {
                "         may begin with, for letters far larger than text;\n"
                "         `outlines U+0041-U+005A ...` those of the characters named.\n"
                "         `small-capitals` has each face of the serif and the sans draw its\n"
-               "         font's small capitals of a to z besides, as U+F761 to U+F77A.\n"
+               "         font's small capitals of a to z besides, as U+F761 to U+F77A;\n"
+               "         `oldstyle-figures` its old-style figures of 0 to 9, as U+F730 to\n"
+               "         U+F739.\n"
                "\n"
                "  info   says what an image holds: its faces, and with --glyphs what each\n"
                "         has for the characters named: the glyph's number, how far it\n"
@@ -200,6 +202,9 @@ int RunBuild(const std::vector<std::string>& arguments) {
         LinesText(face.underline, face.underlineThickness, face.strikeout, face.strikeoutThickness).c_str());
     if (face.smallCapitals > 0) {
       std::printf("%zu small capitals; ", face.smallCapitals);
+    }
+    if (face.oldstyleFigures > 0) {
+      std::printf("%zu old-style figures; ", face.oldstyleFigures);
     }
     if (face.kerned) {
       std::printf("kerning %zu pairs, %zu by %zu", face.kernedPairs, face.kernFirsts, face.kernSeconds);

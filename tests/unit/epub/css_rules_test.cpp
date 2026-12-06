@@ -304,7 +304,7 @@ TEST(CssCascade, GivesAListOfFamiliesAsTheKindOfFaceItComesTo) {
       " b {font-family: {script}}\n"
       " u {font-family: {other}}\n"
       " s {font-style: italic; font-weight: normal; font-variant: normal; font-family: {serif}; font-size: 1em; "
-      "line-height: 1}\n"
+      "line-height: 1; font-variant-numeric: normal}\n"
       " q {font-family: inherit}\n"
       " em\n");
   // An element's own `style` is given the same way, and wins.
@@ -313,7 +313,7 @@ TEST(CssCascade, GivesAListOfFamiliesAsTheKindOfFaceItComesTo) {
             "d\n"
             " p {font-family: {mono}}\n"
             " p {font-style: normal; font-weight: normal; font-variant: normal; font-family: {sans}; font-size: 1em; "
-            "line-height: normal}\n");
+            "line-height: normal; font-variant-numeric: normal}\n");
 }
 
 TEST(CssCascade, GivesWhatStandsBeforeAnItemOfAList) {

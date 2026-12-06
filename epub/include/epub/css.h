@@ -89,10 +89,14 @@ enum class CssProperty : std::uint8_t {
   // and `thick` are given as 1, 3 and 5 pixels, as CSS has them.
   kBorderTopWidth,
   kBorderBottomWidth,
+  // How figures are drawn: oldstyle-nums, or normal for any other value
+  // CSS allows, which says nothing of figures drawn old-style. Set to
+  // normal by `font` and by `font-variant`, of which CSS makes it a part.
+  kFontVariantNumeric,
 };
 
 // How many properties there are.
-inline constexpr std::size_t kCssProperties = std::size_t{std::to_underlying(CssProperty::kBorderBottomWidth)} + 1;
+inline constexpr std::size_t kCssProperties = std::size_t{std::to_underlying(CssProperty::kFontVariantNumeric)} + 1;
 
 // The name of a property as CSS has it: "font-style", "margin-top", ...
 const char* CssPropertyName(CssProperty property) noexcept;
@@ -160,10 +164,11 @@ enum class CssKeyword : std::uint8_t {
   kRidge,
   kInset,
   kOutset,
+  kOldstyleNums,
 };
 
 // How many keywords there are.
-inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kOutset)} + 1;
+inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kOldstyleNums)} + 1;
 
 // The word as CSS has it: "inherit", "small-caps", ... ("none" for kNone).
 const char* CssKeywordName(CssKeyword keyword) noexcept;

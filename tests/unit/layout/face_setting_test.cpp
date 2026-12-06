@@ -637,6 +637,30 @@ TEST_F(FaceSettingTest, TextInSmallCapitalsIsInItsFaceWithANumberOfItsOwn) {
   EXPECT_FALSE(setting_.FaceFor(block, RunOf(CssFamilyClass::kUnset)).smallCapitals);
 }
 
+TEST_F(FaceSettingTest, TextWithOldStyleFiguresIsInItsFaceWithANumberOfItsOwn) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 30)));
+  const SegmentBlock block = BlockOfSize(1000);
+  BlockOf(block);
+  const std::uint16_t plain = NumberFor(block, RunOf(CssFamilyClass::kUnset));
+  const std::uint16_t oldstyle = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextOldstyleFigures));
+  const std::uint16_t both = NumberFor(
+      block, RunOf(CssFamilyClass::kUnset, std::uint16_t{bn::epub::kTextOldstyleFigures | bn::epub::kTextSmallCaps}));
+  EXPECT_NE(oldstyle, plain);
+  EXPECT_NE(both, oldstyle);
+  EXPECT_FALSE(measure_.OldstyleFiguresOf(plain));
+  EXPECT_TRUE(measure_.OldstyleFiguresOf(oldstyle));
+  EXPECT_FALSE(measure_.SmallCapitalsOf(oldstyle));
+  EXPECT_TRUE(measure_.OldstyleFiguresOf(both));
+  EXPECT_TRUE(measure_.SmallCapitalsOf(both));
+  // The same face as text that is not: its figures are drawn as its
+  // old-style figures, which this image has none of, and so as they are.
+  EXPECT_EQ(measure_.FaceOf(oldstyle).Style(), measure_.FaceOf(plain).Style());
+  EXPECT_EQ(Measured(oldstyle), Measured(plain));
+  EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextOldstyleFigures)), oldstyle);
+  EXPECT_TRUE(setting_.FaceFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextOldstyleFigures)).oldstyleFigures);
+  EXPECT_FALSE(setting_.FaceFor(block, RunOf(CssFamilyClass::kUnset)).oldstyleFigures);
+}
+
 TEST_F(FaceSettingTest, RaisedTextStandsAThirdOfItsBlocksStepAndAPixelUpAndLoweredAFifthAndAPixelDown) {
   // The reader's size is 20, and the block's step 30: so far is of the
   // block's step, and the text is set at the step its own size comes to.

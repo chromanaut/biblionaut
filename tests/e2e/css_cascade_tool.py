@@ -41,7 +41,8 @@ PROPERTIES = ["font-style", "font-weight", "font-variant", "font-family", "font-
               "text-indent", "text-decoration", "vertical-align", "margin-top", "margin-right", "margin-bottom",
               "margin-left", "padding-top", "padding-right", "padding-bottom", "padding-left", "display", "float",
               "break-before", "break-after", "break-inside", "width", "height", "list-style-type",
-              "border-top-style", "border-bottom-style", "border-top-width", "border-bottom-width"]
+              "border-top-style", "border-bottom-style", "border-top-width", "border-bottom-width",
+              "font-variant-numeric"]
 
 
 class Failure(Exception):

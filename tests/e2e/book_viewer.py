@@ -54,7 +54,11 @@ What is held to:
     EPUB beside the bundle: its own size, at the page's top margin and in
     the middle across, with the margin BN_BOOK_MARGIN gives, each pixel the
     level it was and nothing else on the page, and the viewer says it made
-    it; and the next run shows it the same from the cache, and says so.
+    it; and the next run shows it the same from the cache, and says so;
+  - and with that EPUB alone on a card, the viewer makes its bundle and
+    imports its chapter, says so, and shows the picture the same, pixel for
+    pixel; and the next run opens the bundle it made, makes nothing again,
+    and shows the picture from the cache.
 
 The presses are timed by the clock, not by the application's turns, and a
 run that has not shown everything in time is run again with more.
@@ -226,41 +230,47 @@ def picture_book(path: Path) -> None:
         book.writestr("OEBPS/levels.png", levels_png(), zipfile.ZIP_DEFLATED)
 
 
-def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Path) -> None:
+def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Path, epub_alone: bool) -> None:
     """A picture standing by itself is shown from the EPUB beside its bundle, its own size, in the middle of the
-    page, each pixel the level it was, and nothing else on the page; and from the cache the next time."""
-    card = work / "picture-card"
+    page, each pixel the level it was, and nothing else on the page; and from the cache the next time. With the
+    EPUB alone on the card, the same from the bundle the viewer makes of it."""
+    name = "epub-card" if epub_alone else "picture-card"
+    card = work / name
     shutil.rmtree(card, ignore_errors=True)
     (card / "pages").mkdir(parents=True)
     book = work / "picture.epub"
     picture_book(book)
     bundle = card / "pages" / "picture.bundle"
-    made = pages_tool.run(bn_bundle, "make", book, bundle)
-    expect(made.returncode == 0, f"making the picture's bundle ended with {made.returncode}")
-    imported = pages_tool.run(bn_bundle, "import", book, bundle, "all")
-    expect(imported.returncode == 0, f"importing the picture's book ended with {imported.returncode}")
+    if not epub_alone:
+        made = pages_tool.run(bn_bundle, "make", book, bundle)
+        expect(made.returncode == 0, f"making the picture's bundle ended with {made.returncode}")
+        imported = pages_tool.run(bn_bundle, "import", book, bundle, "all")
+        expect(imported.returncode == 0, f"importing the picture's book ended with {imported.returncode}")
     shutil.copyfile(book, card / "pages" / "picture.epub")
     left = PICTURE_MARGIN + (PAGE_WIDTH - 2 * PICTURE_MARGIN - PICTURE_WIDTH) // 2
     said: list[list[str]] = []
+    made_said: list[list[str]] = []
     for time in ("first", "again"):
         lines: list[str] = []
         pictures: list[Path] = []
         for seconds in (3, 10, 30):
-            for old in work.glob("picture-panel-*.png"):
+            for old in work.glob(f"{name}-panel-*.png"):
                 old.unlink()
             environment = {**os.environ, "BN_STORAGE": str(card), "BN_BOOK": str(image), "BN_DISPLAY_SPEED": "10",
-                           "BN_DISPLAY_OUT": str(work / "picture-panel"), "BN_SERIAL_OUT": str(work / "picture.bin"),
+                           "BN_DISPLAY_OUT": str(work / f"{name}-panel"), "BN_SERIAL_OUT": str(work / f"{name}.bin"),
                            "BN_BOOK_MARGIN": str(PICTURE_MARGIN)}
-            for name in ("BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR"):
-                environment.pop(name, None)
+            for variable in ("BN_INPUT", "BN_TEXT", "BN_BOOK_TOUR"):
+                environment.pop(variable, None)
             done = run([app, "--run-ms", str(seconds * 1000)], env=environment)
             expect(done.returncode == 0, f"the run with a picture ended with {done.returncode}: {done.stderr!r}")
-            lines = log_lines(bn_trace, work / "picture.bin")
-            pictures = sorted(work.glob("picture-panel-*.png"))
+            lines = log_lines(bn_trace, work / f"{name}.bin")
+            pictures = sorted(work.glob(f"{name}-panel-*.png"))
             if pages_said(lines) and len(pictures) >= 2:
                 break
         expect(pages_said(lines) and len(pictures) >= 2, f"the page with a picture was not shown ({time}): {lines}")
         said.append([line for line in lines if line.startswith("book: picture ")])
+        made_said.append([line for line in lines if line.startswith("book: picture.bundle: its bundle made in ")
+                          or line.startswith("book: chapter 1 imported in ")])
         # After the gray pass: the ink of each pixel of the page.
         depth, rows = read_png(pictures[-1])
         expect(depth == 2, f"the page with a picture is shown in {depth} bit a pixel")
@@ -280,6 +290,10 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
         r"keeping \d+ ms", said[0][0]) is not None, f"the picture made said {said[0]}")
     expect(said[1] == [f"book: picture 1 of 1, {PICTURE_WIDTH}x{PICTURE_HEIGHT}: from the cache"],
            f"the picture shown again said {said[1]}")
+    # The bundle made, and its chapter imported, the first time and not again.
+    expect(len(made_said[0]) == (2 if epub_alone else 0) and not made_said[1],
+           f"of a bundle made and a chapter imported, the runs said {made_said}")
+    expect(bundle.is_file(), "the picture's bundle is not on the card")
 
 
 def main() -> int:
@@ -579,7 +593,8 @@ def main() -> int:
         expect(done.returncode == 2 and b"BN_BOOK_MARGIN: wide is no number of pixels" in done.stderr,
                f"a margin that is no number: {done.returncode} {done.stderr!r}")
 
-        check_picture(app, bn_bundle, bn_trace, image, work)
+        check_picture(app, bn_bundle, bn_trace, image, work, False)
+        check_picture(app, bn_bundle, bn_trace, image, work, True)
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

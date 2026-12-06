@@ -68,8 +68,7 @@ void PlaceTheBook(const BundleBook& book, SavedPlace& place) noexcept {
 }
 
 bool PlaceIsOf(const SavedPlace& place, const BundleBook& book) noexcept {
-  return place.epubBytes == book.epubBytes && place.epubModified == book.epubModified &&
-         place.epubDirectoryChecksum == book.epubDirectoryChecksum;
+  return place.epubBytes == book.epubBytes && place.epubDirectoryChecksum == book.epubDirectoryChecksum;
 }
 
 void StorePlaceSlot(const SavedPlace& place, std::uint32_t sequence,

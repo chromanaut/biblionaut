@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <expected>
+#include <new>
+#include <utility>
 
+#include "epub/zip.h"
 #include "log_line.h"
 
 namespace bn::reader {
@@ -11,19 +14,43 @@ namespace {
 
 // The longest name of a book that is listed.
 constexpr std::size_t kLongestName = 255;
+constexpr std::string_view kBundleEnding = ".bundle";
+constexpr std::string_view kEpubEnding = ".epub";
+
+char Folded(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
+
+// Whether two names are the same, in any case, as a card's are.
+bool SameFolded(std::string_view a, std::string_view b) noexcept {
+  return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) { return Folded(x) == Folded(y); });
+}
 
 // Whether a file's name ends in ".epub", in any case.
 bool IsEpubName(std::string_view name) noexcept {
-  constexpr std::string_view kEnding = ".epub";
-  if (name.size() < kEnding.size()) {
-    return false;
-  }
-  const std::string_view end = name.substr(name.size() - kEnding.size());
-  return std::equal(end.begin(), end.end(), kEnding.begin(),
-                    [](char a, char b) { return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b; });
+  return name.size() >= kEpubEnding.size() && SameFolded(name.substr(name.size() - kEpubEnding.size()), kEpubEnding);
+}
+
+// The name of the book a file is of: a bundle's without .bundle, as the
+// EPUB it is of is named (reader/book_epub.h), and an EPUB's without .epub.
+std::string_view BundleStem(std::string_view name) noexcept {
+  return name.ends_with(kBundleEnding) ? name.substr(0, name.size() - kBundleEnding.size()) : name;
+}
+std::string_view EpubStem(std::string_view name) noexcept { return name.substr(0, name.size() - kEpubEnding.size()); }
+
+// The statuses of a bundle that is to be made again from its EPUB.
+bool IsUnusable(epub::BundleStatus status) noexcept {
+  return status == epub::BundleStatus::kNotBundle || status == epub::BundleStatus::kOtherVersion ||
+         status == epub::BundleStatus::kDamaged;
 }
 
 }  // namespace
+
+struct BookShelf::EpubCheck {
+  alignas(4) std::array<std::uint8_t, 4096> block{};
+  alignas(4) std::array<std::uint8_t, 4096> page{};
+  core::BlockFile file{block};
+  epub::ZipArchive archive;
+  epub::ZipDirectorySum sum;
+};
 
 BookShelf::BookShelf(core::Storage& storage, core::Clock& clock, core::TraceStream& stream) noexcept
     : storage_(storage), clock_(clock), stream_(stream) {}
@@ -31,26 +58,53 @@ BookShelf::BookShelf(core::Storage& storage, core::Clock& clock, core::TraceStre
 BookShelf::~BookShelf() = default;
 
 void BookShelf::List() noexcept {
-  // Every file of the folder, in the order of their names.
+  names_.clear();
+  epubs_.clear();
+  // Every file of the folder, a bundle or an EPUB.
   core::DirectoryHandle directory = core::kNoDirectory;
   if (storage_.OpenDirectory(kFolder, directory) != core::StorageStatus::kOk) {
     return;
   }
+  std::vector<std::string> bundles;
+  std::vector<std::string> epubs;
   std::array<char, kLongestName + 1> name{};
   std::size_t length = 0;
   core::FileInfo info;
-  while (names_.size() < kMostBooks &&
-         storage_.NextInDirectory(directory, name, length, info) == core::StorageStatus::kOk && length > 0) {
+  while (storage_.NextInDirectory(directory, name, length, info) == core::StorageStatus::kOk && length > 0) {
     const std::string_view found(name.data(), std::min(length, name.size()));
     // A name that begins with a dot is hidden, as the `._` files a Mac
-    // writes beside each file it copies to a card are; and an EPUB is a
-    // book's, beside its bundle for its pictures.
-    if (!info.isDirectory && !found.starts_with('.') && !IsEpubName(found)) {
-      names_.emplace_back(found);
+    // writes beside each file it copies to a card are.
+    if (info.isDirectory || found.starts_with('.')) {
+      continue;
+    }
+    std::vector<std::string>& kind = IsEpubName(found) ? epubs : bundles;
+    if (kind.size() < kMostBooks) {
+      kind.emplace_back(found);
     }
   }
   storage_.CloseDirectory(directory);
+
+  // Each bundle; and each EPUB that has none beside it, as the bundle it is
+  // to have; in the order of their names.
+  const auto besideEpub = [](std::string_view bundle, std::string_view epub) {
+    return SameFolded(BundleStem(bundle), EpubStem(epub));
+  };
+  names_ = std::move(bundles);
+  const std::size_t listed = names_.size();
+  for (const std::string& epub : epubs) {
+    if (std::none_of(names_.begin(), names_.begin() + static_cast<std::ptrdiff_t>(listed),
+                     [&](const std::string& bundle) { return besideEpub(bundle, epub); })) {
+      names_.push_back(std::string(EpubStem(epub)).append(kBundleEnding));
+    }
+  }
   std::sort(names_.begin(), names_.end());
+  names_.resize(std::min(names_.size(), kMostBooks));
+  // And the EPUB beside each, if there is one.
+  for (const std::string& bundle : names_) {
+    const auto epub = std::find_if(epubs.begin(), epubs.end(),
+                                   [&](const std::string& candidate) { return besideEpub(bundle, candidate); });
+    epubs_.push_back(epub == epubs.end() ? std::string() : *epub);
+  }
 }
 
 std::string BookShelf::BundlePath() const {
@@ -60,33 +114,140 @@ std::string BookShelf::BundlePath() const {
   return path;
 }
 
+std::string BookShelf::EpubBesidePath() const {
+  if (epubs_[book_].empty()) {
+    return {};
+  }
+  std::string path(kFolder);
+  path += '/';
+  path += epubs_[book_];
+  return path;
+}
+
 std::string_view BookShelf::BeginOpen(std::size_t index) noexcept {
   book_ = index;
   hasSaved_ = false;
   kept_ = false;
+  checked_ = false;
   return BeginReopen();
 }
 
 void BookShelf::CloseBundle() noexcept {
+  check_.reset();
+  opening_ = false;
   bundle_.Close();
   file_.Close();
 }
 
 std::string_view BookShelf::BeginReopen() noexcept {
   CloseBundle();
+  remake_ = Remake::kNo;
+  unusable_ = epub::BundleStatus::kOk;
   chapters_ = 0;
   const core::StorageStatus opened = file_.Open(storage_, BundlePath(), core::OpenMode::kRead);
   if (opened != core::StorageStatus::kOk) {
+    if (opened == core::StorageStatus::kNotFound && !epubs_[book_].empty()) {
+      remake_ = Remake::kNoBundle;
+    }
     return core::StorageStatusName(opened);
   }
   if (const epub::BundleStatus begun = bundle_.BeginOpen(file_); begun != epub::BundleStatus::kOk) {
+    if (IsUnusable(begun)) {
+      unusable_ = begun;
+      ToMakeAgain(Remake::kUnusable);
+    }
     return epub::BundleStatusName(begun);
   }
+  opening_ = true;
   return {};
 }
 
+bool BookShelf::OpenStep() noexcept {
+  if (!opening_) {
+    return false;
+  }
+  if (check_) {
+    return CheckStep();
+  }
+  if (bundle_.Step()) {
+    return true;
+  }
+  if (const epub::BundleStatus status = bundle_.Status(); status != epub::BundleStatus::kOk) {
+    opening_ = false;
+    if (IsUnusable(status)) {
+      unusable_ = status;
+      ToMakeAgain(Remake::kUnusable);
+    }
+    return false;
+  }
+  if (BeginCheck()) {
+    return true;
+  }
+  opening_ = false;
+  return false;
+}
+
+void BookShelf::ToMakeAgain(Remake why) noexcept {
+  remake_ = why;
+  CloseBundle();
+}
+
+bool BookShelf::BeginCheck() noexcept {
+  const std::string path = EpubBesidePath();
+  if (path.empty() || checked_) {
+    return false;
+  }
+  // An EPUB gone since the books were listed has nothing to say.
+  core::FileInfo info;
+  if (storage_.Stat(path, info) != core::StorageStatus::kOk || info.isDirectory) {
+    return false;
+  }
+  if (info.size != bundle_.Book().epubBytes) {
+    ToMakeAgain(Remake::kOtherEpub);
+    return false;
+  }
+  check_.reset(new (std::nothrow) EpubCheck());
+  if (!check_) {
+    stream_.SendText("book: no memory to look at the EPUB beside its bundle; the bundle is taken as it is");
+    return false;
+  }
+  if (const core::StorageStatus opened = check_->file.Open(storage_, path, core::OpenMode::kRead);
+      opened != core::StorageStatus::kOk) {
+    check_.reset();
+    LogLine line;
+    line.Text("book: the EPUB beside its bundle would not open (")
+        .Text(core::StorageStatusName(opened))
+        .Text("); the bundle is taken as it is");
+    stream_.SendText(line.View());
+    return false;
+  }
+  // One that is no ZIP file is no EPUB a bundle was made of.
+  if (check_->archive.Open(check_->file) != epub::ZipStatus::kOk) {
+    ToMakeAgain(Remake::kOtherEpub);
+    return false;
+  }
+  check_->sum.Begin(check_->archive, check_->file, check_->page);
+  return true;
+}
+
+bool BookShelf::CheckStep() noexcept {
+  if (check_->sum.Step()) {
+    return true;
+  }
+  const bool same =
+      check_->sum.Status() == epub::ZipStatus::kOk && check_->sum.Checksum() == bundle_.Book().epubDirectoryChecksum;
+  check_.reset();
+  opening_ = false;
+  if (!same) {
+    ToMakeAgain(Remake::kOtherEpub);
+    return false;
+  }
+  checked_ = true;
+  return false;
+}
+
 bool BookShelf::Opened() noexcept {
-  if (bundle_.Status() != epub::BundleStatus::kOk) {
+  if (remake_ != Remake::kNo || bundle_.Status() != epub::BundleStatus::kOk) {
     return false;
   }
   chapters_ = bundle_.Book().documents;

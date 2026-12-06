@@ -75,11 +75,25 @@ namespace bn::reader {
 // where it was left, if its place is of the same book's EPUB, and from
 // its start otherwise. On a tour no place is read or saved.
 //
-// The books are the files of the folder, in the order of their names. A
-// chapter is a document of the book's spine that was imported and has
-// something in it; the others are passed over, in whichever direction is
-// being gone. The page after a chapter's last is the first of the chapter
-// after, and the page before its first is the last of the chapter before.
+// The books are the files of the folder, in the order of their names: the
+// bundles, and the EPUBs that have none beside them. A chapter is a
+// document of the book's spine that was imported and has something in it;
+// the others are passed over, in whichever direction is being gone. The
+// page after a chapter's last is the first of the chapter after, and the
+// page before its first is the last of the chapter before.
+//
+// A book with no bundle it can use has one made from its EPUB as it is
+// opened, by reader::BookImporter, with none of its chapters imported yet,
+// and is then opened as any other: an EPUB with no bundle beside it; a
+// bundle of another version of the format, or damaged, made again from the
+// first EPUB of its name that is found (reader/book_epub.h); and a bundle of
+// another EPUB than the one beside it, made again from that one
+// (BookShelf::ToBeMade()). A bundle that cannot be made is not left half
+// made. The memory, the note after kImportNoteAfterUs and sleep are as for
+// a chapter (below), and what is asked meanwhile waits, as it does while
+// any book's first page is on its way. A book that cannot be made is a note
+// that says so and why, with no page of the book; closing the menu on it
+// tries again.
 //
 // A document that is not imported yet is imported when it is come to, the
 // chapter of the place a book was left at first, by reader::BookImporter
@@ -194,18 +208,22 @@ class BookViewer final : public Screen, private MenuSource {
 
   // Which note a page is, if it is one.
   enum class Note : std::uint8_t {
-    kNone,         // A page of the chapter's text.
-    kRefused,      // That nothing of the chapter could be imported.
-    kCutShort,     // That the rest of the chapter, after the page before, could not be.
-    kNotImported,  // That the chapter is not imported, and could not be now.
+    kNone,             // A page of the chapter's text.
+    kRefused,          // That nothing of the chapter could be imported.
+    kCutShort,         // That the rest of the chapter, after the page before, could not be.
+    kNotImported,      // That the chapter is not imported, and could not be now.
+    kBookNotImported,  // That the book has no bundle it can use, and one could not be made now.
   };
 
-  // Why a chapter could not be imported now.
+  // Why a chapter, or a book's bundle, could not be imported now.
   enum class NotImported : std::uint8_t {
     kNoEpub,    // The book's EPUB is not on the card.
     kNoMemory,  // There is not the memory free.
     kFailed,    // Importing it failed.
   };
+
+  // What a bundle made here says made it.
+  static constexpr std::string_view kMadeBy = "book viewer";
 
   // The widest margin left round the text, on a panel whose page is `width`
   // by `height`: a quarter of its narrower side, 120 pixels on an X4. A
@@ -298,11 +316,13 @@ class BookViewer final : public Screen, private MenuSource {
   Note PageNote() const noexcept { return note_; }
   const std::string& NoteTitle() const noexcept { return noteTitle_; }
   const std::string& NoteText() const noexcept { return noteText_; }
-  // Whether a chapter is being imported; how many have been, and how many
-  // times the memory of the pages was given up for one; what the note that
-  // one is being imported says; and why the last that could not be was not.
+  // Whether a chapter, or a book's bundle, is being imported; how many
+  // chapters have been, how many bundles made, and how many times the memory
+  // of the pages was given up for one; what the note that one is being
+  // imported says; and why the last that could not be was not.
   bool Importing() const noexcept { return phase_ == Phase::kImporting; }
   std::size_t ChaptersImported() const noexcept { return imported_; }
+  std::size_t BooksMade() const noexcept { return booksMade_; }
   std::size_t PagesGivenUp() const noexcept { return pagesGivenUp_; }
   const std::string& ImportTitle() const noexcept { return importTitle_; }
   NotImported WhyNotImported() const noexcept { return whyNot_; }
@@ -356,13 +376,16 @@ class BookViewer final : public Screen, private MenuSource {
     kImporting,    // The chapter looked for being imported (Import says how far).
   };
 
-  // How far importing a chapter has got.
+  // How far importing a chapter, or making a book's bundle, has got.
   enum class Import : std::uint8_t {
     kLooking,    // The book's EPUB is looked for, a name at a time,
     kOpening,    // and one of its length opened, if it is the bundle's.
     kAdding,     // The bundle is opened to be added to,
     kChapter,    // and the chapter imported.
     kReopening,  // The book is opened again.
+    kFinding,    // The EPUB a bundle is to be made of is looked for, a name at a time,
+    kReading,    // and opened, and its package read;
+    kMaking,     // and the bundle made.
   };
 
   // What was asked for, to be done when it can be.
@@ -449,6 +472,14 @@ class BookViewer final : public Screen, private MenuSource {
   // for sleep; and the notes that it is being imported, and that it could
   // not be.
   void BeginImport() noexcept;
+  // Making the bundle of the book being opened, which has none it can use:
+  // begun; a step of it, until the importer is taken and the EPUB opened;
+  // the importer let go, and the book opened, or what else is to be done;
+  // and the note that it could not be made.
+  void BeginMaking() noexcept;
+  void FindStep() noexcept;
+  void AfterMaking() noexcept;
+  void ShowBookNotImported() noexcept;
   bool TakeImporter() noexcept;
   void GiveUpPages() noexcept;
   bool TakePagesBack() noexcept;
@@ -617,6 +648,16 @@ class BookViewer final : public Screen, private MenuSource {
   bool givePagesUp_ = false;
   std::size_t imported_ = 0;
   std::size_t pagesGivenUp_ = 0;
+  // Making a book's bundle: whether it is that, and not a chapter, being
+  // imported; when the EPUB it is made of was last written; whether
+  // anything of it has been written, which is taken away if it is not
+  // finished; whether one was made as the book was last chosen, which is not
+  // made again if it still cannot be used; and how many have been.
+  bool making_ = false;
+  std::uint32_t epubModified_ = 0;
+  bool bundleBegun_ = false;
+  bool madeBook_ = false;
+  std::size_t booksMade_ = 0;
 };
 
 }  // namespace bn::reader

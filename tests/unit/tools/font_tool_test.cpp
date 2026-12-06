@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -1196,6 +1197,126 @@ TEST(FontBuild, MakesAnImageWithNoOutlinesUnlessThePresetAsks) {
   EXPECT_EQ(with.outlines[0].glyphs + with.outlines[0].lacking, 458U);
   EXPECT_GT(with.outlines[0].glyphs, 100U);
   EXPECT_GT(with.outlines[0].lacking, 100U);
+}
+
+// ---- Stems lined up with the pixels ----
+
+// The runs of ink along a glyph's picture's row `up` pixels above the
+// baseline, each as its pixels' levels: "332" for two of full ink and one
+// of a dark gray.
+std::vector<std::string> RunsAcross(const Glyph& glyph, int up) {
+  std::vector<std::string> runs;
+  const int y = glyph.top - 1 - up;
+  if (y < 0 || y >= glyph.height) {
+    return runs;
+  }
+  std::string run;
+  for (std::uint32_t x = 0; x < glyph.width; ++x) {
+    const std::uint8_t ink = glyph.Ink(x, static_cast<std::uint32_t>(y));
+    if (ink > 0) {
+      run += static_cast<char>('0' + ink);
+    } else if (!run.empty()) {
+      runs.push_back(run);
+      run.clear();
+    }
+  }
+  if (!run.empty()) {
+    runs.push_back(run);
+  }
+  return runs;
+}
+
+Preset NotoSansPreset(const std::string& rest) {
+  const Preset preset =
+      ReadPreset("sans regular " + std::string(BN_TEST_NOTO_DIR) + "/NotoSans-Regular.ttf\n" + rest, "/");
+  EXPECT_TRUE(preset.ok) << preset.error;
+  return preset;
+}
+
+TEST(FontBuild, DrawsEveryStemOfAnUprightFaceAlikeInEveryLetter) {
+  // Noto Sans's lowercase stems are all as wide, and a row across these
+  // letters halfway up the x-height meets their stems and nothing else: each
+  // stem is the same columns of ink in every one of them, at every size of
+  // the reader's ladder. Drawn where their outlines put them, the stems of
+  // these letters came to two to four ways of being drawn at each size.
+  const Built built = BuildImage(NotoSansPreset("sizes 22 26 30 34 38\ncharacters U+0061-U+007A\n"));
+  ASSERT_TRUE(built.ok) << built.error;
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(built.image), FontStatus::kOk);
+  ASSERT_EQ(fonts.Faces(), 5U);
+  for (std::size_t i = 0; i < fonts.Faces(); ++i) {
+    const Face face = fonts.FaceAt(i);
+    // Each way a stem is drawn, and the letters it is drawn so in.
+    std::map<std::string, std::string> stems;
+    for (const char letter : std::string_view("hilmnru")) {
+      Glyph glyph;
+      ASSERT_TRUE(face.Find(static_cast<std::uint32_t>(letter), glyph)) << letter;
+      for (const std::string& run : RunsAcross(glyph, face.XHeight() / 2)) {
+        stems[run] += letter;
+      }
+    }
+    std::string said;
+    for (const auto& [run, letters] : stems) {
+      said.append(" ").append(run).append(" in ").append(letters).append(";");
+    }
+    EXPECT_EQ(stems.size(), 1U) << face.Size() << " px:" << said;
+    // b, d, h, i, k, l, m, n, p, q, r and u among them, with straight
+    // stems; and o, round, not.
+    EXPECT_GE(built.faces[i].stemsLinedUp, 12U);
+    EXPECT_LT(built.faces[i].stemsLinedUp, 26U);
+  }
+}
+
+TEST(FontBuild, SaysHowFarItMovedAGlyphsSidesButInAFontOfOneWidth) {
+  // In Noto Sans at 30 pixels, the n's stems are moved, and so its sides;
+  // an o has no stems, and its sides are where its outline puts them.
+  const Built noto = BuildImage(NotoSansPreset("sizes 30\ncharacters U+0061-U+007A\n"));
+  ASSERT_TRUE(noto.ok) << noto.error;
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(noto.image), FontStatus::kOk);
+  std::size_t moved = 0;
+  for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
+    Glyph glyph;
+    ASSERT_TRUE(fonts.FaceAt(0).Find(letter, glyph)) << letter;
+    moved += glyph.leftMoved != 0 || glyph.rightMoved != 0 ? 1 : 0;
+    // A stem goes no further than a pixel, and a glyph a pixel back besides.
+    EXPECT_LT(std::abs(glyph.leftMoved), 128) << letter;
+    EXPECT_LT(std::abs(glyph.rightMoved), 128) << letter;
+  }
+  EXPECT_GE(moved, 10U);
+  Glyph o;
+  ASSERT_TRUE(fonts.FaceAt(0).Find('o', o));
+  EXPECT_EQ(o.leftMoved, 0);
+  EXPECT_EQ(o.rightMoved, 0);
+
+  // Courier Prime's letters are all one width, and stay so: its stems are
+  // lined up, and its glyphs say nothing of it.
+  const Built courier = BuildImage(CourierPreset("sizes 20 30\ncharacters U+0061-U+007A\n"));
+  ASSERT_TRUE(courier.ok) << courier.error;
+  ASSERT_EQ(fonts.Open(courier.image), FontStatus::kOk);
+  for (std::size_t i = 0; i < fonts.Faces(); ++i) {
+    EXPECT_GT(courier.faces[i].stemsLinedUp, 0U);
+    for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
+      Glyph glyph;
+      ASSERT_TRUE(fonts.FaceAt(i).Find(letter, glyph)) << letter;
+      EXPECT_EQ(glyph.leftMoved, 0) << letter;
+      EXPECT_EQ(glyph.rightMoved, 0) << letter;
+    }
+  }
+}
+
+TEST(FontBuild, LinesUpNoStemOfAnItalicFace) {
+  const Built built = BuildImage(NotoSansPreset("sans italic " + std::string(BN_TEST_NOTO_DIR) +
+                                                "/NotoSerif-Italic.ttf\nsizes 30\ncharacters U+0061-U+007A\n"));
+  ASSERT_TRUE(built.ok) << built.error;
+  ASSERT_EQ(built.faces.size(), 2U);
+  for (const auto& face : built.faces) {
+    if ((face.style & kItalic) != 0) {
+      EXPECT_EQ(face.stemsLinedUp, 0U);
+    } else {
+      EXPECT_GE(face.stemsLinedUp, 12U);
+    }
+  }
 }
 
 }  // namespace

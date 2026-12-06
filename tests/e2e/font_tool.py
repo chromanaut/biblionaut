@@ -170,15 +170,19 @@ class ImageFace:
         record = 16 + 48 * number
         (self.role, self.style, self.size, self.ascent, self.descent, self.line, self.x_height, range_count,
          ranges_at, self.glyph_count, glyphs_at, pictures_at, picture_bytes, kerning_at, self.kern_firsts,
-         self.kern_seconds, ligature_count, kept, ligatures_at) = struct.unpack_from(
+         self.kern_seconds, ligature_count, moves, ligatures_at) = struct.unpack_from(
              "<BBHhhHHIIIIIIIBBBBI", image, record)
         what = f"face {number}"
-        expect(kept == 0, f"{what}: the byte its record keeps is not nothing")
+        # Its glyphs' records say how far their sides were moved, and are 14 bytes, or say nothing of it and are 12.
+        expect(moves in (0, 1), f"{what}: its record says {moves} of its glyphs' moves")
+        self.moves = moves == 1
+        glyph_bytes = GLYPH_BYTES + 2 if self.moves else GLYPH_BYTES
         # Its kerning: a table between its glyphs' records and its pictures,
         # or none at all.
         kerning_bytes = self.kern_firsts * self.kern_seconds
         if kerning_bytes:
-            expect(glyphs_at + 12 * self.glyph_count <= kerning_at and kerning_at + kerning_bytes <= pictures_at,
+            expect(glyphs_at + glyph_bytes * self.glyph_count <= kerning_at and
+                   kerning_at + kerning_bytes <= pictures_at,
                    f"{what}: its kerning is not between its glyphs and its pictures")
         else:
             expect((kerning_at, self.kern_firsts, self.kern_seconds) == (0, 0, 0),
@@ -188,7 +192,7 @@ class ImageFace:
         # none at all. Each is the glyphs it is made of, the third 0 for one
         # of two, and the glyph that stands for them: glyphs the face has.
         if ligature_count:
-            expect(max(glyphs_at + 12 * self.glyph_count, kerning_at + kerning_bytes) <= ligatures_at and
+            expect(max(glyphs_at + glyph_bytes * self.glyph_count, kerning_at + kerning_bytes) <= ligatures_at and
                    ligatures_at + 8 * ligature_count <= pictures_at,
                    f"{what}: its ligatures are not between its other tables and its pictures")
         else:
@@ -198,7 +202,8 @@ class ImageFace:
             expect(0 < first < self.glyph_count and 0 < second < self.glyph_count and third < self.glyph_count and
                    0 < stands < self.glyph_count, f"{what}: a ligature names a glyph the face has not")
         expect(ranges_at + 12 * range_count <= len(image), f"{what}: its ranges run outside the image")
-        expect(glyphs_at + 12 * self.glyph_count <= len(image), f"{what}: its glyphs run outside the image")
+        expect(glyphs_at + glyph_bytes * self.glyph_count <= len(image),
+               f"{what}: its glyphs run outside the image")
         expect(pictures_at + picture_bytes <= len(image), f"{what}: its pictures run outside the image")
         self.picture_bytes = picture_bytes
         self.first_table = min(ranges_at, glyphs_at, pictures_at)
@@ -210,7 +215,9 @@ class ImageFace:
         at = 0
         for index in range(self.glyph_count):
             advance, width, height, left, top, kern_first, kern_second, picture = struct.unpack_from(
-                "<HBBbbBBI", image, glyphs_at + 12 * index)
+                "<HBBbbBBI", image, glyphs_at + glyph_bytes * index)
+            left_moved, right_moved = (struct.unpack_from("<bb", image, glyphs_at + glyph_bytes * index + 12)
+                                       if self.moves else (0, 0))
             expect(kern_first <= self.kern_firsts and kern_second <= self.kern_seconds,
                    f"{what}, glyph {index}: it is of a class for kerning the face has not")
             expect(picture == at, f"{what}, glyph {index}: its picture is at {picture}, not {at}")
@@ -224,7 +231,8 @@ class ImageFace:
             at += size
             self.glyphs.append({"index": index, "advance": advance, "width": width, "height": height, "left": left,
                                 "top": top, "ink": sum(pixels), "pixels": pixels, "packed": packed,
-                                "kern_first": kern_first, "kern_second": kern_second})
+                                "kern_first": kern_first, "kern_second": kern_second, "left_moved": left_moved,
+                                "right_moved": right_moved})
         expect(at == picture_bytes, f"{what}: its pictures take {at} bytes, and it says {picture_bytes}")
 
         # Ranges: in order, apart, their glyphs one after another from 1.
@@ -275,7 +283,7 @@ class ImageFace:
 
 
 def read_image(image: bytes) -> list[ImageFace]:
-    expect(image[:4] == b"BNFN" and image[4] == 1 and image[5] == 0, "the image does not begin as one")
+    expect(image[:4] == b"BNFN" and image[4] == 2 and image[5] == 0, "the image does not begin as one")
     faces, length, outlines, lines = struct.unpack_from("<HIHH", image, 6)
     expect(length == len(image), f"the image says it is {length} bytes and is {len(image)}")
     expect(outlines == 0, "the image has faces of outlines, and the preset asks for none")
@@ -291,14 +299,16 @@ def read_image(image: bytes) -> list[ImageFace]:
     return read
 
 
+# A glyph's record in a face that says nothing of its glyphs' moves (draw/font.h).
+GLYPH_BYTES = 12
 LINES = r"underline at (-?\d+), (\d+) thick, strike-out at (-?\d+), (\d+) thick"
 BUILD_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs \((\d+) lacking\), pictures +(\d+) bytes; "
                         r"ascent (-?\d+), descent (-?\d+), line (\d+), x-height (\d+); " + LINES +
-                        r"; no kerning; no ligatures$")
+                        r"; no kerning; no ligatures; stems lined up in (\d+) glyphs$")
 INFO_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs; ascent (-?\d+), descent (-?\d+), line (\d+), "
                        r"x-height (\d+); " + LINES + r"; kerning 0 by 0; ligatures 0$")
 GLYPH_LINE = re.compile(r"^  U\+([0-9A-F]{4,6}): (?:no glyph|glyph (\d+), advance (\d+), (\d+) by (\d+) at (-?\d+), "
-                        r"(-?\d+), ink (\d+), kerns as 0 and 0)$")
+                        r"(-?\d+), ink (\d+), kerns as 0 and 0, sides moved (-?\d+) and (-?\d+))$")
 STYLES = ("regular", "bold", "italic", "bold-italic")
 SIZES_LINE = re.compile(r"^  (.+?) +(\d+) bytes +(\d+)%$")
 
@@ -378,6 +388,9 @@ def main() -> int:
                "a face of Courier Prime, which has no kerning, has some in the image")
         expect(all(not face.ligatures and face.character_glyphs == face.glyph_count for face in faces),
                "a face of Courier Prime, which makes no ligatures, has some in the image")
+        # Courier Prime's letters are all one width, and the image keeps them so: no glyph's sides are said to
+        # have been moved, and its faces' records of glyphs are the shorter.
+        expect(not any(face.moves for face in faces), "a face of Courier Prime, of one width, says its glyphs' moves")
 
         # What the reader makes of the same image.
         result = run(tool, "info", str(image_path), "--glyphs", *written.split())
@@ -405,10 +418,12 @@ def main() -> int:
                 line = BUILD_LINE.match(said[number])
                 expect(line is not None, f"{what}: build's line: {said[number]!r}")
                 expect(line.group(1, 2) == ("mono", style_name) and
-                       [int(n) for n in line.groups()[2:]] == [size, len(has) + 1, len(asked) - len(has),
-                                                              face.picture_bytes, face.ascent, face.descent,
-                                                              face.line, face.x_height, *face.lines],
+                       [int(n) for n in line.groups()[2:-1]] == [size, len(has) + 1, len(asked) - len(has),
+                                                                face.picture_bytes, face.ascent, face.descent,
+                                                                face.line, face.x_height, *face.lines],
                        f"{what}: build said {said[number]!r}")
+                # Courier Prime is upright, and has stems to line up.
+                expect(0 < int(line.groups()[-1]) <= len(has) + 1, f"{what}: build said {said[number]!r}")
                 at = 1 + number * (1 + len(asked))
                 line = INFO_LINE.match(info[at])
                 expect(line is not None, f"{what}: info's line: {info[at]!r}")
@@ -437,7 +452,8 @@ def main() -> int:
                     expect(line.group(2) is not None and
                            [int(n) for n in line.groups()[1:]] == [glyph["index"], glyph["advance"], glyph["width"],
                                                                   glyph["height"], glyph["left"], glyph["top"],
-                                                                  glyph["ink"]],
+                                                                  glyph["ink"], glyph["left_moved"],
+                                                                  glyph["right_moved"]],
                            f"{what}: info said {info[at + 1 + i]!r} of U+{code:04X}, and the image has {glyph}")
                     # The font's width for it, at this size, in quarters of
                     # a pixel, to the nearest.

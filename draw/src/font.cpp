@@ -12,11 +12,12 @@ constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kFaceBytes = 48;
 constexpr std::size_t kRangeBytes = 12;
 constexpr std::size_t kGlyphBytes = 12;
+constexpr std::size_t kMovedGlyphBytes = 14;  // In a face that says its glyphs' moves.
 constexpr std::size_t kLigatureBytes = 8;
 constexpr std::size_t kOutlineFaceBytes = 36;
 constexpr std::size_t kOutlineGlyphBytes = 8;
 constexpr std::size_t kLinesBytes = 8;
-constexpr std::uint8_t kVersion = 1;
+constexpr std::uint8_t kVersion = 2;
 constexpr std::uint8_t kLastRole = 3;
 constexpr std::uint8_t kLastStyle = kBold | kItalic;
 
@@ -31,6 +32,12 @@ std::uint32_t Read32(std::span<const std::uint8_t> bytes, std::size_t at) noexce
 // Whether `count` things of `each` bytes from `at` lie inside `size` bytes.
 bool Inside(std::uint64_t at, std::uint64_t count, std::uint64_t each, std::uint64_t size) noexcept {
   return at <= size && count * each <= size - at;
+}
+
+// How long each glyph's record is in the face of `record`: whether it says
+// the glyph's moves (`record[43]`, which opening the image saw is 0 or 1).
+std::size_t GlyphBytesOf(std::span<const std::uint8_t> record) noexcept {
+  return record[43] != 0 ? kMovedGlyphBytes : kGlyphBytes;
 }
 
 // How long the header and the tables of faces are, and the records of
@@ -104,9 +111,9 @@ bool RecordsGood(std::span<const std::uint8_t> head, std::size_t faces, std::siz
   }
   for (std::size_t i = 0; i < faces; ++i) {
     const std::span<const std::uint8_t> record = head.subspan(kHeaderBytes + (i * kFaceBytes), kFaceBytes);
-    if (record[0] > kLastRole || record[1] > kLastStyle ||
+    if (record[0] > kLastRole || record[1] > kLastStyle || record[43] > 1 ||
         !Inside(Read32(record, 16), Read32(record, 12), kRangeBytes, bytes) ||
-        !Inside(Read32(record, 24), Read32(record, 20), kGlyphBytes, bytes) ||
+        !Inside(Read32(record, 24), Read32(record, 20), GlyphBytesOf(record), bytes) ||
         !Inside(Read32(record, 28), Read32(record, 32), 1, bytes) ||
         !Inside(Read32(record, 36), std::uint64_t{record[40]} * record[41], 1, bytes) ||
         !Inside(Read32(record, 44), record[42], kLigatureBytes, bytes)) {
@@ -160,7 +167,8 @@ bool Face::GlyphAt(std::uint32_t index, Glyph& glyph) const noexcept {
   if (!held_ || index >= Glyphs()) {
     return false;
   }
-  const std::span<const std::uint8_t> record = From(Read32(record_, 24) + (std::size_t{index} * kGlyphBytes));
+  const std::size_t each = GlyphBytesOf(record_);
+  const std::span<const std::uint8_t> record = From(Read32(record_, 24) + (std::size_t{index} * each));
   const std::uint8_t width = record[2];
   const std::uint8_t height = record[3];
   const std::uint32_t picture = Read32(record, 8);
@@ -182,7 +190,9 @@ bool Face::GlyphAt(std::uint32_t index, Glyph& glyph) const noexcept {
                 .pictureAt = at,
                 .kernFirst = record[6],
                 .kernSecond = record[7],
-                .face = static_cast<std::uint16_t>(index_)};
+                .face = static_cast<std::uint16_t>(index_),
+                .leftMoved = each == kMovedGlyphBytes ? static_cast<std::int8_t>(record[12]) : std::int8_t{0},
+                .rightMoved = each == kMovedGlyphBytes ? static_cast<std::int8_t>(record[13]) : std::int8_t{0}};
   return true;
 }
 
@@ -379,9 +389,9 @@ bool FontImage::Hold(Face& face) noexcept {
   const std::uint64_t glyphsAt = Read32(record, 24);
   const std::uint64_t picturesAt = Read32(record, 28);
   std::uint64_t begins = std::min({rangesAt, glyphsAt, picturesAt});
-  std::uint64_t ends =
-      std::max({rangesAt + (std::uint64_t{Read32(record, 12)} * kRangeBytes),
-                glyphsAt + (std::uint64_t{Read32(record, 20)} * kGlyphBytes), picturesAt + Read32(record, 32)});
+  std::uint64_t ends = std::max({rangesAt + (std::uint64_t{Read32(record, 12)} * kRangeBytes),
+                                 glyphsAt + (std::uint64_t{Read32(record, 20)} * GlyphBytesOf(record)),
+                                 picturesAt + Read32(record, 32)});
   if (face.KerningBytes() > 0) {
     const std::uint64_t kerningAt = Read32(record, 36);
     begins = std::min(begins, kerningAt);

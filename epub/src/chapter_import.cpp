@@ -31,6 +31,7 @@ namespace {
 // that grows is caught here and not by a book.
 namespace step_pages {
 
+using segment_format::kColumnBytes;
 using segment_format::kEndBytes;
 using segment_format::kHead;
 using segment_format::kIndexRecord;
@@ -60,8 +61,17 @@ constexpr std::size_t kCarryBytes = kHead + kEndBytes + kHead + kHead + kBlockSt
 constexpr std::size_t kIndexPageBytes = kHead + (kSegmentBlocksInPage * kIndexRecord);
 constexpr std::size_t kMostIndexPages = (kSegmentBlocksInPage + (2 * kMostPairs)) / kSegmentBlocksInPage;
 constexpr std::size_t kAnchorPageBytes = kHead + kPage;
+// A table's columns page, written as the block after the table's last
+// begins, or as the blocks end: of the most columns, for the table that
+// was open when the step began. Any other table whose page the step
+// writes has its first block among the step's, and after that block the
+// end of its cell, `</td>`, where no block begins: a block and a page in
+// eight bytes of the document at the least, where a pair has six.
+constexpr std::size_t kColumnsPageBytes = kHead + (kSegmentTableColumns * kColumnBytes);
+static_assert(kCharacterBytes + kColumnsPageBytes <= kRuleBytes + kCharacterBytes,
+              "a table's block and its columns page can come to more than a pair");
 constexpr std::size_t kMostBytes = (kMostPairs * (kRuleBytes + kCharacterBytes)) + kCarryBytes +
-                                   (kMostIndexPages * kIndexPageBytes) + kAnchorPageBytes;
+                                   (kMostIndexPages * kIndexPageBytes) + kAnchorPageBytes + kColumnsPageBytes;
 // A page is written when it is full, the first with what the step before
 // left of it.
 static_assert((kPage - 1 + kMostBytes) / kPage <= ChapterImporter::kMostPagesPerStep,

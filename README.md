@@ -32,7 +32,7 @@ It reads EPUB and nothing else, and it has no wireless.
 
 There are the readers of a book's own files (ZIP, XML, its package, its table of contents, its style sheets and what their rules come to); the importing of a book into one file on the card, its chapters as blocks of text with how each is set; the pieces that set text (hyphenation, the lines of a paragraph, the pages of a chapter, the fonts); and the pieces that draw (SVG drawings, PNG, JPEG and GIF pictures, scaled and dithered to the panel's grays, and what was drawn kept on the card).
 The X4's panel, buttons and card are driven, and the X3's: one firmware runs on both, and drives the panel of the one it finds itself in.
-The T5 has a firmware of its own (`tools/idf --board t5`), which is begun; [The T5](docs/t5.md) says what of the board it drives.
+The T5 has a firmware of its own (`tools/idf --board t5`), which is begun; [The T5](docs/t5.md) says what of the board it drives, and [Devices](docs/devices.md) what is driven on each device and which others it does not run on yet.
 The application shows a test pattern; it can be built to show in its place the drawings and pictures on a card, the card's text set in the faces of a fonts image, which a device has in a partition of its flash, or books a page at a time, set in those faces and opened where each was left.
 The books it shows are imported on the desktop (`bn-bundle`); on a device, only the import check imports a book.
 
@@ -84,6 +84,7 @@ Working on it:
 
 The device:
 
+- [Devices](docs/devices.md): the devices it runs on and how much of each it drives, and others of the same kind that it does not run on yet.
 - [The panel and the buttons](docs/panel-and-buttons.md): the panel's planes, windows and grays, the buttons, the desktop's simulation and window, and sleep.
 - [Storage](docs/storage.md): files on the card, and the storage check.
 - [Power](docs/power.md): the battery, how idle time is spent, and the power check.

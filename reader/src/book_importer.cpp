@@ -44,6 +44,8 @@ const char* BookImporter::FailureName(Failure failure) noexcept {
       return "a chapter could not be committed";
     case Failure::kNotRead:
       return "its bundle cannot be opened to be read";
+    case Failure::kNotTheBook:
+      return "it is not the EPUB its bundle was made of";
   }
   return "unknown";
 }
@@ -89,7 +91,7 @@ void BookImporter::Fail(Failure failure, const char* status) noexcept {
 
 // ---- The book ----
 
-bool BookImporter::OpenBook(std::string_view path) noexcept {
+bool BookImporter::OpenFiles(std::string_view path) noexcept {
   Close();
   failure_ = Failure::kNone;
   failedStatus_ = "";
@@ -105,6 +107,10 @@ bool BookImporter::OpenBook(std::string_view path) noexcept {
     Fail(Failure::kNotZip, epub::ZipStatusName(zip));
     return false;
   }
+  return true;
+}
+
+bool BookImporter::BeginPackage() noexcept {
   if (const PackageStatus began = package_.Begin(archive_, entriesFile_, entryReader_, xml_);
       began != PackageStatus::kOk) {
     Fail(Failure::kPackage, epub::PackageStatusName(began));
@@ -112,6 +118,39 @@ bool BookImporter::OpenBook(std::string_view path) noexcept {
   }
   state_ = State::kReadingPackage;
   return true;
+}
+
+bool BookImporter::OpenBook(std::string_view path) noexcept { return OpenFiles(path) && BeginPackage(); }
+
+bool BookImporter::OpenBookOf(std::string_view path, const epub::BundleBook& book) noexcept {
+  if (!OpenFiles(path)) {
+    return false;
+  }
+  if (directoryFile_.Size() != book.epubBytes) {
+    Fail(Failure::kNotTheBook, "not as long as its bundle says");
+    return false;
+  }
+  // Summed through the page the bundle's maker gathers records in, which
+  // nothing is making a bundle with while a book is opened.
+  directoryChecksum_ = book.epubDirectoryChecksum;
+  sum_.Begin(archive_, entriesFile_, records_);
+  state_ = State::kSumming;
+  return true;
+}
+
+bool BookImporter::SumDirectory() noexcept {
+  if (sum_.Step()) {
+    return true;
+  }
+  if (sum_.Status() != ZipStatus::kOk) {
+    Fail(Failure::kNotZip, epub::ZipStatusName(sum_.Status()));
+    return false;
+  }
+  if (sum_.Checksum() != directoryChecksum_) {
+    Fail(Failure::kNotTheBook, "its directory is not the one its bundle says");
+    return false;
+  }
+  return BeginPackage();
 }
 
 bool BookImporter::ReadPackage() noexcept {
@@ -294,6 +333,8 @@ bool BookImporter::Commit() noexcept {
 
 bool BookImporter::Step() noexcept {
   switch (state_) {
+    case State::kSumming:
+      return SumDirectory();
     case State::kReadingPackage:
       return ReadPackage();
     case State::kMakingBundle:

@@ -18,12 +18,14 @@
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
+#include "epub/memory_budget.h"
 #include "epub/place_file.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
 #include "reader/actions.h"
+#include "reader/book_importer.h"
 #include "reader/book_shelf.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
@@ -78,6 +80,25 @@ namespace bn::reader {
 // something in it; the others are passed over, in whichever direction is
 // being gone. The page after a chapter's last is the first of the chapter
 // after, and the page before its first is the last of the chapter before.
+//
+// A document that is not imported yet is imported when it is come to, the
+// chapter of the place a book was left at first, by reader::BookImporter
+// (reader/book_importer.h), and its page then looked for again. It is
+// imported from the book's EPUB, found by the bundle's name
+// (reader/book_epub.h), as long as the bundle says and with the checksum of
+// its ZIP directory the bundle says; the bundle is closed while the
+// importer adds the chapter to it, and opened again after. The importer is
+// made for the chapter and let go after it. If it cannot have its memory
+// beside the viewer's, the viewer gives up the memory it sets and draws
+// pages in (the finder's, the painter's and the pictures'), keeping the
+// panel's and the letters', imports, and takes it again after. Once the
+// chapter has taken kImportNoteAfterUs, a note says it is being imported,
+// and stays until the page is shown. A chapter that cannot be imported, for
+// want of the EPUB or of the memory, or because importing it failed, is a
+// note that says so and why; nothing is recorded of it, and it is tried
+// again when it is next come to. While a chapter is imported, a press the
+// other way gives the import up, as it gives up a page on its way, and so
+// does the panel being put to sleep; anything else waits for the page.
 //
 // Where the import could not take all of a chapter, a note says so, and
 // why, as its bundle's record gives it (epub/chapter_import.h): a page drawn
@@ -165,9 +186,17 @@ class BookViewer final : public Screen, private MenuSource {
 
   // Which note a page is, if it is one.
   enum class Note : std::uint8_t {
-    kNone,      // A page of the chapter's text.
-    kRefused,   // That nothing of the chapter could be imported.
-    kCutShort,  // That the rest of the chapter, after the page before, could not be.
+    kNone,         // A page of the chapter's text.
+    kRefused,      // That nothing of the chapter could be imported.
+    kCutShort,     // That the rest of the chapter, after the page before, could not be.
+    kNotImported,  // That the chapter is not imported, and could not be now.
+  };
+
+  // Why a chapter could not be imported now.
+  enum class NotImported : std::uint8_t {
+    kNoEpub,    // The book's EPUB is not on the card.
+    kNoMemory,  // There is not the memory free.
+    kFailed,    // Importing it failed.
   };
 
   // The widest margin left round the text, on a panel whose page is `width`
@@ -197,6 +226,8 @@ class BookViewer final : public Screen, private MenuSource {
   // How long a page is shown before its place is saved: pages gone through
   // one after another are not each saved, and the page stopped at is.
   static constexpr std::uint64_t kSaveAfterUs = 500'000;
+  // How long a chapter is imported before a note says it is being.
+  static constexpr std::uint64_t kImportNoteAfterUs = 1'000'000;
   // On a tour: the pages gone forward through in each book, and then back.
   static constexpr std::size_t kTourForward = 6;
   static constexpr std::size_t kTourBack = 2;
@@ -207,9 +238,11 @@ class BookViewer final : public Screen, private MenuSource {
   // `defaultLanguage` is the tag of the reader's default language, which a
   // book that names none is taken to be in; both have to outlast the viewer.
   // `margin` is the space left round the page's text, in pixels, on every
-  // side, held to MostMargin() at Start().
+  // side, held to MostMargin() at Start(). `budget` is what a chapter is
+  // imported with: the device's (epub/memory_budget.h).
   BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-             core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin);
+             core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
+             const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram);
   ~BookViewer() override;
   BookViewer(const BookViewer&) = delete;
   BookViewer& operator=(const BookViewer&) = delete;
@@ -226,6 +259,10 @@ class BookViewer final : public Screen, private MenuSource {
   void Justify(layout::Justification justification) noexcept { choices_.justification = justification; }
   layout::Justification Justification() const noexcept { return choices_.justification; }
   bool TourDone() const noexcept { return tourDone_; }
+  // Has the viewer give up the memory it sets and draws pages in for every
+  // chapter it imports, as a device without the room for both does: for
+  // its tests, on a computer with the room. Call before Start().
+  void GiveUpPagesToImport() noexcept { givePagesUp_ = true; }
 
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
@@ -248,6 +285,14 @@ class BookViewer final : public Screen, private MenuSource {
   Note PageNote() const noexcept { return note_; }
   const std::string& NoteTitle() const noexcept { return noteTitle_; }
   const std::string& NoteText() const noexcept { return noteText_; }
+  // Whether a chapter is being imported; how many have been, and how many
+  // times the memory of the pages was given up for one; what the note that
+  // one is being imported says; and why the last that could not be was not.
+  bool Importing() const noexcept { return phase_ == Phase::kImporting; }
+  std::size_t ChaptersImported() const noexcept { return imported_; }
+  std::size_t PagesGivenUp() const noexcept { return pagesGivenUp_; }
+  const std::string& ImportTitle() const noexcept { return importTitle_; }
+  NotImported WhyNotImported() const noexcept { return whyNot_; }
   // How many pages have been fully shown, and how many places saved.
   std::size_t Shown() const noexcept { return shown_; }
   std::size_t PlacesSaved() const noexcept { return shelf_.PlacesSaved(); }
@@ -295,6 +340,16 @@ class BookViewer final : public Screen, private MenuSource {
     kPicturing,    // The page's pictures made, where the cache does not have them.
     kShowing,      // The panel being shown it.
     kMenu,         // The menu on the panel, or on its way to it.
+    kImporting,    // The chapter looked for being imported (Import says how far).
+  };
+
+  // How far importing a chapter has got.
+  enum class Import : std::uint8_t {
+    kLooking,    // The book's EPUB is looked for, a name at a time,
+    kOpening,    // and one of its length opened, if it is the bundle's.
+    kAdding,     // The bundle is opened to be added to,
+    kChapter,    // and the chapter imported.
+    kReopening,  // The book is opened again.
   };
 
   // What was asked for, to be done when it can be.
@@ -352,6 +407,27 @@ class BookViewer final : public Screen, private MenuSource {
   // Shows the note `note` of the chapter looked for, whose record is
   // `record`, as its page.
   void ShowNote(Note note, const epub::BundleChapter& record) noexcept;
+  // Draws the note `title` and `text` into the panel and shows it.
+  void DrawAndShowNote() noexcept;
+
+  // Importing the chapter looked for: begun; the importer had, the memory
+  // of the pages given up for it if it cannot be had beside them, and that
+  // memory taken back; a step of it; what could not be done; the importer
+  // let go, and the book opened again; the book open again, and the page
+  // looked for again, or what else is to be done; given up for a press or
+  // for sleep; and the notes that it is being imported, and that it could
+  // not be.
+  void BeginImport() noexcept;
+  bool TakeImporter() noexcept;
+  void GiveUpPages() noexcept;
+  bool TakePagesBack() noexcept;
+  void ImportStep() noexcept;
+  void ImportFailed(NotImported why) noexcept;
+  void FinishImport() noexcept;
+  void AfterImport() noexcept;
+  void GiveUpImport() noexcept;
+  void ShowImportNote() noexcept;
+  void ShowNotImported() noexcept;
   void BeginDrawing() noexcept;
   // The page's pictures are made, or were given up: what became of them
   // said.
@@ -464,6 +540,33 @@ class BookViewer final : public Screen, private MenuSource {
   std::uint64_t pagedUs_ = 0;
   std::uint64_t drawnUs_ = 0;
   std::uint64_t picturedUs_ = 0;
+
+  // Importing a chapter: what it is imported with, and how far it has got;
+  // which chapter, and what the bundle said of the book, which the EPUB has
+  // to be; the EPUB looked for, by the names it may have, and which is
+  // next; when it began; whether the note that it is being imported is on
+  // its way to the panel, and whether it has been drawn; whether the import
+  // was given up, or could not be done and why; whether the book's bundle is
+  // closed, and whether the pages' memory was given up for it.
+  epub::MemoryBudget budget_;
+  std::unique_ptr<BookImporter> importer_;
+  Import import_ = Import::kLooking;
+  std::size_t importChapter_ = 0;
+  epub::BundleBook importOf_;
+  std::string epubPath_;
+  std::size_t epubAt_ = 0;
+  std::uint64_t importBeganUs_ = 0;
+  bool importNoteOn_ = false;
+  bool importNoteDrawn_ = false;
+  bool importGivenUp_ = false;
+  bool importFailed_ = false;
+  NotImported whyNot_ = NotImported::kNoEpub;
+  std::string importTitle_;
+  bool bundleClosed_ = false;
+  bool pagesOut_ = false;
+  bool givePagesUp_ = false;
+  std::size_t imported_ = 0;
+  std::size_t pagesGivenUp_ = 0;
 };
 
 }  // namespace bn::reader

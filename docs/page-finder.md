@@ -7,7 +7,8 @@ It also sets the page after the one shown ahead, while the viewer shows it.
 ## What it does
 
 - **A chapter** is a document of the book's spine that was imported and has something in it.
-  The others, but a chapter refused (below), are passed over, in whichever direction is being gone: the page after a chapter's last is the first of the next chapter there is, and the page before its first is the last of the one before.
+  The others, but a chapter refused (below) and a document not imported yet, are passed over, in whichever direction is being gone: the page after a chapter's last is the first of the next chapter there is, and the page before its first is the last of the one before.
+  At a document not imported yet, looking stops and says so, for the viewer to import it; looked for again once it is (`Again()`), the page is found as it would have been, the place a book was left at among them.
   Where there is no chapter further that way, it says so, and the viewer keeps the page shown.
 - **A chapter the import could not take all of** has a note, which the viewer draws and shows ([A book on the panel](book-viewer.md)), as the chapter's record in the bundle says ([Importing a chapter](chapter-import.md)).
   A chapter refused is found as its note, whichever way it is come into.
@@ -40,11 +41,12 @@ The viewer steps it for its turn's worth, about 20 ms, and times opening a chapt
 ## Its limits
 
 - **Memory**: the finder is about 5 KB on the device, a part of the viewer, most of it the 4 KB page a chapter is read through; and it takes about 24 KB from the heap at `Start()`: the breaker's nodes and the setter's records, the pager's entries, and records for 128 lines twice, the pager's and the page found's.
+  It gives them back at `Stop()`, for the viewer to import a chapter in, and takes them again at the next `Start()`.
 - **Flash**: about 6 KB, as compiled for the device.
 - **What a book can do to it**: have a page set wrong, and nothing worse.
-  A chapter that cannot be opened or set is said and passed over, as one not imported is.
+  A chapter that cannot be opened or set is said and passed over.
 
 ## Checked
 
-Its unit tests write bundles and step it as the viewer does: a chapter that was not imported passed over; a chapter refused found as its note from either side, and the note after a chapter cut short found down from its last line and at its end; no chapter further either way, and a page that cannot be set again, each said; a page set ahead, a turn at a time, taken as the page asked for, and the same, line for line, as the page set when asked for; what was set ahead given up when how pages are set changes; and the page where a book was left found in its chapter.
+Its unit tests write bundles and step it as the viewer does: a chapter with nothing in it passed over; a chapter not imported said, and its page found once it is, the page where a book was left among them; a chapter refused found as its note from either side, and the note after a chapter cut short found down from its last line and at its end; no chapter further either way, and a page that cannot be set again, each said; a page set ahead, a turn at a time, taken as the page asked for, and the same, line for line, as the page set when asked for; what was set ahead given up when how pages are set changes; and the page where a book was left found in its chapter.
 The rest of what it does is checked through the book viewer's tests, which find every page through it ([A book on the panel](book-viewer.md#checked)).

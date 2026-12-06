@@ -179,8 +179,9 @@ bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint3
   }
   if (screen_ == nullptr) {
     const auto pixels = static_cast<std::uint16_t>(std::min<std::uint32_t>(margin.value_or(kBookMargin), 65535));
-    bookViewer_ = new (std::nothrow) BookViewer(services_.display, services_.clock, services_.storage, stream_,
-                                                services_.fonts, kDefaultLanguage, pixels);
+    bookViewer_ =
+        new (std::nothrow) BookViewer(services_.display, services_.clock, services_.storage, stream_, services_.fonts,
+                                      kDefaultLanguage, pixels, epub::BudgetForPsram(services_.heapPsramBytes));
     if (bookViewer_ != nullptr && tour) {
       bookViewer_->Tour();
     }

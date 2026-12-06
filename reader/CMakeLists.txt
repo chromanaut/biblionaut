@@ -8,6 +8,7 @@ add_library(bn_reader STATIC
   src/actions.cpp
   src/app.cpp
   src/book_check.cpp
+  src/book_epub.cpp
   src/book_importer.cpp
   src/book_shelf.cpp
   src/book_viewer.cpp

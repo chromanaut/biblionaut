@@ -31,15 +31,13 @@ namespace bn::reader {
 //
 // A chapter is a document of the book's spine that was imported and has
 // something in it; the others are passed over, in whichever direction is
-// being gone. The page after a chapter's last is the first of the chapter
-// after, and the page before its first is the last of the chapter before.
-// Where the import could not take all of a chapter, as its bundle's record
-// says (epub/chapter_import.h), the viewer shows a note: a chapter refused
-// is found as its note, whichever way it is come into, and a chapter cut
-// short has its note as the page after its last, found when the chapter is
-// come into at its end, or asked for down from its last line or about its
-// end. A note has no lines, and nothing is set ahead from it.
-// A chapter is set as the setting has been asked to set it, a run's words
+// being gone, but for a document that is not imported yet, where looking
+// stops and says so, for it to be imported and looked for again. The page after a chapter's last is the first of the
+// chapter after, and the page before its first is the last of the chapter before. Where the import could not take all
+// of a chapter, as its bundle's record says (epub/chapter_import.h), the viewer shows a note: a chapter refused is
+// found as its note, whichever way it is come into, and a chapter cut short has its note as the page after its last,
+// found when the chapter is come into at its end, or asked for down from its last line or about its end. A note has no
+// lines, and nothing is set ahead from it. A chapter is set as the setting has been asked to set it, a run's words
 // broken by the built-in table of its language, and not at all where no
 // table is of it (layout/chapter_hyphenators.h): which table each of a
 // chapter's languages has is worked out when the chapter is opened, the
@@ -65,7 +63,8 @@ namespace bn::reader {
 // opened or set.
 //
 // The memory for the breaker, the setter, the pager's records and the lines
-// of the page found is taken from the heap at Start(): about 24 KB.
+// of the page found is taken from the heap at Start(): about 24 KB, given
+// back at Stop() while the viewer imports a chapter.
 class PageFinder final {
  public:
   // The most lines of a page: one of more is cut short there.
@@ -94,13 +93,14 @@ class PageFinder final {
 
   // What looking has come to.
   enum class Found : std::uint8_t {
-    kSeeking,    // A chapter is being looked for, or opened: SeekStep() goes on.
-    kPaging,     // The pager is setting the page: PageStep(), then PagingDone().
-    kPage,       // The page is set: Chapter(), Page() and Lines() say which.
-    kRefused,    // The chapter is one the import refused: its note is the page (Record()).
-    kCutShort,   // The end of a chapter cut short: its note is the page (OpenRecord()).
-    kNoChapter,  // There is no chapter to show further the way it was going.
-    kNotAgain,   // The page of a goal that goes nowhere could not be set.
+    kSeeking,      // A chapter is being looked for, or opened: SeekStep() goes on.
+    kPaging,       // The pager is setting the page: PageStep(), then PagingDone().
+    kPage,         // The page is set: Chapter(), Page() and Lines() say which.
+    kRefused,      // The chapter is one the import refused: its note is the page (Record()).
+    kCutShort,     // The end of a chapter cut short: its note is the page (OpenRecord()).
+    kNotImported,  // The chapter looked for is not imported yet (Wanted() says which): Again() once it is.
+    kNoChapter,    // There is no chapter to show further the way it was going.
+    kNotAgain,     // The page of a goal that goes nowhere could not be set.
   };
 
   // `fonts`, `measure` and `setting` are the faces the pages are set in, as
@@ -118,6 +118,10 @@ class PageFinder final {
   // table, and have to outlast the finder. False if there is not the memory,
   // and then nothing is to be found.
   bool Start(std::span<layout::Hyphenator> hyphenators) noexcept;
+  // Gives that memory back, the chapter open closed, the page found and
+  // what was set ahead forgotten: nothing is to be found, nor Forget()
+  // asked, until Start() again.
+  void Stop() noexcept;
 
   // The book whose pages are found: `bundle`, open, read through `file`, in
   // `language` as its bundle names it (empty if none). All three have to stay
@@ -134,6 +138,10 @@ class PageFinder final {
   // by its source if the bundle was made under other text rules.
   void Go(const Goal& goal) noexcept;
   void GoWhereLeft(const epub::SavedPlace& place) noexcept;
+  // Looks for the page that was being looked for again, from its chapter's
+  // record: for when looking said kNotImported, and the chapter has been
+  // imported since, or for when the book has been opened again.
+  void Again() noexcept;
   // The goal looked for, as it stands now: it is moved on as chapters with
   // nothing to show are passed over.
   const Goal& Wanted() const noexcept { return goal_; }

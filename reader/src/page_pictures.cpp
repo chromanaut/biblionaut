@@ -5,6 +5,7 @@
 #include "core/inflate.h"
 #include "epub/book_bundle.h"
 #include "epub/package.h"
+#include "reader/book_epub.h"
 #include "reader/gray_rows.h"
 
 namespace bn::reader {
@@ -15,10 +16,6 @@ namespace {
 constexpr std::size_t kGatherBytes = 4096;
 // The EPUB is read through a block of this much.
 constexpr std::size_t kBlockBytes = 4096;
-
-constexpr std::string_view kBundleEnding = ".bundle";
-constexpr std::string_view kBookEnding = ".epub";
-constexpr std::string_view kBooks = "/books";
 
 }  // namespace
 
@@ -66,6 +63,31 @@ void PagePictures::Clear() noexcept {
   count_ = 0;
   at_ = 0;
   makingOn_ = false;
+}
+
+void PagePictures::GiveBackMemory() noexcept {
+  Clear();
+  epub_ = Epub::kUnknown;
+  if (epubFile_) {
+    epubFile_->Close();
+  }
+  cache_.GatherIn({});
+  // What works in the rest first.
+  maker_.reset();
+  entry_.reset();
+  sum_.reset();
+  archive_.reset();
+  epubFile_.reset();
+  errors_.reset();
+  row_.reset();
+  scaled_.reset();
+  sums_.reset();
+  block_.reset();
+  rows_.reset();
+  pictureWindow_.reset();
+  zipWindow_.reset();
+  gather_.reset();
+  kept_.reset();
 }
 
 std::uint32_t PagePictures::Add(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept {
@@ -321,55 +343,6 @@ void PagePictures::KeepRow(std::span<const std::uint8_t> gray) noexcept {
   picture.keepingUs += clock_.NowUs() - started;
 }
 
-bool PagePictures::NextName() noexcept {
-  const std::size_t slash = bundlePath_.rfind('/');
-  const std::string_view folder =
-      slash == std::string::npos ? std::string_view() : std::string_view(bundlePath_).substr(0, slash);
-  std::string_view stem =
-      slash == std::string::npos ? std::string_view(bundlePath_) : std::string_view(bundlePath_).substr(slash + 1);
-  if (stem.ends_with(kBundleEnding)) {
-    stem.remove_suffix(kBundleEnding.size());
-  }
-  if (stem.empty()) {
-    return false;
-  }
-  std::size_t dashes = 0;
-  for (const char ch : stem) {
-    dashes += ch == '-' ? 1 : 0;
-  }
-  std::string beside(folder);
-  beside.append("/").append(stem).append(kBookEnding);
-  // Beside the bundle; then in /books and at the top, each with the whole
-  // name and then with each '-' in turn taken for where a folder's name
-  // ended.
-  const std::size_t ways = 1 + dashes;
-  const std::size_t names = 1 + (2 * ways);
-  while (nameAt_ < names) {
-    const std::size_t at = nameAt_++;
-    if (at == 0) {
-      epubPath_ = beside;
-    } else {
-      const std::size_t within = (at - 1) % ways;
-      epubPath_ = (at - 1) < ways ? kBooks : std::string_view();
-      epubPath_.push_back('/');
-      std::size_t seen = 0;
-      for (const char ch : stem) {
-        const bool ends = ch == '-' && ++seen == within;
-        epubPath_.push_back(ends ? '/' : ch);
-      }
-      epubPath_.append(kBookEnding);
-      if (epubPath_ == beside) {
-        continue;  // Looked at already.
-      }
-    }
-    if (core::IsStoragePath(epubPath_)) {
-      return true;
-    }
-  }
-  epubPath_.clear();
-  return false;
-}
-
 void PagePictures::LookStep() noexcept {
   const epub::BundleBook& book = bundle_->Book();
   if (epub_ == Epub::kSumming) {
@@ -385,7 +358,7 @@ void PagePictures::LookStep() noexcept {
     epub_ = Epub::kLooking;
     return;
   }
-  if (!NextName()) {
+  if (!NextEpubPath(bundlePath_, nameAt_, epubPath_)) {
     epub_ = Epub::kAbsent;
     epubNote_ = "its EPUB was not found";
     return;

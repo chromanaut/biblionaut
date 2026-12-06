@@ -39,6 +39,12 @@ bool PageDrawer::Start() noexcept {
   return painter_ != nullptr;
 }
 
+void PageDrawer::Stop() noexcept {
+  painter_.reset();
+  gray_.reset();
+  cells_.reset();
+}
+
 void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::span<const ChapterLine> lines,
                        const Target& target, std::uint16_t margin, std::uint16_t height) noexcept {
   reader_ = &reader;

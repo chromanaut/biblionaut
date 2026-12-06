@@ -8,6 +8,7 @@
 - **A book is opened** a step at a time ([The file a book is imported into](bundle.md)), whatever was open closed first.
   A file that cannot be opened, or is no bundle, is said to be so, and the viewer shows an empty page and a line says why.
   Once it is open, its count of chapters and its own language are read from its bundle, a language that cannot be read being taken as none named.
+- **Its bundle is closed for something else to write to it**, and opened again after, a step at a time, the place kept or read staying as it is: the viewer does so while a chapter is imported into it.
 - **Where each book was left** is kept on the card, in the folder's `.places`, a file for each book of the bundle's name ([Where a book was left](place-file.md)); the folder's name begins with a dot, so it is no book.
   It is read as the book is opened: a place of the same EPUB as the bundle, and of a chapter the bundle has, is where the book is opened, and a line says where, and whether the bundle was made under other text rules than the place; otherwise the book is opened from its start, and a line says why.
 - **The place of a page shown is kept**, and saved when the viewer says ([Where a book was left](book-viewer.md#where-a-book-was-left)), but only if it is not the place saved already, or read as the book was opened.

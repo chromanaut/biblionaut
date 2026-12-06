@@ -50,6 +50,18 @@ bool PageFinder::Start(std::span<layout::Hyphenator> hyphenators) noexcept {
   return pager_ != nullptr;
 }
 
+void PageFinder::Stop() noexcept {
+  Close();
+  // The pager first, which works in all the rest.
+  pager_.reset();
+  setter_.reset();
+  lines_.reset();
+  pagerLines_.reset();
+  entries_.reset();
+  records_.reset();
+  nodes_.reset();
+}
+
 void PageFinder::Book(epub::Bundle& bundle, core::BlockFile& file, std::string_view language) noexcept {
   bundle_ = &bundle;
   file_ = &file;
@@ -66,7 +78,9 @@ void PageFinder::Close() noexcept {
 }
 
 void PageFinder::Forget() noexcept {
-  pager_->Forget();
+  if (pager_) {
+    pager_->Forget();
+  }
   DropAhead();
 }
 
@@ -85,6 +99,13 @@ void PageFinder::GoWhereLeft(const epub::SavedPlace& place) noexcept {
   Go({.chapter = place.chapter, .entry = Entry::kDown, .place = {}, .direction = 1});
   findLeft_ = true;
   left_ = place;
+}
+
+void PageFinder::Again() noexcept {
+  // The goal, and where the book was left if that is what is looked for,
+  // stay as they are.
+  DropAhead();
+  seek_ = Seek::kRecord;
 }
 
 PageFinder::Found PageFinder::SeekStep() noexcept {
@@ -114,8 +135,12 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
       if (record_.state == ChapterState::kRefused) {
         return NoteFound(Found::kRefused);
       }
-      // A document that was not imported, or has nothing in it, is no
-      // chapter to show.
+      // One not imported yet is the viewer's to import, and look for again.
+      if (record_.state == ChapterState::kNotImported) {
+        return Found::kNotImported;
+      }
+      // A document that is no chapter, or has nothing in it, is none to
+      // show.
       if ((record_.state != ChapterState::kWhole && record_.state != ChapterState::kCutShort) ||
           record_.segmentBytes == 0 || record_.blocks == 0) {
         return Advance();

@@ -7,6 +7,7 @@
 #include "epub/chapter_import.h"
 #include "hyphenation/built_in.h"
 #include "log_line.h"
+#include "reader/book_epub.h"
 
 namespace bn::reader {
 
@@ -51,6 +52,38 @@ void NoteWords(BookViewer::Note note, epub::ImportReason reason, std::size_t cha
   text = refused ? "Why was not recorded." : "The rest of it could not be imported.";
 }
 
+// What the note that a chapter could not be imported now says.
+void NotImportedWords(BookViewer::NotImported why, std::size_t chapter, std::size_t chapters, std::string& title,
+                      std::string& text) {
+  title = "Chapter " + std::to_string(chapter + 1) + " of " + std::to_string(chapters) + " is not imported";
+  switch (why) {
+    case BookViewer::NotImported::kNoEpub:
+      text =
+          "It was not imported with the book, and the book's EPUB, which it would be imported from, is not on "
+          "the card.";
+      return;
+    case BookViewer::NotImported::kNoMemory:
+      text = "It was not imported with the book, and this device has not the memory free to import it now.";
+      return;
+    case BookViewer::NotImported::kFailed:
+      break;
+  }
+  text = "It was not imported with the book, and importing it now failed.";
+}
+
+// Why a chapter could not be imported, in a line of log text.
+const char* NotImportedName(BookViewer::NotImported why) noexcept {
+  switch (why) {
+    case BookViewer::NotImported::kNoEpub:
+      return "its EPUB is not on the card";
+    case BookViewer::NotImported::kNoMemory:
+      return "no memory for the importer";
+    case BookViewer::NotImported::kFailed:
+      break;
+  }
+  return "importing it failed";
+}
+
 // The ways lines are justified, in the order the menu has them, and what it
 // calls each.
 constexpr std::array<layout::Justification, 3> kJustifications = {
@@ -62,7 +95,8 @@ constexpr std::array<const char*, 3> kJustificationNames = {"ragged", "as the bo
 }  // namespace
 
 BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-                       core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin)
+                       core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
+                       const epub::MemoryBudget& budget)
     : display_(display),
       clock_(clock),
       storage_(storage),
@@ -75,7 +109,8 @@ BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage
       finder_(clock, stream, fonts_, measure_, setting_, choices_, defaultLanguage),
       panel_(display, clock, fonts_),
       drawer_(clock, stream, setting_, measure_),
-      menuDrawer_(setting_, measure_) {
+      menuDrawer_(setting_, measure_),
+      budget_(budget) {
   choices_.justification = layout::Justification::kRagged;
 }
 
@@ -453,6 +488,7 @@ bool BookViewer::AheadWanted() const noexcept {
     case Phase::kDrawing:
     case Phase::kPicturing:
     case Phase::kMenu:
+    case Phase::kImporting:
       break;
   }
   return false;
@@ -470,6 +506,7 @@ bool BookViewer::WorkWaiting() const noexcept {
     case Phase::kPaging:
     case Phase::kDrawing:
     case Phase::kPicturing:
+    case Phase::kImporting:
       return true;
     case Phase::kShowing:
       return panel_.WorkWaiting() || AheadWanted();
@@ -485,6 +522,23 @@ void BookViewer::Tick() noexcept {
   }
   const std::uint64_t now = clock_.NowUs();
   const std::uint64_t until = now + kSliceUs;
+  // A chapter being imported is given up for sleep, and for a press the
+  // other way from a page shown, as a page on its way is; anything else
+  // waits for the page.
+  if (phase_ == Phase::kImporting && !importGivenUp_) {
+    if (sleepAsked_) {
+      stream_.SendText("book: the chapter being imported is given up for sleep");
+      GiveUpImport();
+      return;
+    }
+    if (asked_ != Asked::kNothing && FromShown() && OtherWay(asked_, flight_)) {
+      asked_ = Asked::kNothing;
+      pressAsked_ = {};
+      stream_.SendText("book: the chapter being imported is given up for the press the other way");
+      GiveUpImport();
+      return;
+    }
+  }
   // A press while a page is on its way is done at once where it can be.
   if (asked_ != Asked::kNothing &&
       (phase_ == Phase::kOpeningBook || phase_ == Phase::kSeeking || phase_ == Phase::kPaging ||
@@ -645,6 +699,33 @@ void BookViewer::Tick() noexcept {
       }
       return;
     }
+
+    case Phase::kImporting:
+      // The note that the chapter is being imported goes to the panel
+      // between its steps.
+      if (importNoteOn_) {
+        switch (panel_.Tick(until, true)) {
+          case GlyphPanel::Turn::kShown:
+            importNoteOn_ = false;
+            break;
+          case GlyphPanel::Turn::kFailed:
+            Fail();
+            return;
+          case GlyphPanel::Turn::kWorking:
+            return;
+          case GlyphPanel::Turn::kIdle:
+          case GlyphPanel::Turn::kWaiting:
+            break;
+        }
+      }
+      do {
+        ImportStep();
+      } while (phase_ == Phase::kImporting && clock_.NowUs() < until);
+      if (phase_ == Phase::kImporting && !importNoteDrawn_ && !importGivenUp_ && import_ != Import::kReopening &&
+          clock_.NowUs() - importBeganUs_ >= kImportNoteAfterUs) {
+        ShowImportNote();
+      }
+      return;
   }
 }
 
@@ -677,6 +758,9 @@ void BookViewer::Looked(PageFinder::Found found) noexcept {
       return;
     case PageFinder::Found::kCutShort:
       ShowNote(Note::kCutShort, finder_.OpenRecord());
+      return;
+    case PageFinder::Found::kNotImported:
+      BeginImport();
       return;
     case PageFinder::Found::kNoChapter:
       Stay();
@@ -739,10 +823,270 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
   page_.next = page_.first;
   hasPage_ = true;
   NoteWords(note, ReasonOf(record.reason), chapter_, shelf_.Chapters(), noteTitle_, noteText_);
+  DrawAndShowNote();
+}
+
+void BookViewer::DrawAndShowNote() noexcept {
   // Nothing of the page before is kept on the panel, its pictures among it.
   pictures_->Clear();
   menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, {letters_.get(), kLetterBytes}, margin_);
   ShowDrawn();
+}
+
+// ---- Importing a chapter not imported yet ----
+
+void BookViewer::BeginImport() noexcept {
+  importChapter_ = finder_.Wanted().chapter;
+  importOf_ = shelf_.Bundle().Book();
+  epubAt_ = 0;
+  epubPath_.clear();
+  importBeganUs_ = clock_.NowUs();
+  importNoteOn_ = false;
+  importNoteDrawn_ = false;
+  importGivenUp_ = false;
+  importFailed_ = false;
+  import_ = Import::kLooking;
+  phase_ = Phase::kImporting;
+  LogLine line;
+  line.Text("book: chapter ").Number(importChapter_ + 1).Text(" is not imported: importing it");
+  stream_.SendText(line.View());
+  if (!TakeImporter()) {
+    ImportFailed(NotImported::kNoMemory);
+  }
+}
+
+bool BookViewer::TakeImporter() noexcept {
+  if (!givePagesUp_) {
+    importer_.reset(new (std::nothrow) BookImporter(storage_, budget_));
+    if (importer_ && importer_->HasMemory()) {
+      return true;
+    }
+    importer_.reset();
+  }
+  GiveUpPages();
+  importer_.reset(new (std::nothrow) BookImporter(storage_, budget_));
+  if (importer_ && importer_->HasMemory()) {
+    return true;
+  }
+  importer_.reset();
+  return false;
+}
+
+void BookViewer::GiveUpPages() noexcept {
+  // The panel's glyphs and the letters stay, for a note.
+  finder_.Stop();
+  drawer_.Stop();
+  pictures_->GiveBackMemory();
+  pagesOut_ = true;
+  ++pagesGivenUp_;
+  stream_.SendText("book: the memory its pages are set and drawn in is given up while the chapter is imported");
+}
+
+bool BookViewer::TakePagesBack() noexcept {
+  pagesOut_ = false;
+  const bool finder = finder_.Start({hyphenators_.get(), hyphenatorCount_});
+  const bool drawer = drawer_.Start();
+  return finder && drawer;
+}
+
+void BookViewer::ImportStep() noexcept {
+  switch (import_) {
+    case Import::kLooking: {
+      if (!NextEpubPath(shelf_.BundlePath(), epubAt_, epubPath_)) {
+        ImportFailed(NotImported::kNoEpub);
+        return;
+      }
+      core::FileInfo info;
+      if (storage_.Stat(epubPath_, info) != core::StorageStatus::kOk || info.isDirectory ||
+          info.size != importOf_.epubBytes) {
+        return;
+      }
+      if (importer_->OpenBookOf(epubPath_, importOf_)) {
+        import_ = Import::kOpening;
+      }
+      return;
+    }
+
+    case Import::kOpening: {
+      if (importer_->Step()) {
+        return;
+      }
+      if (importer_->CurrentState() != BookImporter::State::kBookOpen) {
+        // Another book of the same name and length: the next name is
+        // looked at. This one, which could not be read, is no good either.
+        if (importer_->Failed() == BookImporter::Failure::kNotTheBook) {
+          import_ = Import::kLooking;
+          return;
+        }
+        ImportFailed(NotImported::kFailed);
+        return;
+      }
+      LogLine line;
+      line.Text("book: chapter ").Number(importChapter_ + 1).Text(" is imported from ").Text(epubPath_);
+      stream_.SendText(line.View());
+      // What reads the bundle lets go of it while the importer adds to it.
+      finder_.Close();
+      shelf_.CloseBundle();
+      bundleClosed_ = true;
+      if (!importer_->BeginAdding(shelf_.BundlePath())) {
+        ImportFailed(NotImported::kFailed);
+        return;
+      }
+      import_ = Import::kAdding;
+      return;
+    }
+
+    case Import::kAdding:
+      if (importer_->Step()) {
+        return;
+      }
+      if (importer_->CurrentState() != BookImporter::State::kAdding || !importer_->BeginChapter(importChapter_)) {
+        ImportFailed(NotImported::kFailed);
+        return;
+      }
+      import_ = Import::kChapter;
+      return;
+
+    case Import::kChapter: {
+      if (importer_->Step()) {
+        return;
+      }
+      if (importer_->CurrentState() != BookImporter::State::kAdding) {
+        ImportFailed(NotImported::kFailed);
+        return;
+      }
+      ++imported_;
+      const epub::BundleChapter& record = importer_->Record();
+      LogLine line;
+      line.Text("book: chapter ")
+          .Number(importChapter_ + 1)
+          .Text(" imported in ")
+          .Number((clock_.NowUs() - importBeganUs_) / 1000)
+          .Text(" ms: ")
+          .Text(epub::ChapterStateName(record.state))
+          .Text(", ")
+          .Count(record.blocks, " block", " blocks");
+      stream_.SendText(line.View());
+      FinishImport();
+      return;
+    }
+
+    case Import::kReopening:
+      if (shelf_.OpenStep()) {
+        return;
+      }
+      bundleClosed_ = false;
+      if (!shelf_.Opened()) {
+        EmptyPage(epub::BundleStatusName(shelf_.Bundle().Status()));
+        return;
+      }
+      AfterImport();
+      return;
+  }
+}
+
+void BookViewer::ImportFailed(NotImported why) noexcept {
+  importFailed_ = true;
+  whyNot_ = why;
+  LogLine line;
+  line.Text("book: chapter ").Number(importChapter_ + 1).Text(" could not be imported (").Text(NotImportedName(why));
+  if (why == NotImported::kFailed && importer_) {
+    line.Text(": ").Text(BookImporter::FailureName(importer_->Failed())).Text(", ").Text(importer_->FailedStatus());
+  }
+  line.Text(")");
+  stream_.SendText(line.View());
+  FinishImport();
+}
+
+void BookViewer::FinishImport() noexcept {
+  importer_.reset();
+  if (pagesOut_ && !TakePagesBack()) {
+    stream_.SendText("book: no memory to set it in once the chapter was imported");
+    Fail();
+    return;
+  }
+  if (bundleClosed_) {
+    if (const std::string_view why = shelf_.BeginReopen(); !why.empty()) {
+      bundleClosed_ = false;
+      EmptyPage(why);
+      return;
+    }
+    import_ = Import::kReopening;
+    phase_ = Phase::kImporting;
+    return;
+  }
+  AfterImport();
+}
+
+void BookViewer::AfterImport() noexcept {
+  finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
+  // The note that it was being imported, if it is still being written, is
+  // given up for what follows.
+  if (importNoteOn_ && panel_.Writing()) {
+    panel_.GiveUp();
+  }
+  importNoteOn_ = false;
+  if (importGivenUp_) {
+    if (!FromShown()) {
+      // No page of the book is on the panel to go back to.
+      phase_ = Phase::kIdle;
+      return;
+    }
+    BackToShown();
+    if (importNoteDrawn_ && !sleepAsked_) {
+      // The note that the chapter was being imported is on the panel: the
+      // page shown is made again.
+      if (shownNote_ != Note::kNone) {
+        DrawAndShowNote();
+        return;
+      }
+      Go({.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0});
+    }
+    return;
+  }
+  if (importFailed_) {
+    ShowNotImported();
+    return;
+  }
+  // The page looked for, found again in the chapter now imported.
+  finder_.Again();
+  phase_ = Phase::kSeeking;
+}
+
+void BookViewer::GiveUpImport() noexcept {
+  importGivenUp_ = true;
+  // Once it is being opened again, it is let finish that.
+  if (import_ != Import::kReopening) {
+    FinishImport();
+  }
+}
+
+void BookViewer::ShowImportNote() noexcept {
+  importTitle_ =
+      "Importing chapter " + std::to_string(importChapter_ + 1) + " of " + std::to_string(importOf_.documents);
+  const std::string text = "It was not imported with the book, and is being imported now. Its page follows when it is.";
+  pictures_->Clear();
+  menuDrawer_.DrawNote(importTitle_, text, panel_, {letters_.get(), kLetterBytes}, margin_);
+  panel_.Show(GlyphPanel::Change::kAnew);
+  importNoteOn_ = true;
+  importNoteDrawn_ = true;
+  LogLine line;
+  line.Text("book: chapter ")
+      .Number(importChapter_ + 1)
+      .Text(" is taking a while to import: a note says it is being imported");
+  stream_.SendText(line.View());
+}
+
+void BookViewer::ShowNotImported() noexcept {
+  note_ = Note::kNotImported;
+  noteReason_ = 0;
+  chapter_ = importChapter_;
+  // Like a chapter refused, it is the note and nothing else.
+  page_ = layout::ChapterPage{};
+  page_.found = true;
+  hasPage_ = true;
+  NotImportedWords(whyNot_, chapter_, shelf_.Chapters(), noteTitle_, noteText_);
+  DrawAndShowNote();
 }
 
 void BookViewer::PageFound() noexcept {
@@ -857,9 +1201,11 @@ void BookViewer::Finished() noexcept {
     line.Text("book: chapter ")
         .Number(chapter_ + 1)
         .Text(": the note that it is ")
-        .Text(note_ == Note::kRefused ? "refused" : "cut short")
+        .Text(note_ == Note::kRefused    ? "refused"
+              : note_ == Note::kCutShort ? "cut short"
+                                         : "not imported")
         .Text(" (")
-        .Text(epub::ImportReasonName(ReasonOf(noteReason_)))
+        .Text(note_ == Note::kNotImported ? NotImportedName(whyNot_) : epub::ImportReasonName(ReasonOf(noteReason_)))
         .Text("), made in ")
         .Number(openUs_ / 1000)
         .Text(" ms");

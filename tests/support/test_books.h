@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -109,6 +110,60 @@ inline std::vector<BookFile> BookOfEveryKind(int paragraphs = 3, const std::stri
       {"OPS/images/cover.png", "the cover's bytes"},
       {"OPS/text/notes.xhtml", BookDocument(notes)},
   };
+}
+
+// A book of `chapters` documents, each of `paragraphs` paragraphs that say
+// `text`, with no style sheet, picture or table of contents. With
+// `backwards`, its documents are in the ZIP file last first: the same
+// files, and a file as long, whose directory is another.
+inline std::vector<BookFile> BookOfChapters(std::size_t chapters, std::size_t paragraphs,
+                                            const std::string& text = "xx", bool backwards = false) {
+  const std::string container =
+      "<?xml version=\"1.0\"?>\n<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">\n"
+      "<rootfiles><rootfile full-path=\"OPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles>\n"
+      "</container>\n";
+  std::string manifest;
+  std::string spine;
+  std::vector<BookFile> documents;
+  for (std::size_t chapter = 0; chapter < chapters; ++chapter) {
+    std::string id = "c";
+    id.append(std::to_string(chapter));
+    manifest.append("<item id=\"")
+        .append(id)
+        .append("\" href=\"text/")
+        .append(id)
+        .append(".xhtml\" media-type=\"application/xhtml+xml\"/>\n");
+    spine.append("<itemref idref=\"").append(id).append("\"/>");
+    std::string document =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\">"
+        "<head><title>t</title></head>\n<body>\n";
+    for (std::size_t paragraph = 0; paragraph < paragraphs; ++paragraph) {
+      document.append("<p>").append(text).append("</p>\n");
+    }
+    document.append("</body></html>\n");
+    std::string name = "OPS/text/";
+    name.append(id).append(".xhtml");
+    documents.push_back({name, document});
+  }
+  const std::string opf =
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\">\n"
+      "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n"
+      "<dc:title>Chapters</dc:title><dc:language>en</dc:language>\n"
+      "<dc:identifier id=\"id\">urn:uuid:4567</dc:identifier>\n"
+      "</metadata>\n<manifest>\n" +
+      manifest + "</manifest>\n<spine>\n" + spine + "\n</spine>\n</package>\n";
+  std::vector<BookFile> files = {
+      {"mimetype", "application/epub+zip"},
+      {"META-INF/container.xml", container},
+      {"OPS/content.opf", opf},
+  };
+  if (backwards) {
+    files.insert(files.end(), documents.rbegin(), documents.rend());
+  } else {
+    files.insert(files.end(), documents.begin(), documents.end());
+  }
+  return files;
 }
 
 }  // namespace bn::test

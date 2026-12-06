@@ -1,0 +1,309 @@
+#include "hw/level_panel.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include "core/display.h"
+#include "core/trace.h"
+#include "hw/level_frames.h"
+#include "hw/trace_ids.h"
+
+namespace bn::hw {
+
+namespace {
+
+// A picture's level as the panel's nearest of four, a half going up, as
+// PlanePanel takes it.
+std::uint32_t Nearest(std::uint32_t level, std::uint32_t levels) noexcept {
+  const std::uint32_t top = levels - 1;
+  return ((level * 3 * 2) + top) / (2 * top);
+}
+
+// Whether a byte of levels has a gray among its four pixels: a pixel whose
+// two bits differ.
+bool HasGray(std::uint8_t byte) noexcept {
+  const unsigned levels = byte;
+  return ((levels ^ (levels >> 1U)) & 0x55U) != 0U;
+}
+
+// The pass's number in the trace (kSpanPicturePass), as PlanePanel numbers
+// its passes: the strips for a refresh, and those written ahead.
+constexpr std::uint32_t kRefreshPass = 0;
+constexpr std::uint32_t kAheadPass = 3;
+
+}  // namespace
+
+LevelPanel::LevelPanel(LevelController& controller, core::Clock& clock) noexcept
+    : controller_(controller), clock_(clock) {
+  for (std::uint32_t byte = 0; byte < 256; ++byte) {
+    std::uint32_t two = 0;
+    for (std::uint32_t k = 0; k < 8; ++k) {
+      two = (two << 2U) | (((byte >> (7 - k)) & 1U) != 0 ? kWhiteLevel : kBlackLevel);
+    }
+    fromTwo_.at(byte) = static_cast<std::uint16_t>(two);
+    fromSixteen_.at(byte) = static_cast<std::uint8_t>((Nearest(byte >> 4U, 16) << 2U) | Nearest(byte & 0xFU, 16));
+  }
+}
+
+bool LevelPanel::Start() noexcept {
+  showing_ = nullptr;
+  prepared_ = nullptr;
+  report_ = {};
+  shownKnown_ = false;
+  if (!controller_.Start()) {
+    started_ = false;
+    phase_ = Phase::kFailed;
+    return false;
+  }
+  started_ = true;
+  phase_ = Phase::kIdle;
+  return true;
+}
+
+bool LevelPanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::uint64_t /*restAfterUs*/) noexcept {
+  if (!started_ || Busy() || core::BitsPerPixel(picture.Levels()) == 0) {
+    return false;
+  }
+  report_ = {};
+  showing_ = &picture;
+  if (mode == core::RefreshMode::kFast && !shownKnown_) {
+    mode = core::RefreshMode::kHalf;
+  }
+  mode_ = mode;
+  report_.mode = mode;
+  if (prepared_ == &picture) {
+    // Written ahead, and nothing written into the next image since.
+    prepared_ = nullptr;
+    graysSeen_ = preparedGrays_;
+    StartRefresh(clock_.NowUs());
+    return phase_ != Phase::kFailed;
+  }
+  prepared_ = nullptr;
+  BeginPass(picture, false);
+  phase_ = Phase::kWriting;
+  return true;
+}
+
+bool LevelPanel::Prepare(core::PanelPicture& picture) noexcept {
+  if (!started_ || Busy() || !shownKnown_ || core::BitsPerPixel(picture.Levels()) == 0) {
+    return false;
+  }
+  if (prepared_ == &picture) {
+    return true;  // Written ahead already.
+  }
+  prepared_ = &picture;
+  BeginPass(picture, true);
+  phase_ = Phase::kPreparing;
+  return true;
+}
+
+bool LevelPanel::WorkWaiting() const noexcept {
+  return (phase_ == Phase::kWriting || phase_ == Phase::kPreparing) && NextStripReady();
+}
+
+bool LevelPanel::Abandon() noexcept {
+  // A picture being written ahead is written no further. What was written
+  // of it is in the next image alone, which the next picture shown is
+  // written over in full.
+  const bool preparing = phase_ == Phase::kPreparing;
+  if (preparing) {
+    prepared_ = nullptr;
+    phase_ = Phase::kIdle;
+  }
+  if (showing_ == nullptr) {
+    return preparing;
+  }
+  showing_ = nullptr;
+  if (phase_ == Phase::kWriting) {
+    // Not shown. What was written of it is in the next image alone, which
+    // the next picture is written over.
+    report_.givenUp = true;
+    phase_ = Phase::kIdle;
+  }
+  // A refresh under way goes on, and nothing is told the picture at its end.
+  return true;
+}
+
+bool LevelPanel::Sleep() noexcept {
+  if (Busy()) {
+    return false;
+  }
+  if (!started_) {
+    return true;
+  }
+  const bool slept = controller_.Sleep();
+  started_ = false;
+  phase_ = Phase::kIdle;
+  showing_ = nullptr;
+  prepared_ = nullptr;
+  shownKnown_ = false;
+  return slept;
+}
+
+void LevelPanel::Tick(std::uint64_t untilUs) noexcept {
+  if (!started_) {
+    return;
+  }
+  do {
+    const std::uint64_t now = clock_.NowUs();
+    switch (phase_) {
+      case Phase::kIdle:
+      case Phase::kFailed:
+        return;
+
+      case Phase::kWriting:
+      case Phase::kPreparing:
+        if (!NextStripReady()) {
+          return;  // The picture's owner has the strip still to make.
+        }
+        if (WriteNextStrip() && (phase_ == Phase::kWriting || phase_ == Phase::kPreparing)) {
+          EndPass(clock_.NowUs());
+        }
+        break;
+
+      case Phase::kRefreshing: {
+        if (controller_.Busy()) {
+          if (now - waitSinceUs_ > kGiveUpUs) {
+            Fail();
+          }
+          return;
+        }
+        report_.refreshUs = now - report_.refreshAtUs;
+        report_.shownAtUs = now;
+        const bool sent = controller_.LastSent();
+        // A refresh not sent may have been sent in part: what the panel
+        // shows is then not known, and the next is a half refresh at least.
+        // A half or full one that was sent leaves it known.
+        shownKnown_ = sent && (shownKnown_ || mode_ != core::RefreshMode::kFast);
+        report_.grays = sent && graysSeen_;
+        phase_ = Phase::kIdle;
+        if (showing_ != nullptr) {
+          core::PanelPicture* shown = showing_;
+          showing_ = nullptr;
+          shown->OnThePanel();
+        }
+        return;
+      }
+    }
+  } while (clock_.NowUs() < untilUs);
+}
+
+void LevelPanel::BeginPass(core::PanelPicture& picture, bool ahead) noexcept {
+  pass_ = PassState{
+      .picture = &picture, .ahead = ahead, .next = 0, .startedUs = clock_.NowUs(), .traceStartUs = BN_TRACE_NOW()};
+  graysSeen_ = false;
+}
+
+bool LevelPanel::NextStripReady() const noexcept {
+  return pass_.picture == nullptr || pass_.next >= pass_.picture->StripCount() || pass_.picture->StripReady(pass_.next);
+}
+
+bool LevelPanel::WriteNextStrip() noexcept {
+  core::PanelPicture& picture = *pass_.picture;
+  const std::size_t count = picture.StripCount();
+  if (pass_.next >= count) {
+    return true;
+  }
+  const std::size_t index = pass_.next++;
+  const core::PanelRect rect = picture.StripRect(index);
+  const core::DisplaySize size = controller_.Size();
+  const std::uint32_t levels = picture.Levels();
+  const std::size_t pixelRowBytes = core::PixelRowBytes(rect.columns, levels);
+  const bool fits = rect.rows > 0 && rect.columns > 0 && std::size_t{rect.firstRow} + rect.rows <= size.height &&
+                    std::size_t{rect.firstColumn} + rect.columns <= size.width && rect.firstColumn % 4 == 0 &&
+                    (rect.columns % 4 == 0 || std::size_t{rect.firstColumn} + rect.columns == size.width);
+  const std::span<const std::uint8_t> pixels = fits ? picture.Strip(index) : std::span<const std::uint8_t>{};
+  if (!fits || pixels.size() != pixelRowBytes * rect.rows) {
+    GiveUpPass();
+    return true;
+  }
+  const std::span<std::uint8_t> image = controller_.NextImage();
+  const std::size_t imageRowBytes = LevelRowBytes(size.width);
+  if (image.size() < imageRowBytes * size.height) {
+    Fail();
+    return true;
+  }
+  const std::size_t across = LevelRowBytes(rect.columns);
+  for (std::size_t row = 0; row < rect.rows; ++row) {
+    const std::span<std::uint8_t> out =
+        image.subspan(((rect.firstRow + row) * imageRowBytes) + (rect.firstColumn / 4), across);
+    TurnRow(pixels.subspan(row * pixelRowBytes, pixelRowBytes), levels, out);
+    if (levels > 2 && !graysSeen_) {
+      graysSeen_ = std::ranges::any_of(out, HasGray);
+    }
+  }
+  return pass_.next >= count;
+}
+
+void LevelPanel::TurnRow(std::span<const std::uint8_t> pixels, std::uint32_t levels,
+                         std::span<std::uint8_t> out) const noexcept {
+  switch (levels) {
+    case 4:
+      // Its own levels, four pixels a byte.
+      std::copy_n(pixels.begin(), std::min(pixels.size(), out.size()), out.begin());
+      return;
+    case 2:
+      // Eight pixels a byte, as two of levels.
+      for (std::size_t i = 0; i < pixels.size(); ++i) {
+        const std::uint16_t two = fromTwo_.at(pixels[i]);
+        if (2 * i < out.size()) {
+          out[2 * i] = static_cast<std::uint8_t>(two >> 8U);
+        }
+        if ((2 * i) + 1 < out.size()) {
+          out[(2 * i) + 1] = static_cast<std::uint8_t>(two);
+        }
+      }
+      return;
+    default:
+      // Sixteen: two pixels a byte, as half a byte of levels.
+      for (std::size_t i = 0; i < out.size(); ++i) {
+        const std::size_t first = 2 * i;
+        const unsigned high = first < pixels.size() ? fromSixteen_.at(pixels[first]) : 0U;
+        const unsigned low = first + 1 < pixels.size() ? fromSixteen_.at(pixels[first + 1]) : 0U;
+        out[i] = static_cast<std::uint8_t>((high << 4U) | low);
+      }
+      return;
+  }
+}
+
+void LevelPanel::EndPass(std::uint64_t now) noexcept {
+  BN_TRACE_TOP_SPAN_SINCE(kSpanPicturePass, pass_.traceStartUs, pass_.ahead ? kAheadPass : kRefreshPass);
+  if (pass_.ahead) {
+    preparedGrays_ = graysSeen_;
+    phase_ = Phase::kIdle;
+    return;
+  }
+  report_.writeUs = now - pass_.startedUs;
+  StartRefresh(now);
+}
+
+void LevelPanel::GiveUpPass() noexcept {
+  if (pass_.ahead) {
+    prepared_ = nullptr;
+  } else {
+    report_.givenUp = true;
+    showing_ = nullptr;
+  }
+  phase_ = Phase::kIdle;
+}
+
+void LevelPanel::StartRefresh(std::uint64_t now) noexcept {
+  if (!controller_.StartRefresh(mode_)) {
+    Fail();
+    return;
+  }
+  report_.refreshAtUs = now;
+  waitSinceUs_ = now;
+  phase_ = Phase::kRefreshing;
+  showing_->RefreshStarted();
+}
+
+void LevelPanel::Fail() noexcept {
+  phase_ = Phase::kFailed;
+  showing_ = nullptr;
+  prepared_ = nullptr;
+}
+
+}  // namespace bn::hw

@@ -5,7 +5,8 @@ It says what kind of refresh it wants, and keeps the picture as it is until the 
 A picture made as it is read or drawn, over many turns of the loop, has its strips ready one at a time (`PanelPicture::StripReady()`), and the panel waits for each.
 The panel's controller keeps two full images in its own memory, and `hw::PlanePanel` (`hw/plane_panel.h`, in `hw/panel`) writes each picture into them, as whole rows or as windows narrower than them ("Windows of a plane", below), and makes the refreshes, through the controller's own interface (`hw/plane_controller.h`).
 `hw/x4` drives the X4's controller, and `hw/x3` the X3's ("The X3's panel", below).
-The T5's panel has no controller, and the firmware is one for it, in a firmware built for it to be ([The panel](t5.md#the-panel)): its planes in PSRAM, kept by copying, and every frame of a refresh sent by the processor.
+The T5's panel has no controller, and the firmware is one for it, in a firmware built for it to be ([The panel](t5.md#the-panel)): the picture shown and the next kept in PSRAM in four levels, every frame of a refresh sent by the processor, each pixel driven from its level in the one to its level in the other.
+So the T5's is a panel of another kind, `hw::LevelPanel` (`hw/level_panel.h`, in `hw/panel`), over that controller (`hw/level_controller.h`): it asks for a picture's strips once, writes them into the next image in four levels, and shows the picture, grays and all, by one refresh.
 One firmware runs on both: it finds at start which of the two it is in ([Which device](building.md#which-device)), and `hw/xteink` gives the panel of that one.
 
 The devices have seven buttons, wired alike on both.
@@ -60,7 +61,7 @@ A button wired to more than one spot, as Up and Down are where a device has them
 The simulated panel and the window take everything they need from it.
 It also says how the panel's controller keeps its two planes, swapping or copying ("The panel's two planes", below).
 Each device's times are as measured on one, the X3's with its driver, and the buttons' places along the edges are drawn near enough.
-A panel's grays are its own business: the drawing code draws in 256 and dithers to as many as a panel shows, which on the X4, the X3 and the T5 is four, by a gray pass.
+A panel's grays are its own business: the drawing code draws in 256 and dithers to as many as a panel shows, which on the X4, the X3 and the T5 is four, by a gray pass on the first two and in the one refresh on the T5.
 The simulated panel keeps a level for each pixel and shows them in the window; it saves its picture at one bit a pixel while it shows only black and white, and at two once it shows grays.
 
 ## A window on the desktop
@@ -165,7 +166,7 @@ What a refresh leaves in them is the controller's own, and each port says which 
   The two change places by themselves after every fast refresh, and go back to their first places when the panel's drive voltages are switched off.
   This was found by reading the planes back out of a device.
   It holds for fast refreshes alone: with a half or full refresh among them, or a gray pass after one, the X4's planes were read back after the switch-off where this does not put them, and what the controller does then is not known.
-- **Copying**, as the X3's controller does, and the T5's, which is the firmware's own.
+- **Copying**, as the X3's controller does.
   Every refresh copies the new image into the old, so both hold what the panel shows, and switching the voltages off changes neither.
   This was found by what its refreshes drew: a fast refresh that was given only a new image cleared the picture before it completely, as it does only when the old image holds that picture.
 
@@ -261,7 +262,7 @@ The pass runs a waveform the driver gives the controller in place of the panel's
 The next full or half refresh loads the panel's waveform again and shows black and white, leaving nothing of the grays.
 A panel that shows no grays refuses the pass.
 The desktop's X4 takes it as the X4 does, the marked pixels moved one level towards white or two.
-The T5's pass is frames of the firmware's own, every gray pixel driven towards white for two and the light grays for two more ([The panel](t5.md#the-panel)); its fast refresh drives the pixels staying black as well as those changing, so that a pixel the last pass left gray is made black again before the next.
+The T5 has no gray pass: each of its refreshes drives every pixel to its level from the level it showed, the grays among them ([The panel](t5.md#the-panel)).
 
 A firmware built with `-DBN_GRAY_CHECK=ON` shows, at start, a picture made for looking at, at the panel's size: four patches of the four levels, a ramp from black to white dithered to the four, and the same ramp dithered to black and white.
 It shows it in black and white, then gives it the gray pass and holds it for 30 seconds; then shows large squares by a half refresh, in which any gray left behind would show; then the picture again with the drive voltages kept up from the half refresh to the gray pass.

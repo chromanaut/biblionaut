@@ -1,6 +1,9 @@
 #include "hw/platform.h"
 
+#include "core/display.h"
 #include "core/power.h"
+#include "hw/level_controller.h"
+#include "hw/level_panel.h"
 #include "hw/plane_controller.h"
 #include "t5/board.h"
 #include "t5/first_light.h"
@@ -19,9 +22,14 @@
 //
 // Its panel has no controller: the processor makes every frame of a
 // refresh itself, which t5/panel_controller.h does, in a firmware built
-// with -DBN_T5_PANEL=ON. Without it the panel is a controller that is not
-// there, so that whatever draws finds the panel cannot be set up, and the
-// rest (the card, the buttons, the checks) runs as on any device.
+// with -DBN_T5_PANEL=ON, under a LevelPanel (hw/level_panel.h). Without it
+// the panel is a controller that is not there, so that whatever draws finds
+// the panel cannot be set up, and the rest (the card, the buttons, the
+// checks) runs as on any device.
+//
+// Nor has it a controller of two planes of a bit a pixel, which only the
+// X4's and the X3's checks of their controllers ask for: that one is not
+// there either.
 //
 // Its power is t5/power.h's.
 
@@ -54,15 +62,39 @@ class AbsentPanel final : public PlaneController {
   [[nodiscard]] bool Sleep() noexcept override { return true; }
 };
 
-}  // namespace
+class AbsentLevels final : public LevelController {
+ public:
+  core::DisplaySize Size() const noexcept override { return {.width = 960, .height = 540}; }
+  [[nodiscard]] bool Start() noexcept override { return false; }
+  std::span<std::uint8_t> NextImage() noexcept override { return {}; }
+  [[nodiscard]] bool StartRefresh(core::RefreshMode /*mode*/) noexcept override { return false; }
+  bool Busy() noexcept override { return false; }
+  bool LastSent() const noexcept override { return false; }
+  [[nodiscard]] bool Sleep() noexcept override { return true; }
+};
 
-PlaneController& SystemPlaneController() noexcept {
+LevelController& Levels() noexcept {
 #if BN_T5_PANEL
   return T5Panel();
 #else
-  static AbsentPanel instance;
+  static AbsentLevels instance;
   return instance;
 #endif
+}
+
+}  // namespace
+
+core::Display& SystemDisplay() noexcept {
+  static LevelPanel instance(Levels(), SystemClock());
+  return instance;
+}
+
+// A LevelPanel has no planes to read back.
+void CheckPanelPlanes() noexcept {}
+
+PlaneController& SystemPlaneController() noexcept {
+  static AbsentPanel instance;
+  return instance;
 }
 
 core::Power& SystemPower() noexcept { return T5Power(); }

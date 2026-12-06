@@ -67,6 +67,7 @@ BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& bud
       packageMemory_(TakeBytes(packageWords_, budget.packageBytes)),
       rulesMemory_(TakeBytes(rulesWords_, budget.rulesBytes)),
       work_(Take<epub::ChapterImporter::kWorkBytes>()),
+      characters_(Take<epub::kCharacterSetBytes>()),
       directoryFile_(directoryBuffer_),
       entriesFile_(entriesBuffer_),
       entryReader_(BytesOf(window_)),
@@ -81,7 +82,7 @@ BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& bud
       bundle_(page_),
       rules_(rulesMemory_),
       sheets_(files_, xml_, css_, rules_, names_, style_),
-      importer_(rules_, BytesOf(work_)) {}
+      importer_(rules_, BytesOf(work_), BytesOf(characters_)) {}
 
 void BookImporter::Fail(Failure failure, const char* status) noexcept {
   failure_ = failure;

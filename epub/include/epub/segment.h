@@ -8,6 +8,7 @@
 
 #include "core/block_file.h"
 #include "epub/bundle.h"
+#include "epub/character_set.h"
 #include "epub/style_values.h"
 
 // A chapter's segment: what a chapter of a book is, once imported, as bytes
@@ -26,6 +27,7 @@
 //      a table's columns after the table's last block
 //   ... more blocks ...
 //   the last index page and the last anchor page, as full as they are
+//   the page of the characters the chapter's text uses
 //   the directory
 //
 // Everything before the directory is records, each begun by four bytes: a
@@ -41,13 +43,14 @@
 //                      byte is kEndCarriedOn where the block after carries
 //                      the block on, and 0 otherwise. A block has
 //                      kSegmentMostBlockCharacters at the most.
-//   A page             kSegmentIndexPage, kSegmentAnchorPage or
-//                      kSegmentColumnsPage; for the last, how many columns,
-//                      and for the others nothing; the length of the page,
-//                      which follows. It lies between two blocks or between
-//                      two items of one, is no part of the block or of its
-//                      checksum, and whoever goes from block to block passes
-//                      over it.
+//   A page             kSegmentIndexPage, kSegmentAnchorPage,
+//                      kSegmentColumnsPage or kSegmentCharactersPage; for
+//                      the third, how many columns, for the fourth how many
+//                      rows, and for the others nothing; the length of the
+//                      page, which follows. It lies between two blocks or
+//                      between two items of one, is no part of the block or
+//                      of its checksum, and whoever goes from block to block
+//                      passes over it.
 //
 // An index page is a record of 16 bytes for each of up to 256 blocks: where
 // the block begins in the segment, how many characters the chapter has
@@ -69,12 +72,22 @@
 // page once the table's last block has been written (SegmentWriter, "A
 // table's columns").
 //
+// The page of characters is the characters the chapter's text uses, by
+// rows of 256 (character_set.h): for each row its number in two bytes and
+// a bit for each of its characters, in the order of the rows' numbers,
+// kCharacterSetRows rows at the most. A chapter with no text has none, and
+// nor has one whose writer was given nothing to keep them in. A character
+// of a row past those is not kept, which the directory says.
+//
 // The directory, at the end:
 //
 //   2, 2, 2, 2   how many index pages, anchor pages, pictures, languages
 //   4, 4         the chapter's blocks and characters
 //   4            the source document's length
-//   2, 2         how many tables have a columns page; nothing
+//   2, 2         how many tables have a columns page; how many rows the
+//                page of characters has, with kSegmentCharactersLeftOut
+//                set if some characters had no room in it, or set with
+//                no rows if the chapter's characters were not kept
 //   12 each      for each index page: where it is, the chapter's
 //                characters before its first block, its checksum
 //   12 each      for each anchor page: where it is (4), how long (2), how
@@ -84,6 +97,8 @@
 //                (2, 2), whether they could be read (1), nothing (1)
 //   12 each      for each table with a columns page, in the order of the
 //                chapter: its first block, where the page is, its checksum
+//   8            if there is a page of characters: where it is, its
+//                checksum
 //   the rest     the tags of the languages the text names, each a length
 //                in a byte and its bytes
 //
@@ -151,6 +166,10 @@ inline constexpr std::size_t kSegmentTableColumns = 16;
 inline constexpr std::uint8_t kSegmentIndexPage = 0xF0;
 inline constexpr std::uint8_t kSegmentAnchorPage = 0xF1;
 inline constexpr std::uint8_t kSegmentColumnsPage = 0xF2;
+inline constexpr std::uint8_t kSegmentCharactersPage = 0xF3;
+// What the directory's count of rows of characters has set where some of
+// the chapter's characters had no room in its page.
+inline constexpr std::uint16_t kSegmentCharactersLeftOut = 0x8000;
 
 // The kinds of block, as the numbers a segment has for them: the kinds a
 // document's blocks are (document_blocks.h) and a picture standing by
@@ -329,7 +348,8 @@ struct SegmentColumn {
   bool operator==(const SegmentColumn& other) const noexcept = default;
 };
 
-// What the caller must give a SegmentWriter to work in.
+// What the caller must give a SegmentWriter to work in; and, for it to
+// keep which characters the text uses, kCharacterSetBytes besides.
 inline constexpr std::size_t kSegmentWriterBytes = 20072;
 // The most text one call of SegmentWriter::Text() takes.
 inline constexpr std::size_t kSegmentMostText = kSegmentMostItem;
@@ -352,14 +372,21 @@ inline constexpr std::size_t kSegmentMostText = kSegmentMostItem;
 // power going, lies past where the segments end and is written over by
 // the next.
 //
-// Its memory is kSegmentWriterBytes the caller gives, and none of it grows
-// with the chapter or with a paragraph. It writes whole pages, in order. A
-// call writes two pages at the most, and a Step() one.
+// Its memory is kSegmentWriterBytes the caller gives, and
+// kCharacterSetBytes more if it is to keep which characters the text uses;
+// none of it grows with the chapter or with a paragraph. It writes whole
+// pages, in order. A call writes two pages at the most, and a Step() one.
 //
 // Text is written as it is given: nothing here looks at what it says but
-// to count the characters it uses and to measure a table's columns. It has
-// to be whole characters at each call. Text given in several calls with
+// to count the characters it uses, to keep which they are where it was
+// given the memory for that, and to measure a table's columns. It has to
+// be whole characters at each call. Text given in several calls with
 // nothing between them is put together into items of about a kilobyte.
+// The characters kept are written as the page of characters once the
+// blocks are ended; where a character's row has no room in it, that is one
+// thing left out. Without that memory no character is looked up, and the
+// directory says the chapter's characters were not kept (a chapter with
+// no text then says it has none).
 //
 // A table's columns: a table is the blocks from one whose style says it
 // is in a cell and begins its table (kBlockTable and kBlockTableStart, a
@@ -379,9 +406,11 @@ inline constexpr std::size_t kSegmentMostText = kSegmentMostItem;
 // Used by one task.
 class SegmentWriter {
  public:
-  // `memory` is kSegmentWriterBytes that begin at a multiple of four, the
-  // caller's, alive and left alone for as long as this is in use.
-  explicit SegmentWriter(std::span<std::uint8_t> memory) noexcept;
+  // `memory` is kSegmentWriterBytes that begin at a multiple of four, and
+  // `characters` kCharacterSetBytes to keep which characters the text uses
+  // in, or none (anything shorter is none): both the caller's, alive and
+  // left alone for as long as this is in use.
+  explicit SegmentWriter(std::span<std::uint8_t> memory, std::span<std::uint8_t> characters = {}) noexcept;
 
   SegmentWriter(const SegmentWriter&) = delete;
   SegmentWriter& operator=(const SegmentWriter&) = delete;
@@ -471,13 +500,14 @@ class SegmentWriter {
  private:
   enum class Stage : std::uint8_t {
     kIdle,
-    kBlocks,      // Blocks are being given.
-    kEndIndex,    // The blocks are ended: the last index page,
-    kEndAnchors,  // and the last anchor page, are being written,
-    kEndLast,     // and the pictures' records made ready.
-    kPictures,    // The pictures' sizes are being given.
-    kDirectory,   // The directory is being written,
-    kLastPage,    // and what is left of the last page.
+    kBlocks,         // Blocks are being given.
+    kEndIndex,       // The blocks are ended: the last index page,
+    kEndAnchors,     // and the last anchor page,
+    kEndCharacters,  // and the page of characters, are being written,
+    kEndLast,        // and the pictures' records made ready.
+    kPictures,       // The pictures' sizes are being given.
+    kDirectory,      // The directory is being written,
+    kLastPage,       // and what is left of the last page.
     kDone,
   };
 
@@ -508,15 +538,17 @@ class SegmentWriter {
   bool EndTable() noexcept;
 
   // The caller's memory, in its parts.
-  std::span<std::uint8_t> out_;            // The page being filled.
-  std::span<std::uint8_t> text_;           // The text item being put together.
-  std::span<std::uint8_t> index_;          // The index page being filled; then the pictures' records.
-  std::span<std::uint8_t> anchors_;        // The anchor page being filled.
-  std::span<std::uint8_t> indexEntries_;   // The directory's entries for the index pages,
-  std::span<std::uint8_t> anchorEntries_;  // and for the anchor pages.
-  std::span<std::uint8_t> pictures_;       // The numbers of the pictures met, in rising order.
-  std::span<std::uint8_t> tags_;           // The languages' tags, each with its length before it.
-  std::span<std::uint8_t> tableEntries_;   // The directory's entries for the tables' columns pages.
+  std::span<std::uint8_t> out_;                    // The page being filled.
+  std::span<std::uint8_t> text_;                   // The text item being put together.
+  std::span<std::uint8_t> index_;                  // The index page being filled; then the pictures' records.
+  std::span<std::uint8_t> anchors_;                // The anchor page being filled.
+  std::span<std::uint8_t> indexEntries_;           // The directory's entries for the index pages,
+  std::span<std::uint8_t> anchorEntries_;          // and for the anchor pages.
+  std::span<std::uint8_t> pictures_;               // The numbers of the pictures met, in rising order.
+  std::span<std::uint8_t> tags_;                   // The languages' tags, each with its length before it.
+  std::span<std::uint8_t> tableEntries_;           // The directory's entries for the tables' columns pages.
+  CharacterSet characterSet_;                      // The characters the text uses, where they are kept;
+  std::array<std::uint8_t, 8> charactersEntry_{};  // and the directory's entry for their page.
 
   core::BlockFile* file_ = nullptr;
   SegmentStatus status_ = SegmentStatus::kMisused;
@@ -571,6 +603,8 @@ class SegmentWriter {
   // for the directory, which part of it comes next.
   std::span<const std::uint8_t> waiting_;
   bool waitingInDirectory_ = false;
+  // Whether it was given memory to keep the characters the text uses in.
+  bool keepCharacters_ = false;
   std::size_t directoryPart_ = 0;
   std::uint32_t directoryOffset_ = 0;
   std::uint32_t directoryChecksum_ = 0;
@@ -744,6 +778,30 @@ class SegmentReader {
                                             std::span<SegmentColumn, kSegmentTableColumns> columns,
                                             std::size_t& count) noexcept;
 
+  // How many rows the chapter's page of characters has, none for a chapter
+  // with no text; whether every character of its text had room there; and
+  // whether its characters were kept at all, which they were not where it
+  // has no rows and is not whole.
+  std::size_t CharacterRows() const noexcept { return characterRows_; }
+  bool CharactersWhole() const noexcept { return charactersWhole_; }
+  bool CharactersKept() const noexcept { return characterRows_ > 0 || charactersWhole_; }
+  // Begins reading the page of characters; then Step(). A step reads the
+  // page, checked, into the page: what the last item gave is gone. Once it
+  // has ended kOk, CharacterRowAt() gives the page's rows, until the next
+  // thing asked of the reader that reads. A page whose rows are not in the
+  // order of their numbers, are past the last there is, or have no
+  // characters, is damaged.
+  [[nodiscard]] SegmentStatus BeginReadCharacters() noexcept;
+  // A row of the page read, by its place among them: its number, and a bit
+  // for each of its characters (character_set.h). False if there is no
+  // such row in hand.
+  [[nodiscard]] bool CharacterRowAt(std::size_t index, std::uint32_t& row,
+                                    std::span<const std::uint8_t, kCharacterRowBits>& bits) const noexcept;
+  // The same, to its end, in one call: the page's characters added to
+  // `set`, which is marked not whole where the chapter's characters were
+  // not all kept. For a tool or a test.
+  [[nodiscard]] SegmentStatus ReadCharacters(CharacterSet& set) noexcept;
+
   // Begins looking for a place; then Step(), and Place().
   //
   // The block of that number: one of the indexed ones.
@@ -808,6 +866,7 @@ class SegmentReader {
     kFindAnchor,
     kReadAnchors,
     kReadColumns,
+    kReadCharacters,
   };
   enum class Stage : std::uint8_t {
     kDirectory,  // Opening: the directory, a page at a time.
@@ -831,6 +890,7 @@ class SegmentReader {
   void StepOpen() noexcept;
   void StepFind() noexcept;
   void StepColumns() noexcept;
+  void StepCharacters() noexcept;
   // Copies what of the directory's bytes from `begin` to the end of `kept`
   // the piece just read holds into `kept`.
   void KeepPassing(std::span<const std::uint8_t> piece, std::size_t begin, std::span<std::uint8_t> kept) const noexcept;
@@ -874,6 +934,9 @@ class SegmentReader {
   std::size_t pictures_ = 0;
   std::size_t languages_ = 0;
   std::size_t tables_ = 0;
+  std::size_t characterRows_ = 0;
+  bool charactersWhole_ = true;
+  std::array<std::uint8_t, 8> charactersEntry_{};  // Where the page of characters is, and its checksum.
   std::array<std::uint8_t, kSegmentLanguages*(kSegmentMostLanguage + 1)> tags_{};
   std::size_t tagsBytes_ = 0;
   // The tables' entries, kept as the directory goes by: each a table's
@@ -901,6 +964,9 @@ class SegmentReader {
   // been used for anything else.
   std::size_t anchorsBytes_ = 0;
   std::size_t anchorsAt_ = 0;
+  // How many rows of a page of characters the page holds, read and
+  // checked: none, once the page has been used for anything else.
+  std::size_t charactersInHand_ = 0;
   SegmentPlace place_;
   // The last table's columns read.
   std::array<SegmentColumn, kSegmentTableColumns> columns_{};

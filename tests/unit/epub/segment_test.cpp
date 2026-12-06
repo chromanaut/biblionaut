@@ -225,6 +225,51 @@ WantItem ItemOf(ItemKind kind, std::string text = {}) {
   return item;
 }
 
+// The characters of a chapter's text, read here: UTF-8 taken strictly,
+// a byte that begins no character as it should being none.
+std::set<std::uint32_t> CharactersOf(const Want& want) {
+  std::set<std::uint32_t> characters;
+  for (const WantBlock& block : want.blocks) {
+    for (const WantItem& item : block.items) {
+      if (item.kind != ItemKind::kText) {
+        continue;
+      }
+      const std::string& text = item.text;
+      for (std::size_t at = 0; at < text.size();) {
+        const auto lead = static_cast<std::uint8_t>(text[at]);
+        const std::size_t length = lead < 0x80 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 0;
+        std::uint32_t value = length == 1 ? std::uint32_t{lead} : std::uint32_t{lead} & (0x7FU >> length);
+        bool good = length != 0 && at + length <= text.size();
+        for (std::size_t i = 1; good && i < length; ++i) {
+          const auto next = static_cast<std::uint8_t>(text[at + i]);
+          good = (next & 0xC0U) == 0x80U;
+          value = (value << 6U) | (next & 0x3FU);
+        }
+        const std::uint32_t least = length == 2 ? 0x80 : length == 3 ? 0x800 : length == 4 ? 0x10000 : 0;
+        good = good && value >= least && value <= 0x10FFFF && (value < 0xD800 || value > 0xDFFF);
+        if (good) {
+          characters.insert(value);
+        }
+        at += good ? length : 1;
+      }
+    }
+  }
+  return characters;
+}
+
+// What a set holds, character by character.
+std::set<std::uint32_t> Listed(const bn::epub::CharacterSet& set) {
+  std::set<std::uint32_t> characters;
+  for (std::size_t row = 0; row < set.Rows(); ++row) {
+    for (std::uint32_t i = 0; i < 256; ++i) {
+      if (((std::uint32_t{set.RowBits(row)[i / 8]} >> (i % 8)) & 1U) != 0) {
+        characters.insert((set.RowNumber(row) << 8U) + i);
+      }
+    }
+  }
+  return characters;
+}
+
 // Whether text ends where a character does, and does not begin inside one.
 bool IsWholeCharacters(std::string_view text) {
   if (text.empty() || (static_cast<std::uint8_t>(text.front()) & 0xC0U) == 0x80U) {
@@ -621,7 +666,9 @@ struct Walked {
   std::size_t indexPages = 0;
   std::size_t anchorPages = 0;
   std::vector<WantTable> tables;
-  std::vector<std::string> wrong;  // Everything that is not as the format has it.
+  std::set<std::uint32_t> characters;  // As the page of characters has them,
+  bool charactersWhole = true;         // and whether the directory says they are all.
+  std::vector<std::string> wrong;      // Everything that is not as the format has it.
 };
 
 StyleLength LengthIn(const Bytes& bytes, std::size_t at) {
@@ -649,8 +696,10 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
   walked.charactersSaid = U32(bytes, directory + 12);
   walked.sourceBytes = U32(bytes, directory + 16);
   const std::size_t tables = U16(bytes, directory + 20);
-  if (U16(bytes, directory + 22) != 0 || tables > 64) {
-    wrong("the directory's count of tables, or the bytes after it");
+  const std::size_t rows = U16(bytes, directory + 22) & 0x7FFFU;
+  walked.charactersWhole = (U16(bytes, directory + 22) & 0x8000U) == 0;
+  if (tables > 64 || rows > 120) {
+    wrong("the directory's count of tables, or of rows of characters");
   }
   std::size_t at = directory + 24;
   std::set<std::size_t> pageOffsets;  // Where the directory says pages are.
@@ -720,6 +769,35 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
     }
     walked.tables.push_back(table);
   }
+  std::size_t charactersPage = 0;
+  if (rows > 0) {
+    // The page of characters: for each row its number and a bit for each
+    // of its 256 characters, in the order of the rows' numbers.
+    charactersPage = U32(bytes, at);
+    if (bytes.at(charactersPage - 4) != 0xF3 || bytes.at(charactersPage - 3) != rows ||
+        U16(bytes, charactersPage - 2) != rows * 34 ||
+        Crc(bytes, charactersPage, charactersPage + (rows * 34)) != U32(bytes, at + 4)) {
+      wrong("the page of characters");
+    }
+    for (std::size_t row = 0; row < rows; ++row) {
+      const std::size_t where = charactersPage + (row * 34);
+      const std::uint32_t number = U16(bytes, where);
+      if (row > 0 && number <= U16(bytes, where - 34)) {
+        wrong("the rows of characters are not in order");
+      }
+      bool any = false;
+      for (std::uint32_t i = 0; i < 256; ++i) {
+        if (((std::uint32_t{bytes.at(where + 2 + (i / 8))} >> (i % 8)) & 1U) != 0) {
+          walked.characters.insert((number << 8U) + i);
+          any = true;
+        }
+      }
+      if (!any) {
+        wrong("a row of no characters");
+      }
+    }
+    at += 8;
+  }
   for (std::size_t i = 0; i < languages; ++i) {
     walked.languages.push_back(Text(bytes, at + 1, bytes.at(at)));
     at += 1 + bytes.at(at);
@@ -746,6 +824,14 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
     if (kind == 0xF2) {
       if (!tablePages.contains(at + 4) || inBlock) {
         wrong("a columns page is not where the directory says one is, or is inside a block");
+      }
+      ++pagesMet;
+      at += 4 + length;
+      continue;
+    }
+    if (kind == 0xF3) {
+      if (charactersPage != at + 4 || inBlock) {
+        wrong("a page of characters is not where the directory says it is, or is inside a block");
       }
       ++pagesMet;
       at += 4 + length;
@@ -908,7 +994,7 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
   if (inBlock || at != directory) {
     wrong("the records do not end at the directory, between two blocks");
   }
-  if (pagesMet != walked.indexPages + walked.anchorPages + walked.tables.size()) {
+  if (pagesMet != walked.indexPages + walked.anchorPages + walked.tables.size() + (charactersPage != 0 ? 1 : 0)) {
     wrong("not as many pages among the records as the directory has");
   }
   // The index says where each block was met, and what was before it.
@@ -932,7 +1018,7 @@ bool BlockChecksumsHold(const Bytes& file, const BundleChapter& record) {
   for (std::size_t at = 0; at < record.directoryOffset;) {
     const std::uint32_t kind = bytes.at(at);
     const std::size_t length = U16(bytes, at + 2);
-    if (kind == 0xF0 || kind == 0xF1 || kind == 0xF2) {
+    if (kind == 0xF0 || kind == 0xF1 || kind == 0xF2 || kind == 0xF3) {
       at += 4 + length;
       continue;
     }
@@ -961,8 +1047,8 @@ std::array<std::size_t, 3> CountRecords(const Bytes& file, const BundleChapter& 
     const std::uint32_t kind = file[at];
     if (kind == 0xF0 || kind == 0xF1) {
       ++counts.at(kind == 0xF0 ? 1 : 2);
-    } else if (kind == 0xF2) {
-      // A table's columns page: no block.
+    } else if (kind == 0xF2 || kind == 0xF3) {
+      // A table's columns page, or the page of characters: no block.
     } else if (!inBlock) {
       ++counts[0];
       inBlock = true;
@@ -975,7 +1061,11 @@ std::array<std::size_t, 3> CountRecords(const Bytes& file, const BundleChapter& 
 }
 
 struct SegmentFixture {
-  SegmentFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
+  // A writer that keeps the characters the text uses, unless told not to.
+  explicit SegmentFixture(bool keepCharacters = true)
+      : writer(memory, keepCharacters ? std::span<std::uint8_t>(characters) : std::span<std::uint8_t>()) {
+    EXPECT_EQ(storage.Start(), StorageStatus::kOk);
+  }
 
   // Makes a bundle of a book of so many documents, and opens it to be
   // changed.
@@ -1190,9 +1280,10 @@ struct SegmentFixture {
   alignas(4) std::array<std::uint8_t, 4096> page{};
   alignas(4) std::array<std::uint8_t, 4096> readerPage{};
   std::vector<std::uint8_t> memory = std::vector<std::uint8_t>(bn::epub::kSegmentWriterBytes, 0xEE);
+  std::vector<std::uint8_t> characters = std::vector<std::uint8_t>(bn::epub::kCharacterSetBytes, 0xEE);
   BlockFile file{fileBuffer};
   Bundle bundle{page};
-  SegmentWriter writer{memory};
+  SegmentWriter writer;
   SegmentReader reader{readerPage};
   std::uint32_t segmentBegin = 0;
   std::size_t pagesWritten = 0;
@@ -1420,14 +1511,28 @@ TEST(Segment, IsLaidOutAsTheFormatSays) {
             anchors);
   const std::size_t anchorPage = at + 4;
   at += anchors.size();
+  // The page of characters: one row, the first, with O, a, b, c, e and n
+  // of the text, and not the x that stands for the picture.
+  Bytes characters = {0xF3, 1, 34, 0, 0, 0};
+  characters.resize(characters.size() + 32);
+  const auto bit = [](char letter) { return 1U << (static_cast<unsigned>(letter) % 8U); };
+  const auto byteOf = [](char letter) { return 6 + (static_cast<std::size_t>(letter) / 8); };
+  characters.at(byteOf('O')) = static_cast<std::uint8_t>(bit('O'));
+  characters.at(byteOf('a')) = static_cast<std::uint8_t>(bit('a') | bit('b') | bit('c') | bit('e'));
+  characters.at(byteOf('n')) = static_cast<std::uint8_t>(bit('n'));
+  EXPECT_EQ(Bytes(bytes.begin() + static_cast<std::ptrdiff_t>(at),
+                  bytes.begin() + static_cast<std::ptrdiff_t>(at + characters.size())),
+            characters);
+  const std::size_t charactersPage = at + 4;
+  at += characters.size();
 
   // The directory.
   EXPECT_EQ(record.directoryOffset, at);
-  EXPECT_EQ(record.directoryBytes, 24U + 12 + 12 + 8);
-  EXPECT_EQ(record.segmentBytes, at + 56);
+  EXPECT_EQ(record.directoryBytes, 24U + 12 + 12 + 8 + 8);
+  EXPECT_EQ(record.segmentBytes, at + 64);
   EXPECT_EQ(record.segmentOffset, begin);
-  ASSERT_EQ(bytes.size(), at + 56);
-  EXPECT_EQ(record.directoryChecksum, Crc(bytes, at, at + 56));
+  ASSERT_EQ(bytes.size(), at + 64);
+  EXPECT_EQ(record.directoryChecksum, Crc(bytes, at, at + 64));
   EXPECT_EQ(U16(bytes, at), 1U);
   EXPECT_EQ(U16(bytes, at + 2), 1U);
   EXPECT_EQ(U16(bytes, at + 4), 1U);
@@ -1436,7 +1541,7 @@ TEST(Segment, IsLaidOutAsTheFormatSays) {
   EXPECT_EQ(U32(bytes, at + 12), 8U);
   EXPECT_EQ(U32(bytes, at + 16), 4321U);
   EXPECT_EQ(U16(bytes, at + 20), 0U) << "no table";
-  EXPECT_EQ(U16(bytes, at + 22), 0U);
+  EXPECT_EQ(U16(bytes, at + 22), 1U) << "a row of characters, all of them kept";
   EXPECT_EQ(U32(bytes, at + 24), index);
   EXPECT_EQ(U32(bytes, at + 28), 0U);
   EXPECT_EQ(U32(bytes, at + 32), Crc(bytes, index, index + 48));
@@ -1444,8 +1549,11 @@ TEST(Segment, IsLaidOutAsTheFormatSays) {
   EXPECT_EQ(U16(bytes, at + 40), 20U);
   EXPECT_EQ(U16(bytes, at + 42), 2U);
   EXPECT_EQ(U32(bytes, at + 44), Crc(bytes, anchorPage, anchorPage + 20));
-  EXPECT_EQ(Bytes(bytes.begin() + static_cast<std::ptrdiff_t>(at + 48), bytes.end()),
-            (Bytes{9, 0, 0x80, 0x02, 0xE0, 0x01, 1, 0}));
+  EXPECT_EQ(
+      Bytes(bytes.begin() + static_cast<std::ptrdiff_t>(at + 48), bytes.begin() + static_cast<std::ptrdiff_t>(at + 56)),
+      (Bytes{9, 0, 0x80, 0x02, 0xE0, 0x01, 1, 0}));
+  EXPECT_EQ(U32(bytes, at + 56), charactersPage);
+  EXPECT_EQ(U32(bytes, at + 60), Crc(bytes, charactersPage, charactersPage + 34));
 
   // And the chapter's record.
   EXPECT_EQ(record.state, ChapterState::kWhole);
@@ -1459,6 +1567,93 @@ TEST(Segment, IsLaidOutAsTheFormatSays) {
   std::array<std::uint8_t, 32> rows{};
   rows[0] = 1;
   EXPECT_EQ(record.characterRows, rows);
+}
+
+TEST(Segment, KeepsTheCharactersItsTextUsesAndSaysWhenSomeHadNoRoom) {
+  SegmentFixture f;
+  f.MakeBundle(3);
+  // Text in four rows, one of them past the first 65,536 characters, a
+  // byte that is no character, and a picture whose text is no part of it.
+  f.WriteAndCommit(
+      0, {Begin(SegmentBlockKind::kParagraph, 0), TextOp("ba\xC3\xA9\xE4\xB8\xAD"), TextOp("\xF0\x9D\x90\x80\xFF"),
+          PictureOp(1, 0, {}, {}, "\xE2\x82\xAC"), Simple(Op::What::kEnd)});
+  ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
+  EXPECT_EQ(f.reader.CharacterRows(), 3U);
+  EXPECT_TRUE(f.reader.CharactersWhole());
+  std::array<std::uint8_t, bn::epub::kCharacterSetBytes> memory{};
+  bn::epub::CharacterSet set(memory);
+  ASSERT_EQ(f.reader.ReadCharacters(set), SegmentStatus::kOk);
+  EXPECT_EQ(Listed(set), (std::set<std::uint32_t>{'a', 'b', 0x00E9, 0x4E2D, 0x1D400}));
+  EXPECT_TRUE(set.Whole());
+  EXPECT_EQ(f.reader.ReadCharacters(set), SegmentStatus::kOk) << "it may be read again";
+
+  // A character in each of 121 rows: the last of them has no room, which
+  // is one thing left out, and the directory says so.
+  std::string text;
+  for (std::uint32_t row = 1; row <= bn::epub::kCharacterSetRows + 1; ++row) {
+    const std::uint32_t character = row << 8U;  // U+0100 to U+7900, each of three bytes or two.
+    if (character < 0x800) {
+      text += static_cast<char>(0xC0U | (character >> 6U));
+    } else {
+      text += static_cast<char>(0xE0U | (character >> 12U));
+      text += static_cast<char>(0x80U | ((character >> 6U) & 0x3FU));
+    }
+    text += static_cast<char>(0x80U | (character & 0x3FU));
+  }
+  f.WriteAndCommit(1, {Begin(SegmentBlockKind::kParagraph, 0), TextOp(text), Simple(Op::What::kEnd)});
+  BundleChapter record;
+  ASSERT_EQ(f.bundle.ReadChapter(1, record), BundleStatus::kOk);
+  EXPECT_EQ(record.leftOut, 1U);
+  ASSERT_EQ(f.OpenChapter(1), SegmentStatus::kOk);
+  EXPECT_EQ(f.reader.CharacterRows(), bn::epub::kCharacterSetRows);
+  EXPECT_FALSE(f.reader.CharactersWhole());
+  set.Clear();
+  ASSERT_EQ(f.reader.ReadCharacters(set), SegmentStatus::kOk);
+  EXPECT_EQ(set.Count(), bn::epub::kCharacterSetRows);
+  EXPECT_FALSE(set.Has(static_cast<std::uint32_t>(bn::epub::kCharacterSetRows + 1) << 8U)) << "the row with no room";
+  EXPECT_FALSE(set.Whole());
+
+  // A chapter with no text has no page, and reading its characters reads
+  // nothing.
+  f.WriteAndCommit(2, {Begin(SegmentBlockKind::kRule, 0), Simple(Op::What::kEnd)});
+  ASSERT_EQ(f.OpenChapter(2), SegmentStatus::kOk);
+  EXPECT_EQ(f.reader.CharacterRows(), 0U);
+  EXPECT_TRUE(f.reader.CharactersWhole());
+  set.Clear();
+  const std::size_t reads = f.storage.reads.size();
+  ASSERT_EQ(f.reader.ReadCharacters(set), SegmentStatus::kOk);
+  EXPECT_EQ(f.storage.reads.size(), reads);
+  EXPECT_EQ(set.Rows(), 0U);
+}
+
+TEST(Segment, KeepsNoCharactersWhereItWasGivenNothingToKeepThemIn) {
+  SegmentFixture f(false);
+  f.MakeBundle(2);
+  // Text: the directory says its characters were not kept, which is not
+  // a thing left out of the chapter, and there is no page of them.
+  f.WriteAndCommit(0,
+                   {Begin(SegmentBlockKind::kParagraph, 0), TextOp("ba\xC3\xA9\xE4\xB8\xAD"), Simple(Op::What::kEnd)});
+  BundleChapter record;
+  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
+  EXPECT_EQ(record.leftOut, 0U);
+  ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
+  EXPECT_EQ(f.reader.CharacterRows(), 0U);
+  EXPECT_FALSE(f.reader.CharactersWhole());
+  EXPECT_FALSE(f.reader.CharactersKept());
+  std::array<std::uint8_t, bn::epub::kCharacterSetBytes> memory{};
+  bn::epub::CharacterSet set(memory);
+  const std::size_t reads = f.storage.reads.size();
+  ASSERT_EQ(f.reader.ReadCharacters(set), SegmentStatus::kOk);
+  EXPECT_EQ(f.storage.reads.size(), reads);
+  EXPECT_EQ(set.Rows(), 0U);
+  EXPECT_FALSE(set.Whole());
+
+  // No text: none, as a writer that keeps them says of it.
+  f.WriteAndCommit(1, {Begin(SegmentBlockKind::kRule, 0), Simple(Op::What::kEnd)});
+  ASSERT_EQ(f.OpenChapter(1), SegmentStatus::kOk);
+  EXPECT_EQ(f.reader.CharacterRows(), 0U);
+  EXPECT_TRUE(f.reader.CharactersWhole());
+  EXPECT_TRUE(f.reader.CharactersKept());
 }
 
 TEST(Segment, HoldsWhatWasWrittenWhateverTheChapter) {
@@ -1880,8 +2075,9 @@ TEST(SegmentWriter, WritesAPageFromWhicheverCallFillsOne) {
     ASSERT_EQ(f.Write(ops, 99), SegmentStatus::kOk) << bytes;
     const BundleChapter record = f.writer.Chapter();
     // The block's head, four text items with their heads, its end; then
-    // the index page with its head.
-    EXPECT_EQ(record.directoryOffset, 4 + (4 * 4) + bytes + 12 + 4 + 16) << bytes;
+    // the index page with its head, and the page of characters, of one
+    // row, with its.
+    EXPECT_EQ(record.directoryOffset, 4 + (4 * 4) + bytes + 12 + 4 + 16 + 4 + 34) << bytes;
     EXPECT_EQ(f.OnCard().size(), record.segmentOffset + record.segmentBytes) << bytes;
     const Walked walked = Walk(f.OnCard(), record);
     EXPECT_TRUE(walked.wrong.empty()) << bytes << ": " << (walked.wrong.empty() ? "" : walked.wrong.front());
@@ -2047,7 +2243,7 @@ TEST(SegmentWriter, WritesAnIndexPageAfterEvery256BlocksAndLeavesBlocksPast65536
   const std::size_t directory = record.segmentOffset + record.directoryOffset;
   EXPECT_EQ(U16(f.OnCard(), directory), 256U);
   EXPECT_EQ(U16(f.OnCard(), directory + 2), 1U);
-  EXPECT_EQ(record.directoryBytes, 24U + (256 * 12) + 12);
+  EXPECT_EQ(record.directoryBytes, 24U + (256 * 12) + 12 + 8);
   const std::size_t lastIndexPage = record.segmentOffset + U32(f.OnCard(), directory + 24 + (std::size_t{255} * 12));
   EXPECT_EQ(U16(f.OnCard(), lastIndexPage - 2), 4096U) << "the last index page is full";
   EXPECT_EQ(U32(f.OnCard(), lastIndexPage + (std::size_t{255} * 16) + 8), 655350U)
@@ -2393,8 +2589,18 @@ TEST(SegmentReader, SaysASegmentIsDamagedWhateverByteOfItIsChanged) {
   // Everything the reader can be asked of the chapter. True if all of it
   // came to what the chapter held; false if something ended in a status
   // that is not kOk. Anything else fails the test.
-  const auto readsAsWritten = [&f, &want](const std::string& what) {
+  const std::set<std::uint32_t> characters = CharactersOf(want);
+  const auto readsAsWritten = [&f, &want, &characters](const std::string& what) {
     if (f.OpenChapter(0) != SegmentStatus::kOk) {
+      return false;
+    }
+    std::array<std::uint8_t, bn::epub::kCharacterSetBytes> memory{};
+    bn::epub::CharacterSet set(memory);
+    if (f.reader.ReadCharacters(set) != SegmentStatus::kOk) {
+      return false;
+    }
+    if (Listed(set) != characters || !set.Whole()) {
+      ADD_FAILURE() << what << ": the page of characters was taken and says something else";
       return false;
     }
     if (f.reader.Blocks() != want.blocks.size() || f.reader.Characters() != want.characters ||

@@ -460,7 +460,10 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   // Its memory starts full of something that is nothing of its own.
   alignas(4) static std::array<std::uint8_t, ChapterImporter::kWorkBytes> work{};
   std::fill(work.begin(), work.end(), std::uint8_t{0xEE});
-  ChapterImporter importer(rules, work);
+  // And it keeps the characters the text uses, which is the more for it to do.
+  alignas(4) static std::array<std::uint8_t, bn::epub::kCharacterSetBytes> characters{};
+  std::fill(characters.begin(), characters.end(), std::uint8_t{0xEE});
+  ChapterImporter importer(rules, work, characters);
   Document document(book, name);
   Pictures pictures;
   Chapters chapters;

@@ -64,13 +64,14 @@ namespace bn::reader {
 // what the budget it is made with gives them (epub/memory_budget.h). It
 // does all it does to the card through the storage it is given.
 //
-// Used by one task. Without PSRAM it is 168 KB, and more with a larger
+// Used by one task. Without PSRAM it is 173 KB, and more with a larger
 // budget: 39 KB itself, most of it the pages a book's files and its bundle
-// are read and written through; and 129 KB it takes from the heap by
+// are read and written through; and 134 KB it takes from the heap by
 // itself, in pieces none larger than 32 KB, so that the heap need give no
 // block larger than it: the inflater's window, the parser's memory, the
-// package reader's, the table of rules and what the chapter importer works
-// in. What reads pictures' sizes is 20 KB more, apart from it too.
+// package reader's, the table of rules, what the chapter importer works in
+// and what it keeps a chapter's characters in. What reads pictures' sizes
+// is 20 KB more, apart from it too.
 class BookImporter {
  public:
   // What it is doing, or has open.
@@ -119,7 +120,7 @@ class BookImporter {
   // Whether it has the memory it takes from the heap besides itself: without
   // it, it is not to be used.
   bool HasMemory() const noexcept {
-    return window_ && !xmlMemory_.empty() && !packageMemory_.empty() && !rulesMemory_.empty() && work_;
+    return window_ && !xmlMemory_.empty() && !packageMemory_.empty() && !rulesMemory_.empty() && work_ && characters_;
   }
   const epub::MemoryBudget& Budget() const noexcept { return budget_; }
 
@@ -174,6 +175,11 @@ class BookImporter {
   // importer's uses while a bundle is open to be read: for the caller to
   // read the bundle into.
   std::span<std::uint8_t> SparePage() noexcept { return records_; }
+  // The memory the chapter importer keeps the characters of the chapter in
+  // hand in (epub/segment.h, the page of characters), which nothing of the
+  // importer's uses while no chapter is being imported: for the caller to
+  // gather a book's characters in, kCharacterSetBytes.
+  std::span<std::uint8_t> SpareCharacters() noexcept { return BytesOf(characters_); }
 
   // Of the chapter imported last, or in hand: its record, once it is
   // committed or is being; whether the importer was given a document of
@@ -259,6 +265,7 @@ class BookImporter {
   std::array<char, epub::DocumentSheets::kNamesBytes> names_{};
   std::array<std::uint8_t, epub::DocumentSheets::kStyleBytes> style_{};
   std::unique_ptr<Piece<epub::ChapterImporter::kWorkBytes>> work_;
+  std::unique_ptr<Piece<epub::kCharacterSetBytes>> characters_;
 
   core::BlockFile directoryFile_;
   core::BlockFile entriesFile_;

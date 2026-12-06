@@ -19,6 +19,7 @@ namespace {
 
 using segment_format::Get16;
 using segment_format::kAnchorOther;
+using segment_format::kCharactersEntry;
 using segment_format::kColumnBytes;
 using segment_format::kDirectoryHead;
 using segment_format::kHead;
@@ -41,6 +42,9 @@ constexpr std::size_t kTableEntries = kSegmentTables * kTableEntry;
 static_assert((3 * kPage) + kTextItem + kIndexEntries + kAnchorEntries + kPictureNumbers + kTags + kTableEntries ==
               kSegmentWriterBytes);
 static_assert(kSegmentPictures * kPictureEntry <= kPage);
+// The page of characters, its head and every row there may be, is a page at
+// the most, and its count of rows goes in its head's byte.
+static_assert(kHead + kCharacterSetRowsBytes <= kPage && kCharacterSetRows <= 255);
 
 constexpr std::uint32_t kMostLeftOut = 65535;
 constexpr std::uint8_t kMostFamilyClass = 7;
@@ -72,7 +76,8 @@ std::array<std::uint8_t, kHead> HeadOf(std::uint8_t kind, std::uint8_t byte, std
 
 }  // namespace
 
-SegmentWriter::SegmentWriter(std::span<std::uint8_t> memory) noexcept {
+SegmentWriter::SegmentWriter(std::span<std::uint8_t> memory, std::span<std::uint8_t> characters) noexcept
+    : characterSet_(characters), keepCharacters_(characters.size() >= kCharacterSetBytes) {
   if (memory.size() < kSegmentWriterBytes) {
     return;
   }
@@ -132,6 +137,8 @@ SegmentStatus SegmentWriter::Begin(core::BlockFile& file, std::uint32_t offset) 
   tables_ = 0;
   waiting_ = {};
   waitingInDirectory_ = false;
+  characterSet_.Clear();
+  charactersEntry_ = {};
   chapter_ = BundleChapter{};
   status_ = SegmentStatus::kOk;
   stage_ = Stage::kBlocks;
@@ -235,11 +242,15 @@ SegmentStatus SegmentWriter::BeginBlock(SegmentBlockKind kind, std::uint8_t leve
 }
 
 void SegmentWriter::CountCharacters(std::string_view text) noexcept {
+  const bool keep = keepCharacters_;
   for (std::size_t at = 0; at < text.size();) {
     const core::Character character = core::CharacterAt(text, at);
     at += character.bytes;
     if (!character.good) {
       continue;
+    }
+    if (keep) {
+      characterSet_.Add(character.codePoint);
     }
     // A bit for each row of 256 characters; the last also for everything
     // past the first 65,536.
@@ -674,6 +685,12 @@ SegmentStatus SegmentWriter::BeginFinish(ChapterState state, std::uint8_t reason
   Put32(head, segment_format::kDirectoryAtCharacters, characters_);
   Put32(head, segment_format::kDirectoryAtSourceBytes, sourceBytes);
   Put16(head, segment_format::kDirectoryAtTables, static_cast<std::uint16_t>(tables_));
+  // The characters not kept: no rows, and not whole if the text had any.
+  const bool whole = keepCharacters_
+                         ? characterSet_.Whole()
+                         : std::ranges::all_of(chapter_.characterRows, [](std::uint8_t bits) { return bits == 0; });
+  Put16(head, segment_format::kDirectoryAtCharacterRows,
+        static_cast<std::uint16_t>(characterSet_.Rows() | (whole ? 0U : kSegmentCharactersLeftOut)));
   directoryChecksum_ = core::Crc32(head);
   if (!Append(head)) {
     return status_;
@@ -701,9 +718,25 @@ bool SegmentWriter::Step() noexcept {
       }
       return status_ == SegmentStatus::kOk;
     case Stage::kEndAnchors:
-      stage_ = Stage::kEndLast;
+      // Characters not kept have no page, and no step of it.
+      stage_ = keepCharacters_ ? Stage::kEndCharacters : Stage::kEndLast;
       if (anchorFill_ > 0) {
         waiting_ = BeginAnchorPage();
+      }
+      return status_ == SegmentStatus::kOk;
+    case Stage::kEndCharacters:
+      stage_ = Stage::kEndLast;
+      if (keepCharacters_ && !characterSet_.Whole()) {
+        CountLeftOut(1);
+      }
+      if (characterSet_.Rows() > 0) {
+        const std::span<const std::uint8_t> page = characterSet_.Bytes();
+        if (!Append(HeadOf(kSegmentCharactersPage, static_cast<std::uint8_t>(characterSet_.Rows()), page.size()))) {
+          return false;
+        }
+        Put32(charactersEntry_, 0, Bytes());
+        Put32(charactersEntry_, 4, core::Crc32(page));
+        waiting_ = page;
       }
       return status_ == SegmentStatus::kOk;
     case Stage::kEndLast:
@@ -731,6 +764,15 @@ bool SegmentWriter::Step() noexcept {
           waiting_ = tableEntries_.first(tables_ * kTableEntry);
           return true;
         case 4:
+          // The page of characters' entry, where there is a page; and
+          // otherwise, in the same step, the tags.
+          if (characterSet_.Rows() > 0) {
+            waiting_ = std::span<const std::uint8_t>(charactersEntry_).first(kCharactersEntry);
+            return true;
+          }
+          ++directoryPart_;
+          [[fallthrough]];
+        case 5:
           waiting_ = tags_.first(tagsFill_);
           return true;
         default:

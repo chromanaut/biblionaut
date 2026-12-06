@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "byte_map_fakes.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/inflate.h"
@@ -25,6 +26,7 @@
 #include "epub/book_files.h"
 #include "epub/bundle.h"
 #include "epub/chapter_import.h"
+#include "epub/character_set.h"
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/document_sheets.h"
@@ -33,6 +35,7 @@
 #include "epub/segment.h"
 #include "epub/xml.h"
 #include "epub/zip.h"
+#include "font_image.h"
 #include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
@@ -227,7 +230,8 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
   bn::epub::DocumentSheets sheets(files, xml, css, rules, names, style);
   sheets.BeginBook();
   std::vector<std::uint8_t> work(bn::epub::ChapterImporter::kWorkBytes);
-  bn::epub::ChapterImporter importer(rules, work);
+  std::vector<std::uint8_t> characters(bn::epub::kCharacterSetBytes);
+  bn::epub::ChapterImporter importer(rules, work, characters);
   const auto sizer = std::make_unique<bn::draw::PictureSizes>();
   const std::size_t documents = bundle.Book().documents;
   for (std::size_t number = 0; number < documents; ++number) {
@@ -532,6 +536,79 @@ TEST(ImportCheck, ReadsWhatItWroteThroughWhatReadsABundle) {
   EXPECT_EQ(notes.blocks, 40U);
   ASSERT_EQ(reader.Open(file, notes), bn::epub::SegmentStatus::kOk);
   EXPECT_EQ(reader.Blocks(), 40U);
+}
+
+TEST(ImportCheck, SaysTheCharactersABooksChaptersUseAndWhichNoFaceOfTheFontsHas) {
+  // The characters of the bundle's imported chapters, read here from
+  // their pages of characters; and of those a page draws, those that are
+  // a small letter or a space, which the image below has.
+  const auto charactersOf = [](FakeStorage& storage) {
+    alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
+    alignas(4) std::array<std::uint8_t, 4096> page{};
+    alignas(4) std::array<std::uint8_t, 4096> readerPage{};
+    std::array<std::uint8_t, bn::epub::kCharacterSetBytes> memory{};
+    BlockFile file{fileBuffer};
+    Bundle bundle{page};
+    bn::epub::SegmentReader reader{readerPage};
+    bn::epub::CharacterSet set{memory};
+    EXPECT_EQ(file.Open(storage, "/imported/a.bundle", OpenMode::kRead), StorageStatus::kOk);
+    EXPECT_EQ(bundle.Open(file), BundleStatus::kOk);
+    std::vector<std::uint32_t> all;
+    for (std::size_t i = 0; i < bundle.Book().documents; ++i) {
+      BundleChapter chapter;
+      EXPECT_EQ(bundle.ReadChapter(i, chapter), BundleStatus::kOk);
+      if (chapter.state == ChapterState::kWhole || chapter.state == ChapterState::kCutShort) {
+        EXPECT_EQ(reader.Open(file, chapter), bn::epub::SegmentStatus::kOk);
+        EXPECT_EQ(reader.ReadCharacters(set), bn::epub::SegmentStatus::kOk);
+      }
+    }
+    for (std::size_t row = 0; row < set.Rows(); ++row) {
+      for (std::uint32_t i = 0; i < 256; ++i) {
+        if (((std::uint32_t{set.RowBits(row)[i / 8]} >> (i % 8)) & 1U) != 0) {
+          all.push_back((set.RowNumber(row) << 8U) + i);
+        }
+      }
+    }
+    return std::make_pair(all, set.Rows());
+  };
+
+  // With no fonts image: how many, and in how many rows.
+  CheckFixture plain;
+  plain.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
+  plain.check->Begin();
+  plain.RunToTheEnd();
+  ASSERT_EQ(plain.check->CurrentState(), State::kPassed) << plain.AllLines();
+  const auto [characters, rows] = charactersOf(plain.storage);
+  ASSERT_GT(characters.size(), 26U);
+  const std::string inRows = " in " + std::to_string(rows) + (rows == 1 ? " row" : " rows");
+  EXPECT_EQ(plain.LineWith(": characters: "),
+            "book 1: characters: " + std::to_string(characters.size()) + inRows + ".");
+
+  // With an image whose one face has a space and the small letters.
+  bn::test::ImageFace face = bn::test::EmptyFace(0, 0);
+  face.glyphs[' '] = bn::test::Blank(20);
+  for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
+    face.glyphs[letter] = bn::test::Block(40, 8, 10);
+  }
+  const std::vector<std::uint8_t> image = bn::test::FontImageBytes({face});
+  bn::test::CopyingByteMap fonts(image);
+  CheckFixture fixture;
+  fixture.check = std::make_unique<ImportCheck>(fixture.storage, fixture.clock, fixture.stream, ImportCheck::kFolder,
+                                                bn::epub::kBudgetWithoutPsram, &fonts);
+  fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  std::size_t drawn = 0;
+  std::size_t had = 0;
+  for (const std::uint32_t character : characters) {
+    const bool counts = character >= 0x20 && (character < 0x7F || character > 0x9F) && character != 0xAD;
+    drawn += counts ? 1 : 0;
+    had += counts && (character == ' ' || (character >= 'a' && character <= 'z')) ? 1 : 0;
+  }
+  EXPECT_EQ(fixture.LineWith(": characters: "), "book 1: characters: " + std::to_string(characters.size()) + inRows +
+                                                    "; " + std::to_string(drawn) + " drawn, " +
+                                                    std::to_string(drawn - had) + " of them in no face of the fonts.");
 }
 
 TEST(ImportCheck, NamesABundleForWhereItsBookIsAndPassesOverWhatIsNoBook) {

@@ -137,6 +137,8 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
     said([bundle_tool, "make", epub, tool_made])
     imported = said([bundle_tool, "import", epub, tool_made, "all"])
     figures = said([bundle_tool, "figures", tool_made])
+    characters = [line for line in figures if line.startswith("characters: ")]
+    expect(len(characters) == 1, f"{book}: of the characters bn-bundle figures says {characters}")
 
     # The bundle itself: the tool's, after the page that says what made it; and its first page says the check did.
     expect(made.read_bytes()[PAGE_BYTES:] == tool_made.read_bytes()[PAGE_BYTES:],
@@ -156,7 +158,7 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
         if match:
             facts.append(match.group(1))
             costs[int(match.group(2))] = (int(match.group(3)), int(match.group(4)))
-        elif line.startswith(("bundle: ", "chapters: ", "read back: ")):
+        elif line.startswith(("bundle: ", "chapters: ", "read back: ", "characters: ")):
             facts.append(line)
     expect(facts == figures, f"{book}: the check said\n  " + "\n  ".join(facts) + "\nand bn-bundle figures says\n  " +
            "\n  ".join(figures))

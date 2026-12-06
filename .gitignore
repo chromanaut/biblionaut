@@ -1,8 +1,10 @@
 # Host builds (cmake --preset ...)
 /build/
 
-# ESP-IDF and its tools, installed by tools/setup-idf.sh
-/.esp/
+# ESP-IDF and its tools, installed by tools/setup-idf.sh; in another
+# worktree, a link to a checkout's (with no slash after it, a rule matches
+# the link as well as the folder)
+/.esp
 
 # ESP-IDF build output and generated configuration
 /app/firmware/build/
@@ -25,6 +27,11 @@
 # Captures of the diagnostic stream (bn-trace | tee books.log). One from a
 # device can name the books on its card.
 *.log
+
+# What Python compiles of a script another imports, where the script that
+# imports it does not say not to (sys.dont_write_bytecode)
+__pycache__/
+*.pyc
 
 # Editors and OS
 /.cache/

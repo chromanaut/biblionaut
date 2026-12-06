@@ -311,6 +311,43 @@ jobs:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
+  # The tests that start threads, built with ThreadSanitizer, which reports
+  # an access to memory two threads share that nothing orders, whether or
+  # not the test went wrong (docs/checks.md). A build of its own, as it
+  # cannot share one with the other sanitizers; on the project's Mac, as the
+  # other Mac jobs are, and it takes a minute or two.
+  threads:
+    name: Threads, with ThreadSanitizer
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ${{ needs.changes.outputs.mac }}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # As in the host jobs, which keep them for the runs after.
+      - name: Restore downloads from cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .downloads
+          key: downloads-${{ runner.os }}
+          restore-keys: downloads-${{ runner.os }}-
+
+      - name: Install build tools (macOS)
+        if: runner.environment == 'github-hosted'
+        run: brew install ninja
+
+      - name: Configure
+        run: cmake --preset threads
+
+      - name: Build
+        run: cmake --build --preset threads
+
+      - name: Test
+        run: ctest --preset threads
+
   # The X4's and X3's firmware with no build switch, and built with the book
   # viewer, which is how a book is read on a device; each entry is named for
   # what it builds. The viewer is a build switch, and nothing else
@@ -436,7 +473,7 @@ jobs:
   passed:
     name: CI passed
     if: always()
-    needs: [changes, docs, lint, host, firmware]
+    needs: [changes, docs, lint, host, threads, firmware]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed, or was skipped for documents alone

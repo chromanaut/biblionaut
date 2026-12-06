@@ -16,6 +16,7 @@ To run them locally:
 | What importing the books in `corpus/` and setting them in pages costs, against the baseline | Part of each of the three above (`e2e.CorpusCosts`); `tools/check-costs.py --rewrite` writes the baseline again when a change moves a count ([What the real books cost](costs.md)) |
 | A handful of pages of the books in `corpus/`, drawn as a device draws them, against the baseline | Part of each of the three above (`e2e.DrawnPages`); `tools/check-drawn-pages.py --rewrite` writes the baseline again when a change draws a page otherwise ([Pages as a device draws them](drawn-pages.md)) |
 | The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
+| The tests that start threads, with ThreadSanitizer ([Two tasks at once](#two-tasks-at-once)) | `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | Formatting | `tools/check-format.sh` (`--fix` to rewrite files) |
 | Constructs the portable parts may not use (`std::string`, `std::vector`, `std::function`, `std::shared_ptr`, iostreams, C stdio streams, `.value()`) | `tools/check-banned.py` |
 | Every Markdown file written a sentence to a line, and no row of a table over 300 characters, so that changes to different sentences of a paragraph merge | `tools/check-docs.py` (`--fix` to rewrite files) |
@@ -157,6 +158,16 @@ On an arm64 computer, such as a Mac with Apple silicon, the Linux run leaves out
 GCC's runtime for arm64 Linux is slow enough at it to turn seconds of tests into minutes (`tests/CMakeLists.txt` has the figures).
 CI's Linux jobs run on x86-64, where it is not slow, and make that check.
 
+## Two tasks at once
+
+What two tasks share, the firmware's loop and a task on the other core, is tested in `thread_tests`, a test program of its own whose tests start threads: one plays each task, and they hand work to each other thousands of times, through the same code the firmware's tasks use (`hw/handoff.h`).
+Every build runs them, but a test passes there whenever the work came back right, and on a computer whose cores happened to see each other's writes in time, which is most of the time, a fault in how two tasks share memory goes unseen.
+The `threads` preset builds them alone with ThreadSanitizer (`BN_THREAD_SANITIZER`), which watches every access the threads make to memory and reports two that nothing orders, a lock or an atomic's release and acquire, one of them a write: a race, which is a fault on two cores whether or not this run of the test went wrong.
+A test it reports one in fails.
+It cannot share a build with AddressSanitizer, so the preset is a build of its own (`build/threads`), optimised as the sanitizer's makers advise, and builds nothing but `thread_tests`; MSVC has no ThreadSanitizer, so on Windows it is run in WSL.
+CI runs it in a job of its own on the project's Mac, `Threads, with ThreadSanitizer`.
+A test that starts threads goes in `thread_tests` (`tests/CMakeLists.txt`), whose tests carry the label `threads`, which is how the preset picks them.
+
 ## The firmware's size
 
 The firmware's flash and RAM grow a little with many changes, and nothing would say so until something no longer fitted.
@@ -268,6 +279,7 @@ On Windows ([On Windows](building.md#on-windows)), the tests and the checks writ
 |---|---|
 | The tests, with AddressSanitizer and optimised, and the fuzz targets over the inputs kept for them | Windows: `cmake --build --preset host && ctest --preset host`, and the same with `host-release` |
 | The desktop application with its window, and its end-to-end test | Windows: `cmake --preset window && cmake --build --preset window && ctest --preset window` |
+| The tests that start threads, with ThreadSanitizer | WSL: `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | Both as CI's Linux jobs run them | WSL, where they are run directly, not in Docker: `cmake --preset host && cmake --build --preset host && ctest --preset host`, and the same with `host-release` |
 | Constructs the portable parts may not use, and Markdown a sentence to a line | Either: `python tools/check-banned.py`, `python tools/check-docs.py` |
 | Formatting, and clang-tidy on the host build | WSL: `tools/check-format.sh`, `tools/check-tidy.sh` |

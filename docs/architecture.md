@@ -55,13 +55,17 @@ On the device the loop is watched: if no turn comes round for five seconds, the 
 
 Beside the loop, the hardware layer has work that does not wait for a turn.
 On the device the buttons are read by an ESP-IDF timer, in ESP-IDF's own timer task.
-The end of a refresh comes from an interrupt on the panel's BUSY line.
+The end of a refresh comes from an interrupt on the panel's BUSY line, and on the T5 the refresh itself is sent by a task on the second core.
 
 What these share with the loop goes through one of three things: a FreeRTOS queue or semaphore, a lock, or a `std::atomic` with the ordering it needs.
 It never goes through `volatile`, which orders nothing between processor cores.
 A critical section is ESP-IDF's spinlock kind (`portENTER_CRITICAL` on a `portMUX_TYPE`), never interrupts masked or the scheduler suspended.
 
 None of it counts on there being one core, or on a task's priority, to keep two pieces of code apart: on a chip with two cores they run at the same moment.
+
+Work one task hands another and gets back, with the memory it shares, goes through `hw::Handoff` (`hw/handoff.h`): the giver writes and hands over, the worker takes, works and hands back, and each side touches what they share only while it holds the work.
+The T5's refresh is handed to its task so.
+The desktop runs on one thread, so its tests cannot see what two cores do; `thread_tests` hands work back and forth on two threads, and ThreadSanitizer watches it for any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
 
 A portable object is used by one task at a time.
 Where two tasks need one, the lock is its owner's, and the owner's header says so.

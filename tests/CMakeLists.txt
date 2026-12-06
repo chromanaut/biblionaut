@@ -64,11 +64,11 @@ include(GoogleTest)
 # One executable per part, linked against that part only, so a test cannot
 # reach further than the code it tests.
 function(bn_add_unit_test name)
-  cmake_parse_arguments(arg "" "" "SOURCES;LIBS" ${ARGN})
+  cmake_parse_arguments(arg "" "" "SOURCES;LIBS;LABELS" ${ARGN})
   add_executable(${name} ${arg_SOURCES})
   target_include_directories(${name} PRIVATE support)
   target_link_libraries(${name} PRIVATE ${arg_LIBS} bn_core_runtime bn_options GTest::gtest_main)
-  gtest_discover_tests(${name} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+  gtest_discover_tests(${name} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}" LABELS "${arg_LABELS}")
 endfunction()
 
 bn_add_unit_test(core_tests
@@ -213,6 +213,15 @@ bn_add_unit_test(hw_tests
     unit/hw/touch_turns_test.cpp
     unit/hw/window_input_test.cpp
   LIBS bn_hw)
+
+# The tests that start threads, each a test of something two tasks share.
+# Every build runs them; the threads preset builds and runs them alone,
+# with ThreadSanitizer watching (docs/checks.md).
+bn_add_unit_test(thread_tests
+  SOURCES
+    unit/hw/handoff_test.cpp
+  LIBS bn_hw
+  LABELS threads)
 target_include_directories(hw_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw)
 
 bn_add_unit_test(reader_tests

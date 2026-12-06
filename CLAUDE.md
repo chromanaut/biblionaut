@@ -63,7 +63,7 @@ One test: run the test program directly, or name it to CTest.
 ctest --preset host -R e2e.BookCheck
 ```
 
-The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `reader_tests` and `tools_tests`, in `build/host/tests/`.
+The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `reader_tests`, `tools_tests` and `thread_tests`, in `build/host/tests/`; `thread_tests` holds the tests that start threads, which the `threads` preset builds alone, with ThreadSanitizer (below).
 The end-to-end tests are named `e2e.*`; most are Python scripts in `tests/e2e/` and are only registered if Python 3 is found.
 The fuzz targets are `fuzz_*` in `build/host/tests/fuzz/`; in these builds each goes through the inputs kept for it in `tests/fuzz/inputs/`, as the tests named `fuzz.*`.
 A CTest pattern that matches no test passes, and a test's name is not its file's (`fuzz.Font` runs `fuzz_font`, `e2e.PagesTool` runs `pages_tool.py`): give `ctest -R` `--no-tests=error`, or see what a pattern selects first with `ctest -N -R`.
@@ -98,6 +98,7 @@ CI runs all of them (`.github/workflows/ci.yml`), and all of them are run before
 | The firmware's flash and RAM within the limits in `app/firmware/size-limits`, which a change that needs more raises, as the check says | `tools/check-firmware-size.py` (after a firmware build; the build's directory, if not the usual one) |
 | The tests again, optimised and without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
 | The desktop application with its window (CI: macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
+| The tests that start threads, with ThreadSanitizer | `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | CI's Linux builds: GCC 14, with sanitizers and without | `tools/linux-check.sh` (needs Docker running; `--tests`, or arguments for `ctest`, runs their tests too) |
 
 A pull request that changes nothing but Markdown files has only the documents checked: CI skips the jobs that build and test.
@@ -212,7 +213,8 @@ Beside the loop, `hw` has work that does not wait for a turn: on the device the 
 Anything shared between tasks, or with an interrupt, goes through a FreeRTOS queue or semaphore, a lock, or a `std::atomic` with the ordering it needs, never `volatile`; a critical section is `portENTER_CRITICAL` on a `portMUX_TYPE`, never interrupts masked or the scheduler suspended.
 Nothing may count on there being one core, or on a task's priority, to keep two pieces of code apart: on a chip with two cores they run at the same moment.
 A portable object is used by one task at a time; where two need one, the lock is its owner's, and the owner's header says so.
-Nothing catches a race yet: the desktop runs everything on one thread and there is no ThreadSanitizer build, so tests that pass say nothing of what two cores would do, and code shared between tasks is checked by reading it against these rules.
+The desktop runs everything on one thread, so its tests say nothing of what two cores would do: code shared between tasks is checked by reading it against these rules, and work handed from one task to another goes through `hw::Handoff` (`hw/handoff.h`), whose tests hand work back and forth on two threads under ThreadSanitizer (the `threads` preset, `docs/checks.md`).
+A new way for two tasks to share something gets a test of its own in `thread_tests`, so that ThreadSanitizer watches it too.
 
 ### Diagnostics
 

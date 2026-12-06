@@ -37,6 +37,18 @@
       }
     },
     {
+      "name": "threads",
+      "displayName": "Host, optimised, ThreadSanitizer on, for the tests that start threads",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/threads",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "BN_SANITIZE": "OFF",
+        "BN_THREAD_SANITIZER": "ON",
+        "BN_FONT_TOOL": "OFF"
+      }
+    },
+    {
       "name": "tidy",
       "displayName": "Host, clang-tidy on every source",
       "generator": "Ninja",
@@ -86,6 +98,11 @@
       "targets": ["biblionaut-desktop"]
     },
     {
+      "name": "threads",
+      "configurePreset": "threads",
+      "targets": ["thread_tests"]
+    },
+    {
       "name": "tidy",
       "configurePreset": "tidy"
     },
@@ -130,6 +147,18 @@
       "filter": {
         "include": {
           "name": "^e2e\\.Window$"
+        }
+      }
+    },
+    {
+      "name": "threads",
+      "configurePreset": "threads",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "^threads$"
         }
       }
     }

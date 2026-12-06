@@ -1,7 +1,6 @@
 #include "reader/book_viewer.h"
 
 #include <algorithm>
-#include <expected>
 #include <new>
 
 #include "draw/font.h"
@@ -14,9 +13,6 @@ namespace bn::reader {
 namespace {
 
 using layout::ChapterPlace;
-
-// The longest name of a book that is listed.
-constexpr std::size_t kLongestName = 255;
 
 const char* KindName(draw::FaceRole kind) noexcept { return kind == draw::FaceRole::kSans ? "sans" : "serif"; }
 
@@ -75,6 +71,7 @@ BookViewer::BookViewer(core::Display& display, core::Clock& clock, core::Storage
       defaultLanguage_(defaultLanguage),
       margin_(margin),
       setting_(fonts_, measure_),
+      shelf_(storage, clock, stream),
       finder_(clock, stream, fonts_, measure_, setting_, choices_, defaultLanguage),
       panel_(display, clock, fonts_),
       drawer_(clock, stream, setting_, measure_),
@@ -141,8 +138,8 @@ void BookViewer::Start() noexcept {
     }
   }
   state_ = State::kReady;
-  ListBooks();
-  if (names_.empty()) {
+  shelf_.List();
+  if (shelf_.Names().empty()) {
     LogLine line;
     line.Text("book: none in ").Text(kFolder);
     stream_.SendText(line.View());
@@ -157,99 +154,41 @@ void BookViewer::Start() noexcept {
 
 bool BookViewer::Choose() noexcept { return setting_.Choose(choices_); }
 
-namespace {
-
-// Whether a file's name ends in ".epub", in any case.
-bool IsEpubName(std::string_view name) noexcept {
-  constexpr std::string_view kEnding = ".epub";
-  if (name.size() < kEnding.size()) {
-    return false;
-  }
-  const std::string_view end = name.substr(name.size() - kEnding.size());
-  return std::equal(end.begin(), end.end(), kEnding.begin(),
-                    [](char a, char b) { return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b; });
-}
-
-}  // namespace
-
-void BookViewer::ListBooks() noexcept {
-  // Every file of the folder, in the order of their names.
-  core::DirectoryHandle directory = core::kNoDirectory;
-  if (storage_.OpenDirectory(kFolder, directory) != core::StorageStatus::kOk) {
-    return;
-  }
-  std::array<char, kLongestName + 1> name{};
-  std::size_t length = 0;
-  core::FileInfo info;
-  while (names_.size() < kMostBooks &&
-         storage_.NextInDirectory(directory, name, length, info) == core::StorageStatus::kOk && length > 0) {
-    const std::string_view found(name.data(), std::min(length, name.size()));
-    // A name that begins with a dot is hidden, as the `._` files a Mac
-    // writes beside each file it copies to a card are; and an EPUB is a
-    // book's, beside its bundle for its pictures.
-    if (!info.isDirectory && !found.starts_with('.') && !IsEpubName(found)) {
-      names_.emplace_back(found);
-    }
-  }
-  storage_.CloseDirectory(directory);
-  std::sort(names_.begin(), names_.end());
-}
-
 void BookViewer::OpenBook(std::size_t index) noexcept {
-  book_ = index;
   pictures_->NoBook();
   epubSaid_ = false;
   finder_.Close();
-  bundle_.Close();
-  file_.Close();
   hasPage_ = false;
   note_ = Note::kNone;
   needsShow_ = false;
-  hasSaved_ = false;
-  savePending_ = false;
-  chapters_ = 0;
   openUs_ = 0;
   pagedUs_ = 0;
   drawnUs_ = 0;
-  std::string path(kFolder);
-  path += '/';
-  path += names_[index];
-  const core::StorageStatus opened = file_.Open(storage_, path, core::OpenMode::kRead);
-  if (opened != core::StorageStatus::kOk) {
-    EmptyPage(core::StorageStatusName(opened));
-    return;
-  }
-  if (const epub::BundleStatus begun = bundle_.BeginOpen(file_); begun != epub::BundleStatus::kOk) {
-    EmptyPage(epub::BundleStatusName(begun));
+  if (const std::string_view why = shelf_.BeginOpen(index); !why.empty()) {
+    EmptyPage(why);
     return;
   }
   phase_ = Phase::kOpeningBook;
 }
 
 void BookViewer::BookOpened() noexcept {
-  if (bundle_.Status() != epub::BundleStatus::kOk) {
-    EmptyPage(epub::BundleStatusName(bundle_.Status()));
+  if (!shelf_.Opened()) {
+    EmptyPage(epub::BundleStatusName(shelf_.Bundle().Status()));
     return;
   }
-  chapters_ = bundle_.Book().documents;
-  // A language that cannot be read is taken as none named.
-  static_cast<void>(bundle_.ReadString(epub::BundleString::kLanguage, bookLanguageRoom_, bookLanguage_));
-  std::string path(kFolder);
-  path += '/';
-  path += names_[book_];
-  pictures_->Book(bundle_, path);
+  pictures_->Book(shelf_.Bundle(), shelf_.BundlePath());
   // What kind of face the book's text is mostly in decides which of the
   // image's kinds a run is set in, so the faces are chosen again.
-  choices_.body = layout::BodyClassOf(bundle_.Totals());
+  choices_.body = layout::BodyClassOf(shelf_.Bundle().Totals());
   fonts_.ReleaseFaces();
   static_cast<void>(Choose());
-  finder_.Book(bundle_, file_, bookLanguage_);
+  finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
   finder_.Forget();
   LogLine line;
   line.Text("book: ")
-      .Text(names_[book_])
+      .Text(shelf_.Name())
       .Text(": ")
-      .Count(chapters_, " chapter", " chapters")
+      .Count(shelf_.Chapters(), " chapter", " chapters")
       .Text(", its body ")
       .Text(layout::BodyClassName(choices_.body))
       .Text("; read in the ")
@@ -258,127 +197,23 @@ void BookViewer::BookOpened() noexcept {
       .Number(setting_.Size())
       .Text(" px");
   stream_.SendText(line.View());
-  if (!tour_ && ReadPlace()) {
-    finder_.GoWhereLeft(left_);
+  if (!tour_ && shelf_.ReadPlace()) {
+    finder_.GoWhereLeft(shelf_.Left());
     phase_ = Phase::kSeeking;
     return;
   }
   Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
 }
 
-std::string BookViewer::PlacePath() const {
-  std::string path(kPlaces);
-  path += '/';
-  path += names_[book_];
-  return core::IsStoragePath(path) ? path : std::string();
-}
-
-bool BookViewer::ReadPlace() noexcept {
-  const std::string path = PlacePath();
-  if (path.empty()) {
-    stream_.SendText("book: its name is too long for its place to be saved");
-    return false;
-  }
-  const std::expected<epub::SavedPlace, epub::PlaceStatus> read = places_.Read(path);
-  if (!read && read.error() == epub::PlaceStatus::kNone) {
-    return false;
-  }
-  LogLine line;
-  if (!read) {
-    line.Text("book: where it was left could not be read (")
-        .Text(epub::PlaceStatusName(read.error()))
-        .Text(", ")
-        .Text(core::StorageStatusName(places_.StoreStatus()))
-        .Text("); from its start");
-    stream_.SendText(line.View());
-    return false;
-  }
-  const epub::SavedPlace& place = *read;
-  const epub::BundleBook& book = bundle_.Book();
-  if (!epub::PlaceIsOf(place, book) || place.chapter >= chapters_) {
-    line.Text("book: the place saved is not one in this bundle's EPUB; from its start");
-    stream_.SendText(line.View());
-    return false;
-  }
-  // It stays saved as it was, until a page is shown elsewhere.
-  hasSaved_ = true;
-  saved_ = place;
-  left_ = place;
-  line.Text("book: where it was left: chapter ")
-      .Number(place.chapter + 1)
-      .Text(" at ")
-      .Number(place.block)
-      .Text("+")
-      .Number(place.into);
-  if (place.textRules != book.textRules) {
-    line.Text(", imported under other text rules, found again by where in the source it began (")
-        .Number(place.source)
-        .Text(")");
-  }
-  stream_.SendText(line.View());
-  return true;
-}
-
 void BookViewer::KeepPlace() noexcept {
   // A page that could not be drawn as far as its first block is not known
   // well enough to be saved; nor is a page of nothing, nor a note, which is
   // no place in the book.
-  if (tour_ || !hasPage_ || note_ != Note::kNone || !drawer_.SourceKnown() || !bundle_.IsOpen()) {
+  if (tour_ || !hasPage_ || note_ != Note::kNone || !drawer_.SourceKnown() || !shelf_.Bundle().IsOpen()) {
     return;
   }
-  epub::PlaceTheBook(bundle_.Book(), pending_);
-  pending_.chapter = static_cast<std::uint32_t>(chapter_);
-  pending_.block = page_.first.block;
-  pending_.into = page_.first.into;
-  pending_.source = drawer_.Source();
-  savePending_ = true;
+  shelf_.KeepPlace(chapter_, page_.first, drawer_.Source());
   saveAtUs_ = clock_.NowUs() + kSaveAfterUs;
-}
-
-void BookViewer::SavePlace() noexcept {
-  if (!savePending_) {
-    return;
-  }
-  savePending_ = false;
-  const epub::SavedPlace& place = pending_;
-  if (hasSaved_ && place == saved_) {
-    return;
-  }
-  const std::string path = PlacePath();
-  if (path.empty()) {
-    return;
-  }
-  const std::uint64_t began = clock_.NowUs();
-  if (!placesMade_) {
-    const core::StorageStatus made = storage_.MakeDirectory(kPlaces);
-    placesMade_ = made == core::StorageStatus::kOk || made == core::StorageStatus::kExists;
-  }
-  const epub::PlaceStatus status = places_.Write(path, place);
-  LogLine line;
-  if (status != epub::PlaceStatus::kOk) {
-    // Tried again for the next page shown.
-    placesMade_ = false;
-    line.Text("book: its place could not be saved (")
-        .Text(epub::PlaceStatusName(status))
-        .Text(", ")
-        .Text(core::StorageStatusName(places_.StoreStatus()))
-        .Text(")");
-    stream_.SendText(line.View());
-    return;
-  }
-  hasSaved_ = true;
-  saved_ = place;
-  ++placesSaved_;
-  line.Text("book: its place is saved, chapter ")
-      .Number(place.chapter + 1)
-      .Text(" at ")
-      .Number(place.block)
-      .Text("+")
-      .Number(place.into)
-      .Text(", in ")
-      .Number((clock_.NowUs() - began) / 1000)
-      .Text(" ms");
-  stream_.SendText(line.View());
 }
 
 void BookViewer::OnInput(const core::InputEvent& event) noexcept {
@@ -479,15 +314,15 @@ bool BookViewer::TakeAsked() noexcept {
       OpenMenu();
       return true;
     case Asked::kBook:
-      if (!names_.empty()) {
+      if (!shelf_.Names().empty()) {
         if (writing) {
           panel_.GiveUp();
         }
         // The page last shown is where this book was left, if it was not
         // saved yet.
-        SavePlace();
+        shelf_.SavePlace();
         flight_ = asked;
-        OpenBook(bookAsked_ % names_.size());
+        OpenBook(bookAsked_ % shelf_.Names().size());
         return true;
       }
       break;
@@ -496,7 +331,7 @@ bool BookViewer::TakeAsked() noexcept {
       if (!hasPage_) {
         // The book had nothing to show: it is looked through again.
         flight_ = Asked::kBook;
-        OpenBook(book_);
+        OpenBook(shelf_.Book());
         return true;
       }
       // The page that begins where the one shown did, or where how pages
@@ -548,7 +383,7 @@ bool BookViewer::OtherWay(Asked asked, Asked before) noexcept {
 bool BookViewer::FromShown() const noexcept {
   // A book's first page was asked for from no page of it, even where the
   // book is the one on the panel again.
-  return hasShown_ && shownBook_ == book_ && flight_ != Asked::kBook;
+  return hasShown_ && shownBook_ == shelf_.Book() && flight_ != Asked::kBook;
 }
 
 bool BookViewer::TakeOver() noexcept {
@@ -667,7 +502,7 @@ void BookViewer::Tick() noexcept {
       if (!busy) {
         if (sleepAsked_) {
           // Where the book was left, before the device sleeps.
-          SavePlace();
+          shelf_.SavePlace();
           // The voltages, if they are up, go off first.
           if (display_.Sleep()) {
             state_ = State::kAsleep;
@@ -679,8 +514,8 @@ void BookViewer::Tick() noexcept {
         if (TakeAsked()) {
           return;
         }
-        if (savePending_ && now >= saveAtUs_) {
-          SavePlace();
+        if (shelf_.PlaceKept() && now >= saveAtUs_) {
+          shelf_.SavePlace();
         }
       }
       if (AheadWanted()) {
@@ -692,7 +527,7 @@ void BookViewer::Tick() noexcept {
     case Phase::kOpeningBook: {
       bool more = true;
       do {
-        more = bundle_.Step();
+        more = shelf_.OpenStep();
       } while (more && clock_.NowUs() < until);
       openUs_ += clock_.NowUs() - now;
       if (!more) {
@@ -795,7 +630,7 @@ void BookViewer::Tick() noexcept {
         return;
       }
       if (sleepAsked_) {
-        SavePlace();
+        shelf_.SavePlace();
         if (display_.Sleep()) {
           state_ = State::kAsleep;
         } else if (display_.Failed()) {
@@ -880,7 +715,7 @@ void BookViewer::Stay() noexcept {
 
 void BookViewer::EmptyPage(std::string_view why) noexcept {
   LogLine line;
-  line.Text("book: ").Text(names_[book_]).Text(": nothing to show (").Text(why).Text(")");
+  line.Text("book: ").Text(shelf_.Name()).Text(": nothing to show (").Text(why).Text(")");
   stream_.SendText(line.View());
   hasPage_ = false;
   note_ = Note::kNone;
@@ -903,7 +738,7 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
   page_.first = note == Note::kCutShort ? finder_.End() : ChapterPlace{};
   page_.next = page_.first;
   hasPage_ = true;
-  NoteWords(note, ReasonOf(record.reason), chapter_, chapters_, noteTitle_, noteText_);
+  NoteWords(note, ReasonOf(record.reason), chapter_, shelf_.Chapters(), noteTitle_, noteText_);
   // Nothing of the page before is kept on the panel, its pictures among it.
   pictures_->Clear();
   menuDrawer_.DrawNote(noteTitle_, noteText_, panel_, {letters_.get(), kLetterBytes}, margin_);
@@ -943,7 +778,7 @@ void BookViewer::Drawn() noexcept {
 void BookViewer::ShowDrawn() noexcept {
   // A page of the chapter on the panel is turned to; one of another chapter
   // or book is shown anew.
-  const bool turned = hasShown_ && shownBook_ == book_ && shownChapter_ == chapter_;
+  const bool turned = hasShown_ && shownBook_ == shelf_.Book() && shownChapter_ == chapter_;
   panel_.Show(turned ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew, press_);
   phase_ = Phase::kShowing;
 }
@@ -955,7 +790,7 @@ void BookViewer::SayPictures() noexcept {
     line.Text("book: its EPUB, for its pictures: ").Text(pictures_->EpubPath());
     stream_.SendText(line.View());
   }
-  const std::uint32_t total = bundle_.Book().pictures;
+  const std::uint32_t total = shelf_.Bundle().Book().pictures;
   for (std::uint32_t i = 0; i < pictures_->Count(); ++i) {
     LogLine line;
     line.Text("book: picture ")
@@ -1112,7 +947,7 @@ void BookViewer::Finished() noexcept {
     stream_.SendText(pressed.View());
   }
   hasShown_ = hasPage_;
-  shownBook_ = book_;
+  shownBook_ = shelf_.Book();
   shownChapter_ = chapter_;
   shownPage_ = page_;
   shownNote_ = note_;
@@ -1159,9 +994,9 @@ void BookViewer::TourOn() noexcept {
     return;
   }
   tourSteps_ = 0;
-  if (book_ + 1 < names_.size()) {
+  if (shelf_.Book() + 1 < shelf_.Names().size()) {
     asked_ = Asked::kBook;
-    bookAsked_ = book_ + 1;
+    bookAsked_ = shelf_.Book() + 1;
     return;
   }
   tourDone_ = true;
@@ -1260,7 +1095,7 @@ std::size_t BookViewer::MenuCount(std::uint16_t list) const {
     case kMenuLines:
       return kJustifications.size();
     case kMenuBooks:
-      return names_.size();
+      return shelf_.Names().size();
     default:
       break;
   }
@@ -1290,7 +1125,7 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
     case kMenuLines:
       return index < kJustificationLabels.size() ? kJustificationLabels[index] : "";
     case kMenuBooks:
-      return index < names_.size() ? names_[index] : std::string();
+      return index < shelf_.Names().size() ? shelf_.Names()[index] : std::string();
     default:
       break;
   }
@@ -1317,7 +1152,7 @@ MenuItem BookViewer::MenuItemAt(std::uint16_t list, std::size_t index) const {
       return {.kind = MenuItem::Kind::kOption,
               .current = index < kJustifications.size() && kJustifications[index] == choices_.justification};
     case kMenuBooks:
-      return {.kind = MenuItem::Kind::kOption, .current = index == book_};
+      return {.kind = MenuItem::Kind::kOption, .current = index == shelf_.Book()};
     default:
       break;
   }
@@ -1386,7 +1221,7 @@ bool BookViewer::ChooseSetting() noexcept {
 }
 
 void BookViewer::Fail() noexcept {
-  file_.Close();
+  shelf_.File().Close();
   state_ = State::kFailed;
 }
 

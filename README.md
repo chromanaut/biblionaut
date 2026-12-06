@@ -126,6 +126,7 @@ Setting text:
 - [Actions and menus](docs/menus.md): the actions a screen is gone through by, each device's buttons given to them, and menus of lists inside lists.
 - [Trying faces on the panel](docs/text-viewer.md): the text viewer.
 - [A book on the panel](docs/book-viewer.md): the book viewer, which shows the chapters of a bundle a page at a time in an image's faces.
+- [The book viewer's books](docs/book-shelf.md): the bundles in `/pages` listed, the one asked for opened, and where each was left read and saved.
 - [Drawing a book's page](docs/page-drawer.md): a page's lines read again from its chapter, and their glyphs, capitals, markers, rules, lines under text and pictures placed for the panel.
 - [Finding a book's page](docs/page-finder.md): the chapter of the page asked for opened, the page set by the pager, the notes of chapters not wholly imported found, and the page after set ahead.
 - [The pictures of a book's pages](docs/page-pictures.md): a page's pictures made from the book's EPUB, kept, and given to the panel.

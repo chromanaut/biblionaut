@@ -231,6 +231,9 @@ int RunBuild(const std::vector<std::string>& arguments) {
     if (face.ligaturesLeftOut > 0) {
       std::printf(", %zu left out", face.ligaturesLeftOut);
     }
+    if ((face.style & bn::draw::kItalic) == 0) {
+      std::printf("; stems lined up in %zu glyphs", face.stemsLinedUp);
+    }
     std::printf("\n");
     pictures += face.pictureBytes;
   }
@@ -267,11 +270,13 @@ void PrintGlyphs(const bn::draw::Face& face, const std::vector<bn::font_tool::Co
           ink += glyph.Ink(x, y);
         }
       }
-      std::printf("  U+%04X: glyph %u, advance %u, %u by %u at %d, %d, ink %u, kerns as %u and %u\n",
-                  static_cast<unsigned>(codePoint), static_cast<unsigned>(glyph.index),
-                  static_cast<unsigned>(glyph.advance), static_cast<unsigned>(glyph.width),
-                  static_cast<unsigned>(glyph.height), static_cast<int>(glyph.left), static_cast<int>(glyph.top), ink,
-                  static_cast<unsigned>(glyph.kernFirst), static_cast<unsigned>(glyph.kernSecond));
+      std::printf(
+          "  U+%04X: glyph %u, advance %u, %u by %u at %d, %d, ink %u, kerns as %u and %u, sides moved %d and %d\n",
+          static_cast<unsigned>(codePoint), static_cast<unsigned>(glyph.index), static_cast<unsigned>(glyph.advance),
+          static_cast<unsigned>(glyph.width), static_cast<unsigned>(glyph.height), static_cast<int>(glyph.left),
+          static_cast<int>(glyph.top), ink, static_cast<unsigned>(glyph.kernFirst),
+          static_cast<unsigned>(glyph.kernSecond), static_cast<int>(glyph.leftMoved),
+          static_cast<int>(glyph.rightMoved));
     }
   }
 }

@@ -263,6 +263,66 @@ TEST_F(FaceMeasureTest, KernsALetterWithTheNextBeforeItRoundsTheStep) {
   EXPECT_EQ(measure_.PenStep(0, glyph(0, 0x3B1), glyph(0, 0x3B3)), FaceMeasure::PenStep(glyph(0, 0x3B1)));
 }
 
+TEST_F(FaceMeasureTest, TakesInHowFarAGlyphsSidesWereMovedBeforeItRoundsTheStep) {
+  // An n of 12 and a half pixels, its right side moved 20 64ths back to
+  // line up its stems; an i whose left side was moved 25 on. The two are 45
+  // 64ths further apart than the font sets them, which the step takes back:
+  // 11.8 pixels, 12, where it would be 13.
+  Glyph n;
+  n.advance = 50;
+  n.rightMoved = -20;
+  Glyph i;
+  i.advance = 24;
+  i.leftMoved = 25;
+  EXPECT_EQ(measure_.PenStep(0, n, i), 12);
+  // Moved the other way, nearer by as much: 13.2 pixels, 13.
+  n.rightMoved = 20;
+  i.leftMoved = -25;
+  EXPECT_EQ(measure_.PenStep(0, n, i), 13);
+  // By itself, at the end of a stretch, its right side's move is taken in:
+  // 12.8 pixels.
+  EXPECT_EQ(FaceMeasure::PenStep(n), 13);
+  n.rightMoved = -20;
+  EXPECT_EQ(FaceMeasure::PenStep(n), 12);
+  // A glyph's own left side and the next one's right do not count.
+  n.leftMoved = 100;
+  i.rightMoved = -100;
+  EXPECT_EQ(FaceMeasure::PenStep(n), 12);
+  EXPECT_EQ(measure_.PenStep(0, n, i), 13);
+  // Nor is a pen moved back by them.
+  Glyph mark;
+  mark.rightMoved = -100;
+  EXPECT_EQ(FaceMeasure::PenStep(mark), 0);
+  EXPECT_EQ(measure_.PenStep(0, mark, i), 0);
+}
+
+TEST(FaceMeasure, MeasuresAWordByItsGlyphsSidesMovesAsItIsDrawn) {
+  // An n of 12 and a half pixels whose left side was moved 10 64ths on and
+  // its right 30 back, and an i of 6 whose left side was moved 20 back and
+  // its right 25 on.
+  ImageFace face = bn::test::EmptyFace(0, 0);
+  face.glyphs['n'] = Block(50, 12, 9);
+  face.glyphs['n'].leftMoved = 10;
+  face.glyphs['n'].rightMoved = -30;
+  face.glyphs['i'] = Block(24, 3, 12);
+  face.glyphs['i'].leftMoved = -20;
+  face.glyphs['i'].rightMoved = 25;
+  const std::vector<std::uint8_t> image = FontImageBytes({face});
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  FaceMeasure measure;
+  measure.SetFace(0, fonts.Find(FaceRole::kSerif, 0, 20));
+  const std::array<std::uint8_t, 1> ends = {4};
+  std::array<std::uint16_t, 1> widths{};
+  std::array<std::uint16_t, 1> hyphens{};
+  // n to i: 12.5 pixels, the two 10 64ths further apart, 12.34, 12. i to n:
+  // 6 and 15 nearer, 6.23, 6. n to n: 12.5 and 40 further, 11.88, 12. The
+  // last n by itself: 12.5 and its right side 30 back, 12.03, 12. Where
+  // nothing had moved: 13, 6, 13 and 13.
+  measure.Measure("ninn", 0, ends, widths, hyphens);
+  EXPECT_EQ(widths[0], 4 * (12 + 6 + 12 + 12));
+}
+
 TEST_F(FaceMeasureTest, MeasuresAWordWithItsLettersKerned) {
   // The last letter has nothing after it, and its own step.
   EXPECT_EQ(Width("kz"), 4 * (12 + 16));

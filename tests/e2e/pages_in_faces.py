@@ -69,7 +69,7 @@ MOST_FACES = 8
 UNSET, SERIF, SANS, MONO, SCRIPT, OTHER = range(6)
 HEADING, PICTURE_BLOCK = 2, 4
 FACE = re.compile(r"^(serif|sans|mono|fallback) +(regular|italic|bold|bold-italic) +(\d+) px: .* line (\d+),")
-GLYPH = re.compile(r"^  U\+([0-9A-F]+): glyph \d+, advance (\d+),")
+GLYPH = re.compile(r"^  U\+([0-9A-F]+): glyph \d+, advance (\d+),.* sides moved (-?\d+) and (-?\d+)$")
 
 
 # ---- The image ----
@@ -100,10 +100,12 @@ def make_image(bn_font: str, noto: Path, courier: Path, work: Path) -> tuple[Pat
     face = None
     for line in done.stdout.decode().splitlines():
         if head := FACE.match(line):
-            face = {"line": int(head.group(4)), "advance": {}}
+            face = {"line": int(head.group(4)), "advance": {}, "left": {}, "right": {}}
             faces[(head.group(1), head.group(2), int(head.group(3)))] = face
         elif glyph := GLYPH.match(line):
             face["advance"][int(glyph.group(1), 16)] = int(glyph.group(2))
+            face["left"][int(glyph.group(1), 16)] = int(glyph.group(3))
+            face["right"][int(glyph.group(1), 16)] = int(glyph.group(4))
     expect(len(faces) == 3 * len(SIZES), f"the image has {len(faces)} faces")
     for which, face in faces.items():
         expect(len(face["advance"]) == 95, f"{which} has {len(face['advance'])} of the image's characters")
@@ -228,16 +230,48 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
     return blocks
 
 
+def step(face: dict, character: int, following: int | None) -> int:
+    """How far the pen moves after `character` in `face`, in quarters of a pixel and a whole number of pixels:
+    its advance, less how much nearer `bn-font` moved its right side and the left side of `following`, the
+    character after it in the same stretch of a word (None for none), in 64ths of a pixel, to the nearest pixel,
+    a half going up, and never less than nothing."""
+    sixty_fourths = face["advance"][character] * 16 + face["right"][character]
+    if following is not None:
+        sixty_fourths -= face["left"][following]
+    return (max(sixty_fourths, 0) + 32) // 64 * 4
+
+
 def width_in(faces: dict):
-    """How wide a line is: its characters added up, each in its own face. Nothing is said of a line with a
-    picture on it, which is drawn as what the face lacks."""
+    """How wide a line is: its characters added up, each in its own face, each with the one after it in the
+    same word and face. A word wider than the block's narrowest line is set a character at a time, and each of
+    its characters is then measured by itself. Nothing is said of a line with a picture on it, which is drawn as
+    what the face lacks."""
     def width_of(block: dict, line: dict) -> int | None:
+        characters, of = block["characters"], block["faces"]
+        narrowest = min(block["first"], block["rest"])
+
+        def in_word(at: int, nearby: int) -> bool:
+            return (0 <= nearby < len(characters) and of[nearby] == of[at] and characters[nearby] != ord(" ") and
+                    characters[nearby] in faces[of[at]]["advance"])
+
         width = 0
         for offset in range(line["begin"], line["end"]):
-            character = block["characters"][offset]
+            character = characters[offset]
             if character == pages_tool.PICTURE:
                 return None
-            width += (faces[block["faces"][offset]]["advance"][character] + 2) // 4 * 4
+            face = faces[of[offset]]
+            if character == ord(" "):
+                width += step(face, character, None)
+                continue
+            begin, end = offset, offset + 1
+            while in_word(offset, begin - 1):
+                begin -= 1
+            while in_word(offset, end):
+                end += 1
+            word = list(characters[begin:end])
+            whole = sum(step(face, c, after) for c, after in zip(word, word[1:] + [None]))
+            alone = whole > narrowest or offset + 1 >= line["end"] or offset + 1 >= end
+            width += step(face, character, None if alone else characters[offset + 1])
         return width
     return width_of
 
@@ -484,9 +518,18 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
         lines = printed[0][1]
         expect(b"".join(line["text"] for line in lines).replace(b" ", b"") == words.replace(b" ", b""),
                "the words are not all on the lines, in order")
+        # Without the table a word wider than the line is cut anywhere, and its characters set by themselves;
+        # with it, every piece between the places a line may end fits a line.
+        narrowest = 800 if not with_table else 0xFFFF
+        block = {"characters": words, "faces": [("sans", "regular", 26)] * len(words), "first": narrowest,
+                 "rest": narrowest}
         for index, line in enumerate(lines):
-            width = sum((face["advance"][character] + 2) // 4 * 4 for character in line["text"])
-            width += (face["advance"][ord("-")] + 2) // 4 * 4 if line["hyphen"] else 0
+            expect(words[line["begin"]:line["end"]] == line["text"], f"line {index} of the long words is not its text")
+            width = width_in(faces)(block, line)
+            if line["hyphen"]:
+                # The last letter is set with the hyphen, and the hyphen by itself.
+                last = words[line["end"] - 1]
+                width += step(face, last, ord("-")) - step(face, last, None) + step(face, ord("-"), None)
             expect(line["width"] == width, f"line {index} of the long words is {line['width']} wide, and adds up "
                    f"to {width}")
             expect(line["width"] <= 800, f"line {index} of the long words is {line['width']} wide")

@@ -178,9 +178,8 @@ std::uint16_t FaceMeasure::PenStep(std::uint16_t style, const draw::Glyph& glyph
   if (kerning == 0) {
     kerning = fallbacks_[own].Kern(glyph, next);
   }
-  const std::int32_t quarters =
-      std::max<std::int32_t>(std::int32_t{glyph.advance} + static_cast<std::int32_t>(kerning), 0);
-  return static_cast<std::uint16_t>((quarters + (kUnitsToAPixel / 2)) / kUnitsToAPixel);
+  const std::int32_t quarters = std::int32_t{glyph.advance} + std::int32_t{kerning};
+  return Rounded((quarters * (kMovesToAPixel / kUnitsToAPixel)) + glyph.rightMoved - next.leftMoved);
 }
 
 void FaceMeasure::Put(Pen& pen, std::uint16_t style, const draw::Glyph& glyph) const noexcept {

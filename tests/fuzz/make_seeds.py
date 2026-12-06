@@ -3995,9 +3995,12 @@ def font_image(faces: list[dict]) -> bytes:
     points whose glyphs each is made of, and the code point whose glyph
     stands for them, or -1, -2 and so on for the first, the second and so
     on of its `extras`, which are glyphs no character has, drawn after the
-    rest."""
+    rest. In every other face, from the first, each glyph's sides are said
+    to have been moved, as `bn-font` moves them to line its stems up, by a
+    little that differs from glyph to glyph, and its record is 14 bytes; in
+    the others it is 12, and says nothing of them."""
     out = bytearray(16 + 48 * len(faces))
-    out[0:5] = b"BNFN\x01"
+    out[0:5] = b"BNFN\x02"
     struct.pack_into("<H", out, 6, len(faces))
     for number, face in enumerate(faces):
         drawn = ([(40, 6, 9, 0, 9)] + [face["glyphs"][code] for code in sorted(face["glyphs"])] +
@@ -4017,9 +4020,12 @@ def font_image(faces: list[dict]) -> bytes:
         codes = [None] + sorted(face["glyphs"]) + [None] * len(face.get("extras", []))
         glyphs_at = len(out)
         pictures = bytearray()
+        moves = number % 2 == 0
         for index, (advance, width, height, left, top) in enumerate(drawn):
             out += struct.pack("<HBBbbBBI", advance, width, height, left, top, firsts.get(codes[index], 0),
                                seconds.get(codes[index], 0), len(pictures))
+            if moves:
+                out += struct.pack("<bb", (index * 7) % 61 - 30, (index * 11) % 61 - 30)
             pixels = [(x + y + index) % 4 for y in range(height) for x in range(width)]
             packed = bytearray((len(pixels) * 2 + 7) // 8)
             for at, ink in enumerate(pixels):
@@ -4045,6 +4051,7 @@ def font_image(faces: list[dict]) -> bytes:
             struct.pack_into("<IBB", out, 16 + 48 * number + 36, kerning_at, len(firsts), len(seconds))
         if ligatures:
             struct.pack_into("<BBI", out, 16 + 48 * number + 42, len(ligatures), 0, ligatures_at)
+        out[16 + 48 * number + 43] = 1 if moves else 0
     struct.pack_into("<I", out, 8, len(out))
     return bytes(out)
 
@@ -4235,7 +4242,8 @@ def font_seeds() -> None:
     two[16 + 48 + 44:16 + 48 + 48] = two[16 + 44:16 + 48]
     seed("ligatures-before-its-face", bytes(two), asked=(0x61, 0x62, 0x63, 0x64))
     whole = font_image(one)
-    seed("another-version", whole[:4] + b"\x02" + whole[5:])
+    seed("another-version", whole[:4] + b"\x03" + whole[5:])
+    seed("the-version-before", whole[:4] + b"\x01" + whole[5:])
     seed("not-an-image", b"<svg/>" * 20)
     seed("nothing", b"")
 

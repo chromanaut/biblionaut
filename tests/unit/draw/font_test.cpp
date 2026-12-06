@@ -264,8 +264,14 @@ TEST(Face, GivesAPicturesInkAPixelAtATime) {
   ImageFace face;
   // Three by three, the levels going round, so that a picture's rows do not
   // end where its bytes do.
-  face.glyphs['x'] =
-      ImageGlyph{.advance = 12, .width = 3, .height = 3, .left = -1, .top = 3, .ink = {0, 1, 2, 3, 0, 1, 2, 3, 3}};
+  face.glyphs['x'] = ImageGlyph{.advance = 12,
+                                .width = 3,
+                                .height = 3,
+                                .left = -1,
+                                .top = 3,
+                                .ink = {0, 1, 2, 3, 0, 1, 2, 3, 3},
+                                .leftMoved = 0,
+                                .rightMoved = 0};
   face.glyphs['y'] = Block(8, 2, 2, 3);
   const std::vector<std::uint8_t> image = FontImageBytes({face});
   FontImage fonts;
@@ -285,6 +291,69 @@ TEST(Face, GivesAPicturesInkAPixelAtATime) {
   ASSERT_TRUE(fonts.FaceAt(0).Find('y', glyph));
   EXPECT_EQ(glyph.Ink(0, 0), 3);
   EXPECT_EQ(glyph.Ink(1, 1), 3);
+}
+
+TEST(Face, SaysHowFarAGlyphsSidesWereMovedToLineUpItsStems) {
+  ImageFace face;
+  face.glyphs['n'] = Block(40, 8, 9);
+  face.glyphs['n'].leftMoved = -9;
+  face.glyphs['n'].rightMoved = 40;
+  face.glyphs['l'] = Block(20, 3, 12);
+  face.glyphs['l'].leftMoved = -128;
+  face.glyphs['l'].rightMoved = 127;
+  face.glyphs['o'] = Block(36, 8, 9);
+  const std::vector<std::uint8_t> image = FontImageBytes({face});
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+
+  Glyph glyph;
+  ASSERT_TRUE(fonts.FaceAt(0).Find('n', glyph));
+  EXPECT_EQ(glyph.leftMoved, -9);
+  EXPECT_EQ(glyph.rightMoved, 40);
+  ASSERT_TRUE(fonts.FaceAt(0).Find('l', glyph));
+  EXPECT_EQ(glyph.leftMoved, -128);
+  EXPECT_EQ(glyph.rightMoved, 127);
+  // One whose stems were not lined up, or that has none.
+  ASSERT_TRUE(fonts.FaceAt(0).Find('o', glyph));
+  EXPECT_EQ(glyph.leftMoved, 0);
+  EXPECT_EQ(glyph.rightMoved, 0);
+}
+
+TEST(Face, ReadsGlyphsWhoseRecordsSayNoMovesAsMovedNowhere) {
+  // A face with moves has records of 14 bytes, and one without of 12, side
+  // by side in one image.
+  ImageFace moved;
+  moved.glyphs['n'] = Block(40, 8, 9);
+  moved.glyphs['n'].leftMoved = 12;
+  moved.glyphs['o'] = Block(36, 8, 9);
+  ImageFace still = SmallFace(1);
+  std::vector<ImageFacePlaces> places;
+  const std::vector<std::uint8_t> image = FontImageBytes({moved, still}, &places);
+  EXPECT_EQ(places[0].glyphBytes, 14U);
+  EXPECT_EQ(places[1].glyphBytes, 12U);
+  FontImage fonts;
+  ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
+  Glyph glyph;
+  ASSERT_TRUE(fonts.FaceAt(0).Find('o', glyph));
+  EXPECT_EQ(glyph.advance, 36);
+  ASSERT_TRUE(fonts.FaceAt(1).Find('c', glyph));
+  EXPECT_EQ(glyph.leftMoved, 0);
+  EXPECT_EQ(glyph.rightMoved, 0);
+  EXPECT_TRUE(EverythingLiesInside(fonts, image));
+
+  // A face that says anything else of its moves is not a face's.
+  for (const std::uint8_t says : {std::uint8_t{2}, std::uint8_t{0xFF}}) {
+    std::vector<std::uint8_t> spoiled = image;
+    spoiled[places[1].record + 43] = says;
+    EXPECT_EQ(fonts.Open(spoiled), FontStatus::kBadImage) << unsigned{says};
+  }
+  // One that says it has moves, its records read 14 bytes at a time, finds
+  // nothing outside the image.
+  std::vector<std::uint8_t> longer = FontImageBytes({still}, &places);
+  longer[places[0].record + 43] = 1;
+  if (fonts.Open(longer) == FontStatus::kOk) {
+    EXPECT_TRUE(EverythingLiesInside(fonts, longer));
+  }
 }
 
 TEST(Face, KernsTwoOfItsGlyphsThatFollowOneAnother) {
@@ -382,8 +451,8 @@ TEST(Face, KernsNothingByAClassItsTableHasNot) {
   std::vector<ImageFacePlaces> places;
   const std::vector<std::uint8_t> good = FontImageBytes({SmallFace()}, &places);
   // The records of a and b: glyph 0, the space, a, b.
-  const std::size_t a = places[0].glyphs + (std::size_t{2} * 12);
-  const std::size_t b = places[0].glyphs + (std::size_t{3} * 12);
+  const std::size_t a = places[0].glyphs + (std::size_t{2} * places[0].glyphBytes);
+  const std::size_t b = places[0].glyphs + (std::size_t{3} * places[0].glyphBytes);
   for (const std::uint8_t spoiled : {std::uint8_t{3}, std::uint8_t{4}, std::uint8_t{0x80}, std::uint8_t{0xFF}}) {
     // In memory of exactly the image's size, so that a byte read past the
     // table, which ends where the pictures begin, would be another's.
@@ -728,7 +797,7 @@ TEST(Face, FindsNothingThroughARangeThatPointsPastItsGlyphs) {
 TEST(Face, GivesNoGlyphWhosePictureLiesOutsideItsPictures) {
   std::vector<ImageFacePlaces> places;
   const std::vector<std::uint8_t> good = FontImageBytes({SmallFace(), SmallFace(1)}, &places);
-  const std::size_t record = places[0].glyphs + 48;  // The letter c: glyph 4, of 12 bytes each.
+  const std::size_t record = places[0].glyphs + (4 * places[0].glyphBytes);  // The letter c: glyph 4.
   FontImage fonts;
   Glyph glyph;
 
@@ -775,7 +844,9 @@ TEST(FontImage, RefusesWhatIsNotAnImage) {
     EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage) << letter;
   }
   std::vector<std::uint8_t> image = good;
-  image[4] = 2;  // A version this does not read.
+  image[4] = 1;  // A version this does not read: its glyphs' records were shorter.
+  EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
+  image[4] = 3;
   EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
   image[4] = 0;
   EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
@@ -802,7 +873,7 @@ TEST(FontImage, HoldsAsManyFacesAsItSaysItMayAndNoMore) {
     image[1] = 'N';
     image[2] = 'F';
     image[3] = 'N';
-    image[4] = 1;
+    image[4] = 2;
     PutLe16(image, 6, static_cast<std::uint32_t>(faces));
     PutLe32(image, 8, static_cast<std::uint32_t>(image.size()));
     for (std::size_t face = 0; face < faces; ++face) {
@@ -997,7 +1068,7 @@ std::vector<std::uint8_t> BareImage(std::size_t faces, std::size_t lines, std::s
   image[1] = 'N';
   image[2] = 'F';
   image[3] = 'N';
-  image[4] = 1;
+  image[4] = 2;
   PutLe16(image, 6, static_cast<std::uint32_t>(faces));
   PutLe16(image, 14, static_cast<std::uint32_t>(lines));
   PutLe32(image, 8, static_cast<std::uint32_t>(image.size()));

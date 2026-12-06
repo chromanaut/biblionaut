@@ -1,0 +1,426 @@
+#include "font/stems.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <limits>
+#include <vector>
+
+namespace bn::font_tool {
+
+namespace {
+
+// The two points of a vertical edge are this far apart across at the most:
+// a 32nd of a pixel.
+constexpr std::int64_t kAcross = 2;
+
+// What a curve is cut into, to find where a line across meets it.
+constexpr std::int64_t kSteps = 8;
+
+// Where across an edge's height a line is drawn to find the stem's other
+// side, in eighths: its middle, and a quarter of the way in from either
+// end, so that an arm or a bar joined to the stem at one of them (an E's, an
+// H's) is passed over at another. The stem is the narrowest found.
+constexpr std::array<std::int64_t, 3> kHeightsInEighths = {4, 2, 6};
+
+struct Point64 {
+  std::int64_t x = 0;
+  std::int64_t y = 0;
+};
+
+// `num` over `den` to the nearest whole number, a half away from nothing,
+// whatever the signs.
+std::int64_t Nearest(std::int64_t num, std::int64_t den) {
+  if (den < 0) {
+    num = -num;
+    den = -den;
+  }
+  return num >= 0 ? (num + (den / 2)) / den : -((-num + (den / 2)) / den);
+}
+
+Point64 Of(const OutlinePoint& point) { return {point.x, point.y}; }
+
+Point64 Between(const OutlinePoint& a, const OutlinePoint& b) {
+  return {Nearest(std::int64_t{a.x} + b.x, 2), Nearest(std::int64_t{a.y} + b.y, 2)};
+}
+
+void Quadratic(Point64 from, Point64 control, Point64 to, std::vector<Point64>& out) {
+  constexpr std::int64_t kWhole = kSteps * kSteps;
+  for (std::int64_t k = 1; k <= kSteps; ++k) {
+    const std::int64_t a = (kSteps - k) * (kSteps - k);
+    const std::int64_t b = 2 * k * (kSteps - k);
+    const std::int64_t c = k * k;
+    out.push_back({Nearest((a * from.x) + (b * control.x) + (c * to.x), kWhole),
+                   Nearest((a * from.y) + (b * control.y) + (c * to.y), kWhole)});
+  }
+}
+
+void Cubic(Point64 from, Point64 first, Point64 second, Point64 to, std::vector<Point64>& out) {
+  constexpr std::int64_t kWhole = kSteps * kSteps * kSteps;
+  for (std::int64_t k = 1; k <= kSteps; ++k) {
+    const std::int64_t rest = kSteps - k;
+    const std::int64_t a = rest * rest * rest;
+    const std::int64_t b = 3 * k * rest * rest;
+    const std::int64_t c = 3 * k * k * rest;
+    const std::int64_t d = k * k * k;
+    out.push_back({Nearest((a * from.x) + (b * first.x) + (c * second.x) + (d * to.x), kWhole),
+                   Nearest((a * from.y) + (b * first.y) + (c * second.y) + (d * to.y), kWhole)});
+  }
+}
+
+// A contour as straight lines, the last joined to the first: its curves cut
+// into kSteps lines each. A quadratic control point followed by another has
+// a point on the outline halfway between them, as TrueType has it.
+std::vector<Point64> Flattened(std::span<const OutlinePoint> contour) {
+  std::vector<Point64> out;
+  const std::size_t count = contour.size();
+  if (count == 0) {
+    return out;
+  }
+  // Begun at the first point on the outline; a contour of quadratic control
+  // points alone, at the point between its last and its first.
+  std::size_t onFirst = count;
+  for (std::size_t i = 0; i < count; ++i) {
+    if (contour[i].kind == PointKind::kOn) {
+      onFirst = i;
+      break;
+    }
+  }
+  const bool onAny = onFirst < count;
+  const Point64 begin = onAny ? Of(contour[onFirst]) : Between(contour[count - 1], contour[0]);
+  const std::size_t after = onAny ? onFirst + 1 : 0;
+  const std::size_t left = onAny ? count - 1 : count;
+  const auto point = [&](std::size_t k) -> const OutlinePoint& { return contour[(after + k) % count]; };
+  out.push_back(begin);
+  Point64 pen = begin;
+  std::size_t k = 0;
+  while (k < left) {
+    const OutlinePoint& here = point(k);
+    if (here.kind == PointKind::kOn) {
+      pen = Of(here);
+      out.push_back(pen);
+      ++k;
+    } else if (here.kind == PointKind::kQuadratic) {
+      Point64 to = begin;
+      if (k + 1 < left && point(k + 1).kind == PointKind::kQuadratic) {
+        to = Between(here, point(k + 1));
+        ++k;
+      } else if (k + 1 < left) {
+        to = Of(point(k + 1));
+        k += 2;
+      } else {
+        ++k;
+      }
+      Quadratic(pen, Of(here), to, out);
+      pen = to;
+    } else {
+      const Point64 second = k + 1 < left ? Of(point(k + 1)) : begin;
+      const Point64 to = k + 2 < left ? Of(point(k + 2)) : begin;
+      Cubic(pen, Of(here), second, to, out);
+      pen = to;
+      k += 3;
+    }
+  }
+  return out;
+}
+
+// Where the line across at height `y`, in 128ths of a pixel and odd, so
+// that it never passes through a point, meets the lines of `contours`, in
+// 64ths, from the left.
+std::vector<std::int64_t> Crossings(const std::vector<std::vector<Point64>>& contours, std::int64_t y) {
+  std::vector<std::int64_t> crossings;
+  for (const std::vector<Point64>& contour : contours) {
+    for (std::size_t i = 0; i < contour.size(); ++i) {
+      const Point64 a = contour[i];
+      const Point64 b = contour[(i + 1) % contour.size()];
+      const std::int64_t ay = 2 * a.y;
+      const std::int64_t by = 2 * b.y;
+      if ((ay < y) == (by < y)) {
+        continue;
+      }
+      crossings.push_back(a.x + Nearest((y - ay) * (b.x - a.x), by - ay));
+    }
+  }
+  std::sort(crossings.begin(), crossings.end());
+  return crossings;
+}
+
+// A straight vertical edge of the outline.
+struct Edge {
+  std::int64_t x = 0;
+  std::int64_t bottom = 0;
+  std::int64_t top = 0;
+  bool inkRight = false;  // Whether the ink is to its right: the stem's left edge.
+};
+
+struct Stem {
+  std::int64_t left = 0;
+  std::int64_t right = 0;
+  std::int64_t move = 0;
+};
+
+// The straight vertical edges of a contour, at least `longest` long: runs
+// of lines between points on the outline, each no more than kAcross across,
+// going the same way. `clockwise` says the ink is to the right of the way
+// the outline goes, as TrueType has it.
+void EdgesOf(std::span<const OutlinePoint> contour, bool clockwise, std::int64_t longest, std::vector<Edge>& edges) {
+  const std::size_t count = contour.size();
+  const auto vertical = [&](std::size_t i) {
+    const OutlinePoint& a = contour[i % count];
+    const OutlinePoint& b = contour[(i + 1) % count];
+    return a.kind == PointKind::kOn && b.kind == PointKind::kOn && std::llabs(std::int64_t{b.x} - a.x) <= kAcross &&
+           a.y != b.y;
+  };
+  // Begun after a line that is not part of an edge, so that no edge runs
+  // round the contour's beginning; a contour of vertical lines alone has
+  // none worth the name.
+  if (count < 2) {
+    return;
+  }
+  std::size_t start = 0;
+  bool found = false;
+  for (std::size_t i = 0; i < count && !found; ++i) {
+    if (!vertical(i)) {
+      start = i + 1;
+      found = true;
+    }
+  }
+  if (!found) {
+    return;
+  }
+  bool inRun = false;
+  Edge run;
+  bool runUp = false;
+  const auto close = [&]() {
+    if (inRun && run.top - run.bottom >= longest) {
+      run.inkRight = runUp == clockwise;
+      edges.push_back(run);
+    }
+    inRun = false;
+  };
+  for (std::size_t n = 0; n < count; ++n) {
+    const std::size_t i = start + n;
+    if (!vertical(i)) {
+      close();
+      continue;
+    }
+    const OutlinePoint& a = contour[i % count];
+    const OutlinePoint& b = contour[(i + 1) % count];
+    const bool up = b.y > a.y;
+    if (inRun && (up != runUp || std::llabs(std::int64_t{a.x} - run.x) > kAcross)) {
+      close();
+    }
+    if (!inRun) {
+      inRun = true;
+      runUp = up;
+      run = Edge{.x = a.x, .bottom = std::min(a.y, b.y), .top = std::max(a.y, b.y), .inkRight = false};
+    } else {
+      run.bottom = std::min<std::int64_t>(run.bottom, std::min(a.y, b.y));
+      run.top = std::max<std::int64_t>(run.top, std::max(a.y, b.y));
+    }
+  }
+  close();
+}
+
+// How far `x` is past the pixel's edge to its left, in 64ths.
+std::int64_t PastAnEdge(std::int64_t x) { return ((x % 64) + 64) % 64; }
+
+// The pixels a picture of the points spans, each moved by its move and
+// `shift` besides: the first column and the column after the last, as
+// FreeType's picture of them has them.
+struct Span {
+  std::int64_t left = 0;
+  std::int64_t right = 0;
+};
+
+std::int64_t PixelFloor(std::int64_t x) { return x >= 0 ? x / 64 : -((-x + 63) / 64); }
+
+Span SpanOf(std::span<const OutlinePoint> points, std::span<const std::int64_t> moves, std::int64_t shift) {
+  std::int64_t least = std::numeric_limits<std::int64_t>::max();
+  std::int64_t most = std::numeric_limits<std::int64_t>::min();
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    const std::int64_t x = points[i].x + (moves.empty() ? 0 : moves[i] + shift);
+    least = std::min(least, x);
+    most = std::max(most, x);
+  }
+  return {.left = PixelFloor(least), .right = -PixelFloor(-most)};
+}
+
+}  // namespace
+
+StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::uint16_t> contourEnds, std::uint16_t size,
+                         std::int32_t advance) {
+  StemsLinedUp lined;
+  if (size == 0 || points.empty() || contourEnds.empty() || std::size_t{contourEnds.back()} + 1 != points.size()) {
+    return lined;
+  }
+  std::vector<std::span<const OutlinePoint>> contours;
+  std::size_t first = 0;
+  for (const std::uint16_t end : contourEnds) {
+    if (end < first) {
+      return lined;
+    }
+    contours.emplace_back(points.subspan(first, std::size_t{end} - first + 1));
+    first = std::size_t{end} + 1;
+  }
+
+  // Which way the outline goes round its ink, by the sign of its area.
+  std::vector<std::vector<Point64>> lines;
+  std::int64_t area = 0;
+  for (const std::span<const OutlinePoint> contour : contours) {
+    lines.push_back(Flattened(contour));
+    const std::vector<Point64>& line = lines.back();
+    for (std::size_t i = 0; i < line.size(); ++i) {
+      const Point64 a = line[i];
+      const Point64 b = line[(i + 1) % line.size()];
+      area += (a.x * b.y) - (b.x * a.y);
+    }
+  }
+  if (area == 0) {
+    return lined;
+  }
+  const bool clockwise = area < 0;
+
+  const std::int64_t em = std::int64_t{64} * size;
+  const std::int64_t longest = em / 6;
+  const std::int64_t widest = em / 6;
+  std::vector<Edge> edges;
+  for (const std::span<const OutlinePoint> contour : contours) {
+    EdgesOf(contour, clockwise, longest, edges);
+  }
+
+  std::vector<Stem> stems;
+  for (const Edge& edge : edges) {
+    std::int64_t width = std::numeric_limits<std::int64_t>::max();
+    for (const std::int64_t eighths : kHeightsInEighths) {
+      const std::int64_t y = (2 * edge.bottom) + Nearest(2 * (edge.top - edge.bottom) * eighths, 8);
+      const std::vector<std::int64_t> crossings = Crossings(lines, y % 2 == 0 ? y + 1 : y);
+      // The edge's own crossing, and the next on the side its ink is.
+      const auto own = std::min_element(crossings.begin(), crossings.end(), [&](std::int64_t a, std::int64_t b) {
+        return std::llabs(a - edge.x) < std::llabs(b - edge.x);
+      });
+      if (own == crossings.end() || std::llabs(*own - edge.x) > kAcross + 1) {
+        continue;
+      }
+      if (edge.inkRight && own + 1 != crossings.end()) {
+        width = std::min(width, *(own + 1) - edge.x);
+      } else if (!edge.inkRight && own != crossings.begin()) {
+        width = std::min(width, edge.x - *(own - 1));
+      }
+    }
+    if (width <= 0 || width > widest) {
+      continue;
+    }
+    const std::int64_t left = edge.inkRight ? edge.x : edge.x - width;
+    stems.push_back({.left = left, .right = left + width, .move = 0});
+  }
+  if (stems.empty()) {
+    return lined;
+  }
+  std::sort(stems.begin(), stems.end(), [](const Stem& a, const Stem& b) { return a.left < b.left; });
+  std::vector<Stem> merged;
+  for (const Stem& stem : stems) {
+    if (!merged.empty() && stem.left <= merged.back().right) {
+      merged.back().right = std::max(merged.back().right, stem.right);
+    } else {
+      merged.push_back(stem);
+    }
+  }
+  // The first stem to a pixel's edge, and each after it to the whole number
+  // of pixels nearest its distance from the first, a half going left: the
+  // room between two stems of a letter is then within half a pixel of the
+  // font's, where each stem put to its own nearest edge would be within a
+  // pixel. Of the two edges either side of the first, the one that moves
+  // no stem further than the other does is taken, then the one that moves
+  // them less in all, then the left.
+  const std::int64_t firstLeft = merged.front().left;
+  const auto moveOf = [firstLeft](const Stem& stem, std::int64_t base) {
+    const std::int64_t from = stem.left - firstLeft;
+    return base + (((from + 31) / 64) * 64) - from;
+  };
+  const std::int64_t past = PastAnEdge(firstLeft);
+  std::int64_t bestMost = std::numeric_limits<std::int64_t>::max();
+  std::int64_t bestAll = std::numeric_limits<std::int64_t>::max();
+  for (const std::int64_t base : {-past, 64 - past}) {
+    if (base == 64) {
+      continue;  // The first stem is on an edge already: it stays.
+    }
+    std::int64_t most = 0;
+    std::int64_t all = 0;
+    for (const Stem& stem : merged) {
+      most = std::max<std::int64_t>(most, std::llabs(moveOf(stem, base)));
+      all += std::llabs(moveOf(stem, base));
+    }
+    if (most < bestMost || (most == bestMost && all < bestAll)) {
+      bestMost = most;
+      bestAll = all;
+      for (Stem& stem : merged) {
+        stem.move = moveOf(stem, base);
+      }
+    }
+  }
+
+  std::vector<std::int64_t> moves;
+  moves.reserve(points.size());
+  for (const OutlinePoint& point : points) {
+    const std::int64_t x = point.x;
+    std::int64_t move = merged.front().move;
+    if (x >= merged.back().right) {
+      move = merged.back().move;
+    } else if (x > merged.front().left) {
+      for (std::size_t k = 0; k < merged.size(); ++k) {
+        if (x <= merged[k].right) {
+          move = merged[k].move;
+          break;
+        }
+        if (k + 1 < merged.size() && x < merged[k + 1].left) {
+          const Stem& from = merged[k];
+          const Stem& to = merged[k + 1];
+          move = from.move + Nearest((to.move - from.move) * (x - from.right), to.left - from.right);
+          break;
+        }
+      }
+    }
+    moves.push_back(move);
+  }
+
+  // The picture reaches no further past the advance, nor before the pen,
+  // than it did: moved a whole pixel back, every stem still on a pixel's
+  // edge, or left as it was.
+  const Span before = SpanOf(points, {}, 0);
+  const std::int64_t leftmost = std::min<std::int64_t>(before.left, 0);
+  const std::int64_t rightmost = std::max(before.right, PixelFloor(advance));
+  const auto inside = [&](std::int64_t shift) {
+    const Span after = SpanOf(points, moves, shift);
+    return after.left >= leftmost && after.right <= rightmost;
+  };
+  std::int64_t shift = 0;
+  if (!inside(0)) {
+    if (inside(-64)) {
+      shift = -64;
+    } else if (inside(64)) {
+      shift = 64;
+    } else {
+      return lined;
+    }
+  }
+  // Where the glyph's sides went, which the pen's step takes in.
+  const std::int64_t left = merged.front().move + shift;
+  const std::int64_t right = merged.back().move + shift;
+  if (left < kLeastSideMove || left > kMostSideMove || right < kLeastSideMove || right > kMostSideMove) {
+    return lined;
+  }
+  lined.stems = merged.size();
+  lined.left = static_cast<std::int8_t>(left);
+  lined.right = static_cast<std::int8_t>(right);
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    const std::int64_t move = moves[i] + shift;
+    if (move != 0) {
+      points[i].x = static_cast<std::int32_t>(points[i].x + move);
+      lined.moved = true;
+    }
+  }
+  return lined;
+}
+
+}  // namespace bn::font_tool

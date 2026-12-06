@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -58,6 +59,16 @@
 // pixel further apart in one place than in another, by what was left over
 // before them, and that is plain to the eye. Nor would rounding the kerning
 // by itself: half a pixel of it would be a whole one or none.
+//
+// `bn-font` moves a glyph's picture across to line its stems up with the
+// pixels, by less than two pixels either way, and the image says how far
+// it moved the glyph's two sides (draw/font.h). The step takes in how much
+// nearer the two came for it, the first's right side and the second's
+// left, before it is rounded: so the space between two letters is the
+// font's to the nearest pixel, as it would be had nothing moved, and not
+// out by what their moves add up to. A stretch's last glyph has its right
+// side's move taken in too; its first is drawn where the pen is, its left
+// side as far from where the font puts it as `bn-font` moved it.
 //
 // Two glyphs are kerned, and letters are joined, when one follows the other
 // in a stretch of text that is measured as one, which is as much of a word
@@ -166,18 +177,21 @@ class FaceMeasure final : public TextMeasure {
   static constexpr std::uint16_t kUnitsToAPixel = 4;
   // The most pixels a width can say.
   static constexpr std::uint16_t kMostPixels = 0xFFFF / kUnitsToAPixel;
-  // How many pixels the pen moves on after `glyph`: its advance to the
-  // nearest pixel, a half going up. Whoever draws what was measured moves
+  // What the image's moves of a glyph's sides are in: so many to a pixel.
+  static constexpr std::int32_t kMovesToAPixel = 64;
+  // How many pixels the pen moves on after `glyph`: its advance, less how
+  // far its right side was moved back, to the nearest pixel, a half going
+  // up, and never less than nothing. Whoever draws what was measured moves
   // the pen by this and by nothing else.
   static constexpr std::uint16_t PenStep(const draw::Glyph& glyph) noexcept {
-    return static_cast<std::uint16_t>((static_cast<std::uint32_t>(glyph.advance) + (kUnitsToAPixel / 2U)) /
-                                      kUnitsToAPixel);
+    return Rounded((std::int32_t{glyph.advance} * (kMovesToAPixel / kUnitsToAPixel)) + glyph.rightMoved);
   }
   // How many pixels the pen moves on after `glyph` when `next` is drawn
   // straight after it, both in `style`: the glyph's advance and what their
-  // face kerns the two by, added in quarters of a pixel and then put to the
-  // nearest pixel, a half going up, and never less than nothing. Glyphs of
-  // two faces are not kerned, and the step is then the first's own.
+  // face kerns the two by, less how much nearer the glyph's right side and
+  // the next's left were moved, added in 64ths of a pixel and then put to
+  // the nearest pixel, a half going up, and never less than nothing. Glyphs
+  // of two faces are not kerned, and their sides' moves are still taken in.
   std::uint16_t PenStep(std::uint16_t style, const draw::Glyph& glyph, const draw::Glyph& next) const noexcept;
 
   void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
@@ -192,6 +206,13 @@ class FaceMeasure final : public TextMeasure {
   std::uint64_t BytesMeasured() const noexcept { return bytesMeasured_; }
 
  private:
+  // 64ths of a pixel to the nearest whole pixel, a half going up, and never
+  // less than nothing.
+  static constexpr std::uint16_t Rounded(std::int32_t sixtyFourths) noexcept {
+    return static_cast<std::uint16_t>((std::max<std::int32_t>(sixtyFourths, 0) + (kMovesToAPixel / 2)) /
+                                      kMovesToAPixel);
+  }
+
   // Where a pen has got to along some glyphs: the pixels before the last of
   // them, whose step is not known until what follows it is.
   struct Pen {

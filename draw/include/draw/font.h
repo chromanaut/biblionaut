@@ -78,7 +78,7 @@
 //
 //   header, 16 bytes:
 //     "BNFN"
-//     version         1
+//     version         2: an image of another version is not read
 //     0
 //     faces     (2)   how many faces there are
 //     bytes     (4)   how long the image is
@@ -108,14 +108,17 @@
 //     seconds         and how many as the second: 0 of both for a face
 //                     with no kerning
 //     ligatures       how many ligatures it has,
-//     0
-//     at        (4)   and where the first is
+//     moves           1 if its glyphs' records say how far their sides were
+//                     moved, and are 14 bytes each; 0 if they say nothing
+//                     of it, and are 12, as in a face none of whose glyphs
+//                     had its stems lined up or its sides moved
+//     at        (4)   and where the first ligature is
 //   a range, 12 bytes: code points that have glyphs one after another
 //     first     (4)   the first code point
 //     count     (4)   how many
 //     glyph     (4)   the glyph of the first
 //   ranges are in order of their first code point, and do not overlap.
-//   a glyph's record, 12 bytes:
+//   a glyph's record, 12 bytes, or 14 in a face that says its moves:
 //     advance   (2)   how far it moves the pen, in quarters of a pixel
 //     width           its picture's width in pixels,
 //     height          and height
@@ -125,6 +128,14 @@
 //                     if it never does, and 1 and up otherwise
 //     second          its class as the second of two, likewise
 //     picture   (4)   where its picture begins, from the face's pictures
+//   and in a face that says its moves:
+//     left moved      how far `bn-font` moved the glyph's left side across
+//                     to line its stems up with the pixels, in 64ths of a
+//                     pixel, signed (tools/font/stems.h): 0 for a glyph
+//                     whose stems it did not line up
+//     right moved     and its right side, likewise
+//   A face of a font whose letters are all one width says no moves, and so
+//   keeps them so (layout/face_measure.h).
 //   a table of kerning: for each class of first glyphs from 1 up, in order,
 //   a signed byte for each class of second glyphs from 1 up: how much
 //   further on the second is set, in quarters of a pixel. Less than nothing
@@ -230,6 +241,12 @@ struct Glyph {
   std::uint8_t kernFirst = 0;
   std::uint8_t kernSecond = 0;
   std::uint16_t face = 0;
+  // How far its picture's left side and its right were moved across from
+  // where its outline puts them, to line its stems up with the pixels, in
+  // 64ths of a pixel: what the pen's step from it to the next glyph takes
+  // in (layout/face_measure.h).
+  std::int8_t leftMoved = 0;
+  std::int8_t rightMoved = 0;
 
   // How much ink pixel (x, y) of the picture has: 0 for none, 3 for full.
   // The pixel has to be inside the picture.

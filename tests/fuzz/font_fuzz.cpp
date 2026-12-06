@@ -97,7 +97,11 @@ constexpr std::size_t kOutlineFaceBytes = 36;
 constexpr std::size_t kOutlineGlyphBytes = 8;
 constexpr std::size_t kLinesBytes = 8;
 constexpr std::size_t kRangeBytes = 12;
-constexpr std::size_t kGlyphBytes = 12;
+// A glyph's record in the face whose record is at `record`: 14 bytes where
+// the face says its glyphs' moves, and 12 where it does not.
+std::size_t GlyphBytes(const std::vector<std::uint8_t>& image, std::size_t record) {
+  return image[record + 43] != 0 ? 14 : 12;
+}
 // Faces looked into: an image may have a thousand, all the same few bytes.
 constexpr std::size_t kFacesTried = 12;
 
@@ -161,7 +165,9 @@ void CheckGlyph(const Bytes& image, const Face& face, const Glyph& glyph) {
   Glyph again;
   BN_FUZZ_CHECK(face.GlyphAt(glyph.index, again), "a glyph that was found is not the one its number gives");
   BN_FUZZ_CHECK(again.advance == glyph.advance && again.width == glyph.width && again.height == glyph.height &&
-                    again.left == glyph.left && again.top == glyph.top && again.picture.data() == glyph.picture.data(),
+                    again.left == glyph.left && again.top == glyph.top &&
+                    again.picture.data() == glyph.picture.data() && again.leftMoved == glyph.leftMoved &&
+                    again.rightMoved == glyph.rightMoved,
                 "a glyph that was found is not the one its number gives");
 }
 
@@ -171,7 +177,8 @@ bool PlainGlyph(const Bytes& image, std::size_t record, std::uint64_t index, con
   if (index >= Get32(image, record + 20)) {
     return false;
   }
-  const std::size_t at = Get32(image, record + 24) + (static_cast<std::size_t>(index) * kGlyphBytes);
+  const std::size_t each = GlyphBytes(image, record);
+  const std::size_t at = Get32(image, record + 24) + (static_cast<std::size_t>(index) * each);
   const std::uint64_t picture = Get32(image, at + 8);
   const std::uint64_t bytes = bn::draw::PictureBytes(image[at + 2], image[at + 3]);
   if (picture + bytes > Get32(image, record + 32)) {
@@ -180,7 +187,9 @@ bool PlainGlyph(const Bytes& image, std::size_t record, std::uint64_t index, con
   if (glyph != nullptr) {
     BN_FUZZ_CHECK(glyph->index == index && glyph->advance == Get16(image, at) && glyph->width == image[at + 2] &&
                       glyph->height == image[at + 3] && glyph->left == static_cast<std::int8_t>(image[at + 4]) &&
-                      glyph->top == static_cast<std::int8_t>(image[at + 5]),
+                      glyph->top == static_cast<std::int8_t>(image[at + 5]) &&
+                      glyph->leftMoved == (each == 14 ? static_cast<std::int8_t>(image[at + 12]) : 0) &&
+                      glyph->rightMoved == (each == 14 ? static_cast<std::int8_t>(image[at + 13]) : 0),
                   "a glyph is not what the image's bytes say");
     if (bytes > 0) {
       BN_FUZZ_CHECK(glyph->picture.data() == image.data() + Get32(image, record + 28) + picture,
@@ -204,8 +213,8 @@ int PlainKerning(const Bytes& image, std::size_t record, std::uint32_t first, st
   const std::size_t glyphs = Get32(image, record + 24);
   const unsigned firsts = image[record + 40];
   const unsigned seconds = image[record + 41];
-  const unsigned row = image[glyphs + (std::size_t{first} * kGlyphBytes) + 6];
-  const unsigned column = image[glyphs + (std::size_t{second} * kGlyphBytes) + 7];
+  const unsigned row = image[glyphs + (std::size_t{first} * GlyphBytes(image, record)) + 6];
+  const unsigned column = image[glyphs + (std::size_t{second} * GlyphBytes(image, record)) + 7];
   if (row == 0 || row > firsts || column == 0 || column > seconds) {
     return 0;
   }
@@ -228,8 +237,8 @@ void CheckKerning(const Bytes& image, const Face& face, std::size_t number, cons
   const std::size_t records = Get32(image, record + 24);
   for (const Glyph& first : glyphs) {
     BN_FUZZ_CHECK(first.face == number &&
-                      first.kernFirst == image[records + (std::size_t{first.index} * kGlyphBytes) + 6] &&
-                      first.kernSecond == image[records + (std::size_t{first.index} * kGlyphBytes) + 7],
+                      first.kernFirst == image[records + (std::size_t{first.index} * GlyphBytes(image, record)) + 6] &&
+                      first.kernSecond == image[records + (std::size_t{first.index} * GlyphBytes(image, record)) + 7],
                   "a glyph's classes for kerning, or its face, are not what the image's bytes say");
     for (const Glyph& second : glyphs) {
       BN_FUZZ_CHECK(face.Kern(first, second) == PlainKerning(image, record, first.index, second.index),
@@ -429,7 +438,8 @@ bool SameGlyph(const Glyph& one, const Glyph& other) {
   return one.index == other.index && one.advance == other.advance && one.width == other.width &&
          one.height == other.height && one.left == other.left && one.top == other.top &&
          one.pictureAt == other.pictureAt && std::ranges::equal(one.picture, other.picture) &&
-         one.kernFirst == other.kernFirst && one.kernSecond == other.kernSecond && one.face == other.face;
+         one.kernFirst == other.kernFirst && one.kernSecond == other.kernSecond && one.face == other.face &&
+         one.leftMoved == other.leftMoved && one.rightMoved == other.rightMoved;
 }
 
 // Takes an outline that is told, and does nothing with it.
@@ -590,7 +600,7 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
       const std::uint64_t kerningBytes = std::uint64_t{image[record + 40]} * image[record + 41];
       std::uint64_t begins = std::min({rangesAt, glyphsAt, picturesAt});
       std::uint64_t ends = std::max({rangesAt + (std::uint64_t{Get32(image, record + 12)} * kRangeBytes),
-                                     glyphsAt + (std::uint64_t{Get32(image, record + 20)} * kGlyphBytes),
+                                     glyphsAt + (std::uint64_t{Get32(image, record + 20)} * GlyphBytes(image, record)),
                                      picturesAt + Get32(image, record + 32)});
       if (kerningBytes > 0) {
         begins = std::min(begins, kerningAt);

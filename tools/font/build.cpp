@@ -17,6 +17,7 @@
 #include "font/kerning.h"
 #include "font/ligatures.h"
 #include "font/small_capitals.h"
+#include "font/stems.h"
 
 namespace bn::font_tool {
 
@@ -26,11 +27,12 @@ constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kFaceBytes = 48;
 constexpr std::size_t kRangeBytes = 12;
 constexpr std::size_t kGlyphBytes = 12;
+constexpr std::size_t kMovedGlyphBytes = 14;  // In a face that says its glyphs' moves.
 constexpr std::size_t kLigatureBytes = 8;
 constexpr std::size_t kOutlineFaceBytes = 36;
 constexpr std::size_t kOutlineGlyphBytes = 8;
 constexpr std::size_t kLinesBytes = 8;
-constexpr std::uint8_t kVersion = 1;
+constexpr std::uint8_t kVersion = 2;
 
 void Put16(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) {
   out[at] = static_cast<std::uint8_t>(value);
@@ -91,6 +93,9 @@ struct Picture {
   std::int8_t left = 0;
   std::int8_t top = 0;
   std::vector<std::uint8_t> bytes;
+  bool stemsLinedUp = false;  // Whether its outline had stems, lined up with the pixels (font/stems.h).
+  std::int8_t leftMoved = 0;  // How far that moved its sides, in 64ths of a pixel.
+  std::int8_t rightMoved = 0;
 };
 
 // What a face's glyphs are drawn from where its own font has none: a font
@@ -281,11 +286,60 @@ void KernFace(const FontKerning& kerning, std::uint16_t size, std::uint32_t unit
   drawn.built.kerned = drawn.kerning.fits && drawn.kerning.pairs > 0;
 }
 
-// Draws glyph `index` of `face`, which has its size set. False, with
-// `error` said, if FreeType cannot, or what it draws does not fit a record.
-bool Draw(FT_Face face, FT_UInt index, Picture& picture, std::string& error) {
-  if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT) != 0 ||
-      FT_Render_Glyph(face->glyph, FT_RENDER_MODE_LIGHT) != 0) {
+PointKind KindOf(unsigned char tag) {
+  switch (FT_CURVE_TAG(tag)) {
+    case FT_CURVE_TAG_CONIC:
+      return PointKind::kQuadratic;
+    case FT_CURVE_TAG_CUBIC:
+      return PointKind::kCubic;
+    default:
+      return PointKind::kOn;
+  }
+}
+
+// Lines up the vertical stems of the outline FreeType has loaded into
+// `slot` (font/stems.h), and says in `picture` how far its sides moved, but
+// for a font of one width. True if it has any.
+bool LineUpOutline(FT_GlyphSlot slot, Picture& picture) {
+  const FT_Outline& outline = slot->outline;
+  if (slot->format != FT_GLYPH_FORMAT_OUTLINE || outline.n_points == 0 || outline.n_contours == 0) {
+    return false;
+  }
+  std::vector<OutlinePoint> points(outline.n_points);
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    points[i] = OutlinePoint{.x = static_cast<std::int32_t>(outline.points[i].x),
+                             .y = static_cast<std::int32_t>(outline.points[i].y),
+                             .kind = KindOf(outline.tags[i])};
+  }
+  // The advance in 16.16 pixels, in 64ths.
+  const StemsLinedUp lined = LineUpStems(points, std::span<const std::uint16_t>(outline.contours, outline.n_contours),
+                                         static_cast<std::uint16_t>(slot->face->size->metrics.x_ppem),
+                                         static_cast<std::int32_t>(slot->linearHoriAdvance / 1024));
+  if (lined.moved) {
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      outline.points[i].x = points[i].x;
+    }
+  }
+  // A font whose letters are all one width keeps them so, each a whole
+  // number of pixels after the one before, the same for all, so that its
+  // columns line up: the pen is not told of its sides' moves.
+  if (!FT_IS_FIXED_WIDTH(slot->face)) {
+    picture.leftMoved = lined.left;
+    picture.rightMoved = lined.right;
+  }
+  return lined.stems > 0;
+}
+
+// Draws glyph `index` of `face`, which has its size set, its stems lined up
+// with the pixels first if `lineUpStems`. False, with `error` said, if
+// FreeType cannot, or what it draws does not fit a record.
+bool Draw(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, std::string& error) {
+  if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT) != 0) {
+    error = "FreeType could not draw glyph " + std::to_string(index);
+    return false;
+  }
+  picture.stemsLinedUp = lineUpStems && LineUpOutline(face->glyph, picture);
+  if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_LIGHT) != 0) {
     error = "FreeType could not draw glyph " + std::to_string(index);
     return false;
   }
@@ -401,21 +455,25 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
                           .descent = static_cast<std::int16_t>((-metrics.descender + 63) / 64),
                           .lineHeight = static_cast<std::uint16_t>((metrics.height + 32) / 64)};
   LinesOf(face, size, drawn.built);
+  // An italic's stems slant, and are left as they are drawn.
+  const bool lineUpStems = (file.style & draw::kItalic) == 0;
   Picture missing;
-  if (!Draw(face, 0, missing, error)) {
+  if (!Draw(face, 0, lineUpStems, missing, error)) {
     error.insert(0, file.path + ": ");
     return false;
   }
   drawn.built.pictureBytes = missing.bytes.size();
+  drawn.built.stemsLinedUp = missing.stemsLinedUp ? 1 : 0;
   drawn.glyphs.push_back(std::move(missing));
   drawn.fontGlyphs.push_back(0);
   const auto drawFrom = [&](FT_Face from, const FaceFile& fromFile, std::uint32_t codePoint, FT_UInt index,
                             std::uint32_t fontGlyph) {
     Picture picture;
-    if (!Draw(from, index, picture, error)) {
+    if (!Draw(from, index, lineUpStems, picture, error)) {
       error.insert(0, fromFile.path + ": ");
       return false;
     }
+    drawn.built.stemsLinedUp += picture.stemsLinedUp ? 1 : 0;
     if (codePoint == 'x') {
       drawn.built.xHeight = static_cast<std::uint16_t>(std::max(0, static_cast<int>(picture.top)));
     }
@@ -487,10 +545,11 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
   // The glyphs no character has, which stand for ligatures: after the rest.
   for (const std::uint16_t index : others) {
     Picture picture;
-    if (!Draw(face, index, picture, error)) {
+    if (!Draw(face, index, lineUpStems, picture, error)) {
       error.insert(0, file.path + ": ");
       return false;
     }
+    drawn.built.stemsLinedUp += picture.stemsLinedUp ? 1 : 0;
     drawn.built.pictureBytes += picture.bytes.size();
     drawn.glyphs.push_back(std::move(picture));
     drawn.fontGlyphs.push_back(index);
@@ -649,13 +708,18 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
       Put32(image, at + 8, glyph);
       glyph += count;
     }
+    // A face says its glyphs' moves only if one of them has any, so that
+    // one of italics or of a font of one width takes no room for them.
+    const bool moves = std::ranges::any_of(
+        face.glyphs, [](const Picture& drawn) { return drawn.leftMoved != 0 || drawn.rightMoved != 0; });
+    const std::size_t each = moves ? kMovedGlyphBytes : kGlyphBytes;
     const std::size_t glyphsAt = Aligned(image);
-    image.resize(glyphsAt + (face.glyphs.size() * kGlyphBytes), 0);
+    image.resize(glyphsAt + (face.glyphs.size() * each), 0);
     const bool kerned = face.built.kerned;
     std::size_t picture = 0;
     for (std::size_t g = 0; g < face.glyphs.size(); ++g) {
       const Picture& drawn = face.glyphs[g];
-      const std::size_t at = glyphsAt + (g * kGlyphBytes);
+      const std::size_t at = glyphsAt + (g * each);
       Put16(image, at, drawn.advance);
       image[at + 2] = drawn.width;
       image[at + 3] = drawn.height;
@@ -664,6 +728,10 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
       image[at + 6] = kerned ? face.kerning.firstOf[g] : 0;
       image[at + 7] = kerned ? face.kerning.secondOf[g] : 0;
       Put32(image, at + 8, static_cast<std::uint32_t>(picture));
+      if (moves) {
+        image[at + 12] = static_cast<std::uint8_t>(drawn.leftMoved);
+        image[at + 13] = static_cast<std::uint8_t>(drawn.rightMoved);
+      }
       picture += drawn.bytes.size();
     }
     // The kerning lies between the glyphs' records and their pictures, so
@@ -711,6 +779,7 @@ bool Write(const std::vector<DrawnFace>& faces, std::vector<OutlinedFace>& outli
       image[record + 42] = static_cast<std::uint8_t>(face.ligatures.ligatures.size());
       Put32(image, record + 44, static_cast<std::uint32_t>(ligaturesAt));
     }
+    image[record + 43] = moves ? 1 : 0;
   }
   for (std::size_t i = 0; i < outlines.size(); ++i) {
     WriteOutlines(outlines[i], kHeaderBytes + (faces.size() * kFaceBytes) + (i * kOutlineFaceBytes), image);

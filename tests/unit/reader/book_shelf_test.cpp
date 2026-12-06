@@ -52,7 +52,7 @@ struct Fixture {
   void NewShelf() { shelf = std::make_unique<BookShelf>(storage, clock, stream); }
 
   // Opens book `index` of the shelf: true if it opened.
-  bool Open(std::size_t index) {
+  bool Open(std::size_t index) const {
     if (!shelf->BeginOpen(index).empty()) {
       return false;
     }

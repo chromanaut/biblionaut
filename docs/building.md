@@ -137,8 +137,8 @@ A firmware built from settings kept from before the fonts partition had no fonts
 A firmware that needs other settings than those, as two kinds of the power check do ([Power](power.md#keeping-a-record-of-the-battery)), is built in a directory of its own, with its own copy of that file, and a build refuses to go on in a directory whose settings are not the ones it needs.
 
 Flashing replaces whatever firmware is on the device, including its bootloader and partition table.
-The table (`app/firmware/partitions.csv`) gives the firmware 4 MB and the 12 MB after it to the fonts image, which flashing a firmware does not write: `tools/idf --device x4 -DBN_FONTS_IMAGE=/a/fonts/image fonts-flash` does ([Fonts on a device](fonts.md#fonts-on-a-device)).
-How much of its 4 MB the firmware takes, and of the RAM, is held to limits kept in the repository, which CI checks ([The firmware's size](checks.md#the-firmwares-size)).
+The table (`app/firmware/partitions.csv`) gives the firmware nearly 2 MB and the 14 MB after it to the fonts image, which flashing a firmware does not write: `tools/idf --device x4 -DBN_FONTS_IMAGE=/a/fonts/image fonts-flash` does ([Fonts on a device](fonts.md#fonts-on-a-device)).
+How much of its 2 MB the firmware takes, and of the RAM, is held to limits kept in the repository, which CI checks ([The firmware's size](checks.md#the-firmwares-size)).
 
 ### Which device
 

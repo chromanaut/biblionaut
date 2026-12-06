@@ -176,7 +176,7 @@ The firmware with no switches has to have a limit for each figure; a build with 
 
 A limit is the size rounded up to a whole step, and a step more: 32 KB for the image and 2 KB for RAM.
 So a build has between one and two steps to grow into before its limit is raised again.
-The app partition has nearly 4 MB, and a step of flash is a small part of an image; a step of RAM is under 1% of what the heap has, and the RAM a firmware takes moves little from one change to the next.
+The app partition has nearly 2 MB, and a step of flash is a small part of an image; a step of RAM is under 1% of what the heap has, and the RAM a firmware takes moves little from one change to the next.
 Between any two limits in the file there is a line that is not one, a blank line or a comment, and the script refuses a file without: git takes changes to two lines next to each other as one, and two pull requests raising different limits would conflict.
 
 ```

@@ -420,6 +420,7 @@ ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& s
   state_ = ChapterState::kWhole;
   chapter_ = {};
   hand_ = {};
+  composer_.Reset();
   sheetsBegun_ = false;
   stage_ = Stage::kSheets;
   return status_;
@@ -586,7 +587,11 @@ bool ChapterImporter::StepDocument() noexcept {
         break;
     }
   }
-  // Whatever was open when the document ended, or went wrong, ends there.
+  // Whatever was open when the document ended, or went wrong, ends there,
+  // with the text that was held back to be composed.
+  if (status_ == ImportStatus::kOk) {
+    LetGo();
+  }
   if (blocks_.HasBlock()) {
     Ended();
   }
@@ -1283,6 +1288,7 @@ void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes&
   if (status_ != ImportStatus::kOk) {
     return;
   }
+  LetGo();
   hand_.tag = parser_->ByteOffset();
   CssStyle style;
   CssStyle firstLetter;
@@ -1345,6 +1351,7 @@ void ChapterImporter::OnEndElement(std::string_view /*name*/) noexcept {
   if (status_ != ImportStatus::kOk) {
     return;
   }
+  LetGo();
   hand_.tag = parser_->ByteOffset();
   cascade_.Close();
   const BlockChange change = blocks_.Close();
@@ -1370,7 +1377,23 @@ void ChapterImporter::OnEndElement(std::string_view /*name*/) noexcept {
 
 void ChapterImporter::OnText(std::string_view text) noexcept {
   if (status_ == ImportStatus::kOk) {
-    Told(text);
+    Tell(text);
+  }
+}
+
+void ChapterImporter::Tell(std::string_view text) noexcept {
+  composer_.Give(text);
+  for (std::string_view piece = composer_.Next(); !piece.empty(); piece = composer_.Next()) {
+    if (status_ == ImportStatus::kOk) {
+      Told(piece);
+    }
+  }
+}
+
+void ChapterImporter::LetGo() noexcept {
+  const std::string_view held = composer_.Flush();
+  if (!held.empty()) {
+    Told(held);
   }
 }
 
@@ -1386,7 +1409,7 @@ void ChapterImporter::OnEntity(std::string_view name) noexcept {
   }
   std::array<char, 3> bytes{};
   const std::size_t count = Encode(character, bytes);
-  Told({bytes.data(), count});
+  Tell({bytes.data(), count});
 }
 
 }  // namespace bn::epub

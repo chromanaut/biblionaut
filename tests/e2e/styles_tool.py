@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import xml.parsers.expat
 from pathlib import Path
 
@@ -70,6 +71,55 @@ MARKERS = ("none", "disc", "circle", "square", "decimal", "decimal-leading-zero"
 BITS = ("bold", "italic", "underline", "line-through", "small-caps", "raised", "lowered", "oldstyle-nums")
 SIDES = ("top", "right", "bottom", "left")
 LENGTH = re.compile(r"^(-?)(\d+)(?:\.(\d+))?(px|em|rem|%)?$")
+
+
+# The most marks after a letter that are composed with it (epub::MarkComposer::kMostMarks).
+MOST_MARKS = 30
+
+
+def composed_pair(first: str, second: str) -> str | None:
+    """What two characters compose to, by Python's own Unicode data: the character whose canonical decomposition
+    they are and that NFC makes of them, or None. Hangul's syllables, which Python's data gives no decomposition
+    of, are not looked for: the documents of the tests have none."""
+    made = unicodedata.normalize("NFC", first + second)
+    if len(made) == 1 and unicodedata.decomposition(made).split() == [f"{ord(first):04X}", f"{ord(second):04X}"]:
+        return made
+    return None
+
+
+def composed(text: str) -> str:
+    """A run of text as importing composes it (epub/mark_composer.h), worked out a second way: the marks after each
+    letter put in order of their classes, no more than MOST_MARKS in a run, which a character that composes with
+    nothing then cuts; and then each mark, and each starter that comes straight after the letter, composed with the
+    letter where Unicode composes the two and nothing between blocks it, as UAX #15's sample code does. Nothing is
+    decomposed first, as NFC would."""
+    ordered: list[str | None] = []  # None is where a run of marks was cut.
+    marks: list[str] = []
+    for c in text:
+        if unicodedata.combining(c) == 0:
+            ordered += sorted(marks, key=unicodedata.combining) + [c]
+            marks = []
+            continue
+        if len(marks) == MOST_MARKS:
+            ordered += sorted(marks, key=unicodedata.combining) + [None]
+            marks = []
+        marks.append(c)
+    ordered += sorted(marks, key=unicodedata.combining)
+    out: list[str | None] = []
+    starter = -1  # Where in `out` the letter is, if there is one.
+    last = 0  # The class of the last character kept after it.
+    for c in ordered:
+        kind = 0 if c is None else unicodedata.combining(c)
+        if starter >= 0 and out[starter] is not None and c is not None and (last < kind or last == 0):
+            made = composed_pair(out[starter], c)
+            if made is not None:
+                out[starter] = made
+                continue
+        if kind == 0:
+            starter = len(out)
+        last = kind
+        out.append(c)
+    return "".join(c for c in out if c is not None)
 
 
 def over(a: int, b: int) -> int:
@@ -279,8 +329,13 @@ class Styles:
             open_elements.pop().end_at = parser.CurrentByteIndex
 
         def text(piece: str) -> None:
+            # Text that comes in several pieces between two tags is one run of text.
             if open_elements and piece:
-                open_elements[-1].content.append(piece)
+                content = open_elements[-1].content
+                if content and isinstance(content[-1], str):
+                    content[-1] += piece
+                else:
+                    content.append(piece)
 
         def skipped(name: str, is_parameter: bool) -> None:
             if not is_parameter:
@@ -293,6 +348,14 @@ class Styles:
         parser.SkippedEntityHandler = skipped
         parser.Parse(document, True)
         self.root = root
+
+        # Each run of text between two tags composed, as importing composes it.
+        def compose(element: Element) -> None:
+            element.content = [composed(part) if isinstance(part, str) else part for part in element.content]
+            for child in element.children:
+                compose(child)
+        for element in root:
+            compose(element)
 
         self.elements = count
         self.lines: list[str] = []

@@ -101,6 +101,7 @@ TARGETS = {
     "css_rules": 8192,
     "document_sheets": 8192,
     "chapter_import": 16384,
+    "mark_composer": 4096,
     "region_heap": 3072,
     "hyphenator": 4096,
     "paragraph": 4096,

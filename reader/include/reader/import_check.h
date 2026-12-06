@@ -93,7 +93,7 @@ class LogLine;
 // gathers a book's characters in the importer's memory for a chapter's,
 // which is idle then.
 //
-// Used by one task. It is the importer and 4 KB more: 176 KB on a device
+// Used by one task. It is the importer and 4 KB more: 177 KB on a device
 // without PSRAM, and more with a larger budget; too big for a stack.
 class ImportCheck final : public DeviceCheck {
  public:

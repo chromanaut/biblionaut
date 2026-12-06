@@ -307,6 +307,34 @@ TEST(GlyphPanel, WritesAPageChangedAfterItWasWrittenAheadAsAnyOtherPage) {
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
 }
 
+TEST(GlyphPanel, WritesAPageAheadNoFurtherOnceTheListChanges) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  fixture.ShowAt(5, fixture.letter, Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  panel.Clear();
+  panel.Place(fixture.letter, 30, 20);
+  const std::size_t ahead = fixture.display.calls.size();
+  ASSERT_TRUE(panel.Prepare());
+  fixture.OneBand();
+  ASSERT_TRUE(panel.WritingAhead());
+  ASSERT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 1U);
+
+  // Another page in the list, as for Up, with a band of three written
+  // ahead: the panel takes it at once, and writes no more of the other.
+  panel.Clear();
+  EXPECT_FALSE(panel.WritingAhead());
+  EXPECT_FALSE(fixture.planes.Busy());
+  panel.Place(fixture.letter, 45, 20);
+  panel.Show(Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 4U);
+  EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
+  EXPECT_EQ(fixture.display.LevelAt(45, 12), 0);
+  EXPECT_EQ(fixture.display.LevelAt(30, 12), 3);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
+}
+
 TEST(GlyphPanel, ShowsAPageAskedForWhileItIsWrittenAheadOnceTheWritingIsDone) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;

@@ -576,6 +576,35 @@ TEST_F(PlanePanelTest, StartsTheRefreshOfAPreparedPictureAtOnce) {
   EXPECT_TRUE(Shows(Stripes, 2));
 }
 
+TEST_F(PlanePanelTest, WritesAPictureAheadNoFurtherOnceAbandonedAndInFullIfItIsShown) {
+  fake.keeping = PlaneKeeping::kCopying;
+  ASSERT_TRUE(panel.Start());
+  Picture squares(2, Squares);
+  Picture stripes(2, Stripes);
+  ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
+  RunOut();
+  // One strip of three written ahead, and then given up.
+  ASSERT_TRUE(panel.Prepare(stripes));
+  panel.Tick(clock.now);
+  ASSERT_EQ(stripes.asked, 1);
+  ASSERT_TRUE(panel.Busy());
+  EXPECT_TRUE(panel.Abandon());
+  EXPECT_FALSE(panel.Busy());
+  RunOut();
+  EXPECT_EQ(stripes.asked, 1);
+  EXPECT_FALSE(panel.Abandon());
+
+  // Shown by a fast refresh: written in full first, not taken as written
+  // ahead.
+  const std::size_t refreshes = fake.Count(Op::kRefresh);
+  ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
+  EXPECT_EQ(fake.Count(Op::kRefresh), refreshes);
+  RunOut();
+  EXPECT_EQ(stripes.asked, 4);
+  EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
+  EXPECT_TRUE(Shows(Stripes, 2));
+}
+
 TEST_F(PlanePanelTest, WritesAPreparedPictureAgainOnceASwitchOffHasMovedThePlanes) {
   fake.keeping = PlaneKeeping::kSwapping;
   ASSERT_TRUE(panel.Start());

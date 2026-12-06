@@ -135,8 +135,15 @@ bool PlanePanel::Prepare(core::PanelPicture& picture) noexcept {
 bool PlanePanel::Busy() const noexcept { return phase_ != Phase::kIdle && phase_ != Phase::kResting; }
 
 bool PlanePanel::Abandon() noexcept {
+  // A picture being written ahead is written no further: the new-image
+  // plane, written in part, holds nothing known (BeginPass()).
+  const bool preparing = phase_ == Phase::kPreparing;
+  if (preparing) {
+    prepared_ = nullptr;
+    phase_ = afterPrepare_;
+  }
   if (showing_ == nullptr) {
-    return false;
+    return preparing;
   }
   showing_ = nullptr;
   switch (phase_) {

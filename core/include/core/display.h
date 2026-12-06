@@ -234,7 +234,10 @@ class Display {
   // grays, and its being written again for a fast refresh to follow. True
   // if there was a picture held. The panel may still be busy, finishing the
   // refresh or switching off. The next picture is shown by a full or half
-  // refresh where a fast one would not be right.
+  // refresh where a fast one would not be right. A picture being written
+  // ahead (Prepare()) is written no further, and the panel takes the next
+  // at once; it is written again in full if it is shown. True if there was
+  // a picture held or one being written ahead.
   virtual bool Abandon() noexcept = 0;
 
   // The picture being shown is wanted to be done with soon: its grays, if

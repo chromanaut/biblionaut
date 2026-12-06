@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 
 #include "hw/drive_codes.h"
 #include "hw/frame_clock.h"
@@ -56,7 +58,7 @@ bool T5PanelController::Start() noexcept {
   }
   // A refresh of this program's own is the only one that can be in
   // progress: it is let finish, which takes a second at the most.
-  while (busy_.load(std::memory_order_acquire)) {
+  while (refresh_.Busy()) {
     vTaskDelay(1);
   }
   (void)Busy();  // Its trace span, if it was not yet seen to end.
@@ -92,25 +94,25 @@ bool T5PanelController::StartRefresh(core::RefreshMode mode) noexcept {
   if (!started_ || Busy()) {
     return false;
   }
-  requested_ = mode;
+  if (!refresh_.Give(mode)) {
+    return false;
+  }
   busySpan_ = SpanFor(mode);
   busySince_ = BN_TRACE_NOW();
   spanOpen_ = true;
-  // Last, so that the task sees what is above once it is told.
-  busy_.store(true, std::memory_order_release);
   xTaskNotifyGive(task_);
   return true;
 }
 
 bool T5PanelController::Busy() noexcept {
-  if (busy_.load(std::memory_order_acquire)) {
+  if (refresh_.Busy()) {
     return true;
   }
   if (spanOpen_) {
     spanOpen_ = false;
     // The voltages go down after every refresh: the span's argument says so.
     BN_TRACE_TOP_SPAN_SINCE(busySpan_, busySince_, 1);
-    BN_TRACE_INSTANT(kInstantPanelLateRows, lastLateRows_);
+    BN_TRACE_INSTANT(kInstantPanelLateRows, refresh_.LastResult().lateRows);
   }
   return false;
 }
@@ -129,28 +131,26 @@ void T5PanelController::Work(void* self) noexcept {
   auto* panel = static_cast<T5PanelController*>(self);
   for (;;) {
     (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    // What StartRefresh() wrote before it set busy_ is seen once busy_ is.
-    if (!panel->busy_.load(std::memory_order_acquire)) {
-      continue;
+    // The refresh handed over, if one was: it, and the images, are this
+    // task's until it is done.
+    if (const std::optional<core::RefreshMode> mode = panel->refresh_.Take()) {
+      panel->refresh_.Done(panel->Refresh(*mode));
     }
-    panel->Refresh(panel->requested_);
-    panel->busy_.store(false, std::memory_order_release);
   }
 }
 
-void T5PanelController::Refresh(core::RefreshMode mode) noexcept {
-  lastSent_ = false;
-  lastLateRows_ = 0;
+T5PanelController::RefreshResult T5PanelController::Refresh(core::RefreshMode mode) noexcept {
+  RefreshResult result;
   PanelPowerReport report;
   if (!power_.Up(report)) {
-    return;  // Up() takes everything down again when it fails.
+    return result;  // Up() takes everything down again when it fails.
   }
   // The bus's interrupt on the other core, so that it never holds the gate
   // clock high past a row's time (docs/t5.md).
   const bool sent = bus_.Start(T5PanelBus::kClockHz, T5PanelBus::InterruptCore::kOther) &&
                     power_.SetOutputEnable(true) && power_.SetMode(true);
   if (sent) {
-    SendPhases(LevelPhasesFor(mode));
+    result.lateRows = SendPhases(LevelPhasesFor(mode));
   }
   (void)power_.SetMode(false);
   (void)power_.SetOutputEnable(false);
@@ -161,20 +161,23 @@ void T5PanelController::Refresh(core::RefreshMode mode) noexcept {
     // sent leaves both images as they were.
     std::copy_n(imageMemory_ + kImageBytes, kImageBytes, imageMemory_);
   }
-  lastSent_ = sent;
+  result.sent = sent;
+  return result;
 }
 
-void T5PanelController::SendPhases(std::span<const LevelPhase> phases) noexcept {
+std::uint32_t T5PanelController::SendPhases(std::span<const LevelPhase> phases) noexcept {
+  std::uint32_t lateRows = 0;
   const std::span<const std::uint8_t> shown(imageMemory_, kImageBytes);
   const std::span<const std::uint8_t> next(imageMemory_ + kImageBytes, kImageBytes);
   for (const LevelPhase& phase : phases) {
     LevelFrameRows rows(phase.table, T5PanelBus::kPixelOrder, kSize, shown, next);
     for (std::uint16_t frame = 0; frame < phase.frames; ++frame) {
-      lastLateRows_ += ClockFrame(bus_, rows, kSize.height, std::span<std::uint8_t>(rows_[0], kSentBytes),
-                                  std::span<std::uint8_t>(rows_[1], kSentBytes),
-                                  std::span<const std::uint8_t>(rows_[2], kSentBytes), T5PanelBus::kTiming);
+      lateRows += ClockFrame(bus_, rows, kSize.height, std::span<std::uint8_t>(rows_[0], kSentBytes),
+                             std::span<std::uint8_t>(rows_[1], kSentBytes),
+                             std::span<const std::uint8_t>(rows_[2], kSentBytes), T5PanelBus::kTiming);
     }
   }
+  return lateRows;
 }
 
 T5PanelController& T5Panel() noexcept {

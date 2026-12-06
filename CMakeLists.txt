@@ -8,6 +8,7 @@ project(biblionaut VERSION 0.1.0 LANGUAGES C CXX)
 
 option(BN_BUILD_TESTS "Build the host test suite" ON)
 option(BN_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (with MSVC, AddressSanitizer alone)" OFF)
+option(BN_THREAD_SANITIZER "Build with ThreadSanitizer, which no other sanitizer can share a build with (the threads preset)" OFF)
 option(BN_WERROR "Treat warnings as errors" ON)
 option(BN_CLANG_TIDY "Run clang-tidy on Biblionaut's own sources as they compile" OFF)
 option(BN_FUZZ "Build the fuzz targets with a fuzzing engine, to look for new inputs (tools/fuzz.py)" OFF)
@@ -53,6 +54,20 @@ elseif(BN_SANITIZE)
   set(bn_sanitize_flags -fsanitize=address,undefined -fno-sanitize=vptr -fno-sanitize-recover=undefined)
   add_compile_options(${bn_sanitize_flags} -fno-omit-frame-pointer)
   add_link_options(${bn_sanitize_flags})
+endif()
+
+if(BN_THREAD_SANITIZER)
+  # ThreadSanitizer watches every access to memory that a program's threads
+  # make, and reports two that nothing orders (a lock, or an atomic's
+  # release and acquire), one of them a write: a race, which on a chip with
+  # two cores is a fault whether or not a test sees it go wrong. A program
+  # it found one in fails as it ends (on macOS, it aborts), and so does its
+  # test. It cannot share a build with AddressSanitizer, and MSVC has none.
+  if(BN_SANITIZE OR BN_FUZZ OR MSVC)
+    message(FATAL_ERROR "BN_THREAD_SANITIZER is a build of its own: not with BN_SANITIZE or BN_FUZZ, nor with MSVC")
+  endif()
+  add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=thread)
 endif()
 
 if(BN_FUZZ)

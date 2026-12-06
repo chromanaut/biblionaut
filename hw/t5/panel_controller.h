@@ -4,12 +4,12 @@
 #include <freertos/task.h>
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <span>
 
 #include "core/display.h"
 #include "core/trace.h"
+#include "hw/handoff.h"
 #include "hw/level_controller.h"
 #include "hw/level_frames.h"
 #include "t5/panel_bus.h"
@@ -26,7 +26,9 @@
 // level in the one image to its level in the other (hw/level_frames.h,
 // LevelPhasesFor()), and the voltages down. It then copies the next image
 // over the one shown. Busy() is true until it has done, and nothing is
-// written to the images meanwhile.
+// written to the images meanwhile: the refresh is handed to the task and
+// back by a Handoff (hw/handoff.h), and while the task holds it the images
+// are the task's.
 //
 // Every refresh takes the voltages down after it: bringing them up again
 // takes about 33 ms and taking them down about 180, which a refresh pays
@@ -49,18 +51,26 @@ class T5PanelController final : public LevelController {
   std::span<std::uint8_t> NextImage() noexcept override;
   [[nodiscard]] bool StartRefresh(core::RefreshMode mode) noexcept override;
   bool Busy() noexcept override;
-  bool LastSent() const noexcept override { return lastSent_; }
+  bool LastSent() const noexcept override { return refresh_.LastResult().sent; }
   [[nodiscard]] bool Sleep() noexcept override;
 
   // How many of the last refresh's rows were driven longer than their
   // time, once Busy() is false.
-  std::uint32_t LastLateRows() const noexcept { return lastLateRows_; }
+  std::uint32_t LastLateRows() const noexcept { return refresh_.LastResult().lateRows; }
 
  private:
+  // What a refresh comes to: whether it was sent, and its rows driven past
+  // their time.
+  struct RefreshResult {
+    bool sent = false;
+    std::uint32_t lateRows = 0;
+  };
+
   static void Work(void* self) noexcept;
   // On the refresh task: one refresh of `mode`, the voltages up and down.
-  void Refresh(core::RefreshMode mode) noexcept;
-  void SendPhases(std::span<const LevelPhase> phases) noexcept;
+  RefreshResult Refresh(core::RefreshMode mode) noexcept;
+  // The rows driven past their time.
+  std::uint32_t SendPhases(std::span<const LevelPhase> phases) noexcept;
 
   T5PanelPower power_{kT5VcomMv};
   T5PanelBus bus_;
@@ -72,14 +82,10 @@ class T5PanelController final : public LevelController {
   TaskHandle_t task_ = nullptr;
   bool started_ = false;
 
-  // The refresh asked for, written before the refresh task is told and read
-  // by it after; busy_ is set true by StartRefresh() and false by the task,
-  // and what the task wrote before it (images, results) is the caller's
-  // once it reads false.
-  core::RefreshMode requested_ = core::RefreshMode::kFull;
-  std::atomic<bool> busy_{false};
-  bool lastSent_ = false;
-  std::uint32_t lastLateRows_ = 0;
+  // The refresh, handed to the task by StartRefresh() and back by the task
+  // when it is over; and with it the images and the rows of codes, which
+  // are the task's while it holds the refresh.
+  Handoff<core::RefreshMode, RefreshResult> refresh_;
 
   // The refresh in progress, for its trace span when Busy() sees it end.
   bool spanOpen_ = false;

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "core/byte_source.h"
@@ -385,6 +386,61 @@ TEST(PictureMaker, RefusesAPictureWhoseRowsNeedMoreThanItsRoom) {
     EXPECT_GT(m.maker.RowRoom(), 300U);
     EXPECT_TRUE(rows.rows.empty());
   }
+}
+
+TEST(PictureMaker, RefusesAPictureOfMorePixelsThanItsMostOnceItsHeaderIsRead) {
+  // Headers alone, each one pixel past the most and then at it: the GIF's
+  // screen is the picture, whatever its image, and a JPEG is refused at
+  // its whole size, however small it would be read.
+  const auto gifOf = [](std::uint16_t width, std::uint16_t height) {
+    bn::test::GifImage image;
+    image.indices = {0};
+    bn::test::GifFile gif;
+    gif.Screen(width, height, GrayTable()).Image(image).End();
+    return gif.Bytes();
+  };
+  const auto pngOf = [](std::uint32_t width, std::uint32_t height) {
+    bn::test::PngFile png;
+    png.Header(width, height, 8, 0, 0);
+    png.End();
+    return png.Bytes();
+  };
+  const auto jpegOf = [](std::uint16_t width, std::uint16_t height) {
+    Bytes jpeg = {0xFF, 0xD8};
+    const Bytes frame = bn::test::JpegSegment(
+        0xC0, {8, static_cast<std::uint8_t>(height >> 8U), static_cast<std::uint8_t>(height & 0xFFU),
+               static_cast<std::uint8_t>(width >> 8U), static_cast<std::uint8_t>(width & 0xFFU), 1, 1, 0x11, 0});
+    jpeg.insert(jpeg.end(), frame.begin(), frame.end());
+    return jpeg;
+  };
+  static_assert(PictureMaker::kMostPixels == std::uint64_t{4096} * 4096);
+  const std::array<std::pair<Bytes, PictureKind>, 3> tooLarge = {std::pair{gifOf(4096, 4097), PictureKind::kGif},
+                                                                 std::pair{pngOf(65535, 257), PictureKind::kPng},
+                                                                 std::pair{jpegOf(65535, 257), PictureKind::kJpeg}};
+  for (const auto& [file, kind] : tooLarge) {
+    Maker m;
+    Rows rows;
+    EXPECT_EQ(Make(m, file, kind, 8, 8, 2, rows), PictureMakeStatus::kTooLarge);
+    EXPECT_TRUE(m.maker.HeaderKnown());
+    EXPECT_GT(std::uint64_t{m.maker.Width()} * m.maker.Height(), PictureMaker::kMostPixels);
+    MemoryByteSource source(file);
+    EXPECT_FALSE(m.maker.Make(source, 8, 8, 2, rows));
+    EXPECT_EQ(m.maker.Status(), PictureMakeStatus::kTooLarge);
+    EXPECT_TRUE(rows.rows.empty());
+  }
+  const std::array<std::pair<Bytes, PictureKind>, 3> atTheMost = {std::pair{gifOf(4096, 4096), PictureKind::kGif},
+                                                                  std::pair{pngOf(65536, 256), PictureKind::kPng},
+                                                                  std::pair{jpegOf(4096, 4096), PictureKind::kJpeg}};
+  for (const auto& [file, kind] : atTheMost) {
+    Maker m;
+    MemoryByteSource header(file);
+    m.maker.BeginHeader(header, kind);
+    while (m.maker.Step()) {
+    }
+    EXPECT_EQ(m.maker.Status(), PictureMakeStatus::kOk);
+    EXPECT_TRUE(m.maker.HeaderKnown());
+  }
+  EXPECT_STREQ(bn::draw::PictureMakeStatusName(PictureMakeStatus::kTooLarge), "too large");
 }
 
 TEST(PictureMaker, RefusesASizeOfNothingOrWiderThanItsMemory) {

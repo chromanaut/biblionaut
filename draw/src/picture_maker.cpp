@@ -23,6 +23,8 @@ const char* PictureMakeStatusName(PictureMakeStatus status) noexcept {
       return "no room";
     case PictureMakeStatus::kBadSize:
       return "bad size";
+    case PictureMakeStatus::kTooLarge:
+      return "too large";
   }
   return "?";
 }
@@ -225,6 +227,9 @@ bool PictureMaker::Step() noexcept {
             status_ = PictureMakeStatus::kInterlaced;
           }
           break;
+      }
+      if (status_ == PictureMakeStatus::kOk && std::uint64_t{width_} * height_ > kMostPixels) {
+        status_ = PictureMakeStatus::kTooLarge;
       }
       headerKnown_ = true;
       return false;

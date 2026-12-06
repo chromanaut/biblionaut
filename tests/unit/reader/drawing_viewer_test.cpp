@@ -824,6 +824,11 @@ TEST(DrawingViewer, SaysWhyAPictureIsNotShownAndLeavesThePanelAlone) {
   // Wider than the memory for its rows allows.
   EXPECT_EQ(notShown(GrayPng(9000, 1, [](auto, auto) { return 0; })),
             "picture 1 of 1: p.png, not shown: its rows need 18002 bytes");
+  // More pixels than the picture maker takes: its header alone.
+  bn::test::PngFile tooLarge;
+  tooLarge.Header(4097, 4097, 8, 0, 0);
+  tooLarge.End();
+  EXPECT_EQ(notShown(tooLarge.Bytes()), "picture 1 of 1: p.png, not shown: too large");
 }
 
 TEST(DrawingViewer, ShowsAGifAsItShowsAPngOfTheSameGrays) {

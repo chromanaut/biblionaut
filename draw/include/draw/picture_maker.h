@@ -26,10 +26,11 @@ enum class PictureMakeStatus : std::uint8_t {
   kInterlaced,  // A PNG or a GIF whose rows are interlaced, which are not read here.
   kNoRoom,      // Its rows, as they are read, need more than the room given for them.
   kBadSize,     // Asked for a size of nothing, wider than the memory given, or that the scaler will not make.
+  kTooLarge,    // More pixels than kMostPixels, as its header says.
 };
 
 // The name of a status, for diagnostics: "ok", "not begun", "not made",
-// "unreadable", "interlaced", "no room", "bad size".
+// "unreadable", "interlaced", "no room", "bad size", "too large".
 const char* PictureMakeStatusName(PictureMakeStatus status) noexcept;
 
 // A picture's file made a size and a panel's levels: read (draw/png.h,
@@ -65,6 +66,13 @@ const char* PictureMakeStatusName(PictureMakeStatus status) noexcept;
 // is the picture's to decide: about one for each of its rows and each of
 // the new ones, and the steps of reading what lies between.
 //
+// All of it together grows with the picture's pixels, which a few bytes of
+// a file can make many: a GIF's screen is white where its image is not, and
+// a PNG's rows of one gray compress a thousand to a byte. So a picture of
+// more pixels than kMostPixels, as its header says, is refused once the
+// header is read (kTooLarge): a JPEG's too, read smaller or not, since every
+// block of it is decoded.
+//
 // With a clock, the time spent in each part is added up (Times()): the
 // sink's own time is not counted in any of them.
 //
@@ -88,6 +96,9 @@ class PictureMaker {
     std::uint64_t dithering = 0;
   };
 
+  // The most pixels a picture may have, its width times its height.
+  static constexpr std::uint64_t kMostPixels = 16777216;
+
   // The most bytes one Step() takes from its source, whatever the file.
   static constexpr std::size_t MostInputPerStep() noexcept {
     return std::max({PngReader::MostInputPerStep(), JpegReader::MostInputPerStep(), GifReader::MostInputPerStep()});
@@ -104,7 +115,8 @@ class PictureMaker {
   // `source`, which has to last until Step() says there is no more. A kind
   // that is not read here is refused at once (kNotMade).
   void BeginHeader(core::ByteSource& source, core::PictureKind kind) noexcept;
-  // Whether the header is known, and the picture's size as it says.
+  // Whether the header is known, and the picture's size as it says: known
+  // for a picture refused as too large, or interlaced, as well.
   bool HeaderKnown() const noexcept { return headerKnown_; }
   std::uint32_t Width() const noexcept { return width_; }
   std::uint32_t Height() const noexcept { return height_; }

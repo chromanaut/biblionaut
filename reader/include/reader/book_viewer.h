@@ -24,6 +24,7 @@
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
 #include "reader/actions.h"
+#include "reader/book_shelf.h"
 #include "reader/glyph_panel.h"
 #include "reader/menu.h"
 #include "reader/menu_drawer.h"
@@ -63,9 +64,10 @@ namespace bn::reader {
 // where something chosen changes how pages are set, the page about the
 // place it began at.
 //
-// Where each book was left is saved in a file of its own, of the bundle's
-// name, in the folder's .places (epub/place_file.h): once a page has been
-// shown, grays and all, and kSaveAfterUs have gone by with no other asked
+// The books are listed and opened, and where each was left kept, by
+// reader::BookShelf (reader/book_shelf.h). The place of a page is saved in
+// a file of its own, of the bundle's name, in the folder's .places
+// (epub/place_file.h): once a page has been shown, grays and all, and kSaveAfterUs have gone by with no other asked
 // for; and before the panel is put to sleep, and before another book is
 // opened, if the page shown has not been saved by then. A book is opened
 // where it was left, if its place is of the same book's EPUB, and from
@@ -146,10 +148,10 @@ namespace bn::reader {
 // (reader/page_pictures.h).
 class BookViewer final : public Screen, private MenuSource {
  public:
-  static constexpr std::string_view kFolder = "/pages";
+  static constexpr std::string_view kFolder = BookShelf::kFolder;
   // Where the books' places are saved, a file for each, of the bundle's
   // name. It begins with a dot, and is passed over as the books are listed.
-  static constexpr std::string_view kPlaces = "/pages/.places";
+  static constexpr std::string_view kPlaces = BookShelf::kPlaces;
   // Where the pictures of the books' pages are kept, made: the same cache
   // as the drawing viewer's.
   static constexpr std::string_view kPictureCache = "/.picture-cache";
@@ -177,7 +179,7 @@ class BookViewer final : public Screen, private MenuSource {
   // The size text is first read at, in pixels: the image's nearest.
   static constexpr std::uint16_t kFirstSize = 30;
   // The most books of the folder that are listed.
-  static constexpr std::size_t kMostBooks = 64;
+  static constexpr std::size_t kMostBooks = BookShelf::kMostBooks;
   // The most lines of a page: one of more is cut short there.
   static constexpr std::size_t kMostLines = PageFinder::kMostLines;
   // When a page is begun with more faces than this held, all are given up.
@@ -232,8 +234,8 @@ class BookViewer final : public Screen, private MenuSource {
 
   State CurrentState() const noexcept { return state_; }
   // The names of the books, in the order they are shown; and which is open.
-  const std::vector<std::string>& Books() const noexcept { return names_; }
-  std::size_t Book() const noexcept { return book_; }
+  const std::vector<std::string>& Books() const noexcept { return shelf_.Names(); }
+  std::size_t Book() const noexcept { return shelf_.Book(); }
   // Whether a page of the book is shown or on its way; then which chapter
   // it is of, the place of its first line and of the line after its last.
   bool HasPage() const noexcept { return hasPage_; }
@@ -246,7 +248,7 @@ class BookViewer final : public Screen, private MenuSource {
   const std::string& NoteText() const noexcept { return noteText_; }
   // How many pages have been fully shown, and how many places saved.
   std::size_t Shown() const noexcept { return shown_; }
-  std::size_t PlacesSaved() const noexcept { return placesSaved_; }
+  std::size_t PlacesSaved() const noexcept { return shelf_.PlacesSaved(); }
   // The size text is read at, and whether in the serif or the sans.
   std::uint16_t Size() const noexcept { return setting_.Size(); }
   draw::FaceRole Role() const noexcept { return choices_.kind; }
@@ -314,19 +316,11 @@ class BookViewer final : public Screen, private MenuSource {
   static bool SameWay(Asked asked, Asked before) noexcept;
   static bool OtherWay(Asked asked, Asked before) noexcept;
 
-  void ListBooks() noexcept;
   void OpenBook(std::size_t index) noexcept;
   // The bundle is open, or would not open.
   void BookOpened() noexcept;
-  // Where the open book's place is saved: nothing if the path would be
-  // too long.
-  std::string PlacePath() const;
-  // Reads where the open book was left. True if it is to be opened there.
-  bool ReadPlace() noexcept;
-  // Keeps the place of the page just shown, to be saved.
+  // Keeps the place of the page just shown, to be saved kSaveAfterUs later.
   void KeepPlace() noexcept;
-  // Saves the place kept, if it is not the one saved already.
-  void SavePlace() noexcept;
   // Takes what the reader chose to the setting. False if the image has no
   // face to read in.
   bool Choose() noexcept;
@@ -425,28 +419,10 @@ class BookViewer final : public Screen, private MenuSource {
   layout::ReadingChoices choices_;
   std::size_t facesSaid_ = 0;  // How many were held when a line last said.
 
-  // The books, and the one that is open.
-  std::vector<std::string> names_;
-  std::size_t book_ = 0;
-  std::array<std::uint8_t, 4096> fileBuffer_{};
-  core::BlockFile file_{fileBuffer_};
-  alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> bundlePage_{};
-  epub::Bundle bundle_{bundlePage_};
-  // The open book's own language, as its bundle has it.
-  std::array<std::uint8_t, epub::kSegmentMostLanguage> bookLanguageRoom_{};
-  std::string_view bookLanguage_;
-  std::size_t chapters_ = 0;
-
-  // Where the book was left, and the page shown saved.
-  epub::PlaceFile places_{storage_};
-  epub::SavedPlace left_;       // Where it was left, as read, while it is being found.
-  bool hasSaved_ = false;       // A place of the book is saved:
-  epub::SavedPlace saved_;      // this one.
-  bool savePending_ = false;    // The place of the page last shown is to be saved:
-  epub::SavedPlace pending_;    // this,
-  std::uint64_t saveAtUs_ = 0;  // then.
-  bool placesMade_ = false;     // The folder of the places is there.
-  std::size_t placesSaved_ = 0;
+  // The books, the one that is open, and where each was left; and when the
+  // place kept of the page shown is to be saved.
+  BookShelf shelf_;
+  std::uint64_t saveAtUs_ = 0;
 
   // The page shown or on its way.
   bool hasPage_ = false;

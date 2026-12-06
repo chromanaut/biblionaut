@@ -67,7 +67,7 @@ A margin is held to a quarter of the panel's narrower side (`BookViewer::MostMar
 
 ## What it does
 
-- **The books** are the files of the folder, in the order of their names, 64 at the most; a name that begins with a dot is passed over, and so is one that ends in `.epub`, which is a book's, beside its bundle for its pictures.
+- **The books** are the bundles in the folder, in the order of their names, listed and opened by the shelf ([The book viewer's books](book-shelf.md)).
   A file that is no bundle is shown as an empty page, and a line says why.
 - **A page is found and set** ([Finding a book's page](page-finder.md)): of a chapter, a document of the book's spine that was imported and has something in it, the others being passed over but for a note (below); filled down from the line after the page shown, filled up to the line before it, or, where the size or the face has changed, the page about the place the page shown began at; and set as each block's record asks ([A book's blocks in an image's faces](face-setting.md)), a run's words broken by the built-in table of its language.
   At either end of the book the page shown stays, and a line says there is nothing further.
@@ -92,17 +92,16 @@ What it does not draw yet is said in [Drawing a book's page](page-drawer.md).
 
 ## Where a book was left
 
-Where each book was left is saved on the card, in the folder's `.places`, a file for each book of the bundle's name ([Where a book was left](place-file.md)); the folder's name begins with a dot, so it is no book.
+Where each book was left is kept by the shelf, in a file on the card for each book ([The book viewer's books](book-shelf.md)), which saves no place that is the place saved already.
 A page's place is where it begins, and it is saved:
 
 - **once the page has been shown, grays and all, and half a second has gone by** with nothing else asked for.
   Pages turned one after another are not each saved, and the page stopped at is; the power going loses at most the page shown in the last half second;
-- **before the panel is put to sleep**, and **before another book is opened**, if the page shown has not been saved by then;
-- and only if it is not the place saved already.
+- **before the panel is put to sleep**, and **before another book is opened**, if the page shown has not been saved by then.
 
 A note is no place in the book, and none is saved on it: the place saved stays that of the page shown before it.
 
-A book is opened where it was left, if the place saved is of the same EPUB as its bundle and of a chapter the bundle has, the place found again in its chapter ([Finding a book's page](page-finder.md)); otherwise from its start, and a line says why.
+A book is opened where it was left, if the place saved is one of the book's ([The book viewer's books](book-shelf.md)), the place found again in its chapter ([Finding a book's page](page-finder.md)); otherwise from its start, and a line says why.
 A run begins in the first size and the serif, whatever a book was left in, and then a page begins with the line that holds the place: so a book left in another size has its place saved again as that line's.
 On a tour no place is read or saved, so that a tour is the same every time.
 
@@ -237,9 +236,9 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is about 18 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, and about 0.6 KB the file of a book's place is read and saved through; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, about 24 KB the finder sets pages in (the breaker's nodes and the setter's records, the pager's entries, and records for 128 lines twice, [Finding a book's page](page-finder.md)), 16 KB that a page's own pictures are made in (its dropped capitals', its markers' and its strip of ink), 12 KB that the drawer's painter fills a capital in ([Drawing a book's page](page-drawer.md)), and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
+- **Memory**: the viewer is about 18 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, the first two the shelf's ([The book viewer's books](book-shelf.md)) and the third the finder's, and about 0.6 KB the shelf reads and saves the file of a book's place through; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, about 24 KB the finder sets pages in (the breaker's nodes and the setter's records, the pager's entries, and records for 128 lines twice, [Finding a book's page](page-finder.md)), 16 KB that a page's own pictures are made in (its dropped capitals', its markers' and its strip of ink), 12 KB that the drawer's painter fills a capital in ([Drawing a book's page](page-drawer.md)), and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
   A page's pictures take about 4.5 KB more the first time one is shown, and about 106 KB more the first time one is made, which are kept ([The pictures of a book's pages](page-pictures.md)).
-- **Flash**: about 50 KB, as compiled for the device, of which the menu's lists are about 6 KB; about 6 KB for finding its pages ([Finding a book's page](page-finder.md)); about 8 KB for drawing its pages, with what fills a dropped capital besides ([Drawing a book's page](page-drawer.md)); about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md)); the 4 KB or so of the glyph panel, which the text viewer shares; about 1 KB for the file of a book's place; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
+- **Flash**: about 39 KB, as compiled for the device, of which the menu's lists are about 6 KB; about 12 KB for its books and where each was left, with about 1 KB for the file of a book's place ([The book viewer's books](book-shelf.md)); about 6 KB for finding its pages ([Finding a book's page](page-finder.md)); about 8 KB for drawing its pages, with what fills a dropped capital besides ([Drawing a book's page](page-drawer.md)); about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md)); the 4 KB or so of the glyph panel, which the text viewer shares; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
   A firmware built with it and its tour is a little over half a megabyte.
 - **What a book can do to it**: be shown wrong, and nothing worse.
   A chapter refused or cut short by its import has a note on the panel that says so (above); one that cannot be opened or set is said in a line and passed over, as one not imported is; one that cannot be read again to be drawn is shown as far as it could be; a page of more glyphs than the list holds has the rest left out, which the page's line says.

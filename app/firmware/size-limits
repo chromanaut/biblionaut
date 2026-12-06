@@ -20,8 +20,9 @@ image 393216
 
 dram 75776
 
-# With the book viewer, which is how a book is read on a device.
-image 589824 -DBN_BOOK_VIEWER=ON
+# With the book viewer, which is how a book is read on a device, and which
+# imports a chapter when it is come to.
+image 884736 -DBN_BOOK_VIEWER=ON
 
 dram 75776 -DBN_BOOK_VIEWER=ON
 

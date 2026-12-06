@@ -210,6 +210,7 @@ void BookViewer::Start() noexcept {
 bool BookViewer::Choose() noexcept { return setting_.Choose(choices_); }
 
 void BookViewer::OpenBook(std::size_t index) noexcept {
+  ForgetShown();
   drawnAhead_ = DrawnAhead::kNone;
   pictures_->NoBook();
   epubSaid_ = false;
@@ -342,6 +343,7 @@ bool BookViewer::TakeAsked() noexcept {
   const bool drawing = phase_ == Phase::kDrawing;
   Goal goal;
   bool go = false;
+  bool asShown = false;
   switch (asked) {
     case Asked::kNothing:
       break;
@@ -358,13 +360,18 @@ bool BookViewer::TakeAsked() noexcept {
       break;
     case Asked::kPreviousPage:
       if (hasPage_) {
-        // Before a chapter's first line there is the chapter before; before
-        // the first chapter there is none, which looking for it finds. A
-        // chapter refused has its note at its start, and the note after a
-        // chapter cut short is at its end, above which is its last page.
-        goal = page_.first == ChapterPlace{}
-                   ? Goal{.chapter = chapter_ - 1, .entry = Entry::kEnd, .place = {}, .direction = -1}
-                   : Goal{.chapter = chapter_, .entry = Entry::kUp, .place = page_.first, .direction = -1};
+        // The page shown before it, as it was shown, where there was one.
+        // Otherwise: before a chapter's first line there is the chapter
+        // before; before the first chapter there is none, which looking for
+        // it finds. A chapter refused has its note at its start, and the
+        // note after a chapter cut short is at its end, above which is its
+        // last page.
+        asShown = ShownBefore(goal);
+        if (!asShown) {
+          goal = page_.first == ChapterPlace{}
+                     ? Goal{.chapter = chapter_ - 1, .entry = Entry::kEnd, .place = {}, .direction = -1}
+                     : Goal{.chapter = chapter_, .entry = Entry::kUp, .place = page_.first, .direction = -1};
+        }
         go = true;
       }
       break;
@@ -433,6 +440,7 @@ bool BookViewer::TakeAsked() noexcept {
   cameDrawnAhead_ = false;
   cameMadeAhead_ = false;
   cameWrittenAhead_ = false;
+  asShown_ = asShown;
   flight_ = asked;
   if (asked == Asked::kNextPage && finder_.CanTakeAhead(goal)) {
     const PageFinder::Found found = finder_.TakeAhead(goal);
@@ -509,6 +517,56 @@ void BookViewer::BackToShown() noexcept {
   press_ = {};
   flight_ = Asked::kNothing;
   phase_ = Phase::kIdle;
+}
+
+// ---- The pages shown, for the page before ----
+
+void BookViewer::RememberShown() noexcept {
+  // A note is no page of its chapter.
+  if (!hasPage_ || note_ != Note::kNone) {
+    return;
+  }
+  for (std::size_t i = 0; i < historyCount_; ++i) {
+    const PageShown& shown = history_[i];
+    if (shown.chapter == chapter_ && shown.first == page_.first && shown.next == page_.next) {
+      return;
+    }
+  }
+  // The chapter's end is the finder's while the chapter is open, which it
+  // is while its page is shown.
+  history_[historyAt_] = PageShown{.chapter = chapter_,
+                                   .first = page_.first,
+                                   .next = page_.next,
+                                   .filledDown = page_.filledDown,
+                                   .endsChapter = finder_.Chapter() == chapter_ && page_.next == finder_.End() &&
+                                                  finder_.OpenRecord().state == epub::ChapterState::kWhole};
+  historyAt_ = (historyAt_ + 1) % kPagesRemembered;
+  historyCount_ = std::min(historyCount_ + 1, kPagesRemembered);
+}
+
+void BookViewer::ForgetShown() noexcept {
+  historyCount_ = 0;
+  historyAt_ = 0;
+}
+
+bool BookViewer::ShownBefore(Goal& goal) const noexcept {
+  // From a chapter's start, only the chapter just before, and only where
+  // its last page was shown and nothing of it was cut short: a note after
+  // it, and chapters with nothing to show between, are come to as always.
+  const bool atStart = page_.first == ChapterPlace{};
+  for (std::size_t back = 1; back <= historyCount_; ++back) {
+    const PageShown& shown = history_[(historyAt_ + kPagesRemembered - back) % kPagesRemembered];
+    const bool before = atStart ? shown.endsChapter && shown.chapter + 1 == chapter_
+                                : shown.chapter == chapter_ && shown.next == page_.first;
+    if (before) {
+      // Set again the way it was set, which sets the same lines.
+      goal = shown.filledDown
+                 ? Goal{.chapter = shown.chapter, .entry = Entry::kDown, .place = shown.first, .direction = -1}
+                 : Goal{.chapter = shown.chapter, .entry = Entry::kUp, .place = shown.next, .direction = -1};
+      return true;
+    }
+  }
+  return false;
 }
 
 // ---- Setting the page after the one shown ahead ----
@@ -978,6 +1036,7 @@ void BookViewer::Stay() noexcept {
     // The page was given up, or gone past, for what was asked: it is made
     // again, asked for by nothing.
     flight_ = Asked::kNothing;
+    asShown_ = false;
     Go({.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0});
     return;
   }
@@ -1616,6 +1675,9 @@ void BookViewer::Finished() noexcept {
         .Text(" ms, paged ")
         .Number(pagedUs_ / 1000)
         .Text(" ms");
+    if (asShown_) {
+      line.Text(" (as it was shown)");
+    }
     if (finder_.CameAhead()) {
       line.Text(" (set ahead in ").Number(finder_.CameAheadUs() / 1000).Text(" ms)");
     }
@@ -1688,6 +1750,8 @@ void BookViewer::Finished() noexcept {
   shownChapter_ = chapter_;
   shownPage_ = page_;
   shownNote_ = note_;
+  RememberShown();
+  asShown_ = false;
   press_ = {};
   flight_ = Asked::kNothing;
   finder_.ForgetCameAhead();
@@ -1928,6 +1992,7 @@ MenuAfter BookViewer::MenuChoose(std::uint16_t list, std::size_t index) {
         choices_.justification = kJustifications[index];
         static_cast<void>(Choose());
         finder_.Forget();
+        ForgetShown();
         menuChanged_ = true;
         LogLine line;
         line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
@@ -1952,6 +2017,7 @@ bool BookViewer::ChooseSetting() noexcept {
     return false;
   }
   finder_.Forget();
+  ForgetShown();
   menuChanged_ = true;
   LogLine line;
   line.Text("book: read in the ").Text(KindName(choices_.kind)).Text(" at ").Number(setting_.Size()).Text(" px");

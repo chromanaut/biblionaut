@@ -11,6 +11,7 @@
 #include "core/display.h"
 #include "core/trace.h"
 #include "desktop/device_profile.h"
+#include "hw/level_controller.h"
 #include "hw/plane_controller.h"
 
 // The desktop's stand-in for the e-ink panel.
@@ -48,6 +49,18 @@ std::vector<std::uint8_t> EncodeFourLevelPng(core::DisplaySize size, std::span<c
 // So code that lets the old-image plane fall out of step with the panel,
 // or that relies across a switch-off on what it wrote before, gets the same
 // wrong pixels here that it would on a device.
+//
+// A device whose panel is of levels (its profile's kind, as the T5's) is
+// driven as a LevelController instead (AsLevelController()), keeping the
+// image shown and the next in four levels. A half or a full refresh drives every pixel to its level in the
+// next image, grays and all; a fast one drives only those whose level there
+// is not the one the image shown has, and leaves the rest as the panel
+// shows them, right or wrong. After every refresh, which is always sent,
+// the image shown is the next; Start() makes both white, whatever the panel
+// shows. So code that asks for a fast refresh while the image shown is not
+// what the panel shows gets the same wrong pixels here that it would on a
+// T5. Each kind refuses the other's calls, as a device of the one kind has
+// nothing of the other.
 class SimDisplay final : public hw::PlaneController {
  public:
   // The panel of `device`, which must stay alive as long as this does. If
@@ -56,6 +69,12 @@ class SimDisplay final : public hw::PlaneController {
   // device's times, for tests that cannot wait as long as a real panel
   // takes.
   SimDisplay(core::Clock& clock, const DeviceProfile& device, std::string outputPrefix, std::uint32_t speed = 1);
+  ~SimDisplay() = default;
+  // It hands out a LevelController that refers to it.
+  SimDisplay(const SimDisplay&) = delete;
+  SimDisplay& operator=(const SimDisplay&) = delete;
+  SimDisplay(SimDisplay&&) = delete;
+  SimDisplay& operator=(SimDisplay&&) = delete;
 
   const DeviceProfile& Device() const noexcept { return device_; }
 
@@ -72,6 +91,12 @@ class SimDisplay final : public hw::PlaneController {
                               std::span<std::uint8_t> rows) noexcept override;
   [[nodiscard]] bool StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) noexcept override;
   [[nodiscard]] bool StartGrayRefresh(hw::AfterRefresh after) noexcept override;
+  // The panel as a panel of levels is driven (hw/level_controller.h), whose
+  // calls are those below, Start(), Busy() and Sleep().
+  hw::LevelController& AsLevelController() noexcept { return levelSide_; }
+  // A panel of levels' next image, and its refresh.
+  std::span<std::uint8_t> NextImage() noexcept;
+  [[nodiscard]] bool StartRefresh(core::RefreshMode mode) noexcept;
   bool Busy() noexcept override;
   [[nodiscard]] bool PowerOff() noexcept override;
   [[nodiscard]] bool Sleep() noexcept override;
@@ -111,6 +136,8 @@ class SimDisplay final : public hw::PlaneController {
   void ShowLevels(std::span<const std::uint8_t> rows, std::span<const std::uint8_t> driven) noexcept;
   // What a refresh leaves in the planes besides, on a panel that copies.
   void KeepAfterRefresh() noexcept;
+  // Whether the panel is of planes, or of levels.
+  bool OfPlanes() const noexcept { return device_.kind == PanelKind::kPlanes; }
   void Finish(std::uint64_t durationUs, core::SpanId span, hw::AfterRefresh after, Refresh refresh);
   // The memory now in the role of `plane`.
   std::vector<std::uint8_t>& Memory(hw::DisplayPlane plane) noexcept;
@@ -129,6 +156,9 @@ class SimDisplay final : public hw::PlaneController {
   std::vector<std::uint8_t> shownBefore_;
   std::vector<std::uint8_t> shownLevels_;
   std::vector<std::uint8_t> shownLevelsBefore_;
+  // A panel of levels' image shown and next image (hw/level_frames.h).
+  std::vector<std::uint8_t> shownImage_;
+  std::vector<std::uint8_t> next_;
   Refresh lastRefresh_;
   bool started_ = false;
   bool powered_ = false;
@@ -138,9 +168,29 @@ class SimDisplay final : public hw::PlaneController {
   core::SpanId busySpan_{};
   std::uint32_t busySpanArg_ = 0;
   int refreshCount_ = 0;
+
+  // The panel as a LevelController: each call is the panel's own.
+  class LevelSide final : public hw::LevelController {
+   public:
+    explicit LevelSide(SimDisplay& panel) noexcept : panel_(panel) {}
+    core::DisplaySize Size() const noexcept override { return panel_.Size(); }
+    core::PanelTurn ReadingTurn() const noexcept override { return panel_.ReadingTurn(); }
+    [[nodiscard]] bool Start() noexcept override { return panel_.Start(); }
+    std::span<std::uint8_t> NextImage() noexcept override { return panel_.NextImage(); }
+    [[nodiscard]] bool StartRefresh(core::RefreshMode mode) noexcept override { return panel_.StartRefresh(mode); }
+    bool Busy() noexcept override { return panel_.Busy(); }
+    // Every refresh is sent.
+    bool LastSent() const noexcept override { return true; }
+    [[nodiscard]] bool Sleep() noexcept override { return panel_.Sleep(); }
+
+   private:
+    SimDisplay& panel_;
+  };
+  LevelSide levelSide_{*this};
 };
 
-// The desktop's panel, as what it is: the one SystemPlaneController() hands out.
+// The desktop's panel, as what it is: the one SystemPlaneController() hands out,
+// and the one under SystemDisplay() (hw/desktop/display.cpp).
 SimDisplay& SystemSimDisplay() noexcept;
 
 }  // namespace bn::hw

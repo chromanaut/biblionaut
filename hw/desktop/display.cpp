@@ -1,12 +1,35 @@
+#include "core/display.h"
+
 #include <cstdlib>
 #include <string>
 
 #include "desktop/device_profile.h"
 #include "desktop/sim_display.h"
+#include "hw/level_panel.h"
 #include "hw/plane_controller.h"
+#include "hw/plane_panel.h"
 #include "hw/platform.h"
 
 namespace bn::hw {
+
+namespace {
+
+// The panel over the simulated one, of the kind the device's is: a
+// PlanePanel over a panel of planes, as on the X4 and the X3, or a
+// LevelPanel over one of levels, as on the T5.
+PlanePanel& Planes() noexcept {
+  static PlanePanel instance(SystemPlaneController(), SystemClock());
+  return instance;
+}
+
+LevelPanel& Levels() noexcept {
+  static LevelPanel instance(SystemSimDisplay().AsLevelController(), SystemClock());
+  return instance;
+}
+
+bool OfLevels() noexcept { return ChosenDevice().kind == PanelKind::kLevels; }
+
+}  // namespace
 
 SimDisplay& SystemSimDisplay() noexcept {
   // NOLINTBEGIN(concurrency-mt-unsafe): read once, before any other thread exists.
@@ -20,6 +43,22 @@ SimDisplay& SystemSimDisplay() noexcept {
   return instance;
 }
 
+// The simulated panel; on a device of levels it refuses every call a panel
+// of planes takes, as the T5's firmware's stand-in does (hw/t5/platform.cpp).
 hw::PlaneController& SystemPlaneController() noexcept { return SystemSimDisplay(); }
+
+core::Display& SystemDisplay() noexcept {
+  if (OfLevels()) {
+    return Levels();
+  }
+  return Planes();
+}
+
+// A LevelPanel has no planes to read back.
+void CheckPanelPlanes() noexcept {
+  if (!OfLevels()) {
+    Planes().CheckPlanes();
+  }
+}
 
 }  // namespace bn::hw

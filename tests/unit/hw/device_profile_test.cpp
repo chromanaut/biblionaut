@@ -90,12 +90,13 @@ TEST(DeviceProfile, DescribesTheT5AsItWasMeasured) {
   EXPECT_EQ(t5.panel.height, 540);
   EXPECT_EQ(t5.turn, ReadingTurn::kClockwise);
   EXPECT_EQ(t5.levels, 4u);
-  EXPECT_EQ(t5.planes, bn::hw::PlaneKeeping::kCopying);
-  EXPECT_EQ(t5.times.fullRefreshUs, 1'000'000u);
-  EXPECT_EQ(t5.times.halfRefreshUs, 620'000u);
+  EXPECT_EQ(t5.kind, bn::hw::PanelKind::kLevels);
+  EXPECT_EQ(t5.times.fullRefreshUs, 1'122'000u);
+  EXPECT_EQ(t5.times.halfRefreshUs, 747'000u);
   EXPECT_EQ(t5.times.fastRefreshUs, 490'000u);
-  EXPECT_EQ(t5.times.grayRefreshUs, 370'000u);
-  // Every refresh takes the voltages down itself.
+  // No gray pass: the grays are in the one refresh. And every refresh takes
+  // the voltages down itself.
+  EXPECT_EQ(t5.times.grayRefreshUs, 0u);
   EXPECT_EQ(t5.times.powerOffUs, 0u);
   // BOOT and the user key, and touch for the rest.
   std::set<bn::core::Button> buttons;
@@ -120,9 +121,10 @@ TEST(DeviceProfile, DescribesTheT5AsItWasMeasured) {
   EXPECT_GE(t5.fontPages * bn::hw::kFontPageBytes, 14680064u);
 }
 
-TEST(DeviceProfile, GivesATouchPanelToTheT5Alone) {
+TEST(DeviceProfile, GivesATouchPanelAndAPanelOfLevelsToTheT5Alone) {
   for (const DeviceProfile& device : Devices()) {
     EXPECT_EQ(device.touch, &device == &T5()) << device.name;
+    EXPECT_EQ(device.kind == bn::hw::PanelKind::kLevels, &device == &T5()) << device.name;
   }
 }
 

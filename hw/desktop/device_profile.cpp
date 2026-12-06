@@ -101,20 +101,19 @@ constexpr std::array<DeviceProfile, 3> kDevices = {{
      .panel = {.width = 960, .height = 540},
      // Turned a quarter clockwise as the T5 is held, as the X4's is.
      .turn = ReadingTurn::kClockwise,
-     // Black, two grays and white, the grays from a gray pass of the
-     // firmware's own frames.
+     // Black, two grays and white, the grays in the one refresh.
      .levels = 4,
-     // The firmware is the panel's controller, and copies the new image into
-     // the old after every refresh (hw/t5/panel_controller.h).
-     .planes = hw::PlaneKeeping::kCopying,
-     // As measured on a T5, in the book viewer, rounded: a fast refresh
-     // about 490 ms, a half one 620, a full one a second, and a gray pass,
-     // timed once, 370. Each takes the voltages up and down again itself,
-     // so a switch-off by itself has nothing to do.
-     .times = {.fullRefreshUs = 1'000'000,
-               .halfRefreshUs = 620'000,
+     // The firmware is the panel's controller, and keeps the picture shown
+     // and the next in four levels (hw/t5/panel_controller.h).
+     .kind = PanelKind::kLevels,
+     // As measured on a T5 in the book viewer, in one capture: a fast
+     // refresh 477 to 504 ms, a half one 743 to 751, a full one 1,122. Each
+     // takes the voltages up and down again itself, so nothing is left to
+     // switch off, and it has no gray pass.
+     .times = {.fullRefreshUs = 1'122'000,
+               .halfRefreshUs = 747'000,
                .fastRefreshUs = 490'000,
-               .grayRefreshUs = 370'000,
+               .grayRefreshUs = 0,
                .powerOffUs = 0},
      .buttons = kT5Buttons,
      .touch = true,

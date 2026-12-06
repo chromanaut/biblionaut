@@ -42,7 +42,6 @@ add_library(bn_hw STATIC
   panel/level_frames.cpp
   panel/level_panel.cpp
   panel/plane_panel.cpp
-  panel/system_display.cpp
   panel/touch_turns.cpp)
 # include/ is what the other parts see. A port's own headers are included
 # from this directory, as "desktop/sim_display.h".

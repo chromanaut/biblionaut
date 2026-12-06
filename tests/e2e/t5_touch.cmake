@@ -1,0 +1,71 @@
+# End-to-end check of the desktop simulating a T5, run by CTest:
+#
+#   1. run the desktop application as a T5 (BN_DEVICE=t5), with the
+#      simulated panel saving its pictures and three scripted touches on the
+#      page: on its right, which is Down; there again a few seconds later;
+#      then on the band across the bottom, which is Confirm, and shows the
+#      same picture again by a half refresh;
+#   2. check that the touches reached the application as Down, that the
+#      pictures are the size of the T5's panel, and that the second step,
+#      made by a fast refresh, left the panel showing exactly what the half
+#      refresh then did. A fast refresh drives only the pixels whose level
+#      changes, so it is right only while the image the panel's controller
+#      holds as shown is what the panel shows.
+#
+# Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch
+# directory>.
+#
+# Everything here hangs on the clock, not on how often the application gets
+# a turn: the panel works twenty times faster than a real one, and the
+# touches are far enough apart for each refresh to be over before the next.
+#
+set(capture "${WORK_DIR}/t5_touch.bin")
+set(panel "${WORK_DIR}/t5_touch_panel")
+file(REMOVE "${capture}" "${panel}-001.png" "${panel}-002.png" "${panel}-003.png" "${panel}-004.png")
+
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" -E env "BN_DEVICE=t5" "BN_SERIAL_OUT=${capture}" "BN_DISPLAY_OUT=${panel}"
+          "BN_DISPLAY_SPEED=20" "BN_INPUT=400:touch/800/500,3600:touch/800/500,4000:touch/500/960" "${APP}"
+          --run-ms 4400
+  RESULT_VARIABLE app_result)
+if(NOT app_result EQUAL 0)
+  message(FATAL_ERROR "the desktop application failed: ${app_result}")
+endif()
+
+execute_process(
+  COMMAND "${TOOL}" "${capture}"
+  RESULT_VARIABLE tool_result
+  OUTPUT_VARIABLE tool_output
+  ERROR_VARIABLE tool_errors)
+if(NOT tool_result EQUAL 0)
+  message(FATAL_ERROR "bn-trace failed: ${tool_result}\n${tool_errors}")
+endif()
+
+# Both touches on the right of the page were Down (button 5).
+string(FIND "${tool_output}" "reader/press_to_refresh button=5" first_step)
+string(FIND "${tool_output}" "reader/press_to_refresh button=5" second_step REVERSE)
+if(first_step EQUAL -1 OR first_step EQUAL second_step)
+  message(FATAL_ERROR "the touches did not both turn the page. bn-trace printed:\n${tool_output}")
+endif()
+
+# Four pictures: the first, the two steps, and the half refresh; each the
+# panel's 960 by 540, as a PNG's header gives them.
+foreach(number 001 002 003 004)
+  if(NOT EXISTS "${panel}-${number}.png")
+    message(FATAL_ERROR "the simulated panel did not save its picture as ${panel}-${number}.png")
+  endif()
+  file(READ "${panel}-${number}.png" size HEX OFFSET 16 LIMIT 8)
+  if(NOT size STREQUAL "000003c00000021c")
+    message(FATAL_ERROR "${panel}-${number}.png is not 960 by 540: its header says ${size}")
+  endif()
+endforeach()
+file(SHA256 "${panel}-002.png" first_step_picture)
+file(SHA256 "${panel}-003.png" second_step_picture)
+file(SHA256 "${panel}-004.png" redrawn_picture)
+if(first_step_picture STREQUAL second_step_picture)
+  message(FATAL_ERROR "the second step did not change what the panel shows")
+endif()
+if(NOT second_step_picture STREQUAL redrawn_picture)
+  message(FATAL_ERROR "the second step's fast refresh left the panel showing something other than the picture: "
+                      "${panel}-003.png differs from ${panel}-004.png, the same picture by a half refresh")
+endif()

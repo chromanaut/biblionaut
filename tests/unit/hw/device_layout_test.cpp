@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <utility>
@@ -322,16 +323,25 @@ TEST(DeviceLayout, FindsEachButtonWhereItIsAndNoneElsewhere) {
   }
 }
 
+// The place a point is at on the page, or, if it is at none, a failure and
+// a place off the page, so that what is asked of it fails too.
+PagePlace Placed(const std::optional<PagePlace>& place, const char* what) {
+  if (!place) {
+    ADD_FAILURE() << what << ": the point is not on the page";
+    return PagePlace{.across = UINT16_MAX, .down = UINT16_MAX};
+  }
+  return *place;
+}
+
 TEST(DeviceLayout, PlacesAPointOnThePanelOnThePageAsRead) {
   const DeviceLayout layout(bn::hw::T5(), ViewTurn::kAsRead);
   const Rect panel = layout.Panel();
   // Held to be read, the T5's page is 540 across and 960 down.
   EXPECT_EQ((std::array{panel.width, panel.height}), (std::array{540, 960}));
-  const std::optional<PagePlace> place =
-      layout.PlaceAt(static_cast<float>(panel.x) + 135.0F, static_cast<float>(panel.y) + 720.0F);
-  ASSERT_TRUE(place.has_value());
-  EXPECT_EQ(place->across, 250);
-  EXPECT_EQ(place->down, 750);
+  const PagePlace place =
+      Placed(layout.PlaceAt(static_cast<float>(panel.x) + 135.0F, static_cast<float>(panel.y) + 720.0F), "t5");
+  EXPECT_EQ(place.across, 250);
+  EXPECT_EQ(place.down, 750);
   // Off the panel, on a button or not, it is nowhere on the page.
   EXPECT_EQ(layout.PlaceAt(static_cast<float>(panel.x) - 1.0F, static_cast<float>(panel.y)), std::nullopt);
   const Rect& left = PlaceOf(layout, Button::kLeft);
@@ -348,19 +358,16 @@ TEST(DeviceLayout, PlacesAPointOnThePanelTurnedToItsOwnWayOnThePageAsRead) {
     const auto y = static_cast<float>(panel.y);
     const auto width = static_cast<float>(panel.width);
     const auto height = static_cast<float>(panel.height);
-    const std::optional<PagePlace> first = layout.PlaceAt(x, y);
-    ASSERT_TRUE(first.has_value()) << device->name;
-    EXPECT_EQ(first->across, 1000) << device->name;
-    EXPECT_EQ(first->down, 0) << device->name;
-    const std::optional<PagePlace> last = layout.PlaceAt(x + width - 0.001F, y + height - 0.001F);
-    ASSERT_TRUE(last.has_value()) << device->name;
-    EXPECT_LE(last->across, 1) << device->name;
-    EXPECT_GE(last->down, 999) << device->name;
+    const PagePlace first = Placed(layout.PlaceAt(x, y), device->name);
+    EXPECT_EQ(first.across, 1000) << device->name;
+    EXPECT_EQ(first.down, 0) << device->name;
+    const PagePlace last = Placed(layout.PlaceAt(x + width - 0.001F, y + height - 0.001F), device->name);
+    EXPECT_LE(last.across, 1) << device->name;
+    EXPECT_GE(last.down, 999) << device->name;
     // A quarter along the panel's first row is a quarter down the page.
-    const std::optional<PagePlace> along = layout.PlaceAt(x + (width / 4.0F), y);
-    ASSERT_TRUE(along.has_value()) << device->name;
-    EXPECT_EQ(along->across, 1000) << device->name;
-    EXPECT_EQ(along->down, 250) << device->name;
+    const PagePlace along = Placed(layout.PlaceAt(x + (width / 4.0F), y), device->name);
+    EXPECT_EQ(along.across, 1000) << device->name;
+    EXPECT_EQ(along.down, 250) << device->name;
   }
 }
 
@@ -369,12 +376,12 @@ TEST(DeviceLayout, PlacesAPointTheSameOnThePageWhicheverWayTheLayoutIsTurned) {
     const DeviceLayout read(device, ViewTurn::kAsRead);
     const DeviceLayout turned(device, ViewTurn::kAsPanel);
     const Rect panel = read.Panel();
-    const std::optional<PagePlace> place =
-        read.PlaceAt(static_cast<float>(panel.x) + (0.3F * static_cast<float>(panel.width)),
-                     static_cast<float>(panel.y) + (0.6F * static_cast<float>(panel.height)));
-    ASSERT_TRUE(place.has_value()) << device.name;
-    EXPECT_EQ(place->across, 300) << device.name;
-    EXPECT_EQ(place->down, 600) << device.name;
+    const PagePlace place =
+        Placed(read.PlaceAt(static_cast<float>(panel.x) + (0.3F * static_cast<float>(panel.width)),
+                            static_cast<float>(panel.y) + (0.6F * static_cast<float>(panel.height))),
+               device.name);
+    EXPECT_EQ(place.across, 300) << device.name;
+    EXPECT_EQ(place.down, 600) << device.name;
     // The same place, found in the turned layout by turning it as the
     // layout was: a quarter-turn clockwise takes across to down, and down
     // to across from the right.
@@ -387,12 +394,12 @@ TEST(DeviceLayout, PlacesAPointTheSameOnThePageWhicheverWayTheLayoutIsTurned) {
       across = 1.0F - before;
     }
     const Rect other = turned.Panel();
-    const std::optional<PagePlace> again =
-        turned.PlaceAt(static_cast<float>(other.x) + (across * static_cast<float>(other.width)),
-                       static_cast<float>(other.y) + (down * static_cast<float>(other.height)));
-    ASSERT_TRUE(again.has_value()) << device.name;
-    EXPECT_NEAR(again->across, 300, 1) << device.name;
-    EXPECT_NEAR(again->down, 600, 1) << device.name;
+    const PagePlace again =
+        Placed(turned.PlaceAt(static_cast<float>(other.x) + (across * static_cast<float>(other.width)),
+                              static_cast<float>(other.y) + (down * static_cast<float>(other.height))),
+               device.name);
+    EXPECT_NEAR(again.across, 300, 1) << device.name;
+    EXPECT_NEAR(again.down, 600, 1) << device.name;
   }
 }
 

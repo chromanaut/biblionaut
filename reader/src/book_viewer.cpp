@@ -939,7 +939,7 @@ void BookViewer::Finished() noexcept {
   }
   if (press_.atUs != 0) {
     LogLine pressed;
-    pressed.Text("book: from the press, ")
+    pressed.Text(press_.asked ? "book: from the tour's asking, " : "book: from the press, ")
         .Number(panel_.PressToRefreshUs() / 1000)
         .Text(" ms to the refresh and ")
         .Number(panel_.PressToShownUs() / 1000)
@@ -987,20 +987,21 @@ void BookViewer::TourOn() noexcept {
   ++tourSteps_;
   if (tourSteps_ < kTourForward) {
     asked_ = Asked::kNextPage;
-    return;
-  }
-  if (tourSteps_ < kTourForward + kTourBack) {
+  } else if (tourSteps_ < kTourForward + kTourBack) {
     asked_ = Asked::kPreviousPage;
-    return;
-  }
-  tourSteps_ = 0;
-  if (shelf_.Book() + 1 < shelf_.Names().size()) {
+  } else {
+    tourSteps_ = 0;
+    if (shelf_.Book() + 1 >= shelf_.Names().size()) {
+      tourDone_ = true;
+      stream_.SendText("book: the tour is done.");
+      return;
+    }
     asked_ = Asked::kBook;
     bookAsked_ = shelf_.Book() + 1;
-    return;
   }
-  tourDone_ = true;
-  stream_.SendText("book: the tour is done.");
+  // The page asked for is timed from now, as a page a button asks for is
+  // from the press.
+  pressAsked_ = {.atUs = clock_.NowUs(), .asked = true};
 }
 
 // ---- The menu ----

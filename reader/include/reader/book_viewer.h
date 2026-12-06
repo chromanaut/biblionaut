@@ -216,8 +216,10 @@ class BookViewer final : public Screen, private MenuSource {
 
   // Has the viewer go through the books by itself, for timing it on a
   // device with nobody at the buttons: in each book, kTourForward pages
-  // forward from its start and then kTourBack back; a line says when it is
-  // done, and the buttons are then as they always are. Call before Start().
+  // forward from its start and then kTourBack back, each timed from when the
+  // tour asked for it as a page a button asks for is from the press; a line
+  // says when it is done, and the buttons are then as they always are. Call
+  // before Start().
   void Tour() noexcept { tour_ = true; }
   // How lines are justified to begin with (layout::Justification): ragged
   // unless this says otherwise. Call before Start().

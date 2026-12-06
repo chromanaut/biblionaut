@@ -1575,6 +1575,24 @@ TEST(BookViewer, SaysHowLongAfterThePressItsPageWasOnThePanel) {
   EXPECT_TRUE(touring.LinesThatBegin("book: from the press").empty());
 }
 
+TEST(BookViewer, TimesEachPageOfATourFromWhenTheTourAskedForIt) {
+  Fixture touring;
+  touring.tour = true;
+  touring.Book("a", {Short(30)});
+  touring.Book("b", {Short(30)});
+  touring.Start();
+  touring.Settle();
+  ASSERT_TRUE(touring.viewer->TourDone()) << touring.AllLines();
+  // Every page but the first of all, which nothing asked for, was the
+  // tour's: the pages forward, the pages back, and the second book's first.
+  const std::vector<std::string> said = touring.LinesThatBegin("book: from the tour's asking, ");
+  EXPECT_EQ(said.size(), touring.viewer->Shown() - 1) << touring.AllLines();
+  for (const std::string& line : said) {
+    EXPECT_NE(line.find(" ms to the refresh and "), std::string::npos) << line;
+    EXPECT_TRUE(line.ends_with(" ms to the page")) << line;
+  }
+}
+
 TEST(BookViewer, GoesToTheStartOfTheChapterAfterAndOfTheOneBefore) {
   Fixture fixture;
   fixture.Book("book", {Short(12), {.imported = false, .blocks = {}}, Short(12), Short(1)});

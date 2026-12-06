@@ -270,8 +270,12 @@ void GlyphPanel::Page::RefreshStarted() noexcept {
   }
   if (panel.press_.atUs != 0) {
     panel.pressToRefreshUs_ = panel.clock_.NowUs() - panel.press_.atUs;
-    BN_TRACE_TOP_SPAN_SINCE(kSpanPressToRefresh, static_cast<std::uint32_t>(panel.press_.atUs),
-                            std::uint32_t{std::to_underlying(panel.press_.button)});
+    if (panel.press_.asked) {
+      BN_TRACE_TOP_SPAN_SINCE(kSpanAskedToRefresh, static_cast<std::uint32_t>(panel.press_.atUs), std::uint32_t{0});
+    } else {
+      BN_TRACE_TOP_SPAN_SINCE(kSpanPressToRefresh, static_cast<std::uint32_t>(panel.press_.atUs),
+                              std::uint32_t{std::to_underlying(panel.press_.button)});
+    }
   }
 }
 
@@ -279,8 +283,12 @@ void GlyphPanel::Page::OnThePanel() noexcept {
   GlyphPanel& panel = owner_;
   if (panel.press_.atUs != 0) {
     panel.pressToShownUs_ = panel.clock_.NowUs() - panel.press_.atUs;
-    BN_TRACE_TOP_SPAN_SINCE(kSpanPressToShown, static_cast<std::uint32_t>(panel.press_.atUs),
-                            std::uint32_t{std::to_underlying(panel.press_.button)});
+    if (panel.press_.asked) {
+      BN_TRACE_TOP_SPAN_SINCE(kSpanAskedToShown, static_cast<std::uint32_t>(panel.press_.atUs), std::uint32_t{0});
+    } else {
+      BN_TRACE_TOP_SPAN_SINCE(kSpanPressToShown, static_cast<std::uint32_t>(panel.press_.atUs),
+                              std::uint32_t{std::to_underlying(panel.press_.button)});
+    }
   }
 }
 

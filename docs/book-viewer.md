@@ -138,8 +138,8 @@ A page with a picture is given in bands of the page's rows, from its top, so tha
 A page's pictures are read once more if the panel asks for the page again.
 
 For each note shown, a line says of which chapter it is, which note, the reason the chapter's record gives, as `bn-bundle` names it, and how long finding the chapter took: `book: chapter 2: the note that it is refused (no memory), made in`, and the milliseconds.
-For each page shown, a line says where it is and how long making it took (opening its chapter, paging it and drawing it, and, for a page set ahead, how long setting it took before it was asked for, after what was left of paging it once it was), and the line after it what the panel took (writing its planes, the refresh that showed it in black and white, its grays, and the old-image plane written again, if it was): the two together would be more than a line of log text holds (192 bytes); for a page a button asked for, how long after the press its refresh began and the page was on the panel in black and white, as the viewer saw it, which can be a turn of the loop after the panel was done; for a book, what it is; for a picture, what became of it; and for a place saved, how long saving took.
-The trace has the same two times of a press as the spans `press_to_refresh` and `press_to_shown`.
+For each page shown, a line says where it is and how long making it took (opening its chapter, paging it and drawing it, and, for a page set ahead, how long setting it took before it was asked for, after what was left of paging it once it was), and the line after it what the panel took (writing its planes, the refresh that showed it in black and white, its grays, and the old-image plane written again, if it was): the two together would be more than a line of log text holds (192 bytes); for a page a button asked for, how long after the press its refresh began and the page was on the panel in black and white, as the viewer saw it, which can be a turn of the loop after the panel was done, and for a page a tour asked for, the same from when the tour asked for it; for a book, what it is; for a picture, what became of it; and for a place saved, how long saving took.
+The trace has the same two times of a press as the spans `press_to_refresh` and `press_to_shown`, and of a tour's asking as `asked_to_refresh` and `asked_to_shown`.
 From the desktop, with two books of `corpus/` on a card with no place saved and no picture kept, each EPUB beside its bundle, and the image of the `noto` preset: the first book's first page and the next, the first page of the chapter after and the one after that, that page again in the next size, and the second book:
 
 ```
@@ -192,6 +192,7 @@ book: from the press, 43 ms to the refresh and 1629 ms to the page
 A page with a picture takes longer over its planes, its bands being windows and its picture's rows read from the cache as they are written.
 
 With `-DBN_BOOK_TOUR=ON` as well (`BN_BOOK_TOUR` on the desktop) the viewer goes through the books by itself, for timing it with nobody at the buttons: in each book six pages forward from its start and two back, and a line when it is done.
+Each page but the first of all is timed from when the tour asked for it, as a page a button asks for is from the press, so a tour says how long after its asking each page's refresh began.
 On an X4, with the image of the `noto` preset in its partition and the books of its card made bundles in `/pages` by the [import check](import-check.md), Alice among them as `core-pg11-images-3.bundle`, its EPUB where the check found it and its cover not yet in the cache, as far as its first page shown by a fast refresh (the rest of its pages are said in the same lines):
 
 ```

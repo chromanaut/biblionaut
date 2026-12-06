@@ -666,6 +666,8 @@ TEST(Names, DescribesKnownIdsAndNumbersUnknownOnes) {
   EXPECT_EQ(bn::trace_tool::Describe(bn::hw::kSpanButtonPress).name, "button_press");
   EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanPressToRefresh).name, "press_to_refresh");
   EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanPressToRefresh).argument, "button");
+  EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanAskedToRefresh).name, "asked_to_refresh");
+  EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanAskedToRefresh).argument, "");
   const bn::trace_tool::SpanInfo findFiles = bn::trace_tool::Describe(bn::epub::kSpanPackageFindFiles);
   EXPECT_TRUE(findFiles.known);
   EXPECT_EQ(findFiles.part, "epub");

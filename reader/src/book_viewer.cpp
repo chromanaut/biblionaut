@@ -746,7 +746,8 @@ void BookViewer::Tick() noexcept {
         return;
       }
       // A page being written ahead does not keep what was asked waiting:
-      // the panel goes on with it until it is shown, or another is.
+      // the panel goes on with it if it is the page asked for, and stops
+      // once another is drawn.
       if ((!busy || panel_.WritingAhead()) && TakeAsked()) {
         return;
       }

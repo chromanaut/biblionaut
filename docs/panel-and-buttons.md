@@ -175,6 +175,7 @@ A fast refresh is right only if the old-image plane holds what the panel shows, 
 Once a picture is shown and the voltages are off, the panel takes the picture again and writes it into the old-image plane if that may not hold it: on a panel that swaps, after every switch-off, what either plane then holds being taken not to be known, and a picture written ahead is written again; on any, after a gray pass.
 Until then whoever drew the picture keeps it (`Display::Holding()`), or lets go of it sooner (`Display::Abandon()`), as the viewers do when a press asks for something else: a refresh under way is let finish, its grays and its being written again are left undone, and the next picture is shown by a half refresh where a fast one would not be right.
 A picture can be written ahead of time (`Display::Prepare()`), as the pattern viewer writes the next one, so that a fast refresh of it starts at once; the panel knows whether it is still where it was written.
+One being written ahead is written no further once it is abandoned (`Display::Abandon()`), and the panel takes the next picture at once; the plane it was being written into then holds nothing known, and the picture is written again in full if it is shown.
 The simulated panel keeps its planes the way its device's do, so a mistake here shows in the tests.
 
 A firmware built with `-DBN_PLANE_CHECK=ON` checks this on a device (on the desktop, set `BN_PLANE_CHECK`).

@@ -3386,6 +3386,57 @@ TEST(BookViewer, SaysThatAPageCameDrawnAheadOnlyOfThatPage) {
   EXPECT_GT(givenUp, 0U);
 }
 
+TEST(BookViewer, TakesAnotherPageAtOnceWhileThePageAfterIsBeingWrittenAhead) {
+  // The bands written from call `from` on, before the refresh after them.
+  const auto writtenBefore = [](const Fixture& fixture, std::size_t from) {
+    std::size_t count = 0;
+    for (std::size_t i = from; i < fixture.display.calls.size() && fixture.display.calls[i].op != Op::kRefresh; ++i) {
+      count += fixture.display.calls[i].op == Op::kWrite ? 1 : 0;
+    }
+    return count;
+  };
+  // Up from the second page, with nothing written ahead.
+  Fixture plain;
+  plain.Book("book", {Short(30)});
+  plain.Start();
+  plain.Settle();
+  plain.Go(Button::kDown);
+  const std::size_t plainFrom = plain.display.calls.size();
+  plain.Go(Button::kUp);
+  ASSERT_EQ(plain.Where(), "chapter 1 at 0+0");
+  const std::size_t wanted = writtenBefore(plain, plainFrom);
+  ASSERT_GT(wanted, 2U);
+
+  // Up while the page after the second is being written ahead, a band or
+  // two of it written: the panel writes no more of it, and the first page
+  // is written and shown as it is with nothing written ahead.
+  Fixture fixture;
+  fixture.drawAhead = true;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  fixture.clock.step = 30000;
+  const std::size_t written = fixture.display.Count(Op::kWrite);
+  for (int turn = 0; turn < 1000 && fixture.display.Count(Op::kWrite) == written; ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_GT(fixture.display.Count(Op::kWrite), written);
+  ASSERT_LT(fixture.display.Count(Op::kWrite), written + wanted);
+  const std::size_t from = fixture.display.calls.size();
+  fixture.Press(Button::kUp);
+  fixture.clock.step = 10;
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_TRUE(fixture.display.shownLevels == plain.display.shownLevels);
+  // A band more of it may be written in the turn the press is taken in.
+  EXPECT_GE(writtenBefore(fixture, from), wanted);
+  EXPECT_LE(writtenBefore(fixture, from), wanted + 1);
+}
+
 TEST(BookViewer, DrawsAheadButDoesNotWriteAheadThePageTheCadenceShowsByAHalfRefresh) {
   Fixture fixture;
   fixture.drawAhead = true;

@@ -53,11 +53,11 @@ bool GlyphPanel::Start() noexcept {
 }
 
 void GlyphPanel::LetGo() noexcept {
-  if (phase_ == Phase::kShowing) {
+  // A page being written ahead is written no further, so that the panel
+  // takes the next page at once.
+  if (phase_ == Phase::kShowing || phase_ == Phase::kPreparing) {
     static_cast<void>(display_.Abandon());
   }
-  // A page being written ahead is the panel's to finish writing, which it
-  // does before it takes anything else.
   if (phase_ == Phase::kShowing || phase_ == Phase::kAsked || phase_ == Phase::kPreparing) {
     phase_ = Phase::kIdle;
   }

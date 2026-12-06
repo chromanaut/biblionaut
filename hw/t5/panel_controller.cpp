@@ -28,14 +28,38 @@ constexpr std::uint32_t kRefreshStackBytes = 6144;
 // their own.
 constexpr DriveTable kDriveToWhiteOnly{Drive::kNone, Drive::kWhite, Drive::kNone, Drive::kNone};
 
+// A fast refresh's first frames: every pixel that is to be black toward
+// black, those staying black too, and those turning white toward white.
+// After a gray pass the planes hold its pixels as black (PlanePanel writes
+// the picture into the old-image plane in black and white), though the
+// panel shows them gray: one that stays black, or turns gray, has to be
+// made black again before the next gray pass moves it, or it is left as
+// the last page's gray, or made lighter than its own.
+constexpr DriveTable kDriveChangesAndBlack{Drive::kBlack, Drive::kWhite, Drive::kBlack, Drive::kNone};
+
 // Each refresh's frames, as first light found them on the T5's panel
 // (docs/t5.md): four frames of 50 us make black, and pixels turning white
 // want four more. The full refresh clears the panel to black and to white
 // first, ten frames each; the half refresh does so by four.
-constexpr std::array<RefreshPhase, 2> kFastPhases = {{{kDriveChanges, 4}, {kDriveToWhiteOnly, 4}}};
+constexpr std::array<RefreshPhase, 2> kFastPhases = {{{kDriveChangesAndBlack, 4}, {kDriveToWhiteOnly, 4}}};
 constexpr std::array<RefreshPhase, 3> kHalfPhases = {{{kDriveAllBlack, 4}, {kDriveAllWhite, 4}, {kDriveToPicture, 4}}};
 constexpr std::array<RefreshPhase, 3> kFullPhases = {
     {{kDriveAllBlack, 10}, {kDriveAllWhite, 10}, {kDriveToPicture, 4}}};
+
+// The gray pass (PlaneController::StartGrayRefresh()). Its planes are
+// marks: the old-image plane's set bits every gray pixel, the new-image
+// plane's the dark grays among them. Every gray pixel is driven toward
+// white for the dark gray's frames, and the light grays (the old plane
+// set, the new plane clear) for more. Black turns white in about eight
+// frames (the fast refresh's four and four), and the grays are taken at
+// about a third and two thirds of the way: a first guess, for the eye to
+// settle on the panel.
+constexpr std::uint16_t kDarkGrayFrames = 2;
+constexpr std::uint16_t kLightGrayFrames = 4;
+constexpr DriveTable kDriveEitherGray{Drive::kNone, Drive::kNone, Drive::kWhite, Drive::kWhite};
+constexpr DriveTable kDriveLightGray{Drive::kNone, Drive::kNone, Drive::kWhite, Drive::kNone};
+constexpr std::array<RefreshPhase, 2> kGrayPhases = {
+    {{kDriveEitherGray, kDarkGrayFrames}, {kDriveLightGray, kLightGrayFrames - kDarkGrayFrames}}};
 
 std::span<const RefreshPhase> PhasesFor(core::RefreshMode mode) noexcept {
   switch (mode) {
@@ -134,11 +158,20 @@ bool T5PanelController::ReadRows(DisplayPlane plane, std::uint16_t firstRow, std
 }
 
 bool T5PanelController::StartRefresh(core::RefreshMode mode, AfterRefresh /*after*/) noexcept {
+  return Ask(mode, false, SpanFor(mode));
+}
+
+bool T5PanelController::StartGrayRefresh(AfterRefresh /*after*/) noexcept {
+  return Ask(core::RefreshMode::kFast, true, kSpanRefreshGray);
+}
+
+bool T5PanelController::Ask(core::RefreshMode mode, bool grays, core::SpanId span) noexcept {
   if (!started_ || Busy()) {
     return false;
   }
   requested_ = mode;
-  busySpan_ = SpanFor(mode);
+  grayRequested_ = grays;
+  busySpan_ = span;
   busySince_ = BN_TRACE_NOW();
   spanOpen_ = true;
   // Last, so that the task sees what is above once it is told.
@@ -182,12 +215,12 @@ void T5PanelController::Work(void* self) noexcept {
     if (!panel->busy_.load(std::memory_order_acquire)) {
       continue;
     }
-    panel->Refresh(panel->requested_);
+    panel->Refresh(panel->requested_, panel->grayRequested_);
     panel->busy_.store(false, std::memory_order_release);
   }
 }
 
-void T5PanelController::Refresh(core::RefreshMode mode) noexcept {
+void T5PanelController::Refresh(core::RefreshMode mode, bool grays) noexcept {
   lastSent_ = false;
   lastLateRows_ = 0;
   PanelPowerReport report;
@@ -198,14 +231,16 @@ void T5PanelController::Refresh(core::RefreshMode mode) noexcept {
   // clock high past a row's time (docs/t5.md).
   bool sent = bus_.Start(T5PanelBus::kClockHz, T5PanelBus::InterruptCore::kOther) && power_.SetOutputEnable(true) &&
               power_.SetMode(true);
-  sent = sent && SendPhases(PhasesFor(mode));
+  sent = sent && SendPhases(grays ? std::span<const RefreshPhase>(kGrayPhases) : PhasesFor(mode));
   (void)power_.SetMode(false);
   (void)power_.SetOutputEnable(false);
   bus_.Stop();
   (void)power_.Down(report);
   if (sent) {
     // What the panel now shows is the new image; a refresh that was not
-    // sent leaves both planes as they were, and the panel too.
+    // sent leaves both planes as they were, and the panel too. After the
+    // gray pass the planes are its marks, and the copy is made all the same:
+    // PlanePanel counts on it from a panel that copies.
     planes_.CopyNewToOld();
   }
   lastSent_ = sent;

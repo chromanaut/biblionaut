@@ -49,6 +49,20 @@ Add an entry, with the licence checked against the component's own licence file,
 - **Shipped in firmware**: Yes (as the table), in a firmware that uses it: so far one built with the layout check.
   The copyright line and notice are compiled in with the table.
 
+### The Unicode Character Database
+
+[The Unicode Character Database](https://www.unicode.org/ucd/), version 17.0.0: each character's canonical combining class, which characters decompose into which, and which are excluded from composition.
+
+- **Used for**: Composing a letter and the marks after it as a book's text is imported (`epub/mark_composer.h`).
+  As part of the build, `third_party/unicode/composition.cmake` picks out of `UnicodeData.txt` each character's class and each pair of characters that composes, leaving out those `CompositionExclusions.txt` names, and `third_party/unicode/composition.cpp` packs them into the tables it compiles in.
+  The tests hold the composer to Unicode's own test of normalization, `NormalizationTest.txt`.
+- **Licence**: The Unicode License v3, read from <https://www.unicode.org/license.txt>: Copyright © 1991-2026 Unicode, Inc.
+  It lets the data files be used, copied, changed and given out, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
+- **How it is obtained**: Downloaded by CMake when a build is configured, from `https://www.unicode.org/Public/17.0.0/ucd/`: `UnicodeData.txt` and `CompositionExclusions.txt`, and for a build with tests `NormalizationTest.txt`, each checked against the SHA-256 in `third_party/unicode/CMakeLists.txt`.
+  Not in this repository.
+- **Shipped in firmware**: Yes (as the tables), in a firmware that imports books: so far one built with the book viewer or the import check.
+  Its licence asks that the notice go with every copy, or in the documentation that goes with it, so it has to go with a firmware that is given out.
+
 ### GoogleTest
 
 [GoogleTest](https://github.com/google/googletest) 1.18.0.

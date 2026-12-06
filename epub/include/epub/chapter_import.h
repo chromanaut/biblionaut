@@ -17,6 +17,7 @@
 #include "epub/css_rules.h"
 #include "epub/document_blocks.h"
 #include "epub/document_sheets.h"
+#include "epub/mark_composer.h"
 #include "epub/package.h"
 #include "epub/segment.h"
 #include "epub/style_stack.h"
@@ -319,9 +320,10 @@ class BundlePictures final : public BookPictures {
 // (kBlockTableStart); 7 when links were written; 8 when a block in a cell
 // said how many columns its table's first row reaches; and it is 9 since a
 // table's columns are measured and written for the pager to share out. The
-// first is 2 since a paragraph longer than a block may be is carried on in
-// blocks after it.
-inline constexpr std::uint16_t kImportTextRules = 2;
+// first was 2 when a paragraph longer than a block may be was carried on in
+// blocks after it, and is 3 since a letter and the marks after it are
+// composed (epub/mark_composer.h).
+inline constexpr std::uint16_t kImportTextRules = 3;
 inline constexpr std::uint16_t kImportVersion = 9;
 
 // What becomes of a document of the spine that is not imported at all, by
@@ -601,7 +603,13 @@ class ChapterImporter final : private XmlHandler {
   // ended; one began.
   void Ended() noexcept;
   void Began() noexcept;
-  // Text of the document.
+  // Text of the document, as the parser gives it: composed (MarkComposer),
+  // and then told.
+  void Tell(std::string_view text) noexcept;
+  // What the composer holds back, told: before an element begins or ends,
+  // and at the document's end, nothing being composed across them.
+  void LetGo() noexcept;
+  // Text of the document, composed.
   void Told(std::string_view text) noexcept;
   // Text that is part of a block, where white space is combined and where
   // it is as written.
@@ -673,6 +681,7 @@ class ChapterImporter final : private XmlHandler {
   std::uint32_t picturesSized_ = 0;
   CssCascade cascade_;
   DocumentBlocks blocks_;
+  MarkComposer composer_;
   SegmentWriter writer_;
 
   ChapterDocument* document_ = nullptr;

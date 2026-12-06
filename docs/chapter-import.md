@@ -26,8 +26,10 @@ Blocks, their text, how the text is set, ids, languages, pictures and links are 
 - **A character written by a name** HTML gives it (`&nbsp;`, `&mdash;`) is that character, where the parser reports the name ([XML](xml.md)).
   The 253 names are those of HTML 4.01 and `apos` (`epub/html_entities.h`).
   A name that is none of them is left out, and counted.
+- **A letter and the marks written after it** are made the one character they compose to, where Unicode composes them: `e` and a combining acute become `é`, and marks after a letter are put in Unicode's order ([A letter and its marks](mark-composer.md)).
+  Nothing is decomposed first, so a character that is one already stays as it is, and nothing is composed across a tag.
 - **Nothing else is changed.**
-  A soft hyphen stays, a no-break space is no white space, and no character is composed with another.
+  A soft hyphen stays, and a no-break space is no white space.
 - **A rule** (`hr`) has nothing in it: what a document writes inside one is left out.
 
 ## A paragraph longer than a block may be
@@ -160,7 +162,7 @@ The chapter's record has one count of what was left out for a limit: what the wr
 
 **The versions.**
 A bundle's header page says which rules it was made under (`kImportTextRules`, `kImportVersion`): the first is raised by a change that can move text within a paragraph or change which paragraphs there are, the second by one that makes importing better without moving any.
-The first is 2 since a paragraph longer than a block may be is carried on in blocks after it.
+The first is 3 since a letter and the marks after it are composed, and was 2 when a paragraph longer than a block may be was carried on in blocks after it.
 The second is 9: it was 2 when pictures were imported with their numbers and their declared sizes, and a paragraph of one picture as the picture standing by itself, 3 when a picture's size was read from its file, 4 when a block in a table's cell said where the cell is in its table, 5 when a rule said whether the book shows it as a line, 6 when a block in a cell said how many blocks back its row and its table begin, 7 when links were written, 8 when a block in a cell said how many columns its table's first row reaches, and is 9 since a table's columns are measured for the pager ([A chapter's bytes](segment.md)).
 
 **Where a cell's row and table begin.**
@@ -288,7 +290,8 @@ Every run is of a serif face, which the book's sheet named for the whole body.
   Every step of every import is held to what a step may read and write, and one document is written to come as near the most as importing can.
   A document read a byte at a time comes to the chapter it does read whole.
 - `e2e.ImportTool` (`tests/e2e/import_tool.py`) works each chapter of a book out a second time in Python, another way round.
-  Where the firmware's code goes through a document once, holding back only a space, a few bytes of white space and a block's first characters, the test keeps the whole document, gathers everything that lies in a block into one list, and answers from the list.
+  Where the firmware's code goes through a document once, holding back only a space, a few bytes of white space, a block's first characters and a letter with the marks after it, the test keeps the whole document, gathers everything that lies in a block into one list, and answers from the list.
+  It composes each run of text between two tags as UAX #15's sample code does, with Python's own Unicode data, and its documents have letters with marks written after them, in and out of Unicode's order and on both sides of a tag.
   `bn-bundle chapter` has to print what that comes to, line for line, and `bn-bundle import` to count what it counts: for a document written to bring up every rule, the one the test of blocks was written for, 60 documents and their sheets made at random, documents cut short part way, and the documents that are refused.
   The book's manifest lists pictures of each kind, some twice, one the book has not got and a file that is no picture, and the test works out each picture's number from the manifest by itself, and each size from the picture's file: a PNG's and a JPEG's by the second readings of [Pictures](pictures.md), a GIF's and a drawing's by hand.
 - `e2e.CarryTool` (`tests/e2e/carry_tool.py`) has `bn-bundle` import a chapter of paragraphs past the most a block may have, of every kind the rules speak of (prose with sentences and with none, Chinese with stops and with none, text as written with line ends and without, lines ended by `br`, a link and an id where a paragraph would be cut, a link longer than the room near the most, and a paragraph in a cell), and reads the bundle with the reader of the format in `tests/e2e/segment_tool.py`.

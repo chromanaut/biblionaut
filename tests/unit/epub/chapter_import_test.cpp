@@ -579,6 +579,35 @@ TEST(ChapterImport, KeepsASoftHyphenAndANoBreakSpaceAsTheyAre) {
                                 "break \xE2\x80\x83 wide"}));
 }
 
+TEST(ChapterImport, ComposesALetterAndTheMarksAfterItAndChangesNoCharacterThatIsOne) {
+  ImportFixture f;
+  // An e and an acute, written as they are and by number; an e with a dot
+  // below and a circumflex, in the order that is not Unicode's; and the
+  // angle brackets and Greek with oxia, each one character already, which
+  // NFC would make others.
+  ASSERT_EQ(f.Import(Page("<p>cafe\xCC\x81 a&#x301; e&#x302;&#x323; \xE2\x8C\xA9x\xE2\x8C\xAA \xE1\xBD\xB7</p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"caf\xC3\xA9 \xC3\xA1 \xE1\xBB\x87 \xE2\x8C\xA9x\xE2\x8C\xAA \xE1\xBD\xB7"}));
+  EXPECT_EQ(f.blocks.at(0).characters, 24U);
+}
+
+TEST(ChapterImport, ComposesNothingAcrossAnElementAndTheSameWhateverPiecesTheTextComesIn) {
+  // The acute after the a is in another element; the e's marks are put in
+  // order, and the dot below composes with it but the acute then cannot.
+  const std::string document = Page("<p>a<i>&#x301;b</i>e\xCC\x81\xCC\xA3 o\xCC\x88</p>");
+  const Strings expected = {
+      "a{2/0/0/0/1000}\xCC\x81"
+      "b{0/0/0/0/1000}\xE1\xBA\xB9\xCC\x81 \xC3\xB6"};
+  for (const std::size_t piece : {0U, 1U, 2U, 3U, 7U}) {
+    ImportFixture f;
+    if (piece != 0) {
+      f.book.pieceBytes = piece;  // And otherwise the document whole.
+    }
+    ASSERT_EQ(f.Import(document), ImportStatus::kOk) << piece;
+    EXPECT_EQ(f.Texts(), expected) << piece;
+  }
+}
+
 // ---- How text is set.
 
 TEST(ChapterImport, WritesAStyleItemWhereTheSettingOfTextChanges) {

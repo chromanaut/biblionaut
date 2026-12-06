@@ -147,6 +147,7 @@ bn_add_unit_test(epub_tests
     unit/epub/css_test.cpp
     unit/epub/document_blocks_test.cpp
     unit/epub/document_sheets_test.cpp
+    unit/epub/mark_composer_test.cpp
     unit/epub/memory_budget_test.cpp
     unit/epub/package_test.cpp
     unit/epub/place_file_test.cpp
@@ -158,6 +159,10 @@ bn_add_unit_test(epub_tests
     unit/epub/zip_test.cpp
   LIBS bn_epub)
 target_link_libraries(epub_tests PRIVATE ZLIB::ZLIB)
+# Unicode's own tests of normalization, which the composer is held to
+# (third_party/unicode).
+target_compile_definitions(epub_tests
+  PRIVATE "BN_TEST_NORMALIZATION_FILE=\"$<TARGET_PROPERTY:bn_unicode,BN_NORMALIZATION_TEST>\"")
 
 # The line breaker is given paragraphs the tests make up, and checked
 # against trying every way of breaking them. The hyphenator is given tables

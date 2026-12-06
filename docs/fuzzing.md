@@ -82,6 +82,12 @@ For each target, what it reads its input with, and then what it holds the reader
   A block that carries on another follows one whose end says so, and only such a block does; it has none of what only a paragraph's first block has; and the block it carries on was cut no further from the most a block may have than a paragraph is cut.
   A document that is XML to its end is so in pieces of any size, and comes to the same chapter.
 
+- `mark_composer` reads its input with `epub::MarkComposer`: text given in pieces of one of sixteen sizes, cut anywhere or only where a character ends, with the composer let go of after every so many pieces or only at the end.
+
+  The text that comes out is the text as UAX #15's sample code composes it, worked out over all of it at once: each piece read as UTF-8 by itself, bytes that are none and each letting go ending what composes, a run of more than `kMostMarks` marks cut as by a character that composes with nothing, and each run of marks put in order first.
+  Nothing comes out longer than it went in.
+  A piece is done with in no more calls than its bytes and two, and once let go of the composer holds nothing.
+
 - `bundle` reads its input with `epub::Bundle`: a file opened a step at a time, its records and the book's strings read, its tables checked, a chapter committed to it and the file opened again.
   The input is the file's length and the pieces of it that are not nothing, a bundle being mostly empty pages; the checksums of its header page and slots are put right or left, as the input says.
 

@@ -760,6 +760,8 @@ and&#32;a numbered space is, a&#13;return &#13;&#13; and&#9;a tab.</p><p>&nbsp;<
 <h2>Names</h2>
 <p>caf&eacute; &mdash; &ldquo;quoted&rdquo; &hellip; &amp; &lt;tag&gt; &nosuchname; &Eacute;&eacute;</p>
 <p>&nosuchname;</p><div>&nbsp;<p>&copy; 1900</p>&euro;</div>
+<p>Composed: cafe\u0301, a&#x301;, e&#x302;&#x323;, A&#x30a;&#x301;, q\u0301; not across a tag: o<i>&#x308;</i>;
+one already: \u2329x\u232a \u1f77 \u00ea&#x323;; marks out of order, \u064a\u0651\u064b.</p>
 <h2>As written</h2>
 <pre>
   first line, indented
@@ -915,7 +917,8 @@ def random_document(rng: random.Random) -> bytes:
              "image", "table", "tr", "th", "tbody"]
     words = ["", "", " ", "\n", " words ", "x", " and more\tof them ", "&#160;", "&amp;", "\n  \n", "&nbsp;",
              "&ldquo;", "&ldquo;T", "A", " B", "&Eacute;", "9", "&nosuch;", "  indented\n   lines\n", "&mdash;",
-             "&#937;", " \t ", "The quick brown fox", "caf&eacute;", "x" * 40, " " * 70 + "y"]
+             "&#937;", " \t ", "The quick brown fox", "caf&eacute;", "x" * 40, " " * 70 + "y",
+             "e\u0301", "&#x301;", "\u0308", "o\u0308\u0323", "\u2329"]
     count = 0
 
     def element(depth: int) -> str:

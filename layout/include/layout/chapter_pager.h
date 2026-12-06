@@ -171,6 +171,7 @@ enum class PagerStatus : std::uint8_t {
   kNoSuchBlock,  // A block the chapter has not.
   kReadFailed,   // The reader could not read the chapter: ReaderStatus() says how.
   kSetFailed,    // The setter would not begin a block: SetterStatus() says why.
+  kGivenUp,      // Given up before it was over (ChapterPager::GiveUp()).
 };
 
 // The name of a status, for diagnostics: "ok", "misused", ...
@@ -560,6 +561,10 @@ class ChapterPager final : private TextLineSink {
   // more to do, false once it is over: Status() says how it ended.
   [[nodiscard]] bool Step() noexcept;
   PagerStatus Status() const noexcept { return status_; }
+  // Gives up the piece of work under way, if there is one: it ends
+  // kGivenUp, as one that failed between two steps ends, and another may be
+  // begun. What is remembered of blocks stays.
+  void GiveUp() noexcept;
   // How the reader failed, after kReadFailed, and the setter after
   // kSetFailed.
   epub::SegmentStatus ReaderStatus() const noexcept { return readerStatus_; }

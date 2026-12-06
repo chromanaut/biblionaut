@@ -29,6 +29,7 @@ The pager gives a page's lines in records of its own, and the page found is a co
 Once the page after is set (`AheadSet()`), its lines can be copied into the page found before it is asked for (`CopyAhead()`), for the viewer to draw it ahead once the page shown no longer needs its own; it stays set ahead, to be taken or given up as before.
 It is set in the page shown's chapter only: the first page of the chapter after is not set ahead.
 A page asked for that is the one set ahead is taken as it is, set or still being set (`TakeAhead()`), and the viewer's line for it says how long setting it took before it was asked for; looking for any other page gives it up, and so does anything that changes how pages are set (`Forget()`).
+Giving it up gives up the pager's work on it, if it is still being set, and so does looking for a page while another is left part of the way set, as a page on its way is when a press the other way gives it up: the pager refuses to begin a page while another is under way, and every page after would be refused.
 When it is set ahead, and for how long a turn, is the viewer's to say ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
 
 ## A step at a time
@@ -50,4 +51,5 @@ The viewer steps it for its turn's worth, about 20 ms, and times opening a chapt
 ## Checked
 
 Its unit tests write bundles and step it as the viewer does: a chapter with nothing in it passed over; a chapter not imported said, and its page found once it is, the page where a book was left among them; a chapter refused found as its note from either side, and the note after a chapter cut short found down from its last line and at its end; no chapter further either way, and a page that cannot be set again, each said; a page set ahead, a turn at a time, taken as the page asked for, and the same, line for line, as the page set when asked for; what was set ahead given up when how pages are set changes; and the page where a book was left found in its chapter.
+The book viewer's tests press Up, Right and Left while the page after the one shown is part of the way set ahead, and Left while the chapter after is being opened or its first page set, and then turn pages as ever.
 The rest of what it does is checked through the book viewer's tests, which find every page through it ([A book on the panel](book-viewer.md#checked)).

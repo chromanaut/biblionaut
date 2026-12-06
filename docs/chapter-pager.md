@@ -12,6 +12,7 @@ A place in a chapter is a block and so many characters into it, counted as the s
 - **Three pages, and a block's lines.**
   `BeginDown()` is the page that begins with the line holding a place; `BeginUp()` the page that ends with the last line that begins before a place, which for the place a line begins at is the line above it; `BeginAbout()` the page a chapter entered at a place is shown, which begins with the line holding the place or a little above it where that line is kept with those before; and `BeginLines()` tells a sink each line of one block.
   Then `Step()` until it says there is no more.
+  Another piece of work asked for while one is under way is refused (`misused`), and the one under way goes on as it was; `GiveUp()` gives it up, as if it had failed between two steps (`given up`), and another may then be begun.
 - **A page is given as its lines**, in records the caller provides, 32 bytes each: the block, the characters of it that are on the line, how wide they are, where the line stands on the page, its height, the space that belongs above it, how many places between words it has, what is true of it (kept with the line before, starts a page, shows a hyphen, ends its paragraph, too wide, its block's first, in the same row of a table as the line before), how many lines beside a dropped capital there are from it down, and, in a row of a table set side by side, where its cell is.
   It is not given as text: whoever draws the page reads the text again.
 - **What a block's record comes to is not its business.**

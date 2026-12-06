@@ -216,6 +216,11 @@ class PageFinder final {
   // A note is found: it has no lines, and nothing is set ahead.
   Found NoteFound(Found note) noexcept;
   void DropAhead() noexcept { ahead_ = Ahead::kNone; }
+  // Whatever the pager has under way, the page after set ahead or a page
+  // looked for, is given up, so that it can begin another: a page set ahead
+  // stops part of the way when anything but the page after it is asked for,
+  // and a page looked for when something else is asked for while it is set.
+  void GiveUpWork() noexcept;
   // When a page is begun with more faces held than kKeptFaces, all are
   // given up.
   void KeepFewFaces() noexcept;

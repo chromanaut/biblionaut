@@ -43,6 +43,7 @@ A page that has to be shown before that is done is shown by a half refresh.
 A page can be written into the new-image plane ahead of its showing, once no page is being shown (`GlyphPanel::Prepare()`, through `core::Display::Prepare()`), so that showing it as a page turned starts its refresh at once, with nothing to write first; nothing is written ahead of the first page, nor of a page the cadence shows by a half refresh, which writes both planes anyway.
 To the panel, a page written ahead is the picture it was written as until it is shown: the list changed before then is given as another picture, which the panel writes as any other, so what was written ahead is never shown for another page.
 A page asked for while it is being written ahead is shown once the writing is done, and is not written again.
+Nothing is shown while a page is being written ahead (`WritingAhead()`), so whatever is asked meanwhile need not wait for it; another page given then is written once that page is.
 
 Nothing in it waits.
 A turn of the loop works for about 20 ms: a paragraph is read 256 bytes at a step and given to the setter a call at a step, its lines are placed one at a step and the bands written one at a step, so a paragraph of any length leaves the buttons answering.

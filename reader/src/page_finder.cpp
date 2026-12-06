@@ -364,6 +364,18 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
   }
 }
 
+bool PageFinder::AheadSet(std::size_t chapter, ChapterPlace from) const noexcept {
+  return ahead_ == Ahead::kSet && aheadChapter_ == chapter && aheadFrom_ == from && chapterOpen_ &&
+         openChapter_ == chapter && pager_->Status() == PagerStatus::kOk && pager_->Page().found &&
+         pager_->Page().lines != 0;
+}
+
+void PageFinder::CopyAhead() noexcept {
+  const std::span<const ChapterLine> lines = pager_->Lines();
+  std::copy(lines.begin(), lines.end(), lines_.get());
+  lineCount_ = lines.size();
+}
+
 bool PageFinder::CanTakeAhead(const Goal& goal) const noexcept {
   return (ahead_ == Ahead::kSetting || ahead_ == Ahead::kSet) && aheadChapter_ == goal.chapter &&
          aheadFrom_ == goal.place && chapterOpen_ && openChapter_ == goal.chapter;

@@ -26,6 +26,7 @@ It also sets the page after the one shown ahead, while the viewer shows it.
 
 The page after the one shown is set by the same pager, from where the page shown ends, a turn at a time (`AheadStep()`), as it would be after the press: begun with more than eight faces held, it gives them up first.
 The pager gives a page's lines in records of its own, and the page found is a copy of them, so that the page after can be set while the one found is drawn and shown.
+Once the page after is set (`AheadSet()`), its lines can be copied into the page found before it is asked for (`CopyAhead()`), for the viewer to draw it ahead once the page shown no longer needs its own; it stays set ahead, to be taken or given up as before.
 It is set in the page shown's chapter only: the first page of the chapter after is not set ahead.
 A page asked for that is the one set ahead is taken as it is, set or still being set (`TakeAhead()`), and the viewer's line for it says how long setting it took before it was asked for; looking for any other page gives it up, and so does anything that changes how pages are set (`Forget()`).
 When it is set ahead, and for how long a turn, is the viewer's to say ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
@@ -42,7 +43,7 @@ The viewer steps it for its turn's worth, about 20 ms, and times opening a chapt
 
 - **Memory**: the finder is about 5 KB on the device, a part of the viewer, most of it the 4 KB page a chapter is read through; and it takes about 24 KB from the heap at `Start()`: the breaker's nodes and the setter's records, the pager's entries, and records for 128 lines twice, the pager's and the page found's.
   It gives them back at `Stop()`, for the viewer to import a chapter in, and takes them again at the next `Start()`.
-- **Flash**: about 6 KB, as compiled for the device.
+- **Flash**: about 7 KB, as compiled for the device.
 - **What a book can do to it**: have a page set wrong, and nothing worse.
   A chapter that cannot be opened or set is said and passed over.
 

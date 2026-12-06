@@ -116,12 +116,17 @@ On a tour no place is read or saved, so that a tour is the same every time.
 Nothing in it waits.
 A turn of the loop works for about 20 ms: a bundle and a chapter are opened a step at a turn's worth, the pager stepped, a block read an item at a step and its text given to the placer 512 bytes at a step, and the panel given a band of the page at a step.
 
-**The page after is set ahead.**
+**The page after is set, drawn and written ahead.**
 While nothing else is asked, and the panel is refreshing or has the page shown, the finder sets the page after the one shown, in turns of 5 ms ([Finding a book's page](page-finder.md#the-page-after-set-ahead)).
-Down then has only to draw it, and the setting, which in a long paragraph is the longest part of a page, is done while the page shown is read.
-A press waits behind a turn of it for 5 ms at the most and a step of the pager.
+Once it is set, and the panel has let go of the page shown, it is drawn in the same turns, into the list of glyphs the page shown is done with ([Drawing a book's page](page-drawer.md)), and its pictures made; and once the panel is at rest, if the next page turned would be shown by a fast refresh, it is written into the panel's new-image plane ahead of its showing ([Trying faces on the panel](text-viewer.md)).
+Down then has only to start the refresh, or to go on from as far as the page after had got: setting it, which in a long paragraph is the longest part of a page, drawing it, making its pictures and writing its planes are done while the page shown is read.
+A press waits behind a turn of it for 5 ms at the most and a step of the pager, of the drawer or of the picture maker, or a band of the panel.
 A page set ahead that would give up the faces held waits until the panel has let go of the page shown, whose glyphs are in them.
-Anything else asked leaves what was set ahead, and so does anything that changes how pages are set; the first page of the chapter after is not set ahead, nor any page after a note.
+The fifteenth page turned, shown by a half refresh that writes both planes whatever they held, is drawn ahead but not written ahead.
+Anything else asked leaves what was set or drawn ahead, and so does anything that changes how pages are set: the list is drawn again for what was asked, and the panel, once it has finished writing the page after, writes it as any other page.
+The first page of the chapter after is not set ahead, nor any page after a note.
+A tour asks for its next page once nothing more is to be done ahead, as somebody reading would turn it.
+`DrawAhead(false)` keeps the list for the page shown, for the tests that look at it.
 
 **A press while a page is on its way** is done at once:
 
@@ -145,33 +150,38 @@ A page's pictures are read once more if the panel asks for the page again.
 
 For each note shown, a line says of which chapter it is, which note, the reason the chapter's record gives, as `bn-bundle` names it, and how long finding the chapter took: `book: chapter 2: the note that it is refused (no memory), made in`, and the milliseconds.
 For each chapter imported, lines say that it is not imported, which EPUB it is imported from, and how long importing it took and what became of it (`book: chapter 2 imported in`, the milliseconds, `whole` and its blocks); or why it could not be imported; and whether the memory of the pages was given up for it, and the import given up for a press or for sleep.
-For each page shown, a line says where it is and how long making it took (opening its chapter, paging it and drawing it, and, for a page set ahead, how long setting it took before it was asked for, after what was left of paging it once it was), and the line after it what the panel took (writing its planes, the refresh that showed it in black and white, its grays, and the old-image plane written again, if it was): the two together would be more than a line of log text holds (192 bytes); for a page a button asked for, how long after the press its refresh began and the page was on the panel in black and white, as the viewer saw it, which can be a turn of the loop after the panel was done, and for a page a tour asked for, the same from when the tour asked for it; for a book, what it is; for a picture, what became of it; and for a place saved, how long saving took.
+For each page shown, a line says where it is and how long making it took (opening its chapter, paging it and drawing it, and, for a page set ahead, how long setting it took before it was asked for, after what was left of paging it once it was, and for one drawn ahead the same of drawing it), and the line after it what the panel took (writing its planes, and for a page written ahead how long writing them took before it was asked for, after what was left of them once it was; the refresh that showed it in black and white, its grays, and the old-image plane written again, if it was): the two together would be more than a line of log text holds (192 bytes); for a page a button asked for, how long after the press its refresh began and the page was on the panel in black and white, as the viewer saw it, which can be a turn of the loop after the panel was done, and for a page a tour asked for, the same from when the tour asked for it; for a book, what it is; for a picture, what became of it, said with the page it is on, and for a page's pictures made ahead how long making them took before it was asked for; and for a place saved, how long saving took.
+A capital dropped beside a page's lines has a line of its own when it is filled, with how long filling it took: it is said as the page is drawn, so for a page drawn ahead before the page is asked for, whether the page is then shown or given up.
 The trace has the same two times of a press as the spans `press_to_refresh` and `press_to_shown`, and of a tour's asking as `asked_to_refresh` and `asked_to_shown`.
 From the desktop, with two books of `corpus/` on a card with no place saved and no picture kept, each EPUB beside its bundle, and the image of the `noto` preset: the first book's first page and the next, the first page of the chapter after and the one after that, that page again in the next size, and the second book:
 
 ```
 book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
 book: its EPUB, for its pictures: /pages/1-pg11-images-3.epub
-book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 193 ms: reading 110 ms, scaling 28 ms, dithering 46 ms, keeping 7 ms
-book: 1 picture on the page, ready in 194 ms
+book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 203 ms: reading 100 ms, scaling 25 ms, dithering 42 ms, keeping 6 ms
+book: 1 picture on the page, ready in 204 ms
 book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
-book: the panel: planes 25 ms, full refresh 3598 ms, gray planes 44 ms, gray pass 224 ms, old plane 43 ms
-book: 1 face held, 227 KB of the image; 384 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 1 at 0+0, in 18 ms
-book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 0 ms, paged 5 ms, drawn 2 ms
-book: the panel: planes 15 ms, half refresh 1591 ms, gray planes 18 ms, gray pass 219 ms, old plane 11 ms
-book: from the press, 52 ms to the refresh and 1627 ms to the page
+book: the panel: planes 19 ms, full refresh 3594 ms, gray planes 27 ms, gray pass 226 ms, old plane 23 ms
+book: 2 faces held, 397 KB of the image; 576 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: its place is saved, chapter 1 at 0+0, in 11 ms
+book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 0 ms, paged 3 ms, drawn 1 ms
+book: the panel: planes 10 ms, half refresh 1586 ms, gray planes 12 ms, gray pass 225 ms, old plane 10 ms
+book: from the press, 35 ms to the refresh and 1613 ms to the page
 ...
-book: 5 faces held, 1384 KB of the image; 1792 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 3 at 0+0, in 17 ms
-book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms (set ahead in 9 ms), drawn 3 ms
-book: the panel: planes 16 ms, fast refresh 439 ms, gray planes 19 ms, gray pass 219 ms, old plane 10 ms
-book: from the press, 42 ms to the refresh and 468 ms to the page
+book: 8 faces held, 2038 KB of the image; 2560 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: its place is saved, chapter 3 at 0+0, in 0 ms
+book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms (set ahead in 4 ms), drawn 0 ms (drawn ahead in 1 ms)
+book: the panel: planes 0 ms (written ahead in 6 ms), fast refresh 427 ms, gray planes 15 ms, gray pass 221 ms, old plane 14 ms
+book: from the press, 7 ms to the refresh and 430 ms to the page
+book: its place is saved, chapter 3 at 2+0, in 1 ms
+book: menu: Menu, 3 items, the mark on 1
+...
 book: read in the serif at 34 px
 ...
 ```
 
-The fourth page was set ahead while the third was shown, and its line says so; the faces said after the third already count the one it is set in.
+The fourth page was set, drawn and written ahead while the third was shown, and its lines say so: once Down came, the panel had only to refresh it.
+The faces said after the third already count the one the fourth is set in.
 
 And the next run, with nothing pressed: the first book where it was left, in the first size, where the page begins with the line that holds the place:
 
@@ -244,12 +254,12 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is about 18 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, the first two the shelf's ([The book viewer's books](book-shelf.md)) and the third the finder's, and about 0.6 KB the shelf reads and saves the file of a book's place through; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, about 24 KB the finder sets pages in (the breaker's nodes and the setter's records, the pager's entries, and records for 128 lines twice, [Finding a book's page](page-finder.md)), 16 KB that a page's own pictures are made in (its dropped capitals', its markers' and its strip of ink), 12 KB that the drawer's painter fills a capital in ([Drawing a book's page](page-drawer.md)), and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
+- **Memory**: the viewer is about 19 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, the first two the shelf's ([The book viewer's books](book-shelf.md)) and the third the finder's, and about 0.6 KB the shelf reads and saves the file of a book's place through; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, about 24 KB the finder sets pages in (the breaker's nodes and the setter's records, the pager's entries, and records for 128 lines twice, [Finding a book's page](page-finder.md)), 16 KB that a page's own pictures are made in (its dropped capitals', its markers' and its strip of ink), 12 KB that the drawer's painter fills a capital in ([Drawing a book's page](page-drawer.md)), and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
   The importer a chapter not imported yet is imported by is made for that chapter and let go after it: 168 KB on a device without PSRAM, and 20 KB more for what reads pictures' sizes ([Importing a book](book-importer.md)).
   Where it cannot have its memory beside the viewer's, the viewer gives up the 24 KB the finder sets pages in, the painter's 12 KB and the memory of a page's pictures while the chapter is imported, keeping the list of glyphs, the band and the 16 KB of a page's own pictures, which a note is drawn in, and takes them again after; where it still cannot, the chapter is a note that says there is not the memory.
   A page's pictures take about 4.5 KB more the first time one is shown, and about 106 KB more the first time one is made, which are kept ([The pictures of a book's pages](page-pictures.md)).
-- **Flash**: about 39 KB, as compiled for the device, of which the menu's lists are about 6 KB; about 12 KB for its books and where each was left, with about 1 KB for the file of a book's place ([The book viewer's books](book-shelf.md)); about 6 KB for finding its pages ([Finding a book's page](page-finder.md)); about 8 KB for drawing its pages, with what fills a dropped capital besides ([Drawing a book's page](page-drawer.md)); about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md)); the 4 KB or so of the glyph panel, which the text viewer shares; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
-  A firmware built with it and its tour is a little over half a megabyte.
+- **Flash**: about 55 KB, as compiled for the device, of which the menu's lists are about 6 KB; about 12 KB for its books and where each was left, with about 1 KB for the file of a book's place ([The book viewer's books](book-shelf.md)); about 7 KB for finding its pages ([Finding a book's page](page-finder.md)); about 8 KB for drawing its pages, with what fills a dropped capital besides ([Drawing a book's page](page-drawer.md)); about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md)); the 4 KB or so of the glyph panel, which the text viewer shares; and about 9 KB for a page's pictures, with the picture maker and the readers, the scaler and the ditherer it puts together, and the reader of the ZIP file's entries.
+  A firmware built with it and its tour is about 830 KB.
 - **What a book can do to it**: be shown wrong, and nothing worse.
   A chapter refused or cut short by its import has a note on the panel that says so (above); one that cannot be opened or set is said in a line and passed over; one that cannot be read again to be drawn is shown as far as it could be; a page of more glyphs than the list holds has the rest left out, which the page's line says.
 
@@ -258,6 +268,7 @@ The pages are the ones the desktop shows for the same bundle.
 Its unit tests give it images and bundles written for them, on a simulated panel: each line's glyphs where its block's margin, indent and alignment and the line's top put them, by pens worked out in the test; pages set at a margin of 24, of 8 and of none, and a margin held to a quarter of the panel's narrower side; an item whose marker would pass the panel's edge moved in, its marker beginning at the edge, at either margin; each run in the face its style asks for; a page that begins part of the way down a block; pages on and back across chapters and over documents with nothing to show; the chapters, the sizes, the kinds and the books gone round; a chapter refused shown as its note, and a chapter cut short as its pages and then its note, each note's words for its reason, paged to and past either way, shown again when the menu is closed on it and after a change of size, its words on lines between the margins, and no place saved on it; a page of the chapter shown by a fast refresh, and the first of another chapter or book by a half one; the times from a press, and none on a tour; a page given up for what was asked meanwhile, and shown again when that came to nothing; faces given up and held again; a card that stops reading; and a tour.
 And chapters not imported, of bundles the book importer made of EPUBs written for them: each imported as it is come to, and not again; the chapter of the place a book was left at imported first, and the book opened there; the EPUB the bundle was made of found where the import check would have put it, and another of the same name and length passed over; a note for a chapter whose EPUB is not on the card, paged past, and tried again when it is come to again; the memory of the pages given up for each chapter and taken again, and the pages set and drawn as before; the note that a chapter is being imported, once it has taken a second; and a chapter given up for a press the other way, the page shown made again, and for sleep.
 Of pages set ahead: each page of a book whose lines end inside long words, set ahead, the same, line for line and glyph for glyph, as when it is set after its press; and setting one far down a long block in turns of no more than 5 ms and a step.
+Of pages drawn ahead: Down's refresh the first the panel hears of the press; pages turned down and up, chapters gone to either way and a size chosen in the menu, the panel after each the same, pixel for pixel, as with nothing drawn ahead; Down while the page after was set, while it was being drawn, while its picture was being made, while it was being written, and once it was, each the same page pixel for pixel; a page given up for Down while it was being drawn from what was drawn ahead, and the page after it not said to have come drawn ahead; the fifteenth page turned drawn ahead and not written ahead; a page's pictures said once it is taken, before its own line, and not when it is given up; pages turned through chapters imported as they are come to, the memory of the pages given up for each, the same as with nothing drawn ahead; and a tour asking for its pages once each page after is drawn ahead.
 Of presses while a page is on its way: a page gone past for Down while it was being looked for, its picture never made; one given up for Up while it was being drawn, and while its rows were being written, the page shown staying with no refresh; the chapter after a page on its way gone to from it; and the menu asked for while a book's first page is on its way opened once that page is shown.
 Of the menu: each of its lists gone through, sizes, typefaces, lines and books chosen in it and the page set again in them; a typeface the image has not refused; and Back on a page, a button held and one let go asking for nothing.
 Of where a book was left: its place saved half a second after its page is shown and not before, none for the pages turned through on the way, before the panel sleeps and before another book is opened, once, and not on a tour; the book opened there at the next start, part of the way down a block too, by its source under other text rules, from its start for a place of another EPUB or of a chapter the bundle has not, and at the chapter after where the one it was left in has nothing now; and a card that will not take the place.

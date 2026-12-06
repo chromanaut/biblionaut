@@ -413,7 +413,7 @@ TEST(PictureMaker, RefusesAPictureOfMorePixelsThanItsMostOnceItsHeaderIsRead) {
     jpeg.insert(jpeg.end(), frame.begin(), frame.end());
     return jpeg;
   };
-  static_assert(PictureMaker::kMostPixels == 4096U * 4096U);
+  static_assert(PictureMaker::kMostPixels == std::uint64_t{4096} * 4096);
   const std::array<std::pair<Bytes, PictureKind>, 3> tooLarge = {std::pair{gifOf(4096, 4097), PictureKind::kGif},
                                                                  std::pair{pngOf(65535, 257), PictureKind::kPng},
                                                                  std::pair{jpegOf(65535, 257), PictureKind::kJpeg}};

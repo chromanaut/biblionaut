@@ -348,7 +348,7 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
     std::int64_t most = 0;
     std::int64_t all = 0;
     for (const Stem& stem : merged) {
-      most = std::max(most, std::llabs(moveOf(stem, base)));
+      most = std::max<std::int64_t>(most, std::llabs(moveOf(stem, base)));
       all += std::llabs(moveOf(stem, base));
     }
     if (most < bestMost || (most == bestMost && all < bestAll)) {

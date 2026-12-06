@@ -291,6 +291,24 @@ TEST(PagePictures, SaysWhyAPictureIsNotShown) {
   }
 }
 
+TEST(PagePictures, DoesNotShowAPictureOfMorePixelsThanThePictureMakerTakes) {
+  // A screen of 4097 by 4097 with an image of one pixel: a file of a few
+  // bytes, whose rows would be many.
+  bn::test::GifImage image;
+  image.indices = {0};
+  bn::test::GifFile gif;
+  gif.Screen(4097, 4097, {{0, 0, 0}, {255, 255, 255}}).Image(image).End();
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "a.gif", .bytes = gif.Bytes(), .kind = MediaType::kGif}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(fixture.pictures.Add(0, 40, 40), 0U);
+  fixture.Make();
+  EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
+  ASSERT_NE(fixture.pictures.Note(0), nullptr);
+  EXPECT_EQ(std::string(fixture.pictures.Note(0)), "too large");
+}
+
 TEST(PagePictures, MakesAgainAPictureWhoseMakingWasGivenUp) {
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(40, 40)}};

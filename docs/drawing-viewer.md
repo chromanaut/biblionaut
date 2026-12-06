@@ -81,7 +81,7 @@ Its file is read through once: its rows are read, made the size they are shown a
 A strip is eight of the page's rows: on a panel turned a quarter, eight of the panel's columns and its height, which the X4's panel writes as one window a byte wide ([Windows of a plane](panel-and-buttons.md#windows-of-a-plane)); otherwise eight of the panel's rows.
 The strips above and below the picture are white.
 So nothing of the panel is kept but the strip being filled.
-A picture whose rows would need more than 16 KB of the reader's memory, an interlaced PNG, a JPEG of a kind that is not read, and a file that is not a picture are not shown, and a line says why.
+A picture whose rows would need more than 16 KB of the reader's memory, one of more pixels than the picture maker takes ([Making a picture](pictures.md#making-a-picture)), an interlaced PNG, a JPEG of a kind that is not read, and a file that is not a picture are not shown, and a line says why.
 A GIF's header does not say whether it is interlaced: one that is is found so as its rows begin, and the page is shown white, its line saying why.
 
 A picture is dithered to as many levels as the panel shows (`core::Display::Levels()`): on the X4, and the desktop's X4, four, the grays by a gray pass ([Grays](panel-and-buttons.md#grays)).

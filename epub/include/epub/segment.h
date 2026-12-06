@@ -723,9 +723,10 @@ class SegmentReader {
   // How many tables have a columns page.
   std::size_t Tables() const noexcept { return tables_; }
   // Begins reading what the columns page of the table whose first block is
-  // `table` says; then Step(), and Columns(). A step reads the directory's
-  // entries for the tables, and one more the page, checked, into the page:
-  // what the last item gave is gone.
+  // `table` says; then Step(), and Columns(). The tables' entries were kept
+  // when the segment was opened: a step reads the page, checked, into the
+  // page, and what the last item gave is gone; where the chapter has no
+  // page for that table, nothing is read.
   [[nodiscard]] SegmentStatus BeginReadColumns(std::uint32_t table) noexcept;
   // What the last reading of a table's columns found, once it has ended
   // kOk: its columns, in their order; none, if the chapter has no page for
@@ -737,8 +738,8 @@ class SegmentReader {
                                           std::size_t& count) noexcept;
   // The same for the table at a place among the directory's, in the
   // chapter's order, with its first block: for a tool that goes through
-  // them all. It reads the table's entry and then its page: two reads of
-  // the file, which may be four of storage.
+  // them all. It reads the table's page: one read of the file, which may be
+  // two of storage.
   [[nodiscard]] SegmentStatus ReadColumnsAt(std::size_t index, std::uint32_t& table,
                                             std::span<SegmentColumn, kSegmentTableColumns> columns,
                                             std::size_t& count) noexcept;
@@ -810,7 +811,7 @@ class SegmentReader {
   };
   enum class Stage : std::uint8_t {
     kDirectory,  // Opening: the directory, a page at a time.
-    kEntries,    // Looking: the directory's entries for the index pages (or the tables),
+    kEntries,    // Looking: the directory's entries for the index pages,
     kEntry,      // the entry of one page,
     kPage,       // and the page.
   };
@@ -830,6 +831,9 @@ class SegmentReader {
   void StepOpen() noexcept;
   void StepFind() noexcept;
   void StepColumns() noexcept;
+  // Copies what of the directory's bytes from `begin` to the end of `kept`
+  // the piece just read holds into `kept`.
+  void KeepPassing(std::span<const std::uint8_t> piece, std::size_t begin, std::span<std::uint8_t> kept) const noexcept;
   bool CheckDirectory() noexcept;
   // Reads a table's columns page, from where and with the checksum its
   // entry says.
@@ -872,6 +876,9 @@ class SegmentReader {
   std::size_t tables_ = 0;
   std::array<std::uint8_t, kSegmentLanguages*(kSegmentMostLanguage + 1)> tags_{};
   std::size_t tagsBytes_ = 0;
+  // The tables' entries, kept as the directory goes by: each a table's
+  // first block, where its page's body begins and its checksum.
+  std::array<std::uint8_t, kSegmentTables * 12> tableEntries_{};
 
   // The piece of work under way.
   std::uint32_t done_ = 0;      // Opening: how much of the directory has been read,

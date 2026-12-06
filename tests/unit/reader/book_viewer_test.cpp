@@ -1910,6 +1910,67 @@ TEST(BookViewer, SetsThePageAfterTheOneShownAheadAsItWouldBeSetAfterThePress) {
   EXPECT_FALSE(after.Said(" (set ahead in ")) << after.AllLines();
 }
 
+TEST(BookViewer, GivesUpThePageAfterPartSetAheadForAPressOtherThanDown) {
+  for (const Button button : {Button::kUp, Button::kRight, Button::kLeft}) {
+    Fixture fixture;
+    fixture.Book("book", {Short(60), Short(30)});
+    fixture.Start();
+    fixture.Settle();
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+    // Down again, the refresh left going while the page after is set ahead a
+    // step at a time; and, part of the way through setting it, another
+    // press, which waits for the refresh.
+    fixture.clock.step = 30000;
+    fixture.Press(Button::kDown);
+    const std::size_t refreshes = fixture.display.Count(Op::kRefresh);
+    for (int turn = 0; turn < 100 && fixture.display.Count(Op::kRefresh) == refreshes; ++turn) {
+      fixture.display.busy = false;
+      fixture.viewer->Tick();
+    }
+    ASSERT_GT(fixture.display.Count(Op::kRefresh), refreshes);
+    fixture.viewer->Tick();
+    fixture.viewer->Tick();
+    fixture.Press(button);
+    fixture.clock.step = 10;
+    fixture.Settle();
+    EXPECT_FALSE(fixture.Said("could not be set")) << fixture.AllLines();
+    // Left from the first chapter has none before it to go to.
+    EXPECT_EQ(fixture.Where(), button == Button::kUp      ? "chapter 1 at 9+0"
+                               : button == Button::kRight ? "chapter 2 at 0+0"
+                                                          : "chapter 1 at 18+0")
+        << fixture.AllLines();
+    // And pages are set as ever after it.
+    fixture.Go(Button::kDown);
+    EXPECT_FALSE(fixture.Said("could not be set")) << fixture.AllLines();
+  }
+}
+
+TEST(BookViewer, SetsPagesAsEverAfterOneBeingSetIsGivenUpForAPressTheOtherWay) {
+  for (int ticks = 1; ticks <= 8; ++ticks) {
+    Fixture fixture;
+    fixture.Book("book", {Short(30), Short(60)});
+    fixture.Start();
+    fixture.Settle();
+    // Right, and Left while the chapter after is being opened, or its first
+    // page set, a step of it at a time.
+    fixture.clock.step = 30000;
+    fixture.Press(Button::kRight);
+    for (int turn = 0; turn < ticks; ++turn) {
+      fixture.viewer->Tick();
+    }
+    fixture.Press(Button::kLeft);
+    fixture.clock.step = 10;
+    fixture.Settle();
+    ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0") << ticks;
+    fixture.Go(Button::kDown);
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0") << ticks;
+    fixture.Go(Button::kRight);
+    EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << ticks;
+    EXPECT_FALSE(fixture.Said("could not be set")) << ticks << "\n" << fixture.AllLines();
+  }
+}
+
 TEST(BookViewer, KeepsThePageShownWhenThePressAfterGoesTheOtherWay) {
   Fixture fixture;
   fixture.Book("book", {Short(30)});

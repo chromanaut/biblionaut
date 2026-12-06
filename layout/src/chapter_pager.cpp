@@ -45,6 +45,8 @@ const char* PagerStatusName(PagerStatus status) noexcept {
       return "read failed";
     case PagerStatus::kSetFailed:
       return "set failed";
+    case PagerStatus::kGivenUp:
+      return "given up";
   }
   return "unknown";
 }
@@ -102,6 +104,12 @@ PagerStatus ChapterPager::Fail(PagerStatus status) noexcept {
 void ChapterPager::FailRead(SegmentStatus status) noexcept {
   readerStatus_ = status;
   Fail(PagerStatus::kReadFailed);
+}
+
+void ChapterPager::GiveUp() noexcept {
+  if (job_ != Job::kNone) {
+    Fail(PagerStatus::kGivenUp);
+  }
 }
 
 void ChapterPager::Done() noexcept {

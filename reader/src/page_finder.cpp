@@ -70,16 +70,24 @@ void PageFinder::Book(epub::Bundle& bundle, core::BlockFile& file, std::string_v
 }
 
 void PageFinder::Close() noexcept {
+  // The pager reads through the reader: what it had under way first.
+  GiveUpWork();
   reader_.Close();
   chapterOpen_ = false;
-  DropAhead();
   chapters_ = 0;
   lineCount_ = 0;
 }
 
 void PageFinder::Forget() noexcept {
+  GiveUpWork();
   if (pager_) {
     pager_->Forget();
+  }
+}
+
+void PageFinder::GiveUpWork() noexcept {
+  if (pager_) {
+    pager_->GiveUp();
   }
   DropAhead();
 }
@@ -88,7 +96,7 @@ void PageFinder::Forget() noexcept {
 
 void PageFinder::Go(const Goal& goal) noexcept {
   // The pager is given other work.
-  DropAhead();
+  GiveUpWork();
   goal_ = goal;
   findLeft_ = false;
   seek_ = Seek::kRecord;
@@ -104,7 +112,7 @@ void PageFinder::GoWhereLeft(const epub::SavedPlace& place) noexcept {
 void PageFinder::Again() noexcept {
   // The goal, and where the book was left if that is what is looked for,
   // stay as they are.
-  DropAhead();
+  GiveUpWork();
   seek_ = Seek::kRecord;
 }
 
@@ -341,8 +349,10 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
       return;
     }
     // As BeginPaging() does, so that the page is set as it would be after
-    // the press.
+    // the press; a page looked for and given up part of the way, as for a
+    // press the other way, is given up for it.
     KeepFewFaces();
+    pager_->GiveUp();
     if (pager_->BeginDown(from, choices_.pageHeight) != PagerStatus::kOk) {
       ahead_ = Ahead::kDone;
       return;

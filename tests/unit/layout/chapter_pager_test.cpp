@@ -3310,6 +3310,21 @@ TEST(ChapterPager, RefusesWhatCannotBe) {
   EXPECT_EQ(f.Run(), PagerStatus::kOk);
   EXPECT_EQ(f.pager.Page().lines, 5U);
   EXPECT_TRUE(sink.lines.empty());
+  // With none under way, giving up changes nothing.
+  f.pager.GiveUp();
+  EXPECT_EQ(f.pager.Status(), PagerStatus::kOk);
+  EXPECT_EQ(f.pager.Page().lines, 5U);
+
+  // One given up part of the way ends so, and another may be begun, which
+  // comes out as it does with nothing given up before it.
+  ASSERT_EQ(f.pager.BeginDown({1, 0}, 100), PagerStatus::kOk);
+  ASSERT_TRUE(f.pager.Step());
+  ASSERT_TRUE(f.pager.Step());
+  f.pager.GiveUp();
+  EXPECT_EQ(f.pager.Status(), PagerStatus::kGivenUp);
+  EXPECT_FALSE(f.pager.Step());
+  EXPECT_EQ(f.pager.Status(), PagerStatus::kGivenUp);
+  EXPECT_EQ(f.Down({0, 0}).page.lines, 5U);
 
   // Lines no setter will set.
   f.rules.badWidths = true;
@@ -3367,6 +3382,7 @@ TEST(PagerStatus, HasANameForEachStatus) {
   EXPECT_STREQ(bn::layout::PagerStatusName(PagerStatus::kNoSuchBlock), "no such block");
   EXPECT_STREQ(bn::layout::PagerStatusName(PagerStatus::kReadFailed), "read failed");
   EXPECT_STREQ(bn::layout::PagerStatusName(PagerStatus::kSetFailed), "set failed");
+  EXPECT_STREQ(bn::layout::PagerStatusName(PagerStatus::kGivenUp), "given up");
   EXPECT_STREQ(bn::layout::PagerStatusName(static_cast<PagerStatus>(200)), "unknown");
 }
 

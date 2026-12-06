@@ -28,6 +28,8 @@ core::Gauge importChapterUs{"import_chapter_us"};
 core::Gauge importLongestStepUs{"import_longest_step_us"};
 
 constexpr std::string_view kBooksDirectory = "/books";
+// A row's bits before any is read.
+constexpr std::array<std::uint8_t, epub::kCharacterRowBits> kNoBits{};
 constexpr std::string_view kTopDirectory = "/";
 constexpr std::string_view kBookEnding = ".epub";
 constexpr std::string_view kBundleEnding = ".bundle";
@@ -131,8 +133,14 @@ void AddStates(LogLine& line, std::span<const std::uint32_t, 5> states) noexcept
 }  // namespace
 
 ImportCheck::ImportCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream, std::string_view folder,
-                         const epub::MemoryBudget& budget) noexcept
-    : meter_(storage, clock), clock_(clock), stream_(stream), importer_(meter_, budget) {
+                         const epub::MemoryBudget& budget, core::ByteMap* fonts) noexcept
+    : meter_(storage, clock),
+      clock_(clock),
+      stream_(stream),
+      importer_(meter_, budget),
+      fontMap_(fonts),
+      characters_(importer_.SpareCharacters()),
+      segment_(importer_.SparePage()) {
   const std::string_view into = folder.empty() || folder.size() > kMostFolder ? kFolder : folder;
   std::copy(into.begin(), into.end(), folder_.begin());
   folderLength_ = into.size();
@@ -154,6 +162,8 @@ void ImportCheck::Begin() noexcept {
   book_ = {};
   totals_ = {};
   bundleMade_ = false;
+  fonts_.Close();
+  hasFonts_ = fontMap_ != nullptr && fontMap_->Size() > 0 && fonts_.Open(*fontMap_) == draw::FontStatus::kOk;
   beganTrace_ = BN_TRACE_NOW();
   MoveTo(Step::kMakeFolder);
 }
@@ -192,6 +202,10 @@ const char* ImportCheck::LongestStepName() const noexcept {
       return "reading chapters' records back";
     case Step::kReadBack:
       return "reading a bundle back";
+    case Step::kReadCharacters:
+      return "reading a book's characters";
+    case Step::kLookInFonts:
+      return "looking for a book's characters in the fonts";
     case Step::kSayMade:
     case Step::kSayChapter:
     case Step::kSayBook:
@@ -217,6 +231,7 @@ ImportCheck::Cost* ImportCheck::CostOf(Step step) noexcept {
     case Step::kCheckTables:
     case Step::kReadRecords:
     case Step::kReadBack:
+    case Step::kReadCharacters:
       return &book_.readBack;
     default:
       return nullptr;
@@ -312,6 +327,12 @@ void ImportCheck::DoStep() noexcept {
       break;
     case Step::kReadBack:
       ReadBack();
+      break;
+    case Step::kReadCharacters:
+      ReadCharacters();
+      break;
+    case Step::kLookInFonts:
+      LookInFonts();
       break;
     case Step::kSayBook:
       SayBook();
@@ -825,7 +846,92 @@ void ImportCheck::ReadBack() noexcept {
     readBackAt_ += static_cast<std::uint32_t>(wanted);
     return;
   }
-  importer_.CloseBundle();
+  characters_.Clear();
+  charactersChapter_ = 0;
+  charactersStage_ = Characters::kRecord;
+  MoveTo(Step::kReadCharacters);
+}
+
+void ImportCheck::ReadCharacters() noexcept {
+  switch (charactersStage_) {
+    case Characters::kRecord: {
+      if (charactersChapter_ == book_.documents) {
+        importer_.CloseBundle();
+        found_ = {.count = characters_.Count(),
+                  .rows = characters_.Rows(),
+                  .whole = characters_.Whole(),
+                  .fonts = false,
+                  .counted = 0,
+                  .lacking = 0,
+                  .facesUnread = false};
+        if (hasFonts_) {
+          coverage_.Begin(characters_, fonts_);
+        }
+        MoveTo(Step::kLookInFonts);
+        return;
+      }
+      epub::BundleChapter record;
+      if (const epub::BundleStatus status = importer_.Bundle().ReadChapter(charactersChapter_, record);
+          status != epub::BundleStatus::kOk) {
+        FailBook("a chapter's record cannot be read", epub::BundleStatusName(status));
+        return;
+      }
+      if (record.state != epub::ChapterState::kWhole && record.state != epub::ChapterState::kCutShort) {
+        ++charactersChapter_;
+        return;
+      }
+      if (const epub::SegmentStatus status = segment_.BeginOpen(importer_.BundleFile(), record);
+          status != epub::SegmentStatus::kOk) {
+        FailBook("a chapter cannot be read", epub::SegmentStatusName(status));
+        return;
+      }
+      charactersStage_ = Characters::kOpen;
+      return;
+    }
+    case Characters::kOpen:
+      if (segment_.Step()) {
+        return;
+      }
+      if (segment_.Status() != epub::SegmentStatus::kOk || segment_.BeginReadCharacters() != epub::SegmentStatus::kOk) {
+        FailBook("a chapter cannot be read", epub::SegmentStatusName(segment_.Status()));
+        return;
+      }
+      charactersStage_ = Characters::kRead;
+      return;
+    case Characters::kRead: {
+      if (segment_.Step()) {
+        return;
+      }
+      if (segment_.Status() != epub::SegmentStatus::kOk) {
+        FailBook("a chapter's characters cannot be read", epub::SegmentStatusName(segment_.Status()));
+        return;
+      }
+      std::uint32_t row = 0;
+      std::span<const std::uint8_t, epub::kCharacterRowBits> bits = kNoBits;
+      for (std::size_t i = 0; segment_.CharacterRowAt(i, row, bits); ++i) {
+        characters_.AddRow(row, bits);
+      }
+      if (!segment_.CharactersWhole()) {
+        characters_.MarkNotWhole();
+      }
+      segment_.Close();
+      ++charactersChapter_;
+      charactersStage_ = Characters::kRecord;
+      return;
+    }
+  }
+}
+
+void ImportCheck::LookInFonts() noexcept {
+  if (hasFonts_ && coverage_.Step()) {
+    return;
+  }
+  if (hasFonts_) {
+    found_.fonts = true;
+    found_.counted = coverage_.Counted();
+    found_.lacking = coverage_.Lacking();
+    found_.facesUnread = coverage_.FacesUnread();
+  }
   MoveTo(Step::kSayBook);
 }
 
@@ -898,6 +1004,11 @@ bool ImportCheck::BookLine(std::size_t index, LogLine& line) const noexcept {
           .Number(book_.readBack.readBytes / 1024)
           .Text(" KB.");
       return true;
+    case 7: {
+      std::array<char, layout::kMostCharactersSaid> said{};
+      line.Text(layout::SayCharacters(found_, said));
+      return true;
+    }
     default:
       return false;
   }

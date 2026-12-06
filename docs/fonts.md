@@ -298,6 +298,31 @@ All of these typefaces are under the SIL Open Font License; what that asks of a 
 The tests read each preset with either monospace face, and with `symbols.preset`, and `e2e.FontTool` holds every font file a preset names to being one the build has a commit and a hash for.
 They download two of the files and no more, Noto Serif Italic and Noto Sans Regular, when a build with tests is built: fonts that kern and that make ligatures, for `e2e.FontKerning` and `e2e.FontLigatures` (below), and Noto Sans for a fallback of two files besides.
 
+## An image of the characters of the books on a card
+
+`bn-bundle characters` says which characters the imported chapters of some bundles use, as a preset that names only characters ([A chapter's bytes](segment.md) has where a chapter keeps them).
+Its `characters` line names those a page draws of the books' (no control character, and none that is never drawn, such as a soft hyphen) and those the reader draws of its own whatever a book holds: Basic Latin, the hyphen a line that ends inside a word is shown with, the disc, circle and square that stand before an item of a list, and U+FFFD.
+Its lines that begin with `#` say how many there are, and with `--fonts IMAGE` how many of those a page draws no face of that image has, and which.
+Read with the presets of a family, it is the image's characters in place of the default set, since the characters of presets read as one are those they name between them: so an image can be made for exactly the books on a card.
+`symbols.preset` names the default set besides its own, so it is left out of an image of the books' characters alone.
+
+```
+./build/host/tools/bundle/bn-bundle characters /Volumes/CARD/imported/*.bundle > library.preset
+./build/host/tools/font/bn-font build tools/font/presets/ladder.preset tools/font/presets/noto.preset \
+    tools/font/presets/mono-courier-prime.preset library.preset --fonts build/host/_deps/fonts --out library.bnfn
+```
+
+Of *Alice's Adventures in Wonderland* and the Pushkin of `corpus/`, beside an image of Courier Prime alone, which has no Cyrillic (`characters alice.bundle pushkin.bundle --fonts courier.bnfn`):
+
+```
+# 2 bundles, 18 chapters: characters 145 in 4 rows.
+# 144 drawn, 54 of them in no face of courier.bnfn: U+0410-U+0415 U+0417-U+0418 U+041A-U+041B U+041D-U+0423 U+0425-U+0427 U+042D-U+0449 U+044B-U+044F
+characters U+0020-U+007E U+00A0 U+00F9 U+0410-U+0415 U+0417-U+0418 U+041A-U+041B U+041D-U+0423 U+0425-U+0427 U+042D-U+0449 U+044B-U+044F U+2010 U+2014 U+2018-U+2019 U+201C-U+201D U+2022 U+2122 U+25AA U+25E6 U+FFFD
+```
+
+The characters of all the bundles together are kept in 120 rows of 256 at the most, as a chapter's are, and the tool says so and makes no preset where they come to more.
+`bn-bundle figures --fonts` and the import check say the same of one book: [Importing books on a device](import-check.md).
+
 ## Reading the image
 
 `draw::FontImage` (`draw/font.h`) opens an image and gives its faces: by number, by role, style and size, or the nearest style a role has at a size (bold italic gives way to bold, then to italic, and any of them to regular).

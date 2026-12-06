@@ -1,8 +1,9 @@
 // bn-bundle: makes the bundle of a book, the file the firmware imports a
 // book into, with the code the firmware makes it with; says what a bundle
 // holds, and what the import check says of one (reader/import_check.h);
-// and prints a chapter of one as text, writes one from that text, and
-// looks for a place in one (chapter.h).
+// prints a chapter of one as text, writes one from that text, and looks
+// for a place in one (chapter.h); and says which characters a book's
+// chapters use, for bn-font (characters.h).
 
 #include <algorithm>
 #include <array>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "chapter.h"
+#include "characters.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/inflate.h"
@@ -65,7 +67,8 @@ void PrintUsage(const char* program) {
                "usage: %s make BOOK BUNDLE [--written SECONDS]\n"
                "       %s import BOOK BUNDLE NUMBER|all\n"
                "       %s info BUNDLE\n"
-               "       %s figures BUNDLE\n"
+               "       %s figures BUNDLE [--fonts IMAGE]\n"
+               "       %s characters BUNDLE... [--fonts IMAGE]\n"
                "       %s chapter BUNDLE NUMBER\n"
                "       %s write-chapter BUNDLE NUMBER TEXT\n"
                "       %s find BUNDLE NUMBER block|characters|source|id VALUE\n"
@@ -130,6 +133,19 @@ void PrintUsage(const char* program) {
                "                      records, and the checksum of all of it after its first\n"
                "                      page, which is all of it but what says when the EPUB was\n"
                "                      written and what made the bundle\n"
+               "  characters          how many characters its imported chapters use between\n"
+               "                      them, in how many rows of 256, and with --fonts, a fonts\n"
+               "                      image as bn-font builds one, how many of those a page\n"
+               "                      draws and how many of them no face of the image has;\n"
+               "                      nothing where a chapter's characters were not kept\n"
+               "\n"
+               "characters prints the characters the imported chapters of the bundles use\n"
+               "between them as a preset of bn-font: a line beginning with # that says how\n"
+               "many there are, and then a line that names the characters a page draws of\n"
+               "them (not a control character, nor one never drawn, such as a soft hyphen)\n"
+               "and those the reader draws of its own (Basic Latin, U+2010, U+2022, U+25AA,\n"
+               "U+25E6 and U+FFFD). With --fonts, a line beginning with # before that says\n"
+               "how many of the characters drawn no face of the image has, and which.\n"
                "\n"
                "chapter prints the chapter NUMBER of a bundle, from 0, as text: a line for each\n"
                "block, each thing in a block, and each id, in the document's order, and lines\n"
@@ -150,7 +166,7 @@ void PrintUsage(const char* program) {
                "\n"
                "In a name, a backslash and any byte below a space are printed as \\xNN. Ends\n"
                "with 0 if what was asked for was done, 1 if not.\n",
-               program, program, program, program, program, program, program);
+               program, program, program, program, program, program, program, program);
 }
 
 std::string Said(std::string_view text) { return text.empty() ? std::string("-") : Printable(text); }
@@ -404,7 +420,13 @@ std::string Became(const BundleChapter& chapter) {
   return became;
 }
 
-int Figures(const std::string& path) {
+int Figures(const std::string& path, const std::string& fontsPath) {
+  std::vector<std::uint8_t> fontBytes;
+  bn::draw::FontImage fonts;
+  if (std::string error; !fontsPath.empty() && !bn::tools::OpenFonts(fontsPath, fontBytes, fonts, error)) {
+    std::fprintf(stderr, "error: %s\n", error.c_str());
+    return 1;
+  }
   bn::tools::OneFile storage(path);
   alignas(4) static std::array<std::uint8_t, 4096> buffer{};
   alignas(4) static std::array<std::uint8_t, 4096> page{};
@@ -493,6 +515,22 @@ int Figures(const std::string& path) {
   }
   std::printf("read back: %u bytes; records %08x, bundle %08x.\n", static_cast<unsigned>(file.Size()),
               static_cast<unsigned>(records), static_cast<unsigned>(rest));
+
+  alignas(4) static std::array<std::uint8_t, bn::epub::kCharacterSetBytes> memory{};
+  bn::epub::CharacterSet set(memory);
+  std::size_t chapters = 0;
+  std::size_t notKept = 0;
+  if (std::string error; !bn::tools::AddBookCharacters(bundle, file, set, chapters, notKept, error)) {
+    std::fprintf(stderr, "error: %s: %s\n", path.c_str(), error.c_str());
+    return 1;
+  }
+  if (notKept > 0) {
+    return 0;  // Its characters were not kept, and the import check says nothing of them either.
+  }
+  std::array<char, bn::layout::kMostCharactersSaid> said{};
+  const std::string_view line =
+      bn::layout::SayCharacters(bn::tools::CharactersBeside(set, fontsPath.empty() ? nullptr : &fonts), said);
+  std::printf("%.*s\n", static_cast<int>(line.size()), line.data());
   return 0;
 }
 
@@ -503,8 +541,11 @@ int main(int argc, char** argv) {
   if (command == "info" && argc == 3) {
     return Info(argv[2]);
   }
-  if (command == "figures" && argc == 3) {
-    return Figures(argv[2]);
+  if (command == "figures" && (argc == 3 || (argc == 5 && std::strcmp(argv[3], "--fonts") == 0))) {
+    return Figures(argv[2], argc == 5 ? argv[4] : "");
+  }
+  if (command == "characters" && argc >= 3) {
+    return bn::tools::Characters(std::span<char* const>(argv + 2, static_cast<std::size_t>(argc - 2)));
   }
   if ((command == "chapter" && argc == 4) || (command == "write-chapter" && argc == 5) ||
       (command == "find" && argc == 6)) {

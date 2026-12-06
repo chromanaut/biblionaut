@@ -173,7 +173,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   const epub::PackageChapters chapters(package);
 
   alignas(4) static std::array<std::uint8_t, ChapterImporter::kWorkBytes> work{};
-  ChapterImporter importer(rules, work);
+  alignas(4) static std::array<std::uint8_t, epub::kCharacterSetBytes> characters{};
+  ChapterImporter importer(rules, work, characters);
   std::size_t mostParser = 0;
   for (std::size_t number = first; number < last; ++number) {
     epub::BundleFile spine;

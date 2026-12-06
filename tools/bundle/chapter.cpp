@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "characters.h"
 #include "core/block_file.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
@@ -739,6 +740,18 @@ int PrintChapter(const std::string& path, std::size_t number) {
     }
   }
   std::printf("\n");
+  alignas(4) static std::array<std::uint8_t, bn::epub::kCharacterSetBytes> memory{};
+  bn::epub::CharacterSet set(memory);
+  if (const SegmentStatus status = reader.ReadCharacters(set); status != SegmentStatus::kOk) {
+    std::fprintf(stderr, "error: its characters: %s\n", bn::epub::SegmentStatusName(status));
+    return 1;
+  }
+  if (!reader.CharactersKept()) {
+    std::printf("# characters: not kept\n");
+  } else {
+    const std::string runs = CharacterRuns(set);
+    std::printf("# characters: %s%s%s\n", CharactersCounted(set).c_str(), runs.empty() ? "" : ": ", runs.c_str());
+  }
   if (!indexAgrees) {
     std::fprintf(stderr, "error: the index and the blocks do not agree\n");
     return 1;
@@ -761,7 +774,8 @@ int WriteChapter(const std::string& path, std::size_t number, const std::string&
     return 1;
   }
   std::vector<std::uint8_t> memory(epub::kSegmentWriterBytes);
-  SegmentWriter writer(memory);
+  std::vector<std::uint8_t> characters(epub::kCharacterSetBytes);
+  SegmentWriter writer(memory, characters);
   SegmentStatus status = writer.Begin(opened.file, opened.bundle.DataEnd());
   Described described;
   std::string line;

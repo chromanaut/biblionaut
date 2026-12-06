@@ -141,6 +141,7 @@ bn_add_unit_test(epub_tests
     unit/epub/book_path_test.cpp
     unit/epub/bundle_test.cpp
     unit/epub/chapter_import_test.cpp
+    unit/epub/character_set_test.cpp
     unit/epub/css_families_test.cpp
     unit/epub/css_rules_test.cpp
     unit/epub/css_test.cpp
@@ -173,6 +174,7 @@ bn_add_unit_test(layout_tests
     unit/layout/chapter_hyphenators_test.cpp
     unit/layout/chapter_pager_test.cpp
     unit/layout/face_measure_test.cpp
+    unit/layout/font_coverage_test.cpp
     unit/layout/face_setting_test.cpp
     unit/layout/hyphenator_test.cpp
     unit/layout/line_breaker_test.cpp
@@ -609,6 +611,16 @@ if(Python3_Interpreter_FOUND)
         ${BN_COURIER_PRIME_DIR} $<TARGET_PROPERTY:bn_hyph_en_us,BN_TABLE_FILE>
         ${CMAKE_CURRENT_BINARY_DIR}/pages_in_faces)
     set_tests_properties(e2e.PagesInFaces PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
+
+    # bn-bundle figures and characters: the characters of chapters written
+    # into two bundles, and what an image of the same fonts lacks of them,
+    # against a second working-out from the text and the fonts' own tables.
+    add_test(
+      NAME e2e.BookCharacters
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/book_characters.py
+        $<TARGET_FILE:bn-bundle> $<TARGET_FILE:bn-font> ${BN_FONTS_DIR}/noto ${BN_COURIER_PRIME_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}/book_characters)
+    set_tests_properties(e2e.BookCharacters PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
     # A handful of pages of the books in corpus/, drawn by bn-pages --image
     # in an image of the same fonts, against the baseline in

@@ -173,8 +173,9 @@ A block after its table's first row says as well how far the cells of the outerm
 
 **Memory.**
 The importer takes 25,936 bytes from its caller, none of which grows with the chapter or with a paragraph: 20,072 for the segment's writer, 2,048 for the cascade, 2,792 for the blocks (32 open elements), 512 for the document's path and 512 for a picture's.
+And 4,336 more, given apart, for the writer to keep the characters the text uses in ([A chapter's bytes](segment.md)): `bn-bundle import` and the [book importer](book-importer.md) give it, and an importer given none writes chapters whose characters were not kept.
 Beside it stand what reading any file of a book takes: the parser's memory, the table of the book's rules, the inflater's 32 KB window, a 4 KB buffer for each of the book's two files and for the bundle, the finder of sheets' 6 KB and the bundle's page.
-`bn-bundle import` gives the parser and the table 24 KB each, 130,384 bytes in all, or what the budget of the device `BN_DEVICE` names gives them ([What a device gives an import](memory-budgets.md)), and says how much of those two the book used.
+`bn-bundle import` gives the parser and the table 24 KB each, 134,464 bytes in all, or what the budget of the device `BN_DEVICE` names gives them ([What a device gives an import](memory-budgets.md)), and says how much of those two the book used.
 It reads the book's package too, for its pictures, as a device would, and reads their sizes with `draw::PictureSizes`.
 
 **A step.**
@@ -268,6 +269,7 @@ end
 # 5 blocks, 74 characters, 0 left out, 1 index pages, 1 anchor pages, 1 ids, 0 items of no kind known
 # text by class: 0 69 0 0 0 0
 # rows of characters: 00
+# characters: 25 in 1 row: U+000A U+0020 U+002C U+002E U+0031 U+0041 U+0046 U+0049 U+004F U+0061-U+0069 U+006E-U+006F U+0072-U+0074 U+0077 U+00E9
 ```
 
 The white space of the third block is one space at each place, and its name a character; the French is the chapter's first language, and the book's own English has no number.

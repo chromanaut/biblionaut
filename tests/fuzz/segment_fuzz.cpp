@@ -11,6 +11,8 @@
 //                   changed and it is read again
 //            bits 2 to 4: how many languages the chapter names, three times
 //                   over
+//            bit 5: the writer is given nothing to keep the characters
+//                   the text uses in, and keeps none
 //   2 bytes  which byte is changed, and which of its bits
 //   the rest things given to the writer, each a byte that says what (the
 //            low four bits) and then what that kind needs: a block begun,
@@ -56,6 +58,9 @@
 //     and the place it was given, the first of its name;
 //   - the ids, gone through page by page, are the ids given, in order;
 //     and the pictures and the languages are those given;
+//   - the page of characters has the characters of the text given, or,
+//     where it says not every row had room, as many rows as it may have
+//     of them and no other characters;
 //   - with one byte changed, everything asked either ends in a status
 //     that is not kOk or gives what the chapter held.
 //
@@ -75,13 +80,17 @@
 //     directory;
 //   - a table's columns, by its place among the directory's or looked for
 //     by a first block, end in a status, in two steps at the most for one
-//     looked for, and are 2 to 16 where one is found.
+//     looked for, and are 2 to 16 where one is found;
+//   - the page of characters ends in a status in two steps at the most,
+//     and where it is read its rows are as many as the directory says, in
+//     the order of their numbers, each a row there is and none empty.
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -90,7 +99,9 @@
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/storage.h"
+#include "core/utf8.h"
 #include "epub/bundle.h"
+#include "epub/character_set.h"
 #include "epub/segment.h"
 #include "fuzz_support.h"
 #include "storage_fakes.h"
@@ -177,6 +188,7 @@ struct Chapter {
   std::size_t languages = 0;
   std::uint32_t characters = 0;
   std::uint32_t leftOut = 0;
+  bool keepsCharacters = true;  // Whether the writer kept the characters the text uses.
 };
 
 Item ItemOf(ItemKind kind, std::string text = {}) {
@@ -555,7 +567,9 @@ class Giver {
 // Writes the chapter the input describes. Returns its record.
 BundleChapter WriteChapter(bn::fuzz::Input& input, unsigned languages, Card& card, Chapter& chapter) {
   std::vector<std::uint8_t> memory(bn::epub::kSegmentWriterBytes, 0xEE);
-  SegmentWriter writer(memory);
+  std::vector<std::uint8_t> characters(bn::epub::kCharacterSetBytes, 0xEE);
+  SegmentWriter writer(memory,
+                       chapter.keepsCharacters ? std::span<std::uint8_t>(characters) : std::span<std::uint8_t>());
   card.Open(OpenMode::kCreate);
   BN_FUZZ_CHECK(writer.Begin(card.file, 0) == SegmentStatus::kOk, "a segment could not be begun");
   for (unsigned i = 0; i < languages; ++i) {
@@ -706,6 +720,51 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
   }
   BN_FUZZ_CHECK(changed || card.longestText <= 1020, "the writer made a text item of more than a kilobyte");
 
+  // The characters of the text that was given: all of them, where every
+  // row had room; and otherwise those of as many rows as there is room
+  // for, and no other. The writer is given whole characters at each call;
+  // where a block's text was cut inside one, what the writer kept is not
+  // what the text joined up is, and only the limits are held to.
+  std::set<std::uint32_t> written;
+  bool whole = true;
+  for (const Block& block : chapter.blocks) {
+    whole = whole && block.wholeText;
+    for (const Item& item : block.items) {
+      for (std::size_t at = 0; item.kind == ItemKind::kText && at < item.text.size();) {
+        const bn::core::Character character = bn::core::CharacterAt(item.text, at);
+        at += character.bytes;
+        if (character.good) {
+          written.insert(character.codePoint);
+        }
+      }
+    }
+  }
+  std::array<std::uint8_t, bn::epub::kCharacterRowBits> memory{};
+  if (card.Steps(reader.BeginReadCharacters(), 2) != SegmentStatus::kOk) {
+    return false;
+  }
+  std::uint32_t row = 0;
+  std::span<const std::uint8_t, bn::epub::kCharacterRowBits> bits =
+      std::span(memory).first<bn::epub::kCharacterRowBits>();
+  std::set<std::uint32_t> kept;
+  for (std::size_t i = 0; reader.CharacterRowAt(i, row, bits); ++i) {
+    for (std::uint32_t n = 0; n < 256; ++n) {
+      if (((std::uint32_t{bits[n / 8]} >> (n % 8)) & 1U) != 0) {
+        kept.insert((row << 8U) + n);
+      }
+    }
+  }
+  BN_FUZZ_CHECK(changed || !whole || !chapter.keepsCharacters ||
+                    (reader.CharactersWhole() ? kept == written
+                                              : reader.CharacterRows() == bn::epub::kCharacterSetRows &&
+                                                    std::ranges::includes(written, kept)),
+                "the page of characters is not the characters of the text that was given");
+  // Not kept: no rows, and the directory says they were not kept where the
+  // text had any.
+  BN_FUZZ_CHECK(changed || !whole || chapter.keepsCharacters ||
+                    (reader.CharacterRows() == 0 && reader.CharactersKept() == written.empty()),
+                "a writer given nothing to keep characters in kept some, or did not say it had not");
+
   // Places: some blocks by their numbers, their characters and where
   // they began; the chapter's end; and a block there is none of.
   const std::size_t blocks = chapter.blocks.size();
@@ -844,6 +903,7 @@ void WrittenAndRead(bn::fuzz::Input& input, unsigned choices) {
   const std::uint32_t change = input.Number16();
   Card card;
   Chapter chapter;
+  chapter.keepsCharacters = (choices & 32U) == 0;
   const BundleChapter record = WriteChapter(input, ((choices >> 2U) & 7U) * 3U, card, chapter);
   BN_FUZZ_CHECK(ReadsAsWritten(card, record, chapter, false), "a segment that was written does not read back");
   if ((choices & 2U) != 0) {
@@ -887,6 +947,15 @@ void Mend(Bytes& segment, std::size_t directory, bool pages) {
       if (length <= directory - where) {
         Put32(segment, at + 8, bn::core::Crc32(std::span(segment).subspan(where, length)));
       }
+    }
+  }
+  // The page of characters: as many rows as the directory says.
+  const std::size_t rows = Get16(segment, directory + 22) & 0x7FFFU;
+  if (rows > 0 && at + 8 <= segment.size()) {
+    const std::size_t where = Get32(segment, at);
+    const std::size_t length = rows * bn::epub::kCharacterRowBytes;
+    if (where <= directory && length <= directory - where) {
+      Put32(segment, at + 4, bn::core::Crc32(std::span(segment).subspan(where, length)));
     }
   }
 }
@@ -935,8 +1004,29 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
                     reader.AnchorPages() <= bn::epub::kSegmentAnchorPages &&
                     reader.Pictures() <= bn::epub::kSegmentPictures &&
                     reader.Languages() <= bn::epub::kSegmentLanguages && reader.Tables() <= bn::epub::kSegmentTables &&
+                    reader.CharacterRows() <= bn::epub::kCharacterSetRows &&
+                    reader.CharactersKept() == (reader.CharacterRows() > 0 || reader.CharactersWhole()) &&
                     reader.IndexedBlocks() == std::min<std::uint32_t>(reader.Blocks(), 65536),
                 "a directory was taken that says what cannot be");
+  // The page of characters: rows in the order of their numbers, each a row
+  // there is, with a character in it, as many as the directory says.
+  const SegmentStatus charactersRead = card.Steps(reader.BeginReadCharacters(), 2);
+  BN_FUZZ_CHECK(charactersRead == SegmentStatus::kOk || charactersRead == SegmentStatus::kDamaged,
+                "reading the page of characters ended in a status it should not");
+  if (charactersRead == SegmentStatus::kOk) {
+    std::size_t rowsRead = 0;
+    std::uint32_t row = 0;
+    std::uint32_t last = 0;
+    std::array<std::uint8_t, bn::epub::kCharacterRowBits> none{};
+    std::span<const std::uint8_t, bn::epub::kCharacterRowBits> bits = none;
+    for (; reader.CharacterRowAt(rowsRead, row, bits); ++rowsRead) {
+      BN_FUZZ_CHECK(row <= bn::epub::kLastCharacterRow && (rowsRead == 0 || row > last) &&
+                        std::ranges::any_of(bits, [](std::uint8_t byte) { return byte != 0; }),
+                    "a row of characters was given that cannot be");
+      last = row;
+    }
+    BN_FUZZ_CHECK(rowsRead == reader.CharacterRows(), "not as many rows of characters as the directory says");
+  }
   // Each table's columns, by its place among the directory's and by its
   // first block; and a table looked for by a number the input gives. The
   // tables' entries were kept at opening: beginning reads nothing, and the

@@ -5,11 +5,16 @@
 #include <cstdint>
 #include <string_view>
 
+#include "core/byte_map.h"
 #include "core/clock.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "draw/font.h"
 #include "epub/bundle.h"
+#include "epub/character_set.h"
 #include "epub/memory_budget.h"
+#include "epub/segment.h"
+#include "layout/font_coverage.h"
 #include "reader/book_importer.h"
 #include "reader/device_check.h"
 #include "reader/storage_meter.h"
@@ -38,7 +43,10 @@ class LogLine;
 //      imported and committed, in order;
 //   4. the bundle is closed, opened again as something that only reads it
 //      would, and read back: its four tables against their checksums, every
-//      chapter's record, and then every byte of it after its header page.
+//      chapter's record, and then every byte of it after its header page;
+//   5. the characters its chapters use are gathered from their pages of
+//      characters (epub/segment.h), and where the device has a fonts image,
+//      set beside it (layout/font_coverage.h).
 //
 // A bundle is named for where its book is under the directory the books
 // were looked for in, with a '-' for each '/' and ".bundle" for ".epub":
@@ -51,9 +59,11 @@ class LogLine;
 // and characters, the bytes of its segment, how many things were left out
 // and the checksum of its directory; and two checksums, one of the
 // chapters' records as they are in the file and one of all the bundle's
-// bytes after its header page. (The header page says when the EPUB was
-// last written, which a card and a computer do not say alike, and what
-// made the bundle.) The parser, the package reader and the table of a
+// bytes after its header page; and the characters its chapters use, and
+// of those a page draws how many no face of the device's fonts image has,
+// as `bn-bundle figures --fonts` says them of the same image. (The header
+// page says when the EPUB was last written, which a card and a computer do
+// not say alike, and what made the bundle.) The parser, the package reader and the table of a
 // book's rules are given what the device's budget gives them
 // (epub/memory_budget.h), as `bn-bundle` gives them when BN_DEVICE names
 // the device, so that a document refused for want of memory is refused in
@@ -73,14 +83,17 @@ class LogLine;
 // It works for about kSliceUs each Tick() and then lets the application
 // carry on, as the other checks do. A step is one call into what is being
 // checked (a step of the package reader, of the bundle's maker, of the
-// importer, of a commit; a read of the bundle), or one line of what was
-// found, after which the turn ends, so that the serial line is not given
-// more than it holds.
+// importer, of a commit; a read of the bundle; a chapter's characters read,
+// or a row of them looked for in a face), or one line of what was found,
+// after which the turn ends, so that the serial line is not given more
+// than it holds.
 //
 // It imports with reader::BookImporter (reader/book_importer.h), whose
-// steps are its steps, and which it reads each bundle back through.
+// steps are its steps, and which it reads each bundle back through; and it
+// gathers a book's characters in the importer's memory for a chapter's,
+// which is idle then.
 //
-// Used by one task. It is the importer and 2 KB more: 170 KB on a device
+// Used by one task. It is the importer and 4 KB more: 176 KB on a device
 // without PSRAM, and more with a larger budget; too big for a stack.
 class ImportCheck final : public DeviceCheck {
  public:
@@ -170,9 +183,12 @@ class ImportCheck final : public DeviceCheck {
 
   // `folder` is where the bundles are made; kFolder if it is empty or
   // longer than kMostFolder. `budget` is what the XML parser, the package
-  // reader and the table of a book's rules are given: the device's.
+  // reader and the table of a book's rules are given: the device's. `fonts`
+  // is the device's fonts image, which may be none, or empty: a book's
+  // characters are then said with nothing of what a face lacks. It is the
+  // caller's, and outlasts this.
   ImportCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream, std::string_view folder = kFolder,
-              const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram) noexcept;
+              const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram, core::ByteMap* fonts = nullptr) noexcept;
 
   ImportCheck(const ImportCheck&) = delete;
   ImportCheck& operator=(const ImportCheck&) = delete;
@@ -228,6 +244,8 @@ class ImportCheck final : public DeviceCheck {
     kCheckTables,
     kReadRecords,
     kReadBack,
+    kReadCharacters,
+    kLookInFonts,
     kSayBook,
   };
 
@@ -250,6 +268,8 @@ class ImportCheck final : public DeviceCheck {
   void CheckTables() noexcept;
   void ReadRecords() noexcept;
   void ReadBack() noexcept;
+  void ReadCharacters() noexcept;
+  void LookInFonts() noexcept;
   void SayBook() noexcept;
 
   // The part of the book's cost a step is counted in, or null.
@@ -338,10 +358,27 @@ class ImportCheck final : public DeviceCheck {
   // Reading back: which table, which record, and where in the file.
   std::size_t table_ = 0;
   std::uint32_t readBackAt_ = 0;
+  // The characters the book's chapters use: which chapter's are being
+  // read, and how far that has got; what they came to, and what was found
+  // of them in the fonts image.
+  enum class Characters : std::uint8_t { kRecord, kOpen, kRead };
+  std::size_t charactersChapter_ = 0;
+  Characters charactersStage_ = Characters::kRecord;
+  layout::CharactersFound found_;
 
   // What imports the books, through the meter, and opens each bundle again
   // to be read back.
   BookImporter importer_;
+  // The device's fonts image, if it has one that opens; the book's
+  // characters, in the importer's memory for a chapter's, and what reads
+  // them from a chapter's segment (in the importer's spare page) and looks
+  // for them in the image.
+  core::ByteMap* fontMap_ = nullptr;
+  draw::FontImage fonts_;
+  bool hasFonts_ = false;
+  epub::CharacterSet characters_;
+  epub::SegmentReader segment_;
+  layout::FontCoverage coverage_;
 };
 
 }  // namespace bn::reader

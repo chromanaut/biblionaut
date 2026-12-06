@@ -18,6 +18,7 @@ namespace {
 using segment_format::Get16;
 using segment_format::Get32;
 using segment_format::kAnchorOther;
+using segment_format::kCharactersEntry;
 using segment_format::kColumnBytes;
 using segment_format::kDirectoryHead;
 using segment_format::kHead;
@@ -31,7 +32,8 @@ constexpr std::size_t kMostTags = kSegmentLanguages * (kSegmentMostLanguage + 1)
 // The longest a directory can be: every page, every picture, every table,
 // every tag.
 constexpr std::size_t kMostDirectory = kDirectoryHead + ((kSegmentIndexPages + kSegmentAnchorPages) * kPageEntry) +
-                                       (kSegmentPictures * kPictureEntry) + (kSegmentTables * kTableEntry) + kMostTags;
+                                       (kSegmentPictures * kPictureEntry) + (kSegmentTables * kTableEntry) +
+                                       kCharactersEntry + kMostTags;
 static_assert(kSegmentTables * kTableEntry <= kPage);
 // How many of the directory's entries are kept at once.
 constexpr std::size_t kEntriesKept = 8;
@@ -44,7 +46,8 @@ std::string_view TextOf(std::span<const std::uint8_t> bytes) noexcept {
 }
 
 bool IsPage(std::uint8_t kind) noexcept {
-  return kind == kSegmentIndexPage || kind == kSegmentAnchorPage || kind == kSegmentColumnsPage;
+  return kind == kSegmentIndexPage || kind == kSegmentAnchorPage || kind == kSegmentColumnsPage ||
+         kind == kSegmentCharactersPage;
 }
 
 StyleLength LengthAt(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
@@ -84,6 +87,7 @@ void SegmentReader::Close() noexcept {
   status_ = SegmentStatus::kMisused;
   entriesCount_ = 0;
   anchorsBytes_ = 0;
+  charactersInHand_ = 0;
   indexInHand_ = false;
   inBlock_ = false;
   position_ = 0;
@@ -147,6 +151,8 @@ SegmentStatus SegmentReader::BeginOpen(core::BlockFile& file, const BundleChapte
   done_ = 0;
   checksum_ = 0;
   tagsBytes_ = 0;
+  characterRows_ = 0;
+  charactersWhole_ = true;
   status_ = SegmentStatus::kOk;
   return status_;
 }
@@ -165,6 +171,7 @@ bool SegmentReader::Step() noexcept {
       return false;
     case Job::kOpening:
       anchorsBytes_ = 0;
+      charactersInHand_ = 0;
       StepOpen();
       break;
     case Job::kFindBlock:
@@ -173,11 +180,18 @@ bool SegmentReader::Step() noexcept {
     case Job::kFindAnchor:
     case Job::kReadAnchors:
       anchorsBytes_ = 0;
+      charactersInHand_ = 0;
       StepFind();
       break;
     case Job::kReadColumns:
       anchorsBytes_ = 0;
+      charactersInHand_ = 0;
       StepColumns();
+      break;
+    case Job::kReadCharacters:
+      anchorsBytes_ = 0;
+      charactersInHand_ = 0;
+      StepCharacters();
       break;
   }
   return job_ != Job::kNone;
@@ -201,21 +215,29 @@ void SegmentReader::StepOpen() noexcept {
     characters_ = Get32(piece, segment_format::kDirectoryAtCharacters);
     sourceBytes_ = Get32(piece, segment_format::kDirectoryAtSourceBytes);
     tables_ = Get16(piece, segment_format::kDirectoryAtTables);
+    const std::uint16_t rows = Get16(piece, segment_format::kDirectoryAtCharacterRows);
+    characterRows_ = std::uint32_t{rows} & ~std::uint32_t{kSegmentCharactersLeftOut};
+    charactersWhole_ = (std::uint32_t{rows} & std::uint32_t{kSegmentCharactersLeftOut}) == 0;
     const std::size_t pagesWanted = (IndexedBlocks() + kSegmentBlocksInPage - 1) / kSegmentBlocksInPage;
     const std::size_t before = kDirectoryHead + ((indexPages_ + anchorPages_) * kPageEntry) +
-                               (pictures_ * kPictureEntry) + (tables_ * kTableEntry);
+                               (pictures_ * kPictureEntry) + (tables_ * kTableEntry) +
+                               (characterRows_ > 0 ? kCharactersEntry : 0);
     if (indexPages_ != pagesWanted || anchorPages_ > kSegmentAnchorPages || pictures_ > kSegmentPictures ||
-        languages_ > kSegmentLanguages || tables_ > kSegmentTables || blocks_ != recordBlocks_ ||
-        characters_ != recordCharacters_ || before > directoryBytes_ || directoryBytes_ - before > kMostTags) {
+        languages_ > kSegmentLanguages || tables_ > kSegmentTables || characterRows_ > kCharacterSetRows ||
+        blocks_ != recordBlocks_ || characters_ != recordCharacters_ || before > directoryBytes_ ||
+        directoryBytes_ - before > kMostTags) {
       Fail(SegmentStatus::kDamaged);
       return;
     }
     tagsBytes_ = directoryBytes_ - before;
   }
-  // The tables' entries, and the languages' tags, which are the
-  // directory's last bytes, are kept as they go by.
+  // The tables' entries, the entry of the page of characters and the
+  // languages' tags, which are the directory's last bytes, are kept as
+  // they go by.
   const std::size_t tagsBegin = directoryBytes_ - tagsBytes_;
-  KeepPassing(piece, tagsBegin - (tables_ * kTableEntry), std::span(tableEntries_).first(tables_ * kTableEntry));
+  const std::size_t charactersBegin = tagsBegin - (characterRows_ > 0 ? kCharactersEntry : 0);
+  KeepPassing(piece, charactersBegin - (tables_ * kTableEntry), std::span(tableEntries_).first(tables_ * kTableEntry));
+  KeepPassing(piece, charactersBegin, std::span(charactersEntry_).first(tagsBegin - charactersBegin));
   KeepPassing(piece, tagsBegin, std::span(tags_).first(tagsBytes_));
   done_ += static_cast<std::uint32_t>(bytes);
   if (done_ < directoryBytes_) {
@@ -290,6 +312,7 @@ SegmentStatus SegmentReader::ReadPicture(std::uint16_t number, SegmentPicture& p
     return SegmentStatus::kOk;
   }
   anchorsBytes_ = 0;
+  charactersInHand_ = 0;
   const std::span<std::uint8_t> entries = page_.first(pictures_ * kPictureEntry);
   const std::size_t at = kDirectoryHead + ((indexPages_ + anchorPages_) * kPageEntry);
   if (!ReadAt(directoryOffset_ + static_cast<std::uint32_t>(at), entries)) {
@@ -370,6 +393,7 @@ SegmentStatus SegmentReader::ReadColumnsAt(std::size_t index, std::uint32_t& tab
     return SegmentStatus::kMisused;
   }
   anchorsBytes_ = 0;
+  charactersInHand_ = 0;
   const std::span<const std::uint8_t> entry = std::span(tableEntries_).subspan(index * kTableEntry, kTableEntry);
   table = Get32(entry, 0);
   return LoadColumns(Get32(entry, 4), Get32(entry, 8), columns, count);
@@ -405,6 +429,85 @@ SegmentStatus SegmentReader::LoadColumns(std::uint32_t offset, std::uint32_t che
   }
   count = columnCount;
   return SegmentStatus::kOk;
+}
+
+SegmentStatus SegmentReader::BeginReadCharacters() noexcept {
+  if (!open_ || job_ != Job::kNone) {
+    return SegmentStatus::kMisused;
+  }
+  anchorsBytes_ = 0;
+  charactersInHand_ = 0;
+  if (characterRows_ == 0) {
+    return Done(SegmentStatus::kOk);
+  }
+  job_ = Job::kReadCharacters;
+  status_ = SegmentStatus::kOk;
+  return status_;
+}
+
+void SegmentReader::StepCharacters() noexcept {
+  // The page, which the entry says is where its rows begin, after its
+  // head: read with its head, in one read.
+  const std::uint32_t offset = Get32(charactersEntry_, 0);
+  const std::size_t bytes = characterRows_ * kCharacterRowBytes;
+  if (offset < kHead || offset > directoryOffset_ || bytes > directoryOffset_ - offset) {
+    Fail(SegmentStatus::kDamaged);
+    return;
+  }
+  const std::span<std::uint8_t> page = page_.first(kHead + bytes);
+  if (!ReadAt(offset - static_cast<std::uint32_t>(kHead), page)) {
+    Fail(SegmentStatus::kStoreFailed);
+    return;
+  }
+  const std::span<const std::uint8_t> body = page.subspan(kHead);
+  if (page[0] != kSegmentCharactersPage || page[1] != characterRows_ || Get16(page, 2) != bytes ||
+      core::Crc32(body) != Get32(charactersEntry_, 4)) {
+    Fail(SegmentStatus::kDamaged);
+    return;
+  }
+  // Rows in the order of their numbers, each a row there is, with a
+  // character in it.
+  for (std::size_t i = 0; i < characterRows_; ++i) {
+    const std::span<const std::uint8_t> row = body.subspan(i * kCharacterRowBytes, kCharacterRowBytes);
+    const std::uint32_t number = Get16(row, 0);
+    const bool none = std::ranges::all_of(row.subspan(2), [](std::uint8_t byte) { return byte == 0; });
+    if (number > kLastCharacterRow || none || (i > 0 && number <= Get16(body, (i - 1) * kCharacterRowBytes))) {
+      Fail(SegmentStatus::kDamaged);
+      return;
+    }
+  }
+  charactersInHand_ = characterRows_;
+  Done(SegmentStatus::kOk);
+}
+
+bool SegmentReader::CharacterRowAt(std::size_t index, std::uint32_t& row,
+                                   std::span<const std::uint8_t, kCharacterRowBits>& bits) const noexcept {
+  if (index >= charactersInHand_) {
+    return false;
+  }
+  const std::span<const std::uint8_t> bytes = page_.subspan(kHead + (index * kCharacterRowBytes), kCharacterRowBytes);
+  row = Get16(bytes, 0);
+  bits = bytes.subspan(2).first<kCharacterRowBits>();
+  return true;
+}
+
+SegmentStatus SegmentReader::ReadCharacters(CharacterSet& set) noexcept {
+  if (BeginReadCharacters() == SegmentStatus::kOk) {
+    while (Step()) {
+    }
+  }
+  if (status_ != SegmentStatus::kOk) {
+    return status_;
+  }
+  std::uint32_t row = 0;
+  std::span<const std::uint8_t, kCharacterRowBits> bits = page_.first<kCharacterRowBits>();
+  for (std::size_t i = 0; CharacterRowAt(i, row, bits); ++i) {
+    set.AddRow(row, bits);
+  }
+  if (!charactersWhole_) {
+    set.MarkNotWhole();
+  }
+  return status_;
 }
 
 bool SegmentReader::LoadEntry(bool anchors, std::size_t number, Entry& entry) noexcept {
@@ -784,6 +887,7 @@ SegmentStatus SegmentReader::ReadBlock(SegmentBlock& block) noexcept {
     return SegmentStatus::kMisused;
   }
   anchorsBytes_ = 0;
+  charactersInHand_ = 0;
   if (blockIndex_ >= blocks_) {
     return SegmentStatus::kEnd;
   }
@@ -831,6 +935,7 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
     return SegmentStatus::kMisused;
   }
   anchorsBytes_ = 0;
+  charactersInHand_ = 0;
   std::array<std::uint8_t, kHead> head{};
   if (std::uint64_t{position_} + kHead > directoryOffset_) {
     inBlock_ = false;

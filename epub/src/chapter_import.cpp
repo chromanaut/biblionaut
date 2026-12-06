@@ -373,12 +373,13 @@ core::ByteSource* BundlePictures::OpenPicture(std::uint16_t number, core::Pictur
 
 // The caller's memory: the writer's, then the cascade's, then the blocks',
 // then the document's path and a picture's.
-ChapterImporter::ChapterImporter(const CssRules& rules, std::span<std::uint8_t> work) noexcept
+ChapterImporter::ChapterImporter(const CssRules& rules, std::span<std::uint8_t> work,
+                                 std::span<std::uint8_t> characters) noexcept
     : path_(PathPart(work, 0)),
       picturePath_(PathPart(work, 1)),
       cascade_(rules, Part(work, kSegmentWriterBytes, kCascadeBytes)),
       blocks_(Part(work, kSegmentWriterBytes + kCascadeBytes, kBlocksBytes)),
-      writer_(Part(work, 0, kSegmentWriterBytes)) {}
+      writer_(Part(work, 0, kSegmentWriterBytes), characters) {}
 
 ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& sheets, XmlParser& parser,
                                     core::BlockFile& file, std::uint32_t offset, std::string_view language,

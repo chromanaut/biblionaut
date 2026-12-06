@@ -37,6 +37,7 @@ inline constexpr std::size_t kDirectoryAtBlocks = 8;
 inline constexpr std::size_t kDirectoryAtCharacters = 12;
 inline constexpr std::size_t kDirectoryAtSourceBytes = 16;
 inline constexpr std::size_t kDirectoryAtTables = 20;
+inline constexpr std::size_t kDirectoryAtCharacterRows = 22;
 inline constexpr std::size_t kPageEntry = 12;
 inline constexpr std::size_t kPictureEntry = 8;
 // A table's entry: its first block, where its columns' record is, and the
@@ -44,6 +45,8 @@ inline constexpr std::size_t kPictureEntry = 8;
 inline constexpr std::size_t kTableEntry = 12;
 // A column in a table's record: its longest word and its longest block.
 inline constexpr std::size_t kColumnBytes = 4;
+// The entry of the page of characters: where it is, and its checksum.
+inline constexpr std::size_t kCharactersEntry = 8;
 
 // The items whose lengths are fixed, and what the others have before
 // their text.

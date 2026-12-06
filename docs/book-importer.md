@@ -32,7 +32,8 @@ The parser, the package reader and the table of a book's rules are given what th
 It does all it does to the card through the storage it is given, which for the import check is the meter that counts what the card did.
 
 It is 39 KB on the device, most of it the pages a book's files and its bundle are read and written through, and what a book's style sheets are gathered in.
-Without PSRAM it takes 129 KB more from the heap in pieces of its own, none larger than 32 KB: the inflater's window (32 KB), the parser's memory, the package reader's and the table of rules' (24 KB each), and what the chapter importer works in (25 KB).
+Without PSRAM it takes 134 KB more from the heap in pieces of its own, none larger than 32 KB: the inflater's window (32 KB), the parser's memory, the package reader's and the table of rules' (24 KB each), what the chapter importer works in (25 KB) and what it keeps a chapter's characters in (4 KB, [A chapter's bytes](segment.md)).
+That last it lends, as it does a spare page, to whoever reads a bundle back through it once the chapters are imported: the import check gathers a book's characters in it.
 With PSRAM the parser's, the package reader's and the table of rules' are 256 KB together, and come from PSRAM.
 What reads the pictures' sizes is 20 KB more, apart from it too; without it, no size is read.
 If any other piece cannot be had, it is not to be used (`HasMemory()`).

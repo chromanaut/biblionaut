@@ -347,8 +347,9 @@ inline constexpr std::uint16_t kImportVersion = 9;
 // then read. The chapters are the book's, and may be none: every link is
 // then one out of the book.
 //
-// Its memory is kWorkBytes the caller gives. None of it grows with the
-// chapter or with a paragraph.
+// Its memory is kWorkBytes the caller gives, and kCharacterSetBytes more if
+// the segment's writer is to keep which characters the text uses
+// (SegmentWriter). None of it grows with the chapter or with a paragraph.
 //
 // A Step() opens the document, or has the finder of sheets do a step, or
 // has the parser read one piece of the document, and never two of those:
@@ -401,10 +402,13 @@ class ChapterImporter final : private XmlHandler {
   static constexpr std::uint32_t kCarryNear = 512;
   static constexpr std::uint32_t kCarrySoon = 256;
 
-  // `rules` is the table the book's sheets are read into, and `work`
-  // kWorkBytes that begin at a multiple of four: both the caller's, alive
-  // and left alone for as long as this is in use.
-  ChapterImporter(const CssRules& rules, std::span<std::uint8_t> work) noexcept;
+  // `rules` is the table the book's sheets are read into, `work`
+  // kWorkBytes that begin at a multiple of four, and `characters`
+  // kCharacterSetBytes for the writer to keep the characters the text uses
+  // in, or none: all the caller's, alive and left alone for as long as this
+  // is in use.
+  ChapterImporter(const CssRules& rules, std::span<std::uint8_t> work,
+                  std::span<std::uint8_t> characters = {}) noexcept;
 
   ChapterImporter(const ChapterImporter&) = delete;
   ChapterImporter& operator=(const ChapterImporter&) = delete;

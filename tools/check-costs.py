@@ -160,6 +160,7 @@ IMPORT_LINES = [
     (re.compile(r"memory: the parser \d+ bytes at the most, (the table of rules .*)"), r"memory: \1"),
     (re.compile(r"read back: \d+ bytes; .*"), r"\g<0>"),
     (re.compile(r"read back in \d+ ms, reading \d+ ms in (\d+ reads? of \d+ KB)\."), r"read back: \1."),
+    (re.compile(r"characters: .*"), r"\g<0>"),
 ]
 
 # And what the pages check says of a bundle, after "bundle N: ".

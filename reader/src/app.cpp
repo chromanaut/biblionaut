@@ -136,7 +136,7 @@ void App::CheckPages() noexcept {
 void App::CheckImport(std::string_view folder) noexcept {
   if (importCheck_ == nullptr) {
     importCheck_ = new (std::nothrow) ImportCheck(services_.storage, services_.clock, stream_, folder,
-                                                  epub::BudgetForPsram(services_.heapPsramBytes));
+                                                  epub::BudgetForPsram(services_.heapPsramBytes), &services_.fonts);
     // Without the pieces it takes besides itself it does not run.
     if (importCheck_ != nullptr && !importCheck_->HasMemory()) {
       delete importCheck_;

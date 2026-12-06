@@ -20,6 +20,12 @@
 # Done here, as the build goes, rather than as composition.cpp compiles: a
 # compiler holds what it works out as it compiles to a number of steps,
 # fewer for some than this takes.
+#
+# A script run by itself has the policies of no version of CMake unless it
+# says which, and so reads `if(... IN_LIST ...)` as CMake before 3.3 did:
+# this one says the oldest the builds that run it ask for (the firmware's).
+cmake_minimum_required(VERSION 3.22)
+
 file(STRINGS "${DATA}" class_lines REGEX "^[0-9A-F]+;[^;]*;[^;]*;[1-9][0-9]*;")
 set(classes "${class_lines}")
 list(TRANSFORM classes REPLACE "^([0-9A-F]+);[^;]*;[^;]*;([0-9]+);.*$" "{0x\\1, \\2},")

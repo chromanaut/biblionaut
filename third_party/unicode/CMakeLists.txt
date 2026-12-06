@@ -50,6 +50,12 @@ add_custom_command(
 add_library(bn_unicode STATIC composition.cpp "${bn_unicode_classes}" "${bn_unicode_pairs}")
 target_include_directories(bn_unicode PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(bn_unicode PRIVATE bn_options)
+# composition.cpp packs a few thousand entries as it compiles, in single
+# passes, well within the steps GCC and clang allow it; MSVC allows far
+# fewer by default, so it is given as many.
+if(MSVC)
+  target_compile_options(bn_unicode PRIVATE /constexpr:steps1048576)
+endif()
 # The version, for whatever says which one the tables are of.
 target_compile_definitions(bn_unicode PRIVATE "BN_UNICODE_VERSION=\"${bn_unicode_version}\"")
 # Unicode's test of normalization, for the tests that hold the tables to it.

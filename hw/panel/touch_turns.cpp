@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace bn::hw {
 
@@ -75,6 +76,35 @@ bool OnConfirmBand(PagePlace place) noexcept { return place.down >= kConfirmBand
 std::uint16_t LightAcross(std::uint16_t across) noexcept {
   const std::uint32_t at = std::min<std::uint32_t>(across, kWhole);
   return static_cast<std::uint16_t>((at * at) / kWhole);
+}
+
+std::optional<std::uint16_t> TouchFinger::Down(PagePlace place) noexcept {
+  if (kind_ == Kind::kUp) {
+    // Where it lands says what it is, for as long as it is down.
+    if (OnLightBand(place)) {
+      kind_ = Kind::kLight;
+      light_ = LightAcross(place.across);
+      return light_;
+    }
+    kind_ = Kind::kButton;
+    button_ = OnConfirmBand(place) ? core::Button::kConfirm : TouchTurn(place);
+    return std::nullopt;
+  }
+  if (kind_ == Kind::kLight) {
+    const std::uint16_t light = LightAcross(place.across);
+    if (light != light_) {
+      light_ = light;
+      return light_;
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<core::Button> TouchFinger::Held() const noexcept {
+  if (kind_ == Kind::kButton) {
+    return button_;
+  }
+  return std::nullopt;
 }
 
 }  // namespace bn::hw

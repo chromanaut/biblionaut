@@ -210,7 +210,7 @@ checksum of where the pages begin c01786c0
 With `--image FILE`, `page`, `forward`, `back` and `contents` also draw the page they print as the book viewer draws it on a device ([The book viewer](book-viewer.md)), and write it to FILE as a PNG.
 The drawing is the viewer's own code: the page drawer places the page's glyphs, capitals, markers, rules, lines under text and pictures in the glyph panel, and the panel gives the page in strips, which the tool keeps where a device would send them to its panel.
 So it needs `--fonts`, and the page is the device's panel, held as a book is read on it, less the margin left round the text on every side: `--width` and `--height` are refused with it.
-`--device` names the device, of those the desktop simulates ([The panel and the buttons](panel-and-buttons.md)): `x4`, 480 by 800 and the default, or `x3`, 528 by 792.
+`--device` names the device, of those the desktop simulates ([The panel and the buttons](panel-and-buttons.md)): `x4`, 480 by 800 and the default, `x3`, 528 by 792, or `t5`, 540 by 960.
 `--margin` is the room left round the text, in pixels: 8 unless it is given, which is the reader's, and at most a quarter of the panel's narrower side, as the viewer holds it.
 The image is in four levels of gray, as both panels show a page; on a panel of two, the darker two would be black and the lighter two white.
 `--justify` says how lines stand that the book sets at the side lines start from or spreads to both sides, with `--fonts`: `ragged`, `book` (as the book says, the tool's default) or `justified`; the reader's own default is `ragged`.

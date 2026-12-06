@@ -307,6 +307,19 @@ add_test(
     -DDEVICE=x3
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/panel_switch_off.cmake)
 
+# And on the T5, whose planes are copied as the X3's are, the presses made
+# as touches on its page: the right of it for Down, the band across the
+# bottom for Confirm.
+add_test(
+  NAME e2e.PanelSwitchOffT5
+  COMMAND ${CMAKE_COMMAND}
+    -DAPP=$<TARGET_FILE:biblionaut-desktop>
+    -DTOOL=$<TARGET_FILE:bn-trace>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}
+    -DDEVICE=t5
+    -DINPUT=400:touch/800/500,3600:touch/800/500,4000:touch/500/960
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/panel_switch_off.cmake)
+
 # The Power button on the desktop: the device put to sleep, and woken into
 # a new run.
 add_test(

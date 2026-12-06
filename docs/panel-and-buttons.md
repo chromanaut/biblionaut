@@ -52,22 +52,23 @@ open panel-001.png          # one picture per refresh
 - `BN_DISPLAY_OUT=prefix` saves what the panel shows at every refresh, as `prefix-001.png`, `prefix-002.png` and so on.
 - `BN_INPUT` presses buttons: `milliseconds:button`, with an optional third field for how long the button is held (`5000:power:1500`).
   The buttons are `back`, `confirm`, `left`, `right`, `up`, `down` and `power`.
+  On a device with a touch panel, `touch/ACROSS/DOWN` in place of a button is a finger on the page as it is read, ACROSS and DOWN thousandths of the way across it and down it, which presses the button it stands for there (`4000:touch/800/500` is Down, the page after).
 - `BN_DISPLAY_SPEED=20` makes the simulated panel twenty times quicker than a real one, which takes 3.6 s over a full refresh.
-- `BN_DEVICE` names the device simulated: `x4`, which is what is simulated without it, or `x3`.
-  The import check takes the budget of the memory that device has: both are without PSRAM ([What a device gives an import](memory-budgets.md)).
+- `BN_DEVICE` names the device simulated: `x4`, which is what is simulated without it, `x3` or `t5`.
+  The import check takes the budget of the memory that device has: the X4 and the X3 have no PSRAM, and the T5 8 MB ([What a device gives an import](memory-budgets.md)).
 
-What the desktop simulates of a device is described once, in a profile (`hw/desktop/device_profile.h`): the panel's size, how long it takes over each kind of refresh and over switching off, which way the panel is turned to be read, how many levels the panel shows, which buttons the device has, on which edges and where along them, and how much of a fonts image it can map at once.
+What the desktop simulates of a device is described once, in a profile (`hw/desktop/device_profile.h`): the panel's size, how long it takes over each kind of refresh and over switching off, which way the panel is turned to be read, how many levels the panel shows, which buttons the device has, on which edges and where along them, whether a touch panel lies over the panel, how much of a fonts image it can map at once, and how much PSRAM its heap gives.
 A button wired to more than one spot, as Up and Down are where a device has them on both sides, is listed once for each: it is the same button whichever is pressed, and is lit at all of them.
 The simulated panel and the window take everything they need from it.
 It also says how the panel's controller keeps its two planes, swapping or copying ("The panel's two planes", below).
-Each device's times are as measured on one, the X3's with its driver, and the buttons' places along the edges are drawn near enough.
+Each device's times are as measured on one, the X3's with its driver and the T5's in the book viewer, and the buttons' places along the edges are drawn near enough.
 A panel's grays are its own business: the drawing code draws in 256 and dithers to as many as a panel shows, which on the X4, the X3 and the T5 is four, by a gray pass on the first two and in the one refresh on the T5.
 The simulated panel keeps a level for each pixel and shows them in the window; it saves its picture at one bit a pixel while it shows only black and white, and at two once it shows grays.
 
 ## A window on the desktop
 
 A build configured with `BN_DESKTOP_WINDOW` gives the desktop application a window.
-Run with `--window`, it draws the device simulated there, an X4 unless `BN_DEVICE` names the X3: the simulated panel as it would look at each moment, and the device's buttons around it.
+Run with `--window`, it draws the device simulated there, an X4 unless `BN_DEVICE` names another: the simulated panel as it would look at each moment, and the device's buttons around it.
 The window is made with SDL, which CMake then fetches and builds (`third_party/sdl`); no other build has it.
 The `window` preset is such a build, of the application alone:
 
@@ -91,7 +92,9 @@ A package installed after the build was configured without it is found by config
 The buttons are where the device's profile puts them.
 On an X4 held for reading, that is Back, Confirm, Left and Right in a row under the panel, and Power, Up and Down down the right edge (`hw/desktop/device_layout.h`).
 An X3 has the same four under its panel, Power on the top edge at its right, and one button on each side toward the top: Up on the left edge, Down on the right.
+A T5 has the two buttons its firmware reads on its left edge toward the bottom: BOOT, which is Right, above the user key, which is Left.
 Clicking one presses it, and holding the mouse down holds it.
+On a device with a touch panel, as the T5 has, the mouse held down on the page is a finger there, holding the button it stands for until the mouse is let go ([The buttons and touch](t5.md#the-buttons-and-touch)); the desktop has no light, so one on the band across the top holds nothing.
 The keys press them too, those the device has:
 
 | Key | Button |

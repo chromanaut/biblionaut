@@ -2,15 +2,19 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "core/input.h"
 
 // Page turns from a touch panel: a GT911's report read as Goodix's
 // programming guide sets it out, a point placed on the page as it is read,
-// and which way a touch there turns the page. The T5's input reads its
-// touch panel with these (hw/t5/input.cpp), so that a touch counts as one
-// of its two buttons held while the finger is down.
+// which way a touch there turns the page, and a finger followed from where
+// it lands until it lifts. The T5's input reads its touch panel with these
+// (hw/t5/input.cpp), so that a touch counts as one of its buttons held
+// while the finger is down; and the desktop, simulating a T5, takes a click
+// on the page, or a touch in its script, as a finger
+// (hw/desktop/panel_window_sdl.cpp, hw/desktop/scripted_input.h).
 
 namespace bn::hw {
 
@@ -72,5 +76,37 @@ bool OnConfirmBand(PagePlace place) noexcept;
 // between (its square), so that the dim end, where the eye tells more
 // apart, takes more of the band.
 std::uint16_t LightAcross(std::uint16_t across) noexcept;
+
+// A finger on the page, followed from one report to the next: where it
+// lands says what it is for as long as it stays down. Landing on the band
+// across the top (OnLightBand()), it sets the light as it slides along it
+// and holds no button; on the band across the bottom (OnConfirmBand()), it
+// holds Confirm; anywhere else, the button TouchTurn() gives.
+//
+// Not for use from two tasks at once.
+class TouchFinger {
+ public:
+  // The finger is down at `place`. On the light's band, the light it asks
+  // for there (LightAcross()), if that is not what it last asked for: so a
+  // finger sets the light where it lands on the band, and again as it
+  // slides, at each place that asks for another.
+  [[nodiscard]] std::optional<std::uint16_t> Down(PagePlace place) noexcept;
+
+  // The finger has lifted, or is taken to have.
+  void Lift() noexcept { kind_ = Kind::kUp; }
+
+  // Whether it is down.
+  bool IsDown() const noexcept { return kind_ != Kind::kUp; }
+
+  // The button it holds down: none while it is up, or on the light's band.
+  std::optional<core::Button> Held() const noexcept;
+
+ private:
+  enum class Kind : std::uint8_t { kUp, kButton, kLight };
+
+  Kind kind_ = Kind::kUp;
+  core::Button button_ = core::Button::kDown;
+  std::uint16_t light_ = 0;  // What it last asked for, on the light's band.
+};
 
 }  // namespace bn::hw

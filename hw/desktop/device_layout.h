@@ -10,6 +10,7 @@
 #include "core/input.h"
 #include "desktop/device_profile.h"
 #include "desktop/panel_view.h"
+#include "hw/touch_turns.h"
 
 // A device as a window on the desktop draws it: the panel, and the buttons
 // around it where its DeviceProfile says they are.
@@ -67,10 +68,16 @@ class DeviceLayout {
   bool Has(core::Button button) const noexcept;
   // The button at a point, if there is one there.
   std::optional<core::Button> ButtonAt(float x, float y) const noexcept;
+  // Where a point on the panel is on the page as it is read, in thousandths
+  // across it and down it, whichever way the layout is turned; nothing if
+  // the point is not on the panel.
+  std::optional<PagePlace> PlaceAt(float x, float y) const noexcept;
 
  private:
   core::DisplaySize size_{};
   Rect panel_;
+  // Quarter-turns clockwise from the page as read to the layout.
+  unsigned turns_ = 0;
   std::array<ButtonPlace, kMaxButtonSpots> places_{};
   std::size_t count_ = 0;
 };

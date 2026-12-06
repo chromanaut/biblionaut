@@ -12,11 +12,14 @@
 #
 # The simulated panel keeps its planes as its device's are found to
 # (core/display.h): an X4's swap and are put back at a switch-off, an X3's
-# are copied and are not. That is what makes this a test, of either.
+# and a T5's are copied and are not. That is what makes this a test, of
+# either.
 #
 # Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch
 # directory>, and may be given -DDEVICE=<a name BN_DEVICE takes>; without
-# it, the X4.
+# it, the X4. -DINPUT=<a BN_INPUT script> gives the three presses another
+# way, as touches on a device with a touch panel; it must press Down twice
+# and then Confirm, at the times above.
 #
 # Everything here hangs on the clock, not on how often the application
 # gets a turn: a busy machine gives it one far less often than every
@@ -25,6 +28,9 @@
 #
 if(NOT DEFINED DEVICE OR DEVICE STREQUAL "")
   set(DEVICE "x4")
+endif()
+if(NOT DEFINED INPUT OR INPUT STREQUAL "")
+  set(INPUT "400:down,3600:down,4000:confirm")
 endif()
 set(capture "${WORK_DIR}/panel_switch_off_${DEVICE}.bin")
 set(panel "${WORK_DIR}/panel_switch_off_${DEVICE}_panel")
@@ -37,7 +43,7 @@ file(REMOVE "${capture}" "${panel}-001.png" "${panel}-002.png" "${panel}-003.png
 # step, and long enough after it for the planes to be written again.
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "BN_DEVICE=${DEVICE}" "BN_SERIAL_OUT=${capture}" "BN_DISPLAY_OUT=${panel}"
-          "BN_DISPLAY_SPEED=20" "BN_INPUT=400:down,3600:down,4000:confirm" "${APP}" --run-ms 4400
+          "BN_DISPLAY_SPEED=20" "BN_INPUT=${INPUT}" "${APP}" --run-ms 4400
   RESULT_VARIABLE app_result)
 if(NOT app_result EQUAL 0)
   message(FATAL_ERROR "the desktop application failed: ${app_result}")

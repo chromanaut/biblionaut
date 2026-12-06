@@ -33,7 +33,7 @@ the reader's kind are taken in their places.
     book's own English and in English written as another country's or by
     its three-letter code, and not in German or in Middle English, of which
     the table is not;
-  - with --image, a page of plain paragraphs drawn for the X4 and the X3,
+  - with --image, a page of plain paragraphs drawn for the X4, the X3 and the T5,
     read back from the PNG with zlib: as large as the device's panel, a
     glyph for each character of the page's lines and each hyphen, each
     named as that character in the text's face and inside the margin, ink
@@ -429,7 +429,8 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
     ends inside a word, each named as that character in the text's face, every pixel with ink lies in a glyph's box
     and every box has ink, and the checksum it prints is of the pixels the PNG holds. Then what is refused."""
     drawn = 0
-    for device, panel, margin in (("x4", (480, 800), 8), ("x4", (480, 800), 40), ("x3", (528, 792), 24)):
+    for device, panel, margin in (("x4", (480, 800), 8), ("x4", (480, 800), 40), ("x3", (528, 792), 24),
+                                  ("t5", (540, 960), 24)):
         out = work / f"page-{device}-{margin}.png"
         ran = run(tool, "page", bundle, 0, "start", "--fonts", image, "--size", 26, "--device", device, "--margin",
                   margin, "--image", out, "--glyphs")
@@ -489,7 +490,7 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
                f"{what}: {differ} look different in different places, of {len(looks)} characters seen alone")
         drawn += 1
     for wrong, said in ((["--fonts", image, "--width", 1000], b"no --width"), ([], b"give --fonts"),
-                        (["--fonts", image, "--device", "none"], b"no device is called none: x4, x3")):
+                        (["--fonts", image, "--device", "none"], b"no device is called none: x4, x3, t5")):
         ran = run(tool, "page", bundle, 0, "start", *wrong, "--image", work / "refused.png")
         expect(ran.returncode == 1 and said in ran.stderr and not (work / "refused.png").exists(),
                f"--image with {wrong}: {ran.returncode} {ran.stderr!r}")

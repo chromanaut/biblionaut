@@ -3,8 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdint>
 #include <optional>
+#include <string_view>
 #include <utility>
+
+#include "hw/touch_turns.h"
 
 namespace bn::hw {
 
@@ -46,9 +50,34 @@ std::string_view TakeField(std::string_view& rest, char separator) {
   return field;
 }
 
+std::optional<std::uint16_t> ParseThousandths(std::string_view text) {
+  constexpr std::uint16_t kWhole = 1000;
+  std::uint16_t value = 0;
+  const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+  if (text.empty() || result.ec != std::errc() || result.ptr != text.data() + text.size() || value > kWhole) {
+    return std::nullopt;
+  }
+  return value;
+}
+
+// A touch, "touch/ACROSS/DOWN": where on the page, in thousandths.
+std::optional<PagePlace> ParseTouch(std::string_view text) {
+  constexpr std::string_view kTouch = "touch/";
+  if (!text.starts_with(kTouch)) {
+    return std::nullopt;
+  }
+  std::string_view rest = text.substr(kTouch.size());
+  const std::optional<std::uint16_t> across = ParseThousandths(TakeField(rest, '/'));
+  const std::optional<std::uint16_t> down = ParseThousandths(rest);
+  if (!across || !down) {
+    return std::nullopt;
+  }
+  return PagePlace{.across = *across, .down = *down};
+}
+
 }  // namespace
 
-ScriptedInput::ScriptedInput(core::Clock& clock, std::string_view script) : clock_(clock) {
+ScriptedInput::ScriptedInput(core::Clock& clock, std::string_view script, bool touch) : clock_(clock) {
   while (!script.empty()) {
     const std::string_view entry = TakeField(script, ',');
     if (entry.empty()) {
@@ -56,12 +85,23 @@ ScriptedInput::ScriptedInput(core::Clock& clock, std::string_view script) : cloc
     }
     std::string_view fields = entry;
     const std::optional<std::uint64_t> at = ParseMilliseconds(TakeField(fields, ':'));
-    const std::optional<core::Button> button = ParseButton(TakeField(fields, ':'));
+    const std::string_view what = TakeField(fields, ':');
+    std::optional<core::Button> button = ParseButton(what);
+    const std::optional<PagePlace> place = touch && !button ? ParseTouch(what) : std::nullopt;
     const std::optional<std::uint64_t> held =
         fields.empty() ? std::optional<std::uint64_t>(kDefaultPressUs) : ParseMilliseconds(fields);
-    if (!at || !button || !held) {
+    if (!at || (!button && !place) || !held) {
       problems_.emplace_back(entry);
       continue;
+    }
+    if (place) {
+      // The button a finger there stands for, if any.
+      TouchFinger finger;
+      (void)finger.Down(*place);
+      button = finger.Held();
+      if (!button) {
+        continue;
+      }
     }
     events_.push_back({.timeUs = *at, .button = *button, .kind = core::InputEventKind::kPress});
     if (*held >= kHoldUs) {

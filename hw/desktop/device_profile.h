@@ -57,6 +57,9 @@ struct DeviceProfile {
   // a device with Up and Down on both sides may have them, is listed once
   // for each, and is the same button whichever is pressed.
   std::span<const ButtonSpot> buttons;
+  // Whether a touch panel lies over the panel, a touch on which stands for
+  // a button as on the T5 (hw/touch_turns.h).
+  bool touch = false;
   // How many pages of kFontPageBytes of the fonts image can be mapped at
   // once: what the processor's address space has left beside the firmware.
   std::size_t fontPages = 0;
@@ -75,6 +78,9 @@ const DeviceProfile& X4() noexcept;
 
 // The Xteink X3.
 const DeviceProfile& X3() noexcept;
+
+// LilyGo's T5 S3 Pro Lite.
+const DeviceProfile& T5() noexcept;
 
 // Every device the desktop can simulate, the X4 first.
 std::span<const DeviceProfile> Devices() noexcept;

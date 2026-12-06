@@ -135,12 +135,20 @@ namespace bn::reader {
 //
 // While nothing else is asked, and the panel is refreshing or has the page
 // shown, the finder sets the page after it ahead, in turns of
-// kAheadSliceUs: Down then has only to draw it, and the setting is done
-// while the page shown is read. Anything else asked leaves what was set
-// ahead, and so does anything that changes how pages are set. It is set as
-// it would be after the press, faces and all: a page begun with more faces
-// held than kKeptFaces gives them up first, so setting it ahead waits for
-// the panel to let go of the page shown.
+// kAheadSliceUs, and the setting is done while the page shown is read. It
+// is set as it would be after the press, faces and all: a page begun with
+// more faces held than kKeptFaces gives them up first, so setting it ahead
+// waits for the panel to let go of the page shown. Once the panel has let go
+// of it, and the page after is set, that page is drawn ahead too, into the
+// list the page shown is done with, in the same turns: its glyphs placed
+// (reader/page_drawer.h), its pictures made, and, where the page turned next
+// would be shown by a fast refresh, written into the panel ahead of its
+// showing (GlyphPanel::Prepare()). Down then has only to start the refresh,
+// or to go on from as far as the page after had got. Anything else asked
+// leaves what was set or drawn ahead, and so does anything that changes how
+// pages are set: the list is drawn into again, and the panel writes a page
+// shown as any other. A tour asks for its next page only once there is
+// nothing more to do ahead, as a reader turns a page that has been read.
 //
 // What a button asks for while a page is on its way is done at once:
 //   - a press the same way as the one that asked for the page (Down after
@@ -263,6 +271,11 @@ class BookViewer final : public Screen, private MenuSource {
   // chapter it imports, as a device without the room for both does: for
   // its tests, on a computer with the room. Call before Start().
   void GiveUpPagesToImport() noexcept { givePagesUp_ = true; }
+  // Whether the page after the one shown is drawn and written ahead: it is
+  // unless this says not. Call before Start(); for tests that look at the
+  // list (Glyphs(), Lines()) as the page shown has it, which drawing ahead
+  // fills with the page after.
+  void DrawAhead(bool on) noexcept { drawAhead_ = on; }
 
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
@@ -365,6 +378,16 @@ class BookViewer final : public Screen, private MenuSource {
     kReturn,  // The page shown before the menu, shown again.
   };
 
+  // How far the page after the one shown has been drawn ahead.
+  enum class DrawnAhead : std::uint8_t {
+    kNone,       // Not begun.
+    kDrawing,    // Its glyphs are being placed.
+    kPicturing,  // Its pictures are being made.
+    kDrawn,      // Drawn, waiting for the panel to be at rest to be written ahead.
+    kWriting,    // The panel is writing it ahead of its showing.
+    kDone,       // All that is to be done ahead of it is done.
+  };
+
   using Goal = PageFinder::Goal;
   using Entry = PageFinder::Entry;
 
@@ -394,6 +417,14 @@ class BookViewer final : public Screen, private MenuSource {
   void BackToShown() noexcept;
   // Whether the page after the one shown is to be set ahead now.
   bool AheadWanted() const noexcept;
+  // Whether it is to be drawn ahead, and not all of it is yet; whether a
+  // turn of that can be had now, without waiting for the panel; a turn of
+  // it, until `until`; and the page drawn ahead, as far as `drawn` had got,
+  // taken as the page asked for.
+  bool DrawAheadWanted() const noexcept;
+  bool DrawAheadReady() const noexcept;
+  void DrawAheadStep(std::uint64_t until) noexcept;
+  void TakeDrawnAhead(DrawnAhead drawn) noexcept;
   // The finder is to look for the page of `goal`; and what a step of its
   // came to, taken up.
   void Go(const Goal& goal) noexcept;
@@ -471,6 +502,25 @@ class BookViewer final : public Screen, private MenuSource {
   bool tour_ = false;
   bool tourDone_ = false;
   std::size_t tourSteps_ = 0;
+  Asked tourAsk_ = Asked::kNothing;  // What the tour asks for once nothing is left to do ahead.
+
+  // The page after the one shown drawn ahead: whether it is to be, how far
+  // it has got, whether its pictures were begun and the panel took it to
+  // write ahead, and how long drawing, making and writing it took; and of
+  // the page being shown, the same of what came ahead.
+  bool drawAhead_ = true;
+  DrawnAhead drawnAhead_ = DrawnAhead::kNone;
+  bool madeAhead_ = false;
+  bool writtenAhead_ = false;
+  std::uint64_t drawnAheadUs_ = 0;
+  std::uint64_t madeAheadUs_ = 0;
+  std::uint64_t writtenAheadUs_ = 0;
+  bool cameDrawnAhead_ = false;
+  bool cameMadeAhead_ = false;
+  bool cameWrittenAhead_ = false;
+  std::uint64_t cameDrawnAheadUs_ = 0;
+  std::uint64_t cameMadeAheadUs_ = 0;
+  std::uint64_t cameWrittenAheadUs_ = 0;
 
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;

@@ -190,6 +190,7 @@ void BookViewer::Start() noexcept {
 bool BookViewer::Choose() noexcept { return setting_.Choose(choices_); }
 
 void BookViewer::OpenBook(std::size_t index) noexcept {
+  drawnAhead_ = DrawnAhead::kNone;
   pictures_->NoBook();
   epubSaid_ = false;
   finder_.Close();
@@ -300,6 +301,10 @@ bool BookViewer::TakeAsked() noexcept {
   // The page it leads to, if any, was asked for by its press.
   press_ = pressAsked_;
   pressAsked_ = {};
+  // What was drawn ahead is the page after the one shown, and is taken if
+  // that is what was asked for; otherwise it is given up.
+  const DrawnAhead drawn = drawnAhead_;
+  drawnAhead_ = DrawnAhead::kNone;
   // A page that is being drawn, whose pictures are being made, or whose
   // rows are being written, is given up for what was asked.
   const bool writing = panel_.Writing() || phase_ == Phase::kPicturing;
@@ -394,9 +399,17 @@ bool BookViewer::TakeAsked() noexcept {
   pagedUs_ = 0;
   drawnUs_ = 0;
   finder_.ForgetCameAhead();
+  cameDrawnAhead_ = false;
+  cameMadeAhead_ = false;
+  cameWrittenAhead_ = false;
   flight_ = asked;
   if (asked == Asked::kNextPage && finder_.CanTakeAhead(goal)) {
-    Looked(finder_.TakeAhead(goal));
+    const PageFinder::Found found = finder_.TakeAhead(goal);
+    if (found == PageFinder::Found::kPage && drawn != DrawnAhead::kNone) {
+      TakeDrawnAhead(drawn);
+      return true;
+    }
+    Looked(found);
     return true;
   }
   Go(goal);
@@ -494,13 +507,149 @@ bool BookViewer::AheadWanted() const noexcept {
   return false;
 }
 
+// ---- Drawing the page after the one shown ahead ----
+
+bool BookViewer::DrawAheadWanted() const noexcept {
+  // After a note is another chapter, which is not set ahead.
+  return drawAhead_ && drawnAhead_ != DrawnAhead::kDone && phase_ == Phase::kIdle && asked_ == Asked::kNothing &&
+         hasPage_ && note_ == Note::kNone && !needsShow_ && !sleepAsked_ && finder_.AheadSet(chapter_, page_.next);
+}
+
+bool BookViewer::DrawAheadReady() const noexcept {
+  if (!DrawAheadWanted()) {
+    return false;
+  }
+  switch (drawnAhead_) {
+    case DrawnAhead::kDrawn:
+      return !display_.Busy();
+    case DrawnAhead::kWriting:
+      // Its last turn, once the panel has done, says so.
+      return panel_.WorkWaiting() || !display_.Busy();
+    case DrawnAhead::kNone:
+    case DrawnAhead::kDrawing:
+    case DrawnAhead::kPicturing:
+    case DrawnAhead::kDone:
+      break;
+  }
+  return drawnAhead_ != DrawnAhead::kDone;
+}
+
+void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
+  const std::uint64_t began = clock_.NowUs();
+  switch (drawnAhead_) {
+    case DrawnAhead::kNone:
+      // Into the list the page shown is done with, as a page asked for is.
+      finder_.CopyAhead();
+      drawnAheadUs_ = 0;
+      madeAheadUs_ = 0;
+      writtenAheadUs_ = 0;
+      madeAhead_ = false;
+      writtenAhead_ = false;
+      drawer_.Begin(finder_.Reader(), chapter_, finder_.Lines(),
+                    {.panel = panel_, .own = {letters_.get(), kLetterBytes}, .pictures = *pictures_}, margin_,
+                    choices_.pageHeight);
+      drawnAhead_ = DrawnAhead::kDrawing;
+      [[fallthrough]];
+    case DrawnAhead::kDrawing: {
+      bool done = false;
+      do {
+        done = drawer_.Step();
+      } while (!done && clock_.NowUs() < until);
+      drawnAheadUs_ += clock_.NowUs() - began;
+      if (done) {
+        if (pictures_->Count() != 0) {
+          pictures_->BeginMaking();
+          madeAhead_ = true;
+          drawnAhead_ = DrawnAhead::kPicturing;
+        } else {
+          drawnAhead_ = DrawnAhead::kDrawn;
+        }
+      }
+      return;
+    }
+    case DrawnAhead::kPicturing: {
+      bool more = true;
+      do {
+        more = pictures_->Step();
+      } while (more && clock_.NowUs() < until);
+      madeAheadUs_ += clock_.NowUs() - began;
+      if (!more) {
+        // Said once the page is taken: until then it may be given up.
+        drawnAhead_ = DrawnAhead::kDrawn;
+      }
+      return;
+    }
+    case DrawnAhead::kDrawn:
+      if (display_.Busy()) {
+        return;
+      }
+      // Not by a page the cadence shows by a half refresh, which writes
+      // both planes whatever went before.
+      writtenAhead_ = panel_.Prepare();
+      drawnAhead_ = writtenAhead_ ? DrawnAhead::kWriting : DrawnAhead::kDone;
+      return;
+    case DrawnAhead::kWriting:
+      switch (panel_.Tick(until, false)) {
+        case GlyphPanel::Turn::kFailed:
+          Fail();
+          return;
+        case GlyphPanel::Turn::kIdle:
+        case GlyphPanel::Turn::kShown:
+          drawnAhead_ = DrawnAhead::kDone;
+          break;
+        case GlyphPanel::Turn::kWorking:
+        case GlyphPanel::Turn::kWaiting:
+          break;
+      }
+      writtenAheadUs_ += clock_.NowUs() - began;
+      return;
+    case DrawnAhead::kDone:
+      return;
+  }
+}
+
+void BookViewer::TakeDrawnAhead(DrawnAhead drawn) noexcept {
+  page_ = finder_.Page();
+  chapter_ = finder_.Chapter();
+  note_ = Note::kNone;
+  hasPage_ = true;
+  picturedUs_ = 0;
+  cameDrawnAhead_ = true;
+  cameDrawnAheadUs_ = drawnAheadUs_;
+  cameMadeAhead_ = madeAhead_;
+  cameMadeAheadUs_ = madeAheadUs_;
+  cameWrittenAhead_ = writtenAhead_;
+  cameWrittenAheadUs_ = writtenAheadUs_;
+  switch (drawn) {
+    case DrawnAhead::kDrawing:
+      // As a page drawn after the press is: the rest of it now.
+      phase_ = Phase::kDrawing;
+      return;
+    case DrawnAhead::kPicturing:
+      phase_ = Phase::kPicturing;
+      return;
+    case DrawnAhead::kNone:
+    case DrawnAhead::kDrawn:
+    case DrawnAhead::kWriting:
+    case DrawnAhead::kDone:
+      break;
+  }
+  // Drawn, its pictures made: shown, the panel going on from whatever of it
+  // was written ahead.
+  if (pictures_->Count() != 0) {
+    SayPictures();
+  }
+  ShowDrawn();
+}
+
 bool BookViewer::WorkWaiting() const noexcept {
   if (state_ != State::kReady) {
     return false;
   }
   switch (phase_) {
     case Phase::kIdle:
-      return asked_ != Asked::kNothing || AheadWanted();
+      return asked_ != Asked::kNothing || AheadWanted() || DrawAheadReady() ||
+             (tourAsk_ != Asked::kNothing && !display_.Busy());
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
@@ -553,27 +702,35 @@ void BookViewer::Tick() noexcept {
         Fail();
         return;
       }
-      if (!busy) {
-        if (sleepAsked_) {
-          // Where the book was left, before the device sleeps.
-          shelf_.SavePlace();
-          // The voltages, if they are up, go off first.
-          if (display_.Sleep()) {
-            state_ = State::kAsleep;
-          } else if (display_.Failed()) {
-            Fail();
-          }
-          return;
+      if (!busy && sleepAsked_) {
+        // Where the book was left, before the device sleeps.
+        shelf_.SavePlace();
+        // The voltages, if they are up, go off first.
+        if (display_.Sleep()) {
+          state_ = State::kAsleep;
+        } else if (display_.Failed()) {
+          Fail();
         }
-        if (TakeAsked()) {
-          return;
-        }
-        if (shelf_.PlaceKept() && now >= saveAtUs_) {
-          shelf_.SavePlace();
-        }
+        return;
+      }
+      // A page being written ahead does not keep what was asked waiting:
+      // the panel goes on with it until it is shown, or another is.
+      if ((!busy || panel_.WritingAhead()) && TakeAsked()) {
+        return;
+      }
+      if (!busy && shelf_.PlaceKept() && now >= saveAtUs_) {
+        shelf_.SavePlace();
       }
       if (AheadWanted()) {
         finder_.AheadStep(chapter_, page_.next, clock_.NowUs() + kAheadSliceUs);
+      } else if (DrawAheadWanted()) {
+        DrawAheadStep(clock_.NowUs() + kAheadSliceUs);
+      } else if (tourAsk_ != Asked::kNothing && !busy) {
+        // The page asked for is timed from now, as a page a button asks for
+        // is from the press.
+        asked_ = tourAsk_;
+        tourAsk_ = Asked::kNothing;
+        pressAsked_ = {.atUs = clock_.NowUs(), .asked = true};
       }
       return;
     }
@@ -1190,6 +1347,9 @@ void BookViewer::SayPictures() noexcept {
       .Text(" on the page, ready in ")
       .Number(picturedUs_ / 1000)
       .Text(" ms");
+  if (cameMadeAhead_) {
+    line.Text(" (made ahead in ").Number(cameMadeAheadUs_ / 1000).Text(" ms)");
+  }
   stream_.SendText(line.View());
 }
 
@@ -1231,6 +1391,9 @@ void BookViewer::Finished() noexcept {
       line.Text(" (set ahead in ").Number(finder_.CameAheadUs() / 1000).Text(" ms)");
     }
     line.Text(", drawn ").Number(drawnUs_ / 1000).Text(" ms");
+    if (cameDrawnAhead_) {
+      line.Text(" (drawn ahead in ").Number(cameDrawnAheadUs_ / 1000).Text(" ms)");
+    }
     // What the panel took has a line of its own: with it, a page's line
     // would be longer than a line of log text may be.
     stream_.SendText(line.View());
@@ -1239,12 +1402,11 @@ void BookViewer::Finished() noexcept {
   } else {
     line.Text("book: an empty page: planes ");
   }
-  line.Number(panel_.PlanesUs() / 1000)
-      .Text(" ms, ")
-      .Text(panel_.RefreshName())
-      .Text(" ")
-      .Number(panel_.RefreshUs() / 1000)
-      .Text(" ms");
+  line.Number(panel_.PlanesUs() / 1000).Text(" ms");
+  if (cameWrittenAhead_) {
+    line.Text(" (written ahead in ").Number(cameWrittenAheadUs_ / 1000).Text(" ms)");
+  }
+  line.Text(", ").Text(panel_.RefreshName()).Text(" ").Number(panel_.RefreshUs() / 1000).Text(" ms");
   if (panel_.GrayShown()) {
     line.Text(", gray planes ")
         .Number(panel_.GrayPlanesUs() / 1000)
@@ -1300,6 +1462,9 @@ void BookViewer::Finished() noexcept {
   press_ = {};
   flight_ = Asked::kNothing;
   finder_.ForgetCameAhead();
+  cameDrawnAhead_ = false;
+  cameMadeAhead_ = false;
+  cameWrittenAhead_ = false;
   SayFaces();
   KeepPlace();
   phase_ = Phase::kIdle;
@@ -1331,10 +1496,11 @@ void BookViewer::SayFaces() noexcept {
 void BookViewer::TourOn() noexcept {
   // The first page of a book is one of those gone forward through.
   ++tourSteps_;
+  // Asked for once nothing is left to do ahead (Tick()).
   if (tourSteps_ < kTourForward) {
-    asked_ = Asked::kNextPage;
+    tourAsk_ = Asked::kNextPage;
   } else if (tourSteps_ < kTourForward + kTourBack) {
-    asked_ = Asked::kPreviousPage;
+    tourAsk_ = Asked::kPreviousPage;
   } else {
     tourSteps_ = 0;
     if (shelf_.Book() + 1 >= shelf_.Names().size()) {
@@ -1342,12 +1508,9 @@ void BookViewer::TourOn() noexcept {
       stream_.SendText("book: the tour is done.");
       return;
     }
-    asked_ = Asked::kBook;
+    tourAsk_ = Asked::kBook;
     bookAsked_ = shelf_.Book() + 1;
   }
-  // The page asked for is timed from now, as a page a button asks for is
-  // from the press.
-  pressAsked_ = {.atUs = clock_.NowUs(), .asked = true};
 }
 
 // ---- The menu ----

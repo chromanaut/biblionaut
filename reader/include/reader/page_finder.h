@@ -178,6 +178,12 @@ class PageFinder final {
   // page: kPaging while the pager is still setting it, and what PagingDone()
   // comes to once it has.
   bool CanTakeAhead(const Goal& goal) const noexcept;
+  // Whether the page after the one shown, of `chapter` from `from`, has been
+  // set ahead and has lines; and those lines copied into the page found
+  // (Lines()), for it to be drawn before it is asked for. It stays set
+  // ahead, to be taken or given up as before.
+  bool AheadSet(std::size_t chapter, layout::ChapterPlace from) const noexcept;
+  void CopyAhead() noexcept;
   Found TakeAhead(const Goal& goal) noexcept;
   // Whether the page found came set ahead, in part or wholly, and how long
   // that took before it was asked for; until ForgetCameAhead().

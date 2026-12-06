@@ -217,6 +217,9 @@ class GlyphPanel {
   // (GiveUp(), Clear()).
   bool Writing() const noexcept;
   bool Idle() const noexcept { return phase_ == Phase::kIdle; }
+  // The panel is writing a page ahead of its showing, and nothing else: it
+  // takes no other page until it is done, but shows nothing meanwhile.
+  bool WritingAhead() const noexcept { return phase_ == Phase::kPreparing; }
   // The panel has strips of the page to write now, without waiting for
   // anything.
   bool WorkWaiting() const noexcept;

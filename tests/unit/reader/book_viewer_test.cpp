@@ -9,6 +9,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -304,6 +305,9 @@ struct Fixture {
     if (givePagesUp) {
       viewer->GiveUpPagesToImport();
     }
+    // The page after is drawn ahead into the list only where a test asks:
+    // the rest look at the list as the page shown has it.
+    viewer->DrawAhead(drawAhead);
     if (justification) {
       viewer->Justify(*justification);
     }
@@ -464,6 +468,7 @@ struct Fixture {
   std::size_t pages = 0;
   bool tour = false;
   bool givePagesUp = false;  // The viewer gives up the memory of its pages for each chapter it imports.
+  bool drawAhead = false;
   std::optional<bn::layout::Justification> justification;  // How lines are justified, if not as the viewer begins.
   // The reader's default language, as the application has it.
   std::string_view defaultLanguage = "en";
@@ -3166,6 +3171,281 @@ TEST(BookViewer, GoesOnWhereAPlaceCannotBeSaved) {
   fixture.Go(Button::kDown);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 18+0");
+}
+
+// ---- The page after drawn and written ahead ----
+
+TEST(BookViewer, DrawsAndWritesThePageAfterAheadSoThatDownOnlyStartsItsRefresh) {
+  Fixture fixture;
+  fixture.drawAhead = true;
+  fixture.Book("book", {Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+
+  const std::size_t from = fixture.display.calls.size();
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  // The first the panel heard of the press was its refresh.
+  ASSERT_LT(from, fixture.display.calls.size());
+  EXPECT_EQ(fixture.display.calls[from].op, Op::kRefresh);
+  EXPECT_EQ(fixture.display.calls[from].mode, RefreshMode::kFast);
+  const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter 1 at ");
+  ASSERT_EQ(pages.size(), 2U) << fixture.AllLines();
+  EXPECT_EQ(pages[0].find(" ahead in "), std::string::npos) << pages[0];
+  EXPECT_NE(pages[1].find(", drawn 0 ms (drawn ahead in "), std::string::npos) << pages[1];
+  const std::vector<std::string> panel = fixture.LinesThatBegin("book: the panel: ");
+  ASSERT_EQ(panel.size(), 2U) << fixture.AllLines();
+  EXPECT_NE(panel[1].find(" (written ahead in "), std::string::npos) << panel[1];
+  for (const std::string& line : fixture.Lines()) {
+    EXPECT_LT(line.size(), bn::core::kMaxTextLength) << line;
+  }
+}
+
+TEST(BookViewer, ShowsThePagesItDrawsAheadAsItShowsThemDrawnAfterThePress) {
+  // The same presses, drawing ahead and not: the same pages, and the same
+  // panel after each, grays and all.
+  std::array<std::vector<std::string>, 2> where;
+  std::array<std::vector<std::vector<std::uint8_t>>, 2> glass;
+  for (std::size_t run = 0; run < 2; ++run) {
+    Fixture fixture;
+    fixture.drawAhead = run == 1;
+    fixture.Book("book", {Short(30), Short(30), Short(30)});
+    fixture.Start();
+    fixture.Settle();
+    const auto keep = [&] {
+      where[run].push_back(fixture.Where());
+      glass[run].push_back(fixture.display.shownLevels);
+    };
+    keep();
+    for (const Button button : {Button::kDown, Button::kDown, Button::kUp, Button::kDown, Button::kRight, Button::kDown,
+                                Button::kLeft, Button::kDown}) {
+      fixture.Go(button);
+      keep();
+    }
+    // Another size, chosen in the menu, which the page drawn ahead was not
+    // set in: the page about where the page shown began, in it.
+    ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+    fixture.Settle();
+    keep();
+    fixture.Go(Button::kDown);
+    keep();
+  }
+  ASSERT_EQ(where[0].size(), where[1].size());
+  for (std::size_t i = 0; i < where[0].size(); ++i) {
+    EXPECT_EQ(where[1][i], where[0][i]) << "after press " << i;
+    EXPECT_TRUE(glass[1][i] == glass[0][i]) << "after press " << i << ", at " << where[0][i];
+  }
+}
+
+// A chapter of a page of nine lines, and after it a page that begins with a
+// picture.
+BookChapter WithAPictureAfter() {
+  BookChapter chapter = Short(9);
+  chapter.blocks.push_back(BookPictureBlock(0, 40, 30));
+  for (int block = 0; block < 16; ++block) {
+    chapter.blocks.push_back(BookParagraph("xx"));
+  }
+  return chapter;
+}
+
+bool PutWithAPictureAfter(Fixture& fixture, const std::vector<BookChapter>& after = {}) {
+  std::vector<BookChapter> chapters = {WithAPictureAfter()};
+  chapters.insert(chapters.end(), after.begin(), after.end());
+  const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(40, 30)}};
+  return bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, chapters);
+}
+
+TEST(BookViewer, ShowsThePageAfterWhereverDrawingItAheadHadGotWhenDownCame) {
+  // The page Down shows, with nothing drawn ahead.
+  Fixture plain;
+  ASSERT_TRUE(PutWithAPictureAfter(plain));
+  plain.Start();
+  plain.Settle();
+  plain.Go(Button::kDown);
+  const std::vector<std::uint8_t> wanted = plain.display.shownLevels;
+  ASSERT_EQ(plain.Where(), "chapter 1 at 9+0");
+  ASSERT_EQ(PictureTop(plain, 24, 40, 30), 24);
+  // Down after more and more turns of the work ahead, on a clock slow
+  // enough that the work is spread over many: once the page after is set,
+  // which it is while the page before is shown, while it is drawn, while its
+  // picture is made, and while it is written ahead, and once it is.
+  std::set<std::string> depths;
+  for (int turns = 0; turns < 150; turns += 3) {
+    Fixture fixture;
+    fixture.drawAhead = true;
+    ASSERT_TRUE(PutWithAPictureAfter(fixture));
+    fixture.Start();
+    fixture.TickUntilShown();
+    fixture.clock.step = 2000;
+    for (int turn = 0; turn < turns; ++turn) {
+      fixture.display.busy = false;
+      fixture.viewer->Tick();
+    }
+    fixture.clock.step = 10;
+    fixture.Go(Button::kDown);
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0") << turns;
+    EXPECT_TRUE(fixture.display.shownLevels == wanted) << "Down after " << turns << " turns";
+    EXPECT_EQ(fixture.viewer->Shown(), 2U) << turns;
+    const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter 1 at ");
+    const std::vector<std::string> panel = fixture.LinesThatBegin("book: the panel: ");
+    const std::vector<std::string> pictures = fixture.LinesThatBegin("book: 1 picture on the page, ");
+    ASSERT_EQ(pages.size(), 2U) << fixture.AllLines();
+    ASSERT_EQ(panel.size(), 2U) << fixture.AllLines();
+    ASSERT_EQ(pictures.size(), 1U) << fixture.AllLines();
+    if (panel[1].find(" (written ahead in ") != std::string::npos) {
+      depths.insert("written");
+    } else if (pictures[0].find(" (made ahead in ") != std::string::npos) {
+      depths.insert("made");
+    } else if (pages[1].find(" (drawn ahead in ") != std::string::npos) {
+      depths.insert("drawn");
+    } else if (pages[1].find(" (set ahead in ") != std::string::npos) {
+      depths.insert("set");
+    }
+  }
+  EXPECT_EQ(depths, (std::set<std::string>{"drawn", "made", "set", "written"}));
+}
+
+TEST(BookViewer, SaysThePicturesOfAPageDrawnAheadOnceItIsTakenAndNotIfItIsGivenUp) {
+  Fixture fixture;
+  fixture.drawAhead = true;
+  ASSERT_TRUE(PutWithAPictureAfter(fixture, {Short(1)}));
+  fixture.Start();
+  fixture.Settle();
+  // The page after, its picture and all, is drawn ahead, and nothing is said
+  // of it; nor once it is given up for the chapter after, and back.
+  EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty()) << fixture.AllLines();
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  fixture.Go(Button::kLeft);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty()) << fixture.AllLines();
+  // Taken, it is said before the page's own line, as a page's pictures made
+  // after the press are.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_EQ(PictureTop(fixture, 24, 40, 30), 24);
+  const std::vector<std::string> lines = fixture.Lines();
+  const auto at = [&lines](const std::string& begins) {
+    return std::find_if(lines.begin(), lines.end(),
+                        [&begins](const std::string& line) { return line.starts_with(begins); }) -
+           lines.begin();
+  };
+  EXPECT_EQ(fixture.LinesThatBegin("book: picture 1 of 1, 40x30: ").size(), 1U) << fixture.AllLines();
+  EXPECT_EQ(fixture.LinesThatBegin("book: 1 picture on the page, ready in 0 ms (made ahead in ").size(), 1U)
+      << fixture.AllLines();
+  EXPECT_LT(at("book: picture 1 of 1, "), at("book: chapter 1 at 9+0")) << fixture.AllLines();
+}
+
+TEST(BookViewer, SaysThatAPageCameDrawnAheadOnlyOfThatPage) {
+  // Down, and Down again at once, after more and more turns of the work
+  // ahead: the page after the page after was not drawn ahead, whether the
+  // page after was shown first or given up for it while it was being drawn.
+  std::size_t givenUp = 0;
+  for (int turns = 0; turns < 150; turns += 3) {
+    Fixture fixture;
+    fixture.drawAhead = true;
+    fixture.Book("book", {Short(60)});
+    fixture.Start();
+    fixture.TickUntilShown();
+    fixture.clock.step = 2000;
+    for (int turn = 0; turn < turns; ++turn) {
+      fixture.display.busy = false;
+      fixture.viewer->Tick();
+    }
+    fixture.Press(Button::kDown);
+    fixture.viewer->Tick();
+    fixture.Press(Button::kDown);
+    fixture.clock.step = 10;
+    fixture.Settle();
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 18+0") << turns;
+    const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter 1 at ");
+    ASSERT_FALSE(pages.empty());
+    EXPECT_EQ(pages.back().find(" (drawn ahead in "), std::string::npos) << turns << ": " << pages.back();
+    givenUp += pages.size() == 2 ? 1 : 0;
+  }
+  EXPECT_GT(givenUp, 0U);
+}
+
+TEST(BookViewer, DrawsAheadButDoesNotWriteAheadThePageTheCadenceShowsByAHalfRefresh) {
+  Fixture fixture;
+  fixture.drawAhead = true;
+  fixture.Book("book", {Short(200)});
+  fixture.Start();
+  fixture.Settle();
+  // The first page by a full refresh, the fourteen turned after it by fast
+  // ones, and the fifteenth by a half one.
+  for (std::uint32_t turn = 1; turn <= bn::reader::GlyphPanel::kHalfEvery; ++turn) {
+    fixture.Go(Button::kDown);
+  }
+  const std::vector<RefreshMode> modes = fixture.Refreshes();
+  ASSERT_EQ(modes.size(), bn::reader::GlyphPanel::kHalfEvery + 1);
+  EXPECT_EQ(modes.back(), RefreshMode::kHalf);
+  const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter 1 at ");
+  const std::vector<std::string> panel = fixture.LinesThatBegin("book: the panel: ");
+  ASSERT_EQ(pages.size(), modes.size());
+  ASSERT_EQ(panel.size(), modes.size());
+  for (std::size_t page = 1; page < modes.size(); ++page) {
+    EXPECT_NE(pages[page].find(" (drawn ahead in "), std::string::npos) << pages[page];
+    EXPECT_EQ(panel[page].find(" (written ahead in ") != std::string::npos, modes[page] == RefreshMode::kFast)
+        << panel[page];
+  }
+}
+
+TEST(BookViewer, TurnsThePagesOfATourOnceThePageAfterIsDrawnAhead) {
+  Fixture touring;
+  touring.tour = true;
+  touring.drawAhead = true;
+  touring.Book("book", {Short(70)});
+  touring.Start();
+  touring.Settle();
+  ASSERT_TRUE(touring.viewer->TourDone()) << touring.AllLines();
+  // Six pages forward from the start and two back: the five forward after
+  // the first came drawn ahead, and the two back did not.
+  const std::vector<std::string> pages = touring.LinesThatBegin("book: chapter 1 at ");
+  ASSERT_EQ(pages.size(), 8U) << touring.AllLines();
+  for (std::size_t page = 0; page < pages.size(); ++page) {
+    const bool ahead = page >= 1 && page < 6;
+    EXPECT_EQ(pages[page].find(" (drawn ahead in ") != std::string::npos, ahead) << pages[page];
+  }
+}
+
+TEST(BookViewer, DrawsAheadInChaptersImportedAsTheyAreComeToTheMemoryOfItsPagesGivenUpForEach) {
+  // The same presses, drawing ahead and not, through chapters of three pages
+  // each imported as they are come to: the same pages, and the same panel
+  // after each.
+  std::array<std::vector<std::string>, 2> where;
+  std::array<std::vector<std::vector<std::uint8_t>>, 2> glass;
+  for (std::size_t run = 0; run < 2; ++run) {
+    Fixture fixture;
+    fixture.drawAhead = run == 1;
+    fixture.givePagesUp = true;
+    fixture.EpubBook("book", "/pages/book.epub", 3, 12);
+    fixture.Start();
+    fixture.Settle();
+    const auto keep = [&] {
+      where[run].push_back(fixture.Where());
+      glass[run].push_back(fixture.display.shownLevels);
+    };
+    keep();
+    for (const Button button : {Button::kDown, Button::kDown, Button::kDown, Button::kDown, Button::kUp, Button::kUp,
+                                Button::kDown, Button::kDown, Button::kDown, Button::kDown}) {
+      fixture.Go(button);
+      keep();
+    }
+    EXPECT_EQ(fixture.viewer->ChaptersImported(), 3U) << fixture.AllLines();
+    EXPECT_EQ(fixture.viewer->PagesGivenUp(), 3U) << fixture.AllLines();
+    const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter ");
+    EXPECT_EQ(std::ranges::any_of(
+                  pages, [](const std::string& line) { return line.find(" (drawn ahead in ") != std::string::npos; }),
+              run == 1)
+        << fixture.AllLines();
+  }
+  ASSERT_EQ(where[0].size(), where[1].size());
+  for (std::size_t i = 0; i < where[0].size(); ++i) {
+    EXPECT_EQ(where[1][i], where[0][i]) << "after press " << i;
+    EXPECT_TRUE(glass[1][i] == glass[0][i]) << "after press " << i << ", at " << where[0][i];
+  }
 }
 
 }  // namespace

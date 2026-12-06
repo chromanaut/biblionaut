@@ -366,7 +366,10 @@ inline constexpr std::uint16_t kImportVersion = 9;
 // it can finish a page of the ids that earlier steps filled, 4 KB more.
 // A step carries a paragraph on in another block once at the most, since
 // it writes far less text than a block has before it is carried on: an
-// end, a link's end, a head and a style item. That is
+// end, a link's end, a head and a style item. A table that was open when
+// the step began can end in it, with a page of its columns, 68 bytes at
+// the most; any other table it ends began in it, and its block and page
+// write less than a rule and a character, from more of the document. That is
 // under 48 KB, and a page is written when it is full: with what
 // the step before left of one, twelve pages. (chapter_import.cpp works
 // the figures out from the sizes of the segment's records, and the build

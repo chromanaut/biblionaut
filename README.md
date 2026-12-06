@@ -106,6 +106,7 @@ Reading a book:
 - [A chapter's bytes](docs/segment.md): what a chapter is in a bundle, with what writes one and what reads one.
 - [Where a book was left](docs/place-file.md): a place in a book, saved on the card in a form that importing the book again cannot move.
 - [Importing a chapter](docs/chapter-import.md): a document made into a chapter of the bundle, and what becomes of its text.
+- [Importing a book](docs/book-importer.md): the book importer, which makes a book's bundle and imports its chapters a step at a time, in any order.
 - [Reading the books on a card](docs/book-check.md): the book check.
 - [Importing books on a device](docs/import-check.md): the import check.
 - [What a device gives an import](docs/memory-budgets.md): the memory a device with PSRAM and one without give the readers a book can outgrow.

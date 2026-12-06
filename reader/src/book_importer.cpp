@@ -1,0 +1,336 @@
+#include "reader/book_importer.h"
+
+#include <algorithm>
+#include <memory>
+#include <new>
+#include <span>
+
+namespace bn::reader {
+
+namespace {
+
+using core::StorageStatus;
+using epub::BookBundleStatus;
+using epub::BundleStatus;
+using epub::ImportStatus;
+using epub::PackageStatus;
+using epub::ZipStatus;
+
+}  // namespace
+
+const char* BookImporter::FailureName(Failure failure) noexcept {
+  switch (failure) {
+    case Failure::kNone:
+      return "nothing failed";
+    case Failure::kOutOfTurn:
+      return "it was asked something out of turn";
+    case Failure::kBookNotOpened:
+      return "it cannot be opened";
+    case Failure::kNotZip:
+      return "it is not a ZIP file that can be read";
+    case Failure::kPackage:
+      return "its package cannot be read";
+    case Failure::kBundleNotCreated:
+      return "its bundle's file cannot be made";
+    case Failure::kBundleNotMade:
+      return "its bundle cannot be made";
+    case Failure::kNotAddedTo:
+      return "its bundle cannot be opened to be added to";
+    case Failure::kSpine:
+      return "a document's record cannot be read";
+    case Failure::kNotImported:
+      return "a chapter could not be imported";
+    case Failure::kNotCommitted:
+      return "a chapter could not be committed";
+    case Failure::kNotRead:
+      return "its bundle cannot be opened to be read";
+  }
+  return "unknown";
+}
+
+std::span<std::uint8_t> BookImporter::TakeBytes(std::unique_ptr<std::uint64_t[]>& words, std::size_t bytes) noexcept {
+  const std::size_t count = (bytes + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t);
+  words.reset(new (std::nothrow) std::uint64_t[count]());
+  if (!words) {
+    return {};
+  }
+  return {reinterpret_cast<std::uint8_t*>(words.get()), bytes};
+}
+
+BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& budget) noexcept
+    : storage_(storage),
+      budget_(budget),
+      window_(Take<core::Inflater::kWindowBytes>()),
+      xmlMemory_(TakeBytes(xmlWords_, budget.xmlBytes)),
+      packageMemory_(TakeBytes(packageWords_, budget.packageBytes)),
+      rulesMemory_(TakeBytes(rulesWords_, budget.rulesBytes)),
+      work_(Take<epub::ChapterImporter::kWorkBytes>()),
+      directoryFile_(directoryBuffer_),
+      entriesFile_(entriesBuffer_),
+      entryReader_(BytesOf(window_)),
+      files_(archive_, entriesFile_, entryReader_),
+      xml_(xmlMemory_),
+      package_(packageMemory_),
+      chapters_(package_),
+      pictures_(package_, bundle_, files_),
+      sizer_(new (std::nothrow) draw::PictureSizes()),
+      bundler_(page_, records_),
+      bundleFile_(bundleBuffer_),
+      bundle_(page_),
+      rules_(rulesMemory_),
+      sheets_(files_, xml_, css_, rules_, names_, style_),
+      importer_(rules_, BytesOf(work_)) {}
+
+void BookImporter::Fail(Failure failure, const char* status) noexcept {
+  failure_ = failure;
+  failedStatus_ = status;
+  state_ = State::kFailed;
+}
+
+// ---- The book ----
+
+bool BookImporter::OpenBook(std::string_view path) noexcept {
+  Close();
+  failure_ = Failure::kNone;
+  failedStatus_ = "";
+  StorageStatus status = directoryFile_.Open(storage_, path, core::OpenMode::kRead);
+  if (status == StorageStatus::kOk) {
+    status = entriesFile_.Open(storage_, path, core::OpenMode::kRead);
+  }
+  if (status != StorageStatus::kOk) {
+    Fail(Failure::kBookNotOpened, core::StorageStatusName(status));
+    return false;
+  }
+  if (const ZipStatus zip = archive_.Open(directoryFile_); zip != ZipStatus::kOk) {
+    Fail(Failure::kNotZip, epub::ZipStatusName(zip));
+    return false;
+  }
+  if (const PackageStatus began = package_.Begin(archive_, entriesFile_, entryReader_, xml_);
+      began != PackageStatus::kOk) {
+    Fail(Failure::kPackage, epub::PackageStatusName(began));
+    return false;
+  }
+  state_ = State::kReadingPackage;
+  return true;
+}
+
+bool BookImporter::ReadPackage() noexcept {
+  if (package_.Step()) {
+    return true;
+  }
+  if (package_.Status() != PackageStatus::kOk) {
+    Fail(Failure::kPackage, epub::PackageStatusName(package_.Status()));
+    return false;
+  }
+  bookOpen_ = true;
+  state_ = State::kBookOpen;
+  return false;
+}
+
+// ---- Its bundle made ----
+
+bool BookImporter::BeginBundle(std::string_view path, std::uint32_t epubModified, std::string_view madeBy) noexcept {
+  if (state_ != State::kBookOpen) {
+    Fail(Failure::kOutOfTurn, "");
+    return false;
+  }
+  if (const StorageStatus status = bundleFile_.Open(storage_, path, core::OpenMode::kCreate);
+      status != StorageStatus::kOk) {
+    Fail(Failure::kBundleNotCreated, core::StorageStatusName(status));
+    return false;
+  }
+  epub::BundleBook about;
+  about.textRules = epub::kImportTextRules;
+  about.importer = epub::kImportVersion;
+  about.epubModified = epubModified;
+  std::copy_n(madeBy.begin(), std::min(madeBy.size(), about.madeBy.size()), about.madeBy.begin());
+  if (const BookBundleStatus began =
+          bundler_.Begin(package_, archive_, entriesFile_, entryReader_, xml_, bundleFile_, about);
+      began != BookBundleStatus::kOk) {
+    Fail(Failure::kBundleNotMade, epub::BookBundleStatusName(began));
+    return false;
+  }
+  state_ = State::kMakingBundle;
+  return true;
+}
+
+bool BookImporter::MakeBundle() noexcept {
+  if (bundler_.Step()) {
+    return true;
+  }
+  if (bundler_.Status() != BookBundleStatus::kOk) {
+    Fail(Failure::kBundleNotMade, epub::BookBundleStatusName(bundler_.Status()));
+    return false;
+  }
+  // Making and adding to are two openings of the file, as they are for
+  // `bn-bundle make` and `bn-bundle import`.
+  bundleFile_.Close();
+  state_ = State::kBookOpen;
+  return false;
+}
+
+// ---- The bundle opened ----
+
+bool BookImporter::BeginAdding(std::string_view path) noexcept {
+  if (state_ != State::kBookOpen) {
+    Fail(Failure::kOutOfTurn, "");
+    return false;
+  }
+  if (const StorageStatus status = bundleFile_.Open(storage_, path, core::OpenMode::kUpdate);
+      status != StorageStatus::kOk) {
+    Fail(Failure::kNotAddedTo, core::StorageStatusName(status));
+    return false;
+  }
+  if (const BundleStatus status = bundle_.BeginOpen(bundleFile_); status != BundleStatus::kOk) {
+    Fail(Failure::kNotAddedTo, epub::BundleStatusName(status));
+    return false;
+  }
+  state_ = State::kOpeningToAdd;
+  return true;
+}
+
+bool BookImporter::BeginReading(std::string_view path) noexcept {
+  if (state_ != State::kBookOpen && state_ != State::kNothing) {
+    Fail(Failure::kOutOfTurn, "");
+    return false;
+  }
+  if (const StorageStatus status = bundleFile_.Open(storage_, path, core::OpenMode::kRead);
+      status != StorageStatus::kOk) {
+    Fail(Failure::kNotRead, core::StorageStatusName(status));
+    return false;
+  }
+  if (const BundleStatus status = bundle_.BeginOpen(bundleFile_); status != BundleStatus::kOk) {
+    Fail(Failure::kNotRead, epub::BundleStatusName(status));
+    return false;
+  }
+  state_ = State::kOpeningToRead;
+  return true;
+}
+
+bool BookImporter::OpenBundle() noexcept {
+  if (bundle_.Step()) {
+    return true;
+  }
+  const bool toAdd = state_ == State::kOpeningToAdd;
+  if (bundle_.Status() != BundleStatus::kOk) {
+    Fail(toAdd ? Failure::kNotAddedTo : Failure::kNotRead, epub::BundleStatusName(bundle_.Status()));
+    return false;
+  }
+  if (toAdd) {
+    // The sheets a document names are read again for each book.
+    sheets_.BeginBook();
+  }
+  state_ = toAdd ? State::kAdding : State::kReading;
+  return false;
+}
+
+// ---- A chapter imported, and committed ----
+
+bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
+  if (state_ != State::kAdding) {
+    Fail(Failure::kOutOfTurn, "");
+    return false;
+  }
+  chapter_ = chapter;
+  record_ = {};
+  hadDocument_ = false;
+  chapterSteps_ = 0;
+  document_.reset();
+  epub::BundleFile spine;
+  if (const BundleStatus status = bundle_.ReadSpine(chapter, spine); status != BundleStatus::kOk) {
+    Fail(Failure::kSpine, epub::BundleStatusName(status));
+    return false;
+  }
+  if (epub::ChapterWithoutDocument(spine, record_)) {
+    return BeginCommit();
+  }
+  hadDocument_ = true;
+  document_.emplace(files_, spine.entry);
+  if (const ImportStatus began = importer_.Begin(*document_, sheets_, xml_, bundleFile_, bundle_.DataEnd(),
+                                                 package_.Language(), &pictures_, sizer_.get(), &chapters_);
+      began != ImportStatus::kOk) {
+    Fail(Failure::kNotImported, epub::ImportStatusName(began));
+    return false;
+  }
+  state_ = State::kImporting;
+  return true;
+}
+
+bool BookImporter::Import() noexcept {
+  if (importer_.Step()) {
+    ++chapterSteps_;
+    return true;
+  }
+  if (importer_.Status() != ImportStatus::kOk) {
+    Fail(Failure::kNotImported, epub::ImportStatusName(importer_.Status()));
+    return false;
+  }
+  record_ = importer_.Chapter();
+  return BeginCommit();
+}
+
+bool BookImporter::BeginCommit() noexcept {
+  if (const BundleStatus status = bundle_.BeginCommit(chapter_, record_); status != BundleStatus::kOk) {
+    Fail(Failure::kNotCommitted, epub::BundleStatusName(status));
+    return false;
+  }
+  state_ = State::kCommitting;
+  return true;
+}
+
+bool BookImporter::Commit() noexcept {
+  if (bundle_.Step()) {
+    return true;
+  }
+  if (bundle_.Status() != BundleStatus::kOk) {
+    Fail(Failure::kNotCommitted, epub::BundleStatusName(bundle_.Status()));
+    return false;
+  }
+  state_ = State::kAdding;
+  return false;
+}
+
+// ---- Steps, and ends ----
+
+bool BookImporter::Step() noexcept {
+  switch (state_) {
+    case State::kReadingPackage:
+      return ReadPackage();
+    case State::kMakingBundle:
+      return MakeBundle();
+    case State::kOpeningToAdd:
+    case State::kOpeningToRead:
+      return OpenBundle();
+    case State::kImporting:
+      return Import();
+    case State::kCommitting:
+      return Commit();
+    case State::kNothing:
+    case State::kBookOpen:
+    case State::kAdding:
+    case State::kReading:
+    case State::kFailed:
+      return false;
+  }
+  return false;
+}
+
+void BookImporter::CloseBundle() noexcept {
+  bundle_.Close();
+  bundleFile_.Close();
+  document_.reset();
+  if (state_ != State::kFailed) {
+    state_ = bookOpen_ ? State::kBookOpen : State::kNothing;
+  }
+}
+
+void BookImporter::Close() noexcept {
+  CloseBundle();
+  archive_.Close();
+  directoryFile_.Close();
+  entriesFile_.Close();
+  bookOpen_ = false;
+  state_ = State::kNothing;
+}
+
+}  // namespace bn::reader

@@ -32,7 +32,7 @@ That is an allocation that no code in this project requested, at a moment that n
 FatFS passes the driver the whole sectors of a read or a write at the position where they fall in the caller's memory.
 So the copy happens when a read or write starts part way through a sector, at a position in the file that is not a multiple of four, and continues over one or more whole sectors.
 The metrics count these copies (`sd_reads_copied`, `sd_writes_copied`) and report the size of the last one and of the largest one (`sd_copied_bytes`).
-A `BlockFile` requests whole blocks, and the picture cache reads and writes whole sectors through its own memory ([Keeping what is shown](picture-cache.md)).
+A `BlockFile` requests whole blocks, and the picture cache reads and writes whole sectors through its own memory ([The picture cache](picture-cache.md)).
 
 FAT stores a file as a chain of clusters.
 To seek to a position in a file, FatFS follows the chain to that position, reading the card's allocation table as it goes, and it starts from the beginning of the file if the position is behind the current one.

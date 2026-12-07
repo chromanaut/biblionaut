@@ -1021,9 +1021,10 @@ bool SvgRenderer::Ramp(const Filling& filling) noexcept {
 }
 
 bool SvgRenderer::OpenUse(bool empty) noexcept {
-  // What it draws stands where the `use` does, moved by its transform and
-  // then by its `x` and `y`, and takes from the `use` whatever paint it
-  // does not say for itself: the `use` is a group round it.
+  // What it draws stands where the `use` does: translated by its `x` and
+  // `y`, and then transformed by its `transform`, so that `x` and `y` are in
+  // the coordinates the transform sets up. It takes from the `use` whatever
+  // paint it does not say for itself: the `use` is a group round it.
   bool clamped = false;
   pending_.matrix = ElementMatrix();
   const Fixed x = LengthAt(kX, 0);

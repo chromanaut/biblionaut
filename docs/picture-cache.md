@@ -1,32 +1,32 @@
-# Keeping what is shown
+# The picture cache
 
-A drawing made once can be shown again without being made again: `draw::PictureCache` (`draw/picture_cache.h`) keeps it on the card, as it was shown.
-A picture read and scaled is kept the same way.
+A drawing that has been drawn once can be shown again without being drawn again: `draw::PictureCache` (`draw/picture_cache.h`) stores it on the card as it was shown.
+The cache stores a picture that has been read and scaled in the same way.
 
-- **What is kept**: the picture at the size it is shown and in the panel's levels, a pixel's level packed into 1, 2, 4 or 8 bits, row after row.
-  It is found by a key: the path of the file it was made from, the file's size and when it was last written, its own width and height, the levels, and how it lies on the panel.
-  A file changed since is not the same key.
-- **Where**: a folder of 64 files, each holding one picture, so the cache never holds more than 64.
-  The key chooses a picture's home file, and it may be kept in any of the 8 files from there on.
-  Of those it takes the place of what was kept before as the same picture, else of the first that holds nothing whole, else of the picture kept longest ago.
-  Looking for a picture, or for a place to keep one, stops at the first of its places that has no file, since nothing is kept past one.
-- **Each file**: a header, which says what the picture is and when it was kept, and carries a checksum of itself and one of the rows; then the rows.
-  The header is a sector of the card, 512 bytes, of which it uses 44.
-  The rows are written first and the header last, so a file left half written by a press, or by the power going, has no header.
-  Files are not synced: what the card had not written when the power went shows in the rows' checksum, which is checked as the last row is read.
-- **Whole sectors**: a card is read and written in sectors, and a write that begins or ends part way through one costs it a read of that sector and a write of all of it.
-  So the rows are gathered, in memory the caller gives (`GatherIn()`; the viewer gives 4 KB), and go to the card as many whole sectors at a time as that holds, each write begun where a sector begins; only the last write of a picture's rows ends part way through one.
-  They are read back the same way.
-  The X4's driver then moves every sector straight between the card and that memory.
-  Given a band of rows at a time, it had to go by way of a block of its own from the heap, of up to 3 KB, for 84 of the reads and 28 of the writes that showing the card's 29 pictures took.
-- **Bad input**: whatever a file holds, reading it ends in a status: `kMissing`, `kOther` (another picture, or this one before its file changed), `kDamaged`, `kStoreFailed`; and no row is given that is not whole.
-  The viewer draws again what it finds damaged, and keeps it again.
+- **What it stores**: the picture at the size it is shown and in the panel's levels, with each pixel's level packed into 1, 2, 4 or 8 bits, row after row.
+  The cache finds a picture by its key: the path of the file it was made from, that file's size and last-modified time, the picture's own width and height, the levels, and the picture's orientation on the panel.
+  If the file has changed since, its key no longer matches.
+- **Where**: a folder of 64 files, each holding one picture, so the cache never holds more than 64 pictures.
+  The key chooses a picture's home file, and the cache may store the picture in any of the 8 files starting from there.
+  Of those 8, the picture replaces the copy already stored in one of them; failing that, the first file that holds no complete picture; failing that, the picture stored longest ago.
+  A search for a picture, or for a file to store one in, stops at the first of its places that has no file, because the cache never stores a picture past such a place.
+- **Each file**: a header, which records what the picture is and when the cache stored it, and carries a checksum of itself and a checksum of the rows; then the rows.
+  The header fills one sector of the card, 512 bytes, of which it uses 44.
+  The cache first writes an empty header, then the rows, and the real header last, so a file that a button press or a power loss leaves half written has no valid header.
+  The cache does not sync its files: rows that the card had not written when the power went fail the rows' checksum, which the cache checks as it reads the last row.
+- **Whole sectors**: a card reads and writes in sectors, and a write that begins or ends partway through a sector costs a read of that sector and a write of all of it.
+  So the cache gathers the rows in memory that the caller gives it (`GatherIn()`; the viewer gives 4 KB), and writes them to the card as many whole sectors at a time as that memory holds, each write starting at a sector boundary; only the last write of a picture's rows ends partway through a sector.
+  It reads them back the same way.
+  The X4's driver then moves every sector directly between the card and that memory.
+  When the cache was given one band of rows at a time, the driver had to copy through a heap block of its own, of up to 3 KB, for 84 of the reads and 28 of the writes it took to show the card's 29 pictures.
+- **Bad input**: whatever a file holds, reading it ends in a status: `kMissing`, `kOther` (another picture, or this picture as it was before its file changed), `kDamaged` or `kStoreFailed`; and the cache never returns a row that is not complete.
+  The viewer redraws any picture it finds damaged, and stores it again.
 
-On the X4's panel held as it is read, the viewer keeps a drawing as it lies on the panel, so a page's 480 by 800 is 800 by 480 in the cache, 47 KB at a bit a pixel, and a drawing narrower than the page keeps only its own part.
-It keeps a picture as it lies on the page, its rows in the order they come from the file, which is the order its strips are written in again: so the key of a picture says it is not turned, whichever way the panel is.
+With the X4's panel in its reading orientation, the viewer stores a drawing in the panel's orientation, so a 480-by-800 page is 800 by 480 in the cache, 47 KB at one bit per pixel, and a drawing narrower than the page stores only its own part.
+It stores a picture in the page's orientation, with its rows in the order they come from the file, which is also the order in which the viewer writes its strips when it shows the picture again; so a picture's key records that the picture is not rotated, whichever way the panel is turned.
 
-A picture has 8 places from its home, and not one file chosen by its key, because two pictures are likely to choose the same file and each take the place of the other.
-Gone round twice, 18 files chosen at random have something made again the second time in nine tours out of ten with one file each, and in none with 8 places from a home.
-Looking at a file costs about 3.4 ms on the X4's card, so looking at all 8 places, as when the picture is not there and they are all full, costs about 27 ms.
+A picture has 8 places starting from its home file, rather than one file chosen by its key, because two pictures are likely to choose the same file and then each replace the other.
+When a tour goes round 18 pictures twice, with each picture's file chosen at random, the second round redraws at least one picture in nine tours out of ten when each picture has a single file, and in none when each has 8 places from its home.
+Checking one file costs about 3.4 ms on the X4's card, so checking all 8 places, as happens when the picture is not there and all 8 are full, costs about 27 ms.
 
-The unit tests keep pictures in every number of bits and read them back in pieces, look for them with each part of the key changed, fill more files than there are, keep as many pictures with one home as it has places and then more, keep one where a file holds nothing whole, and damage the files in each place a byte can be damaged.
+The unit tests store pictures at every number of bits per pixel and read them back in pieces; look them up with each part of the key changed; fill more files than the cache has; store as many pictures with one home as it has places, and then more; store one where a file holds no complete picture; and damage a byte in each part of a file, or cut the file short, in turn.

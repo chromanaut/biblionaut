@@ -21,8 +21,8 @@
 // What is read:
 //
 //   - The first image of the file, in its own colour table or the file's
-//     global one, at any of the code sizes GIF has (2 to 8 bits a code to
-//     begin with, up to 12).
+//     global one, at any of the minimum code sizes GIF has (2 to 8, so
+//     codes of 3 to 9 bits to begin with, up to 12).
 //   - Transparency, by the Graphic Control Extension last before the
 //     image, which names the colour that stands for "none".
 //   - An image that does not fill the screen, or that reaches past it:

@@ -10,10 +10,10 @@ It writes nothing to the card, and cannot be combined with the other device chec
 The text is a file of paragraphs at `/layout/paragraphs.txt`, which `tools/layout-text.py` makes from books on a computer.
 The script reads each book's documents in spine order and treats the text of each block element (`p`, `div`, a heading, a list item, a table cell) as a paragraph.
 It writes the paragraphs in the form `bn-lines` reads: a `br` becomes a line end inside a paragraph, and `i`, `em`, `b`, `strong` and `cite` become the second style.
-It is a plain reading of a book's text, not the importer.
-Unless the card holds a table, the check hyphenates the text with the table that the application passes to it: the built-in table for the reader's default language, which plain text is taken to be in.
+Its reading of a book's text is a plain one, not the importer's.
+Unless the card holds a table, the check hyphenates the text with the table that the application passes to it: the built-in table for the reader's default language, the language that the application assumes for plain text.
 If the card holds a table at `/layout/hyphenation.bnhy`, in the form that `bn-hyphen pack --language` writes ([Hyphenation](hyphenation.md)), the check uses that table instead, whatever language the table names.
-That is how to time another language's table, or another version of a built-in one.
+Put a table there to time another language's table, or another version of a built-in one.
 
 ```
 tools/layout-text.py ~/Books/card/books --out paragraphs.txt
@@ -23,12 +23,12 @@ tools/idf --device x4 -DBN_LAYOUT_CHECK=ON build flash
 tools/idf --device x4 -DBN_LAYOUT_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-What the check does, in order (`reader/layout_check.h`):
+The check does the following, in order (`reader/layout_check.h`):
 
 1. It times the made-up face alone over 64 KB of text held in memory, as the book check times its checksum.
-   The face is what the text is measured in.
+   The check measures the text in that face.
 2. It breaks the paragraph that pushes one of the breaker's calls closest to its bound, with 64, 256 and 1,024 nodes, and times every call.
-   The longest call is the bound expressed in time.
+   The longest call expresses the bound in time.
 3. It reads the table on the card, if there is one; otherwise it uses the built-in table.
 4. It lays out text built to be hard for the setter (5,000 letters with no space, soft hyphens end to end, line feeds by the hundred, and hyphens and spaces by the thousand) at two widths, and times every call.
    If it opened a table, it also has the hyphenator find the hyphenation points in eight long words.
@@ -69,13 +69,14 @@ The lines for each pass over the text report:
 - how many calls the pass made.
 
 For the same file and table, `bn-lines` with its defaults prints the same paragraphs, bytes, lines, hyphens, words asked about, bytes measured and checksum, so a device's lines can be shown to match the desktop's.
-The run passes if the check could lay out the text in every way, and the first and last passes, which differ only in that the last one times every call, produced the same lines.
+The run passes if the check could lay out the text in every way and the first and last passes produced the same lines.
+Those two passes differ only in that the last one times every call.
 If the table on the card cannot be used, the check logs that and uses the built-in table.
 If the text is missing, the run fails, after the check has done everything that does not need the text.
 
 The check also reports what it finds in the metrics (`layout_check=1` if it passed, `layout_kb_per_s` for the first pass, and `layout_longest_call_us`) and in the trace (`reader/layout_check`, and `reader/layout_check_pass` for each pass).
 
-The check does not measure what measuring text in a real face costs, since it uses the made-up face ([Trying faces on the panel](text-viewer.md) times a real face).
+The check does not measure what measuring text in a real face costs, since it uses the made-up face ([The text viewer](text-viewer.md) times a real face).
 Nor does it measure what reading a paragraph out of a book costs, since it reads plain text ([Timing pages on a device](pages-check.md) times reading chapters out of a bundle).
 `e2e.LayoutCheck` runs the check in the desktop application and compares its figures with those of `bn-lines`, on text made from books the test writes, once with a table on the card and once with the built-in table.
 It also tests `tools/layout-text.py` against a book whose paragraphs the test writes out by hand.

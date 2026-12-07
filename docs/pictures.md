@@ -19,14 +19,14 @@ It keeps only the row being decoded and the row above it, which PNG's filters re
 - **Output**: one byte per pixel, from black (0) to white (255), as the picture looks on white paper.
   The reader converts a color to the gray it looks by the same rule a drawing uses (`draw/gray.h`: 0.299 of its red, 0.587 of its green and 0.114 of its blue).
   It composites a pixel that is not fully opaque over white, in proportion to its alpha.
-  It takes the high byte of a 16-bit sample, and scales a sample of fewer than 8 bits so that its largest value is white.
+  It uses the high byte of a 16-bit sample, and scales a sample of fewer than 8 bits so that its largest value is white.
   A palette index past the end of the palette decodes as black.
 - **Not supported**: interlaced pictures, whose rows are complete only after the sixth or seventh of the seven Adam7 passes over the whole picture.
   The reader reads their header and rejects their rows (`kInterlaced`).
   The reader ignores the color-management chunks (`gAMA`, `sRGB`, `iCCP`, `cHRM`), because its output is gray for paper.
   It ignores the background color a picture asks for (`bKGD`), because the picture is laid on the page.
   It also skips text chunks and every other chunk that a decoder is allowed to skip.
-  It reads an animated picture as its first picture, which is what its `IDAT` chunks hold.
+  It reads an animated picture as its first picture, which its `IDAT` chunks hold.
   In the books examined, 2,823 PNG files in all, none is interlaced and none is animated.
 - **Invalid input**: whatever bytes the reader receives, reading ends in a status: `kNotPng`, `kBadHeader`, `kBadChecksum`, `kBadChunk`, `kUnknownChunk`, `kNoPalette`, `kBadData`, `kTruncated`, `kNoRoom` or `kSourceFailed`.
   The reader checks every chunk's CRC.
@@ -60,7 +60,7 @@ It keeps only the row being decoded and the row above it, which PNG's filters re
 
 `read` prints the status the reading ended with, the CRC-32 of the gray rows it produced, the header's fields (width, height, kind, bits per sample), the number of rows it produced, the memory its rows need, the number of chunks it skipped, and how many of those had a wrong CRC.
 With `--out`, it writes the rows to a PGM file for viewing.
-`--rows` gives the reader less memory for rows, and `--pieces` feeds it the file in smaller pieces.
+`--rows` reduces the reader's memory for rows, and `--pieces` feeds it the file in smaller pieces.
 `--width` and `--height` pass the rows through the scaler, as the firmware does to show the picture at another size; when only one of them is given, the tool keeps the picture's aspect ratio.
 `header` reads only the header, as a book's importer would.
 For the logo of a book from Standard Ebooks:
@@ -119,12 +119,12 @@ It keeps one MCU row of the picture: the rows of pixels that it decodes together
   The transform multiplies the block by a table of cosines, first down the columns and then across the rows.
   Each row of the table has the same values read from either end, apart from their sign, so a pixel and its mirror pixel in the same row or column are computed from the same products.
   This halves the multiplications and changes no result.
-  With it, the X4 decodes the 11 JPEGs of the card set 4 to 13% faster, and the small pictures, which are decoded at full size, gain the most: 12.1 s for all of them, against 12.7 s when the reader multiplied out the whole table.
+  With it, the X4 decodes the 11 JPEGs of the card set 4 to 13% faster than with a transform that multiplies out the whole table, and the small pictures, which the reader decodes at full size, gain the most: 12.1 s for all of them, against 12.7 s.
   `ReductionFor()` returns the largest reduction at which the decoded picture is still at least as large as its displayed size, and the scaler does the rest.
   At the size of the X4's page, 480 by 800, the rows of every JPEG in the library and the public books fit in 16 KB (15,360 bytes at most); at full size, the widest need 71,424 bytes.
 - **Progressive pictures**: a progressive JPEG is coded in scans over the whole picture, each of which adds to every block, and no pixel is final until the last scan.
-  Keeping every block's coefficients between scans would take about two bytes per pixel.
-  The first scan that holds the gray's DC coefficients gives each block's average, which is the picture at an eighth of its size; the reader passes over any scan before it.
+  Keeping every block's coefficients between scans would need about two bytes per pixel.
+  The first scan that holds the gray's DC coefficients provides each block's average, which is the picture at an eighth of its size; the reader skips any scan before it.
   So the reader decodes a progressive picture at an eighth, whatever reduction the caller asks for, from that scan alone, and where the picture is shown larger than an eighth, the scaler enlarges it: the result is soft.
   The reader treats as zero the low bits of each DC value that a later successive-approximation scan would add.
   The `jpegtran` program from libjpeg rewrites a progressive file as baseline without changing a coefficient.
@@ -216,7 +216,7 @@ It keeps the row being decoded and the LZW tables that decompress the picture's 
   The color that the image's Graphic Control Extension (the last one before the image) marks as transparent decodes as white, and so does the part of the screen that the image does not cover.
   An index past the end of the color table, or any index when there is no table, decodes as black.
 - **Not supported**: interlaced images, whose rows come in four passes over the whole image.
-  The reader reads the header, and rejects the rows (`kInterlaced`) once the image descriptor says the image is interlaced.
+  The reader reads the header, and rejects the rows (`kInterlaced`) once the image descriptor states that the image is interlaced.
   The reader ignores every image after the first: it reads an animated picture as its first image and does not read the rest of the file.
   It ignores the screen's background color and its aspect ratio, because the picture is laid on the page.
   It skips and counts comments, plain text extensions (text drawn over the picture) and application extensions.
@@ -285,19 +285,21 @@ The reader has a fuzz target ([Fuzzing](fuzzing.md)).
 ## A picture's size
 
 When the importer imports a chapter, it records in the chapter the size of each picture the chapter shows ([Importing a chapter](chapter-import.md)).
-It gets those sizes through an interface of `core`, `core::PictureSizer` (`core/picture_size.h`), because `epub` does not use `draw`.
+It obtains those sizes through an interface of `core`, `core::PictureSizer` (`core/picture_size.h`), because `epub` does not use `draw`.
 `draw::PictureSizes` (`draw/picture_size.h`) implements that interface with the decoders in this document.
-It receives a picture's file from its first byte, and the picture's kind, and reads only as much of the file as gives the size.
+It receives a picture's file from its first byte, and the picture's kind, and reads only as much of the file as holds the size.
 
 - **PNG**: the header, which must be the file's first chunk, read by `PngReader` with no room for rows.
 - **JPEG**: the frame header, read by `JpegReader` with no room for rows; the reader skips the segments before it, a piece per step.
   Any header the reader accepts gives a size, whether or not the reader can decode the picture: one of 12 bits, of four components, or with arithmetic coding still has a size.
-- **GIF**: the logical screen's width and height, the two numbers after the signature (`GIF87a` or `GIF89a`), low byte first, which is the size that `GifReader` gives a picture.
-  `PictureSizes` reads nothing else of the file.
+- **GIF**: the logical screen's width and height, the two numbers after the signature (`GIF87a` or `GIF89a`), low byte first, which is the size that `GifReader` assigns a picture.
+  `PictureSizes` reads no more of the file.
 - **SVG**: the first element's size, as the drawing viewer sizes a drawing (`SvgSize::Natural()`).
   That is its `width` and `height` in any unit other than a percentage.
-  If one of them is missing, it is derived from the other and the aspect ratio of the `viewBox`; if both are missing, the size is the `viewBox`'s; and if the element gives no size at all, it is 300 by 150.
-  The size is rounded to the nearest pixel, with a minimum of one.
+  If one of them is missing, `SvgSize::Natural()` derives it from the other and the aspect ratio of the `viewBox`.
+  If both are missing, the size is the `viewBox`'s.
+  If the element specifies no size at all, the size is 300 by 150.
+  `PictureSizes` rounds the size to the nearest pixel, with a minimum of one.
   `PictureSizes` reads only as much of the file as holds its first tag.
 
 A file has no size if its reader does not accept it as a file of its kind, if its size is zero, or if it is of another kind.
@@ -317,7 +319,7 @@ It is a `RowSink`, so a decoder passes rows to it as it decodes them, and it pas
 It keeps only what the rows still to come need: at most two rows of the new width.
 
 - **Downscaling**: each new pixel is the average of the old pixels it covers, each weighted by how much of it is covered (an area-weighted box filter).
-  No old pixel is dropped, so a line one pixel wide in a large picture is still there in a small one, lighter because it is spread out.
+  The scaler drops no old pixel, so a line one pixel wide in a large picture is still there in a small one, lighter because it is spread out.
 - **Upscaling**: each new pixel is a blend of the two old pixels nearest its center, weighted by how near each is (bilinear interpolation).
   Beyond the center of the first or last old pixel, the scaler uses that pixel unchanged.
 - **Each axis independently**, so a picture can be made narrower and taller at once.
@@ -330,8 +332,8 @@ It keeps only what the rows still to come need: at most two rows of the new widt
   The sums fit in 32 bits for sides of up to 65,535.
 - **No division per pixel**: each divisor that every pixel of a row shares (the old width, the units of a new row, and twice the new size for a blend's weight) is converted once into a multiplier and two shifts (`draw/divide.h`).
   The method is Torbjörn Granlund and Peter L. Montgomery's, which gives the same quotient as division for every 32-bit dividend.
-  The scaler walks the old row once, with a separate loop for each way of scaling, and makes no decision again for each pixel.
-  On the X4 this made scaling twice as fast, with every output pixel the same as before.
+  The scaler walks the old row once, with a separate loop for each way of scaling, and does not repeat a decision for each pixel.
+  On the X4, this scales twice as fast as a scaler that makes those decisions for each pixel, and produces the same output pixels.
 - **Memory**: supplied by the caller, nine bytes per pixel of the new width (4,320 for the panel's 480).
 - **Work per call**: `Row()` passes once over the old row and once over the new width, and outputs nothing.
   `Step()` produces one new row and outputs it.
@@ -356,19 +358,19 @@ The tests check the multipliers against division itself, in four ways:
 `Ditherer` (`draw/dither.h`) reduces rows of 256 gray levels, in place, to as many levels as a panel shows, two or more.
 It uses Floyd-Steinberg error diffusion.
 Each pixel becomes the level nearest to its gray plus the error diffused to it.
-The remaining error goes seven sixteenths to the next pixel in the row, and three, five and one sixteenths to the three pixels below.
+The ditherer diffuses the remaining error seven sixteenths to the next pixel in the row, and three, five and one sixteenths to the three pixels below.
 So a patch keeps, on average, the lightness it had, and a gray between two levels becomes a mixture of the two.
-The caller passes rows from the top, as strips produce them: the error diffused down from the last row of one strip goes into the first row of the next.
+The caller passes rows from the top, as strips produce them: the ditherer carries the error diffused down from the last row of one strip into the first row of the next.
 The caller supplies the memory for the error, two rows of 16-bit values.
 The ditherer looks up the gray of each level in a table that it builds when it begins.
 It skips a pixel that is white or black with no error diffused to it, because that pixel is already a level and leaves no error to diffuse; such pixels are most of a page of text or of a drawing.
-On the X4, as the viewer times it, including packing a row into bits after dithering it, the ditherer takes 0.91 µs per pixel over 20 photographs and engravings, against 1.11 µs when it computed each gray by a division.
-For a page of a drawing it takes 0.14 to 0.19 s, against 0.31 s when it skipped no pixels.
+On the X4, the drawing viewer times the ditherer, together with packing each row into bits after dithering it, at 0.91 µs per pixel over 20 photographs and engravings, against 1.11 µs for a ditherer that computes each gray by a division.
+For a page of a drawing it takes 0.14 to 0.19 s, against 0.31 s for a ditherer that skips no pixels.
 The unit tests check that patches come out as light as their grays, that a ramp keeps its lightness column by column, that pixels already at a level stay unchanged, that only levels come out, and that the output matches, pixel for pixel, the same sums computed the straightforward way.
 
 ## Making a picture
 
-`PictureMaker` (`draw/picture_maker.h`) combines the pieces above as both viewers that show pictures use them ([Drawings and pictures on the panel](drawing-viewer.md), [A book on the panel](book-viewer.md)).
+`PictureMaker` (`draw/picture_maker.h`) combines the pieces above, and both viewers that show pictures use it ([Drawings and pictures on the panel](drawing-viewer.md), [The book viewer](book-viewer.md)).
 It decodes a PNG, JPEG or GIF file, scales it to the size at which it is shown, dithers it to a panel's levels, and outputs its rows from the top, each as soon as it is made.
 
 ```
@@ -384,18 +386,19 @@ Make(source, width, height, levels, sink); while (Step()) {}
   The sink owns the row until the next step.
   A picture is finished (`Finished()`) once the maker has output every row and read the file to its end, so that it also checks what follows the rows.
 - **Rejected pictures**: the maker rejects a kind of file that is none of the three (`kNotMade`), and an interlaced PNG or GIF (`kInterlaced`).
-  It rejects a picture whose rows, as decoded, need more than the room given (`kNoRoom`); `RowRoom()` reports how much they need.
+  It rejects a picture whose rows, as decoded, need more than the room the caller provides (`kNoRoom`); `RowRoom()` reports how much they need.
   It rejects a size of zero, or one wider than its memory (`kBadSize`).
   It rejects a picture of more than 16,777,216 pixels, 4096 by 4096, according to its header (`kTooLarge`, `PictureMaker::kMostPixels`).
-  Unlike a PNG's header, a GIF's header does not say whether its rows are interlaced.
-  So `Make()` accepts an interlaced GIF, and its steps end with `kInterlaced` as soon as the image's own descriptor says so, before any row.
-  A file that its decoder stops on gives `kUnreadable`, and `ReaderStatusName()` reports why, in the decoder's words: "truncated", "not png", "unsupported".
+  Unlike a PNG's header, a GIF's header does not record whether its rows are interlaced.
+  So `Make()` accepts an interlaced GIF, and its steps end with `kInterlaced` as soon as the image's own descriptor states that the GIF is interlaced, before any row.
+  When the decoder stops on a file, the maker returns `kUnreadable`, and `ReaderStatusName()` reports why, in the decoder's words: "truncated", "not png", "unsupported".
 - **Memory**: supplied by the caller (`PictureMaker::Memory`).
   It holds PNG's 32 KB window, which also holds a GIF's 16 KB of LZW tables, and the room for a picture's rows as they are decoded.
   For the widest picture to be made, it also holds the scaler's nine bytes per pixel, a row of a byte per pixel, and the ditherer's two rows of 16-bit values.
   The object holds the three decoders, the scaler and the ditherer: 13,344 bytes on the device.
 - **Work per call**: `Step()` outputs one row of the picture at its new size, scaled and dithered, if one is ready.
-  Otherwise it takes one step of the decoder, which consumes at most `MostInputPerStep()` from its source and produces at most one row; the scaler takes that row as it comes.
+  Otherwise it steps the decoder once.
+  That step consumes at most `MostInputPerStep()` from the decoder's source and produces at most one row, which the scaler accepts as it comes.
   The number of steps depends on the picture: about one for each of its rows and each new row, plus the steps that read what lies between.
 - **The work for a picture** grows with its number of pixels, and a few bytes of a file can produce very many.
   A GIF's screen is white where its image is not, so 35 bytes can ask for 16384 by 65535.
@@ -412,7 +415,7 @@ Make(source, width, height, levels, sink); while (Step()) {}
 The unit tests check:
 
 - that a picture made of levels comes out unchanged at its own size;
-- that the output equals what the decoder, the scaler and the ditherer give in sequence, at three sizes;
+- that the output equals what the decoder, the scaler and the ditherer produce in sequence, at three sizes;
 - a JPEG decoded at a quarter;
 - a GIF's first image on white, of either version, and a GIF made at three sizes that comes out as a PNG of the same grays does;
 - each rejection and the status it reports, including an interlaced GIF's;
@@ -422,5 +425,5 @@ The unit tests check:
 - and that none of the sink's time is counted in the maker's.
 
 The maker has a fuzz target ([Fuzzing](fuzzing.md)).
-The target makes pictures from the PNG and JPEG targets' seeds and from GIFs of its own, at sizes, levels and row memory of its own choosing.
+The target makes pictures from the PNG and JPEG targets' seeds and from GIFs made for it, at sizes, levels and row memory that its input chooses.
 The target holds each step to its bound and to one row, the rows to their order, their width and their number, and every pixel to one of the levels.

@@ -1,13 +1,13 @@
-# A chapter's bytes
+# Segments
 
-Once a chapter of a book is imported, it is a run of bytes in the book's bundle ([The file a book is imported into](bundle.md)), called a *segment*.
+An imported chapter of a book is a run of bytes in the book's bundle ([The bundle](bundle.md)), called a *segment*.
 `epub/segment.h` defines those bytes, and holds the class that writes a segment (`SegmentWriter`) and the class that reads one (`SegmentReader`).
 `DocumentBlocks` finds a document's blocks ([A document's blocks](document-blocks.md)), and the chapter importer ([Importing a chapter](chapter-import.md)) passes them, with their text, to the writer.
 
 ## What a chapter is
 
 A chapter is a sequence of **blocks** in the document's order: a paragraph, a heading, an item of a list, a picture that stands by itself, a rule, or a cell of a table.
-No block is inside another, and each block holds everything needed to lay it out, so reading can begin at any block without reading anything before it.
+No block is inside another, and each block holds everything needed to lay it out, so a reader can begin at any block without reading anything before it.
 
 A block holds its kind, a heading's level, a **style record**, and then **items**:
 
@@ -15,7 +15,7 @@ A block holds its kind, a heading's level, a **style record**, and then **items*
 |---|---|
 | Text | UTF-8 that never ends partway through a character |
 | Style | How the text after it is laid out, until the next style item or the end of the block (below) |
-| Link start, link end | The text between them is a link: to a place inside the book, a note's reference, or to a place out of the book. The link holds the chapter it leads to and the name of the place there. Nothing is kept of where a link out of the book leads |
+| Link start, link end | The text between them is a link: to a place inside the book, a note's reference, or to a place out of the book. The link holds the chapter it leads to and the name of the place there. The segment does not record where a link out of the book leads |
 | Picture | Its number among the book's pictures, whether it stands in a line of text, its width and height as the document declares them, and the text that stands for it |
 | End | The block's length in characters, whether the next block carries it on, and the block's checksum |
 
@@ -29,7 +29,7 @@ A style item holds:
 
 A style record holds only the fields that the block was given, and two masks.
 One mask records which fields are present.
-The other records which of them came from the book's own style sheets rather than from what the element is, so that the book's styles can be set aside without importing the chapter again.
+The other records which of them came from the book's own style sheets rather than from what the element is.
 The fields are:
 
 - the alignment and the direction;
@@ -48,16 +48,16 @@ A **length** is the sum of three amounts: an amount of the reader's text size, a
 It is the same length that a document's computed styles use ([Computed element styles](element-styles.md)), and the bits that describe how text is laid out are the same bits too (`epub/style_values.h` defines both), so the chapter importer passes them to the writer unchanged.
 A record with every field is 82 bytes, and the writer writes no record for a block with no fields.
 
-**Characters** are the unit in which a place in a chapter is counted: each byte of text counts as one, each picture counts as one, and a block with neither text nor pictures counts as one.
+**Characters** are the unit of a place in a chapter: each byte of text counts as one, each picture counts as one, and a block with neither text nor pictures counts as one.
 A style item or a link counts as nothing.
 
 **A block has at most 8,192 characters** (`kSegmentMostBlockCharacters`).
 When a page begins partway down a block, the pager lays out the block from its start, because a paragraph's lines are chosen together.
-This limit is therefore what bounds the work of a page, however long a paragraph is ([A chapter in pages, on a device](chapter-pager.md)).
-A longer paragraph is stored in several blocks that carry it on (`kBreakCarriesOn`), as the importer cuts it ([Importing a chapter](chapter-import.md)).
+So this limit bounds the work of a page, however long a paragraph is ([A chapter in pages, on a device](chapter-pager.md)).
+The importer cuts a longer paragraph into several blocks, and marks each block after the first as carrying on the block before (`kBreakCarriesOn`, [Importing a chapter](chapter-import.md)).
 Each block after the first has the paragraph's style record, except for the fields that only the first block has.
 The end item of each block but the last records that the next block carries it on (`kEndCarriedOn`, `SegmentItem::carriedOn`).
-The limit of 8,192 keeps whole the paragraphs of ordinary prose, the longest of which are about half that length.
+With a limit of 8,192, the paragraphs of ordinary prose stay whole: the longest of them are about half that length.
 
 ## The segment
 
@@ -78,28 +78,28 @@ A page lies between two blocks or between two items of one block, and is not par
 A reader that moves from block to block skips a page by its length, and needs no index to do so.
 
 - **An index page** holds 16 bytes for each of up to 256 blocks: where the block begins, how many characters the chapter has before it, the offset in the source document of whatever began the block, its kind, and the low byte of its breaking bits.
-  These are enough to choose a page without reading the block.
-  The first 65,536 blocks are indexed, in 256 pages.
+  These fields let the pager choose a page without reading the block.
+  The writer indexes the first 65,536 blocks, in 256 pages.
   The writer still writes the blocks after those, and a reader reaches them by reading on from the last indexed block.
 - **An anchor page** holds the document's ids in the order the writer met them: each id's name, the block it is in, and how many characters into the block it is.
   An id on an element that makes no block is at the start of the next block, and an id after the last block is at the chapter's end.
   A segment has at most 128 anchor pages, of 4,096 bytes each.
 - **A table's columns page** records the measurements of each column of a table, so that the pager can share a page's width among the columns ([A chapter in pages, on a device](chapter-pager.md)).
   For each column it holds the longest word and the longest block, in characters, in two bytes each, for at most 16 columns.
-  The writer measures them as the table's blocks go by (below), and writes the page once the table is over: before the block that follows the table's last block, or before the chapter's last index page.
-  The byte that the page's head has for the kind holds the number of columns.
+  The writer measures them as it writes the table's blocks (below), and writes the page once the table is over: before the block that follows the table's last block, or before the chapter's last index page.
+  The second byte of the page's head holds the number of columns.
 - **The page of characters** records which characters the chapter's text uses, so that a program that has a book's bundle can tell which of those characters a fonts image lacks without reading the text (`epub/character_set.h`).
   It groups the characters in rows of 256.
   A character's row is its number shifted right eight places, from 0 to 0x10FF, so every character has a row.
   For each row, the page holds the row's number in two bytes and a bit for each of the row's characters, and the rows are in the order of their numbers.
-  The byte that the page's head has for the kind holds the number of rows, at most 120.
+  The second byte of the page's head holds the number of rows, at most 120.
   That is as many as fit in a page after its head, and more than any chapter of the books in `corpus/` uses: the most is 89, in a chapter of its Chinese novel, which uses 91 across all its chapters.
   The writer does not keep a character whose row comes after the first 120 rows it meets.
   However many characters it drops this way, it counts one thing left out for the chapter.
   The page does not include a picture's text, nor a byte that is not a character.
   A chapter with no text has no page of characters.
-  Neither does a chapter whose writer was given no memory to keep the characters in (below).
-  Its directory records that the characters were not kept, and this does not count as a thing left out of the chapter.
+  Neither does a chapter whose caller provided the writer no memory to keep the characters in (below).
+  Its directory records that the writer did not keep the characters, and the writer does not count this as a thing left out of the chapter.
 - **The directory**, at the end, holds:
   - how many there are of each kind of page, where each page is, and each page's checksum, with the table's first block for a table's columns page;
   - the chapter's blocks and characters, and the length of its source document;
@@ -110,12 +110,12 @@ A reader that moves from block to block skips a page by its length, and needs no
 
   The directory is 56 bytes for a chapter with one index page, one anchor page and a page of characters, and about 10 KB with every limit reached at once.
 
-**Everything the reader reads is checked by something it checked before**, with no pass over the whole segment.
+**The reader checks everything it reads against something it checked before**, with no pass over the whole segment.
 The chapter's record in the bundle holds the directory's checksum, the directory holds each page's checksum, and each block ends with its own checksum.
 No checksum covers the four bytes before a page.
-A change to them sends the reading of the blocks astray, and the reading then stops at a block whose checksum fails or at a record that is not a valid record.
+A change to them can make the reader misread the records that follow, and the reader then stops at a block whose checksum fails or at a record that is not a valid record.
 
-The writer counts everything it leaves out because of a limit, and the count goes into the chapter's record:
+The writer counts everything it leaves out because of a limit, and the chapter's record holds the count:
 
 - a block past the 65,536th (left out of the index only);
 - an id whose name is longer than 255 bytes;
@@ -141,7 +141,7 @@ bundle.Commit(chapter, writer.Chapter())
 
 - **The writer writes whole pages, in order.**
   A call writes at most two pages, and a `Step()` at most one.
-  Nothing written is part of the bundle until it is committed.
+  Nothing the writer writes is part of the bundle until the caller commits it.
   A segment that the caller abandons, or that a power loss cuts off, lies past the end of the segments, and the next segment overwrites it.
 - **None of its memory grows with the chapter or with a paragraph.**
   The caller provides 20,072 bytes, which hold the page being filled, the index page and the anchor page being filled, a kilobyte for the text item being assembled, the directory's entries for every page there may be, the numbers of the pictures met, and the languages' tags.
@@ -151,11 +151,11 @@ bundle.Commit(chapter, writer.Chapter())
 - **The writer joins text that it is given piece by piece** into items of at most a kilobyte, each ending at the end of a character.
   A document's text arrives in small pieces, and an item for each piece would cost four bytes of head for every few words.
 - **The writer does not write a block that has more characters than a block may have.**
-  It rejects text or a picture that would take a block past the limit (`kMisused`), and a caller that has more must first carry the block on in another block.
-- **The caller passes the pictures' sizes at the end**, when the document has been read through and whatever reads a picture's file is free.
+  It rejects text or a picture that would take a block past the limit (`kMisused`), and a caller that has more must first start another block that carries this one on.
+- **The caller passes the pictures' sizes at the end**, once it has read the document through and whatever reads a picture's file is free.
   The writer holds the sizes in the memory that the index page used, so the caller can pass them only once the blocks are ended.
-- **The writer counts what the chapter's record needs** as the text goes by: the characters, the text by class of font family (headings excluded), and which rows of 256 characters the text uses.
-  Where it was given the memory for them, it also keeps the characters themselves for the page of characters, which it writes once the blocks are ended, after the last index page and the last anchor page.
+- **The writer counts what the chapter's record needs** as it receives the text: the characters, the text by class of font family (headings excluded), and which rows of 256 characters the text uses.
+  Where the caller provided the memory for them, the writer also keeps the characters themselves for the page of characters, which it writes once the blocks are ended, after the last index page and the last anchor page.
   Most characters of a European text are in the same row as the character before them.
   For such a character the writer compares the row's number and sets a bit, with no call: on the device, that costs 17 instructions more than not keeping the characters, for a character of one byte.
   Most characters of a Chinese text are in another row of the Basic Multilingual Plane that the writer has met before.
@@ -186,14 +186,14 @@ to read: Seek(place) or SeekStart(); then, for each block,
 
 - **Whatever the bytes are, every request ends in a status.**
   A segment that fails a checksum, or that contains values that cannot be valid, is damaged.
-  A checksum tells when a chapter needs to be imported again, and it is not what makes reading one safe.
-  A block is damaged as soon as its items add up to more characters than a block may have, so that a reader is held to what a block may cost, whatever the bytes.
+  A checksum tells when a chapter needs to be imported again, but reading a chapter does not rely on its checksums to be safe.
+  A block is damaged as soon as its items add up to more characters than a block may have, so that no bytes can make reading a block cost more than a valid block may cost.
 - **The reader's memory is one page**, which the caller provides, and 1,640 bytes of its own in a desktop build (1,528 on the device).
   Of those bytes, 768 hold the directory's entries for the tables, 360 the languages' tags, and 8 the entry of the page of characters: the reader keeps all of these as it reads the directory when it opens the segment.
   Another 64 hold the columns of the last table read.
   A `Step()`, a `ReadBlock()` and a `NextItem()` each ask the file for at most a page's worth of bytes, which is two reads of storage where those bytes lie across two of the file's blocks.
 - **The reader returns a block's items as it reads them**, before it can know the block's checksum.
-  It returns the item that is the block's end only if the block is what was written, and otherwise reading ends there with the block damaged.
+  It returns the block's end only if the block passes its checksum and has the number of characters that its end records; otherwise it reports the block as damaged, and reading ends there.
   It returns text as the bytes that the segment has, without looking at them, so a caller that lays out the text must accept any bytes.
 - **Finding a place** takes a few steps, each of which reads one page:
 
@@ -213,7 +213,7 @@ to read: Seek(place) or SeekStart(); then, for each block,
   This serves a caller that will want the blocks around the one it searched for.
 - **The reader skips an item of a kind it does not know** by its length, and counts it.
   It returns a block of a kind it does not know with the number that the block has.
-- **The reader holds a page of characters to what one may be.**
+- **The reader checks that a page of characters is valid.**
   Each row's number must be at most 0x10FF and greater than the number of the row before it, each row must have at least one character, and there must be as many rows as the directory records.
   A page that breaks any of these rules is damaged.
 
@@ -258,12 +258,13 @@ id after
 # characters: 16 in 1 row: U+0020 U+002C U+002E U+0049 U+004F U+0061 U+0064-U+0065 U+0068 U+006D-U+006F U+0072-U+0074 U+0077
 ```
 
-The first line holds the chapter's state, the reason its record holds, and the length of its source.
+The first line holds the chapter's state, the reason that its record stores, and the length of its source.
 A block's line holds its kind, its level, where it began in the source, and the fields of its style, each with a star if the book's style sheets set it.
 A block ends with `end`, or with `end carried-on` where the next block carries it on.
 A run of text is one line, however many items store it, and an id appears where it is: in a block, or between two blocks.
 The lines that begin with `#` show what the chapter's record and directory record about the chapter, and `write-chapter` does not read them.
-The last of them lists the characters in the page of characters: how many there are, in how many rows (with `, and more with no room` where some had no room), and each as `U+` and its number, with a run of more than one character shown as its first and last.
+The last of them lists the characters in the page of characters: how many there are, in how many rows (with `, and more with no room` where some had no room), and each as `U+` and its number.
+That line shows a run of more than one character as the run's first and last.
 A chapter with tables also has a `#` line for each table's columns page, after the pictures' sizes: the table's first block, and each column's longest word and longest block as `word/line`.
 
 `write-chapter` prints what it wrote:
@@ -295,20 +296,20 @@ chapter 0: whole, 3 blocks, 37 characters, 0 left out, 321 bytes at 16384, direc
 - `tests/unit/epub/segment_test.cpp` passes the writer chapters that the test makes up, and reads the bytes back in two ways: by the offsets the format defines, with none of the code under test, and with the reader.
   It checks a small chapter byte for byte.
   The other tests cover:
-  - every limit reached, and what is left out counted (65,836 blocks, enough ids for 128 pages, 600 pictures, 16 languages, a character in each of 121 rows);
+  - every limit reached, and the count of what the writer leaves out (65,836 blocks, enough ids for 128 pages, 600 pictures, 16 languages, a character in each of 121 rows);
   - text cut into items at the ends of characters;
-  - the characters of text in three rows, one of them past the first 65,536 characters, kept and read back, with neither a byte that is not a character nor a picture's text among them, and none kept for a chapter with no text;
+  - the characters of text in three rows, one of them past the first 65,536 characters: the writer keeps them and the reader reads them back, the page holds no byte that is not a character and no picture's text, and a chapter with no text keeps none;
   - every call held to the pages it may write and read;
   - a place found in each of the four ways;
   - storage failing at every write and at each kind of read;
   - every byte of a chapter's directory, and one byte in seventeen of the rest, changed in turn, after which every request ends in a status or returns what the chapter held;
   - the power lost at every change to the card while a chapter is written and committed, after which the chapter is either absent or whole.
 
-  A table's columns are worked out by hand and by the test, for cells that span, blocks a table deeper, a column past the sixteenth, a word given in two pieces, a table of one column, and a table that begins as another ends.
+  The tests work out a table's columns both by hand and in their own code, for cells that span, blocks a table deeper, a column past the sixteenth, a word given in two pieces, a table of one column, and a table that begins as another ends.
   A chapter of seventy tables has pages for sixty-four.
 - `e2e.SegmentTool` (`tests/e2e/segment_tool.py`) has a writer and a reader of a segment in Python, built from the format.
   The script reads what `bn-bundle` writes, and `bn-bundle` reads what the script writes.
-  The test checks that the chapter comes back line for line, and that its tables' columns are what the script works out.
+  The test checks that each side reads back, line for line, the chapter that the other wrote, and that the chapter's tables' columns are what the script works out.
   It checks that the page of characters holds the characters that the script works out from the text, and that a chapter with a character in each of 125 rows keeps the first 120 rows' characters and no more.
   It checks that `chapter` prints those characters, and that `find` prints what the script works out.
 - The fuzz target `segment` writes what the input describes and reads it back, including its page of characters, and also reads the input's own bytes as a segment ([Fuzzing](fuzzing.md)).

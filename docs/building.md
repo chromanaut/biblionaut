@@ -20,7 +20,7 @@ Most of the end-to-end tests run only if CMake finds Python 3, and one of them m
 A build of the desktop application with its window also downloads SDL (see [A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)).
 
 The build keeps everything it downloads in `.downloads/` at the top of the checkout, which git ignores, in a folder named for each file's SHA-256 (`cmake/BnDownload.cmake`).
-Every build in the checkout, including the firmware build, uses its files from there, so each file is downloaded once, and a new build folder downloads nothing that another build already has.
+Every build in the checkout, including the firmware build, uses its files from there, so the build downloads each file once, and a new build folder downloads nothing that another build already has.
 The Linux check's builds in Docker use the folder too: it is the only part of the checkout they write to.
 `BN_DOWNLOADS`, set on CMake's command line or in the environment, names a different folder, which several checkouts can share.
 The build checks a file against its hash every time it uses the file from there, and downloads the file again if it does not match.
@@ -52,7 +52,7 @@ It needs:
 The commands are the same.
 Type them in the prompt that provides the compiler for the computer's own processor: the "x64 Native Tools Command Prompt for VS", or, on a computer with an ARM processor, the "ARM64 Native Tools Command Prompt for VS".
 Both are among Visual Studio's shortcuts.
-A Developer PowerShell or Developer Command Prompt provides the compiler for 32-bit Windows unless told otherwise, and the build rejects that compiler.
+A Developer PowerShell or Developer Command Prompt provides the compiler for 32-bit Windows by default, and the build rejects that compiler.
 An x64 build on an ARM computer runs, but under Windows' emulation, where AddressSanitizer does not work: every program built with it stops as soon as it starts.
 
 ```
@@ -64,13 +64,13 @@ ctest --preset host
 
 MSVC has AddressSanitizer but no undefined-behavior sanitizer, so the `host` and `window` presets check less on Windows than elsewhere.
 `cmake --preset window -DBN_SANITIZE=OFF` configures the window's build without AddressSanitizer.
-The build gives each program on Windows UTF-8 as its code page and makes its standard output and error binary (`cmake/BnWindows.cmake`), so that it reads names and writes lines as it does on the other systems.
+On Windows, the build sets each program's code page to UTF-8 and makes its standard output and error binary (`cmake/BnWindows.cmake`), so that it reads names and writes lines as it does on the other systems.
 Programs reach the computer's files through `hw/desktop/host_files.h`, which has a file for each kind of system.
-`bn-trace` reads a device from its COM port (`bn-trace COM5`), and when no port is named, it finds the device as it does elsewhere.
+`bn-trace` reads a device from its COM port (`bn-trace COM5`), and when the command names no port, it finds the device as it does elsewhere.
 Windows cannot hold any of the file names that a card cannot hold, and it creates links only for an administrator or in its developer mode, so the card's tests cover less there.
 
-Everything for the device stays on macOS and Linux: the firmware build (`tools/idf`) and flashing, `tools/device-port`, `bn-symbolize`, and the heavy checks with `tools/queued`, which are scripts for those systems' shells.
-Their tests stay there too.
+Everything for the device runs only on macOS and Linux: the firmware build (`tools/idf`) and flashing, `tools/device-port`, `bn-symbolize`, and the heavy checks with `tools/queued`, which are scripts for those systems' shells.
+Their tests run only there too.
 On Windows, run them in WSL 2, the Linux that Windows runs alongside itself, where you can also make the host build.
 [Checks](checks.md#on-windows) lists which check runs where.
 
@@ -84,7 +84,7 @@ wsl --install -d Ubuntu-24.04
 
 Clone the repository again inside Ubuntu's own file system, for example in `~/src/biblionaut`.
 Do not build from the Windows checkout through `/mnt/c`: Ubuntu reaches the Windows drive through a share, which is far slower for the thousands of small files a build reads and writes.
-In that clone, one script installs everything the repository needs, and asks once for the password that `sudo` wants:
+In that clone, one script installs everything the repository needs, and asks once for the password that `sudo` needs:
 
 ```
 tools/setup-ubuntu.sh
@@ -117,19 +117,19 @@ Without `--auto-attach`, the device returns to Windows at the first reset, and w
 With it, `tools/idf --device x4 flash`, its `fonts-flash` and the Linux build's `bn-trace` work in WSL as they do on Linux.
 `tools/device-port` finds the device in `/dev/serial/by-id`, which udev fills in, because Ubuntu 24.04 in WSL runs systemd.
 A serial port is open to the `dialout` group.
-`tools/setup-ubuntu.sh` adds its user to that group, which takes effect at the next login: after `wsl --shutdown` from Windows.
-The MAC address by which the list of devices names a device is the device's USB serial number, which Windows also shows.
+`tools/setup-ubuntu.sh` adds the user who runs it to that group, which takes effect at the next login: after `wsl --shutdown` from Windows.
+The MAC address that the list of devices records for a device is the device's USB serial number, which Windows also shows.
 In PowerShell, run `Get-PnpDevice -PresentOnly | Where-Object InstanceId -like 'USB\VID_303A*'`; the serial number is the end of an InstanceId, after its last backslash.
 While WSL holds the device, Windows has no COM port for it; `usbipd detach --busid BUS` returns it to Windows.
 The Windows build's `bn-trace` reads a device that Windows holds from its COM port.
 When Windows goes to sleep, as a laptop left alone does after some minutes, the link stops, and a capture then waits on a device that it no longer hears from.
-A capture that was stopped while it waited has hung in the kernel, on a USB request that never finished, until WSL was shut down (`wsl --shutdown`).
+A capture that someone stops while it waits can hang in the kernel, on a USB request that never finishes, until WSL shuts down (`wsl --shutdown`).
 So keep the computer awake during a long capture (PowerToys' Awake does this).
 The device keeps running meanwhile.
 `--auto-attach` makes usbipd attach the device again whenever it sees the device detach, and `bn-trace --no-reset` resumes a capture without restarting the device.
 
 In WSL, make a fonts image with the `host-release` preset's `bn-font` (`cmake --build --preset host-release --target fonts`), which takes under a minute.
-The `host` preset's `bn-font`, which GCC builds with both sanitizers, was still running after half an hour.
+The `host` preset's `bn-font`, which GCC builds with both sanitizers, runs for more than half an hour.
 
 ## Device build
 
@@ -151,18 +151,18 @@ That build uses the files that the firmware build downloaded, and downloads noth
 
 The firmware is compiled for speed (`-O2`), with ESP-IDF's assertions left on; `app/firmware/sdkconfig.defaults` sets both.
 Every figure in these documents that was measured on a device comes from such a build, and the optimization level matters.
-On an X4 reading the same 34 books, a firmware built at ESP-IDF's own default (`-Og`, for debugging) inflated at two thirds of the speed and parsed XML an eighth slower.
+On an X4 that read the same 34 books with each firmware, a firmware built at ESP-IDF's own default (`-Og`, for debugging) inflated at two thirds of the speed and parsed XML an eighth slower.
 A firmware compiled for size (`-Os`) was hardly faster than the `-Og` one, and was the slowest of the three to draw a test pattern: 126 ms, against 71 ms at `-Og` and 36 ms at `-O2`.
-The `-O2` firmware is 22 KB larger than the `-Og` one and 74 KB larger than the `-Os` one, out of the nearly 2 MB its partition gives it.
+The `-O2` firmware is 22 KB larger than the `-Og` one and 74 KB larger than the `-Os` one, out of the nearly 2 MB in its partition.
 
 Three more settings in that file keep some of ESP-IDF's own code in flash, where ESP-IDF would otherwise copy it into RAM.
-On this chip, RAM that holds code is RAM that the heap does not get.
+On this chip, RAM that holds code is not available to the heap.
 The chip's flash driver comes from the chip's ROM, and the ring buffer's functions for interrupt handlers and the C library's locks stay in flash.
-ESP-IDF keeps such code in RAM so that it can run while the chip's flash is being written, and this firmware never writes its flash.
-On an X4, these settings leave the heap 13 KB more (298 KB free with the test pattern showing, against 285 KB), and make the largest block that can be allocated 16 KB larger.
+ESP-IDF keeps such code in RAM so that the code can run while the chip writes its flash, and this firmware never writes its flash.
+On an X4, these settings add 13 KB to the heap (298 KB free with the test pattern showing, against 285 KB), and make the largest block that the heap can allocate 16 KB larger.
 Reading the same 34 books took as long with them as without (108.5 s and 108.6 s), and so did the card's own check and writing to the panel.
 Taking a picture from the cache and preparing it for display took 2% longer (207 ms against 204 ms).
-A fourth setting, which moves the heap's own functions to flash, would leave 17 KB more again.
+A fourth setting, which moves the heap's own functions to flash, would free another 17 KB.
 But ESP-IDF then moves the SPI driver's interrupt handler out of RAM with them, and the card's driver uses that handler for every block of data.
 With that setting, the card read 6% slower and the 34 books took 4% longer, so the firmware leaves it at its default.
 
@@ -172,12 +172,12 @@ ESP-IDF writes `app/firmware/sdkconfig` itself, with the settings a build was fi
 After a change to `sdkconfig.defaults` or to the pinned ESP-IDF, delete that file and build again; otherwise the build does not pick up the change.
 The build stops if you have not done so.
 `tools/check-sdkconfig.py` runs once ESP-IDF has generated the settings, and fails if a setting that the defaults name differs from the defaults, or if another version of ESP-IDF generated the settings; it reports which.
-A firmware built from settings kept from before the fonts partition existed had no fonts partition, and 13 KB less heap.
-A firmware that needs other settings than those, as two kinds of the power check do ([Power](power.md#keeping-a-record-of-the-battery)), is built in its own directory, with its own copy of that file.
+Stale settings build a firmware without whatever the defaults have gained since ESP-IDF wrote them: settings that are older than the fonts partition build a firmware with no fonts partition and 13 KB less heap.
+A firmware that needs settings other than the defaults, as two kinds of the power check do ([Power](power.md#keeping-a-record-of-the-battery)), needs a build directory of its own, with its own `sdkconfig`.
 The build refuses to continue in a directory whose settings are not the ones it needs.
 
 Flashing replaces whatever firmware is on the device, including its bootloader and partition table.
-The partition table (`app/firmware/partitions.csv`) gives the firmware nearly 2 MB, and gives the 14 MB after it to the fonts image.
+The partition table (`app/firmware/partitions.csv`) reserves nearly 2 MB for the firmware, and the 14 MB after it for the fonts image.
 Flashing a firmware does not write the fonts image; `tools/idf --device x4 -DBN_FONTS_IMAGE=/a/fonts/image fonts-flash` does ([Fonts on a device](fonts.md#fonts-on-a-device)).
 Limits kept in the repository cap how much of the partition's nearly 2 MB the firmware uses, and how much of the RAM, and CI checks them ([The firmware's size](checks.md#the-firmwares-size)).
 
@@ -208,9 +208,9 @@ error: 2 devices are attached; say which with --device NAME (or -p PORT):
   x3 02:00:00:00:00:03 /dev/cu.usbmodem1101
 ```
 
-`tools/idf` passes a port, whether `--device` named it or `-p` gave it, to `idf.py` in `ESPPORT` as well as in `-p`.
+`tools/idf` passes a port, whether `--device` named it or `-p` specified it, to `idf.py` in `ESPPORT` as well as in `-p`.
 ESP-IDF's serial targets read only `ESPPORT`, and `idf.py` sets `ESPPORT` from `-p` for its own actions (`flash`, `monitor`) but not for the project's own targets.
-Given `-p` alone, `fonts-flash` would let esptool search for a port, and esptool can pick the other device.
+With `-p` alone, `fonts-flash` would let esptool search for a port, and esptool can pick the other device.
 `tools/idf` rejects a `-p` and an `ESPPORT` that disagree.
 
 `tools/device-port --list` prints what is attached, and `tools/device-port x3` prints the X3's port, for a script to pass to `bn-trace` or esptool.
@@ -226,12 +226,12 @@ The first line the firmware prints names what it found, `(x4)` or `(x3)` after i
 The firmware then drives that device's panel (`hw/xteink/display.cpp`), with the X4's driver in `hw/x4` or the X3's in `hw/x3`.
 
 Each driver checks again when its panel starts.
-In the other device, its `Start()` fails without sending the controller anything, and holds the panel's select line high so that the panel ignores what is sent to the card.
+On the other device, its `Start()` fails without sending the controller anything, and holds the panel's select line high so that the panel ignores what the firmware sends to the card.
 The trace records a `hw/wrong_device` instant (1 for an X3, 0 for an X4).
 
 ### Other boards
 
-The firmware is built for one board at a time, which `BN_BOARD` names.
+Each firmware build targets one board, which `BN_BOARD` names.
 The board is `xteink` by default, for the X4 and the X3 (an ESP32-C3), or `t5`, for LilyGo's T5 S3 Pro Lite (an ESP32-S3, [The T5](t5.md)).
 The board selects the chip, and which of the hardware layer's directories the firmware includes (`app/firmware/components/bn_hw`).
 `tools/idf --board t5` builds the T5 firmware in its own directory, `app/firmware/build-t5`, and keeps its settings there, because ESP-IDF keeps one chip's settings in a build directory and rejects another chip's:
@@ -250,9 +250,10 @@ A T5 firmware built with `-DBN_T5_FIRST_LIGHT=ON` drives its panel at start, a s
 A T5 firmware built with `-DBN_T5_PANEL=ON` drives its panel as the display; flash it, too, only while its owner watches ([The panel](t5.md#the-panel)).
 `-DBN_T5_LIGHT=PERCENT` starts the T5's front light at that percentage of its full current ([The light](t5.md#the-light)).
 
-An ESP32-S3 that someone put into its download mode by hand, by holding its BOOT button while pressing its reset button, can keep starting in that mode after every restart over USB, including the restart that flashing makes, whatever mode the restart asks for.
+Someone can put an ESP32-S3 into its download mode by hand, by holding its BOOT button while pressing its reset button.
+The chip can then keep starting in that mode after every restart over USB, including the restart that flashing makes, whatever mode the restart requests.
 The ROM's first line then ends `boot:0x21 (DOWNLOAD(USB/UART0))`, and nothing else follows.
-The chip keeps the level its BOOT pin had at that moment, and a restart over USB does not read the pin again.
+The chip keeps the level that its BOOT pin had at that reset by hand, and a restart over USB does not read the pin again.
 A restart by the chip's watchdog does read it, and esptool can trigger one:
 
 ```
@@ -276,17 +277,17 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_PLANE_CHECK=ON` | Reads back the panel's two planes whenever the panel comes to rest | [The panel's two planes](panel-and-buttons.md#the-panels-two-planes) |
 | `-DBN_WINDOW_CHECK=ON` | Writes windows of a plane, reads them back and times them | [Windows of a plane](panel-and-buttons.md#windows-of-a-plane) |
 | `-DBN_GRAY_CHECK=ON` | Shows a picture in the panel's four gray levels, for a person to inspect | [Grays](panel-and-buttons.md#grays) |
-| `-DBN_PARTITION_CHECK=ON` | Has flashing fill the fonts partition with a pattern, which the firmware checks at start | [The partition check](fonts.md#the-partition-check) |
+| `-DBN_PARTITION_CHECK=ON` | Makes flashing fill the fonts partition with a pattern, which the firmware checks at start | [The partition check](fonts.md#the-partition-check) |
 | `-DBN_DRAWING_VIEWER=ON`, plus `-DBN_DRAWING_TOUR=ON` to step through them automatically | Shows the drawings and pictures on the card | [Drawings and pictures on the panel](drawing-viewer.md) |
-| `-DBN_TEXT_VIEWER=ON`, plus `-DBN_TEXT_TOUR=ON` to step through it automatically | Shows the text on the card in the faces of the fonts image in the fonts partition | [Trying faces on the panel](text-viewer.md) |
-| `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Shows the books in the bundles on the card, a page at a time, in the faces of the fonts image in the fonts partition | [A book on the panel](book-viewer.md) |
+| `-DBN_TEXT_VIEWER=ON`, plus `-DBN_TEXT_TOUR=ON` to step through it automatically | Shows the text on the card in the faces of the fonts image in the fonts partition | [The text viewer](text-viewer.md) |
+| `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Shows the books in the bundles on the card, a page at a time, in the faces of the fonts image in the fonts partition | [The book viewer](book-viewer.md) |
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack` or `hang` | Crashes on purpose, to produce a crash report | [Diagnostics](diagnostics.md#crash-reports) |
 
 The book, storage, layout, pages and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`).
 No two of them can be combined, and the build rejects a pair, because each would interfere with the other on the card or in its timings.
 The power check is a `reader::DeviceCheck` too, and can be combined with any of them.
 None of them is in a normal firmware.
-The viewers are each a `reader::Screen` (`reader/screen.h`), shown in place of the test pattern.
+The viewers are each a `reader::Screen` (`reader/screen.h`), which the firmware shows in place of the test pattern.
 
 The desktop application runs a check or a viewer when an environment variable is set, and the check's or viewer's document names that variable; for a check, it has the same name as the option.
 The window, gray and partition checks have no such variable, and run only on a device.

@@ -1,20 +1,20 @@
 # The panel and the buttons
 
-The code that draws gives the panel a picture one strip at a time, as the panel asks for each strip, and keeps nothing of the picture except the data it draws from (`core/display.h`): the firmware keeps no copy of the screen.
+The drawing code passes the panel a picture one strip at a time, as the panel asks for each strip, and keeps only the data it draws the picture from (`core/display.h`): the firmware keeps no copy of the screen.
 The drawing code names the kind of refresh it wants, and keeps the picture unchanged until the panel reports that it has finished with it.
 A picture that is produced as it is read or drawn, over many turns of the loop, makes its strips ready one at a time (`PanelPicture::StripReady()`), and the panel waits for each one.
 The panel's controller keeps two full images in its own RAM.
 `hw::PlanePanel` (`hw/plane_panel.h`, in `hw/panel`) writes each picture into them, as whole rows or as windows narrower than a row ("Windows of a plane", below), and starts the refreshes, through the controller's own interface (`hw/plane_controller.h`).
 `hw/x4` drives the X4's controller, and `hw/x3` drives the X3's ("The X3's panel", below).
-The T5's panel has no controller, so the firmware acts as its controller, in a firmware built to do so ([The panel](t5.md#the-panel)).
+The T5's panel has no controller, so a firmware built to drive it acts as its controller ([The panel](t5.md#the-panel)).
 That controller keeps the picture shown and the next picture in PSRAM, in four levels; the processor sends every frame of a refresh, and the refresh drives each pixel from its level in the picture shown to its level in the next.
-So the T5's panel is of another kind, `hw::LevelPanel` (`hw/level_panel.h`, in `hw/panel`), over that controller (`hw/level_controller.h`).
+So the T5's panel is a different kind, `hw::LevelPanel` (`hw/level_panel.h`, in `hw/panel`), over that controller (`hw/level_controller.h`).
 The `LevelPanel` asks for a picture's strips once, writes them into the next image in four levels, and shows the picture, grays included, with one refresh.
 One firmware runs on both the X4 and the X3: at startup it detects which of the two it is running on ([Which device](building.md#which-device)), and `hw/xteink` provides that device's panel.
 
 The X4 and the X3 have seven buttons, wired the same way on both.
 Six of them share two analog pins and cannot raise an interrupt, so `hw/xteink` reads them every 5 ms, debounces the readings and turns them into events: pressed, released, held (`core/input.h`).
-An event carries the time at which the change was first seen.
+An event carries the time at which the hardware layer first saw the change.
 
 Until there are pages to show, the application shows a test pattern, and the buttons step through its four pictures (`reader/pattern_viewer.h`):
 
@@ -26,10 +26,10 @@ Until there are pages to show, the application shows a test pattern, and the but
 | Back | Shows the same picture again with a full refresh |
 | Power | Puts the device to sleep, on a device that can sleep (see Sleep, below) |
 
-The pattern is drawn in the panel's own orientation, which on the X4 is the device turned a quarter-turn counterclockwise from its reading position.
+The pattern viewer draws the pattern in the panel's own orientation, which on the X4 is the device turned a quarter-turn counterclockwise from its reading position.
 The panel reports that orientation (`Display::ReadingTurn()`) to the code that draws a page in reading orientation and has to turn it into the panel's rows.
 
-In place of the pattern, the application can show the drawings and pictures on the card ([Drawings and pictures on the panel](drawing-viewer.md)), or text laid out in the faces of a fonts image ([Trying faces on the panel](text-viewer.md)).
+In place of the pattern, the application can show the drawings and pictures on the card ([Drawings and pictures on the panel](drawing-viewer.md)), or text laid out in the faces of a fonts image ([The text viewer](text-viewer.md)).
 
 The trace of a press follows it from the button to the panel:
 
@@ -63,7 +63,7 @@ open panel-001.png          # one picture per refresh
 - `BN_DEVICE` names the simulated device: `x4`, which is the default, `x3` or `t5`.
   The import check uses the memory budget of that device: the X4 and the X3 have no PSRAM, and the T5 has 8 MB ([Import memory budgets](memory-budgets.md)).
 
-Each device's profile describes, in one place, what the desktop simulates of that device (`hw/desktop/device_profile.h`):
+Each device's profile describes, in one place, which parts of that device the desktop simulates (`hw/desktop/device_profile.h`):
 
 - the panel's size;
 - how long each kind of refresh takes, and how long switching off takes;
@@ -74,26 +74,26 @@ Each device's profile describes, in one place, what the desktop simulates of tha
 - how much of a fonts image the device can map at once;
 - how much PSRAM its heap provides.
 
-A button that is wired to more than one spot, as Up and Down are on a device that has them on both sides, is listed once for each spot.
+The profile lists a button that is wired to more than one spot, as Up and Down are on a device that has them on both sides, once for each spot.
 It is the same button whichever spot is pressed, and the window lights it at all of its spots.
 The simulated panel and the window read everything they need from the profile.
 The profile also specifies the kind of controller the panel has.
 One kind holds two planes, under a `PlanePanel`, and the profile specifies how it keeps them, by swapping or by copying ("The panel's two planes", below).
 The other kind holds levels, as the T5's does, under a `LevelPanel`.
-There, a fast refresh drives only the pixels whose level in the new image differs from their level in the image shown, so a fast refresh made while that image is not what the panel shows leaves the same stale pixels that it would leave on a T5.
-The X4's times were measured on an X4, except the gray pass's, which is worked out: the measured time of the pass and the switch-off after it, less the switch-off's.
-The X3's times were measured on an X3 with this project's driver, except the gray pass's, which was timed apart from the driver with the same LUTs.
+There, a fast refresh drives only the pixels whose level in the new image differs from their level in the image shown, so a fast refresh made while the controller's image of what is shown differs from what the panel actually shows leaves the same stale pixels that it would leave on a T5.
+The X4's times were measured on an X4, except the gray pass's, which is derived: the measured time of the pass and the switch-off after it, minus the switch-off's time.
+The X3's times were measured on an X3 with this project's driver, except the gray pass's, which was timed separately from the driver, with the same LUTs.
 The T5's times were measured on a T5 in the book viewer.
 The buttons' positions along the edges are approximate.
 The number of grays is a property of each panel: the drawing code draws in 256 levels and dithers to as many levels as the panel shows.
-On the X4, the X3 and the T5 that is four, reached by a gray pass on the X4 and the X3, and within the one refresh on the T5.
+The X4, the X3 and the T5 each show four levels: the X4 and the X3 reach them with a gray pass, and the T5 within a single refresh.
 The simulated panel keeps a level for each pixel and shows the levels in the window.
 It saves its picture at one bit per pixel while it shows only black and white, and at two bits per pixel once it shows grays.
 
 ## A window on the desktop
 
-A build configured with `BN_DESKTOP_WINDOW` gives the desktop application a window.
-When run with `--window`, the application draws the simulated device in that window, an X4 unless `BN_DEVICE` names another device.
+A build configured with `BN_DESKTOP_WINDOW` adds a window to the desktop application.
+With `--window`, the application draws the simulated device in that window, an X4 unless `BN_DEVICE` names another device.
 The window shows the simulated panel as it would look at each moment, and the device's buttons around it.
 The window uses SDL, which CMake fetches and builds for such a build (`third_party/sdl`); no other build includes SDL.
 The `window` preset is such a build, of the application alone:
@@ -114,7 +114,7 @@ sudo apt install -y pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-d
   libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev
 ```
 
-If a package is installed after the build was configured without it, configure again from scratch so that CMake finds it: `cmake --fresh --preset window`.
+If you install a package after configuring the build without it, configure again from scratch so that CMake finds it: `cmake --fresh --preset window`.
 
 The window places the buttons where the device's profile puts them.
 On an X4 held for reading, Back, Confirm, Left and Right are in a row under the panel, and Power, Up and Down run down the right edge (`hw/desktop/device_layout.h`).
@@ -133,9 +133,9 @@ The keyboard presses the buttons too, for the buttons the device has:
 | Escape, Backspace | Back |
 | P | Power |
 
-The window draws a button lit while the application has been told that the button is down, by a key, a click or the `BN_INPUT` script.
+The window draws a button lit while the application treats it as down, whether a key, a click or the `BN_INPUT` script pressed it.
 R rotates the device between reading orientation, in which the window opens, and the panel's own orientation, a quarter-turn counterclockwise, in which `BN_DISPLAY_OUT` saves the picture.
-The window can be resized to any size, and the device keeps its aspect ratio.
+You can resize the window to any size, and the device keeps its aspect ratio.
 
 A refresh takes as long as it would on a device, and the window animates it.
 A full refresh shows the old picture inverted, then all black, then all white, each for a third of the refresh's time, and then the new picture.
@@ -148,7 +148,7 @@ Once the refresh ends, the window shows what the simulation worked out, stale pi
 Everything else works as it does without the window.
 `BN_INPUT` presses buttons alongside the keyboard, `BN_DISPLAY_OUT` saves the pictures, `BN_DISPLAY_SPEED` speeds up the panel, and the checks run as usual.
 Without `--run-ms`, the application runs until the window is closed.
-A press is timestamped from the moment SDL saw the key go down, so the trace times the press from there, as it times a press on a device from the button.
+The desktop timestamps a press from the moment SDL saw the key go down, so the trace times the press from there, as it times a press on a device from the button.
 The application responds at the desktop's speed, many times faster than on an X4, so measuring its response time on a device needs that device and its trace.
 
 The window build has one more test, `e2e.Window` (`ctest --preset window`).
@@ -161,12 +161,12 @@ The test checks that the panel received the same pictures both times.
 On a device that can sleep, Power puts the device to sleep (`core/power.h`), unless the storage check, the book check, the layout check, the pages check, the import check or the power check is built in.
 The first five of these checks run again at each press of Power instead (see [Storage](storage.md), [Reading the books on a card](book-check.md), [Timing layout on a device](layout-check.md), [Timing pages on a device](pages-check.md) and [Importing books on a device](import-check.md)), and the power check keeps its record ([Power](power.md)).
 To sleep, the application waits for the refresh in progress to finish and asks the panel to sleep (`Display::Sleep()`).
-The panel switches off its drive voltages and puts its controller to sleep, leaving the picture on the panel.
+The panel switches off its drive voltages, puts its controller to sleep, and leaves the picture on the panel.
 The application then sends the trace and puts the device to sleep.
 Waking is a fresh start: the application starts again as it does at power-on, and the stream's hello reports that waking from deep sleep started it.
 
-No device can sleep yet.
-On the X4, Power leaves the device awake: nobody has yet worked out which of its pins can wake it, or what has to be switched off first for it to draw little current.
+Only the desktop's simulated devices can sleep: on the X4, the X3 and the T5, `Power::CanSleep()` returns false.
+On the X4, Power leaves the device awake, because which of its pins can wake it, and what has to be switched off first for it to draw little current, are not known.
 
 The desktop simulates sleep.
 Once the device has been put to sleep, the run ends, as it would on a device, and the next press of Power, from the window, the keyboard or `BN_INPUT`, starts a new run, woken from deep sleep.
@@ -189,10 +189,10 @@ Its output includes:
 [     2.006892] task 0  hw/refresh_full power_off_after=0  187.639 ms
 ```
 
-`reader/press_to_sleep` runs from Power going down to the device being put to sleep.
+`reader/press_to_sleep` spans the time from the press of Power to the moment the application puts the device to sleep.
 The second run shows its first picture with a full refresh, as every start does.
 The end-to-end test `e2e.PowerSleep` makes this run and checks the two runs in the trace.
-It also checks that the panel received the first picture, the next picture, which the Down press steps to, the first picture again on waking, and the next picture again.
+It also checks that the panel received four pictures in order: the first picture, the next picture (which the Down press steps to), the first picture again on waking, and the next picture again.
 
 ## The panel's two planes
 
@@ -201,12 +201,12 @@ What a refresh leaves in the two depends on the controller, and each port report
 
 - **Swapping**, as the X4's controller does.
   The two planes swap roles by themselves after every fast refresh, and go back to their original roles when the panel's drive voltages are switched off.
-  Reading the planes back from a device showed this.
-  It holds for fast refreshes alone.
-  When a half or full refresh was among them, or a gray pass followed one, reading the X4's planes back after the switch-off found them where this rule does not put them, and what the controller does in that case is not known.
+  Planes read back from an X4 show that this rule holds for fast refreshes alone.
+  When a half or full refresh is among the refreshes before the switch-off, or a gray pass follows a fast refresh, the planes read back from the X4 after the switch-off do not match this rule.
+  What the controller does in that case is not known.
 - **Copying**, as the X3's controller does.
   Every refresh copies the new image into the old, so both planes hold what the panel shows, and switching the voltages off changes neither.
-  What its refreshes drew showed this: a fast refresh that was given only a new image completely cleared the previous picture, which a fast refresh does only when the old image holds that picture.
+  On the X3, a fast refresh after the driver writes only the new image clears the previous picture completely, and a fast refresh does that only when the old image holds that picture.
 
 `hw/plane_controller.h` describes both ways, and what each requires of the code that drives the planes.
 `hw::PlanePanel` follows them, so that no drawing code needs to know them.
@@ -215,13 +215,13 @@ A fast refresh is correct only if the old-image plane holds what the panel shows
 Once a picture is shown and the voltages are off, `PlanePanel` asks for the picture again and writes it into the old-image plane if that plane may not hold it.
 It does this in two cases:
 
-- on a panel that swaps, after every switch-off, because `PlanePanel` then treats what either plane holds as unknown, and it also writes again any picture written ahead;
+- on a panel that swaps, after every switch-off, because `PlanePanel` then treats what either plane holds as unknown, and it also rewrites any picture written ahead;
 - on any panel, after a gray pass.
 
 Until then, the code that drew the picture keeps it (`Display::Holding()`), or releases it sooner (`Display::Abandon()`), as the viewers do when a press asks for something else.
 After such a release, the panel lets a refresh in progress finish, but skips the picture's grays and the rewrite of the old-image plane, and shows the next picture with a half refresh where a fast refresh would not be correct.
 The drawing code can have a picture written ahead of time (`Display::Prepare()`), as the pattern viewer does with the next picture, so that a fast refresh of it starts immediately; the panel tracks whether that picture is still where it was written.
-If a picture that is being written ahead is abandoned (`Display::Abandon()`), the panel stops writing it and accepts the next picture immediately.
+If the drawing code abandons a picture that is being written ahead (`Display::Abandon()`), the panel stops writing it and accepts the next picture immediately.
 The plane it was writing into then holds unknown contents, and the panel writes the picture again in full if it is shown.
 The simulated panel keeps its planes the way its device's controller does, so the tests catch a mistake here.
 
@@ -233,8 +233,8 @@ hw/new_plane_held held=1
 hw/old_plane_held held=1
 ```
 
-1 is a plane that held what it should, 0 is one that did not, and 2 is one whose contents were unknown, as after a write that was given up partway through.
-For a plane that did not hold what it should, or whose contents were unknown, a second line reports which of the other things it could hold it did hold (`hw/new_plane_found`, `hw/old_plane_found`):
+1 marks a plane that held what it should, 0 one that did not, and 2 one whose contents were unknown, as after a write that was abandoned partway through.
+For a plane that did not hold what it should, or whose contents were unknown, a second line reports which of the following the plane did hold (`hw/new_plane_found`, `hw/old_plane_found`):
 
 - 2: what the other plane should hold, as if the two had swapped roles;
 - 3: the picture last shown, in black and white;
@@ -270,16 +270,16 @@ tools/idf --device x4 -DBN_PLANE_CHECK=ON build flash
 tools/idf --device x4 -DBN_PLANE_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-The X3's planes are not read back, so on an X3 the check reports that once, with a `hw/planes_unreadable` instant, and reads nothing more.
+The X3's driver does not read its planes back, so on an X3 the check reports that once, with a `hw/planes_unreadable` instant, and reads nothing more.
 
 ## Windows of a plane
 
 Besides whole rows, the driver can write a plane one window at a time (`hw::PlaneController::WriteWindow()`): a range of rows, and in each of them a run of whole bytes, leaving the rest of the plane unchanged.
 On a panel that is turned a quarter-turn, as the X4's is, a picture's rows run down the panel's columns, so eight of the picture's rows, in the order they arrive, form a window one byte wide and as tall as the panel.
-Written this way, a picture needs no copy of the whole panel.
+When the driver writes a picture this way, it needs no copy of the whole panel.
 
 A firmware built with `-DBN_WINDOW_CHECK=ON` checks on a device that the controller accepts such windows, and times them.
-At startup, before the application runs, the check fills each plane with a pattern by whole rows, by windows one byte wide and as tall as the panel, and by windows of eight rows, doing each twice.
+At startup, before the application runs, the check fills each plane with a pattern by whole rows, by windows one byte wide and as tall as the panel, and by windows of eight rows, and does each twice.
 Then it writes eight windows of odd sizes, at odd places, over a plane that is already filled.
 After each fill, and once after the eight odd windows, it reads the plane back and reports whether every byte is correct.
 On the X4:
@@ -315,13 +315,13 @@ It still checks that windows outside the panel, or not filled exactly, are rejec
 ## Grays
 
 The X4's panel shows black and white, and two grays between them after a gray pass (`hw::PlaneController::StartGrayRefresh()`).
-The drawing code gives a picture in its four levels, and `hw::PlanePanel` asks for the picture twice.
+The drawing code passes a picture in its four levels, and `hw::PlanePanel` asks for the picture twice.
 First, `PlanePanel` shows the picture with a full or half refresh, with each of its gray pixels black.
 Then it writes the two planes to mark the grays: the old-image plane marks every gray pixel, and the new-image plane marks the dark ones.
 The gray pass drives the marked pixels from black toward white: a little for a dark gray, more for a light one.
 The gray pass leaves pixels that are not marked as they are.
 For the pass, the driver loads the controller with a waveform (LUT) in place of the panel's own, together with the drive voltages to run it at: the OpenX4 SDK's own gray table (`THIRD_PARTY.md`).
-The next full or half refresh loads the panel's own waveform again and shows black and white, leaving no trace of the grays.
+The next full or half refresh loads the panel's own waveform again, shows black and white, and leaves no trace of the grays.
 A panel that shows no grays rejects the gray pass.
 The desktop's X4 handles the pass as the X4 does, moving the marked pixels one or two levels toward white.
 The T5 has no gray pass: each of its refreshes drives every pixel from the level it showed to its new level, grays included ([The panel](t5.md#the-panel)).
@@ -356,7 +356,7 @@ gray check: LOOK NOW: four patches, black to white; the four-level ramp smoother
 gray check: done
 ```
 
-On the panel, by eye, the four patches showed four levels, the four-level ramp was the smoother, the squares showed nothing of the grays, and the second showing looked the same as the first.
+Seen by eye on the X4's panel, the four patches show four levels, the four-level ramp is the smoother, the squares show no trace of the grays, and the second showing looks the same as the first.
 The gray pass, with the switch-off after it, takes 208 ms when the drive voltages are already up, and 288 ms when it has to bring them up.
 Most of the writing time is the check generating its picture one pixel at a time.
 
@@ -394,7 +394,7 @@ The firmware drives it through the same interface; the differences lie below tha
   The driver sends them in reverse, row y to the controller's row 527 − y, so that the panel is turned for reading as the X4's is.
   Whole rows and windows alike go through the controller's partial window, last row first.
 - **A write ends without "data stop" (11h).**
-  When the driver sent it after a window of the old-image plane, written after the same window of the new-image plane, the controller held BUSY low for over a second with the voltages off, and rejected the next write.
+  If the driver sends it after a window of the new-image plane and then the same window of the old-image plane, the controller holds BUSY low for over a second with the voltages off, and rejects the next write.
   The driver's set-up sends it only after whole planes, where it does no harm.
   Each write still waits, for at most a second, for BUSY to go high before it returns.
 - **The gray pass assigns each of the SDK's gray LUTs to the pixels that the interface marks for it.**
@@ -407,7 +407,7 @@ The firmware drives it through the same interface; the differences lie below tha
 
 The times below were measured on an X3 with this driver, each from its own span in the trace: a BUSY period, or `hw/panel_write` for the band's write.
 The gray check runs the gray pass before the trace begins, so the trace does not time it.
-Its time was measured apart from the driver, with the same LUTs:
+Its time was measured separately from the driver, with the same LUTs:
 
 | Step | Time |
 |---|---|

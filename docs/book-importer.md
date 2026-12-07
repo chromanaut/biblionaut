@@ -3,17 +3,17 @@
 `reader/book_importer.h` imports a book on the device.
 It builds the [bundle](bundle.md) of an EPUB, and imports the documents of the EPUB's spine into the bundle as chapters ([Importing a chapter](chapter-import.md)), one at a time and in whatever order the caller asks for them.
 The [import check](import-check.md) uses it to import every book on a card.
-The [book viewer](book-viewer.md) uses it to build the bundle of a book that has no usable bundle, and to import a chapter that has not been imported yet when the reader reaches it.
+The [book viewer](book-viewer.md) uses it to build the bundle of a book that has no usable bundle, and to import a chapter that has not been imported yet when someone reading the book reaches it.
 
 The importer does its work a piece at a time, as the readers it drives do theirs: the caller begins each piece, and then calls `Step()` until `Step()` reports that there is no more to do.
 
 | Begun by | What it does |
 | --- | --- |
 | `OpenBook(path)` | Opens the EPUB twice, as [ZIP files](zip.md) recommends, and reads its [package](package.md). |
-| `OpenBookOf(path, book)` | The same, but only if the EPUB is the one a bundle records that it was built from. |
+| `OpenBookOf(path, book)` | The same, but only if `book`, read from a bundle's header page, records that the bundle was built from this EPUB. |
 | `BeginBundle(path, modified, madeBy)` | Builds the book's bundle, with no chapter imported yet, and closes the file once the bundle is built. |
 | `BeginAdding(path)` | Opens a bundle of the book for adding chapters. |
-| `BeginChapter(n)` | Imports and commits document `n` of the spine; commits an item that is no document, or has no file, as such. |
+| `BeginChapter(n)` | Imports and commits document `n` of the spine; commits an item that is not a document as no document, and one that has no file as refused, without importing either. |
 | `BeginReading(path)` | Opens a bundle as a read-only reader would. |
 | `CloseBundle()` | Closes the bundle, and leaves the book open. |
 | `Close()` | Closes everything. |
@@ -22,32 +22,33 @@ A step is one call into one of those readers: a step of the code that computes t
 The caller may pause between any two steps, and may abandon all the work between any two steps (`Close()`).
 The bundle then keeps every chapter committed before, and a chapter whose commit was abandoned is either committed or not, as when the power fails.
 
-A chapter is the same wherever its segment lies in the bundle, so the order in which the chapters are imported changes nothing except where each segment lies.
+A chapter is the same wherever its segment lies in the bundle, so the order in which the caller imports the chapters changes nothing except where each segment lies.
 Importing a chapter again commits it again, and leaves its old segment unused.
-A caller may add to a bundle whether it was built a moment ago or long before, by this importer or another, but the bundle must be of the book that is open.
-`OpenBookOf()` opens an EPUB only if it is the one a bundle records that it was built from.
+A caller may add to a bundle whether it was built a moment ago or long before, by this importer or another, but the bundle must belong to the book that is open.
+`OpenBookOf()` opens an EPUB only if a bundle records that it was built from that EPUB.
 The EPUB must have the length the bundle records, and its ZIP directory must have the checksum the bundle records; the importer computes that checksum first, a step at a time.
 It does not compare when the EPUB was last written, since a bundle built on a computer records the computer's time.
 For any other EPUB it fails with `it is not the EPUB its bundle was made of` and the reason: `not as long as its bundle says`, or `its directory is not the one its bundle says`.
 An EPUB of the right length that is not a ZIP file the importer can read fails with `it is not a ZIP file that can be read`.
-`reader/book_epub.h` lists where on a card a bundle's EPUB may be, from the bundle's name, the same way the [pictures of a book's pages](page-pictures.md) look for it.
+`reader/book_epub.h` lists, from a bundle's name, the places on a card where the bundle's EPUB may be, and the code that finds the [pictures of a book's pages](page-pictures.md) looks for the EPUB in the same places.
 
 The importer provides the parser, the package reader and the table of a book's rules with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
-It does all its reading and writing of the card through the storage it is given; for the import check, that storage is the meter that counts what the card did.
+It does all its reading and writing of the card through the storage that the caller passes; for the import check, that storage is the meter that counts what the card did.
 
-The importer is 39 KB on the device.
+The importer occupies 39 KB on the device.
 Most of that is the pages through which it reads and writes a book's files and its bundle, and the memory in which it gathers a book's style sheets.
 Without PSRAM, it allocates 134 KB more from the heap in separate pieces, none larger than 32 KB:
 
 - the inflater's window (32 KB);
 - the parser's memory, the package reader's and the table of rules' (24 KB each);
 - the chapter importer's working memory (25 KB);
-- the memory that holds a chapter's characters (4 KB, [A chapter's bytes](segment.md)).
+- the memory that holds a chapter's characters (4 KB, [Segments](segment.md)).
 
-The importer lends that last piece, as it lends a spare page, to whatever reads a bundle back through it once the chapters are imported: the import check gathers a book's characters in it.
+Once the chapters are imported, the importer lends that last piece, as it lends a spare page, to whatever reads a bundle back through it.
+For example, the import check gathers a book's characters in it.
 With PSRAM, the parser's, the package reader's and the table of rules' memory total 256 KB, and the importer allocates them from PSRAM.
 The reader of the pictures' sizes needs 20 KB more, which the importer also allocates separately; without it, the importer reads no sizes.
-If the importer cannot allocate any other piece, it must not be used (`HasMemory()`).
+If the importer cannot allocate any other piece, `HasMemory()` returns false, and the caller must not use the importer.
 
 The importer reports what failed in the import check's words, with the status of the reader that failed: `its package cannot be read: no container`.
 A call made out of order, such as a request for a chapter while no bundle is open for adding, fails and changes nothing.
@@ -56,4 +57,4 @@ Its tests build a bundle and import every chapter, in order and last first.
 They import one chapter twice, and two chapters one at a time with a separate importer for each.
 They also abandon a chapter after each of its steps in turn, and then import it again.
 They check that the importer does not open an EPUB of another length, or one of the same length whose files are in another order, to add to a bundle of the book, and that it does open the book itself.
-Each chapter must come out with the record and the segment it has when the chapters are imported in order, except for where its segment lies.
+Each chapter must have the record and the segment that it has when the tests import the chapters in order, except for where its segment lies.

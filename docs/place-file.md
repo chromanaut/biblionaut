@@ -6,18 +6,18 @@ The [book viewer](book-viewer.md) saves the place and opens a book at it.
 ## What a place is
 
 A place is a block of a chapter and a number of characters into that block, in the [pager's](chapter-pager.md) terms: the page shown begins there.
-The place is saved in a form that a change to importing cannot move, because a bundle is rebuilt whenever importing changes and the place has to survive that.
+`PlaceFile` saves the place in a form that a change to importing cannot move, because a bundle is rebuilt whenever importing changes and the place has to survive that.
 It consists of:
 
 - **the book**, as the bundle's header page records it: the EPUB's size, when it was written, and the checksum of its ZIP directory.
   A place saved for a different EPUB with the same name (one with a different size or a different checksum) does not match this one.
-  The time the EPUB was written is stored but not compared, because a bundle built on a computer records the computer's time for it, a bundle built on a device records the card's, and a copy of the same EPUB has a different one;
-- **the text rules** of the bundle the place was saved from (`BundleBook::textRules`, [The file a book is imported into](bundle.md));
+  The file stores the time the EPUB was written, but `PlaceIsOf()` does not compare it, because a bundle built on a computer records the computer's time for it, a bundle built on a device records the card's, and a copy of the same EPUB has a different one;
+- **the text rules** of the bundle the place was saved from (`BundleBook::textRules`, [The bundle](bundle.md));
 - **the chapter**, which is the document's index in the book's spine, and so is the same in any bundle of the book;
-- **the block, and the number of characters into it**, as they were under those text rules, and **where in the chapter's source document** the thing that began the block began, as the segment's index records it ([A chapter's bytes](segment.md)).
+- **the block, and the number of characters into it**, as they were under those text rules, and **the position in the chapter's source document** of whatever began the block, as the segment's index records it ([Segments](segment.md)).
 
-A bundle of the same book built under the same text rules has the same blocks, so the saved block is used as it is (`PlaceUnderItsRules()`), clamped to the chapter's last block.
-Under other rules, the place is found again by where its block began in the source (`PlaceFromSource()`, after `SegmentReader::FindSource()`):
+A bundle of the same book built under the same text rules has the same blocks, so `PlaceUnderItsRules()` uses the saved block as it is, clamped to the chapter's last block.
+Under other rules, `PlaceFromSource()` finds the place again by where its block began in the source, from what `SegmentReader::FindSource()` found:
 
 - the block that began at that position, the same number of characters into it;
 - where no block begins at that position now, the first block after it, from its start, which may be the end of the chapter;
@@ -49,13 +49,13 @@ Numbers are little-endian.
 Saving a place writes it over the slot that is not the newer whole one, with the next sequence number, and syncs; reading uses the whole slot with the later number.
 Sequence numbers wrap around from the largest value to 0, and one number is later than another if it is less than half the range of numbers ahead of it, so they never run out.
 
-Each slot occupies a sector of its own, so that writing one cannot touch the other: a card rewrites whole sectors, and a sector whose write is interrupted may be left holding anything.
+Each slot occupies its own sector, so that writing one cannot touch the other: a card rewrites whole sectors, and a sector whose write is interrupted may hold anything afterward.
 So a power loss while a place is being saved loses that place and no other.
 The file holds two slots instead of being rewritten as a new file each time (`core/file_replacement.h`), because replacing a file takes several operations on a card, each of which changes the folder, whereas saving here changes one sector of the file.
 
 Reading opens the file, reads each slot that the file is long enough to hold, one sector each, and closes the file.
 Saving does the same, then writes one sector, syncs once and closes the file.
-`PlaceFile` is 632 bytes on the device, holding a slot and a small buffer for the file, and allocates no other memory; it occupies 1.2 KB of flash as compiled for the device.
+`PlaceFile` occupies 632 bytes on the device, which hold a slot and a small buffer for the file, and allocates no other memory; it occupies 1.2 KB of flash as compiled for the device.
 Whatever bytes a file holds, reading it ends in a status: `kOk` with a place, `kNone` when there is no file or neither slot is whole, and `kStoreFailed` with the storage error.
 A place that has been read may name any chapter, block and character count, and the code that uses it must clamp it to what the bundle holds.
 
@@ -63,15 +63,24 @@ A place that has been read may name any chapter, block and character count, and 
 
 - **A place is where a page began, at the font size and in the face it was read in.**
   Neither the size nor the face is saved: when the book is read in another size or face, the page begins with the line that contains the place.
-- **The place of a block past the 65,536th block of a chapter**, which the segment's index does not cover, is saved with the source position of the last indexed block.
-- **Where two blocks began at the same position in the source**, under other rules a place in the earlier block is found in the later one.
+- **For a block past the 65,536th block of a chapter**, which the segment's index does not cover, the place records the source position of the last indexed block.
+- **Where two blocks began at the same position in the source**, `PlaceFromSource()` finds a place in the earlier block in the later one, under other rules.
   This happens with the pieces of a paragraph on either side of a picture, and with the blocks that continue a long paragraph, where no tag falls in the earlier block's text before the split ([Importing a chapter](chapter-import.md)).
-  So a place in a paragraph that the other rules split differently, or do not split at all, is found within the paragraph, the same number of characters into the block found, and clamped to its last line.
+  So for a paragraph that the other rules split differently, or do not split at all, `PlaceFromSource()` finds the place within the paragraph, the same number of characters into the block it finds, and the pager clamps the place to that block's last line.
 
 ## Checked
 
 Its unit tests write and read files on a simulated card and check their bytes one field at a time, with zlib's CRC-32.
-They cover the first slot of a new file, each place written over the slot that is not the newer, the older slot read when the newer one is damaged in any of its fields, sequence numbers that wrap past the largest value, a truncated file or one holding other bytes, failing storage, and a power loss at every change that saving makes, in each of the ways the simulated card can leave what was being written.
-A bundle written with blocks at chosen source positions has places found again in it by their source position.
+They cover:
+
+- the first slot of a new file;
+- each save, which writes over the slot that is not the newer;
+- a newer slot damaged in any of its fields, where reading uses the older slot;
+- sequence numbers that wrap past the largest value;
+- a truncated file, and a file that holds other bytes;
+- storage that fails;
+- a power loss at every change that saving makes, in each of the ways the simulated card can leave what was being written.
+
+They also write a bundle with blocks at chosen source positions, and find places in it again by their source position (`PlaceFromSource()`).
 
 The fuzz target `place_file` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, saves a place over it and reads it again.

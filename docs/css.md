@@ -20,32 +20,34 @@ It does not decide which rules apply to which element; the cascade does that ([T
   In 520 books the sheets' prefixes are `epub` and `xml` and no other, and every document that has such an attribute writes `epub:type`.
   `[*|type]` matches the name with any prefix, or with none.
   Each attribute test counts toward specificity as a class does.
-  A selector may contain up to 8 attribute tests; none in those books contains more than 3.
+  A selector may contain up to 8 attribute tests.
+  None in those books contains more than 3.
 - **Properties**: the reader handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width` and `height`.
   It also handles page breaks (`break-before`, `break-after` and `break-inside`), and treats each `page-break-*` property as the matching `break-*` property.
   It handles the list item marker (`list-style-type`): none, a disc, a circle, a square, decimal numbers with or without a leading zero on the first nine, or letters or Roman numerals in lowercase or uppercase.
   It handles the top and bottom borders (`border-top-style` and `border-bottom-style`, `border-top-width` and `border-bottom-width`), where the named widths are 1, 3 and 5 pixels.
   The reader expands the shorthands `margin`, `padding`, `font`, `list-style`, `border`, `border-top`, `border-bottom`, `border-style` and `border-width` into those properties.
-  Of `list-style` it keeps only `list-style-type`, and skips the marker's position and its image.
-  Of a border it skips the color and the left and right sides.
-  Of `font-variant-numeric` it keeps only whether figures are old-style: it reports `oldstyle-nums`, or `normal` for any other valid value (`lining-nums`, `tabular-nums`, `ordinal` and the rest, with no two values of the same kind), because such a value does not ask for old-style figures.
+  In `list-style`, it keeps only `list-style-type`, and skips the marker's position and its image.
+  It skips a border's color and its left and right sides.
+  For `font-variant-numeric`, it reports only whether figures are old-style: `oldstyle-nums`, or `normal` for any other valid value (`lining-nums`, `tabular-nums`, `ordinal` and the rest, with no two values of the same kind), because such a value does not ask for old-style figures.
   `font` and `font-variant` reset it to `normal`, as CSS specifies, because it is part of each.
-  In `border`, the reader takes as the color anything written like one: a hex value, a color function, or any word made of letters, which it does not look up.
+  In `border`, the reader treats anything written like a color as the color: a hex value, a color function, or any word made of letters, which it does not look up.
   It drops any other property, and any value that it does not understand.
   It reports `!important` to the handler with the declaration.
 - **A `font-family`**: the reader reports the value to the handler with its names as written and with the family class they map to: `serif`, `sans`, `mono`, `script` or `other` ([Font family classes](css-families.md)).
 - **Lengths**: the reader reports a length as a number of thousandths in one of four units (pixels, ems, rems and percent).
   It converts points, inches and the other absolute units to pixels (12pt is 16px), and `ex` and `ch` to half an em.
   It does not read a length that depends on the screen (`vh`, `vw`).
-- **`@media`**: the reader reads the rules in a block if the block is for `all` or `screen`, or for "not" some other kind of device (`not amzn-mobi`, which six of 335 trade books use, 709 times between them), and has no condition in brackets.
+- **`@media`**: the reader reads the rules in a block if the block is for `all` or `screen`, or for "not" some other kind of device (`not amzn-mobi`, which six of 335 trade books use, 709 times between them), and has no condition in parentheses.
   It skips a block for print, for one manufacturer's device, or for a screen of some size.
-  The reader does not query the screen's size, because what is built from a book must not depend on which device built it.
+  The reader does not query the screen's size, because nothing built from a book may depend on the device that built it.
 - **Other at-rules**: the reader applies the same media test to an `@import`, and reports the import to the handler only if the test accepts it.
   It skips the rest, with their blocks: `@font-face`, `@page`, `@supports`, `@namespace`, `@charset`.
 - **Errors** stop nothing.
-  Whatever bytes a sheet contains, the reader continues to its end, dropping any declaration or rule that it cannot parse, as CSS's own error-handling rules specify.
+  Whatever bytes a sheet contains, the reader continues to its end, and drops any declaration or rule that it cannot parse, as CSS's own error-handling rules specify.
   In one case it is more lenient than those rules: an unclosed bracket ends with its rule, where by the rules it would consume the rest of the sheet.
-  The reader drops a selector list longer than 1,024 bytes, or a declaration longer than 512; the longest in the 1,027 sheets of 520 books are 649 and 179.
+  The reader drops a selector list longer than 1,024 bytes, or a declaration longer than 512.
+  The longest in the 1,027 sheets of 520 books are 649 and 179.
 - **Memory**: the reader uses about 2 KB of its own, for the selectors or the declaration it is working on.
   It allocates nothing from the heap.
 - **The reader counts what it skips**, by kind, and reports it to the handler with its text, so that a tool can total what a collection of books loses to all of the above (below).
@@ -133,7 +135,8 @@ X property: color
 `book` reads every sheet in an EPUB as it comes out of the ZIP file.
 For each sheet it prints how reading ended, the checksum of what `rules` would print for it, its rules, the declarations in them and how many things the reader skipped.
 With `--dropped`, it also prints each distinct thing that the reader skipped and how many times.
-Before the totals for the sheets, `book` prints a line for their `font-family` values and the family classes they map to ([Font family classes](css-families.md)); *Flatland* names no font.
+Before the totals for the sheets, `book` prints a line for their `font-family` values and the family classes they map to ([Font family classes](css-families.md)).
+*Flatland* names no font.
 For Standard Ebooks' *Flatland*, which is in `corpus/`:
 
 ```
@@ -147,7 +150,7 @@ css_table_bytes=3192 css_table_names=56 css_table_nodes=31 css_table_rules=56 cs
 
 The last line shows how much memory one table of all those rules uses ([The rules table and the cascade](css-cascade.md)).
 
-The unit tests check what the reader makes of sheets written for them: every property and unit, every kind of selector and of error, the same sheet split into pieces of every size, and four hundred sheets damaged at random.
+The unit tests check what the reader reports for sheets written for them: sheets that cover every property and unit and every kind of selector and of error, the same sheet split into pieces of every size, and four hundred sheets damaged at random.
 An end-to-end test (`tests/e2e/css_tool.py`) compares `bn-css` with a second parser reading the same sheets.
 Python has no CSS parser of its own, so the test contains a second parser that works a different way (it reads the whole sheet at once and removes comments first).
 Every line must agree, on sheets the test generates, on 600 of them damaged at random, and, through `tools/check-books.py`, on the sheets of real books.
@@ -174,4 +177,5 @@ Style sheets: 1406 rules read, with 3882 declarations; 886 things passed over, i
 ```
 
 and continues by naming the pseudo-classes, at-rules and media blocks.
-These books come from Project Gutenberg, Standard Ebooks and IDPF, whose sheets rely on selectors more than most: the reader drops one rule in twenty for its selectors, most of them for `:root`, which begins the rules that Standard Ebooks' sheets keep for one vendor's reading application.
+These books come from Project Gutenberg, Standard Ebooks and IDPF, whose sheets rely on selectors more than most: the reader drops one rule in twenty for its selectors.
+It drops most of those for `:root`, which begins the rules that Standard Ebooks' sheets keep for one vendor's reading application.

@@ -1,6 +1,6 @@
 # The rules table and the cascade
 
-`epub/css_rules.h` stores the rules that the CSS reader reports, and works out the value they give each property of each element of a document.
+`epub/css_rules.h` stores the rules that the CSS reader reports, and computes the value that they set for each property of each element of a document.
 
 - **`CssRules`** is the table of rules.
   A `CssReader` reports to it as its handler, one sheet at a time, and the table keeps every sheet of a book in one block of memory that the caller provides.
@@ -9,34 +9,36 @@
   When a rule sets a property more than once, the table keeps only the declaration that would win.
   If a rule does not fit, the table drops the whole rule and counts it, and the rules before it stay as they were.
 - **`CssCascade`** walks a document alongside its parser.
-  Its caller tells it of each element as the element opens and closes (`Open()` and `Close()`), and the cascade fills in a `CssStyle`: for each property that some rule sets, the winning value.
+  Its caller tells it about each element as the element opens and closes (`Open()` and `Close()`), and the cascade fills in a `CssStyle`: for each property that some rule sets, the winning value.
   It fills in a second `CssStyle` the same way for the element's first letter (`p::first-letter`).
   The cascade picks the winner by CSS's own order: an `!important` declaration first, then the element's own `style` attribute over any rule, then the selector with the higher specificity, then the later sheet, then the declaration written later.
-- **A document gets the sheets it references and no others**, in the order it references them.
-  The table marks every rule with its sheet, and a cascade skips the rules of every sheet that it was not given.
+- **A document receives the sheets it references and no others**, in the order it references them.
+  The table marks every rule with its sheet, and a cascade skips the rules of every sheet that its caller did not pass it.
   `DocumentSheets` finds which sheets a document references ([A document's style sheets](document-sheets.md)).
 - **A document's own rules**: `DocumentSheets` adds a document's own rules (from its `<style>` elements) to the table after the book's rules, and removes them when it begins the next document.
   `Here()` returns the table's current position, and `BackTo()` discards everything added since that position.
-- **The cascade keeps nothing of the document** except a few bytes for each open element.
+- **The cascade keeps none of the document** except a few bytes for each open element.
   A selector can test anything about an element's ancestors and about the elements before it (`hgroup > h2 + p + p`, `tr + tr td`).
   Each distinct condition that selectors test on an ancestor or on an earlier sibling is a *node*.
-  The table holds at most 255 nodes (`kMaxNodes`), and drops a rule that would need more whole, and counts it (`LeftOutForNodes()`).
+  The table holds at most 255 nodes (`kMaxNodes`).
+  If a rule would need more, the table drops the whole rule and counts it (`LeftOutForNodes()`).
   For each open element the cascade keeps two bits for each node: one set of bits records which nodes the element matches, and the other records which nodes the last element to close inside it matched.
   The node for `h2 + p` means "a `p` after an element that matches the node `h2`", so remembering one element is enough for a chain of `+` combinators of any length.
-  For a book with no such selectors, which covers most trade books, the cascade keeps nothing at all.
+  For a book with no such selectors, the cascade keeps nothing at all, and most trade books have none.
   If an element is nested deeper than the memory allows, the cascade still applies to it the rules that test nothing about the elements around it.
 - **The cascade returns values as the sheets wrote them.**
   It returns `inherit`, an em length and `larger` unchanged.
-  `StyleStack` works out inheritance from the parent element, and the computed values those values resolve to, after the cascade ([Computed element styles](element-styles.md)).
+  After the cascade, `StyleStack` computes inheritance from the parent element and the computed values that those values resolve to ([Computed element styles](element-styles.md)).
   The one exception is a `font-family` list, which the cascade returns as its family class.
-  In the document below, the sheet gives `body` the value `Georgia, "Times New Roman", serif`, and the cascade returns `font-family: serif`.
+  In the document below, the sheet sets the `font-family` of `body` to `Georgia, "Times New Roman", serif`, and the cascade returns `font-family: serif`.
 - **The work is bounded.**
   The table finds a name by binary search.
   The cascade tests an element only against the selectors indexed under the element's id, its classes or its name, and against the selectors indexed under none of those.
-  `CssCascade::MostWorkFor()` returns the most work that one element can cost, given the table's size, the element's number of attributes and the number of elements open, and the tests and the fuzz target hold every element to that bound.
+  `CssCascade::MostWorkFor()` returns the most work that one element can cost, given the table's size, the element's number of attributes and the number of elements open.
+  The tests and the fuzz target check every element against that bound.
   In real books the most expensive element costs a few hundred units of work.
 
-`bn-css cascade` runs the cascade on a document with the sheets that the document is to get:
+`bn-css cascade` runs the cascade on a document with the sheets that apply to it:
 
 ```
 ./build/host/tools/css/bn-css cascade chapter.xhtml book.css
@@ -99,7 +101,7 @@ cascade 85c143af elements=8 lines=47 table_bytes=307 nodes=2 level_bytes=2 left_
 ```
 
 **How much memory.**
-`bn-css book` puts every sheet of a book into one table and reports how much memory that used.
+`bn-css book` puts every sheet of a book into one table and reports how much memory the table uses.
 `tools/check-books.py --css-report` summarizes those figures over a folder of books.
 For `corpus/`:
 
@@ -115,10 +117,10 @@ A table of all a book's rules, in the 28 books with style sheets:
 ```
 
 **How it is tested.**
-The unit tests give the cascade sheets and documents written to exercise each case it must handle.
+The unit tests pass the cascade sheets and documents written to exercise each case it must handle.
 They also run a second implementation of the same rules (`tests/support/css_reference.h`), which keeps the whole document as a tree and tries every selector on every element.
 The two implementations must agree on every element of four hundred random sets of sheets and twelve hundred random documents, and some of those runs cut the cascade's memory to a few bytes.
 `e2e.CssCascade` compares `bn-css cascade` with a third implementation, in Python (`tests/e2e/css_cascade_tool.py`).
 That implementation takes its rules from the second CSS parser, the Python one in `tests/e2e/css_tool.py`, so that no part of the path from a sheet's bytes to an element's style is checked only against itself.
 `tools/check-books.py` makes the same comparison on real books with `bn-css document`, which finds each document's sheets by itself.
-It checks the first few documents of each book, and gives the Python implementation the sheets that a second finding in Python returns ([A document's style sheets](document-sheets.md)).
+It checks the first few documents of each book, and passes the Python cascade the sheets that the Python implementation in `tests/e2e/sheets_tool.py` finds ([A document's style sheets](document-sheets.md)).

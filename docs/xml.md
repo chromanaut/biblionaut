@@ -4,10 +4,10 @@
 [expat](https://libexpat.github.io) does the parsing behind `XmlParser`, and the rest of the code never sees expat itself.
 
 - The parser reads a document from a `ByteSource`, 1 KB at each `Step()`, and never holds the whole document, so it can parse a chapter as the chapter comes out of the ZIP file and the inflater.
-  It reports each thing to an `XmlHandler` as soon as it finds it: the start of an element, with its attributes; the end of an element; text; and an entity that it did not expand.
+  It reports each thing to an `XmlHandler` as soon as it finds it: the start of an element with its attributes, the end of an element, text, and an entity that it did not expand.
   A step reports what is in its own kilobyte, plus the one tag, comment or declaration that an earlier kilobyte began and this one finishes.
   So a step starts at most 342 elements (`<a>` is three bytes).
-  On its own, expat waits after an item too long to finish in one piece: it does not parse again until twice as much input has arrived, and then reports all of it in one step.
+  By default, when an item is too long to finish in one piece, expat waits: it does not parse again until twice as much input has arrived, and then reports all of it in one step.
   The parser turns that deferral off.
   Instead, it scans an unfinished item again at each step until the item ends, and a step scans no more than the parser's memory holds.
   `Begin(source, handler, tagsPerStep)` can limit the number of tags that one step reports, counting each start tag and each end tag.
@@ -18,17 +18,19 @@
   Pauses therefore change when expat allocates, so when a document needs nearly all of the parser's memory, a limit can change whether and where the parser runs out.
   Up to that place, the handler receives the same calls.
   Expat reports an empty-element tag such as `<br/>` as a start and an end together, so a step that pauses at its start reports one tag more than the limit.
-  The importer sets a limit of 16 tags ([Importing a chapter](chapter-import.md)); no other caller sets one.
-- **Memory**: the caller provides the parser with a block of memory when it creates the parser, and everything expat needs comes out of that block, through a small heap of the project's own that lives inside the block (`core/region_heap.h`).
+  The importer sets a limit of 16 tags ([Importing a chapter](chapter-import.md)).
+  No other caller sets one.
+- **Memory**: the caller provides the parser with a block of memory when it creates the parser, and expat allocates everything it needs from that block, through a small heap of the project's own that lives inside the block (`core/region_heap.h`).
   Nothing is allocated from the general heap.
   That heap checks every piece that expat frees or resizes by walking its own records to that piece.
   So if the library makes a mistake with a pointer (frees one twice, frees one kept from an earlier document, or frees one that points into the middle of a piece), the heap rejects the pointer and counts the rejection, and the mistake cannot make the heap hand out memory outside the block.
-  A check walks past 17 pieces on average, and expat frees or resizes a piece, which costs one check, about once in every 12 to 25 things the parser reports.
+  A check walks past 17 pieces on average.
+  Expat frees or resizes a piece, at a cost of one check, about once in every 12 to 25 things the parser reports.
   On the desktop, the checks cost under 1% of the parser's time.
   The parser rejects a document that needs more than the block (`kNoMemory`).
-  In practice that means a document with a single tag or comment several kilobytes long, because the parser must hold a whole tag or comment at once, or one with elements nested hundreds deep.
+  In practice, such a document has elements nested hundreds deep, or a single tag or comment several kilobytes long, which the parser must hold whole.
   Text can be any length.
-  On an X4, of the 2,072 documents of 34 books chosen to differ from one another, all but 8 used less than 12 KB.
+  On an X4, all but 8 of the 2,072 documents in 34 books that were chosen to differ from one another used less than 12 KB.
   The most was 17.1 KB, for a document that begins with a comment of 5.5 KB.
 - **Speed**: on an X4, over the same documents, the parser read about 960 KB a second, with every event counted and checksummed.
   Book by book, the rate ranged from 640 KB a second, for a book dense with markup, to 1,890 KB a second, for Chinese prose with few tags, with a median of 940 KB a second.
@@ -36,12 +38,12 @@
   Whatever bytes the document holds, parsing ends with a status.
   The parser rejects a document that is not XML, with expat's error number and the line the error is on.
   By then the parser has already reported everything it found before the error.
-- **Entities are not expanded.**
+- **The parser does not expand entities.**
   The five entities that every XML document has (`&amp;` and the rest) and numeric character references (`&#160;`) come out as text.
   If the document names a DTD, as XHTML with a `PUBLIC` doctype does, the parser reports an HTML entity such as `&nbsp;` to the handler by name.
   In a document that names no DTD, such an entity is an error under XML's rules, and parsing stops there.
   An entity that a document declares for itself comes out as text, exactly as the reference was written.
-  So a document cannot make anything expand without end.
+  So no document can make the parser expand anything without end.
   The parser passes an attribute's value whole, so it has no way to report a reference inside the value by name.
   It drops an undeclared reference from the value and does not report that it did (`alt="caf&eacute;"` arrives as `caf`).
 - **Stopping, and what a handler may do**: a handler may stop the parser from inside one of its own calls.
@@ -51,7 +53,7 @@
   `Begin()` and `Parse()` called from a handler return `kInUse`, `Step()` called from a handler does nothing and returns false, and the document in progress continues.
 - **Names** come out as written, prefix and all (`dc:title`).
   The parser does not resolve namespaces, which also means it can still read a book that uses a prefix that the book never declares.
-- **Encodings**: UTF-8, UTF-16, ISO-8859-1 and US-ASCII; the parser outputs everything as UTF-8.
+- **Encodings**: the parser accepts UTF-8, UTF-16, ISO-8859-1 and US-ASCII, and outputs everything as UTF-8.
   It rejects any other encoding (`kUnsupportedEncoding`).
 
 expat is not in this repository.
@@ -70,8 +72,9 @@ In the firmware, expat occupies 71 KB of flash once any code there uses it.
 `events` prints what the parser finds in one file, one event to a line.
 `book` parses every XML file in an EPUB as it reads the file out of the ZIP archive.
 For each file it prints how parsing ended, a checksum of the file's events, and the most memory the parser used.
-At the end it prints the count and the combined checksum of all the files (`epub/xml_digest.h`), which is what the firmware's book check reports for a book.
+At the end it prints the count and the combined checksum of all the files (`epub/xml_digest.h`).
+The firmware's book check reports the same two figures for a book.
 `--memory` limits the parser to that many bytes, as a device would.
 
-The unit tests check what the parser makes of documents written for them, and damage one of them in every way the tests can think of.
+The unit tests check what the parser reports for documents written for them, and for one of those documents with each of its bits flipped in turn, cut short at every length, and with a byte inserted or removed at every position.
 An end-to-end test (`tests/e2e/xml_tool.py`) compares `bn-xml` with the expat that Python ships, which is a different build and a different version, driven by different code: every event of every document must agree.

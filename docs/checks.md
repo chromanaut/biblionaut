@@ -6,7 +6,7 @@ CI's first job, What changed, asks GitHub which files a pull request changes, an
 If a pull request changes only documents, CI skips the jobs that build and test, and checks only the documents (`tools/check-docs.py`, in the job Documents).
 A pull request needs one check to pass before it can be merged: `CI passed`.
 That is the last job; it waits for all the others, and fails if any of them failed, was cancelled, or was skipped for any reason other than a documents-only pull request.
-So a job can be added, renamed or skipped without changing the rules for `main`.
+So a change can add, rename or skip a job without changing the rules for `main`.
 A new job goes in the `needs` of `CI passed`; otherwise nothing waits for it.
 To run the checks locally:
 
@@ -17,7 +17,7 @@ To run the checks locally:
 | Both builds as CI's Linux jobs build them: GCC 14 on Ubuntu, in Docker | `tools/linux-check.sh` (`--tests`, or arguments for `ctest`, also runs their tests) |
 | The fuzz targets, run over the inputs kept for them | Part of each of the three above; `ctest --preset host -R '^fuzz'` runs them alone |
 | The cost of importing the books in `corpus/` and laying them out in pages, compared with the baseline | Part of each of the three above (`e2e.CorpusCosts`); `tools/check-costs.py --rewrite` rewrites the baseline when a change moves a count ([What the real books cost](costs.md)) |
-| A handful of pages of the books in `corpus/`, drawn as a device draws them, compared with the baseline | Part of each of the three above (`e2e.DrawnPages`); `tools/check-drawn-pages.py --rewrite` rewrites the baseline when a change draws a page differently ([Pages as a device draws them](drawn-pages.md)) |
+| A handful of pages of the books in `corpus/`, drawn as a device draws them, compared with the baseline | Part of each of the three above (`e2e.DrawnPages`); `tools/check-drawn-pages.py --rewrite` rewrites the baseline when a change draws a page differently ([Drawn pages](drawn-pages.md)) |
 | The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | The tests that start threads, with ThreadSanitizer ([Two tasks at once](#two-tasks-at-once)) | `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | Formatting | `tools/check-format.sh` (`--fix` rewrites files) |
@@ -33,15 +33,15 @@ CI builds the firmware three times, in parallel, in three jobs named for what ea
 
 - `X4 and X3`: the firmware for the X4 and the X3, with no build switch.
 - `X4 and X3, book viewer`: the same with the book viewer (`tools/idf -DBN_BOOK_VIEWER=ON build`).
-  That firmware is how a book is read on a device, and no other check builds the firmware with the book viewer.
+  That firmware is the one for reading books on a device, and no other check builds the firmware with the book viewer.
 - `T5`: the firmware for the T5 (`tools/idf --board t5 build`, [Other boards](building.md#other-boards)).
 
-Each build is followed by the three checks that need a firmware build, each given that build's directory, and the job's summary reports the build's size.
-The firmware job is a matrix of these three builds, so another build switch ([Building](building.md)) or another board is built too by adding an entry.
+After each build, the job runs the three checks that need a firmware build, and passes each of them that build's directory; the job's summary reports the build's size.
+The firmware job is a matrix of these three builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
 On macOS, install it with `brew install llvm@<version>`; on Ubuntu 24.04, including in WSL, `tools/setup-ubuntu.sh` installs it.
-The project's own Mac, where CI's lint job runs, has it installed by hand, and needs the new version installed before that file changes ([CI's Macs](#cis-macs)).
+Whoever maintains the project's own Mac, where CI's lint job runs, installs it there by hand, and must install a new version there before `tools/llvm-version` changes ([CI's Macs](#cis-macs)).
 
 ## The Linux check
 
@@ -51,11 +51,11 @@ Examples are a header that one library includes by itself and the other does not
 The tests find what only GCC's sanitizers or the Linux C library catch, such as a null pointer passed to `fwrite`.
 CI's Linux jobs run the tests on every pull request; locally, `tools/linux-check.sh --tests` runs them, as do arguments for `ctest` (`-R PATTERN`).
 On a Mac with ten processors the tests take about two and a half minutes.
-That is as long as the two builds take the first time in a checkout, and nearly all of a run after that, when only what changed is rebuilt.
-The run has the whole machine for all of that time.
+That is as long as the two builds take the first time in a checkout; after that, when only what changed is rebuilt, the tests take nearly all of a run.
+The run uses the whole machine for all of that time.
 
 The Linux check keeps its two builds in Docker volumes, so only the first run builds everything.
-The volumes are named for the checkout's directory (`biblionaut-linux-build` and `biblionaut-linux-build-release` for a checkout in `biblionaut`), and each run prints their names.
+The check names the volumes for the checkout's directory (`biblionaut-linux-build` and `biblionaut-linux-build-release` for a checkout in `biblionaut`), and each run prints their names.
 Remove them with `docker volume rm` when you are done with a checkout.
 Each checkout has its own volumes because a build is valid only for the tree it was built from.
 Ninja rebuilds what is older than its source.
@@ -65,9 +65,10 @@ So a volume also records which checkout it was built from, and the check empties
 The Linux check is worth running before you push changes to how memory is handled.
 Its compiler and C library catch faults that the macOS build cannot see, such as a null pointer passed to `memset` with a length of zero, and under the sanitizers a finding fails the test.
 
-On an arm64 computer, such as a Mac with Apple silicon, the Linux check leaves out one of AddressSanitizer's checks: the check for use of a function's stack after the function has returned.
+On arm64 Linux, the tests of a GCC build leave out one of AddressSanitizer's checks: the check for use of a function's stack after the function has returned (`tests/CMakeLists.txt`).
+On an arm64 computer, such as a Mac with Apple silicon, the Linux check makes GCC builds on arm64 Linux, and their tests leave that check out.
 GCC's runtime for arm64 Linux is slow enough at that check to turn seconds of tests into minutes (`tests/CMakeLists.txt` has the figures).
-CI's Linux jobs run on x86-64, where the check is not slow, and they make it.
+CI's Linux jobs run on x86-64, where the check is not slow, and they run it.
 
 ## The queue for heavy checks
 
@@ -79,7 +80,7 @@ So each of the four waits for its turn before it starts.
 
 A command that uses only a few processors does not need the machine to itself.
 It states how many it uses, `tools/queued --cores 2 COMMAND`, and shares the machine with other commands that state theirs, as long as their total is no more than the machine has.
-A command that states nothing gets the whole machine.
+A command that states nothing receives the whole machine.
 Commands still start in the order they arrived: nothing begins until everything that arrived before it has begun.
 So small commands that arrive later do not keep a command that wants the whole machine waiting; they wait behind it even when processors are free.
 
@@ -87,7 +88,7 @@ A command that is in no hurry and is not being timed holds the others up for no 
 For example, a few minutes of fuzzing on two processors keeps whatever wants the whole machine waiting, and everything behind that.
 Run such a command in the background: `tools/queued --background COMMAND`.
 It takes its turn in a separate queue, `background`, which nothing in the other queue waits for, and it runs at the lowest priority the machine has.
-On a Mac that is the priority that keeps a process to the efficiency cores (`taskpolicy -b`), and the background queue has as many processors to share out as there are efficiency cores.
+On a Mac that is the priority that confines a process to the efficiency cores (`taskpolicy -b`), and the background queue has as many processors to share out as there are efficiency cores.
 Elsewhere it is `nice`'s lowest priority, and the queue has a quarter of the processors, at least one.
 On any machine, `BN_QUEUE_BACKGROUND_CORES` sets another number of processors for the background queue.
 `--cores` means the same there as anywhere else.
@@ -95,7 +96,7 @@ The cost is that the command does much less work per minute, about a ninth as mu
 With every processor busy, a Mac may give it no processor time for minutes on end.
 When `BN_QUEUE_KEEP_PRIORITY` is set to any value, a background command runs at the priority it was started at, still in the background queue.
 The queue's own test sets it where the test waits for such commands to begin and end and does not check their priority.
-`tools/fuzz.py` takes two turns: one with the whole machine to build its targets, which is soon over, and then one in the background for its runs, with one processor for each run it runs at the same time.
+`tools/fuzz.py` takes two turns: one with the whole machine to build its targets, which is soon over, and then one in the background for its runs, with one processor for each of the runs it makes at the same time.
 
 There is one exception to the order.
 Most commands that go through the queue finish in seconds, such as a build of the file just changed.
@@ -106,7 +107,7 @@ A command has been short if its last three recorded turns (the same words in the
 `BN_QUEUE_BRIEF` sets another number of seconds, and with 0 no command counts as short.
 This holds up the commands that arrived first only while the long command runs: once only short commands are running, no more short commands start until the commands that arrived first have started.
 
-A command can state the longest it will take, `tools/queued --limit 20 COMMAND`, and the queue holds it to that.
+A command can state the longest it will take, `tools/queued --limit 20 COMMAND`, and the queue enforces that limit.
 When its turn has lasted that long, the queue ends the command and everything it started.
 It first asks them to stop (SIGTERM), and five seconds later forces them to (SIGKILL), and it reports this on the command's standard error:
 
@@ -116,10 +117,10 @@ queued: sh -c 'sleep 30 & sleep 30; wait' has run for the 2 s it was given, and 
 
 A limit of half a minute or less, the time that makes a command short, counts as having been short, so such a command goes ahead in the same way from its first turn.
 That is meant for a build of one file, or a single test, that the queue has not seen before, which would otherwise wait behind everything the first two times.
-A limit of any length is meant for whatever might not end by itself, such as a test with a fault planted in it, which would otherwise hold its turn, and everyone behind it, until someone noticed.
+A limit of any length is meant for whatever might not end by itself, such as a test with a fault planted in it, which would otherwise hold its turn, and everyone behind it, until someone notices.
 A limit belongs to a turn: a command that takes no turn runs as it is, with no limit.
 A command takes no turn when a command that already has its own turn started it, or when `BN_QUEUE_OFF` is set.
-To end what the command started along with it, the queue makes a command with a limit the leader of a process group of its own, unless it already is one, as it is when typed at a terminal.
+To end what the command started along with it, the queue makes a command with a limit the leader of its own process group, unless it already is one, as it is when someone types it at a terminal.
 So Ctrl-C at a terminal does not reach a command that a script started with a limit; that command ends by itself or at its limit.
 
 A command that has to wait prints what it is waiting for, and `tools/queued --list` prints what is running and what is waiting:
@@ -134,8 +135,8 @@ heavy: waiting: python3 trial.py, in ~/biblionaut-two, since 21:43:58, process 4
 `tools/queued --watch` keeps printing the same until you stop it with Ctrl-C.
 On a terminal it redraws the queues twice a second.
 For each queue it shows what has a turn, with how many processors and for how long, then each command that is waiting and for how long, each with the folder of the checkout it was started in and its command.
-Under the queues it shows how long the turns that began today and have ended waited.
-It shortens a long path in a command to its last name, and cuts a line to the terminal's width:
+Under the queues, for the turns that began today and have ended, it shows how long they waited.
+It shortens a long path in a command to its last component, and cuts a line to the terminal's width:
 
 ```
 21:44:21  the queues in ~/.cache/biblionaut/queue  (Ctrl-C to stop)
@@ -155,7 +156,7 @@ So a turn ends when the command and whatever it started have ended, however they
 A command that is killed leaves nothing to clean up, and one that is killed while it waits holds nobody up.
 One lock stands for the whole machine.
 A command that wants the whole machine holds that lock exclusively; commands that share the machine hold it together, and each also holds a lock of its own for every processor it asked for.
-A `tools/queued` that knows nothing of sharing, in a checkout that has not been updated, takes that one lock exclusively, so it waits for the commands that share, and they wait for it.
+An older `tools/queued` that does not support sharing, in a checkout that has not been updated, takes that one lock exclusively, so it waits for the commands that share, and they wait for it.
 `--list` and `--watch` find out which locks are held by trying each lock for a moment, so a command that finds a lock held tries once more before it reports that it is waiting.
 
 When each turn ends, the queue records it as a line in `turns.log` in the same folder, with these fields separated by tabs: when the turn began, the queue, how many processors it had, the seconds it waited, the seconds it ran, where it was started, the command, and how many of the machine's processors were busy while it ran:
@@ -172,71 +173,71 @@ So it covers everything that ran during the turn, whatever started it and wherev
 Compared with the processors a turn had, it shows whether they were used: a turn that had all ten while two were busy could have shared.
 It can show that the machine was full, but not that more was asked of it than it has.
 The commands in this example did nothing but wait, so the busy processors here were running the rest of the machine's work.
-A turn that ended in a second or so has nothing in that field, since a Mac updates that count only a few times a second.
-The log does not record the machine's load, though the load is easier to get: when the work is many short processes, the load runs far above the number of processors, and says nothing of whether they were all busy.
+A turn that ends within a second or so has nothing in that field, since a Mac updates that count only a few times a second.
+The log does not record the machine's load, though the load is easier to obtain: when the work is many short processes, the load runs far above the number of processors, and shows nothing about whether they were all busy.
 
-By the time the turn ends, `tools/queued` has become the command, so a separate process that it leaves behind for this writes the line.
-That process holds no part of the turn, and gets the lock on the turn's own file once everything else has released it.
+By the time the turn ends, `tools/queued` has become the command, so a separate process that `tools/queued` leaves behind for this purpose writes the line.
+That process holds no part of the turn, and acquires the lock on the turn's own file once everything else has released it.
 It opens that file before the command begins.
 A busy machine may give it no processor time until the turn is over, and by then anything that looked at the queue would have deleted the file, as it deletes any file that nobody holds.
 The command locks that file exclusively, and the process that writes the line locks it shared, as anything that only looks at the file does.
 So for every other command, the turn is over as soon as its own command and whatever that command started have ended.
-While the line is being written, nothing counts the turn as running, and nothing goes ahead of waiting commands because of it.
+While that process writes the line, nothing counts the turn as running, and nothing goes ahead of waiting commands because of it.
 
 `tools/queued COMMAND` gives any other command a turn in the same queue, and `--name` chooses another queue, which a run on a device with one cable can use (`tools/queued --help`).
 Setting `BN_QUEUE_OFF` runs a command immediately and unchanged, and `BN_QUEUE_CORES` sets how many processors there are to share out, where that is fewer than the machine has.
-The queue tells a command how many processors its turn has, in `BN_QUEUE_TURN_CORES`, and the command can run that many things at once, as `tools/fuzz.py` does.
+The queue passes a command the number of processors its turn has, in `BN_QUEUE_TURN_CORES`, and the command can run that many things at once, as `tools/fuzz.py` does.
 None of this changes CI: each CI job has a machine to itself, with nothing to wait for.
 
 ## Tests in parallel
 
-CI gives each host build a job of its own, so that the builds run at the same time, except the two macOS builds on the project's own Mac, which take turns.
+CI gives each host build its own job, so that the builds run at the same time, except the two macOS builds on the project's own Mac, which take turns.
 It runs the tests one per core, as `tools/linux-check.sh --tests` does.
 A local run is much the same: the `host` and `host-release` test presets run as many tests at a time as the machine has processors, where ctest by default runs one.
 `-j N` on the command line, or `CTEST_PARALLEL_LEVEL` in the environment, sets another number.
 On a Mac with ten cores, `ctest --preset host` takes about a minute, and the same tests run one at a time take six.
 When it runs tests in parallel, CTest first starts the tests that failed last time, and then those that took longest, using the times it keeps in the build's `Testing/Temporary/CTestCostData.txt`.
-Without recorded times, it starts the tests in the order they are declared, with the end-to-end tests after every unit test, and the longest of those end the run alone.
+Without recorded times, it starts the tests in the order they are declared, with the end-to-end tests after every unit test, and the longest of those run alone at the end of the run.
 A local build keeps its times, and orders its tests this way from its second run.
 A CI job starts from a clean checkout.
 So before its tests, each host build restores from GitHub's cache the newest times file it saved (`test-times-` and the system and the preset), and saves it again after them, whether they passed or not, as it does the downloads ([CI's downloads](#cis-downloads)).
 Deleting the caches whose names begin with `test-times-` starts the times afresh.
 So that tests can run side by side, each test writes only files that no other test writes, in a directory or under names of its own.
-When a host build's tests fail, the job uploads the pages that `e2e.DrawnPages` found drawn differently, with their images, as an artifact of the run (`drawn-pages-` and the system and the preset, [Pages as a device draws them](drawn-pages.md)).
+When a host build's tests fail, the job uploads the pages that `e2e.DrawnPages` found drawn differently, with their images, as an artifact of the run (`drawn-pages-` and the system and the preset, [Drawn pages](drawn-pages.md)).
 
 ## Fuzzing
 
 Fuzzing itself (`tools/fuzz.py`, [Fuzzing](fuzzing.md)) is not among these checks: they only run the fuzz targets over the inputs kept for them.
-Fuzzing has a workflow of its own (`.github/workflows/fuzz.yml`), which runs for a pull request that changes a reader and for main every night, and which no pull request waits for.
+Fuzzing has its own workflow (`.github/workflows/fuzz.yml`), which runs for a pull request that changes a reader and for main every night, and which no pull request waits for.
 A developer also runs it on their own computer for a minute after such a change.
 
 ## Two clang-tidy runs
 
 There are two clang-tidy runs because no single build compiles everything.
-The host run covers the portable parts, the desktop port with its window, the tools and the tests, and it leaves out the Clang Static Analyzer for the tests (`tests/.clang-tidy` says why).
+The host run covers the portable parts, the desktop port with its window, the tools and the tests, and it leaves out the Clang Static Analyzer for the tests (`tests/.clang-tidy` explains why).
 The firmware run covers the device code under `hw/` and `app/firmware`, which nothing else checks, by translating the firmware's GCC compile commands into ones clang can use.
 
 ## Two tasks at once
 
-Code that two tasks share, or a task and an interrupt handler, is tested in `thread_tests`.
+`thread_tests` tests code that two tasks share, or that a task shares with an interrupt handler.
 Examples are the firmware's loop and a task on the other core, a panel's driver and the handler of its BUSY line, and the tasks that record traces or update metrics while the loop sends them out.
-`thread_tests` is a test program of its own whose tests start threads.
+`thread_tests` is a separate test program whose tests start threads.
 One thread plays each task or interrupt handler, and the threads go through what they share thousands of times, using the same code the firmware uses (`hw/handoff.h`, `hw/busy_watch.h`, `hw/task_numbers.h`, `core/trace.h`, `core/metrics.h`).
-Every build runs these tests, but in an ordinary build a test passes whenever the work came back right.
-On a computer whose cores happened to see each other's writes in time, which is most of the time, a fault in how two tasks share memory goes unnoticed.
+Every build runs these tests, but in an ordinary build a test passes whenever the work comes back right.
+On a computer whose cores happen to see each other's writes in time, which is most of the time, a fault in how two tasks share memory goes unnoticed.
 The `threads` preset builds these tests alone with ThreadSanitizer (`BN_THREAD_SANITIZER`).
 ThreadSanitizer watches every memory access the threads make, and reports two accesses that nothing orders (neither a lock nor an atomic's release and acquire) when one of them is a write.
-That is a race, which is a fault on two cores whether or not this run of the test went wrong.
+That is a race, which is a fault on two cores whether or not a given run of the test goes wrong.
 A test in which ThreadSanitizer reports a race fails.
-ThreadSanitizer cannot share a build with AddressSanitizer, so the preset is a build of its own (`build/threads`), optimized as ThreadSanitizer's authors advise, and it builds nothing but `thread_tests`.
+ThreadSanitizer cannot share a build with AddressSanitizer, so the preset has its own build (`build/threads`), optimized as ThreadSanitizer's authors advise, and it builds nothing but `thread_tests`.
 MSVC has no ThreadSanitizer, so on Windows the preset runs in WSL.
-CI runs it in a job of its own on the project's Mac, `Threads, with ThreadSanitizer`.
+CI runs it in its own job on the project's Mac, `Threads, with ThreadSanitizer`.
 A test that starts threads goes in `thread_tests` (`tests/CMakeLists.txt`), whose tests carry the label `threads`; the preset selects tests by that label.
 
 ThreadSanitizer judges only the accesses a test lets it see, and a test can hide the very race it is meant to find.
-A side that copies the shared data into memory it keeps, which the compiler may turn into a single `memcpy`, has been seen to hide a race that removing an ordering introduced.
+A side that copies the shared data into its own memory, a copy that the compiler may turn into a single `memcpy`, can hide a race that the removal of an ordering introduces.
 A side that also waits on something other than the code under test, such as a signal of the test's own, is ordered by that, and hides an ordering missing from the code.
-So each side reads the shared data where it uses it, into memory set up before the threads start, and proceeds in every way the firmware's code does: waiting on a signal, querying the shared state, and giving up.
+So each side reads the shared data where it uses it, into memory that the test sets up before the threads start, and proceeds in every way the firmware's code does: waiting on a signal, querying the shared state, and giving up.
 Try a new test of this kind by removing each ordering in the code under test, one at a time; the test must fail after each removal.
 
 The exception is an ordering between atomics with no other memory behind it, as in a gauge, whose values are all atomics.
@@ -255,21 +256,22 @@ The firmware's flash and RAM grow a little with many changes, and nothing would 
 So after each firmware build, CI runs `tools/check-firmware-size.py`, which fails a build that uses more than the limits set for it in `app/firmware/size-limits`.
 A pull request that needs more raises a limit there, so the growth appears as a line of its diff, for review.
 
-The script reads two of ESP-IDF's own figures from the report that `idf.py size --format json2` writes for the build, which the script has `tools/idf` produce:
+The script reads two of ESP-IDF's own figures from the report that `idf.py size --format json2` writes for the build, which the script runs `tools/idf` to produce:
 
 - `image`, the app image (ESP-IDF's total image size), which goes in the app partition of `app/firmware/partitions.csv`;
 - `dram`, the RAM the image uses before anything runs (DRAM, used): code kept in RAM, and static data.
-  On the ESP32-C3, code and data share that memory, and the heap is what is left of it; the ESP32-S3 also has PSRAM, which the heap gets as well.
+  On the ESP32-C3, code and data share that memory, and the heap is what is left of it; the ESP32-S3 also has PSRAM, which the heap uses as well.
 
-Each build has limits of its own, named by the build switches it is built with, written as they are passed to `tools/idf`; the limits of the firmware with no switches name none.
+Each build has its own limits, and the line of each limit names the build by the build switches it is built with, written as they are passed to `tools/idf`.
+The limits of the firmware with no switches name no switch.
 The script finds a build's switches in its `CMakeCache.txt`: the `BN_` settings whose value differs from the default that the firmware's `CMakeLists.txt` declares.
 A setting that holds the path of a file or a folder is never a switch.
-So the script is right for whichever build CI makes, and for one built by hand, in `app/firmware/build` or in a directory of its own (`tools/check-firmware-size.py build/fw-book-viewer`).
+So the script works for whichever build CI makes, and for one built by hand, in `app/firmware/build` or in a directory of its own (`tools/check-firmware-size.py build/fw-book-viewer`).
 The firmware with no switches must have a limit for each figure.
 For a build with switches that has no limits of its own, such as a device check, the script prints its figures, and the build passes.
 
 A limit is the size rounded up to a whole step, plus one more step: 32 KB for the image and 2 KB for RAM.
-So a build has between one and two steps of room to grow before its limit has to be raised again.
+So a build has between one and two steps of room to grow before a change has to raise its limit again.
 The app partition has nearly 2 MB, and a step of flash is a small part of an image.
 A step of RAM is under 1% of the heap, and the RAM a firmware uses changes little from one change to the next.
 Between any two limits in the file there must be a line that is not a limit, a blank line or a comment, and the script rejects a file without one.
@@ -295,13 +297,13 @@ If the change needs more, raise the limit there, in the same pull request, so th
 ```
 
 `--report FILE` reads an existing report, and `--limits FILE` reads other limits.
-CTest's `e2e.CheckFirmwareSize` gives the script builds, reports and limits that the test makes itself, and needs no ESP-IDF.
+CTest's `e2e.CheckFirmwareSize` passes the script builds, reports and limits that the test makes itself, and needs no ESP-IDF.
 
 ### The largest block the heap can allocate
 
 Within its limit, static RAM leaves the heap enough memory, but not as a single block of any size.
 On the ESP32-C3 the heap's largest region is what static RAM leaves of the first 256 KiB of RAM, 183 KiB with the firmware's static RAM as it is now, and the hardware layer allocates some of that before the application starts.
-What the application allocates whole at start, a check or a viewer, is one block, so each must be smaller than a block that region can still provide.
+The application allocates a check or a viewer whole at start, as one block, so each must fit in a block that region can still provide.
 `app/firmware/main/app_main.cpp` limits every class that the application can allocate this way to 128 KiB (`kMostInOnePiece`) with a `static_assert`, which the firmware's own compiler evaluates.
 Every firmware that CI builds compiles the bound, whichever build switch creates the class, so a class that grows past it fails the build before any device has to reject it.
 A check or a viewer that needs more allocates the rest from the heap in separate blocks.
@@ -312,11 +314,11 @@ The import check allocates its inflater's window and the working memory of its p
 
 The macOS jobs (lint, two of the host builds, and the threads job) run on a Mac kept for the project when the repository variable `MAC_RUNNER` names it by its label (`mini`), and on GitHub's own runners (`macos-latest`) when the variable is not set.
 GitHub's runners are sometimes unavailable for long enough that a job waiting for one is canceled, and the run fails with it.
-The project's Mac takes a push to `main` and a pull request from a branch of the repository; a pull request from a fork goes to GitHub's runners, whatever the variable says.
+The project's Mac runs the jobs for a push to `main` and for a pull request from a branch of the repository; a pull request from a fork goes to GitHub's runners, whatever the variable holds.
 The job What changed decides this, and logs where the Mac jobs run.
 
-That keeps a fork off the project's Mac only while its pull request leaves `ci.yml` unchanged, since a pull request runs the workflow as the pull request has it.
-What does keep a fork off is the repository's setting that makes a workflow from any outside contributor wait for approval (Settings, Actions, General).
+That keeps a fork off the project's Mac only while its pull request leaves `ci.yml` unchanged, since a pull request runs its own version of the workflow.
+The repository's setting that makes a workflow from any outside contributor wait for approval (Settings, Actions, General) keeps a fork off the project's Mac until someone approves the run.
 Approve such a run only after reading what the pull request changes under `.github/`.
 
 The project's Mac runs one job at a time, so its jobs take turns, where GitHub's runners run them at once.
@@ -326,7 +328,7 @@ So a change to `tools/llvm-version` needs that LLVM installed there first, or th
 
 When the project's Mac is off, its jobs wait for it for up to a day.
 `gh variable delete MAC_RUNNER` sends the Mac jobs to GitHub's runners, and `gh variable set MAC_RUNNER --body mini` sends them back.
-Cancel a run that is already waiting and run all its jobs again: re-running only the failed jobs keeps the answer that What changed gave the first time.
+Cancel a run that is already waiting and run all its jobs again: re-running only the failed jobs keeps the decision that What changed made the first time.
 
 ## CI's downloads
 
@@ -344,7 +346,7 @@ The one that matters most is expat, since the firmware parses every book's XML w
 The newest release is the highest version among a project's releases that are neither drafts nor pre-releases.
 It is not the one GitHub calls latest, because a project such as ESP-IDF publishes releases of an older line after those of a newer one.
 The script prints a line for each dependency, and fails if any is behind.
-This was its output on the day this section was written:
+This is the output of one run:
 
 ```
 expat       2.10.0      2.11.0 is out: move to it in third_party/expat/CMakeLists.txt
@@ -381,5 +383,5 @@ The rest are scripts for the macOS and Linux shells, and run in WSL, in a separa
 | The firmware's build, and the three checks after it | WSL: `tools/idf build`, then `tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py` and `tools/check-firmware-size.py` |
 | Fuzzing | WSL: `tools/fuzz.py` |
 
-A change made in one clone is checked in the other once it is a commit there ([In WSL](building.md#in-wsl)).
-WSL on a computer with an ARM processor is arm64 Linux, which leaves out the one AddressSanitizer check that CI's Linux jobs make ([The Linux check](#the-linux-check)).
+To check a change in the other clone, commit it in the clone where you made it and bring the commit across ([In WSL](building.md#in-wsl)).
+WSL on a computer with an ARM processor is arm64 Linux, where a GCC build's tests leave out the one AddressSanitizer check that CI's Linux jobs make ([The Linux check](#the-linux-check)).

@@ -10,8 +10,8 @@ The document of the piece that a program runs describes that program.
 | `bn-trace` | `tools/trace` | Decodes the diagnostic stream, from a device or from a capture | [Diagnostics](diagnostics.md) |
 | `bn-zip` | `tools/zip` | Reads a ZIP file the way the firmware does | [ZIP files](zip.md) |
 | `bn-xml` | `tools/xml` | Reads an XML file the way the firmware does | [XML](xml.md) |
-| `bn-epub` | `tools/epub` | Prints what a book's package says about the book, and reads its table of contents | [The package](package.md), [The table of contents](toc.md) |
-| `bn-bundle` | `tools/bundle` | Builds a book's bundle and imports its chapters; prints what one holds, as the import check does; writes a chapter as text and back; finds a place in it | [The file a book is imported into](bundle.md#a-bundle-made-from-a-book), [Importing a chapter](chapter-import.md#the-tool), [Importing books on a device](import-check.md), [A chapter's bytes](segment.md#the-tool) |
+| `bn-epub` | `tools/epub` | Prints what a book's package records about the book, and reads its table of contents | [The package](package.md), [The table of contents](toc.md) |
+| `bn-bundle` | `tools/bundle` | Builds a book's bundle and imports its chapters; prints what one holds, as the import check does; writes a chapter as text and back; finds a place in it | [The bundle](bundle.md#a-bundle-made-from-a-book), [Importing a chapter](chapter-import.md#the-tool), [Importing books on a device](import-check.md), [Segments](segment.md#the-tool) |
 | `bn-css` | `tools/css` | Reads a style sheet; prints a `font-family`'s family class, a document's sheets, and what rules, elements and blocks resolve to | [Style sheets](css.md), [Family classes](css-families.md), [Cascade](css-cascade.md), [A document's sheets](document-sheets.md), [Element styles](element-styles.md), [Blocks](document-blocks.md) |
 | `bn-svg` | `tools/svg` | Draws an SVG file the way the firmware does | [Drawings](svg.md) |
 | `bn-png` | `tools/png` | Reads a PNG picture the way the firmware does | [Pictures](pictures.md) |
@@ -19,7 +19,7 @@ The document of the piece that a program runs describes that program.
 | `bn-gif` | `tools/gif` | Reads a GIF picture the way the firmware does | [Pictures](pictures.md#gif) |
 | `bn-hyphen` | `tools/hyphen` | Builds a language's hyphenation table, and hyphenates words with one | [Hyphenation](hyphenation.md) |
 | `bn-lines` | `tools/lines` | Lays out text in lines the way the firmware does | [Laying out a paragraph's text in lines](paragraph-setter.md) |
-| `bn-pages` | `tools/pages` | Lays out a chapter of a bundle in pages with the bundle format's reader and the firmware's layout, in the made-up face or a fonts image's faces; prints the pages as text, or draws one as a device shows it | [A chapter in pages](pages.md), [A book's blocks in an image's faces](face-setting.md) |
+| `bn-pages` | `tools/pages` | Lays out a chapter of a bundle in pages with the bundle format's reader and the firmware's layout, in the made-up face or a fonts image's faces; prints the pages as text, or draws one as a device shows it | [A chapter in pages](pages.md), [The face setting](face-setting.md) |
 | `bn-font` | `tools/font` | Builds the fonts image that the firmware draws text from | [Fonts](fonts.md) |
 
 The scripts:
@@ -29,7 +29,7 @@ The scripts:
 | `tools/bn-symbolize` | Translates the addresses in a crash report into functions and source lines | [Diagnostics](diagnostics.md#crash-reports) |
 | `tools/check-books.py` | Runs the tools over a folder of real books, and compares each tool's output with Python's reading of the same book | [Real books](real-books.md) |
 | `tools/check-costs.py` | Runs the import check and the pages check in the desktop application over the books in `corpus/`, and compares their counts with the baseline, or writes the baseline | [What the real books cost](costs.md) |
-| `tools/check-drawn-pages.py` | Draws a handful of pages of the books in `corpus/` with `bn-pages --image`, and compares them with the baseline, or writes the baseline | [Pages as a device draws them](drawn-pages.md) |
+| `tools/check-drawn-pages.py` | Draws a handful of pages of the books in `corpus/` with `bn-pages --image`, and compares them with the baseline, or writes the baseline | [Drawn pages](drawn-pages.md) |
 | `tools/check-deps.py` | Compares each pinned dependency with its project's newest release, and fails if one is behind | [Checks](checks.md#dependencies) |
 | `tools/layout-text.py` | Writes books' paragraphs to a file for the layout check | [Timing layout on a device](layout-check.md) |
 | `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them | [Fuzzing](fuzzing.md) |

@@ -9,13 +9,14 @@ An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the
   It is 24 bytes, and a caller can keep it, in memory or in a file, to read the entry later without finding it again.
 - `ZipDirectorySum` computes the checksum of the directory, over its bytes as they are in the file, one block of the file per step.
   The directory holds every entry's name, size and checksum, so its checksum represents the whole file.
-  A book's bundle keeps it, so that the reader can detect later whether the EPUB is still the one the bundle was built from ([The file a book is imported into](bundle.md)).
-- `ZipEntryReader` provides an entry's bytes as a `ByteSource`, reading them from the file and inflating them as the caller requests them.
+  A book's bundle keeps it, so that the firmware can detect later whether the EPUB is still the one the bundle was built from ([The bundle](bundle.md)).
+- `ZipEntryReader` provides an entry's bytes as a `ByteSource`.
+  It reads them from the file and inflates them as the caller requests them.
   It returns no more bytes than the directory records for the entry, and at the end it checks that the data stops there and has the checksum that the directory records.
   It is 2.7 KB on the device and needs the inflater's 32 KB window.
 - A name is the bytes that the file holds for it, and two names are the same if their bytes are the same.
-  A ZIP file has a flag that marks its names as UTF-8, and nothing here reads it.
-  The EPUB standard requires a book's names to be UTF-8, and some books' ZIP files leave the flag off anyway (one Japanese book among some 500 tried does).
+  A ZIP file has a flag that marks its names as UTF-8, and `epub/zip.h` does not read it.
+  The EPUB standard requires a book's names to be UTF-8, and the ZIP files of some books leave the flag off anyway (one Japanese book among some 500 tested).
   A reader that relies on the flag cannot find such a book's chapters.
 
 `ZipArchive`, `ZipDirectorySum` and `ZipEntryReader` all read through a `BlockFile`.

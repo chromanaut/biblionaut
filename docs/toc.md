@@ -5,7 +5,7 @@ The package reader finds the file, and `TocReader` reads it.
 
 - **Two kinds.**
   EPUB 3 has an XHTML page with a list of links in it (the "nav"), and EPUB 2 has an XML file made for the purpose (the "NCX").
-  Many books have both, and the two often differ: of 138 real books with both, 53 had differences between them.
+  Many books have both, and the two often differ: 53 of 138 real books with both had differences between them.
   For a book with both, the reader reads the nav unless the caller asks for the NCX.
 - **One entry at a time.**
   The reader passes each entry to a `TocHandler` as soon as it finds the entry, and passes an entry before the entries under it.
@@ -26,14 +26,14 @@ The package reader finds the file, and `TocReader` reads it.
   The text of any element inside a link (italics, a line break) is part of the label.
   The reader truncates a label longer than 256 bytes at a character boundary and marks it as truncated.
 - **In pieces.**
-  The caller calls `Begin()` and then `Step()`, which reads 1 KB of the file each time, so that a long table of contents can be read a little in each turn.
+  The caller calls `Begin()` and then `Step()`, which reads 1 KB of the file each time, so that the caller can read a long table of contents a little in each turn.
   Or the caller calls `Read()` to read all of it at once.
   One reader can read one table after another, and it reads each as if it were the first: it keeps nothing from one reading for the next.
 - **Speed**: on an X4, reading the table of contents took 4 to 159 ms for each of 33 books, with a median of 18 ms, for tables of 1 to 385 entries.
   That is about 0.5 ms an entry over all of them.
   The card accounts for under a fifth of that time, and it delivered most tables in one read or two.
-  The rest of the time went to inflating and parsing the file and to resolving each entry, at about 450 KB of the file a second.
-  Measured from opening the book, with its package read first, the table of contents was ready after 36 to 433 ms, with a median of 64 ms.
+  Inflating and parsing the file and resolving each entry took the rest of the time, at about 450 KB of the file a second.
+  The table of contents was ready 36 to 433 ms after the book was opened, with a median of 64 ms, including the time to read its package first.
 - **Bad input**: the reader does not trust the file.
   Whatever bytes the file holds, reading ends with a status: `kNoToc` for a book that has none, `kNotToc` for a file with no table of contents in it, `kNoMemory`, or `kUnreadable`.
   If the file stops being XML part way through, the reader still passes on the entries that came before the error, and `CutShort()` reports that the file was cut short.
@@ -69,16 +69,17 @@ cost: packages_read=1 packages_failed=0 xml_documents=3 xml_failures=0 zip_finds
 ```
 
 The first line names the kind that `bn-epub` read.
-Then comes one line for each entry, with tabs between the fields:
+Each entry then has a line of its own, with tabs between the fields:
 
 - the entry's depth, from 0;
 - the document it points into, by its position in the spine from 0, or `-` for none;
 - the place within the document, or `-` for its start;
 - the entry's label.
 
-Then come the number of entries, a checksum of them (`epub/toc_digest.h`), which is what a device's book check reports for the same book, and the counters after reading the package and the table of contents.
+The last lines show the number of entries, a checksum of them (`epub/toc_digest.h`), and the counters after reading the package and the table of contents.
+A device's book check reports the same checksum for the same book.
 `--nav` and `--ncx` ask for that kind.
 If the book cannot be opened or its table of contents cannot be read, `bn-epub` prints the reason and exits with 1.
 
-The unit tests check what the reader makes of tables of contents written for them, of both kinds, with every bit of one flipped, and with one truncated at every possible length.
+The unit tests check what the reader reports for tables of contents written for them, of both kinds, for one with every bit flipped, and for one truncated at every possible length.
 The end-to-end test (`tests/e2e/epub_tool.py`) builds books whose two tables of contents differ, and compares `bn-epub toc` with a reading of each by Python's own XML parser, written separately for the test: every entry must agree.

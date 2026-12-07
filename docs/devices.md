@@ -2,7 +2,7 @@
 
 Biblionaut runs on small e-ink readers built on Espressif's ESP32 chips, and on a desktop that simulates them.
 This page lists the devices Biblionaut runs on and how much of each device the firmware drives.
-It also lists similar devices that Biblionaut does not run on yet, and what blocks each one.
+It also lists similar devices that Biblionaut does not run on, and what blocks each one.
 The documents for each part describe how the firmware drives it: [The panel and the buttons](panel-and-buttons.md), [Storage](storage.md), [Power](power.md) and [The T5](t5.md).
 
 ## The devices it runs on
@@ -28,7 +28,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | The fonts image in flash | Yes | Yes | Yes |
 | The battery | Its voltage | Not read | Its voltage and current, from its gauge |
 | Whether USB power is present | Yes | Not read | Yes, from its charger |
-| Switching off (so far only the power check requests it) | Yes | No | Yes, on its battery |
+| Switching off (only the power check requests it) | Yes | No | Yes, on its battery |
 | Light sleep, or a lowered clock, when idle | Only in the power check's firmware | No | No |
 | Sleep when Power is pressed | No | No | No |
 | Crash reports | Yes | Yes | Yes |
@@ -40,11 +40,11 @@ The budgets are in [Import memory budgets](memory-budgets.md).
 
 ### The X4
 
-The X4 does not sleep when Power is pressed, because it is not yet known which of its pins can wake it, or which of its parts must be switched off for it to draw little current.
+The X4 does not sleep when Power is pressed, because this project has not found which of its pins can wake it, or which of its parts the firmware must switch off for the X4 to draw little current.
 Light sleep works only in the power check's firmware.
-There, plugging in USB power while the chip sleeps restarts the chip, for a reason not yet known ([Power](power.md)).
+There, plugging in USB power while the chip sleeps restarts the chip, and this project has not found the cause ([Power](power.md)).
 
-The X4 is reported to be no longer sold.
+Reports say that the X4 is no longer sold.
 The X4 Classic, sold in its place, is a different device with an ESP32-S3 (below), and this firmware does not run on it.
 
 ### The X3
@@ -52,9 +52,9 @@ The X4 Classic, sold in its place, is a different device with an ESP32-S3 (below
 The X3's controller stores no waveforms of its own, so the firmware sends it a waveform before every refresh ([The X3's panel](panel-and-buttons.md#the-x3s-panel)).
 A BQ27220 gauge, the same gauge as the T5's, measures the X3's battery.
 The gauge is on the I2C wires that the firmware probes to tell an X3 from an X4.
-The firmware releases that bus once it has probed it, so it does not read the battery yet.
-Which of the X3's pins signals that USB power is present, how to switch the X3 off, and which of its pins can wake it are not yet known.
-Later X3s are reported to have a different controller, a UC8279D, which the firmware does not drive.
+The firmware releases that bus after it has probed it, so it does not read the battery.
+This project has not found which of the X3's pins signals that USB power is present, how to switch the X3 off, or which of its pins can wake it.
+Reports say that later X3s have a different controller, a UC8279D, which the firmware does not drive.
 
 ### The T5
 
@@ -63,13 +63,13 @@ The processor generates every frame of a refresh, and drives the panel's high vo
 For that reason, only a firmware built for the panel drives it, and someone must watch the panel while that firmware is flashed ([The T5](t5.md)).
 The T5 spends its idle time awake and at full speed.
 The firmware does not put it to sleep, because the firmware cannot read its power key.
-LilyGo's own page for the Lite gives the pins of an older board.
+LilyGo's own page for the Lite lists the pins of an older board.
 The board LilyGo sells is the T5 S3 Pro's board without LoRa and GPS (H752-01), and the firmware uses that board's pins.
 
 ## Similar devices
 
 These are e-ink readers built on the same chips, and the firmware does not run on them.
-What this section states about each comes from its maker's schematics and code or, where there are none, from other open firmware for it and from reviewers' reports.
+This section's statements about each device come from its maker's schematics and code or, where there are none, from other open firmware for the device and from reviewers' reports.
 This firmware has not been tried on any of them.
 
 | Device | Chip | Panel | What a firmware for it would need |
@@ -79,7 +79,7 @@ This firmware has not been tried on any of them.
 | M5Stack PaperS3 | ESP32-S3, 8 MB of PSRAM | 4.7 in, 960 by 540, an ED047TC1 with no controller | The panel's voltages from the processor's own pins, and touch as the only control: its one button belongs to a microcontroller that controls power |
 | M5Stack PaperMono | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller | The panel's power and reset through an expander, M5Stack's own power microcontroller, and FT6336 touch |
 | Metalio E-Ink 4 | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller | CST816S touch, an expander that holds the power rails on, and the card on SDMMC |
-| Metalio E-Ink 4 Plus | ESP32-S31 | 4.7 in, 1216 by 684, an E0470A14-AF with no controller | A chip the firmware is not built for yet, and a panel with no datasheet found and no settled waveforms |
+| Metalio E-Ink 4 Plus | ESP32-S31 | 4.7 in, 1216 by 684, an E0470A14-AF with no controller | A chip the firmware is not built for, and a panel with no datasheet found and no settled waveforms |
 | Eegoread A4 and A4 Lite | ESP32-S3, 8 MB of PSRAM | 3.98 in, 768 by 552, with a UC8279C controller | A controller with no datasheet found, whose waveforms come from the stock firmware, and GSLX680 touch, which needs its own firmware loaded at every start |
 | BOOX Picco | ESP32-S3; whether it has PSRAM is disputed | 3.97 in, 800 by 480, its controller not stated | Its pins and parts, which no published source names |
 
@@ -101,7 +101,7 @@ A firmware for it would be a board of its own, with drivers for the UC8179 and t
 
 The X4 Pro is an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM.
 It has the X4's glass, with an SSD1677, a UC8179 or a UC8279, depending on the batch.
-On a unit with an SSD1677, the X4's waveforms are reported to work.
+Reports say that the X4's waveforms work on a unit with an SSD1677.
 It has touch (a GT911), a page button on each side, Power, and a Home key on the touch panel.
 Its front light has two colors, warm and cool, and each is dimmed by its own PWM.
 Its card is on SDMMC, with one data line.
@@ -152,7 +152,7 @@ Its maker's pin sheet and its code disagree on two of the panel's lines.
 The Metalio E-Ink 4 Plus is an ESP32-S31, a chip with two RISC-V cores that the firmware is not built for, with 16 MB of flash and PSRAM.
 Its panel, an E0470A14-AF, is 4.7 in and 1216 by 684 at 297 ppi, with no controller.
 The processor drives the panel frame by frame, as on the T5, and a TPS65185 generates the panel's voltages.
-No datasheet for the panel has been found, and its maker calls its own waveforms experimental.
+This project has found no datasheet for the panel, and its maker calls its own waveforms experimental.
 It has touch (an FT6336U), with the E-Ink 4's keys drawn on the glass, a power key and two volume keys on an expander, and a two-color front light.
 Its battery holds 2,000 mAh and has a BQ27220 gauge.
 Its card is on SDMMC, with four data lines.
@@ -161,14 +161,14 @@ It has a camera, a microphone and a speaker, and one model has 4G.
 ### Eegoread A4 and A4 Lite
 
 The two are one device, the A4 with a front light and the Lite without one: an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM.
-Its panel is 3.98 in and 768 by 552 at 238 ppi, with a UC8279C controller, for which no datasheet has been found.
+Its panel is 3.98 in and 768 by 552 at 238 ppi, with a UC8279C controller, for which this project has found no datasheet.
 Its waveforms come from the stock firmware, and the controller's memory is written from the bottom up.
 It has touch (a GSLX680), which needs its own firmware loaded at every start, and which reads a Home key.
 Up, Down and Power are on pins of their own.
 On some units a CW2015 gauge measures its 2,000 mAh battery, and on others the processor measures the battery as a voltage.
 Its card is on SPI, on its own bus.
 The A4's light is warm and cool, driven by an LM3630A.
-It is reported to ship with a firmware derived from CrossPoint, and to accept other firmware.
+Reports say that it ships with a firmware derived from CrossPoint, and that it accepts other firmware.
 
 ### BOOX Picco
 
@@ -178,7 +178,7 @@ Its panel is 3.97 in and 800 by 480 at 235 ppi, the same size as the PaperMono's
 Its controller and its grays are not stated.
 It has page buttons, a power button, a mode switch and touch, a two-color front light, a 920 mAh battery and a microSD card.
 It ships with BOOX's own firmware, derived from CrossPoint.
-Whether it accepts other firmware is not known, and BOOX says that other firmware voids its warranty.
+The sources for this section do not say whether it accepts other firmware, and BOOX says that other firmware voids its warranty.
 Nobody has published a pin map or a part list for it.
 
 ## A firmware for another device
@@ -187,10 +187,10 @@ A new device is a board (`BN_BOARD`), with its own directory under `hw/`, as the
 `app/firmware/components/bn_hw` chooses which of the board's files the firmware is built from ([Other boards](building.md#other-boards)).
 A board must provide the rest of the firmware with the interfaces of `core` and `hw` ([Architecture](architecture.md)):
 
-- **its panel**, as a `PlaneController` (`hw/plane_controller.h`): a controller's commands or, for a panel without a controller, the frames of each refresh, as on the T5;
+- **its panel**: for a panel with a controller, a `PlaneController` (`hw/plane_controller.h`) that sends the controller's commands, under a `PlanePanel`; for a panel without a controller, a `LevelController` (`hw/level_controller.h`) that generates the frames of each refresh, under a `LevelPanel`, as on the T5;
 - **its controls**, each mapped to an action ([Actions and menus](menus.md));
 - **its card**, on SPI as on these three devices ([Storage](storage.md));
 - **its power**: the battery, USB power, switching off, and the ways of spending idle time, and the board may report that it cannot do any of these ([Power](power.md));
 - **detecting itself**: before it drives anything, a firmware checks for something that only its own board has, because on another board the same pins may be connected to anything.
 
-Each board's firmware gets its own size limits (`app/firmware/size-limits`), and CI builds it as an entry in the matrix of its firmware job ([Checks](checks.md)).
+Each board's firmware has its own size limits (`app/firmware/size-limits`), and CI builds it as an entry in the matrix of its firmware job ([Checks](checks.md)).

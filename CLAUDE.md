@@ -6,7 +6,7 @@ It covers the rules, the commands and the common pitfalls; each piece's own docu
 ## What this is
 
 Biblionaut is EPUB reader firmware for the Xteink X4 and X3 (ESP32-C3, no PSRAM, e-ink, SD card), written from scratch in C++23 with exceptions and RTTI disabled.
-Work has started on a firmware for LilyGo's T5 S3 Pro Lite, an ESP32-S3 with PSRAM (`docs/t5.md`).
+A separate firmware drives most of LilyGo's T5 S3 Pro Lite, an ESP32-S3 with PSRAM (`docs/t5.md`).
 Everything except the hardware layer also builds and runs on a desktop, where nearly all testing happens.
 
 ## Documentation
@@ -31,7 +31,7 @@ Where to start:
 |---|---|
 | The parts, what each may use, the loop | `docs/architecture.md` |
 | Building, flashing, how a firmware detects its device | `docs/building.md` |
-| The T5, a board of its own | `docs/t5.md` |
+| The T5, a separate board | `docs/t5.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
 | Style sheets and the styles each element resolves to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
@@ -60,7 +60,7 @@ Write documents, comments, commit messages and on-screen text in clear technical
 Older documents and comments were written in a roundabout style that this section replaces.
 When you change one, rewrite the sentences you touch in this style, and keep every fact they state.
 
-Text shown on the device's screen (notes, menus) is written for someone who knows nothing of how the firmware works: no "import", "bundle" or "segment", and where the reader can do something about a problem, say what.
+Text shown on the device's screen (notes, menus) is written for someone who knows nothing about how the firmware works: no "import", "bundle" or "segment", and where the reader can do something about a problem, say what.
 
 ## Commands
 
@@ -87,7 +87,7 @@ ctest --preset host -R e2e.BookCheck
 
 The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `reader_tests`, `tools_tests` and `thread_tests`, in `build/host/tests/`.
 `thread_tests` holds the tests that start threads; the `threads` preset builds it alone, with ThreadSanitizer (below).
-The end-to-end tests are named `e2e.*`; most are Python scripts in `tests/e2e/`, and they are registered only if CMake finds Python 3 at configure time.
+The end-to-end tests are named `e2e.*`; most are Python scripts in `tests/e2e/`, and CMake registers them only if it finds Python 3 at configure time.
 The fuzz targets are `fuzz_*` in `build/host/tests/fuzz/`; in these builds, the tests named `fuzz.*` run each target over the inputs kept for it in `tests/fuzz/inputs/`.
 A CTest pattern that matches no test passes, and a test's name is not its file's name (`fuzz.Font` runs `fuzz_font`, `e2e.PagesTool` runs `pages_tool.py`).
 Pass `--no-tests=error` to `ctest -R`, or check what a pattern selects first with `ctest -N -R`.
@@ -99,7 +99,7 @@ Run its tests too (`ctest --preset host-release`): a few things are built differ
 The `window` preset (`build/window`) builds only the desktop application, with a window made with SDL, which that build downloads (`BN_DESKTOP_WINDOW`).
 `./build/window/app/desktop/biblionaut-desktop --window` draws the device's simulated panel and buttons; click the buttons, or press them from the keyboard.
 Its only test is `e2e.Window` (`ctest --preset window`).
-`hw/desktop/device_profile.h` is the one place that describes what the desktop simulates of each device, and `BN_DEVICE` selects one (`docs/panel-and-buttons.md`).
+`hw/desktop/device_profile.h` is the one place that describes which parts of each device the desktop simulates, and `BN_DEVICE` selects one (`docs/panel-and-buttons.md`).
 Opening the window puts it on the screen of whoever is at the computer.
 The test uses SDL's `dummy` video driver, which needs no screen; with that driver, `SDL_VIDEO_DUMMY_SAVE_FRAMES=1` saves each frame the window would show as a BMP in the current folder.
 
@@ -107,7 +107,7 @@ The test uses SDL's `dummy` video driver, which needs no screen; with that drive
 It imports every chapter of each book and walks the pages of the first few short ones (`--walk-all` walks every chapter; use the `host-release` tools for that).
 CTest runs it over `corpus/` as `e2e.Corpus`.
 Run it, with the `host-release` tools, over any larger collection of books that a change could affect.
-`e2e.CorpusCosts` compares what importing and paging the books in `corpus/` costs, as the import check and the pages check count it, with the baseline `tests/corpus-costs.txt`.
+`e2e.CorpusCosts` compares the cost of importing and paging the books in `corpus/`, as the import check and the pages check count it, with the baseline `tests/corpus-costs.txt`.
 A change that moves a count rewrites the baseline in the same change (`tools/check-costs.py --rewrite`), and reviewers read its diff (`docs/costs.md`).
 `e2e.DrawnPages` compares a handful of pages of those books, drawn as the book viewer draws them, with the baseline in `tests/drawn-pages/`: their lines, each glyph's position, face and character, and a checksum of their pixels.
 A change that draws any of them differently rewrites the baseline in the same change (`tools/check-drawn-pages.py --rewrite`, `docs/drawn-pages.md`).
@@ -133,7 +133,7 @@ CI runs all of these (`.github/workflows/ci.yml`); run them all before you hand 
 
 A change that needs more flash or RAM than `app/firmware/size-limits` allows raises the limit in that file, as the size check's message explains.
 
-CI checks only the documents on a pull request that changes nothing but Markdown files, and skips the jobs that build and test.
+On a pull request that changes nothing but Markdown files, CI checks only the documents and skips the jobs that build and test.
 The only check required to merge a pull request is `CI passed`, the last job, which waits for all the others.
 A new job in `ci.yml` must go in that job's `needs`, or nothing waits for it (`docs/checks.md`).
 
@@ -156,21 +156,21 @@ Do not bypass the queue by typing the `cmake` or `docker` command a script would
   The queue kills it, and everything it started, if it runs past the limit, so a limit also stops a test with a planted fault from holding its turn forever.
 - A run on a device, flashing and capturing in one command, takes turns the same way in the device's own queue: `tools/queued --name x4 sh -c '...'`.
 - Work that is in no hurry and is not being timed goes in the background queue (`tools/queued --background COMMAND`).
-  Nothing in the other queues waits for it, and it runs at the machine's lowest priority (on a Mac, the efficiency cores), where it gets far less done per minute: about a ninth on a busy Mac.
+  Nothing in the other queues waits for it, and it runs at the machine's lowest priority (on a Mac, the efficiency cores), where it does far less work per minute: about a ninth as much on a busy Mac.
   `tools/fuzz.py` runs its targets this way, after a whole-machine turn to build them.
   Started inside an ordinary turn (`tools/queued --cores 4 tools/fuzz.py ...`), it does all its work in that turn, at normal priority.
 
 ### Firmware builds in CI
 
 CI builds the X4 and X3 firmware twice, once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device), and builds the T5's firmware.
-It builds no other build switch (below), neither the device checks nor the other viewers.
+It builds no firmware with any other build switch (below): neither the device checks nor the other viewers.
 When a change touches code that a switch builds, build and test that switch locally; to have CI build a switch as well, add an entry to the matrix of its firmware job.
 
 ### Fuzzing
 
 CI's checks do not fuzz: they only run the fuzz targets over their kept inputs.
 Fuzzing has its own workflow (`.github/workflows/fuzz.yml`), which no pull request waits for.
-A pull request that changes anything a target is built from gets five minutes per target in each build, main gets half an hour every night, and `gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'` runs the named targets for any length of time.
+The workflow runs each target for five minutes in each build on a pull request that changes anything a target is built from, and for half an hour on main every night; `gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'` runs the named targets for any length of time.
 A run on main saves the inputs the engine has kept, so the next run continues from them.
 A run that finds something fails, and the input is among its artifacts (`gh run download`).
 
@@ -212,7 +212,7 @@ Every figure states which method it used, and whether it was measured on the dev
 ESP-IDF writes a build's settings to `app/firmware/sdkconfig` on the first build and keeps them.
 After a change to `sdkconfig.defaults` or to the pinned ESP-IDF, delete that file so the build picks up the change (`grep OPTIMIZATION app/firmware/sdkconfig` shows what a build uses).
 Until then the build stops and lists the settings that disagree (`tools/check-sdkconfig.py`).
-The check holds every setting that a defaults file names to that file's value, so a setting that only one build needs goes in its own defaults file, as `sdkconfig.power` does, never into `sdkconfig` through `menuconfig`.
+The check requires every setting that a defaults file names to have that file's value, so a setting that only one build needs goes in its own defaults file, as `sdkconfig.power` does, never into `sdkconfig` through `menuconfig`.
 
 ## Architecture
 
@@ -250,7 +250,7 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 - The caller provides the memory: a span to work in (`Package`, `ZipEntryReader`'s window), an `Arena`, or a `RegionHeap` inside a block the caller owns (which is how expat gets its memory).
   An object that needs more memory than it was given reports that; it never allocates more.
 - Every failure is a return value, usually a status enum with a `...Name()` function for diagnostics.
-  A function that also returns a value should return `std::expected` of the value and the status (`PlaceFile::Read`); most existing ones still fill in a reference parameter instead.
+  A function that also returns a value should return `std::expected` of the value and the status (`PlaceFile::Read`); most existing ones fill in a reference parameter instead.
   Never trust input from a book or a card: any sequence of bytes must end in a status.
 
 `reader`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.
@@ -269,11 +269,12 @@ Reading streams through a chain of small buffers and never holds a whole file in
 
 The code opens a book twice, with one `BlockFile` for the ZIP directory and one for the entry being read; sharing one would mean a re-read at every switch between them.
 `ZipArchive::Find` looks an entry up by name, starting where its last search ended.
-Names requested in the directory's own order cost almost nothing each; a name requested out of order, or one that does not exist, can cost a read of the whole directory.
+When code requests names in the directory's own order, each costs almost nothing; a name that it requests out of order, or one that does not exist, can cost a read of the whole directory.
 So code that needs many entries walks the directory once with `Next` (as `Package::FindFiles` does), and opens a spine document from the position the package stores for it (`SpineItem::entry`), not by looking its name up again.
 
 The importer writes each book into a single file on the card, a bundle (`docs/bundle.md`, and `docs/segment.md` for a chapter's bytes).
-The bundle has a header page and tables written once, two slots of chapter records written alternately, and the chapters' segments appended at the end, so a power loss loses at most the chapter being imported.
+The bundle holds a header page and tables that the importer writes once, two slots of chapter records that it writes alternately, and the chapters' segments, which it appends at the end.
+So a power loss loses at most the chapter that the importer is importing.
 Any change to the bundle must keep three rules:
 
 - Nothing committed shares a 512-byte sector with anything written later.
@@ -281,12 +282,12 @@ Any change to the bundle must keep three rules:
 - Any change to the bytes a bundle or a segment holds raises `kBundleFormat`, so the code rejects a bundle made before the change instead of misreading it, and the book viewer remakes it from its EPUB where the card has one.
 
 The place file (`epub/place_file.h`, `docs/place-file.md`) is the only file on the card that is not rebuilt from its book.
-As the code stands, it rejects a place file with a different `kPlaceFormat`, so a change to its format loses every saved place.
+The code rejects a place file with a different `kPlaceFormat`, so a change to its format loses every saved place.
 
 ### One loop, in slices
 
 The application is a single loop that calls `App::Tick()`.
-Long-running work is done a slice at a time (`XmlParser::Step()`, `Package::Step()`, `TocReader::Step()`, `CssReader::Step()`, and the checks' `Tick()`, which works for about 20 ms and then returns), so the panel and the buttons keep working around it.
+The code does long-running work a slice at a time (`XmlParser::Step()`, `Package::Step()`, `TocReader::Step()`, `CssReader::Step()`, and the checks' `Tick()`, which works for about 20 ms and then returns), so the panel and the buttons keep working around it.
 Between turns the loop pauses for as long as `App::PauseUs()` returns, in `hw::WaitForTurn(app.Idle())`; the hardware layer ends the wait early when a button event arrives or the panel becomes idle.
 A firmware built with power management waits longer, and may sleep, while the application is idle.
 Every piece has a stated bound on its work that no input can exceed, and a test that enforces it (`Inflater::MostInputFor()`, `Package::kEntriesPerStep`, `LineBreaker::MostWorkFor()`, `CssCascade::MostWorkFor()`, `StyleStack::MostWorkFor()`, `DocumentBlocks::MostWorkFor()`, `ChapterImporter::kMostPagesPerStep`, `ChapterImporter::kMostTagsPerStep`).
@@ -301,7 +302,7 @@ Never rely on a single core, or on task priorities, to keep two pieces of code a
 A portable object is used by one task at a time; where two tasks need the same object, its owner provides the lock, and the owner's header documents it.
 The desktop runs everything on one thread, so its tests prove nothing about two cores.
 Review code shared between tasks against these rules.
-Work handed from one task to another goes through `hw::Handoff` (`hw/handoff.h`), and the end of a panel BUSY period, passed between the panel driver and the interrupt handler, goes through `hw::BusyWatch` (`hw/busy_watch.h`).
+Work that one task hands to another goes through `hw::Handoff` (`hw/handoff.h`), and the end of a panel BUSY period, which passes between the panel driver and the interrupt handler, goes through `hw::BusyWatch` (`hw/busy_watch.h`).
 Their tests run the two sides on two threads under ThreadSanitizer (the `threads` preset, `docs/checks.md`).
 Any new way for two tasks to share something gets its own test in `thread_tests`, so ThreadSanitizer checks it too.
 
@@ -322,9 +323,9 @@ The switches are the checks (`-DBN_BOOK_CHECK=ON` and the others) and the drawin
 The five checks that are `reader::DeviceCheck`s (book, storage, layout, pages, import) cannot be combined, and none of them is in a normal firmware.
 The power check (`-DBN_POWER_CHECK=awake`, `light` or `clock`, which records the battery on the card) is also a `reader::DeviceCheck`, and combines with any of them.
 `light` and `clock` need ESP-IDF's power management (`app/firmware/sdkconfig.power`), so build each kind of power check in its own directory: `tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" -DBN_POWER_CHECK=light build`.
-A sleeping firmware cannot be reached over USB.
+A computer cannot reach a sleeping firmware over USB.
 The power check keeps the device awake while USB power is present and for a minute after each start, and any other code that lets the chip sleep must do the same.
-Flashing `-DBN_PARTITION_CHECK=ON` overwrites the fonts partition with a fixed pattern, so flash the fonts image again afterwards.
+Flashing `-DBN_PARTITION_CHECK=ON` overwrites the fonts partition with a fixed pattern, so flash the fonts image again afterward.
 The desktop application runs the same checks and viewers when the environment variable of the same name is set; `BN_STORAGE` names a folder that stands in for the card, and `BN_SERIAL_OUT` names a file to capture the stream in.
 
 A check reports in the terms of a desktop tool that runs the same code on the same input, so a device's results can be compared with the desktop's.
@@ -356,7 +357,7 @@ A preset that names fonts from someone's own computer stays out of the repositor
 - **Name tests as sentences about behavior** (`TEST(Package, FindsTheCoverTheWayTheBookNamesIt)`).
   End-to-end tests compare a tool with an implementation that shares none of its code (Python's `zipfile`, its expat, ElementTree) on books the test generates, and `e2e.Corpus` does the same on the real books in `corpus/`.
 - **Everything that reads bytes chosen by whoever made a book has a fuzz target** in `tests/fuzz/`, and every new reader comes with one: the target, its seed inputs (`tests/fuzz/make_seeds.py` generates them from text written for the purpose), and a row in `tools/fuzz.py`.
-  A target checks what the reader's header promises, not only that it does not crash, and holds each call to its stated bound.
+  A target checks what the reader's header promises, not only that it does not crash, and checks that each call stays within its stated bound.
   Shrink an input that finds a fault (`tools/fuzz.py --shrink`) and, once the fault is fixed, keep it as `tests/fuzz/inputs/<target>/found-<what it found>`.
   A target that does a lot of work per input (lays out text, walks pages, computes something a second way) counts its work and stops at a cap, so its slowest input takes about 20 ms in the fuzzing build.
   `tools/fuzz.py` runs in the background at the machine's lowest priority, where an input that takes a tenth of libFuzzer's 10-second limit at normal priority can reach the limit.
@@ -377,14 +378,14 @@ A preset that names fonts from someone's own computer stays out of the repositor
   Apart from trimming, the only change allowed is replacing a name that would identify a real book with a made-up one.
   Never show a run of `tools/fuzz.py` in a document: its figures differ on every run, and every change to a reader would rewrite them.
 - **A size in a document** (the RAM a class uses, the flash a piece uses) is measured with the firmware compiler, not the desktop's: the desktop is 64-bit and the device is 32-bit.
-  `app/firmware/build/compile_commands.json` gives the command each file is compiled with, and the toolchain's `riscv32-esp-elf-size -A` gives the size of an object.
+  `app/firmware/build/compile_commands.json` lists the command each file is compiled with, and the toolchain's `riscv32-esp-elf-size -A` reports the size of an object.
 - **Third-party code** is never copied into the repository.
   The build downloads each dependency at configure time through `cmake/BnDownload.cmake` (which shares it across builds and retries a failed download), pinned by hash (see `third_party/expat/`).
   Each dependency gets an entry in `THIRD_PARTY.md`, with its license checked against its own license file, before it is merged.
   Where a method or a set of values comes from elsewhere, a comment and `THIRD_PARTY.md` say so.
   `tools/check-deps.py` reports which pinned dependencies have newer releases, and a workflow runs it every day; update a pin by hand, version and hash together (`docs/checks.md`, Dependencies).
   The workflows' actions are pinned to commits, with the version in a comment, and Dependabot updates them: pin any new `uses:` the same way.
-- **The only real books in the repository are the ones in `corpus/`**, kept byte for byte as downloaded, each listed with its authors, its source and its terms in `corpus/README.md`, and in `corpus/SHA256SUMS`.
+- **The only real books in the repository are the ones in `corpus/`**, each kept byte for byte as it was downloaded, and each listed with its authors, its source and its terms in `corpus/README.md`, and in `corpus/SHA256SUMS`.
   Add a book only with both entries, and only on one of two grounds.
   Either it is in the public domain and everyone who wrote, translated or illustrated it died more than seventy years ago (the books from Project Gutenberg and Standard Ebooks), or the file itself states a license that allows unchanged copies to be redistributed, such as CC BY-SA (the IDPF samples).
   Read the terms in the file, not only on the site it came from, and check the fonts inside: a file that embeds a font that may not be redistributed stays out.

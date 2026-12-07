@@ -1,13 +1,14 @@
 # A document's style sheets
 
 `epub/document_sheets.h` finds the style sheets that apply to a document.
-A document gets the rules it asks for and no others, in the order CSS specifies.
-`DocumentSheets` parses the document's head, reads each style sheet that the head names into the book's rule table once for the whole book, and returns the list of sheets that `CssCascade::Begin()` takes.
+A document receives the rules it asks for and no others, in the order CSS specifies.
+`DocumentSheets` parses the document's head, reads each style sheet that the head names into the book's rule table once for the whole book, and returns the list of sheets that `CssCascade::Begin()` accepts.
 
 - **The sheets the document links**, in link order.
   A `link` element counts if its `rel` contains the word `stylesheet` and not the word `alternate`, its `type` is `text/css` or absent, and it has an `href`.
   The sheet is the file of the book that the `href` names, resolved from the document's folder, whether or not the book's manifest lists it.
-- **The sheets those sheets import**, each before the sheet that imports it, as CSS orders them, and their own imports before them, to at most four levels below a link.
+- **The sheets those sheets import**, to at most four levels below a link.
+  Each imported sheet comes before the sheet that imports it, as CSS orders them, and its own imports come before it.
   `DocumentSheets` resolves an import from the folder of the sheet that names it.
 - **The document's own `<style>` rules**, after all the linked sheets, as one sheet that stays in the table only until the next document begins.
   An element's own `style` attribute takes precedence over all of these, and the cascade reads it.
@@ -15,25 +16,27 @@ A document gets the rules it asks for and no others, in the order CSS specifies.
   That is where its rules would apply if it were read again.
 - **Only the head is parsed.**
   `DocumentSheets` stops the parser when the document's `<body>` opens, so a chapter of several megabytes costs only what its head costs.
-  A document whose root element is not `html` has no head, and gets no sheets.
+  A document whose root element is not `html` has no head, and receives no sheets.
 - **Each sheet is read once per book.**
   `DocumentSheets` identifies a book's sheets by their paths, and for a second document that links a sheet already read, it opens no file except the document itself.
-  It reaches the files through `epub/book_files.h`, which gives access to a book's files by their paths, one open at a time.
+  It reaches the files through `epub/book_files.h`, which provides access to a book's files by their paths, one open at a time.
   `ZipBookFiles` implements it for a ZIP file, and a test implements it in memory.
 - **The caller can pass the document in already open.**
-  `Begin()` takes either a path, or a path and a document that the caller has already opened, and reads nothing yet.
-  Given only a path, `DocumentSheets` finds the document in the book by that path; given the open document, it opens only the document's sheets, each once per book.
+  `Begin()` accepts either a path, or a path and a document that the caller has already opened, and reads nothing until the first step.
+  When the caller passes only a path, `DocumentSheets` finds the document in the book by that path.
+  When the caller passes the open document, `DocumentSheets` opens only the document's sheets, each once per book.
   A caller that has the book's package knows where each spine document is in the ZIP file, and does not need to find it by name.
-  The path still sets the folder that the document's links are resolved from.
+  `DocumentSheets` still resolves the document's links from the path's folder.
   `DocumentSheets` reads the open document only as far as the end of its head, and never after it has opened a sheet, so the caller can pass a document open on the same reader that the book's files are opened with.
 - **The work is done in steps.**
-  A step opens one file of the book, or has the XML parser read 1 KB of the document, or has the CSS reader read 1 KB of a sheet, or makes one move in working out the list, and never two of these.
-  The tests and the fuzz target hold every step to that bound.
+  A step opens one file of the book, or has the XML parser read 1 KB of the document, or has the CSS reader read 1 KB of a sheet, or makes one move in computing the list, and never two of these.
+  The tests and the fuzz target check every step against that bound.
 
 A link's `media` attribute, and a `<style>` element's, follow the rule for `@media` blocks ([Style sheets](css.md)).
 `DocumentSheets` accepts `all`, `screen`, or "not" some other device type, and never accepts a condition in parentheses, so that the result for a book does not depend on the device that produces it.
 So it does not read a sheet linked for `amzn-mobi`.
-It does not read one linked for `(min-device-width: 0px)` either, which one public book, in seven languages, uses to mean "any newer reader" for a second sheet; it reads that book's first sheet.
+It does not read one linked for `(min-device-width: 0px)` either, which one public book, in seven languages, uses to mean "any newer reader" for a second sheet.
+`DocumentSheets` reads that book's first sheet.
 
 **Everything left out is counted.**
 `DocumentSheets` counts each thing it skips by kind, and reports it, with its name, to the listener if there is one:
@@ -52,7 +55,7 @@ It does not read one linked for `(min-device-width: 0px)` either, which one publ
 | An `@import` inside a `<style>`, which is not followed | `import in a style` |
 | A head that could not be parsed to the end, because the document is not XML or its file failed; the sheets named before the failure are still returned | `head not read through` |
 
-A file that fails in a step after the one that reads its `<body>` tag is not counted as `head not read through`, because the parser reports a tag in the same step that reads the tag's last byte.
+`DocumentSheets` does not count a file that fails in a step after the one that reads its `<body>` tag as `head not read through`, because the parser reports a tag in the same step that reads the tag's last byte.
 
 **Where this differs from CSS.**
 There are three differences, each deliberate:
@@ -61,7 +64,7 @@ There are three differences, each deliberate:
 - `DocumentSheets` does not see a `<style>` in the body, because it parses only the head.
 - `DocumentSheets` does not read `<?xml-stylesheet?>`.
 
-One thing looks like a difference but is not one: text inside a comment is not a `<style>` element to XML, to a browser, or to `DocumentSheets`.
+Text inside a comment is not a `<style>` element to XML, to a browser, or to `DocumentSheets`, so ignoring a `<style>` in a comment is not a difference.
 Two books made from Word have `<!--[if gte mso 9]><style>...` in 123 documents.
 
 **Memory.**
@@ -70,7 +73,7 @@ Its caller provides two buffers.
 The first holds the paths of the book's sheets, and 2 KB is recommended: the longest path in the books is 74 bytes, and a book has at most 18 sheets.
 The second holds one document's `<style>` text, plus one byte after each `<style>` element's text to terminate it, and 4 KB is recommended.
 `DocumentSheets` reads through the XML parser, the CSS reader and the rule table, all of which its caller already has.
-In the books, the names of a book's sheets take at most 562 bytes, and 31 bytes at the median.
+In the books, the names of a book's sheets occupy at most 562 bytes, and 31 bytes at the median.
 
 `bn-css sheets` runs `DocumentSheets` over every document of a book (every file whose name ends in `.xhtml`, `.html` or `.htm`), in the order of the ZIP file:
 
@@ -96,7 +99,8 @@ and the second has this one,
 
 and where `book.css` imports `fonts.css`, and `poems.css` imports `book.css`.
 For each document, the tool prints the document (`D`), the sheets it gets in the order their rules apply (`S`), and, with `--dropped`, what was left out for it (`X`).
-Then it prints the totals and the checksum of what each document was given, the file reads that finding the sheets took, the count of each kind of thing left out, and the memory that the book's rule table uses, with its counts of names, nodes, rules and selectors and of the rules it left out:
+Then it prints the totals, the checksum of what each document received, the file reads it made to find the sheets, and the count of each kind of thing left out.
+Last it prints the memory that the book's rule table uses, with its counts of names, nodes, rules and selectors and of the rules it left out:
 
 ```
 D OEBPS/text/one.xhtml
@@ -119,9 +123,9 @@ The tool read three sheets for the six it listed, and one document has rules of 
 The night sheet is an alternate style sheet, which the document does not ask for, so it is not among the things left out.
 
 **The spine.**
-With `--spine`, the documents are those of the book's spine, in reading order.
+With `--spine`, the tool goes through the documents of the book's spine, in reading order.
 The tool opens each one from where the book's package says it is and passes it in already open.
-This is how a reader goes through a book, and what the book check does on a device ([Reading the books on a card](book-check.md)).
+A reading application goes through a book this way, and so does the book check on a device ([Reading the books on a card](book-check.md)).
 The tool reads the package and the table of contents first, as the check does, so that its file reads are the check's file reads.
 For the same book, whose spine lists the second document first:
 
@@ -146,15 +150,21 @@ left_out link_for_another_medium=1 link_to_no_file_of_the_book=1
 css_table_bytes=100 css_table_names=3 css_table_nodes=0 css_table_rules=3 css_table_selectors=3 css_table_left_out=0
 ```
 
-Each document gets the same sheets, and has the same things left out, as before.
+Each document receives the same sheets as in the first run, and `DocumentSheets` leaves out the same things for it.
 Only the order of the documents is the spine's, so the checksum is different.
 `sheets_absent` counts the documents that the spine names and the book does not contain.
-(The file is so small that finding the sheets read nothing: the whole file was in the two blocks that reading the package had left in memory.)
-With `--by-name` as well, the tool instead finds each spine document in the ZIP file by its name, which gives the same lists and costs more reads; "On real books", below, gives the numbers.
+(The file is so small that the tool made no reads to find the sheets: the whole file was in the two blocks that remained in memory after the tool read the package.)
+With `--by-name` as well, the tool instead finds each spine document in the ZIP file by its name, which produces the same lists and costs more reads.
+"On real books", below, reports the numbers.
 
-**The checksum** (`epub/sheets_digest.h`) states in one number what the documents of a book were given, so that a result from a device can be compared with the desktop's, or with any other result.
+**The checksum** (`epub/sheets_digest.h`) summarizes in one number what the documents of a book received, so that a result from a device can be compared with the desktop's, or with any other result.
 It is the CRC-32 of the following lines, each with its line ending.
-For each document in turn, there is `D` and its path, then `S` and a path for each sheet in its list (or `S <style>` for its own rules), then `X`, a kind and a count for each kind of thing left out for it, in the order of `SheetLeftOut` (`epub/document_sheets.h`) (`X link for another medium 1`).
+For each document in turn, the lines are:
+
+- `D` and its path;
+- `S` and a path for each sheet in its list, or `S <style>` for its own rules;
+- and `X`, a kind and a count for each kind of thing left out for it, in the order of `SheetLeftOut` (`epub/document_sheets.h`), such as `X link for another medium 1`.
+
 A document that could not be opened contributes its `D` line and a line `N`.
 Two results with the same checksum covered the same documents in the same order, gave each the same sheets in the same order, and left out the same number of things of each kind for each document.
 
@@ -169,15 +179,16 @@ document d3517ed8 elements=8 lines=22 sheets=3 own_style=1 sheets_left_out=2 tab
 ```
 
 **How it is tested.**
-The unit tests give it books held in memory (`tests/support/book_fakes.h`), which count every file opened and every byte read.
-That is how a test verifies that a sheet was read once, that a body of 200 KB was not read at all, and that no step did more work than a step may.
-Alongside it is a simple reference implementation of the same thing (`tests/support/sheets_reference.h`), which reads a whole head into lists, calls itself for each import, and reads a sheet again every time it reaches it.
-For documents picked at random from each of 300 randomly generated books, the two must return the same list, leave out the same things, and find the same number of rules in the document's own `<style>` elements; the test passes every other document in already open.
+The unit tests pass it books held in memory (`tests/support/book_fakes.h`), which count every file opened and every byte read.
+With them, a test verifies that `DocumentSheets` read a sheet once, read none of a body of 200 KB, and did no more work in any step than a step may.
+The tests compare `DocumentSheets` with a simple reference implementation of the same thing (`tests/support/sheets_reference.h`), which reads a whole head into lists, calls itself for each import, and reads a sheet again every time it reaches it.
+For documents picked at random from each of 300 randomly generated books, the two must return the same list, leave out the same things, and find the same number of rules in the document's own `<style>` elements.
+The test passes every other document in already open.
 `e2e.SheetsTool` compares `bn-css sheets` with a third implementation, in Python (`tests/e2e/sheets_tool.py`), on books that the test generates.
 That implementation parses the head with Python's expat, and reads a sheet's imports with the Python CSS reader of `tests/e2e/css_tool.py`.
-The test also compares `bn-css document` with the Python cascade of `tests/e2e/css_cascade_tool.py`, given the sheets the Python found, so that the path from a document's bytes to an element's style is checked end to end.
-It also gives each of its books a package whose spine lists the documents in another order, leaves some out and names one that does not exist, and it holds `bn-css sheets --spine` to that order both ways, by place and by name.
-The checksum is computed three separate ways: by the unit tests from lines written out by hand, by the fuzz target from the reference implementation's result, and by that end-to-end test from the Python's result, never from anything the tool printed.
+The test also compares `bn-css document` with the Python cascade of `tests/e2e/css_cascade_tool.py`, given the sheets that the Python implementation found, so that the path from a document's bytes to an element's style is checked end to end.
+It also gives each of its books a package whose spine lists the documents in another order, leaves some out and names one that does not exist, and it checks that `bn-css sheets --spine` follows that order both ways, by place and by name.
+The checksum is computed three separate ways: by the unit tests from lines written out by hand, by the fuzz target from the reference implementation's result, and by that end-to-end test from the Python implementation's result, never from anything the tool printed.
 `tools/check-books.py` runs these comparisons on real books ([Real books](real-books.md)).
 
 **On real books.**
@@ -199,4 +210,4 @@ Through the spines, in reading order: 840 documents. Reads of the file to find t
 The last two lines of the report show what it costs to find the sheets: a document found in the ZIP file by its name costs more reads than one opened from where the package says it is.
 A search of a ZIP file's directory starts from where the last search ended, so it costs next to nothing while names are requested in the directory's own order.
 A spine is often in another order, and a sheet read between two documents also moves the search.
-So a reader that has the package opens each document from its place.
+So code that has the package opens each document from its place.

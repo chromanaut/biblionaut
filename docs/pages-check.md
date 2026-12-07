@@ -22,19 +22,21 @@ What the check does (`reader/pages_check.h`): for each bundle, in the order the 
 
 1. **Down**, from the chapter's first line, with each page starting where the one before it ended: this is turning to the next page.
 2. **Up**, from the chapter's end, with each page being the one above the page before: this is turning back.
-3. **Entered**: each page that going down reached, laid out again as the pager shows a chapter entered at the page's first line, after the pager has been made to forget what it knew of the blocks before.
+3. **Entered**: each page that going down reached, laid out again as the pager shows a chapter entered at the page's first line (`ChapterPager::BeginAbout()`).
+   Before each of these pages, the check has the pager forget what it knew of the blocks (`ChapterPager::Forget()`).
    This is opening a book at a saved place, with two differences.
-   Opening the bundle and the chapter are not included, because the check times them separately.
+   It does not include opening the bundle and the chapter, which the check times separately.
    And the file's buffer still holds the block of the file that the last page left in it, which a book that has just been opened would not have.
-4. **Down again**, reading the clock around every step of the pager.
-   That costs the pager some time, and finds the longest step.
+4. **Down again**, as down, but the check reads the clock around every step of the pager.
+   Reading the clock adds some time to this way, and finds the longest step.
 
 The check lays out the pages as [`bn-pages`](pages.md) does: by the made-up rules (`layout/made_up_setting.h`) in the made-up face, on a page 1,760 quarter pixels wide and 760 pixels high, with 256 nodes and 768 records for the setter.
 It allows a record and an entry for every line a page could hold (761, since a line is at least one pixel high), so that no page is cut short for lack of them.
 The check hyphenates a run's words with the built-in table for the run's language, and does not hyphenate them at all where there is no built-in table for that language, as `bn-pages` does with that table ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
 It reads the book's own language when it opens the bundle, and uses the reader's default language where the book names none.
 
-The check logs what it finds as lines of text, one line per turn, so as not to give the serial line more than it can hold.
+The check logs what it finds as lines of text.
+It logs each bundle's lines one per turn, so as not to give the serial line more than it can hold, and the run's last lines all in its last step.
 This run was on a desktop, over bundles of two of the books in `corpus/` (Hamlet and Alice's Adventures in Wonderland).
 Where the lines for up and entered are the same as the lines for down, they are left out (`...`):
 
@@ -98,21 +100,25 @@ The run passes if the check could lay out every chapter of every bundle in every
 A file that is not a bundle, or a chapter that cannot be read, fails the run, and the check still goes through the bundles after it.
 A card with no `/pages`, or with no bundle in `/pages`, also fails the run.
 
-The check also reports its result in the metrics and in the trace.
+The check also reports what it finds in the metrics and in the trace.
 The metrics are `pages_check=1` if it passed; `pages_down_us`, `pages_up_us` and `pages_entered_us`, the time a page took in each way over all the bundles; and `pages_longest_us`.
 The trace has `reader/pages_check`, and `reader/pages_check_bundle` for each bundle.
 
 The check works for about 20 ms per turn and then returns control to the application.
 One step of the check is one of these:
 
+- opening the hyphenation tables, which logs the run's first line;
+- opening the folder, or listing the next name in it;
 - one piece of opening a bundle or a chapter;
 - steps of the pager, up to and including the first step that calls the reader, and at most 64;
-- one line of what it found.
+- taking in a page that the pager has finished;
+- one line about a bundle;
+- the run's last lines, all together.
 
-The check takes 64 KB on the device, most of it the records of a page's lines and the setter's working memory.
+The check occupies 64 KB on the device, most of it the records of a page's lines and the setter's working memory.
 
 The check does not measure what measuring text in a real face costs, which the made-up face does not represent ([Trying faces on the panel](text-viewer.md) times a real face).
-Nor does it measure what drawing a page costs, or what a block's record would come to under a reader's own rules.
+Nor does it measure what drawing a page costs, or what a block's record would be under a reader's own rules.
 `e2e.PagesCheck` runs the check in the desktop application over bundles the test makes, one written chapter by chapter and one imported from a book, and compares the results with `bn-pages figures`.
 `e2e.PagesTool` tests `bn-pages figures` against pages chosen by a second, independent calculation in Python.
 What the check counts for the books in `corpus/`, without the times, is kept in a baseline, and `e2e.CorpusCosts` checks every change against it ([What the real books cost](costs.md)).

@@ -86,8 +86,8 @@ option(BN_BOOK_CHECK_BRIEF "With BN_BOOK_CHECK: open every book and read none th
 # Such a firmware does it at start, and again at each press of the Power
 # button. It reads /layout/paragraphs.txt, and /layout/hyphenation.bnhy if
 # it is there (otherwise it uses the built-in table for American English),
-# and writes nothing to the card. Not together with BN_STORAGE_CHECK or
-# BN_BOOK_CHECK.
+# and writes nothing to the card. Not together with BN_STORAGE_CHECK,
+# BN_BOOK_CHECK, BN_PAGES_CHECK or BN_IMPORT_CHECK.
 option(BN_LAYOUT_CHECK "Time the layout code, and set the text on the SD card, at start and at each press of Power" OFF)
 
 # For timing, on a device, the pages of books: every chapter of the bundles
@@ -98,8 +98,8 @@ option(BN_LAYOUT_CHECK "Time the layout code, and set the text on the SD card, a
 #
 # Such a firmware does it at start, and again at each press of the Power
 # button. The bundles are made on a computer (bn-bundle), and it writes
-# nothing to the card. Not together with BN_STORAGE_CHECK, BN_BOOK_CHECK or
-# BN_LAYOUT_CHECK.
+# nothing to the card. Not together with BN_STORAGE_CHECK, BN_BOOK_CHECK,
+# BN_LAYOUT_CHECK or BN_IMPORT_CHECK.
 option(BN_PAGES_CHECK "Set the chapters of the bundles on the SD card in pages, and time them, at start and at each press of Power" OFF)
 
 # For importing, on a device, the books on its card: every EPUB under

@@ -9,7 +9,7 @@ Three of these are easy to confuse:
 
 - **Light sleep** is a way of spending idle time.
   The chip enters and leaves it by itself, many times a second, and everything in memory stays as it was.
-- **Sleep** is what the Power button requests, and waking from it is a new start ([The panel and the buttons](panel-and-buttons.md#sleep)).
+- **Sleep** is what the Power button requests, and waking from it is a new start ([Sleep](panel-and-buttons.md#sleep)).
   No device supports it yet.
 - **Switching off** disconnects the battery, for when the battery has too little charge left.
 

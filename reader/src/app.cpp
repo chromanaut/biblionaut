@@ -187,6 +187,10 @@ bool App::ViewBook(bool tour, std::string_view justify, std::optional<std::uint3
     }
     if (bookViewer_ != nullptr) {
       bookViewer_->Justify(justification);
+      // Without PSRAM, the importer does not fit beside the viewer.
+      if (services_.heapPsramBytes < epub::kLeastPsramBytes) {
+        bookViewer_->GiveUpMemoryToImport();
+      }
     }
     screen_ = bookViewer_;
   }

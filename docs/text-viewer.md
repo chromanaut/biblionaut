@@ -43,6 +43,10 @@ A page that has to be shown before that is done is shown by a half refresh.
 A page can be written into the new-image plane ahead of its showing, once no page is being shown (`GlyphPanel::Prepare()`, through `core::Display::Prepare()`), so that showing it as a page turned starts its refresh at once, with nothing to write first; nothing is written ahead of the first page, nor of a page the cadence shows by a half refresh, which writes both planes anyway.
 To the panel, a page written ahead is the picture it was written as until it is shown: the list changed before then is given as another picture, which the panel writes as any other, so what was written ahead is never shown for another page.
 A page asked for while it is being written ahead is shown once the writing is done, and is not written again.
+`GiveBackMemory()` frees the list, its bands and a picture's row, once the caller has waited until the panel is not writing a page from them.
+A page whose refresh has already started finishes without them.
+`TakeMemoryBack()` allocates them again.
+The book viewer uses the pair to make room for the importer on a device without PSRAM.
 Nothing is shown while a page is being written ahead (`WritingAhead()`), so whatever is asked meanwhile need not wait for it: the list changed stops the writing (`core::Display::Abandon()`), and the panel takes the next page at once.
 
 Nothing in it waits.
@@ -97,4 +101,17 @@ Its tests give it images written by hand, on panels turned each of the four ways
 It then gives the application an image of a font that joins letters, Noto Sans, and a page of words with f's in them, which has to have as many glyphs as the words come to when joined by what `bn-font info --ligatures` says the image joins.
 In the unit tests a face that joins letters has each of its lines end on the margin to the pixel, whole words, joined words and words broken inside a ligature alike.
 
-The tests of the glyph panel take its refreshes through `hw::PlanePanel`, on a simulated panel that keeps its planes as the X4's does, and fails to show what a plane wrongly holds as the X4's would: a page turned by a fast refresh with only the new-image plane written; one shown anew, and every fifteenth turned, by a half refresh with both written; and a page turned that leaves nothing of the one before, after its gray pass, after the drive voltages were switched off at the end of a fast refresh, and after one whose grays were given up; a page shown by a half refresh where the old-image plane was emptied before it was written again; the times from a press; and a page written ahead shown with its refresh first and nothing written before it, one asked for while it was being written written once, the list changed after it was written written again and shown as it now is, one written no further once the list changed while it was being written, and nothing written ahead of the first page, of a page while another is being shown, or of the turn the cadence shows by a half refresh.
+The glyph panel's tests run its refreshes through `hw::PlanePanel`, on a simulated panel that keeps its planes as the X4's does and, as the X4 would, shows a wrong picture wherever a plane holds the wrong contents.
+They check that:
+
+- a fast refresh turns a page with only the new-image plane written;
+- a half refresh shows a page anew, and every fifteenth page turned, with both planes written;
+- a page turned leaves nothing of the page before after a gray pass, after the drive voltages switch off at the end of a fast refresh, and after a page whose grays were left out;
+- a half refresh shows a page correctly when the old-image plane was emptied before the panel wrote it again;
+- the panel reports the times from a press;
+- a page written ahead starts its refresh first, with nothing written before it;
+- a page asked for while the panel writes it ahead is written once;
+- when the list changes after a page was written ahead, the panel writes the page again and shows the list as it now is;
+- when the list changes while the panel writes a page ahead, the panel writes no more of that page;
+- `GiveBackMemory()` frees the memory once a page's refresh has started, the page finishes without it, and `TakeMemoryBack()` allocates it again to show another page;
+- the panel writes nothing ahead of the first page, while another page is being shown, or for the page turn that the cadence shows with a half refresh.

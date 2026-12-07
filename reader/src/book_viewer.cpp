@@ -543,6 +543,12 @@ bool BookViewer::TakeOver() noexcept {
     BackToShown();
     // The page that stays is the one whose line was said last.
     stream_.SendText("book: the page on its way is given up for the press the other way");
+    // If the panel shows an import's note in place of that page, as after
+    // the viewer imported a chapter for the page on its way, the viewer
+    // shows the page again.
+    if (importNoteDrawn_ && !sleepAsked_) {
+      ShowShownAgain();
+    }
     return true;
   }
   // From the page on its way if it is set, and from the page shown if not,
@@ -613,6 +619,18 @@ bool BookViewer::ShownBefore(Goal& goal) const noexcept {
     }
   }
   return false;
+}
+
+void BookViewer::ShowShownAgain() noexcept {
+  // The panel shows the note that a chapter is being prepared, so the
+  // viewer draws and shows the current page again.
+  importNoteDrawn_ = false;
+  asShown_ = false;
+  if (shownNote_ != Note::kNone) {
+    DrawAndShowNote();
+    return;
+  }
+  Go({.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0});
 }
 
 // ---- Setting the page after the one shown ahead ----
@@ -1012,12 +1030,20 @@ void BookViewer::Tick() noexcept {
             break;
         }
       }
+      // While the viewer waits for the panel to have the note, the loop
+      // stops, and the panel writes the note in the turns after.
       do {
         ImportStep();
-      } while (phase_ == Phase::kImporting && clock_.NowUs() < until);
+      } while (phase_ == Phase::kImporting && (import_ != Import::kRoom || !panel_.Writing()) &&
+               clock_.NowUs() < until);
+      // After the viewer frees its memory, the panel finishes the note's
+      // refresh on its own, and this call ticks it.
+      if (memoryOut_) {
+        static_cast<void>(panel_.Busy(clock_.NowUs()));
+      }
       if (phase_ == Phase::kImporting && !importNoteDrawn_ && !importGivenUp_ && import_ != Import::kReopening &&
           clock_.NowUs() - importBeganUs_ >= kImportNoteAfterUs) {
-        ShowImportNote();
+        ShowImportNote(false);
       }
       return;
   }
@@ -1163,8 +1189,8 @@ void BookViewer::BeginImport() noexcept {
   LogLine line;
   line.Text("book: chapter ").Number(importChapter_ + 1).Text(" is not imported: importing it");
   stream_.SendText(line.View());
-  if (!TakeImporter()) {
-    ImportFailed(NotImported::kNoMemory);
+  if (!TakeImporterBeside()) {
+    MakeRoom();
   }
 }
 
@@ -1222,8 +1248,8 @@ void BookViewer::FindStep() noexcept {
   LogLine line;
   line.Text("book: ").Text(shelf_.Name()).Text(": made from ").Text(epubPath_);
   stream_.SendText(line.View());
-  if (!TakeImporter()) {
-    ImportFailed(NotImported::kNoMemory);
+  if (!TakeImporterBeside()) {
+    MakeRoom();
     return;
   }
   if (!importer_->OpenBook(epubPath_)) {
@@ -1233,15 +1259,12 @@ void BookViewer::FindStep() noexcept {
   import_ = Import::kReading;
 }
 
-bool BookViewer::TakeImporter() noexcept {
-  if (!givePagesUp_) {
-    importer_.reset(new (std::nothrow) BookImporter(storage_, budget_));
-    if (importer_ && importer_->HasMemory()) {
-      return true;
-    }
-    importer_.reset();
+bool BookViewer::TakeImporterBeside() noexcept {
+  // On a device without the room, the allocation would fail every time,
+  // so the viewer does not try it.
+  if (giveUpMemory_) {
+    return false;
   }
-  GiveUpPages();
   importer_.reset(new (std::nothrow) BookImporter(storage_, budget_));
   if (importer_ && importer_->HasMemory()) {
     return true;
@@ -1250,21 +1273,62 @@ bool BookViewer::TakeImporter() noexcept {
   return false;
 }
 
-void BookViewer::GiveUpPages() noexcept {
-  // The panel's glyphs and the letters stay, for a note.
+void BookViewer::MakeRoom() noexcept {
+  // Once the viewer frees its memory, it can draw nothing until the import
+  // is over, so it shows the note first.
+  ShowImportNote(true);
+  import_ = Import::kRoom;
+}
+
+void BookViewer::RoomStep() noexcept {
+  // The panel has the note once it has started the note's refresh, which
+  // continues without the list.
+  if (panel_.Writing()) {
+    return;
+  }
+  GiveUpMemory();
+  importer_.reset(new (std::nothrow) BookImporter(storage_, budget_));
+  if (!importer_ || !importer_->HasMemory()) {
+    importer_.reset();
+    ImportFailed(NotImported::kNoMemory);
+    return;
+  }
+  if (!making_) {
+    import_ = Import::kLooking;
+    return;
+  }
+  if (!importer_->OpenBook(epubPath_)) {
+    ImportFailed(NotImported::kFailed);
+    return;
+  }
+  import_ = Import::kReading;
+}
+
+void BookViewer::GiveUpMemory() noexcept {
   finder_.Stop();
   drawer_.Stop();
   pictures_->GiveBackMemory();
-  pagesOut_ = true;
-  ++pagesGivenUp_;
-  stream_.SendText("book: the memory its pages are set and drawn in is given up while the chapter is imported");
+  panel_.GiveBackMemory();
+  letters_.reset();
+  importNoteOn_ = false;
+  memoryOut_ = true;
+  ++memoryGivenUp_;
+  stream_.SendText(making_ ? "book: the viewer frees all the memory it can to make the book's bundle"
+                           : "book: the viewer frees all the memory it can to import the chapter");
 }
 
-bool BookViewer::TakePagesBack() noexcept {
-  pagesOut_ = false;
+bool BookViewer::TakeMemoryBack() noexcept {
+  memoryOut_ = false;
+  // The letters and the list first, from what the importer left, as at
+  // Start().
+  letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
+  if (letters_) {
+    panel_.UseOwnPictures({letters_.get(), kLetterBytes});
+  }
+  const bool panel = panel_.TakeMemoryBack();
   const bool finder = finder_.Start({hyphenators_.get(), hyphenatorCount_});
   const bool drawer = drawer_.Start();
-  return finder && drawer;
+  return letters_ && panel && finder && drawer;
 }
 
 void BookViewer::ImportStep() noexcept {
@@ -1348,6 +1412,10 @@ void BookViewer::ImportStep() noexcept {
       FinishImport();
       return;
     }
+
+    case Import::kRoom:
+      RoomStep();
+      return;
 
     case Import::kReopening:
       if (shelf_.OpenStep()) {
@@ -1441,7 +1509,7 @@ void BookViewer::FinishImport() noexcept {
         .Text(")");
     stream_.SendText(line.View());
   }
-  if (pagesOut_ && !TakePagesBack()) {
+  if (memoryOut_ && !TakeMemoryBack()) {
     stream_.SendText(making_ ? "book: no memory to set it in once its bundle was made"
                              : "book: no memory to set it in once the chapter was imported");
     Fail();
@@ -1480,13 +1548,7 @@ void BookViewer::AfterImport() noexcept {
     }
     BackToShown();
     if (importNoteDrawn_ && !sleepAsked_) {
-      // The note that the chapter was being imported is on the panel: the
-      // page shown is made again.
-      if (shownNote_ != Note::kNone) {
-        DrawAndShowNote();
-        return;
-      }
-      Go({.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0});
+      ShowShownAgain();
     }
     return;
   }
@@ -1551,7 +1613,7 @@ void BookViewer::GiveUpImport() noexcept {
   }
 }
 
-void BookViewer::ShowImportNote() noexcept {
+void BookViewer::ShowImportNote(bool atOnce) noexcept {
   std::string text;
   LogLine line;
   if (making_) {
@@ -1560,18 +1622,25 @@ void BookViewer::ShowImportNote() noexcept {
         importer_ && import_ == Import::kMaking ? importer_->Package().Title() : std::string_view();
     importTitle_ = title.empty() ? std::string("Preparing the book") : "Preparing " + std::string(title);
     text = "The book is being prepared for reading, and will open when it is ready.";
-    line.Text("book: ").Text(shelf_.Name()).Text(": its bundle is taking a while to make: a note says it is");
+    line.Text("book: ")
+        .Text(shelf_.Name())
+        .Text(atOnce ? ": the viewer shows the note before it frees its memory to make the bundle"
+                     : ": its bundle is taking a while to make: a note says it is");
   } else {
     importTitle_ =
         "Preparing chapter " + std::to_string(importChapter_ + 1) + " of " + std::to_string(importOf_.documents);
     text = "This chapter is being prepared for reading, and will open when it is ready.";
     line.Text("book: chapter ")
         .Number(importChapter_ + 1)
-        .Text(" is taking a while to import: a note says it is being imported");
+        .Text(atOnce ? ": the viewer shows the note before it frees its memory to import the chapter"
+                     : " is taking a while to import: a note says it is being imported");
   }
   pictures_->Clear();
   menuDrawer_.DrawNote(importTitle_, text, panel_, {letters_.get(), kLetterBytes}, margin_);
-  panel_.Show(GlyphPanel::Change::kAnew);
+  // When the viewer shows the note at once, before an import that may end
+  // soon, it uses a fast refresh where the panel can, as for a page turn.
+  // The viewer shows the page after the import anew in any case.
+  panel_.Show(atOnce ? GlyphPanel::Change::kTurn : GlyphPanel::Change::kAnew);
   importNoteOn_ = true;
   importNoteDrawn_ = true;
   stream_.SendText(line.View());
@@ -1824,6 +1893,9 @@ void BookViewer::Finished() noexcept {
   shownChapter_ = chapter_;
   shownPage_ = page_;
   shownNote_ = note_;
+  // The panel no longer shows a note that a chapter or a book is being
+  // prepared.
+  importNoteDrawn_ = false;
   RememberShown();
   asShown_ = false;
   press_ = {};

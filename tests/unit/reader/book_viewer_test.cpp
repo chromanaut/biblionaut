@@ -342,8 +342,8 @@ struct Fixture {
     if (tour) {
       viewer->Tour();
     }
-    if (givePagesUp) {
-      viewer->GiveUpPagesToImport();
+    if (giveUpMemory) {
+      viewer->GiveUpMemoryToImport();
     }
     // The page after is drawn ahead into the list only where a test asks:
     // the rest look at the list as the page shown has it.
@@ -507,7 +507,7 @@ struct Fixture {
   std::vector<std::uint8_t> image;
   std::size_t pages = 0;
   bool tour = false;
-  bool givePagesUp = false;  // The viewer gives up the memory of its pages for each chapter it imports.
+  bool giveUpMemory = false;  // The viewer frees all the memory it can for each chapter it imports.
   bool drawAhead = false;
   std::optional<bn::layout::Justification> justification;  // How lines are justified, if not as the viewer begins.
   // The reader's default language, as the application has it.
@@ -2916,7 +2916,7 @@ TEST(BookViewer, BeginsTheFirstLineBesideADroppedCapitalWithoutItsIndent) {
 TEST(BookViewer, DrawsADroppedCapitalOnceTheMemoryOfItsPagesGivenUpToImportIsTakenAgain) {
   Fixture fixture;
   fixture.image = ImageWithAW();
-  fixture.givePagesUp = true;
+  fixture.giveUpMemory = true;
   // A chapter that begins with a capital dropped, and one not imported,
   // whose EPUB is nowhere: the memory of the pages is given up to import it,
   // and it cannot be.
@@ -2926,7 +2926,7 @@ TEST(BookViewer, DrawsADroppedCapitalOnceTheMemoryOfItsPagesGivenUpToImportIsTak
   ASSERT_NE(OwnPicture(*fixture.viewer), nullptr);
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
-  EXPECT_EQ(fixture.viewer->PagesGivenUp(), 1U);
+  EXPECT_EQ(fixture.viewer->MemoryGivenUp(), 1U);
   // Back to the capital, which the painter, given up and taken again, fills.
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
@@ -3760,7 +3760,7 @@ TEST(BookViewer, DrawsAheadInChaptersImportedAsTheyAreComeToTheMemoryOfItsPagesG
   for (std::size_t run = 0; run < 2; ++run) {
     Fixture fixture;
     fixture.drawAhead = run == 1;
-    fixture.givePagesUp = true;
+    fixture.giveUpMemory = true;
     fixture.EpubBook("book", "/pages/book.epub", 3, 12);
     fixture.Start();
     fixture.Settle();
@@ -3775,7 +3775,7 @@ TEST(BookViewer, DrawsAheadInChaptersImportedAsTheyAreComeToTheMemoryOfItsPagesG
       keep();
     }
     EXPECT_EQ(fixture.viewer->ChaptersImported(), 3U) << fixture.AllLines();
-    EXPECT_EQ(fixture.viewer->PagesGivenUp(), 3U) << fixture.AllLines();
+    EXPECT_EQ(fixture.viewer->MemoryGivenUp(), 3U) << fixture.AllLines();
     const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter ");
     EXPECT_EQ(std::ranges::any_of(
                   pages, [](const std::string& line) { return line.find(" (drawn ahead in ") != std::string::npos; }),
@@ -3811,7 +3811,7 @@ TEST(BookViewer, ImportsAChapterWhenItIsComeTo) {
   EXPECT_TRUE(fixture.Said("book: chapter 1 is not imported: importing it"));
   EXPECT_TRUE(fixture.Said("book: chapter 1 is imported from /pages/book.epub"));
   EXPECT_TRUE(fixture.Said("book: chapter 1 imported in "));
-  EXPECT_EQ(fixture.viewer->PagesGivenUp(), 0U);
+  EXPECT_EQ(fixture.viewer->MemoryGivenUp(), 0U);
   EXPECT_EQ(fixture.StateOf("book", 0), ChapterState::kWhole);
   EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported);
 
@@ -3904,22 +3904,48 @@ TEST(BookViewer, ShowsANoteForAChapterThatCannotBeImportedAndTriesAgainWhenItIsN
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
 }
 
-TEST(BookViewer, GivesUpTheMemoryOfItsPagesToImportWhereBothDoNotFit) {
+// Returns the index of the first logged line that begins with `begins`, or
+// the number of lines if no line does.
+std::size_t SaidAt(const Fixture& fixture, const std::string& begins) {
+  const std::vector<std::string> lines = fixture.Lines();
+  return static_cast<std::size_t>(
+      std::find_if(lines.begin(), lines.end(),
+                   [&begins](const std::string& line) { return line.starts_with(begins); }) -
+      lines.begin());
+}
+
+TEST(BookViewer, GivesUpAllItsMemoryToImportWhereBothDoNotFitItsNoteShownFirst) {
   Fixture fixture;
-  fixture.givePagesUp = true;
+  fixture.giveUpMemory = true;
   fixture.EpubBook("book", "/pages/book.epub", 2, 12);
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
-  EXPECT_EQ(fixture.viewer->PagesGivenUp(), 1U);
+  EXPECT_EQ(fixture.viewer->MemoryGivenUp(), 1U);
   EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
-  EXPECT_TRUE(
-      fixture.Said("book: the memory its pages are set and drawn in is given up while the chapter is imported"));
+  // The viewer shows the note at once, however soon the import ends, and
+  // the panel refreshes it. Then the viewer frees its memory, imports the
+  // chapter, and shows its page.
+  EXPECT_EQ(fixture.viewer->ImportTitle(), "Preparing chapter 1 of 2");
+  const std::size_t noted =
+      SaidAt(fixture, "book: chapter 1: the viewer shows the note before it frees its memory to import the chapter");
+  const std::size_t givenUp = SaidAt(fixture, "book: the viewer frees all the memory it can to import the chapter");
+  const std::size_t imported = SaidAt(fixture, "book: chapter 1 imported in ");
+  EXPECT_LT(noted, givenUp) << fixture.AllLines();
+  EXPECT_LT(givenUp, imported) << fixture.AllLines();
+  EXPECT_LT(imported, fixture.Lines().size()) << fixture.AllLines();
+  EXPECT_EQ(fixture.Refreshes().size(), 2U);
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
-  EXPECT_EQ(fixture.viewer->PagesGivenUp(), 2U);
+  EXPECT_EQ(fixture.viewer->MemoryGivenUp(), 2U);
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 2U);
+  // The panel shows the note with a fast refresh, as for a page turn, and
+  // the chapter's first page anew with a half refresh.
+  const std::vector<RefreshMode> modes = fixture.Refreshes();
+  ASSERT_EQ(modes.size(), 4U);
+  EXPECT_EQ(modes[2], RefreshMode::kFast);
+  EXPECT_EQ(modes[3], RefreshMode::kHalf);
   // Pages are set and drawn as before.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 5+0");
@@ -4175,15 +4201,54 @@ TEST(BookViewer, GivesUpABundleBeingMadeToSleepAndLeavesNoneHalfMade) {
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
 
-TEST(BookViewer, GivesUpTheMemoryOfItsPagesToMakeABundleWhereBothDoNotFit) {
+TEST(BookViewer, ShowsThePageShownAgainWhereThePageAfterAnImportIsGivenUpForAPressTheOtherWay) {
   Fixture fixture;
-  fixture.givePagesUp = true;
+  fixture.giveUpMemory = true;
+  fixture.EpubBook("book", "/pages/book.epub", 2, 12, {0});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  const std::vector<std::uint8_t> shown = fixture.display.shownLevels;
+  // Right imports the chapter after, with its note on the panel. Left comes
+  // once the import is over, while the chapter's first page is on its way,
+  // with one step of that page to each turn.
+  fixture.clock.step = 30000;
+  fixture.Press(Button::kRight);
+  for (int turn = 0; turn < 2000 && (!fixture.Said("book: chapter 2 imported in ") || fixture.viewer->Importing());
+       ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_TRUE(fixture.Said("book: chapter 2 imported in ")) << fixture.AllLines();
+  fixture.Press(Button::kLeft);
+  fixture.clock.step = 10;
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: the page on its way is given up for the press the other way")) << fixture.AllLines();
+  // The panel shows the page shown before again, in place of the note.
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  EXPECT_TRUE(fixture.display.shownLevels == shown);
+}
+
+TEST(BookViewer, GivesUpAllItsMemoryToMakeABundleWhereBothDoNotFitItsNoteShownFirst) {
+  Fixture fixture;
+  fixture.giveUpMemory = true;
   fixture.storage.Put("/pages/book.epub", bn::test::Epub(bn::test::BookOfChapters(2, 12)));
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
-  // Once for the bundle, and once for its first chapter.
-  EXPECT_EQ(fixture.viewer->PagesGivenUp(), 2U);
+  // The viewer frees its memory once for the bundle and once for its first
+  // chapter, and shows the note first each time.
+  EXPECT_EQ(fixture.viewer->MemoryGivenUp(), 2U);
+  const std::size_t noted =
+      SaidAt(fixture, "book: book.bundle: the viewer shows the note before it frees its memory to make the bundle");
+  const std::size_t givenUp = SaidAt(fixture, "book: the viewer frees all the memory it can to make the book's bundle");
+  EXPECT_LT(noted, givenUp) << fixture.AllLines();
+  EXPECT_LT(givenUp, fixture.Lines().size()) << fixture.AllLines();
+  EXPECT_TRUE(
+      fixture.Said("book: chapter 1: the viewer shows the note before it frees its memory to import the chapter"));
+  // The panel refreshes each note before the viewer frees its memory, and
+  // then refreshes the page.
+  EXPECT_EQ(fixture.Refreshes().size(), 3U) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 5+0");

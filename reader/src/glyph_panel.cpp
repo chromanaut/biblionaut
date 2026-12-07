@@ -80,6 +80,27 @@ void GlyphPanel::Clear() noexcept {
   pictureCount_ = 0;
 }
 
+void GlyphPanel::GiveBackMemory() noexcept {
+  Clear();
+  own_ = {};
+  placed_.reset();
+  ink_.reset();
+  pictureRow_.reset();
+}
+
+bool GlyphPanel::TakeMemoryBack() noexcept {
+  if (!placed_) {
+    placed_.reset(new (std::nothrow) Placed[kMostGlyphs]);
+  }
+  if (!ink_) {
+    ink_.reset(new (std::nothrow) std::uint8_t[inkBytes_]);
+  }
+  if (!pictureRow_) {
+    pictureRow_.reset(new (std::nothrow) std::uint8_t[pageWidth_]);
+  }
+  return placed_ && ink_ && pictureRow_;
+}
+
 void GlyphPanel::GiveUp() noexcept {
   if (Writing()) {
     LetGo();

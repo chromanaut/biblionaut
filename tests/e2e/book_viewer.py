@@ -56,8 +56,8 @@ What is held to:
     level it was and nothing else on the page, and the viewer says it made
     it; and the next run shows it the same from the cache, and says so;
   - and with that EPUB alone on a card, the viewer makes its bundle and
-    imports its chapter, says so, and shows the picture the same, pixel for
-    pixel; and the next run opens the bundle it made, makes nothing again,
+    imports its chapter, freeing its memory for each as on an X4, which
+    has no PSRAM, logs that, and shows the picture the same, pixel for pixel; and the next run opens the bundle it made, makes nothing again,
     and shows the picture from the cache.
 
 The presses are timed by the clock, not by the application's turns, and a
@@ -250,6 +250,7 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
     left = PICTURE_MARGIN + (PAGE_WIDTH - 2 * PICTURE_MARGIN - PICTURE_WIDTH) // 2
     said: list[list[str]] = []
     made_said: list[list[str]] = []
+    given_up: list[list[str]] = []
     for time in ("first", "again"):
         lines: list[str] = []
         pictures: list[Path] = []
@@ -271,6 +272,7 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
         said.append([line for line in lines if line.startswith("book: picture ")])
         made_said.append([line for line in lines if line.startswith("book: picture.bundle: its bundle made in ")
                           or line.startswith("book: chapter 1 imported in ")])
+        given_up.append([line for line in lines if line.startswith("book: the viewer frees all the memory it can")])
         # After the gray pass: the ink of each pixel of the page.
         depth, rows = read_png(pictures[-1])
         expect(depth == 2, f"the page with a picture is shown in {depth} bit a pixel")
@@ -293,6 +295,10 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
     # The bundle made, and its chapter imported, the first time and not again.
     expect(len(made_said[0]) == (2 if epub_alone else 0) and not made_said[1],
            f"of a bundle made and a chapter imported, the runs said {made_said}")
+    # The desktop simulates an X4 here, which has no PSRAM, so the viewer frees
+    # its memory to make the bundle, and again to import the chapter.
+    expect(len(given_up[0]) == (2 if epub_alone else 0) and not given_up[1],
+           f"of the memory given up to import, the runs said {given_up}")
     expect(bundle.is_file(), "the picture's bundle is not on the card")
 
 

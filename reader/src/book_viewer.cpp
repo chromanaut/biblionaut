@@ -17,6 +17,18 @@ using layout::ChapterPlace;
 
 const char* KindName(draw::FaceRole kind) noexcept { return kind == draw::FaceRole::kSans ? "sans" : "serif"; }
 
+// Whether the image has a regular face of `kind` at any size, which reading
+// in it needs.
+bool HasRegular(const draw::FontImage& fonts, draw::FaceRole kind) noexcept {
+  for (std::size_t i = 0; i < fonts.Faces(); ++i) {
+    const draw::Face face = fonts.FaceAt(i);
+    if (face.Valid() && face.Role() == kind && face.Style() == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // The reason a chapter's record gives, as the importer means it: none for a
 // number it has no reason of.
 epub::ImportReason ReasonOf(std::uint8_t reason) noexcept {
@@ -91,6 +103,29 @@ void BookNotImportedWords(BookViewer::NotImported why, std::string& title, std::
       break;
   }
   text = "Something went wrong while preparing it from its EPUB file.";
+}
+
+// What the note that a book cannot be opened, or its page shown, says.
+void NotOpenedWords(BookViewer::NotOpened why, std::string& title, std::string& text) {
+  title = "This book cannot be opened";
+  switch (why) {
+    case BookViewer::NotOpened::kNotABook:
+      text = "This file is not a book the device can read.";
+      return;
+    case BookViewer::NotOpened::kUnreadable:
+      break;
+    case BookViewer::NotOpened::kNotPrepared:
+      text = "Something went wrong while preparing it from its EPUB file.";
+      return;
+    case BookViewer::NotOpened::kNothingToShow:
+      text = "It has nothing in it the device can show.";
+      return;
+    case BookViewer::NotOpened::kPageNotSet:
+      title = "This page cannot be shown";
+      text = "Something went wrong while laying out the page. Open and close the menu to try again.";
+      return;
+  }
+  text = "The device could not read it from the memory card.";
 }
 
 // Why a chapter could not be imported, in a line of log text.
@@ -204,6 +239,7 @@ void BookViewer::Start() noexcept {
       tourDone_ = true;
       stream_.SendText("book: the tour is done.");
     }
+    ShowNoBooks();
     return;
   }
   OpenBook(0);
@@ -229,7 +265,7 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
       BeginMaking();
       return;
     }
-    EmptyPage(why);
+    NotOpenedNote(NotOpened::kUnreadable, why);
     return;
   }
   phase_ = Phase::kOpeningBook;
@@ -238,11 +274,11 @@ void BookViewer::OpenBook(std::size_t index) noexcept {
 void BookViewer::BookOpened() noexcept {
   if (!shelf_.Opened()) {
     if (shelf_.ToBeMade() == BookShelf::Remake::kNo) {
-      EmptyPage(epub::BundleStatusName(shelf_.Bundle().Status()));
+      NotOpenedNote(NotOpened::kUnreadable, epub::BundleStatusName(shelf_.Bundle().Status()));
     } else if (!madeBook_) {
       BeginMaking();
     } else {
-      EmptyPage("the bundle made of it cannot be used");
+      NotOpenedNote(NotOpened::kNotPrepared, "the bundle made of it cannot be used");
     }
     return;
   }
@@ -409,9 +445,17 @@ bool BookViewer::TakeAsked() noexcept {
     case Asked::kAgain:
     case Asked::kReturn:
       if (!hasPage_) {
-        // The book had nothing to show: it is looked through again.
+        // With no books, the folder is listed again; otherwise the book had
+        // nothing to show, and it is looked through again.
+        if (shelf_.Names().empty()) {
+          shelf_.List();
+        }
+        if (shelf_.Names().empty()) {
+          ShowNoBooks();
+          return true;
+        }
         flight_ = Asked::kBook;
-        OpenBook(shelf_.Book());
+        OpenBook(shelf_.Names().size() > shelf_.Book() ? shelf_.Book() : 0);
         return true;
       }
       // The page that begins where the one shown did, or where how pages
@@ -1017,14 +1061,14 @@ void BookViewer::Looked(PageFinder::Found found) noexcept {
       return;
     case PageFinder::Found::kNotAgain:
       // The page that was shown cannot be made again.
-      EmptyPage("the page could not be set");
+      NotOpenedNote(NotOpened::kPageNotSet, "the page could not be set");
       return;
   }
 }
 
 void BookViewer::Stay() noexcept {
   if (!hasPage_) {
-    EmptyPage("no chapter of it has anything to show");
+    NotOpenedNote(NotOpened::kNothingToShow, "no chapter of it has anything to show");
     return;
   }
   LogLine line;
@@ -1048,17 +1092,35 @@ void BookViewer::Stay() noexcept {
   }
 }
 
-void BookViewer::EmptyPage(std::string_view why) noexcept {
+void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
   LogLine line;
   line.Text("book: ").Text(shelf_.Name()).Text(": nothing to show (").Text(why).Text(")");
   stream_.SendText(line.View());
+  whyNotOpened_ = plain;
+  notOpenedWhy_ = why;
+  // There is no page of the book: the buttons that go about one do nothing,
+  // and closing the menu on the note tries again.
+  note_ = Note::kBookNotOpened;
+  noteReason_ = 0;
+  page_ = layout::ChapterPage{};
   hasPage_ = false;
-  note_ = Note::kNone;
   needsShow_ = false;
   finder_.ForgetPage();
-  panel_.Clear();
-  panel_.Show(GlyphPanel::Change::kAnew, press_);
-  phase_ = Phase::kShowing;
+  NotOpenedWords(plain, noteTitle_, noteText_);
+  DrawAndShowNote();
+}
+
+void BookViewer::ShowNoBooks() noexcept {
+  note_ = Note::kNoBooks;
+  noteReason_ = 0;
+  page_ = layout::ChapterPage{};
+  hasPage_ = false;
+  needsShow_ = false;
+  noteTitle_ = "No books";
+  noteText_ = "Copy EPUB files to the ";
+  noteText_ += kFolder.substr(1);
+  noteText_ += " folder on the memory card.";
+  DrawAndShowNote();
 }
 
 void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept {
@@ -1293,7 +1355,7 @@ void BookViewer::ImportStep() noexcept {
       }
       bundleClosed_ = false;
       if (!shelf_.Opened()) {
-        EmptyPage(epub::BundleStatusName(shelf_.Bundle().Status()));
+        NotOpenedNote(NotOpened::kUnreadable, epub::BundleStatusName(shelf_.Bundle().Status()));
         return;
       }
       AfterImport();
@@ -1392,7 +1454,7 @@ void BookViewer::FinishImport() noexcept {
   if (bundleClosed_) {
     if (const std::string_view why = shelf_.BeginReopen(); !why.empty()) {
       bundleClosed_ = false;
-      EmptyPage(why);
+      NotOpenedNote(NotOpened::kUnreadable, why);
       return;
     }
     import_ = Import::kReopening;
@@ -1453,7 +1515,7 @@ void BookViewer::AfterMaking() noexcept {
   if (importFailed_) {
     // A file that is no bundle, with no EPUB of its name, is no book.
     if (whyNot_ == NotImported::kNoEpub && shelf_.Unusable() == epub::BundleStatus::kNotBundle) {
-      EmptyPage(epub::BundleStatusName(epub::BundleStatus::kNotBundle));
+      NotOpenedNote(NotOpened::kNotABook, epub::BundleStatusName(epub::BundleStatus::kNotBundle));
       return;
     }
     ShowBookNotImported();
@@ -1462,7 +1524,7 @@ void BookViewer::AfterMaking() noexcept {
   // Opened as any book is, and not made again if it still cannot be used.
   madeBook_ = true;
   if (const std::string_view why = shelf_.BeginReopen(); !why.empty()) {
-    EmptyPage(why);
+    NotOpenedNote(NotOpened::kUnreadable, why);
     return;
   }
   phase_ = Phase::kOpeningBook;
@@ -1638,12 +1700,22 @@ void BookViewer::Finished() noexcept {
   ++shown_;
   needsShow_ = false;
   LogLine line;
-  if (note_ == Note::kBookNotImported) {
-    line.Text("book: ")
-        .Text(shelf_.Name())
-        .Text(": the note that it could not be imported (")
-        .Text(NotImportedName(whyNot_))
-        .Text(")");
+  if (note_ == Note::kBookNotImported || note_ == Note::kBookNotOpened || note_ == Note::kNoBooks) {
+    if (note_ == Note::kNoBooks) {
+      line.Text("book: the note that there are no books in ").Text(kFolder);
+    } else if (note_ == Note::kBookNotOpened) {
+      line.Text("book: ")
+          .Text(shelf_.Name())
+          .Text(": the note that it cannot be opened (")
+          .Text(notOpenedWhy_)
+          .Text(")");
+    } else {
+      line.Text("book: ")
+          .Text(shelf_.Name())
+          .Text(": the note that it could not be imported (")
+          .Text(NotImportedName(whyNot_))
+          .Text(")");
+    }
     stream_.SendText(line.View());
     line.Clear();
     line.Text("book: the panel: planes ");
@@ -1925,8 +1997,14 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
       return index == 0 ? "Size: " + size : std::string("Typeface: ") + KindName(choices_.kind);
     case kMenuSize:
       return index < setting_.Steps().size() ? std::to_string(setting_.Steps()[index]) + " px" : std::string();
-    case kMenuTypeface:
-      return index == 0 ? "Serif" : "Sans";
+    case kMenuTypeface: {
+      // One the image has no face of is said to be so, and choosing it does
+      // nothing.
+      const std::string name = index == 0 ? "Serif" : "Sans";
+      return HasRegular(fonts_, index == 0 ? draw::FaceRole::kSerif : draw::FaceRole::kSans)
+                 ? name
+                 : name + " (not available)";
+    }
     case kMenuLines:
       return index < kJustificationLabels.size() ? kJustificationLabels[index] : "";
     case kMenuBooks:

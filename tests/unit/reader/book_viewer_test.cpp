@@ -1780,7 +1780,7 @@ TEST(BookViewer, GoesFromBookToBookAndRoundToTheFirstWhereItWasLeft) {
   EXPECT_EQ(fixture.LeftAt("b"), "chapter 1 at 0+0");
 }
 
-TEST(BookViewer, ShowsAnEmptyPageForAFileThatIsNoBundleAndForABookWithNothingInIt) {
+TEST(BookViewer, SaysAFileThatIsNoBookAndABookWithNothingInItCannotBeOpened) {
   Fixture fixture;
   fixture.storage.Put("/pages/a-not-a-bundle", std::vector<std::uint8_t>(10000, 0x5A));
   fixture.Book("b-nothing", {{.imported = true, .blocks = {}}, {.imported = true, .blocks = {}}});
@@ -1789,10 +1789,15 @@ TEST(BookViewer, ShowsAnEmptyPageForAFileThatIsNoBundleAndForABookWithNothingInI
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
   EXPECT_FALSE(fixture.viewer->HasPage());
-  EXPECT_TRUE(fixture.viewer->Glyphs().empty());
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
+  EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNotABook);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteText(), "This file is not a book the device can read.");
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_TRUE(fixture.Said("book: a-not-a-bundle: nothing to show ("));
-  EXPECT_TRUE(fixture.Said("book: an empty page"));
+  EXPECT_TRUE(fixture.Said("book: a-not-a-bundle: the note that it cannot be opened (not a bundle)"))
+      << fixture.AllLines();
   // The buttons that go about a book do nothing, and the menu has another
   // opened.
   fixture.Go(Button::kDown);
@@ -1801,6 +1806,8 @@ TEST(BookViewer, ShowsAnEmptyPageForAFileThatIsNoBundleAndForABookWithNothingInI
   ASSERT_TRUE(fixture.Choose({"Books", "b-nothing"}));
   EXPECT_FALSE(fixture.viewer->HasPage());
   EXPECT_TRUE(fixture.Said("book: b-nothing: nothing to show (no chapter of it has anything to show)"));
+  EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNothingToShow);
+  EXPECT_EQ(fixture.viewer->NoteText(), "It has nothing in it the device can show.");
   ASSERT_TRUE(fixture.Choose({"Books", "c-book"}));
   EXPECT_TRUE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
@@ -1813,11 +1820,26 @@ TEST(BookViewer, SaysWhenTheCardHasNoBooks) {
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
   EXPECT_TRUE(fixture.Said("book: none in /pages"));
-  EXPECT_EQ(fixture.viewer->Shown(), 0U);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoBooks);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "No books");
+  EXPECT_EQ(fixture.viewer->NoteText(), "Copy EPUB files to the pages folder on the memory card.");
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_TRUE(fixture.Said("book: the note that there are no books in /pages"));
+  // The buttons that go about a book do nothing.
   fixture.Go(Button::kDown);
-  fixture.Go(Button::kBack);
-  fixture.Go(Button::kConfirm);
-  EXPECT_EQ(fixture.viewer->Shown(), 0U);
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.viewer->Shown(), 1U);
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  // The menu closed looks in the folder again: still nothing, and then a
+  // book there, which is opened.
+  ASSERT_TRUE(fixture.Choose({}));
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNoBooks);
+  fixture.Book("book", {Short(1)});
+  ASSERT_TRUE(fixture.Choose({}));
+  EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
 }
 
 TEST(BookViewer, GivesUpAPageBeingWrittenForWhatIsAskedMeanwhile) {
@@ -2469,7 +2491,8 @@ TEST(BookViewer, ReadsInTheSansWhereTheImageHasNoSerif) {
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U) << fixture.AllLines();
   // There is no other size, and the serif chosen leaves the sans.
   ASSERT_TRUE(fixture.Choose({"Font", "Size"}));
-  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Serif"}));
+  // The menu says the serif is not to be had, and choosing it does nothing.
+  ASSERT_TRUE(fixture.Choose({"Font", "Typeface", "Serif (not available)"}));
   EXPECT_TRUE(fixture.Said("book: the fonts image has no serif"));
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
   EXPECT_EQ(fixture.viewer->Size(), 20);
@@ -4097,14 +4120,15 @@ TEST(BookViewer, ShowsANoteForABundleOfAnotherVersionWhoseEpubIsNotOnTheCardAndM
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
 }
 
-TEST(BookViewer, ShowsAnEmptyPageForAFileThatIsNoBundleWithNoEpubOfItsName) {
+TEST(BookViewer, SaysAFileThatIsNoBundleWithNoEpubOfItsNameIsNoBook) {
   Fixture fixture;
   fixture.storage.Put("/pages/a", std::vector<std::uint8_t>(10000, 0x5A));
   fixture.Start();
   fixture.Settle();
   EXPECT_FALSE(fixture.viewer->HasPage());
-  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
-  EXPECT_TRUE(fixture.viewer->Glyphs().empty());
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
+  EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNotABook);
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   EXPECT_TRUE(fixture.Said("book: a: its bundle cannot be used (not a bundle): making it from its EPUB"));
   EXPECT_TRUE(fixture.Said("book: a: nothing to show (not a bundle)")) << fixture.AllLines();
   EXPECT_TRUE(fixture.storage.Has("/pages/a"));

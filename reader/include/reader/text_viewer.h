@@ -39,8 +39,8 @@ namespace bn::reader {
 //   Confirm            the next size of the image's, from the page shown
 //   Back               serif or sans, the other of them, from the page shown
 //
-// Every fifteenth page turned is shown by a half refresh instead of a fast
-// one (GlyphPanel::kHalfEvery).
+// GlyphPanel shows every fifteenth page turned by a half refresh instead of
+// a fast one (GlyphPanel::kHalfEvery).
 //
 // The text is read as `bn-lines` reads a file: an empty line ends a
 // paragraph, a line end inside one is a line the text ends, and what is
@@ -51,14 +51,14 @@ namespace bn::reader {
 // but the last; a paragraph longer than kMostParagraphBytes is cut there.
 // Paragraphs are a third of a line apart.
 //
-// The image is read through a core::ByteMap, as a device has it, which has
-// not the address space for the whole of one. Only the faces text is being
-// set in are held (draw::FontImage::Hold()): the regular and the italic of
-// the serif or the sans at one size, and the fallback face at that size.
-// Changing the size or the face gives those up and holds the next, and a
-// line says how many are held and how much is mapped for them. A face
-// there is no room for is said, and what would have been drawn in it is
-// not drawn.
+// The viewer reads the image through a core::ByteMap, as a device does; an
+// X4 or an X3 cannot map the whole of a large image. It holds only the faces
+// it lays out text in (draw::FontImage::Hold()): the regular and the italic
+// of the serif or the sans at one size, and the fallback face at that size.
+// Changing the size or the face releases those and holds the next, and the
+// viewer logs how many faces it holds and how much of the image is mapped
+// for them. It logs a face that there is no room for, and draws nothing of
+// the text that face would have drawn.
 //
 // No picture of the page is kept. Setting a page leaves a list of its
 // glyphs, each with where on the page its picture goes

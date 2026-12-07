@@ -1,6 +1,5 @@
 # Each face of the serif and the sans has its font's small capitals of a to
 # z besides, where the font has them, for text a book sets in small
-# capitals. The build puts this with every preset of its own but the noto
-# preset with Noto Sans Mono, which has not the room for them in the fonts
-# partition (tools/font/CMakeLists.txt).
+# capitals. The build puts this with every preset of its own
+# (tools/font/CMakeLists.txt).
 small-capitals

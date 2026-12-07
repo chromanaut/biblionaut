@@ -12,8 +12,7 @@ characters default U+2070-U+209F U+2300-U+23FF U+25A0-U+25FF U+2600-U+27BF U+2E3
 # After any fallback the family's preset names, for what that lacks: Noto
 # Sans Math, which has every arrow and mathematical operator; then Noto
 # Sans Symbols and Noto Sans Symbols 2, which have the rest between them.
-# The build puts this with every preset of its own but the noto preset
-# with Noto Sans Mono, which has not the room for it in the fonts partition
+# The build puts this with every preset of its own
 # (tools/font/CMakeLists.txt).
 fallback regular noto/NotoSansMath-Regular.ttf
 fallback regular noto/NotoSansSymbols-Regular.ttf

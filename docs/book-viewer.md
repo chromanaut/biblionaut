@@ -45,7 +45,7 @@ It is gone through by actions (`reader/actions.h`), which each device gives its 
 | Back | back | Nothing yet | Up a list; from the top, the menu closed |
 
 A button does what it does as it is pressed: held, or let go, it does nothing more.
-The T5's two buttons are Down and Up.
+The T5's two buttons act as Right and Left.
 
 ## The menu
 

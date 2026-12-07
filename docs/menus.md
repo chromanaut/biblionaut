@@ -1,6 +1,6 @@
 # Actions and menus
 
-Screens respond to actions, not to buttons (`reader/actions.h`).
+The book viewer responds to actions rather than to buttons (`reader/actions.h`); the text, drawing and pattern viewers read the buttons directly.
 The actions are next and previous (the next thing and the one before it), next chapter and previous chapter, menu, select, and back.
 A screen written in terms of actions works on any device whose buttons, or whose keys and touch, are mapped to them, and `reader::ActionOf()` maps each button to its action.
 On an X4 or an X3:
@@ -14,7 +14,8 @@ On an X4 or an X3:
 | Confirm | select |
 | Back | back |
 
-On the T5, a touch on the left third of the page acts as Up and a touch anywhere else as Down, a touch on the band across its bottom acts as Confirm, and its two buttons act as Right and Left ([The T5](t5.md)).
+On the T5, a touch on the left third of the page acts as Up and a touch elsewhere on the page as Down, except on the bands across its top and bottom.
+A touch on the bottom band acts as Confirm, one on the top band sets the front light, and the T5's two buttons act as Right and Left ([The T5](t5.md)).
 The Power button belongs to the application and produces no action for a screen.
 An action is the press of its button: releasing or holding a button produces no action.
 No button on an X4 produces the menu action; a screen opens its menu with select wherever select has nothing else to do, as the book viewer does on a page.
@@ -23,9 +24,9 @@ No button on an X4 produces the menu action; a screen opens its menu with select
 
 A menu (`reader/menu.h`) is a set of nested lists of what a screen offers.
 It is the same for every screen, and it knows nothing about drawing.
-Whenever the menu needs a list's contents, it asks the screen (`reader::MenuSource`) for them: the list's title, how many items it has, and each item's text and kind.
+The menu and its drawer ask the screen (`reader::MenuSource`) for a list's contents whenever they need them: the list's title, how many items it has, and each item's text and kind.
 An item opens another list, is one of its list's options (and reports whether it is the one in force), or is an action.
-So the screen builds a list when the menu asks for it, from what the screen has at that moment (the sizes a fonts image has, the books on the card), and no list is a fixed table.
+So the screen builds a list when it is asked for it, from what the screen has at that moment (the sizes a fonts image has, the books on the card), and no list is a fixed table.
 
 | Action | In a menu |
 |---|---|
@@ -54,7 +55,7 @@ A note has its title in bold at the top with a line under it, and its text below
 The drawer breaks the title and the text into lines at their spaces, with as many words on a line as fit between the margins and as many lines as the page has room for; it cuts a word that is too long for a line by itself at the margin.
 
 The line and the square are pieces of one strip of solid ink, 255 pixels wide and as thick as the square.
-The drawer makes the strip in the bytes that the screen keeps for a page's own pictures, where it takes a few hundred bytes at the sizes text is read at; if there is no room for it there, the drawer draws neither the line nor the square.
+The drawer makes the strip in the bytes that the screen keeps for a page's own pictures, where it occupies a few hundred bytes at the sizes text is read at; if there is no room for it there, the drawer draws neither the line nor the square.
 The drawer draws a list or a note in one call, with no steps: a list has only as many rows as a page has room for, and each row is one of the screen's labels.
 
 ## Checked

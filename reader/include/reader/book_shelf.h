@@ -41,7 +41,7 @@ namespace bn::reader {
 // once its bundle is: the EPUB has to be as long as the bundle says, and
 // its ZIP directory have the checksum the bundle says
 // (epub::ZipDirectorySum), which is summed a step at a time in memory taken
-// from the heap for it (about 8.5 KB) and given back after. When it was
+// from the heap for it (about 8 KB) and given back after. When it was
 // last written is not looked at, since a bundle made on a computer has the
 // computer's time for it and one made on a device the card's. Without the
 // memory, the bundle is taken as it is.

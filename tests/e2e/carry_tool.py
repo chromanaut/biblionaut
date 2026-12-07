@@ -2,7 +2,7 @@
 """End-to-end check of how `bn-bundle import` cuts a paragraph longer than a block may be, run by CTest.
 
 A block has so many characters at the most (kSegmentMostBlockCharacters), and the importer carries a longer
-paragraph on in blocks after it (docs/chapter-import.md, "A paragraph longer than a block may be"). This makes a
+paragraph on in blocks after it (docs/chapter-import.md, "Paragraphs longer than a block"). This makes a
 book whose chapter has paragraphs past the most, of every kind the rules speak of: prose with sentences, prose
 with none, Chinese with no space, Chinese with no stop, text as written with line ends and without, lines ended
 by `br`, a paragraph with a link and an id where it would be cut, one with a link longer than the room near the

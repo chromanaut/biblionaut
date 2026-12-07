@@ -1,11 +1,11 @@
 # The file a book is imported into
 
-A book is to be imported once, into a file of its own on the card, and read from that file afterwards: a *bundle*.
-`epub/bundle.h` is the bundle as a container: what is written once when it is made, the record it keeps of each chapter, and how a chapter is added so that the power going at any moment loses no chapter added before.
-To the container a chapter's own bytes are a run of bytes, a *segment*, of which a record says where it is; what they are is in [A chapter's bytes](segment.md).
-`epub/book_bundle.h` makes a book's bundle from its EPUB, with every chapter not imported ([A bundle made from a book](#a-bundle-made-from-a-book), below).
-A chapter is imported from a book by `epub/chapter_import.h` ([Importing a chapter](chapter-import.md)).
-The book viewer reads one to show it ([A book on the panel](book-viewer.md)), and the pages check and `bn-pages` set its chapters in pages ([A chapter in pages](pages.md)).
+Biblionaut imports a book once, into a file of its own on the card, and afterwards reads the book from that file, which is called a *bundle*.
+`epub/bundle.h` implements the bundle as a container: what it writes once when it creates the bundle, the record it keeps of each chapter, and how it adds a chapter so that a power loss at any moment loses no chapter added earlier.
+To the container, a chapter's own bytes are a run of bytes, a *segment*, whose position a record holds; [A chapter's bytes](segment.md) describes what those bytes contain.
+`epub/book_bundle.h` builds a book's bundle from its EPUB, with no chapter imported ([A bundle made from a book](#a-bundle-made-from-a-book), below).
+`epub/chapter_import.h` imports a chapter from a book ([Importing a chapter](chapter-import.md)).
+The book viewer reads a bundle to show the book ([A book on the panel](book-viewer.md)), and the pages check and `bn-pages` lay out its chapters in pages ([A chapter in pages](pages.md)).
 
 ```
 0          the header page                4,096 bytes
@@ -19,79 +19,97 @@ A + 2S     the chapters' segments         each begins on a multiple of 512
 Numbers are little-endian.
 A checksum is a CRC-32, the one a ZIP file uses.
 
-**The format's version** is `kBundleFormat`, 6, kept in the header page.
-A change to what a bundle or a segment holds, byte for byte, raises it.
-A bundle of another version is refused (`kOtherVersion`), to be made again from its EPUB: nothing reads an older one.
+**The format's version** is `kBundleFormat`, 6, stored in the header page.
+Any change to what a bundle or a segment holds, byte for byte, raises it.
+Opening a bundle of another version fails with `kOtherVersion`, and the bundle has to be rebuilt from its EPUB: no code reads an older version.
 
-- **The header page and the tables** are written when the bundle is made and never again.
-  The header page says which EPUB the bundle is of (its size, when it was last written, and the checksum of its ZIP directory), how many documents and pictures the book has, where the tables, the slots and the segments are, and each table's checksum; its last four bytes are the checksum of the rest of it.
-  The tables of the spine and of the pictures hold a record of 24 bytes for each file: where it is in the EPUB, as `ZipEntry` has it, and two bytes for whoever fills the table.
-  The other two tables are bytes to the container.
-- **A slot** holds a record of 88 bytes for each document of the spine: what has become of it (not imported, imported whole, imported and cut short, not a document, refused), where its segment is, where in the segment its directory is and the directory's checksum, how many blocks and characters it has, its text counted by class of font family, and which rows of 256 characters it uses.
-  With them go a sequence number, where the segments end, and a checksum of the slot.
+- **The header page and the tables** are written when the bundle is created and never again.
+  The header page records which EPUB the bundle was built from (its size, when it was last written, and the checksum of its ZIP directory), how many documents and pictures the book has, where the tables, the slots and the segments are, and each table's checksum.
+  Its last four bytes are the checksum of the rest of the page.
+  The spine table and the pictures table hold a 24-byte record for each file: where the file is in the EPUB, as `ZipEntry` describes it, and two bytes whose meaning the code that fills the table defines.
+  To the container, the other two tables are plain bytes.
+- **A slot** holds an 88-byte record for each document of the spine.
+  The record holds the chapter's state (not imported, imported whole, imported and cut short, not a document, refused because it could not be read at all), where its segment is, where the segment's directory is within the segment and the directory's checksum, how many blocks and characters the chapter has, its text counted by class of font family, and which rows of 256 characters it uses.
+  Besides the records, a slot holds a sequence number, the offset where the segments end, and a checksum of the slot.
 - **Two slots, written in turn.**
-  To add a chapter its segment is written where the segments end, filled out with zeros to the end of its last sector, and synced; then the slot that is not the newer one is written, a copy of the newer with that chapter's record changed and the next sequence number, and synced.
-  Opening takes the slot with the higher number that passes its checksum.
-  So a cut before the slot is whole leaves the other slot standing, which knows nothing of the new segment: its bytes lie past the end that slot records, and the next segment is written over them.
-  At most the chapter in hand is lost.
+  To add a chapter, the caller writes its segment where the segments end; the commit then pads the segment with zeros to the end of its last sector and syncs.
+  It then writes the slot that is not the newer one, as a copy of the newer slot with that chapter's record changed and the next sequence number, and syncs again.
+  Opening chooses the slot with the higher sequence number that passes its checksum.
+  So if the power fails before the new slot is complete, the other slot remains, and that slot knows nothing of the new segment: the segment's bytes lie past the end that slot records, and the next segment overwrites them.
+  At most the chapter being added is lost.
 - **Nothing committed shares a sector with anything written later.**
-  A card writes whole sectors of 512 bytes, and a write that is cut short may leave any part of them.
-  So the slots begin on pages and are written in whole pages, and every segment begins on a sector and is filled out to the end of its last one before it is committed.
-- **Made in one go, the header page last.**
-  `BundleMaker` is given the tables in their order, and then what the book is, which is only all known once the tables are written (how many entries the contents came to, for one).
-  It writes both slots with every chapter not imported, then the header page, and syncs.
-  Until that last page is written the file does not begin as a bundle does, and opening it says so: a bundle whose making was cut short is made again.
+  A card writes whole sectors of 512 bytes, and a write that is interrupted may leave any part of them.
+  So the slots begin on page boundaries and are written in whole pages, and every segment begins on a sector boundary and is padded to the end of its last sector before it is committed.
+- **Created in one pass, with the header page last.**
+  The caller gives `BundleMaker` the tables in their order, and then the description of the book, which is only complete once the tables are written (how many entries the table of contents produced, for example).
+  `BundleMaker` writes both slots with no chapter imported, then the header page, and then syncs.
+  Until that last page is written, the file does not begin the way a bundle does, and opening it reports that: a bundle whose creation was interrupted is rebuilt.
 - **A piece at a time.**
-  Opening, committing and checking a table are begun, and then `Step()` is called until it says there is no more.
-  A step reads one page of the file at the most, writes one at the most and syncs once at the most, however many documents the book has: a slot is 4 KB for a book of up to 46 documents and 180 KB for one of 2,014, and is read through when the bundle is opened and written through at every commit.
-  Each step of a commit is a span in the trace, named for what it did (`epub/commit_fill`, `epub/commit_sync_segment`, `epub/commit_copy` with the page of the slot it copied, `epub/commit_sync_slot`), and the commit as a whole is `epub/bundle_commit`, with the chapter's number: with the card's own spans inside them ([Storage](storage.md)), a trace says which of a commit's steps the card made long.
-- **Memory**: one page of 4,096 bytes, the caller's, beginning at a multiple of four so that a card's driver takes it as it is; used only while a piece of work is under way.
-  Nothing of the book is kept: a record asked for is read from the file.
-- **The book's strings** are read one at a time (`ReadString()`), into room the caller gives, as much of the string as the room holds: the length of each string before it, and then its bytes, five records at the most.
-  A length that goes past the table's end is found damaged.
-  The book viewer, the pages check and `bn-pages` read the book's language so, which says which of its text is hyphenated ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
+  Opening, committing and checking a table each start with a call that begins the work, and then the caller calls `Step()` until it reports that there is no more to do.
+  A step reads at most one page of the file, writes at most one, and syncs at most once, however many documents the book has.
+  A slot is 4 KB for a book of up to 46 documents and 180 KB for a book of 2,014, and the bundle reads the whole slot when it opens and writes the whole slot at every commit.
+  Each step of a commit is a span in the trace, named for what it did (`epub/commit_fill`, `epub/commit_sync_segment`, `epub/commit_copy` with the page of the slot it copied, `epub/commit_sync_slot`), and the whole commit is the span `epub/bundle_commit`, with the chapter's number.
+  With the card's own spans inside them ([Storage](storage.md)), a trace shows which of a commit's steps the card made slow.
+- **Memory**: one page of 4,096 bytes that the caller owns, beginning at a multiple of four so that a card's driver can use it directly.
+  The bundle uses it only while a piece of work is in progress.
+  The bundle keeps nothing of the book in memory: it reads each requested record from the file.
+- **The book's strings** are read one at a time (`ReadString()`), into a buffer the caller provides, as much of the string as the buffer holds.
+  `ReadString()` reads the length of each string before the requested one, and then its bytes: at most five records.
+  A length that runs past the table's end makes the read return `kDamaged`.
+  The book viewer, the pages check and `bn-pages` read the book's language this way, and the language decides which of its text is hyphenated ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
 - **What opening checks, and what it does not.**
-  The header page and the slot it takes are checked against their checksums, and then against what a header and a slot can say: tables that follow one another, slots of the length their records come to, segments that lie among the segments, a directory inside its segment.
-  Opening also adds up what the chapters come to (`Totals()`), since it reads every record anyway.
-  It does not read the tables: `Check()` reads one against its checksum when asked.
-- **Bad input**: whatever a file holds, opening it ends in a status: `kNotBundle` (too short, or it does not begin as one), `kOtherVersion`, `kDamaged` (it fails a checksum, or says of itself what cannot be), `kStoreFailed`.
-  A checksum says when a bundle is to be made again; it is not what makes reading one safe, and the fuzz target gives the reader files whose checksums have been put right round whatever else they hold.
+  Opening checks the header page and the chosen slot against their checksums, and then against what a header and a slot can validly hold: tables that follow one another, slots whose length matches their records, segments that lie within the segments area, and a directory inside its segment.
+  Opening also totals the chapters' figures (`Totals()`), since it reads every record anyway.
+  It does not read the tables: `Check()` reads a table and compares it with its checksum when the caller asks.
+- **Bad input**: whatever a file holds, opening it ends in a status: `kNotBundle` (the file is too short, or does not begin as a bundle does), `kOtherVersion`, `kDamaged` (it fails a checksum, or contains values that cannot be valid), or `kStoreFailed`.
+  A checksum tells when a bundle has to be rebuilt; it is not what makes reading one safe, and the fuzz target gives the reader files whose checksums have been corrected around whatever else they hold.
 
-**The power going.**
-The tests' stand-in for storage loses its power after any number of changes to the card, and can now do it part way through a write: with some of the write's first bytes written, and with the rest of every sector the write was to touch left as rubbish.
-What had been written and not synced is then lost, or kept, or kept only where it was written over bytes the file already had, or of that only the last write made, as a test asks: a card is free to keep what it is given in any order until it is told to sync.
-One test makes a bundle and commits six chapters to it, and cuts the power at every change of the card there is in that, each of those four ways, with the write in hand cut short eight ways: some 2,000 cuts.
-After each, the file is either no bundle, which only a making that had not returned leaves, or a bundle in which every chapter is as its last commit that returned left it, or as the commit under way would have, with all of its segment; and another chapter can be committed to it.
-A second test cuts the power twice: once with a segment on the card and its chapter not recorded, and again while another segment is written over that one, the card keeping only its last write.
-A chapter that is then recorded has its own segment, which is what the sync between a segment and its slot is for.
+**Power loss.**
+The tests' fake storage loses power after any number of changes to the card, and can also lose it part way through a write: with some of the write's first bytes written, and with the rest of every sector the write was to touch left holding garbage.
+What was written and not yet synced is then lost, or kept, or kept only where it overwrote bytes the file already had, or, of that, kept only where the last write put it, as each test chooses: a card may keep what it is given in any order until it is told to sync.
+One test creates a bundle, commits six chapters to it, and cuts the power at every change to the card that this involves, in each of those four ways, with the write in progress cut short in eight ways: about 2,000 cuts.
+After each cut, the file is either not a bundle, which only an unfinished creation leaves, or a bundle in which every chapter is as the last commit that returned left it, or as the commit in progress would have left it, with all of its segment; and another chapter can be committed to it.
+A second test cuts the power twice: once with a segment on the card whose chapter is not yet recorded, and again while another segment is being written over that one, with the card keeping only its last write.
+A chapter that is recorded after that has its own segment, and that is what the sync between writing a segment and writing its slot is for.
 
-**Checked** in `tests/unit/epub/bundle_test.cpp`: beside that, the bytes of a bundle against the layout above, read with nothing of the code under test; the book's strings read each by itself, cut to the room given, and found damaged where a length goes past the table's end; any one byte of the header page or of the slot in force changed; headers and slots that pass their checksums and say what none should; records that lie across two pages of a slot; and a step held to a page of work for a book of 2,014 documents.
-The fuzz target `bundle` opens a file, reads its records and the book's strings, checks its tables, commits a chapter to it and opens it again ([Fuzzing](fuzzing.md)); its seeds are bundles written out by `tests/fuzz/make_seeds.py`, which shares none of this code, and they open as what they were written to be.
+**Tests.**
+Beside the power-loss tests, `tests/unit/epub/bundle_test.cpp` checks:
+
+- the bytes of a bundle against the layout above, read with none of the code under test;
+- the book's strings, each read by itself, truncated to the buffer given, and reported as damaged where a length runs past the table's end;
+- a change to any one byte of the header page or of the slot in force;
+- headers and slots that pass their checksums but contain values none should;
+- records that lie across two pages of a slot;
+- and that a step stays within one page of work for a book of 2,014 documents.
+
+The fuzz target `bundle` opens a file, reads its records and the book's strings, checks its tables, commits a chapter to it and opens it again ([Fuzzing](fuzzing.md)).
+Its seeds are bundles written by `tests/fuzz/make_seeds.py`, which shares none of this code, and each seed opens as what it was written to be.
 
 ## A bundle made from a book
 
-`epub/book_bundle.h` fills a new bundle from an EPUB whose package has been read (`BookBundler`): the four tables, and what the header page says of the EPUB.
+`epub/book_bundle.h` (`BookBundler`) fills a new bundle from an EPUB whose package has been read: it writes the four tables, and what the header page records about the EPUB.
 It imports no chapter.
 
-- **The strings**: the title, the first author, the language and the identifier, as the package gives them ([The package](package.md)), each a length in two bytes and then its bytes.
-- **The spine**: a record for each document, in reading order, with where its file is in the EPUB, its kind, and bits for "in the run of the book" and "the file is in the EPUB".
-- **The pictures**: a record for each of the manifest's files that is a picture (JPEG, PNG, GIF or SVG by its media type), in the manifest's order.
-  A picture is known everywhere else by its place here, which `Package::PictureOf()` works out from a path.
-  The record has where the file is, its kind, a bit for "the file is in the EPUB" and a bit for the cover.
-- **The contents**: the entries of the table of contents the book is read by, one after another: how far in the entry is, the document it points into, the place within the document, and what it is called.
-  A book with no table has none.
-  One whose table cannot be read, or goes wrong part way, or has more than 65,535 entries, has the entries that could be had, and the header page says they are not the whole of the book's (`amiss`): the bundle is made all the same.
-- **Which EPUB it is of**: the EPUB's size, when it was last written, and the checksum of its ZIP directory, the bytes as they are in the file (`ZipDirectorySum`, [ZIP files](zip.md)).
-  The directory has every entry's name, size and checksum, so a file changed in any way has another.
-  `Bundle::IsOf()` sets the three beside a file's.
+- **The strings**: the title, the first author, the language and the identifier, as the package provides them ([The package](package.md)), each stored as a two-byte length followed by its bytes.
+- **The spine**: a record for each document, in reading order, with where its file is in the EPUB, its kind, and flag bits for "in the book's linear reading order" and "the file is in the EPUB".
+- **The pictures**: a record for each file in the manifest that is a picture (JPEG, PNG, GIF or SVG by its media type), in the manifest's order.
+  Everywhere else, a picture is identified by its index in this table, which `Package::PictureOf()` computes from a path.
+  The record holds where the file is, its kind, a bit for "the file is in the EPUB" and a bit for the cover.
+- **The contents**: the entries of the table of contents the book uses, one after another: the entry's depth, the document it points into, the place within that document, and the entry's title.
+  A book without a table of contents has no entries.
+  For a book whose table cannot be read, fails part way, or has more than 65,535 entries, the table holds the entries that could be read, and the header page records that they are not all of the book's entries (`amiss`): the bundle is still created.
+- **Which EPUB it is built from**: the EPUB's size, when it was last written, and the checksum of its ZIP directory, computed over the bytes as they are in the file (`ZipDirectorySum`, [ZIP files](zip.md)).
+  The directory holds every entry's name, size and checksum, so any change to the file changes the directory's checksum.
+  `Bundle::IsOf()` compares the three values with a file's.
 
-**The pictures are in the manifest's order, and the EPUB gives its files in its own.**
-Looking each picture up by name would read the EPUB's directory through once apiece, and writing each record where it falls would be a write of part of a sector apiece.
-So the directory is gone through once for every 170 pictures, a page of their records being put together in memory and then written: once for most books, and three times for one of 400 pictures.
+**The pictures are in the manifest's order, but the EPUB lists its files in its own order.**
+Looking up each picture by name would read through the EPUB's directory once per picture, and writing each record where it belongs would write part of a sector once per picture.
+So `BookBundler` reads through the directory once for every 170 pictures, assembles a page of their records in memory, and then writes it: one pass for most books, and three for a book of 400 pictures.
 
-**A piece at a time**, as everything is: `Begin()`, then `Step()` until there is no more.
-A step reads no more of the EPUB than a step of the package reader or of the table of contents reader does (five blocks of 4 KB), writes two pages of the bundle at the most, and syncs once at the most.
-Its memory is two pages the caller gives, one for the bundle's maker and one for the pictures' records and the directory's bytes; the object is 1.4 KB besides in a desktop build, most of it the reader of the table of contents, and less on the device, where a pointer is half the size.
+**A piece at a time**, like everything else: `Begin()`, then `Step()` until there is no more to do.
+A step reads no more of the EPUB than a step of the package reader or of the table of contents reader does (five blocks of 4 KB), writes at most two pages of the bundle, and syncs at most once.
+Its memory is two pages the caller provides: one for the `BundleMaker`, and one for the pictures' records and the directory's bytes.
+Besides those pages, the object itself is 1.4 KB in a desktop build, most of it the table of contents reader, and less on the device, where a pointer is half the size.
 
 `bn-bundle` runs it on the desktop:
 
@@ -100,13 +118,22 @@ Its memory is two pages the caller gives, one for the bundle's maker and one for
 ./build/host/tools/bundle/bn-bundle info book.bundle
 ```
 
-`make` prints how many of each thing it wrote, and how many times it went through the EPUB's directory for the pictures:
+`make` prints how many of each item it wrote, and how many passes it made through the EPUB's directory for the pictures:
 
 ```
 documents=3 pictures=3 pictures_present=2 contents=3 passes=1 amiss=0 bytes=16384
 ```
 
-`info` prints what a bundle holds: the versions it was made under, the EPUB it is of, the strings, a line for each document of the spine and each picture (where the file is in the EPUB as three numbers: where its header is, how many bytes it holds, and their checksum), each entry of the contents as `bn-epub toc` prints one, the slot in force, how many chapters are in each state, and whether each table is what its checksum says:
+`info` prints what a bundle holds:
+
+- the versions it was built under;
+- the EPUB it was built from;
+- the strings;
+- a line for each document of the spine and each picture, with where the file is in the EPUB as three numbers: the offset of its header, how many bytes it holds, and their checksum;
+- each entry of the table of contents, in the form `bn-epub toc` prints one;
+- the slot in force;
+- how many chapters are in each state;
+- and whether each table matches its checksum.
 
 ```
 format: 1
@@ -137,8 +164,16 @@ chapters: 3 not imported, 0 whole, 0 cut short, 0 no document, 0 refused
 tables: ok ok ok ok
 ```
 
-**Checked.**
-`tests/unit/epub/book_bundle_test.cpp` makes books in memory and reads every table of the bundle back beside them: each record of the spine and of the pictures opens the file it is for; 400 pictures put into the ZIP file last first come out in the manifest's order, in three passes; a table of contents that is missing, is no table, goes wrong part way or is too long; storage failing before every step; and every step held to what it may read and write.
-`e2e.BundleTool` (`tests/e2e/bundle_tool.py`) reads a bundle's bytes a second way, by the places the format gives them, and sets them beside a reading of the book by Python's `zipfile` and ElementTree; `bn-bundle info` then has to print what that reading comes to, line for line.
+**Tests.**
+`tests/unit/epub/book_bundle_test.cpp` builds books in memory and reads every table of the bundle back to compare with them.
+It checks that:
+
+- each record of the spine and of the pictures opens the file it describes;
+- 400 pictures added to the ZIP file in reverse order come out in the manifest's order, in three passes;
+- a table of contents that is missing, is not a table, fails part way or is too long is handled;
+- storage failing before each step is handled;
+- and every step stays within what it may read and write.
+
+`e2e.BundleTool` (`tests/e2e/bundle_tool.py`) reads a bundle's bytes independently, at the offsets the format defines, and compares them with a reading of the book by Python's `zipfile` and ElementTree; `bn-bundle info` must then print what that reading produces, line for line.
 `tools/check-books.py` makes the same comparison on real books ([Real books](real-books.md)).
-The fuzz target `book_bundle` makes a bundle of whatever book it is given ([Fuzzing](fuzzing.md)).
+The fuzz target `book_bundle` builds a bundle from whatever book it is given ([Fuzzing](fuzzing.md)).

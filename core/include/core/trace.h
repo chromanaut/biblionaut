@@ -87,9 +87,11 @@ class TraceSync {
   ~TraceSync() = default;  // Never destroyed through the interface.
 };
 
-// The ring buffer and its two sides: tasks record into it, one reader takes
-// records out. The caller owns the storage, so its size is the caller's
-// decision.
+// The ring buffer and its two sides: tasks record into it, and one reader
+// takes records out. The caller owns the storage, so the caller chooses its
+// size. Every access to the ring holds the TraceSync's lock. The tests record
+// from several threads at once while another thread drains the ring, under
+// ThreadSanitizer (docs/checks.md).
 class Tracer {
  public:
   Tracer(std::span<TraceRecord> storage, Clock& clock, TraceSync& sync) noexcept;

@@ -60,8 +60,6 @@ Gauge::Gauge(const char* name, MetricRegistry& registry) noexcept : name_(name) 
 }
 
 void Gauge::Set(std::uint32_t value) noexcept {
-  last_.store(value, std::memory_order_relaxed);
-
   std::uint32_t seen = min_.load(std::memory_order_relaxed);
   while (value < seen && !min_.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
   }
@@ -69,7 +67,11 @@ void Gauge::Set(std::uint32_t value) noexcept {
   while (value > seen && !max_.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
   }
 
-  hasValue_.store(true, std::memory_order_relaxed);
+  // The value and the flag go last, with release ordering. A task that loads
+  // either with acquire ordering then sees the lowest and highest values
+  // updated for it, and they only move outward.
+  last_.store(value, std::memory_order_release);
+  hasValue_.store(true, std::memory_order_release);
 }
 
 std::size_t MetricRegistry::FormatLine(std::span<char> out) const noexcept { return FormatItems(out, 0).length; }
@@ -98,10 +100,18 @@ MetricRegistry::Formatted MetricRegistry::FormatItems(std::span<char> out, std::
     if (index++ < first) {
       continue;
     }
-    const int itemLength = gauge->HasValue()
-                               ? std::snprintf(item, sizeof(item), "%s=%" PRIu32 "[%" PRIu32 "..%" PRIu32 "]",
-                                               gauge->Name(), gauge->Last(), gauge->Min(), gauge->Max())
-                               : std::snprintf(item, sizeof(item), "%s=-", gauge->Name());
+    int itemLength = 0;
+    if (gauge->HasValue()) {
+      // The value first, so that it lies between the lowest and highest
+      // values read after it, even while another task sets the gauge.
+      const std::uint32_t last = gauge->Last();
+      const std::uint32_t lowest = gauge->Min();
+      const std::uint32_t highest = gauge->Max();
+      itemLength = std::snprintf(item, sizeof(item), "%s=%" PRIu32 "[%" PRIu32 "..%" PRIu32 "]", gauge->Name(), last,
+                                 lowest, highest);
+    } else {
+      itemLength = std::snprintf(item, sizeof(item), "%s=-", gauge->Name());
+    }
     if (!AppendItem(out, result.length, item, itemLength)) {
       return result;
     }

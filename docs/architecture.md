@@ -92,8 +92,14 @@ The end of each busy period of the X4's or the X3's BUSY line goes through `hw::
 The driver announces the busy period, together with what the BUSY interrupt handler should record of it, and the handler takes its end.
 The driver may give up waiting at the same moment the handler takes the end, and only one of the two gets it.
 
+Every task, and an interrupt handler too, records trace spans into one ring (`core/trace.h`), and every access to the ring holds one lock: on the device, the ESP-IDF spinlock that `core::TraceSync` wraps.
+Each record names the task that made it by a small number.
+A task looks its number up without the lock in `hw::TaskNumbers` (`hw/task_numbers.h`), and takes the lock only the first time, to add itself.
+Any task may add to a counter or set a gauge while the loop formats the metrics line (`core/metrics.h`); all of their values are atomics.
+
 The desktop runs on one thread, so its tests cannot see what two cores do.
-`thread_tests` runs `hw::Handoff` and `hw::BusyWatch` on two threads, thousands of times, and ThreadSanitizer reports any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
+`thread_tests` runs `hw::Handoff` and `hw::BusyWatch` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
+ThreadSanitizer reports any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
 
 A portable object is used by one task at a time.
 Where two tasks need the same object, the lock belongs to the object's owner, and the owner's header says so.

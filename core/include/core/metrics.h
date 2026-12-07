@@ -75,7 +75,8 @@ class MetricRegistry {
 // The registry metrics join unless they are given another one.
 MetricRegistry& DefaultMetrics() noexcept;
 
-// A total that only goes up. Safe to update from any task.
+// A total that only increases. Any task may add to it while another task
+// reads it.
 class Counter {
  public:
   // `name` must outlive the counter; a string literal.
@@ -98,8 +99,12 @@ class Counter {
   std::atomic<std::uint32_t> value_{0};
 };
 
-// A value sampled from time to time, with the lowest and highest seen. Safe
-// to update from any task.
+// A value sampled from time to time, with the lowest and highest values set.
+// Any task may set it while another task reads it. A task that reads Last()
+// and then Min() and Max() finds the value between the two, because Set()
+// updates the lowest and highest values before it stores the value.
+// Its tests set and read one gauge from several threads at once, under
+// ThreadSanitizer (docs/checks.md).
 class Gauge {
  public:
   // `name` must outlive the gauge; a string literal.
@@ -111,9 +116,9 @@ class Gauge {
 
   void Set(std::uint32_t value) noexcept;
 
-  // False until the first Set(); the values below are 0 until then.
-  bool HasValue() const noexcept { return hasValue_.load(std::memory_order_relaxed); }
-  std::uint32_t Last() const noexcept { return last_.load(std::memory_order_relaxed); }
+  // Returns false until the first Set(); until then, the values below are 0.
+  bool HasValue() const noexcept { return hasValue_.load(std::memory_order_acquire); }
+  std::uint32_t Last() const noexcept { return last_.load(std::memory_order_acquire); }
   std::uint32_t Min() const noexcept { return HasValue() ? min_.load(std::memory_order_relaxed) : 0; }
   std::uint32_t Max() const noexcept { return max_.load(std::memory_order_relaxed); }
   const char* Name() const noexcept { return name_; }

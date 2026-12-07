@@ -2,7 +2,7 @@
 
 A document of a book is made into a chapter of its bundle once, and read from the bundle ever after ([The file a book is imported into](bundle.md)).
 `epub/chapter_import.h` does the making.
-A `ChapterImporter` reads the document twice from its start: its head first, for the style sheets it asks for ([What a document asks for](document-sheets.md)); then all of it, with a cascade over those sheets ([A book's rules, and what they come to](css-cascade.md)) and a `DocumentBlocks`, which says where each block of text begins and ends and with what record ([A document's blocks](document-blocks.md)).
+A `ChapterImporter` reads the document twice from its start: its head first, for the style sheets it asks for ([A document's style sheets](document-sheets.md)); then all of it, with a cascade over those sheets ([The rules table and the cascade](css-cascade.md)) and a `DocumentBlocks`, which says where each block of text begins and ends and with what record ([A document's blocks](document-blocks.md)).
 What they say goes to a `SegmentWriter` with the text ([A chapter's bytes](segment.md)), and what comes out is the chapter's record, to be committed.
 
 ```
@@ -71,12 +71,12 @@ A picture is an `img`, by its `src`, or an `image` of SVG, by its `href` with or
 These are all the ways the 548 books looked at show one: an `object`, an `embed` or a `picture` shows none of their pictures.
 
 - **Which of the book's.**
-  The address is made a path within the book from the document's folder, as the package's own paths are (`ResolveBookPath()`, [What a book says of itself](package.md)): `..` and `.` followed, `%20` and the like turned back into bytes, what follows a `#` or a `?` dropped.
+  The address is made a path within the book from the document's folder, as the package's own paths are (`ResolveBookPath()`, [The package](package.md)): `..` and `.` followed, `%20` and the like turned back into bytes, what follows a `#` or a `?` dropped.
   The caller's `BookPictures` says which of the book's pictures the file is: `PackagePictures` says it as the package does (`Package::PictureOf()`), the picture's place among the manifest's pictures, which is the number the bundle has for it ([The file a book is imported into](bundle.md)).
   An address to somewhere else (`https:`, `data:`), one that is no file the package lists as a picture, or none at all, is a picture the book does not have (65,535).
   So is every picture where the caller gives no `BookPictures`.
 - **Its size, as declared.**
-  The width and the height the book's sheets or the element's `style` give it, where they do, as a length of the style stack's kind ([What each element comes to](element-styles.md)); and otherwise as its `width` and `height` say: a number, with a fraction or not, of CSS pixels with `px` after it or not, or of a percentage.
+  The width and the height the book's sheets or the element's `style` give it, where they do, as a length of the style stack's kind ([Computed element styles](element-styles.md)); and otherwise as its `width` and `height` say: a number, with a fraction or not, of CSS pixels with `px` after it or not, or of a percentage.
   Anything else says nothing (`auto`, `1e3`).
 - **Its size in pixels**, as its file says: once the document is done, each of the book's pictures the chapter shows, as many as the chapter's directory has room for (512), has its file opened by the `BookPictures` and its size read by the `core::PictureSizer` the caller gives (`BundlePictures` opens it where the bundle's table of pictures says, and `draw::PictureSizes` reads it: [Pictures](pictures.md#a-pictures-size)), and the directory says it.
   A picture whose file cannot be opened, whose size cannot be read, or which is wider or taller than 65,535 pixels, has none there.
@@ -158,7 +158,7 @@ Importing itself ends badly only if storage fails or the segment would not fit i
 Nothing written is part of the bundle until the chapter is committed.
 
 **What is left out and counted.**
-The chapter's record has one count of what was left out for a limit: what the writer could not keep (an id of more than 255 bytes, an id past the last page of ids), a name that is no character's, white space before a `pre`'s first text that there was no room to hold, and what was too deep or one language too many for the `StyleStack` and the cascade ([What each element comes to](element-styles.md)).
+The chapter's record has one count of what was left out for a limit: what the writer could not keep (an id of more than 255 bytes, an id past the last page of ids), a name that is no character's, white space before a `pre`'s first text that there was no room to hold, and what was too deep or one language too many for the `StyleStack` and the cascade ([Computed element styles](element-styles.md)).
 
 **The versions.**
 A bundle's header page says which rules it was made under (`kImportTextRules`, `kImportVersion`): the first is raised by a change that can move text within a paragraph or change which paragraphs there are, the second by one that makes importing better without moving any.

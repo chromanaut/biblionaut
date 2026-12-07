@@ -106,7 +106,7 @@ Their defaults are choices, which nothing in the code counts on:
 | How close lines are | the size their text is set at, so that they do not overlap |
 | How far apart | twice that size |
 
-Nothing else of a book's is held here: text is set at the image's sizes, a picture is held to the page, a table too narrow for its columns is set in order, a width the book gives text is passed over, and the book's own page margins are left out as it is imported ([What each element comes to](element-styles.md)).
+Nothing else of a book's is held here: text is set at the image's sizes, a picture is held to the page, a table too narrow for its columns is set in order, a width the book gives text is passed over, and the book's own page margins are left out as it is imported ([Computed element styles](element-styles.md)).
 
 ## A list's marker
 

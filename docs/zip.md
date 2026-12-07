@@ -1,25 +1,29 @@
 # ZIP files
 
-An EPUB is a ZIP file, and `epub/zip.h` reads one, going by the directory at the end of the file:
+An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the end of the file:
 
-- `ZipArchive` finds that directory and then finds entries in it, by name (`Find`) or one after another (`Next`).
-  It is 24 bytes: it keeps no list of the entries, however many there are, and reads the directory from the file when asked.
-  Each search starts where the last one ended, so asking for entries in the file's own order reads the directory once, not once for each.
-- `ZipEntry` is what the directory says of one entry: 24 bytes that can be kept, in memory or in a file, to read the entry later without finding it again.
-- `ZipDirectorySum` works out the checksum of the directory, the bytes as they are in the file, a block of the file a step.
-  The directory has every entry's name, size and checksum in it, so it stands for the whole file: a book's bundle keeps it, to know later whether the EPUB is still the one it was made from ([The file a book is imported into](bundle.md)).
-- `ZipEntryReader` gives an entry's bytes as a `ByteSource`, read from the file and inflated as they are asked for.
-  It gives out no more than the directory says the entry holds, and at the end checks that the data stopped there and has the checksum the directory gives.
+- `ZipArchive` finds that directory and then finds entries in it, either by name (`Find`) or one after another (`Next`).
+  It is 24 bytes: it keeps no list of the entries, however many there are, and reads the directory from the file as a caller needs it.
+  Each search starts where the last one ended, so a caller that asks for entries in the file's own order reads the directory once, not once for each entry.
+- `ZipEntry` holds what the directory records about one entry.
+  It is 24 bytes, and a caller can keep it, in memory or in a file, to read the entry later without finding it again.
+- `ZipDirectorySum` computes the checksum of the directory, over its bytes as they are in the file, one block of the file per step.
+  The directory holds every entry's name, size and checksum, so its checksum represents the whole file.
+  A book's bundle keeps it, to detect later whether the EPUB is still the one the bundle was built from ([The file a book is imported into](bundle.md)).
+- `ZipEntryReader` provides an entry's bytes as a `ByteSource`, reading them from the file and inflating them as the caller requests them.
+  It returns no more bytes than the directory says the entry holds, and at the end it checks that the data stops there and has the checksum that the directory gives.
   It is 2.7 KB on the device and needs the inflater's 32 KB window.
-- A name is the bytes the file has for it, and two names are the same if their bytes are.
-  A ZIP file has a flag to say that its names are UTF-8, which nothing here looks at: a book's names are UTF-8 by the EPUB standard, and some books' ZIP files leave the flag off all the same (one Japanese book of some 500 tried does).
-  A reader that goes by the flag cannot find such a book's chapters.
+- A name is the bytes that the file holds for it, and two names are the same if their bytes are the same.
+  A ZIP file has a flag that marks its names as UTF-8, and nothing here reads it.
+  The EPUB standard requires a book's names to be UTF-8, and some books' ZIP files leave the flag off anyway (one Japanese book among some 500 tried does).
+  A reader that relies on the flag cannot find such a book's chapters.
 
-All three read through a `BlockFile`.
-Finding entries and reading them can share one, but each step from an entry back to the directory then reads a block again: reading every entry of a 3,000-entry file and looking each up by name took 6,189 reads of storage that way and 242 with a `BlockFile` each for the directory and the entries.
+`ZipArchive`, `ZipDirectorySum` and `ZipEntryReader` all read through a `BlockFile`.
+Finding entries and reading them can share one `BlockFile`, but then each switch from an entry back to the directory reads a block again.
+Reading every entry of a 3,000-entry file and looking each one up by name took 6,189 storage reads with one shared `BlockFile`, and 242 with one `BlockFile` for the directory and another for the entries.
 
-The file is not trusted: whatever it holds, every call ends with an answer.
-What cannot be read is reported as such (`kUnsupported`): ZIP64, a file in several parts, an encrypted entry, and compression other than DEFLATE.
+The code does not trust the file: whatever the file holds, every call returns an answer.
+The reader reports what it cannot read as `kUnsupported`: ZIP64, a file split into several parts, an encrypted entry, and any compression other than DEFLATE.
 
 `bn-zip` runs the same code on the desktop:
 
@@ -30,8 +34,9 @@ What cannot be read is reported as such (`kUnsupported`): ZIP64, a file in sever
 ```
 
 `list` prints a line for each entry.
-`check` reads every entry to its end, looks each one up by name, and says how many reads of the file that took.
+`check` reads every entry to its end, looks each one up by name, and prints how many reads of the file that took.
 `cat` writes one entry out.
 
-The unit tests make their ZIP files with a writer of their own, so that they can get any one field wrong.
-Because a writer and a reader by the same hand could share a mistake, an end-to-end test (`tests/e2e/zip_tool.py`) also compares `bn-zip`, entry by entry and byte by byte, with Python's `zipfile` on files made by `zipfile` and, where there is one, by the `zip` command.
+The unit tests build their ZIP files with a writer of their own, so that they can corrupt any single field.
+A writer and a reader written by the same person could share a mistake.
+So an end-to-end test (`tests/e2e/zip_tool.py`) also compares `bn-zip`, entry by entry and byte by byte, with Python's `zipfile`, on files that `zipfile` creates and, where the `zip` command is installed, on files that `zip` creates.

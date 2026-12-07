@@ -1,76 +1,102 @@
 # A document's blocks
 
-A bundle keeps a chapter as blocks of text, each with a record of how it is set ([The file a book is imported into](bundle.md)).
-A document has no blocks: it has elements, and text standing anywhere among them.
+A bundle stores a chapter as blocks of text, each with a record of how it is laid out ([The file a book is imported into](bundle.md)).
+A document has no blocks: it has elements, with text anywhere among them.
 `epub/document_blocks.h` finds the blocks.
-A `DocumentBlocks` goes through a document with a `StyleStack` ([What each element comes to](element-styles.md)), told of each element as it opens and closes and of where text or a picture comes, and says where a block begins and ends, of what kind it is and with what record, and how the text at any place is set.
-It keeps nothing of the text and writes nothing: that is for what gives a chapter's blocks to the writer of its segment ([Importing a chapter](chapter-import.md)).
+A `DocumentBlocks` walks through a document together with a `StyleStack` ([Computed element styles](element-styles.md)).
+Its caller tells it when each element opens and closes and where text or a picture occurs.
+It reports where each block begins and ends, the block's kind and its record, and how the text at any point is styled.
+It stores none of the text and writes nothing: the code that passes a chapter's blocks to the writer of its segment does that ([Importing a chapter](chapter-import.md)).
 
-**The rules it goes by.**
+**The rules it follows.**
 
-- **A block is made by what is in it, not by an element.**
-  One begins at the first text that is more than white space, or picture, or `br`, where none is open, and ends where an element that is a block opens or closes.
-  So an element with only blocks inside makes none of its own; text standing straight in a `div`, an `li` or a `td` is a block; text beside blocks in one element is a block before them and one after; a line of verse written as a `span` the book makes a block is a block; and an element with nothing in it makes none.
-- **Its kind** is from the nearest thing around it that names one: a heading, with its level, inside `h1` to `h6`; a list item for the first block begun inside an item of a list, however deep, and a table's cell for the first begun inside a `td` or a `th`; and a paragraph otherwise, the later blocks of an item or a cell among them.
-  An `hr` is a block by itself, a rule, which says whether the book shows it as a line: whether its `hr` has a line along its top or its bottom ([What an element comes to](element-styles.md)).
-  A book that takes the border away shows the rule as a space.
-- **An item's marker and number** go with the first block begun inside the item, whatever its kind: a heading in an item has them.
-  An item's number is one more than that of the item before it in its list, the first being the list's `start` or 1, unless its own `value` says another.
-  A rule takes no marker.
-- **`br`** ends a line of the block that is open, and where none is open it begins one, which is the empty line books mean by it.
-  It is that whatever the book says a `br` is to a page, unless it says it is nothing.
-- **Its lines** (how they are aligned, their size, the distance between them, a first line's indent, their direction and white space) are as the nearest element around it that is a block has them.
-  What an element that is part of a line says of them is not the block's.
-- **To each side** it has the margin and the padding of every element it is inside that is a block, added up, in their three units.
-  `auto` is nothing there.
-- **Above it** it has the largest of the margins that meet there, which is CSS's own rule and not their sum: the bottom margins of the elements that closed since the block before, and the top margins of those that opened.
-  With margins below nothing among them it is the largest above nothing and the one furthest below it, added.
-  Where their units differ, which is the largest is judged with 16 pixels to the em and a page 30 em wide, and the one that wins is given as it was written.
-  Padding is added, and keeps apart the margins to either side of it; so is the height the book gave an element that has nothing in it.
-  The space is said whole with the block it stands above, and nothing is said of a space below a block.
-- **Where a page may end.**
-  "A page ends after this" is said as "a page ends before" of the block that follows.
-  What is to be kept with what follows, or kept together, is by the nearest block around.
-- **A block that was floated, and one centred.**
-  A block in an element that is a block and floated says so.
-  One whose element has a width and `auto` for both side margins, which is how a book centres a block, says so and has the width.
+- **The content makes a block, not an element.**
+  When no block is open, a block begins at the first text that is more than white space, or at a picture or a `br`.
+  The block ends where a block element opens or closes.
+  So an element that contains only blocks makes no block of its own.
+  Text directly inside a `div`, an `li` or a `td` is a block.
+  Text beside blocks in one element makes one block before them and another after them.
+  A line of verse written as a `span` that the book makes a block element is a block.
+  An empty element makes no block.
+- **Its kind** comes from the nearest enclosing element that names one.
+  A block inside `h1` to `h6` is a heading, with its level.
+  The first block that begins inside an item of a list, however deeply nested, is a list item.
+  The first block that begins inside a `td` or a `th` is a table cell.
+  Any other block is a paragraph, including the later blocks of a list item or a cell.
+  An `hr` is a block by itself, a rule.
+  The rule's record says whether the book shows it as a line, which is whether its `hr` has a border along its top or its bottom ([Computed element styles](element-styles.md)).
+  A book that removes the border shows the rule as a space.
+- **An item's marker and number** belong to the first block that begins inside the item, whatever its kind: a heading in an item has them.
+  An item's number is the one its own `value` gives, if it gives one.
+  Otherwise it is one more than the number of the item before it in its list, and the first item's number is the list's `start`, or 1.
+  A rule has no marker.
+- **`br`** ends a line of the open block.
+  When no block is open, a `br` begins one, which gives the empty line that books mean by it.
+  A `br` does this whatever display the book gives it, unless the book hides it (`display: none`).
+- **Its lines** (their alignment, their size, the spacing between them, the first line's indent, their direction and their white-space handling) follow the nearest enclosing block element.
+  What an inline element sets for them does not apply to the block.
+- **To each side** a block has the sum of the margins and the paddings of every block element that contains it, kept in their three units.
+  `auto` counts as zero there.
+- **Above it** a block has the largest of the margins that meet there, which is CSS's own rule, not their sum.
+  The margins that meet are the bottom margins of the elements that closed since the previous block and the top margins of the elements that opened.
+  When some of them are negative, the space is the largest positive margin (or zero, if none is positive) plus the most negative one.
+  When their units differ, it compares them at 16 pixels to the em and a page 30 em wide, and the winning margin keeps the unit it was written in.
+  Padding is added to the space, and keeps the margins on either side of it apart; the height that the book gives an empty element is added the same way.
+  The record of the block below the space carries all of it, and no record carries a space below a block.
+- **Where a page may break.**
+  A page break after a block is recorded as a page break before the block that follows.
+  Whether a block is kept with what follows, or kept together, comes from the nearest enclosing block element.
+- **Floated and centered blocks.**
+  A block inside a floated block element records that it is floated.
+  A block whose element has a width and `auto` for both side margins, which is how a book centers a block, records that it is centered, and records the width.
 - **Where its cell is.**
-  A block begun inside a table's cell (a `td` or a `th` that is a block), the first or any after it, says which table of the document the cell is in, from 0 in the order the tables open; its row, from 0 in the order the table's `tr`s open, whatever row group each is in; its column, which is the first of its row that no cell of a row above holds by its `rowspan`, as HTML lays a table out; its `rowspan` and `colspan`, 1 for anything that is not a whole number from 1 and held at 255; whether it is a `th`; and how deep its table is in tables, 1 for one in none.
-  A row group (`thead`, `tbody`, `tfoot`) ends the rowspans of the rows before it, opening and closing.
-  A cell outside any row is in the first, and a cell inside a cell of the same table is part of that cell.
-  A block in a table that is inside a cell has the inner table's cell, and one in the inner table outside its cells, or after it, has the outer one's.
-  It says as well which is the outermost table with a cell open, and that cell's row, for where its row begins ([Importing a chapter](chapter-import.md)).
-  Tables are known by their elements' names: an element a sheet makes `display: table` is not followed, nor is a `td` a sheet makes part of a line a cell.
-  Four tables inside one another are followed, and the rowspans of 64 columns of each: a table deeper than that is taken for none, so that its blocks have the cell around it, and a rowspan past those columns holds nothing in the rows below; each is counted (`TablesLeftOut()`).
-  How wide the columns are is for whatever sets the table.
-- **A capital that is dropped**, in the two ways a book writes one.
-  A block has the first letter's style (`p::first-letter`) of the nearest element around it that has one and that it is the first block of, with whether the rule floats the letter.
-  And it is said to begin floated if its first text stands in an element that is part of a line and floated (`<span class="dropcap">`), with where that floated text ends.
-  Which of those are capitals, and not a bullet or a number, is for what reads the text.
-- **Who said it.**
-  Each thing of a record comes with whether the book said it, as for an element.
-  The space above is the book's if the margin that won was, or a padding or a height added; if nothing but nothing met there, it is the book's if the book said any of it.
+  A block that begins inside a table cell (a `td` or a `th` that is a block element), whether it is the cell's first block or a later one, records:
+  - which table of the document the cell is in, counted from 0 in the order the tables open;
+  - its row, counted from 0 in the order the table's `tr` elements open, whatever row group each is in;
+  - its column, which is the first column of its row that no cell of a row above holds by its `rowspan`, as HTML lays out a table;
+  - its `rowspan` and `colspan`, each 1 for any value that is not a whole number of at least 1, and held at 255;
+  - whether it is a `th`;
+  - how deeply its table is nested in tables, 1 for a table that is in no other.
+
+  A row group (`thead`, `tbody`, `tfoot`) ends the rowspans of the rows before it, both when it opens and when it closes.
+  A cell outside any row is in the first row, and a cell inside a cell of the same table is part of that cell.
+  A block in a table nested inside a cell has the inner table's cell; a block in the inner table but outside its cells, or after the inner table, has the outer table's cell.
+  The record also names the outermost table that has a cell open, and that cell's row, so that the importer can find where its row begins ([Importing a chapter](chapter-import.md)).
+  It recognizes tables by their elements' names: it does not track an element that a style sheet makes `display: table`, and a `td` that a style sheet makes inline is not a cell.
+  It tracks tables nested up to four deep, and the rowspans of 64 columns of each.
+  It treats a table nested deeper than that as no table, so its blocks have the cell around it, and a rowspan beyond those columns holds nothing in the rows below; `TablesLeftOut()` counts each.
+  The widths of the columns are left to whatever lays out the table.
+- **Drop caps**, in the two ways a book writes one.
+  A block has the first-letter style (`p::first-letter`) of the nearest enclosing element that has one and of which it is the first block, together with whether that rule floats the letter.
+  A block also records that it begins floated if its first text is inside a floated inline element (`<span class="dropcap">`), and records where that floated text ends.
+  Whatever reads the text decides which of these are capitals, and not a bullet or a number.
+- **Which values the book set.**
+  Each value in a record comes with whether the book set it, as each value of an element's style does.
+  The space above is the book's if the winning margin was the book's, or if a padding or a height that was the book's was added.
+  If only zero margins met there, the space is the book's if the book set any of them.
   A side is the book's if any part of its sum is.
 
-**What it does not say**: anything of the text itself, a link, which of the book's pictures a picture is and its size, how wide a table's columns are, and what an `svg` written in the document draws.
-Those go with what writes a chapter down.
-Which elements are pictures is its caller's to tell it, by `Picture()`; `IsPicture()` says, for every caller alike: an `img`, and an `image` of SVG with or without a prefix, in letters of either case.
+**What it does not report**: anything of the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, and what an `svg` written in the document draws.
+The code that writes a chapter handles those.
+The caller tells it which elements are pictures, by calling `Picture()`; `IsPicture()` gives every caller the same answer: an `img`, or an SVG `image` with or without a prefix, in letters of either case.
 
 **How much memory.**
-76 bytes for each open element, 28 of them the `StyleStack`'s, after 360 for the languages' tags, in memory its caller gives it: 2,792 bytes for 32 open elements.
-Following tables, and saying where a cell is, takes 672 bytes in itself, whatever it is given, which makes it 912 bytes on the device.
-An element deeper than there is room for is counted, and takes what the deepest kept gives.
-If it is a block it still ends the block that is open as it opens, and as it closes too among the first 64 that deep; and what it says as it opens still counts (its top margin and padding, a page that ends before it, its first letter's style).
-What would have waited for it to close does not, nor its sides, nor what it would name a block.
-One call does what the `StyleStack`'s does, looks at each byte of a text once at the most, and where a block begins looks once at each open element that is kept and each open table; an element of a table looks at most at each of the 64 columns twice; `MostWorkFor()` says how much at the most.
+Each open element takes 76 bytes, 28 of them for the `StyleStack`, after 360 bytes for the language tags, all in memory that the caller provides: 2,792 bytes for 32 open elements.
+Tracking tables and where each cell is takes 672 bytes in the object itself, whatever memory it is given, which makes a `DocumentBlocks` 912 bytes on the device.
+An element nested deeper than the memory has room for is counted, and inherits what the deepest kept element gives.
+If it is a block element, it still ends the open block when it opens, and also when it closes if it is no more than 64 levels deeper than the deepest element kept; and what it states when it opens still counts: its top margin and padding, a page break before it, and its first-letter style.
+What would have waited until it closed does not count, and neither do its sides or the kind it would give a block.
+One call does the work of the `StyleStack`'s call, reads each byte of a text at most once, and, where a block begins, looks once at each kept open element and each open table.
+An element of a table looks at each of the 64 columns at most twice.
+`MostWorkFor()` returns the most work a call can do.
 
-`bn-css cascade --blocks` and `bn-css document --blocks` print the blocks of a document:
+`bn-css cascade --blocks` and `bn-css document --blocks` print a document's blocks:
 
 ```
 ./build/host/tools/css/bn-css cascade --blocks chapter.xhtml book.css
 ```
 
-For the sheet in [Style sheets](css.md) and the document in [A book's rules, and what they come to](css-cascade.md):
+For the style sheet in [Style sheets](css.md) and the document in [The rules table and the cascade](css-cascade.md):
 
 ```
 B paragraph
@@ -110,18 +136,21 @@ S family serif book
 E
 ```
 
-`B` is a block beginning, with its kind; `R` a thing of its record, a line for each that is not as a block that says nothing has it, with `book` after what the book said; `S` how the text from there on is set; `E` its end.
-A line's end is `L`, a picture `P`, and `F` is where the floated text a block began with ends.
-A block in a cell has a line `R cell: table 0 row 1 column 2 spans 1x2 header depth 1`, `header` for a `th` only.
-The heading has 3 em above it, its own `margin-top: 2em` at one and a half times the reader's size, and the paragraph after it 1.5 em, which is the heading's bottom margin: the paragraph's own is nothing.
-The last paragraph's first letter is set three times its size and floated.
-With `--sum` it prints one line, with the checksum of those lines and what was counted:
+`B` begins a block and gives its kind.
+`R` is one value of the block's record: there is a line for each value that differs from the record of a block the book says nothing about, with `book` after a value that the book set.
+`S` is the style of the text from that point on, and `E` ends the block.
+`L` ends a line, `P` is a picture, and `F` marks where the floated text that began the block ends.
+A block in a cell has a line `R cell: table 0 row 1 column 2 spans 1x2 header depth 1`, with `header` only for a `th`.
+The heading has 3 em of space above it, which is its own `margin-top: 2em` at one and a half times the reader's text size.
+The paragraph after it has 1.5 em, which is the heading's bottom margin, because the paragraph's own top margin is zero.
+The last paragraph's first letter is three times the text's size, and floated.
+With `--sum` it prints one line, with the checksum of those lines and the counts:
 
 ```
 blocks b58446c6 elements=8 lines=35 table_bytes=307 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 centred=0 in_cells=0 tables_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
 ```
 
-`tools/check-books.py --css-report` adds the blocks up over the first documents of each book of a folder.
+`tools/check-books.py --css-report` totals the blocks over the first documents of each book in a folder.
 Over `corpus/`:
 
 ```
@@ -142,7 +171,9 @@ The blocks of the 141 documents they were looked for in: 6895 blocks:
 
 **How it is tested.**
 The unit tests have a test for each rule above.
-An end-to-end test (`tests/e2e/blocks_tool.py`) works the blocks out a second time in Python, another way round: where the firmware's code goes through a document once and says of each block what it knows as the block begins, the test keeps the whole document, lays it out as one list of places, and answers every question from that list.
-The two have to agree line for line on a document written to bring up every rule and on 200 documents and their sheets made at random.
-`tools/check-books.py` holds them to each other on the first documents of real books.
-The fuzz target of the table and the cascade finds a document's blocks too, with text and pictures in the documents it is given ([Fuzzing](fuzzing.md)).
+An end-to-end test (`tests/e2e/blocks_tool.py`) works out the blocks a second time in Python, by a different method.
+The firmware's code walks through a document once and reports what it knows of each block when the block begins.
+The test instead keeps the whole document, flattens it into one list of positions, and answers every question from that list.
+The two must agree line for line on a document written to exercise every rule, and on 200 randomly generated documents with their style sheets.
+`tools/check-books.py` compares them on the first documents of real books.
+The fuzz target for the table and the cascade also finds a document's blocks, with text and pictures in the documents it is given ([Fuzzing](fuzzing.md)).

@@ -74,12 +74,10 @@
 //     was counted as it opened.
 //   - A head that could not be read through, because the document is not
 //     XML or its file failed. The sheets named before that are still
-//     given. A file that fails is counted unless the parser had told of
-//     the `<body>` by then; and the parser may tell of a tag some bytes
-//     after reading it (a tag that was cut short where a piece ended is
-//     not looked at again until as much again has come), so a file that
-//     fails just after its head may be counted too, and what it is given
-//     goes by how its bytes came.
+//     given. A file that fails is counted unless the parser had reported
+//     the `<body>` tag by then. The parser reports a tag as soon as it has
+//     the tag's last byte, so a file that fails after its `<body>` tag is
+//     never counted, however its bytes arrived.
 //
 // Where this differs from what CSS itself has:
 //

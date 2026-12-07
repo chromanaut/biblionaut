@@ -115,13 +115,13 @@ Reading a book:
 - [Decompression](docs/inflater.md): the inflater, and the checksum.
 - [ZIP files](docs/zip.md)
 - [XML](docs/xml.md)
-- [What a book says of itself](docs/package.md): the package.
+- [The package](docs/package.md): the package.
 - [The table of contents](docs/toc.md)
 - [Style sheets](docs/css.md): the CSS reader.
-- [Kinds of face](docs/css-families.md): how a `font-family` value resolves to a kind of face.
-- [A book's rules, and what they come to](docs/css-cascade.md): the table of a book's rules, and the cascade.
-- [What a document asks for](docs/document-sheets.md): which style sheets apply to a document.
-- [What each element comes to](docs/element-styles.md): what an element inherits from its parent, and the styles its element type gives it.
+- [Font family classes](docs/css-families.md): how a `font-family` value resolves to a family class.
+- [The rules table and the cascade](docs/css-cascade.md): the table of a book's rules, and the cascade.
+- [A document's style sheets](docs/document-sheets.md): which style sheets apply to a document.
+- [Computed element styles](docs/element-styles.md): what an element inherits from its parent, and the styles its element type gives it.
 - [A document's blocks](docs/document-blocks.md): where a block of text begins and ends, its kind, and its record.
 - [The file a book is imported into](docs/bundle.md): the bundle, both as a container that loses no chapter when the power fails and as built from a book.
 - [A chapter's bytes](docs/segment.md): how a bundle stores a chapter, and the code that writes and reads one.

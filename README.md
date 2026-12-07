@@ -50,7 +50,7 @@ It can instead be built to show one of these:
 
 - the drawings and pictures on a card;
 - the card's text, laid out in the faces of a fonts image, which a device keeps in a partition of its flash;
-- books, a page at a time, which it lays out in those faces and opens where the reader left each one.
+- books, a page at a time, which it lays out in those faces and opens at the place where reading last stopped in each one.
 
 The book viewer imports the books it shows: it builds a book's bundle the first time the book is opened, and imports each chapter when it is reached.
 A book's bundle can also be built beforehand, on a computer by `bn-bundle` with every chapter imported, or on a device by the import check.

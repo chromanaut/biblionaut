@@ -91,6 +91,8 @@ The T5's panel controller hands each refresh to its refresh task this way (`hw/t
 The end of each busy period of the X4's or the X3's BUSY line goes through `hw::BusyWatch` (`hw/busy_watch.h`).
 The driver announces the busy period, together with what the BUSY interrupt handler should record of it, and the handler takes its end.
 The driver may give up waiting at the same moment the handler takes the end, and only one of the two gets it.
+The handler that takes the end also wakes the loop, which goes on with the panel at once instead of at the end of its pause.
+Both drivers' handlers call one function for this (`hw/xteink/busy_end.h`), so neither can leave out a step that the other takes.
 
 Every task, and an interrupt handler too, records trace spans into one ring (`core/trace.h`), and every access to the ring holds one lock: on the device, the ESP-IDF spinlock that `core::TraceSync` wraps.
 Each record names the task that made it by a small number.

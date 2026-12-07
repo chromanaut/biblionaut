@@ -74,7 +74,7 @@ constexpr std::uint16_t kTouchResolution = 0x8048;
 constexpr std::uint32_t kTouchClockHz = 400'000;
 constexpr int kTouchTimeoutMs = 20;
 // How the T5's touch panel lies against the page as it is read: found by
-// tapping its corners (docs/t5.md, Touch).
+// tapping its corners (docs/t5.md, The buttons and touch).
 constexpr bool kTouchSwap = false;
 constexpr bool kTouchFlipAcross = false;
 constexpr bool kTouchFlipDown = false;

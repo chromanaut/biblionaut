@@ -1,78 +1,107 @@
 # Power
 
-`core/power.h` is what the rest of the firmware knows of the device's power: the battery's voltage, the current through it where a gauge measures it, whether USB power is there, how the device spends the time in which it has nothing to do (a `PowerMode`: awake, in light sleep, or with its clock lowered), how much light sleeping it has done, putting it to sleep at a press of Power, and switching it off.
+`core/power.h` is the interface through which the rest of the firmware learns about and controls the device's power.
+It reports the battery's voltage, the current through the battery where a gauge measures it, whether USB power is present, and how much time the chip has spent in light sleep.
+It sets how the device spends the time when it has nothing to do (a `PowerMode`: awake, in light sleep, or with its clock lowered).
+It also puts the device to sleep when Power is pressed, and switches the device off.
 
-Three of those are easily taken for one another:
+Three of these are easy to confuse:
 
 - **Light sleep** is a way of spending idle time.
-  The chip goes into it and comes out of it by itself, many times a second, with everything in memory as it was.
-- **Sleep** is what the Power button asks for, and waking from it is a new start ([The panel and the buttons](panel-and-buttons.md#sleep)).
-  No device can do it yet.
-- **Switching off** lets go of the battery, for when it has too little left.
+  The chip enters and leaves it by itself, many times a second, and everything in memory stays as it was.
+- **Sleep** is what the Power button requests, and waking from it is a new start ([The panel and the buttons](panel-and-buttons.md#sleep)).
+  No device supports it yet.
+- **Switching off** disconnects the battery, for when the battery has too little charge left.
 
 ## The battery, and switching off
 
-On an X4 (`hw/x4/power.cpp`) the battery's voltage is on an analogue pin, halved, and read on the converter the buttons use: the two go through one owner of it (`hw/xteink/adc.h`), and a voltage is the mean of 64 readings, with the chip's own calibration where it has one.
-One pin says whether USB power is there.
-It is read with the chip's own pull-up switched off: the chip starts with it on, the board pulls the pin low by itself when there is no USB power, and with the two against each other the pin reads high for an instant, thousands of times a second, while the panel's supply is on.
-Another pin keeps the battery connected for as long as it is high: pulling it low and going into the chip's deepest sleep is how the device is switched off, and on its battery the chip then has no power at all until the Power button is pressed, which is a start from nothing.
+On an X4 (`hw/x4/power.cpp`) the battery's voltage reaches an analog pin, halved, and the firmware reads it with the same converter the buttons use.
+Both go through one owner of the converter (`hw/xteink/adc.h`).
+A voltage is the mean of 64 readings, corrected with the chip's own calibration where the chip has one.
+One pin reports whether USB power is present.
+The firmware reads that pin with the chip's internal pull-up switched off.
+The chip starts with the pull-up on, and the board pulls the pin low by itself when there is no USB power.
+With the two working against each other, the pin reads high for an instant, thousands of times a second, while the panel's supply is on.
+Another pin keeps the battery connected for as long as the pin is high.
+The firmware switches the device off by pulling that pin low and entering the chip's deepest sleep.
+On battery the chip then has no power at all until someone presses the Power button, which starts the firmware from nothing.
 
-On an X3 (`hw/x3/power.cpp`) nothing is read yet.
-Its battery is read by a fuel gauge on I2C, and the two pins the X4 reads its battery and USB power on are the X3's I2C wires, so which port a firmware uses goes by the device it finds itself in (`hw/xteink/platform.cpp`), as its panel's driver does.
-The X3's says it has nothing to offer: every reading is "not ok", it takes no mode but awake, and it is not switched off.
-Its gauge is the T5's, and the T5's reader of it is to serve the X3 too, once the X3 keeps its I2C bus after finding the board.
+On an X3 (`hw/x3/power.cpp`) the firmware reads nothing yet.
+The X3's battery is read by a fuel gauge on I2C.
+The two pins on which the X4 reads its battery and USB power are the X3's I2C wires.
+So the firmware chooses which power port to use by the device it finds itself in (`hw/xteink/platform.cpp`), as it does for the panel's driver.
+The X3's port reports that it has nothing to offer: every reading is "not ok", it accepts no mode but awake, and it does not switch the device off.
+The X3's gauge is the same as the T5's, and the T5's code that reads the gauge is meant to serve the X3 too, once the X3 keeps its I2C bus after detecting the board.
 
-On a T5 (`hw/t5/power.cpp`) the battery has a gauge of its own, TI's BQ27220, read over I2C (`hw/esp32/battery_gauge.h`): the voltage as the gauge measures it, the current through the battery, and the charge it counts as left.
-The gauge measures once a second, in whole milliamps, so one reading is all there is to take.
-With TI's defaults, which the board's maker may have changed, a current within 5 mA of none is said to be none, and below 10 mA the gauge sleeps itself and measures once every 20 s.
-So the current tells a device awake from one with its clock lowered, but not what light sleep draws: for that, the charge the gauge counts, over a long run.
-Its charger, TI's BQ25896, says whether USB power is there, and is asked at most four times a second.
-Switching off is the charger's ship mode: it lets go of the battery, and the board then has no power until USB power comes or, as LilyGo has it, the power key is pressed, which is a start from nothing.
-With USB power there the device is left on, since the charger would feed the board from it whatever it was told, and only stop charging; and so it is if the charger does not take it.
-The chip's deepest sleep is not used for that: ESP-IDF keeps the code that goes into it in the internal RAM, and on the T5 it took about 2.5 KB of it.
-The T5 takes no mode but awake, and is not put to sleep: its power key is not the firmware's to read.
+On a T5 (`hw/t5/power.cpp`) the battery has its own gauge, TI's BQ27220, read over I2C (`hw/esp32/battery_gauge.h`).
+The gauge reports the battery's voltage as it measures it, the current through the battery, and the charge it counts as remaining.
+The gauge measures once a second, in whole milliamps, so reading it more often than once a second gains nothing.
+With TI's defaults, which the board's maker may have changed, the gauge reports a current within 5 mA of zero as zero.
+Below 10 mA the gauge puts itself to sleep and measures only once every 20 s.
+So the current distinguishes a device that is awake from one with its clock lowered, but it does not show what light sleep draws.
+For that, use the charge that the gauge counts, over a long run.
+The T5's charger, TI's BQ25896, reports whether USB power is present, and the firmware queries it at most four times a second.
+Switching off uses the charger's ship mode, which disconnects the battery.
+The board then has no power until USB power arrives or, according to LilyGo, someone presses the power key, which starts the firmware from nothing.
+When USB power is present the firmware leaves the device on, because the charger would power the board from USB whatever it was told, and would only stop charging.
+The firmware also leaves the device on if the charger does not accept the command.
+The firmware does not use the chip's deepest sleep to switch off: ESP-IDF keeps the code that enters it in internal RAM, and on the T5 that code took about 2.5 KB.
+The T5 accepts no mode but awake, and the firmware does not put it to sleep, because the firmware does not handle its power key yet.
 
-The desktop has a stand-in (`hw/desktop/sim_power.h`) that reads whatever `BN_BATTERY_MV` says (4000 if it is not set) and takes itself to be on USB power unless `BN_ON_BATTERY` is set; switching it off ends the program.
-It has a gauge only if `BN_BATTERY_MA` says what current the gauge measures, in milliamps, less than none for a battery drawn on, and that gauge counts 1,000 mAh left.
+The desktop has a stand-in (`hw/desktop/sim_power.h`).
+It reports the voltage that `BN_BATTERY_MV` gives (4000 if the variable is not set), and assumes USB power is present unless `BN_ON_BATTERY` is set.
+Switching it off ends the program.
+It has a gauge only if `BN_BATTERY_MA` gives the current the gauge measures, in milliamps, negative for a battery that is discharging.
+That gauge counts 1,000 mAh remaining.
 
 ## Idle time
 
-A firmware as it is ordinarily built never sleeps and never lowers its clock: ESP-IDF's power management is compiled out of it, and of the modes it can only be awake.
-Two things it does are there for a firmware that can:
+A firmware in its ordinary build never sleeps and never lowers its clock: ESP-IDF's power management is compiled out of it, and the only mode it supports is awake.
+Two things it does exist for a firmware that can sleep:
 
-- **The loop's pause is the hardware layer's to make.**
-  When the application asks for a pause before its next turn (`App::PauseUs()`, [Diagnostics](diagnostics.md)), the loop waits in `hw::WaitForTurn()`, which ends early when the hardware layer has something for the loop: a button event, or the panel coming to rest.
-  The loop tells it whether the application has anything in hand (`App::Idle()`: the panel busy, or a check at work).
-  If it has, the chip is held awake and at full speed and the wait is 10 ms.
-  If not, the wait is 10 ms in an ordinary firmware and 30 ms in one that can sleep, which is the shortest that always lets it.
-  With a viewer in place of the test pattern the application never says it is idle.
-- **The buttons hold the chip awake while anything is going on with them.**
-  Their timer does not wake a sleeping chip, so asleep they are read once at each waking, every 30 ms.
-  A reading that shows a change keeps the chip awake for the readings after it, 5 ms apart as ever, so a press is believed as soon after it is first seen as it always was; and a button that is down keeps it awake until it is let go.
+- **The hardware layer makes the loop's pause.**
+  When the application asks for a pause before its next turn (`App::PauseUs()`, [Diagnostics](diagnostics.md)), the loop waits in `hw::WaitForTurn()`.
+  That wait ends early when the hardware layer has something for the loop: a button event, or the panel coming to rest.
+  The loop tells the hardware layer whether the application has work in hand (`App::Idle()`: the panel is busy, or a check is working).
+  If it has, the hardware layer keeps the chip awake and at full speed, and the wait is 10 ms.
+  If not, the wait is 10 ms in an ordinary firmware and 30 ms in one that can sleep, which is the shortest wait that always lets the chip sleep.
+  When the firmware runs a viewer instead of the test pattern, the application never reports that it is idle.
+- **The buttons keep the chip awake while anything is happening with them.**
+  The buttons' timer does not wake a sleeping chip, so while the chip sleeps the firmware reads the buttons once at each wakeup, every 30 ms.
+  A reading that shows a change keeps the chip awake for the readings after it, which are 5 ms apart as always.
+  So the firmware accepts a press as soon after it first sees the press as it always did.
+  A button that is held down keeps the chip awake until it is released.
   The Power button wakes the chip by itself.
 
-While the chip is in light sleep ESP-IDF switches its pins off, as it has to on this chip.
-The pins that drive something outside it are kept as they are instead (`KeepPinThroughSleep()` in `hw/esp32/loop.h`): the bus's clock and data-out wires, the card's and the panel's select lines, the panel's reset and data-or-command lines, and the pin that keeps the battery connected, without which the device would switch itself off at its first sleep.
+While the chip is in light sleep, ESP-IDF switches its pins off, as it must on this chip.
+The firmware keeps the pins that drive something outside the chip as they are instead (`KeepPinThroughSleep()` in `hw/esp32/loop.h`).
+These are the bus's clock and data-out wires, the card's and the panel's select lines, the panel's reset and data-or-command lines, and the pin that keeps the battery connected.
+Without that last pin, the device would switch itself off the first time it slept.
 
 ## Keeping a record of the battery
 
-A firmware built with `-DBN_POWER_CHECK=awake`, `light` or `clock` puts the device in that mode and keeps a record of what becomes of its battery (`reader/power_check.h`), so that one mode can be set beside another: the device is charged, unplugged and left, once for each.
+A firmware built with `-DBN_POWER_CHECK=awake`, `light` or `clock` puts the device in that mode and records what happens to its battery (`reader/power_check.h`), so that one mode can be compared with another.
+For each mode, you charge the device, unplug it, and leave it.
 `awake` is the firmware as it otherwise is.
-`light` and `clock` have ESP-IDF's power management compiled in, which is a change to ESP-IDF's settings (`app/firmware/sdkconfig.power`, added to `sdkconfig.defaults`), and ESP-IDF keeps the settings a build directory was first made with.
-So each kind is built in a directory of its own, and the ordinary firmware's directory is left as it is; a build refuses to go on in a directory whose settings are not the ones it needs:
+`light` and `clock` have ESP-IDF's power management compiled in.
+That is a change to ESP-IDF's settings (`app/firmware/sdkconfig.power`, added to `sdkconfig.defaults`), and ESP-IDF keeps the settings that a build directory was created with.
+So each kind is built in a directory of its own, and the ordinary firmware's directory stays as it is.
+A build stops in a directory whose settings are not the ones it needs:
 
 ```
 tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" \
   -DBN_POWER_CHECK=light build flash
 ```
 
-A T5's is built the same way, with `--board t5` before the rest and a directory of its own (`tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake build`), and takes only `awake` for now.
-Built without `-DBN_T5_PANEL=ON`, it wakes nothing of the panel's power.
+A T5's power check is built the same way, with `--board t5` before the other arguments and a directory of its own (`tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake build`).
+For now it accepts only `awake`.
+Built without `-DBN_T5_PANEL=ON`, it does not wake the panel's power chip or any of the panel's power.
 
-The record is a file of text on the card, `/biblionaut-power/0001.log` and so on, a new one at each start with a number not yet used.
-It is kept there and not on the diagnostic stream because a device on USB is being charged, and the USB port does not work while the chip sleeps.
-Every line is written and made safe as it is made, so a run that ends without warning has lost one line at the most.
-On the desktop (`BN_POWER_CHECK=light`, with `BN_STORAGE` naming the folder that stands for the card, `BN_POWER_CHECK_LINE_MS=1000` for a line a second in place of one a minute, `BN_DISPLAY_SPEED=20` for a panel twenty times quicker than the X4's, and `BN_BATTERY_MA=-38` for a gauge):
+The record is a text file on the card, `/biblionaut-power/0001.log` and so on.
+The check creates a new file at each start, with the first number not yet used.
+It keeps the record on the card and not on the diagnostic stream, because a device on USB is charging, and the USB port does not work while the chip sleeps.
+The check writes and flushes every line as soon as it produces it, so a run that ends without warning loses at most one line.
+On the desktop, run it with `BN_POWER_CHECK=light`, with `BN_STORAGE` naming the folder that stands for the card, `BN_POWER_CHECK_LINE_MS=1000` for a line every second instead of every minute, `BN_DISPLAY_SPEED=20` for a panel twenty times faster than the X4's, and `BN_BATTERY_MA=-38` for a gauge:
 
 ```
 power check: version 0.1.0-dev+0a59cd9, build light, started by power on, a line every 1 s, off under 3400 mV
@@ -88,29 +117,53 @@ t=2 usb=0 mv=3987 lo=3987 hi=3987 asleep_ms=0 awake_ms=1001 sleeps=0 turns=80 tu
 t=2 gauge ma=-38 lo=-38 hi=-38 readings=1 mah=1000
 ```
 
-The first line says which firmware and which kind, and why the device started, so that a start in the night by a watchdog or by the supply falling too low is told from one by its owner.
-The lines that begin with a time and `usb=` come at the interval.
-Each has the seconds since the start; whether USB power is there; the battery's voltage in millivolts, with the least and the most of the readings that went into it; how long the chip was asleep and awake since the last such line, and how many times it went to sleep; how many turns the loop made and the longest it went between two; how many times the buttons were read and the longest between two readings, which with the 5 ms it takes to believe a press is the longest a first press can wait; how many changes a reading showed that the next took back; and how many button events and refreshes there were.
+The first line names the firmware and the kind of check, and why the device started.
+That way you can tell a start in the night caused by a watchdog, or by the supply falling too low, from a start by the device's owner.
+
+The lines that begin with a time and `usb=` come at the set interval.
+Each one gives:
+
+- the seconds since the start;
+- whether USB power is present;
+- the battery's voltage in millivolts, with the lowest and highest of the readings that went into it;
+- how long the chip was asleep and how long it was awake since the last such line, and how many times it went to sleep;
+- how many turns the loop made, and the longest gap between two turns;
+- how many times the firmware read the buttons, and the longest gap between two readings, which, added to the 5 ms the firmware takes to accept a press, is the longest a first press can wait;
+- how many changes a reading showed that the next reading reversed;
+- and how many button events and refreshes there were.
+
 (The desktop does not sleep and has no buttons to read.)
-On a device whose battery has a gauge, each is followed by a line that begins with the time and `gauge`: what the gauge measured of the current since the last such line, asked once a second, the mean of its readings in milliamps, less than none while the battery is drawn on, with the least and the most of them; how many readings there were; and the charge the gauge counts as left, in milliamp hours.
-`gauge unread` says the gauge was asked and did not answer.
-The gauge's line is a line of its own because a line of log text carries at most 192 bytes, and the interval's line takes most of them.
-A button event has a line of its own, with how long after the reading that first showed it the loop had it, and so has a refresh, with how long it took, and USB power coming or going.
-Lines are written at the check's own turn, after the application has acted on a press, so that writing to the card does not come between the two.
 
-Three things it does are for the device's sake and its owner's:
+On a device whose battery has a gauge, each of these lines is followed by a line that begins with the time and `gauge`.
+That line gives the current the gauge measured since the last such line, queried once a second: the mean of its readings in milliamps, negative while the battery is discharging, with the lowest and highest of them.
+It also gives how many readings there were, and the charge the gauge counts as remaining, in milliamp hours.
+`gauge unread` means the check queried the gauge and the gauge did not answer.
+The gauge's data has a line of its own because a line of log text carries at most 192 bytes, and the interval's line uses most of them.
 
-- **It holds the device awake while USB power is there, and for the first minute after every start.**
-  A chip that sleeps cannot be reached over USB, and this is what keeps a computer able to reach it and to put other firmware on it: plugged in, or within a minute of a press of the reset button, it answers.
-- **It sends the end of the file before on the stream at every start**, the last kilobyte of it in whole lines, so that what a run on battery recorded can be read with `bn-trace` as soon as the device is plugged in again, without taking the card out.
-- **It switches the device off when the battery has read under 3.40 V three lines running** (`-DBN_POWER_CHECK_STOP_MV=` sets another voltage), having said so in the file and closed it, so that a run nobody ends does not empty the cell.
-  With USB power there it waits until the reading is 200 mV lower than that: the battery is being charged, unless what says so is wrong.
+A button event has a line of its own, with how long after the reading that first showed the event the loop received it.
+So does a refresh, with how long it took, and so does USB power arriving or going away.
+The check writes lines during its own turn, after the application has acted on a press, so that writing to the card does not delay the response to the press.
 
-It writes to the card only in `/biblionaut-power` and removes nothing.
-It goes with any of the other checks, though one that keeps the device at work leaves little to record, and Power then runs that check again as it does without this one; it does not go with the viewers of drawings, text or books, since the refreshes it records are the test pattern's.
+The check does three things for the device's sake and its owner's:
+
+- **It keeps the device awake while USB power is present, and for the first minute after every start.**
+  A chip that sleeps cannot be reached over USB.
+  This keeps a computer able to reach the device and flash other firmware to it: when it is plugged in, or within a minute of a press of the reset button, it answers.
+- **At every start it sends the end of the previous file on the stream**, its last kilobyte in whole lines.
+  So you can read with `bn-trace` what a run on battery recorded as soon as you plug the device in again, without removing the card.
+- **It switches the device off when the battery has read under 3.40 V on three lines in a row** (`-DBN_POWER_CHECK_STOP_MV=` sets another voltage).
+  Before it does, it logs that in the file and closes the file, so that a run nobody stops does not drain the cell.
+  When USB power is present it waits until the reading is 200 mV below that voltage, because the battery is charging, unless the USB reading is wrong.
+
+The check writes to the card only in `/biblionaut-power`, and deletes nothing.
+It can be combined with any of the other checks, though a check that keeps the device busy leaves little to record.
+With both built in, Power runs the other check again, as it does without the power check.
+It cannot be combined with the viewers of drawings, text or books, because the refreshes it records are the test pattern's.
 With the power check built in, Power does not put the device to sleep.
 
-On an X4 built with `light`, USB power plugged in while the chip sleeps restarts the firmware, and leaves no crash report: the record ends there, and the next start begins another.
-Why is not yet known.
+On an X4 built with `light`, plugging in USB power while the chip sleeps restarts the firmware and leaves no crash report.
+The record ends there, and the next start begins another file.
+The cause is not yet known.
 
-`e2e.PowerCheck` runs it on the desktop over a folder standing for the card, with a battery and a gauge that read what they are told: the record it keeps, what it sends of the record before, and its switching off.
+`e2e.PowerCheck` runs the check on the desktop over a folder that stands for the card, with a battery and a gauge that report the values the test gives them.
+It tests the record the check keeps, what the check sends of the previous record, and how it switches the device off.

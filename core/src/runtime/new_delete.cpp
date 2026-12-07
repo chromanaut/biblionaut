@@ -21,9 +21,9 @@ std::atomic<std::uint32_t> failureCount{0};
 
 constexpr std::size_t kDefaultAlignment = alignof(std::max_align_t);
 
-// Which forms of new and delete a block comes from and goes back to: those
-// that are given an alignment (std::align_val_t), or the others. C++ pairs
-// them, so a block from the one is never given back to the other.
+// Which forms of new and delete allocate and free a block: the forms that
+// take an alignment (std::align_val_t), or the others. C++ pairs them, so a
+// block allocated by one form is never freed by the other.
 enum class Form : bool { kPlain, kAligned };
 
 void* Allocate(std::size_t size, std::size_t alignment, [[maybe_unused]] Form form) noexcept {
@@ -31,11 +31,11 @@ void* Allocate(std::size_t size, std::size_t alignment, [[maybe_unused]] Form fo
     size = 1;  // operator new must return a unique non-null pointer.
   }
 #ifdef _WIN32
-  // Windows has no posix_memalign, and a block from its _aligned_malloc has
-  // to go back by _aligned_free, not free(). So the aligned forms take
-  // their blocks from _aligned_malloc, whatever the alignment, and the
-  // plain forms from malloc, as the C++ library's own code does: a block it
-  // had from malloc can come back here.
+  // Windows has no posix_memalign, and a block from its _aligned_malloc
+  // must be freed with _aligned_free, not free(). So the aligned forms
+  // allocate from _aligned_malloc, whatever the alignment, and the plain
+  // forms from malloc, as the C++ library's own code does: a block that the
+  // library allocated with malloc can then be freed here.
   if (form == Form::kAligned) {
     return _aligned_malloc(size, alignment < kDefaultAlignment ? kDefaultAlignment : alignment);
   }
@@ -51,7 +51,7 @@ void* Allocate(std::size_t size, std::size_t alignment, [[maybe_unused]] Form fo
 #endif
 }
 
-// Gives back a block Allocate() gave in the same form.
+// Frees a block that Allocate() allocated in the same form.
 void Release(void* p, [[maybe_unused]] Form form) noexcept {
 #ifdef _WIN32
   if (form == Form::kAligned) {

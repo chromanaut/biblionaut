@@ -38,7 +38,7 @@ bool IsNameByte(char ch) noexcept {
 }  // namespace
 
 bool IsStorageName(std::string_view name) noexcept {
-  // A path holding it has a '/' in front of it at the least.
+  // A path that contains the name has at least a '/' in front of it.
   if (name.empty() || name.size() > Storage::kMaxPath - 1 || name.back() == '.' || name.back() == ' ') {
     return false;
   }

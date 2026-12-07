@@ -18,8 +18,8 @@ constexpr std::uint32_t kSmallestPiece = kHeaderBytes + RegionHeap::kAlignment;
 constexpr std::uint32_t kInUse = 1;
 constexpr std::uint32_t kNowhere = std::numeric_limits<std::uint32_t>::max();
 
-// Marks bytes as not to be touched, or as free to use again. Only a build
-// with AddressSanitizer does anything here.
+// Poisons bytes so that AddressSanitizer reports any access to them, or
+// unpoisons them. Only a build with AddressSanitizer does anything here.
 void Guard([[maybe_unused]] const std::uint8_t* from, [[maybe_unused]] std::size_t count) noexcept {
 #if defined(BN_REGION_HEAP_GUARDS)
   ASAN_POISON_MEMORY_REGION(from, count);
@@ -33,9 +33,9 @@ void Unguard([[maybe_unused]] const std::uint8_t* from, [[maybe_unused]] std::si
 }
 
 // Whether the bytes at `at` could be a piece's header. In a guarded build
-// they could not if any of them is marked as not to be touched: a header
-// never is. Asked before each header is read on the way along the pieces,
-// in case something has written over one and the way leads astray.
+// they cannot be if any of them is poisoned, because a header never is. A
+// walk along the pieces calls this before it reads each header, in case
+// something has overwritten a header and the walk has gone astray.
 bool MayBeHeader([[maybe_unused]] const std::uint8_t* at) noexcept {
 #if defined(BN_REGION_HEAP_GUARDS)
   return __asan_region_is_poisoned(const_cast<std::uint8_t*>(at), kHeaderBytes) == nullptr;  // NOLINT(*-const-cast)
@@ -110,7 +110,7 @@ void RegionHeap::Take(std::uint32_t offset, std::uint32_t needed) noexcept {
   Header header = Read(offset);
   const std::uint32_t size = SizeOf(header.size);
   if (size - needed >= kSmallestPiece) {
-    // What is over becomes a free piece of its own.
+    // The remainder becomes a separate free piece.
     const std::uint32_t rest = offset + needed;
     Unguard(base_ + rest, kHeaderBytes);
     Write(rest, Header{.size = size - needed, .previous = needed});
@@ -124,7 +124,7 @@ void RegionHeap::Take(std::uint32_t offset, std::uint32_t needed) noexcept {
 
 void* RegionHeap::Allocate(std::size_t size) noexcept {
   // The piece: a header, the bytes asked for rounded up, and in a guarded
-  // build the bytes after them that nothing may touch.
+  // build the poisoned bytes after them.
   if (size > capacity_) {
     ++failureCount_;
     return nullptr;
@@ -152,10 +152,10 @@ std::uint32_t RegionHeap::OffsetOf(const void* piece) const noexcept {
     return kNowhere;
   }
   // How far into the region the piece's header would be. The pointer may
-  // be to anything at all, so the two are compared as numbers; and one
-  // from before the first piece comes out, by the way the subtraction
-  // wraps round, as further in than the region is long, so that a single
-  // comparison turns away what is before the region and what is after.
+  // point anywhere at all, so the code compares addresses as integers. For
+  // a pointer before the first piece, the unsigned subtraction wraps around
+  // and gives a distance longer than the region, so a single comparison
+  // rejects pointers both before and after the region.
   const auto address = reinterpret_cast<std::uintptr_t>(piece);               // NOLINT(*-reinterpret-cast)
   const auto first = reinterpret_cast<std::uintptr_t>(base_) + kHeaderBytes;  // NOLINT(*-reinterpret-cast)
   const std::uintptr_t distance = address - first;
@@ -166,17 +166,17 @@ std::uint32_t RegionHeap::OffsetOf(const void* piece) const noexcept {
   if (offset % kAlignment != 0) {
     return kNowhere;
   }
-  // Whether a piece starts there cannot be told from the bytes there. A
-  // piece that joined the free space before it has left its header behind
-  // inside that space, still saying "in use"; so has every piece from
-  // before a reset; and whoever holds a piece may write in it what looks
-  // like a header. What can be trusted is the headers as they follow one
-  // another from the start of the region, so those are gone along until
-  // they arrive at the place or pass it.
+  // The bytes at that place cannot show whether a piece starts there. A
+  // piece that merged into the free space before it has left its header
+  // inside that space, still marked "in use". Every piece from before a
+  // reset has done the same. And the holder of a piece may write something
+  // that looks like a header into it. Only the chain of headers from the
+  // start of the region can be trusted, so the loop follows that chain
+  // until it reaches the place or passes it.
   std::uint32_t at = 0;
   while (at < offset) {
     if (!MayBeHeader(base_ + at)) {
-      return kNowhere;  // Not a heap any more; IsConsistent() says so.
+      return kNowhere;  // The region is no longer a valid heap; IsConsistent() reports this.
     }
     const std::uint32_t size = SizeOf(Read(at).size);
     if (size < kSmallestPiece || size > capacity_ - at) {
@@ -257,8 +257,8 @@ void* RegionHeap::Resize(void* piece, std::size_t size) noexcept {
     }
   }
   if (needed <= available) {
-    // It stays. Take in the free space after it, if there is any, and
-    // give back whatever is then over.
+    // The piece stays in place. Absorb the free space after it, if there is
+    // any, and free whatever is then left over.
     header.size = available;
     Write(offset, header);
     TellNext(offset);
@@ -289,7 +289,7 @@ std::size_t RegionHeap::LargestFree() const noexcept {
   std::uint32_t largest = 0;
   for (std::uint32_t offset = 0; offset < capacity_;) {
     if (!MayBeHeader(base_ + offset)) {
-      break;  // Not a heap any more; IsConsistent() says so.
+      break;  // The region is no longer a valid heap; IsConsistent() reports this.
     }
     const Header header = Read(offset);
     const std::uint32_t size = SizeOf(header.size);

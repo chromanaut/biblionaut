@@ -11,15 +11,15 @@ constexpr std::string_view kComplete = ".new";
 
 using PathBuffer = std::array<char, Storage::kMaxPath + 1>;
 
-// `path` with `suffix` after it, in `buffer`. The path must be short
-// enough: no longer than FileReplacement::kMaxPath.
+// Returns `path` followed by `suffix`, stored in `buffer`. The path must be
+// short enough: no longer than FileReplacement::kMaxPath.
 std::string_view WithSuffix(std::string_view path, std::string_view suffix, PathBuffer& buffer) noexcept {
   std::memcpy(buffer.data(), path.data(), path.size());
   std::memcpy(buffer.data() + path.size(), suffix.data(), suffix.size());
   return {buffer.data(), path.size() + suffix.size()};
 }
 
-// Removes what is at `path`; nothing being there is as good.
+// Removes what is at `path`; treats a missing file as success.
 StorageStatus RemoveIfThere(Storage& storage, std::string_view path) noexcept {
   const StorageStatus status = storage.Remove(path);
   return status == StorageStatus::kNotFound ? StorageStatus::kOk : status;
@@ -51,15 +51,15 @@ StorageStatus FileReplacement::Commit() noexcept {
   const std::string_view tmp = WithSuffix(path, kBeingWritten, beingWritten);
   const std::string_view next = WithSuffix(path, kComplete, complete);
 
-  // Until the new contents carry the name that says they are complete,
-  // giving up leaves the old file untouched.
+  // Until the new contents have the name that marks them complete, giving
+  // up leaves the old file untouched.
   if (!file_.Sync()) {
     const StorageStatus status = file_.LastStatus();
     Abandon();
     return status;
   }
   file_.Close();
-  StorageStatus status = RemoveIfThere(storage_, next);  // Left by a replacement cut short and never recovered.
+  StorageStatus status = RemoveIfThere(storage_, next);  // Left over from an interrupted, unrecovered replacement.
   if (status == StorageStatus::kOk) {
     status = storage_.Rename(tmp, next);
   }
@@ -68,8 +68,8 @@ StorageStatus FileReplacement::Commit() noexcept {
     return status;
   }
 
-  // From here the new contents win: if either step fails, or never
-  // happens, RecoverReplacement() does it.
+  // From here on the new contents win: if either step fails, or never
+  // runs, RecoverReplacement() performs it.
   begun_ = false;
   status = RemoveIfThere(storage_, path);
   if (status == StorageStatus::kOk) {
@@ -85,8 +85,8 @@ void FileReplacement::Abandon() noexcept {
   begun_ = false;
   file_.Close();
   PathBuffer buffer{};
-  // If this fails there is nothing more to do about it here: recovery
-  // throws the leftover away.
+  // If this fails, nothing more can be done about it here: recovery
+  // deletes the leftover file.
   (void)storage_.Remove(WithSuffix({path_.data(), pathLength_}, kBeingWritten, buffer));
 }
 
@@ -94,18 +94,18 @@ StorageStatus RecoverReplacement(Storage& storage, std::string_view path) noexce
   if (path.size() > FileReplacement::kMaxPath || !IsStoragePath(path) || path.size() == 1) {
     return StorageStatus::kBadPath;
   }
-  // One name at a time, to go easy on the stack.
+  // A single buffer holds one name at a time, to limit stack use.
   PathBuffer buffer{};
 
-  // Contents that were still being written: never finished, so not to be
-  // trusted.
+  // Contents that were still being written were never finished, so they
+  // cannot be trusted.
   StorageStatus status = RemoveIfThere(storage, WithSuffix(path, kBeingWritten, buffer));
   if (status != StorageStatus::kOk) {
     return status;
   }
 
-  // Contents that were complete: they are the file, whether or not the old
-  // one had been removed yet.
+  // Contents that were complete become the file, whether or not the old
+  // file had been removed yet.
   const std::string_view next = WithSuffix(path, kComplete, buffer);
   FileInfo info;
   status = storage.Stat(next, info);

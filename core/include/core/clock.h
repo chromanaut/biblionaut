@@ -4,8 +4,8 @@
 
 namespace bn::core {
 
-// Monotonic time since an arbitrary start, in microseconds. Implemented by
-// each hardware port; the portable parts only ever see this interface.
+// Monotonic time since an arbitrary start, in microseconds. Each hardware
+// port implements it; the portable parts only ever see this interface.
 class Clock {
  public:
   virtual std::uint64_t NowUs() noexcept = 0;

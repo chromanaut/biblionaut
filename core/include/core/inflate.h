@@ -9,56 +9,57 @@
 
 namespace bn::core {
 
-// Undoes DEFLATE compression (RFC 1951), which is what an entry in a ZIP
-// file holds, and so what an EPUB is made of.
+// Decompresses DEFLATE data (RFC 1951). DEFLATE is the format of the
+// entries in a ZIP file, and so of the files in an EPUB.
 //
-// It is a ByteSource that reads another. Compressed bytes are drawn from
-// `source` as they are needed, and the plain bytes come out of Read() in
-// pieces of whatever size the caller asks for, so a whole file never has to
-// be in memory at once in either form. The only memory that grows with the
-// data is the window: the last 32 KB of output, which the format lets later
-// data refer back to. That is the caller's to provide, since it is far too
-// big for a stack; the object itself is under 3 KB and is not for a stack
-// either.
+// The Inflater is a ByteSource that reads from another ByteSource. It reads
+// compressed bytes from `source` as it needs them, and Read() returns the
+// decompressed bytes in pieces of whatever size the caller asks for, so a
+// whole file never has to be in memory at once, compressed or decompressed.
+// The only memory that grows with the data is the window: the last 32 KB of
+// output, which later data in the stream can refer back to. The caller
+// provides the window, because it is far too big for a stack. The object
+// itself is under 3 KB and does not belong on a stack either.
 //
-// It reads ahead: by the time the stream ends it may have taken up to 260
-// bytes from `source` that come after it. Where what follows matters, give
-// it a source that ends where the stream does.
+// It reads ahead: by the time the stream ends, it may have read up to 260
+// bytes from `source` that come after the stream. If the caller needs the
+// bytes that follow the stream, give it a source that ends where the stream
+// ends.
 //
-// It trusts nothing about its input. Whatever bytes it is given, it either
-// produces the data they stand for or stops with an error, and it never
-// reads or writes outside its own memory.
+// It trusts nothing about its input. For any input bytes, it either
+// produces the data they encode or stops with an error, and it never reads
+// or writes outside its own memory.
 //
-// Nor can its input make one call long. A stream can be written so that
-// every byte of output costs a block of its own, or so that block after
-// block produces nothing at all, and either would keep a call that waited
-// to fill its destination going for as long as the stream's writer liked.
-// So a call starts only so many blocks (kMaxBlocksPerRead) before it comes
-// back with what it has, and a stream with more blocks in a row that
-// produce nothing than any compressor writes (kMaxEmptyBlocksInARow) is
-// refused as bad data. That bounds what a call takes from its source:
-// MostInputFor().
+// Its input also cannot make one call take long. A stream can be written so
+// that every byte of output needs a block of its own, or so that block
+// after block produces nothing at all. Either would keep a call that waits
+// to fill its destination running for as long as the stream's author
+// wanted. So a call starts at most kMaxBlocksPerRead blocks before it
+// returns what it has, and the inflater rejects as bad data a stream with
+// more empty blocks in a row than any compressor writes
+// (kMaxEmptyBlocksInARow). These limits bound how much a call reads from
+// its source: MostInputFor().
 //
 // Used by one task at a time.
 class Inflater final : public ByteSource {
  public:
-  // The window it needs: exactly this much, or more.
+  // The window size the inflater needs: this many bytes, or more.
   static constexpr std::size_t kWindowBytes = 32768;
 
   // The most blocks in a row that may produce nothing. A compressor writes
-  // such a block where it was told to flush, and a few together at most
-  // (pigz, three, to end on a whole byte): never a run like this.
+  // an empty block where it was told to flush, and at most a few in a row
+  // (pigz writes three, to end on a whole byte), never a run this long.
   static constexpr unsigned kMaxEmptyBlocksInARow = 16;
-  // The most blocks one call starts: those, and the one after them that
-  // has something in it.
+  // The most blocks one call starts: kMaxEmptyBlocksInARow empty blocks,
+  // and the block after them that produces output.
   static constexpr unsigned kMaxBlocksPerRead = kMaxEmptyBlocksInARow + 1;
 
-  // The most bytes one call takes from its source when asked for `wanted`,
-  // whatever the stream. A byte of output costs two bytes of input at the
-  // most (a literal with the longest pattern, or the shortest repeat with
-  // every extra bit); a block's start costs 286 bytes at the most, for the
-  // longest codes a block can bring, and there are kMaxBlocksPerRead of
-  // them; and 260 bytes are read ahead.
+  // The most bytes one call reads from its source when asked for `wanted`
+  // bytes, whatever the stream. A byte of output costs at most two bytes of
+  // input (a literal with the longest pattern, or the shortest repeat with
+  // every extra bit). The start of a block costs at most 286 bytes, for the
+  // longest codes a block can carry, and a call starts at most
+  // kMaxBlocksPerRead blocks. The inflater also reads 260 bytes ahead.
   static constexpr std::size_t MostInputFor(std::size_t wanted) noexcept { return (2 * wanted) + 5632; }
 
   enum class Status : std::uint8_t {
@@ -79,31 +80,32 @@ class Inflater final : public ByteSource {
   // Starts again on another stream, read from `source`.
   void Reset(ByteSource& source) noexcept;
 
-  // The next plain bytes: as many as `dst` holds, or fewer if the stream
-  // ends first or the call has started as many blocks as one call may.
+  // Reads the next decompressed bytes: as many as `dst` holds, or fewer if
+  // the stream ends first or the call has started kMaxBlocksPerRead blocks.
   // Returns how many bytes were read, 0 only at the end of the stream (or
-  // for an empty `dst`), and kError if the stream cannot be followed any
-  // further (CurrentStatus() says why). Bytes that came before the fault
-  // are returned first: the error comes from the call after.
+  // for an empty `dst`), and kError if the stream cannot be decoded any
+  // further (CurrentStatus() reports why). Bytes decoded before the fault
+  // are returned first, and the next call returns the error.
   [[nodiscard]] std::ptrdiff_t Read(std::span<std::uint8_t> dst) noexcept override;
 
   Status CurrentStatus() const noexcept { return status_; }
 
-  // Plain bytes produced so far.
+  // Decompressed bytes produced so far.
   std::uint32_t BytesOut() const noexcept { return bytesOut_; }
 
  private:
-  // One prefix code: which bit patterns stand for which symbols.
+  // One prefix code: which bit pattern encodes which symbol.
   struct Code {
     // How many symbols have a code of each length, 1 to 15 bits.
     std::array<std::uint16_t, 16> counts{};
     // The symbols, in the order of their codes, and how many have one.
     std::span<std::uint16_t> symbols;
     std::uint16_t symbolCount = 0;
-    // Looked up by the next `fastBits` bits of input: the symbol those bits
-    // begin with and how long its code is, or 0 if the code is longer than
-    // that. Empty for a code that has no such table. Build() fills it, and
-    // Decompress() reads it.
+    // A table indexed by the next `fastBits` bits of input. Each entry
+    // holds the symbol whose code those bits begin with and the length of
+    // that code, or 0 if the code is longer than `fastBits`. Empty for a
+    // code that has no such table. Build() fills it, and Decompress() reads
+    // it.
     std::span<std::uint16_t> fast;
     std::uint8_t fastBits = 0;
   };
@@ -118,12 +120,13 @@ class Inflater final : public ByteSource {
   bool Bits(unsigned count, std::uint32_t& value) noexcept;
 
   static Built Build(Code& code, std::span<const std::uint8_t> lengths) noexcept;
-  // The next symbol of `code`, found a bit at a time without its table,
-  // or -1 if the input does not hold one.
+  // Returns the next symbol of `code`, decoded a bit at a time without the
+  // table, or -1 if the input does not hold one.
   int Decode(const Code& code) noexcept;
 
   void StartBlock() noexcept;
-  // The block being read has ended: counts it if it produced nothing.
+  // Called when the current block ends. Counts the block if it produced
+  // nothing.
   void EndBlock() noexcept;
   bool StartStored() noexcept;
   void UseFixedCodes() noexcept;
@@ -138,12 +141,12 @@ class Inflater final : public ByteSource {
   Stage stage_ = Stage::kBlockStart;
   bool lastBlock_ = false;      // The block being read is the stream's last.
   bool fixedBuilt_ = false;     // The codes now built are the fixed ones.
-  bool sourceEnded_ = false;    // The source has no more to give.
-  bool blockProduced_ = false;  // The block being read has produced something.
-  unsigned emptyRun_ = 0;       // How many blocks in a row, up to now, have produced nothing.
+  bool sourceEnded_ = false;    // The source has no more data.
+  bool blockProduced_ = false;  // The block being read has produced output.
+  unsigned emptyRun_ = 0;       // How many blocks in a row, so far, have produced nothing.
 
-  std::uint32_t bitBuffer_ = 0;  // Input not yet used, the next bit lowest.
-  unsigned bitCount_ = 0;        // How many bits of it are real.
+  std::uint32_t bitBuffer_ = 0;  // Input bits not yet used, the next bit lowest.
+  unsigned bitCount_ = 0;        // How many bits of bitBuffer_ are valid.
   std::size_t inputPosition_ = 0;
   std::size_t inputEnd_ = 0;
 

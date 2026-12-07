@@ -7,12 +7,12 @@
 
 // Buttons.
 //
-// The devices have seven and no touch screen. Most cannot be watched by an
-// interrupt (they share two analogue pins), so the hardware is read every few
-// milliseconds, and the readings are turned into events here: a button went
-// down, came up, or has been held. Every event carries the time the change
-// was first seen, which is where the measurement of how long the device
-// takes to respond to a press begins.
+// The devices have seven buttons and no touch screen. Most of the buttons
+// cannot trigger an interrupt (they share two analog pins), so the port reads
+// the hardware every few milliseconds, and the code here turns the readings
+// into events: a button went down, came up, or has been held. Every event
+// carries the time the change was first seen, which is where the measurement
+// of how long the device takes to respond to a press begins.
 
 namespace bn::core {
 
@@ -43,24 +43,24 @@ enum class InputEventKind : std::uint8_t {
 
 struct InputEvent {
   // On the same clock as core::Clock. For a press or a release, when the
-  // change was first seen; for a hold, when the press became one.
+  // change was first seen; for a hold, when the press became a hold.
   std::uint64_t timeUs;
   Button button;
   InputEventKind kind;
 };
 
-// Turns readings of the buttons into events. A change is believed once a
-// number of readings in a row agree, which keeps a bouncing contact, or a
-// reading taken while a pin is still settling, from being taken for a press.
+// Turns readings of the buttons into events. The sampler accepts a change
+// once a number of readings in a row agree, so that a bouncing contact, or a
+// reading taken while a pin is still settling, does not register as a press.
 class InputSampler {
  public:
-  // The events one reading can give rise to: every button could change at
-  // once, and every button already down could become a hold.
+  // The events one reading can produce: every button could change at once,
+  // and every button already down could become a hold.
   struct Events {
     std::array<InputEvent, 2 * kButtonCount> items{};
     std::size_t count = 0;
 
-    // So that the events can be gone through with a range-based for, which
+    // These let a range-based for loop iterate over the events. The loop
     // looks for exactly these names.
     // NOLINTBEGIN(readability-identifier-naming)
     const InputEvent* begin() const noexcept { return items.data(); }
@@ -73,21 +73,21 @@ class InputSampler {
   constexpr explicit InputSampler(std::uint8_t debounceReadings = 2, std::uint64_t holdUs = 600'000) noexcept
       : debounceReadings_(debounceReadings < 1 ? std::uint8_t{1} : debounceReadings), holdUs_(holdUs) {}
 
-  // Takes one reading, made at `timeUs`, and returns what it shows to have
-  // happened. Call at a steady rate.
+  // Processes one reading, taken at `timeUs`, and returns the events it
+  // shows. Call at a steady rate.
   Events Sample(ButtonSet reading, std::uint64_t timeUs) noexcept;
 
-  // The buttons believed to be down.
+  // The buttons that the sampler has accepted as down.
   ButtonSet Down() const noexcept { return down_; }
 
-  // Whether the latest reading showed what is believed. If not, a change
-  // may be on its way: the readings after it say.
+  // Whether the latest reading matches the accepted state. If not, a change
+  // may be pending, and the next readings decide it.
   bool Settled() const noexcept { return candidate_ == down_; }
 
  private:
   std::uint8_t debounceReadings_;
   std::uint64_t holdUs_;
-  ButtonSet down_ = 0;                  // What is believed.
+  ButtonSet down_ = 0;                  // The accepted state.
   ButtonSet candidate_ = 0;             // The latest reading,
   std::uint8_t agreeing_ = 0;           // how many readings in a row have shown it,
   std::uint64_t candidateSinceUs_ = 0;  // and when the first of them was taken.
@@ -95,24 +95,24 @@ class InputSampler {
   ButtonSet holdSent_ = 0;
 };
 
-// What a port can say of its own reading of the buttons, for finding out
-// how a device behaves.
+// Statistics a port reports about how it reads the buttons, for studying how
+// a device behaves.
 struct InputStats {
   std::uint32_t readings = 0;      // Readings taken since the start.
-  std::uint32_t unsettled = 0;     // Changes a reading showed that the readings after it did not bear out.
-  std::uint32_t longestGapUs = 0;  // The longest time between two readings since this was last asked.
+  std::uint32_t unsettled = 0;     // Changes that one reading showed and the readings after it did not confirm.
+  std::uint32_t longestGapUs = 0;  // The longest time between two readings since the last call to Stats().
 };
 
-// The device's buttons, as events. Implemented by each hardware port, which
-// does the reading on its own schedule so that it is never held up by
+// The device's buttons, as events. Each hardware port implements it and
+// reads the buttons on its own schedule, so that the reading never waits on
 // whatever the caller is busy with.
 class Input {
  public:
   // Starts watching the buttons. Returns false if they cannot be read.
   [[nodiscard]] virtual bool Start() noexcept = 0;
 
-  // Takes the oldest event not yet handed out. Returns false if there is
-  // none waiting.
+  // Stores in `event` the oldest event not yet returned. Returns false if
+  // no event is waiting.
   [[nodiscard]] virtual bool Next(InputEvent& event) noexcept = 0;
 
   // All zero from a port that keeps no count.

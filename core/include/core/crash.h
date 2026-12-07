@@ -8,18 +8,18 @@
 
 #include "core/trace.h"
 
-// Crash reports: what a device keeps when it stops unexpectedly (a fault, an
-// abort, running out of memory), so the cause can be found afterwards.
+// Crash reports: what a device saves when it stops unexpectedly (a fault, an
+// abort, running out of memory), so that the cause can be found afterwards.
 //
 // The hardware port fills in a CrashReport at the moment of the crash and
-// keeps it in memory that survives the restart. On the next start the
+// stores it in memory that survives the restart. On the next start the
 // application finds it through CrashStore and sends it off the device, where
-// the addresses in it are turned back into source lines.
+// the addresses in it are mapped back to source lines.
 
 namespace bn::core {
 
-// Which processor a report came from. It decides the names and order of the
-// registers and which addresses are code.
+// Which processor a report came from. It determines the names and order of
+// the registers and which addresses are code.
 enum class CrashArch : std::uint8_t {
   kUnknown = 0,
   // RISC-V. Registers: mepc, ra, sp, gp, tp, t0-t2, s0, s1, a0-a7, s2-s11,
@@ -34,13 +34,13 @@ inline constexpr std::size_t kCrashMaxRegisters = 36;
 inline constexpr std::size_t kCrashMaxStackBytes = 1024;
 inline constexpr std::size_t kCrashMaxTraceRecords = 32;
 
-// Everything saved about one crash. Plain data with no pointers, so it can
-// sit in memory that outlives a restart. Text fields are always terminated;
-// text that does not fit is cut.
+// Everything saved about one crash. Plain data with no pointers, so that it
+// can live in memory that outlives a restart. Text fields are always
+// null-terminated; text that does not fit is truncated.
 struct CrashReport {
-  std::uint64_t timeUs;        // The clock when it crashed: time since that boot.
+  std::uint64_t timeUs;        // The clock at the crash: time since that boot.
   std::uint32_t bootsSince;    // Restarts since the crash: 1 on the first start after it.
-  std::uint32_t stackAddress;  // Address of stack[0]: the stack pointer at the crash (16 under it on the S3).
+  std::uint32_t stackAddress;  // Address of stack[0]: the stack pointer at the crash (16 below it on the S3).
   std::uint16_t stackSize;     // Bytes of `stack` in use.
   CrashArch arch;
   std::uint8_t registerCount;  // Entries of `registers` in use.
@@ -56,14 +56,14 @@ struct CrashReport {
   std::array<TraceRecord, kCrashMaxTraceRecords> trace;     // The last records before the crash, oldest first.
 };
 
-// Copies `text` into a text field of a report, cutting it to fit, and
-// terminates it. Does nothing the code handling a crash cannot do.
+// Copies `text` into a text field of a report, truncating it to fit, and
+// terminates it. It does nothing that the crash handler cannot do.
 void SetCrashText(std::span<char> field, std::string_view text) noexcept;
 
 // A text field's content.
 std::string_view CrashText(std::span<const char> field) noexcept;
 
-// A report as bytes, for sending and storing:
+// The encoded form of a report, for sending and storing:
 //
 //   u8   format (kCrashFormat)
 //   u8   arch
@@ -90,27 +90,28 @@ inline constexpr std::size_t kMaxEncodedCrashReportSize = 22 + (1 + 95) + (1 + 1
 // Size of `report` once encoded.
 std::size_t EncodedCrashReportSize(const CrashReport& report) noexcept;
 
-// Writes the encoded bytes of `report` from position `offset` on into `out`,
-// as many as fit, and returns how many: 0 once `offset` is at the end. A
-// report can therefore be sent in pieces without a buffer for all of it.
+// Writes as many encoded bytes of `report` as fit into `out`, starting at
+// byte `offset` of the encoding, and returns how many it wrote: 0 once
+// `offset` is at the end. A caller can therefore send a report in pieces
+// without a buffer for all of it.
 std::size_t EncodeCrashReport(const CrashReport& report, std::size_t offset, std::span<std::uint8_t> out) noexcept;
 
-// Rebuilds a report from all of its encoded bytes. Returns false, leaving
-// `report` in no particular state, if they are not a complete, undamaged
-// report in a format this code knows.
+// Decodes a report from all of its encoded bytes. Returns false, and leaves
+// `report` in an unspecified state, if the bytes are not a complete,
+// undamaged report in a format this code knows.
 [[nodiscard]] bool DecodeCrashReport(std::span<const std::uint8_t> bytes, CrashReport& report) noexcept;
 
-// Where a crash report survives a restart. Implemented by each hardware
-// port, which also does the saving, from inside its crash handler.
+// Where a crash report survives a restart. Each hardware port implements
+// it, and the port also saves the report from inside its crash handler.
 class CrashStore {
  public:
   // The report of the most recent crash, or null if there is none. It stays
   // available on every start until the device loses power or crashes again,
-  // because the start right after a crash is often one nobody is watching.
+  // because often nobody is watching the start right after a crash.
   virtual const CrashReport* Saved() noexcept = 0;
 
-  // Names this firmware in any report it goes on to leave. `version` must
-  // stay valid from then on; a string literal.
+  // Sets the firmware version that any later report records. `version`
+  // must stay valid from then on, as a string literal does.
   virtual void SetVersion(const char* version) noexcept = 0;
 
  protected:

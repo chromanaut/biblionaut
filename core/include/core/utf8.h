@@ -15,13 +15,14 @@ inline constexpr std::uint32_t kLargestCodePoint = 0x10FFFF;
 struct Character {
   std::uint32_t codePoint = 0;
   std::size_t bytes = 1;
-  bool good = false;  // It is a character. If not, it is one byte that is none.
+  bool good = false;  // A valid character. If false, one byte that does not begin a valid character.
 };
 
-// The character that begins at `text[at]`, which has to be inside `text`,
-// read strictly: nothing written the long way round, no half of a pair,
-// nothing past the last code point. A byte that does not begin a character
-// so read is one byte that is none, and the next is looked at after it.
+// Decodes the character that begins at `text[at]`, which must be inside
+// `text`. Decoding is strict: it rejects overlong encodings, surrogates
+// (half of a UTF-16 pair), and anything past the last code point. A byte
+// that does not begin a character that passes these checks comes back as
+// one invalid byte, and decoding continues at the byte after it.
 constexpr Character CharacterAt(std::string_view text, std::size_t at) noexcept {
   const auto lead = static_cast<std::uint8_t>(text[at]);
   if (lead < 0x80) {

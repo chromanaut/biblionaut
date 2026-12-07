@@ -41,15 +41,15 @@ constexpr std::uint32_t Reversed(std::uint32_t value, unsigned count) noexcept {
   return result;
 }
 
-// A copy this long or longer is handed to the C library, which copies a
+// A copy of this length or longer goes to the C library, which copies a
 // word at a time. Most repeats in text are shorter, and for those the call
-// costs more than the copying.
+// costs more than the copy itself.
 constexpr std::size_t kLongCopy = 16;
 
-// Copies `count` bytes, which is at least one, from `from` to `to`, the
-// lowest first. The two may lie over each other: with `to` the higher, the
-// bytes at `from` are repeated over and over, which is what a repeat that
-// reaches into its own output asks for.
+// Copies `count` bytes (at least one) from `from` to `to`, lowest address
+// first. The two ranges may overlap: with `to` the higher, the copy repeats
+// the bytes at `from` over and over, which is what a repeat that reaches
+// into its own output requires.
 void CopyForward(std::uint8_t* to, const std::uint8_t* from, std::size_t count) noexcept {
   const std::uint8_t* const end = to + count;
   do {
@@ -58,15 +58,16 @@ void CopyForward(std::uint8_t* to, const std::uint8_t* from, std::size_t count) 
 }
 
 // Writes at `at` in the window the `count` bytes that lie `distance` bytes
-// before it, going back round the window's end if they begin there. What
-// is written stays within the window: `count` is at least one, `at + count`
-// is no more than the window's size, and `distance` is from 1 to its size.
+// before it, wrapping around to the window's end if they begin before its
+// start. The write stays within the window: `count` is at least one,
+// `at + count` is no more than the window's size, and `distance` is from 1
+// to the window's size.
 void Repeat(std::uint8_t* window, std::size_t at, std::size_t distance, std::size_t count) noexcept {
   if (distance > at) {
-    // It begins before the window's start, which is to say near its end:
-    // `distance - at` bytes lie there. They are above where they are going,
-    // so copying the lowest first takes each before anything is written
-    // over it, as memmove does.
+    // The source begins before the window's start, which means near its
+    // end: `distance - at` bytes lie there. They are above the destination,
+    // so copying the lowest byte first reads each byte before anything
+    // overwrites it, as memmove does.
     const std::size_t first = std::min(count, distance - at);
     const std::uint8_t* const from = window + (at + Inflater::kWindowBytes - distance);
     if (first >= kLongCopy) {
@@ -80,21 +81,22 @@ void Repeat(std::uint8_t* window, std::size_t at, std::size_t distance, std::siz
   if (count == 0) {
     return;
   }
-  // The rest lie below where they are going, `distance` bytes back.
+  // The remaining source bytes lie below the destination, `distance` bytes
+  // back.
   std::uint8_t* const to = window + at;
   if (count >= kLongCopy && distance >= count) {
     std::memcpy(to, to - distance, count);
   } else if (count >= kLongCopy && distance == 1) {
     std::memset(to, *(to - 1), count);  // One byte, over and over.
   } else {
-    // Short, or lying over what it is producing: the lowest byte first.
+    // Short, or overlapping the bytes it produces: copy the lowest byte first.
     CopyForward(to, to - distance, count);
   }
 }
 
 }  // namespace
 
-// What the header says of its size.
+// The size limit that the header states.
 static_assert(sizeof(Inflater) < 3072);
 
 Inflater::Inflater(ByteSource& source, std::span<std::uint8_t> window) noexcept : source_(&source), window_(window) {
@@ -135,10 +137,11 @@ std::ptrdiff_t Inflater::Read(std::span<std::uint8_t> dst) noexcept {
   while (done < dst.size() && status_ == Status::kRunning) {
     switch (stage_) {
       case Stage::kBlockStart:
-        // Enough for one call: it goes back with what it has, and the next
-        // carries on from here. With nothing to go back with it cannot,
-        // since that would say the stream had ended; but then every block
-        // so far has produced nothing, and EndBlock() puts an end to that.
+        // This call has started enough blocks: it returns what it has, and
+        // the next call continues from here. It cannot return with nothing,
+        // because a return of 0 means that the stream has ended. But then
+        // every block so far has produced nothing, and EndBlock() limits
+        // how long that can go on.
         if (started == kMaxBlocksPerRead && done > 0) {
           return static_cast<std::ptrdiff_t>(done);
         }
@@ -160,8 +163,8 @@ std::ptrdiff_t Inflater::Read(std::span<std::uint8_t> dst) noexcept {
 }
 
 void Inflater::Fail(Status status) noexcept {
-  // The first thing to go wrong is the one worth knowing: a source that
-  // fails also looks like a stream cut short.
+  // Keep only the first failure, since it is the useful one: a source that
+  // fails also looks like a truncated stream.
   if (status_ == Status::kRunning) {
     status_ = status;
   }
@@ -204,8 +207,8 @@ void Inflater::Drop(unsigned count) noexcept {
   bitCount_ -= count;
 }
 
-// Takes the next `count` bits, at most 16. False, with the stream failed,
-// if the input ends first.
+// Reads the next `count` bits, at most 16. Returns false, and fails the
+// stream, if the input ends first.
 bool Inflater::Bits(unsigned count, std::uint32_t& value) noexcept {
   if (bitCount_ < count) {
     Fill();
@@ -221,14 +224,14 @@ bool Inflater::Bits(unsigned count, std::uint32_t& value) noexcept {
 
 // ---- Prefix codes ----
 //
-// A code is kept as the number of patterns there are of each length and
-// the symbols in the order of their patterns, and decoded from those
-// without a tree. That is the method of puff.c, the small reference
-// inflater that comes with zlib; the table for short patterns is added to
-// it here.
+// A code is stored as the number of patterns of each length and the
+// symbols in the order of their patterns, and decoded from those without a
+// tree. That is the method of puff.c, the small reference inflater that
+// comes with zlib. This file adds the table for short patterns.
 
-// Works a code out from the length of each symbol's bit pattern, 0 for a
-// symbol that has none: that is all a DEFLATE stream says about a code.
+// Builds a code from the length of each symbol's bit pattern, 0 for a
+// symbol that has none. The lengths are all that a DEFLATE stream records
+// about a code.
 Inflater::Built Inflater::Build(Code& code, std::span<const std::uint8_t> lengths) noexcept {
   code.counts.fill(0);
   for (const std::uint8_t length : lengths) {
@@ -236,8 +239,8 @@ Inflater::Built Inflater::Build(Code& code, std::span<const std::uint8_t> length
   }
   code.counts[0] = 0;
 
-  // Each length has only so many patterns to give out: `left` is how many
-  // would still be free after this length.
+  // Each length has a limited number of patterns: `left` is how many would
+  // still be unused after this length.
   int left = 1;
   for (unsigned length = 1; length <= kMaxCodeBits; ++length) {
     left = (left * 2) - code.counts[length];
@@ -260,7 +263,8 @@ Inflater::Built Inflater::Build(Code& code, std::span<const std::uint8_t> length
   }
 
   // The table for short patterns. A pattern arrives lowest bit first, so
-  // each entry that begins with it, whatever bits follow, gets the symbol.
+  // every entry whose index begins with the pattern, whatever bits follow,
+  // gets the symbol.
   if (!code.fast.empty()) {
     std::fill(code.fast.begin(), code.fast.end(), std::uint16_t{0});
     std::uint32_t pattern = 0;
@@ -281,11 +285,12 @@ Inflater::Built Inflater::Build(Code& code, std::span<const std::uint8_t> length
   return left > 0 ? Built::kIncomplete : Built::kComplete;
 }
 
-// A bit at a time, keeping count of where the patterns of each length
-// begin. This is how the code-length code is read, which has no table; and
-// it is what Decompress() falls back on for a pattern too long for its
-// code's table, or one the code does not have. The short patterns of the
-// other two codes never come here: Decompress() looks those up itself.
+// Decodes a bit at a time, keeping track of where the patterns of each
+// length begin. The inflater reads the code-length code this way, since
+// that code has no table. Decompress() also falls back on it for a pattern
+// too long for its code's table, or one the code does not have. The short
+// patterns of the other two codes never reach this function: Decompress()
+// looks those up itself.
 int Inflater::Decode(const Code& code) noexcept {
   Fill();
   int pattern = 0;
@@ -297,7 +302,7 @@ int Inflater::Decode(const Code& code) noexcept {
       Fail(Status::kTruncated);
       return -1;
     }
-    pattern += static_cast<int>(bits & 1U);  // Its lowest bit is free: it was doubled last time round.
+    pattern += static_cast<int>(bits & 1U);  // Its lowest bit is 0: the previous iteration doubled it.
     bits >>= 1U;
     const int count = code.counts[length];
     if (pattern - count < first) {
@@ -306,7 +311,7 @@ int Inflater::Decode(const Code& code) noexcept {
     }
     index += count;
     if (index >= code.symbolCount) {
-      break;  // No symbol has a longer pattern: these bits stand for none.
+      break;  // No symbol has a longer pattern, so these bits encode no symbol.
     }
     first = (first + count) * 2;
     pattern *= 2;
@@ -355,15 +360,15 @@ void Inflater::EndBlock() noexcept {
   if (blockProduced_) {
     emptyRun_ = 0;
   } else if (++emptyRun_ > kMaxEmptyBlocksInARow) {
-    // Nothing a compressor writes. Left alone, a stream of these would
-    // keep one call going until the source ran out.
+    // No compressor writes this. Without this check, a stream of empty
+    // blocks would keep one call running until the source ran out.
     Fail(Status::kBadData);
   }
 }
 
 bool Inflater::StartStored() noexcept {
-  // The rest of the current byte is padding. Then the length, twice: the
-  // second time with every bit turned over.
+  // The rest of the current byte is padding. Then comes the length, twice:
+  // the second copy has every bit inverted.
   Drop(bitCount_ % 8);
   std::uint32_t length = 0;
   std::uint32_t check = 0;
@@ -392,7 +397,7 @@ void Inflater::UseFixedCodes() noexcept {
   fixedBuilt_ = true;
 }
 
-// Reads the codes a block brings with it.
+// Reads the codes that a block defines for itself.
 bool Inflater::ReadCodes() noexcept {
   fixedBuilt_ = false;
   std::uint32_t literalCount = 0;
@@ -424,7 +429,7 @@ bool Inflater::ReadCodes() noexcept {
     return false;
   }
 
-  // ...then, written in it, the lengths for the two codes the data uses.
+  // ...then, encoded with it, the lengths for the two codes the data uses.
   const std::size_t total = literalCount + distanceCount;
   std::size_t index = 0;
   while (index < total) {
@@ -439,7 +444,7 @@ bool Inflater::ReadCodes() noexcept {
     std::uint8_t repeated = 0;
     std::uint32_t times = 0;
     if (symbol == 16) {
-      // The length before, three to six times more.
+      // Repeat the previous length three to six more times.
       if (index == 0) {
         Fail(Status::kBadData);
         return false;
@@ -468,7 +473,7 @@ bool Inflater::ReadCodes() noexcept {
     index += times;
   }
 
-  // A block with no way to say where it ends could not end.
+  // A block without an end-of-block code could never end.
   if (lengths_[kEndOfBlock] == 0) {
     Fail(Status::kBadData);
     return false;
@@ -500,8 +505,8 @@ bool Inflater::ReadCodes() noexcept {
 std::size_t Inflater::CopyStored(std::span<std::uint8_t> dst) noexcept {
   std::size_t done = 0;
   const std::size_t mask = kWindowBytes - 1;
-  // Whole bytes that had already been taken into the bit buffer, in
-  // reading the block's length: two, or none.
+  // Whole bytes already in the bit buffer from reading the block's length:
+  // two, or none.
   while (storedLeft_ > 0 && done < dst.size() && bitCount_ >= 8) {
     const auto byte = static_cast<std::uint8_t>(bitBuffer_);
     Drop(8);
@@ -510,8 +515,9 @@ std::size_t Inflater::CopyStored(std::span<std::uint8_t> dst) noexcept {
     dst[done++] = byte;
     --storedLeft_;
   }
-  // The rest are in the input as they are to come out: as many at a time
-  // as lie together there, and fit in the window before its end.
+  // The remaining bytes are in the input exactly as they are to be output.
+  // Copy as many at a time as lie together in the input buffer and fit in
+  // the window before its end.
   while (storedLeft_ > 0 && done < dst.size()) {
     if (inputPosition_ == inputEnd_ && !Refill()) {
       Fail(Status::kTruncated);
@@ -536,23 +542,23 @@ std::size_t Inflater::CopyStored(std::span<std::uint8_t> dst) noexcept {
   return done;
 }
 
-// This is where the time goes: once round the loop for every literal and
-// every repeat of a compressed block.
+// Most of the decompression time is spent here: the loop runs once for
+// every literal and every repeat of a compressed block.
 //
-// What it produces is written into the window, where it has to be in any
-// case for later repeats to find, and copied from there to `dst` in one
-// piece at the end. So that the piece is one, a call stops at the window's
-// end, and Read() calls again for the rest.
+// The output goes into the window, where it must be in any case for later
+// repeats to find, and is copied from there to `dst` in one piece at the
+// end. To keep that piece contiguous, a call stops at the window's end, and
+// Read() calls again for the rest.
 //
-// The state of the input and of a repeat is kept in local variables while
-// the loop runs, and put back in the object at the end and around anything
-// that reads it there. Left in the object it would be loaded and stored
-// again for every symbol: every byte of output is written through a
-// pointer to bytes, and the compiler has to take such a write for one that
-// might change any member. For the same reason the loop is written out in
-// one piece, with what Fill(), Decode() and Bits() do repeated in it:
-// handed to a function, the variables would have to be in memory for it to
-// reach them.
+// The loop keeps the state of the input and of a repeat in local
+// variables, and stores it back in the object at the end and around any
+// call that reads it from there. If the state stayed in the object, the
+// compiler would load and store it again for every symbol: every byte of
+// output is written through a byte pointer, and the compiler must assume
+// that such a write might change any member. For the same reason the loop
+// is written out in one piece, repeating inline what Fill(), Decode() and
+// Bits() do: passing the variables to a function would force them into
+// memory so that the function could reach them.
 std::size_t Inflater::Decompress(std::span<std::uint8_t> dst) noexcept {
   constexpr std::uint32_t kLiteralFastMask = (1U << kLiteralFastBits) - 1U;
   constexpr std::uint32_t kDistanceFastMask = (1U << kDistanceFastBits) - 1U;
@@ -582,8 +588,8 @@ std::size_t Inflater::Decompress(std::span<std::uint8_t> dst) noexcept {
       continue;
     }
 
-    // A literal, the end of the block, or the length of a repeat. The
-    // buffer is topped up first, as Fill() does it.
+    // A literal, the end of the block, or the length of a repeat. First top
+    // up the buffer, as Fill() does.
     while (count <= 24) {
       if (in == inEnd) {
         if (!Refill()) {
@@ -608,7 +614,7 @@ std::size_t Inflater::Decompress(std::span<std::uint8_t> dst) noexcept {
       symbol &= 0x1FFU;
     } else {
       // A pattern too long for the table, or one the code does not have:
-      // Decode() goes through it a bit at a time.
+      // Decode() reads it a bit at a time.
       bitBuffer_ = bits;
       bitCount_ = count;
       inputPosition_ = static_cast<std::size_t>(in - input);
@@ -638,9 +644,10 @@ std::size_t Inflater::Decompress(std::span<std::uint8_t> dst) noexcept {
       Fail(Status::kBadData);
       break;
     }
-    // The length's extra bits, five at the most. The buffer was filled
-    // for the symbol, which took at most 15 bits of it: if it is short of
-    // these, the input has ended, and filling it again would bring nothing.
+    // The length's extra bits, at most five. The buffer was filled for the
+    // symbol, which used at most 15 bits of it. If the buffer is short of
+    // these bits, the input has ended, and filling it again would add
+    // nothing.
     unsigned wanted = kLengthExtraBits[lengthIndex];
     if (count < wanted) {
       Fail(Status::kTruncated);
@@ -650,7 +657,7 @@ std::size_t Inflater::Decompress(std::span<std::uint8_t> dst) noexcept {
     bits >>= wanted;
     count -= wanted;
 
-    // The distance's symbol, found as the first was.
+    // The distance's symbol, decoded the same way as the length's.
     while (count <= 24) {
       if (in == inEnd) {
         if (!Refill()) {
@@ -691,8 +698,8 @@ std::size_t Inflater::Decompress(std::span<std::uint8_t> dst) noexcept {
       Fail(Status::kBadData);
       break;
     }
-    // Its extra bits, up to 13: more than the buffer may have left, so it
-    // is filled again if it is short, as Bits() does it.
+    // Its extra bits, up to 13: more than the buffer may still hold, so
+    // refill the buffer if it is short, as Bits() does.
     wanted = kDistanceExtraBits[symbol];
     if (count < wanted) {
       while (count <= 24) {
@@ -715,7 +722,7 @@ std::size_t Inflater::Decompress(std::span<std::uint8_t> dst) noexcept {
     const std::uint32_t distance = kDistanceBase[symbol] + (bits & ((1U << wanted) - 1U));
     bits >>= wanted;
     count -= wanted;
-    // Further back than anything yet produced.
+    // Reject a distance further back than any output produced so far.
     if (distance > std::min(history + (at - start), kWindowBytes)) {
       Fail(Status::kBadData);
       break;

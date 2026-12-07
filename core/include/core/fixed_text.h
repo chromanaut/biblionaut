@@ -6,9 +6,9 @@
 
 namespace bn::core {
 
-// A short piece of UTF-8 text kept in a buffer of its own: a title, a
-// name. It holds up to N bytes and no more; text that does not fit is cut
-// short, always at the end of a character and never inside one.
+// A short piece of UTF-8 text, such as a title or a name, kept in a
+// dedicated buffer. It holds at most N bytes; it truncates text that does
+// not fit, always at the end of a character and never inside one.
 template <std::size_t N>
 class FixedText {
  public:
@@ -17,7 +17,7 @@ class FixedText {
   std::string_view View() const noexcept { return {bytes_.data(), length_}; }
   std::size_t Size() const noexcept { return length_; }
   bool Empty() const noexcept { return length_ == 0; }
-  // Something was left off the end because there was no room for it.
+  // True if text was dropped from the end because there was no room for it.
   bool Truncated() const noexcept { return truncated_; }
   static constexpr std::size_t Capacity() noexcept { return N; }
 
@@ -26,8 +26,8 @@ class FixedText {
     truncated_ = false;
   }
 
-  // Adds `text` to the end, or as many whole characters of it as fit.
-  // Once something has been left off, nothing more is taken.
+  // Appends `text`, or as many whole characters of it as fit. Once any text
+  // has been dropped, later calls append nothing.
   void Append(std::string_view text) noexcept {
     if (truncated_) {
       return;
@@ -35,8 +35,8 @@ class FixedText {
     std::size_t fits = text.size();
     if (fits > N - length_) {
       fits = N - length_;
-      // Back to the start of the character that would have been cut: the
-      // bytes of a character after its first all begin with the bits 10.
+      // Back up to the start of the character that would have been cut:
+      // every byte of a character after its first begins with the bits 10.
       while (fits > 0 && (static_cast<unsigned char>(text[fits]) & 0xC0U) == 0x80U) {
         --fits;
       }
@@ -48,10 +48,10 @@ class FixedText {
     length_ += fits;
   }
 
-  // The same, with every run of spaces, tabs and line ends in `text` made
-  // one space, and none kept at the very start. A run that `text` ends
-  // with is kept as a space: RemoveTrailingSpace() takes it off when no
-  // more is coming.
+  // Like Append(), but replaces every run of spaces, tabs and line ends in
+  // `text` with one space, and keeps none at the very start. A run at the
+  // end of `text` stays as a space: RemoveTrailingSpace() removes it when
+  // no more text is coming.
   void AppendCollapsed(std::string_view text) noexcept {
     for (std::size_t i = 0; i < text.size() && !truncated_;) {
       if (IsSpace(text[i])) {

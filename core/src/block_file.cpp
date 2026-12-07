@@ -10,14 +10,14 @@ namespace bn::core {
 
 namespace {
 
-// Calls made to storage through any BlockFile, and the bytes they carried.
+// Storage calls made through any BlockFile, and the bytes they transferred.
 Counter sdReads{"sd_reads"};
 Counter sdReadBytes{"sd_read_bytes"};
 Counter sdWrites{"sd_writes"};
 Counter sdWriteBytes{"sd_write_bytes"};
 Counter sdSyncs{"sd_syncs"};
-// Reads and writes that did not start where the one before, on the same
-// file, ended.
+// Reads and writes that did not start where the previous one on the same
+// file ended.
 Counter sdSeeks{"sd_seeks"};
 
 }  // namespace
@@ -73,7 +73,7 @@ std::ptrdiff_t BlockFile::Read(std::span<std::uint8_t> dst) noexcept {
   }
   std::size_t done = 0;
   while (done < dst.size() && position_ < size_) {
-    // What the buffer already holds.
+    // Copy what the buffer already holds.
     if (position_ >= bufferStart_ && position_ - bufferStart_ < bufferLength_) {
       const std::size_t inBuffer = position_ - bufferStart_;
       const std::size_t count = std::min<std::size_t>(dst.size() - done, bufferLength_ - inBuffer);
@@ -86,8 +86,8 @@ std::ptrdiff_t BlockFile::Read(std::span<std::uint8_t> dst) noexcept {
     const std::size_t block = buffer_.size();
     const std::span<std::uint8_t> rest = dst.subspan(done);
     if (block == 0 || (position_ % block == 0 && rest.size() >= block)) {
-      // Whole blocks, starting on one: straight into the caller's memory.
-      // (And with no buffer at all, everything goes this way.)
+      // Whole blocks that start on a block boundary go directly into the
+      // caller's memory. (With no buffer at all, every read takes this path.)
       std::size_t wanted = block == 0 ? rest.size() : rest.size() - (rest.size() % block);
       wanted = std::min<std::size_t>(wanted, size_ - position_);
       std::size_t read = 0;
@@ -102,7 +102,7 @@ std::ptrdiff_t BlockFile::Read(std::span<std::uint8_t> dst) noexcept {
       continue;
     }
 
-    // Otherwise the block the position is in, into the buffer.
+    // Otherwise, load the block that contains the position into the buffer.
     const std::uint32_t start = position_ - static_cast<std::uint32_t>(position_ % block);
     const std::size_t wanted = std::min<std::size_t>(block, size_ - start);
     bufferLength_ = 0;
@@ -113,7 +113,7 @@ std::ptrdiff_t BlockFile::Read(std::span<std::uint8_t> dst) noexcept {
     bufferStart_ = start;
     bufferLength_ = static_cast<std::uint32_t>(read);
     if (position_ - bufferStart_ >= bufferLength_) {
-      break;  // Shorter than it was, as above.
+      break;  // The file is shorter than it was, as above.
     }
   }
   return static_cast<std::ptrdiff_t>(done);

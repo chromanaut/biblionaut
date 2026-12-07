@@ -1,40 +1,42 @@
 # Tools
 
-The host build makes a program for each reader of a book's files, and a few more, each running the firmware's own code on one file on the desktop.
-They are in `build/host/tools/` (and in `build/host-release/tools/`, which is the build to run them from over many files).
-Each is described with the piece it runs.
+The host build builds a program for each reader of a book's files, plus a few others.
+Each program runs the firmware's own code on one file, on the desktop.
+The programs are in `build/host/tools/`, and also in `build/host-release/tools/`: run them from the `host-release` build when you run them over many files.
+The document of the piece that a program runs describes that program.
 
 | Program | Source | What it does | Described in |
 |---|---|---|---|
 | `bn-trace` | `tools/trace` | Decodes the diagnostic stream, from a device or from a capture | [Diagnostics](diagnostics.md) |
-| `bn-zip` | `tools/zip` | Reads a ZIP file as the firmware does | [ZIP files](zip.md) |
-| `bn-xml` | `tools/xml` | Does the same for XML | [XML](xml.md) |
-| `bn-epub` | `tools/epub` | Says what a book says of itself, and reads its table of contents | [What a book says of itself](package.md), [The table of contents](toc.md) |
-| `bn-bundle` | `tools/bundle` | Makes a book's bundle and imports its chapters; says what one holds, as the import check does; writes a chapter as text and back, and finds a place in it | [The file a book is imported into](bundle.md#a-bundle-made-from-a-book), [Importing a chapter](chapter-import.md#the-tool), [Importing books on a device](import-check.md), [A chapter's bytes](segment.md#the-tool) |
-| `bn-css` | `tools/css` | Reads a style sheet; says what face a `font-family` asks for, which sheets a document has, and what rules, elements and blocks come to | [Style sheets](css.md), [Kinds of face](css-families.md), [A book's rules](css-cascade.md), [What a document asks for](document-sheets.md), [What each element comes to](element-styles.md), [A document's blocks](document-blocks.md) |
-| `bn-svg` | `tools/svg` | Draws an SVG file as the firmware does | [Drawings](svg.md) |
-| `bn-png` | `tools/png` | Reads a PNG picture as the firmware does | [Pictures](pictures.md) |
-| `bn-jpeg` | `tools/jpeg` | Does the same for a JPEG picture | [Pictures](pictures.md#jpeg) |
-| `bn-gif` | `tools/gif` | Does the same for a GIF picture | [Pictures](pictures.md#gif) |
-| `bn-hyphen` | `tools/hyphen` | Makes a language's hyphenation table, and breaks words with one | [Where a word may be broken](hyphenation.md) |
-| `bn-lines` | `tools/lines` | Sets text in lines as the firmware does | [Setting a paragraph's text in lines](paragraph-setter.md) |
-| `bn-pages` | `tools/pages` | Sets a chapter of a bundle in pages, with the format's reader and the firmware's layout, in a made-up face or in a fonts image's, and prints them as text, or draws one as a device would show it | [A chapter in pages](pages.md), [A book's blocks in an image's faces](face-setting.md) |
-| `bn-font` | `tools/font` | Makes the fonts image the firmware draws text from | [Fonts](fonts.md) |
+| `bn-zip` | `tools/zip` | Reads a ZIP file the way the firmware does | [ZIP files](zip.md) |
+| `bn-xml` | `tools/xml` | Reads an XML file the way the firmware does | [XML](xml.md) |
+| `bn-epub` | `tools/epub` | Prints what a book's package says about the book, and reads its table of contents | [What a book says of itself](package.md), [The table of contents](toc.md) |
+| `bn-bundle` | `tools/bundle` | Builds a book's bundle and imports its chapters; prints what one holds, as the import check does; writes a chapter as text and back; finds a place in it | [The file a book is imported into](bundle.md#a-bundle-made-from-a-book), [Importing a chapter](chapter-import.md#the-tool), [Importing books on a device](import-check.md), [A chapter's bytes](segment.md#the-tool) |
+| `bn-css` | `tools/css` | Reads a style sheet; prints the kind of face a `font-family` asks for, a document's sheets, and what rules, elements and blocks resolve to | [Style sheets](css.md), [Kinds of face](css-families.md), [A book's rules](css-cascade.md), [What a document asks for](document-sheets.md), [What each element comes to](element-styles.md), [A document's blocks](document-blocks.md) |
+| `bn-svg` | `tools/svg` | Draws an SVG file the way the firmware does | [Drawings](svg.md) |
+| `bn-png` | `tools/png` | Reads a PNG picture the way the firmware does | [Pictures](pictures.md) |
+| `bn-jpeg` | `tools/jpeg` | Reads a JPEG picture the way the firmware does | [Pictures](pictures.md#jpeg) |
+| `bn-gif` | `tools/gif` | Reads a GIF picture the way the firmware does | [Pictures](pictures.md#gif) |
+| `bn-hyphen` | `tools/hyphen` | Builds a language's hyphenation table, and hyphenates words with one | [Where a word may be broken](hyphenation.md) |
+| `bn-lines` | `tools/lines` | Lays out text in lines the way the firmware does | [Setting a paragraph's text in lines](paragraph-setter.md) |
+| `bn-pages` | `tools/pages` | Lays out a chapter of a bundle in pages with the bundle format's reader and the firmware's layout, in the made-up face or a fonts image's faces; prints the pages as text, or draws one as a device shows it | [A chapter in pages](pages.md), [A book's blocks in an image's faces](face-setting.md) |
+| `bn-font` | `tools/font` | Builds the fonts image that the firmware draws text from | [Fonts](fonts.md) |
 
-And the scripts:
+The scripts:
 
 | Script | What it does | Described in |
 |---|---|---|
-| `tools/bn-symbolize` | Turns the addresses in a crash report into functions and lines | [Diagnostics](diagnostics.md#crash-reports) |
-| `tools/check-books.py` | Runs the tools over a folder of real books, and compares what each says with a reading by Python | [Real books](real-books.md) |
-| `tools/check-costs.py` | Has the desktop application run the import check and the pages check over the books in `corpus/`, and sets what they count beside the baseline, or writes it | [What the real books cost](costs.md) |
-| `tools/check-drawn-pages.py` | Draws a handful of pages of the books in `corpus/` with `bn-pages --image`, and sets them beside the baseline, or writes it | [Pages as a device draws them](drawn-pages.md) |
-| `tools/check-deps.py` | Sets each pinned dependency beside its project's newest release, and fails if one is behind | [Checks](checks.md#dependencies) |
-| `tools/layout-text.py` | Writes books' paragraphs to a file, for the layout check | [Timing layout on a device](layout-check.md) |
+| `tools/bn-symbolize` | Translates the addresses in a crash report into functions and source lines | [Diagnostics](diagnostics.md#crash-reports) |
+| `tools/check-books.py` | Runs the tools over a folder of real books, and compares each tool's output with Python's reading of the same book | [Real books](real-books.md) |
+| `tools/check-costs.py` | Runs the import check and the pages check in the desktop application over the books in `corpus/`, and compares their counts with the baseline, or writes the baseline | [What the real books cost](costs.md) |
+| `tools/check-drawn-pages.py` | Draws a handful of pages of the books in `corpus/` with `bn-pages --image`, and compares them with the baseline, or writes the baseline | [Pages as a device draws them](drawn-pages.md) |
+| `tools/check-deps.py` | Compares each pinned dependency with its project's newest release, and fails if one is behind | [Checks](checks.md#dependencies) |
+| `tools/layout-text.py` | Writes books' paragraphs to a file for the layout check | [Timing layout on a device](layout-check.md) |
 | `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them | [Fuzzing](fuzzing.md) |
-| `tools/queued` | Has the heavy checks take turns on a machine | [Checks](checks.md) |
-| `tools/setup-ubuntu.sh` | Installs what the repository needs on Ubuntu 24.04, in WSL or not: the build's packages, the window's, ESP-IDF's, and the pinned LLVM | [Building](building.md#in-wsl) |
-| `tools/setup-idf.sh`, `tools/idf` | Installs the pinned ESP-IDF, and runs `idf.py` with it | [Building](building.md#device-build) |
-| `tools/check-sdkconfig.py` | Stops a firmware build whose ESP-IDF settings are not what the defaults say | [Building](building.md#device-build) |
-| `tools/check-firmware-size.py` | Fails a firmware build that takes more flash or RAM than the limits kept for it | [Checks](checks.md#the-firmwares-size) |
-| `tools/check-format.sh`, `tools/check-banned.py`, `tools/check-docs.py`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-symbols.sh`, `tools/linux-check.sh` | The checks CI runs | [Checks](checks.md) |
+| `tools/queued` | Queues the heavy checks so that they take turns on a machine | [Checks](checks.md#the-queue-for-heavy-checks) |
+| `tools/setup-ubuntu.sh` | Installs what the repository needs on Ubuntu 24.04, in WSL or not: the packages for the build and the window, what ESP-IDF needs before `tools/setup-idf.sh` installs it, and the pinned LLVM | [Building](building.md#in-wsl) |
+| `tools/setup-idf.sh`, `tools/idf` | `tools/setup-idf.sh` installs the pinned ESP-IDF, and `tools/idf` runs `idf.py` with it | [Building](building.md#device-build) |
+| `tools/device-port` | Finds a device's serial port by the device's name, from a list of names and MAC addresses kept outside the repository | [Building](building.md#which-device) |
+| `tools/check-sdkconfig.py` | Stops a firmware build whose ESP-IDF settings differ from the defaults | [Building](building.md#device-build) |
+| `tools/check-firmware-size.py` | Fails a firmware build that uses more flash or RAM than the limits recorded for it | [Checks](checks.md#the-firmwares-size) |
+| `tools/check-format.sh`, `tools/check-banned.py`, `tools/check-docs.py`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-symbols.sh`, `tools/linux-check.sh` | The checks that CI runs | [Checks](checks.md) |

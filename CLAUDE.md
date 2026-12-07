@@ -249,12 +249,12 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 - The caller provides the memory: a span to work in (`Package`, `ZipEntryReader`'s window), an `Arena`, or a `RegionHeap` inside a block the caller owns (which is how expat gets its memory).
   An object that needs more memory than it was given reports that; it never allocates more.
 - Every failure is a return value, usually a status enum with a `...Name()` function for diagnostics.
-  A function that also returns a value returns `std::expected` of the value and the status (`PlaceFile::Read`); most such functions still fill in a reference parameter instead.
+  A function that also returns a value should return `std::expected` of the value and the status (`PlaceFile::Read`); most existing ones still fill in a reference parameter instead.
   Never trust input from a book or a card: any sequence of bytes must end in a status.
 
 `reader`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.
 `new (std::nothrow)` behaves as documented (see `core/heap.h`).
-`reader::App` allocates each check or viewer as one block of the device's heap, which a `static_assert` in `app/firmware/main/app_main.cpp` limits to 128 KiB; the check or viewer allocates anything more it needs separately (`docs/checks.md`, What the heap gives in one piece).
+`reader::App` allocates each check or viewer as one block of the device's heap, which a `static_assert` in `app/firmware/main/app_main.cpp` limits to 128 KiB; the check or viewer allocates anything more it needs separately (`docs/checks.md`, The largest block the heap can allocate).
 
 ### How a book is read
 

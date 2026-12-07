@@ -423,7 +423,7 @@ When a build with tests is built, it downloads two of the files and no more, Not
 Its `characters` line names:
 
 - the books' characters that a page draws (no control characters, and none that are never drawn, such as a soft hyphen);
-- and the characters that the reader draws itself, whatever a book contains: Basic Latin, the hyphen shown at the end of a line that ends inside a word, the disc, circle and square that mark a list item, and U+FFFD.
+- and the characters that the firmware draws itself, whatever a book contains: Basic Latin, the hyphen shown at the end of a line that ends inside a word, the disc, circle and square that mark a list item, and U+FFFD.
 
 Its lines that begin with `#` report how many characters there are.
 With `--fonts IMAGE`, they also report how many of the characters a page draws are in no face of that image, and which ones.
@@ -446,7 +446,7 @@ characters U+0020-U+007E U+00A0 U+00F9 U+0410-U+0415 U+0417-U+0418 U+041A-U+041B
 ```
 
 The tool holds the characters of all the bundles together in at most 120 rows of 256, as a chapter holds its characters; if they need more, its first `#` line ends ", and more with no room".
-It writes no preset only where the characters it would draw, the books' and the reader's own, need more than 120 rows.
+It writes no preset only where the characters it would draw, the books' and the firmware's own, need more than 120 rows.
 `bn-bundle figures --fonts` and the import check report the same for one book: [Importing books on a device](import-check.md).
 
 ## Reading the image
@@ -591,7 +591,7 @@ The test parses the image itself, and parses the font file as far as its tables 
 It checks that the image has a glyph for exactly the characters the font has, each moving the pen by the font's width for it at that size, and that each face has the lines that the font's tables give at its size.
 It checks that `bn-font info --glyphs` reports for every glyph what the image's bytes say, and that `bn-font sizes` reports the sizes the test works out again, writing the runs a second time and compressing with Python's zlib.
 The stem alignment is tested on outlines made for the test, each thing it does in a test by itself (`tests/unit/tools/font_stems_test.cpp`).
-It is also tested on Noto Sans, whose lowercase stems must come out as the same columns of ink in every letter at every size of the reader's ladder, and an italic's stems not aligned at all.
+It is also tested on Noto Sans, whose lowercase stems must come out as the same columns of ink in every letter at every size of the ladder (`presets/ladder.preset`), and an italic's stems not aligned at all.
 A fallback of two files is tested on Noto Sans and Courier Prime, each as the first file.
 Every character must be drawn, bitmap for bitmap, as an image of the first file that has it draws it.
 The face's metrics and glyph 0 must be its first file's, and so must its kerning; and a glyph supplied by a later file must kern with nothing, even though its number in its own file is that of a glyph of the first file that kerns.

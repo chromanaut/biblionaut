@@ -102,11 +102,11 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   The page's text is inset by the margin from each edge of the panel (above): 464 by 784 pixels on an X4, with a margin of 8 pixels.
 - **A note shows where the importer could not import all of a chapter**, and why, as the chapter's record in the bundle states it ([Importing a chapter](chapter-import.md)).
   The note is a page of the viewer's own words, drawn as the menu is ([Drawing a menu](menus.md#drawing-a-menu)), and its title names the chapter by its place in the book's spine.
-  A chapter that the import rejected, and of which nothing was imported, shows its note and nothing else ("Chapter 2 of 3 cannot be shown").
+  A chapter that the import refused, and of which nothing was imported, shows its note and nothing else ("Chapter 2 of 3 cannot be shown").
   A chapter that the import cut short has its note as the page after its last page ("Chapter 1 of 2 is incomplete").
   The note states one of four reasons: the chapter needs more memory than the device has, the chapter's file in the book is not written as it should be, the file is damaged, or the book does not have the file.
   Paging reaches a note and moves past it as it does any page.
-  The page after a note is the first page of the next chapter; the page before the note of a rejected chapter is the last page of the previous chapter; and the page before the note after a chapter that was cut short is that chapter's last page.
+  The page after a note is the first page of the next chapter; the page before the note of a refused chapter is the last page of the previous chapter; and the page before the note after a chapter that was cut short is that chapter's last page.
   Closing the menu on a note, or choosing a size there, shows the note again.
 - **The viewer imports a chapter that has not been imported yet when the reader reaches it** ([Importing a book](book-importer.md)), starting with the chapter that holds the place where the book was left, and the finder then looks for the page again.
   The importer reads the chapter from the book's EPUB, which the viewer finds by the bundle's name, in the same way that `PagePictures` finds the EPUB for the pictures ([The pictures of a book's pages](page-pictures.md)): the first file of those names that has the length the bundle records, and whose ZIP directory has the checksum the bundle records.
@@ -121,7 +121,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
 - **The viewer makes a bundle for a book that has no bundle it can use when the book is opened** ([Books that have no bundle it can use](#books-that-have-no-bundle-it-can-use)), and then opens the book like any other: at the place where it was left, if one was saved for the same EPUB, and from its start otherwise.
 - **The drawer draws a page by reading the chapter again** ([Drawing a book's page](page-drawer.md)).
   The pager records which lines are on a page but not their text, so the drawer reads the blocks of those lines again and places each line's glyphs where the block and the line's top put them.
-  It also draws a drop capital beside its lines, the marker before a list item, a rule's line, the lines under and through text, and a picture that stands by itself, each as the face setting lays it out.
+  It also draws a drop cap beside its lines, the marker before a list item, a rule's line, the lines under and through text, and a picture that stands by itself, each as the face setting lays it out.
   The drawer does not draw a capital, a marker or a line that there is no room left for, and a log line after the page's line reports it.
 - **The viewer makes a page's pictures before it shows the page.**
   Once the drawer has placed the page's glyphs, the viewer makes the page's pictures that the picture cache does not have from the book's EPUB, one step at a time, and then shows the page with them ([The pictures of a book's pages](page-pictures.md)).
@@ -249,7 +249,7 @@ The viewer also logs:
 - for a picture, what became of it, logged with the page it is on, and for a page's pictures made ahead, how long making them took before the page was requested;
 - for a saved place, how long saving took.
 
-The drawer logs a line for each drop capital beside a page's lines when it fills the capital, with how long filling took.
+The drawer logs a line for each drop cap beside a page's lines when it fills the capital, with how long filling took.
 It logs this line as it draws the page, so for a page drawn ahead, the line comes before the page is requested, whether the viewer then shows the page or abandons it.
 The trace has the same two times of a press as the spans `press_to_refresh` and `press_to_shown`, and of a tour's request as `asked_to_refresh` and `asked_to_shown`.
 
@@ -352,7 +352,7 @@ A page up, which is not laid out ahead, had its refresh begin 109 to 213 ms afte
 A press that came while a page was still on its way waited for that page's refresh and its old-image plane, and its refresh began up to 0.68 seconds after the press (0.94 seconds behind a half refresh).
 The first page of another chapter or book, shown with a half refresh, was on the panel 1.7 to 2.5 seconds after the press.
 
-This run shows drop capitals on the same X4, in a book written for the purpose whose paragraphs float their first letters at five times and at three times their text size (its bundle is `capitals.bundle`, beside the others on the card):
+This run shows drop caps on the same X4, in a book written for the purpose whose paragraphs float their first letters at five times and at three times their text size (its bundle is `capitals.bundle`, beside the others on the card):
 
 ```
 book: capitals.bundle: 1 chapter, its body serif; read in the serif at 30 px
@@ -364,7 +364,7 @@ book: chapter 1 at 1+404, 18 lines, 372 glyphs: opened 0 ms, paged 23 ms, drawn 
 ```
 
 Filling a capital beside three lines of text at 30 pixels took 13.0 ms, and filling one beside two lines took 3.9 to 5.9 ms.
-The drawer draws a page with a drop capital in 7 to 17 ms, where a similar page without one takes 1 to 4 ms.
+The drawer draws a page with a drop cap in 7 to 17 ms, where a similar page without one takes 1 to 4 ms.
 The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
@@ -375,7 +375,7 @@ The pages are the ones the desktop shows for the same bundle.
   For the X4's panel, the viewer allocates about 90 KB more:
   - about 40 KB for the glyph list and a band;
   - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [Finding a book's page](page-finder.md));
-  - 16 KB in which the drawer makes a page's own pictures (its drop capitals', its markers' and its strip of ink);
+  - 16 KB in which the drawer makes a page's own pictures (its drop caps', its markers' and its strip of ink);
   - 12 KB in which the drawer's painter fills a capital ([Drawing a book's page](page-drawer.md));
   - under 2 KB for a page's pictures and a row of one.
 
@@ -392,14 +392,14 @@ The pages are the ones the desktop shows for the same bundle.
 - **Flash**: about 63 KB of the viewer's own code, as compiled for the device, of which about 6 KB is the menu's lists; and besides that:
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book viewer's books](book-shelf.md));
   - about 7 KB for finding its pages ([Finding a book's page](page-finder.md));
-  - about 8 KB for drawing its pages, plus the code that fills a drop capital ([Drawing a book's page](page-drawer.md));
+  - about 8 KB for drawing its pages, plus the code that fills a drop cap ([Drawing a book's page](page-drawer.md));
   - about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md));
   - about 4 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the readers, the scaler and the ditherer it combines, and the reader of the ZIP file's entries.
 
   A firmware built with the viewer is about 860 KB.
 - **What a book can do to it**: make it show the book wrongly, and nothing worse.
-  A chapter that its import rejected or cut short has a note on the panel that says so (above).
+  A chapter that its import refused or cut short has a note on the panel that says so (above).
   The viewer logs a chapter that it cannot open or lay out, and passes over it.
   It shows a chapter that it cannot read again for drawing as far as it could read it.
   It leaves out the glyphs of a page beyond what the list holds, and the page's log line reports it.
@@ -416,7 +416,7 @@ They check:
 - a page that begins part of the way down a block;
 - paging forward and back across chapters and over documents with nothing to show;
 - going round the chapters, the sizes, the typefaces and the books;
-- that a rejected chapter shows as its note, and a chapter that was cut short as its pages and then its note; each note's words for its reason; that the reader can page to each note and past it in either direction; that the note is shown again when the menu is closed on it and after a change of size; that its words are on lines between the margins; and that no place is saved on it;
+- that a refused chapter shows as its note, and a chapter that was cut short as its pages and then its note; each note's words for its reason; that the reader can page to each note and past it in either direction; that the note is shown again when the menu is closed on it and after a change of size; that its words are on lines between the margins; and that no place is saved on it;
 - that a page of the chapter is shown with a fast refresh, and the first page of another chapter or book with a half refresh;
 - the times from a press, and none on a tour;
 - a page abandoned for a request that came meanwhile, and shown again when that request led nowhere;

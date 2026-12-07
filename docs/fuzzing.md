@@ -129,8 +129,8 @@ For each target, the list below names the code that reads its input, and then wh
   The import ends.
   A step opens at most one file or reads at most `kMostBytesPerStep` bytes of the book, never both, and writes at most `kMostPagesPerStep` pages.
   Once the import has ended, a step does nothing.
-  Unless storage failed, the import ends successfully, with a chapter that is whole, truncated or rejected.
-  A chapter is whole only if the document was read to its end; a rejected chapter has no segment; and a chapter that is cut short or rejected has a valid reason.
+  Unless storage failed, the import ends successfully, with a chapter that is whole, cut short or refused.
+  A chapter is whole only if the document was read to its end; a refused chapter has no segment; and a chapter that is cut short or refused has a valid reason.
 
   An imported chapter reads back with every checksum valid, and with the blocks and characters that its record counts.
   Each block is of a kind that the importer writes, every heading has a level from 1 to 6 and no other block has one, and a horizontal rule has no content.

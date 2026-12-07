@@ -160,7 +160,7 @@ The record of the first block of a list item holds the item's number and the mar
   So on a panel with a narrow margin, the item's text moves in and its marker begins at the panel's edge.
   The setting works this out when the pager asks for the block's record (`MeasureBlock()`).
   It measures the marker in the block's own face, and gives that face its number at that point, one step before the run whose style specifies nothing would give it one.
-  The block's line positions (`PlaceOf()`), its drop capital and its marker then reflect the move.
+  The block's line positions (`PlaceOf()`), its drop cap and its marker then reflect the move.
   A page that does not specify the room beside it, such as a page that `bn-pages --fonts` lays out, has room for any marker, and an item's lines stay where the book puts them.
 - **It is drawn as its text** in the block's own face, which is the face of the block's text whose style specifies nothing: a number or letters, and a disc, a circle or a square where that face itself has the character.
   Noto Serif, Noto Sans, Noto Sans Mono and Courier Prime have the bullet; of them only Noto Sans Mono has ◦ and ▪.
@@ -194,9 +194,9 @@ A run's style says whether the book underlines the run's text and whether it str
   An image made before images held these lines records none, and no face whose font does not define one has them.
 - **The setting limits each line** to at least one pixel and at most a quarter of the size thick, and to no further from the baseline than the size, because it does not trust the image.
 
-## Drop capitals
+## Drop caps
 
-A drop capital, which a block's record marks as dropped ([A chapter in pages, on a device](chapter-pager.md)), is too large for any face of the image: one beside two lines of text is nearly three times the text's size, and one beside three lines nearly five times.
+A drop cap, which a block's record marks as dropped ([A chapter in pages, on a device](chapter-pager.md)), is too large for any face of the image: one beside two lines of text is nearly three times the text's size, and one beside three lines nearly five times.
 So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for letters larger than text"), at whatever size it needs.
 `Dropped()` returns its measurements and where its glyphs go, and `MeasureDropped()`, which the pager calls, gives the pager the same answer.
 
@@ -222,7 +222,7 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 - **Flash**: about 10 KB, as compiled for the device, plus about 1 KB for a list marker's text (`layout/list_marker`) and about 0.3 KB for its shapes (`draw/marker`).
 - **One call's work**: measuring a block or a run looks at each step and each number once, and finding a face looks at each of the image's faces once, at most 1,024.
   Taking the reader's choices looks at each face once for each step that it keeps.
-  Measuring a drop capital reads the outline of each of its characters once: at most three characters, of at most 1,024 points each.
+  Measuring a drop cap reads the outline of each of its characters once: at most three characters, of at most 1,024 points each.
 - **The setting relies on the pager's order.**
   The pager asks for a block's record before it asks about any of the block's runs, asks about the run whose style specifies nothing first, and asks about no other block until it has laid out the block (it may ask for the previous block's record first, for the space after that block).
   So a block's runs get the same numbers each time the block is gone through from its start, which is how the pager lays it out and how whoever draws it reads it again.
@@ -246,11 +246,11 @@ The tests check each behavior described above:
 - the widths, heights, spaces and pictures of blocks
 - each margin, an indent, a hanging indent, the margins of nested blocks, the spaces and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
 
-For a drop capital, they add outlines of boxes to the image, and check the number of lines that its size calls for, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay as they were.
+For a drop cap, they add outlines of boxes to the image, and check the number of lines that its size calls for, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay as they were.
 
 `e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts` lay out chapters that the test makes up, in an image that `bn-font` builds from three real fonts, and compares the output with an independent calculation in Python of the face each run is in, each block's measurements, and the pages ([A chapter in pages](pages.md)).
 
 Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) asks about records and styles with arbitrary contents, in the pager's order, in four images.
 It gives the setting a chapter's languages and the languages of two hyphenators as tags of arbitrary bytes.
 It asks on a page with room beside it for any marker, for none, or for 8 or 24 pixels, and checks every answer against a plain calculation of the rules.
-It also has the setting measure capitals made of arbitrary bytes, in an image with outlines for a few of them, and checks the lines, ink and glyphs that `Dropped()` reports for each drop capital against the rules, and that `MeasureDropped()` tells the pager the same.
+It also has the setting measure capitals made of arbitrary bytes, in an image with outlines for a few of them, and checks the lines, ink and glyphs that `Dropped()` reports for each drop cap against the rules, and that `MeasureDropped()` tells the pager the same.

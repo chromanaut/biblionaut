@@ -129,7 +129,7 @@ Then come its lines, one to a line of output, each with:
   - `s`: starts a page;
   - `h`: a hyphen is shown at its end;
   - `l`: the last line of its paragraph, or a line that the text asked to end;
-  - a number: how many lines beside a dropped capital there are from this line down;
+  - a number: how many lines beside a drop cap there are from this line down;
   - `r`: treated as one line with the line before when pages are chosen, because both are in the same row of a table;
   - `-`: none of these;
 - for a line of a table row laid out side by side, `cell` and then where its block's lines begin in its cell and how wide they may be (`left+width`, in quarters of a pixel);
@@ -233,7 +233,7 @@ up: pages 4, lines 16, checksum 83196b25
 entered: pages 4, lines 15, checksum b76bc1aa
 ```
 
-Here is a dropped capital: the first paragraph of *Die Verwandlung* as `corpus/` has it.
+Here is a drop cap: the first paragraph of *Die Verwandlung* as `corpus/` has it.
 The book floats the paragraph's first letter at two and three quarter times the size of its text.
 These are the first four lines of block 17, on the usual page (`lines verwandlung.bundle 1`).
 By the made-up rules, the capital stands beside two lines, which are 2 x 44 + 16 = 104 quarters narrower than the block's other lines and are kept together (the first of them is also kept with the heading above it).
@@ -268,7 +268,7 @@ page chapter 2 from 0+0 to 1+266 lines 11 height 709 down
 
 And this is `walk` over the whole book.
 It first reports the face and size the text was laid out in, how many times one of the measure's numbers was given a face, and how many runs were laid out in their block's own face, either because the block already had eight faces or because their face could not be held.
-The book has no block that says it begins with a dropped capital:
+The book has no block that says it begins with a drop cap:
 
 ```
 set in the serif at 30 px, the book's body serif: a number was given a face 7 times,
@@ -332,7 +332,7 @@ It compares what `bn-pages` prints with a second calculation in Python of the fo
   Their characters must be in order, with nothing left out but spaces.
   Their widths are added up in the made-up face, in each character's own style.
   Their heights, the spaces above them, and what is kept and what starts a page are worked out from the block's record by the rules above, including for blocks that continue a paragraph into the next block and for blocks that continue one from an earlier block.
-- A dropped capital, worked out from the block's characters and those rules: which of the block's first characters it is; the lines beside it, narrower by it, marked and kept together; the first of those lines, beginning with it and as wide as the rest of its text; and a block with fewer lines than its capital stands beside, made as high as those lines.
+- A drop cap, worked out from the block's characters and those rules: which of the block's first characters it is; the lines beside it, narrower by it, marked and kept together; the first of those lines, beginning with it and as wide as the rest of its text; and a block with fewer lines than its capital stands beside, made as high as those lines.
   It also checks how many capitals `walk` reports as dropped, out of how many blocks that say they have one.
 - Every page going down, the page above a line, and the page entered at a place (by its block, by a count of characters, by a place in the source, by an id), against pages that the script chooses by adding up the lines' heights over the whole chapter; and the same on a page of another size.
 - The page that an entry of the table of contents leads to, the page above a chapter's first line, and a saved place found again after its chapter is rewritten.

@@ -9,13 +9,13 @@ While the viewer shows a page, the finder also lays out the page after it ahead 
 ## What it does
 
 - **A chapter** is a document of the book's spine that was imported and has content.
-  The finder skips every other document, except a rejected chapter (below) and a document that has not been imported yet, in whichever direction it is moving.
+  The finder skips every other document, except a refused chapter (below) and a document that has not been imported yet, in whichever direction it is moving.
   So the page after a chapter's last page is the first page of the next chapter that exists, and the page before its first page is the last page of the chapter before.
   When the finder reaches a document that has not been imported yet, it stops and reports that, so that the viewer can import the document.
   Once the viewer has imported the document, the viewer asks again (`Again()`), and the finder finds the page as it would have found it if the document had been imported already; this holds for the page where the book was left, too.
   When there is no further chapter in that direction, the finder reports that, and the viewer keeps the current page on the screen.
 - **A chapter that the importer could not import in full** has a note, which the viewer draws and shows ([A book on the panel](book-viewer.md)), as the chapter's record in the bundle states ([Importing a chapter](chapter-import.md)).
-  The finder returns a rejected chapter as its note, whichever way the chapter is entered.
+  The finder returns a refused chapter as its note, whichever way the chapter is entered.
   A chapter that was cut short has its note as the page after its last page.
   The finder returns that note when the chapter is entered at its end, or when the goal asks for the page down from the chapter's last line or about its end.
   A note has no lines, and the finder lays out nothing ahead from a note.
@@ -78,7 +78,7 @@ They check that:
 
 - it skips a chapter with nothing in it;
 - it reports a chapter that has not been imported, and finds its page once the chapter is imported, including the page where a book was left;
-- it finds a rejected chapter as its note from either side, and finds the note after a chapter that was cut short both down from the chapter's last line and at its end;
+- it finds a refused chapter as its note from either side, and finds the note after a chapter that was cut short both down from the chapter's last line and at its end;
 - it reports when there is no further chapter in either direction, and when a page cannot be laid out again;
 - a page laid out ahead, one turn at a time, is taken as the page asked for, and is the same, line for line, as the page laid out when asked for;
 - it discards what it laid out ahead when how pages are laid out changes;

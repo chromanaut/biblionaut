@@ -157,9 +157,9 @@ Laying out text:
 Drawing:
 
 - [Drawings](docs/svg.md): SVG, from path data to a whole file.
-- [Keeping a drawing](docs/drawing-spool.md): reading a drawing once, keeping for each band the lines and fillings its renderer produced there, and drawing a band at a time from what was kept.
+- [The drawing spool](docs/drawing-spool.md): reading a drawing once, keeping for each band the lines and fillings its renderer produced there, and drawing a band at a time from what was kept.
 - [Pictures](docs/pictures.md): PNG, JPEG and GIF, scaling and dithering, and making a picture from them.
-- [Keeping what is shown](docs/picture-cache.md): the cache of pictures on the card.
+- [The picture cache](docs/picture-cache.md): the cache of pictures on the card.
 - [Drawings and pictures on the panel](docs/drawing-viewer.md): the drawing viewer.
 
 ## License

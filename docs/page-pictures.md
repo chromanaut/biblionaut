@@ -1,49 +1,68 @@
 # The pictures of a book's pages
 
-`PagePictures` (`reader/page_pictures.h`) is how the book viewer ([A book on the panel](book-viewer.md)) shows a page's pictures: each is made the size it is shown and the panel's levels ([Making a picture](pictures.md#making-a-picture)), kept in the cache of pictures on the card ([Keeping what is shown](picture-cache.md)), and its rows given to the glyph panel from there as the page's bands are made.
+`PagePictures` (`reader/page_pictures.h`) shows a page's pictures for the book viewer ([A book on the panel](book-viewer.md)).
+It makes each picture at the size it is shown and in the panel's levels ([Making a picture](pictures.md#making-a-picture)), stores it in the picture cache on the card ([The picture cache](picture-cache.md)), and gives its rows from there to the glyph panel as the viewer draws the page's bands.
 
 ## Where a picture comes from
 
-A bundle has no picture in it, only where each is in the book's EPUB ([The file a book is imported into](bundle.md)): the entry in the EPUB's ZIP file, from which it is read without the directory being searched.
-So a picture the cache does not have is read from the EPUB, and the EPUB is found by the bundle's name, as the import check names a bundle after its book ([Importing books on a device](import-check.md)); `reader/book_epub.h` gives the names, which the viewer looks under too for the EPUB a chapter not imported yet is imported from ([Importing a book](book-importer.md)).
-For a bundle `NAME.bundle`, or `NAME`, these are looked at in turn:
+A bundle holds no pictures, only where each one is in the book's EPUB ([The file a book is imported into](bundle.md)): the entry in the EPUB's ZIP file, from which `PagePictures` reads the picture without searching the ZIP directory.
+So `PagePictures` reads a picture that the cache does not have from the EPUB, and finds the EPUB by the bundle's name, since the import check names a bundle after its book ([Importing books on a device](import-check.md)).
+`reader/book_epub.h` gives the names; the viewer also looks under them for the EPUB from which it imports a chapter that has not been imported yet ([Importing a book](book-importer.md)).
+For a bundle `NAME.bundle`, or `NAME`, `PagePictures` tries these in turn:
 
 - `NAME.epub` beside it;
-- `/books/NAME.epub`, and `/books/A/B.epub` for a name that is `A-B`, which is what the import check calls the bundle of a book one folder down, each `-` in the name tried in turn for where the folder's name ended;
-- the same from the top of the card, which the import check looks in when `/books` has no book.
+- `/books/NAME.epub`, and `/books/A/B.epub` for a name of the form `A-B`, which is how the import check names the bundle of a book one folder down; it tries each `-` in the name in turn as the end of the folder's name;
+- the same names from the top of the card, where the import check looks when `/books` has no book.
 
-The first that is as long as the bundle says its EPUB is, and whose ZIP directory has the checksum the bundle says, is it.
-When the file was last written is not looked at: a bundle made on a computer has the computer's time for its EPUB, which a card's file system keeps in another form, and the directory's checksum covers the name, size and checksum of every file in the EPUB.
-One name is looked at a step and no folder is listed; and nothing of the EPUB is opened for a book whose pictures the cache has.
-The EPUB is kept open while its book is.
+The EPUB is the first of these files whose length is the EPUB length that the bundle records, and whose ZIP directory has the checksum that the bundle records.
+`PagePictures` does not check the file's last-modified time: a bundle made on a computer records the computer's time for its EPUB, which a card's file system stores in another form, and the directory's checksum covers the name, size and checksum of every file in the EPUB.
+It checks one name per step and lists no folder; and it opens nothing of the EPUB for a book whose pictures the cache already has.
+It keeps the EPUB open while the book is open.
 
-A picture is known to the cache by what the bundle says of it: its source is the checksum of its EPUB's directory and where its entry begins, and its size and time are the entry's size and checksum.
-So a picture made for one bundle serves every bundle of the same EPUB, and one whose file changes is made again.
+A picture's key in the cache comes from what the bundle records about it: the key's source is the checksum of the EPUB's directory and where the picture's entry begins, and the key's size and time are the entry's size and checksum.
+So a picture made for one bundle serves every bundle of the same EPUB, and a picture whose file changes is rebuilt.
 
 ## What it does
 
-- **A page's pictures**, up to eight, are added as the page is drawn, each with the size it is shown; then those the cache does not have are made, one after another: its record read from the bundle, the cache looked in, the EPUB found, the picture's header read and then the picture made and kept a row at a time.
-  A picture not read whole is not kept, the card having perhaps failed.
-- **Its rows** are read back from the cache as the glyph panel asks for them, in the order of the page's rows, once in black and white and once for the grays, and each pixel's level given as ink: black, level 0, the most.
-  The panel's own rules make a light or dark gray of the ink ([Trying faces on the panel](text-viewer.md)).
-- **What it does not show**: a drawing, which is not drawn in a page yet; a file that is not a picture, or is not in the book; one whose EPUB is not found; one of more pixels than the picture maker takes, which would take minutes ([Making a picture](pictures.md#making-a-picture)); and one its reader stops on, an interlaced PNG or GIF among them, or the cache will not keep.
-  Each is shown as nothing, and what became of it is said, in the words the book viewer's line uses (below).
-- **Given up**: a page given up while its pictures are being made leaves the one in hand unfinished in the cache, which is found damaged and made again when it is next wanted.
+- **A page's pictures**: the viewer adds a page's pictures, up to eight, as it draws the page, each with the size it is shown at.
+  Then `PagePictures` makes the ones the cache does not have, one after another: it reads the picture's record from the bundle, looks in the cache, finds the EPUB, reads the picture's header, and then makes the picture and stores it a row at a time.
+  It does not store a picture that it did not read in full, since the card may have failed.
+- **Its rows**: `PagePictures` reads a picture's rows back from the cache as the glyph panel asks for them, in the order of the page's rows, once for black and white and once for the grays, and gives each pixel's level as ink, with black, level 0, as the most ink.
+  The panel's own rules turn the ink into a light or dark gray ([Trying faces on the panel](text-viewer.md)).
+- **What it does not show**: a drawing, since pages do not draw drawings yet; a file that is not a picture, or is not in the book; a picture whose EPUB it cannot find; one with more pixels than the picture maker accepts, which would take minutes ([Making a picture](pictures.md#making-a-picture)); and one that its reader stops on, among them an interlaced PNG or GIF, or that the cache will not store.
+  It shows each of these as nothing, and reports what became of it in the words that the book viewer's log line for each picture uses ([A book on the panel](book-viewer.md#how-it-works-a-turn-at-a-time)).
+- **Abandoned pages**: if the viewer abandons a page while its pictures are being made, the picture in progress is left unfinished in the cache; the cache finds it damaged when it is next needed, and `PagePictures` rebuilds it.
 
 ## Memory and work
 
-Reading a page's pictures from the cache takes about 4.5 KB from the heap: the cache's sectors gathered into reads of 4 KB, and a row as it keeps it.
-Making one the cache does not have takes about 106 KB more: the EPUB's block of 4 KB and the ZIP reader's window of 32 KB, PNG's window of 32 KB, in which a GIF's tables are undone, 16 KB for the rows of a picture as it is read, the picture maker of 13,344 bytes, and the scaler's and the ditherer's rows for a picture as wide as the page.
-Each is taken the first time it is wanted, and kept; the viewer has them given back while it imports a chapter where the importer cannot have its memory beside them, and they are taken again as they are next wanted.
-A picture whose rows as it is read need more than 16 KB is not shown: of the public books' 2,435 PNG files all but 73 fit.
+Reading a page's pictures from the cache allocates about 4.5 KB: the buffer in which the cache gathers its sectors into 4 KB reads, and one row in the cache's format.
+Making a picture that the cache does not have allocates about 106 KB more:
 
-Nothing waits.
-A step is one of: a look for the EPUB (a file's size, opening it as a ZIP file, or one read of its directory), a record read from the bundle, a look in the cache, or a step of the picture maker and the row it gives being kept.
+- the EPUB's 4 KB block and the ZIP reader's 32 KB window;
+- PNG's 32 KB window, in which a GIF's tables are also decoded;
+- 16 KB for a picture's rows as they are read;
+- the picture maker, 13,344 bytes;
+- the scaler's and the ditherer's rows for a picture as wide as the page.
+
+`PagePictures` allocates each of these the first time it needs it, and keeps it.
+While the viewer imports a chapter, when the importer cannot have its memory alongside them, the viewer has `PagePictures` free them, and `PagePictures` allocates them again when it next needs them.
+A picture whose rows, as they are read, need more than 16 KB is not shown: of the public books' 2,435 PNG files, all but 73 fit.
+
+No call waits.
+A step does one of these: one look for the EPUB (a file's size, opening it as a ZIP file, or one read of its directory), reading one record from the bundle, one look in the cache, or one step of the picture maker together with storing the row it produces.
 The object is 1,296 bytes on the device, and its code 8.7 KB.
 
-## Checked
+## Tests
 
-The unit tests make books whose pictures are PNG and GIF files in an EPUB, with their bundles, and hold it to a picture made from the EPUB beside its bundle and given back row by row as the levels it was made of, a PNG and a GIF; to the EPUB found by each of the names the import check gives a bundle, and found though its file was written at another time; to a file of the right name and length that is another EPUB passed over, and a picture whose EPUB is nowhere not shown; to a picture the cache has shown with its EPUB gone; to what it says of each kind of picture it does not show, an interlaced GIF among them, and a GIF of a few bytes whose screen is too large; to a picture cut short not kept; and to a picture whose making was given up made again.
+The unit tests build books whose pictures are PNG and GIF files in an EPUB, with their bundles, and check:
+
+- that a picture is made from the EPUB beside its bundle and returned row by row as the levels it was made from, for a PNG and for a GIF;
+- that the EPUB is found by each of the names the import check gives a bundle, and found even though its file was written at another time;
+- that a file with the right name and length that is a different EPUB is skipped, and that a picture whose EPUB is nowhere is not shown;
+- that a picture the cache holds is shown after its EPUB is gone;
+- what it reports for each kind of picture it does not show, among them an interlaced GIF, and a GIF of a few bytes whose screen is too large;
+- that a truncated picture is not stored;
+- that a picture whose making was abandoned is rebuilt.
 
 ```
 ./build/host/tests/reader_tests --gtest_filter='PagePictures.*'

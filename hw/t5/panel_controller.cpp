@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "esp32/loop.h"
 #include "hw/drive_codes.h"
 #include "hw/frame_clock.h"
 #include "hw/trace_ids.h"
@@ -135,6 +136,10 @@ void T5PanelController::Work(void* self) noexcept {
     // task's until it is done.
     if (const std::optional<core::RefreshMode> mode = panel->refresh_.Take()) {
       panel->refresh_.Done(panel->Refresh(*mode));
+      // The loop finds out that the refresh is done when its wait ends.
+      // Waking it lets it go on with the panel at once, not after the rest
+      // of its pause.
+      WakeLoop();
     }
   }
 }

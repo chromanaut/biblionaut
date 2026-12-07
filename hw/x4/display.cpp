@@ -23,6 +23,7 @@
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 #include "xteink/board.h"
+#include "xteink/busy_end.h"
 #include "xteink/panels.h"
 #include "xteink/spi_bus.h"
 
@@ -805,24 +806,9 @@ class X4Display final : public hw::PlaneController {
 
   static void OnBusyFell(void* context) noexcept { static_cast<X4Display*>(context)->HandleBusyFell(); }
 
-  // In the interrupt handler. Takes the spell from the task in one step, so
-  // that only one of the two acts on its end.
-  void HandleBusyFell() noexcept {
-    BusySpell spell;
-    if (!watch_.TakeEnd(spell)) {
-      return;
-    }
-    BN_TRACE_TOP_SPAN_SINCE(spell.span, spell.sinceTrace, spell.argument);
-    BaseType_t higherPriorityTaskWoken = pdFALSE;
-    xSemaphoreGiveFromISR(idle_, &higherPriorityTaskWoken);
-    watch_.Reported();
-    if (higherPriorityTaskWoken == pdTRUE) {
-      portYIELD_FROM_ISR();
-    }
-    // The panel is at rest: whatever was waiting for that can go on now,
-    // and not at the loop's next turn.
-    WakeLoopFromIsr();
-  }
+  // In the interrupt handler: the controller has finished
+  // (xteink/busy_end.h).
+  void HandleBusyFell() noexcept { ReportBusyEndFromIsr(watch_, idle_); }
 
   spi_device_handle_t device_ = nullptr;
   spi_device_handle_t reader_ = nullptr;  // For reading back: see AttachReader().

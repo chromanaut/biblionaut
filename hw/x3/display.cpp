@@ -17,13 +17,13 @@
 #include <utility>
 
 #include "core/trace.h"
-#include "esp32/loop.h"
 #include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 #include "x3/waveforms.h"
 #include "xteink/board.h"
+#include "xteink/busy_end.h"
 #include "xteink/panels.h"
 #include "xteink/spi_bus.h"
 
@@ -724,25 +724,9 @@ class X3Display final : public hw::PlaneController {
 
   static void OnBusyRose(void* context) noexcept { static_cast<X3Display*>(context)->HandleBusyRose(); }
 
-  // In the interrupt handler. Takes the spell from the task in one step, so
-  // that only one of the two acts on its end.
-  void HandleBusyRose() noexcept {
-    BusySpell spell;
-    if (!watch_.TakeEnd(spell)) {
-      return;
-    }
-    BN_TRACE_TOP_SPAN_SINCE(spell.span, spell.sinceTrace, spell.argument);
-    BaseType_t higherPriorityTaskWoken = pdFALSE;
-    xSemaphoreGiveFromISR(idle_, &higherPriorityTaskWoken);
-    watch_.Reported();
-    if (higherPriorityTaskWoken == pdTRUE) {
-      portYIELD_FROM_ISR();
-    }
-    // The loop sends the next step of a refresh, or the next page, when its
-    // wait ends. Waking it here sends them as soon as BUSY rises, not after
-    // the rest of the loop's pause.
-    WakeLoopFromIsr();
-  }
+  // In the interrupt handler: the controller has finished
+  // (xteink/busy_end.h).
+  void HandleBusyRose() noexcept { ReportBusyEndFromIsr(watch_, idle_); }
 
   spi_device_handle_t device_ = nullptr;
   SemaphoreHandle_t idle_ = nullptr;  // Given by the interrupt when BUSY rises.

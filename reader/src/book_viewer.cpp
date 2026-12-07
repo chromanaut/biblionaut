@@ -249,6 +249,7 @@ bool BookViewer::Choose() noexcept { return setting_.Choose(choices_); }
 
 void BookViewer::OpenBook(std::size_t index) noexcept {
   ForgetShown();
+  legs_ = 0;
   drawnAhead_ = DrawnAhead::kNone;
   pictures_->NoBook();
   epubSaid_ = false;
@@ -330,36 +331,57 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (action == Action::kNone) {
     return;
   }
-  // While the menu is open every action is its own, the last asked taken
-  // once the panel is at rest.
-  if (menu_.IsOpen()) {
-    menuAction_ = action;
-    pressAsked_ = {.atUs = event.timeUs, .button = event.button};
+  if (waitingCount_ == kMostWaiting) {
+    LogLine line;
+    line.Text("book: a press is dropped: ").Number(kMostWaiting).Text(" presses already wait");
+    stream_.SendText(line.View());
     return;
   }
+  // The viewer decides what the press is for when it takes it: whether
+  // the menu is open then, not now.
+  waiting_[(waitingAt_ + waitingCount_) % kMostWaiting] = {.action = action,
+                                                           .press = {.atUs = event.timeUs, .button = event.button}};
+  ++waitingCount_;
+  TakeWaiting();
+}
+
+BookViewer::Asked BookViewer::AskedOf(Action action) noexcept {
   switch (action) {
     case Action::kNext:
-      asked_ = Asked::kNextPage;
-      break;
+      return Asked::kNextPage;
     case Action::kPrevious:
-      asked_ = Asked::kPreviousPage;
-      break;
+      return Asked::kPreviousPage;
     case Action::kNextChapter:
-      asked_ = Asked::kNextChapter;
-      break;
+      return Asked::kNextChapter;
     case Action::kPreviousChapter:
-      asked_ = Asked::kPreviousChapter;
-      break;
+      return Asked::kPreviousChapter;
     case Action::kSelect:
     case Action::kMenu:
-      asked_ = Asked::kMenu;
-      break;
+      return Asked::kMenu;
     case Action::kNone:
     case Action::kBack:
       // Back on a page has nowhere to go back to yet.
-      return;
+      break;
   }
-  pressAsked_ = {.atUs = event.timeUs, .button = event.button};
+  return Asked::kNothing;
+}
+
+BookViewer::Waiting BookViewer::PopWaiting() noexcept {
+  const Waiting oldest = waiting_[waitingAt_];
+  waitingAt_ = (waitingAt_ + 1) % kMostWaiting;
+  --waitingCount_;
+  return oldest;
+}
+
+void BookViewer::TakeWaiting() noexcept {
+  // The menu takes its own presses (TakeMenuPresses()).
+  while (asked_ == Asked::kNothing && waitingCount_ > 0 && !menu_.IsOpen()) {
+    const Waiting oldest = PopWaiting();
+    asked_ = AskedOf(oldest.action);
+    if (asked_ != Asked::kNothing) {
+      pressAsked_ = oldest.press;
+    }
+  }
 }
 
 bool BookViewer::TakeAsked() noexcept {
@@ -375,10 +397,11 @@ bool BookViewer::TakeAsked() noexcept {
   // that is what was asked for; otherwise it is given up.
   const DrawnAhead drawn = drawnAhead_;
   drawnAhead_ = DrawnAhead::kNone;
-  // A page that is being drawn, whose pictures are being made, or whose
-  // rows are being written, is given up for what was asked.
+  // Whether a page is on its way, which TakeOver() takes the press from.
+  const bool onWay = phase_ != Phase::kIdle;
+  // A page whose pictures are being made, or whose rows are being
+  // written, is given up for a book.
   const bool writing = panel_.Writing() || phase_ == Phase::kPicturing;
-  const bool drawing = phase_ == Phase::kDrawing;
   Goal goal;
   bool go = false;
   bool asShown = false;
@@ -473,6 +496,25 @@ bool BookViewer::TakeAsked() noexcept {
     }
     return false;
   }
+  // A press taken while no page is on its way begins a new route from the
+  // page shown; one taken from the page on its way goes past that page.
+  // TakeOver() leaves a press waiting while the route is full.
+  if (!onWay) {
+    legs_ = 0;
+  }
+  if (legs_ < kMostLegs) {
+    route_[legs_] = {.goal = goal, .asked = asked, .asShown = asShown};
+    ++legs_;
+  }
+  BeginPage(goal, asked, asShown, drawn);
+  return true;
+}
+
+void BookViewer::BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhead drawn) noexcept {
+  // A page that is being drawn, whose pictures are being made, or whose
+  // rows are being written, is given up for the page asked for.
+  const bool writing = panel_.Writing() || phase_ == Phase::kPicturing;
+  const bool drawing = phase_ == Phase::kDrawing;
   if (writing) {
     panel_.GiveUp();
   }
@@ -492,18 +534,12 @@ bool BookViewer::TakeAsked() noexcept {
     const PageFinder::Found found = finder_.TakeAhead(goal);
     if (found == PageFinder::Found::kPage && drawn != DrawnAhead::kNone) {
       TakeDrawnAhead(drawn);
-      return true;
+      return;
     }
     Looked(found);
-    return true;
+    return;
   }
   Go(goal);
-  return true;
-}
-
-bool BookViewer::SameWay(Asked asked, Asked before) noexcept {
-  return asked == before && (asked == Asked::kNextPage || asked == Asked::kPreviousPage ||
-                             asked == Asked::kNextChapter || asked == Asked::kPreviousChapter);
 }
 
 bool BookViewer::OtherWay(Asked asked, Asked before) noexcept {
@@ -531,15 +567,17 @@ bool BookViewer::TakeOver() noexcept {
     // from the page on its way once it is drawn.
     return drawn && TakeAsked();
   }
-  if (SameWay(asked_, flight_) && (phase_ == Phase::kSeeking || phase_ == Phase::kPaging)) {
-    // Where the page after the one on its way begins is known once that
-    // one is set; it is then gone past, at the turn that would have begun
-    // drawing it.
-    return false;
-  }
   if (OtherWay(asked_, flight_)) {
     asked_ = Asked::kNothing;
+    // Where the viewer went past pages on the way, the press takes it back
+    // to the last of them, and times that page.
+    press_ = pressAsked_;
     pressAsked_ = {};
+    if (legs_ > 1) {
+      stream_.SendText("book: the page on its way is given up for the press the other way, for the page gone past");
+      BackAlongRoute();
+      return true;
+    }
     BackToShown();
     // The page that stays is the one whose line was said last.
     stream_.SendText("book: the page on its way is given up for the press the other way");
@@ -551,9 +589,21 @@ bool BookViewer::TakeOver() noexcept {
     }
     return true;
   }
-  // From the page on its way if it is set, and from the page shown if not,
-  // which is what page_ is.
+  // Any other press is taken from the page on its way, so that every press
+  // counts. Where that page ends is known once it is set: the press waits
+  // until then, and goes past the page at the turn that would have begun
+  // drawing it. A press waits for the page to be shown while the route
+  // holds as many pages as it can.
+  if (phase_ == Phase::kSeeking || phase_ == Phase::kPaging || legs_ == kMostLegs) {
+    return false;
+  }
   return TakeAsked();
+}
+
+void BookViewer::BackAlongRoute() noexcept {
+  --legs_;
+  const Leg& leg = route_[legs_ - 1];
+  BeginPage(leg.goal, leg.asked, leg.asShown, DrawnAhead::kNone);
 }
 
 void BookViewer::BackToShown() noexcept {
@@ -568,6 +618,7 @@ void BookViewer::BackToShown() noexcept {
   finder_.ForgetPage();
   press_ = {};
   flight_ = Asked::kNothing;
+  legs_ = 0;
   phase_ = Phase::kIdle;
 }
 
@@ -801,7 +852,7 @@ bool BookViewer::WorkWaiting() const noexcept {
   }
   switch (phase_) {
     case Phase::kIdle:
-      return asked_ != Asked::kNothing || AheadWanted() || DrawAheadReady() ||
+      return asked_ != Asked::kNothing || waitingCount_ > 0 || AheadWanted() || DrawAheadReady() ||
              (tourAsk_ != Asked::kNothing && !display_.Busy());
     case Phase::kOpeningBook:
     case Phase::kSeeking:
@@ -813,7 +864,7 @@ bool BookViewer::WorkWaiting() const noexcept {
     case Phase::kShowing:
       return panel_.WorkWaiting() || AheadWanted();
     case Phase::kMenu:
-      return panel_.WorkWaiting() || menuAction_ != Action::kNone;
+      return panel_.WorkWaiting() || waitingCount_ > 0;
   }
   return false;
 }
@@ -824,6 +875,7 @@ void BookViewer::Tick() noexcept {
   }
   const std::uint64_t now = clock_.NowUs();
   const std::uint64_t until = now + kSliceUs;
+  TakeWaiting();
   // A chapter being imported is given up for sleep, and for a press the
   // other way from a page shown, as a page on its way is; anything else
   // waits for the page.
@@ -831,11 +883,16 @@ void BookViewer::Tick() noexcept {
     if (sleepAsked_) {
       stream_.SendText(making_ ? "book: the bundle being made is given up for sleep"
                                : "book: the chapter being imported is given up for sleep");
+      legs_ = 0;
       GiveUpImport();
       return;
     }
     if (asked_ != Asked::kNothing && FromShown() && OtherWay(asked_, flight_)) {
       asked_ = Asked::kNothing;
+      // Where the viewer went past a page on the way to the chapter, it
+      // shows that page once the import is given up (AfterImport()), timed
+      // from this press.
+      press_ = pressAsked_;
       pressAsked_ = {};
       stream_.SendText("book: the chapter being imported is given up for the press the other way");
       GiveUpImport();
@@ -971,7 +1028,7 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kMenu: {
       if (!menuShown_) {
-        switch (panel_.Tick(until, menuAction_ != Action::kNone || sleepAsked_)) {
+        switch (panel_.Tick(until, waitingCount_ > 0 || sleepAsked_)) {
           case GlyphPanel::Turn::kShown:
             menuShown_ = true;
             return;
@@ -1004,10 +1061,8 @@ void BookViewer::Tick() noexcept {
         }
         return;
       }
-      if (menuAction_ != Action::kNone) {
-        const Action action = menuAction_;
-        menuAction_ = Action::kNone;
-        MenuActed(menu_.Act(action));
+      if (waitingCount_ > 0) {
+        TakeMenuPresses();
       }
       return;
     }
@@ -1105,13 +1160,26 @@ void BookViewer::Stay() noexcept {
       .Text(" to show");
   stream_.SendText(line.View());
   if (needsShow_) {
-    // The page was given up, or gone past, for what was asked: it is made
-    // again, asked for by nothing.
+    // The viewer gave up the page, or went past it, for what was asked. It
+    // sets the page again as it was set, where the route has it. It calls
+    // Go() and not BeginPage(), which calls this function through Looked().
+    if (legs_ > 1) {
+      --legs_;
+      const Leg& leg = route_[legs_ - 1];
+      flight_ = leg.asked;
+      asShown_ = leg.asShown;
+      Go(leg.goal);
+      return;
+    }
+    // Otherwise it sets the page again from its first line, as asked for by
+    // nothing.
+    legs_ = 0;
     flight_ = Asked::kNothing;
     asShown_ = false;
     Go({.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0});
     return;
   }
+  legs_ = 0;
   phase_ = Phase::kIdle;
   if (tour_ && !tourDone_) {
     TourOn();
@@ -1546,6 +1614,12 @@ void BookViewer::AfterImport() noexcept {
       phase_ = Phase::kIdle;
       return;
     }
+    // Where the viewer went past a page on the way to the chapter, it shows
+    // that page, as it was set, in place of the note.
+    if (legs_ > 1) {
+      BackAlongRoute();
+      return;
+    }
     BackToShown();
     if (importNoteDrawn_ && !sleepAsked_) {
       ShowShownAgain();
@@ -1663,9 +1737,9 @@ void BookViewer::PageFound() noexcept {
   chapter_ = finder_.Chapter();
   note_ = Note::kNone;
   hasPage_ = true;
-  // A press the same way as the one this page was asked for by, waiting
-  // for where it ends, goes past it before anything of it is drawn: the
-  // next turn begins with it (TakeOver()).
+  // A press that waits for this page to be set goes past it before the
+  // viewer draws any of it: the next turn begins with that press
+  // (TakeOver()).
   BeginDrawing();
 }
 
@@ -1900,6 +1974,7 @@ void BookViewer::Finished() noexcept {
   asShown_ = false;
   press_ = {};
   flight_ = Asked::kNothing;
+  legs_ = 0;
   finder_.ForgetCameAhead();
   cameDrawnAhead_ = false;
   cameMadeAhead_ = false;
@@ -1956,7 +2031,6 @@ void BookViewer::TourOn() noexcept {
 
 void BookViewer::OpenMenu() noexcept {
   menu_.Open(kMenuTop);
-  menuAction_ = Action::kNone;
   menuChanged_ = false;
   ShowMenu();
 }
@@ -1983,21 +2057,34 @@ void BookViewer::DrawMenu() noexcept {
   menuDrawer_.Draw(menu_, panel_, {letters_.get(), kLetterBytes}, margin_);
 }
 
-void BookViewer::MenuActed(Menu::Result result) noexcept {
-  switch (result) {
-    case Menu::Result::kNothing:
-      return;
-    case Menu::Result::kMoved:
-    case Menu::Result::kEntered:
-    case Menu::Result::kLeft:
-    case Menu::Result::kChosen:
-      press_ = pressAsked_;
-      pressAsked_ = {};
-      ShowMenu();
-      return;
-    case Menu::Result::kClosed:
-      CloseMenu();
-      return;
+void BookViewer::TakeMenuPresses() noexcept {
+  // The menu is shown once after all the presses, timed from the last
+  // press that changed it.
+  bool changed = false;
+  GlyphPanel::Press last;
+  while (waitingCount_ > 0) {
+    const Waiting oldest = PopWaiting();
+    switch (menu_.Act(oldest.action)) {
+      case Menu::Result::kNothing:
+        break;
+      case Menu::Result::kMoved:
+      case Menu::Result::kEntered:
+      case Menu::Result::kLeft:
+      case Menu::Result::kChosen:
+        changed = true;
+        last = oldest.press;
+        break;
+      case Menu::Result::kClosed:
+        // The press that closed the menu asks for the page again, and the
+        // presses after it wait for that page.
+        pressAsked_ = oldest.press;
+        CloseMenu();
+        return;
+    }
+  }
+  if (changed) {
+    press_ = last;
+    ShowMenu();
   }
 }
 

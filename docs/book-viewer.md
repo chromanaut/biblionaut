@@ -168,18 +168,31 @@ The first page of the chapter after is not set ahead, nor any page after a note.
 A tour asks for its next page once nothing more is to be done ahead, as somebody reading would turn it.
 `DrawAhead(false)` keeps the list for the page shown, for the tests that look at it.
 
-**A press while a page is on its way** is done at once:
+**Every press counts.**
+The viewer takes presses in the order they arrive, and keeps up to 16 presses waiting while it cannot take them yet.
+It drops a press that arrives while 16 wait, and logs `book: a press is dropped: 16 presses already wait`.
+While a page is on its way, the viewer takes a press as soon as it can:
 
-- the same way as the press that asked for the page (Down after Down): the page is set, if it is not yet, since that is where the next begins, and gone past, neither drawn nor shown;
-- the other way (Up after Down, Left after Right): the viewer abandons the page on its way, keeps the page shown, leaves the panel alone, and logs a line.
-  If the panel shows the note that a chapter is being prepared, as after the viewer imported a chapter for the abandoned page, the viewer draws and shows the current page again;
-- a chapter: done from the page on its way if that is set, and from the page shown if it is not;
-- the menu: opened once the page is on the panel, from it.
+- A press the same way as the one that asked for the page (Down after Down) waits until the pager has set the page, because the next page begins where that page ends.
+  The viewer then goes past the page without drawing or showing it.
+- A press for a chapter waits until the page on its way is set, and the viewer takes it from that page.
+- A press the other way (Up after Down, Left after Right) abandons the page on its way, and the viewer logs a line.
+  If the viewer went past pages on the way to it, it sets the last of them again, as it set that page before, and shows it.
+  Otherwise it keeps the page shown and leaves the panel alone.
+  If the panel shows the note that a chapter is being prepared, as after the viewer imported a chapter for the abandoned page, the viewer draws and shows the current page again.
+- The menu waits until the page is on the panel, and opens from it.
 
-A refresh that has begun is let finish, and the page gives up its grays.
-While a book's first page is on its way there is no page of the book to come back to: what is asked is done once that page is drawn, from it.
-While the menu is open, each action is the menu's, the last one pressed taken once the panel is at rest.
-If what was asked comes to nothing (the page after a book's last), a page given up or gone past for it is made and shown again.
+So presses made during a refresh end where the reader expects them to.
+Down three times shows the third page on, Down and Up show nothing new, and Down, Down and Up show the page after the one shown.
+The viewer keeps the goal it set the page on its way from, and the goals of up to 15 pages it went past before that page.
+A press that would go past more pages waits until the page on its way is shown.
+
+The viewer lets a refresh that has begun finish, and gives up the page's grays.
+While a book's first page is on its way, there is no page of the book to return to, so the viewer takes a press once that page is drawn, from it.
+While the menu is open, the menu takes each press in order once the panel is at rest, and the viewer then draws and shows the menu once.
+For example, Down twice and Confirm choose the item two below the mark.
+A press after the one that closes the menu waits for the page that the menu closes on.
+If what was asked comes to nothing, as the page after a book's last does, the viewer sets again the page it gave up or went past for it, and shows that page.
 
 The page is kept as the text viewer keeps one, and shown the same way (`reader/glyph_panel.h`): a list of its glyphs, 12 bytes each and 3,072 at the most, from which the bands of the panel are made, 16 rows at a time as the panel asks for them: once for its refresh in black and white, and on a panel of four levels once more for its gray pass ([Trying faces on the panel](text-viewer.md) says more).
 The faces a page's glyphs are of stay held until the page is shown.
@@ -299,7 +312,14 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer is about 20 KB on the device, most of it the three pages a bundle's file, its records and a chapter are read through, the first two the shelf's ([The book viewer's books](book-shelf.md)) and the third the finder's, about 0.6 KB the shelf reads and saves the file of a book's place through, and about 0.8 KB the pages shown that it keeps for going back; and it takes about 90 KB more from the heap for the X4's panel: the list of glyphs and a band, which are about 40 KB of it, about 24 KB the finder sets pages in (the breaker's nodes and the setter's records, the pager's entries, and records for 128 lines twice, [Finding a book's page](page-finder.md)), 16 KB that a page's own pictures are made in (its dropped capitals', its markers' and its strip of ink), 12 KB that the drawer's painter fills a capital in ([Drawing a book's page](page-drawer.md)), and under 2 KB for a page's pictures and a row of one; and about 0.5 KB besides for the hyphenator of each built-in table.
+- **Memory**: the viewer object is about 21 KB on the device.
+  Most of it is the three pages through which the viewer reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book viewer's books](book-shelf.md)), and the third is the finder's.
+  The object also holds about 0.6 KB through which the shelf reads and saves the file of a book's place, about 0.8 KB for the pages shown that the viewer keeps for going back, and about 0.8 KB for the presses that wait and the route of pages gone past.
+  The viewer allocates about 90 KB more from the heap for the X4's panel.
+  The list of glyphs and a band take about 40 KB of it, and the finder sets pages in about 24 KB (the breaker's nodes and the setter's records, the pager's entries, and records for 128 lines twice, [Finding a book's page](page-finder.md)).
+  The viewer makes a page's own pictures (its dropped capitals', its markers' and its strip of ink) in 16 KB, and the drawer's painter fills a capital in 12 KB ([Drawing a book's page](page-drawer.md)).
+  A page's pictures and a row of one take under 2 KB.
+  The viewer also allocates about 0.5 KB for the hyphenator of each built-in table.
   The importer a chapter not imported yet, or a book's bundle, is made by is made for it and let go after it: 173 KB on a device without PSRAM, and 20 KB more for what reads pictures' sizes ([Importing a book](book-importer.md)).
   On a device without PSRAM, such as the X4 and the X3, the importer's memory does not fit beside the viewer's, and the application tells the viewer so (`GiveUpMemoryToImport()`).
   Before each import, the viewer shows the note that it is preparing the chapter or the book, and waits until the panel has started that note's refresh.
@@ -349,7 +369,12 @@ The tests of presses while a page is on its way check that:
 - Down while the viewer is still looking for a page skips that page, and the viewer never makes its picture;
 - Up while the viewer draws a page, or while the panel writes its rows, abandons the page, and the page shown stays without a refresh;
 - when a press in the other direction abandons the page that follows a chapter's import, with the import's note on the panel, the viewer shows the current page again;
-- Right while a page is on its way goes to the chapter after that page;
+- Right while a page is on its way goes to the chapter after that page, and waits until the viewer has set that page;
+- Down three times during a refresh shows only the third page on, and Down and Up during a refresh show nothing new;
+- Down, Down and Up during a refresh show the page after the one shown, and Up, Up and Down the page before, as it was shown;
+- the viewer drops a press that arrives while 16 wait, and shows the page on its way once it has gone past 15 pages;
+- Up while the viewer imports a chapter that it went past a page to reach abandons the import and shows that page;
+- the menu takes each press made before it is on the panel, in order, and the viewer shows the menu once after them; a press after the one that closes the menu turns the page;
 - the menu, asked for while a book's first page is on its way, opens once that page is shown;
 - the viewer takes Up, Right and Left pressed while it has set part of the page after the one shown, and Left pressed while it opens the chapter after or sets its first page, and turns pages as usual afterward.
 

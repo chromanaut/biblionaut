@@ -185,23 +185,32 @@ namespace bn::reader {
 // shown as any other. A tour asks for its next page only once there is
 // nothing more to do ahead, as a reader turns a page that has been read.
 //
-// What a button asks for while a page is on its way is done at once:
+// Every press counts. The viewer takes presses in the order they arrive,
+// and keeps up to kMostWaiting of them while it cannot take them yet. It
+// drops a press that arrives while that many wait, and logs a line. While a
+// page is on its way, the viewer takes a press as soon as it can:
 //   - a press the same way as the one that asked for the page (Down after
-//     Down) has the page set, if it is not yet, and gone past without
-//     being drawn or shown;
-//   - a press the other way (Up after Down, Left after Right) gives it up,
-//     and the page shown stays, with nothing done to the panel;
-//   - anything else is done from the page on its way if that is set, and
-//     from the page shown if it is not;
-//   - but the menu waits for the page, and is opened from it once it is on
-//     the panel.
-// A refresh that has begun is let finish, but for its grays. While a
-// book's first page is on its way there is no page of the book to come
-// back to: what is asked is done once the page is drawn. While the menu
-// is open, an action is the menu's, taken
-// once the panel is at rest. For each page shown, a line of log text says
-// where it is and how long making it took, and another what the panel took
-// to show it.
+//     Down) waits until the page is set, and the viewer then goes past the
+//     page without drawing or showing it;
+//   - a press the other way (Up after Down, Left after Right) gives up the
+//     page on its way. If the viewer went past pages on the way to it, it
+//     sets the last of them again, as it was set, and shows it. Otherwise
+//     the page shown stays, and the viewer leaves the panel alone;
+//   - a press for a chapter waits until the page on its way is set, and the
+//     viewer takes it from that page;
+//   - the menu waits for the page, and opens once the page is on the panel.
+// So Down, Down and Up while a refresh is under way show the page after the
+// one shown, and Down and Up show nothing new. The viewer keeps the goal of
+// the page on its way, and of each page it went past since the page shown,
+// up to kMostLegs of them; a press that would go past more waits until the
+// page on its way is shown.
+// The viewer lets a refresh that has begun finish, but gives up its grays.
+// While a book's first page is on its way, there is no page of the book to
+// return to, so the viewer takes a press once that page is drawn, from it.
+// While the menu is open, the menu takes each press, in order, once the
+// panel is at rest, and the viewer then draws and shows the menu once. For
+// each page shown, the viewer logs where the page is and how long making it
+// took, and, on another line, how long the panel took to show it.
 //
 // The memory for the glyphs of a page, the bands, the bytes of the page's
 // own pictures, the finder's breaker, setter, pager's records and lines of
@@ -293,6 +302,11 @@ class BookViewer final : public Screen, private MenuSource {
   // How many of the pages shown are kept, for Up to show the page before as
   // it was shown.
   static constexpr std::size_t kPagesRemembered = 32;
+  // How many presses wait to be taken, at the most.
+  static constexpr std::size_t kMostWaiting = 16;
+  // How many pages the route from the page shown holds, at the most: the
+  // page on its way and the pages gone past before it.
+  static constexpr std::size_t kMostLegs = 16;
 
   using Placed = GlyphPanel::Placed;
 
@@ -456,9 +470,8 @@ class BookViewer final : public Screen, private MenuSource {
   using Goal = PageFinder::Goal;
   using Entry = PageFinder::Entry;
 
-  // Whether a press goes the same way as the one before it (Down after
-  // Down), or the other way (Up after Down, Left after Right).
-  static bool SameWay(Asked asked, Asked before) noexcept;
+  // Whether a press goes the other way from the one before it (Up after
+  // Down, Left after Right).
   static bool OtherWay(Asked asked, Asked before) noexcept;
 
   void OpenBook(std::size_t index) noexcept;
@@ -469,9 +482,30 @@ class BookViewer final : public Screen, private MenuSource {
   // Takes what the reader chose to the setting. False if the image has no
   // face to read in.
   bool Choose() noexcept;
+  // What a press of `action` asks for on a page: nothing for Back.
+  static Asked AskedOf(Action action) noexcept;
+  // Moves the oldest press that waits into `asked_`, if nothing is asked
+  // and the menu is not open.
+  void TakeWaiting() noexcept;
+  // Removes the oldest press that waits, and returns it.
+  struct Waiting {
+    Action action = Action::kNone;
+    GlyphPanel::Press press;
+  };
+  Waiting PopWaiting() noexcept;
+  // Gives the menu every press that waits, in order, and shows the menu
+  // once after them, unless one of them closed it.
+  void TakeMenuPresses() noexcept;
   // Does what a button asked for, if it can be done from the page shown or
   // on its way. True if a page is now being looked for.
   bool TakeAsked() noexcept;
+  // Begins the page that `goal` leads to, which `asked` asked for: gives up
+  // the page on its way, if it is being drawn or written, and takes the
+  // page set or drawn ahead where that is the page asked for.
+  void BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhead drawn) noexcept;
+  // Removes the page on its way from the route and begins the page gone
+  // past before it, as it was set. The route holds at least two pages.
+  void BackAlongRoute() noexcept;
   // Whether the page on its way was asked for from a page of the book that
   // is on the panel, which it can be given up for.
   bool FromShown() const noexcept;
@@ -575,7 +609,6 @@ class BookViewer final : public Screen, private MenuSource {
   void OpenMenu() noexcept;
   void ShowMenu() noexcept;
   void DrawMenu() noexcept;
-  void MenuActed(Menu::Result result) noexcept;
   void CloseMenu() noexcept;
   // What the menu's lists hold (MenuSource).
   std::string MenuTitle(std::uint16_t list) const override;
@@ -625,11 +658,25 @@ class BookViewer final : public Screen, private MenuSource {
   bool sleepAsked_ = false;
   GlyphPanel::Press pressAsked_;  // The press `asked_` came of, if any.
 
-  // The menu, the action it is to take once the panel is at rest, and
-  // whether the panel has shown it as it is; whether something chosen in
-  // it changes how pages are set.
+  // The presses that wait to be taken, the oldest at `waitingAt_`.
+  std::array<Waiting, kMostWaiting> waiting_{};
+  std::size_t waitingAt_ = 0;
+  std::size_t waitingCount_ = 0;
+
+  // The route from the page shown: the goal each page was set from, with
+  // what asked for it and whether it was set as it was shown. The last is
+  // the page on its way, and the others are the pages gone past before it.
+  struct Leg {
+    Goal goal;
+    Asked asked = Asked::kNothing;
+    bool asShown = false;
+  };
+  std::array<Leg, kMostLegs> route_{};
+  std::size_t legs_ = 0;
+
+  // The menu, whether the panel has shown it as it is, and whether
+  // something chosen in it changes how pages are set.
   Menu menu_{*this};
-  Action menuAction_ = Action::kNone;
   bool menuShown_ = false;
   bool menuChanged_ = false;
 

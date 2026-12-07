@@ -30,13 +30,13 @@ If more than one device is plugged in, name the port (for example `/dev/cu.usbmo
 
 The hello also reports why the device started, as the device's hardware records it (`core/start.h`).
 The reasons are: power coming on, the reset pin, a host on the USB port (which is how `bn-trace` restarts the device), the firmware itself, a crash, a watchdog, the supply voltage falling too low, waking from deep sleep, or unknown, where the hardware gives no reason the firmware has a name for.
-This way a run that was cut short is not mistaken for a fresh start:
+With the reason in the boot line, you can tell a run that was cut short from a fresh start:
 
 ```
 === boot 1: 0.1.0-dev+5e81f9e (stream protocol 3), started by power on ===
 ```
 
-`bn-trace` still reads a capture made before the hello carried the reason (protocol 2), and leaves the `started by` part out of that capture's boot line.
+`bn-trace` also reads a capture in stream protocol 2, whose hello carries no reason, and leaves the `started by` part out of that capture's boot line.
 
 In the timeline, each boot of the device is a process and each task is a thread.
 Spans are slices, log lines are markers, and each counter and gauge has its own graph.
@@ -52,7 +52,7 @@ Every five seconds the application samples how much memory is free (`core/memory
 - `heap_largest_block` is the largest block that could be allocated now.
 - `heap_low_water` is the least memory that has been free at any time since the start, which the system tracks between samples.
 
-`psram_free`, `psram_largest_block` and `psram_low_water` give the same figures for the heap in PSRAM on a device that has PSRAM, and show as `-` on a device that does not.
+`psram_free`, `psram_largest_block` and `psram_low_water` report the same figures for the heap in PSRAM on a device that has PSRAM, and show as `-` on a device that does not.
 On the X4 and the X3 (ESP32-C3, no PSRAM) the chip's internal RAM is the whole heap.
 On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM, so the internal RAM and the PSRAM run out at different rates, and the metrics report them separately.
 `stack_headroom` is the amount of stack that the application's task has never used.
@@ -87,20 +87,20 @@ Look up a T5 report's addresses by hand with `xtensa-esp32s3-elf-addr2line -pfia
 The watchdog turns a hang into a crash.
 The application is one loop, and each turn of the loop reports to ESP-IDF's task watchdog.
 If no turn reports for five seconds, because something that a turn called has not returned, the firmware stops as it does for any other fatal error.
-The report then says `watchdog: a watched task did not report in time`, and gives the registers and the stack of whatever was running, which is the call that did not return.
-(On an X4 or an X3, the last four registers of such a report, `mstatus` to `mtval`, are zero.
+The report then shows `watchdog: a watched task did not report in time`, with the registers and the stack of whatever was running, which is the call that did not return.
+On an X4 or an X3, the last four registers of such a report, `mstatus` to `mtval`, are zero.
 They hold the machine's state at a fault, and nothing saves them when the watchdog interrupts the task.
-The T5's chip saves all of its registers in both cases.)
-(With ESP-IDF's default settings, the watchdog watches only the idle task, and prints a warning on the console every five seconds while the device stays hung.)
-The settings are in `app/firmware/sdkconfig.defaults`.
+The T5's chip saves all of its registers in both cases.
+With ESP-IDF's default settings, the watchdog watches only the idle task, and prints a warning on the console every five seconds while the device stays hung.
+The firmware's own settings for the watchdog are in `app/firmware/sdkconfig.defaults`.
 
 Before each turn, the loop pauses for as long as the application asks (`App::PauseUs()`).
 The pause is 10 ms, which is the longest a button press waits before the application acts on it.
-When there is work waiting that can be done now, such as a drawing being read or drawn (`Screen::WorkWaiting()`), the loop does not pause.
-Even then, it pauses at least once every 250 ms, so that the idle task, which the watchdog also watches, gets to run.
+When the screen has work waiting that it can do now, such as a drawing that it is reading or drawing (`Screen::WorkWaiting()`), the loop does not pause.
+Even then, it pauses at least once every 250 ms, so that the idle task, which the watchdog also watches, can run.
 The desktop's loop does the same, with a pause of 10 ms unless `BN_TURN_PAUSE_MS` sets another length in milliseconds.
 A value of 0 runs the turns back to back, for a run that only needs the work done ([What the real books cost](costs.md)).
-A longer pause stands in for a slower machine, which gives the application fewer turns a second, as CI's machines do.
+A longer pause stands in for a slower machine, which runs fewer of the application's turns a second, as CI's machines do.
 
 The hardware layer makes the pause itself (`hw::WaitForTurn()`).
 The pause ends early when the hardware layer has a button event for the application or the panel has come to rest.

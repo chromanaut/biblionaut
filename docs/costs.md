@@ -1,7 +1,7 @@
 # What the real books cost
 
 Two of the device checks count what a device does to import a book and to lay out its chapters in pages: reads and writes of the card, the importer's steps, the pager's steps, blocks set, heads read, characters set, and more.
-`tools/check-costs.py` has those checks make the counts for every book in `corpus/` ([Real books](real-books.md)), and compares the counts with a baseline kept in the repository, `tests/corpus-costs.txt`.
+`tools/check-costs.py` runs those checks to make the counts for every book in `corpus/` ([Real books](real-books.md)), and compares the counts with a baseline kept in the repository, `tests/corpus-costs.txt`.
 CTest runs it as `e2e.CorpusCosts`, so a change that makes a device do more work, or less, fails the tests until it rewrites the baseline; reviewers then read the baseline's diff.
 
 ## What it does
@@ -12,28 +12,29 @@ CTest runs it as `e2e.CorpusCosts`, so a change that makes a device do more work
   The application then runs the pages check ([Timing pages on a device](pages-check.md)) over those bundles.
   The pages check lays out every chapter in pages three ways, down, up and entered, in the made-up face on the check's page, and breaks words with the built-in table for American English.
   Both checks run the same code that a device runs, in the same way, through the same card calls.
-  So the counts are the ones a device makes for the same books, except for what a device's own state decides, such as whether it had the memory to read the pictures' sizes.
+  So the counts are the ones a device makes for the same books, except for what a device's own state decides, such as whether it has the memory to read the pictures' sizes.
 - **The turns run back to back** (`BN_TURN_PAUSE_MS=0`, [Diagnostics](diagnostics.md)).
-  The length of a turn decides how much of the work the checks do in that turn, and does not affect anything that is counted.
+  The length of a turn decides how much of the work the checks do in that turn, and affects nothing that the checks count.
 - **The script keeps only what is exact and the same in every build**: the debug build with AddressSanitizer and UndefinedBehaviorSanitizer, the optimized build, GCC's builds on Linux, and MSVC's on Windows.
-  Nothing the checks count is computed with floating point, and nothing depends on the order in which the card lists its files.
-  The script keeps each line in the checks' own wording, with the times removed, so that the line can be found in a device's output.
-- **What the script leaves out**, and why:
-  - every time, and whatever the checks choose by time: the page that took the longest, how many pages took how long, and the fourth way down, which is the first with every step timed;
-  - the most memory the parser used, which depends on the size of a pointer and, in a build with AddressSanitizer, on the room that its heap inside a block leaves around each allocation; and the memory the package reader used, which depends on the size of a pointer;
+  The checks use no floating point for anything they count, and nothing they count depends on the order in which the card lists its files.
+  The script keeps each line in the checks' own wording, with the times removed, so that someone can find the line in a device's output.
+- **The script leaves out these figures**, each for the reason given:
+  - every time, and the lines that report on timing: the page that took the longest, how many pages took how long, and the fourth way down, which is the first with every step timed;
+  - the most memory the parser used, which depends on the size of a pointer and, in a build with AddressSanitizer, on the room that its heap inside a block leaves around each allocation;
+  - the memory the package reader used, which depends on the size of a pointer;
   - what a check reports about all the books together, which changes whenever any book's counts change: keeping it would make any two changes that move counts conflict;
-  - where a book is on the card, its size and its number, which say nothing about what it costs.
+  - where a book is on the card, its size and its number, which have no bearing on what it costs.
 
 For each book, the script keeps these from the import check:
 
 - the first page of its bundle (documents, pictures and entries of the contents, and the checksums of the package and of the EPUB's directory);
 - the reads that opening the book took, and the reads, writes and syncs that building its bundle took;
-- for each chapter, its outcome, its blocks, its characters, the bytes of its segment, what was left out of it and the checksum of its directory, with its drop caps and the importer's steps;
+- for each chapter, its outcome, its blocks, its characters, the bytes of its segment, what the importer left out of it and the checksum of its directory, with its drop caps and the importer's steps;
 - the totals for the chapters;
 - the totals for the drop caps, the steps and the pictures;
 - the reads, writes and syncs of importing;
 - the memory that the table of the book's rules and the names of its sheets used, with the rules left out;
-- the bundle as it was read back, with the reads that reading it back needed;
+- the bundle as the check read it back, with the reads that reading it back needed;
 - the characters its chapters use, how many there are and in how many rows.
 
 From the pages check, it keeps:
@@ -75,7 +76,7 @@ With the empty line, two changes that move different books' counts merge automat
 
 The run prints each line that differs, the baseline's line after `-` and what the checks report now after `+`, and exits with 1.
 It prints at most 60 of those lines, and then how many more differ.
-For a baseline in which one count was changed by hand:
+For a baseline in which someone changed one count by hand:
 
 ```
 The costs are not the baseline's (tests/corpus-costs.txt): - is the baseline, + what the checks come to now.
@@ -85,7 +86,7 @@ If the change is meant to move them, rewrite the baseline in the same change: to
 ```
 
 A change that moves a count rewrites the baseline in the same change, with `tools/check-costs.py --rewrite`, and the baseline's diff shows reviewers what each book now costs.
-A count that moves where nothing should have moved, or by more than it should, is something the change must explain or fix.
+The change must explain or fix any count that moves where nothing should have moved, or by more than it should.
 When two changes both move the same book's counts and conflict in the baseline, the one merged second combines the code of both and rewrites the baseline: `--rewrite` writes the whole file, whatever the file holds, conflict markers included.
 
 ## Running it
@@ -121,7 +122,7 @@ The script writes the baseline from every book, and `--rewrite` rejects `--few`.
 
 - **Pages in real faces.**
   The pages check lays out text in the made-up face, which needs no fonts image, and no device check counts the work of laying out text in an image's faces.
-  `bn-pages` lays out a book in an image's faces ([A chapter in pages](pages.md)), but it reads each block a second time for the text it prints, so what it would count is not what a device does.
+  `bn-pages` lays out a book in an image's faces ([A chapter in pages](pages.md)), but it reads each block a second time for the text it prints, so its counts would differ from a device's.
 - **What only a device decides**: times, the memory left on its heap, and anything that depends on the size of a pointer.
 - **Drawing**: drawing a page, reading, scaling and keeping the pictures, and what the panel does.
 - **Books outside `corpus/`.**

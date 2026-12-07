@@ -5,14 +5,14 @@ This folder holds twenty-eight real EPUB files, so that the tests have books tha
 CTest runs it as `e2e.Corpus`.
 
 **These files are not under this repository's MIT license.**
-Each is redistributed here unchanged, under the terms it came with, which are listed below.
+This folder redistributes each one unchanged, under the terms it came with, which this file lists below.
 Do not edit any of them: a file's terms no longer cover it once it is changed, and `SHA256SUMS` would no longer match it.
 
 Each book is here on one of two grounds:
 
 - **It is in the public domain.**
-  The books from Project Gutenberg and Standard Ebooks are, in the United States.
-  They were chosen so that everyone who wrote, translated or illustrated them died more than seventy years ago, which puts them in the public domain in most other countries as well.
+  The books from Project Gutenberg and Standard Ebooks are in the public domain in the United States.
+  This project chose them so that everyone who wrote, translated or illustrated them died more than seventy years ago, which puts them in the public domain in most other countries as well.
 - **Its file states a license that allows unchanged copies to be redistributed.**
   The IDPF samples do: they are recent works, under Creative Commons licenses and the GNU Free Documentation License.
 
@@ -25,7 +25,8 @@ No file here carries a font that may not be redistributed, whatever the terms of
 > If you are not located in the United States, you will have to check the laws of the country where you are located before using this eBook.
 
 That notice is in each of these files, with the full Project Gutenberg License, which is also at <https://www.gutenberg.org/license>.
-The files are in `gutenberg/`, as fetched on 2026-11-13 from Project Gutenberg's mirror (`gutenberg.pglaf.org`, by rsync, which is how it asks programs to fetch).
+The files are in `gutenberg/`.
+This project fetched them on 2026-11-13 from Project Gutenberg's mirror (`gutenberg.pglaf.org`) by rsync, which is how Project Gutenberg asks programs to fetch its files.
 `pgN-images-3.epub` is book N as EPUB 3, and `pgN-images.epub` is book N as EPUB 2.
 The page of book N is `https://www.gutenberg.org/ebooks/N`.
 Project Gutenberg rebuilds its files from time to time, so the file of the same name there today may differ from the one here.
@@ -51,9 +52,10 @@ Project Gutenberg rebuilds its files from time to time, so the file of the same 
 
 ## From Standard Ebooks
 
-Each of these files has a page headed "Uncopyright", which says that the writing and artwork in it are believed to be in the public domain in the United States, that they may still be in copyright in other countries, and that the people who made the ebook dedicate their own work on it to the public domain with the [CC0 1.0 Universal Public Domain Dedication](https://creativecommons.org/publicdomain/zero/1.0/).
+Each of these files has a page headed "Uncopyright", which states that the writing and artwork in it are believed to be in the public domain in the United States, that they may still be in copyright in other countries, and that the people who made the ebook dedicate their own work on it to the public domain with the [CC0 1.0 Universal Public Domain Dedication](https://creativecommons.org/publicdomain/zero/1.0/).
 
-The files are in `standard-ebooks/`, as downloaded on 2026-11-13 from each book's page, which is `https://standardebooks.org/ebooks/` and then the path in the table.
+The files are in `standard-ebooks/`.
+This project downloaded each one on 2026-11-13 from the book's page, whose address is `https://standardebooks.org/ebooks/` followed by the path in the table.
 Standard Ebooks offers each book in more than one form: these are the "compatible epub", and for one book the "advanced epub" as well.
 
 | File | Work | Its page | Why it is here |
@@ -69,8 +71,9 @@ Standard Ebooks offers each book in more than one form: these are the "compatibl
 ## From IDPF's EPUB 3 samples
 
 The International Digital Publishing Forum collected these sample books to show what EPUB 3 can do.
-The files are in `idpf-epub3-samples/`, as downloaded on 2026-11-13 from release `20230704` of <https://github.com/IDPF/epub3-samples>, whose own description says: "Unless specified otherwise in the sample table, all samples are licensed under CC-BY-SA 3.0".
-Each of these five also states its license in the file, and the table below gives that statement.
+The files are in `idpf-epub3-samples/`.
+This project downloaded them on 2026-11-13 from release `20230704` of <https://github.com/IDPF/epub3-samples>, whose own description states: "Unless specified otherwise in the sample table, all samples are licensed under CC-BY-SA 3.0".
+Each of these five also states its license in the file, and the table below lists each license as the file states it.
 
 | File | Work | Its license, as the file states it | Why it is here |
 |---|---|---|---|

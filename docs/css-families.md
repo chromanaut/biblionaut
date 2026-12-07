@@ -21,12 +21,12 @@ The face setting, which lays out a book's text in the faces of a fonts image, ch
 `"Courier New", serif` is `mono`.
 The classifier skips a name that has no class and tries the next, and a value in which no name has a class is `other`.
 
-**A name gets a class in one of two ways.**
+**A name has a class in one of two ways.**
 
 - It is one of CSS's generic family keywords: `serif`, `sans-serif`, `monospace`, `cursive`, `fantasy` (which is `other`), and the newer `ui-serif`, `ui-sans-serif`, `ui-monospace`, `system-ui` and `math`.
 - It contains a known name.
   Books write one face's name in many ways (`Palatino`, `"Palatino LT Std"`, `PalatinoLTStd-Medium`).
-  So a known name matches wherever it appears among the name's letters, once the classifier has ignored spaces, digits and punctuation between them and lowercased capitals: `garamond` matches `AGaramondPro-Italic-0855`.
+  So the classifier lowercases a name and ignores the spaces, digits and punctuation between its letters, and a known name matches wherever it appears among those letters: `garamond` matches `AGaramondPro-Italic-0855`.
   The words for a class match the same way (`sans` in `DejaVuSans`, `mono` in `FreeFontMono`).
 
 Three rules keep that matching from going wrong:
@@ -36,13 +36,13 @@ Three rules keep that matching from going wrong:
 - **A short name matches only as a whole word.**
   `arial` matches `Arial`, `Arial-R` and `Arial Narrow`, but not `Aerial` or `Material Icons`.
 - **A foundry's name has no class, and hides any known name inside it.**
-  The classifier does not match `mono` in `Monotype Corsiva`, which is `script` because of `corsiva`, and `Monotype Sorts` gets no class at all.
+  The classifier does not match `mono` in `Monotype Corsiva`, which is `script` because of `corsiva`, and `Monotype Sorts` has no class at all.
 
 **The known names** number 229: the faces that books name most often, the faces that a computer or a reading device is likely to have, and the words for each class.
-A name that is not among them gets no class, and nothing else happens: the value takes its class from its other names, or is `other`.
+A name that is not among them has no class, and nothing else happens: the value takes its class from its other names, or is `other`.
 
-**What the classifier reads**: the first 128 bytes of each name, the first 64 letters among those bytes, and, for whole-word matches, the first 16 words.
-Only Latin letters count as letters, so a name in another alphabet gets no class.
+**The classifier reads** the first 128 bytes of each name, the first 64 letters among those bytes, and, for whole-word matches, the first 16 words.
+Only Latin letters count as letters, so a name in another alphabet has no class.
 The work for a value is proportional to its length times the number of known names, and a declaration in a sheet is at most 512 bytes.
 
 **Where the class is stored.**
@@ -111,7 +111,7 @@ Family classes: 61 font-family values in the sheets of 20 books:
 
 **How it is tested.**
 The unit tests check the class of names written in every way that books write them, and check that every known name is found on its own.
-An end-to-end test (`tests/e2e/css_tool.py`) works out the classes a second time, in Python, by a different method.
+An end-to-end test (`tests/e2e/css_tool.py`) computes the classes a second time, in Python, by a different method.
 It asks the tool for the known names, which are a list of facts, and shares nothing else with the tool.
 The two must agree on 1,500 random values built from known names, from unknown names and from strings that are not names at all, and on the counts of a book's values.
 `tools/check-books.py` compares the two on the sheets of real books.

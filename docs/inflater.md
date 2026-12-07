@@ -15,16 +15,16 @@ It is the project's own code, the same on the desktop and the device.
   If the state were in the object, the compiler would have to load and store it again for every symbol, because any byte the loop wrote might change it.
   The inflater writes its output once, into the window, and copies it to the caller in one piece when the call ends.
   And it copies a repeat of earlier output, or the bytes of a stored block, in runs rather than one byte at a time.
-  On the desktop these changes double its speed on the text of the books in `corpus/`, and multiply it by more than eleven on the data of their PNG pictures, which is mostly long runs.
+  On the desktop, the three together double its speed on the text of the books in `corpus/`, and multiply it by more than eleven on the data of their PNG pictures, which is mostly long runs.
 - **The checksum** that accompanies it, over every byte an entry returns (`core/checksum.h`), is computed from a table of 256 numbers, with one lookup per byte.
   It occupies 1 KB of flash and runs at 11.7 MB a second by itself on an X4.
-  Of the three methods timed there, it reads books the fastest: a table of 16 is slower, and four tables of 256, though faster by themselves, slow down the parsing that runs between one checksum update and the next.
+  It reads books the fastest of the three methods timed there: a table of 16 is slower, and four tables of 256, though faster by themselves, slow down the parsing that runs between one checksum update and the next.
 - **Bad input**: whatever bytes it receives, it either produces the data they encode or stops and reports why (`kBadData`, `kTruncated`, `kSourceFailed`).
   It does not check that the data is the right data: `ZipEntryReader` checks it against the checksum that the ZIP file carries.
 - **One call's work**: no stream can make a single `Read()` call run long.
   DEFLATE allows a stream in which every byte of output costs a block of its own, with its own codes to read and build, or one in which block after block holds nothing at all.
   A call that waited until it had filled its destination would stay busy for as long as a megabyte of either took to decode.
-  So a call starts at most 17 blocks and then returns what it has, which may be fewer bytes than were requested.
+  So a call starts at most 17 blocks and then returns what it has, which may be fewer bytes than the caller requested.
   The inflater rejects as bad data a stream with more than 16 consecutive blocks that produce nothing (a compressor writes such a block where it was told to flush, and writes at most three in a row).
   So a call that requests `n` bytes consumes at most `2n + 5,632` bytes from its source, whatever the stream (`Inflater::MostInputFor`).
 - **Reading ahead**: it may consume up to 260 bytes from its source that come after the end of the stream, so where what follows the stream matters, the source should end where the stream does.

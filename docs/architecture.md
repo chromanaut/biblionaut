@@ -21,9 +21,9 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
   It adds `hw/esp32`, `hw/panel` and the board's own code through its component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and the X3, or `hw/t5` for the T5.
 
 One firmware runs on both the X4 and the X3; it detects which of the two it is running on and drives that device's panel.
-The drawing code sends the panel pictures, one strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).
+The drawing code sends images to the panel one strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).
 
-`core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, a source and a sink of bytes, the place where a crash report is kept, and how much memory the system has left.
+`core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, a source and a sink of bytes, the store that keeps a crash report, and how much memory the system has left.
 `reader::App` receives them all in one `Services` struct.
 `DefaultServices()` supplies the implementations of the port that the application is linked with, and the tests pass their own (`tests/support/`).
 
@@ -47,12 +47,12 @@ They allocate from arenas, not from the general heap, and they call nothing that
 - **Nothing that can throw**, which rules out more than it seems: `string_view::substr`, `.at()`, `optional::value()`.
   `tools/check-firmware-symbols.sh` finds any call into exception support in the firmware's build of these parts.
   The `.value()` of `std::optional` and `std::expected` leaves no such call, only an abort, so `tools/check-banned.py` rejects it: test for the value, then read it with `*` or `->`.
-- **Memory comes from the caller**: a span to work in, an `Arena`, or a `RegionHeap` inside a block that the caller provides (this is how expat gets its memory).
+- **Memory comes from the caller**: a span to work in, an `Arena`, or a `RegionHeap` inside a block that the caller provides (this is how expat receives its memory).
   An object that needs more memory than it was given reports that; it does not allocate more.
 - **Every failure is a return value**, usually a status with a `...Name()` function for diagnostics.
-  A call that also returns a value returns `std::expected` of the value and the status, as `PlaceFile::Read` does, so that a failure leaves no value to read.
-  Most calls that also return a value still fill in a reference that the caller passes, instead of returning `std::expected`.
-  The code trusts nothing that a book or a card holds: whatever bytes a reader receives, it finishes with a status.
+  A call that also returns a value should return `std::expected` of the value and the status, as `PlaceFile::Read` does, so that a failure leaves no value to read.
+  Most of the calls that also return a value fill in a reference that the caller passes instead.
+  The code trusts nothing that a book or a card holds: a reader ends with a status, whatever bytes it receives.
 
 ## How a book is read
 
@@ -61,19 +61,19 @@ The code pulls a book through a chain of small buffers, and never holds a whole 
 1. Storage, which keeps at most eight files open at once ([Storage](storage.md)).
 2. A `BlockFile`, one 4 KB buffer over a file.
 3. The ZIP reader, which finds the entries, and the reader of one entry, which inflates it through a 32 KB window ([ZIP files](zip.md), [Decompression](inflater.md)).
-4. The XML parser, which reads and parses 1 KB per step ([XML](xml.md)) and reports what it finds to the code after it, such as the package reader ([The package](package.md)).
+4. The XML parser, which reads and parses 1 KB per step ([XML](xml.md)) and reports what it finds to a handler, such as the package reader ([The package](package.md)).
 
-A style sheet takes the same path as far as the reader of its entry, and the CSS reader also reads it 1 KB per step ([Style sheets](css.md)).
+A style sheet passes through the same chain as far as the reader of its entry, and the CSS reader then reads it 1 KB per step, as the XML parser reads a document ([Style sheets](css.md)).
 
 ## One loop, in slices
 
 The application is one loop that calls `App::Tick()`.
-Long work is written to run a piece at a time (`XmlParser::Step()`, `Package::Step()`, `CssReader::Step()`, a check's `Tick()` that works for about 20 ms and returns), so that the panel and the buttons keep working around it.
+The code does long work a piece at a time (`XmlParser::Step()`, `Package::Step()`, `CssReader::Step()`, a check's `Tick()` that works for about 20 ms and returns), so that the panel and the buttons keep working around it.
 Each such piece states a bound on the work that one call does, which no input can exceed, and a test checks that the piece stays within it (`Inflater::MostInputFor()`, `LineBreaker::MostWorkFor()`, `CssCascade::MostWorkFor()`).
 Where a piece calls other pieces that have bounds of their own, it calls them a stated number of times in one call.
 On the device a watchdog monitors the loop: if no turn runs for five seconds, the watchdog stops the firmware with a crash report ([Diagnostics](diagnostics.md#crash-reports)).
 
-Outside the loop, the hardware layer has work that does not wait for a turn.
+Outside the loop, the hardware layer does work that does not wait for a turn.
 On the device, an ESP-IDF timer reads the buttons, in ESP-IDF's own timer task.
 An interrupt on the panel's BUSY line signals the end of a refresh, and on the T5 a task on the second core sends the refresh itself.
 
@@ -83,20 +83,20 @@ A critical section uses ESP-IDF's spinlock (`portENTER_CRITICAL` on a `portMUX_T
 
 None of this code relies on there being one core, or on a task's priority, to keep two pieces of code from running at once: on a chip with two cores they run at the same moment.
 
-When one task hands work to another and gets it back, together with the memory they share, the work goes through `hw::Handoff` (`hw/handoff.h`).
+When one task hands work to another and receives it back, together with the memory they share, the work goes through `hw::Handoff` (`hw/handoff.h`).
 The giver writes the work and hands it over; the worker takes it, does the work and hands it back.
 Each side touches the shared memory only while it holds the work.
 The T5's panel controller hands each refresh to its refresh task this way (`hw/t5/panel_controller.h`).
 
 The end of each busy period of the X4's or the X3's BUSY line goes through `hw::BusyWatch` (`hw/busy_watch.h`).
 Before a busy period starts, the driver announces it, together with what the BUSY interrupt handler should record of it; when the period ends, the handler claims the end.
-The driver may give up waiting at the same moment the handler claims the end, and only one of the two gets it.
+The driver may give up waiting at the same moment the handler claims the end, and only one of the two succeeds.
 The handler that claims the end also wakes the loop, which goes on with the panel at once instead of at the end of its pause.
 Both drivers' handlers call one function for this (`hw/xteink/busy_end.h`), so neither can leave out a step that the other takes.
 
 Every task, and an interrupt handler too, records trace spans into one ring (`core/trace.h`), and every access to the ring holds one lock: on the device, the ESP-IDF spinlock that `core::TraceSync` wraps.
 Each record names the task that made it by a small number.
-A task looks its number up without the lock in `hw::TaskNumbers` (`hw/task_numbers.h`), and takes the lock only the first time, to add itself.
+A task looks its number up without the lock in `hw::TaskNumbers` (`hw/task_numbers.h`), and acquires the lock only the first time, to add itself.
 Any task may add to a counter or set a gauge while the loop formats the metrics line (`core/metrics.h`); all of their values are atomics.
 
 The desktop runs on one thread, so its tests cannot see what two cores do.
@@ -104,7 +104,7 @@ The desktop runs on one thread, so its tests cannot see what two cores do.
 ThreadSanitizer reports any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
 
 A portable object is used by one task at a time.
-Where two tasks need the same object, the lock belongs to the object's owner, and the owner's header says so.
+Where two tasks need the same object, the object's owner provides the lock, and the owner's header documents it.
 
 ## Naming
 

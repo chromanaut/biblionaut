@@ -35,10 +35,10 @@ The check logs what it finds as lines of text:
 - one line when it begins a book;
 - three lines for the book's package;
 - one line for its table of contents;
-- two lines for the sheets its documents ask for, plus one line for each kind of thing that was left out while finding them;
+- two lines for the sheets its documents ask for, plus one line for each kind of thing that finding those sheets left out;
 - one line for the places;
 - four lines when the book ends;
-- eleven lines at the end of the run for all the books together, with a line for each left-out kind again.
+- eleven lines at the end of the run for all the books together, with a line for each kind of thing left out, again.
 
 ```
 book check: the checksum alone, 262144 bytes in 798 us (320802 KB/s).
@@ -73,13 +73,13 @@ The check opens a book's file four times: twice to read its package and twice to
 The line about opening reports how long those opens took, and the book's position in the listing of its folder, since opening a file means going past the names listed before it.
 The line about the places reports how many reads of storage the sixteen places needed, how long it took to reach all sixteen, and the longest single place.
 A file so small that one place falls in the same block as the place before it needs fewer reads than places.
-None of the places' figures are included in the book's other figures.
+The book's other figures include none of the places' figures.
 
 The check reports four other times:
 
 - `card` is the time spent inside storage.
 - `inflating` is the time spent reading out the compressed entries, minus storage's share: the time the processor spends inflating and checksumming.
-  The line reports it beside the number of bytes that went into the inflater and the number that came out.
+  The line reports it beside the number of bytes that the inflater took in and the number it produced.
 - `parsing` is the time the XML parser took over its input, minus the time spent reading and inflating that input.
   It includes the check's own counting and checksumming of what the parser found, and the run's `XML:` line reports how many bytes that was.
 - `all` is all the time spent reading the book through.
@@ -94,15 +94,15 @@ Neither makes the book fail: the check reads out and checks the file anyway.
 
 The package's three lines are separate from the rest:
 
-1. The first line reports the book's title, author and language as the book states them, each cut short with `...` if it is long.
+1. The first line reports the book's title, author and language as the book states them, each shortened with `...` if it is long.
 2. The second line reports how many files the manifest lists and how many documents the spine lists, whether the book has a cover and each kind of table of contents, how many bytes the package reader used of the 24 KB that the check provides for it, and a checksum of everything the package reader found in the package (`epub/package_digest.h`).
    If there are any, it then reports how many documents are missing from the book or from the manifest, and whether the package file was cut short.
 3. The third line reports the cost of opening the book and reading the package: the time, the card's share of it, and the reads, including those that found the ZIP directory.
 
-None of those figures are included in the book's other figures.
+The book's other figures include none of those figures.
 When a book's package cannot be read, the check logs one line with the reason (`package: NOT READ: no container.`), and that does not make the book fail either.
 
-The line for the table of contents reports the kind that was read (the nav if the book has one, otherwise the NCX), how many entries it has, how many levels deep they go, a checksum of the entries (`epub/toc_digest.h`), and the cost of reading it.
+The line for the table of contents reports the kind that the check read (the nav if the book has one, otherwise the NCX), how many entries it has, how many levels deep they go, a checksum of the entries (`epub/toc_digest.h`), and the cost of reading it.
 The check counts that cost separately, as it does the package's.
 It reads the table of contents a piece at a time, in the same way as it reads the entries.
 After those figures the line reports how many entries point to no document, if any do, and whether the file was cut short.
@@ -135,7 +135,7 @@ So the same book should produce the same entries, the same bytes and the same re
 `bn-epub info` opens the book and reads its package in the same way, and prints the checksum, the memory and the reads that the package's lines should report.
 `bn-epub toc` goes on to read the table of contents, and prints its kind, its entries and their checksum; the reads it reports are the package's and the table's together.
 `bn-css sheets --spine` opens the book, reads its package and its table of contents, and then finds the sheets of the spine's documents in the same way.
-Its `sheets_checksum`, its counts, its `css_table_bytes` and its `sheets_reads` are what the lines for the styles should report.
+The lines for the styles should report the `sheets_checksum`, the counts, the `css_table_bytes` and the `sheets_reads` that it prints.
 
 ## Metrics, trace and commands
 

@@ -6,5 +6,5 @@ If a file makes one of those readers access memory outside the memory it was giv
 Report a fault privately through GitHub's private vulnerability reporting: open the repository's Security tab and choose Report a vulnerability.
 Please do not open a public pull request for it.
 
-Only `main` is maintained: there are no releases yet.
-A fault is fixed on `main`, and the input that found it is kept as a test ([Fuzzing](docs/fuzzing.md)).
+The project maintains only `main`, and publishes no releases.
+The project fixes a fault on `main`, and keeps the input that found it as a test ([Fuzzing](docs/fuzzing.md)).

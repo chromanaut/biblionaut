@@ -1,6 +1,6 @@
 # Importing a chapter
 
-The importer turns each document of a book's spine into a chapter of the book's bundle once, and from then on the chapter is read from the bundle ([The bundle](bundle.md)).
+The importer turns each document of a book's spine into a chapter of the book's bundle once, and from then on everything that reads the chapter reads it from the bundle ([The bundle](bundle.md)).
 `epub/chapter_import.h` holds the importer.
 A `ChapterImporter` reads the document twice from the start.
 The first pass reads only the document's head, to find the style sheets the document asks for ([A document's style sheets](document-sheets.md)).
@@ -24,11 +24,11 @@ For a block in a table cell, it records where the cell is in its table, as [A do
 - **White space** (a space, a tab, a line feed, a carriage return) collapses as CSS specifies.
   Any run of white space in a block becomes one space, even across the elements it is written in.
   The importer keeps none at the start of a block, at its end, or on either side of a line end.
-  It writes the space only when something follows it on its line, and gives the space the style of the first white-space character in the run it stands for.
+  It writes the space only when something follows it on its line, and assigns the space the style of the first white-space character in the run it stands for.
 - **Where white space is preserved** (`pre`), the importer keeps the text as it is, except for the white space before a block's first text.
-  It keeps only the part of that white space that follows the last line end, at most 64 bytes, and gives it the style of the text.
+  It keeps only the part of that white space that follows the last line end, at most 64 bytes, and assigns it the style of the text.
   So the line end after `<pre>` does not make an empty line, and the first line keeps its indent.
-  Everything after the first text stays, including white space at the end of the block.
+  The importer keeps everything after the first text, including white space at the end of the block.
 - **`br`** becomes a line feed in the text.
   As in CSS, a line feed that ends a block's text ends the block's last line and does not add another.
   So a `br` alone in a block makes one empty line.
@@ -45,7 +45,7 @@ For a block in a table cell, it records where the cell is in its table, as [A do
 ## Paragraphs longer than a block
 
 A block holds at most 8,192 characters ([Segments](segment.md)).
-The limit exists because the pager lays out a page that begins partway down a block by laying out the block from its start, and the block's length is what bounds that work ([A chapter in pages, on a device](chapter-pager.md)).
+The limit exists because the pager lays out a page that begins partway down a block by laying out the block from its start, so the block's length bounds that work ([A chapter in pages, on a device](chapter-pager.md)).
 The importer continues a longer paragraph in another block, and that block in another, for as long as the paragraph lasts.
 
 - **What a block that continues another holds.**
@@ -58,13 +58,13 @@ The importer continues a longer paragraph in another block, and that block in an
   It begins in the style of its own text.
   As for any other block, its place in the document is where the last tag before its first text began.
 - **Where the importer cuts a paragraph.**
-  It cuts as near the limit as the text allows, at the place where a reader is least likely to notice the cut:
+  It cuts as near the limit as the text allows, at the place where someone reading the book is least likely to notice the cut:
   - after a line end (a `br`, or a line feed in `pre` text) or the end of a sentence, once the block is within 512 characters of the limit (`kCarryNear`);
   - at any space, once the block is within 256 characters of the limit (`kCarrySoon`);
   - in text with no such place, between two characters, never inside one.
 
   So the importer cuts only a paragraph longer than 7,680 characters, a few sentences short of the limit, and leaves all but the longest paragraphs whole.
-  Paragraphs that do not exceed the limit may also be cut, because when the importer writes the text at a possible cut, it does not yet know what comes after.
+  The importer may also cut a paragraph that does not exceed the limit, because when it writes the text at a possible cut, it does not yet know what comes after.
   A sentence ends at a full stop, a question mark, an exclamation mark or an ellipsis, followed by any closing quotation marks and brackets, and then a space.
   A sentence also ends at a Chinese or Japanese full stop, question mark or exclamation mark, followed by any closing marks; such a stop needs no space after it.
   When the importer cuts at a space, it drops the space, because the line breaks there in any case.
@@ -91,8 +91,8 @@ Any other language is one of the chapter's languages, which the segment writer n
 For each bit that is set, a style item records whether one of the book's style sheets set it.
 For a bit that is not set, it records nothing.
 So when a sheet states what text is not (`font-weight: normal`, `font-style: normal`), the importer does not record it.
-If a sheet says that of every paragraph, it changes nothing, and keeping it would make each block begin with a style item that leaves the text's style as it already was.
-The cost: text that an element made bold and the book made plain, including a heading's text, is plain text in the chapter, and nothing records that the book made it so.
+Such a statement changes nothing, and if a sheet makes it for every paragraph, keeping it would make each block begin with a style item that leaves the text's style as it already was.
+As a result, the chapter holds text that an element made bold and the book made plain, including a heading's text, as plain text, and nothing records that the book made it plain.
 
 ## Pictures
 
@@ -134,8 +134,8 @@ The `id` of any element, and the `name` of an `a` that has no `id`, becomes an a
 Inside an open block, the anchor is the number of characters into the block where the element opens.
 Between two blocks, it is at the start of the next block.
 In content that is not shown, the same rules apply.
-An id goes before white space that has not yet become a space.
-It goes at the start of a block whose first characters may still turn out to be a drop cap, and at the start of a paragraph whose first picture may still turn out to be all the paragraph holds.
+The importer places an id before white space that has not yet become a space.
+It places an id at the start of a block whose first characters may still turn out to be a drop cap, and at the start of a paragraph whose first picture may still turn out to be all the paragraph holds.
 
 ## Links
 
@@ -147,7 +147,7 @@ The importer writes a link's text between a link start and a link end ([Segments
   A link begins at the first text or picture in its element, so white space and a line end before that are outside it.
   It ends where its element ends, or where the block it began in ends, if that comes first.
   So a link around two paragraphs is a link in the first paragraph only.
-  That way, the importer writes everything for a link once, from the bytes of the document that define the link, and no step writes more for links than those bytes bound.
+  As a result, the importer writes everything for a link once, from the bytes of the document that define the link, and those bytes bound what any step writes for links.
   A link inside another link is not a link.
   The importer writes a link around a drop cap that is its first text, or around a picture that stands alone, as it does around anything else.
 - **Where it leads.**
@@ -174,7 +174,7 @@ The importer examines a block's first characters, and holds them back until it k
   If the rule floats the letter, the block records how many characters that is.
 - **Floated text at the start of a block** (`<span class="dropcap">`).
   The block records it if the floated text is at most one letter with one or two quotation marks before it, all styled alike, or one picture whose `alt` is at most 64 bytes.
-  When a block has both a first-letter style and floated text, the importer treats it in this second way, and gives its letter the style of the floated element.
+  When a block has both a first-letter style and floated text, the importer treats it in this second way, and assigns its letter the style of the floated element.
 
 The block records the count in two bits of its "breaking and the rest" field (`kBreakDropped`): zero to three characters, which stay in the block's text like any others.
 A picture counts as one.
@@ -238,8 +238,8 @@ The first row's own blocks record 0, because the row is not finished when the im
 **Memory.**
 The caller provides the importer with 25,936 bytes, and none of it grows with the chapter or with a paragraph: 20,072 bytes for the segment's writer, 2,048 for the cascade, 2,792 for the blocks (32 open elements), 512 for the document's path and 512 for a picture's path.
 The caller provides a separate 4,336 bytes in which the writer keeps the characters the text uses ([Segments](segment.md)).
-`bn-bundle import` and the [book importer](book-importer.md) provide it, and an importer given none writes chapters whose characters were not kept.
-Reading any file of a book needs more memory beside the importer's: the parser's memory, the table of the book's style rules, the inflater's 32 KB window, a 4 KB buffer for each of the book's two open files and for the bundle, the sheet finder's 6 KB, and the bundle's page.
+`bn-bundle import` and the [book importer](book-importer.md) provide it, and an importer that has none writes chapters whose characters it did not keep.
+Besides the importer's memory, reading any file of a book needs the parser's memory, the table of the book's style rules, the inflater's 32 KB window, a 4 KB buffer for each of the book's two open files and for the bundle, the sheet finder's 6 KB, and the bundle's page.
 `bn-bundle import` provides 24 KB each for the parser and the table, or what the budget of the device that `BN_DEVICE` names sets for them ([Import memory budgets](memory-budgets.md)).
 With 24 KB each, its `all` figure counts 130,384 bytes in all, without the 4,336 bytes for the characters.
 It prints how much of those two the book used.
@@ -247,7 +247,7 @@ It also reads the book's package for its pictures, as a device does, and reads t
 
 **Processor time.**
 A step's processor time depends mostly on the number of elements the parser reports, and much less on the amount of text.
-A least-squares fit over the steps that imported a book of 51 chapters on an X4 gives about 1.1 ms for each element that starts, about 0.7 ms more for each block the importer writes, and about 4 ms to read and parse a piece (measured on the device, one build).
+A least-squares fit over the steps that imported a book of 51 chapters on an X4 yields about 1.1 ms for each element that starts, about 0.7 ms more for each block the importer writes, and about 4 ms to read and parse a piece (measured on the device, one build).
 The importer therefore limits each step to 16 tags (`kMostTagsPerStep`), counting each start tag and each end tag, and the parser resumes the rest of the piece at the next step ([XML](xml.md)).
 A step reports one tag more than the limit when it pauses at an empty-element tag such as `<br/>`.
 With the limit, a step that reads a piece takes at most about 35 ms on an X4: 4 ms for the piece, and 17 elements that each start a block.
@@ -264,16 +264,16 @@ The twelve pages are worked out as follows.
 In one step, the parser reports the step's own piece of the document, and the one tag that an earlier piece began and this piece finishes ([XML](xml.md)).
 That text can begin a block every three bytes (`<hr/>a` is two blocks), which makes about 170 pairs of a rule and a one-character block.
 With the longest records a block may have, each pair occupies about 210 bytes of the segment.
-The blocks' records in the index go into the segment a page at a time, when a page holds 256 of them, and the step can complete two such pages, of 4 KB each.
+The writer writes the blocks' records in the index into the segment a page at a time, when a page holds 256 of them, and the step can complete two such pages, of 4 KB each.
 An id in the step can complete a page of ids that earlier steps filled, another 4 KB.
 A paragraph continued in another block adds a block end, a link end, a block head and a style item.
 A table that was open when the step began can end in the step, and its end writes a page of its columns ([Segments](segment.md)) of at most 68 bytes.
 Any other table that the step ends also began in the step.
-The block and the page of such a table write less than a rule and a one-character block do, and occupy more of the document: its block and the end of its cell occupy at least eight bytes, where `<hr/>a` occupies six.
+The block and the page of such a table occupy fewer bytes of the segment than a rule and a one-character block do, and more of the document: its block and the end of its cell occupy at least eight bytes, where `<hr/>a` occupies six.
 In all, that is under 48 KB.
 The segment writer writes a page when the page is full, so, counting what the step before left of a page, a step writes at most twelve pages.
 `epub/src/chapter_import.cpp` computes these figures from the sizes of the segment's records, and the build fails if they exceed twelve pages or reach 48 KB.
-A chapter of ordinary prose writes about one page for every four pieces the importer reads.
+For a chapter of ordinary prose, the importer writes about one page for every four pieces it reads.
 
 **In the trace.**
 Each step is a span in the trace, named for what the step did:
@@ -315,7 +315,7 @@ Each chapter's line reports:
 - its links: all of them, those that are note references, and those that lead out of the book;
 - how many steps the import took, and the document's path in the book.
 
-The last line reports the memory the import was given, and the most it used of the parser's memory and of the table's.
+The last line reports the memory that `bn-bundle` provided for the import, and the most it used of the parser's memory and of the table's.
 
 The chapter is the following document, with the sheet in [Style sheets](css.md).
 The book's manifest lists three pictures: `images/plate.png` (the one in the spine, which is not a picture), `images/harbour.png`, a PNG of 1,200 by 800 pixels, and `images/lamp.gif`, a GIF of 32 by 48:
@@ -386,8 +386,8 @@ The block's last character is a link to the heading's id in the same chapter, 0.
 The link is a note reference because its text is raised (32), as a `sup` styles it; the text is also smaller (833 thousandths).
 The link starts before the style item of its text.
 The harbour stands alone in its `div`: it is a block of the picture kind, with picture 1 (the book's second) not inline (`0`), declared as 600 by 400 pixels (4,800 and 3,200 eighths of a pixel).
-Its file gives 1,200 by 800, which the `size` lines before the blocks show, as they show the lamp's size.
-The last block's first letter is three times the size of the text, as its rule says, and the block records one dropped character (256 is one, in the two bits above the low byte).
+Its file records 1,200 by 800, which the `size` lines before the blocks show, as they show the lamp's size.
+The last block's first letter is three times the size of the text, as its rule says, and the block records a drop cap of one character (256 is one, in the two bits above the low byte).
 The lamp is inline (`1`), after a space.
 The block's `br` is a line feed, with no space after it.
 Every run uses a serif face, which the book's sheet names for the whole body.
@@ -396,15 +396,20 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 
 - `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test owns, and reads each chapter back with the segment's reader.
   It covers white space of every kind, `pre` text, character names, text styles, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
-  For pictures, it covers which of the book's pictures each one is, for every kind of address; their declared sizes; each way a picture block stands alone or does not; and the sizes read after the document is finished, with no file, an unreadable file, a picture too large, a chapter cut short, and no sizer.
-  For links, it covers links to other chapters, to places in their own document, out of the book, and to files that are not chapters; links with no chapters given; each way a link is a note reference, and some that are not; white space at a link's edges; and a link around blocks, inside another link, with nothing shown in it, around a picture that stands alone or is inline, and around or inside a drop cap; and a place name too long to keep.
+  For pictures, it covers which of the book's pictures each one is, for every kind of address, their declared sizes, and each way a picture block stands alone or does not.
+  It also covers the sizes that the importer reads after it finishes the document, with no file, an unreadable file, a picture too large, a chapter cut short, and no sizer.
+  For links, it covers links to other chapters, to places in their own document, out of the book, and to files that are not chapters, and links when the caller passes no `BookChapters`.
+  It covers each way a link is a note reference, some links that are not note references, white space at a link's edges, and a place name too long to keep.
+  It also covers a link around blocks, inside another link, with nothing shown in it, around a picture that stands alone or is inline, and around or inside a drop cap.
   For paragraphs longer than a block, it covers cuts after a sentence end, at a space where no sentence ends, after a Chinese full stop and what closes after it, between two characters where there is no other place, and after a line end, in both collapsed and `pre` text.
-  It also checks that a new block begins in the style of its text; that a cut falls neither inside a link nor after an id, except where nothing else will do; that a continuing block has the paragraph's record except for what only its first block has, in a list item; that in a table cell it stays in its cell and row; and that a cut comes before a picture, or before the second of two line ends, that would take the block past the limit.
-  For failures, it covers a document that is not XML from some point on, one that cannot be read to its end, one that cannot be read at all, a parser with too little memory, and storage failing at each of a chapter's first writes.
-  The fixture holds every step of every import to the most a step may read and write, and one document is built so that a step writes as much as importing can.
+  It also checks that a new block begins in the style of its text, and that a cut falls neither inside a link nor after an id, except where nothing else will do.
+  It checks that a continuing block in a list item has the paragraph's record, except for what only the paragraph's first block has, and that a continuing block in a table cell stays in its cell and row.
+  It checks that a cut comes before a picture, or before the second of two line ends, that would take the block past the limit.
+  For failures, it covers a document that is not XML from some point on, one that cannot be read to its end, one that fails before the importer writes any block, a parser with too little memory, and storage failing at each of a chapter's first writes.
+  The fixture holds every step of every import to the most a step may read and write, and the tests build one document so that a step writes as much as importing can.
   A document that the parser reads a byte at a time produces the same chapter as when the parser reads it whole.
 - `e2e.ImportTool` (`tests/e2e/import_tool.py`) works out each chapter of a book a second time in Python, by a different method.
-  The firmware's code goes through a document once, and holds back only a space, a few bytes of white space, a block's first characters, a paragraph's first picture, and a letter with the marks after it.
+  The firmware's code reads a document once, and holds back only a space, a few bytes of white space, a block's first characters, a paragraph's first picture, and a letter with the marks after it.
   The test instead keeps the whole document, gathers everything in a block into one list, and derives its answers from the list.
   It composes each run of text between two tags as the sample code of UAX #15 does, with Python's own Unicode data.
   Its documents have letters with marks written after them, in and out of canonical order, and on both sides of a tag.
@@ -414,15 +419,16 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   The test works out each picture's number from the manifest on its own, and each size from the picture's file: a PNG's and a JPEG's with the second readings in [Pictures](pictures.md), and a GIF's and a drawing's with its own parsing.
 - `e2e.CarryTool` (`tests/e2e/carry_tool.py`) has `bn-bundle` import a chapter of paragraphs longer than a block may be, of every kind the rules cover, and reads the bundle with the format reader in `tests/e2e/segment_tool.py`.
   The paragraphs are prose with and without sentence ends, Chinese with and without full stops, `pre` text with and without line ends, lines ended by `br`, a link and an id where a paragraph would be cut, a link longer than the room near the limit, and a paragraph in a cell.
-  Working from the document's own text, and using none of the importer's code, the test holds each paragraph to what the rules promise:
+  Working from the document's own text, and using none of the importer's code, the test checks each paragraph against what the rules promise:
   - no block exceeds the limit, and no block reaches it except with a line end;
-  - the blocks of a cut paragraph say that they continue it, and their ends say so too;
+  - each block of a cut paragraph after the first records that it continues the paragraph, and the end of each block but the last records that the next block continues it;
   - the blocks' text, with the dropped spaces put back, is the paragraph's text;
   - each cut is at the first place the rules allow, or between two characters where there is none;
   - an id is where its element is, and at no block's end;
   - a link is whole in one block, except where nothing but cutting inside it would do.
 - The fuzz target `chapter_import` imports whatever document and sheets it is given, with storage and the book failing where the input says, and reads the chapter back ([Fuzzing](fuzzing.md)).
-  It checks that a block that continues another follows a block whose end says so, and has none of what only a paragraph's first block has.
-- `tools/check-books.py` imports every document of the spine of each real book it is given, and compares how each import ended (whole, cut short, refused, no document) with what Python's reading of the book says it should be ([Real books](real-books.md)).
+  It checks that a block that continues another follows a block whose end records that the next block continues it, and has none of what only a paragraph's first block has.
+- `tools/check-books.py` imports every document of the spine of each real book it is given, and compares how each import ended (whole, cut short, refused, no document) with what Python's reading of the book predicts ([Real books](real-books.md)).
   It also reads each chapter's pictures from its segment a second way.
-  They must appear in order among the pictures Python finds in the document, each with the number the manifest gives the file its address points to, and each with the size that a second reading of its file gives.
+  The pictures must appear in order among the pictures that Python finds in the document.
+  Each must have the number that the manifest assigns to the file its address points to, and the size that a second reading of its file finds.

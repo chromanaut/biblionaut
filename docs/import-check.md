@@ -33,7 +33,7 @@ For each book:
    The check opens the bundle for adding, and imports and commits each document of the spine, in order.
 4. **Read back.**
    The check closes the bundle, opens it again as a read-only reader would, and reads it.
-   It checks the bundle's four tables against their checksums, checks that every chapter's record is the record that was committed, and then reads every byte after the bundle's first page.
+   It checks the bundle's four tables against their checksums, checks that every chapter's record is the record that the check committed, and then reads every byte after the bundle's first page.
 5. **Characters.**
    The check gathers the characters that the chapters use from each imported chapter's page of characters ([Segments](segment.md)).
    Where the device has a fonts image, the check compares those characters with the image: of the characters a page draws, it finds those that no face of the image has (`layout/font_coverage.h`).
@@ -82,7 +82,7 @@ import check: the longest step: 430 us, opening a book.
 For each book, the check first reports:
 
 - once the bundle is built, what the bundle's first page records about the book: its documents, its pictures, the entries of its table of contents, and the checksums of its package and of the EPUB's ZIP directory;
-- after those, if anything was wrong with the book when the bundle was built, `Amiss:` with bits that say what: 1 if the table of contents is not the book's whole table of contents, 2 if the package file had an error after its spine;
+- after those, if anything was wrong with the book when the bundle was built, `Amiss:` with bits that record what: 1 if the table of contents is not the book's whole table of contents, 2 if the package file had an error after its spine;
 - what opening the book cost, and what building the bundle cost;
 - where the bundle is.
 
@@ -129,10 +129,10 @@ characters: 91 in 3 rows.
 ```
 
 Where the two checksums agree, the device's bundle matches the computer's in every byte except its first page.
-The lines that `bn-bundle import` prints give each chapter's drop caps, steps and pictures, and the memory used: `parser_used`, which depends on the size of a pointer and is smaller on a device, and `rules_used`.
+The lines that `bn-bundle import` prints report each chapter's drop caps, steps and pictures, and the memory used: `parser_used`, which depends on the size of a pointer and is smaller on a device, and `rules_used`.
 
 The run passes if there was at least one book, and the check opened every book it found, built its bundle, committed every chapter, and read the bundle back as it was written.
-A document that is cut short or refused is a matter for the book itself, as it is for `bn-bundle import`, and fails nothing.
+The check attributes a document that is cut short or refused to the book itself, as `bn-bundle import` does, and does not fail the run for it.
 When a book fails, the check logs it with the reason, still imports the books after it, and deletes from the card whatever it had written of that book's bundle.
 A card with no book fails the run, and so does a folder for the bundles that the check cannot create.
 
@@ -141,8 +141,15 @@ The metrics are `import_check=1` if it passed; `import_chapter_us`, the average 
 The trace spans are `reader/import_check`, and `reader/import_check_book` for each book.
 
 The check works for about 20 ms each turn and then lets the application continue.
-A step of the check is one call into the code under check: a step of the package reader, of the bundle builder, of the importer or of a commit; one table checked; sixteen chapters' records or 4 KB of the bundle read back; a chapter's characters read, or a row of them looked for in a face; or one line of what the check found.
-The check is 43 KB on the device, 39 KB of which is its importer.
+One step of the check is one of these:
+
+- one call into the code under check: a step of the package reader, of the bundle builder, of the importer or of a commit;
+- checking one table;
+- reading back sixteen chapters' records, or 4 KB of the bundle;
+- reading a chapter's characters, or looking for a row of them in a face;
+- logging one line of what the check found.
+
+The check occupies 43 KB on the device, of which its importer occupies 39 KB.
 Most of that is the pages through which the importer reads and writes a book's files and its bundle, and the memory in which it gathers a book's style sheets.
 Without PSRAM, the check's importer allocates 134 KB more from the heap in separate pieces, none larger than 32 KB:
 
@@ -164,4 +171,4 @@ Nor does it time reading a picture's size, or writing a link, apart from the res
 Among them are one whose documents end in every way a document can end, and one whose table of contents fails partway through.
 The test checks that each bundle matches, byte for byte after its first page, the bundle that `bn-bundle make` and `bn-bundle import` build from the same book.
 It also checks each line the check logged against `bn-bundle figures` and against what `bn-bundle import` printed.
-What the check counts for the books in `corpus/`, without the times and the memory used, is kept in a baseline that `e2e.CorpusCosts` checks every change against ([What the real books cost](costs.md)).
+The baseline `tests/corpus-costs.txt` keeps what the check counts for the books in `corpus/`, without the times and the memory used, and `e2e.CorpusCosts` checks every change against it ([What the real books cost](costs.md)).

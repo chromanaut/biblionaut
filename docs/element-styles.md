@@ -5,11 +5,11 @@ The cascade reports what a book's rules declare for an element, exactly as the s
 A `StyleStack` walks a document alongside the cascade and, as each element opens, reports that element's computed style:
 
 - **what the element inherits from its parent**: the size of its text and how the text is styled, its language, how its lines are aligned and spaced, how far its first line is indented, and the marker before the items of a list;
-- **what HTML's user-agent style sheet gives it for its element type**: an `h1` is large and bold, a `blockquote` is indented on both sides, `i` is italic, a `pre` preserves its white space;
+- **what HTML's user-agent style sheet sets for its element type**: an `h1` is large and bold, a `blockquote` is indented on both sides, `i` is italic, a `pre` preserves its white space;
 - **the book's values resolved to amounts**: a font size as thousandths of the reader's own text size, and a length as the sum of three amounts, so that lengths in different units can be added together.
   The three amounts are a fraction of the reader's text size (in 64ths), a number of pixels (in 8ths) and a fraction of the page's text width (in 64ths of a percent).
 
-Each value carries a flag that says whether the book declared it or the element type gives it, so that the reader's own settings can override the book's styles without reading the book again.
+Each value carries a flag that records whether the book declared it or the element type supplied it, so that the reader's own settings can override the book's styles without reading the book again.
 `DocumentBlocks` walks a document alongside the stack and turns these computed styles into blocks of text ([A document's blocks](document-blocks.md)).
 It decides which elements' text goes into which paragraph, and the space between one paragraph and the next.
 
@@ -21,8 +21,9 @@ It decides which elements' text goes into which paragraph, and the space between
   `inline-block` changes nothing, and `initial` means inline, which is the property's initial value.
   An element with the `hidden` attribute is `display: none`, and so is everything inside an element that is `display: none`.
   `head`, `script`, `style` and similar elements that HTML does not display are `display: none` too.
-  Mathematics (`math`) and ruby annotations (`rt`) are `display: none` as well, because a page of text cannot show them, and the stack counts each one; the base text of a `ruby` is kept.
-  The stack does not yet treat a drawing embedded in a document (`svg`) differently from any other element.
+  Mathematics (`math`) and ruby annotations (`rt`) are `display: none` as well, because a page of text cannot show them, and the stack counts each one.
+  The stack keeps the base text of a `ruby`.
+  The stack treats a drawing embedded in a document (`svg`) as it treats any other element.
 - **Font sizes.**
   An em and a percentage are relative to the parent's font size, a rem to the font size of the document's root element, and a pixel is a sixteenth of the reader's text size.
   `smaller` and `larger` scale by a factor of 1.2.
@@ -32,15 +33,18 @@ It decides which elements' text goes into which paragraph, and the space between
   Bold is a weight of 600 or more, or `bolder`.
   Underline and line-through accumulate through the elements that contain a piece of text, and no descendant can remove a line that an ancestor draws.
   Figures are old-style where the book declares `font-variant-numeric: oldstyle-nums`, as Standard Ebooks does on a book's `body`.
-  Descendants inherit old-style figures until another declaration overrides them; `font` and `font-variant` override them, as in CSS.
+  Descendants inherit old-style figures until another declaration overrides them.
+  `font` and `font-variant` override them, as in CSS.
   `vertical-align` on an inline element raises or lowers its text: `super`, `top`, `text-top` or a positive length raise it, and `sub`, `bottom`, `text-bottom` or a negative length lower it.
   The text inside stays raised or lowered up to the next block.
   The font family class is the book's ([Font family classes](css-families.md)) or the element type's: `pre`, `code`, `kbd`, `samp` and `tt` are monospace.
 - **Language.**
-  An element's language is the one declared by the nearest element, itself included, that declares one; on a single element, `xml:lang` takes precedence over `lang`.
+  An element's language is the one declared by the nearest element, itself included, that declares one.
+  On a single element, `xml:lang` takes precedence over `lang`.
   The elements of one document may name at most 15 languages between them, with tags of at most 23 bytes each.
 - **The lines of a block.**
-  The alignment is the book's, from a rule or from the `align` attribute; `center`, `th` and `caption` are centered by default.
+  The alignment is the book's, from a rule or from the `align` attribute.
+  `center`, `th` and `caption` are centered by default.
   Once a rule declares a first-line indent, the stack resolves it to an amount, and descendants inherit that amount.
   The line height is a multiple of the font size (given as a plain number, an em or a percentage) or a length.
 - **Lists.**
@@ -51,7 +55,8 @@ It decides which elements' text goes into which paragraph, and the space between
   The defaults are those of HTML's user-agent style sheet: a paragraph has 1em above and below, a heading has its own margins, a `blockquote` has 40 pixels on each side, a `ul`, an `ol` and the other lists except `dl` have 40 pixels of padding on the left, and a list inside a list, including a `dl`, has no margin above or below.
 - **The lines along the top and bottom of an element.**
   The stack reports a line along a side where the element's border on that side has a style that shows (not `none` or `hidden`) and a width greater than zero, as in CSS.
-  An `hr` has a one-pixel `inset` line along both, as HTML's user-agent style sheet gives it, until the book removes it: that line is what tells a horizontal rule apart from blank space.
+  An `hr` has a one-pixel `inset` line along both, as HTML's user-agent style sheet specifies, until the book removes it.
+  That line distinguishes a horizontal rule from blank space.
   The stack does not read a border's color, the left and right borders, or a line drawn as a box's background.
 - **Page breaks.**
   The stack reports a break before or after an element as such.
@@ -65,12 +70,12 @@ It decides which elements' text goes into which paragraph, and the space between
 **Where this differs from a browser.**
 Besides the treatment of mathematics, ruby annotations and `inherit` described above, there are these differences, each deliberate:
 
-- `body` has no default margin, where a browser gives it 8 pixels.
-- The stack ignores the margins and padding that the book gives `html` and `body`, and counts them.
+- `body` has no default margin, where a browser sets 8 pixels.
+- The stack ignores the margins and padding that the book sets for `html` and `body`, and counts them.
   They are the book's page margins, and the reader sets a page's margins.
 - The stack does not underline a link because it is a link.
   It keeps an underline that the book declares, flagged as the book's.
-- A heading is kept with the element that follows it.
+- The stack keeps a heading with the element that follows it.
 - A line height given in em or as a percentage stays a multiple of the font size for descendants, as a plain number does.
   A browser instead computes it to a length at the element and passes that length down.
 
@@ -85,11 +90,11 @@ Besides the treatment of mathematics, ruby annotations and `inherit` described a
 
 **Memory.**
 The stack works in memory that its caller provides: 360 bytes for the language tags, then 28 bytes for each open element.
-An element nested deeper than there is room for gets the styles that the deepest stored element passes down, as if it were a direct child of that element.
+An element nested deeper than there is room for receives the styles that the deepest stored element passes down, as if it were a direct child of that element.
 One call loops once over the element's attributes, and once over the stored languages if the element names a language, and does a fixed amount of other work.
 `MostWorkFor()` returns the most work one call can do, and nothing in a document or a style sheet can increase it.
 
-`bn-css cascade --styles` and `bn-css document --styles` print each element's computed style instead of the declarations the rules give it:
+`bn-css cascade --styles` and `bn-css document --styles` print each element's computed style instead of the declarations that the rules make for it:
 
 ```
 ./build/host/tools/css/bn-css cascade --styles chapter.xhtml book.css
@@ -141,7 +146,8 @@ C indent: 0 book
 
 The tool prints a line for each value that differs from what an element would have with no parent, no declarations and no defaults for its element type, and adds `book` after each value the book declared.
 The heading's size is 1,500 thousandths of the reader's text size because it is an `h2`, so its `margin-top: 2em` resolves to 3 em of the reader's text size.
-The font family class is the book's at every level, inherited from the `body`; the stack ignores the `body`'s own side margins, 5% each.
+The font family class is the book's at every level, inherited from the `body`.
+The stack ignores the `body`'s own side margins, 5% each.
 `F` lines describe a first letter: here, three times its paragraph's font size.
 With `--sum` the tool prints one line, with the checksum of those lines and the counts of what was ignored:
 

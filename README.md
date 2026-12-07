@@ -1,6 +1,6 @@
 # Biblionaut
 
-Biblionaut is EPUB reader firmware for Xteink's X4 and X3 (ESP32-C3, e-ink, SD card), and work has started on a firmware for LilyGo's T5 S3 Pro Lite (ESP32-S3).
+Biblionaut is EPUB reader firmware for Xteink's X4 and X3 (ESP32-C3, e-ink, SD card), and a separate firmware drives most of LilyGo's T5 S3 Pro Lite (ESP32-S3).
 It is written so that everything except the hardware layer also builds and runs on a desktop.
 
 ## What it is for
@@ -27,11 +27,11 @@ It reads only EPUB, and it has no wireless connection.
 - **Nothing in a book is trusted.**
   Whatever bytes a reader receives, it ends in a status.
   Each reader has a fuzz target ([Fuzzing](docs/fuzzing.md)).
-  The tools that run the readers on the desktop have end-to-end tests that compare their output with that of code that shares none of theirs, on files the tests generate and on the real books in `corpus/` ([Real books](docs/real-books.md)).
+  End-to-end tests compare the output of the desktop tools that run the readers with the output of code that shares none of the tools' code, on files that the tests generate and on the real books in `corpus/` ([Real books](docs/real-books.md)).
 - **A firmware can be built to check one thing** on a device.
   It reports its results in the terms the desktop's tools use, so that results from a device and from a desktop can be compared side by side ([Building](docs/building.md#firmwares-that-check-one-thing), [Diagnostics](docs/diagnostics.md)).
 
-## What exists so far
+## What it has
 
 These pieces exist:
 
@@ -42,8 +42,8 @@ These pieces exist:
 
 The firmware drives the X4's panel, buttons and card, and the X3's.
 One firmware runs on both: it detects which device it is running on and drives that device's panel.
-The T5 has its own firmware (`tools/idf --board t5`), which is not finished.
-[The T5](docs/t5.md) describes which parts of the board it drives, and [Devices](docs/devices.md) describes what the firmware drives on each device and which other devices it does not run on yet.
+The T5 has its own firmware (`tools/idf --board t5`), which drives most of that board.
+[The T5](docs/t5.md) describes which parts of the board it drives, and [Devices](docs/devices.md) describes what the firmware drives on each device and which similar devices it does not run on.
 
 By default the application shows a test pattern.
 It can instead be built to show one of these:
@@ -53,7 +53,7 @@ It can instead be built to show one of these:
 - books, a page at a time, which it lays out in those faces and opens at the place where reading last stopped in each one.
 
 The book viewer imports the books it shows: it builds a book's bundle the first time the book is opened, and imports each chapter when it is reached.
-A book's bundle can also be built beforehand, on a computer by `bn-bundle` with every chapter imported, or on a device by the import check.
+`bn-bundle` can also build a book's bundle beforehand on a computer, with every chapter imported, and the import check can build one on a device.
 
 ## Layout
 
@@ -104,7 +104,7 @@ Working on Biblionaut:
 
 The device:
 
-- [Devices](docs/devices.md): the devices the firmware runs on and how much of each it drives, and similar devices it does not run on yet.
+- [Devices](docs/devices.md): the devices the firmware runs on and how much of each it drives, and similar devices it does not run on.
 - [The panel and the buttons](docs/panel-and-buttons.md): the panel's planes, windows and grays, the buttons, the desktop's simulation and window, and sleep.
 - [Storage](docs/storage.md): files on the card, and the storage check.
 - [Power](docs/power.md): the battery, how the firmware spends idle time, and the power check.
@@ -115,15 +115,15 @@ Reading a book:
 - [Decompression](docs/inflater.md): the inflater, and the checksum.
 - [ZIP files](docs/zip.md)
 - [XML](docs/xml.md)
-- [The package](docs/package.md): a book's title, author, documents in reading order, cover and tables of contents, as its package file gives them.
+- [The package](docs/package.md): a book's title, author, documents in reading order, cover and tables of contents, as its package file lists them.
 - [The table of contents](docs/toc.md)
 - [Style sheets](docs/css.md): the CSS reader.
 - [Font family classes](docs/css-families.md): how a `font-family` value resolves to a family class.
 - [The rules table and the cascade](docs/css-cascade.md): the table of a book's rules, and the cascade.
 - [A document's style sheets](docs/document-sheets.md): which style sheets apply to a document.
-- [Computed element styles](docs/element-styles.md): what an element inherits from its parent, and the styles its element type gives it.
+- [Computed element styles](docs/element-styles.md): what an element inherits from its parent, and the styles that its element type has by default.
 - [A document's blocks](docs/document-blocks.md): where a block of text begins and ends, its kind, and its record.
-- [The bundle](docs/bundle.md): the bundle as a container that loses no chapter when the power fails, and how the importer builds a book's bundle.
+- [The bundle](docs/bundle.md): the bundle as a container that loses no chapter when the power fails, and how `BookBundler` builds a book's bundle from its EPUB.
 - [Segments](docs/segment.md): how a bundle stores a chapter, and the code that writes and reads one.
 - [Where a book was left](docs/place-file.md): a place in a book, saved on the card in a format that stays correct when the book is imported again.
 - [Importing a chapter](docs/chapter-import.md): how the importer turns a document into a chapter of the bundle, and what happens to its text.
@@ -131,7 +131,7 @@ Reading a book:
 - [Importing a book](docs/book-importer.md): the book importer, which builds a book's bundle and imports its chapters a step at a time, in any order.
 - [Reading the books on a card](docs/book-check.md): the book check.
 - [Importing books on a device](docs/import-check.md): the import check.
-- [Import memory budgets](docs/memory-budgets.md): how much memory a device gives the readers that a book can outgrow, with PSRAM and without it.
+- [Import memory budgets](docs/memory-budgets.md): how much memory an import provides to each reader that a book can outgrow, on a device with PSRAM and on one without it.
 
 Laying out text:
 
@@ -152,12 +152,12 @@ Laying out text:
 - [The book shelf](docs/book-shelf.md): `reader::BookShelf`, which for the book viewer lists the bundles in `/pages` and the EPUBs there that have no bundle, opens the one requested, and reads and saves where each book was left.
 - [Drawing a book's page](docs/page-drawer.md): `reader::PageDrawer`, which for the book viewer reads a page's lines again from its chapter, and places their glyphs, capitals, markers, rules, underlines and pictures for the panel.
 - [Finding a book's page](docs/page-finder.md): `reader::PageFinder`, which for the book viewer opens the chapter of the requested page, has the pager lay out the page, finds the notes of chapters that are not fully imported, and lays out the next page ahead of time.
-- [The pictures of a book's pages](docs/page-pictures.md): `reader::PagePictures`, which for the book viewer makes a page's pictures from the book's EPUB, caches them, and gives them to the panel.
+- [The pictures of a book's pages](docs/page-pictures.md): `reader::PagePictures`, which for the book viewer makes a page's pictures from the book's EPUB, caches them, and passes them to the panel.
 
 Drawing:
 
 - [Drawings](docs/svg.md): SVG, from path data to a whole file.
-- [The drawing spool](docs/drawing-spool.md): reading a drawing once, keeping for each band the lines and fillings its renderer produced there, and drawing a band at a time from what was kept.
+- [The drawing spool](docs/drawing-spool.md): how the drawing viewer reads a drawing once, records for each band the lines and fillings that the renderer produced there, and draws one band at a time from that recording.
 - [Pictures](docs/pictures.md): PNG, JPEG and GIF, scaling and dithering, and making a picture from them.
 - [The picture cache](docs/picture-cache.md): the cache of pictures on the card.
 - [Drawings and pictures on the panel](docs/drawing-viewer.md): the drawing viewer.

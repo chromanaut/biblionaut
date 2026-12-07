@@ -27,22 +27,22 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   The rule's record holds whether the book shows it as a line, which is whether the `StyleStack` reports a line along the top or the bottom of its `hr` ([Computed element styles](element-styles.md)).
   A book that removes the border shows the rule as a space.
 - **An item's marker and number** belong to the first block that begins inside the item, whatever its kind: a heading in an item has them.
-  An item's number is the one its own `value` gives, if it gives one.
+  An item's number is its own `value`, if it has one.
   Otherwise it is one more than the number of the item before it in its list, and the first item's number is the list's `start`, or 1.
   A rule has no marker.
 - **`br`** ends a line of the open block.
-  When no block is open, a `br` begins one, which gives the empty line that books mean by it.
-  A `br` does this whatever display the book gives it, unless the book hides it (`display: none`).
+  When no block is open, a `br` begins one, which produces the empty line that books mean by it.
+  A `br` does this whatever display the book sets for it, unless the book hides it (`display: none`).
 - **Its lines** (their alignment, their size, the spacing between them, the first line's indent, their direction and their white-space handling) follow the nearest enclosing block element.
   What an inline element sets for them does not apply to the block.
-- **On each side**, a block has the sum of the margins and the paddings of every block element that contains it, kept in their three units.
+- **Each side** of a block has the sum of the margins and the paddings of every block element that contains it, kept in their three units.
   `auto` counts as zero there.
-- **Above it** a block has the largest of the margins that meet there, which is CSS's own rule, not their sum.
+- **The space above** a block is the largest of the margins that meet there, which is CSS's own rule, not their sum.
   The margins that meet are the bottom margins of the elements that closed since the previous block and the top margins of the elements that opened.
   When some of them are negative, the space is the largest positive margin (or zero, if none is positive) plus the most negative one.
   When their units differ, `DocumentBlocks` compares them at 16 pixels to the em and a page 30 em wide, and the winning margin keeps the unit it was written in.
   `DocumentBlocks` adds padding to the space, and the padding keeps the margins on either side of it apart.
-  It adds the height that the book gives an empty element the same way.
+  It adds the height that the book sets for an empty element the same way.
   The record of the block below the space carries all of it, and no record carries a space below a block.
 - **Where a page may break.**
   `DocumentBlocks` records a page break after a block as a page break before the block that follows.
@@ -61,14 +61,17 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
 
   A row group (`thead`, `tbody`, `tfoot`) ends the rowspans of the rows before it, both when it opens and when it closes.
   A cell before the table's first `tr` begins the first row, a cell outside any row after that is part of the last row that began, and a cell inside a cell of the same table is part of that cell.
-  A block in a table nested inside a cell has the inner table's cell; a block in the inner table but outside its cells, or after the inner table, has the outer table's cell.
+  A block in a table nested inside a cell has the inner table's cell.
+  A block in the inner table but outside its cells, or after the inner table, has the outer table's cell.
   The record also names the outermost table that has a cell open, and that cell's row, so that the importer can find where its row begins ([Importing a chapter](chapter-import.md)).
-  `DocumentBlocks` recognizes tables by their elements' names: it does not track an element that a style sheet makes `display: table`, and a `td` that a style sheet makes inline is not a cell.
+  `DocumentBlocks` recognizes tables by their elements' names: it does not track an element that a style sheet makes `display: table`, and does not treat a `td` that a style sheet makes inline as a cell.
   `DocumentBlocks` tracks tables nested up to four deep, and the rowspans of 64 columns of each.
-  It treats a table nested deeper than that as no table, so its blocks have the cell around it, and a rowspan beyond those columns holds nothing in the rows below; `TablesLeftOut()` counts each.
-  The widths of the columns are left to whatever lays out the table.
+  It treats a table nested deeper than that as no table, so that table's blocks have the cell around it.
+  A rowspan beyond those columns holds nothing in the rows below.
+  `TablesLeftOut()` counts each such table and rowspan.
+  Whatever lays out the table decides the widths of the columns.
 - **Drop caps**, in the two ways a book writes one.
-  A block takes the first-letter style (`p::first-letter`) of the nearest enclosing element that has such a style and whose first block it is, and records whether that rule floats the letter.
+  A block's record carries the first-letter style (`p::first-letter`) of the nearest enclosing element that has such a style and whose first block it is, and whether that rule floats the letter.
   A block also records that it begins floated if its first text is inside a floated inline element (`<span class="dropcap">`), and the call that closes that element reports where the floated text ends (`BlockChange::floatEnds`).
   The code that reads the text decides which of these are capitals rather than a bullet or a number.
 - **Which values the book set.**
@@ -77,17 +80,17 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   If only zero margins met there, the space is the book's if the book set any of them.
   A side is the book's if any part of its sum is.
 
-**What it does not report**: anything about the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, and what an `svg` written in the document draws.
+**It does not report** anything about the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, or what an `svg` written in the document draws.
 The code that writes a chapter handles those.
 The caller tells it which elements are pictures, by calling `Picture()`.
 `IsPicture()` returns the same answer for every caller: an `img`, or an SVG `image` with or without a prefix, in letters of either case.
 
 **How much memory.**
 In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 76 bytes for each open element, 28 of them for the `StyleStack`: 2,792 bytes for 32 open elements.
-Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory it is given, which makes a `DocumentBlocks` 912 bytes on the device.
+Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory the caller provides, which makes a `DocumentBlocks` 912 bytes on the device.
 `DocumentBlocks` keeps as many open elements as its memory has room for, and never more than 255 (`kMaxLevels`).
-The `StyleStack` counts an element nested deeper than that, and the element inherits what the deepest kept element gives.
-If it is a block element, it still ends the open block when it opens.
+The `StyleStack` counts an element nested deeper than that, and the element inherits the values of the deepest kept element.
+Such an element, if it is a block element, still ends the open block when it opens.
 It also ends the open block when it closes, if it is no more than 64 levels deeper than the deepest kept element.
 What it sets when it opens still counts: its top margin and padding, a page break before it, and its first-letter style.
 What would have waited until it closed does not count, and neither do its sides or the kind it would give a block.
@@ -141,8 +144,8 @@ S family serif book
 E
 ```
 
-`B` begins a block and gives its kind.
-`R` is one value of the block's record: there is a line for each value that differs from the record of a block the book says nothing about, with `book` after a value that the book set.
+`B` begins a block and names its kind.
+`R` is one value of the block's record: there is a line for each value that differs from the record of a block for which the book sets nothing, with `book` after a value that the book set.
 `S` is the style of the text from that point on, and `E` ends the block.
 `L` ends a line, `P` is a picture, and `F` marks where the floated text that began the block ends.
 A block in a cell has a line `R cell: table 0 row 1 column 2 spans 1x2 header depth 1`, with `header` only for a `th`.
@@ -176,9 +179,9 @@ The blocks of the 141 documents they were looked for in: 6895 blocks:
 
 **How it is tested.**
 The unit tests have a test for each rule above.
-An end-to-end test (`tests/e2e/blocks_tool.py`) works out the blocks a second time in Python, by a different method.
+An end-to-end test (`tests/e2e/blocks_tool.py`) computes the blocks a second time in Python, by a different method.
 The firmware's code walks through a document once and reports what it knows about each block when the block begins.
 The test instead keeps the whole document, flattens it into one list of positions, and answers every question from that list.
 The two must agree line for line on a document written to exercise every rule, and on 200 randomly generated documents with their style sheets.
 `tools/check-books.py` compares them on the first documents of real books.
-The fuzz target for the table and the cascade also finds a document's blocks, with text and pictures in the documents it is given ([Fuzzing](fuzzing.md)).
+The fuzz target for the table and the cascade also finds a document's blocks, with text and pictures in the documents that it reads ([Fuzzing](fuzzing.md)).

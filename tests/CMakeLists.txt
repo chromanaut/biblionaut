@@ -219,6 +219,7 @@ bn_add_unit_test(hw_tests
 # with ThreadSanitizer watching (docs/checks.md).
 bn_add_unit_test(thread_tests
   SOURCES
+    unit/hw/busy_watch_test.cpp
     unit/hw/handoff_test.cpp
   LIBS bn_hw
   LABELS threads)

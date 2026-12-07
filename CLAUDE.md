@@ -213,7 +213,7 @@ Beside the loop, `hw` has work that does not wait for a turn: on the device the 
 Anything shared between tasks, or with an interrupt, goes through a FreeRTOS queue or semaphore, a lock, or a `std::atomic` with the ordering it needs, never `volatile`; a critical section is `portENTER_CRITICAL` on a `portMUX_TYPE`, never interrupts masked or the scheduler suspended.
 Nothing may count on there being one core, or on a task's priority, to keep two pieces of code apart: on a chip with two cores they run at the same moment.
 A portable object is used by one task at a time; where two need one, the lock is its owner's, and the owner's header says so.
-The desktop runs everything on one thread, so its tests say nothing of what two cores would do: code shared between tasks is checked by reading it against these rules, and work handed from one task to another goes through `hw::Handoff` (`hw/handoff.h`), whose tests hand work back and forth on two threads under ThreadSanitizer (the `threads` preset, `docs/checks.md`).
+The desktop runs everything on one thread, so its tests say nothing of what two cores would do: code shared between tasks is checked by reading it against these rules, work handed from one task to another goes through `hw::Handoff` (`hw/handoff.h`), and the end of a spell of a panel's BUSY line, between its driver and the interrupt's handler, through `hw::BusyWatch` (`hw/busy_watch.h`), whose tests run the two sides on two threads under ThreadSanitizer (the `threads` preset, `docs/checks.md`).
 A new way for two tasks to share something gets a test of its own in `thread_tests`, so that ThreadSanitizer watches it too.
 
 ### Diagnostics

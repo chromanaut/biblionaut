@@ -160,13 +160,18 @@ CI's Linux jobs run on x86-64, where it is not slow, and make that check.
 
 ## Two tasks at once
 
-What two tasks share, the firmware's loop and a task on the other core, is tested in `thread_tests`, a test program of its own whose tests start threads: one plays each task, and they hand work to each other thousands of times, through the same code the firmware's tasks use (`hw/handoff.h`).
+What two tasks share, or a task and an interrupt's handler, as the firmware's loop and a task on the other core do, or a panel's driver and the handler of its BUSY line, is tested in `thread_tests`, a test program of its own whose tests start threads: one plays each side, and they go through what they share thousands of times, by the same code the firmware uses (`hw/handoff.h`, `hw/busy_watch.h`).
 Every build runs them, but a test passes there whenever the work came back right, and on a computer whose cores happened to see each other's writes in time, which is most of the time, a fault in how two tasks share memory goes unseen.
 The `threads` preset builds them alone with ThreadSanitizer (`BN_THREAD_SANITIZER`), which watches every access the threads make to memory and reports two that nothing orders, a lock or an atomic's release and acquire, one of them a write: a race, which is a fault on two cores whether or not this run of the test went wrong.
 A test it reports one in fails.
 It cannot share a build with AddressSanitizer, so the preset is a build of its own (`build/threads`), optimised as the sanitizer's makers advise, and builds nothing but `thread_tests`; MSVC has no ThreadSanitizer, so on Windows it is run in WSL.
 CI runs it in a job of its own on the project's Mac, `Threads, with ThreadSanitizer`.
 A test that starts threads goes in `thread_tests` (`tests/CMakeLists.txt`), whose tests carry the label `threads`, which is how the preset picks them.
+
+ThreadSanitizer judges only the accesses a test lets it see, and a test can hide the very race it is there to find.
+A side that copies what it shares into memory it keeps, which the compiler may make one `memcpy`, was seen to hide a race that taking an ordering away made; and a side that waits on something else besides the code under test, such as a signal of the test's own, is ordered by that, and hides an ordering the code should have given.
+So each side reads what it shares where it uses it, into memory made before the threads start, and goes on in every way the firmware's code does: waiting on a signal, asking the shared state, and giving up.
+A new such test is tried by taking each ordering of the code under test away in turn, and each must then fail it.
 
 ## The firmware's size
 

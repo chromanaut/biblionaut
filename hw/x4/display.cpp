@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -19,6 +18,7 @@
 
 #include "core/trace.h"
 #include "esp32/loop.h"
+#include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
@@ -436,15 +436,9 @@ class X4Display final : public hw::PlaneController {
   }
 
   bool Busy() noexcept override {
-    const BusyWatch watch = watch_.load();
-    if (watch == BusyWatch::kEnding) {
-      return true;  // The handler is about to report the end.
-    }
-    if (watch == BusyWatch::kExpecting) {
-      if (esp_timer_get_time() - busySinceUs_ <= kMaxBusyUs) {
-        return true;
-      }
-      StopExpecting();  // It is not going to report back.
+    // An end the handler is reporting, or one to come and not overdue.
+    if (watch_.Pending(esp_timer_get_time())) {
+      return true;
     }
     return gpio_get_level(kPinBusy) != 0;
   }
@@ -774,27 +768,21 @@ class X4Display final : public hw::PlaneController {
   // Call just before sending something that makes the controller busy: the
   // interrupt will record `span`, from now until BUSY falls.
   void ExpectBusy(core::SpanId span, std::uint32_t argument) noexcept {
-    // A handler still reporting the last spell is reading the values below
-    // and has the semaphore to give: wait for it to finish (microseconds),
-    // so that its signal is forgotten here and not taken for this spell's.
-    // On one core it is never seen: the handler runs to its end first.
-    while (watch_.load() == BusyWatch::kEnding) {
-    }
-    xSemaphoreTake(idle_, 0);  // Forget any earlier signal.
-    busySpan_ = span;
-    busyArgument_ = argument;
-    busySinceTrace_ = BN_TRACE_NOW();
-    busySinceUs_ = esp_timer_get_time();
-    // Last, so that the handler sees the values above once it sees this.
-    watch_.store(BusyWatch::kExpecting);
+    // A handler still reporting the last spell has the semaphore to give:
+    // once it is done, its signal is forgotten here, and not taken for this
+    // spell's.
+    watch_.Clear();
+    xSemaphoreTake(idle_, 0);
+    watch_.Expect({.span = span,
+                   .argument = argument,
+                   .sinceTrace = BN_TRACE_NOW(),
+                   .sinceUs = esp_timer_get_time(),
+                   .maxUs = kMaxBusyUs});
   }
 
   // Stops waiting for the end of a spell, if the handler has not already
   // taken it. Returns true if it was still to come.
-  bool StopExpecting() noexcept {
-    BusyWatch expected = BusyWatch::kExpecting;
-    return watch_.compare_exchange_strong(expected, BusyWatch::kNone);
-  }
+  bool StopExpecting() noexcept { return watch_.StopExpecting(); }
 
   // Waits for what ExpectBusy() announced to finish; for the short pauses of
   // setting up and powering off. Returns true if the controller was seen to
@@ -802,7 +790,7 @@ class X4Display final : public hw::PlaneController {
   // time.
   bool WaitUntilIdle(std::uint32_t timeoutMs) noexcept {
     // BUSY rises within microseconds of the command; allow it 2 ms.
-    for (int i = 0; i < 20 && watch_.load() == BusyWatch::kExpecting && gpio_get_level(kPinBusy) == 0; ++i) {
+    for (int i = 0; i < 20 && watch_.Now() == BusyWatch::State::kExpecting && gpio_get_level(kPinBusy) == 0; ++i) {
       esp_rom_delay_us(100);
     }
     if (gpio_get_level(kPinBusy) == 0) {
@@ -820,14 +808,14 @@ class X4Display final : public hw::PlaneController {
   // In the interrupt handler. Takes the spell from the task in one step, so
   // that only one of the two acts on its end.
   void HandleBusyFell() noexcept {
-    BusyWatch expected = BusyWatch::kExpecting;
-    if (!watch_.compare_exchange_strong(expected, BusyWatch::kEnding)) {
+    BusySpell spell;
+    if (!watch_.TakeEnd(spell)) {
       return;
     }
-    BN_TRACE_TOP_SPAN_SINCE(busySpan_, busySinceTrace_, busyArgument_);
+    BN_TRACE_TOP_SPAN_SINCE(spell.span, spell.sinceTrace, spell.argument);
     BaseType_t higherPriorityTaskWoken = pdFALSE;
     xSemaphoreGiveFromISR(idle_, &higherPriorityTaskWoken);
-    watch_.store(BusyWatch::kNone);
+    watch_.Reported();
     if (higherPriorityTaskWoken == pdTRUE) {
       portYIELD_FROM_ISR();
     }
@@ -847,19 +835,8 @@ class X4Display final : public hw::PlaneController {
   bool analogOn_ = false;  // The panel's drive voltages are up.
 
   // Shared with the interrupt handler, which may run on another core than
-  // the task: `watch_` says who has a spell of BUSY, and the values after
-  // it describe the spell. The task writes them only while it is kNone, and
-  // the handler reads them only while it holds kEnding.
-  enum class BusyWatch : std::uint8_t {
-    kNone,       // Nothing is waited for.
-    kExpecting,  // The task has announced a spell; its end is to come.
-    kEnding,     // The handler has taken the end and is reporting it.
-  };
-  std::atomic<BusyWatch> watch_{BusyWatch::kNone};
-  core::SpanId busySpan_{};
-  std::uint32_t busyArgument_ = 0;
-  std::uint32_t busySinceTrace_ = 0;
-  std::int64_t busySinceUs_ = 0;
+  // the task: who has a spell of BUSY, and what it is (hw/busy_watch.h).
+  BusyWatch watch_;
 
   alignas(4) std::array<std::uint8_t, 256> bounce_{};
 };

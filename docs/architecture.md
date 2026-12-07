@@ -65,7 +65,8 @@ None of it counts on there being one core, or on a task's priority, to keep two 
 
 Work one task hands another and gets back, with the memory it shares, goes through `hw::Handoff` (`hw/handoff.h`): the giver writes and hands over, the worker takes, works and hands back, and each side touches what they share only while it holds the work.
 The T5's refresh is handed to its task so.
-The desktop runs on one thread, so its tests cannot see what two cores do; `thread_tests` hands work back and forth on two threads, and ThreadSanitizer watches it for any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
+The end of a spell of the X4's or the X3's BUSY line goes through `hw::BusyWatch` (`hw/busy_watch.h`): the driver announces the spell, with what the handler is to record of it, and the handler of BUSY's interrupt takes its end; the driver may give up waiting at the moment the handler takes it, and only one of the two has it.
+The desktop runs on one thread, so its tests cannot see what two cores do; `thread_tests` runs each of these on two threads, thousands of times, and ThreadSanitizer watches it for any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
 
 A portable object is used by one task at a time.
 Where two tasks need one, the lock is its owner's, and the owner's header says so.

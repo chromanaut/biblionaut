@@ -1,6 +1,6 @@
 # Importing books on a device
 
-The reader reads a book from one file on the card, its [bundle](bundle.md).
+The book viewer reads a book from one file on the card, its [bundle](bundle.md).
 The importer builds the bundle from the EPUB once, and then adds chapters to it one at a time ([Importing a chapter](chapter-import.md)).
 A firmware built with `-DBN_IMPORT_CHECK=ON` does this to every book on the card, at start and again at each press of the Power button.
 For each book it reports what the import cost on the device, and enough about the bundle to show that it is the same bundle a computer builds from the same book.
@@ -14,7 +14,7 @@ tools/idf --device x4 -DBN_IMPORT_CHECK=OFF build flash     # back to the normal
 ```
 
 The check writes the bundles to the card's `/imported` folder, and creates the folder if it does not exist.
-`-DBN_IMPORT_CHECK_FOLDER=/pages` (on the desktop, `BN_IMPORT_CHECK_FOLDER`) writes them to another folder instead.
+`-DBN_IMPORT_CHECK_FOLDER=/pages` (on the desktop, `BN_IMPORT_CHECK_FOLDER`) makes the check write them to another folder instead.
 In `/pages` they are where the [pages check](pages-check.md) looks for bundles, so the pages check then goes through every book on the card.
 If the folder already holds a bundle of the same name, the check rebuilds it from scratch.
 The check touches nothing else in the folder, and no book.
@@ -43,11 +43,12 @@ For each book:
 
 The check does the first three steps, and reopens the bundle, with the [book importer](book-importer.md), whose steps are the check's steps.
 
-The check gives the parser, the table of a book's rules and the package reader the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
+The check's importer provides the parser, the table of a book's rules and the package reader with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
 That is 24,576 bytes each on a device without PSRAM, such as the X4 and the X3, and more on a device whose heap has PSRAM, such as the T5.
-`bn-bundle import` gives them the same amounts when `BN_DEVICE` names the device, so a document that one rejects for lack of memory, the other rejects too.
+`bn-bundle import` provides the same amounts when `BN_DEVICE` names the device, so a document that one rejects for lack of memory, the other rejects too.
 
-The check reports what it finds as log text, one line per turn, so as not to send the serial line more than it can hold.
+The check reports what it finds as log text.
+It ends its turn after each line about a book, so as not to send the serial line more than it can hold, and sends the run's last lines all in its last step.
 This is its output for two of the books in `corpus/` (Alice's Adventures in Wonderland and Hamlet), on a desktop:
 
 ```
@@ -89,7 +90,7 @@ Then the check logs a line for each document of the spine:
 
 - what became of the document: whole; cut short or refused, and why; or no document;
 - for a document that was imported, its blocks and characters, the bytes of its segment, how many things the importer left out of it, and the checksum of its segment's directory;
-- after the semicolon, what only importing reveals: how many of its blocks begin with a dropped capital, how many steps the importer took, and how long the import took, with the card's share of that time.
+- after the semicolon, what only importing reveals: how many of its blocks begin with a dropped capital, how many steps the importer needed, and how long the import took, with the card's share of that time.
 
 Then it reports for the book as a whole:
 
@@ -143,21 +144,21 @@ The check works for about 20 ms each turn and then lets the application continue
 A step of the check is one call into the code under check: a step of the package reader, of the bundle builder, of the importer or of a commit; one table checked; sixteen chapters' records or 4 KB of the bundle read back; a chapter's characters read, or a row of them looked for in a face; or one line of what the check found.
 The check is 43 KB on the device, 39 KB of which is its importer.
 Most of that is the pages through which the importer reads and writes a book's files and its bundle, and the memory in which it gathers a book's style sheets.
-Without PSRAM, the check allocates 134 KB more from the heap in separate pieces, none larger than 32 KB:
+Without PSRAM, the check's importer allocates 134 KB more from the heap in separate pieces, none larger than 32 KB:
 
 - the inflater's window (32 KB);
 - the parser's memory, the package reader's and the table of rules' (24 KB each);
 - the importer's working memory (25 KB);
 - the memory that holds a chapter's characters (4 KB).
 
-With PSRAM, the parser's, the package reader's and the table of rules' memory total 256 KB, and the check allocates them from PSRAM.
+With PSRAM, the parser's, the package reader's and the table of rules' memory total 256 KB, and the importer allocates them from PSRAM.
 So the device's heap never has to supply a block larger than the check's own 43 KB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
-If the check cannot allocate a piece, it does not run, and the device reports that there is not enough memory for it.
-The reader of the pictures' sizes needs 20 KB more, which the check also allocates separately.
-If that allocation fails, the check reads no sizes, and reports for each book that it read none.
+If the importer cannot allocate a piece, the check does not run, and the device reports that there is not enough memory for it.
+The reader of the pictures' sizes needs 20 KB more, which the importer also allocates separately.
+If that allocation fails, the importer reads no sizes, and the check reports for each book that it read none.
 
 The check does not report what a chapter's pages cost: the [pages check](pages-check.md) reports that for the bundles this check builds.
-Nor does it report what reading a picture's size costs, or what following a link costs; importing does not follow links yet.
+Nor does it time reading a picture's size, or writing a link, apart from the rest of a chapter's import.
 
 `e2e.ImportCheck` runs the check in the desktop application over books that the test builds.
 Among them are one whose documents end in every way a document can end, and one whose table of contents fails partway through.

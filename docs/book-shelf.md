@@ -7,7 +7,8 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
 
 - **The books** are the files in the folder, in the order of their names, 64 at most.
   The shelf skips any name that begins with a dot, such as the `._` files a Mac writes beside each file it copies to a card.
-  An EPUB (a file whose name ends in `.epub`, in any case) is the same book as a bundle beside it whose name, with or without `.bundle` at its end, is the EPUB's name, and the shelf does not list the EPUB separately.
+  An EPUB (a file whose name ends in `.epub`, in any case) is the same book as a bundle beside it whose name, without `.bundle` if it ends in that, is the EPUB's name without `.epub`, ignoring case.
+  The shelf does not list such an EPUB separately.
   The shelf lists an EPUB with no bundle beside it as the bundle it is to have: its name with `.bundle` in place of `.epub`.
 - **The shelf opens a book** a step at a time ([The file a book is imported into](bundle.md)), after closing whatever book was open.
   If the file cannot be opened, `BeginOpen()` returns why, and the viewer shows a note that the book cannot be opened and logs the reason.
@@ -19,14 +20,14 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
   The EPUB must have the length the bundle records, and its ZIP directory must have the checksum the bundle records ([ZIP files](zip.md)); the shelf computes that checksum a step at a time.
   The shelf does not compare when the EPUB was last written, since a bundle built on a computer records the computer's time, and one built on a device records the card's.
   When the shelf opens the bundle again after something else wrote to it, it does not check the EPUB again.
-  If the EPUB does not open, or the shelf cannot allocate the memory to compute its checksum, the shelf accepts the bundle as it is, and logs a line that says why.
+  If the EPUB does not open, or the shelf cannot allocate the memory to compute its checksum, the shelf accepts the bundle as it is, and logs the reason.
 - **The shelf closes the book's bundle so that something else can write to it**, and opens it again afterward, a step at a time, leaving the place it kept or read unchanged.
   The viewer does this while it imports a chapter into the bundle.
 - **The shelf keeps where each book was left** on the card, in the `.places` folder inside `/pages`, in a file for each book with the bundle's name ([Where a book was left](place-file.md)).
   The name `.places` begins with a dot, so the shelf does not list it as a book.
   The shelf reads the place as it opens the book.
   If the place is of the same EPUB as the bundle, and of a chapter the bundle has, the book opens there, and the shelf logs a line that says where, and whether the bundle was built under other text rules than the place was.
-  Otherwise the book opens at its start, and the shelf logs a line that says why.
+  Otherwise the book opens at its start, and if a place was saved but cannot be used, the shelf logs the reason.
 - **The shelf keeps the place of the page shown**, and saves it when the viewer asks ([Where a book was left](book-viewer.md#where-a-book-was-left)), but only if it differs from the place already saved, or read when the book was opened.
   The shelf logs a line that says it saved the place and how long saving took, or why it could not save it.
   If saving fails, the shelf creates the folder again before it tries to save the next place it keeps.
@@ -39,7 +40,7 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
   The names of the books, and of the EPUBs beside them, are allocated on the heap: a name of 255 bytes at most for each of 64 books at most.
   Checking the EPUB beside a bundle allocates about 8 KB from the heap, which the shelf frees once the check is done.
 - **Flash**: about 15 KB, as compiled for the device, and about 1 KB for the file of a book's place.
-- **What a book can do to it**: nothing worse than fail to open.
+- **What a book can do to it**: nothing worse than failing to open.
   The shelf does not open a file that is not a bundle, and it ignores a place that cannot be read or that is not one of the book's.
 
 ## Checked

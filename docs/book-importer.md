@@ -3,7 +3,7 @@
 `reader/book_importer.h` imports a book on the device.
 It builds the [bundle](bundle.md) of an EPUB, and imports the documents of the EPUB's spine into the bundle as chapters ([Importing a chapter](chapter-import.md)), one at a time and in whatever order the caller asks for them.
 The [import check](import-check.md) uses it to import every book on a card.
-The [book viewer](book-viewer.md) uses it to build the bundle of a book that has no usable bundle, and to import a chapter that has not been imported yet when it is reached.
+The [book viewer](book-viewer.md) uses it to build the bundle of a book that has no usable bundle, and to import a chapter that has not been imported yet when the reader reaches it.
 
 The importer does its work a piece at a time, as the readers it drives do theirs: the caller begins each piece, and then calls `Step()` until `Step()` reports that there is no more to do.
 
@@ -29,9 +29,10 @@ A caller may add to a bundle whether it was built a moment ago or long before, b
 The EPUB must have the length the bundle records, and its ZIP directory must have the checksum the bundle records; the importer computes that checksum first, a step at a time.
 It does not compare when the EPUB was last written, since a bundle built on a computer records the computer's time.
 For any other EPUB it fails with `it is not the EPUB its bundle was made of` and the reason: `not as long as its bundle says`, or `its directory is not the one its bundle says`.
+An EPUB of the right length that is not a ZIP file the importer can read fails with `it is not a ZIP file that can be read`.
 `reader/book_epub.h` lists where on a card a bundle's EPUB may be, from the bundle's name, the same way the [pictures of a book's pages](page-pictures.md) look for it.
 
-The importer gives the parser, the package reader and the table of a book's rules the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
+The importer provides the parser, the package reader and the table of a book's rules with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
 It does all its reading and writing of the card through the storage it is given; for the import check, that storage is the meter that counts what the card did.
 
 The importer is 39 KB on the device.
@@ -51,7 +52,8 @@ If the importer cannot allocate any other piece, it must not be used (`HasMemory
 The importer reports what failed in the import check's words, with the status of the reader that failed: `its package cannot be read: no container`.
 A call made out of order, such as a request for a chapter while no bundle is open for adding, fails and changes nothing.
 
-Its tests build a bundle and import every chapter: last first, one of them twice, and one at a time with a separate importer for each.
+Its tests build a bundle and import every chapter, in order and last first.
+They import one chapter twice, and two chapters one at a time with a separate importer for each.
 They also abandon a chapter after each of its steps in turn, and then import it again.
 They check that the importer does not open an EPUB of another length, or one of the same length whose files are in another order, to add to a bundle of the book, and that it does open the book itself.
 Each chapter must come out with the record and the segment it has when the chapters are imported in order, except for where its segment lies.

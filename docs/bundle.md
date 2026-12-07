@@ -41,7 +41,7 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   A card writes whole sectors of 512 bytes, and a write that is interrupted may leave any part of them.
   So the slots begin on page boundaries and are written in whole pages, and every segment begins on a sector boundary and is padded to the end of its last sector before it is committed.
 - **Created in one pass, with the header page last.**
-  The caller gives `BundleMaker` the tables in their order, and then the description of the book, which is only complete once the tables are written (how many entries the table of contents produced, for example).
+  The caller passes `BundleMaker` the tables in their order, and then the description of the book, which is only complete once the tables are written (how many entries the table of contents produced, for example).
   `BundleMaker` writes both slots with no chapter imported, then the header page, and then syncs.
   Until that last page is written, the file does not begin the way a bundle does, and opening it reports that: a bundle whose creation was interrupted is rebuilt.
 - **A piece at a time.**
@@ -62,11 +62,11 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   Opening also totals the chapters' figures (`Totals()`), since it reads every record anyway.
   It does not read the tables: `Check()` reads a table and compares it with its checksum when the caller asks.
 - **Bad input**: whatever a file holds, opening it ends in a status: `kNotBundle` (the file is too short, or does not begin as a bundle does), `kOtherVersion`, `kDamaged` (it fails a checksum, or contains values that cannot be valid), or `kStoreFailed`.
-  A checksum tells when a bundle has to be rebuilt; it is not what makes reading one safe, and the fuzz target gives the reader files whose checksums have been corrected around whatever else they hold.
+  A checksum tells when a bundle has to be rebuilt; it is not what makes reading one safe, and the fuzz target passes the reader files whose checksums have been corrected around whatever else they hold.
 
 **Power loss.**
 The tests' fake storage loses power after any number of changes to the card, and can also lose it part way through a write: with some of the write's first bytes written, and with the rest of every sector the write was to touch left holding garbage.
-What was written and not yet synced is then lost, or kept, or kept only where it overwrote bytes the file already had, or, of that, kept only where the last write put it, as each test chooses: a card may keep what it is given in any order until it is told to sync.
+What was written and not yet synced is then lost, or kept, or kept only where it overwrote bytes the file already had, or, of that, only the bytes that the last write put there, as each test chooses: a card may keep what it is given in any order until it is told to sync.
 One test creates a bundle, commits six chapters to it, and cuts the power at every change to the card that this involves, in each of those four ways, with the write in progress cut short in eight ways: about 2,000 cuts.
 After each cut, the file is either not a bundle, which only an unfinished creation leaves, or a bundle in which every chapter is as the last commit that returned left it, or as the commit in progress would have left it, with all of its segment; and another chapter can be committed to it.
 A second test cuts the power twice: once with a segment on the card whose chapter is not yet recorded, and again while another segment is being written over that one, with the card keeping only its last write.
@@ -170,8 +170,8 @@ It checks that:
 
 - each record of the spine and of the pictures opens the file it describes;
 - 400 pictures added to the ZIP file in reverse order come out in the manifest's order, in three passes;
-- a table of contents that is missing, is not a table, fails part way or is too long is handled;
-- storage failing before each step is handled;
+- a bundle is still made for a book whose table of contents is missing, is not a table, fails part way or is too long;
+- storage that fails before any step ends the work in a status and leaves no bundle;
 - and every step stays within what it may read and write.
 
 `e2e.BundleTool` (`tests/e2e/bundle_tool.py`) reads a bundle's bytes independently, at the offsets the format defines, and compares them with a reading of the book by Python's `zipfile` and ElementTree; `bn-bundle info` must then print what that reading produces, line for line.

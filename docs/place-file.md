@@ -55,7 +55,7 @@ The file holds two slots instead of being rewritten as a new file each time (`co
 
 Reading opens the file, reads each slot that the file is long enough to hold, one sector each, and closes the file.
 Saving does the same, then writes one sector, syncs once and closes the file.
-`PlaceFile` is 632 bytes on the device, holding a slot and a small buffer for the file, and allocates no other memory; it takes 1.2 KB of flash as compiled for the device.
+`PlaceFile` is 632 bytes on the device, holding a slot and a small buffer for the file, and allocates no other memory; it occupies 1.2 KB of flash as compiled for the device.
 Whatever bytes a file holds, reading it ends in a status: `kOk` with a place, `kNone` when there is no file or neither slot is whole, and `kStoreFailed` with the storage error.
 A place that has been read may name any chapter, block and character count, and the code that uses it must clamp it to what the bundle holds.
 
@@ -65,7 +65,7 @@ A place that has been read may name any chapter, block and character count, and 
   Neither the size nor the face is saved: when the book is read in another size or face, the page begins with the line that contains the place.
 - **The place of a block past the 65,536th block of a chapter**, which the segment's index does not cover, is saved with the source position of the last indexed block.
 - **Where two blocks began at the same position in the source**, under other rules a place in the earlier block is found in the later one.
-  This happens with the pieces of a paragraph on either side of a picture, and with the blocks that continue a long paragraph where no tag falls in the text around the split ([Importing a chapter](chapter-import.md)).
+  This happens with the pieces of a paragraph on either side of a picture, and with the blocks that continue a long paragraph, where no tag falls in the earlier block's text before the split ([Importing a chapter](chapter-import.md)).
   So a place in a paragraph that the other rules split differently, or do not split at all, is found within the paragraph, the same number of characters into the block found, and clamped to its last line.
 
 ## Checked

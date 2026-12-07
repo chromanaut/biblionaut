@@ -2,7 +2,7 @@
 
 Instead of the test pattern, the application can show a book (`reader/book_viewer.h`): the chapters imported into the bundles in the card's `/pages` ([The file a book is imported into](bundle.md)), one page at a time, laid out in the faces of the fonts image as the book's styles ask.
 It is the first place in the application's loop where every piece between a bundle and the panel works together: the reader of a chapter's segment, the pager, the face setting that lays out a block in an image's faces, the placer of a line's glyphs, the maker of a book's pictures, and the code that shows all of them in the panel's grays.
-It is not the reader: it imports a book only as the book is read, one chapter when the reader reaches it, and of what a reader would keep from one run to the next, it keeps only where each book was left and the pictures it has made.
+It is not a complete reading application: it imports a book only as the book is read, one chapter when the reader reaches it, and of what a reader would keep from one run to the next, it keeps only where each book was left and the pictures it has made.
 
 Putting a book's EPUB in the card's `/pages` is enough: the viewer makes the book's bundle when the book is first opened, and imports each chapter when the reader reaches it ([Books that have no bundle it can use](#books-that-have-no-bundle-it-can-use)).
 
@@ -78,13 +78,13 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
 ## What it does
 
 - **The books** are the bundles in the folder and the EPUBs there that have no bundle beside them, in the order of their names; the shelf lists and opens them ([The book viewer's books](book-shelf.md)).
-  A book that has no bundle the viewer can use gets one when it is opened (below).
+  When a book that has no bundle the viewer can use is opened, the viewer makes a bundle for it (below).
   A file that is not a bundle, with no EPUB of its name to make one from, shows a note that it cannot be opened: "This file is not a book the device can read".
-  So does a book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, and each note gives the reason in a sentence.
+  So does a book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, and each note states the reason in a sentence.
   A page that the viewer cannot lay out again shows a note, "This page cannot be shown".
-  On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line gives the reason in the code's terms.
+  On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line states the reason in the code's terms.
   A folder with no books shows a note, "No books", that tells the reader to copy EPUB files to the card's `pages` folder; closing the menu on it looks in the folder again.
-  If the viewer cannot start, because the fonts image is not valid or there is no memory for the viewer, nothing can be drawn, and only the log says why.
+  If the viewer cannot start, because the panel does not start, the fonts image is not valid or has no regular serif or sans, or there is no memory for the viewer, nothing can be drawn, and only the log records why.
 - **The finder finds and lays out each page** ([Finding a book's page](page-finder.md)).
   A page belongs to a chapter: a document of the book's spine that was imported and has something in it.
   The finder passes over the other documents, except for a note and a chapter that has not been imported yet (below).
@@ -100,16 +100,16 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   A page filled up anew could hold a line or two more at its top, where the page shown there going down ended early to keep lines together ([Choosing the lines of a page](page-chooser.md)).
   Opening another book, or choosing another size, typeface or alignment, empties the history, and the viewer keeps none of it across sleep; the finder then fills the page before up, as it does a page that was never shown.
   The page's text is inset by the margin from each edge of the panel (above): 464 by 784 pixels on an X4, with a margin of 8 pixels.
-- **A note says where the import could not take all of a chapter**, and why, as the chapter's record in the bundle gives it ([Importing a chapter](chapter-import.md)).
+- **A note shows where the importer could not import all of a chapter**, and why, as the chapter's record in the bundle states it ([Importing a chapter](chapter-import.md)).
   The note is a page of the viewer's own words, drawn as the menu is ([Drawing a menu](menus.md#drawing-a-menu)), and its title names the chapter by its place in the book's spine.
-  A chapter that the import rejected, so that none of it could be imported, shows its note and nothing else ("Chapter 2 of 3 cannot be shown").
+  A chapter that the import rejected, and of which nothing was imported, shows its note and nothing else ("Chapter 2 of 3 cannot be shown").
   A chapter that the import cut short has its note as the page after its last page ("Chapter 1 of 2 is incomplete").
-  The note gives one of four reasons: the chapter needs more memory than the device has, the chapter's file in the book is not written as it should be, the file is damaged, or the book does not have the file.
+  The note states one of four reasons: the chapter needs more memory than the device has, the chapter's file in the book is not written as it should be, the file is damaged, or the book does not have the file.
   Paging reaches a note and moves past it as it does any page.
   The page after a note is the first page of the next chapter; the page before the note of a rejected chapter is the last page of the previous chapter; and the page before the note after a chapter that was cut short is that chapter's last page.
   Closing the menu on a note, or choosing a size there, shows the note again.
 - **The viewer imports a chapter that has not been imported yet when the reader reaches it** ([Importing a book](book-importer.md)), starting with the chapter that holds the place where the book was left, and the finder then looks for the page again.
-  The importer reads the chapter from the book's EPUB, which the viewer finds by the bundle's name, as it finds the pictures ([The pictures of a book's pages](page-pictures.md)): the first file of those names that has the length the bundle records, and whose ZIP directory has the checksum the bundle records.
+  The importer reads the chapter from the book's EPUB, which the viewer finds by the bundle's name, in the same way that `PagePictures` finds the EPUB for the pictures ([The pictures of a book's pages](page-pictures.md)): the first file of those names that has the length the bundle records, and whose ZIP directory has the checksum the bundle records.
   The viewer closes the bundle while the importer adds the chapter to it, and opens it again afterward.
   A note tells the reader that the chapter is being prepared ("Preparing chapter 2 of 3") until its page appears.
   On a device with PSRAM, the importer's memory fits beside the viewer's, and the viewer shows the note only once the import has taken a second.
@@ -117,19 +117,20 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   The viewer then shows the chapter's page with a half refresh, which clears what the fast refresh left.
   If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, or the import fails, it shows a note that says so and why ("Chapter 2 of 3 cannot be opened"), and, where the EPUB is not on the card, tells the reader to copy it back.
   The reader can page to this note and past it as to the others; the viewer records nothing about the chapter, and tries again when the reader next reaches it.
-  While a chapter is being imported, a press in the other direction cancels the import, as it abandons a page on its way, and so does putting the panel to sleep; any other press waits for its page.
-- **A book that has no bundle the viewer can use gets one when it is opened** ([Books that have no bundle it can use](#books-that-have-no-bundle-it-can-use)), and the viewer then opens it like any other book: at the place where it was left, if one was saved for the same EPUB, and from its start otherwise.
+  While a chapter is being imported, a press in the other direction cancels the import, as it abandons a page on its way, and so does putting the panel to sleep; any other request waits for its page.
+- **The viewer makes a bundle for a book that has no bundle it can use when the book is opened** ([Books that have no bundle it can use](#books-that-have-no-bundle-it-can-use)), and then opens the book like any other: at the place where it was left, if one was saved for the same EPUB, and from its start otherwise.
 - **The drawer draws a page by reading the chapter again** ([Drawing a book's page](page-drawer.md)).
   The pager records which lines are on a page but not their text, so the drawer reads the blocks of those lines again and places each line's glyphs where the block and the line's top put them.
   It also draws a drop capital beside its lines, the marker before a list item, a rule's line, the lines under and through text, and a picture that stands by itself, each as the face setting lays it out.
   The drawer does not draw a capital, a marker or a line that there is no room left for, and a log line after the page's line reports it.
 - **The viewer makes a page's pictures before it shows the page.**
-  Once the drawer has placed the page's glyphs, the viewer makes the page's pictures that the picture cache does not have from the book's EPUB, one step at a time, and shows the page with them, putting their rows into the page's bands as it makes them ([The pictures of a book's pages](page-pictures.md)).
+  Once the drawer has placed the page's glyphs, the viewer makes the page's pictures that the picture cache does not have from the book's EPUB, one step at a time, and then shows the page with them ([The pictures of a book's pages](page-pictures.md)).
+  The glyph panel reads the pictures' rows from the cache as it makes the page's bands.
   The viewer handles a press while it makes them as it handles one while the page is on its way ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
   The viewer logs a line about what became of each picture, and one after them with how many pictures the page had and how long they took to be ready.
   A page has at most eight pictures; the viewer does not draw one whose size the chapter does not know, and a log line after the page's line counts it as not placed.
 - **It reads the fonts image one face at a time**, as a device must ([Reading the image](fonts.md#reading-the-image)).
-  When the viewer begins a page with more than eight faces held, it releases them all ([Finding a book's page](page-finder.md)), and the page then holds the faces it needs again.
+  When the finder begins a page with more than eight faces held, it releases them all ([Finding a book's page](page-finder.md)), and the page then holds the faces it needs again.
   The viewer logs which faces are held whenever that changes.
 
 What it does not draw yet is listed in [Drawing a book's page](page-drawer.md).
@@ -165,7 +166,7 @@ The bundle records that the book viewer made it, and that the EPUB was last writ
 
 The memory, the note once the work has taken a second ("Preparing" and the book's title, or "Preparing the book" before the book's package has been read whole), and sleep work as for a chapter (above).
 Any other request waits, as it does while any book's first page is on its way, since there is no page of the book to go back to.
-If the importer begins a bundle and does not finish it, because sleep cancelled it or it failed partway, the viewer removes the bundle, so that it is not mistaken for one.
+If the importer begins a bundle and does not finish it, because sleep canceled it or it failed partway, the viewer removes the bundle, so that it is not mistaken for one.
 A book whose bundle cannot be made shows a note with no page of the book, "This book cannot be opened", that gives the reason: there is not enough memory, the import failed, or, for an unusable bundle whose EPUB is not on the card, the device needs the EPUB and the reader should copy it back to the card.
 In that last case the viewer leaves the bundle as it was.
 The notes call importing "preparing": a reader should not have to know what importing a book is.
@@ -176,12 +177,12 @@ A file that is not a bundle at all, and has no EPUB of its name, is not a book, 
 
 Nothing in the viewer waits.
 In each turn of the loop the viewer works for about 20 ms.
-It opens a bundle and a chapter in steps, a turn's worth at a time; it steps the pager; it reads a block one item per step and gives the block's text to the placer 512 bytes per step; and it gives the panel one band of the page per step.
+It opens a bundle and a chapter in steps, a turn's worth at a time; it steps the pager; it reads a block one item per step and passes the block's text to the placer 512 bytes per step; and it passes the panel one band of the page per step.
 
 **The viewer lays out, draws and writes the next page ahead.**
 While nothing else is requested, and the panel is refreshing or showing the page, the finder lays out the page after the one shown, in turns of 5 ms ([Finding a book's page](page-finder.md#the-page-after-laid-out-ahead)).
 Once that page is laid out and the panel has released the page shown, the viewer draws the next page in the same turns, into the glyph list that the page shown no longer needs ([Drawing a book's page](page-drawer.md)), and makes its pictures.
-Once the panel is at rest, if the next page turned would be shown with a fast refresh, the viewer writes it into the panel's new-image plane before it is shown ([Trying faces on the panel](text-viewer.md)).
+Once the panel is at rest, if the next page turned would be shown with a fast refresh, the viewer has the panel write it into its new-image plane before it is shown ([Trying faces on the panel](text-viewer.md)).
 Down then only has to start the refresh, or to continue from as far as the work on the page after had got.
 Laying out the page, which in a long paragraph is the longest part of the work, drawing it, making its pictures and writing its planes all happen while the reader reads the page shown.
 A press waits behind at most one 5 ms turn of this work and one step of the pager, the drawer or the picture maker, or one band of the panel.
@@ -224,22 +225,22 @@ The faces of a page's glyphs stay held until the page is shown.
 The viewer shows another page of the chapter on the panel with a fast refresh, but every fifteenth with a half refresh; the first page of another chapter or another book with a half refresh; and the first page of all with a full refresh.
 After the gray pass, or, on a panel that swaps its planes as the X4's does, after every switch-off of the drive voltages, the panel requests the page once more and writes it into the old-image plane in black and white before the next page begins, so that the next fast refresh leaves nothing of this one.
 
-The glyph panel gives a page that has a picture in bands of the page's rows, from its top, so that each picture's rows are read from the cache once per pass, in order.
+The glyph panel makes a page that has a picture in bands of the page's rows, from its top, so that each picture's rows are read from the cache once per pass, in order.
 On a panel turned a quarter turn, as the X4's is, a band of 16 of the page's rows is 16 of the panel's columns, the panel's full height, and the X4's panel writes it as a window two bytes wide, which takes about 0.16 ms more than writing the same bytes as part of whole rows ([Windows of a plane](panel-and-buttons.md#windows-of-a-plane)).
-The glyph panel gives a page with no picture in bands of the panel's rows.
+The glyph panel makes a page with no picture in bands of the panel's rows.
 A page's pictures are read once more if the panel requests the page again.
 
-For each note shown, the viewer logs a line that gives the chapter, the note, the reason the chapter's record gives, as `bn-bundle` names it, and how long finding the chapter took: `book: chapter 2: the note that it is refused (no memory), made in`, followed by the milliseconds.
+For each note shown, the viewer logs a line that states the chapter, the note, the reason that the chapter's record holds, as `bn-bundle` names it, and how long finding the chapter took: `book: chapter 2: the note that it is refused (no memory), made in`, followed by the milliseconds.
 For each chapter it imports, the viewer logs that the chapter is not imported, which EPUB it imports the chapter from, and how long importing took and the result (`book: chapter 2 imported in`, the milliseconds, `whole` and its blocks), or why it could not import the chapter.
-It also logs whether it freed all the memory it could for the import, and whether a press or sleep cancelled the import.
+It also logs whether it freed all the memory it could for the import, and whether a press or sleep canceled the import.
 For each book whose bundle it makes, the viewer logs why (`book: book.bundle: no bundle yet: making it from its EPUB`), which EPUB it makes the bundle from, and how long making it took and from how many documents (`its bundle made in`, the milliseconds, `of 3 documents, none imported yet`), or why it could not make the bundle, and that it removed a bundle it had begun.
 
 For each page shown, the viewer logs two lines, since the two together would be more than a line of log text holds (192 bytes):
 
-- The first line gives where the page is and how long making it took: opening its chapter, paging it and drawing it.
+- The first line reports where the page is and how long making it took: opening its chapter, paging it and drawing it.
   For a page shown before and laid out again as it was, the line says so.
-  For a page laid out ahead, the line gives the paging time that remained once the page was requested, followed by how long laying it out took before it was requested; for a page drawn ahead, it gives the same for drawing.
-- The second line gives what the panel took: writing its planes (for a page written ahead, the writing time that remained once the page was requested, followed by how long writing took before it was requested), the refresh that showed the page in black and white, its grays, and rewriting the old-image plane, if the panel rewrote it.
+  For a page laid out ahead, the line reports the paging time that remained once the page was requested, followed by how long laying it out took before it was requested; for a page drawn ahead, it reports the same for drawing.
+- The second line reports how long the panel spent: writing its planes (for a page written ahead, the writing time that remained once the page was requested, followed by how long writing took before it was requested), the refresh that showed the page in black and white, its grays, and rewriting the old-image plane, if the panel rewrote it.
 
 The viewer also logs:
 
@@ -248,7 +249,7 @@ The viewer also logs:
 - for a picture, what became of it, logged with the page it is on, and for a page's pictures made ahead, how long making them took before the page was requested;
 - for a saved place, how long saving took.
 
-The viewer logs a line for each drop capital beside a page's lines when it fills the capital, with how long filling took.
+The drawer logs a line for each drop capital beside a page's lines when it fills the capital, with how long filling took.
 It logs this line as it draws the page, so for a page drawn ahead, the line comes before the page is requested, whether the viewer then shows the page or abandons it.
 The trace has the same two times of a press as the spans `press_to_refresh` and `press_to_shown`, and of a tour's request as `asked_to_refresh` and `asked_to_shown`.
 
@@ -336,7 +337,7 @@ Over the tour's 16 pages of Alice and of Pride and Prejudice, these were the tim
 
 - Once a page was requested, opening a chapter, choosing a page and placing its glyphs took 0 to 71 ms together, and nothing for the seven pages turned forward in a chapter, which came laid out, drawn and written ahead.
 - Once a page was requested, the panel took 37 to 86 ms to write a page of text into its planes; writing one ahead took 28 to 46 ms.
-- The panel took 58 to 89 ms for the marks of a page's grays, and 34 to 64 ms for the old-image plane after them.
+- For a page of text, the panel took 58 to 89 ms for the marks of its grays, and 34 to 64 ms for the old-image plane after them.
 
 Over the whole tour of 256 pages, each of the 99 pages turned forward in a chapter came written ahead, had its refresh begin in the turn in which the tour asked for it, and was on the panel in black and white 503 or 504 ms later.
 The 50 pages up shown with a fast refresh had their refreshes begin 51 to 228 ms after the request, with a median of 108.
@@ -368,13 +369,13 @@ The pages are the ones the desktop shows for the same bundle.
 
 ## Its limits
 
-- **Memory**: the viewer takes about 21 KB on the device.
+- **Memory**: the viewer occupies about 21 KB on the device.
   Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book viewer's books](book-shelf.md)) and the third is the finder's.
   About 0.6 KB is the buffer through which the shelf reads and saves the file of a book's place, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages gone past.
   For the X4's panel, the viewer allocates about 90 KB more:
   - about 40 KB for the glyph list and a band;
   - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [Finding a book's page](page-finder.md));
-  - 16 KB in which the viewer makes a page's own pictures (its drop capitals', its markers' and its strip of ink);
+  - 16 KB in which the drawer makes a page's own pictures (its drop capitals', its markers' and its strip of ink);
   - 12 KB in which the drawer's painter fills a capital ([Drawing a book's page](page-drawer.md));
   - under 2 KB for a page's pictures and a row of one.
 
@@ -387,7 +388,7 @@ The pages are the ones the desktop shows for the same bundle.
   On other devices, the viewer allocates the importer beside its own memory, and frees its memory first only if that allocation fails.
   If the importer still cannot be allocated, the viewer shows a note that says there is not enough memory.
   The shelf briefly allocates about 8 KB more each time a book is chosen, to check the EPUB beside its bundle.
-  A page's pictures take about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([The pictures of a book's pages](page-pictures.md)).
+  A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([The pictures of a book's pages](page-pictures.md)).
 - **Flash**: about 63 KB of the viewer's own code, as compiled for the device, of which about 6 KB is the menu's lists; and besides that:
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book viewer's books](book-shelf.md));
   - about 7 KB for finding its pages ([Finding a book's page](page-finder.md));
@@ -438,7 +439,8 @@ The tests of pages up check that:
 
 - each page back, and down again, is the page shown there going down, glyph for glyph, including where a page ended early to keep a block together, and the viewer logs the line that says so;
 - where no page was shown before a page, after a start, the finder fills the page before up, and the viewer shows that page again as it was;
-- the page before a chapter's start is the last page of the previous chapter as it was shown, and the reader reaches the note after a chapter that was cut short before that chapter's last page;
+- the page before a chapter's start is the last page of the previous chapter as it was shown;
+- going back, the reader reaches the note after a chapter that was cut short, and then that chapter's last page as it was shown;
 - the viewer forgets the pages shown when the size changes;
 - the viewer shows as many earlier pages as it keeps, less the one shown, as they were shown, however far the reader goes back.
 
@@ -471,7 +473,7 @@ The tests of presses while a page is on its way check that:
 - Up while the viewer imports a chapter that it went past a page to reach abandons the import and shows that page;
 - the menu takes each press made before it is on the panel, in order, and the viewer shows the menu once after them; a press after the one that closes the menu turns the page;
 - the menu, asked for while a book's first page is on its way, opens once that page is shown;
-- the viewer takes Up, Right and Left pressed while it has laid out part of the page after the one shown, and Left pressed while it opens the next chapter or lays out its first page, and turns pages as usual afterward.
+- the viewer handles Up, Right and Left pressed while it has laid out part of the page after the one shown, and Left pressed while it opens the next chapter or lays out its first page, and turns pages as usual afterward.
 
 The tests of the menu check that:
 
@@ -491,7 +493,7 @@ The tests of books that have no bundle the viewer can use check that:
 - the viewer makes the bundle again when the EPUB beside it is another book;
 - an EPUB that is not a ZIP file shows a note and leaves no bundle behind, the buttons do nothing on the note, and closing the menu on it tries again;
 - a bundle of another version whose EPUB is not on the card shows a note and stays as it was, and the viewer makes it from the EPUB once the EPUB is where the import check would have put it;
-- a file that is not a bundle and has no EPUB of its name shows an empty page;
+- a file that is not a bundle and has no EPUB of its name shows a note that it is not a book, and the viewer leaves the file on the card;
 - the viewer shows the note that it is preparing a book once making the bundle has taken a second;
 - sleep cancels the making of a bundle and leaves nothing of it;
 - the viewer frees all the memory it can to make a bundle, after it has shown the book's note.
@@ -511,7 +513,7 @@ The tests of pictures use books whose pictures are PNG files in an EPUB beside t
 - a picture whose EPUB cannot be found is not shown, and the text after it is where it would be;
 - a page abandoned for a press while its pictures are being made has its picture made when the reader comes back to the page;
 - each log line reports what happened;
-- the shelf does not take an EPUB beside a bundle for a separate book.
+- the shelf does not mistake an EPUB beside a bundle for a separate book.
 
 `e2e.BookViewer` runs the desktop application on an image that `bn-font` makes of Courier Prime, over a bundle that `bn-bundle` writes, and presses its buttons.
 The pages that the viewer logs as shown are the pages that `bn-pages` gives for the same bundle in the same image, each beginning where the one before ended there and with as many lines.

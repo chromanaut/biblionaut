@@ -226,6 +226,18 @@ class BookViewer final : public Screen, private MenuSource {
     kCutShort,         // That the rest of the chapter, after the page before, could not be.
     kNotImported,      // That the chapter is not imported, and could not be now.
     kBookNotImported,  // That the book has no bundle it can use, and one could not be made now.
+    kBookNotOpened,    // That the book cannot be opened, or its page shown (NotOpened says why).
+    kNoBooks,          // That the folder has no books.
+  };
+
+  // Why a book cannot be opened, or the page it was at shown, other than
+  // for want of a bundle (NotImported).
+  enum class NotOpened : std::uint8_t {
+    kNotABook,       // Its file is no bundle, and there is no EPUB of its name.
+    kUnreadable,     // Its file could not be read, or its bundle could not be opened.
+    kNotPrepared,    // Its bundle was made, and still cannot be opened.
+    kNothingToShow,  // No chapter of it has anything to show.
+    kPageNotSet,     // The page it was at could not be set again.
   };
 
   // Why a chapter, or a book's bundle, could not be imported now.
@@ -342,6 +354,8 @@ class BookViewer final : public Screen, private MenuSource {
   std::size_t PagesGivenUp() const noexcept { return pagesGivenUp_; }
   const std::string& ImportTitle() const noexcept { return importTitle_; }
   NotImported WhyNotImported() const noexcept { return whyNot_; }
+  // Why the last book that could not be opened was not.
+  NotOpened WhyNotOpened() const noexcept { return whyNotOpened_; }
   // How many pages have been fully shown, and how many places saved.
   std::size_t Shown() const noexcept { return shown_; }
   std::size_t PlacesSaved() const noexcept { return shelf_.PlacesSaved(); }
@@ -478,8 +492,11 @@ class BookViewer final : public Screen, private MenuSource {
   void PageFound() noexcept;
   // Nothing new can be shown.
   void Stay() noexcept;
-  // Shows a page with nothing on it, and says why.
-  void EmptyPage(std::string_view why) noexcept;
+  // Shows the note that the book cannot be opened, or its page shown, for
+  // the reason `plain`, which the note says; the log says `why`.
+  void NotOpenedNote(NotOpened plain, std::string_view why) noexcept;
+  // Shows the note that the folder has no books.
+  void ShowNoBooks() noexcept;
   // Shows the note `note` of the chapter looked for, whose record is
   // `record`, as its page.
   void ShowNote(Note note, const epub::BundleChapter& record) noexcept;
@@ -682,6 +699,8 @@ class BookViewer final : public Screen, private MenuSource {
   bool importGivenUp_ = false;
   bool importFailed_ = false;
   NotImported whyNot_ = NotImported::kNoEpub;
+  NotOpened whyNotOpened_ = NotOpened::kUnreadable;
+  std::string notOpenedWhy_;  // What the log says of it.
   std::string importTitle_;
   bool bundleClosed_ = false;
   bool pagesOut_ = false;

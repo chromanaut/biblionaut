@@ -182,8 +182,19 @@ namespace bn::reader {
 // or to go on from as far as the page after had got. Anything else asked
 // leaves what was set or drawn ahead, and so does anything that changes how
 // pages are set: the list is drawn into again, and the panel writes a page
-// shown as any other. A tour asks for its next page only once there is
-// nothing more to do ahead, as a reader turns a page that has been read.
+// shown as any other.
+//
+// Once the page after has been drawn and written ahead, or where it is not
+// to be, the finder sets the page before the one shown ahead in the same
+// turns: the page as it was shown, where the viewer has it, and otherwise
+// the page filled up to the top of the page shown. Up then takes that page
+// as Down takes the page after, and only draws and writes it. The finder
+// sets it only in the chapter of the page shown, and only while no more
+// faces are held than kKeptFaces, so that it gives up no face the page
+// after was drawn in. The viewer does not set the page before ahead while
+// drawing ahead is off (DrawAhead()). A tour asks for its next page only
+// once there is nothing more to do ahead, as a reader turns a page that
+// has been read.
 //
 // Every press counts. The viewer takes presses in the order they arrive,
 // and keeps up to kMostWaiting of them while it cannot take them yet. It
@@ -523,8 +534,15 @@ class BookViewer final : public Screen, private MenuSource {
   void RememberShown() noexcept;
   void ForgetShown() noexcept;
   bool ShownBefore(Goal& goal) const noexcept;
+  // The goal for the page before the one shown: as it was shown, where the
+  // pages shown have it, and true; otherwise filled up, or the chapter
+  // before at its end, and false.
+  bool PreviousGoal(Goal& goal) const noexcept;
   // Whether the page after the one shown is to be set ahead now.
   bool AheadWanted() const noexcept;
+  // Whether the page before the one shown is to be set ahead now, and its
+  // goal.
+  bool BeforeWanted(Goal& goal) const noexcept;
   // Whether it is to be drawn ahead, and not all of it is yet; whether a
   // turn of that can be had now, without waiting for the panel; a turn of
   // it, until `until`; and the page drawn ahead, as far as `drawn` had got,

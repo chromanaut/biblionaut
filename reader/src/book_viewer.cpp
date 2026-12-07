@@ -421,18 +421,7 @@ bool BookViewer::TakeAsked() noexcept {
       break;
     case Asked::kPreviousPage:
       if (hasPage_) {
-        // The page shown before it, as it was shown, where there was one.
-        // Otherwise: before a chapter's first line there is the chapter
-        // before; before the first chapter there is none, which looking for
-        // it finds. A chapter refused has its note at its start, and the
-        // note after a chapter cut short is at its end, above which is its
-        // last page.
-        asShown = ShownBefore(goal);
-        if (!asShown) {
-          goal = page_.first == ChapterPlace{}
-                     ? Goal{.chapter = chapter_ - 1, .entry = Entry::kEnd, .place = {}, .direction = -1}
-                     : Goal{.chapter = chapter_, .entry = Entry::kUp, .place = page_.first, .direction = -1};
-        }
+        asShown = PreviousGoal(goal);
         go = true;
       }
       break;
@@ -530,9 +519,11 @@ void BookViewer::BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhe
   cameWrittenAhead_ = false;
   asShown_ = asShown;
   flight_ = asked;
-  if (asked == Asked::kNextPage && finder_.CanTakeAhead(goal)) {
+  // The page after, and the page before, may have been set ahead; only the
+  // page after is drawn ahead.
+  if ((asked == Asked::kNextPage || asked == Asked::kPreviousPage) && finder_.CanTakeAhead(goal)) {
     const PageFinder::Found found = finder_.TakeAhead(goal);
-    if (found == PageFinder::Found::kPage && drawn != DrawnAhead::kNone) {
+    if (asked == Asked::kNextPage && found == PageFinder::Found::kPage && drawn != DrawnAhead::kNone) {
       TakeDrawnAhead(drawn);
       return;
     }
@@ -540,6 +531,21 @@ void BookViewer::BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhe
     return;
   }
   Go(goal);
+}
+
+bool BookViewer::PreviousGoal(Goal& goal) const noexcept {
+  // The page shown before it, as it was shown, where there was one.
+  if (ShownBefore(goal)) {
+    return true;
+  }
+  // Otherwise: before a chapter's first line there is the chapter before;
+  // before the first chapter there is none, which looking for it finds. A
+  // chapter refused has its note at its start, and the note after a
+  // chapter cut short is at its end, above which is its last page.
+  goal = page_.first == ChapterPlace{}
+             ? Goal{.chapter = chapter_ - 1, .entry = Entry::kEnd, .place = {}, .direction = -1}
+             : Goal{.chapter = chapter_, .entry = Entry::kUp, .place = page_.first, .direction = -1};
+  return false;
 }
 
 bool BookViewer::OtherWay(Asked asked, Asked before) noexcept {
@@ -719,6 +725,24 @@ bool BookViewer::DrawAheadWanted() const noexcept {
          hasPage_ && note_ == Note::kNone && !needsShow_ && !sleepAsked_ && finder_.AheadSet(chapter_, page_.next);
 }
 
+// ---- Setting the page before the one shown ahead ----
+
+bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
+  // Only once the page after has been set, drawn and written ahead, or is
+  // not to be. The finder gives up no face the page after was drawn in:
+  // where more faces are held than it keeps, the page before is set at the
+  // press.
+  if (!drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || waitingCount_ > 0 || !hasPage_ ||
+      note_ != Note::kNone || needsShow_ || sleepAsked_ || fonts_.Held() > kKeptFaces || AheadWanted() ||
+      DrawAheadWanted()) {
+    return false;
+  }
+  // The finder sets it only in the chapter open: not the last page of the
+  // chapter before.
+  static_cast<void>(PreviousGoal(goal));
+  return finder_.CanSetBefore(goal);
+}
+
 bool BookViewer::DrawAheadReady() const noexcept {
   if (!DrawAheadWanted()) {
     return false;
@@ -851,9 +875,11 @@ bool BookViewer::WorkWaiting() const noexcept {
     return false;
   }
   switch (phase_) {
-    case Phase::kIdle:
+    case Phase::kIdle: {
+      Goal before;
       return asked_ != Asked::kNothing || waitingCount_ > 0 || AheadWanted() || DrawAheadReady() ||
-             (tourAsk_ != Asked::kNothing && !display_.Busy());
+             BeforeWanted(before) || (tourAsk_ != Asked::kNothing && !display_.Busy());
+    }
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
@@ -933,10 +959,13 @@ void BookViewer::Tick() noexcept {
       if (!busy && shelf_.PlaceKept() && now >= saveAtUs_) {
         shelf_.SavePlace();
       }
+      Goal before;
       if (AheadWanted()) {
         finder_.AheadStep(chapter_, page_.next, clock_.NowUs() + kAheadSliceUs);
       } else if (DrawAheadWanted()) {
         DrawAheadStep(clock_.NowUs() + kAheadSliceUs);
+      } else if (BeforeWanted(before)) {
+        finder_.BeforeStep(before, clock_.NowUs() + kAheadSliceUs);
       } else if (tourAsk_ != Asked::kNothing && !busy) {
         // The page asked for is timed from now, as a page a button asks for
         // is from the press.

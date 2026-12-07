@@ -320,6 +320,7 @@ PageFinder::Found PageFinder::PagingDone() noexcept {
   const std::span<const ChapterLine> lines = pager_->Lines();
   std::copy(lines.begin(), lines.end(), lines_.get());
   lineCount_ = lines.size();
+  page_ = page;
   DropAhead();
   return Found::kPage;
 }
@@ -375,33 +376,108 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
 }
 
 bool PageFinder::AheadSet(std::size_t chapter, ChapterPlace from) const noexcept {
-  return ahead_ == Ahead::kSet && aheadChapter_ == chapter && aheadFrom_ == from && chapterOpen_ &&
-         openChapter_ == chapter && pager_->Status() == PagerStatus::kOk && pager_->Page().found &&
-         pager_->Page().lines != 0;
+  if (aheadChapter_ != chapter || aheadFrom_ != from || !chapterOpen_ || openChapter_ != chapter) {
+    return false;
+  }
+  // A page copied out had lines.
+  return ahead_ == Ahead::kCopied || (ahead_ == Ahead::kSet && pager_->Status() == PagerStatus::kOk &&
+                                      pager_->Page().found && pager_->Page().lines != 0);
 }
 
 void PageFinder::CopyAhead() noexcept {
+  if (ahead_ != Ahead::kSet) {
+    return;
+  }
   const std::span<const ChapterLine> lines = pager_->Lines();
   std::copy(lines.begin(), lines.end(), lines_.get());
   lineCount_ = lines.size();
+  // Its page is kept beside its lines, so that the pager is free to set the
+  // page before.
+  aheadPage_ = pager_->Page();
+  ahead_ = Ahead::kCopied;
+}
+
+bool PageFinder::SameGoal(const Goal& a, const Goal& b) noexcept {
+  return a.chapter == b.chapter && a.entry == b.entry && a.place == b.place;
 }
 
 bool PageFinder::CanTakeAhead(const Goal& goal) const noexcept {
-  return (ahead_ == Ahead::kSetting || ahead_ == Ahead::kSet) && aheadChapter_ == goal.chapter &&
-         aheadFrom_ == goal.place && chapterOpen_ && openChapter_ == goal.chapter;
+  if (!chapterOpen_ || openChapter_ != goal.chapter) {
+    return false;
+  }
+  if ((before_ == Before::kSetting || before_ == Before::kSet) && SameGoal(beforeGoal_, goal)) {
+    return true;
+  }
+  return (ahead_ == Ahead::kSetting || ahead_ == Ahead::kSet || ahead_ == Ahead::kCopied) &&
+         goal.entry == Entry::kDown && aheadChapter_ == goal.chapter && aheadFrom_ == goal.place;
 }
 
 PageFinder::Found PageFinder::TakeAhead(const Goal& goal) noexcept {
-  const bool set = ahead_ == Ahead::kSet;
-  DropAhead();
   goal_ = goal;
   findLeft_ = false;
   cameAhead_ = true;
-  cameAheadUs_ = aheadUs_;
-  if (set) {
-    return PagingDone();
+  // The page before, which the pager has or is setting.
+  if ((before_ == Before::kSetting || before_ == Before::kSet) && SameGoal(beforeGoal_, goal)) {
+    const bool set = before_ == Before::kSet;
+    cameAheadUs_ = beforeUs_;
+    DropAhead();
+    return set ? PagingDone() : Found::kPaging;
   }
-  return Found::kPaging;
+  cameAheadUs_ = aheadUs_;
+  // The page after, copied out: its lines are the page found's already.
+  if (ahead_ == Ahead::kCopied) {
+    page_ = aheadPage_;
+    DropAhead();
+    return Found::kPage;
+  }
+  const bool set = ahead_ == Ahead::kSet;
+  DropAhead();
+  return set ? PagingDone() : Found::kPaging;
+}
+
+// ---- Setting the page before the one shown ahead ----
+
+bool PageFinder::CanSetBefore(const Goal& goal) const noexcept {
+  if (!chapterOpen_ || openChapter_ != goal.chapter || (goal.entry != Entry::kDown && goal.entry != Entry::kUp)) {
+    return false;
+  }
+  if (before_ == Before::kSetting) {
+    return SameGoal(beforeGoal_, goal);
+  }
+  // The pager is free once the page after is copied out, or where that page
+  // is not to be set.
+  return before_ == Before::kNone && (ahead_ == Ahead::kCopied || ahead_ == Ahead::kDone);
+}
+
+void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
+  const std::uint64_t began = clock_.NowUs();
+  if (before_ == Before::kNone) {
+    // As BeginPaging() does, so that the page is set as it would be after
+    // the press. The viewer asks only while no more faces are held than
+    // kKeptFaces, so that none is given up that the page after, drawn
+    // ahead, is drawn in.
+    KeepFewFaces();
+    pager_->GiveUp();
+    const PagerStatus begun = goal.entry == Entry::kDown ? pager_->BeginDown(goal.place, choices_.pageHeight)
+                                                         : pager_->BeginUp(goal.place, choices_.pageHeight);
+    if (begun != PagerStatus::kOk) {
+      before_ = Before::kDone;
+      return;
+    }
+    before_ = Before::kSetting;
+    beforeGoal_ = goal;
+    beforeUs_ = 0;
+  }
+  bool more = true;
+  do {
+    more = pager_->Step();
+  } while (more && clock_.NowUs() < until);
+  beforeUs_ += clock_.NowUs() - began;
+  if (!more) {
+    // One that could not be set is set again when it is asked for, and
+    // what became of it said then.
+    before_ = pager_->Status() == PagerStatus::kOk ? Before::kSet : Before::kDone;
+  }
 }
 
 }  // namespace bn::reader

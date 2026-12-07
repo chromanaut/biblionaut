@@ -1,11 +1,13 @@
 # Timing pages on a device
 
-The [chapter pager](chapter-pager.md) reads a chapter of a [bundle](bundle.md) and sets it in pages.
-A firmware built with `-DBN_PAGES_CHECK=ON` says how long that takes on the device, each way a reader comes to a page, and what the pager and the card did in that time: at start, and again at each press of the Power button.
-(On the desktop, set `BN_PAGES_CHECK`, with `BN_STORAGE` naming the folder that stands for the card.)
-It writes nothing to the card, and goes with none of the other checks.
+The [chapter pager](chapter-pager.md) reads a chapter of a [bundle](bundle.md) and lays it out in pages.
+A firmware built with `-DBN_PAGES_CHECK=ON` measures how long that takes on the device, for each way a reader can reach a page, and reports what the pager and the card did in that time.
+It runs once at start and again at each press of the Power button.
+(On the desktop, set `BN_PAGES_CHECK`, and set `BN_STORAGE` to the folder that stands for the card.)
+It writes nothing to the card, and cannot be combined with the other device checks except the power check.
 
-The bundles are made on a computer and copied to the card's `/pages` folder, or made there by the device itself from the books on its card ([Importing books on a device](import-check.md)); every file there is taken for one, but those whose names begin with a dot, and folders are passed over.
+The bundles are made on a computer and copied to the card's `/pages` folder, or the device makes them there itself from the books on its card ([Importing books on a device](import-check.md)).
+The check treats every file in the folder as a bundle, except files whose names begin with a dot, and it skips folders.
 
 ```
 ./build/host-release/tools/bundle/bn-bundle make book.epub book.bundle
@@ -16,19 +18,25 @@ tools/idf --device x4 -DBN_PAGES_CHECK=ON build flash
 tools/idf --device x4 -DBN_PAGES_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-What it does (`reader/pages_check.h`): for each bundle, in the order the card lists them, it opens the bundle and then each chapter that was imported, and goes through the chapter four times.
+What the check does (`reader/pages_check.h`): for each bundle, in the order the card lists them, it opens the bundle and then each chapter that has been imported, and goes through the chapter four times.
 
-1. **Down**, from the chapter's first line, each page from where the one before ended: what turning to the next page is.
-2. **Up**, from the chapter's end, each page the one above the page before: what turning back is.
-3. **Entered**: the pages going down came to again, each as a chapter entered at its first line is shown, with the pager made to forget what it knew of the blocks before.
-   That is what opening a book at a saved place is, but for opening the bundle and the chapter, which are timed by themselves; and but for the block of the file the last page left in the file's buffer, which a book just opened would not have.
-4. **Down again**, with the clock read round every step of the pager, which costs it something and finds the longest step.
+1. **Down**, from the chapter's first line, with each page starting where the one before it ended: this is turning to the next page.
+2. **Up**, from the chapter's end, with each page being the one above the page before: this is turning back.
+3. **Entered**: each page that going down reached, laid out again as the pager shows a chapter entered at the page's first line, after the pager has been made to forget what it knew of the blocks before.
+   This is opening a book at a saved place, with two differences.
+   Opening the bundle and the chapter are not included, because the check times them separately.
+   And the file's buffer still holds the block of the file that the last page left in it, which a book that has just been opened would not have.
+4. **Down again**, reading the clock around every step of the pager.
+   That costs the pager some time, and finds the longest step.
 
-The pages are set as [`bn-pages`](pages.md) sets them: by the made-up rules (`layout/made_up_setting.h`) in the made-up face, on a page 1,760 quarter pixels wide and 760 pixels high, with 256 nodes and 768 records for the setter, and a record and an entry for every line a page could hold (761, a line being a pixel high at the least), so that no page is cut short for want of them.
-A run's words are broken by the built-in table of its language, and not at all where none is of it, as `bn-pages` breaks them with that table ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)): the book's own language is read as its bundle is opened, the reader's default language standing for it where the book names none.
+The check lays out the pages as [`bn-pages`](pages.md) does: by the made-up rules (`layout/made_up_setting.h`) in the made-up face, on a page 1,760 quarter pixels wide and 760 pixels high, with 256 nodes and 768 records for the setter.
+It allows a record and an entry for every line a page could hold (761, since a line is at least one pixel high), so that no page is cut short for lack of them.
+The check hyphenates a run's words with the built-in table for the run's language, and does not hyphenate them at all where there is no built-in table for that language, as `bn-pages` does with that table ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
+It reads the book's own language when it opens the bundle, and uses the reader's default language where the book names none.
 
-What it finds goes out as log text, a line at a turn so that the serial line is not given more than it holds.
-Over bundles of two of the books in `corpus/` (Hamlet and Alice's Adventures in Wonderland), on a desktop, with the lines going up and entered left out where they are the same lines as going down's (`...`):
+The check logs what it finds as lines of text, one line per turn, so as not to give the serial line more than it can hold.
+This run was on a desktop, over bundles of two of the books in `corpus/` (Hamlet and Alice's Adventures in Wonderland).
+Where the lines for up and entered are the same as the lines for down, they are left out (`...`):
 
 ```
 pages check: pages 1760 quarter pixels wide and 760 pixels high, in the made-up face; words broken by the built-in table, 38054 bytes.
@@ -55,22 +63,24 @@ pages check: passed.
 pages check: the longest step: 488 us, opening a chapter.
 ```
 
-Of each bundle it says how many of the spine's documents are chapters that were imported, with their blocks and characters, and how long opening the bundle took and opening its chapters (each its record and its segment's directory).
-Then, for each of the first three ways:
+For each bundle, the check reports how many of the spine's documents are chapters that have been imported, with their blocks and characters.
+It also reports how long it took to open the bundle and to open its chapters (opening a chapter reads its record and its segment's directory).
+Then, for each of the first three ways, it reports:
 
-- the pages and their lines, how many pages were cut short (none, with a record for every line), the most lines on one page, and the checksum of the pages (`layout/page_digest.h`): each page's chapter, where it begins and ends, its height and how it was filled, and every line of it;
-- how long the pages took, and the card's share of that, with its reads;
-- what the pager did: blocks given to the setter, heads read only for what a block gives the one after it, blocks gone to by the index, by a place the pager had kept, and blocks read through on the way to another;
-- how many characters the setter was given for the characters the pages' lines hold, which is what keeping where a block's lines begin would save, with the bytes the face measured;
-- its steps, the calls of the reader and of the setter in them, and the lines those gave out;
-- the page that took longest: its chapter, the place it was asked for at (a block and a character of it), and what it took;
+- the pages and their lines, how many pages were cut short (none, since there is a record for every line), the most lines on one page, and the checksum of the pages (`layout/page_digest.h`), which covers each page's chapter, where the page begins and ends, its height, how it was filled, and every line on it;
+- how long the pages took, the card's share of that time, and the card's reads;
+- what the pager did: the blocks it gave to the setter, the heads it read only for what a block passes on to the block after it, the blocks it reached by the index and by a place it had kept, and the blocks it read through on the way to another block;
+- how many characters the pager gave the setter, against the characters that the pages' lines hold, which is how much keeping the place where each of a block's lines begins would save, with the bytes the face measured;
+- the pager's steps, the calls of the reader and of the setter in them, and the lines those calls produced;
+- the page that took longest: its chapter, the place the page was requested at (a block and a character in it), and what the page cost;
 - how many pages took no longer than 10, 25, 50, 100, 250, 500 and 1,000 milliseconds, and how many took longer.
 
-For the fourth way it says the pages again, and the longest step with whether it was a call of the reader or of the setter.
-Last come the bundles together: a page each way, the card's share of it, and the longest.
+For the fourth way it reports the pages again, and the longest step, with whether that step was a call of the reader or of the setter.
+Last come the figures for all the bundles together: for each way, the time per page, the card's share of it, and the longest page.
 
-`bn-pages figures` prints the pages, the lines and the checksum of each of the first three ways for the same bundle and table, so a device's pages can be shown to be the desktop's.
-The table is the one the build makes, which is built in; for the first of those two bundles:
+For the same bundle and table, `bn-pages figures` prints the pages, the lines and the checksum of each of the first three ways, so a device's pages can be shown to match the desktop's.
+The table to give it is the one the build makes, which is the built-in table.
+For the first of those two bundles:
 
 ```
 ./build/host-release/tools/pages/bn-pages figures hamlet.bundle \
@@ -84,15 +94,25 @@ up: pages 253, lines 8211, checksum 7f932d3d
 entered: pages 253, lines 8098, checksum 82cdcd48
 ```
 
-The run passes if every chapter of every bundle could be set every way, and the two ways down, which differ only in the one's being timed step by step, came to the same pages.
-A file that is no bundle, or a chapter that cannot be read, fails the run, and the bundles after it are still gone through; so does a card with no `/pages`, or none with a bundle in it.
+The run passes if the check could lay out every chapter of every bundle in every way, and the two ways down, which differ only in that the second times every step, produced the same pages.
+A file that is not a bundle, or a chapter that cannot be read, fails the run, and the check still goes through the bundles after it.
+A card with no `/pages`, or with no bundle in `/pages`, also fails the run.
 
-It is also in the metrics (`pages_check=1` if it passed; `pages_down_us`, `pages_up_us` and `pages_entered_us`, what a page took each way over all the bundles; and `pages_longest_us`) and in the trace (`reader/pages_check`, and `reader/pages_check_bundle` for each bundle).
+The check also reports its result in the metrics and in the trace.
+The metrics are `pages_check=1` if it passed; `pages_down_us`, `pages_up_us` and `pages_entered_us`, the time a page took in each way over all the bundles; and `pages_longest_us`.
+The trace has `reader/pages_check`, and `reader/pages_check_bundle` for each bundle.
 
-It works for about 20 ms each turn and then lets the application carry on.
-A step of it is one piece of opening a bundle or a chapter; or steps of the pager as far as the first that calls the reader, and 64 at the most; or a line of what it found.
-The check is 63 KB on the device, most of it the records of a page's lines and what the setter works in.
+The check works for about 20 ms per turn and then returns control to the application.
+One step of the check is one of these:
 
-What it does not say: what a real face's measuring costs, which the made-up face does not stand for ([Trying faces on the panel](text-viewer.md) times one); what drawing a page costs; nor what a block's record would come to by a reader's own rules.
-`e2e.PagesCheck` runs the check in the desktop application over bundles the test makes, one written chapter by chapter and one imported from a book, against `bn-pages figures`; and `e2e.PagesTool` holds `bn-pages figures` to pages chosen by a second working-out in Python.
-What the check counts of the books in `corpus/`, the times left out, is kept in a baseline that `e2e.CorpusCosts` holds every change to ([What the real books cost](costs.md)).
+- one piece of opening a bundle or a chapter;
+- steps of the pager, up to and including the first step that calls the reader, and at most 64;
+- one line of what it found.
+
+The check takes 64 KB on the device, most of it the records of a page's lines and the setter's working memory.
+
+The check does not measure what measuring text in a real face costs, which the made-up face does not represent ([Trying faces on the panel](text-viewer.md) times a real face).
+Nor does it measure what drawing a page costs, or what a block's record would come to under a reader's own rules.
+`e2e.PagesCheck` runs the check in the desktop application over bundles the test makes, one written chapter by chapter and one imported from a book, and compares the results with `bn-pages figures`.
+`e2e.PagesTool` tests `bn-pages figures` against pages chosen by a second, independent calculation in Python.
+What the check counts for the books in `corpus/`, without the times, is kept in a baseline, and `e2e.CorpusCosts` checks every change against it ([What the real books cost](costs.md)).

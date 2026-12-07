@@ -208,11 +208,11 @@ A tour asks for its next page once nothing more is left to do ahead, as a person
 **The viewer lays out the page before ahead too.**
 Once the viewer has laid out, drawn and written the page after ahead, or where there is no page after to lay out, the finder lays out the page before the one shown in the same turns ([The page finder](page-finder.md#laying-out-the-previous-page-ahead)).
 It lays out the page that Up would request: the page as it was shown, where the history has it, and otherwise the page filled up to the top of the page shown.
-Up then takes that page as Down takes the page after, and only draws it and writes its planes.
+Up then uses that page, as Down uses the page after, and the viewer only draws it and writes its planes.
 The page's log line says how long laying it out took before the press (`set ahead in`), as it does for the page after.
 The finder lays out the page before only in the chapter of the page shown, so Up from a chapter's first page lays out the last page of the chapter before after the press.
-Beginning a page while more than 8 faces are held releases them all, and the viewer drew the page after in some of them.
-So the viewer lays out the page before ahead only while no more than 8 faces are held, and otherwise lays it out after the press.
+When the finder begins a page while more than eight faces are held, it releases them all, and the viewer drew the page after in some of them.
+So the viewer lays out the page before ahead only while no more than eight faces are held, and otherwise lays it out after the press.
 With drawing ahead off (`DrawAhead(false)`), the viewer does not lay out the page before ahead.
 
 **Every press counts.**
@@ -492,7 +492,7 @@ The tests of pages drawn ahead check that:
 - the viewer logs a page's pictures when it takes the page, before the page's own line, and not when it abandons the page;
 - pages turned through chapters that the viewer imports as the reader reaches them, freeing all the memory it can for each import, match the pages with nothing drawn ahead;
 - a tour asks for each page once the viewer has drawn the page after ahead;
-- the viewer lays out the page before ahead once it has drawn and written the page after, and Up takes it, as it was shown or filled up, with a log line that says so; the viewer does not lay out the last page of the chapter before ahead;
+- the viewer lays out the page before ahead once it has drawn and written the page after, and Up uses it, as it was shown or filled up, and the viewer logs a line that says so; the viewer does not lay out the last page of the chapter before ahead;
 - after pages turned down and up, chapters changed in either direction, and a size chosen in the menu, the panel shows the same pixels with the page before laid out ahead as with nothing laid out ahead;
 - Up shows the same page, pixel for pixel, whether the viewer had not begun the page before, was laying it out, or had laid it out;
 - the viewer does not lay out the page before ahead where that would release the faces it drew the page after in.

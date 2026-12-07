@@ -60,8 +60,8 @@ The finder can then lay out the page before the current one in the pager, one tu
 The goal is either down from a place or up to a place, in the chapter that is open: the viewer asks for the page that Up would show.
 The finder lays the page out as it would after the press, and releases the faces first where more than eight are held.
 The viewer asks only while no more than eight are held, so that the finder releases no face that the viewer drew the page after in.
-When the viewer asks for the page before, the finder takes it as it takes the page after (`TakeAhead()`).
-When the viewer asks for the page after instead, the finder takes that page from the copy, with the `ChapterPage` it kept, and not from the pager.
+When the viewer asks for the page before, the finder returns it as it returns the page after (`TakeAhead()`).
+When the viewer asks for the page after instead, the finder returns that page from the copy, with the `ChapterPage` it kept, and not from the pager.
 A search for any other page discards both pages laid out ahead, and so does any change to how pages are laid out.
 
 ## A step at a time
@@ -96,5 +96,5 @@ They check that:
 - it finds the page where a book was left in its chapter.
 
 The book viewer's tests press Up, Right and Left while the page after the current one is partly laid out ahead, and press Left while the next chapter is being opened or its first page is being laid out, and then check that pages turn as usual.
-They also check that the page before, laid out ahead, is the page that Up shows without it, and that Down after it still takes the page after.
+They also check that the page before, laid out ahead, is the page that Up shows without it, and that Down after it still shows the page after.
 The book viewer's tests, which find every page through the finder, check the rest of what it does ([The book viewer](book-viewer.md#tests)).

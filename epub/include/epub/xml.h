@@ -123,6 +123,8 @@ class XmlParser {
  public:
   // How much of the document is read, and parsed, at each Step().
   static constexpr std::size_t kChunkBytes = 1024;
+  // For Begin(): no limit on tags, so each step reports all of its piece.
+  static constexpr std::size_t kAllTags = SIZE_MAX;
 
   // `memory` must stay alive, and be left alone, as long as the parser is.
   explicit XmlParser(std::span<std::uint8_t> memory) noexcept;
@@ -141,23 +143,39 @@ class XmlParser {
   // dropping whatever document was being read. Both must stay alive until
   // the document is done with. Reads nothing yet.
   //
+  // `tagsPerStep` limits the tags that one Step() reports for this
+  // document, counting each start tag and each end tag. A value of 0 counts
+  // as 1.
+  //
   // Not from inside one of the parser's own handlers, where the parser is
   // part way through a document: that is refused with kInUse, and the
   // document goes on as it was.
-  [[nodiscard]] XmlStatus Begin(core::ByteSource& source, XmlHandler& handler) noexcept;
+  [[nodiscard]] XmlStatus Begin(core::ByteSource& source, XmlHandler& handler,
+                                std::size_t tagsPerStep = kAllTags) noexcept;
 
   // Reads the next piece of the document and tells the handler what is in
   // it. Returns true if there is more to do, false once the document has
   // ended or parsing has failed: Status() says which. From inside one of
   // the parser's own handlers it does nothing, and returns false.
   //
-  // What a step tells of is in the piece it reads, but for the one thing
-  // (a tag, a comment, a declaration) that an earlier piece began and this
-  // one finishes: nothing that could be told is kept for a later step. So a
-  // step begins kChunkBytes / 3 + 1 elements at the most, a tag being three
-  // bytes at the least. A thing longer than a piece is looked over again at
-  // each step until it is finished, which is no more than the parser's
-  // memory holds.
+  // Without a limit on tags, a step reports what is in the piece it reads,
+  // plus the one tag, comment or declaration that an earlier piece started
+  // and this piece completes. The parser holds nothing back for a later
+  // step, so a step starts at most kChunkBytes / 3 + 1 elements, since the
+  // shortest start tag is three bytes. Expat parses a token longer than a
+  // piece again at each step until the token is complete; the token must
+  // fit in the parser's memory.
+  //
+  // With a limit, the parser pauses expat as soon as the step has reported
+  // that many tags. The next step resumes expat on the rest of the same
+  // piece and reads nothing from the source, so each step either reads a
+  // new piece or finishes the current one, never both. With enough memory,
+  // the handler receives the same calls, with the same text in each,
+  // whatever the limit. Expat allocates at each pause, so near the end of
+  // its memory a limit can change whether and where the parser runs out
+  // (docs/xml.md). Expat reports an empty-element tag such as `<br/>` as a
+  // start and an end together, so a step that pauses at its start reports
+  // one tag more than the limit.
   [[nodiscard]] bool Step() noexcept;
 
   // Begin(), and Step() until there is no more.
@@ -187,6 +205,9 @@ class XmlParser {
  private:
   void End() noexcept;
   bool Fail(XmlStatus status) noexcept;
+  // Called after the handler receives each tag: pauses expat once the step
+  // has reported tagsPerStep_ tags.
+  void Counted() noexcept;
 
   // What expat calls. `self` is the XmlParser.
   static void HandleStart(void* self, const char* name, const char** attributes) noexcept;
@@ -202,6 +223,10 @@ class XmlParser {
   bool finished_ = false;
   bool inHandler_ = false;  // One of the handler's functions is running.
   bool stopped_ = false;    // A handler has stopped the parser: no more is to be told.
+  bool paused_ = false;     // Expat is paused partway through a piece, at the tag limit.
+  bool lastPiece_ = false;  // The current piece ends the document.
+  std::size_t tagsPerStep_ = kAllTags;
+  std::size_t tagsTold_ = 0;  // Tags that the current step has reported.
   int errorCode_ = 0;
   std::uint32_t line_ = 0;
   std::uint32_t byteOffset_ = 0;

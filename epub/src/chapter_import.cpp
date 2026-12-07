@@ -590,7 +590,7 @@ bool ChapterImporter::StepOpen() noexcept {
   if (!Wrote(writer_.Begin(*file_, offset_))) {
     return End(status_);
   }
-  if (parser_->Begin(*source, *this) != XmlStatus::kOk) {
+  if (parser_->Begin(*source, *this, kMostTagsPerStep) != XmlStatus::kOk) {
     return End(ImportStatus::kMisused);
   }
   stage_ = Stage::kDocument;

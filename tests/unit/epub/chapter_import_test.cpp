@@ -60,6 +60,7 @@ using bn::epub::SegmentItem;
 using bn::epub::SegmentReader;
 using bn::epub::SegmentStatus;
 using bn::epub::StyleLength;
+using bn::epub::XmlParser;
 using bn::test::FakeBook;
 using bn::test::FakeStorage;
 
@@ -275,6 +276,7 @@ struct ImportFixture {
     languages.clear();
     directory.clear();
     steps = 0;
+    readingSteps = 0;
     mostPages = 0;
     mostRead = 0;
     const std::size_t writesBefore = storage.written.size();
@@ -286,6 +288,7 @@ struct ImportFixture {
       const std::size_t opens = book.opens;
       more = importer.Step();
       ++steps;
+      readingSteps += book.bytesRead > read ? 1 : 0;
       mostPages = std::max(mostPages, storage.written.size() - written);
       mostRead = std::max<std::size_t>(mostRead, static_cast<std::size_t>(book.bytesRead - read));
       EXPECT_LE(storage.written.size() - written, ChapterImporter::kMostPagesPerStep) << "step " << steps;
@@ -452,6 +455,7 @@ struct ImportFixture {
   std::vector<std::string> languages;
   std::vector<bn::epub::SegmentPicture> directory;  // What the chapter's directory says of its pictures.
   std::size_t steps = 0;
+  std::size_t readingSteps = 0;  // Steps that read from the book.
   std::size_t mostPages = 0;
   std::size_t mostRead = 0;
   std::size_t importWrites = 0;  // How many writes the importing made, before the chapter was committed.
@@ -1877,10 +1881,12 @@ TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysWhateverTheDocument) {
                      " font-style: italic } hr { margin: 1em auto; width: 50%; page-break-before: always }"),
             ImportStatus::kOk);
   EXPECT_EQ(f.chapter.blocks, 6000U);
-  // The fixture held every step to the most it may write, which is worked
-  // out for the longest record a block may have. With the records that
-  // importing writes, this document is as near it as one comes.
-  EXPECT_GE(f.mostPages, 8U);
+  // The fixture checked every step against kMostPagesPerStep, which is
+  // worked out from the longest records that one piece of a document can
+  // produce. Because the parser reports at most kMostTagsPerStep tags a
+  // step, this document writes far less than that, but still more than a
+  // page in some step.
+  EXPECT_GE(f.mostPages, 2U);
   EXPECT_LE(f.mostPages, ChapterImporter::kMostPagesPerStep);
   EXPECT_LE(f.mostRead, ChapterImporter::kMostBytesPerStep);
 }
@@ -1973,6 +1979,24 @@ TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysAfterADeclarationLongerThanAPie
   EXPECT_EQ(f.chapter.blocks, 6000U);
   EXPECT_LE(f.mostPages, ChapterImporter::kMostPagesPerStep);
   EXPECT_LE(f.mostRead, ChapterImporter::kMostBytesPerStep);
+}
+
+TEST(ChapterImport, LimitsTheTagsInEachStepAndResumesThePieceAtTheNextStep) {
+  // One-character paragraphs: two tags each, about 128 in a piece.
+  std::string body;
+  for (int i = 0; i < 1'000; ++i) {
+    body += "<p>a</p>";
+  }
+  const std::string page = Page(body);
+  ImportFixture f;
+  ASSERT_EQ(f.Import(page), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.blocks, 1'000U);
+  // Each step receives at most kMostTagsPerStep + 1 tags, and reads from
+  // the book only to start a piece, or to read the document's head for its
+  // style sheets.
+  EXPECT_GE(f.steps, 2'000U / (ChapterImporter::kMostTagsPerStep + 1));
+  EXPECT_LE(f.readingSteps, (page.size() / XmlParser::kChunkBytes) + 4);
+  EXPECT_EQ(f.Texts(), Strings(1'000, "a"));
 }
 
 // ---- A paragraph longer than a block may be ----

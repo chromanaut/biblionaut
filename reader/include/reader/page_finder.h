@@ -52,6 +52,14 @@ namespace bn::reader {
 // asked for if it is that page (TakeAhead()), and given up when anything
 // else is looked for or anything changes how pages are set (Forget()).
 //
+// Once the lines of the page after are copied into the page found
+// (CopyAhead()), the finder keeps that page's ChapterPage beside them, and
+// the pager is free. The finder can then set the page before the one shown
+// ahead in the pager (BeforeStep()), from a goal the viewer gives it: down
+// from a place or up to one, in the chapter open. Up then takes that page
+// as Down takes the page after, and Down still takes the page after, from
+// the copy.
+//
 // The setting holds each face a page asks for and gives none up: when a
 // page is begun, set ahead or asked for, with more than kKeptFaces held, all
 // are given up, and the page holds its own again.
@@ -155,10 +163,16 @@ class PageFinder final {
   // Of the page found: its chapter, where it begins and ends, and its lines,
   // which stay as they are until another page is begun, set ahead or not.
   std::size_t Chapter() const noexcept { return goal_.chapter; }
-  const layout::ChapterPage& Page() const noexcept { return pager_->Page(); }
+  const layout::ChapterPage& Page() const noexcept { return page_; }
   std::span<const layout::ChapterLine> Lines() const noexcept { return {lines_.get(), lineCount_}; }
-  // The page found is forgotten: Lines() is empty.
-  void ForgetPage() noexcept { lineCount_ = 0; }
+  // The page found is forgotten: Lines() is empty, and a page after copied
+  // into it is given up.
+  void ForgetPage() noexcept {
+    lineCount_ = 0;
+    if (ahead_ == Ahead::kCopied) {
+      DropAhead();
+    }
+  }
   // The reader of the open chapter, from which a page is drawn.
   epub::SegmentReader& Reader() noexcept { return reader_; }
   // The record of the chapter last looked for, and of the chapter open; and
@@ -174,9 +188,9 @@ class PageFinder final {
   bool SettingAhead() const noexcept { return ahead_ == Ahead::kSetting; }
   // A turn of setting it ahead, until `until`.
   void AheadStep(std::size_t chapter, layout::ChapterPlace from, std::uint64_t until) noexcept;
-  // Whether what was set ahead is the page of `goal`; and taking it as that
-  // page: kPaging while the pager is still setting it, and what PagingDone()
-  // comes to once it has.
+  // Whether the page after or the page before that was set ahead is the
+  // page of `goal`; and taking it as that page: kPaging while the pager is
+  // still setting it, and what PagingDone() comes to once it has.
   bool CanTakeAhead(const Goal& goal) const noexcept;
   // Whether the page after the one shown, of `chapter` from `from`, has been
   // set ahead and has lines; and those lines copied into the page found
@@ -190,6 +204,14 @@ class PageFinder final {
   bool CameAhead() const noexcept { return cameAhead_; }
   std::uint64_t CameAheadUs() const noexcept { return cameAheadUs_; }
   void ForgetCameAhead() noexcept { cameAhead_ = false; }
+
+  // Whether the page before the one shown, of `goal`, can be set ahead now:
+  // the goal is down from a place or up to one in the chapter open, and the
+  // pager is free, the page after copied (CopyAhead()) or not to be set.
+  // True too while it is being set.
+  bool CanSetBefore(const Goal& goal) const noexcept;
+  // A turn of setting it ahead, until `until`.
+  void BeforeStep(const Goal& goal, std::uint64_t until) noexcept;
 
  private:
   // How far looking for a chapter has got.
@@ -205,8 +227,17 @@ class PageFinder final {
     kNone,     // Not begun.
     kSetting,  // The pager is setting it.
     kSet,      // The pager has it, or has found that there is none there.
+    kCopied,   // Its lines are in the page found, and its page in aheadPage_: the pager is free.
     kDone,     // It is the next chapter's, or could not be set: not tried again.
   };
+  // How far the page before the one shown has been set ahead.
+  enum class Before : std::uint8_t {
+    kNone,     // Not begun.
+    kSetting,  // The pager is setting it.
+    kSet,      // The pager has it.
+    kDone,     // It could not be set: not tried again.
+  };
+  static bool SameGoal(const Goal& a, const Goal& b) noexcept;
 
   // The chapter the book was left in is open: where in it.
   void FindLeft() noexcept;
@@ -215,7 +246,10 @@ class PageFinder final {
   Found BeginPaging() noexcept;
   // A note is found: it has no lines, and nothing is set ahead.
   Found NoteFound(Found note) noexcept;
-  void DropAhead() noexcept { ahead_ = Ahead::kNone; }
+  void DropAhead() noexcept {
+    ahead_ = Ahead::kNone;
+    before_ = Before::kNone;
+  }
   // Whatever the pager has under way, the page after set ahead or a page
   // looked for, is given up, so that it can begin another: a page set ahead
   // stops part of the way when anything but the page after it is asked for,
@@ -253,12 +287,18 @@ class PageFinder final {
   Seek seek_ = Seek::kRecord;
   epub::BundleChapter record_;
 
-  // The page after the one shown, set ahead: of which chapter, from where,
-  // and how long setting it has taken.
+  // How far the page after the one shown, and the page before it, have
+  // been set ahead.
   Ahead ahead_ = Ahead::kNone;
+  Before before_ = Before::kNone;
+  // The page after: of which chapter, from where, and how long setting it
+  // has taken.
   std::size_t aheadChapter_ = 0;
   layout::ChapterPlace aheadFrom_;
   std::uint64_t aheadUs_ = 0;
+  // The page before: its goal, and how long setting it has taken.
+  Goal beforeGoal_;
+  std::uint64_t beforeUs_ = 0;
   // The page found came set ahead, which took this long.
   bool cameAhead_ = false;
   std::uint64_t cameAheadUs_ = 0;
@@ -273,6 +313,10 @@ class PageFinder final {
   std::unique_ptr<layout::ChapterLine[]> lines_;
   std::size_t lineCount_ = 0;
   std::unique_ptr<layout::ChapterPager> pager_;
+  // The page found; and the page after, once its lines are copied into the
+  // page found.
+  layout::ChapterPage page_;
+  layout::ChapterPage aheadPage_;
 };
 
 }  // namespace bn::reader

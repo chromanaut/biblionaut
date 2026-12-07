@@ -3882,6 +3882,174 @@ TEST(BookViewer, TakesAnotherPageAtOnceWhileThePageAfterIsBeingWrittenAhead) {
   EXPECT_LE(writtenBefore(fixture, from), wanted + 1);
 }
 
+TEST(BookViewer, SetsThePageBeforeAheadSoThatUpOnlyDrawsAndWritesIt) {
+  Fixture fixture;
+  fixture.drawAhead = true;
+  fixture.Book("book", {Short(9), EndsEarly()});
+  fixture.Start();
+  fixture.Settle();
+  // Down into the second chapter and through three of its pages, then Up
+  // back through them: each page up was set ahead, as it was shown, but the
+  // last page of the chapter before, which is not set ahead.
+  for (int page = 0; page < 3; ++page) {
+    fixture.Go(Button::kDown);
+  }
+  ASSERT_EQ(fixture.Where(), "chapter 2 at 13+0");
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 9+0");
+  EXPECT_NE(fixture.LinesThatBegin("book: chapter 2 at 9+0").back().find(" (as it was shown) (set ahead in "),
+            std::string::npos)
+      << fixture.AllLines();
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  EXPECT_NE(fixture.LinesThatBegin("book: chapter 2 at 0+0").back().find(" (as it was shown) (set ahead in "),
+            std::string::npos)
+      << fixture.AllLines();
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  const std::string before = fixture.LinesThatBegin("book: chapter 1 at 0+0").back();
+  EXPECT_NE(before.find(" (as it was shown)"), std::string::npos) << before;
+  EXPECT_EQ(before.find(" (set ahead in "), std::string::npos) << before;
+  // With the pages shown forgotten, as after the lines are justified, the
+  // page up is filled up, and set ahead too.
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 2 at 9+0");
+  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
+  fixture.Settle();
+  ASSERT_EQ(fixture.Where(), "chapter 2 at 9+0");
+  fixture.Go(Button::kUp);
+  const std::string filled = fixture.LinesThatBegin("book: chapter 2 at ").back();
+  EXPECT_NE(filled.find(" (set ahead in "), std::string::npos) << filled;
+  EXPECT_EQ(filled.find(" (as it was shown)"), std::string::npos) << filled;
+  for (const std::string& line : fixture.Lines()) {
+    EXPECT_LT(line.size(), bn::core::kMaxTextLength) << line;
+  }
+}
+
+TEST(BookViewer, ShowsThePagesItSetsBeforeAheadAsItShowsThemSetAfterThePress) {
+  // The same presses, drawing ahead and so setting the page before ahead,
+  // and not: the same pages, and the same panel after each, grays and all.
+  // The list of glyphs holds the page after once it is drawn ahead.
+  std::array<std::vector<std::string>, 2> where;
+  std::array<std::vector<std::vector<std::uint8_t>>, 2> glass;
+  for (std::size_t run = 0; run < 2; ++run) {
+    Fixture fixture;
+    fixture.drawAhead = run == 1;
+    fixture.Book("book", {Short(9), EndsEarly(), Short(20)});
+    fixture.Start();
+    fixture.Settle();
+    const auto keep = [&] {
+      where[run].push_back(fixture.Where());
+      glass[run].push_back(fixture.display.shownLevels);
+    };
+    keep();
+    for (const Button button : {Button::kDown, Button::kDown, Button::kDown, Button::kDown, Button::kUp, Button::kUp,
+                                Button::kDown, Button::kUp, Button::kUp, Button::kUp, Button::kRight, Button::kRight,
+                                Button::kDown, Button::kUp, Button::kLeft, Button::kDown, Button::kDown, Button::kUp}) {
+      fixture.Go(button);
+      keep();
+    }
+    // The pages shown forgotten, and the pages up filled up.
+    ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+    fixture.Settle();
+    keep();
+    for (const Button button : {Button::kDown, Button::kDown, Button::kUp, Button::kUp, Button::kUp}) {
+      fixture.Go(button);
+      keep();
+    }
+  }
+  ASSERT_EQ(where[0].size(), where[1].size());
+  for (std::size_t i = 0; i < where[0].size(); ++i) {
+    EXPECT_EQ(where[1][i], where[0][i]) << "after press " << i;
+    EXPECT_TRUE(glass[1][i] == glass[0][i]) << "after press " << i << ", at " << where[0][i];
+  }
+}
+
+TEST(BookViewer, SetsThePageBeforeAheadOnlyWhereItGivesUpNoFaceThePageAfterIsDrawnIn) {
+  // Two pages of the serif at 30, and a page after them in its four styles
+  // at both sizes: eight faces and the two fallback faces.
+  BookBlock large;
+  BookBlock small;
+  small.style.has = bn::epub::kBlockSize;
+  small.style.size = 667;
+  for (std::uint16_t bits = 0; bits < 4; ++bits) {
+    large.pieces.push_back(BookStyle(RunOf(bits)));
+    large.pieces.push_back(BookText("x "));
+    small.pieces.push_back(BookStyle(RunOf(bits)));
+    small.pieces.push_back(BookText("x "));
+  }
+  BookChapter chapter = Short(18);
+  chapter.blocks.push_back(large);
+  chapter.blocks.push_back(small);
+  // The same presses, drawing ahead and not: once the page after the
+  // second is drawn ahead in its ten faces, setting the page before ahead
+  // would give them up, and the viewer leaves it to the press. The page
+  // after then holds its ten faces when it is shown. On the desktop, a face
+  // given up stays readable, so the faces held show it and the panel may
+  // not.
+  std::array<std::vector<std::uint8_t>, 2> glass;
+  std::array<std::string, 2> faces;
+  for (std::size_t run = 0; run < 2; ++run) {
+    Fixture fixture;
+    fixture.drawAhead = run == 1;
+    fixture.Book("book", {chapter});
+    fixture.Start();
+    fixture.Settle();
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+    fixture.Go(Button::kDown);
+    ASSERT_EQ(fixture.Where(), "chapter 1 at 18+0");
+    glass[run] = fixture.display.shownLevels;
+    for (const std::string& line : fixture.Lines()) {
+      if (line.find(" faces held, ") != std::string::npos) {
+        faces[run] = line;
+      }
+    }
+    fixture.Go(Button::kUp);
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  }
+  EXPECT_TRUE(glass[1] == glass[0]);
+  EXPECT_EQ(faces[1], faces[0]);
+}
+
+TEST(BookViewer, ShowsThePageBeforeWhereverSettingItAheadHadGotWhenUpCame) {
+  // The page Up shows, with nothing set ahead.
+  Fixture plain;
+  plain.Book("book", {Short(30)});
+  plain.Start();
+  plain.Settle();
+  plain.Go(Button::kDown);
+  plain.Go(Button::kUp);
+  ASSERT_EQ(plain.Where(), "chapter 1 at 0+0");
+  const std::vector<std::uint8_t> wanted = plain.display.shownLevels;
+  // Up after more and more turns of the work ahead, on a clock slow enough
+  // that the work is spread over many: before the page before is begun,
+  // while it is being set, and once it is.
+  std::set<std::string> depths;
+  for (int turns = 0; turns < 150; turns += 3) {
+    Fixture fixture;
+    fixture.drawAhead = true;
+    fixture.Book("book", {Short(30)});
+    fixture.Start();
+    fixture.Settle();
+    fixture.Press(Button::kDown);
+    fixture.TickUntilShown();
+    fixture.clock.step = 2000;
+    for (int turn = 0; turn < turns; ++turn) {
+      fixture.display.busy = false;
+      fixture.viewer->Tick();
+    }
+    fixture.clock.step = 10;
+    fixture.Go(Button::kUp);
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << turns;
+    EXPECT_TRUE(fixture.display.shownLevels == wanted) << "Up after " << turns << " turns";
+    const std::string up = fixture.LinesThatBegin("book: chapter 1 at 0+0").back();
+    depths.insert(up.find(" (set ahead in ") != std::string::npos ? "set" : "not set");
+  }
+  EXPECT_EQ(depths, (std::set<std::string>{"not set", "set"}));
+}
+
 TEST(BookViewer, DrawsAheadButDoesNotWriteAheadThePageTheCadenceShowsByAHalfRefresh) {
   Fixture fixture;
   fixture.drawAhead = true;

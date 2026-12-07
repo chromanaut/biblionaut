@@ -4,7 +4,7 @@
 It looks up the chapter that holds the page in the open bundle, opens the chapter, and lets the [pager](chapter-pager.md) choose the page.
 The viewer passes it a goal: a chapter, and how to enter the chapter.
 The finder reports what the search found: either the page, with a copy of its lines, from which the [drawer](page-drawer.md) draws the page for the viewer, or that there is no page.
-While the viewer shows a page, the finder also lays out the page after it ahead of time.
+While the viewer shows a page, the finder also lays out the page after it, and then the page before it, ahead of time.
 
 ## What it does
 
@@ -53,6 +53,17 @@ A search for a page also abandons the pager's work on any page that was left par
 The finder must do this because the pager rejects a new page while another is under way, and would then reject every page after it.
 The viewer decides when the finder lays out ahead, and for how long in each turn ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
 
+## The page before, laid out ahead
+
+Once the viewer has copied the lines of the page after into the page found (`CopyAhead()`), the finder keeps that page's `ChapterPage` beside them, and the pager is free.
+The finder can then lay out the page before the current one in the pager, one turn at a time (`BeforeStep()`), from a goal that the viewer gives it.
+The goal is either down from a place or up to a place, in the chapter that is open: the viewer asks for the page that Up would show.
+The finder lays the page out as it would after the press, and releases the faces first where more than eight are held.
+The viewer asks only while no more than eight are held, so that the finder releases no face that the page after was drawn in.
+When the viewer asks for the page before, the finder takes it as it takes the page after (`TakeAhead()`).
+When the viewer asks for the page after instead, the finder takes that page from the copy, with the `ChapterPage` it kept, and not from the pager.
+A search for any other page discards both pages laid out ahead, and so does any change to how pages are laid out.
+
 ## A step at a time
 
 Nothing in the finder waits.
@@ -64,7 +75,7 @@ The viewer steps the finder for a turn's worth of time, about 20 ms, and times o
 
 ## Its limits
 
-- **Memory**: the finder occupies about 5 KB on the device, as part of the viewer, most of it the 4 KB page that a chapter is read through.
+- **Memory**: the finder occupies about 6 KB on the device, as part of the viewer, most of it the 4 KB page that a chapter is read through.
   It allocates about 24 KB from the heap at `Start()`: the line breaker's nodes, the paragraph setter's records, the pager's entries, and records for 128 lines twice, once for the pager and once for the page found.
   It frees them at `Stop()`, so that the viewer can import a chapter in that memory, and allocates them again at the next `Start()`.
 - **Flash**: about 7 KB, as compiled for the device.
@@ -85,4 +96,5 @@ They check that:
 - it finds the page where a book was left in its chapter.
 
 The book viewer's tests press Up, Right and Left while the page after the current one is partly laid out ahead, and press Left while the next chapter is being opened or its first page is being laid out, and then check that pages turn as usual.
+They also check that the page before, laid out ahead, is the page that Up shows without it, and that Down after it still takes the page after.
 The book viewer's tests, which find every page through the finder, check the rest of what it does ([The book viewer](book-viewer.md#checked)).

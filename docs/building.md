@@ -6,7 +6,7 @@ The host build needs CMake 3.25 or later, Ninja, a C++23 compiler and a C compil
 When CMake configures, it downloads five things and checks each one against a hash:
 
 - expat, the XML parser, which is written in C and is the reason the build needs a C compiler;
-- TeX's American English hyphenation patterns, which the build turns into a table ([Where a word may be broken](hyphenation.md));
+- TeX's American English hyphenation patterns, which the build turns into a table ([Hyphenation](hyphenation.md));
 - FreeType, which draws the glyphs for `bn-font` ([Fonts](fonts.md));
 - GoogleTest;
 - for the `bn-font` tests, the Courier Prime font files.

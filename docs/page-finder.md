@@ -1,55 +1,88 @@
 # Finding a book's page
 
-`reader::PageFinder` (`reader/page_finder.h`) finds the page the [book viewer](book-viewer.md) is asked for, and sets it: the chapter the page is in looked for in the open bundle and opened, and the page chosen by the [pager](chapter-pager.md).
-It is given a goal, a chapter and how the page is to be come into, and says what looking has come to: the page, with a copy of its lines that the viewer has it [drawn](page-drawer.md) from, or that there is none.
-It also sets the page after the one shown ahead, while the viewer shows it.
+`reader::PageFinder` (`reader/page_finder.h`) finds the page that the [book viewer](book-viewer.md) asks for, and lays it out.
+It looks up the chapter that holds the page in the open bundle, opens the chapter, and lets the [pager](chapter-pager.md) choose the page.
+The viewer gives it a goal: a chapter, and how to enter the chapter.
+The finder reports what the search found: either the page, with a copy of its lines that the viewer has the page [drawn](page-drawer.md) from, or that there is no page.
+While the viewer shows a page, the finder also lays out the page after it ahead of time.
 
 ## What it does
 
-- **A chapter** is a document of the book's spine that was imported and has something in it.
-  The others, but a chapter refused (below) and a document not imported yet, are passed over, in whichever direction is being gone: the page after a chapter's last is the first of the next chapter there is, and the page before its first is the last of the one before.
-  At a document not imported yet, looking stops and says so, for the viewer to import it; looked for again once it is (`Again()`), the page is found as it would have been, the place a book was left at among them.
-  Where there is no chapter further that way, it says so, and the viewer keeps the page shown.
-- **A chapter the import could not take all of** has a note, which the viewer draws and shows ([A book on the panel](book-viewer.md)), as the chapter's record in the bundle says ([Importing a chapter](chapter-import.md)).
-  A chapter refused is found as its note, whichever way it is come into.
-  A chapter cut short has its note as the page after its last: found when the chapter is come into at its end, or asked for down from its last line or about its end.
-  A note has no lines, and nothing is set ahead from it.
-- **A page is the pager's** ([A chapter in pages, on a device](chapter-pager.md)): filled down from a place, which for the next page is the line after the page shown; filled up to a place, which for the page before is the line before the page shown, and where it comes to a line that starts a page is that line's page; the first or the last page of a chapter; or the page about a place, for a page set again where the size or the face has changed.
-  A page has 128 lines at the most.
-- **A block is set as its record asks** ([A book's blocks in an image's faces](face-setting.md)): its size, the height of its lines, its margins and its first line's indent, the space above and below it, and each run in the face its style comes to, its spacing held to what a small page can give.
-  A run's words are broken by the built-in table of its language, and not at all where no table is of it ([Where a word may be broken](hyphenation.md), "Which text a table is for"): the book's own language, which the viewer reads from its bundle as the book is opened, stands for a run that names none, and the reader's default language for a book that names none either; which table each of a chapter's languages has is worked out as the chapter is opened.
-- **The faces a page is set in** are held by the setting, which gives none up: when a page is begun with more than eight held, set ahead or asked for, all are given up, and the page holds its own again.
-- **Where a book was left** is found again in its chapter as it was saved ([Where a book was left](place-file.md)), and the page is the one that begins with the line that holds it; in a bundle made again under other text rules, by where it began in the source.
-- **A page that cannot be set again**, of a goal that goes nowhere (the page shown set again in another size, whose chapter now has nothing), is said to be so, and the viewer shows an empty page.
+- **A chapter** is a document of the book's spine that was imported and has content.
+  The finder skips every other document, except a rejected chapter (below) and a document that has not been imported yet, in whichever direction it is moving.
+  So the page after a chapter's last page is the first page of the next chapter that exists, and the page before its first page is the last page of the chapter before.
+  When the finder reaches a document that has not been imported yet, it stops and reports that, so that the viewer can import the document.
+  Once the viewer has imported the document, the viewer asks again (`Again()`), and the finder finds the page as it would have found it if the document had been imported already; this holds for the page where the book was left, too.
+  When there is no further chapter in that direction, the finder reports that, and the viewer keeps the current page on the screen.
+- **A chapter that the importer could not import in full** has a note, which the viewer draws and shows ([A book on the panel](book-viewer.md)), as the chapter's record in the bundle states ([Importing a chapter](chapter-import.md)).
+  The finder returns a rejected chapter as its note, whichever way the chapter is entered.
+  A chapter that was cut short has its note as the page after its last page.
+  The finder returns that note when the chapter is entered at its end, or when the goal asks for the page down from the chapter's last line or about its end.
+  A note has no lines, and the finder lays out nothing ahead from a note.
+- **The pager produces the page** ([A chapter in pages, on a device](chapter-pager.md)), which has at most 128 lines, in one of these ways:
+  - filled down from a place, which for the next page is the line after the current page;
+  - filled up to a place, which for the previous page is the line before the current page; where filling up reaches a line that starts a page, the page is that line's page;
+  - the first or the last page of a chapter;
+  - the page about a place, used to lay out a page again after the size or the face has changed.
+- **Each block is laid out as its record asks** ([A book's blocks in an image's faces](face-setting.md)).
+  The record specifies its size, its line height, its margins, its first line's indent, and the space above and below it, and each run is laid out in the face that its style resolves to.
+  The face setting limits the block's spacing to what a small page can give.
+  When the pager lays out a page, the paragraph setter breaks a run's words with the built-in hyphenation table for the run's language, and does not break them at all where there is no table for that language ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
+  A run that names no language uses the book's own language, which the viewer reads from the bundle when it opens the book.
+  If the book names no language either, the run uses the reader's default language.
+  The finder works out which table each of a chapter's languages uses when it opens the chapter.
+- **The face setting holds every face a page is laid out in**, and releases none on its own.
+  When a page begins, whether it is laid out ahead or asked for, and more than eight faces are held, the finder releases them all, and the page then holds only the faces it uses.
+- **The place where a book was left** is found in its chapter as it was saved ([Where a book was left](place-file.md)), and the page is the one that begins with the line that holds that place.
+  In a bundle that was rebuilt under different text rules, the finder locates the place by where it began in the source document.
+- **A page that cannot be laid out again** comes from a goal with no direction to move in: for example, the current page laid out again in another size, when its chapter now has nothing in it.
+  The finder reports this case, and the viewer shows an empty page.
 
-## The page after, set ahead
+## The page after, laid out ahead
 
-The page after the one shown is set by the same pager, from where the page shown ends, a turn at a time (`AheadStep()`), as it would be after the press: begun with more than eight faces held, it gives them up first.
-The pager gives a page's lines in records of its own, and the page found is a copy of them, so that the page after can be set while the one found is drawn and shown.
-Once the page after is set (`AheadSet()`), its lines can be copied into the page found before it is asked for (`CopyAhead()`), for the viewer to draw it ahead once the page shown no longer needs its own; it stays set ahead, to be taken or given up as before.
-It is set in the page shown's chapter only: the first page of the chapter after is not set ahead.
-A page asked for that is the one set ahead is taken as it is, set or still being set (`TakeAhead()`), and the viewer's line for it says how long setting it took before it was asked for; looking for any other page gives it up, and so does anything that changes how pages are set (`Forget()`).
-Giving it up gives up the pager's work on it, if it is still being set, and so does looking for a page while another is left part of the way set, as a page on its way is when a press the other way gives it up: the pager refuses to begin a page while another is under way, and every page after would be refused.
-When it is set ahead, and for how long a turn, is the viewer's to say ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
+The finder lays out the page after the current one with the same pager, starting where the current page ends, one turn at a time (`AheadStep()`), as it would lay it out after the press.
+If more than eight faces are held when it begins that page, it releases them first.
+The pager returns a page's lines in its own records, and the page found is a copy of them, so that the finder can lay out the next page while the viewer draws and shows the current one.
+Once the next page is laid out (`AheadSet()`), the finder can copy its lines into the page found before the viewer asks for it (`CopyAhead()`), so that the viewer can draw it ahead once the current page no longer needs its own lines.
+The page stays laid out ahead after the copy: the viewer can still take it, and the finder still discards it as before.
+The finder lays out ahead only within the current page's chapter: it does not lay out the first page of the next chapter ahead.
+When the viewer asks for the page that was laid out ahead, the finder takes it as it is, whether it is finished or still being laid out (`TakeAhead()`), and the viewer's log line for that page reports how long laying it out took before the viewer asked for it.
+A search for any other page discards the page laid out ahead, and so does any change to how pages are laid out (`Forget()`).
+Discarding it also abandons the pager's work on it if the page is still being laid out.
+A search for a page also abandons the pager's work on any page that was left partly laid out, such as a page that was being found when a press in the other direction abandoned it.
+The finder has to do this because the pager rejects a new page while another is under way, and would then reject every page after it.
+The viewer decides when the finder lays out ahead, and for how long in each turn ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
 
 ## A step at a time
 
-Nothing in it waits.
-`SeekStep()` does one step of looking for a chapter or opening it: a record of the bundle read, or a step of the chapter's reader ([A chapter's bytes](segment.md)); and `PageStep()` one step of the pager.
-Each says what looking has come to: still looking, the pager setting the page, the page found, a note found, no chapter further the way it was going, or a page that cannot be set again.
-A line of log text says why a chapter could not be read, opened or set.
-The viewer steps it for its turn's worth, about 20 ms, and times opening a chapter and paging apart, as the page's line has them.
+Nothing in the finder waits.
+`SeekStep()` does one step of finding a chapter or opening it: it reads one record of the bundle, or does one step of the chapter's reader ([A chapter's bytes](segment.md)).
+`PageStep()` does one step of the pager.
+`SeekStep()` and `PagingDone()` each report the state of the search: still searching, the pager laying out the page, the page found, a note found, a chapter that has not been imported yet, no further chapter in the direction of the search, or a page that cannot be laid out again.
+When a chapter cannot be read, opened or laid out, the finder logs a line that gives the reason.
+The viewer steps the finder for a turn's worth of time, about 20 ms, and times opening a chapter and paging separately, as the page's log line reports them.
 
 ## Its limits
 
-- **Memory**: the finder is about 5 KB on the device, a part of the viewer, most of it the 4 KB page a chapter is read through; and it takes about 24 KB from the heap at `Start()`: the breaker's nodes and the setter's records, the pager's entries, and records for 128 lines twice, the pager's and the page found's.
-  It gives them back at `Stop()`, for the viewer to import a chapter in, and takes them again at the next `Start()`.
+- **Memory**: the finder occupies about 5 KB on the device, as part of the viewer, most of it the 4 KB page that a chapter is read through.
+  It allocates about 24 KB from the heap at `Start()`: the line breaker's nodes, the paragraph setter's records, the pager's entries, and records for 128 lines twice, once for the pager and once for the page found.
+  It frees them at `Stop()`, so that the viewer can import a chapter in that memory, and allocates them again at the next `Start()`.
 - **Flash**: about 7 KB, as compiled for the device.
-- **What a book can do to it**: have a page set wrong, and nothing worse.
-  A chapter that cannot be opened or set is said and passed over.
+- **What a book can do to it**: cause a page to be laid out wrong, and nothing worse.
+  The finder logs and skips a chapter that cannot be opened or laid out.
 
 ## Checked
 
-Its unit tests write bundles and step it as the viewer does: a chapter with nothing in it passed over; a chapter not imported said, and its page found once it is, the page where a book was left among them; a chapter refused found as its note from either side, and the note after a chapter cut short found down from its last line and at its end; no chapter further either way, and a page that cannot be set again, each said; a page set ahead, a turn at a time, taken as the page asked for, and the same, line for line, as the page set when asked for; what was set ahead given up when how pages are set changes; and the page where a book was left found in its chapter.
-The book viewer's tests press Up, Right and Left while the page after the one shown is part of the way set ahead, and Left while the chapter after is being opened or its first page set, and then turn pages as ever.
-The rest of what it does is checked through the book viewer's tests, which find every page through it ([A book on the panel](book-viewer.md#checked)).
+Its unit tests write bundles and step the finder as the viewer does.
+They check that:
+
+- it skips a chapter with nothing in it;
+- it reports a chapter that has not been imported, and finds its page once the chapter is imported, including the page where a book was left;
+- it finds a rejected chapter as its note from either side, and finds the note after a chapter that was cut short both down from the chapter's last line and at its end;
+- it reports when there is no further chapter in either direction, and when a page cannot be laid out again;
+- a page laid out ahead, one turn at a time, is taken as the page asked for, and is the same, line for line, as the page laid out when asked for;
+- it discards what it laid out ahead when how pages are laid out changes;
+- it finds the page where a book was left in its chapter.
+
+The book viewer's tests press Up, Right and Left while the page after the current one is partly laid out ahead, and press Left while the next chapter is being opened or its first page is being laid out, and then check that pages turn as usual.
+The book viewer's tests, which find every page through the finder, check the rest of what it does ([A book on the panel](book-viewer.md#checked)).

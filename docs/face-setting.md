@@ -1,23 +1,27 @@
 # A book's blocks in an image's faces
 
-The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of lengths or faces: whoever makes one gives it something to ask what a block's record comes to on a page.
-`layout/face_setting.h` is the answer for a page set in the faces of a fonts image ([Fonts](fonts.md)).
-`FaceSetting` takes what the reader chose, says how wide and how high each block's lines are and where they stand, and gives each run of its text one of the measure's style numbers, and the number its face.
-`bn-pages --fonts` ([A chapter in pages](pages.md)) sets a chapter with it, and the book viewer ([A book on the panel](book-viewer.md)) shows one.
+The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing about lengths or faces.
+Whoever creates a pager gives it an object that the pager asks what a block's record measures on a page.
+`layout/face_setting.h` provides that object for a page laid out in the faces of a fonts image ([Fonts](fonts.md)).
+`FaceSetting` takes the reader's choices and reports how wide and how high each block's lines are and where they are placed.
+It also assigns each run of a block's text one of the measure's style numbers, and assigns that number the run's face.
+`bn-pages --fonts` ([A chapter in pages](pages.md)) lays out a chapter with it, and the book viewer ([A book on the panel](book-viewer.md)) shows a chapter laid out with it.
 
 ## What it does
 
-- **The reader chooses** serif or sans, a size in pixels, and the page: how wide its text is and how high, and how much room the panel has beside it.
-  The book's body class comes with them.
-- **A run's words are broken by the hyphenator of its language**, and a heading's never.
-  Whoever opens a chapter works out which hyphenator each of its languages and the book's has, if any, and tells the setting (`HyphenateIn()`); a run in a language no hyphenator is of is given none ([Where a word may be broken](hyphenation.md), "Which text a table is for").
-  A setting told nothing of a chapter has no hyphenator for any language, and choosing again leaves what it was told as it was.
-- **Sizes are the image's.**
-  The steps that text is set at are the sizes at which the image has a regular face in the role the reader chose (serif or sans), the 16 smallest if there are more.
-  The reader's size is the step nearest what was asked for.
-  A run's text is wanted at the reader's size, by what its block's record says its size is of that, by what the run's style says its size is of the block's; and it is set at the nearest step, the smaller of two that are as near.
-  So a footnote wanted smaller than the lowest step is set at the lowest, and a heading wanted larger than the top one at the top.
-- **A book's own fonts are never drawn with.**
+- **The reader chooses** serif or sans, a text size in pixels, and the page: the width and height of the page's text, and how much room the panel has beside the text.
+  The book's body class is passed in with these choices.
+- **The hyphenator of a run's language breaks the run's words**, and no hyphenator ever breaks a heading's words.
+  Whoever opens a chapter works out which hyphenator, if any, serves each of the chapter's languages and the book's language, and passes that to the setting (`HyphenateIn()`).
+  A run in a language that no hyphenator serves gets no hyphenator ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
+  Until a setting is told about a chapter, it has no hyphenator for any language, and when the reader chooses again, the setting keeps what it was told.
+- **Sizes come from the image.**
+  The steps that text is laid out at are the sizes at which the image has a regular face in the role the reader chose (serif or sans): the 16 smallest, if there are more.
+  The reader's size is the step nearest to the size the reader asked for.
+  A run's wanted size is the reader's size, multiplied by the proportion of it that the block's record gives as the block's size, multiplied by the proportion of the block's size that the run's style gives as the run's size.
+  The setting chooses for the run's text the step nearest to that wanted size, and the smaller of two equally near steps.
+  So a footnote that wants a size below the lowest step is laid out at the lowest step, and a heading that wants a size above the top step is laid out at the top step.
+- **Every face comes from the fonts image, never from a book's own fonts.**
   From the face that a book names for a run, the setting keeps only the difference between one family class and another ([Font family classes](css-families.md)):
 
   | The book's body | The reader chose | Text in no face named, or a serif | Text in a sans |
@@ -28,165 +32,219 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
   | sans | serif | sans | serif |
 
   The body class is the family class that most of the book's text is in (`BodyClassOf()`: sans where more of the text is in a sans face than in a serif face and in no named face together, headings left out).
-  It is not known until every chapter is imported, and until then all of this text is in the role the reader chose.
+  It is not known until every chapter has been imported, and until then all of this text is in the role the reader chose.
   Text in a monospace face is in the monospace face.
   Text in a face drawn to imitate handwriting is in the role the reader chose, with italic and upright swapped.
   Text in a face that nothing is known about is in the role the reader chose.
-- **A run is bold or italic as its style specifies**, in the nearest style that the image has for the run's role at that step: where there is no bold italic, the bold.
-- **A run the book sets in small capitals is in its face's small capitals**, where the fonts image has them ([Fonts](fonts.md)): its small letters a to z drawn and measured as the face's small capitals of them, its capitals, figures and other letters as they are written.
-  A face without them, as a monospace face and IBM Plex are, has the run's small letters as they are written, and never the fallback face's small capitals.
-  So its lines and pages are those its small capitals come to, which are wider than its small letters.
-- **A run the book sets with old-style figures has its face's old-style figures**, where the fonts image has them: its figures 0 to 9 drawn and measured as the face's old-style figures of them, as small capitals are, and as they are written in a face without them, as a monospace face is.
+- **A run is bold or italic as its style specifies**, in the nearest style that the image has for the run's role at that step: where the image has no bold italic, the run is in the bold.
   Where the image has no face of the run's role at that step at all, the setting uses the role the reader chose.
-  The face's fallback is the image's fallback face at the same step, so `FaceMeasure` has a fallback for each of its numbers.
-- **A block is set in eight faces at the most**, which is how many numbers the measure has and how many styles one word may be in.
-  A run whose face has a number takes it, where the face stands where the run does (below); another is given a number no run of the block has taken yet, the one used least lately, so that the faces most of a book is in keep theirs from block to block.
-  A run that would be the block's ninth face is set in the block's own, which is the face of text of the block that says nothing of how it is set, and counted (`RunsGivenUp()`).
-- **A face is held when a number is first given it** (`draw::FontImage::Hold()`), as an image that is read a face at a time wants.
-  A run whose face cannot be held is set in the block's own face and counted (`RunsNotHeld()`); if that cannot be held either, in whatever face was used last; and with no face at all its text takes no room and is not drawn.
-  Nothing here gives a face up: whoever has the image does, between one page and the next, and says so (`Forget()`).
-- **Lengths come to whole pixels.**
+  Each number's fallback is the image's fallback face at the same step, where the image has one and it can be held.
+- **A run that the book sets in small capitals uses its face's small capitals**, where the fonts image has them ([Fonts](fonts.md)).
+  `FaceMeasure` measures the run's lowercase letters a to z as the face's small capitals and supplies those glyphs for drawing, and leaves its capitals, figures and other letters as they are written.
+  In a face without small capitals, such as a monospace face or IBM Plex, the run's lowercase letters stay as they are written, and `FaceMeasure` never uses the fallback face's small capitals instead.
+  So the run's lines and pages are laid out with the widths of its small capitals, which are wider than its lowercase letters.
+- **A run that the book sets with old-style figures uses its face's old-style figures**, where the fonts image has them.
+  `FaceMeasure` measures the run's figures 0 to 9 as the face's old-style figures and supplies those glyphs for drawing, as it does for small capitals, and leaves them as they are written in a face without them, such as a monospace face.
+- **A block uses at most eight faces**, because the measure has eight numbers and one word may be in at most eight styles.
+  A run takes the number of a face that already has one only where everything about the face matches the run: its role, style and size, how far it is raised or lowered (see below), and whether it uses small capitals and old-style figures.
+  Any other run gets a number that no run of the block has taken yet, the least recently used one, so that the faces most of a book uses keep their numbers from block to block.
+  A run that would be the block's ninth face is laid out in the block's own face, which is the face of the block's text whose style specifies nothing, and the setting counts it (`RunsGivenUp()`).
+- **The setting holds a face when it first gives the face a number** (`draw::FontImage::Hold()`), as an image that is read one face at a time requires.
+  A run whose face cannot be held is laid out in the block's own face, and the setting counts it (`RunsNotHeld()`).
+  If the block's own face cannot be held either, the run is laid out in whichever face was used last.
+  With no face at all, the run's text takes no room and is not drawn.
+  The setting never releases a face: whoever owns the image releases faces, between one page and the next, and tells the setting (`Forget()`).
+- **Lengths are whole pixels.**
   An em is the reader's size.
-  A pixel as a book writes one is a sixteenth of the reader's size: a book that asks for 16 pixels is asking for the size text is read in, whatever that is on the panel.
-  A percentage is of how wide the page's text is.
-  The three are added and put to the nearest pixel.
-- **A block's lines** are as wide as the page's text less its margins, and its first line less its indent as well, each held as below.
-- **A row of a table** that the pager sets side by side ([A chapter in pages, on a device](chapter-pager.md)) has half the reader's size between its columns, and none of them may be narrower than twice the reader's size, or the table is set in order.
-  A character of a block in a cell is as wide as the advances of `etaoinshrdlu`, the letters most used in English, on the average, in the reader's face at the block's size, or half that size where the face has none of them: what the pager makes the widths of a table's columns of, from the characters their cells have.
-- **A line is as high as its block says**: a multiple of the step its own text is set at, or a length, held as below.
+  A pixel, as a book writes one, is a sixteenth of the reader's size: a book that asks for 16 pixels asks for the size the text is read in, whatever that is on the panel.
+  A percentage is a percentage of the width of the page's text.
+  The setting adds the three and rounds the sum to the nearest pixel.
+- **A block's lines** are as wide as the page's text minus the block's margins, and the first line is also narrower by its indent; the setting limits the margins and the indent as described below.
+- **A row of a table** that the pager lays out side by side ([A chapter in pages, on a device](chapter-pager.md)) has a gap of half the reader's size between its columns.
+  No column may be narrower than twice the reader's size, or the table is laid out in order.
+  A character of a block in a cell counts as wide as the average advance of `etaoinshrdlu`, the most used letters in English, in the reader's face at the block's size, or as half that size where the face has none of those letters.
+  The pager works out the widths of a table's columns from that width and the characters in their cells.
+- **A line's height is what its block specifies**: a multiple of the step at which the block's text is laid out, or a length, limited as described below.
   Where the block specifies nothing, or `line-height: normal`, the line height is the distance from one baseline to the next in the regular face of the role the reader chose at that step, so that a paragraph that the book sets in the other family class has lines as far apart as the rest.
-- **The space above a block and the space after it** are the lengths its record gives, never less than nothing, and held as below.
-- **A block that is a picture** has lines as high as the picture, made smaller to fit the page's width and held to its height; as high as the document declares it where its size is not known; and 100 pixels where neither is said.
+- **The space above a block and the space after it** are the lengths that the block's record gives, never negative, and limited as described below.
+- **A block that is a picture** has lines as high as the picture, scaled down to fit the page's width.
+  Where the picture's size is not known, its lines are as high as the document declares the picture, and where neither is known, they are 100 pixels high.
+  In every case they are at least one pixel high and no higher than the page.
 
-- **Where a block's lines stand**, for whoever draws them.
-  A line begins as far from the left edge of the page's text as the block's margin to the left comes to, and the first line as much further on as its indent, or back, as far as the edge; in a block read from right to left the indent is at the first line's right, and its left is where the rest begin.
-  Lines stand to the left, to the right, in the middle or spread to both sides as the block's record says; where it says the side lines start from, or nothing, that is the left, and the right in a block read from right to left.
-- **How lines are justified is the reader's to choose** (`ReadingChoices::justification`): as the book says; ragged, where a block the book spreads to both sides stands at the side lines start from instead; or justified, where a block that stands at that side, by the book's word or for want of one, is spread to both sides.
-  Under all three a block the book sets in the middle, at the right or at the end stays so, and a heading is never spread for the reader, since a heading of two lines spread to both sides gapes.
-  Where lines break is the same whichever is chosen: only what is left over on a line is spread, so a change of it changes no page.
+- **Where a block's lines are placed**, for whoever draws them.
+  A line begins the block's left margin away from the left edge of the page's text.
+  The first line begins further in by its indent, or further out by a negative indent, but never beyond that edge.
+  In a block read from right to left, the indent is at the first line's right, and the first line's left is where the other lines begin.
+  Lines are aligned left, aligned right, centered or justified as the block's record specifies.
+  Where the record specifies the start side, or nothing, lines are aligned left, or right in a block read from right to left.
+- **The reader chooses how lines are justified** (`ReadingChoices::justification`), with three options.
+  "As the book says" keeps the book's alignment.
+  "Ragged" aligns to the start side a block that the book justifies.
+  "Justified" justifies a block that is aligned to the start side, whether the book specifies that side or specifies nothing.
+  Under all three options, a block that the book centers, or aligns to its end side (the right, or the left in a block read from right to left), keeps that alignment, and the reader's choice never justifies a heading, because a two-line heading justified to both sides shows wide gaps.
+  Lines break at the same places whichever option is chosen: justification only spreads the space left over on a line, so changing the option changes no page.
 - **A line's baseline** is where the regular face of the role the reader chose, at the block's step, would put it in a line of that height: the face's ascent below the line's top, plus half of the amount by which the line is taller than the face's ascent and descent together, with any odd pixel below.
-  Where a line is lower than the face is high, that is less than nothing, and letters stand above their line's top by half of what is lacking.
-- **Raised and lowered text** stands above the baseline by a third of its block's step and a pixel, or below it by a fifth of the step and a pixel, each third or fifth to the nearest pixel: at a step of 30, 11 pixels up or 7 down.
-  Text said to be both, as text lowered inside text that is raised is, stands as far as the two come to together.
-  Those are the amounts Blink, Chromium's engine, moves `vertical-align: super` and `sub` by, of the size of the text the run is inside; here they are of the block's step, since a run's record does not say what it is inside.
-  The run is set at whatever step its own size comes to.
-  Its number is of its face, of where it stands (`FaceMeasure::SetRise()`), of whether it is in small capitals (`FaceMeasure::SetSmallCapitals()`) and of whether it has old-style figures (`FaceMeasure::SetOldstyleFigures()`), so raised text, and text in small capitals or with old-style figures, has a number of its own even where it comes to the same face as the text beside it, and is never kerned or joined with that.
-  Lines are as high and as far apart as they would be without it; the line placer tells whoever draws a glyph how far up it stands ([Where a line's glyphs go](line-placer.md)).
+  Where a line is shorter than the face's ascent and descent together, that half is negative, and letters reach above their line's top by half of the shortfall.
+- **Raised and lowered text**: raised text stands a third of its block's step plus one pixel above the baseline, and lowered text stands a fifth of the step plus one pixel below it, with each third or fifth rounded to the nearest pixel.
+  At a step of 30, that is 11 pixels up or 7 down.
+  Text that is both raised and lowered, such as lowered text inside raised text, moves by the sum of the two.
+  Blink, Chromium's engine, moves `vertical-align: super` and `sub` by these amounts of the size of the text that contains the run.
+  Here they are amounts of the block's step, because a run's record does not say what text contains the run.
+  The run is laid out at the step nearest its own size.
+  Its number stands for its face, how far it is raised or lowered (`FaceMeasure::SetRise()`), whether it is in small capitals (`FaceMeasure::SetSmallCapitals()`) and whether it has old-style figures (`FaceMeasure::SetOldstyleFigures()`).
+  So raised text, and text in small capitals or with old-style figures, has a number of its own even where it uses the same face as the text beside it, and is never kerned against that text or joined with it.
+  Raised and lowered text leaves the height and spacing of lines as they would be without it.
+  The line placer tells whoever draws a glyph how far up the glyph stands ([Where a line's glyphs go](line-placer.md)).
 
-What it does not do: small capitals the fonts image does not have, made up of a smaller size's capitals as a browser makes them; a block narrower than its place that stands in the middle of it; or the order of text read from right to left.
-A heading's words are not broken: a line of a heading ends only where a word does, but for a word wider than the line, which is broken as any such word is.
+What it does not do: make up small capitals that the fonts image does not have from a smaller size's capitals, as a browser does; center a block that is narrower than the space it is placed in; or reorder text that is read from right to left.
+The setting gives a heading's runs no hyphenator: a line of a heading ends only where a word ends, except for a word wider than the line, which is broken as any such word is.
 
 ## A book's spacing on a small page
 
-A book's style sheets are written for screens wider and higher than a reader's page.
-At text of 30 pixels, a quotation that a browser sets in by 40 pixels a side is in by 75 of the panel's on each side of the X4's 432, and quotations or lists one inside another leave a few words a line.
-A chapter that opens 10 ems down opens 300 pixels down at that size, two fifths of the X4's page.
-And lines three times their text apart, or closer than its letters are high, are as the book set them for a face of its own choosing.
-So a block's record is held to what a small page can give, by limits the reader chooses (`ReadingChoices::spacing`, a `layout::SpacingLimits` in `layout/chapter_pager.h`).
-Every setting holds a book's spacing by the same arithmetic there (`HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), the made-up rules ([A chapter in pages](pages.md)) as well, each given its limits as it is made or chosen.
+A book's style sheets are written for screens wider and taller than a reader's page.
+With text of 30 pixels, a quotation that a browser indents by 40 pixels on each side is indented by 75 panel pixels on each side of the X4's 432, and quotations or lists nested inside one another leave only a few words on a line.
+A chapter that begins 10 ems down the page begins 300 pixels down at that size, two fifths of the X4's page.
+And lines spaced three times their text size apart, or closer together than their letters are high, were spaced that way by the book for a face of its own choosing.
+So the setting limits a block's record to what a small page can give, by limits that the reader chooses (`ReadingChoices::spacing`, a `layout::SpacingLimits` in `layout/chapter_pager.h`).
+Every setting, including the made-up rules ([A chapter in pages](pages.md)), limits a book's spacing with the same arithmetic in that header (`HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), and each setting receives its limits when it is created or when the reader's choices are given to it.
 
-- **Each margin** is between nothing and its limit, a share of the page's text width.
-  A block's margins are those of every block it is inside added up, so blocks one inside another are held together: a list three deep stands no further in than one whose margin is at the limit.
-  A margin less than nothing is nothing, and takes no width from the other side.
-- **The first line's indent** is held to a limit of its own, either way, and taken from the margin as held, on the side lines start from (the right, in a block read from right to left).
-  So a paragraph in a quotation whose margin is at its limit keeps its indent, and an indent that hangs out goes back as far as the edge of the page's text at the most.
-- **The space above a block, and the space after it**, are each held to a share of the page's text height.
-- **A line** is no closer to the next, nor further from it, than its limits, multiples of the step the block's text is set at; where the least is further apart than the most, the least.
-  A record that says lines are nothing apart says `line-height: normal`, as the importer writes it, and its lines are as far apart as the reader's face has them, as where the record says nothing; neither is held.
-  A picture's line is as high as the picture, as above, and is not held.
-- **Whatever the limits**, no line is narrower than a tenth of the page's text: the margin at the left, and the first line's on the side it starts from, are kept as far as that allows.
+- **Each margin** is between zero and its limit, which is a fraction of the page's text width.
+  A block's margins are the sums of the margins of every block that contains it, so the limit applies to nested blocks together: a list nested three deep is indented no further than one list whose margin is at the limit.
+  A negative margin becomes zero, and takes no width from the other side.
+- **The first line's indent** has a limit of its own, in either direction, and is measured from the margin as limited, on the start side (the right, in a block read from right to left).
+  So a paragraph in a quotation whose margin is at its limit keeps its indent, and a hanging indent reaches back at most to the edge of the page's text.
+- **The space above a block, and the space after it**, are each limited to a fraction of the page's text height.
+- **A line** is no closer to the next line than its lower limit and no further from it than its upper limit, both multiples of the step at which the block's text is laid out; where the lower limit is greater than the upper limit, the lower limit applies.
+  A record that gives a line height of zero means `line-height: normal`, which is how the importer writes it, and its lines are as far apart as the reader's face spaces them, as when the record specifies nothing; neither case is limited.
+  A picture's line is as high as the picture, as described above, and is not limited.
+- **Whatever the limits**, no line is narrower than a tenth of the page's text: the setting keeps the left margin, and the first line's margin on its start side, as far as that allows.
 
-The limits are the reader's to change, and each can be switched off (`kNoSpacingLimit`, and 0 for the least a line may be; `kNoSpacingLimits` switches every one off).
-Their defaults are choices, which nothing in the code counts on:
+The reader can change the limits and can switch each one off (`kNoSpacingLimit`, or 0 for the lower limit on how close lines are; `kNoSpacingLimits` switches them all off).
+The defaults are choices, and no code depends on them:
 
 | Limit | By default |
 |---|---|
 | A margin, each side | 15% of the page's text width |
 | An indent, either way | 10% of it |
 | The space above a block, and below it | a quarter of the page's text height |
-| How close lines are | the size their text is set at, so that they do not overlap |
+| How close lines are | the size their text is laid out at, so that they do not overlap |
 | How far apart | twice that size |
 
-Nothing else of a book's is held here: text is set at the image's sizes, a picture is held to the page, a table too narrow for its columns is set in order, a width the book gives text is passed over, and the book's own page margins are left out as it is imported ([Computed element styles](element-styles.md)).
+The setting limits nothing else of a book's: text is laid out at the image's sizes, a picture is limited to the page, a table too narrow for its columns is laid out in order, a width that the book gives text is ignored, and the importer drops the book's own page margins ([Computed element styles](element-styles.md)).
 
 ## A list's marker
 
-The first block of an item of a list has in its record the marker that stands before it, which the importer took from the book's `list-style-type` or an `ol`'s `type`, and the item's number.
-`Marker()` says what it comes to and where it goes, and the book viewer draws it ([A book on the panel](book-viewer.md)); `bn-pages lines` prints its text ([A chapter in pages](pages.md)).
+The record of the first block of a list item holds the item's number and the marker that stands before the item, which the importer took from the book's `list-style-type` or an `ol`'s `type`.
+`Marker()` returns what the marker is and where it goes, and the book viewer draws it ([A book on the panel](book-viewer.md)).
+`bn-pages lines` prints its text ([A chapter in pages](pages.md)).
 
-- **Its text** (`layout/list_marker.h`, `MarkerText()`) is what CSS's predefined counter styles write (CSS Counter Styles Level 3): for `disc`, `circle` and `square` the characters •, ◦ and ▪; for `decimal` the number in figures, and for `decimal-leading-zero` in two figures at the least; for `lower-alpha` and `upper-alpha` letters from 1, z followed by aa; for `lower-roman` and `upper-roman` roman numerals from 1 to 3999; and figures where a style has no way to write the number, 0 in letters or 4000 in roman numerals.
-  A number is followed by a full stop.
-  A record with no marker, or one that is none of these, has none.
-- **It stands outside the item**, as CSS has a marker by default: it ends a space of the block's own face before where the item's first line begins, or in a block read from right to left begins a space after where the line ends.
-  So numbers of different lengths line up on their full stops.
-  A marker wider than the room the block leaves to its left reaches past the page's text into the room the panel has beside it (`ReadingChoices::pageMargin`), and no further.
-  Where that room is too little, the item's lines are moved in by what it lacks, all of them, from the left, or in a block read from right to left from the right, as far as leaves them a tenth of the page's text: so on a panel with a narrow margin the item's text moves in and its marker begins at the panel's edge.
-  The setting works this out as the block's record is asked of (`MeasureBlock()`), measuring the marker in the block's own face, which it gives its number then, a step before the run that says nothing would; and where the lines of the block stand (`PlaceOf()`), its dropped capital and its marker are then as it moved them.
-  A page that says nothing of the room beside it, as `bn-pages --fonts` sets, has room for any marker, and an item's lines stay where the book has them.
-- **It is its text** in the block's own face, which is the face of text of the block that says nothing of how it is set: a number or letters, and a disc, a circle or a square where that face itself has the character.
+- **Its text** (`layout/list_marker.h`, `MarkerText()`) is what CSS's predefined counter styles write (CSS Counter Styles Level 3):
+  - `disc`, `circle` and `square` write the characters •, ◦ and ▪.
+  - `decimal` writes the number in digits, and `decimal-leading-zero` writes it in at least two digits.
+  - `lower-alpha` and `upper-alpha` write letters, starting from 1, with z followed by aa.
+  - `lower-roman` and `upper-roman` write roman numerals from 1 to 3999.
+  - Where a style has no way to write the number, such as 0 in letters or 4000 in roman numerals, the number is written in digits.
+
+  A number is followed by a period.
+  A record with no marker, or with a marker that is none of these, gets no marker.
+- **It stands outside the item**, as a CSS marker does by default: it ends one space of the block's own face before the start of the item's first line, or, in a block read from right to left, it begins one space after the end of that line.
+  So numbers of different lengths line up on their periods.
+  A marker wider than the room the block leaves to its left extends past the page's text into the room that the panel has beside it (`ReadingChoices::pageMargin`), and no further.
+  Where that room is too small, the setting moves all of the lines of the item's first block in by the shortfall, from the left, or from the right in a block read from right to left, but no further than leaves them a tenth of the page's text.
+  So on a panel with a narrow margin, the item's text moves in and its marker begins at the panel's edge.
+  The setting works this out when the pager asks for the block's record (`MeasureBlock()`).
+  It measures the marker in the block's own face, and gives that face its number at that point, one step before the run whose style specifies nothing would give it one.
+  The block's line positions (`PlaceOf()`), its drop capital and its marker then reflect the move.
+  A page that does not specify the room beside it, such as a page that `bn-pages --fonts` lays out, has room for any marker, and an item's lines stay where the book puts them.
+- **It is drawn as its text** in the block's own face, which is the face of the block's text whose style specifies nothing: a number or letters, and a disc, a circle or a square where that face itself has the character.
   Noto Serif, Noto Sans, Noto Sans Mono and Courier Prime have the bullet; of them only Noto Sans Mono has ◦ and ▪.
-- **A shape the face has no character for is drawn** (`draw/marker.h`, `PaintMarker()`), even where its fallback has the character, so that it is as large as the face's bullet and not as large as another font made it: in the box of the face's bullet, a disc or a circle as large as the bullet, the circle a ring a fifth of its width wide, and the square seven eighths of it, in its middle; each goes on as far as the bullet does.
-  The fallback of the build's presets has ◦ and ▪ ([The presets](fonts.md#the-presets)): text that has them is set with its glyphs, and a list's marker is not.
-  The edge of a disc or a circle is shaded: each pixel is inked as much as the shape covers of it, to the nearest third, found from sixteen points of it.
-- **A face with no bullet** has the box of a disc half its x-height and a pixel across, its middle half the x-height above the baseline, with a quarter of its width on either side.
+- **A shape that the face has no character for is drawn** (`draw/marker.h`, `PaintMarker()`), even where the face's fallback has the character, so that the shape is as large as the face's bullet and not as large as another font drew it.
+  The shape goes in the box of the face's bullet: a disc or a circle as large as the bullet, the circle a ring a fifth of its width thick, and the square seven eighths of the bullet's size, centered in the box.
+  Each advances as far as the bullet does.
+  The fallback face of the build's presets has ◦ and ▪ ([The presets](fonts.md#the-presets)): text that contains them is laid out with the fallback's glyphs, but a list's marker is not.
+  The edge of a disc or a circle is antialiased: each pixel is inked in proportion to how much of it the shape covers, to the nearest third, sampled at sixteen points in the pixel.
+- **For a face with no bullet**, the box is that of a disc half the face's x-height plus one pixel across, centered half the x-height above the baseline, with a quarter of the disc's width on either side.
 
 ## A rule's line
 
-A rule's record says whether the book shows it as a line or as space ([A document's blocks](document-blocks.md)), and the pager gives either an empty line of its own.
-`Rule()` says where a line goes, and the book viewer draws it ([A book on the panel](book-viewer.md)).
+A rule's record says whether the book shows the rule as a line or as space ([A document's blocks](document-blocks.md)), and either way the pager gives the rule an empty line of its own.
+`Rule()` returns where the line goes, and the book viewer draws it ([A book on the panel](book-viewer.md)).
 
-- **It is drawn as a scene's break is**: across the middle of the rule's line, between the block's sides, with no first line's indent.
-- **It is as wide as the book centres it**, where the rule has a width and margins that are `auto` to either side, and no wider than the block's lines; otherwise a quarter as wide as them, in their middle.
-- **In a row of a table set side by side** the cell's columns, which the pager gives with the line, stand for the block's lines: the rule's line is a quarter as wide as they are, or as wide as the book centres it and no wider, in their middle.
-- **It is a CSS pixel thick**: a sixteenth of the reader's size, to the nearest pixel, and a pixel at the least.
-- **A rule the book shows as space** is its empty line, and nothing more.
+- **It is drawn as a scene break is**: across the middle of the rule's line, between the block's sides, with no first-line indent.
+- **Its width is the one the book centers it at**, where the rule has a width and `auto` margins on either side, but it is no wider than the block's lines; otherwise it is a quarter as wide as the block's lines, centered on them.
+- **In a row of a table laid out side by side**, the cell's columns, which the pager passes with the line, take the place of the block's lines: the rule's line is a quarter as wide as the columns, or the width the book centers it at and no wider, centered on them.
+- **It is a CSS pixel thick**: a sixteenth of the reader's size, rounded to the nearest pixel, and at least one pixel.
+- **A rule that the book shows as space** is its empty line, and nothing more.
 
 ## Lines under and through text
 
-A run's style says whether the book underlines its text and whether it strikes it through ([A chapter's bytes](segment.md)).
-`Lines()` says, of a run's number, where those lines go, and the book viewer draws them ([A book on the panel](book-viewer.md)).
+A run's style says whether the book underlines the run's text and whether it strikes the text through ([A chapter's bytes](segment.md)).
+`Lines()` returns, for a run's number, where those lines go, and the book viewer draws them ([A book on the panel](book-viewer.md)).
 
-- **They are the face's own**: where the fonts image says the face's font draws an underline and a strike-out ([Fonts](fonts.md)), the top of each in pixels from the baseline and how thick.
-- **Where the image says nothing of one**, it is worked out from the face: an underline a tenth of its size below the baseline, a line through it at three fifths of its x-height, which is where the presets' fonts all put theirs, and each a CSS pixel thick, a sixteenth of the size, to the nearest pixel.
-  An image made before there were lines in it has none, and neither has a face whose font says nothing of one.
-- **Each is held** to a pixel thick at the least and a quarter of the size at the most, and to no further from the baseline than the size: the image is not trusted.
+- **They are the face's own**: where the fonts image records where the face's font draws an underline and a strike-through ([Fonts](fonts.md)), it gives the top of each, in pixels from the baseline, and its thickness.
+- **Where the image records nothing for a line**, the setting works the line out from the face.
+  An underline is a tenth of the face's size below the baseline, and a strike-through line is at three fifths of its x-height, which is where all the presets' fonts put theirs.
+  Each is a CSS pixel thick: a sixteenth of the size, rounded to the nearest pixel.
+  An image made before images held these lines records none, and no face whose font does not define one has them.
+- **The setting limits each line** to at least one pixel and at most a quarter of the size thick, and to no further from the baseline than the size, because it does not trust the image.
 
-## A capital that is dropped
+## Drop capitals
 
-A capital that a block's record says is dropped ([A chapter in pages](chapter-pager.md)) is too large for any face of the image: one beside two lines of text is near three times the text's size, and one beside three near five.
-So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for letters larger than text"), at whatever size it comes to.
-`Dropped()` says what it comes to and where its glyphs go, and `MeasureDropped()`, which the pager asks, says the same to the pager.
+A drop capital, which a block's record marks as dropped ([A chapter in pages, on a device](chapter-pager.md)), is too large for any face of the image: one beside two lines of text is nearly three times the text's size, and one beside three lines nearly five times.
+So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for letters larger than text"), at whatever size it needs.
+`Dropped()` returns its measurements and where its glyphs go, and `MeasureDropped()`, which the pager calls, gives the pager the same answer.
 
-- **How many lines it stands beside** is read from its size against its block's (`DroppedLines()`, which the made-up rules go by as well): under 1.8 times, it is a first letter set larger, and is not dropped; up to four times, two lines; over that, three.
-  A book chose the size for its own face and the spacing of its own lines, which the reader's replace, so the size is a count of lines and not a size.
-- **How large it is**: its capitals as high as the lines it stands beside less one, by the block's line height, and the text's capitals besides: those of the regular face of outlines in the role the reader chose, at the block's step.
+- **How many lines it stands beside** depends on its size relative to its block's size (`DroppedLines()`, which the made-up rules use as well).
+  Under 1.8 times, it is an enlarged first letter and is not dropped; up to four times, it stands beside two lines; above that, beside three.
+  A book chose that size for its own face and its own line spacing, which the reader's choices replace, so the setting reads the size as a count of lines and not as a size.
+- **How large it is**: its capitals are as tall as (the number of lines it stands beside, less one) times the block's line height, plus the height of the text's capitals, which are those of the regular outline face in the role the reader chose, at the block's step.
   So its top is level with the tops of the first line's capitals, and it stands on the baseline of the last line beside it, whatever the size and the spacing of the lines.
-- **Its face** is the face of outlines in its run's role nearest its style, found as a run's face is: an italic capital is in the italic, and a capital that the book sets in the other family class is in the other role.
-- **How wide it is**: its ink begins at the side of the block lines start from, as a book's floated first letter does; each of its characters (three at the most, such as an opening quotation mark and a letter) is a whole pixel on from the one before by its advance; and the lines beside it, the block's first line among them, are as wide as its lines after them less as far as its ink goes and a space of a third of the block's step, in whole pixels: the first line loses its indent, the capital standing where it would have begun.
-- **It is not dropped**, and is set in its line at the step its size comes to, the top one for most, where a character of it has no outline (a monospace face has none), its face of outlines cannot be held, its picture would be more than 255 pixels across or down, or the lines beside it would be narrower than a tenth of the page's text.
+- **Its face** is the outline face in its run's role nearest its style, found as a run's face is: an italic capital is in the italic, and a capital that the book sets in the other family class is in the other role.
+- **How wide it is**: its ink begins at the block's start side, as a book's floated first letter does.
+  It has at most three characters, such as an opening quotation mark and a letter, and each begins a whole number of pixels after the one before it, by the previous character's advance.
+  The lines beside it, including the block's first line, are as wide as the block's lines after them, minus the width of its ink and a gap of a third of the block's step, in whole pixels.
+  The first line loses its indent, and the capital stands where that line would have begun.
+- **It is not dropped** where it has more than three characters or is not valid UTF-8, where a character of it has no outline (a monospace face has none), its outline face cannot be held, its picture would be more than 255 pixels wide or tall, or the lines beside it would be narrower than a tenth of the page's text.
+  It is then laid out in its line at the step nearest its size, which for most such capitals is the top step.
 
-`Dropped()` asks nothing of the measure's numbers, so it can be asked at any time: by the pager as it sets the block, and by whoever draws the page, again.
+`Dropped()` does not use the measure's numbers, so it can be called at any time: by the pager as it lays out the block, and again by whoever draws the page.
 
 ## Its limits
 
-- **Memory**: about 270 bytes on the device, 64 of them the hyphenator of each of the chapter's languages, and none of the caller's.
-  The measure it sets the faces of is the caller's, and is about 0.8 KB there.
-- **Flash**: about 10 KB, as compiled for the device, and about 1 KB of a list's marker's text (`layout/list_marker`) and about 0.3 KB of its shapes (`draw/marker`).
-- **One call's work**: what a block or a run comes to looks at each step and each number once, and finding a face looks at each face of the image once, 1,024 at the most.
-  Taking the reader's choices looks at each face once for each step kept.
-  What a dropped capital comes to goes through the outline of each of its characters once, three at the most and 1,024 points each.
-- **The pager's order is relied on.**
-  A block's record is asked of before any of the block's runs, the run that says nothing first, and no other block's until the block has been set (the record of the block before may be asked of first, for the space after it).
-  So the numbers a block's runs are given are the same each time the block is gone through from its start, which is how it is set and how whoever draws it reads it again.
-- **What a book can do to it**: nothing but be set in the wrong face where a block has more than eight.
-  In the 28 books of `corpus/`, set in the default image at 30 pixels, none has: `bn-pages walk` counts no run set in its block's own face for want of a number, in 53,355 blocks.
+- **Memory**: about 270 bytes on the device, 64 of them for the hyphenator of each of the chapter's languages, and none of the caller's.
+  The measure whose faces it sets belongs to the caller, and occupies about 0.8 KB on the device.
+- **Flash**: about 10 KB, as compiled for the device, plus about 1 KB for a list marker's text (`layout/list_marker`) and about 0.3 KB for its shapes (`draw/marker`).
+- **One call's work**: measuring a block or a run looks at each step and each number once, and finding a face looks at each of the image's faces once, at most 1,024.
+  Taking the reader's choices looks at each face once for each step that it keeps.
+  Measuring a drop capital reads the outline of each of its characters once: at most three characters, of at most 1,024 points each.
+- **The setting relies on the pager's order.**
+  The pager asks for a block's record before it asks about any of the block's runs, asks about the run whose style specifies nothing first, and asks about no other block until it has laid out the block (it may ask for the previous block's record first, for the space after that block).
+  So a block's runs get the same numbers each time the block is gone through from its start, which is how the pager lays it out and how whoever draws it reads it again.
+- **What a book can do to it**: nothing, except put text in the wrong face where a block has more than eight faces.
+  In the 28 books of `corpus/`, laid out in the default image at 30 pixels, no block has: `bn-pages walk` counts no run laid out in its block's own face for lack of a number, in 53,355 blocks.
 
 ## Checked
 
-Its unit tests give it images written for them, with a serif in four styles at three sizes, a sans in two and a monospace face at two of the sizes, each face drawing a letter at a width of its own, so that how wide text is measured says which face a run was given.
-They hold it to each thing above: the steps and the nearest of them; an item whose marker would reach past the room beside the page moved in by what it lacks, from the left and from the right, and no further than leaves its lines a tenth of the page; each row of the table, and the body class from a book's counts; the nearest style and the kind that gives way; a number kept from block to block, the one used least lately given up, and a ninth face in a block; an image read a face at a time with room for one face, for none, and for a face without its fallback; lengths at their largest and below nothing; the hyphenator of a run's language given to it, none to a run in a language no hyphenator is of, and none to a heading's; the widths, heights, spaces and pictures of blocks; and each margin, an indent, a hanging indent, margins of blocks one inside another, the spaces and a line's height held to their limits, or to none, in a block read from either side, and a line height of nothing taken as normal.
-For a dropped capital they add outlines of boxes to the image, and hold it to the lines its size says, its height against the lines' and the text's capitals, its ink and the space after it, the pen of each character, its face, each reason it is not dropped, and the measure's numbers left as they were.
+Its unit tests give it fonts images written for them, with a serif in four styles at three sizes, a sans in two styles, and a monospace face at two of the sizes.
+Each face draws a letter at a width of its own, so the measured width of text shows which face a run was given.
+The tests check each behavior described above:
 
-`e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts` set chapters it makes up in an image `bn-font` makes of three real fonts, beside a second working-out in Python of the face each run is in, what each block comes to, and the pages ([A chapter in pages](pages.md)).
+- the steps, and choosing the nearest one
+- an item whose marker would reach past the room beside the page, moved in by the shortfall, from the left and from the right, and no further than leaves its lines a tenth of the page
+- each row of the table of family classes, and the body class from a book's counts
+- the nearest style, and a role that the image does not have at a step giving way to the reader's role
+- a number kept from block to block, the least recently used number given up, and a ninth face in a block
+- an image read one face at a time, with room for one face, for none, and for a face without its fallback
+- lengths at their largest and below zero
+- the hyphenator of a run's language given to the run, none to a run in a language that no hyphenator serves, and none to a heading
+- the widths, heights, spaces and pictures of blocks
+- each margin, an indent, a hanging indent, the margins of nested blocks, the spaces and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
 
-Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) asks about records and styles that say anything at all, in the pager's order, in four images, with a chapter's languages and two hyphenators' told it as tags of any bytes, on a page with room beside it for any marker, for none, or for 8 or 24 pixels, and holds every answer to a plain working-out of the rules; and asks what capitals of any bytes come to, in an image with outlines of a few of them, holding a capital dropped to the rules and to what is said of its lines, its ink and its glyphs.
+For a drop capital, they add outlines of boxes to the image, and check the number of lines that its size calls for, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay as they were.
+
+`e2e.PagesInFaces` (`tests/e2e/pages_in_faces.py`) has `bn-pages --fonts` lay out chapters that the test makes up, in an image that `bn-font` builds from three real fonts, and compares the output with an independent calculation in Python of the face each run is in, each block's measurements, and the pages ([A chapter in pages](pages.md)).
+
+Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) asks about records and styles with arbitrary contents, in the pager's order, in four images.
+It gives the setting a chapter's languages and the languages of two hyphenators as tags of arbitrary bytes.
+It asks on a page with room beside it for any marker, for none, or for 8 or 24 pixels, and checks every answer against a plain calculation of the rules.
+It also has the setting measure capitals made of arbitrary bytes, in an image with outlines for a few of them, and checks the lines, ink and glyphs that `Dropped()` reports for each drop capital against the rules, and that `MeasureDropped()` tells the pager the same.

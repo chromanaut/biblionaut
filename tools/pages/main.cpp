@@ -153,7 +153,7 @@ void PrintUsage(const char* program) {
                "as the viewer finds it, and kept in .picture-cache beside the bundle.\n"
                "\n"
                "  --device NAME       the device it is drawn for, of those the desktop\n"
-               "                      simulates: x4 or x3 (default: x4)\n"
+               "                      simulates: x4, x3 or t5 (default: x4)\n"
                "  --margin N          the room left round the text, in pixels (default: 8, the\n"
                "                      reader's), at most a quarter of the panel's narrower side\n"
                "  --glyphs            print each glyph placed: where and how large, its face\n"

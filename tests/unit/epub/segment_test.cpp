@@ -1572,7 +1572,7 @@ TEST(Segment, IsLaidOutAsTheFormatSays) {
 TEST(Segment, KeepsTheCharactersItsTextUsesAndSaysWhenSomeHadNoRoom) {
   SegmentFixture f;
   f.MakeBundle(3);
-  // Text in four rows, one of them past the first 65,536 characters, a
+  // Text in three rows, one of them past the first 65,536 characters, a
   // byte that is no character, and a picture whose text is no part of it.
   f.WriteAndCommit(
       0, {Begin(SegmentBlockKind::kParagraph, 0), TextOp("ba\xC3\xA9\xE4\xB8\xAD"), TextOp("\xF0\x9D\x90\x80\xFF"),

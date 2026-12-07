@@ -127,7 +127,7 @@ Reading a book:
 - [A chapter's bytes](docs/segment.md): how a bundle stores a chapter, and the code that writes and reads one.
 - [Where a book was left](docs/place-file.md): a place in a book, saved on the card in a format that stays correct when the book is imported again.
 - [Importing a chapter](docs/chapter-import.md): how the importer turns a document into a chapter of the bundle, and what happens to its text.
-- [A letter and its marks](docs/mark-composer.md): how the importer combines a letter and the marks written after it into the single character that Unicode composes them to.
+- [Composing combining marks](docs/mark-composer.md): how the importer combines a letter and the marks written after it into the single character that Unicode composes them to.
 - [Importing a book](docs/book-importer.md): the book importer, which builds a book's bundle and imports its chapters a step at a time, in any order.
 - [Reading the books on a card](docs/book-check.md): the book check.
 - [Importing books on a device](docs/import-check.md): the import check.

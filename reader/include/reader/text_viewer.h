@@ -34,10 +34,13 @@ namespace bn::reader {
 // trying faces and sizes on the panel.
 //
 //   at start           the first page, by a full refresh
-//   Right or Down      the next page, by a half refresh
-//   Left or Up         the page before, by a half refresh
+//   Right or Down      the next page, by a fast refresh
+//   Left or Up         the page before, by a fast refresh
 //   Confirm            the next size of the image's, from the page shown
 //   Back               serif or sans, the other of them, from the page shown
+//
+// Every fifteenth page turned is shown by a half refresh instead of a fast
+// one (GlyphPanel::kHalfEvery).
 //
 // The text is read as `bn-lines` reads a file: an empty line ends a
 // paragraph, a line end inside one is a line the text ends, and what is

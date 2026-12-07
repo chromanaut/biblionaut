@@ -12,7 +12,7 @@
 // On the X4 and the X3: Down and Up are next and previous, Right and Left
 // the chapter after and before, Confirm is select (which on a page of a
 // book opens the menu), and Back is back. The T5's two buttons come as
-// Down and Up. Power is the application's, and asks nothing of a screen.
+// Right and Left. Power is the application's, and asks nothing of a screen.
 // An action is the press of its button: a release, and a button held, ask
 // for nothing.
 

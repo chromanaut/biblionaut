@@ -159,7 +159,7 @@ class Blocks:
         self.counts = {"blocks": len(self.blocks), **{kind: 0 for kind in KINDS},
                        "line_ends": sum(1 for place in places if place[0] == "br"),
                        "pictures": sum(1 for place in places if place[0] == "picture"), "markers": 0,
-                       "first_letters": 0, "floated_letters": 0, "begin_floated": 0, "floated": 0, "centred": 0,
+                       "first_letters": 0, "floated_letters": 0, "begin_floated": 0, "floated": 0, "centered": 0,
                        "in_cells": 0, "tables_left_out": self.tables_left_out}
         self.lines = self.tell()
 
@@ -408,8 +408,8 @@ class Blocks:
         centred = container is not None and "width" in container.came["sizes"] and container.came["auto"][1] and \
             container.came["auto"][3]
         if centred:
-            out.append("R centred: " + length_text(container.came["sizes"]["width"]))
-            counts["centred"] += 1
+            out.append("R centered: " + length_text(container.came["sizes"]["width"]))
+            counts["centered"] += 1
         if rule:
             # A line for it if its `hr` has one along its top or its bottom.
             along = container.came["borders"]

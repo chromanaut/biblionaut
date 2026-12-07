@@ -60,7 +60,7 @@ For the Chinese novel in `corpus/`, whose characters are nearly all three bytes 
   It does no shaping.
 - A character newer than the tables' version of Unicode has no combining class and composes with nothing.
 
-## Checked
+## Tests
 
 - `tests/unit/epub/mark_composer_test.cpp` checks each rule above, and runs Unicode's own normalization test, `NormalizationTest.txt`, which the build downloads for the tests.
   For each of its 20,000 lines, the decomposed forms (NFD and NFKD) must compose to the composed forms (NFC and NFKC), and the composer must leave the composed forms unchanged.

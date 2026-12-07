@@ -22,7 +22,7 @@ The cache stores a picture that the viewer has read and scaled in the same way.
   It writes them to the card as many whole sectors at a time as that memory holds, and starts each write at a sector boundary; only the last write of a picture's rows ends partway through a sector.
   It reads them back the same way.
   The X4's driver then moves every sector directly between the card and that memory.
-  When the caller passes the cache one band of rows at a time instead, the driver must copy through its own heap block, of up to 3 KB, for 84 of the reads and 28 of the writes that showing the card's 29 pictures needs.
+  When the caller passes the cache one band of rows at a time instead, the driver must copy through its own heap block, of up to 3 KB, for 84 of the reads and 28 of the writes that showing 29 pictures on the X4 needs.
 - **Bad input**: whatever a file holds, reading it ends in a status: `kMissing`, `kOther` (another picture, or this picture as it was before its file changed), `kDamaged` or `kStoreFailed`; and the cache never returns a row that is not complete.
   The viewer redraws any picture it finds damaged, and stores it again.
 

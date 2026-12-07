@@ -24,7 +24,8 @@
   If a rule would need more, the table drops the whole rule and counts it (`LeftOutForNodes()`).
   For each open element the cascade keeps two bits for each node: one set of bits records which nodes the element matches, and the other records which nodes the last element to close inside it matched.
   The node for `h2 + p` means "a `p` after an element that matches the node `h2`", so remembering one element is enough for a chain of `+` combinators of any length.
-  For a book with no such selectors, the cascade keeps nothing at all, and most trade books have none.
+  For a book with no such selectors, the cascade keeps nothing at all.
+  In the documents of `corpus/` that the report below covers, it keeps at most 14 bytes for each open element.
   If an element is nested deeper than the memory allows, the cascade still applies to it the rules that test nothing about the elements around it.
 - **The cascade returns values as the sheets wrote them.**
   It returns `inherit`, an em length and `larger` unchanged.
@@ -36,7 +37,7 @@
   The cascade tests an element only against the selectors indexed under the element's id, its classes or its name, and against the selectors indexed under none of those.
   `CssCascade::MostWorkFor()` returns the most work that one element can cost, given the table's size, the element's number of attributes and the number of elements open.
   The tests and the fuzz target check every element against that bound.
-  In real books the most expensive element costs a few hundred units of work.
+  In the documents of `corpus/` that the report below covers, the most expensive element costs 150 units of work.
 
 `bn-css cascade` runs the cascade on a document with the sheets that apply to it:
 

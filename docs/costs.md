@@ -79,9 +79,9 @@ It prints at most 60 of those lines, and then how many more differ.
 For a baseline in which someone changed one count by hand:
 
 ```
-The costs are not the baseline's (tests/corpus-costs.txt): - is the baseline, + what the checks come to now.
--gutenberg/pg11-images-3.epub: pages: up: 1950 blocks set, 922 heads read, 41 found by the index, 1945 by a place kept, 2 read through.
-+gutenberg/pg11-images-3.epub: pages: up: 1954 blocks set, 926 heads read, 41 found by the index, 1945 by a place kept, 2 read through.
+The costs are not the baseline's (tests/corpus-costs.txt): - is the baseline, + what the checks report now.
+-gutenberg/pg11-images-3.epub: pages: up: 1950 blocks set, 926 heads read, 23 found by the index, 1939 by a place kept, 2 read through.
++gutenberg/pg11-images-3.epub: pages: up: 1954 blocks set, 926 heads read, 23 found by the index, 1939 by a place kept, 2 read through.
 If the change is meant to move them, rewrite the baseline in the same change: tools/check-costs.py --rewrite
 ```
 

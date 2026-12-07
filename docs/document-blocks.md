@@ -155,7 +155,7 @@ The last paragraph's first letter is three times the text's size, and floated.
 With `--sum` it prints one line, with the checksum of those lines and the counts:
 
 ```
-blocks b58446c6 elements=8 lines=35 table_bytes=307 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 centred=0 in_cells=0 tables_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
+blocks b58446c6 elements=8 lines=35 table_bytes=307 nodes=2 level_bytes=2 left_out=0 too_deep=0 too_many_classes=0 most_work=20 blocks=4 paragraphs=3 headings=1 list_items=0 rules=0 cells=0 line_ends=0 pictures=0 markers=0 first_letters=1 floated_letters=1 begin_floated=0 floated=0 centered=0 in_cells=0 tables_left_out=0 blocks_most_work=5 work_over=0 languages=0 styles_too_deep=0 page_margins=2 inherits_of_own=0 languages_left_out=0 breaks_avoided_before=0 not_shown=0
 ```
 
 `tools/check-books.py --css-report` totals the blocks over the first documents of each book in a folder.
@@ -168,10 +168,10 @@ The blocks of the 141 documents they were looked for in: 6895 blocks:
       2876  in   17 books  a line ended by br
         40  in   15 books  a picture
          1  in    1 books  a first letter with a style of its own
-         1  in    1 books  of those, floated: a dropped capital
+         1  in    1 books  of those, floated: a drop cap
          0  in    0 books  a block that begins in floated text
         12  in    1 books  a block in something floated
-        53  in    4 books  a block centred by its margins
+        53  in    4 books  a block centered by its margins
        930  in   11 books  a block in a table's cell, which says where the cell is
          0  in    0 books  a table deeper than are followed, or a rowspan past them
   the most work for one call: 18 at the median, 64 for nine in ten, 64 at the most

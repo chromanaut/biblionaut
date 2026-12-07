@@ -1,4 +1,4 @@
-# Laying out a paragraph's text in lines
+# The paragraph setter
 
 `layout/paragraph_setter.h` sits between a paragraph's text and the line breaker.
 It accepts the text as it arrives, in runs that each have a style.
@@ -88,7 +88,7 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   - anything on a line that is not text, such as a picture among the words;
   - the spaces at the start of a line of text that is laid out exactly as it is written;
   - the line-breaking rules of scripts written without spaces between words;
-  - justifying a line, which the line placer does when the caller draws the line ([Where a line's glyphs go](line-placer.md)).
+  - justifying a line, which the line placer does when the caller draws the line ([The line placer](line-placer.md)).
 
 `bn-lines` (`tools/lines`) lays out a file of paragraphs with this code.
 It measures in a made-up face whose widths it documents (`layout/made_up_face.h`: a lowercase letter is 36 quarter pixels wide, an `i` 18, an `m` 54), so a person can add up a line's width by hand.

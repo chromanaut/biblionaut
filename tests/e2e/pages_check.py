@@ -230,7 +230,7 @@ def main() -> int:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     shutil.rmtree(work, ignore_errors=True)
-    print(f"The pages check and bn-pages agree about {pages_set} pages of 2 bundles, each come to three ways.")
+    print(f"The pages check and bn-pages agree about {pages_set} pages of 2 bundles, each reached three ways.")
     return 0
 
 

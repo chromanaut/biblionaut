@@ -1,4 +1,4 @@
-# Finding a book's page
+# The page finder
 
 `reader::PageFinder` (`reader/page_finder.h`) finds the page that the [book viewer](book-viewer.md) asks for, and lays it out.
 It looks up the chapter that holds the page in the open bundle, opens the chapter, and lets the [pager](chapter-pager.md) choose the page.
@@ -19,7 +19,7 @@ While the viewer shows a page, the finder also lays out the page after it, and t
   A chapter that was cut short has its note as the page after its last page.
   The finder returns that note when the goal enters the chapter at its end, or asks for the page down from the chapter's last line or about its end.
   A note has no lines, and the finder lays out nothing ahead from a note.
-- **The pager produces the page** ([A chapter in pages, on a device](chapter-pager.md)), which has at most 128 lines, in one of these ways:
+- **The pager produces the page** ([The chapter pager](chapter-pager.md)), which has at most 128 lines, in one of these ways:
   - filled down from a place, which for the next page is the line after the current page;
   - filled up to a place, which for the previous page is the line before the current page; where filling up reaches a line that starts a page, the page is that line's page;
   - the first or the last page of a chapter;
@@ -82,7 +82,7 @@ The viewer steps the finder for a turn's worth of time, about 20 ms, and times o
 - **What a book can do to it**: cause a page to be laid out wrong, and nothing worse.
   The finder logs and skips a chapter that it cannot open or lay out.
 
-## Checked
+## Tests
 
 Its unit tests write bundles and step the finder as the viewer does.
 They check that:
@@ -97,4 +97,4 @@ They check that:
 
 The book viewer's tests press Up, Right and Left while the page after the current one is partly laid out ahead, and press Left while the next chapter is being opened or its first page is being laid out, and then check that pages turn as usual.
 They also check that the page before, laid out ahead, is the page that Up shows without it, and that Down after it still takes the page after.
-The book viewer's tests, which find every page through the finder, check the rest of what it does ([The book viewer](book-viewer.md#checked)).
+The book viewer's tests, which find every page through the finder, check the rest of what it does ([The book viewer](book-viewer.md#tests)).

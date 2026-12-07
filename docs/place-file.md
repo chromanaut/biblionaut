@@ -68,7 +68,7 @@ A place that has been read may name any chapter, block and character count, and 
   This happens with the pieces of a paragraph on either side of a picture, and with the blocks that continue a long paragraph, where no tag falls in the earlier block's text before the split ([Importing a chapter](chapter-import.md)).
   So for a paragraph that the other rules split differently, or do not split at all, `PlaceFromSource()` finds the place within the paragraph, the same number of characters into the block it finds, and the pager clamps the place to that block's last line.
 
-## Checked
+## Tests
 
 Its unit tests write and read files on a simulated card and check their bytes one field at a time, with zlib's CRC-32.
 They cover:

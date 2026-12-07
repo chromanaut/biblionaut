@@ -42,7 +42,7 @@ NOTHING = b"This was never a document of any kind.\n"
 EXPECTED = [
     "The documents of their spines, imported: 1 whole, 1 cut-short, 2 refused, 1 no-document, by the tool and by "
     "Python alike; the chapters have 4 blocks and 44 characters.",
-    "2 of the chapters walked, in 2 pages of 4 lines: every page come to three ways, and all agree.",
+    "2 of the chapters walked, in 2 pages of 4 lines: every page reached three ways, and all agree.",
 ]
 
 

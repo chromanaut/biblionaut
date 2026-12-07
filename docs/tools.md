@@ -18,7 +18,7 @@ The document of the piece that a program runs describes that program.
 | `bn-jpeg` | `tools/jpeg` | Reads a JPEG picture the way the firmware does | [Pictures](pictures.md#jpeg) |
 | `bn-gif` | `tools/gif` | Reads a GIF picture the way the firmware does | [Pictures](pictures.md#gif) |
 | `bn-hyphen` | `tools/hyphen` | Builds a language's hyphenation table, and hyphenates words with one | [Hyphenation](hyphenation.md) |
-| `bn-lines` | `tools/lines` | Lays out text in lines the way the firmware does | [Laying out a paragraph's text in lines](paragraph-setter.md) |
+| `bn-lines` | `tools/lines` | Lays out text in lines the way the firmware does | [The paragraph setter](paragraph-setter.md) |
 | `bn-pages` | `tools/pages` | Lays out a chapter of a bundle in pages with the bundle format's reader and the firmware's layout, in the made-up face or a fonts image's faces; prints the pages as text, or draws one as a device shows it | [A chapter in pages](pages.md), [The face setting](face-setting.md) |
 | `bn-font` | `tools/font` | Builds the fonts image that the firmware draws text from | [Fonts](fonts.md) |
 

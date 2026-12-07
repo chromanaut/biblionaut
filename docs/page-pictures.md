@@ -1,4 +1,4 @@
-# The pictures of a book's pages
+# Page pictures
 
 `PagePictures` (`reader/page_pictures.h`) shows a page's pictures for the book viewer ([The book viewer](book-viewer.md)).
 It makes each picture at the size it is shown and in the panel's levels ([Making a picture](pictures.md#making-a-picture)), stores it in the picture cache on the card ([The picture cache](picture-cache.md)), and passes its rows from there to the glyph panel as the glyph panel makes the page's bands.
@@ -27,7 +27,7 @@ So a picture made for one bundle serves every bundle of the same EPUB, and `Page
 
 ## What it does
 
-- **A page's pictures**: the page drawer adds a page's pictures, up to eight, as it draws the page, each with the size it is shown at ([Drawing a book's page](page-drawer.md)).
+- **A page's pictures**: the page drawer adds a page's pictures, up to eight, as it draws the page, each with the size it is shown at ([The page drawer](page-drawer.md)).
   Then `PagePictures` makes the ones the cache does not have, one after another: it reads the picture's record from the bundle, looks in the cache, finds the EPUB, reads the picture's header, and then makes the picture and stores it a row at a time.
   It does not store a picture that it did not read in full, since the card may have failed.
 - **Its rows**: `PagePictures` reads a picture's rows back from the cache as the glyph panel asks for them, in the order of the page's rows, each time the panel asks for the page's strips (once for black and white, and on a panel of four levels once more for the grays), and returns each pixel's level as ink, with black, level 0, as the most ink.
@@ -57,7 +57,7 @@ Making a picture that the cache does not have allocates about 106 KB more:
 
 `PagePictures` allocates each of these the first time it needs it, and keeps it.
 On a device where the importer's memory does not fit beside these buffers, the viewer has `PagePictures` free them while it imports a chapter or makes a book's bundle, and `PagePictures` allocates them again when it next needs them.
-`PagePictures` does not show a picture whose rows, as they are read, need more than 16 KB: all but 73 of the public books' 2,435 PNG files fit.
+`PagePictures` does not show a picture whose rows, as they are read, need more than 16 KB: the rows of every PNG picture in `corpus/` fit, and the largest need 11,202 bytes ([Real books](real-books.md)).
 
 No call waits.
 A step does one of these:

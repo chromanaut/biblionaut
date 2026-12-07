@@ -1,6 +1,6 @@
 # The face setting
 
-The pager ([A chapter in pages, on a device](chapter-pager.md)) does not deal with lengths or faces.
+The pager ([The chapter pager](chapter-pager.md)) does not deal with lengths or faces.
 The caller that creates a pager passes it an object that answers the pager's questions about what a block's record measures on a page.
 `layout/face_setting.h` provides that object for a page laid out in the faces of a fonts image ([Fonts](fonts.md)).
 `FaceSetting` accepts the reader's choices and reports how wide and how high each block's lines are and where they are placed.
@@ -65,7 +65,7 @@ It also assigns each run of a block's text one of the measure's style numbers, a
   So at the default limit of 15% on each side, a centered block is never narrower than 70% of the page's text.
   A block that is wider than the room keeps the margins it has.
   Only a block's own element counts: the blocks inside a centered `div` are not centered.
-- **A row of a table** that the pager lays out side by side ([A chapter in pages, on a device](chapter-pager.md)) has a gap of half the reader's size between its columns.
+- **A row of a table** that the pager lays out side by side ([The chapter pager](chapter-pager.md)) has a gap of half the reader's size between its columns.
   No column may be narrower than twice the reader's size, or the pager lays out the table in order.
   A character of a block in a cell counts as wide as the average advance of `etaoinshrdlu`, the most used letters in English, in the reader's face at the block's size, or as half that size where the face has none of those letters.
   The pager works out the widths of a table's columns from that width and the characters in their cells.
@@ -99,7 +99,7 @@ It also assigns each run of a block's text one of the measure's style numbers, a
   Its number stands for its face, how far it is raised or lowered (`FaceMeasure::SetRise()`), whether it is in small capitals (`FaceMeasure::SetSmallCapitals()`) and whether it has old-style figures (`FaceMeasure::SetOldstyleFigures()`).
   So raised text, and text in small capitals or with old-style figures, has a number of its own even where it uses the same face as the text beside it, and is never kerned against that text or joined with it.
   Raised and lowered text leaves the height and spacing of lines as they would be without it.
-  The line placer reports to its caller how far up each glyph stands ([Where a line's glyphs go](line-placer.md)).
+  The line placer reports to its caller how far up each glyph stands ([The line placer](line-placer.md)).
 
 The setting does not make up small capitals that the fonts image does not have from a smaller size's capitals, as a browser does.
 It does not center a block that is narrower than the space it is placed in, and it does not reorder text that is read from right to left.
@@ -197,7 +197,7 @@ A run's style says whether the book underlines the run's text and whether it str
 
 ## Drop caps
 
-A drop cap, which a block's record marks as dropped ([A chapter in pages, on a device](chapter-pager.md)), is too large for any face of the image: one beside two lines of text is nearly three times the text's size, and one beside three lines nearly five times.
+A drop cap, which a block's record marks as dropped ([The chapter pager](chapter-pager.md)), is too large for any face of the image: one beside two lines of text is nearly three times the text's size, and one beside three lines nearly five times.
 So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for letters larger than text"), at whatever size it needs.
 `Dropped()` returns its measurements and where its glyphs go, and `MeasureDropped()`, which the pager calls, returns the same answer to the pager.
 
@@ -228,9 +228,9 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
   The pager asks for a block's record before it asks about any of the block's runs, asks about the run whose style specifies nothing first, and asks about no other block until it has laid out the block (it may ask for the previous block's record first, for the space after that block).
   So a block's runs receive the same numbers each time a caller reads the block from its start, as the pager does to lay the block out and the page drawer does to draw it.
 - **A book can do nothing to it** except put text in the wrong face, where a block has more than eight faces.
-  In the 28 books of `corpus/`, laid out in the default image at 30 pixels, no block has more than eight: `bn-pages walk` counts no run laid out in its block's own face for lack of a number, in 53,355 blocks.
+  In the 28 books of `corpus/`, laid out in the default image at 30 pixels, no block has more than eight: `bn-pages walk` counts no run laid out in its block's own face for lack of a number, in 53,669 blocks.
 
-## Checked
+## Tests
 
 Its unit tests pass it fonts images written for them, with a serif in four styles at three sizes, a sans in two styles, and a monospace face at two of the sizes.
 Each face draws a letter at a width of its own, so the measured width of text shows which face the setting assigned a run.

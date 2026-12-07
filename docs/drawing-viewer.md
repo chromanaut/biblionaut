@@ -42,12 +42,13 @@ For each drawing the viewer logs a line that states what it was, how it ended, h
 drawing 2 of 3: lewis-carroll-illustration-7.svg, ok, 17 shapes, 0 strokes, 37 ms
 ```
 
-That is an engraving of 932 KB from a public book, drawn by the optimized desktop application.
+That is an engraving of 932 KB, drawn by the optimized desktop application.
 The viewer sets the renderer to draw no stroke thinner than a pixel (`SetThinnestStroke()`, in [Drawings](svg.md#a-whole-file)): a much thinner one would come out as a light gray, which the panel's levels show as a broken line.
 
 While the viewer shows a drawing, it reads the drawing's file once and records what it draws for each band of the panel ([The drawing spool](drawing-spool.md)) in a hidden file at the top of the card (`/.drawing-spool`, which it rebuilds for each drawing).
 It then draws each band from the recording, that band's own part and nothing more.
-If the card cannot store the recording, or the recording would be more than 2 MB, which is about two and a half times what the largest drawing in the public books records, the viewer reads the drawing again for each band instead, and logs a line that states why.
+If the card cannot store the recording, or the recording would be more than 2 MB, the viewer reads the drawing again for each band instead, and logs a line that states why.
+That limit is about two and a half times the 827 KB that the X4 records for a drawing of 3.5 MB ([The drawing spool](drawing-spool.md)).
 The viewer allocates about 97 KB when it starts:
 
 - 26 KB for the filler's cells, which also hold each band's chunk in progress while the file is read;

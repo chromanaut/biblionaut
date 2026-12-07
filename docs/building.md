@@ -151,7 +151,7 @@ That build uses the files that the firmware build downloaded, and downloads noth
 
 The firmware is compiled for speed (`-O2`), with ESP-IDF's assertions left on; `app/firmware/sdkconfig.defaults` sets both.
 Every figure in these documents that was measured on a device comes from such a build, and the optimization level matters.
-On an X4 that read the same 34 books with each firmware, a firmware built at ESP-IDF's own default (`-Og`, for debugging) inflated at two thirds of the speed and parsed XML an eighth slower.
+On an X4 that read the same books with each firmware, a firmware built at ESP-IDF's own default (`-Og`, for debugging) inflated at two thirds of the speed and parsed XML an eighth slower.
 A firmware compiled for size (`-Os`) was hardly faster than the `-Og` one, and was the slowest of the three to draw a test pattern: 126 ms, against 71 ms at `-Og` and 36 ms at `-O2`.
 The `-O2` firmware is 22 KB larger than the `-Og` one and 74 KB larger than the `-Os` one, out of the nearly 2 MB in its partition.
 
@@ -160,11 +160,11 @@ On this chip, RAM that holds code is not available to the heap.
 The chip's flash driver comes from the chip's ROM, and the ring buffer's functions for interrupt handlers and the C library's locks stay in flash.
 ESP-IDF keeps such code in RAM so that the code can run while the chip writes its flash, and this firmware never writes its flash.
 On an X4, these settings add 13 KB to the heap (298 KB free with the test pattern showing, against 285 KB), and make the largest block that the heap can allocate 16 KB larger.
-Reading the same 34 books took as long with them as without (108.5 s and 108.6 s), and so did the card's own check and writing to the panel.
+Reading the same books took as long with them as without (108.5 s and 108.6 s), and so did the card's own check and writing to the panel.
 Taking a picture from the cache and preparing it for display took 2% longer (207 ms against 204 ms).
 A fourth setting, which moves the heap's own functions to flash, would free another 17 KB.
 But ESP-IDF then moves the SPI driver's interrupt handler out of RAM with them, and the card's driver uses that handler for every block of data.
-With that setting, the card read 6% slower and the 34 books took 4% longer, so the firmware leaves it at its default.
+With that setting, the card read 6% slower and reading the books took 4% longer, so the firmware leaves it at its default.
 
 `app/firmware/sdkconfig.defaults` holds the settings that every chip has.
 A file beside it, `sdkconfig.defaults.esp32c3` or `sdkconfig.defaults.esp32s3`, holds one chip's own settings, and ESP-IDF reads that file after the shared one.

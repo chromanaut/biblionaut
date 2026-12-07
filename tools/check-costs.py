@@ -356,7 +356,7 @@ def main() -> int:
     differences = [line for line in difflib.unified_diff(expected, got, n=0, lineterm="")
                    if not line.startswith(("---", "+++", "@@"))]
     print(f"The costs are not the baseline's ({BASELINE.relative_to(REPOSITORY).as_posix()}): - is the baseline, "
-          "+ what the checks come to now.")
+          "+ what the checks report now.")
     for line in differences[:MOST_SHOWN]:
         print(line)
     if len(differences) > MOST_SHOWN:

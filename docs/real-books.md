@@ -33,7 +33,7 @@ The documents of their spines, imported: 834 whole, 0 cut-short, 0 refused, 6 no
 Their pictures: 103, 103 of them the book's and 79 standing by themselves, each in its order among those Python finds in the documents by their addresses; 0 that Python finds are not written, being hidden or in a rule.
 The sizes of the pictures their directories list: 103 read, 0 of none, each as a second reading of the file has it; 0 drawings not compared, whose lengths the second reading does not round.
 Their tables' cells: 6492 in 65 tables, 153 spanning more than one row or column and 39 in a table inside another, each in its order among those Python finds; 266 that Python finds have no block, are hidden or are made no cell; 0 chapters not compared, where something hidden or made no cell moves the cells after it.
-61 of the chapters walked, in 120 pages of 2205 lines: every page come to three ways, and all agree.
+61 of the chapters walked, in 120 pages of 2205 lines: every page reached three ways, and all agree.
 Of the 834 documents of their spines, a book's largest paragraph, in bytes: 3824 at the median, 21717 for nine in ten, 141354 at the most; the most paragraphs in one of its documents: 123 at the median, 1050 for nine in ten, 2108 at the most; the most ids in one: 15 at the median, 123 for nine in ten, 501 at the most.
 Items of the spines that are not XHTML by their media type, and were not counted: 6 of the kind svg.
 28 files listed in SHA256SUMS: all there and unchanged.

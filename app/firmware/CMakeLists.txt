@@ -116,10 +116,10 @@ option(BN_PAGES_CHECK "Set the chapters of the bundles on the SD card in pages, 
 option(BN_IMPORT_CHECK "Make a bundle of every book on the SD card and import its chapters, at start and at each press of Power" OFF)
 set(BN_IMPORT_CHECK_FOLDER "" CACHE STRING "With BN_IMPORT_CHECK: the folder of the SD card the bundles are made in, if not /imported")
 
-# A firmware that shows the SVG, PNG and JPEG files in /drawings on the SD
-# card in place of the test pattern, a drawing drawn as a drawing in a book
-# is and a picture read, scaled and dithered (reader/drawing_viewer.h says
-# how):
+# A firmware that shows the SVG, PNG, JPEG and GIF files in /drawings on the
+# SD card in place of the test pattern. It draws a drawing with the SVG
+# renderer, and reads, scales and dithers a picture (reader/drawing_viewer.h
+# says how):
 #
 #   tools/idf -DBN_DRAWING_VIEWER=ON build flash    (back to normal: -DBN_DRAWING_VIEWER=OFF)
 #

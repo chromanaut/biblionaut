@@ -19,7 +19,7 @@ cp book.epub card/pages/book.epub        # for its pictures
 ```
 
 Or the import check can make bundles on a device, from the books in the card's `/books`, when a build option tells it to write them to `/pages` (`-DBN_IMPORT_CHECK_FOLDER=/pages`, [Importing books on a device](import-check.md)).
-A bundle contains no pictures: the viewer reads a book's pictures from the book's EPUB, which is beside the bundle or where the import check found it ([The pictures of a book's pages](page-pictures.md)).
+A bundle contains no pictures: the viewer reads a book's pictures from the book's EPUB, which is beside the bundle or where the import check found it ([Page pictures](page-pictures.md)).
 
 On the desktop, set `BN_BOOK` to an image that `bn-font` made and `BN_STORAGE` to the folder that stands for the card:
 
@@ -85,7 +85,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line states the reason in the code's terms.
   A folder with no books shows a note, "No books", that tells the reader to copy EPUB files to the card's `pages` folder; closing the menu on it looks in the folder again.
   If the viewer cannot start, because the panel does not start, the fonts image is not valid or has no regular serif or sans, or there is no memory for the viewer, the viewer can draw nothing, and only the log records why.
-- **The finder finds and lays out each page** ([Finding a book's page](page-finder.md)).
+- **The finder finds and lays out each page** ([The page finder](page-finder.md)).
   A page belongs to a chapter: a document of the book's spine that was imported and has something in it.
   The finder skips the other documents, except for a note and a chapter that has not been imported yet (below).
   Going forward, it fills the page down from the line after the page shown.
@@ -97,7 +97,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   The viewer keeps the last 32 pages of the open book that it has shown, each once: where each began and ended, and whether the finder filled it down from its first line or up from its last.
   The page before the one shown is the kept page that ended where the page shown begins, and the finder lays it out again the same way, which produces the same lines.
   From a chapter's start, the page before is the page that ended the previous chapter, if that chapter was imported whole, so that the reader still reaches the note after a chapter that was cut short.
-  A page that the finder filled up anew could hold a line or two more at its top, where the page that was shown there on the way forward ended early to keep lines together ([Choosing the lines of a page](page-chooser.md)).
+  A page that the finder filled up anew could hold a line or two more at its top, where the page that was shown there on the way forward ended early to keep lines together ([The page chooser](page-chooser.md)).
   Opening another book, or choosing another size, typeface or alignment, empties the history, and the viewer keeps none of it across sleep.
   Where the history holds no page before the one shown, the finder fills the previous page upward, as it does for a page that was never shown.
   The page's text is inset by the margin from each edge of the panel (above): 464 by 784 pixels on an X4, with a margin of 8 pixels.
@@ -113,7 +113,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   Closing the menu on a note, or choosing a size there, shows the note again.
 - **The viewer imports a chapter that has not been imported yet when the reader reaches it** ([Importing a book](book-importer.md)), starting with the chapter that holds the place where the book was left, and the finder then looks for the page again.
   The importer reads the chapter from the book's EPUB.
-  The viewer finds that EPUB by the bundle's name, in the same way that `PagePictures` finds the EPUB for the pictures ([The pictures of a book's pages](page-pictures.md)): it tries the names that `NextEpubPath()` derives from the bundle's name, and takes the first file that has the length the bundle records and whose ZIP directory has the checksum the bundle records.
+  The viewer finds that EPUB by the bundle's name, in the same way that `PagePictures` finds the EPUB for the pictures ([Page pictures](page-pictures.md)): it tries the names that `NextEpubPath()` derives from the bundle's name, and takes the first file that has the length the bundle records and whose ZIP directory has the checksum the bundle records.
   The viewer closes the bundle while the importer adds the chapter to it, and opens it again afterward.
   A note tells the reader that the chapter is being prepared ("Preparing chapter 2 of 3") until its page appears.
   On a device with PSRAM, the importer's memory fits beside the viewer's, and the viewer shows the note only once the import has taken a second.
@@ -124,21 +124,21 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   While the importer imports a chapter, a press in the other direction cancels the import, just as it abandons a page on its way, and putting the panel to sleep also cancels it.
   Any other request waits for its page.
 - **The viewer makes a bundle for a book that has no bundle it can use when the book is opened** ([Books without a usable bundle](#books-without-a-usable-bundle)), and then opens the book like any other: at the place where it was left, if one was saved for the same EPUB, and from its start otherwise.
-- **The drawer draws a page by reading the chapter again** ([Drawing a book's page](page-drawer.md)).
+- **The drawer draws a page by reading the chapter again** ([The page drawer](page-drawer.md)).
   The pager records which lines are on a page but not their text, so the drawer reads the blocks of those lines again and places each line's glyphs where the block and the line's top put them.
   It also draws a drop cap beside its lines, the marker before a list item, a rule's line, the lines under and through text, and a picture that stands by itself, each as the face setting lays it out.
   The drawer does not draw a capital, a marker or a line that there is no room left for, and a log line after the page's line reports it.
 - **The viewer makes a page's pictures before it shows the page.**
-  Once the drawer has placed the page's glyphs, the viewer makes the page's pictures that the picture cache does not have from the book's EPUB, one step at a time, and then shows the page with them ([The pictures of a book's pages](page-pictures.md)).
+  Once the drawer has placed the page's glyphs, the viewer makes the page's pictures that the picture cache does not have from the book's EPUB, one step at a time, and then shows the page with them ([Page pictures](page-pictures.md)).
   The glyph panel reads the pictures' rows from the cache as it makes the page's bands.
   The viewer handles a press while it makes them as it handles one while the page is on its way ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
   The viewer logs a line about what happened to each picture, and one after them with how many pictures the page had and how long they took to be ready.
   A page has at most eight pictures; the viewer does not draw one whose size the chapter does not know, and a log line after the page's line counts it as not placed.
 - **It reads the fonts image one face at a time**, as a device must ([Reading the image](fonts.md#reading-the-image)).
-  When the finder begins a page with more than eight faces held, it releases them all ([Finding a book's page](page-finder.md)), and the page then holds the faces it needs again.
+  When the finder begins a page with more than eight faces held, it releases them all ([The page finder](page-finder.md)), and the page then holds the faces it needs again.
   The viewer logs which faces are held whenever that changes.
 
-[Drawing a book's page](page-drawer.md) lists what the drawer does not draw.
+The drawer's own document lists what it does not draw ([The page drawer](page-drawer.md)).
 
 ## Where a book was left
 
@@ -151,7 +151,7 @@ A page's place is where the page begins, and the viewer saves it:
 
 A note is not a place in the book, and the viewer saves no place on one: the saved place stays that of the page shown before the note.
 
-The viewer opens a book where it was left if the saved place belongs to the book ([The book shelf](book-shelf.md)), and the finder finds the place again in its chapter ([Finding a book's page](page-finder.md)); otherwise the viewer opens the book from its start and logs why.
+The viewer opens a book where it was left if the saved place belongs to the book ([The book shelf](book-shelf.md)), and the finder finds the place again in its chapter ([The page finder](page-finder.md)); otherwise the viewer opens the book from its start and logs why.
 Each run begins in the first size and the serif, whatever size and typeface a book was left in.
 The page then begins with the line that holds the place, so for a book left in another size, the viewer saves the place again as that line's place.
 On a tour the viewer neither reads nor saves a place, so that every tour is the same.
@@ -191,8 +191,8 @@ It divides its work into small pieces:
 - it passes the panel one band of the page per step.
 
 **The viewer lays out, draws and writes the next page ahead.**
-While nothing else is requested, and the panel is refreshing or showing the page, the finder lays out the page after the one shown, in turns of 5 ms ([Finding a book's page](page-finder.md#laying-out-the-next-page-ahead)).
-Once that page is laid out and the panel has released the page shown, the viewer draws the next page in the same turns, into the glyph list that the page shown no longer needs ([Drawing a book's page](page-drawer.md)), and makes its pictures.
+While nothing else is requested, and the panel is refreshing or showing the page, the finder lays out the page after the one shown, in turns of 5 ms ([The page finder](page-finder.md#laying-out-the-next-page-ahead)).
+Once that page is laid out and the panel has released the page shown, the viewer draws the next page in the same turns, into the glyph list that the page shown no longer needs ([The page drawer](page-drawer.md)), and makes its pictures.
 Once the panel is at rest, if the next page turned would be shown with a fast refresh, the viewer has the panel write it into its new-image plane before it is shown ([The text viewer](text-viewer.md)).
 Down then only has to start the refresh, or to continue the work on the page after from where that work stopped.
 Laying out the page, which in a long paragraph is the longest part of the work, drawing it, making its pictures and writing its planes all happen while the reader reads the page shown.
@@ -206,7 +206,7 @@ A tour asks for its next page once nothing more is left to do ahead, as a person
 `DrawAhead(false)` keeps the list holding the page shown, for the tests that inspect it.
 
 **The viewer lays out the page before ahead too.**
-Once the viewer has laid out, drawn and written the page after ahead, or where there is no page after to lay out, the finder lays out the page before the one shown in the same turns ([Finding a book's page](page-finder.md#laying-out-the-previous-page-ahead)).
+Once the viewer has laid out, drawn and written the page after ahead, or where there is no page after to lay out, the finder lays out the page before the one shown in the same turns ([The page finder](page-finder.md#laying-out-the-previous-page-ahead)).
 It lays out the page that Up would request: the page as it was shown, where the history has it, and otherwise the page filled up to the top of the page shown.
 Up then takes that page as Down takes the page after, and only draws it and writes its planes.
 The page's log line says how long laying it out took before the press (`set ahead in`), as it does for the page after.
@@ -406,9 +406,9 @@ The pages are the ones the desktop shows for the same bundle.
   About 0.6 KB is the buffer through which the shelf reads and saves the file of a book's place, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer went past.
   For the X4's panel, the viewer allocates about 90 KB more:
   - about 40 KB for the glyph list and a band;
-  - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [Finding a book's page](page-finder.md));
+  - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [The page finder](page-finder.md));
   - 16 KB in which the drawer makes a page's own pictures (its drop caps', its markers' and its strip of ink);
-  - 12 KB in which the drawer's painter fills a capital ([Drawing a book's page](page-drawer.md));
+  - 12 KB in which the drawer's painter fills a capital ([The page drawer](page-drawer.md));
   - under 2 KB for a page's pictures and a row of one.
 
   It also allocates about 0.5 KB for the hyphenator of each built-in table.
@@ -420,11 +420,11 @@ The pages are the ones the desktop shows for the same bundle.
   On other devices, the viewer allocates the importer beside its own memory, and frees its memory first only if that allocation fails.
   If the viewer still cannot allocate the importer, it shows a note that there is not enough memory.
   The shelf briefly allocates about 8 KB more each time a book is chosen, to check the EPUB beside its bundle.
-  A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([The pictures of a book's pages](page-pictures.md)).
+  A page's pictures need about 4.5 KB more the first time the viewer shows one, and about 106 KB more the first time it makes one, and the viewer keeps both ([Page pictures](page-pictures.md)).
 - **Flash**: about 63 KB of the viewer's own code, as compiled for the device, of which about 6 KB is the menu's lists; and besides that:
   - about 16 KB for its books and where each was left, including about 1 KB for the file of a book's place ([The book shelf](book-shelf.md));
-  - about 7 KB for finding its pages ([Finding a book's page](page-finder.md));
-  - about 8 KB for drawing its pages, plus the code that fills a drop cap ([Drawing a book's page](page-drawer.md));
+  - about 7 KB for finding its pages ([The page finder](page-finder.md));
+  - about 8 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
   - about 2 KB for the menu, its drawing and the actions ([Actions and menus](menus.md));
   - about 4 KB for the glyph panel, which the text viewer shares;
   - about 9 KB for a page's pictures, including the picture maker, the readers, the scaler and the ditherer it combines, and the reader of the ZIP file's entries.
@@ -436,7 +436,7 @@ The pages are the ones the desktop shows for the same bundle.
   If it cannot read a chapter again for drawing, it shows the chapter as far as it could read it.
   It leaves out the glyphs of a page beyond what the list holds, and the page's log line reports it.
 
-## Checked
+## Tests
 
 The unit tests pass the viewer images and bundles written for them, on a simulated panel.
 They check:

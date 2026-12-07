@@ -53,11 +53,11 @@ A style item or a link counts as nothing.
 
 **A block has at most 8,192 characters** (`kSegmentMostBlockCharacters`).
 When a page begins partway down a block, the pager lays out the block from its start, because a paragraph's lines are chosen together.
-So this limit bounds the work of a page, however long a paragraph is ([A chapter in pages, on a device](chapter-pager.md)).
+So this limit bounds the work of a page, however long a paragraph is ([The chapter pager](chapter-pager.md)).
 The importer cuts a longer paragraph into several blocks, and marks each block after the first as carrying on the block before (`kBreakCarriesOn`, [Importing a chapter](chapter-import.md)).
 Each block after the first has the paragraph's style record, except for the fields that only the first block has.
 The end item of each block but the last records that the next block carries it on (`kEndCarriedOn`, `SegmentItem::carriedOn`).
-With a limit of 8,192, the paragraphs of ordinary prose stay whole: the longest of them are about half that length.
+With a limit of 8,192, the paragraphs of ordinary prose stay whole: in nine in ten of the documents of `corpus/`, the largest paragraph is at most 2,939 bytes long ([Real books](real-books.md)).
 
 ## The segment
 
@@ -84,7 +84,7 @@ A reader that moves from block to block skips a page by its length, and needs no
 - **An anchor page** holds the document's ids in the order the writer met them: each id's name, the block it is in, and how many characters into the block it is.
   An id on an element that makes no block is at the start of the next block, and an id after the last block is at the chapter's end.
   A segment has at most 128 anchor pages, of 4,096 bytes each.
-- **A table's columns page** records the measurements of each column of a table, so that the pager can share a page's width among the columns ([A chapter in pages, on a device](chapter-pager.md)).
+- **A table's columns page** records the measurements of each column of a table, so that the pager can share a page's width among the columns ([The chapter pager](chapter-pager.md)).
   For each column it holds the longest word and the longest block, in characters, in two bytes each, for at most 16 columns.
   The writer measures them as it writes the table's blocks (below), and writes the page once the table is over: before the block that follows the table's last block, or before the chapter's last index page.
   The second byte of the page's head holds the number of columns.
@@ -291,7 +291,7 @@ none
 chapter 0: whole, 3 blocks, 37 characters, 0 left out, 321 bytes at 16384, directory of 55 at 266 c2680c0c
 ```
 
-## Checked
+## Tests
 
 - `tests/unit/epub/segment_test.cpp` passes the writer chapters that the test makes up, and reads the bytes back in two ways: by the offsets the format defines, with none of the code under test, and with the reader.
   It checks a small chapter byte for byte.

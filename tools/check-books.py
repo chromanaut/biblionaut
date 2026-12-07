@@ -77,8 +77,8 @@ books they make (tests/e2e). The reading of a table of contents is written here,
 since real tables do things the tests' own do not.
 
 With --css-report it also says what the style sheets of the books lose to
-what the reader of CSS does not read: each kind of thing that was passed
-over, and the properties, pseudo-classes and at-rules passed over most,
+what the reader of CSS does not read: each kind of thing that it skipped,
+and the properties, pseudo-classes and at-rules that it skipped most often,
 each with how many times and in how many books. It says what keeping a
 book's rules takes: the size of a table of all of them, book by book. And
 it says what the documents ask for: how many sheets, how many have rules
@@ -484,7 +484,7 @@ def known_families(tool: str) -> list:
 def check_css(tool: str, path: Path, figures: dict) -> list[str]:
     result = run(tool, "book", str(path), "--dropped")
     lines = result.stdout.decode("utf-8", "replace").splitlines()
-    # After the summary come the things passed over and the families nothing classed, each by itself.
+    # After the summary come the things skipped and the families that nothing classed, each by itself.
     unclassed = {}
     while lines and lines[-1].startswith(("dropped ", "unclassed ")):
         last = lines.pop()
@@ -1564,7 +1564,7 @@ def spread(values: list[int]) -> str:
 def print_css_report(totals: dict, books: int) -> None:
     """What the style sheets lost to what is not read, from the figures every book gave."""
     print(f"\nStyle sheets: {totals.get('css_rules', 0)} rules read, with {totals.get('css_declarations', 0)} "
-          f"declarations; {totals.get('css_dropped', 0)} things passed over, in {books} books:")
+          f"declarations; {totals.get('css_dropped', 0)} things skipped, in {books} books:")
     kinds = sorted(((count, key.split("\t")[1]) for key, count in totals.items()
                     if key.startswith("dropped\t") and key.count("\t") == 1), reverse=True)
     for count, kind in kinds:
@@ -1574,7 +1574,7 @@ def print_css_report(totals: dict, books: int) -> None:
                         if key.startswith(f"dropped\t{kind}\t")), reverse=True)
         if not named:
             continue
-        print(f"  {kind}, the {min(most, len(named))} passed over most of {len(named)}:")
+        print(f"  {kind}, the {min(most, len(named))} skipped most often of {len(named)}:")
         for count, text in named[:most]:
             in_books = totals.get(f"books dropped\t{kind}\t{text}", 0)
             print(f"    {count:8}  in {in_books:4} books  {text}")
@@ -1637,10 +1637,10 @@ def print_css_report(totals: dict, books: int) -> None:
         for kind, words in (("markers", "the first block of an item, with its marker"),
                             ("line_ends", "a line ended by br"), ("pictures", "a picture"),
                             ("first_letters", "a first letter with a style of its own"),
-                            ("floated_letters", "of those, floated: a dropped capital"),
+                            ("floated_letters", "of those, floated: a drop cap"),
                             ("begin_floated", "a block that begins in floated text"),
                             ("floated", "a block in something floated"),
-                            ("centred", "a block centred by its margins"),
+                            ("centered", "a block centered by its margins"),
                             ("in_cells", "a block in a table's cell, which says where the cell is"),
                             ("tables_left_out", "a table deeper than are followed, or a rowspan past them")):
             print(f"  {counted(kind):8}  in {in_books(kind):4} books  {words}")
@@ -1859,7 +1859,7 @@ def main() -> int:
               f"hidden or are made no cell; {totals.get('chapter tables not compared', 0)} chapters not compared, "
               "where something hidden or made no cell moves the cells after it.")
         print(f"{totals.get('chapters walked', 0)} of the chapters walked, in {totals.get('pages walked', 0)} pages of "
-              f"{totals.get('lines walked', 0)} lines: every page come to three ways, and all agree.")
+              f"{totals.get('lines walked', 0)} lines: every page reached three ways, and all agree.")
     if totals.get("chapters short of memory"):
         print(f"{totals['chapters short of memory']} chapters are cut short or refused for want of memory for the "
               "parser, which Python's reading does not foresee.")

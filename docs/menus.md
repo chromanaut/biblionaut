@@ -60,9 +60,9 @@ The drawer makes the strip in the bytes that the screen keeps for a page's own p
 If there is no room for it there, the drawer draws neither the line nor the square.
 The drawer draws a list or a note in one call, with no steps: a list has only as many rows as a page has room for, and each row is one of the screen's labels.
 
-## Checked
+## Tests
 
 `tests/unit/reader/actions_test.cpp` checks that each of the X4's buttons produces its action, and that a release and a hold produce none.
 `tests/unit/reader/menu_test.cpp` goes through a menu like a reader's: a font list containing lists of sizes and typefaces, an action, an empty list, and a list that opens itself.
 It covers moving the mark around a list in either direction, opening a list at the option in force, choosing an option and going up a list, an action that keeps the menu open or closes it, going back up to the top and out, closing the menu from any list, an empty list, lists at the greatest depth, a list that gets shorter, and the window of a long list that holds the mark.
-The book viewer's tests check how a menu and a note are drawn: they draw the viewer's lists and notes in the glyph panel and count their rows there ([The book viewer](book-viewer.md#checked)).
+The book viewer's tests check how a menu and a note are drawn: they draw the viewer's lists and notes in the glyph panel and count their rows there ([The book viewer](book-viewer.md#tests)).

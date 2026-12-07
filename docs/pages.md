@@ -2,7 +2,7 @@
 
 `bn-pages` (`tools/pages`) lays out a chapter of a bundle in pages and prints the pages as text.
 It can also draw a page as the book viewer draws it on a device.
-The pages are the pager's ([A chapter in pages, on a device](chapter-pager.md)): the pager reads the chapter through its segment's reader ([Segments](segment.md)), the paragraph setter lays out each block in lines ([Laying out a paragraph's text in lines](paragraph-setter.md)), and the page chooser chooses the pages among those lines ([Choosing the lines of a page](page-chooser.md)).
+The pages are the pager's ([The chapter pager](chapter-pager.md)): the pager reads the chapter through its segment's reader ([Segments](segment.md)), the paragraph setter lays out each block in lines ([The paragraph setter](paragraph-setter.md)), and the page chooser chooses the pages among those lines ([The page chooser](page-chooser.md)).
 The tool adds three things:
 
 - The measures of a block on a page, worked out from its record, which the pager asks for.
@@ -55,8 +55,8 @@ The pages check lays out pages by the same rules.
 - A block's first line starts a page if the block asks for a page break before it, and a chapter's first line always starts a page.
   A block's first line is kept with the line before if the block before asks to be kept with the next.
   In a block that asks to be kept together, every line after the first is kept with the line before it.
-  Whatever a block asks, its second line and its last line are kept with the line before ([A chapter in pages, on a device](chapter-pager.md)): no page ends after a block's first line, and no page begins with its last.
-- A paragraph that continues in the blocks after it is one paragraph ([A chapter in pages, on a device](chapter-pager.md)):
+  Whatever a block asks, its second line and its last line are kept with the line before ([The chapter pager](chapter-pager.md)): no page ends after a block's first line, and no page begins with its last.
+- A paragraph that continues in the blocks after it is one paragraph ([The chapter pager](chapter-pager.md)):
   - A block that continues in the next block ends no paragraph, and its last line is laid out like any other line and is kept with nothing.
   - The first line of a block that continues another has no space above it, and is kept with the line before only where the block keeps its lines together.
   - That block's second line is not kept with the line before.
@@ -67,7 +67,7 @@ The pages check lays out pages by the same rules.
   Under 1.8 times, the capital is not dropped and stays in its line; up to four times, it stands beside two of the block's lines; above that, it stands beside three.
   Each of those lines is narrower by the width of the capital's characters in the made-up face, once for each line the capital stands beside, plus 16 quarters.
   The made-up rules do not drop the capital where dropping it would leave a line narrower than a tenth of the page.
-- The pager lays out a row of a table side by side ([A chapter in pages, on a device](chapter-pager.md)).
+- The pager lays out a row of a table side by side ([The chapter pager](chapter-pager.md)).
   The table's columns, as many as its first row has, share the page's text width, less 32 quarters (half the reader's text size) between each two columns.
   They share it according to what their cells need, and a character counts as wide as the average of the made-up face's `etaoinshrdlu` (32 quarters).
   No column may be narrower than a tenth of the page; if one would be, the pager lays out the table in order, each block below the one before.
@@ -294,7 +294,7 @@ The image is in as many levels of gray as the device's panel shows, which is fou
 `--justify`, with `--fonts`, sets how the tool lays out the lines that the book aligns to the start (the side where lines begin) or spreads to both sides: `ragged`, `book` (as the book says, the tool's default) or `justified`.
 The reader's own default is `ragged`.
 
-The tool makes a book's pictures from its EPUB, which it finds beside the bundle as the viewer finds it on a card ([The pictures of a book's pages](page-pictures.md)).
+The tool makes a book's pictures from its EPUB, which it finds beside the bundle as the viewer finds it on a card ([Page pictures](page-pictures.md)).
 It makes them at the size they are shown and in the panel's levels, and caches them in `.picture-cache` in the bundle's folder, where the viewer keeps them on the card.
 Where the tool cannot obtain a picture, it leaves the picture out of the page, as a device does, and reports why.
 
@@ -324,7 +324,7 @@ picture 7, 71x75: not shown, its EPUB was not found
 
 `e2e.DrawnPages` checks every change against a baseline of a handful of pages of the books in `corpus/`, drawn this way ([Drawn pages](drawn-pages.md)).
 
-## Checked
+## Tests
 
 `e2e.PagesTool` (`tests/e2e/pages_tool.py`) writes chapters with `bn-bundle write-chapter`, some made up at random and one written to cover particular cases.
 It compares what `bn-pages` prints with a second calculation in Python of the following:

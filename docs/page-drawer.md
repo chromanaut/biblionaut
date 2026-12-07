@@ -1,4 +1,4 @@
-# Drawing a book's page
+# The page drawer
 
 `reader::PageDrawer` (`reader/page_drawer.h`) draws a page of a book's chapter for the [book viewer](book-viewer.md).
 Its input is the lines that the [pager](chapter-pager.md) chose for the page.
@@ -11,7 +11,7 @@ For each page, the viewer passes it the chapter's reader with the chapter open, 
   The pager records which lines are on a page, but not their text.
   So the drawer reads the blocks that the lines belong to again: the first by the chapter's index, and the rest in order after it.
   It asks the face setting about each block's record and then about its runs in the same order that the pager asked, so that each run receives the face the pager laid it out in.
-  It passes each line's text to the line placer ([Where a line's glyphs go](line-placer.md)), with the pen at the block's margin, the baseline where the line's top and the block's line height put it, and, for a justified line, the extra space it has to spread.
+  It passes each line's text to the line placer ([The line placer](line-placer.md)), with the pen at the block's margin, the baseline where the line's top and the block's line height put it, and, for a justified line, the extra space it has to spread.
   The drawer aligns a line left, right or center as its block specifies.
 - **The drawer draws a row of a table laid out side by side** as the pager placed it.
   It draws each line in its cell, at its own top, with the pen where its block's lines begin in that cell and with as much room as its block's lines may be wide in the cell.
@@ -43,7 +43,7 @@ For each page, the viewer passes it the chapter's reader with the chapter open, 
   A rule that the book shows as space is only its empty line.
 - **The drawer draws a line under or through text that the book underlines or strikes through**, where the face setting places that line for the text's face ([The face setting](face-setting.md#lines-under-and-through-text)).
   The position is the face's font's own line, as the fonts image records it, or a line computed from the face where the image records none.
-  The line placer reports where the text goes ([Where a line's glyphs go](line-placer.md)).
+  The line placer reports where the text goes ([The line placer](line-placer.md)).
   The drawer draws one line of that kind for each stretch of a line of text that is underlined, or struck through.
   That line runs from the stretch's first glyph to the end of its last glyph, and covers the stretch's kerning, its spaces and the justification spread among them.
   It does not cover the space after the last glyph, so a line under or through text ends at the stretch's last word.
@@ -56,7 +56,7 @@ For each page, the viewer passes it the chapter's reader with the chapter open, 
 - **The drawer draws a picture that stands alone in its block in its line.**
   The pager made that line as high as the picture, or as high as the page's width or height allows.
   The drawer draws the picture as wide as that height makes it, within the line's width, and aligns it horizontally as the block's lines are aligned; in a justified block, the drawer places it where the block's lines start.
-  It adds the picture to the page's pictures ([The pictures of a book's pages](page-pictures.md)) and places it in the list as a box whose rows those pictures supply, once the viewer has made them.
+  It adds the picture to the page's pictures ([Page pictures](page-pictures.md)) and places it in the list as a box whose rows those pictures supply, once the viewer has made them.
   A page has at most eight pictures.
   The drawer does not draw a picture whose size the chapter does not know, or one past the page's eighth, and counts it as not placed.
 
@@ -96,8 +96,8 @@ Each of them must stay unchanged until the panel has shown the page or released 
   It does not draw a capital, a marker or a line with no room left for it, and does not place a picture whose size the chapter does not know, or one past the page's eighth.
   It counts each of these for the viewer's log line.
 
-## Checked
+## Tests
 
 Its unit tests write bundles, have the pager lay out pages from them, and draw those pages into a glyph panel over a simulated panel.
 They check that every letter of a page's lines is placed and nothing else is, that the drawer passes the line placer no more than 512 bytes of a block's text in a step, and that it reports where the page's first block began in the source.
-The book viewer's tests, which draw through the drawer, check every kind of page it draws, with capitals, markers, rules, lines under text, pictures and tables ([The book viewer](book-viewer.md#checked)).
+The book viewer's tests, which draw through the drawer, check every kind of page it draws, with capitals, markers, rules, lines under text, pictures and tables ([The book viewer](book-viewer.md#tests)).

@@ -1,4 +1,4 @@
-# Breaking paragraphs into lines
+# The line breaker
 
 `layout/line_breaker.h` chooses where the lines of a paragraph end.
 It uses no other piece of `layout`, and it does not work with text, fonts or pixels.
@@ -17,7 +17,7 @@ The breaker passes the lines to the caller's `LineSink`, each as a range of thos
   The last line of a paragraph may be short.
 - **A paragraph that continues**: when a paragraph continues after the items the caller passed, to be broken separately from that point, the caller finishes it with `Finish(true)`.
   The breaker then does not treat its last line as a last line, and charges it what any other line costs, so that the breaker does not leave it short.
-  The chapter pager lays out a paragraph too long for one block a block at a time in this way ([A chapter in pages, on a device](chapter-pager.md)).
+  The chapter pager lays out a paragraph too long for one block a block at a time in this way ([The chapter pager](chapter-pager.md)).
 - **The first lines can have widths of their own**, up to eight of them, and the rest share one width.
   These widths indent a first line, and leave room beside a drop cap that is several lines high.
 - **Memory**: the caller provides an array of nodes, 32 bytes each, one for each break point that has not been settled yet: a place where a line could end that is still in play, and up to nine for one near the start of a paragraph whose first lines have widths of their own.

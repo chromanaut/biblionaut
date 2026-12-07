@@ -219,9 +219,9 @@ The firmware run covers the device code under `hw/` and `app/firmware`, which no
 ## Two tasks at once
 
 Code that two tasks share, or a task and an interrupt handler, is tested in `thread_tests`.
-Examples are the firmware's loop and a task on the other core, and a panel's driver and the handler of its BUSY line.
+Examples are the firmware's loop and a task on the other core, a panel's driver and the handler of its BUSY line, and the tasks that record traces or update metrics while the loop sends them out.
 `thread_tests` is a test program of its own whose tests start threads.
-One thread plays each side, and they go through what they share thousands of times, using the same code the firmware uses (`hw/handoff.h`, `hw/busy_watch.h`).
+One thread plays each task or interrupt handler, and the threads go through what they share thousands of times, using the same code the firmware uses (`hw/handoff.h`, `hw/busy_watch.h`, `hw/task_numbers.h`, `core/trace.h`, `core/metrics.h`).
 Every build runs these tests, but in an ordinary build a test passes whenever the work came back right.
 On a computer whose cores happened to see each other's writes in time, which is most of the time, a fault in how two tasks share memory goes unnoticed.
 The `threads` preset builds these tests alone with ThreadSanitizer (`BN_THREAD_SANITIZER`).
@@ -238,6 +238,11 @@ A side that copies the shared data into memory it keeps, which the compiler may 
 A side that also waits on something other than the code under test, such as a signal of the test's own, is ordered by that, and hides an ordering missing from the code.
 So each side reads the shared data where it uses it, into memory set up before the threads start, and proceeds in every way the firmware's code does: waiting on a signal, querying the shared state, and giving up.
 Try a new test of this kind by removing each ordering in the code under test, one at a time; the test must fail after each removal.
+
+The exception is an ordering between atomics with no other memory behind it, as in a gauge, whose values are all atomics.
+ThreadSanitizer reports races only on memory that is not atomic, so removing such an ordering creates no race for it to report.
+The test then sees the fault only if the processor reorders the accesses while the test runs, which a test cannot count on.
+Check such an ordering by reading the code.
 
 ## The firmware's size
 

@@ -425,6 +425,20 @@ struct Fixture {
       viewer->Tick();
     }
   }
+  // Turns of the loop until the panel begins another refresh. The fake
+  // panel is then busy with it until the test clears `display.busy`.
+  void TickUntilRefreshing() const {
+    const std::size_t refreshes = display.Count(Op::kRefresh);
+    for (int turn = 0; turn < 200000 && display.Count(Op::kRefresh) == refreshes; ++turn) {
+      viewer->Tick();
+    }
+  }
+  // Turns of the loop while the panel stays busy.
+  void TickWhileBusy() const {
+    for (int turn = 0; turn < 50; ++turn) {
+      viewer->Tick();
+    }
+  }
   // Turns of the loop, a band of the panel to a turn, until rows of a page
   // are being written.
   void TickUntilWritten() {
@@ -2058,6 +2072,166 @@ TEST(BookViewer, GoesToTheChapterAfterThePageOnItsWayWhenItIsAskedForMeanwhile) 
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
   EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 2 at 0+0"}));
+}
+
+TEST(BookViewer, TakesAChapterPressFromThePageOnItsWayOnceThatPageIsSet) {
+  Fixture fixture;
+  // Chapters of a page each.
+  fixture.Book("book", {Short(9), Short(9), Short(9)});
+  fixture.Start();
+  fixture.Settle();
+  // Down, to the first page of the second chapter, and Right while that
+  // page is being looked for: the chapter after that page's.
+  fixture.clock.step = 30000;
+  fixture.Press(Button::kDown);
+  fixture.viewer->Tick();
+  fixture.Press(Button::kRight);
+  fixture.clock.step = 10;
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
+  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 3 at 0+0"}));
+}
+
+TEST(BookViewer, TakesEveryPressMadeDuringARefreshAndShowsOnlyThePageTheyComeTo) {
+  Fixture fixture;
+  fixture.Book("book", {Short(60)});
+  fixture.Start();
+  fixture.Settle();
+  // Down, and three more while the panel refreshes that page.
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kDown);
+  fixture.TickWhileBusy();
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 36+0");
+  EXPECT_EQ(fixture.PagesSaid(),
+            (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 36+0"}));
+  EXPECT_EQ(fixture.display.Count(Op::kRefresh), 3U);
+}
+
+TEST(BookViewer, ShowsNothingNewForDownAndUpPressedDuringARefresh) {
+  Fixture fixture;
+  fixture.Book("book", {Short(60)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kUp);
+  fixture.TickWhileBusy();
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0"}));
+  EXPECT_EQ(fixture.display.Count(Op::kRefresh), 2U);
+  EXPECT_TRUE(fixture.Said("book: the page on its way is given up for the press the other way")) << fixture.AllLines();
+}
+
+TEST(BookViewer, ShowsThePageGonePastForAPressTheOtherWayAfterIt) {
+  Fixture fixture;
+  fixture.Book("book", {Short(60)});
+  fixture.Start();
+  fixture.Settle();
+  // Down, and Down, Down and Up while the panel refreshes that page: one
+  // page on from it.
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kUp);
+  fixture.TickWhileBusy();
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 18+0");
+  EXPECT_EQ(fixture.PagesSaid(),
+            (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 18+0"}));
+  EXPECT_TRUE(fixture.Said("book: the page on its way is given up for the press the other way, for the page gone past"))
+      << fixture.AllLines();
+  // And Up, Up and Down: one page back from it, as it was shown.
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  fixture.Press(Button::kUp);
+  fixture.Press(Button::kUp);
+  fixture.Press(Button::kDown);
+  fixture.TickWhileBusy();
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 18+0");
+  EXPECT_NE(fixture.LinesThatBegin("book: chapter 1 at 18+0").back().find("(as it was shown)"), std::string::npos)
+      << fixture.AllLines();
+}
+
+TEST(BookViewer, KeepsSixteenPressesWaitingAndGoesPastFifteenPagesBeforeShowingOne) {
+  Fixture fixture;
+  fixture.Book("book", {Short(200)});
+  fixture.Start();
+  fixture.Settle();
+  // Down, and 18 more while the panel refreshes that page: the first is
+  // asked for, 16 wait, and the last is dropped.
+  fixture.Press(Button::kDown);
+  fixture.TickUntilRefreshing();
+  for (int press = 0; press < 18; ++press) {
+    fixture.Press(Button::kDown);
+  }
+  fixture.TickWhileBusy();
+  fixture.Settle();
+  EXPECT_EQ(fixture.LinesThatBegin("book: a press is dropped"),
+            (std::vector<std::string>{"book: a press is dropped: 16 presses already wait"}));
+  // The viewer went past 15 pages to the 16th, which it showed before it
+  // took the last press.
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 162+0");
+  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 153+0",
+                                                           "chapter 1 at 162+0"}));
+}
+
+TEST(BookViewer, TakesEveryPressInTheMenuInOrderAndShowsTheMenuOnceAfterThem) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  // Confirm, and Down twice before the menu is on the panel.
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kDown);
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 2U);
+  EXPECT_EQ(fixture.LinesThatBegin("book: menu: "), (std::vector<std::string>{
+                                                        "book: menu: Menu, 3 items, the mark on 1",
+                                                        "book: menu: Menu, 3 items, the mark on 3",
+                                                    }));
+  // Back, then Down, closes the menu and shows the page after the one shown.
+  fixture.Press(Button::kBack);
+  fixture.Press(Button::kDown);
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+}
+
+TEST(BookViewer, ShowsThePageGonePastWhenAChapterAfterItIsGivenUpForAPressTheOtherWay) {
+  Fixture fixture;
+  // Chapters of a page each, the third not imported.
+  fixture.EpubBook("book", "/pages/book.epub", 3, 5, {0, 1});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  // Down, and Down while that page is being looked for: the third chapter
+  // is imported.
+  fixture.clock.step = 100'000;
+  fixture.Press(Button::kDown);
+  fixture.viewer->Tick();
+  fixture.Press(Button::kDown);
+  for (int turn = 0; turn < 1000 && fixture.viewer->ImportTitle().empty(); ++turn) {
+    fixture.viewer->Tick();
+  }
+  ASSERT_TRUE(fixture.viewer->Importing()) << fixture.AllLines();
+  // Up gives the import up, and shows the page gone past.
+  fixture.Press(Button::kUp);
+  fixture.clock.step = SteppingClock{}.step;
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->Importing());
+  EXPECT_TRUE(fixture.Said("book: the chapter being imported is given up for the press the other way"));
+  EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
 }
 
 TEST(BookViewer, OpensTheMenuAskedForWhileABooksFirstPageIsOnItsWayOnceThatPageIsShown) {

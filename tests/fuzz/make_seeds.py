@@ -1240,7 +1240,7 @@ def document_sheets_seeds() -> None:
     })
 
 
-# What each element comes to: a sheet with every way a value is turned
+# Computed element styles: a sheet with every way a value is turned
 # into an amount, and a document with every kind of element, the
 # attributes that say how something looks or what it is, and what is
 # nothing with something inside it.

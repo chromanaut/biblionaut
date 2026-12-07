@@ -62,7 +62,7 @@ For each target, the list below names the code that reads its input, and then wh
   A number is within its bounds, and is not negative where the property cannot be.
   A list item's marker type is one of the keywords for marker types, and those keywords mean nothing else.
   The same holds for a border's line style, and a border's width is a length that is not a percentage.
-  A list of font families gets the kind of face of the first name in it that names a kind, as the target finds by classifying each name separately.
+  A list of font families gets the family class of the first name in it that has one, as the target finds by classifying each name separately.
   The reader's counts match what it reported.
   Both readings report the same things.
 

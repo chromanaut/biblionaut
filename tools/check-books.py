@@ -1582,7 +1582,7 @@ def print_css_report(totals: dict, books: int) -> None:
     if values:
         def share(key: str) -> str:
             return f"{totals.get(key, 0)} ({100 * totals.get(key, 0) / values:.1f}%)"
-        print(f"\nKinds of face: {values} font-family values in the sheets of {totals.get('books css_families', 0)} "
+        print(f"\nFamily classes: {values} font-family values in the sheets of {totals.get('books css_families', 0)} "
               "books:")
         print(f"  classed by a keyword {share('css_families_keyword')}, by a known name {share('css_families_name')}, "
               f"by nothing {share('css_families_unclassed')} in {totals.get('books css_families_unclassed', 0)} books")
@@ -1607,7 +1607,7 @@ def print_css_report(totals: dict, books: int) -> None:
         print(f"  bytes kept for each open element, in the documents the cascade was tried on: {spread(totals['level bytes'])}")
         print(f"  the most work for one element: {spread(totals['most work'])}")
     if totals.get("styles_documents"):
-        print(f"\nWhat each element comes to, in the {totals['styles_documents']} documents the stack of styles was "
+        print(f"\nComputed element styles, in the {totals['styles_documents']} documents the stack of styles was "
               f"tried on: {totals.get('styles_elements', 0)} elements, of which {totals.get('styles_lines', 0)} "
               "things are said:")
         print(f"  languages a document's elements name between them: {spread(totals['most languages'])}")

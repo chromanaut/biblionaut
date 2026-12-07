@@ -29,8 +29,7 @@
 // both what is in the files, the working-out of a path, and the rule for
 // a medium; and nothing of how the links are judged, how the list is
 // built, or what is kept from one document to the next. It reads a file
-// in the pieces the book gives it in, since what the parser has told of a
-// file by the time the file fails goes by how its bytes came. To say how many
+// in the pieces the book gives it in, as DocumentSheets does. To say how many
 // rules a document's own `<style>` elements come to, it puts the text of
 // each, kept whole as a string, through a table of its own.
 //

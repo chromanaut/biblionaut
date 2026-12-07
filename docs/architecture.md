@@ -61,7 +61,7 @@ The code pulls a book through a chain of small buffers, and never holds a whole 
 1. Storage, which keeps at most eight files open at once ([Storage](storage.md)).
 2. A `BlockFile`, one 4 KB buffer over a file.
 3. The ZIP reader, which finds the entries, and the reader of one entry, which inflates it through a 32 KB window ([ZIP files](zip.md), [Decompression](inflater.md)).
-4. The XML parser, which reads and parses 1 KB per step ([XML](xml.md)) and tells whatever comes after it, such as the package reader ([What a book says of itself](package.md)), what it finds.
+4. The XML parser, which reads and parses 1 KB per step ([XML](xml.md)) and tells whatever comes after it, such as the package reader ([The package](package.md)), what it finds.
 
 A style sheet takes the same path as far as the reader of its entry, and the CSS reader also reads it 1 KB per step ([Style sheets](css.md)).
 

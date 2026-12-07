@@ -73,7 +73,7 @@ The fuzz target `bundle` opens a file, reads its records and the book's strings,
 `epub/book_bundle.h` fills a new bundle from an EPUB whose package has been read (`BookBundler`): the four tables, and what the header page says of the EPUB.
 It imports no chapter.
 
-- **The strings**: the title, the first author, the language and the identifier, as the package gives them ([What a book says of itself](package.md)), each a length in two bytes and then its bytes.
+- **The strings**: the title, the first author, the language and the identifier, as the package gives them ([The package](package.md)), each a length in two bytes and then its bytes.
 - **The spine**: a record for each document, in reading order, with where its file is in the EPUB, its kind, and bits for "in the run of the book" and "the file is in the EPUB".
 - **The pictures**: a record for each of the manifest's files that is a picture (JPEG, PNG, GIF or SVG by its media type), in the manifest's order.
   A picture is known everywhere else by its place here, which `Package::PictureOf()` works out from a path.

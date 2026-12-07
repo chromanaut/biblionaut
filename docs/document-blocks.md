@@ -24,7 +24,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   The first block that begins inside a `td` or a `th` is a table cell.
   Any other block is a paragraph, including the later blocks of a list item or a cell.
   An `hr` is a block by itself, a rule.
-  The rule's record says whether the book shows it as a line, which is whether its `hr` has a border along its top or its bottom ([Computed element styles](element-styles.md)).
+  The rule's record holds whether the book shows it as a line, which is whether the `StyleStack` reports a line along the top or the bottom of its `hr` ([Computed element styles](element-styles.md)).
   A book that removes the border shows the rule as a space.
 - **An item's marker and number** belong to the first block that begins inside the item, whatever its kind: a heading in an item has them.
   An item's number is the one its own `value` gives, if it gives one.
@@ -40,7 +40,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
 - **Above it** a block has the largest of the margins that meet there, which is CSS's own rule, not their sum.
   The margins that meet are the bottom margins of the elements that closed since the previous block and the top margins of the elements that opened.
   When some of them are negative, the space is the largest positive margin (or zero, if none is positive) plus the most negative one.
-  When their units differ, it compares them at 16 pixels to the em and a page 30 em wide, and the winning margin keeps the unit it was written in.
+  When their units differ, `DocumentBlocks` compares them at 16 pixels to the em and a page 30 em wide, and the winning margin keeps the unit it was written in.
   Padding is added to the space, and keeps the margins on either side of it apart; the height that the book gives an empty element is added the same way.
   The record of the block below the space carries all of it, and no record carries a space below a block.
 - **Where a page may break.**
@@ -59,32 +59,35 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   - how deeply its table is nested in tables, 1 for a table that is in no other.
 
   A row group (`thead`, `tbody`, `tfoot`) ends the rowspans of the rows before it, both when it opens and when it closes.
-  A cell outside any row is in the first row, and a cell inside a cell of the same table is part of that cell.
+  A cell before the table's first `tr` begins the first row, a cell outside any row after that is part of the last row that began, and a cell inside a cell of the same table is part of that cell.
   A block in a table nested inside a cell has the inner table's cell; a block in the inner table but outside its cells, or after the inner table, has the outer table's cell.
   The record also names the outermost table that has a cell open, and that cell's row, so that the importer can find where its row begins ([Importing a chapter](chapter-import.md)).
-  It recognizes tables by their elements' names: it does not track an element that a style sheet makes `display: table`, and a `td` that a style sheet makes inline is not a cell.
-  It tracks tables nested up to four deep, and the rowspans of 64 columns of each.
+  `DocumentBlocks` recognizes tables by their elements' names: it does not track an element that a style sheet makes `display: table`, and a `td` that a style sheet makes inline is not a cell.
+  `DocumentBlocks` tracks tables nested up to four deep, and the rowspans of 64 columns of each.
   It treats a table nested deeper than that as no table, so its blocks have the cell around it, and a rowspan beyond those columns holds nothing in the rows below; `TablesLeftOut()` counts each.
   The widths of the columns are left to whatever lays out the table.
 - **Drop caps**, in the two ways a book writes one.
   A block has the first-letter style (`p::first-letter`) of the nearest enclosing element that has one and of which it is the first block, together with whether that rule floats the letter.
-  A block also records that it begins floated if its first text is inside a floated inline element (`<span class="dropcap">`), and records where that floated text ends.
+  A block also records that it begins floated if its first text is inside a floated inline element (`<span class="dropcap">`), and the call that closes that element reports where the floated text ends (`BlockChange::floatEnds`).
   Whatever reads the text decides which of these are capitals, and not a bullet or a number.
 - **Which values the book set.**
-  Each value in a record comes with whether the book set it, as each value of an element's style does.
+  Most values in a record come with whether the book set them, as most values of an element's style do.
   The space above is the book's if the winning margin was the book's, or if a padding or a height that was the book's was added.
   If only zero margins met there, the space is the book's if the book set any of them.
   A side is the book's if any part of its sum is.
 
 **What it does not report**: anything of the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, and what an `svg` written in the document draws.
 The code that writes a chapter handles those.
-The caller tells it which elements are pictures, by calling `Picture()`; `IsPicture()` gives every caller the same answer: an `img`, or an SVG `image` with or without a prefix, in letters of either case.
+The caller tells it which elements are pictures, by calling `Picture()`; `IsPicture()` returns the same answer for every caller: an `img`, or an SVG `image` with or without a prefix, in letters of either case.
 
 **How much memory.**
-Each open element takes 76 bytes, 28 of them for the `StyleStack`, after 360 bytes for the language tags, all in memory that the caller provides: 2,792 bytes for 32 open elements.
-Tracking tables and where each cell is takes 672 bytes in the object itself, whatever memory it is given, which makes a `DocumentBlocks` 912 bytes on the device.
-An element nested deeper than the memory has room for is counted, and inherits what the deepest kept element gives.
-If it is a block element, it still ends the open block when it opens, and also when it closes if it is no more than 64 levels deeper than the deepest element kept; and what it states when it opens still counts: its top margin and padding, a page break before it, and its first-letter style.
+Each open element uses 76 bytes, 28 of them for the `StyleStack`, after 360 bytes for the language tags, all in memory that the caller provides: 2,792 bytes for 32 open elements.
+Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory it is given, which makes a `DocumentBlocks` 912 bytes on the device.
+`DocumentBlocks` keeps as many open elements as its memory has room for, and never more than 255 (`kMaxLevels`).
+The `StyleStack` counts an element nested deeper than that, and the element inherits what the deepest kept element gives.
+If it is a block element, it still ends the open block when it opens.
+It also ends the open block when it closes, if it is no more than 64 levels deeper than the deepest kept element.
+What it sets when it opens still counts: its top margin and padding, a page break before it, and its first-letter style.
 What would have waited until it closed does not count, and neither do its sides or the kind it would give a block.
 One call does the work of the `StyleStack`'s call, reads each byte of a text at most once, and, where a block begins, looks once at each kept open element and each open table.
 An element of a table looks at each of the 64 columns at most twice.

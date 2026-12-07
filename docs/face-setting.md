@@ -13,12 +13,12 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
   Whoever opens a chapter works out which hyphenator each of its languages and the book's has, if any, and tells the setting (`HyphenateIn()`); a run in a language no hyphenator is of is given none ([Where a word may be broken](hyphenation.md), "Which text a table is for").
   A setting told nothing of a chapter has no hyphenator for any language, and choosing again leaves what it was told as it was.
 - **Sizes are the image's.**
-  The sizes at which the image has a regular face of the kind the reader chose are the steps text is set at, the 16 smallest if there are more.
+  The steps that text is set at are the sizes at which the image has a regular face in the role the reader chose (serif or sans), the 16 smallest if there are more.
   The reader's size is the step nearest what was asked for.
   A run's text is wanted at the reader's size, by what its block's record says its size is of that, by what the run's style says its size is of the block's; and it is set at the nearest step, the smaller of two that are as near.
   So a footnote wanted smaller than the lowest step is set at the lowest, and a heading wanted larger than the top one at the top.
 - **A book's own fonts are never drawn with.**
-  What is kept of the face a book names for a run is the difference between one kind and another:
+  From the face that a book names for a run, the setting keeps only the difference between one family class and another ([Font family classes](css-families.md)):
 
   | The book's body | The reader chose | Text in no face named, or a serif | Text in a sans |
   |---|---|---|---|
@@ -27,16 +27,17 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
   | sans | sans | serif | sans |
   | sans | serif | sans | serif |
 
-  The body class is the kind most of the book's text is in (`BodyClassOf()`: sans where more of it is in a sans face than is in a serif one and in none named together, headings left out), and is not known until every chapter is imported; until then all of this text is in the kind the reader chose.
+  The body class is the family class that most of the book's text is in (`BodyClassOf()`: sans where more of the text is in a sans face than in a serif face and in no named face together, headings left out).
+  It is not known until every chapter is imported, and until then all of this text is in the role the reader chose.
   Text in a monospace face is in the monospace face.
-  Text in a face drawn after handwriting is in the reader's kind with its italic turned over.
-  Text whose face nothing is known of is in the reader's kind.
-- **A run is bold or italic as its style says**, in the nearest style the image has of the kind at that step: where there is no bold italic, the bold.
+  Text in a face drawn to imitate handwriting is in the role the reader chose, with italic and upright swapped.
+  Text in a face that nothing is known about is in the role the reader chose.
+- **A run is bold or italic as its style specifies**, in the nearest style that the image has for the run's role at that step: where there is no bold italic, the bold.
 - **A run the book sets in small capitals is in its face's small capitals**, where the fonts image has them ([Fonts](fonts.md)): its small letters a to z drawn and measured as the face's small capitals of them, its capitals, figures and other letters as they are written.
   A face without them, as a monospace face and IBM Plex are, has the run's small letters as they are written, and never the fallback face's small capitals.
   So its lines and pages are those its small capitals come to, which are wider than its small letters.
 - **A run the book sets with old-style figures has its face's old-style figures**, where the fonts image has them: its figures 0 to 9 drawn and measured as the face's old-style figures of them, as small capitals are, and as they are written in a face without them, as a monospace face is.
-  Where the image has no face of the kind at the step at all, the reader's kind is taken.
+  Where the image has no face of the run's role at that step at all, the setting uses the role the reader chose.
   The face's fallback is the image's fallback face at the same step, so `FaceMeasure` has a fallback for each of its numbers.
 - **A block is set in eight faces at the most**, which is how many numbers the measure has and how many styles one word may be in.
   A run whose face has a number takes it, where the face stands where the run does (below); another is given a number no run of the block has taken yet, the one used least lately, so that the faces most of a book is in keep theirs from block to block.
@@ -53,7 +54,7 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
 - **A row of a table** that the pager sets side by side ([A chapter in pages, on a device](chapter-pager.md)) has half the reader's size between its columns, and none of them may be narrower than twice the reader's size, or the table is set in order.
   A character of a block in a cell is as wide as the advances of `etaoinshrdlu`, the letters most used in English, on the average, in the reader's face at the block's size, or half that size where the face has none of them: what the pager makes the widths of a table's columns of, from the characters their cells have.
 - **A line is as high as its block says**: a multiple of the step its own text is set at, or a length, held as below.
-  Where the block says nothing, or says `line-height: normal`, it is what the regular face of the reader's kind gives from one baseline to the next at that step, so that a paragraph the book sets in the other kind of face has lines as far apart as the rest.
+  Where the block specifies nothing, or `line-height: normal`, the line height is the distance from one baseline to the next in the regular face of the role the reader chose at that step, so that a paragraph that the book sets in the other family class has lines as far apart as the rest.
 - **The space above a block and the space after it** are the lengths its record gives, never less than nothing, and held as below.
 - **A block that is a picture** has lines as high as the picture, made smaller to fit the page's width and held to its height; as high as the document declares it where its size is not known; and 100 pixels where neither is said.
 
@@ -63,7 +64,7 @@ The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing of
 - **How lines are justified is the reader's to choose** (`ReadingChoices::justification`): as the book says; ragged, where a block the book spreads to both sides stands at the side lines start from instead; or justified, where a block that stands at that side, by the book's word or for want of one, is spread to both sides.
   Under all three a block the book sets in the middle, at the right or at the end stays so, and a heading is never spread for the reader, since a heading of two lines spread to both sides gapes.
   Where lines break is the same whichever is chosen: only what is left over on a line is spread, so a change of it changes no page.
-- **A line's baseline** is where the regular face of the reader's kind at the block's step would have it in a line that high: the face's ascent down from the line's top, and half of what the line is higher than the face's ascent and descent together, the odd pixel below.
+- **A line's baseline** is where the regular face of the role the reader chose, at the block's step, would put it in a line of that height: the face's ascent below the line's top, plus half of the amount by which the line is taller than the face's ascent and descent together, with any odd pixel below.
   Where a line is lower than the face is high, that is less than nothing, and letters stand above their line's top by half of what is lacking.
 - **Raised and lowered text** stands above the baseline by a third of its block's step and a pixel, or below it by a fifth of the step and a pixel, each third or fifth to the nearest pixel: at a step of 30, 11 pixels up or 7 down.
   Text said to be both, as text lowered inside text that is raised is, stands as far as the two come to together.
@@ -158,9 +159,9 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
 
 - **How many lines it stands beside** is read from its size against its block's (`DroppedLines()`, which the made-up rules go by as well): under 1.8 times, it is a first letter set larger, and is not dropped; up to four times, two lines; over that, three.
   A book chose the size for its own face and the spacing of its own lines, which the reader's replace, so the size is a count of lines and not a size.
-- **How large it is**: its capitals as high as the lines it stands beside less one, by the block's line height, and the text's capitals besides: those of the regular face of outlines of the reader's kind, at the block's step.
+- **How large it is**: its capitals as high as the lines it stands beside less one, by the block's line height, and the text's capitals besides: those of the regular face of outlines in the role the reader chose, at the block's step.
   So its top is level with the tops of the first line's capitals, and it stands on the baseline of the last line beside it, whatever the size and the spacing of the lines.
-- **Its face** is the face of outlines of its run's kind nearest its style, as a run's face is found: an italic capital is in the italic, and a capital the book sets in the other kind of face is in the other kind.
+- **Its face** is the face of outlines in its run's role nearest its style, found as a run's face is: an italic capital is in the italic, and a capital that the book sets in the other family class is in the other role.
 - **How wide it is**: its ink begins at the side of the block lines start from, as a book's floated first letter does; each of its characters (three at the most, such as an opening quotation mark and a letter) is a whole pixel on from the one before by its advance; and the lines beside it, the block's first line among them, are as wide as its lines after them less as far as its ink goes and a space of a third of the block's step, in whole pixels: the first line loses its indent, the capital standing where it would have begun.
 - **It is not dropped**, and is set in its line at the step its size comes to, the top one for most, where a character of it has no outline (a monospace face has none), its face of outlines cannot be held, its picture would be more than 255 pixels across or down, or the lines beside it would be narrower than a tenth of the page's text.
 

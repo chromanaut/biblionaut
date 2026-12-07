@@ -75,9 +75,9 @@
 //   - A head that could not be read through, because the document is not
 //     XML or its file failed. The sheets named before that are still
 //     given. A file that fails is counted unless the parser had reported
-//     the `<body>` tag by then. The parser reports a tag as soon as it has
-//     the tag's last byte, so a file that fails after its `<body>` tag is
-//     never counted, however its bytes arrived.
+//     the `<body>` tag by then. The parser reports a tag in the same step
+//     that reads the tag's last byte, so a file that fails in a later step
+//     is never counted.
 //
 // Where this differs from what CSS itself has:
 //

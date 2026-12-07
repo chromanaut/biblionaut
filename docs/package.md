@@ -4,39 +4,39 @@
 `META-INF/container.xml` names the package file.
 The package file (the OPF) lists every file of the book and the order in which its documents are read.
 `Package` reads them a piece at a time: the caller calls `Package::Begin`, then calls `Package::Step` until there is no more to do (`Package::Read` does both, for a tool or a test).
-It returns:
+When the reading is over, `Package` holds:
 
-- the title, the author and the language: for each, the first one that is not empty, with its runs of white space collapsed and its trailing space removed;
+- the title, the author and the language: for each, the first one that is not empty, with leading and trailing spaces, tabs and line ends removed and each run of them inside collapsed to one space;
 - the identifier: the `dc:identifier` that the package names as its unique one (`unique-identifier`), if that one is not empty, and otherwise the first one that is not empty.
-  It is the identifier the book is known by outside it, such as an ISBN or a UUID; two books can have the same one, and a book need not have one;
+  It is the identifier that the world knows the book by, such as an ISBN or a UUID; two books can have the same one, and a book need not have one;
 - the spine, which lists the documents in reading order, each with the ZIP entry that holds it, its kind, and whether the book counts it as part of the main flow of the text (`linear="no"` marks one that is not);
 - the entries of the cover picture, of the EPUB 3 table of contents (the nav document) and of the EPUB 2 table of contents (the NCX), where the book has them.
   `Package` finds the tables of contents, and `TocReader` reads them ([The table of contents](toc.md));
 - how many of the manifest's files are pictures (JPEG, PNG, GIF or SVG, by the media type the manifest gives them), and which of them a path is (`PictureOf()`): a picture is identified by its index among the pictures, in the manifest's order.
   `Package` stores nothing more for this: `PictureOf()` computes the index when it is called, from the manifest's 16-byte records.
-  Where the manifest lists a file more than once, the first of those entries is the picture.
+  Where the manifest lists a file more than once, the first of those entries that is a picture is the one counted.
 
 How it works:
 
 - **The manifest is stored as numbers, not as text.**
   A book lists its files twice: the package names each file by an id and a path, and the ZIP file has an entry for each path.
-  For every file that the package lists, `Package` stores 16 bytes: a 48-bit hash of its id, a 48-bit hash of its path (`NameHash`, in `epub/book_path.h`), its kind, and a few flags.
-  A document of the spine takes 24 bytes: what the ZIP file's directory records about its entry, and three more flags.
+  For every file that the package lists, `Package` stores 16 bytes: a 48-bit hash of its id, a 48-bit hash of its path (`NameHash`, in `epub/book_path.h`), its kind, a byte of flags, and the index of the first document of the spine that is that file.
+  A document of the spine takes 24 bytes: what the ZIP file's directory records about its entry, its kind, and two flags.
   So `Package` reads a book of 800 files and 400 documents in 22 KB, whatever the length of its names.
 - **It goes through the ZIP directory once.**
-  After it has read the package, it takes every entry of the ZIP file in the file's own order, hashes the entry's name in the same way, and looks the hash up among the files it wants: the documents of the spine, the cover and the tables of contents.
+  After it has read the package, it reads every entry of the ZIP file in the file's own order, hashes the entry's name in the same way, and looks the hash up among the files it wants: the documents of the spine, the cover and the tables of contents.
   It stops when it has found them all.
   Looking each file up by name instead would read the directory again for every file, because a ZIP file's order is seldom the package's.
 - **It works a piece at a time.**
   The book decides how long the whole reading takes, and a book can be built to make it long: a package file of megabytes, a ZIP file of tens of thousands of entries, or one listed file that is missing.
   The book does not decide how long a step takes.
-  A step looks at 16 entries of the ZIP directory, or at as many as lie in 4 KB of it; or parses 1 KB of a file; or makes about 16,000 comparisons among the files of the manifest.
+  A step looks at 16 entries of the ZIP directory, or at as many as lie in 4 KB of it; or parses 1 KB of a file; or makes about 16,000 comparisons among the files of the manifest; or goes through the manifest a few times, which the block's size bounds.
   Because files are read 4 KB at a time, a step makes at most five reads from storage, and usually one or none.
   `Package` also finds `container.xml` and the package file by going through the directory in such steps, the second search starting where the first one stopped.
   It does not use the ZIP reader's `Find`, which keeps going until it has an answer.
   Until the last step, the book's documents, cover and tables of contents are not available: the spine is empty.
 - **Paths** in the package are resolved the way a link is (`ResolveBookPath`).
-  `ResolveBookPath` starts from the folder that holds the package file, follows `..` and `.` (never above the top of the book), decodes `%20` and other percent escapes into bytes, and drops anything after a `#`.
+  `ResolveBookPath` starts from the folder that holds the package file, or from the top of the book for a reference that begins with `/`, follows `..` and `.` (never above the top of the book), decodes `%20` and other percent escapes into bytes, and drops anything after a `#` or a `?`.
   A reference to something outside the book, such as an internet address, is not a file of the book, and `Package` leaves it out.
 - **Memory**: the caller provides a block, and `Package` builds its records in it, files from one end and documents from the other.
   Nothing is allocated from the general heap.
@@ -47,7 +47,7 @@ How it works:
   Matching the spine to the manifest takes a few milliseconds at most.
   A thirty-fourth book, which lists 2,384 files, was rejected for lack of memory after 0.5 s.
   None of that time is spent in one long call: over those 34 books, the longest single step of the whole book check took 24.6 ms, and that step was opening a file, in which the card's file system finds a name in its folder.
-  When the same packages were read in one go, as they used to be, reading took 8% less time in total, and up to 463 ms in one call.
+  Read in one call each, the same packages took 8% less time in total, but one call took up to 463 ms.
 - **Two names with one hash.**
   Nothing checks a name against the text it came from, so if two different names in one book had the same hash, `Package` would mistake one for the other.
   With 48 bits, that happens to about one book in 500 million, for a book of a thousand files.
@@ -100,7 +100,7 @@ Each line of the spine starts with `+` for a document in the main flow of the te
 A device's book check reports the same checksum for the same book, so the two can be compared.
 `memory` is the number of bytes of the block that were used, and `cost` gives the counters after the reading: here, 16 records of the directory and two reads of the file.
 (`zip_finds` counts searches by the ZIP reader's `Find`, which reading a package does not use: `Package` looks for its two files itself, a piece at a time.)
-`--memory` limits it to a block of that many bytes, as a device would; without it, `BN_DEVICE` gives it the block that device gives ([What a device gives an import](memory-budgets.md)).
+`--memory` limits it to a block of that many bytes, as a device would; without it, `bn-epub` uses the package memory of the device that `BN_DEVICE` names, or a default when `BN_DEVICE` is not set ([Import memory budgets](memory-budgets.md)).
 For a file that it cannot read as a book, it prints the reason and exits with 1.
 
 The unit tests state what `Package` should return for books written for them, in either version of EPUB and with their files in any order in the ZIP file, and for a package file with any one of its bits flipped or cut to any length.

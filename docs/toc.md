@@ -36,7 +36,7 @@ The package reader finds the file, and `TocReader` reads it.
   Measured from opening the book, with its package read first, the table of contents was ready after 36 to 433 ms, with a median of 64 ms.
 - **Bad input**: the reader does not trust the file.
   Whatever bytes the file holds, reading ends with a status: `kNoToc` for a book that has none, `kNotToc` for a file with no table of contents in it, `kNoMemory`, or `kUnreadable`.
-  If the file stops being XML part way through, the reader still passes on the entries before the error, and `CutShort()` reports that it did so.
+  If the file stops being XML part way through, the reader still passes on the entries that came before the error, and `CutShort()` reports that the file was cut short.
 
 `bn-epub` prints a table of contents:
 
@@ -50,19 +50,19 @@ For a small book with an NCX, in two parts:
 ```
 toc: ncx
 0	0	-	Part 1
-1	0	s0	Chapter 0: The Tale & Its Telling
-1	1	-	Chapter 1: The Tale & Its Telling
-1	2	-	Chapter 2: The Tale & Its Telling
-1	3	s3	Chapter 3: The Tale & Its Telling
-1	4	-	Chapter 4: The Tale & Its Telling
-1	5	-	Chapter 5: The Tale & Its Telling
-1	6	s6	Chapter 6: The Tale & Its Telling
-1	7	-	Chapter 7: The Tale & Its Telling
-1	8	-	Chapter 8: The Tale & Its Telling
-1	9	s9	Chapter 9: The Tale & Its Telling
+1	0	s0	Chapter 0: The Tale & Its Telling
+1	1	-	Chapter 1: The Tale & Its Telling
+1	2	-	Chapter 2: The Tale & Its Telling
+1	3	s3	Chapter 3: The Tale & Its Telling
+1	4	-	Chapter 4: The Tale & Its Telling
+1	5	-	Chapter 5: The Tale & Its Telling
+1	6	s6	Chapter 6: The Tale & Its Telling
+1	7	-	Chapter 7: The Tale & Its Telling
+1	8	-	Chapter 8: The Tale & Its Telling
+1	9	s9	Chapter 9: The Tale & Its Telling
 0	10	-	Part 2
-1	10	-	Chapter 10: The Tale & Its Telling
-1	11	-	Chapter 11: The Tale & Its Telling
+1	10	-	Chapter 10: The Tale & Its Telling
+1	11	-	Chapter 11: The Tale & Its Telling
 entries: 14
 checksum: 5d9afae8
 cost: packages_read=1 packages_failed=0 xml_documents=3 xml_failures=0 zip_finds=0 zip_records=21 sd_reads=2 sd_read_bytes=7338 sd_writes=0 sd_write_bytes=0 sd_syncs=0 sd_seeks=0 xml_memory=10144[8752..10144]
@@ -77,7 +77,8 @@ Then comes one line for each entry, with tabs between the fields:
 - the entry's label.
 
 Then come the number of entries, a checksum of them (`epub/toc_digest.h`), which is what a device's book check reports for the same book, and the counters after reading the package and the table of contents.
-`--nav` and `--ncx` ask for that kind; if no table of that kind can be read, `bn-epub` prints the reason and exits with 1.
+`--nav` and `--ncx` ask for that kind.
+If the book cannot be opened or its table of contents cannot be read, `bn-epub` prints the reason and exits with 1.
 
 The unit tests check what the reader makes of tables of contents written for them, of both kinds, with every bit of one flipped, and with one truncated at every possible length.
 The end-to-end test (`tests/e2e/epub_tool.py`) builds books whose two tables of contents differ, and compares `bn-epub toc` with a reading of each by Python's own XML parser, written separately for the test: every entry must agree.

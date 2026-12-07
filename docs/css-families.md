@@ -1,8 +1,8 @@
 # Font family classes
 
 A book names its fonts, but the device has only its own.
-So the CSS reader keeps only one thing from a `font-family` value: the class of face that the value asks for, its family class.
-`epub/css.h` defines the family class as `CssFamilyClass`, which has five values:
+So the rules table keeps only one thing from a `font-family` value: the class of face that the value asks for, called its family class.
+`epub/css.h` defines the family class as `CssFamilyClass`, and every `font-family` value resolves to one of these five values:
 
 | Class | What it is |
 |---|---|
@@ -11,6 +11,8 @@ So the CSS reader keeps only one thing from a `font-family` value: the class of 
 | `mono` | A face whose letters all have the same width |
 | `script` | Handwriting, or a face drawn to imitate it |
 | `other` | The value names something, but nothing known about it says which of the other classes it is: a picture face, a display face, or an unknown name |
+
+The type's sixth value, `kUnset`, means that no family was named.
 
 With the family class, the device keeps a book's typographic distinctions even though it cannot keep the book's typefaces: a passage that the book puts in a different class of face from the surrounding text still stands apart.
 The face setting, which lays out a book's text in the faces of a fonts image, chooses a face by family class ([A book's blocks in an image's faces](face-setting.md)).
@@ -29,11 +31,11 @@ The classifier skips a name that has no class and tries the next, and a value in
 
 Three rules keep that matching from going wrong:
 
-- **The longest name found wins**, and of two names of equal length, the later one wins.
+- **The longest name found wins**, and of two names of equal length, the one found later in the name wins.
   So `Ubuntu` is `sans` and `Ubuntu Mono` is `mono`, `Century Schoolbook` is `serif` and `Century Gothic` is `sans`, and `Sans Serif` is `sans`.
 - **A short name matches only as a whole word.**
   `arial` matches `Arial`, `Arial-R` and `Arial Narrow`, but not `Aerial` or `Material Icons`.
-- **A foundry's name gives no class, and hides any known name inside it.**
+- **A foundry's name has no class, and hides any known name inside it.**
   The classifier does not match `mono` in `Monotype Corsiva`, which is `script` because of `corsiva`, and `Monotype Sorts` gets no class at all.
 
 **The known names** number 229: the faces that books name most often, the faces that a computer or a reading device is likely to have, and the words for each class.
@@ -61,8 +63,8 @@ N serif: serif keyword
 class mono
 ```
 
-Each name line (`N`) gives the name's class and what decided it, `keyword` or `name`, or `-` if nothing did.
-The last line gives the value's class.
+Each name line (`N`) shows the name's class and what decided it, `keyword` or `name`, or `-` if nothing did.
+The last line shows the value's class.
 `bn-css family --names` prints every known name after its class.
 It prints `word` after a name that matches only as a whole word, and `nothing` as the class of a foundry's name.
 The list begins:
@@ -100,7 +102,7 @@ unclassed 1 family: time new romans
 For `corpus/`:
 
 ```
-Kinds of face: 61 font-family values in the sheets of 20 books:
+Family classes: 61 font-family values in the sheets of 20 books:
   classed by a keyword 22 (36.1%), by a known name 38 (62.3%), by nothing 1 (1.6%) in 1 books
   they come to: serif 37, sans 6, mono 17, script 0, other 1
   the values nothing classed, the 1 in most books of 1:
@@ -113,4 +115,4 @@ An end-to-end test (`tests/e2e/css_tool.py`) works out the classes a second time
 It asks the tool for the known names, which are a list of facts, and shares nothing else with the tool.
 The two must agree on 1,500 random values built from known names, from unknown names and from strings that are not names at all, and on the counts of a book's values.
 `tools/check-books.py` compares the two on the sheets of real books.
-The CSS reader's fuzz target classifies each value one name at a time, and checks that the reader gives the class of the first name that has one.
+The CSS reader's fuzz target classifies each value one name at a time, and checks that the reader reports the class of the first name that has one.

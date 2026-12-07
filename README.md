@@ -115,7 +115,7 @@ Reading a book:
 - [Decompression](docs/inflater.md): the inflater, and the checksum.
 - [ZIP files](docs/zip.md)
 - [XML](docs/xml.md)
-- [The package](docs/package.md): the package.
+- [The package](docs/package.md): a book's title, author, documents in reading order, cover and tables of contents, as its package file gives them.
 - [The table of contents](docs/toc.md)
 - [Style sheets](docs/css.md): the CSS reader.
 - [Font family classes](docs/css-families.md): how a `font-family` value resolves to a family class.

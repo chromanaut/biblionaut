@@ -1,6 +1,6 @@
 # The rules table and the cascade
 
-`epub/css_rules.h` stores the rules that the CSS reader reports, and works out which of them apply to each element of a document.
+`epub/css_rules.h` stores the rules that the CSS reader reports, and works out the value they give each property of each element of a document.
 
 - **`CssRules`** is the table of rules.
   A `CssReader` reports to it as its handler, one sheet at a time, and the table keeps every sheet of a book in one block of memory that the caller provides.
@@ -15,24 +15,25 @@
 - **A document gets the sheets it references and no others**, in the order it references them.
   The table marks every rule with its sheet, and a cascade skips the rules of every sheet that it was not given.
   `DocumentSheets` finds which sheets a document references ([A document's style sheets](document-sheets.md)).
-- **A document's own rules** (from its `<style>` elements) are added to the table after the book's rules, and removed again afterwards.
-  `Here()` records the table's current position, and `BackTo()` discards everything added since that position.
+- **A document's own rules**: `DocumentSheets` adds a document's own rules (from its `<style>` elements) to the table after the book's rules, and removes them when it begins the next document.
+  `Here()` returns the table's current position, and `BackTo()` discards everything added since that position.
 - **The cascade keeps nothing of the document** except a few bytes for each open element.
   A selector can test anything about an element's ancestors and about the elements before it (`hgroup > h2 + p + p`, `tr + tr td`).
-  Each distinct condition that selectors test is a *node*.
+  Each distinct condition that selectors test on an ancestor or on an earlier sibling is a *node*.
+  The table holds at most 255 nodes (`kMaxNodes`), and drops a rule that would need more whole, and counts it (`LeftOutForNodes()`).
   For each open element the cascade keeps two bits for each node: one set of bits records which nodes the element matches, and the other records which nodes the last element to close inside it matched.
   The node for `h2 + p` means "a `p` after an element that matches the node `h2`", so remembering one element is enough for a chain of `+` combinators of any length.
   For a book with no such selectors, which covers most trade books, the cascade keeps nothing at all.
   If an element is nested deeper than the memory allows, the cascade still applies to it the rules that test nothing about the elements around it.
 - **The cascade returns values as the sheets wrote them.**
   It returns `inherit`, an em length and `larger` unchanged.
-  Inheritance from the parent element, and the computed values those values resolve to, are worked out after the cascade ([Computed element styles](element-styles.md)).
+  `StyleStack` works out inheritance from the parent element, and the computed values those values resolve to, after the cascade ([Computed element styles](element-styles.md)).
   The one exception is a `font-family` list, which the cascade returns as its family class.
   In the document below, the sheet gives `body` the value `Georgia, "Times New Roman", serif`, and the cascade returns `font-family: serif`.
 - **The work is bounded.**
   The table finds a name by binary search.
   The cascade tests an element only against the selectors indexed under the element's id, its classes or its name, and against the selectors indexed under none of those.
-  `CssCascade::MostWorkFor()` returns the most work that one element can cost for a table of a given size, and the tests and the fuzz target hold every element to that bound.
+  `CssCascade::MostWorkFor()` returns the most work that one element can cost, given the table's size, the element's number of attributes and the number of elements open, and the tests and the fuzz target hold every element to that bound.
   In real books the most expensive element costs a few hundred units of work.
 
 `bn-css cascade` runs the cascade on a document with the sheets that the document is to get:
@@ -56,7 +57,7 @@ The example below uses the sheet from [Style sheets](css.md) and this document:
 ```
 
 The tool prints a line when each element opens (`<`) and when it closes (`>`).
-Between those two lines it prints the declarations that apply to the element (`P`) and to its first letter (`F`).
+After each `<` line it prints the value that the cascade sets for each property of the element (`P`) and of its first letter (`F`).
 This is the output from the heading on:
 
 ```
@@ -119,5 +120,5 @@ They also run a second implementation of the same rules (`tests/support/css_refe
 The two implementations must agree on every element of four hundred random sets of sheets and twelve hundred random documents, and some of those runs cut the cascade's memory to a few bytes.
 `e2e.CssCascade` compares `bn-css cascade` with a third implementation, in Python (`tests/e2e/css_cascade_tool.py`).
 That implementation takes its rules from the second CSS parser, the Python one in `tests/e2e/css_tool.py`, so that no part of the path from a sheet's bytes to an element's style is checked only against itself.
-`tools/check-books.py` runs the same comparison on real books.
-It checks the first few documents of each book, each with the sheets it references, which the tool finds by itself ([A document's style sheets](document-sheets.md)).
+`tools/check-books.py` makes the same comparison on real books with `bn-css document`, which finds each document's sheets by itself.
+It checks the first few documents of each book, and gives the Python implementation the sheets that a second finding in Python returns ([A document's style sheets](document-sheets.md)).

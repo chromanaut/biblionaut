@@ -68,7 +68,8 @@
 //     order the table's `tr`s open, whatever row group they are in; its
 //     column, the first of its row that no cell of a row above holds by
 //     its `rowspan`, as HTML has it; its `rowspan` and `colspan` (1 for
-//     anything but a number from 1 to 255, which is held at 255); whether
+//     anything but a whole number of at least 1, and 255 for any number
+//     above 255); whether
 //     it is a `th`; and how deep its table is in tables, 1 for one in
 //     none. A block in a cell of a table inside a cell has the inner
 //     cell's, and one in the inner table outside its cells the outer

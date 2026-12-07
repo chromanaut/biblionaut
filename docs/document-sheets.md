@@ -14,17 +14,18 @@ A document gets the rules it asks for and no others, in the order CSS specifies.
 - **A sheet named twice**, by two links or by two sheets that import it, appears in the list once, at the place where it was named last.
   That is where its rules would apply if it were read again.
 - **Only the head is parsed.**
-  The parser stops when the document's `<body>` opens, so a chapter of several megabytes costs only what its head costs.
+  `DocumentSheets` stops the parser when the document's `<body>` opens, so a chapter of several megabytes costs only what its head costs.
   A document whose root element is not `html` has no head, and gets no sheets.
 - **Each sheet is read once per book.**
-  `DocumentSheets` identifies a book's sheets by their paths, so a second document that links a sheet opens no file except itself.
+  `DocumentSheets` identifies a book's sheets by their paths, and for a second document that links a sheet already read, it opens no file except the document itself.
   It reaches the files through `epub/book_files.h`, which gives access to a book's files by their paths, one open at a time.
   `ZipBookFiles` implements it for a ZIP file, and a test implements it in memory.
 - **The caller can pass the document in already open.**
-  `Begin()` takes either a path, and then finds the document in the book by that path, or a path and the open document, and then looks up only the document's sheets, each once per book.
+  `Begin()` takes either a path, or a path and a document that the caller has already opened, and reads nothing yet.
+  Given only a path, `DocumentSheets` finds the document in the book by that path; given the open document, it opens only the document's sheets, each once per book.
   A caller that has the book's package knows where each spine document is in the ZIP file, and does not need to find it by name.
   The path still sets the folder that the document's links are resolved from.
-  `DocumentSheets` reads the open document only as far as the end of its head, and never after it has opened a sheet, so the caller can pass the one reader that it opens the book's files with.
+  `DocumentSheets` reads the open document only as far as the end of its head, and never after it has opened a sheet, so the caller can pass a document open on the same reader that the book's files are opened with.
 - **The work is done in steps.**
   A step opens one file of the book, or has the XML parser read 1 KB of the document, or has the CSS reader read 1 KB of a sheet, or makes one move in working out the list, and never two of these.
   The tests and the fuzz target hold every step to that bound.
@@ -51,19 +52,14 @@ It does not read one linked for `(min-device-width: 0px)` either, which one publ
 | An `@import` inside a `<style>`, which is not followed | `import in a style` |
 | A head that could not be parsed to the end, because the document is not XML or its file failed; the sheets named before the failure are still returned | `head not read through` |
 
-A file that fails after its `<body>` tag is not counted as `head not read through`, however its bytes arrived, because the parser reports a tag as soon as it has the tag's last byte.
-
-None of the 548 books it has been run on comes near a limit: a document gets at most 7 sheets, a book has at most 18, imports go one level down, and the largest `<style>` in a head is 2.0 KB.
+A file that fails in a step after the one that reads its `<body>` tag is not counted as `head not read through`, because the parser reports a tag in the same step that reads the tag's last byte.
 
 **Where this differs from CSS.**
 There are three differences, each deliberate:
 
-- A `<style>` that appears before a link is still read after the linked sheets, where CSS would apply it before them.
-  No document in the 548 books has one.
-- A `<style>` in the body is not seen, because only the head is parsed.
-  One public book with fixed-layout pages has 13.
-- `<?xml-stylesheet?>` is not read.
-  Among the 548 books it appears only in the SVG pages of one book whose spine is SVG.
+- `DocumentSheets` applies a `<style>` that appears before a link after the linked sheets, where CSS would apply it before them.
+- `DocumentSheets` does not see a `<style>` in the body, because it parses only the head.
+- `DocumentSheets` does not read `<?xml-stylesheet?>`.
 
 One thing looks like a difference but is not one: text inside a comment is not a `<style>` element to XML, to a browser, or to `DocumentSheets`.
 Two books made from Word have `<!--[if gte mso 9]><style>...` in 123 documents.
@@ -72,7 +68,7 @@ Two books made from Word have `<!--[if gte mso 9]><style>...` in 123 documents.
 The object is about 2 KB.
 Its caller provides two buffers.
 The first holds the paths of the book's sheets, and 2 KB is recommended: the longest path in the books is 74 bytes, and a book has at most 18 sheets.
-The second holds one document's `<style>` text, where each `<style>` element's text takes one extra byte to terminate it, and 4 KB is recommended.
+The second holds one document's `<style>` text, plus one byte after each `<style>` element's text to terminate it, and 4 KB is recommended.
 `DocumentSheets` reads through the XML parser, the CSS reader and the rule table, all of which its caller already has.
 In the books, the names of a book's sheets take at most 562 bytes, and 31 bytes at the median.
 
@@ -100,7 +96,7 @@ and the second has this one,
 
 and where `book.css` imports `fonts.css`, and `poems.css` imports `book.css`.
 For each document, the tool prints the document (`D`), the sheets it gets in the order their rules apply (`S`), and, with `--dropped`, what was left out for it (`X`).
-Then it prints the totals, with a checksum of them; the file reads that finding the sheets took; the count of each kind of thing left out; and the memory that the book's rule table uses:
+Then it prints the totals and the checksum of what each document was given, the file reads that finding the sheets took, the count of each kind of thing left out, and the memory that the book's rule table uses, with its counts of names, nodes, rules and selectors and of the rules it left out:
 
 ```
 D OEBPS/text/one.xhtml
@@ -119,8 +115,8 @@ left_out link_for_another_medium=1 link_to_no_file_of_the_book=1
 css_table_bytes=100 css_table_names=3 css_table_nodes=0 css_table_rules=3 css_table_selectors=3 css_table_left_out=0
 ```
 
-The tool read three sheets for the six it returned, and one document has rules of its own.
-The night sheet is an alternate style sheet, which is not read because it is an alternate, so it is not among the things left out.
+The tool read three sheets for the six it listed, and one document has rules of its own.
+The night sheet is an alternate style sheet, which the document does not ask for, so it is not among the things left out.
 
 **The spine.**
 With `--spine`, the documents are those of the book's spine, in reading order.
@@ -150,14 +146,15 @@ left_out link_for_another_medium=1 link_to_no_file_of_the_book=1
 css_table_bytes=100 css_table_names=3 css_table_nodes=0 css_table_rules=3 css_table_selectors=3 css_table_left_out=0
 ```
 
-Each document gets the same sheets as before, but in the spine's order, so the checksum is different.
+Each document gets the same sheets, and has the same things left out, as before.
+Only the order of the documents is the spine's, so the checksum is different.
 `sheets_absent` counts the documents that the spine names and the book does not contain.
 (The file is so small that finding the sheets read nothing: the whole file was in the two blocks that reading the package had left in memory.)
-With `--by-name` as well, the tool still finds each spine document in the ZIP file by its name, which gives the same lists and costs more reads; "On real books", below, gives the numbers.
+With `--by-name` as well, the tool instead finds each spine document in the ZIP file by its name, which gives the same lists and costs more reads; "On real books", below, gives the numbers.
 
 **The checksum** (`epub/sheets_digest.h`) states in one number what the documents of a book were given, so that a result from a device can be compared with the desktop's, or with any other result.
 It is the CRC-32 of the following lines, each with its line ending.
-For each document in turn, there is `D` and its path, then `S` and a path for each sheet in its list (or `S <style>` for its own rules), then `X`, a kind and a count for each kind of thing left out for it, in the order of the table above (`X link for another medium 1`).
+For each document in turn, there is `D` and its path, then `S` and a path for each sheet in its list (or `S <style>` for its own rules), then `X`, a kind and a count for each kind of thing left out for it, in the order of `SheetLeftOut` (`epub/document_sheets.h`) (`X link for another medium 1`).
 A document that could not be opened contributes its `D` line and a line `N`.
 Two results with the same checksum covered the same documents in the same order, gave each the same sheets in the same order, and left out the same number of things of each kind for each document.
 
@@ -175,7 +172,7 @@ document d3517ed8 elements=8 lines=22 sheets=3 own_style=1 sheets_left_out=2 tab
 The unit tests give it books held in memory (`tests/support/book_fakes.h`), which count every file opened and every byte read.
 That is how a test verifies that a sheet was read once, that a body of 200 KB was not read at all, and that no step did more work than a step may.
 Alongside it is a simple reference implementation of the same thing (`tests/support/sheets_reference.h`), which reads a whole head into lists, calls itself for each import, and reads a sheet again every time it reaches it.
-For every document of 300 randomly generated books, the two must return the same list, leave out the same things, and find the same number of rules in the document's own `<style>` elements; the test passes every other document in already open.
+For documents picked at random from each of 300 randomly generated books, the two must return the same list, leave out the same things, and find the same number of rules in the document's own `<style>` elements; the test passes every other document in already open.
 `e2e.SheetsTool` compares `bn-css sheets` with a third implementation, in Python (`tests/e2e/sheets_tool.py`), on books that the test generates.
 That implementation parses the head with Python's expat, and reads a sheet's imports with the Python CSS reader of `tests/e2e/css_tool.py`.
 The test also compares `bn-css document` with the Python cascade of `tests/e2e/css_cascade_tool.py`, given the sheets the Python found, so that the path from a document's bytes to an element's style is checked end to end.

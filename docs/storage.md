@@ -3,14 +3,14 @@
 Code reaches files through three pieces of `core`:
 
 - `core/storage.h` is the bare interface that a hardware port implements: open, read and write at an offset, sync, the few calls that work on names, and directory listing.
-  Every call returns a `StorageStatus` that reports how it ended, and every port accepts the same paths, which are the paths an SD card can hold.
+  Every call except `Close()` and `CloseDirectory()` returns a `StorageStatus` that reports how it ended, and every port accepts the same paths, which are the paths an SD card can hold.
   A caller opens a file in one of three modes: to read it (`kRead`); to write a new, empty file (`kCreate`); or to read, overwrite and append to the file as it is (`kUpdate`).
   `kUpdate` lets a file grow over many sessions without being rewritten each time.
   On every port a file has either one writer or any number of readers, never both, because that is what FatFS allows.
   At most eight things can be open at once (`Storage::kMaxOpen`), and a directory that is being listed counts as one of them; at most two of the eight can be directories.
   `Stat()` and the listing report a file's size and the time it was last written (`FileInfo::modified`: FAT's date and time on a card, seconds on the desktop).
   That is how code that derives something from a file, such as a picture in the cache, detects that what it derived is out of date.
-- `core/block_file.h` is the class that code uses to read and write files.
+- `core/block_file.h` declares `BlockFile`, the class that code uses to read and write files.
   It keeps its own position and buffer, requests whole blocks from storage at multiples of the block size, and counts its requests (`sd_reads`, `sd_read_bytes`, `sd_seeks`, `sd_writes`, `sd_write_bytes`, `sd_syncs`).
   It is also a `ByteSource`, so a parser can read a file without knowing that it is one.
 - `core/file_replacement.h` writes a file so that nobody ever finds it half written, whenever the power fails.
@@ -21,10 +21,10 @@ The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_b
 The firmware reads only FAT file systems, which is what cards of up to 32 GB ship with.
 A larger card ships with exFAT and must be formatted as FAT32 first.
 
-When the firmware mounts the card, it logs to the console which card it is.
+When the firmware starts the card, before it mounts the card's file system, it logs to the console which card it is.
 It reads this from the card's identification register, as the SD specification lays it out: the manufacturer's number and its OEM's two letters, the product's name and revision, the card's serial number, the year and month of manufacture, and its size.
 `bn-trace` keeps that line with the other console lines, so a capture records which card a run used.
-This matters because cards of one model differ only in their serial numbers, and a card's response time depends as much on the card as on the device.
+This matters because only the serial number tells two cards of one model apart, and a card's response time depends as much on the card as on the device.
 
 The driver transfers whole sectors directly between the card and the caller's memory only if that memory starts at an address that is a multiple of four.
 Otherwise it allocates a buffer as large as those sectors from the heap, copies through it, and frees it.
@@ -38,18 +38,18 @@ FAT stores a file as a chain of clusters.
 To seek to a position in a file, FatFS follows the chain to that position, reading the card's allocation table as it goes, and it starts from the beginning of the file if the position is behind the current one.
 The larger the file, the longer that takes.
 On an X4, a seek from the start of a 353 MB book to its end took 67 ms.
-So the driver gives each large file that is opened for reading a table, which FatFS fills with a map of the file's fragments (contiguous runs of clusters).
-FatFS then seeks by the map and reads nothing from the card: a seek in that book then costs the same as in a small file, 3.5 ms including the 4 KB read at the new position.
+So the firmware gives a large file that is opened for reading a table, which FatFS fills with a map of the file's fragments (contiguous runs of clusters).
+FatFS then seeks by the map without reading the allocation table, so a seek in that book costs the same as in a small file: 3.5 ms, including the 4 KB read at the new position.
 Building the map follows the chain once, so the cost moves to the moment the file is opened (62 ms for that book).
 Here a file is large if its chain is longer than one sector of the card's allocation table holds, which is 128 clusters (4 MB where a cluster is 32 KB).
-Following a shorter chain takes one read of the table however it is done, so the driver opens such a file without a map.
-A table has room for a file in 63 fragments, and takes half a kilobyte.
-There are four tables for the eight files that can be open, because a map is for a large file that is read from positions all over it, which is a book.
-FatFS cannot extend a file that has a map, so the driver gives no map to a file that is opened for writing.
+Following a shorter chain takes one read of the table however it is done, so the firmware opens such a file without a map.
+A table has room for a file in 63 fragments, and occupies half a kilobyte.
+There are four tables for the eight files that can be open, because a map is for a large file that is read from positions all over it, which is a book, and the other files open beside a book are small or are being written.
+FatFS cannot extend a file that has a map, so the firmware gives no map to a file that is opened for writing.
 A file in more than 63 fragments, and a file opened while all four tables are in use, gets no map and is only slower.
 The metrics report how many files got a map (`sd_maps`), how many had too many fragments for one (`sd_maps_refused`), how many found no table free (`sd_maps_none_free`), the most numbers that any file's map needed (`sd_map_items`, two for each fragment and two more), and the card's cluster size (`sd_cluster_bytes`).
 
-The driver clocks the card at 20 MHz, its own default (`sd_clock_khz` in the metrics reports the clock it set), although the firmware drives an X4's panel on the same wires at 40 MHz.
+The driver clocks the card at 20 MHz, its own default (`sd_clock_khz` in the metrics reports the clock it set), although the firmware clocks an X4's panel on the same wires at 40 MHz.
 A card may only be clocked faster after it has been switched to high speed, and the 16 GB card in the X4 that this was tried with offers no high speed over these wires.
 Asked which speeds it supports, it lists only the default speed, and told to switch, it rejects the command.
 So the firmware does not ask any card to switch.
@@ -64,7 +64,7 @@ Where that is cheap, the folder behaves as a card does:
 - a rename does not replace an existing file.
 
 The application initializes storage at start and reports whether that succeeded (`storage_ok` in the metrics, `reader/storage_start` in the trace).
-It does nothing else with storage yet.
+A firmware with no build switch does nothing else with storage yet; the checks and the viewers that a build switch adds read and write the card through the same storage.
 On a device the trace also reports what the firmware found, and, if it found nothing usable, why:
 
 ```

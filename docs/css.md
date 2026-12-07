@@ -5,7 +5,9 @@ It parses a sheet and reports what the sheet contains.
 It does not decide which rules apply to which element; the cascade does that ([The rules table and the cascade](css-cascade.md)).
 
 - The reader reads a sheet from a `ByteSource`, 1 KB at each `Step()`, and never holds the whole sheet in memory.
-  It reports what it finds to a `CssHandler` as it finds it: the start of a rule, each of the rule's selectors, each of its declarations, and its end; an `@import`; and everything it skipped, with the kind of thing skipped.
+  It reports what it finds to a `CssHandler` as it finds it.
+  For a rule, it reports the start, each selector, each declaration and the end.
+  It also reports each `@import`, and everything it skipped, with the kind of thing skipped.
 - **Selectors**: the reader handles type, class and ID selectors, joined by the descendant combinator (`div p`), the child combinator (`div > p`) or the next-sibling combinator (`h2 + p`), and the universal selector `*`.
   It treats `:link` as always matching, and it reads `::first-letter`, for drop caps.
   It drops a selector that contains anything else: any other pseudo-class or pseudo-element, `~`, or a namespace prefix on an element name.
@@ -13,14 +15,14 @@ It does not decide which rules apply to which element; the cascade does that ([T
   The reader reports each selector with its specificity as CSS defines it: its counts of IDs, of classes and of element names.
 - **Attribute selectors**: a part of a selector may test that an attribute is present (`[hidden]`), or compare its value with another in any of CSS's six ways (`=`, `~=`, `|=`, `^=`, `$=`, `*=`).
   The value may be quoted or an identifier, and an `i` after it makes the comparison case-insensitive.
-  The reader gives an attribute's name as a document writes it, in lowercase: `epub|type` in a sheet becomes `epub:type`, because the XML parser reports names with their prefixes and does not resolve namespaces.
+  The reader reports an attribute's name as a document writes it, in lowercase: `epub|type` in a sheet becomes `epub:type`, because the XML parser reports names with their prefixes and does not resolve namespaces.
   So a sheet and a document have to use the same prefix.
   In 520 books the sheets' prefixes are `epub` and `xml` and no other, and every document that has such an attribute writes `epub:type`.
   `[*|type]` matches the name with any prefix, or with none.
   Each attribute test counts toward specificity as a class does.
   A selector may contain up to 8 attribute tests; none in those books contains more than 3.
 - **Properties**: the reader handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width` and `height`.
-  It also handles page breaks, treating each `page-break-*` property as the matching `break-*` property.
+  It also handles page breaks (`break-before`, `break-after` and `break-inside`), and treats each `page-break-*` property as the matching `break-*` property.
   It handles the list item marker (`list-style-type`): none, a disc, a circle, a square, decimal numbers with or without a leading zero on the first nine, or letters or Roman numerals in lowercase or uppercase.
   It handles the top and bottom borders (`border-top-style` and `border-bottom-style`, `border-top-width` and `border-bottom-width`), where the named widths are 1, 3 and 5 pixels.
   The reader expands the shorthands `margin`, `padding`, `font`, `list-style`, `border`, `border-top`, `border-bottom`, `border-style` and `border-width` into those properties.
@@ -31,14 +33,14 @@ It does not decide which rules apply to which element; the cascade does that ([T
   In `border`, the reader takes as the color anything written like one: a hex value, a color function, or any word made of letters, which it does not look up.
   It drops any other property, and any value that it does not understand.
   It reports `!important` to the handler with the declaration.
-- **A `font-family`** goes to the handler with its names as they were written and with the family class they map to: serif, sans, monospace, script or other ([Font family classes](css-families.md)).
-- **Lengths**: the reader gives a length as a number of thousandths and one of four units: pixels, ems, rems and percent.
-  It converts points, inches and the other absolute units to pixels (12pt is 16px), and `ex` to half an em.
+- **A `font-family`**: the reader reports the value to the handler with its names as written and with the family class they map to: `serif`, `sans`, `mono`, `script` or `other` ([Font family classes](css-families.md)).
+- **Lengths**: the reader reports a length as a number of thousandths in one of four units (pixels, ems, rems and percent).
+  It converts points, inches and the other absolute units to pixels (12pt is 16px), and `ex` and `ch` to half an em.
   It does not read a length that depends on the screen (`vh`, `vw`).
 - **`@media`**: the reader reads the rules in a block if the block is for `all` or `screen`, or for "not" some other kind of device (`not amzn-mobi`, which six of 335 trade books use, 709 times between them), and has no condition in brackets.
   It skips a block for print, for one manufacturer's device, or for a screen of some size.
   The reader does not query the screen's size, because what is built from a book must not depend on which device built it.
-- **Other at-rules**: the reader reports an `@import` to the handler if the same media test says that the import is for a book reader.
+- **Other at-rules**: the reader applies the same media test to an `@import`, and reports the import to the handler only if the test accepts it.
   It skips the rest, with their blocks: `@font-face`, `@page`, `@supports`, `@namespace`, `@charset`.
 - **Errors** stop nothing.
   Whatever bytes a sheet contains, the reader continues to its end, dropping any declaration or rule that it cannot parse, as CSS's own error-handling rules specify.
@@ -143,7 +145,7 @@ css_sheets=3 css_failed=0 css_bytes=10955 css_rules=62 css_declarations=159 css_
 css_table_bytes=3192 css_table_names=56 css_table_nodes=31 css_table_rules=56 css_table_selectors=96 css_table_left_out=0 css_table_sheets_left_out=0
 ```
 
-The last line shows what it takes to keep all of those rules in one table ([The rules table and the cascade](css-cascade.md)).
+The last line shows how much memory one table of all those rules uses ([The rules table and the cascade](css-cascade.md)).
 
 The unit tests check what the reader makes of sheets written for them: every property and unit, every kind of selector and of error, the same sheet split into pieces of every size, and four hundred sheets damaged at random.
 An end-to-end test (`tests/e2e/css_tool.py`) compares `bn-css` with a second parser reading the same sheets.

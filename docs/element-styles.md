@@ -7,10 +7,10 @@ A `StyleStack` walks a document alongside the cascade and, as each element opens
 - **what the element inherits from its parent**: the size of its text and how the text is styled, its language, how its lines are aligned and spaced, how far its first line is indented, and the marker before the items of a list;
 - **what HTML's user-agent style sheet gives it for its element type**: an `h1` is large and bold, a `blockquote` is indented on both sides, `i` is italic, a `pre` preserves its white space;
 - **the book's values resolved to amounts**: a font size as thousandths of the reader's own text size, and a length as the sum of three amounts, so that lengths in different units can be added together.
-  The three amounts are a fraction of the reader's text size (in 64ths), a number of pixels (in 8ths) and a fraction of the page's width (in 64ths of a percent).
+  The three amounts are a fraction of the reader's text size (in 64ths), a number of pixels (in 8ths) and a fraction of the page's text width (in 64ths of a percent).
 
 Each value carries a flag that says whether the book declared it or the element type gives it, so that the reader's own settings can override the book's styles without reading the book again.
-The code that turns these computed styles into blocks of text walks a document alongside the stack ([A document's blocks](document-blocks.md)).
+`DocumentBlocks` walks a document alongside the stack and turns these computed styles into blocks of text ([A document's blocks](document-blocks.md)).
 It decides which elements' text goes into which paragraph, and the space between one paragraph and the next.
 
 **The rules the stack follows.**
@@ -48,7 +48,7 @@ It decides which elements' text goes into which paragraph, and the space between
   The `type` attribute overrides that, and the book's `list-style-type` overrides both.
 - **Margins and padding** are not inherited.
   The stack converts the book's lengths into the three amounts, resolving an em against the element's own font size.
-  The defaults are those of HTML's user-agent style sheet: a paragraph has 1em above and below, a heading has its own margins, a `blockquote` has 40 pixels on each side, a list has 40 pixels of padding, and a list inside a list, including a `dl`, has no margin above or below.
+  The defaults are those of HTML's user-agent style sheet: a paragraph has 1em above and below, a heading has its own margins, a `blockquote` has 40 pixels on each side, a `ul`, an `ol` and the other lists except `dl` have 40 pixels of padding on the left, and a list inside a list, including a `dl`, has no margin above or below.
 - **The lines along the top and bottom of an element.**
   The stack reports a line along a side where the element's border on that side has a style that shows (not `none` or `hidden`) and a width greater than zero, as in CSS.
   An `hr` has a one-pixel `inset` line along both, as HTML's user-agent style sheet gives it, until the book removes it: that line is what tells a horizontal rule apart from blank space.
@@ -140,7 +140,7 @@ C indent: 0 book
 ```
 
 The tool prints a line for each value that differs from what an element would have with no parent, no declarations and no defaults for its element type, and adds `book` after each value the book declared.
-The heading's size is 1,500 thousandths of the reader's text size because it is an `h2`, so its `margin-top: 2em` comes to 3 em of the reader's text size.
+The heading's size is 1,500 thousandths of the reader's text size because it is an `h2`, so its `margin-top: 2em` resolves to 3 em of the reader's text size.
 The font family class is the book's at every level, inherited from the `body`; the `body`'s own side margins, 5% each, are ignored.
 `F` lines describe a first letter: here, three times its paragraph's font size.
 With `--sum` the tool prints one line, with the checksum of those lines and the counts of what was ignored:
@@ -153,7 +153,7 @@ styles 102c8947 elements=8 lines=62 table_bytes=307 nodes=2 level_bytes=2 left_o
 Over `corpus/`:
 
 ```
-What each element comes to, in the 141 documents the stack of styles was tried on: 15299 elements, of which 75699 things are said:
+Computed element styles, in the 141 documents the stack of styles was tried on: 15299 elements, of which 80393 things are said:
   languages a document's elements name between them: 1 at the median, 2 for nine in ten, 3 at the most
   left out:    140  in   14 books  a margin or a padding of the page
   left out:     72  in    1 books  mathematics, or a note of a ruby

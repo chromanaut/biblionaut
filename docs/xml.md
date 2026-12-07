@@ -1,7 +1,7 @@
 # XML
 
 `epub/xml.h` reads XML: the files that describe an EPUB, and its chapters.
-[expat](https://libexpat.github.io) does the parsing; `XmlParser` is the only part of it that the rest of the code sees.
+[expat](https://libexpat.github.io) does the parsing behind `XmlParser`, and the rest of the code never sees expat itself.
 
 - The parser reads a document from a `ByteSource`, 1 KB at each `Step()`, and never holds the whole document, so it can parse a chapter as the chapter comes out of the ZIP file and the inflater.
   It reports each thing to an `XmlHandler` as soon as it finds it: the start of an element, with its attributes; the end of an element; text; and an entity that it did not expand.
@@ -19,11 +19,12 @@
   Up to that place, the handler receives the same calls.
   Expat reports an empty-element tag such as `<br/>` as a start and an end together, so a step that pauses at its start reports one tag more than the limit.
   The importer sets a limit of 16 tags ([Importing a chapter](chapter-import.md)); no other caller sets one.
-- **Memory**: the caller gives the parser a block of memory when it creates the parser, and everything expat needs comes out of that block, through a small heap of the project's own that lives inside the block (`core/region_heap.h`).
+- **Memory**: the caller provides the parser with a block of memory when it creates the parser, and everything expat needs comes out of that block, through a small heap of the project's own that lives inside the block (`core/region_heap.h`).
   Nothing is allocated from the general heap.
-  That heap checks every piece that expat frees by walking its own records to that piece.
-  So if the library makes a mistake with a pointer (frees one twice, keeps one from an earlier document, or points into the middle of a piece), the heap rejects the pointer and counts the rejection, and the mistake cannot make the heap hand out memory outside the block.
-  A check walks past 17 pieces on average, and the parser allocates a piece about once in every 12 to 25 things it reports, which on the desktop is under 1% of its time.
+  That heap checks every piece that expat frees or resizes by walking its own records to that piece.
+  So if the library makes a mistake with a pointer (frees one twice, frees one kept from an earlier document, or frees one that points into the middle of a piece), the heap rejects the pointer and counts the rejection, and the mistake cannot make the heap hand out memory outside the block.
+  A check walks past 17 pieces on average, and expat frees or resizes a piece, which costs one check, about once in every 12 to 25 things the parser reports.
+  On the desktop, the checks cost under 1% of the parser's time.
   The parser rejects a document that needs more than the block (`kNoMemory`).
   In practice that means a document with a single tag or comment several kilobytes long, because the parser must hold a whole tag or comment at once, or one with elements nested hundreds deep.
   Text can be any length.
@@ -41,21 +42,22 @@
   In a document that names no DTD, such an entity is an error under XML's rules, and parsing stops there.
   An entity that a document declares for itself comes out as text, exactly as the reference was written.
   So a document cannot make anything expand without end.
-  The parser gives an attribute's value whole, so it has no way to report a reference inside the value by name.
+  The parser passes an attribute's value whole, so it has no way to report a reference inside the value by name.
   It drops an undeclared reference from the value and does not report that it did (`alt="caf&eacute;"` arrives as `caf`).
 - **Stopping, and what a handler may do**: a handler may stop the parser from inside one of its own calls.
   The parser then reports nothing more to it, not even the end of an element written as one tag (`<br/>`) whose start it was reporting.
   Parsing ends as `kStopped`, whatever else was wrong with the document at that point.
-  A handler must not begin or step the parser that is calling it: the parser rejects that call (`kInUse`), and the document in progress continues.
+  A handler must not begin or step the parser that is calling it.
+  `Begin()` and `Parse()` called from a handler return `kInUse`, `Step()` called from a handler does nothing and returns false, and the document in progress continues.
 - **Names** come out as written, prefix and all (`dc:title`).
-  The parser does not resolve namespaces, which also means it can still read a book that uses a prefix it never declared.
+  The parser does not resolve namespaces, which also means it can still read a book that uses a prefix that the book never declares.
 - **Encodings**: UTF-8, UTF-16, ISO-8859-1 and US-ASCII; the parser outputs everything as UTF-8.
   It rejects any other encoding (`kUnsupportedEncoding`).
 
 expat is not in this repository.
 CMake downloads the release named in `third_party/expat/CMakeLists.txt`, checks its hash, and compiles it with the settings in `third_party/expat/expat_config.h`, the same for the desktop and the device.
 Those settings leave out what an EPUB does not need: entity expansion, parameter entities and external DTDs, and namespace processing.
-In the firmware, expat takes 71 KB of flash once any code there uses it.
+In the firmware, expat occupies 71 KB of flash once any code there uses it.
 
 `bn-xml` runs the same code on the desktop:
 

@@ -28,7 +28,7 @@ A bundle may be added to whether it was made a moment ago or long before, by thi
 Another EPUB fails with `it is not the EPUB its bundle was made of`, and why: `not as long as its bundle says`, or `its directory is not the one its bundle says`.
 Where on a card the EPUB of a bundle may be, by the bundle's name, `reader/book_epub.h` says, as the [pictures of a book's pages](page-pictures.md) look for it.
 
-The parser, the package reader and the table of a book's rules are given what the device's budget gives them ([What a device gives an import](memory-budgets.md)).
+The parser, the package reader and the table of a book's rules are given what the device's budget gives them ([Import memory budgets](memory-budgets.md)).
 It does all it does to the card through the storage it is given, which for the import check is the meter that counts what the card did.
 
 It is 39 KB on the device, most of it the pages a book's files and its bundle are read and written through, and what a book's style sheets are gathered in.

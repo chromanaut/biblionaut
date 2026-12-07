@@ -131,7 +131,7 @@ Reading a book:
 - [Importing a book](docs/book-importer.md): the book importer, which builds a book's bundle and imports its chapters a step at a time, in any order.
 - [Reading the books on a card](docs/book-check.md): the book check.
 - [Importing books on a device](docs/import-check.md): the import check.
-- [What a device gives an import](docs/memory-budgets.md): how much memory a device with PSRAM and a device without it give the readers that a book can outgrow.
+- [Import memory budgets](docs/memory-budgets.md): how much memory a device with PSRAM and a device without it give the readers that a book can outgrow.
 
 Laying out text:
 

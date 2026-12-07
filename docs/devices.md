@@ -36,12 +36,11 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 | Simulated on the desktop (`BN_DEVICE`) | Yes, and also when `BN_DEVICE` is not set | Yes | Yes: its panel, buttons, touch and PSRAM, but not its light |
 
 On every device, `bn-bundle` imports the books on the desktop; only the import check imports a book on a device ([Importing books on a device](import-check.md)).
-The budgets are in [What a device gives an import](memory-budgets.md).
+The budgets are in [Import memory budgets](memory-budgets.md).
 
 ### The X4
 
-The X4 does not sleep when Power is pressed.
-Which of its pins can wake it, and which of its parts must be switched off for it to draw little current, are not yet known.
+The X4 does not sleep when Power is pressed, because it is not yet known which of its pins can wake it, or which of its parts must be switched off for it to draw little current.
 Light sleep works only in the power check's firmware.
 There, plugging in USB power while the chip sleeps restarts the chip, for a reason not yet known ([Power](power.md)).
 
@@ -63,7 +62,7 @@ The T5's panel has no controller.
 The processor generates every frame of a refresh, and drives the panel's high voltages through a dedicated power chip.
 For that reason, only a firmware built for the panel drives it, and someone must watch the panel while that firmware is flashed ([The T5](t5.md)).
 The T5 spends its idle time awake and at full speed.
-The firmware does not put it to sleep, because the firmware does not handle its power key yet.
+The firmware does not put it to sleep, because the firmware cannot read its power key.
 LilyGo's own page for the Lite gives the pins of an older board.
 The board LilyGo sells is the T5 S3 Pro's board without LoRa and GPS (H752-01), and the firmware uses that board's pins.
 
@@ -139,7 +138,7 @@ A firmware for it would drive the SSD1677 as the X4's firmware does, through the
 
 The Metalio E-Ink 4 is an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, with a 3.97 in panel of 800 by 480 and an SSD1677 controller.
 Its maker publishes its firmware under the MIT license.
-It has touch (a CST816S); Home, Previous and Next are drawn on the glass, and they are read by where they are touched.
+It has touch (a CST816S), and Home, Previous and Next are drawn on the glass, where a touch on each acts as that key.
 It also has BOOT, a power key and two volume keys, which are on an I/O expander.
 The expander also holds the board's power rails on.
 Pulsing one of the expander's lines switches the board off; deep sleep alone switches nothing off.
@@ -184,7 +183,8 @@ Nobody has published a pin map or a part list for it.
 
 ## A firmware for another device
 
-Each device is a board (`BN_BOARD`), with its own directory under `hw/`; `app/firmware/components/bn_hw` chooses which of the board's files its firmware is built from ([Other boards](building.md#other-boards)).
+A new device is a board (`BN_BOARD`), with its own directory under `hw/`, as the T5 is; the X4 and the X3 share one board, `xteink`.
+`app/firmware/components/bn_hw` chooses which of the board's files the firmware is built from ([Other boards](building.md#other-boards)).
 A board must provide the rest of the firmware with the interfaces of `core` and `hw` ([Architecture](architecture.md)):
 
 - **its panel**, as a `PlaneController` (`hw/plane_controller.h`): a controller's commands or, for a panel without a controller, the frames of each refresh, as on the T5;

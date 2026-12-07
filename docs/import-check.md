@@ -35,7 +35,7 @@ For each book:
 
 It does the first three, and opens the bundle again, with the [book importer](book-importer.md), whose steps are its steps.
 
-The parser, the table of a book's rules and the package reader are given what the device's budget gives them ([What a device gives an import](memory-budgets.md)): 24,576 bytes each on a device without PSRAM, as an X4 and an X3 are, and more on one whose heap has PSRAM, as a T5's has.
+The parser, the table of a book's rules and the package reader are given what the device's budget gives them ([Import memory budgets](memory-budgets.md)): 24,576 bytes each on a device without PSRAM, as an X4 and an X3 are, and more on one whose heap has PSRAM, as a T5's has.
 That is what `bn-bundle import` gives them when `BN_DEVICE` names the device, so that a document refused for want of memory is refused in both.
 
 What it finds goes out as log text, a line at a turn so that the serial line is not given more than it holds.

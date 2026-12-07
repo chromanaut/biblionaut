@@ -32,8 +32,8 @@
 // not the firmware's to read.
 //
 // Its touch panel, a GT911, stands for the two as well (hw/touch_turns.h):
-// a finger on the left third of the page as it is read is the key held, and
-// anywhere else BOOT, from where it first lands until it lifts. A touch
+// a finger on the left third of the page as it is read is Up held, and
+// anywhere else Down, from where it first lands until it lifts. A touch
 // that lands on the band across the top of the page sets the front light
 // instead, as it slides along it (t5/light.h); one that lands on the band
 // across the bottom is Confirm held (the book viewer's menu); and the

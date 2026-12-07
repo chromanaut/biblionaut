@@ -25,9 +25,10 @@
 // (t5/board.h). The order of the expander's lines matches LilyGo's for the
 // board (THIRD_PARTY.md); the code is our own.
 //
-// It never sets the bits of VCOM2 that store VCOM in the chip for good
-// (PROG) or measure the panel's (ACQ): Up() reads the register and writes
-// back only VCOM's top bit. Used by one task at a time.
+// It never sets the bit of VCOM2 that stores VCOM in the chip for good
+// (PROG). It sets the bit that measures the panel's VCOM (ACQ) only in
+// StartVcomMeasurement(), which first light calls. Up() reads the register
+// and writes back only VCOM's top bit. Used by one task at a time.
 
 namespace bn::hw {
 

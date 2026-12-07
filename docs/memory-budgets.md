@@ -30,7 +30,7 @@ A device gets its budget from the memory it has, not from its name or its chip: 
 - **In the desktop application**, the amount is the PSRAM of the simulated device (`heapPsramBytes` in `hw/desktop/device_profile.h`): none on the X4 or the X3, and 8 MB on the T5 ([The panel and the buttons](panel-and-buttons.md)).
 - **In `bn-bundle` and `bn-epub`**, the amount is the PSRAM of the device that `BN_DEVICE` names, which the tools look up in a table of their own (`tools/support/device_budget.h`).
   The T5 has 8 MB, and the X4, the X3 and any unknown name have none.
-  So `bn-bundle` rejects what that device rejects, and `bn-epub`'s package reader rejects what that device's package reader rejects:
+  So `bn-bundle` rejects what that device rejects, and `bn-epub` gives its package reader the region that the device's budget gives it:
 
 ```
 BN_DEVICE=x4 ./build/host/tools/bundle/bn-bundle make book.epub book.bundle

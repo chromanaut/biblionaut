@@ -55,7 +55,7 @@ open panel-001.png          # one picture per refresh
   On a device with a touch panel, `touch/ACROSS/DOWN` in place of a button is a finger on the page as it is read, ACROSS and DOWN thousandths of the way across it and down it, which presses the button it stands for there (`4000:touch/800/500` is Down, the page after).
 - `BN_DISPLAY_SPEED=20` makes the simulated panel twenty times quicker than a real one, which takes 3.6 s over a full refresh.
 - `BN_DEVICE` names the device simulated: `x4`, which is what is simulated without it, `x3` or `t5`.
-  The import check takes the budget of the memory that device has: the X4 and the X3 have no PSRAM, and the T5 8 MB ([What a device gives an import](memory-budgets.md)).
+  The import check takes the budget of the memory that device has: the X4 and the X3 have no PSRAM, and the T5 8 MB ([Import memory budgets](memory-budgets.md)).
 
 What the desktop simulates of a device is described once, in a profile (`hw/desktop/device_profile.h`): the panel's size, how long it takes over each kind of refresh and over switching off, which way the panel is turned to be read, how many levels the panel shows, which buttons the device has, on which edges and where along them, whether a touch panel lies over the panel, how much of a fonts image it can map at once, and how much PSRAM its heap gives.
 A button wired to more than one spot, as Up and Down are where a device has them on both sides, is listed once for each: it is the same button whichever is pressed, and is lit at all of them.

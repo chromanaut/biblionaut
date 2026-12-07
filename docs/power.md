@@ -1,7 +1,7 @@
 # Power
 
 `core/power.h` is the interface through which the rest of the firmware learns about and controls the device's power.
-It reports the battery's voltage, the current through the battery where a gauge measures it, whether USB power is present, and how much time the chip has spent in light sleep.
+It reports the battery's voltage, the current through the battery where a gauge measures it, whether USB power is present, and how long and how many times the chip has slept in light sleep.
 It sets how the device spends the time when it has nothing to do (a `PowerMode`: awake, in light sleep, or with its clock lowered).
 It also puts the device to sleep when Power is pressed, and switches the device off.
 
@@ -27,7 +27,7 @@ The firmware switches the device off by pulling that pin low and entering the ch
 On battery the chip then has no power at all until someone presses the Power button, which starts the firmware from nothing.
 
 On an X3 (`hw/x3/power.cpp`) the firmware reads nothing yet.
-The X3's battery is read by a fuel gauge on I2C.
+A fuel gauge on I2C measures the X3's battery.
 The two pins on which the X4 reads its battery and USB power are the X3's I2C wires.
 So the firmware chooses which power port to use by the device it finds itself in (`hw/xteink/platform.cpp`), as it does for the panel's driver.
 The X3's port reports that it has nothing to offer: every reading is "not ok", it accepts no mode but awake, and it does not switch the device off.
@@ -35,9 +35,9 @@ The X3's gauge is the same as the T5's, and the T5's code that reads the gauge i
 
 On a T5 (`hw/t5/power.cpp`) the battery has its own gauge, TI's BQ27220, read over I2C (`hw/esp32/battery_gauge.h`).
 The gauge reports the battery's voltage as it measures it, the current through the battery, and the charge it counts as remaining.
-The gauge measures once a second, in whole milliamps, so reading it more often than once a second gains nothing.
+The gauge measures once a second, in whole milliamps, so the firmware takes one reading of the voltage, not a mean of several as on the X4.
 With TI's defaults, which the board's maker may have changed, the gauge reports a current within 5 mA of zero as zero.
-Below 10 mA the gauge puts itself to sleep and measures only once every 20 s.
+With those defaults, below 10 mA the gauge puts itself to sleep and measures only once every 20 s.
 So the current distinguishes a device that is awake from one with its clock lowered, but it does not show what light sleep draws.
 For that, use the charge that the gauge counts, over a long run.
 The T5's charger, TI's BQ25896, reports whether USB power is present, and the firmware queries it at most four times a second.
@@ -45,8 +45,8 @@ Switching off uses the charger's ship mode, which disconnects the battery.
 The board then has no power until USB power arrives or, according to LilyGo, someone presses the power key, which starts the firmware from nothing.
 When USB power is present the firmware leaves the device on, because the charger would power the board from USB whatever it was told, and would only stop charging.
 The firmware also leaves the device on if the charger does not accept the command.
-The firmware does not use the chip's deepest sleep to switch off: ESP-IDF keeps the code that enters it in internal RAM, and on the T5 that code took about 2.5 KB.
-The T5 accepts no mode but awake, and the firmware does not put it to sleep, because the firmware does not handle its power key yet.
+If the charger does not accept the command, the firmware does not fall back on the chip's deepest sleep: ESP-IDF keeps the code that enters it in internal RAM, and on the T5 that code took about 2.5 KB.
+The T5 accepts no mode but awake, and the firmware does not put it to sleep, because the firmware cannot read its power key.
 
 The desktop has a stand-in (`hw/desktop/sim_power.h`).
 It reports the voltage that `BN_BATTERY_MV` gives (4000 if the variable is not set), and assumes USB power is present unless `BN_ON_BATTERY` is set.
@@ -151,8 +151,8 @@ The check does three things for the device's sake and its owner's:
   This keeps a computer able to reach the device and flash other firmware to it: when it is plugged in, or within a minute of a press of the reset button, it answers.
 - **At every start it sends the end of the previous file on the stream**, its last kilobyte in whole lines.
   So you can read with `bn-trace` what a run on battery recorded as soon as you plug the device in again, without removing the card.
-- **It switches the device off when the battery has read under 3.40 V on three lines in a row** (`-DBN_POWER_CHECK_STOP_MV=` sets another voltage).
-  Before it does, it logs that in the file and closes the file, so that a run nobody stops does not drain the cell.
+- **It switches the device off when the battery has read under 3.40 V on three lines in a row, so that a run nobody stops does not drain the cell** (`-DBN_POWER_CHECK_STOP_MV=` sets another voltage).
+  Before it switches the device off, it logs that in the file and closes the file.
   When USB power is present it waits until the reading is 200 mV below that voltage, because the battery is charging, unless the USB reading is wrong.
 
 The check writes to the card only in `/biblionaut-power`, and deletes nothing.

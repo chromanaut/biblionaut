@@ -29,7 +29,7 @@ If more than one device is plugged in, name the port (for example `/dev/cu.usbmo
 `--no-reset` attaches without restarting the device, and `bn-trace` then shows whatever the device has buffered since something last read from it.
 
 The hello also reports why the device started, as the device's hardware records it (`core/start.h`).
-The reasons are: power coming on, the reset pin, a host on the USB port (which is how `bn-trace` restarts the device), the firmware itself, a crash, a watchdog, the supply voltage falling too low, or waking from deep sleep.
+The reasons are: power coming on, the reset pin, a host on the USB port (which is how `bn-trace` restarts the device), the firmware itself, a crash, a watchdog, the supply voltage falling too low, waking from deep sleep, or unknown, where the hardware gives no reason the firmware has a name for.
 This way a run that was cut short is not mistaken for a fresh start:
 
 ```
@@ -46,9 +46,10 @@ Spans are slices, log lines are markers, and each counter and gauge has its own 
 For a capture from firmware newer than the tool, `bn-trace` shows the ids it does not know as numbers.
 
 Every five seconds the application samples how much memory is free (`core/memory_probe.h`) and sends the figures with the metrics.
-`heap_free`, `heap_largest_block` and `heap_low_water` describe the heap in the chip's internal RAM:
-- `heap_free` is the memory free now;
-- `heap_largest_block` is the largest block that could be allocated now;
+`heap_free`, `heap_largest_block` and `heap_low_water` describe the heap in the chip's internal RAM.
+
+- `heap_free` is the memory that is free now.
+- `heap_largest_block` is the largest block that could be allocated now.
 - `heap_low_water` is the least memory that has been free at any time since the start, which the system tracks between samples.
 
 `psram_free`, `psram_largest_block` and `psram_low_water` give the same figures for the heap in PSRAM on a device that has PSRAM, and show as `-` on a device that does not.
@@ -60,8 +61,8 @@ On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM,
 
 When the firmware stops unexpectedly, ESP-IDF prints what it knows on the console and restarts the device.
 The causes are a processor fault, `abort()`, a failed assertion, running out of memory, a stack overflow, and the watchdog.
-Before the restart, the firmware saves a report of its own: the reason, the task, the registers, the top of the stack and the last 32 trace records.
-The report is kept in memory that survives a restart.
+Before ESP-IDF's handler prints anything, the firmware saves a report of its own: the reason, the task, the registers, the top of the stack and the last 32 trace records.
+The firmware keeps the report in RTC memory, which survives a restart.
 Every later start sends the report on the diagnostic stream, until the device loses power or crashes again.
 So after a crash, plug the device in and run `bn-trace`: the report is the first thing after the boot.
 
@@ -100,7 +101,6 @@ Even then, it pauses at least once every 250 ms, so that the idle task, which th
 The desktop's loop does the same, with a pause of 10 ms unless `BN_TURN_PAUSE_MS` sets another length in milliseconds.
 A value of 0 runs the turns back to back, for a run that only needs the work done ([What the real books cost](costs.md)).
 A longer pause stands in for a slower machine, which gives the application fewer turns a second, as CI's machines do.
-The 10 ms pauses had added up to about 4 s of the 31 s that the largest drawing took to draw and save to the picture cache, and to half the time that a small drawing took.
 
 The hardware layer makes the pause itself (`hw::WaitForTurn()`).
 The pause ends early when the hardware layer has a button event for the application or the panel has come to rest.

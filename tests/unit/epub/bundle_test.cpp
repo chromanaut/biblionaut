@@ -16,7 +16,9 @@
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/storage.h"
+#include "epub/trace_ids.h"
 #include "storage_fakes.h"
+#include "trace_fakes.h"
 
 namespace {
 
@@ -627,6 +629,41 @@ TEST(Bundle, CommitsAChapterThatHasNoSegment) {
   ASSERT_EQ(fixture.bundle.ReadChapter(0, record), BundleStatus::kOk);
   EXPECT_EQ(record, refused);
   EXPECT_EQ(fixture.bundle.Totals().notImported, 1u);
+}
+
+TEST(Bundle, RecordsEachStepOfACommitAndTheWholeInTheTrace) {
+  using Records = std::vector<std::pair<bn::core::SpanId, std::uint32_t>>;
+  BundleFixture fixture;
+  ASSERT_EQ(fixture.Make(3, 0), BundleStatus::kOk);
+  ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
+  BundleChapter record;
+  ASSERT_TRUE(fixture.WriteSegment(1, Pattern(700, 1), record));
+  bn::test::TraceFixture<16> trace;
+  const auto recorded = [&trace] {
+    std::array<bn::core::TraceRecord, 16> records{};
+    const std::size_t count = trace.tracer.Drain(records);
+    Records out;
+    for (std::size_t i = 0; i < count; ++i) {
+      EXPECT_EQ(records[i].kind, bn::core::TraceKind::kSpan);
+      out.emplace_back(records[i].id, records[i].arg);
+    }
+    return out;
+  };
+  // The segment filled out to its sector and synced, the slot's one page
+  // copied and synced, and the whole, of chapter 1.
+  ASSERT_EQ(fixture.bundle.Commit(1, record), BundleStatus::kOk);
+  EXPECT_EQ(recorded(), (Records{{bn::epub::kSpanCommitFill, 0},
+                                 {bn::epub::kSpanCommitSyncSegment, 0},
+                                 {bn::epub::kSpanCommitCopy, 0},
+                                 {bn::epub::kSpanCommitSyncSlot, 0},
+                                 {bn::epub::kSpanBundleCommit, 1}}));
+  // A chapter with no segment has only the slot to write.
+  BundleChapter none;
+  none.state = ChapterState::kNotDocument;
+  ASSERT_EQ(fixture.bundle.Commit(2, none), BundleStatus::kOk);
+  EXPECT_EQ(
+      recorded(),
+      (Records{{bn::epub::kSpanCommitCopy, 0}, {bn::epub::kSpanCommitSyncSlot, 0}, {bn::epub::kSpanBundleCommit, 2}}));
 }
 
 TEST(Bundle, RefusesToCommitWhatCannotBe) {

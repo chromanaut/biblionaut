@@ -499,6 +499,7 @@ class Bundle {
   BundleChapter after_;
   std::array<std::uint8_t, kBundleChapterBytes> changed_{};
   std::uint32_t newDataEnd_ = 0;
+  std::uint32_t commitBegan_ = 0;  // When BeginCommit() was, for the trace.
 };
 
 }  // namespace bn::epub

@@ -24,71 +24,73 @@ epub::ImportReason ReasonOf(std::uint8_t reason) noexcept {
 }
 
 // What a note says: of which chapter, and why, in words a reader is to
-// understand without knowing how a book is imported.
+// understand without knowing how a book is imported. The panel calls
+// importing "preparing", and says what the reader can do where there is
+// something to do.
 void NoteWords(BookViewer::Note note, epub::ImportReason reason, std::size_t chapter, std::size_t chapters,
                std::string& title, std::string& text) {
   const bool refused = note == BookViewer::Note::kRefused;
   title = "Chapter " + std::to_string(chapter + 1) + " of " + std::to_string(chapters) +
-          (refused ? " could not be imported" : " stops here");
+          (refused ? " cannot be shown" : " is incomplete");
   switch (reason) {
     case epub::ImportReason::kNoMemory:
-      text = refused ? "It needs more memory to import than this device has."
-                     : "The rest of it needs more memory to import than this device has.";
+      text = refused ? "This chapter is too large for this device to show."
+                     : "The rest of this chapter is too large for this device to show.";
       return;
     case epub::ImportReason::kNotXml:
-      text = refused ? "Its file in the book is not written as it should be, and could not be read."
-                     : "The rest of its file in the book is not written as it should be, and could not be read.";
+      text = refused ? "This chapter is not formatted correctly in the book, so it cannot be shown."
+                     : "This chapter is not formatted correctly in the book, so the rest of it cannot be shown.";
       return;
     case epub::ImportReason::kUnreadable:
-      text = refused ? "Its file in the book is damaged, and could not be read."
-                     : "The rest of its file in the book is damaged, and could not be read.";
+      text = refused ? "Part of the book's file is damaged, so this chapter cannot be shown."
+                     : "Part of the book's file is damaged, so the rest of this chapter cannot be shown.";
       return;
     case epub::ImportReason::kNoFile:
-      text = refused ? "The book does not have its file." : "The rest of it could not be imported.";
+      text = refused ? "This chapter is missing from the book's file."
+                     : "The rest of this chapter could not be read from the book.";
       return;
     case epub::ImportReason::kNone:
       break;
   }
-  text = refused ? "Why was not recorded." : "The rest of it could not be imported.";
+  text = refused ? "This chapter could not be read from the book."
+                 : "The rest of this chapter could not be read from the book.";
 }
 
 // What the note that a chapter could not be imported now says.
 void NotImportedWords(BookViewer::NotImported why, std::size_t chapter, std::size_t chapters, std::string& title,
                       std::string& text) {
-  title = "Chapter " + std::to_string(chapter + 1) + " of " + std::to_string(chapters) + " is not imported";
+  title = "Chapter " + std::to_string(chapter + 1) + " of " + std::to_string(chapters) + " cannot be opened";
   switch (why) {
     case BookViewer::NotImported::kNoEpub:
       text =
-          "It was not imported with the book, and the book's EPUB, which it would be imported from, is not on "
-          "the card.";
+          "To open this chapter, the device needs the book's EPUB file, which is not on the memory card. Copy it "
+          "back to the card to keep reading.";
       return;
     case BookViewer::NotImported::kNoMemory:
-      text = "It was not imported with the book, and this device has not the memory free to import it now.";
+      text = "The device does not have enough free memory to open it right now.";
       return;
     case BookViewer::NotImported::kFailed:
       break;
   }
-  text = "It was not imported with the book, and importing it now failed.";
+  text = "Something went wrong while preparing it from the book's EPUB file.";
 }
 
 // What the note that a book's bundle could not be made now says.
 void BookNotImportedWords(BookViewer::NotImported why, std::string& title, std::string& text) {
+  title = "This book cannot be opened";
   switch (why) {
     case BookViewer::NotImported::kNoEpub:
-      title = "This book needs importing again";
       text =
-          "What was imported of it is of another version of the reader, or damaged, and the book's EPUB, which it "
-          "would be imported from again, is not on the card.";
+          "To open this book, the device needs to prepare it again from its EPUB file, which is not on the memory "
+          "card. Copy it back to the card to read this book.";
       return;
     case BookViewer::NotImported::kNoMemory:
-      title = "This book could not be imported";
-      text = "This device has not the memory free to import it now.";
+      text = "The device does not have enough free memory to prepare it right now.";
       return;
     case BookViewer::NotImported::kFailed:
       break;
   }
-  title = "This book could not be imported";
-  text = "Importing it from its EPUB failed.";
+  text = "Something went wrong while preparing it from its EPUB file.";
 }
 
 // Why a chapter could not be imported, in a line of log text.
@@ -108,9 +110,9 @@ const char* NotImportedName(BookViewer::NotImported why) noexcept {
 // calls each.
 constexpr std::array<layout::Justification, 3> kJustifications = {
     layout::Justification::kRagged, layout::Justification::kAsTheBook, layout::Justification::kJustified};
-constexpr std::array<const char*, 3> kJustificationLabels = {"Ragged", "As the book sets them", "Justified"};
+constexpr std::array<const char*, 3> kJustificationLabels = {"Left", "As in the book", "Justified"};
 // And how the top list says which is chosen.
-constexpr std::array<const char*, 3> kJustificationNames = {"ragged", "as the book sets them", "justified"};
+constexpr std::array<const char*, 3> kJustificationNames = {"left", "as in the book", "justified"};
 
 }  // namespace
 
@@ -1494,13 +1496,13 @@ void BookViewer::ShowImportNote() noexcept {
     // The book's title, once its package has been read whole.
     const std::string_view title =
         importer_ && import_ == Import::kMaking ? importer_->Package().Title() : std::string_view();
-    importTitle_ = title.empty() ? std::string("Importing the book") : "Importing " + std::string(title);
-    text = "It is being imported from its EPUB, and its page follows when it is.";
+    importTitle_ = title.empty() ? std::string("Preparing the book") : "Preparing " + std::string(title);
+    text = "The book is being prepared for reading, and will open when it is ready.";
     line.Text("book: ").Text(shelf_.Name()).Text(": its bundle is taking a while to make: a note says it is");
   } else {
     importTitle_ =
-        "Importing chapter " + std::to_string(importChapter_ + 1) + " of " + std::to_string(importOf_.documents);
-    text = "It was not imported with the book, and is being imported now. Its page follows when it is.";
+        "Preparing chapter " + std::to_string(importChapter_ + 1) + " of " + std::to_string(importOf_.documents);
+    text = "This chapter is being prepared for reading, and will open when it is ready.";
     line.Text("book: chapter ")
         .Number(importChapter_ + 1)
         .Text(" is taking a while to import: a note says it is being imported");
@@ -1877,7 +1879,7 @@ std::string BookViewer::MenuTitle(std::uint16_t list) const {
     case kMenuTypeface:
       return "Typeface";
     case kMenuLines:
-      return "Lines";
+      return "Alignment";
     case kMenuBooks:
       return "Books";
     default:
@@ -1916,7 +1918,7 @@ std::string BookViewer::MenuLabel(std::uint16_t list, std::size_t index) const {
         const auto at =
             static_cast<std::size_t>(std::find(kJustifications.begin(), kJustifications.end(), choices_.justification) -
                                      kJustifications.begin());
-        return std::string("Lines: ") + (at < kJustificationNames.size() ? kJustificationNames[at] : "");
+        return std::string("Alignment: ") + (at < kJustificationNames.size() ? kJustificationNames[at] : "");
       }
       return "Books";
     case kMenuFont:

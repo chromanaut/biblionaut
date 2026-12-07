@@ -193,6 +193,27 @@ BookChapter Short(std::size_t count) {
   return chapter;
 }
 
+// A chapter whose second page ends early: nine paragraphs of a line, which
+// are a page; four more, and then a block of six lines that asks to be kept
+// together, which the four leave no room for; and then twenty more of a
+// line each.
+BookChapter EndsEarly() {
+  BlockStyle keep;
+  keep.has = bn::epub::kBlockBreaking;
+  keep.breaking = bn::epub::kBreakKeepTogether;
+  std::string text;
+  for (int word = 0; word < 30; ++word) {
+    text += "xx ";
+  }
+  text.pop_back();
+  BookChapter chapter = Short(13);
+  chapter.blocks.push_back(BookParagraph(text, keep));
+  for (int block = 0; block < 20; ++block) {
+    chapter.blocks.push_back(BookParagraph("xx"));
+  }
+  return chapter;
+}
+
 // A chapter of which nothing could be imported, for `reason`.
 BookChapter Refused(ImportReason reason) {
   BookChapter chapter;
@@ -1495,7 +1516,7 @@ TEST(BookViewer, EndsAChapterCutShortWithANoteThatSaysWhyAfterItsLastPage) {
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
 
   // Then the chapter after; back to the note, and above it the chapter's
-  // last page, which ends with its last line.
+  // last page as it was shown, which ends with its last line.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
   fixture.Go(Button::kUp);
@@ -1503,8 +1524,8 @@ TEST(BookViewer, EndsAChapterCutShortWithANoteThatSaysWhyAfterItsLastPage) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0");
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
-  EXPECT_EQ(fixture.Where(), "chapter 1 at 3+0");
-  EXPECT_EQ(fixture.viewer->Lines().size(), 9U);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_EQ(fixture.viewer->Lines().size(), 3U);
 }
 
 TEST(BookViewer, ShowsANoteAgainWhenTheMenuIsClosedOnItAndAfterAChangeOfSize) {
@@ -2497,11 +2518,12 @@ TEST(BookViewer, GoesThroughSomePagesOfEachBookByItselfOnATour) {
   fixture.Settle();
   EXPECT_TRUE(fixture.viewer->TourDone());
   EXPECT_EQ(fixture.LinesThatBegin("book: the tour is done.").size(), 1U);
-  // Six pages forward and two back in the first book; and in the second,
-  // of one page, that page, with what was asked of it coming to nothing.
+  // Six pages forward and two back in the first book, as they were shown;
+  // and in the second, of one page, that page, with what was asked of it
+  // coming to nothing.
   EXPECT_EQ(fixture.PagesSaid(),
             (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 18+0", "chapter 1 at 27+0",
-                                      "chapter 2 at 0+0", "chapter 2 at 9+0", "chapter 2 at 0+0", "chapter 1 at 21+0",
+                                      "chapter 2 at 0+0", "chapter 2 at 9+0", "chapter 2 at 0+0", "chapter 1 at 27+0",
                                       "chapter 1 at 0+0"}));
   // The buttons and the menu are then as they always are.
   ASSERT_TRUE(fixture.Choose({"Books", "a"}));
@@ -3251,6 +3273,171 @@ TEST(BookViewer, GoesOnWhereAPlaceCannotBeSaved) {
   fixture.Go(Button::kDown);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 18+0");
+}
+
+// ---- The page before, as it was shown ----
+
+// Where each of the page's glyphs was placed, and what it is.
+std::vector<std::array<int, 5>> PlacedOf(const Fixture& fixture) {
+  std::vector<std::array<int, 5>> placed;
+  for (const BookViewer::Placed& glyph : fixture.viewer->Glyphs()) {
+    placed.push_back({glyph.x, glyph.y, glyph.width, glyph.height, static_cast<int>(glyph.picture)});
+  }
+  return placed;
+}
+
+TEST(BookViewer, ShowsThePageShownBeforeWhenGoingBackAndNotOneFilledUpAnew) {
+  Fixture fixture;
+  fixture.Book("book", {EndsEarly()});
+  fixture.Start();
+  fixture.Settle();
+  // Down through the chapter, each page kept as it was shown. The second is
+  // four lines, the kept block not fitting below them.
+  std::vector<std::string> where = {fixture.Where()};
+  std::vector<std::vector<std::array<int, 5>>> glyphs = {PlacedOf(fixture)};
+  for (int page = 0; page < 3; ++page) {
+    fixture.Go(Button::kDown);
+    where.push_back(fixture.Where());
+    glyphs.push_back(PlacedOf(fixture));
+  }
+  ASSERT_EQ(where, (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 13+0",
+                                             "chapter 1 at 17+0"}));
+  // Back up through them, each as it was, and its line says so: filled up
+  // anew, the page above the kept block would be nine lines from 4+0.
+  for (std::size_t page = where.size() - 1; page-- > 0;) {
+    fixture.Go(Button::kUp);
+    EXPECT_EQ(fixture.Where(), where[page]);
+    EXPECT_EQ(PlacedOf(fixture), glyphs[page]) << where[page];
+  }
+  // And down again, the same pages.
+  for (std::size_t page = 1; page < where.size(); ++page) {
+    fixture.Go(Button::kDown);
+    EXPECT_EQ(fixture.Where(), where[page]);
+    EXPECT_EQ(PlacedOf(fixture), glyphs[page]) << where[page];
+  }
+  const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter 1 at ");
+  ASSERT_EQ(pages.size(), 10U) << fixture.AllLines();
+  for (std::size_t page = 0; page < pages.size(); ++page) {
+    const bool up = page >= 4 && page < 7;
+    EXPECT_EQ(pages[page].find(" (as it was shown), drawn ") != std::string::npos, up) << pages[page];
+  }
+  for (const std::string& line : fixture.Lines()) {
+    EXPECT_LT(line.size(), bn::core::kMaxTextLength) << line;
+  }
+}
+
+TEST(BookViewer, FillsUpThePageBeforeOneShownFirstAndShowsItAsItWasWhenItComesAgain) {
+  Fixture fixture;
+  fixture.Book("book", {EndsEarly()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 13+0");
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  // Started again, at its place: no page before it has been shown, and the
+  // page above is filled up, nine lines from 4+0.
+  fixture.StartAgain();
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 13+0");
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 4+0");
+  EXPECT_EQ(fixture.viewer->Lines().size(), 9U);
+  EXPECT_FALSE(fixture.Said("(as it was shown)"));
+  const std::vector<std::array<int, 5>> filled = PlacedOf(fixture);
+  // Down, and back to it: as it was shown, filled up again.
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 13+0");
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 4+0");
+  EXPECT_EQ(PlacedOf(fixture), filled);
+  EXPECT_TRUE(fixture.Said("(as it was shown)"));
+}
+
+TEST(BookViewer, ShowsTheLastPageOfTheChapterBeforeAsItWasShown) {
+  Fixture fixture;
+  // A chapter of a page of nine lines and one of two, and another chapter.
+  fixture.Book("book", {Short(11), Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  // Back: the page of two lines, not one filled up to nine from 2+0.
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_EQ(fixture.viewer->Lines().size(), 2U);
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  // Started again there: the chapter before's last page filled up.
+  fixture.StartAgain();
+  fixture.Settle();
+  ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 2+0");
+  EXPECT_EQ(fixture.viewer->Lines().size(), 9U);
+}
+
+TEST(BookViewer, ComesToTheNoteOfAChapterCutShortGoingBackAndThenToItsLastPageAsItWasShown) {
+  Fixture fixture;
+  fixture.Book("book", {CutShort(11, ImportReason::kNoMemory), Short(30)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  // Back: the note, which the chapter's last page shown does not end.
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
+  // And back from the note: that page, of two lines, as it was shown.
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
+  EXPECT_EQ(fixture.viewer->Lines().size(), 2U);
+  EXPECT_TRUE(fixture.Said("(as it was shown)"));
+}
+
+TEST(BookViewer, ForgetsThePagesShownWhenTheSizeChanges) {
+  Fixture fixture;
+  fixture.Book("book", {EndsEarly()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kDown);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 13+0");
+  // Another size and back: the page about the same place, the pages shown
+  // in the size before forgotten.
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "30 px"}));
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 13+0");
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 4+0");
+  EXPECT_FALSE(fixture.Said("(as it was shown)"));
+}
+
+TEST(BookViewer, KeepsTheLastPagesShownEachOnce) {
+  Fixture fixture;
+  fixture.Book("book", {Short(400)});
+  fixture.Start();
+  fixture.Settle();
+  // Forty pages down, and forty back: each page back as it was shown, as
+  // far as the pages kept go, which going back does not use up.
+  for (int page = 0; page < 40; ++page) {
+    fixture.Go(Button::kDown);
+  }
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 360+0");
+  for (int page = 0; page < 40; ++page) {
+    fixture.Go(Button::kUp);
+  }
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  const std::vector<std::string> pages = fixture.LinesThatBegin("book: chapter 1 at ");
+  const auto asShown = std::ranges::count_if(
+      pages, [](const std::string& line) { return line.find(" (as it was shown)") != std::string::npos; });
+  EXPECT_EQ(asShown, static_cast<std::ptrdiff_t>(BookViewer::kPagesRemembered - 1)) << fixture.AllLines();
 }
 
 // ---- The page after drawn and written ahead ----

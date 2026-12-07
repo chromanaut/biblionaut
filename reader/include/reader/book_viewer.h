@@ -124,10 +124,23 @@ namespace bn::reader {
 // that chapter's last. No place is saved on a note: the place saved stays
 // that of the page before it.
 //
+// Up shows the page shown before, as it was shown. The viewer keeps the
+// last kPagesRemembered pages of the book open that it has shown, each
+// once: where each began and ended, and whether it was filled down from its
+// first line or up from its last. The page before the one shown is the one
+// of them that ended where it begins, set again the same way, which sets
+// the same lines; from a chapter's start, the page that ended the chapter
+// just before, where that chapter is whole. Filled up anew, it could hold a
+// line or two more at its top, where the page shown there going down ended
+// early to keep lines together. Another book, or another size, typeface or
+// justification, empties the history; and where it has no such page, the
+// page before is filled up, as a page never shown is.
+//
 // A page is found and set by reader::PageFinder (reader/page_finder.h),
 // which also finds the notes: filled down from the line after the page
-// shown, filled up to the line before it, or, where the size or the face
-// has changed, the page about the place the page shown began at; and drawn
+// shown, the page shown before it as it was, filled up to the line before
+// it, or, where the size or the face has changed, the page about the place
+// the page shown began at; and drawn
 // by reader::PageDrawer (reader/page_drawer.h), which reads the blocks of
 // the page's lines again from the chapter and places their glyphs, dropped
 // capitals, markers, rules, lines under text and pictures. The page's text
@@ -257,6 +270,9 @@ class BookViewer final : public Screen, private MenuSource {
   // On a tour: the pages gone forward through in each book, and then back.
   static constexpr std::size_t kTourForward = 6;
   static constexpr std::size_t kTourBack = 2;
+  // How many of the pages shown are kept, for Up to show the page before as
+  // it was shown.
+  static constexpr std::size_t kPagesRemembered = 32;
 
   using Placed = GlyphPanel::Placed;
 
@@ -438,6 +454,12 @@ class BookViewer final : public Screen, private MenuSource {
   bool TakeOver() noexcept;
   // What was on its way is given up, and the page on the panel stays.
   void BackToShown() noexcept;
+  // The page shown kept with the pages shown before it, if it is a page and
+  // is not among them; those pages forgotten; and the goal for the page
+  // before the one shown as it was shown, if it is among them.
+  void RememberShown() noexcept;
+  void ForgetShown() noexcept;
+  bool ShownBefore(Goal& goal) const noexcept;
   // Whether the page after the one shown is to be set ahead now.
   bool AheadWanted() const noexcept;
   // Whether it is to be drawn ahead, and not all of it is yet; whether a
@@ -600,6 +622,24 @@ class BookViewer final : public Screen, private MenuSource {
   Note shownNote_ = Note::kNone;    // and whether it is a note.
   layout::ChapterPage page_;
   std::size_t shown_ = 0;
+
+  // A page shown, as it is kept: of which chapter, where it began and
+  // ended, whether it was filled down from its first line or up from its
+  // last, and whether it was the last page of a chapter imported whole.
+  struct PageShown {
+    std::size_t chapter = 0;
+    layout::ChapterPlace first;
+    layout::ChapterPlace next;
+    bool filledDown = true;
+    bool endsChapter = false;
+  };
+  // The pages shown of the book open, each once, the last kPagesRemembered
+  // of them, the newest just before `historyAt_`; and whether the page on
+  // its way was asked for as it was shown.
+  std::array<PageShown, kPagesRemembered> history_{};
+  std::size_t historyCount_ = 0;
+  std::size_t historyAt_ = 0;
+  bool asShown_ = false;
 
   // The page's pictures.
   std::unique_ptr<PagePictures> pictures_;

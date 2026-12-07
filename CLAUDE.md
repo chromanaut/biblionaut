@@ -15,7 +15,7 @@ The documentation lives in `docs/`, one document per piece; `README.md` explains
 Keep each document in step with its code: read a piece's document before you change the piece, and update the document in the same change.
 A new piece gets its own document and a line in the README's list.
 A document explains what its piece does, its limits and the reasons for them, how to run its tool or check, and what they print.
-It does not record how a figure was arrived at, which faults its tests were tried against, or the results of runs over book collections outside the repository.
+It does not keep a figure's history, the faults its tests were tried against, or the results of runs over book collections outside the repository.
 
 Each piece is described in its own document and nowhere else: a change to a piece updates that document, not this file.
 Update this file when a rule, a command or a check changes.
@@ -53,7 +53,7 @@ Write documents, comments, commit messages and on-screen text in clear technical
 - Write full clauses rather than chains of participles: "a chapter that has not been imported yet", not "a chapter not imported yet".
 - Keep sentences short, and split a sentence that needs a colon and two semicolons.
 - Use American spelling.
-- Say what the code does and why.
+- In documents and comments, say what the code does and why.
   Describe the repository as it is now, with no references to plans, phases or decisions recorded elsewhere.
 
 Older documents and comments were written in a roundabout style that this section replaces.
@@ -177,7 +177,7 @@ A run that finds something fails, and the input is among its artifacts (`gh run 
 It uses two builds: one with AddressSanitizer, and one without, where the heap inside a block has the firmware's layout.
 After a change to anything a fuzz target is built from (anything that reads a book's bytes or the fonts image; `docs/fuzzing.md` lists the targets and what each covers), run it for its minute on the affected targets.
 Report what it found; the pull request's fuzz run is longer, and is reviewed before the pull request is merged.
-Its builds and findings stay in `.fuzz/`, which git ignores.
+It keeps the inputs the engine has saved, each input that made a target fail, and its logs in `.fuzz/`, which git ignores; its two builds are in `build/fuzz` and `build/fuzz-noasan`.
 
 ### LLVM and the Linux check
 
@@ -249,7 +249,7 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 - The caller provides the memory: a span to work in (`Package`, `ZipEntryReader`'s window), an `Arena`, or a `RegionHeap` inside a block the caller owns (which is how expat gets its memory).
   An object that needs more memory than it was given reports that; it never allocates more.
 - Every failure is a return value, usually a status enum with a `...Name()` function for diagnostics.
-  A function that also returns a value returns `std::expected` of the value and the status (`PlaceFile::Read`); most functions still fill in a reference parameter instead.
+  A function that also returns a value returns `std::expected` of the value and the status (`PlaceFile::Read`); most such functions still fill in a reference parameter instead.
   Never trust input from a book or a card: any sequence of bytes must end in a status.
 
 `reader`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.
@@ -276,8 +276,8 @@ The bundle has a header page and tables written once, two slots of chapter recor
 Any change to the bundle must keep three rules:
 
 - Nothing committed shares a 512-byte sector with anything written later.
-- Each step does at most a stated amount of card I/O: a step of the bundle itself reads or writes one page, a segment-writer call that is not a step reads or writes at most two, and an importer step at most `ChapterImporter::kMostPagesPerStep`.
-- Any change to the bytes a bundle or a segment holds raises `kBundleFormat`, so the firmware rejects and rebuilds a bundle made before the change instead of misreading it.
+- Each step does at most a stated amount of card I/O: a step of the bundle itself reads at most one page and writes at most one, a segment-writer call that is not a step writes at most two pages, and an importer step at most `ChapterImporter::kMostPagesPerStep`.
+- Any change to the bytes a bundle or a segment holds raises `kBundleFormat`, so the code rejects a bundle made before the change instead of misreading it, and the book viewer remakes it from its EPUB where the card has one.
 
 The place file (`epub/place_file.h`, `docs/place-file.md`) is the only file on the card that is not rebuilt from its book.
 As the code stands, it rejects a place file with a different `kPlaceFormat`, so a change to its format loses every saved place.
@@ -401,4 +401,4 @@ A preset that names fonts from someone's own computer stays out of the repositor
   GCC parses `T x(std::span(v).first(n), y);` as a function declaration, and only the Linux check reports it: give the span an explicit type (`std::span<std::int16_t>(v)`).
   MSVC warns, and so fails, when `std::fill` or `std::fill_n` is given an `int` for bytes (`std::fill_n(bytes, n, 0xFF)`), and only CI's Windows job reports it: give the value an explicit type (a `constexpr std::uint8_t`).
   A test that generates input from a seeded random generator draws each number in its own statement, never two in one call's arguments, whose evaluation order is up to the compiler (the Linux check on an Apple-silicon Mac is arm64 and CI's Linux is x86-64, and they choose differently).
-  `std::mt19937` returns an `unsigned long` under GCC and an `unsigned int` under Clang, so draw numbers through a helper that returns `std::size_t`.
+  `std::mt19937` returns an `unsigned long` on Linux and an `unsigned int` on macOS and Windows, so draw numbers through a helper that returns `std::size_t`.

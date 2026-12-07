@@ -53,13 +53,13 @@ A search for a page also abandons the pager's work on any page that was left par
 The finder must do this because the pager rejects a new page while another is under way, and would then reject every page after it.
 The viewer decides when the finder lays out ahead, and for how long in each turn ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
 
-## The page before, laid out ahead
+## Laying out the previous page ahead
 
 Once the viewer has copied the lines of the page after into the page found (`CopyAhead()`), the finder keeps that page's `ChapterPage` beside them, and the pager is free.
-The finder can then lay out the page before the current one in the pager, one turn at a time (`BeforeStep()`), from a goal that the viewer gives it.
+The finder can then lay out the page before the current one in the pager, one turn at a time (`BeforeStep()`), from a goal that the viewer passes it.
 The goal is either down from a place or up to a place, in the chapter that is open: the viewer asks for the page that Up would show.
 The finder lays the page out as it would after the press, and releases the faces first where more than eight are held.
-The viewer asks only while no more than eight are held, so that the finder releases no face that the page after was drawn in.
+The viewer asks only while no more than eight are held, so that the finder releases no face that the viewer drew the page after in.
 When the viewer asks for the page before, the finder takes it as it takes the page after (`TakeAhead()`).
 When the viewer asks for the page after instead, the finder takes that page from the copy, with the `ChapterPage` it kept, and not from the pager.
 A search for any other page discards both pages laid out ahead, and so does any change to how pages are laid out.

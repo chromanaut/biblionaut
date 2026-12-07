@@ -206,7 +206,7 @@ A tour asks for its next page once nothing more is left to do ahead, as a person
 `DrawAhead(false)` keeps the list holding the page shown, for the tests that inspect it.
 
 **The viewer lays out the page before ahead too.**
-Once the viewer has laid out, drawn and written the page after ahead, or where there is no page after to lay out, the finder lays out the page before the one shown in the same turns ([Finding a book's page](page-finder.md#the-page-before-laid-out-ahead)).
+Once the viewer has laid out, drawn and written the page after ahead, or where there is no page after to lay out, the finder lays out the page before the one shown in the same turns ([Finding a book's page](page-finder.md#laying-out-the-previous-page-ahead)).
 It lays out the page that Up would request: the page as it was shown, where the history has it, and otherwise the page filled up to the top of the page shown.
 Up then takes that page as Down takes the page after, and only draws it and writes its planes.
 The page's log line says how long laying it out took before the press (`set ahead in`), as it does for the page after.

@@ -52,7 +52,7 @@ The importer continues a longer paragraph in another block, and that block in an
   Its record has the `kBreakCarriesOn` bit set, in the low byte of its breaking bits, so that the index holds it too.
   The end of the block before it records that the next block continues it.
   Its record is the paragraph's record, except for what only a paragraph's first block has.
-  Its indent is zero, not the book's indent, and it has no space above it, no page break before it, no marker and no dropped capital.
+  Its indent is zero, not the book's indent, and it has no space above it, no page break before it, no marker and no drop cap.
   It has the paragraph's kind, including a heading's kind or a list item's kind.
   In a table cell, it belongs to the same cell, and its row and its table begin as far back as those of the cell's other blocks do.
   It begins in the style of its own text.
@@ -124,9 +124,9 @@ The importer reads no other element as a picture, so it shows nothing that an `o
   Examples are `<div><img/></div>`, a figure's picture above its caption, and a picture with white space and ids around it.
   Text, a line end or a second picture in the block makes it a paragraph with its pictures inline.
   A heading, a list item or a table cell that holds nothing but a picture keeps its kind, because its kind carries information that a picture block would lose, and its picture is inline.
-  So does a block whose first letter has a style of its own, or that begins with floated text, because either may be a dropped capital.
+  So does a block whose first letter has a style of its own, or that begins with floated text, because either may be a drop cap.
 
-To know that a paragraph holds nothing but its picture, the importer holds the picture back until what follows settles the question, just as it holds back a block's first characters for a dropped capital (below).
+To know that a paragraph holds nothing but its picture, the importer holds the picture back until what follows settles the question, just as it holds back a block's first characters for a drop cap (below).
 
 ## Ids
 
@@ -135,7 +135,7 @@ Inside an open block, the anchor is the number of characters into the block wher
 Between two blocks, it is at the start of the next block.
 In content that is not shown, the same rules apply.
 An id goes before white space that has not yet become a space.
-It goes at the start of a block whose first characters may still turn out to be a dropped capital, and at the start of a paragraph whose first picture may still turn out to be all the paragraph holds.
+It goes at the start of a block whose first characters may still turn out to be a drop cap, and at the start of a paragraph whose first picture may still turn out to be all the paragraph holds.
 
 ## Links
 
@@ -149,7 +149,7 @@ The importer writes a link's text between a link start and a link end ([A chapte
   So a link around two paragraphs is a link in the first paragraph only.
   That way, everything the importer writes for a link comes once from the bytes of the document that define it, and no step writes more for links than those bytes bound.
   A link inside another link is not a link.
-  The importer writes a link around a dropped capital that is its first text, or around a picture that stands alone, as it does around anything else.
+  The importer writes a link around a drop cap that is its first text, or around a picture that stands alone, as it does around anything else.
 - **Where it leads.**
   The importer resolves the `href` to a path within the book as it does a picture's address.
   An `href` that names no file (`#n1`, `?q`) leads to the document itself.
@@ -164,9 +164,9 @@ The importer writes a link's text between a link start and a link end ([A chapte
   It is also one if the first of its text is raised, as in a `sup` or by a sheet's `vertical-align`, or if the chapter it leads to is one that the spine marks as not linear (`linear="no"`).
   The rule for raised text exists for the many books that mark a note reference in no other way than by putting it in a `sup`.
 
-## Dropped capitals
+## Drop caps
 
-A book marks a dropped capital in one of two ways, and `DocumentBlocks` reports which blocks may have one.
+A book marks a drop cap in one of two ways, and `DocumentBlocks` reports which blocks may have one.
 The importer examines a block's first characters, and holds them back until it knows whether they are one:
 
 - **A first letter with a style of its own** (`p::first-letter`).
@@ -310,7 +310,7 @@ Each chapter's line reports:
 - what became of the chapter, and why;
 - its blocks and characters, and the bytes of its segment;
 - what was left out, in total and, of that, the character names that name no character, the white space not held, and the elements nested too deeply for the `StyleStack` and for the cascade;
-- how many blocks begin with a dropped capital, and how many languages the document names;
+- how many blocks begin with a drop cap, and how many languages the document names;
 - its pictures: all of them, those that are not the book's, those that stand alone, and those whose size the importer read;
 - its links: all of them, those that are note references, and those that lead out of the book;
 - how many steps the import took, and the document's path in the book.
@@ -397,7 +397,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 - `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test owns, and reads each chapter back with the segment's reader.
   It covers white space of every kind, `pre` text, character names, text styles, languages, ids, pictures, each field of a block's record, where a block began, and every way a capital is or is not dropped.
   For pictures, it covers which of the book's pictures each one is, for every kind of address; their declared sizes; each way a picture block stands alone or does not; and the sizes read after the document is finished, with no file, an unreadable file, a picture too large, a chapter cut short, and no sizer.
-  For links, it covers links to other chapters, to places in their own document, out of the book, and to files that are not chapters; links with no chapters given; each way a link is a note reference, and some that are not; white space at a link's edges; and a link around blocks, inside another link, with nothing shown in it, around a picture that stands alone or is inline, and around or inside a dropped capital; and a place name too long to keep.
+  For links, it covers links to other chapters, to places in their own document, out of the book, and to files that are not chapters; links with no chapters given; each way a link is a note reference, and some that are not; white space at a link's edges; and a link around blocks, inside another link, with nothing shown in it, around a picture that stands alone or is inline, and around or inside a drop cap; and a place name too long to keep.
   For paragraphs longer than a block, it covers cuts after a sentence end, at a space where no sentence ends, after a Chinese full stop and what closes after it, between two characters where there is no other place, and after a line end, in both collapsed and `pre` text.
   It also checks that a new block begins in the style of its text; that a cut falls neither inside a link nor after an id, except where nothing else will do; that a continuing block has the paragraph's record except for what only its first block has, in a list item; that in a table cell it stays in its cell and row; and that a cut comes before a picture, or before the second of two line ends, that would take the block past the limit.
   For failures, it covers a document that is not XML from some point on, one that cannot be read to its end, one of which nothing is read, a parser with too little memory, and storage failing at each of a chapter's first writes.

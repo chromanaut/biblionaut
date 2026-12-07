@@ -28,7 +28,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   - the space that belongs above it;
   - how many spaces between words it has;
   - its flags: kept with the line before, starts a page, shows a hyphen, ends its paragraph, too wide, its block's first line, and in the same row of a table as the line before;
-  - how many lines beside a dropped capital there are from this line down;
+  - how many lines beside a drop cap there are from this line down;
   - and, in a row of a table laid out side by side, where its cell is.
 
   The pager does not return the page as text: whoever draws the page reads the text again.
@@ -74,7 +74,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
 - **A picture among the words is one byte to the setter**, in the style of the text around it.
   The setter puts nothing but text in a line, and this byte stands for the picture until it does.
   In a block that is a picture, where the picture comes before any text, the lines are as high as the setting returns for the picture.
-- **A dropped capital stands beside the block's first lines.**
+- **A drop cap stands beside the block's first lines.**
   Where a block's record says that a number of its first characters form one (`kBreakDropped`), the pager takes those characters from the start of the block's text and asks the setting to measure them (`MeasureDropped()`): how many of the block's lines stand beside the capital, and how much narrower the capital makes them.
   - The setter then does not get the capital.
     The pager has the setter lay out the rest of the block's text with its first lines narrower, by that much, than the block's later lines.
@@ -184,7 +184,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   Its columns are as wide as a number of average characters of the face, not as wide as their words are laid out, and there are as many columns as the table's first row has.
   A cell that spans rows is in its first row only, and the cells below it leave its column empty.
   The pager keeps no row with the rows after it, and does not keep a row of header cells with the first row below it.
-- **What a dropped capital lacks.**
+- **What a drop cap lacks.**
   A picture that a book drops (a decorated initial) stays in its line, as any picture among the words does, because the setter puts nothing but text in a line.
   The word that a capital is cut from goes to the hyphenator without the capital, so if a line ends inside such a word, the word is broken as the rest of it would be on its own.
   The pager reports which lines stand beside a capital and nothing more: how large to draw the capital and where are for whoever draws the page, and for the setting, to decide.

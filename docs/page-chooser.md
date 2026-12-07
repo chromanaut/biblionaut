@@ -28,7 +28,7 @@ The rules are the same whichever way a page is reached:
   The exception is a line that starts a page whatever comes before it, such as the first line of a chapter: there, the gap is the space the book wants above that line.
 - **Lines kept together.**
   A line can be kept with the one before it.
-  The chapter pager marks which lines to keep together: a heading with the paragraph under it, a paragraph's first two lines (so that no orphan is left at the foot of a page), its last two (so that no widow begins a page), and the lines beside a dropped capital.
+  The chapter pager marks which lines to keep together: a heading with the paragraph under it, a paragraph's first two lines (so that no orphan is left at the foot of a page), its last two (so that no widow begins a page), and the lines beside a drop cap.
   No page ends or begins between lines kept together.
   When `PageFromTop` fills a page down, the page goes back to the latest place where it may end.
   When `PageFromBottom` fills a page up, the page begins with the first line below that may begin one.

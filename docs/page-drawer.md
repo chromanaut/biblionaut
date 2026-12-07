@@ -2,7 +2,7 @@
 
 `reader::PageDrawer` (`reader/page_drawer.h`) draws a page of a book's chapter for the [book viewer](book-viewer.md).
 It takes as input the lines that the [pager](chapter-pager.md) chose for the page.
-It places their glyphs, dropped capitals, markers, rules, lines under and through text, and pictures in the page's list of glyphs, which the viewer then shows on the panel ([Trying faces on the panel](text-viewer.md) describes how a page is kept as that list).
+It places their glyphs, drop caps, markers, rules, lines under and through text, and pictures in the page's list of glyphs, which the viewer then shows on the panel ([Trying faces on the panel](text-viewer.md) describes how a page is kept as that list).
 For each page, the viewer gives it the chapter's reader with the chapter open, the page's lines, where to draw the page, the margin and the page's height, and the drawer draws the page a step at a time.
 
 ## What it does
@@ -20,7 +20,7 @@ For each page, the viewer gives it the chapter's reader with the chapter open, t
   A picture wider than those columns is scaled down to their width, and its height is reduced in proportion; it is drawn at the top of its line, and the line keeps the height the picture would have across the full page.
   A rule's line in such a row is drawn within its cell's columns.
   The drawer draws no marker before a list item in such a row.
-- **A dropped capital is drawn beside its lines**, as the face setting lays it out ([A book's blocks in an image's faces](face-setting.md#drop-capitals)).
+- **A drop cap is drawn beside its lines**, as the face setting lays it out ([A book's blocks in an image's faces](face-setting.md#drop-caps)).
   The drawer finds its characters in the block's text the same way the pager found them.
   It fills the capital's picture from its outline, a strip of 16 rows per step ([Fonts](fonts.md), "Outlines, for letters larger than text"), and places it with the page's glyphs.
   The capital's top is level with the cap height of the first line, and it stands on the baseline of the last line beside it.
@@ -63,7 +63,7 @@ What it does not draw yet:
 
 - a picture among the words of a line, whose place is left empty except for the mark a face has for a character it lacks;
 - a drawing (SVG), whose place is left empty;
-- a line under or through a dropped capital, which is drawn as its picture alone.
+- a line under or through a drop cap, which is drawn as its picture alone.
 
 The drawer draws small capitals where the fonts image has them, as the face setting specifies ([A book's blocks in an image's faces](face-setting.md)); in a face that has none, it draws the text as it is written.
 
@@ -89,7 +89,7 @@ Each of them must stay unchanged until the panel has shown the page or released 
 - **Memory**: the drawer occupies about 0.9 KB on the device, as part of the viewer.
   It allocates about 12 KB from the heap at `Start()` for the painter that fills a capital's picture.
   The list of a page's glyphs, the 16 KB its own pictures are made in, and its pictures belong to the viewer, which provides them with each page.
-- **Flash**: about 8 KB, as compiled for the device, plus the code that fills a dropped capital: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
+- **Flash**: about 8 KB, as compiled for the device, plus the code that fills a drop cap: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
 - **What a book can do to it**: cause a page to be drawn wrong, and nothing worse.
   A chapter that cannot be read again is drawn as far as possible.
   A capital, a marker or a line with no room left for it is not drawn, and a picture whose size is not known, or one past the page's eighth, is not placed; the drawer counts each of these for the viewer's log line.

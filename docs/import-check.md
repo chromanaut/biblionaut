@@ -90,12 +90,12 @@ Then the check logs a line for each document of the spine:
 
 - what became of the document: whole; cut short or refused, and why; or no document;
 - for a document that was imported, its blocks and characters, the bytes of its segment, how many things the importer left out of it, and the checksum of its segment's directory;
-- after the semicolon, what only importing reveals: how many of its blocks begin with a dropped capital, how many steps the importer needed, and how long the import took, with the card's share of that time.
+- after the semicolon, what only importing reveals: how many of its blocks begin with a drop cap, how many steps the importer needed, and how long the import took, with the card's share of that time.
 
 Then it reports for the book as a whole:
 
 - the chapters together;
-- the dropped capitals and the steps together, with the pictures the chapters show: all of them, those that are not among the book's pictures, those that stand by themselves, and those in the chapters' directories whose size the importer read from their files;
+- the drop caps and the steps together, with the pictures the chapters show: all of them, those that are not among the book's pictures, those that stand by themselves, and those in the chapters' directories whose size the importer read from their files;
 - what importing cost;
 - the chapter that took longest, and the importer's longest step;
 - how much the book used of the parser's memory, of the table of rules, and of the space for the names of its style sheets;
@@ -129,7 +129,7 @@ characters: 91 in 3 rows.
 ```
 
 Where the two checksums agree, the device's bundle matches the computer's in every byte except its first page.
-The lines that `bn-bundle import` prints give each chapter's dropped capitals, steps and pictures, and the memory used: `parser_used`, which depends on the size of a pointer and is smaller on a device, and `rules_used`.
+The lines that `bn-bundle import` prints give each chapter's drop caps, steps and pictures, and the memory used: `parser_used`, which depends on the size of a pointer and is smaller on a device, and `rules_used`.
 
 The run passes if there was at least one book, and the check opened every book it found, built its bundle, committed every chapter, and read the bundle back as it was written.
 A document that is cut short or refused is a matter for the book itself, as it is for `bn-bundle import`, and fails nothing.

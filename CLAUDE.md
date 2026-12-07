@@ -53,6 +53,7 @@ Write documents, comments, commit messages and on-screen text in clear technical
 - Write full clauses rather than chains of participles: "a chapter that has not been imported yet", not "a chapter not imported yet".
 - Keep sentences short, and split a sentence that needs a colon and two semicolons.
 - Use American spelling.
+- Use the project's terms consistently: a "drop cap" (not "dropped capital"); a chapter the importer gives up on is "refused", as the code (`kRefused`) and the tools say; "the reader" for the person reading only where it cannot be taken for code such as the segment reader or a picture's reader.
 - In documents and comments, say what the code does and why.
   Describe the repository as it is now, with no references to plans, phases or decisions recorded elsewhere.
 

@@ -10,14 +10,14 @@ CTest runs it as `e2e.CorpusCosts`, so a change that makes a device do more work
   The desktop application runs the import check ([Importing books on a device](import-check.md)) over a folder that stands in for the card, with the books of `corpus/` in its books folder.
   The import check builds each book's bundle in the card's `/pages` and imports every chapter into it.
   The application then runs the pages check ([Timing pages on a device](pages-check.md)) over those bundles.
-  The pages check lays out every chapter in pages, going down, going up and entering, in the made-up face on the check's page, and breaks words with the built-in table for American English.
+  The pages check lays out every chapter in pages three ways, down, up and entered, in the made-up face on the check's page, and breaks words with the built-in table for American English.
   Both checks are the code a device runs, run the way a device runs it, through the same card calls.
   So the counts are the ones a device makes for the same books, except for what a device's own state decides, such as whether it had the memory to read the pictures' sizes.
 - **The turns run back to back** (`BN_TURN_PAUSE_MS=0`, [Diagnostics](diagnostics.md)).
   The length of a turn decides how much of the work is done in that turn, and nothing that is counted.
 - **The script keeps only what is exact and the same in every build**: the debug build with AddressSanitizer and UndefinedBehaviorSanitizer, the optimized build, GCC's builds on Linux, and MSVC's on Windows.
   Nothing the checks count is computed with floating point, and nothing depends on the order in which the card lists its files.
-  The script keeps the counts in the checks' own wording, with the times removed, so that a line can be found in a device's output.
+  The script keeps each line in the checks' own wording, with the times removed, so that the line can be found in a device's output.
 - **What the script leaves out**, and why:
   - every time, and whatever is chosen by time: the page that took the longest, how many pages took how long, and the fourth way down, which is the first with every step timed;
   - the most memory the parser used, which depends on the size of a pointer and, in a build with AddressSanitizer, on the room that its heap inside a block leaves around each allocation; and the memory the package reader used, which depends on the size of a pointer;
@@ -32,8 +32,8 @@ For each book, the script keeps these from the import check:
 - the totals for the chapters;
 - the totals for the drop caps, the steps and the pictures;
 - the reads, writes and syncs of importing;
-- the table of the book's rules and the names of its sheets;
-- the bundle as it was read back, with the reads that took;
+- the memory that the table of the book's rules and the names of its sheets used, with the rules left out;
+- the bundle as it was read back, with the reads that reading it back needed;
 - the characters its chapters use, how many there are and in how many rows.
 
 From the pages check, it keeps:
@@ -74,6 +74,7 @@ With the empty line, two changes that move different books' counts merge automat
 ## When a count moves
 
 The run prints each line that differs, the baseline's line after `-` and what the checks report now after `+`, and exits with 1.
+It prints at most 60 of those lines, and then how many more differ.
 For a baseline in which one count was changed by hand:
 
 ```
@@ -85,7 +86,7 @@ If the change is meant to move them, rewrite the baseline in the same change: to
 
 A change that moves a count rewrites the baseline in the same change, with `tools/check-costs.py --rewrite`, and the baseline's diff shows reviewers what each book now costs.
 A count that moves where nothing should have moved, or by more than it should, is for the change to explain or to fix.
-When two changes both move the same book's counts and conflict in the baseline, the one merged second takes the code of both and rewrites the baseline: `--rewrite` writes the whole file, whatever the file holds, conflict markers included.
+When two changes both move the same book's counts and conflict in the baseline, the one merged second combines the code of both and rewrites the baseline: `--rewrite` writes the whole file, whatever the file holds, conflict markers included.
 
 ## Running it
 
@@ -97,7 +98,7 @@ tools/check-costs.py --few --tools build/host
 
 It uses the desktop application and `bn-trace` from `build/host-release` if they are built there, and otherwise from `build/host`.
 `--tools` names another build, and `--app` and `--trace` each name one program.
-It creates the card and the captures in a temporary folder, or in the folder that `--work` names.
+It creates the card and the captures in a temporary folder, or in the folder that `--work` names, which it empties first.
 When every line matches the baseline, it reports that and exits with 0:
 
 ```
@@ -111,8 +112,9 @@ When every line matches the baseline, it reports that and exits with 0:
 ```
 
 The optimized build goes through every book in about 12 seconds on a Mac.
-The debug build with sanitizers imports a book more than ten times slower and lays out pages more than fifteen times slower, which comes to about four minutes for all the books.
-So CTest runs the script with `--few` in that build, as in any build that is not optimized, where it takes about 9 seconds; the optimized build on each of CI's three systems holds every book to the baseline.
+The debug build with sanitizers imports a book more than ten times slower and lays out pages more than fifteen times slower: a run over all the books would take about four minutes.
+So CTest runs the script with `--few` in that build, where it takes about 9 seconds, and in any other build that is not optimized.
+The optimized build on each of CI's three systems holds every book to the baseline.
 The script writes the baseline from every book, and `--rewrite` rejects `--few`.
 
 ## What it does not cover

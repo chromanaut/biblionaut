@@ -16,7 +16,7 @@ Each book is here on one of two grounds:
 - **Its file states a license that allows unchanged copies to be redistributed.**
   The IDPF samples do: they are recent works, under Creative Commons licenses and the GNU Free Documentation License.
 
-A file that carries a font which may not be redistributed is not added here, whatever the terms of the file's text.
+No file here carries a font that may not be redistributed, whatever the terms of the file's text.
 
 ## From Project Gutenberg
 
@@ -76,11 +76,13 @@ Each of these five also states its license in the file, and the table below give
 |---|---|---|---|
 | `regime-anticancer-arabic.epub` | *Le Vrai Régime anti-cancer*, by Pr David Khayat, Nathalie Hutter-Lardeau and Marina Khalil Fayad; Hachette Antoine, 2012. An extract, in Arabic | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Arabic, read from right to left |
 | `israelsailing.epub` | *מפליגים בישראל*, by אורי עידן (Uri Idan); הליקון ספרים (Helicon Books), 2012, <http://read.heliconbooks.com> | [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) | Hebrew, read from right to left, with its own fonts |
-| `svg-in-spine.epub` | *SVG in Spine*, by the ePub Sample project | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | A fixed layout, whose pages are SVG files and not XHTML |
+| `svg-in-spine.epub` | *SVG in Spine*, by the ePub Sample project | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), and [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) for three of its parts | A fixed layout, whose pages are SVG files and not XHTML |
 | `moby-dick.epub` | Herman Melville, *Moby-Dick*, from the text of Project Gutenberg's book 2701, whose notice (above) is in the file | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Its own fonts, documents out of the reading order, and a nav with no NCX, in 144 documents |
 | `linear-algebra.epub` | Robert A. Beezer, *A First Course in Linear Algebra*. © 2004 by Robert A. Beezer | [GNU Free Documentation License, Version 1.2](https://www.gnu.org/licenses/old-licenses/fdl-1.2.html), which is in the file in full | 10,281 formulas in MathML, and 505 tables |
 
-The fonts in two of them are passed on with the files, under the fonts' own terms: DejaVu Sans in `israelsailing.epub`, under the DejaVu Fonts licence, and the STIX fonts in `moby-dick.epub`, under the STIX Font License, which follows the SIL Open Font License.
+The fonts in two of them are redistributed with the files, under the fonts' own terms: DejaVu Sans in `israelsailing.epub`, under the DejaVu Fonts License, and the STIX fonts in `moby-dick.epub`, under the STIX Font License, which follows the SIL Open Font License.
+`israelsailing.epub` also lists a 720-byte file, `OEBPS/Fonts/pdheb.ttf`, as a font in its manifest.
+The file holds no font that a reader can use: it has no TrueType or OpenType header, and the book has no `META-INF/encryption.xml` that would mark it as obfuscated.
 
 ## The files
 

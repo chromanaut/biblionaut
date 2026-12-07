@@ -1,13 +1,13 @@
 # Third-party components
 
-This file lists every component that Biblionaut builds against or ships but did not write.
+This file lists everything that Biblionaut builds against or ships but did not write.
 Before a new dependency lands, add an entry for it here, and check its license against the component's own license file.
 
 ## What it builds against, or ships
 
 ### ESP-IDF
 
-[ESP-IDF](https://github.com/espressif/esp-idf) 6.1.
+[ESP-IDF](https://github.com/espressif/esp-idf) 6.1.1 (`IDF_VERSION` in `tools/setup-idf.sh`).
 
 - **Used for**: Device SDK: RTOS, drivers, boot, flashing tools.
 - **License**: Apache-2.0.
@@ -19,7 +19,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 [FatFs](http://elm-chan.org/fsw/ff/) R0.16, as ESP-IDF carries it.
 
 - **Used for**: The file system on the SD card.
-- **License**: FatFs licence: a one-clause BSD-style licence by ChaN (source must keep the copyright notice; no condition on binaries).
+- **License**: FatFs license: a one-clause BSD-style license by ChaN (source must keep the copyright notice; no condition on binaries).
 - **How it is obtained**: With ESP-IDF, in its `fatfs` component; not in this repository.
 - **Shipped in firmware**: Yes (linked).
 
@@ -34,21 +34,22 @@ Before a new dependency lands, add an entry for it here, and check its license a
   The build compiles it unmodified, with our settings (`third_party/expat/expat_config.h`), and with the compiler's strict-aliasing assumptions turned off, as expat asks.
   Not in this repository.
 - **Shipped in firmware**: Yes (linked), once something in the firmware reads XML.
-  Its license asks that the notice go with every copy, so it has to go with a firmware that is given out.
+  Its license asks that the notice go with every copy, so it has to go with a firmware that is distributed.
 
 ### TeX's hyphenation patterns for American English
 
 [TeX's hyphenation patterns for American English](https://github.com/hyphenation/tex-hyphen) (`hyph-en-us`, from the hyph-utf8 package at commit `29e003ea`, tagged CTAN-2024.12.31): Gerard D.C. Kuiken's patterns, which hold Donald E. Knuth's from `hyphen.tex`.
 
 - **Used for**: Finding where an English word may be hyphenated.
-  As part of the build, `bn-hyphen` compiles the patterns into the table that `layout/hyphenator.h` reads.
+  As part of the build, `bn-hyphen` packs the patterns into the table that `layout/hyphenator.h` reads.
   The table declares itself `en-US`, and the build compiles it in among the built-in tables (`hyphenation/built_in.h`).
 - **License**: The file's own notice, read from the header of `hyph-en-us.tex` at that commit: "Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken.
   Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved."
   Knuth's patterns, which are the file's first 4,447 of 4,938, unchanged, come under the notice of `hyphen.tex`, which lets them be changed so long as the result is not called `hyphen.tex`, and has no copyright line.
 - **How it is obtained**: When a build is configured, CMake downloads the plain-text form of the patterns and of the words written out with their hyphenation points (`hyph-en-us.pat.txt`, `hyph-en-us.hyp.txt`), and checks each against the SHA-256 in `third_party/hyph-en-us/CMakeLists.txt`.
   Not in this repository.
-- **Shipped in firmware**: Yes (as the table), in a firmware that uses it: one built with the layout check, the pages check, the text viewer or the book viewer, which is how a firmware for reading books is built.
+- **Shipped in firmware**: Yes (as the table), in a firmware that uses it: one built with the layout check, the pages check, the text viewer or the book viewer.
+  A firmware for reading books is built with the book viewer.
   The build compiles the copyright line and notice in with the table.
 
 ### The Unicode Character Database
@@ -56,15 +57,15 @@ Before a new dependency lands, add an entry for it here, and check its license a
 [The Unicode Character Database](https://www.unicode.org/ucd/), version 17.0.0: each character's canonical combining class, which characters decompose into which, and which are excluded from composition.
 
 - **Used for**: Composing a letter with the combining marks that follow it when a book's text is imported (`epub/mark_composer.h`).
-  As part of the build, `third_party/unicode/composition.cmake` extracts from `UnicodeData.txt` each character's class and each pair of characters that composes, leaving out the characters that `CompositionExclusions.txt` names.
+  As part of the build, `third_party/unicode/composition.cmake` extracts from `UnicodeData.txt` each character's class and each pair of characters that composes, leaving out each pair whose composite `CompositionExclusions.txt` names.
   `third_party/unicode/composition.cpp` then packs them into the tables that it compiles in.
   The tests check the composer against Unicode's own normalization test, `NormalizationTest.txt`.
 - **License**: The Unicode License v3, read from <https://www.unicode.org/license.txt>: Copyright © 1991-2026 Unicode, Inc.
-  It lets the data files be used, copied, changed and given out, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
+  It lets the data files be used, copied, modified and distributed, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
 - **How it is obtained**: When a build is configured, CMake downloads `UnicodeData.txt` and `CompositionExclusions.txt` from `https://www.unicode.org/Public/17.0.0/ucd/`, and `NormalizationTest.txt` as well for a build with tests, and checks each against the SHA-256 in `third_party/unicode/CMakeLists.txt`.
   Not in this repository.
 - **Shipped in firmware**: Yes (as the tables), in a firmware that imports books; so far, that is a firmware built with the book viewer or the import check.
-  Its license asks that the notice go with every copy, or in the documentation that goes with it, so it has to go with a firmware that is given out.
+  Its license asks that the notice go with every copy, or in the documentation that goes with it, so it has to go with a firmware that is distributed.
 
 ### GoogleTest
 
@@ -72,7 +73,8 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 - **Used for**: Host unit tests.
 - **License**: BSD-3-Clause.
-- **How it is obtained**: CMake downloads it when the tests are configured.
+- **How it is obtained**: CMake downloads it from GoogleTest's releases on GitHub when the tests are configured, and checks it against the SHA-256 in `tests/CMakeLists.txt`.
+  Not in this repository.
 - **Shipped in firmware**: No.
 
 ### FreeType
@@ -110,11 +112,11 @@ Before a new dependency lands, add an entry for it here, and check its license a
 - **Used for**: The preset that a fonts image is made from unless another is asked for (`tools/font/presets/noto.preset`, `mono-noto.preset`).
   Noto Sans is the fallback face of the other presets, and Noto Sans Math, Noto Sans Symbols and Noto Sans Symbols 2 are the fallback for symbols in every preset (`symbols.preset`).
   In the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts on which the tests check how the font builder reads kerning, ligatures and small capitals (`tests/e2e/font_kerning.py`, `font_ligatures.py`, `font_small_capitals.py`).
-  Noto Sans Regular, with Courier Prime, also tests a fallback drawn from two files (`tests/unit/tools/font_tool_test.cpp`).
+  The unit tests also use Noto Sans Regular, with Courier Prime, to test a fallback drawn from two files (`tests/unit/tools/font_tool_test.cpp`).
 - **License**: SIL Open Font License 1.1, read from `fonts/LICENSE` at that commit and from the font files themselves.
   Copyright 2022 The Noto Project Authors; Noto Sans Math's file says Copyright 2022 Google LLC.
   No reserved font name.
-- **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub when the `fonts` target is built with any of the build's presets, and downloads the two files that the tests use when a build with tests is built.
+- **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub: all of them when the `fonts` target is built with any of the build's presets, and the two files that the tests use when a build with tests is built.
   It checks each file against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
   Not in this repository.
 - **Shipped in firmware**: In a fonts image made with that preset, or with another of the build's presets that falls back to it, as images of its glyphs and their metrics, and so in any firmware distributed with that image: see Fonts in a firmware, below.
@@ -147,7 +149,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 [SDL](https://libsdl.org) 3.4.22.
 
 - **Used for**: The desktop application's window (`hw/desktop/panel_window_sdl.cpp`), in a build configured with `BN_DESKTOP_WINDOW`.
-- **License**: zlib licence.
+- **License**: zlib license.
   Copyright (C) 1997-2026 Sam Lantinga.
 - **How it is obtained**: CMake downloads it from SDL's releases on GitHub when such a build is configured, and checks it against the SHA-256 in `third_party/sdl/CMakeLists.txt`.
   Its own CMake files build it as a static library that holds only what a window needs.
@@ -163,10 +165,10 @@ Before a new dependency lands, add an entry for it here, and check its license a
   In the host tests, the unit tests and the inflater's fuzz target compare the output of our own inflater with zlib's.
   The tests also use it to make their ZIP files and the PNG reader's test pictures.
   The PNG reader's fuzz target uses it to decode each picture a second way.
-- **License**: zlib licence, read from `LICENSE` in the 1.4 release: Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler.
+- **License**: zlib license, read from `LICENSE` in the 1.4 release: Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler.
   It asks that its origin not be misrepresented, that changed copies be marked as such, and that the notice stay with the source; nothing of a program built with it.
 - **How it is obtained**: The build computer's own copy, whatever its version: macOS includes one (1.2.12 when this was written), and on Linux it is the `zlib1g-dev` package (1.3 on Ubuntu 24.04).
-  Windows has no copy, so there CMake downloads 1.4 from zlib's releases on GitHub when a build with the tests or `bn-font` is configured, checks it against the SHA-256 in `third_party/zlib/CMakeLists.txt`, and compiles it unmodified.
+  Windows has no copy, so there CMake downloads 1.4 from zlib's releases on GitHub when a build with the tests or `bn-font` is configured and checks it against the SHA-256 in `third_party/zlib/CMakeLists.txt`, and the build compiles it unmodified.
   Not in this repository.
 - **Shipped in firmware**: No.
 
@@ -249,7 +251,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 [LilyGo's T5 S3 Pro repository](https://github.com/Xinyuan-LilyGO/T5S3-4.7-e-paper-PRO): its pin map (`docs/pinmap.md`) and the schematic of board H752-01.
 
 - **Used for**: Which pins and I2C addresses the T5's parts are on: the card's SPI bus, BOOT, the I2C bus and the addresses on it, the PCA9535's lines (the panel's OE and MODE, the user key, the TPS65185's PWRUP, VCOM_CTRL, WAKEUP, PWR_GOOD and INT, the radio's rail), the panel's bus, and the front light's enable on GPIO 11, dimmed by a PWM at or below about 1 kHz.
-- **License**: The repository states no licence.
+- **License**: The repository states no license.
   What is taken is how the board is wired.
 - **How it is obtained**: Nothing is downloaded or copied.
   The pins and addresses are written into `hw/t5`, which is our own code.
@@ -260,12 +262,12 @@ Before a new dependency lands, add an entry for it here, and check its license a
 [epdiy](https://github.com/vroland/epdiy), as LilyGo's repository above carries it for the T5 (`lib/epdiy`: the board `src/board/epd_board_v7.c`, the S3's output `src/output_lcd/lcd_driver.c`, and `src/waveforms/epdiy_ED047TC1.h`).
 
 - **Used for**: How to drive the T5's panel.
-  The order in which the expander's lines are raised to bring the TPS65185 up, and that the code waits on its power-good register until every rail is good (0xFA).
-  VCOM 1600 mV, as the board's code sets it.
-  The codes that drive a pixel in a frame (01 toward black, 10 toward white, 00 nothing), four pixels to a byte, with the first pixel in the lowest bits as epdiy's code reads them; on the T5 that order turns a line one pixel wide into dots.
-  The order of a frame's lines: STV low at a rising edge of CKV starts the gate driver, each row is shifted in while the row before it is driven, and LE latches each row before its own clock.
+  It shows the order in which the expander's lines are raised to bring the TPS65185 up, and that epdiy waits on its power-good register until every rail is good (0xFA).
+  It sets VCOM to 1600 mV in the board's code.
+  It shows the codes that drive a pixel in a frame (01 toward black, 10 toward white, 00 nothing), four pixels to a byte, with the first pixel in the lowest bits as epdiy's code reads them; on the T5 that order turns a line one pixel wide into dots.
+  It shows the order of a frame's lines: STV low at a rising edge of CKV starts the gate driver, each row is shifted in while the row before it is driven, and LE latches each row before its own clock.
   One more latch follows the last row, and STH is low while a row is shifted in.
-  Its two-level mode for the ED047TC1 is five frames of 100 us per row, which is where the first light's frame counts start from.
+  For the ED047TC1, epdiy's two-level mode is five frames of 100 us per row, and the first light's frame counts start from it.
 - **License**: LGPL-3.0.
 - **How it is obtained**: Nothing is downloaded or copied.
   The method and those values are written into `hw/t5/panel_power.cpp`, `hw/t5/panel_bus.cpp`, `hw/t5/first_light.cpp`, `hw/include/hw/drive_codes.h` and `hw/panel/frame_clock.cpp`, which are our own code.
@@ -346,10 +348,10 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 [CSS Backgrounds and Borders Module Level 3](https://www.w3.org/TR/css-backgrounds-3/) (W3C, the Candidate Recommendation Draft of 11 March 2024), its properties for borders.
 
 - **Used for**: The pixel widths of the border-width keywords (`epub/css.h`): `thin`, `medium` and `thick` are 1, 3 and 5 pixels.
-  A border that the `border` shorthand leaves out takes CSS's initial values: no line, of a medium width.
+  A line style or width that a `border` shorthand leaves out takes CSS's initial value: no line, and a medium width.
   The tests' independent parser uses the same values (`tests/e2e/css_tool.py`).
 - **License**: A published standard.
-  Copyright © 2024 World Wide Web Consortium; "W3C® liability, trademark and permissive document license rules apply", the licence being the W3C Software and Document License at https://www.w3.org/copyright/software-license/, as the page says.
+  Copyright © 2024 World Wide Web Consortium; "W3C® liability, trademark and permissive document license rules apply", the license being the W3C Software and Document License at https://www.w3.org/copyright/software-license/, as the page says.
 - **How it is obtained**: Nothing is downloaded or copied.
   The values are written into `epub/src/css.cpp`, which is otherwise our own code, and into the test.
 - **Shipped in firmware**: Yes (as those values).
@@ -363,7 +365,7 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
   It also covers decimal digits where a style has no way to write a number, and the period after a number.
   The tests' own independent implementations produce the same (`tests/e2e/pages_tool.py`, `tests/fuzz/list_marker_fuzz.cpp`).
 - **License**: A published standard.
-  Copyright © 2021 W3C® (MIT, ERCIM, Keio, Beihang); "W3C liability, trademark and permissive document license rules apply", the licence being W3C's at https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document, as the page says.
+  Copyright © 2021 W3C® (MIT, ERCIM, Keio, Beihang); "W3C liability, trademark and permissive document license rules apply", the license being W3C's at https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document, as the page says.
 - **How it is obtained**: Nothing is downloaded or copied.
   The values are written into `layout/src/list_marker.cpp`, which is otherwise our own code, and into the tests.
 - **Shipped in firmware**: Yes (as those values).
@@ -465,9 +467,9 @@ This repository contains no fonts, and making a fonts image on your own computer
 Distributing a firmware with an image in it distributes the fonts in another form, and the SIL Open Font License 1.1, which covers every preset's fonts, sets terms for that.
 As its text reads:
 
-- The fonts may be bundled and given out with any software, and are not to be sold by themselves.
+- The fonts may be bundled and distributed with any software, and are not to be sold by themselves.
 - Each copy has to carry the fonts' copyright notices and the license.
-  So a firmware given out with an image made of a preset has to come with the notices of that preset's typefaces (the entries above have each, and Noto's as well for a preset that falls back to it, as every preset of the build's does) and the licence's text.
+  So a firmware distributed with an image made of a preset has to come with the notices of that preset's typefaces (the entries above have each, and Noto's as well for a preset that falls back to it, as every preset of the build's does) and the license's text.
 - What is made from the fonts stays under the Open Font License.
   An image is such a thing: glyphs chosen from the fonts and drawn at a few sizes.
   It is not under this project's license, though the firmware beside it is.
@@ -495,6 +497,6 @@ None of them is in the firmware.
 |---|---|---|
 | [Project Gutenberg](https://www.gutenberg.org) | 16 | The Project Gutenberg License, which is in each file. The works are in the public domain in the United States |
 | [Standard Ebooks](https://standardebooks.org) | 7 | Texts and artwork in the public domain in the United States; Standard Ebooks' own work on each dedicated to the public domain (CC0 1.0) |
-| [IDPF's EPUB 3 samples](https://github.com/IDPF/epub3-samples), release `20230704` | 5 | Three under CC BY-SA 3.0, one under CC BY-SA 2.5, one under the GNU Free Documentation License 1.2, as each file states. Two carry fonts under the fonts' own free licences (DejaVu Sans; STIX) |
+| [IDPF's EPUB 3 samples](https://github.com/IDPF/epub3-samples), release `20230704` | 5 | Three under CC BY-SA 3.0 (one with parts under CC BY 3.0), one under CC BY-SA 2.5, one under the GNU Free Documentation License 1.2, as each file states. Two carry fonts under the fonts' own free licenses (DejaVu Sans; STIX) |
 
 `corpus/README.md` lists every file, with its authors, where it came from and its terms.

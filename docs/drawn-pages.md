@@ -2,15 +2,15 @@
 
 `tools/check-drawn-pages.py` draws a handful of pages of the books in `corpus/` ([Real books](real-books.md)) the way the book viewer draws them on a device, with `bn-pages --image` ([A chapter in pages](pages.md), Drawing a page).
 It compares what `bn-pages` reports about each page with a baseline kept in the repository, `tests/drawn-pages/`.
-CTest runs it as `e2e.DrawnPages`, so a change that draws any of those pages differently fails the tests until the baseline is rewritten: a change to its lines, to a glyph's position, face or character, or to any pixel.
+CTest runs it as `e2e.DrawnPages`, so a change that draws any of those pages differently fails the tests until the baseline is rewritten: a change to a page's lines, to a glyph's position, face or character, or to any pixel.
 Reviewers then read the baseline's diff.
 
 ## What it does
 
 - **The device's own code draws the pages.**
   `bn-pages` lays out a page with the firmware's pager and draws it with the book viewer's page drawer and glyph panel, and the viewer's own picture maker makes the page's pictures from the book's EPUB ([A book on the panel](book-viewer.md)).
-- **The fonts image holds the fonts that the build downloads for its tests**, and the script has `bn-font` build the image on each run ([Fonts](fonts.md)).
-  It holds Noto Sans as the serif's regular, Noto Serif Italic as its italic, and Courier Prime's regular and bold as the monospace, at the five sizes of the reader's ladder, with the capitals' outlines.
+- **The pages are drawn in a fonts image of the fonts that the build downloads for its tests**, which the script has `bn-font` build on each run ([Fonts](fonts.md)).
+  The image holds Noto Sans as the serif's regular, Noto Serif Italic as its italic, and Courier Prime's regular and bold as the monospace, at the five sizes of the reader's ladder, with the capitals' outlines.
   The build downloads the presets' fonts only when it is asked to make an image, and the tests do without them.
   The tests' fonts have no regular serif, so Noto Sans stands in for one.
 - **The firmware's built-in table for American English breaks words.**
@@ -31,14 +31,14 @@ The pages:
 | `alice-last-page` | *Alice's Adventures in Wonderland*: chapter I, its last page, filled up from the chapter's end | X4, margin 8, ragged, size 22 | A page reached going backward, and the smallest size |
 
 The script lists the pages in `PAGES`, each with its purpose.
-A page is added for something drawn that none of the others has; `--rewrite` writes the new page's file, and removes the file of a page that is no longer listed.
+Add a page only for something drawn that none of the others has; `--rewrite` writes the new page's file, and removes the file of a page that is no longer listed.
 
 ## The baseline
 
 `tests/drawn-pages/` has one file for each page, named after the page.
 The file's first line identifies the page: the book's path under `corpus/`, and the arguments `bn-pages` is given to reach the page and to draw it.
 The rest is what `bn-pages` prints about the page: the page and its lines; the line that describes the resulting image, with the checksum of its pixels; and a line for each glyph, giving its position, its size, its face and the character it is.
-The first lines of the page with a drop cap, and the lines for the drop cap:
+The first lines of the page with a drop cap, then the image's line and the first glyphs: the heading's "I." and the drop cap, which is drawn from its own outline (`own`):
 
 ```
 gutenberg/pg22367-images-3.epub: page 1 block 16 --device x4 --margin 8 --justify justified --size 30
@@ -59,7 +59,7 @@ The lines show what moved, and the checksum shows that no pixel moved where noth
 
 ## When a page is drawn differently
 
-The run prints each line of the page that differs, the baseline's line after `-` and what `bn-pages` prints now after `+`.
+The run prints each line of the page that differs, the baseline's line after `-` and what `bn-pages` prints now after `+`, up to 30 of a page's lines, and then how many more differ.
 Each removed line is followed by the line that replaces it, so that a glyph that moved is shown at its old position and at its new one.
 The run keeps the page's image and the output of `bn-pages` in a folder of their own, `differing`, inside the folder it worked in, and exits with 1.
 For a baseline in which a checksum and a glyph's position were changed by hand:
@@ -80,9 +80,9 @@ The pages are in /var/folders/8b/2jrz5tsj2wx9pp2k85_pgmw40000gn/T/bn-check-drawn
 A change that draws a page differently rewrites the baseline in the same change, with `tools/check-drawn-pages.py --rewrite`, and the baseline's diff shows reviewers what moved.
 The kept image is the page as the change draws it; to see the page as it was, run the code from before the change.
 A page drawn differently where nothing should have changed is for the change to explain or to fix.
-When two changes both draw a page differently and conflict in its file, the one merged second takes the code of both and rewrites the baseline.
+When two changes both draw a page differently and conflict in its file, the one merged second combines the code of both and rewrites the baseline.
 
-In CI, a job whose tests fail keeps the differing pages as an artifact of the run, named `drawn-pages-` followed by the system and the build's preset, which can be downloaded from the run's page or with `gh run download`.
+In CI, a job whose tests fail keeps the differing pages as an artifact of the run, named `drawn-pages-` followed by the system and the build's preset, which anyone can download from the run's page or with `gh run download`.
 
 ## Running it
 

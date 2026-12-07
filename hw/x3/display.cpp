@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "core/trace.h"
+#include "esp32/loop.h"
 #include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
@@ -737,6 +738,10 @@ class X3Display final : public hw::PlaneController {
     if (higherPriorityTaskWoken == pdTRUE) {
       portYIELD_FROM_ISR();
     }
+    // The loop sends the next step of a refresh, or the next page, when its
+    // wait ends. Waking it here sends them as soon as BUSY rises, not after
+    // the rest of the loop's pause.
+    WakeLoopFromIsr();
   }
 
   spi_device_handle_t device_ = nullptr;

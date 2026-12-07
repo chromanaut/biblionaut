@@ -13,6 +13,7 @@
 #include "core/clock.h"
 #include "core/trace.h"
 #include "hw/task_numbers.h"
+#include "thread_progress.h"
 
 namespace {
 
@@ -20,6 +21,7 @@ using bn::core::SpanId;
 using bn::core::TraceKind;
 using bn::core::Tracer;
 using bn::core::TraceRecord;
+using bn::test::Progress;
 
 // A clock that any thread may read. Each reading is one microsecond after
 // the one before.
@@ -79,21 +81,26 @@ std::optional<std::uint32_t> WriterOf(const TraceRecord& record) {
 // whole, once, in the order its writer made it, or be counted as dropped,
 // and each writer's records must carry one task number of its own. Under
 // ThreadSanitizer (the threads preset), an access that the tracer's lock
-// or its installation does not order fails the test as well.
+// or its installation does not order fails the test as well. Every 1,000
+// records, each writer waits until the drainer has made a whole pass, so
+// the drainer drains while the writers record however busy the computer
+// is.
 TEST(Tracer, DrainsEveryRecordWholeWhileSeveralTasksRecordAtOnce) {
   constexpr std::uint32_t kWriters = 4;
   constexpr std::uint32_t kRecordsEach = 20000;
+  constexpr std::uint32_t kRecordsBetweenWaits = 1000;
   constexpr std::size_t kCapacity = 64;
   SharedClock clock;
   ThreadTraceSync sync;
   std::array<TraceRecord, kCapacity> storage{};
   std::optional<Tracer> made;
   std::atomic<std::uint32_t> finished{0};
+  Progress passes;
 
   std::vector<std::thread> writers;
   writers.reserve(kWriters);
   for (std::uint32_t writer = 0; writer < kWriters; ++writer) {
-    writers.emplace_back([&finished, writer] {
+    writers.emplace_back([&finished, &passes, writer] {
       while (bn::core::ActiveTracer() == nullptr) {
         std::this_thread::yield();
       }
@@ -106,6 +113,9 @@ TEST(Tracer, DrainsEveryRecordWholeWhileSeveralTasksRecordAtOnce) {
           bn::core::TraceSpanSince(id, bn::core::TraceNow(), arg);
         } else {
           const bn::core::ScopedSpan span(id, arg);
+        }
+        if ((sequence + 1) % kRecordsBetweenWaits == 0 && sequence + 1 < kRecordsEach) {
+          passes.WaitForAPass();
         }
       }
       finished.fetch_add(1, std::memory_order_release);
@@ -132,6 +142,7 @@ TEST(Tracer, DrainsEveryRecordWholeWhileSeveralTasksRecordAtOnce) {
     if (!done) {
       drainedWhileRecording += count;
     }
+    passes.Passed();
     if (pass % 16 == 0) {
       const std::uint32_t written = tracer.WrittenCount();
       writtenWentBack += written < lastWritten ? 1 : 0;
@@ -157,6 +168,7 @@ TEST(Tracer, DrainsEveryRecordWholeWhileSeveralTasksRecordAtOnce) {
   const std::uint32_t written = tracer.WrittenCount();
   EXPECT_EQ(written, kWriters * kRecordsEach);
   EXPECT_EQ(drained.size() + tracer.DroppedCount(), written);
+  // The writers' waits ensure it.
   EXPECT_GT(drainedWhileRecording, 0u) << "the drain never overlapped the recording";
   EXPECT_EQ(tornCopies, 0u);
   EXPECT_EQ(writtenWentBack, 0u);

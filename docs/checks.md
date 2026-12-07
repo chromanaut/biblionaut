@@ -244,6 +244,11 @@ ThreadSanitizer reports races only on memory that is not atomic, so removing suc
 The test then sees the fault only if the processor reorders the accesses while the test runs, which a test cannot count on.
 Check such an ordering by reading the code.
 
+CTest runs tests side by side, and a busy computer can run some of a test's threads to the end before it runs another thread at all.
+A test that checks what one thread sees while the others work would then check nothing.
+So in such a test, the other threads wait for that thread at intervals until it has made a whole pass through its loop (`tests/support/thread_progress.h`).
+The wait uses a relaxed atomic, which orders no memory access, so it hides no race from ThreadSanitizer.
+
 ## The firmware's size
 
 The firmware's flash and RAM grow a little with many changes, and nothing would report the growth until something no longer fit.

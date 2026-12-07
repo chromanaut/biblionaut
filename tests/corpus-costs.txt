@@ -1110,21 +1110,21 @@ standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 918 re
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: characters: 160 in 7 rows.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: 51 chapters of 51 documents, 6381 blocks, 2522477 characters.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: opened: 6 reads; its chapters: 103 reads.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1396 pages, 49631 lines, 0 cut short, 118 lines at the most; checksum a97953e5.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1396 pages, 49637 lines, 0 cut short, 118 lines at the most; checksum 705a3e0d.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 1764 reads of 7054 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 7821 blocks set, 27 heads read, 51 found by the index, 1542 by a place kept, 33 read through.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4081004 characters set for 2491327 shown, 3388224 bytes measured.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4116801 steps, 58007 calls of the reader and 4058489 of the setter, 74039 lines taken in.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 1396 pages, 50325 lines, 0 cut short, 113 lines at the most; checksum 1536eecf.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4081004 characters set for 2491323 shown, 3388224 bytes measured.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: down: 4116801 steps, 58007 calls of the reader and 4058489 of the setter, 74045 lines taken in.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 1396 pages, 50331 lines, 0 cut short, 113 lines at the most; checksum 50f88351.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 7341 reads of 29358 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 15312 blocks set, 6081 heads read, 239 found by the index, 14454 by a place kept, 33 read through.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8033274 characters set for 2526505 shown, 6668609 bytes measured.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8112901 steps, 120502 calls of the reader and 7991258 of the setter, 146208 lines taken in.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 1396 pages, 49631 lines, 0 cut short, 118 lines at the most; checksum a97953e5.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8033274 characters set for 2526501 shown, 6668609 bytes measured.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: up: 8112901 steps, 120502 calls of the reader and 7991258 of the setter, 146220 lines taken in.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 1396 pages, 49637 lines, 0 cut short, 118 lines at the most; checksum 705a3e0d.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 6199 reads of 24794 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 9309 blocks set, 1417 heads read, 1421 found by the index, 3057 by a place kept, 36 read through.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5655146 characters set for 2491327 shown, 4693616 bytes measured.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5698803 steps, 75810 calls of the reader and 5622607 of the setter, 98988 lines taken in.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5655146 characters set for 2491323 shown, 4693616 bytes measured.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: entered: 5698803 steps, 75810 calls of the reader and 5622607 of the setter, 98994 lines taken in.
 
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: bundle: 11 documents, 5 pictures, 11 entries of the contents; package 8ccbf40e, directory 81894e3f.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: opened: 2 reads of 6 KB.
@@ -1149,21 +1149,21 @@ standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: read back:
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: characters: 88 in 4 rows.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: 11 chapters of 11 documents, 1656 blocks, 127202 characters.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: opened: 5 reads; its chapters: 22 reads.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 146 pages, 4716 lines, 0 cut short, 40 lines at the most; checksum 40a5510d.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 146 pages, 4729 lines, 0 cut short, 41 lines at the most; checksum e7aef464.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 142 reads of 564 KB.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 1918 blocks set, 1 head read, 11 found by the index, 145 by a place kept, 4 read through.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 169972 characters set for 124676 shown, 142604 bytes measured.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 173534 steps, 11294 calls of the reader and 161415 of the setter, 6094 lines taken in.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 146 pages, 4830 lines, 0 cut short, 41 lines at the most; checksum 0b889603.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 170116 characters set for 124665 shown, 142727 bytes measured.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: down: 173674 steps, 11308 calls of the reader and 161541 of the setter, 6111 lines taken in.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 146 pages, 4840 lines, 0 cut short, 41 lines at the most; checksum d61fe2d0.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 720 reads of 2876 KB.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 3621 blocks set, 1867 heads read, 67 found by the index, 3845 by a place kept, 4 read through.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 308221 characters set for 128421 shown, 258723 bytes measured.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 319201 steps, 24908 calls of the reader and 292816 of the setter, 11092 lines taken in.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 146 pages, 4716 lines, 0 cut short, 40 lines at the most; checksum 40a5510d.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 3619 blocks set, 1867 heads read, 67 found by the index, 3845 by a place kept, 4 read through.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 308206 characters set for 128288 shown, 258709 bytes measured.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: up: 319177 steps, 24900 calls of the reader and 292801 of the setter, 11128 lines taken in.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 146 pages, 4729 lines, 0 cut short, 41 lines at the most; checksum e7aef464.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 1064 reads of 4249 KB.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 2191 blocks set, 137 heads read, 236 found by the index, 204 by a place kept, 4 read through.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 212818 characters set for 124676 shown, 178285 bytes measured.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 217153 steps, 13930 calls of the reader and 202266 of the setter, 7483 lines taken in.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 213106 characters set for 124665 shown, 178531 bytes measured.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: entered: 217433 steps, 13958 calls of the reader and 202518 of the setter, 7504 lines taken in.
 
 standard-ebooks/edwin-a-abbott_flatland.epub: import: bundle: 33 documents, 25 pictures, 33 entries of the contents; package ce5369d1, directory 325c829a.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: opened: 4 reads of 13 KB.
@@ -1210,21 +1210,21 @@ standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 141 reads of 56
 standard-ebooks/edwin-a-abbott_flatland.epub: import: characters: 84 in 4 rows.
 standard-ebooks/edwin-a-abbott_flatland.epub: pages: 33 chapters of 33 documents, 513 blocks, 200371 characters.
 standard-ebooks/edwin-a-abbott_flatland.epub: pages: opened: 5 reads; its chapters: 66 reads.
-standard-ebooks/edwin-a-abbott_flatland.epub: pages: down: 129 pages, 3823 lines, 0 cut short, 38 lines at the most; checksum 4250d5db.
+standard-ebooks/edwin-a-abbott_flatland.epub: pages: down: 129 pages, 3829 lines, 0 cut short, 38 lines at the most; checksum 586421b8.
 standard-ebooks/edwin-a-abbott_flatland.epub: pages: down: 141 reads of 562 KB.
 standard-ebooks/edwin-a-abbott_flatland.epub: pages: down: 609 blocks set, 0 heads read, 33 found by the index, 96 by a place kept, 0 read through.
-standard-ebooks/edwin-a-abbott_flatland.epub: pages: down: 268917 characters set for 197923 shown, 223047 bytes measured.
-standard-ebooks/edwin-a-abbott_flatland.epub: pages: down: 272668 steps, 3758 calls of the reader and 268910 of the setter, 5034 lines taken in.
-standard-ebooks/edwin-a-abbott_flatland.epub: pages: up: 129 pages, 4305 lines, 0 cut short, 38 lines at the most; checksum 8c95e4b0.
+standard-ebooks/edwin-a-abbott_flatland.epub: pages: down: 268917 characters set for 197919 shown, 223047 bytes measured.
+standard-ebooks/edwin-a-abbott_flatland.epub: pages: down: 272668 steps, 3758 calls of the reader and 268910 of the setter, 5040 lines taken in.
+standard-ebooks/edwin-a-abbott_flatland.epub: pages: up: 129 pages, 4311 lines, 0 cut short, 38 lines at the most; checksum ce184ef3.
 standard-ebooks/edwin-a-abbott_flatland.epub: pages: up: 509 reads of 2028 KB.
 standard-ebooks/edwin-a-abbott_flatland.epub: pages: up: 1254 blocks set, 500 heads read, 34 found by the index, 1183 by a place kept, 0 read through.
-standard-ebooks/edwin-a-abbott_flatland.epub: pages: up: 532142 characters set for 222830 shown, 441161 bytes measured.
-standard-ebooks/edwin-a-abbott_flatland.epub: pages: up: 540700 steps, 8073 calls of the reader and 532627 of the setter, 10029 lines taken in.
-standard-ebooks/edwin-a-abbott_flatland.epub: pages: entered: 129 pages, 3823 lines, 0 cut short, 38 lines at the most; checksum 4250d5db.
+standard-ebooks/edwin-a-abbott_flatland.epub: pages: up: 532142 characters set for 222826 shown, 441161 bytes measured.
+standard-ebooks/edwin-a-abbott_flatland.epub: pages: up: 540700 steps, 8073 calls of the reader and 532627 of the setter, 10041 lines taken in.
+standard-ebooks/edwin-a-abbott_flatland.epub: pages: entered: 129 pages, 3829 lines, 0 cut short, 38 lines at the most; checksum 586421b8.
 standard-ebooks/edwin-a-abbott_flatland.epub: pages: entered: 354 reads of 1412 KB.
 standard-ebooks/edwin-a-abbott_flatland.epub: pages: entered: 738 blocks set, 96 heads read, 129 found by the index, 225 by a place kept, 0 read through.
-standard-ebooks/edwin-a-abbott_flatland.epub: pages: entered: 338761 characters set for 197923 shown, 281045 bytes measured.
-standard-ebooks/edwin-a-abbott_flatland.epub: pages: entered: 343575 steps, 4883 calls of the reader and 338692 of the setter, 6348 lines taken in.
+standard-ebooks/edwin-a-abbott_flatland.epub: pages: entered: 338761 characters set for 197919 shown, 281045 bytes measured.
+standard-ebooks/edwin-a-abbott_flatland.epub: pages: entered: 343575 steps, 4883 calls of the reader and 338692 of the setter, 6354 lines taken in.
 
 standard-ebooks/herman-melville_moby-dick.epub: import: bundle: 145 documents, 7 pictures, 145 entries of the contents; package 553cf621, directory e6b5e457.
 standard-ebooks/herman-melville_moby-dick.epub: import: opened: 7 reads of 24 KB.
@@ -1383,21 +1383,21 @@ standard-ebooks/herman-melville_moby-dick.epub: import: read back: 711 reads of 
 standard-ebooks/herman-melville_moby-dick.epub: import: characters: 101 in 7 rows.
 standard-ebooks/herman-melville_moby-dick.epub: pages: 145 chapters of 145 documents, 3104 blocks, 1229523 characters.
 standard-ebooks/herman-melville_moby-dick.epub: pages: opened: 8 reads; its chapters: 296 reads.
-standard-ebooks/herman-melville_moby-dick.epub: pages: down: 722 pages, 23335 lines, 0 cut short, 43 lines at the most; checksum e319b11b.
+standard-ebooks/herman-melville_moby-dick.epub: pages: down: 722 pages, 23341 lines, 0 cut short, 43 lines at the most; checksum ad1717bc.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 761 reads of 3042 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: down: 3684 blocks set, 0 heads read, 145 found by the index, 581 by a place kept, 4 read through.
-standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1721908 characters set for 1214012 shown, 1427998 bytes measured.
-standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1684744 steps, 19151 calls of the reader and 1665569 of the setter, 31389 lines taken in.
-standard-ebooks/herman-melville_moby-dick.epub: pages: up: 722 pages, 25655 lines, 0 cut short, 47 lines at the most; checksum 0ebf1402.
+standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1721908 characters set for 1214008 shown, 1427998 bytes measured.
+standard-ebooks/herman-melville_moby-dick.epub: pages: down: 1684744 steps, 19151 calls of the reader and 1665569 of the setter, 31395 lines taken in.
+standard-ebooks/herman-melville_moby-dick.epub: pages: up: 722 pages, 25661 lines, 0 cut short, 47 lines at the most; checksum 1b66095f.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 2871 reads of 11478 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: up: 7548 blocks set, 3094 heads read, 154 found by the index, 7217 by a place kept, 4 read through.
-standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3478344 characters set for 1336673 shown, 2884860 bytes measured.
-standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3406020 steps, 41963 calls of the reader and 3364010 of the setter, 63396 lines taken in.
-standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 722 pages, 23335 lines, 0 cut short, 43 lines at the most; checksum e319b11b.
+standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3478344 characters set for 1336669 shown, 2884860 bytes measured.
+standard-ebooks/herman-melville_moby-dick.epub: pages: up: 3406020 steps, 41963 calls of the reader and 3364010 of the setter, 63408 lines taken in.
+standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 722 pages, 23341 lines, 0 cut short, 43 lines at the most; checksum ad1717bc.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2118 reads of 8470 KB.
 standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 4409 blocks set, 577 heads read, 722 found by the index, 1303 by a place kept, 4 read through.
-standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2219058 characters set for 1214012 shown, 1839767 bytes measured.
-standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2173059 steps, 24803 calls of the reader and 2148229 of the setter, 39725 lines taken in.
+standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2219058 characters set for 1214008 shown, 1839767 bytes measured.
+standard-ebooks/herman-melville_moby-dick.epub: pages: entered: 2173059 steps, 24803 calls of the reader and 2148229 of the setter, 39731 lines taken in.
 
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: bundle: 65 documents, 5 pictures, 65 entries of the contents; package 33601657, directory 2d5e2a3c.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: opened: 5 reads of 12 KB.
@@ -1476,21 +1476,21 @@ standard-ebooks/jane-austen_pride-and-prejudice.epub: import: read back: 365 rea
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: characters: 83 in 3 rows.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: 65 chapters of 65 documents, 2131 blocks, 696070 characters.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: opened: 6 reads; its chapters: 132 reads.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: down: 400 pages, 13410 lines, 0 cut short, 38 lines at the most; checksum 1a3391bf.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: down: 400 pages, 13417 lines, 0 cut short, 38 lines at the most; checksum 8dd7bc8c.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: down: 402 reads of 1608 KB.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: down: 2466 blocks set, 0 heads read, 65 found by the index, 335 by a place kept, 0 read through.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: down: 942886 characters set for 687515 shown, 781161 bytes measured.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: down: 943653 steps, 12707 calls of the reader and 930946 of the setter, 17630 lines taken in.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: up: 400 pages, 14375 lines, 0 cut short, 38 lines at the most; checksum cd5e4746.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: down: 942886 characters set for 687511 shown, 781161 bytes measured.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: down: 943653 steps, 12707 calls of the reader and 930946 of the setter, 17637 lines taken in.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: up: 400 pages, 14382 lines, 0 cut short, 38 lines at the most; checksum ad6897d7.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: up: 1650 reads of 6600 KB.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: up: 5003 blocks set, 2223 heads read, 70 found by the index, 4929 by a place kept, 0 read through.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: up: 1936531 characters set for 737122 shown, 1604258 bytes measured.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: up: 1940236 steps, 28070 calls of the reader and 1912166 of the setter, 36221 lines taken in.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: entered: 400 pages, 13410 lines, 0 cut short, 38 lines at the most; checksum 1a3391bf.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: up: 1936531 characters set for 737118 shown, 1604258 bytes measured.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: up: 1940236 steps, 28070 calls of the reader and 1912166 of the setter, 36235 lines taken in.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: entered: 400 pages, 13417 lines, 0 cut short, 38 lines at the most; checksum 8dd7bc8c.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: entered: 1204 reads of 4816 KB.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: entered: 2866 blocks set, 335 heads read, 400 found by the index, 735 by a place kept, 0 read through.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: entered: 1190631 characters set for 687515 shown, 986058 bytes measured.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: entered: 1192724 steps, 15934 calls of the reader and 1176790 of the setter, 21950 lines taken in.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: entered: 1190631 characters set for 687511 shown, 986058 bytes measured.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: entered: 1192724 steps, 15934 calls of the reader and 1176790 of the setter, 21957 lines taken in.
 
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: bundle: 65 documents, 3 pictures, 65 entries of the contents; package dc54e854, directory 9d680eae.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: opened: 4 reads of 16 KB.
@@ -1569,21 +1569,21 @@ standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: characters: 85 in 3 rows.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: 65 chapters of 65 documents, 2135 blocks, 695975 characters.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: opened: 6 reads; its chapters: 132 reads.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 400 pages, 13414 lines, 0 cut short, 38 lines at the most; checksum 5c091226.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 401 pages, 13421 lines, 0 cut short, 38 lines at the most; checksum 666b4c54.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 409 reads of 1634 KB.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 2470 blocks set, 0 heads read, 65 found by the index, 335 by a place kept, 0 read through.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 942591 characters set for 687431 shown, 780870 bytes measured.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 943653 steps, 12729 calls of the reader and 930924 of the setter, 17632 lines taken in.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 400 pages, 14373 lines, 0 cut short, 38 lines at the most; checksum 0b4626a6.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 2471 blocks set, 0 heads read, 65 found by the index, 336 by a place kept, 0 read through.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 942892 characters set for 687427 shown, 781130 bytes measured.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: down: 943933 steps, 12737 calls of the reader and 931196 of the setter, 17647 lines taken in.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 401 pages, 14401 lines, 0 cut short, 38 lines at the most; checksum 29c198bc.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1612 reads of 6442 KB.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 5010 blocks set, 2227 heads read, 70 found by the index, 4937 by a place kept, 0 read through.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1935759 characters set for 736841 shown, 1603537 bytes measured.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1939980 steps, 28084 calls of the reader and 1911896 of the setter, 36219 lines taken in.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 400 pages, 13414 lines, 0 cut short, 38 lines at the most; checksum 5c091226.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 5017 blocks set, 2227 heads read, 70 found by the index, 4941 by a place kept, 0 read through.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1937135 characters set for 737634 shown, 1604694 bytes measured.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: up: 1941386 steps, 28140 calls of the reader and 1913246 of the setter, 36271 lines taken in.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 401 pages, 13421 lines, 0 cut short, 38 lines at the most; checksum 666b4c54.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1224 reads of 4894 KB.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 2870 blocks set, 335 heads read, 400 found by the index, 735 by a place kept, 0 read through.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1190153 characters set for 687431 shown, 985592 bytes measured.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1192666 steps, 15962 calls of the reader and 1176704 of the setter, 21950 lines taken in.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 2872 blocks set, 336 heads read, 401 found by the index, 737 by a place kept, 0 read through.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1190755 characters set for 687427 shown, 986112 bytes measured.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: entered: 1193229 steps, 15981 calls of the reader and 1177248 of the setter, 21973 lines taken in.
 
 standard-ebooks/william-shakespeare_hamlet.epub: import: bundle: 12 documents, 5 pictures, 32 entries of the contents; package 955081d6, directory b89e3bcf.
 standard-ebooks/william-shakespeare_hamlet.epub: import: opened: 2 reads of 7 KB.
@@ -1609,18 +1609,18 @@ standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 180 reads of
 standard-ebooks/william-shakespeare_hamlet.epub: import: characters: 79 in 4 rows.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: 12 chapters of 12 documents, 4735 blocks, 176945 characters.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: opened: 5 reads; its chapters: 24 reads.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 224 pages, 7308 lines, 0 cut short, 46 lines at the most; checksum ec4bee4d.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 224 pages, 7315 lines, 0 cut short, 46 lines at the most; checksum f548c06c.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 335 reads of 1334 KB.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 6603 blocks set, 84 heads read, 12 found by the index, 361 by a place kept, 20 read through.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 262053 characters set for 174827 shown, 220162 bytes measured.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 295784 steps, 28850 calls of the reader and 265716 of the setter, 10960 lines taken in.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 224 pages, 7425 lines, 0 cut short, 46 lines at the most; checksum 2e51197f.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 262053 characters set for 174822 shown, 220162 bytes measured.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: down: 295784 steps, 28850 calls of the reader and 265716 of the setter, 10967 lines taken in.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 224 pages, 7432 lines, 0 cut short, 46 lines at the most; checksum 37c8f4ca.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 1626 reads of 6495 KB.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 12001 blocks set, 3528 heads read, 209 found by the index, 7186 by a place kept, 20 read through.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 465159 characters set for 178018 shown, 391166 bytes measured.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 533620 steps, 58487 calls of the reader and 471420 of the setter, 19512 lines taken in.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 224 pages, 7308 lines, 0 cut short, 46 lines at the most; checksum ec4bee4d.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 465159 characters set for 178013 shown, 391166 bytes measured.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: up: 533620 steps, 58487 calls of the reader and 471420 of the setter, 19526 lines taken in.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 224 pages, 7315 lines, 0 cut short, 46 lines at the most; checksum f548c06c.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 1841 reads of 7355 KB.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 8531 blocks set, 318 heads read, 367 found by the index, 509 by a place kept, 20 read through.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 348992 characters set for 174827 shown, 292862 bytes measured.
-standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 393561 steps, 38300 calls of the reader and 353838 of the setter, 14677 lines taken in.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 348992 characters set for 174822 shown, 292862 bytes measured.
+standard-ebooks/william-shakespeare_hamlet.epub: pages: entered: 393561 steps, 38300 calls of the reader and 353838 of the setter, 14684 lines taken in.

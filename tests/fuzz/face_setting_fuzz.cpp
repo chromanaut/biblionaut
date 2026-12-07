@@ -35,7 +35,9 @@
 //        marker's, and whether it is read from right to left (1), the
 //        multiple (2), six lengths of three bytes each (the line height,
 //        the indent, the two margins, the spaces before and after), and
-//        for a block with a marker the item's number (4). The run that
+//        for a block with a marker the item's number (4). When this
+//        byte's third bit is set, the book centers the block at the width
+//        of its space after. The run that
 //        says nothing is asked of straight after it, as the pager asks,
 //        and then its marker. A block that says nothing is asked of before
 //        the first of these.
@@ -67,6 +69,8 @@
 //   - a block's lines are no wider than the page and no narrower than a
 //     tenth of it, a whole number of pixels, and what the page less the
 //     block's margins and indent comes to, each held to its limit, and
+//     for a block that the book centers, the room its width leaves split
+//     between its margins before they are held, and
 //     less, for an item whose marker would reach further past the page's
 //     text than the room beside it, what it lacks, as far as leaves them a
 //     tenth of the page, the marker measured in the number its own run was
@@ -830,6 +834,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         block.style.spaceAfter = LengthFrom(input);
         const std::uint32_t formBits = form;
         block.style.direction = static_cast<std::uint8_t>(formBits >> 7U);
+        const bool centered = (what & 4U) != 0;
+        if (centered) {
+          block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockWidth);
+          block.style.breaking = bn::epub::kBreakCentred;
+          block.style.width = block.style.spaceAfter;
+        }
         if (((formBits >> 3U) & 15U) != 0) {
           block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockMarker);
           block.style.marker = static_cast<std::uint8_t>(((formBits >> 3U) & 15U) - 1U);
@@ -841,9 +851,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         taken.clear();
         known = !aFaceAtATime;
 
-        const PlainSides sides =
-            SidesOf(page, setting.Pixels(block.style.marginLeft), setting.Pixels(block.style.marginRight),
-                    setting.Pixels(block.style.indent), block.style.direction != 0, spacing);
+        // A centered block's margins get the room its width leaves, half
+        // each, the odd pixel to the right, before they are held.
+        std::int64_t marginLeft = setting.Pixels(block.style.marginLeft);
+        std::int64_t marginRight = setting.Pixels(block.style.marginRight);
+        const std::int64_t spare = page - marginLeft - marginRight - setting.Pixels(block.style.width);
+        if (centered && spare > 0) {
+          marginLeft += spare / 2;
+          marginRight += spare - (spare / 2);
+        }
+        const PlainSides sides = SidesOf(page, marginLeft, marginRight, setting.Pixels(block.style.indent),
+                                         block.style.direction != 0, spacing);
         // As the record says, held to its limits of the step, the least the
         // further apart where the two cross; and the reader's face's own at
         // the step where it says nothing, or nothing apart, which is normal.

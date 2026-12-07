@@ -967,6 +967,63 @@ TEST_F(FaceSettingTest, TheMarginsOfBlocksOneInsideAnotherAreHeldTogether) {
   }
 }
 
+// A block that the book centers at `width`: its element has the width and
+// `auto` for both side margins.
+SegmentBlock CenteredAt(const StyleLength& width) {
+  SegmentBlock block;
+  block.style.has = bn::epub::kBlockWidth;
+  block.style.breaking = bn::epub::kBreakCentred;
+  block.style.width = width;
+  return block;
+}
+
+TEST_F(FaceSettingTest, SetsACenteredBlockAtItsWidthInTheMiddleOfTheRoom) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  // At 60% of the page's 400 pixels, the block is 240 wide with 80 on each
+  // side. Its first line keeps its indent.
+  SegmentBlock block = CenteredAt(Percent(60));
+  block.style.indent = Em(32);  // 10.
+  bn::layout::BlockPlace place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restLeft, 80);
+  EXPECT_EQ(place.restWidth, 240);
+  EXPECT_EQ(place.firstLeft, 90);
+  EXPECT_EQ(place.firstWidth, 230);
+  BlockMeasures measures = BlockOf(block);
+  EXPECT_EQ(measures.left, 80 * 4);
+  EXPECT_EQ(measures.restWidth, 240 * 4);
+  EXPECT_EQ(measures.firstWidth, 230 * 4);
+  // Inside margins of 20 and 60, it is in the middle of the 320 they leave.
+  block.style.indent = {};
+  block.style.marginLeft = Em(64);        // 20.
+  block.style.marginRight = Percent(15);  // 60.
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restLeft, 60);
+  EXPECT_EQ(place.restWidth, 240);
+  // A width wider than the room leaves the block as wide as its margins
+  // allow.
+  block.style.width = Em(64 * 30);  // 600.
+  place = setting_.PlaceOf(block);
+  EXPECT_EQ(place.restLeft, 20);
+  EXPECT_EQ(place.restWidth, 320);
+  // A width without the bit for `auto` margins is not centered.
+  block.style.width = Percent(60);
+  block.style.breaking = 0;
+  EXPECT_EQ(setting_.PlaceOf(block).restWidth, 320);
+}
+
+TEST_F(FaceSettingTest, LimitsHowNarrowACenteredBlockCanGet) {
+  // The margin limit is a fifth of the page, 80 pixels, on each side. A
+  // block centered at 40% would be 120 in from each side, so it is 240 wide
+  // instead of 160. One at 70% is 280 wide, as the book says.
+  ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
+  bn::layout::BlockPlace place = setting_.PlaceOf(CenteredAt(Percent(40)));
+  EXPECT_EQ(place.restLeft, 80);
+  EXPECT_EQ(place.restWidth, 240);
+  place = setting_.PlaceOf(CenteredAt(Percent(70)));
+  EXPECT_EQ(place.restLeft, 60);
+  EXPECT_EQ(place.restWidth, 280);
+}
+
 TEST_F(FaceSettingTest, TheFirstLinesIndentIsHeldByItselfOnTopOfTheMargin) {
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
   // An indent within 20 is as it is, and one past it is 20.

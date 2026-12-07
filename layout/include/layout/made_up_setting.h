@@ -25,7 +25,9 @@
 //     an image's faces.
 //   - A block's lines are as wide as the page's text less its margins to
 //     left and right, and its first line less its indent as well, each
-//     held to its limit (HeldSides()).
+//     held to its limit (HeldSides()). A block that the book centers first
+//     gets half of the room its width leaves on each side
+//     (CenteredMargins()).
 //   - A line is as high as the block's line height says, a multiple of its
 //     text size or a length, held to its limits (HeldLineHeight()); and one
 //     and a quarter times the size where the block says nothing, or says

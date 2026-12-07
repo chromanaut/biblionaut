@@ -48,8 +48,12 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
   const std::int64_t size = said.size;
   const std::int64_t pageWidth = geometry_.width;
   const std::int64_t narrowest = pageWidth / 10;
-  const BlockSides sides = HeldSides(Quarters(said.marginLeft, pageWidth), Quarters(said.marginRight, pageWidth),
-                                     Quarters(said.indent, pageWidth), said.direction != 0, pageWidth, limits_);
+  SideMargins margins{.left = Quarters(said.marginLeft, pageWidth), .right = Quarters(said.marginRight, pageWidth)};
+  if (IsCentered(said)) {
+    margins = CenteredMargins(margins.left, margins.right, Quarters(said.width, pageWidth), pageWidth);
+  }
+  const BlockSides sides =
+      HeldSides(margins.left, margins.right, Quarters(said.indent, pageWidth), said.direction != 0, pageWidth, limits_);
   measures.restWidth = Held(pageWidth - sides.left - sides.right, 0, pageWidth);
   measures.firstWidth = Held(pageWidth - sides.firstLeft - sides.firstRight, 0, pageWidth);
   measures.left = Held(sides.left, 0, pageWidth);

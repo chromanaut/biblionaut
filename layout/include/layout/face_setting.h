@@ -104,8 +104,8 @@
 // A book's spacing was written for screens wider and higher than a page
 // of the reader's, and is held to what such a page can give, by the limits
 // the reader chose (ReadingChoices::spacing, layout/chapter_pager.h:
-// SpacingLimits), with the arithmetic every setting shares (HeldSides(),
-// HeldSpace(), HeldLineHeight()).
+// SpacingLimits), with the arithmetic every setting shares
+// (CenteredMargins(), HeldSides(), HeldSpace(), HeldLineHeight()).
 //
 // A block's lines are as wide as the page's text less its margins to left
 // and right, and its first line less its indent as well. Each margin is

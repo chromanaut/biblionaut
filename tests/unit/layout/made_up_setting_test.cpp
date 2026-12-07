@@ -180,6 +180,26 @@ TEST(MadeUpSetting, HoldsTheMarginsOfBlocksOneInsideAnotherTogether) {
   }
 }
 
+TEST(MadeUpSetting, SetsACenteredBlockAtItsWidthInTheMiddleOfThePage) {
+  // A block centered at 75% of the page's 1,760 quarters is 1,320 wide,
+  // with 220 on each side.
+  BlockStyle style;
+  style.has = bn::epub::kBlockWidth;
+  style.breaking = bn::epub::kBreakCentred;
+  style.width = {.em = 0, .px = 0, .percent = 75 * 64};
+  BlockMeasures measures = MeasuresOf(style);
+  EXPECT_EQ(measures.left, 220);
+  EXPECT_EQ(measures.restWidth, 1320);
+  EXPECT_EQ(measures.firstWidth, 1320);
+  // At 50%, it would be 440 in from each side. The limit of a fifth of the
+  // page holds each margin to 352.
+  style.width = {.em = 0, .px = 0, .percent = 50 * 64};
+  EXPECT_EQ(MeasuresOf(style).restWidth, 880);
+  measures = MeasuresOf(style, {}, kLimits);
+  EXPECT_EQ(measures.left, 352);
+  EXPECT_EQ(measures.restWidth, 1760 - 352 - 352);
+}
+
 TEST(MadeUpSetting, HoldsTheFirstLinesIndentByItselfOnTopOfTheMargin) {
   // An indent within 88 is as it is, and one past it is 88.
   BlockStyle style;

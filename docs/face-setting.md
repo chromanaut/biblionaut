@@ -60,6 +60,11 @@ It also assigns each run of a block's text one of the measure's style numbers, a
   A percentage is a percentage of the width of the page's text.
   The setting adds the three and rounds the sum to the nearest pixel.
 - **A block's lines** are as wide as the page's text minus the block's margins, and the first line is also narrower by its indent; the setting limits the margins and the indent as described below.
+- **A block that the book centers** has a width and `auto` for both side margins on its own element, which is how CSS centers a block.
+  The setting gives the room that the block's width leaves between its margins to the two margins, half to each, with any odd pixel on the right (`CenteredMargins()`), and then limits the margins as it limits any others (below).
+  So at the default limit of 15% on each side, a centered block is never narrower than 70% of the page's text.
+  A block that is wider than the room keeps the margins it has.
+  Only a block's own element counts: the blocks inside a centered `div` are not centered.
 - **A row of a table** that the pager lays out side by side ([A chapter in pages, on a device](chapter-pager.md)) has a gap of half the reader's size between its columns.
   No column may be narrower than twice the reader's size, or the table is laid out in order.
   A character of a block in a cell counts as wide as the average advance of `etaoinshrdlu`, the most used letters in English, in the reader's face at the block's size, or as half that size where the face has none of those letters.
@@ -106,7 +111,7 @@ With text of 30 pixels, a quotation that a browser indents by 40 pixels on each 
 A chapter that begins 10 ems down the page begins 300 pixels down at that size, two fifths of the X4's page.
 And lines spaced three times their text size apart, or closer together than their letters are high, were spaced that way by the book for a face of its own choosing.
 So the setting limits a block's record to what a small page can give, by limits that the reader chooses (`ReadingChoices::spacing`, a `layout::SpacingLimits` in `layout/chapter_pager.h`).
-Every setting, including the made-up rules ([A chapter in pages](pages.md)), limits a book's spacing with the same arithmetic in that header (`HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), and each setting receives its limits when it is created or when the reader's choices are given to it.
+Every setting, including the made-up rules ([A chapter in pages](pages.md)), limits a book's spacing with the same arithmetic in that header (`CenteredMargins()`, `HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), and each setting receives its limits when it is created or when the reader's choices are given to it.
 
 - **Each margin** is between zero and its limit, which is a fraction of the page's text width.
   A block's margins are the sums of the margins of every block that contains it, so the limit applies to nested blocks together: a list nested three deep is indented no further than one list whose margin is at the limit.
@@ -130,7 +135,8 @@ The defaults are choices, and no code depends on them:
 | How close lines are | the size their text is laid out at, so that they do not overlap |
 | How far apart | twice that size |
 
-The setting limits nothing else of a book's: text is laid out at the image's sizes, a picture is limited to the page, a table too narrow for its columns is laid out in order, a width that the book gives text is ignored, and the importer drops the book's own page margins ([Computed element styles](element-styles.md)).
+The setting limits nothing else of a book's: text is laid out at the image's sizes, a picture is limited to the page, a table too narrow for its columns is laid out in order, and the importer drops the book's own page margins ([Computed element styles](element-styles.md)).
+The setting uses a width that a book gives text only to center a block, as described above.
 
 ## A list's marker
 

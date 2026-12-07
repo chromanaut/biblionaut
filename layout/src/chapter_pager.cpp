@@ -542,6 +542,19 @@ std::int64_t ShareOf(std::uint16_t thousandths, std::int64_t whole, std::int64_t
 
 }  // namespace
 
+bool IsCentered(const epub::BlockStyle& said) noexcept {
+  return (said.breaking & epub::kBreakCentred) != 0 && (said.has & epub::kBlockWidth) != 0;
+}
+
+SideMargins CenteredMargins(std::int64_t left, std::int64_t right, std::int64_t width,
+                            std::int64_t pageWidth) noexcept {
+  const std::int64_t spare = pageWidth - left - right - width;
+  if (spare <= 0) {
+    return {.left = left, .right = right};
+  }
+  return {.left = left + (spare / 2), .right = right + spare - (spare / 2)};
+}
+
 BlockSides HeldSides(std::int64_t left, std::int64_t right, std::int64_t indent, bool fromRight, std::int64_t pageWidth,
                      const SpacingLimits& limits) noexcept {
   const std::int64_t page = std::max<std::int64_t>(pageWidth, 0);

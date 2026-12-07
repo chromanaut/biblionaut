@@ -92,6 +92,17 @@ def share(thousandths: int | None, of: int, none: int) -> int:
     return none if thousandths is None else of * thousandths // 1000
 
 
+def centered(said: dict, left: int, right: int, width: int, page: int) -> tuple[int, int]:
+    """The margins of a block, as `layout::CenteredMargins()` has them. A block that the book centers, with a width
+    and `auto` for both side margins (bit 0x40 of its breaking, and a width), gets the room that its margins and its
+    width leave of the page, half on each side and the odd unit on the right. Its margins are then held as any are."""
+    breaking = said["breaking"][0][0] if "breaking" in said else 0
+    spare = page - left - right - width
+    if "width" not in said or not breaking & 0x40 or spare <= 0:
+        return left, right
+    return left + spare // 2, right + spare - spare // 2
+
+
 def quarters(length: tuple, width: int) -> int:
     """A length in quarters of a pixel: its three amounts, each taken whole, added. The first is so many 64ths of
     the reader's text size, whatever the size of the block's own text."""
@@ -260,8 +271,9 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
         most_margin, most_indent, most_space, least_line, most_line = limits
         room = width - width // 10
         most = min(share(most_margin, width, width), room)
-        left = held(length("left"), 0, most)
-        right = held(length("right"), 0, min(most, room - left))
+        margin_left, margin_right = centered(said, length("left"), length("right"), length("width"), width)
+        left = held(margin_left, 0, most)
+        right = held(margin_right, 0, min(most, room - left))
         indent = held(length("indent"), -share(most_indent, width, width), share(most_indent, width, width))
         from_right = "direction" in said and said["direction"][0][0] != 0
         start = held((right if from_right else left) + indent, 0, room - (left if from_right else right))
@@ -960,6 +972,10 @@ def particular_chapter() -> dict:
     # figures, at numbers where it is written otherwise.
     for kind, number in ((8, 1994), (9, 3888), (7, 27), (6, 0), (5, 7), (9, 4000), (2, 1), (3, 9)):
         things += plain(3, 189, b"An item.", {"marker": ((kind, number), False)})
+    # Blocks that the book centers, with a width and `auto` for both side
+    # margins (bit 0x40 of breaking): one at 75% of the page and one at 50%.
+    for share in (4800, 3200):
+        things += plain(1, 189, even[:900], {"breaking": ((64,), True), "width": ((0, 0, share), True)})
     things += [("id", b"the-last-block")]
     things += plain(1, 190, b"The last block.")
     return {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {7: (2000, 1000),
@@ -1022,6 +1038,15 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     expect([line["beside"] for line in by_block(24)[:3]] == [2, 1, 0] and
            by_block(24)[0]["width"] == 10 * 144 + 9 * 18 and blocks[24]["capital"] == 1,
            f"a capital that a change of style ends: {by_block(24)[0]}")
+    # A centered block at 75% of the page's 1,760 quarters is 1,320 wide and
+    # 220 in from each side, and its lines hold eight words. One at 50% would
+    # be 440 in from each side, but the limit of a fifth of the page holds it
+    # to 352, so its lines are 1,056 wide and hold six.
+    centered = [number for number, block in enumerate(blocks) if "width" in block["style"]]
+    expect([(blocks[number]["left"], blocks[number]["rest"]) for number in centered] == [(220, 1320), (352, 1056)],
+           f"centered blocks: {[(blocks[number]['left'], blocks[number]['rest']) for number in centered]}")
+    expect([sorted({len(line["text"].split()) for line in by_block(number)[:-1]}) for number in centered] == [[8], [6]],
+           f"the lines of centered blocks: {[[line['text'] for line in by_block(number)] for number in centered]}")
 
 
 def main() -> int:

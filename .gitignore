@@ -21,8 +21,11 @@
 # What a fuzzing run builds up and finds (tools/fuzz.py)
 /.fuzz/
 
-# The files the builds download, kept for all of them (cmake/BnDownload.cmake)
-/.downloads/
+# The files the builds download, which every build in the checkout shares
+# (cmake/BnDownload.cmake). In another worktree this can be a link to a
+# checkout's folder, and a rule with no slash after it matches the link as
+# well as the folder.
+/.downloads
 
 # Captures of the diagnostic stream (bn-trace | tee books.log). One from a
 # device can name the books on its card.

@@ -3481,6 +3481,42 @@ TEST(BlockSpacing, HoldsEachMarginToItsShareOfThePageAndNoLessThanNothing) {
   EXPECT_EQ(held.right, 0);
 }
 
+TEST(BlockSpacing, TreatsABlockAsCenteredOnlyWithAWidthAndAutoMargins) {
+  bn::epub::BlockStyle said;
+  EXPECT_FALSE(bn::layout::IsCentered(said));
+  said.breaking = bn::epub::kBreakCentred;
+  EXPECT_FALSE(bn::layout::IsCentered(said));
+  said.has = bn::epub::kBlockWidth;
+  EXPECT_TRUE(bn::layout::IsCentered(said));
+  said.breaking = 0;
+  EXPECT_FALSE(bn::layout::IsCentered(said));
+}
+
+TEST(BlockSpacing, SplitsTheRoomACenteredBlockLeavesBetweenItsMargins) {
+  // Margins of 20 and 60 leave 320 of 400. A block 240 wide leaves 80 of
+  // that, and each margin gets 40.
+  bn::layout::SideMargins margins = bn::layout::CenteredMargins(20, 60, 240, 400);
+  EXPECT_EQ(margins.left, 60);
+  EXPECT_EQ(margins.right, 100);
+  // The odd unit goes to the right.
+  margins = bn::layout::CenteredMargins(0, 0, 397, 400);
+  EXPECT_EQ(margins.left, 1);
+  EXPECT_EQ(margins.right, 2);
+  // A block as wide as the room, or wider, keeps its margins.
+  margins = bn::layout::CenteredMargins(20, 60, 320, 400);
+  EXPECT_EQ(margins.left, 20);
+  EXPECT_EQ(margins.right, 60);
+  margins = bn::layout::CenteredMargins(20, 60, 500, 400);
+  EXPECT_EQ(margins.left, 20);
+  EXPECT_EQ(margins.right, 60);
+  // HeldSides() then holds the margins to their limit, a fifth of the page
+  // here, so the block is never narrower than three fifths of it.
+  margins = bn::layout::CenteredMargins(0, 0, 100, 400);
+  const bn::layout::BlockSides held = bn::layout::HeldSides(margins.left, margins.right, 0, false, 400, kLimits);
+  EXPECT_EQ(held.left, 80);
+  EXPECT_EQ(held.right, 80);
+}
+
 TEST(BlockSpacing, HoldsTheIndentByItselfAndTakesItFromTheMarginAsHeld) {
   // Left to right: an indent of up to a twentieth, 20, from the margin as
   // held, whatever that is; and one that hangs out back to the page's edge.

@@ -245,10 +245,14 @@ std::int32_t FaceSetting::Pixels(const epub::StyleLength& length) const noexcept
 
 FaceSetting::Sides FaceSetting::SidesOf(const epub::BlockStyle& said) const noexcept {
   const std::int64_t page = choices_.pageWidth;
+  SideMargins margins{.left = Pixels(said.marginLeft), .right = Pixels(said.marginRight)};
+  if (IsCentered(said)) {
+    margins = CenteredMargins(margins.left, margins.right, Pixels(said.width), page);
+  }
   // The first line is moved in from the side lines start at, which leaves
   // its left where it was in a block read from right to left.
-  const BlockSides held = HeldSides(Pixels(said.marginLeft), Pixels(said.marginRight), Pixels(said.indent),
-                                    said.direction != 0, page, choices_.spacing);
+  const BlockSides held =
+      HeldSides(margins.left, margins.right, Pixels(said.indent), said.direction != 0, page, choices_.spacing);
   Sides sides;
   sides.restLeft = held.left;
   sides.rest = page - held.left - held.right;
@@ -691,8 +695,8 @@ bool FaceSetting::Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight
   const BlockPlace place = PlaceOf(block);
   const std::int32_t from = room != 0 ? left / FaceMeasure::kUnitsToAPixel : place.restLeft;
   const std::int32_t across = room != 0 ? room / FaceMeasure::kUnitsToAPixel : place.restWidth;
-  const bool centred = (block.style.breaking & epub::kBreakCentred) != 0 && (block.style.has & epub::kBlockWidth) != 0;
-  const std::int32_t width = centred ? std::min<std::int32_t>(Pixels(block.style.width), across) : across / 4;
+  const std::int32_t width =
+      IsCentered(block.style) ? std::min<std::int32_t>(Pixels(block.style.width), across) : across / 4;
   if (width <= 0) {
     return false;
   }

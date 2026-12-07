@@ -349,6 +349,26 @@ struct BlockSides {
   std::int64_t firstRight = 0;
 };
 
+// Whether the book centers a block: its element has a width and `auto` for
+// both side margins, which the importer records as kBreakCentred and the
+// width.
+bool IsCentered(const epub::BlockStyle& said) noexcept;
+
+// A block's margins to the left and to the right.
+struct SideMargins {
+  std::int64_t left = 0;
+  std::int64_t right = 0;
+};
+
+// The margins of a block that the book centers, given the margins of the
+// blocks it is inside (`left` and `right`) and its own `width`, on a page
+// whose text is `pageWidth` wide, all in one unit. The room that the
+// margins and the width leave goes half to each side, and the odd unit to
+// the right. A block at least as wide as that room keeps the margins it
+// has. HeldSides() then holds the margins as it holds any, so the spacing
+// limits also decide how narrow a centered block can get.
+SideMargins CenteredMargins(std::int64_t left, std::int64_t right, std::int64_t width, std::int64_t pageWidth) noexcept;
+
 // Where a block's lines stand, of its margins to the left and to the right
 // and its first line's indent as the book gives them, on a page whose text
 // is `pageWidth` wide, all in one unit. Each margin is held to between

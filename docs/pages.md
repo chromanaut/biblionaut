@@ -45,6 +45,7 @@ The pages check lays out pages by the same rules.
 - A length is the sum of three amounts: a multiple of the reader's text size, a number of pixels, and a fraction of the page's width.
   By the time a block is written, a length that the book gave in em is a multiple of the reader's text size, whatever the size of the block's own text.
 - A block's lines are as wide as the page's text less the block's margins, and its first line is narrower by its indent as well.
+  A block that the book centers gets half of the room its width leaves on each side, as in an image's faces.
   Each margin, and the indent, stays within its limit, as in an image's faces ([A book's blocks in an image's faces](face-setting.md), "A book's spacing on a small page").
 - A line's height is what the block's line height says (a multiple of its text size, or a length), within its limits.
   Where the block says nothing, or says `line-height: normal`, a line is one and a quarter times the block's text size.

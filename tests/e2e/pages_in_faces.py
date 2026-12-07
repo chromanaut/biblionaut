@@ -197,8 +197,9 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
         most_margin, most_indent, most_space, least_line, most_line = limits
         room = page - page // 10
         most = min(pages_tool.share(most_margin, page, page), room)
-        left = held(length("left"), 0, most)
-        right = held(length("right"), 0, min(most, room - left))
+        margin_left, margin_right = pages_tool.centered(said, length("left"), length("right"), length("width"), page)
+        left = held(margin_left, 0, most)
+        right = held(margin_right, 0, min(most, room - left))
         indent = held(length("indent"), -pages_tool.share(most_indent, page, page),
                       pages_tool.share(most_indent, page, page))
         from_right = "direction" in said and said["direction"][0][0] != 0

@@ -288,7 +288,7 @@ The application is a single loop that calls `App::Tick()`.
 Long-running work is done a slice at a time (`XmlParser::Step()`, `Package::Step()`, `TocReader::Step()`, `CssReader::Step()`, and the checks' `Tick()`, which works for about 20 ms and then returns), so the panel and the buttons keep working around it.
 Between turns the loop pauses for as long as `App::PauseUs()` returns, in `hw::WaitForTurn(app.Idle())`; the hardware layer ends the wait early when a button event arrives or the panel becomes idle.
 A firmware built with power management waits longer, and may sleep, while the application is idle.
-Every piece has a stated bound on its work that no input can exceed, and a test that enforces it (`Inflater::MostInputFor()`, `Package::kEntriesPerStep`, `LineBreaker::MostWorkFor()`, `CssCascade::MostWorkFor()`, `StyleStack::MostWorkFor()`, `DocumentBlocks::MostWorkFor()`, `ChapterImporter::kMostPagesPerStep`).
+Every piece has a stated bound on its work that no input can exceed, and a test that enforces it (`Inflater::MostInputFor()`, `Package::kEntriesPerStep`, `LineBreaker::MostWorkFor()`, `CssCascade::MostWorkFor()`, `StyleStack::MostWorkFor()`, `DocumentBlocks::MostWorkFor()`, `ChapterImporter::kMostPagesPerStep`, `ChapterImporter::kMostTagsPerStep`).
 A piece that calls other bounded pieces calls them a stated number of times per call: `ParagraphSetter` gives the line breaker at most one item, and a step of `ChapterPager` makes one call to the segment reader or one to the setter.
 On the device a watchdog monitors the loop: if no turn runs for five seconds, it stops the firmware with a crash report.
 

@@ -378,6 +378,13 @@ inline constexpr std::uint16_t kImportVersion = 9;
 // the figures out from the sizes of the segment's records, and the build
 // fails if they come to more.)
 //
+// What the processor does at a step goes mostly with the elements it is
+// told of, each begun and each ended, and much less with the text: so the
+// parser tells a step of kMostTagsPerStep tags at the most, and one more
+// for an element written as one tag, and goes on from there at the next.
+// That is what bounds the time of a step that reads a piece of a document,
+// where a piece alone would let one step be told of a few hundred.
+//
 // Used by one task.
 class ChapterImporter final : private XmlHandler {
  public:
@@ -398,6 +405,7 @@ class ChapterImporter final : private XmlHandler {
   static constexpr std::size_t kMostFirst = 64;
   static constexpr std::size_t kMostBytesPerStep = DocumentSheets::kMostBytesPerStep;
   static constexpr std::size_t kMostPagesPerStep = 12;
+  static constexpr std::size_t kMostTagsPerStep = 16;
   // How near the most characters a block may have (kSegmentMostBlockCharacters)
   // a paragraph is carried on in another block: after a line end or a
   // sentence's end from this many short of it, which in prose is a few

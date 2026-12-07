@@ -180,6 +180,13 @@ Beside it stand what reading any file of a book takes: the parser's memory, the 
 `bn-bundle import` gives the parser and the table 24 KB each, 134,464 bytes in all, or what the budget of the device `BN_DEVICE` names gives them ([What a device gives an import](memory-budgets.md)), and says how much of those two the book used.
 It reads the book's package too, for its pictures, as a device would, and reads their sizes with `draw::PictureSizes`.
 
+**The processor.**
+What a step costs the processor goes mostly with the elements it is told of, and much less with the text.
+On an X4, fitted to the steps of importing a book of 51 chapters, each element begun took about 1.1 ms and each block about 0.7 ms more, against about 4 ms for reading and parsing a piece (measured on the device, one build).
+So the parser tells a step of 16 tags at the most (`kMostTagsPerStep`), a start and an end each counted, and one more for an element written as one tag, and goes on with the piece at the next step ([XML](xml.md)).
+A step that reads a piece of a document then comes to about 20 ms on an X4 at the most, where a piece alone could tell one step of 342 elements, about 0.6 s (worked out from those rates).
+The twelve pages below are worked out from what a piece holds, and are as true with the limit, which only has a step write less.
+
 **A step.**
 One `Step()` opens the document, or has the finder of sheets do a step, or has the parser read one piece of the document, and never two of those: so it reads 1,024 bytes of the book at the most.
 Once the document is done, a step opens one picture's file, or has the sizer do one step, which reads what its `MostBytesPerStep()` says at the most: 1,540 bytes for `draw::PictureSizes`.
@@ -292,7 +299,7 @@ Every run is of a serif face, which the book's sheet named for the whole body.
   Links: to other chapters, to places in their own document, out of the book and to files that are no chapter, with no chapters given; each way a link is a note's reference and some that are not; white space at a link's edges, a link around blocks, inside another, with nothing shown in it, around a picture standing by itself or in a line, and around or inside a capital that is dropped; and a place's name too long to keep.
   A paragraph longer than a block may be: carried on after a sentence's end, at a space where no sentence ends, after a full stop of Chinese and what closes after it, between two characters where there is no other place, and after a line end, in text that is combined and as written; in the style its text is in; neither inside a link nor after an id, but where nothing else will do; with its record but for what only its first block has, in a list's item; in a cell of a table, in its cell and row; and before a picture, or the second of two line ends, that would take the block past the most.
   And what goes wrong: a document that is not XML from somewhere on, one that cannot be read to its end, one of which nothing is read, a parser with too little memory, storage failing at each of a chapter's first writes.
-  Every step of every import is held to what a step may read and write, and one document is written to come as near the most as importing can.
+  Every step of every import is held to what a step may read and write, and one document is written to have a step write as much as importing can.
   A document read a byte at a time comes to the chapter it does read whole.
 - `e2e.ImportTool` (`tests/e2e/import_tool.py`) works each chapter of a book out a second time in Python, another way round.
   Where the firmware's code goes through a document once, holding back only a space, a few bytes of white space, a block's first characters and a letter with the marks after it, the test keeps the whole document, gathers everything that lies in a block into one list, and answers from the list.

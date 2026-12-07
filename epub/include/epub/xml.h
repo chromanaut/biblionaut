@@ -123,6 +123,8 @@ class XmlParser {
  public:
   // How much of the document is read, and parsed, at each Step().
   static constexpr std::size_t kChunkBytes = 1024;
+  // For Begin(): no limit on the tags a step tells of but its piece's.
+  static constexpr std::size_t kAllTags = SIZE_MAX;
 
   // `memory` must stay alive, and be left alone, as long as the parser is.
   explicit XmlParser(std::span<std::uint8_t> memory) noexcept;
@@ -141,10 +143,14 @@ class XmlParser {
   // dropping whatever document was being read. Both must stay alive until
   // the document is done with. Reads nothing yet.
   //
+  // `tagsPerStep` is the most tags a step tells the handler of, a start and
+  // an end each counted, for this document (Step()); at least one.
+  //
   // Not from inside one of the parser's own handlers, where the parser is
   // part way through a document: that is refused with kInUse, and the
   // document goes on as it was.
-  [[nodiscard]] XmlStatus Begin(core::ByteSource& source, XmlHandler& handler) noexcept;
+  [[nodiscard]] XmlStatus Begin(core::ByteSource& source, XmlHandler& handler,
+                                std::size_t tagsPerStep = kAllTags) noexcept;
 
   // Reads the next piece of the document and tells the handler what is in
   // it. Returns true if there is more to do, false once the document has
@@ -153,11 +159,18 @@ class XmlParser {
   //
   // What a step tells of is in the piece it reads, but for the one thing
   // (a tag, a comment, a declaration) that an earlier piece began and this
-  // one finishes: nothing that could be told is kept for a later step. So a
-  // step begins kChunkBytes / 3 + 1 elements at the most, a tag being three
-  // bytes at the least. A thing longer than a piece is looked over again at
-  // each step until it is finished, which is no more than the parser's
-  // memory holds.
+  // one finishes: with no limit on its tags, nothing that could be told is
+  // kept for a later step. So a step begins kChunkBytes / 3 + 1 elements at
+  // the most, a tag being three bytes at the least. A thing longer than a
+  // piece is looked over again at each step until it is finished, which is
+  // no more than the parser's memory holds.
+  //
+  // With a limit, a step that has told of that many tags stops where it is,
+  // and the next goes on from there and reads nothing: a step reads a piece
+  // or goes on with one, never both. What a handler is told is the same,
+  // in the same pieces, whatever the limit. An element written as one tag
+  // (`<br/>`) is told as a start and an end together, so a step that stops
+  // at its start tells of one tag more than the limit.
   [[nodiscard]] bool Step() noexcept;
 
   // Begin(), and Step() until there is no more.
@@ -187,6 +200,9 @@ class XmlParser {
  private:
   void End() noexcept;
   bool Fail(XmlStatus status) noexcept;
+  // A tag has been told of: the step stops there if it has told of as many
+  // as it may.
+  void Counted() noexcept;
 
   // What expat calls. `self` is the XmlParser.
   static void HandleStart(void* self, const char* name, const char** attributes) noexcept;
@@ -202,6 +218,10 @@ class XmlParser {
   bool finished_ = false;
   bool inHandler_ = false;  // One of the handler's functions is running.
   bool stopped_ = false;    // A handler has stopped the parser: no more is to be told.
+  bool paused_ = false;     // A step stopped part way through its piece, for its tags.
+  bool lastPiece_ = false;  // The piece being parsed is the document's end.
+  std::size_t tagsPerStep_ = kAllTags;
+  std::size_t tagsTold_ = 0;  // By the step in hand.
   int errorCode_ = 0;
   std::uint32_t line_ = 0;
   std::uint32_t byteOffset_ = 0;

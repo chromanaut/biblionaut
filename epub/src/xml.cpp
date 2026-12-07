@@ -2,6 +2,7 @@
 
 #include <expat.h>
 
+#include <algorithm>
 #include <cstring>
 
 #include "core/metrics.h"
@@ -139,7 +140,7 @@ void XmlParser::End() noexcept {
   }
 }
 
-XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler) noexcept {
+XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::size_t tagsPerStep) noexcept {
   if (inHandler_) {
     // Asked by one of its own handlers, with the parser part way through
     // telling it of a document. Starting again would take that document's
@@ -155,6 +156,10 @@ XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler) noexce
   status_ = XmlStatus::kOk;
   finished_ = false;
   stopped_ = false;
+  paused_ = false;
+  lastPiece_ = false;
+  tagsPerStep_ = std::max<std::size_t>(tagsPerStep, 1);
+  tagsTold_ = 0;
   errorCode_ = 0;
   line_ = 1;
   byteOffset_ = 0;
@@ -189,23 +194,35 @@ bool XmlParser::Step() noexcept {
     return false;
   }
   const HeapScope scope(heap_);
-  // The source reads straight into expat's own buffer.
-  void* buffer = XML_GetBuffer(parser_, static_cast<int>(kChunkBytes));
-  if (buffer == nullptr) {
-    return Fail(XmlStatus::kNoMemory);
+  tagsTold_ = 0;
+  XML_Status parsed = XML_STATUS_OK;
+  if (paused_) {
+    // The step before told of as many tags as a step may, part way through
+    // its piece: this one goes on from there.
+    parsed = XML_ResumeParser(parser_);
+  } else {
+    // The source reads straight into expat's own buffer.
+    void* buffer = XML_GetBuffer(parser_, static_cast<int>(kChunkBytes));
+    if (buffer == nullptr) {
+      return Fail(XmlStatus::kNoMemory);
+    }
+    const std::ptrdiff_t read = source_->Read(std::span(static_cast<std::uint8_t*>(buffer), kChunkBytes));
+    if (read < 0 || static_cast<std::size_t>(read) > kChunkBytes) {
+      return Fail(XmlStatus::kSourceFailed);
+    }
+    lastPiece_ = read == 0;
+    parsed = XML_ParseBuffer(parser_, static_cast<int>(read), lastPiece_ ? XML_TRUE : XML_FALSE);
   }
-  const std::ptrdiff_t read = source_->Read(std::span(static_cast<std::uint8_t*>(buffer), kChunkBytes));
-  if (read < 0 || static_cast<std::size_t>(read) > kChunkBytes) {
-    return Fail(XmlStatus::kSourceFailed);
-  }
-  const bool last = read == 0;
-  const XML_Status parsed = XML_ParseBuffer(parser_, static_cast<int>(read), last ? XML_TRUE : XML_FALSE);
+  paused_ = parsed == XML_STATUS_SUSPENDED;
   xmlMemory.Set(Clamped(heap_.HighWater()));
   if (stopped_) {
     // A handler stopped it, and that is how it ended. expat nearly always
     // says so itself. Stopped while telling of the last thing in a
     // document that is cut short, it reports the document instead.
     return Fail(XmlStatus::kStopped);
+  }
+  if (paused_) {
+    return true;
   }
   if (parsed != XML_STATUS_OK) {
     const XML_Error error = XML_GetErrorCode(parser_);
@@ -223,7 +240,7 @@ bool XmlParser::Step() noexcept {
         return Fail(XmlStatus::kNotWellFormed);
     }
   }
-  if (last) {
+  if (lastPiece_) {
     finished_ = true;
     line_ = LineOf(parser_);
     byteOffset_ = ByteOffsetOf(parser_);
@@ -254,6 +271,16 @@ void XmlParser::Stop() noexcept {
     stopped_ = true;
   } else {
     Fail(XmlStatus::kStopped);
+  }
+}
+
+void XmlParser::Counted() noexcept {
+  // expat stops once the handler has returned, with what it was in the
+  // middle of told: the end of an element written as one tag, when this
+  // was its start.
+  ++tagsTold_;
+  if (tagsTold_ == tagsPerStep_ && !stopped_) {
+    XML_StopParser(parser_, XML_TRUE);
   }
 }
 
@@ -293,6 +320,7 @@ void XmlParser::HandleStart(void* self, const char* name, const char** attribute
   parser->inHandler_ = true;
   parser->handler_->OnStartElement(name, XmlAttributes(attributes));
   parser->inHandler_ = false;
+  parser->Counted();
 }
 
 void XmlParser::HandleEnd(void* self, const char* name) noexcept {
@@ -303,6 +331,7 @@ void XmlParser::HandleEnd(void* self, const char* name) noexcept {
   parser->inHandler_ = true;
   parser->handler_->OnEndElement(name);
   parser->inHandler_ = false;
+  parser->Counted();
 }
 
 void XmlParser::HandleText(void* self, const char* text, int length) noexcept {

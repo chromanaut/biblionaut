@@ -28,6 +28,11 @@
 //   - a step begins no more elements than its piece and the one thing it
 //     finishes can hold (kChunkBytes / 3 + 1): nothing read at earlier
 //     steps is kept to be told of later;
+//   - read again with a limit on the tags a step tells of (1, 2, 3 or 16,
+//     by the document's length), a step tells of no more than the limit
+//     and one more, and one that goes on from where the last stopped reads
+//     nothing; and what is told, and how it ends, is what it was without
+//     the limit, unless the parser was stopped between two steps;
 //   - where it says it has got to is not past what it has read;
 //   - a handler that stops it is told nothing more, and one that tries to
 //     begin or step it from inside is refused and changes nothing;
@@ -39,6 +44,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/byte_source.h"
@@ -64,6 +70,8 @@ constexpr unsigned kStoppedBetweenSteps = 7;
 // For the values below those two: the count of things told at which the
 // handler stops the parser. 0 for never.
 constexpr std::array<std::uint32_t, 6> kStopAt = {0, 1, 2, 3, 10, 100};
+// The limits on a step's tags for the second reading.
+constexpr std::array<std::size_t, 4> kTagLimits = {1, 2, 3, 16};
 
 std::span<const std::uint8_t> BytesOf(std::string_view text) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters, as the bytes they are.
@@ -95,12 +103,16 @@ class Listener final : public bn::epub::XmlHandler {
     BN_FUZZ_CHECK(attributes.Name(attributes.Count()).empty() && attributes.Value(attributes.Count()).empty(),
                   "there was an attribute past the last");
     ++begun;
+    ++tags;
+    events += "(" + std::string(name);
     Told();
   }
 
   void OnEndElement(std::string_view name) noexcept override {
     BN_FUZZ_CHECK(!name.empty(), "an element with no name ended");
     (void)bn::fuzz::Touch(name);
+    ++tags;
+    events += ")" + std::string(name);
     Told();
   }
 
@@ -108,18 +120,22 @@ class Listener final : public bn::epub::XmlHandler {
     BN_FUZZ_CHECK(!text.empty(), "a piece of text with nothing in it was told of");
     BN_FUZZ_CHECK(bn::fuzz::IsWholeCharacters(text), "a piece of text was cut inside a character");
     textBytes += text.size();
+    events += "-" + std::string(text);
     Told();
   }
 
   void OnEntity(std::string_view name) noexcept override {
     (void)bn::fuzz::Touch(name);
+    events += "&" + std::string(name);
     Told();
   }
 
   std::uint32_t told = 0;      // How many things it has been told.
   std::size_t begun = 0;       // How many elements it has been told began.
+  std::size_t tags = 0;        // How many tags, starts and ends.
   std::size_t textBytes = 0;   // How much text.
   bool stoppedParser = false;  // It has stopped the parser.
+  std::string events;          // What it was told, written down.
 
  private:
   void Told() noexcept {
@@ -168,6 +184,88 @@ void CheckMemory(const XmlParser& parser) {
                 "the parser has more memory in use than it was given");
 }
 
+// How a reading of the document ended.
+struct Reading {
+  XmlStatus status = XmlStatus::kNotStarted;
+  bool finished = false;
+  int errorCode = 0;
+  std::uint32_t line = 0;
+  std::uint32_t byteOffset = 0;
+  std::string events;
+  bool stoppedBetweenSteps = false;
+};
+
+// Reads the document with `parser`, `piece` bytes from the source at a
+// call, the handler doing as `behaviour` says, and a step telling of
+// `tagsPerStep` tags at the most; and checks what has to hold of each step
+// and of the end.
+Reading Read(XmlParser& parser, std::span<const std::uint8_t> document, std::size_t piece, unsigned behaviour,
+             std::size_t tagsPerStep) {
+  bn::fuzz::PiecewiseSource source(document, piece);
+  Listener listener(parser, behaviour < kStopAt.size() ? kStopAt[behaviour] : 0, behaviour == kMeddles);
+
+  Reading reading;
+  bool more = parser.Begin(source, listener, tagsPerStep) == XmlStatus::kOk;
+  std::size_t steps = 0;
+  bool stoppedForTags = false;  // The step before told of all the tags it might.
+  while (more) {
+    const std::size_t takenBefore = source.Taken();
+    const std::size_t callsBefore = source.Calls();
+    const std::size_t begunBefore = listener.begun;
+    const std::size_t tagsBefore = listener.tags;
+    more = parser.Step();
+    ++steps;
+    BN_FUZZ_CHECK(source.Calls() - callsBefore <= 1 && source.Taken() - takenBefore <= XmlParser::kChunkBytes,
+                  "a step took more from its source than one piece");
+    BN_FUZZ_CHECK(listener.begun - begunBefore <= (XmlParser::kChunkBytes / 3) + 1,
+                  "a step began more elements than its piece and the one thing it finished can hold");
+    if (tagsPerStep != XmlParser::kAllTags) {
+      BN_FUZZ_CHECK(listener.tags - tagsBefore <= tagsPerStep + 1, "a step told of more tags than it may");
+      BN_FUZZ_CHECK(!stoppedForTags || source.Calls() == callsBefore,
+                    "a step that went on from where the last stopped read the source");
+      stoppedForTags = listener.tags - tagsBefore >= tagsPerStep;
+    }
+    CheckMemory(parser);
+    BN_FUZZ_CHECK(parser.ByteOffset() <= source.Taken(), "the parser says it has got past what it has read");
+    BN_FUZZ_CHECK(listener.textBytes <= 2 * source.Taken(), "more text came out than twice what went in");
+    if (more && behaviour == kStoppedBetweenSteps && steps == 2) {
+      parser.Stop();
+      reading.stoppedBetweenSteps = true;
+      BN_FUZZ_CHECK(parser.Status() == XmlStatus::kStopped, "a parser stopped between steps does not say so");
+    }
+  }
+
+  const XmlStatus status = parser.Status();
+  BN_FUZZ_CHECK(status == XmlStatus::kOk || status == XmlStatus::kNotWellFormed ||
+                    status == XmlStatus::kUnsupportedEncoding || status == XmlStatus::kNoMemory ||
+                    status == XmlStatus::kStopped,
+                "parsing ended with a status it cannot end with here");
+  BN_FUZZ_CHECK(parser.Finished() == (status == XmlStatus::kOk),
+                "a document is called read to its end that was not, or the other way about");
+  BN_FUZZ_CHECK(!parser.Step() && parser.Status() == status, "a parser that had ended went on");
+  if (listener.stoppedParser || reading.stoppedBetweenSteps) {
+    BN_FUZZ_CHECK(status == XmlStatus::kStopped, "a parser that was stopped does not say so");
+  } else {
+    BN_FUZZ_CHECK(status != XmlStatus::kStopped, "a parser says it was stopped that nobody stopped");
+  }
+  if (status == XmlStatus::kNoMemory) {
+    BN_FUZZ_CHECK(parser.Memory().FailureCount() > 0,
+                  "the parser says it ran out of memory, and its memory refused nothing");
+  }
+  BN_FUZZ_CHECK(
+      (parser.ErrorCode() != 0) == (status == XmlStatus::kNotWellFormed || status == XmlStatus::kUnsupportedEncoding),
+      "the parser gives a number for a mistake when there was none, or none when there was one");
+  BN_FUZZ_CHECK(parser.Line() >= 1, "the parser is at a line before the first");
+
+  reading.status = status;
+  reading.finished = parser.Finished();
+  reading.errorCode = parser.ErrorCode();
+  reading.line = parser.Line();
+  reading.byteOffset = parser.ByteOffset();
+  reading.events = std::move(listener.events);
+  return reading;
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -183,54 +281,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const unsigned memoryChoice = choices & 3U;
   const std::span<std::uint8_t> given = std::span<std::uint8_t>(memory).first(kMemoryBytes[memoryChoice]);
   XmlParser parser(given);
+  const std::size_t piece = kSourcePieces[(choices >> 2U) & 7U];
 
-  bn::fuzz::PiecewiseSource source(document, kSourcePieces[(choices >> 2U) & 7U]);
-  Listener listener(parser, behaviour < kStopAt.size() ? kStopAt[behaviour] : 0, behaviour == kMeddles);
-
-  bool stoppedBetweenSteps = false;
-  bool more = parser.Begin(source, listener) == XmlStatus::kOk;
-  std::size_t steps = 0;
-  while (more) {
-    const std::size_t takenBefore = source.Taken();
-    const std::size_t callsBefore = source.Calls();
-    const std::size_t begunBefore = listener.begun;
-    more = parser.Step();
-    ++steps;
-    BN_FUZZ_CHECK(source.Calls() - callsBefore <= 1 && source.Taken() - takenBefore <= XmlParser::kChunkBytes,
-                  "a step took more from its source than one piece");
-    BN_FUZZ_CHECK(listener.begun - begunBefore <= (XmlParser::kChunkBytes / 3) + 1,
-                  "a step began more elements than its piece and the one thing it finished can hold");
-    CheckMemory(parser);
-    BN_FUZZ_CHECK(parser.ByteOffset() <= source.Taken(), "the parser says it has got past what it has read");
-    BN_FUZZ_CHECK(listener.textBytes <= 2 * source.Taken(), "more text came out than twice what went in");
-    if (more && behaviour == kStoppedBetweenSteps && steps == 2) {
-      parser.Stop();
-      stoppedBetweenSteps = true;
-      BN_FUZZ_CHECK(parser.Status() == XmlStatus::kStopped, "a parser stopped between steps does not say so");
-    }
+  const Reading whole = Read(parser, document, piece, behaviour, XmlParser::kAllTags);
+  const Reading limited = Read(parser, document, piece, behaviour, kTagLimits[document.size() % kTagLimits.size()]);
+  if (!whole.stoppedBetweenSteps && !limited.stoppedBetweenSteps) {
+    BN_FUZZ_CHECK(limited.status == whole.status && limited.finished == whole.finished &&
+                      limited.errorCode == whole.errorCode && limited.line == whole.line &&
+                      limited.byteOffset == whole.byteOffset && limited.events == whole.events,
+                  "a limit on the tags a step tells of changed what was told, or how it ended");
   }
-
-  const XmlStatus status = parser.Status();
-  BN_FUZZ_CHECK(status == XmlStatus::kOk || status == XmlStatus::kNotWellFormed ||
-                    status == XmlStatus::kUnsupportedEncoding || status == XmlStatus::kNoMemory ||
-                    status == XmlStatus::kStopped,
-                "parsing ended with a status it cannot end with here");
-  BN_FUZZ_CHECK(parser.Finished() == (status == XmlStatus::kOk),
-                "a document is called read to its end that was not, or the other way about");
-  BN_FUZZ_CHECK(!parser.Step() && parser.Status() == status, "a parser that had ended went on");
-  if (listener.stoppedParser || stoppedBetweenSteps) {
-    BN_FUZZ_CHECK(status == XmlStatus::kStopped, "a parser that was stopped does not say so");
-  } else {
-    BN_FUZZ_CHECK(status != XmlStatus::kStopped, "a parser says it was stopped that nobody stopped");
-  }
-  if (status == XmlStatus::kNoMemory) {
-    BN_FUZZ_CHECK(parser.Memory().FailureCount() > 0,
-                  "the parser says it ran out of memory, and its memory refused nothing");
-  }
-  BN_FUZZ_CHECK(
-      (parser.ErrorCode() != 0) == (status == XmlStatus::kNotWellFormed || status == XmlStatus::kUnsupportedEncoding),
-      "the parser gives a number for a mistake when there was none, or none when there was one");
-  BN_FUZZ_CHECK(parser.Line() >= 1, "the parser is at a line before the first");
 
   // Whatever that document did to it, the parser reads the next one
   // rightly, if it has the memory to read anything.

@@ -330,8 +330,11 @@ struct CheckFixture {
   }
 
   // What the trace holds under `id`, in order.
+  // The ring holds every record a test's books make, the importer's steps
+  // among them; one too small would lose the first books' records.
   std::vector<std::uint32_t> Recorded(bn::core::SpanId id) {
-    std::array<bn::core::TraceRecord, 64> records{};
+    EXPECT_EQ(trace.tracer.DroppedCount(), 0U) << "the trace ring is too small for what the check recorded";
+    std::vector<bn::core::TraceRecord> records(trace.tracer.Capacity());
     const std::size_t count = trace.tracer.Drain(records);
     std::vector<std::uint32_t> numbers;
     for (std::size_t i = 0; i < count; ++i) {
@@ -342,7 +345,7 @@ struct CheckFixture {
     return numbers;
   }
 
-  bn::test::TraceFixture<64> trace;
+  bn::test::TraceFixture<1024> trace;
   bn::test::FakeSink sink;
   bn::core::TraceStream stream{trace.tracer, sink};
   FakeStorage storage;

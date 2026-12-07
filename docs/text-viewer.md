@@ -18,9 +18,15 @@ tools/idf --device x4 -DBN_TEXT_VIEWER=ON build flash        # back to normal: -
 | Button | What it does |
 |---|---|
 | Right, Down | Shows the next page with a fast refresh (every fifteenth page with a half refresh) |
-| Left, Up | Shows the previous page, among the pages already shown |
+| Left, Up | Shows the previous page |
 | Confirm | Switches to the image's next size, starting from where the page shown begins |
 | Back | Switches from the serif to the sans, or back to the serif, starting from the same place |
+
+The viewer keeps where each page it has shown begins, as a byte of a paragraph's text, which means the same place in any size or face.
+A change of size or face sets the page shown again, starting with the line that holds the first word of the page, and the page keeps its number.
+The viewer keeps where the pages before it began, so Left or Up then shows the previous page, set in the new size or face from where that page began.
+The viewer then sets the pages after that page again from its end, so going forward from any page never skips text or shows any twice.
+Going back over pages that began in another size or face can repeat or skip a few lines between two of them, because each page begins where it began in the other size or face.
 
 The viewer reads the text as `bn-lines` does: an empty line ends a paragraph, a line end inside a paragraph ends a line of the text there, and text between two asterisks is italic.
 The paragraph setter lays out each paragraph, measuring it with the image's faces and hyphenating it with the built-in table of the reader's default language, which the viewer assumes plain text is in ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
@@ -66,13 +72,15 @@ A turn of the loop works for about 20 ms.
 In each step, the viewer reads 256 bytes of a paragraph, makes one call of the setter or places one line, or the glyph panel makes one band and the panel writes it, so the buttons keep responding during a paragraph of any length.
 The viewer acts on a button once the page in progress is laid out and the panel is free.
 It gives up a page whose refresh has not begun in favor of the page requested, and it drops the grays of a page that has already been shown.
-For each page shown, the viewer logs a line that says which page it was and where the time went:
+For each page shown, the viewer logs a line that says which page it was, counted from the first page of the text, and where the time went.
+Here the viewer shows two pages, switches to the other size and then to the sans, and goes back a page:
 
 ```
-text: page 1, serif 30 px, 17 lines, 382 glyphs: set 3 ms, planes 8 ms, full refresh 3588 ms, gray planes 20 ms, gray pass 225 ms, old plane 19 ms
-text: page 2, serif 30 px, 16 lines, 324 glyphs: set 5 ms, planes 11 ms, fast refresh 434 ms, gray planes 14 ms, gray pass 215 ms, old plane 17 ms; the end of the text
-text: page 1, serif 34 px, 15 lines, 273 glyphs: set 4 ms, planes 9 ms, fast refresh 434 ms, gray planes 12 ms, gray pass 214 ms, old plane 8 ms
-text: page 1, sans 34 px, 15 lines, 292 glyphs: set 3 ms, planes 7 ms, fast refresh 429 ms, gray planes 11 ms, gray pass 221 ms, old plane 11 ms
+text: page 1, serif 34 px, 19 lines, 286 glyphs: set 2 ms, planes 8 ms, full refresh 3586 ms, gray planes 9 ms, gray pass 221 ms, old plane 8 ms
+text: page 2, serif 34 px, 18 lines, 272 glyphs: set 2 ms, planes 11 ms, fast refresh 428 ms, gray planes 11 ms, gray pass 223 ms, old plane 9 ms; the end of the text
+text: page 2, serif 30 px, 17 lines, 279 glyphs: set 10 ms, planes 10 ms, fast refresh 428 ms, gray planes 15 ms, gray pass 216 ms, old plane 9 ms; the end of the text
+text: page 2, sans 30 px, 17 lines, 279 glyphs: set 5 ms, planes 15 ms, fast refresh 439 ms, gray planes 18 ms, gray pass 218 ms, old plane 9 ms; the end of the text
+text: page 1, sans 30 px, 21 lines, 375 glyphs: set 3 ms, planes 13 ms, fast refresh 436 ms, gray planes 17 ms, gray pass 224 ms, old plane 22 ms
 ```
 
 (This output is from the desktop, in a build with the sanitizers: the refreshes are the simulated panel's, and the other times are no measure of a device.)

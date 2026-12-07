@@ -74,10 +74,18 @@ namespace bn::reader {
 // buttons go on around it. What a button asks for is done when the page
 // under way is set and the panel is free: while its refresh has not begun
 // the page is given up for the one asked for, and so are its grays.
-// Going back goes over the pages already shown: changing the size or the
-// face begins again from the page shown, which is then the first that can
-// be gone back to. For each page shown, a line of log text says what it
-// was and how long each part of showing it took.
+//
+// The viewer keeps where each page it has gone through begins, as a byte of
+// a paragraph's text, so a place stays good in any face and size. A change
+// of size or face sets the page shown again from where it began, in the
+// new faces, and keeps where the pages before it began. Going back shows a
+// page that began in other faces or another size from where it began, set
+// in the faces now in use, and sets the pages after it again from its end.
+// So going forward from any page neither passes over text nor shows any
+// twice. A page begins with the line that holds its first byte, which in
+// other faces may begin a few words earlier. For each page shown, a line
+// of log text says which page it was, counted from the first page of the
+// text, and how long each part of showing it took.
 //
 // The memory for the glyphs of a page, a band, the breaker and the
 // setter is taken from the heap at Start(): about 51 KB for the X4's
@@ -140,9 +148,9 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   bool WorkWaiting() const noexcept override;
 
   State CurrentState() const noexcept { return state_; }
-  // The page on the panel or on its way, from 0, among those gone through
-  // since the face or the size last changed; and how many pages have been
-  // fully shown.
+  // The page on the panel or on its way, counted from 0 for the first page
+  // of the text; a change of size or face keeps the number of the page
+  // shown. And how many pages have been fully shown.
   std::size_t Page() const noexcept { return page_; }
   std::size_t Shown() const noexcept { return shown_; }
   // The sizes the image has, and the one text is set in.
@@ -160,11 +168,12 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   std::uint16_t PageHeight() const noexcept { return panel_.PageHeight(); }
 
  private:
-  // Where in the text a page begins: a paragraph's place in the file, and
-  // which of its lines.
+  // Where in the text a page begins: a paragraph's place in the file, and a
+  // byte of the paragraph's text. The page begins with the line that holds
+  // that byte, or with the first line after it if no line holds it.
   struct Place {
     std::uint32_t offset = 0;
-    std::uint32_t line = 0;
+    std::uint32_t byte = 0;
   };
 
   // One paragraph, read and set.
@@ -213,6 +222,8 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   void BeginPage() noexcept;
   // One step of setting the page. True when the page is set.
   bool SetStep() noexcept;
+  // Places the paragraph's lines from the one the page begins with.
+  void BeginPlacing() noexcept;
   bool ReadStep() noexcept;  // True when the paragraph is read, or there is none.
   bool FeedStep() noexcept;  // True when it has all been given to the setter.
   void PageSet() noexcept;
@@ -257,11 +268,14 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   std::uint16_t lineHeight_ = 0;
   std::uint16_t ascent_ = 0;
 
-  // The text, and the pages gone through.
+  // The text, and where the pages gone through begin.
   std::array<std::uint8_t, 4096> fileBuffer_{};
   core::BlockFile file_{fileBuffer_};
   std::vector<Place> pages_;
   std::size_t page_ = 0;
+  // The first of pages_ that was set in the faces now in use. The places
+  // before it are where pages began in other faces or sizes.
+  std::size_t fresh_ = 0;
   std::size_t shown_ = 0;
   bool atEnd_ = false;
 
@@ -278,8 +292,9 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   std::size_t feedBreakAt_ = 0;
   std::uint16_t feedStyle_ = 0;
 
-  // The page being set.
+  // The page being set, and the line of the paragraph to be placed next.
   Place at_;
+  std::size_t lineAt_ = 0;
   std::int32_t top_ = 0;
   std::size_t lineCount_ = 0;
   std::int32_t baseline_ = 0;  // Of the line being placed.

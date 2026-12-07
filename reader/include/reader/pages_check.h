@@ -80,7 +80,7 @@ class LogLine;
 // found, after which the turn ends, so that the serial line is not given
 // more than it holds.
 //
-// Used by one task. It is 60 KB, most of it the records of a page's lines
+// Used by one task. It is 64 KB, most of it the records of a page's lines
 // and what the setter works in: too big for a stack.
 class PagesCheck final : public DeviceCheck {
  public:

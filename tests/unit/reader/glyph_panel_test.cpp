@@ -335,6 +335,34 @@ TEST(GlyphPanel, WritesAPageAheadNoFurtherOnceTheListChanges) {
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
 }
 
+TEST(GlyphPanel, GivesBackItsMemoryOnceAPagesRefreshHasBegunAndTakesItBackToShowAnother) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  fixture.ShowAt(5, fixture.letter, Change::kAnew);
+  // The panel writes the page's bands and starts its refresh.
+  for (int band = 0; band < 100 && panel.Writing(); ++band) {
+    fixture.OneBand();
+  }
+  ASSERT_FALSE(panel.Writing());
+  ASSERT_EQ(fixture.display.Count(Op::kRefresh), 1U);
+  panel.GiveBackMemory();
+  EXPECT_TRUE(panel.Glyphs().empty());
+  EXPECT_FALSE(fixture.planes.Holding());
+  // The refresh finishes without the list, and the panel shows the page.
+  for (int turn = 0; turn < 100 && fixture.planes.Busy(); ++turn) {
+    fixture.display.busy = false;
+    fixture.planes.Tick(fixture.clock.NowUs() + 1000);
+  }
+  EXPECT_FALSE(fixture.planes.Busy());
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 0);
+  // The panel allocates its memory again and shows another page.
+  ASSERT_TRUE(panel.TakeMemoryBack());
+  fixture.ShowAt(30, fixture.letter, Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
+}
+
 TEST(GlyphPanel, ShowsAPageAskedForWhileItIsWrittenAheadOnceTheWritingIsDone) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;

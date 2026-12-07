@@ -158,6 +158,16 @@ class GlyphPanel {
 
   // Empties the list. A page being shown is let go.
   void Clear() noexcept;
+  // GiveBackMemory() frees the list, its bands and a row of a picture. It
+  // empties the list and lets go of a page being shown, as Clear() does.
+  // The caller waits until the panel is not writing a page from the list
+  // (Writing()); a page whose refresh has started finishes without it. The
+  // panel can place or show nothing until TakeMemoryBack() allocates the
+  // memory again, which returns false if the allocation fails. The panel
+  // also forgets the own pictures (UseOwnPictures()), which the caller gives
+  // again.
+  void GiveBackMemory() noexcept;
+  [[nodiscard]] bool TakeMemoryBack() noexcept;
   // Gives up a page being written, before its refresh, and keeps the list:
   // the page may be shown again from it (Show()).
   void GiveUp() noexcept;

@@ -35,17 +35,17 @@ For each book:
    The check closes the bundle, opens it again as a read-only reader would, and reads it.
    It checks the bundle's four tables against their checksums, checks that every chapter's record is the record that was committed, and then reads every byte after the bundle's first page.
 5. **Characters.**
-   The check gathers the characters that the chapters use from each imported chapter's page of characters ([A chapter's bytes](segment.md)).
+   The check gathers the characters that the chapters use from each imported chapter's page of characters ([Segments](segment.md)).
    Where the device has a fonts image, the check compares those characters with the image: of the characters a page draws, it finds those that no face of the image has (`layout/font_coverage.h`).
    A character counts unless it is a control character or a character that is never drawn, such as a soft hyphen.
    A face has a character if it has a glyph for it, whatever the face's role, style or size.
    The check searches the faces one at a time: it maps each face only while it searches that face, and then frees the mapping.
 
-The check does the first three steps, and reopens the bundle, with the [book importer](book-importer.md), whose steps are the check's steps.
+The check does the first three steps, and reopens the bundle, through the [book importer](book-importer.md); the importer's steps are the check's steps.
 
 The check's importer provides the parser, the table of a book's rules and the package reader with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
 That is 24,576 bytes each on a device without PSRAM, such as the X4 and the X3, and more on a device whose heap has PSRAM, such as the T5.
-`bn-bundle import` provides the same amounts when `BN_DEVICE` names the device, so a document that one rejects for lack of memory, the other rejects too.
+`bn-bundle import` provides the same amounts when `BN_DEVICE` names the device, so the device and the tool reject the same documents for lack of memory.
 
 The check reports what it finds as log text.
 It ends its turn after each line about a book, so as not to send the serial line more than it can hold, and sends the run's last lines all in its last step.
@@ -88,7 +88,7 @@ For each book, the check first reports:
 
 Then the check logs a line for each document of the spine:
 
-- what became of the document: whole; cut short or refused, and why; or no document;
+- the document's outcome: whole; cut short or refused, and why; or no document;
 - for a document that was imported, its blocks and characters, the bytes of its segment, how many things the importer left out of it, and the checksum of its segment's directory;
 - after the semicolon, what only importing reveals: how many of its blocks begin with a drop cap, how many steps the importer needed, and how long the import took, with the card's share of that time.
 

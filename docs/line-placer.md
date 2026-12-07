@@ -1,10 +1,10 @@
 # Where a line's glyphs go
 
-The paragraph setter reports which of a paragraph's text is on a line and how wide the measure found it ([Laying out a paragraph's text in lines](paragraph-setter.md)), but not where each letter goes.
+The paragraph setter reports which part of a paragraph's text is on a line and how wide the measure found it ([Laying out a paragraph's text in lines](paragraph-setter.md)), but not where each letter goes.
 `layout/line_placer.h` does that.
 Whatever draws a line gives `LinePlacer` the line's text again, in the styles it was laid out in.
 `LinePlacer` reports each glyph that is drawn, the pen position for it, and how far above the baseline it stands.
-Both viewers draw with it ([Trying faces on the panel](text-viewer.md), [A book on the panel](book-viewer.md)), and so will the reader of a book.
+Both viewers draw with it ([The text viewer](text-viewer.md), [The book viewer](book-viewer.md)), and so will the reader of a book.
 
 ## What it does
 
@@ -22,7 +22,7 @@ Both viewers draw with it ([Trying faces on the panel](text-viewer.md), [A book 
   Whatever draws the line gives the amount: for a justified line, its block's width minus the line's width.
 - **A line that ends inside a word with a hyphen shown** has the hyphen after its last glyph, kerned with that glyph and in the style of the text before it.
 - **Each glyph stands where its style does**: as far above or below the line's baseline as the measure says text in the style is drawn (`FaceMeasure::RiseOf()`).
-  That is where the face setting places raised and lowered text, such as superscript and subscript ([A book's blocks in an image's faces](face-setting.md)).
+  That is where the face setting places raised and lowered text, such as superscript and subscript ([The face setting](face-setting.md)).
   The pen advances for a raised or lowered glyph as for any other glyph, so raising or lowering text moves nothing along the line.
 - **The text arrives in pieces**, as a chapter's text does from a card, and a stretch may span several pieces.
   The placer keeps a piece's bytes only until the call that gave them returns.
@@ -36,13 +36,13 @@ Both viewers draw with it ([Trying faces on the panel](text-viewer.md), [A book 
   The placer keeps the marks with each byte and reports them with each movement.
   A glyph has the marks of the first byte it stands for, and the hyphen has those of the last byte of text before it.
   The book viewer marks the text a book underlines and the text it strikes through.
-  So the book viewer knows how far each marked span extends, including its spaces and its kerning, and which movements were over spaces ([A book on the panel](book-viewer.md)).
+  So the book viewer knows how far each marked span extends, including its spaces and its kerning, and which movements were over spaces ([The book viewer](book-viewer.md)).
   The marks do not change where any glyph goes, and the placer does not split a stretch where the marks change: a stretch whose letters are marked differently is kerned and forms ligatures as one stretch.
 
 ## Its limits
 
 - **A stretch longer than 252 bytes** (the most the setter takes as one word) is drawn in parts of 252 bytes, with a character in progress finished first, and nothing is kerned from one part to the next.
-  The setter also takes so long a word in parts, and takes a word wider than a line one character at a time, with no kerning.
+  The setter also splits such a long word into parts, and takes a word wider than a line one character at a time, with no kerning.
   So such a word may be drawn a few pixels narrower or wider than the setter counted it.
 - **Memory**: 396 bytes on the device, most of it the stretch being collected and the marks of its bytes, and none of the caller's memory.
 - **Flash**: 1.4 KB, as compiled for the device.
@@ -61,4 +61,4 @@ They check that the pen goes where the faces put it:
 
 They also check that the movements the placer reports match where the pen goes, with their styles, rises and marks, including a ligature's movements and the hyphen's.
 One test lays out two hundred paragraphs of words that are kerned, form ligatures and are hyphenated, in two styles, with the paragraph setter, and checks that every line's glyphs end where the setter said the line would.
-The fuzz target `line_placer` ([Fuzzing](fuzzing.md)) holds the placer to the measure for any bytes at all.
+The fuzz target `line_placer` ([Fuzzing](fuzzing.md)) checks the placer against the measure for any bytes at all.

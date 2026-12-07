@@ -5,7 +5,7 @@ A firmware built with `-DBN_BOOK_CHECK=ON` reads every book on the SD card from 
 It shows whether a device reads books correctly, and how fast.
 It writes nothing to the card.
 
-It treats as a book every file whose name ends in `.epub` in `/books` and in each folder in `/books`, one level down and no further.
+It treats every file whose name ends in `.epub` as a book, in `/books` and in each folder in `/books`, one level down and no further.
 If there is no `/books`, or no book in it, the check looks in the top directory and its folders instead (`reader/book_check.h`).
 It skips every file or folder whose name begins with a dot, as everything that lists the card does.
 Computers and other firmware keep such folders for themselves, and a Mac writes a `._` file beside each file it copies to a card.
@@ -71,8 +71,8 @@ book check: the longest step: 1132 us, opening the directory.
 (Those figures come from a desktop, and the book names are made up.)
 The check opens a book's file four times: twice to read its package and twice to read the book through.
 The line about opening reports how long those opens took, and the book's position in the listing of its folder, since opening a file means going past the names listed before it.
-The line about the places reports how many reads of storage the sixteen places needed, how long going to all sixteen took, and the longest single place.
-There are fewer reads than places in a file so small that one place falls in the same block as the place before it.
+The line about the places reports how many reads of storage the sixteen places needed, how long it took to reach all sixteen, and the longest single place.
+A file so small that one place falls in the same block as the place before it needs fewer reads than places.
 None of the places' figures are included in the book's other figures.
 
 The check reports four other times:
@@ -122,7 +122,7 @@ After that, if there are any, it reports how many documents could not be opened,
 The second line reports how many bytes the table of the book's rules uses of the 32 KB that the check provides for it, and how many rules the table holds, after the last document's own rules have been removed from it.
 It also reports how much space the names of the book's sheets occupy, and the cost of finding the sheets.
 The check counts that cost separately, as it does the package's.
-Then comes one line for each kind of thing that was left out, with a count (`styles: left out 12: import of no file of the book.`).
+Then the check logs one line for each kind of thing that was left out, with a count (`styles: left out 12: import of no file of the book.`).
 When a book's package could not be read, the book has no spine to go through, and the check logs nothing about its styles.
 Finding the sheets needs a second block of memory, of about 42 KB, which the check allocates when it is constructed, unless it is constructed for brief runs.
 If that allocation fails, the run logs it (`styles: NOT READ: no memory for them.`) and finds no sheets.
@@ -171,7 +171,7 @@ It reads no book through and finds no document's sheets, since finding them mean
 A brief run takes seconds where a full run takes minutes.
 It still reports whether each book opens, what each book contains, and the cost of opening the book and moving around in it.
 In a brief run the check opens a book's file twice.
-A book has the line `book 1: ok. Not read through.` in place of its lines about entries, times and XML, and then its line about opening.
+For each book, the check logs the line `book 1: ok. Not read through.` in place of its lines about entries, times and XML, followed by its line about opening.
 The run logs `book check: passed. 34 books opened, none read through.` in place of its lines about entries, times and XML.
 Its lines about packages, contents, opening, places and the longest step follow, as in a full run.
 

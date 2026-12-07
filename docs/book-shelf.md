@@ -1,4 +1,4 @@
-# The book viewer's books
+# The book shelf
 
 `reader::BookShelf` (`reader/book_shelf.h`) holds the [book viewer](book-viewer.md)'s books.
 It lists the bundles in the card's `/pages` folder and the EPUBs there that have no bundle, opens the book the viewer asks for, reports whether that book's bundle must be rebuilt, and keeps where each book was left.
@@ -7,13 +7,13 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
 
 - **The books** are the files in the folder, in the order of their names, 64 at most.
   The shelf skips any name that begins with a dot, such as the `._` files a Mac writes beside each file it copies to a card.
-  An EPUB (a file whose name ends in `.epub`, in any case) is the same book as a bundle beside it whose name, without `.bundle` if it ends in that, is the EPUB's name without `.epub`, ignoring case.
+  An EPUB (a file whose name ends in `.epub`, in any case) and a bundle beside it are the same book when the bundle's name, without `.bundle` if it ends in that, matches the EPUB's name without `.epub`, ignoring case.
   The shelf does not list such an EPUB separately.
   The shelf lists an EPUB with no bundle beside it as the bundle it is to have: its name with `.bundle` in place of `.epub`.
-- **The shelf opens a book** a step at a time ([The file a book is imported into](bundle.md)), after closing whatever book was open.
+- **The shelf opens a book** a step at a time ([The bundle](bundle.md)), after closing whatever book was open.
   If the file cannot be opened, `BeginOpen()` returns why, and the viewer shows a note that the book cannot be opened and logs the reason.
-  Once the book is open, the shelf reads its count of chapters and its own language from its bundle, and treats a language that cannot be read as no language named.
-- **The shelf reports that a book must be rebuilt** from its EPUB when the book's bundle cannot be used (`ToBeMade()`); the viewer rebuilds it with the book importer ([Books that have no bundle it can use](book-viewer.md#books-that-have-no-bundle-it-can-use)).
+  Once the book is open, the shelf reads the book's chapter count and language from its bundle, and treats a language that cannot be read as no language named.
+- **The shelf reports that a book must be rebuilt** from its EPUB when the book's bundle cannot be used (`ToBeMade()`); the viewer rebuilds it with the book importer ([Books without a usable bundle](book-viewer.md#books-without-a-usable-bundle)).
   This applies to a book listed for an EPUB with no bundle; to one whose bundle is of another version of the format, is damaged, or is not a bundle at all; and to one whose bundle is not of the EPUB beside it.
   The shelf closes the bundle's file, so that the viewer can build the bundle there.
 - **The shelf checks the EPUB beside a bundle** each time the book is chosen, once its bundle is open.
@@ -26,11 +26,11 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
 - **The shelf keeps where each book was left** on the card, in the `.places` folder inside `/pages`, in a file for each book with the bundle's name ([Where a book was left](place-file.md)).
   The name `.places` begins with a dot, so the shelf does not list it as a book.
   The shelf reads the place as it opens the book.
-  If the place is of the same EPUB as the bundle, and of a chapter the bundle has, the book opens there, and the shelf logs a line that says where, and whether the bundle was built under other text rules than the place was.
+  If the place is of the same EPUB as the bundle, and of a chapter the bundle has, the book opens there, and the shelf logs a line that says where, and whether the bundle was built under different text rules from those the place was saved under.
   Otherwise the book opens at its start, and if a place was saved but cannot be used, the shelf logs the reason.
 - **The shelf keeps the place of the page shown**, and saves it when the viewer asks ([Where a book was left](book-viewer.md#where-a-book-was-left)), but only if it differs from the place already saved, or read when the book was opened.
   The shelf logs a line that says it saved the place and how long saving took, or why it could not save it.
-  If saving fails, the shelf creates the folder again before it tries to save the next place it keeps.
+  If saving fails, the shelf recreates the folder before it tries to save the next place it keeps.
   Opening another book discards a place that the shelf kept and has not saved, and the viewer saves that place before it opens another book.
 
 ## Its limits
@@ -61,4 +61,4 @@ Its unit tests write bundles and files onto a simulated card, and check:
 - that a saved place in a chapter past the book's last is not used;
 - that a kept place is discarded when another book is opened.
 
-The book viewer's tests check when the viewer saves a place, and that the book opens where it was left ([A book on the panel](book-viewer.md#checked)).
+The book viewer's tests check when the viewer saves a place, and that the book opens where it was left ([The book viewer](book-viewer.md#checked)).

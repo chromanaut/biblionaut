@@ -63,13 +63,13 @@ It decides which elements' text goes into which paragraph, and the space between
   `initial` is the property's initial value.
 
 **Where this differs from a browser.**
-Each difference is deliberate, in addition to the treatment of mathematics, ruby annotations and `inherit` described above:
+Besides the treatment of mathematics, ruby annotations and `inherit` described above, there are these differences, each deliberate:
 
 - `body` has no default margin, where a browser gives it 8 pixels.
 - The stack ignores the margins and padding that the book gives `html` and `body`, and counts them.
   They are the book's page margins, and the reader sets a page's margins.
-- A link is not underlined because it is a link.
-  An underline that the book declares is kept, flagged as the book's.
+- The stack does not underline a link because it is a link.
+  It keeps an underline that the book declares, flagged as the book's.
 - A heading is kept with the element that follows it.
 - A line height given in em or as a percentage stays a multiple of the font size for descendants, as a plain number does.
   A browser instead computes it to a length at the element and passes that length down.
@@ -141,7 +141,7 @@ C indent: 0 book
 
 The tool prints a line for each value that differs from what an element would have with no parent, no declarations and no defaults for its element type, and adds `book` after each value the book declared.
 The heading's size is 1,500 thousandths of the reader's text size because it is an `h2`, so its `margin-top: 2em` resolves to 3 em of the reader's text size.
-The font family class is the book's at every level, inherited from the `body`; the `body`'s own side margins, 5% each, are ignored.
+The font family class is the book's at every level, inherited from the `body`; the stack ignores the `body`'s own side margins, 5% each.
 `F` lines describe a first letter: here, three times its paragraph's font size.
 With `--sum` the tool prints one line, with the checksum of those lines and the counts of what was ignored:
 

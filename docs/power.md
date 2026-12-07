@@ -29,7 +29,7 @@ On battery the chip then has no power at all until someone presses the Power but
 On an X3 (`hw/x3/power.cpp`) the firmware reads nothing yet.
 A fuel gauge on I2C measures the X3's battery.
 The two pins on which the X4 reads its battery and USB power are the X3's I2C wires.
-So the firmware chooses which power port to use by the device it finds itself in (`hw/xteink/platform.cpp`), as it does for the panel's driver.
+So the firmware chooses which power port to use according to which device it detects (`hw/xteink/platform.cpp`), as it does for the panel's driver.
 The X3's port reports that it has nothing to offer: every reading is "not ok", it accepts no mode but awake, and it does not switch the device off.
 The X3's gauge is the same as the T5's, and the T5's code that reads the gauge is meant to serve the X3 too, once the X3 keeps its I2C bus after detecting the board.
 
@@ -57,19 +57,19 @@ That gauge counts 1,000 mAh remaining.
 ## Idle time
 
 A firmware in its ordinary build never sleeps and never lowers its clock: ESP-IDF's power management is compiled out of it, and the only mode it supports is awake.
-Two things it does exist for a firmware that can sleep:
+It still does two things that serve a firmware that can sleep:
 
 - **The hardware layer makes the loop's pause.**
   When the application asks for a pause before its next turn (`App::PauseUs()`, [Diagnostics](diagnostics.md)), the loop waits in `hw::WaitForTurn()`.
   That wait ends early when the hardware layer has something for the loop: a button event, or the panel coming to rest.
-  The loop tells the hardware layer whether the application has work in hand (`App::Idle()`: the panel is busy, or a check is working).
-  If it has, the hardware layer keeps the chip awake and at full speed, and the wait is 10 ms.
+  The loop tells the hardware layer whether the application has work in progress (`App::Idle()`: the panel is busy, or a check is working).
+  If it does, the hardware layer keeps the chip awake and at full speed, and the wait is 10 ms.
   If not, the wait is 10 ms in an ordinary firmware and 30 ms in one that can sleep, which is the shortest wait that always lets the chip sleep.
   When the firmware runs a viewer instead of the test pattern, the application never reports that it is idle.
 - **The buttons keep the chip awake while anything is happening with them.**
   The buttons' timer does not wake a sleeping chip, so while the chip sleeps the firmware reads the buttons once at each wakeup, every 30 ms.
   A reading that shows a change keeps the chip awake for the readings after it, which are 5 ms apart as always.
-  So the firmware accepts a press as soon after it first sees the press as it always did.
+  So the time between the firmware first seeing a press and accepting it is the same as in a firmware that does not sleep.
   A button that is held down keeps the chip awake until it is released.
   The Power button wakes the chip by itself.
 
@@ -82,18 +82,18 @@ Without that last pin, the device would switch itself off the first time it slep
 
 A firmware built with `-DBN_POWER_CHECK=awake`, `light` or `clock` puts the device in that mode and records what happens to its battery (`reader/power_check.h`), so that one mode can be compared with another.
 For each mode, you charge the device, unplug it, and leave it.
-`awake` is the firmware as it otherwise is.
+`awake` runs the firmware as it is built without the check.
 `light` and `clock` have ESP-IDF's power management compiled in.
 That is a change to ESP-IDF's settings (`app/firmware/sdkconfig.power`, added to `sdkconfig.defaults`), and ESP-IDF keeps the settings that a build directory was created with.
-So each kind is built in a directory of its own, and the ordinary firmware's directory stays as it is.
-A build stops in a directory whose settings are not the ones it needs:
+So each kind is built in its own directory, and the ordinary firmware's directory stays as it is.
+A build stops if its directory's settings are not the ones it needs:
 
 ```
 tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" \
   -DBN_POWER_CHECK=light build flash
 ```
 
-A T5's power check is built the same way, with `--board t5` before the other arguments and a directory of its own (`tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake build`).
+A T5's power check is built the same way, with `--board t5` before the other arguments and its own directory (`tools/idf --board t5 -B "$PWD/build/fw-t5-power-awake" -DBN_POWER_CHECK=awake build`).
 For now it accepts only `awake`.
 Built without `-DBN_T5_PANEL=ON`, it does not wake the panel's power chip or any of the panel's power.
 
@@ -138,22 +138,23 @@ On a device whose battery has a gauge, each of these lines is followed by a line
 That line gives the current the gauge measured since the last such line, queried once a second: the mean of its readings in milliamps, negative while the battery is discharging, with the lowest and highest of them.
 It also gives how many readings there were, and the charge the gauge counts as remaining, in milliamp hours.
 `gauge unread` means the check queried the gauge and the gauge did not answer.
-The gauge's data has a line of its own because a line of log text carries at most 192 bytes, and the interval's line uses most of them.
+The gauge's data gets its own line because a line of log text carries at most 192 bytes, and the interval's line uses most of them.
 
-A button event has a line of its own, with how long after the reading that first showed the event the loop received it.
-So does a refresh, with how long it took, and so does USB power arriving or going away.
+Each button event gets its own line, which gives how long the loop took to receive the event after the reading that first showed it.
+So does each refresh, with how long it took, and so does USB power arriving or going away.
 The check writes lines during its own turn, after the application has acted on a press, so that writing to the card does not delay the response to the press.
 
 The check does three things for the device's sake and its owner's:
 
 - **It keeps the device awake while USB power is present, and for the first minute after every start.**
   A chip that sleeps cannot be reached over USB.
-  This keeps a computer able to reach the device and flash other firmware to it: when it is plugged in, or within a minute of a press of the reset button, it answers.
+  This lets a computer reach the device and flash other firmware to it: the device answers when it is plugged in, or within a minute of a press of the reset button.
 - **At every start it sends the end of the previous file on the stream**, its last kilobyte in whole lines.
   So you can read with `bn-trace` what a run on battery recorded as soon as you plug the device in again, without removing the card.
 - **It switches the device off when the battery has read under 3.40 V on three lines in a row, so that a run nobody stops does not drain the cell** (`-DBN_POWER_CHECK_STOP_MV=` sets another voltage).
   Before it switches the device off, it logs that in the file and closes the file.
-  When USB power is present it waits until the reading is 200 mV below that voltage, because the battery is charging, unless the USB reading is wrong.
+  When USB power is present, the battery is charging, so the check waits until the reading is 200 mV below that voltage.
+  It still switches the device off then, because the USB reading may be wrong.
 
 The check writes to the card only in `/biblionaut-power`, and deletes nothing.
 It can be combined with any of the other checks, though a check that keeps the device busy leaves little to record.
@@ -166,4 +167,4 @@ The record ends there, and the next start begins another file.
 The cause is not yet known.
 
 `e2e.PowerCheck` runs the check on the desktop over a folder that stands for the card, with a battery and a gauge that report the values the test gives them.
-It tests the record the check keeps, what the check sends of the previous record, and how it switches the device off.
+It tests the record the check keeps, which part of the previous record the check sends, and how it switches the device off.

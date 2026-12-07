@@ -2,7 +2,7 @@
 
 ## The parts
 
-Each part is a library with its own include directory (`<part>/include/<part>/`, with its sources in `<part>/src/`), so a part can see only the parts it links.
+Each part is a library with its own include directory (`<part>/include/<part>/`, with its sources in `<part>/src/`), so a part can see only the parts it links against.
 The build enforces these rules:
 
 ```
@@ -21,7 +21,7 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
   It adds `hw/esp32`, `hw/panel` and the board's own code through its component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and the X3, or `hw/t5` for the T5.
 
 One firmware runs on both the X4 and the X3; it detects which of the two it is running on and drives that device's panel.
-The code that draws gives the panel pictures, one strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).
+The drawing code sends the panel pictures, one strip at a time (`core/display.h`), and `hw/panel` writes them into the planes of the panel's controller ([The panel and the buttons](panel-and-buttons.md)).
 
 `core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, a source and a sink of bytes, the place where a crash report is kept, and how much memory the system has left.
 `reader::App` receives them all in one `Services` struct.
@@ -32,7 +32,7 @@ The code that draws gives the panel pictures, one strip at a time (`core/display
 The code is C++23 with exceptions and RTTI disabled, so anything that throws aborts instead.
 C++23 is the newest standard that CMake can request from every compiler that builds the code (`cmake/BnOptions.cmake`).
 CMake has no C++26 mode for MSVC, nor for GCC before 14, such as Ubuntu 24.04's own GCC, which builds the firmware's host tools.
-ESP-IDF compiles every C++ file for a chip as GNU C++26, whatever it is told (its `tools/cmake/build.cmake`).
+ESP-IDF compiles every C++ file for a chip as GNU C++26, whatever standard the build requests (its `tools/cmake/build.cmake`).
 So only the firmware build rejects code that C++26 no longer accepts, and only in the parts that it compiles.
 Not every compiler that builds the code has all of C++23: Apple's clang, for one, has neither `std::ranges::fold_left` nor `std::views::enumerate`.
 So use a feature newer than C++20 only where every one of these compilers has it.
@@ -52,7 +52,7 @@ They allocate from arenas, not from the general heap, and they call nothing that
 - **Every failure is a return value**, usually a status with a `...Name()` function for diagnostics.
   A call that also returns a value returns `std::expected` of the value and the status, as `PlaceFile::Read` does, so that a failure leaves no value to read.
   Most calls that also return a value still fill in a reference that the caller passes, instead of returning `std::expected`.
-  Nothing that a book or a card holds is trusted: whatever bytes a reader is given, it finishes with a status.
+  The code trusts nothing that a book or a card holds: whatever bytes a reader receives, it finishes with a status.
 
 ## How a book is read
 
@@ -61,7 +61,7 @@ The code pulls a book through a chain of small buffers, and never holds a whole 
 1. Storage, which keeps at most eight files open at once ([Storage](storage.md)).
 2. A `BlockFile`, one 4 KB buffer over a file.
 3. The ZIP reader, which finds the entries, and the reader of one entry, which inflates it through a 32 KB window ([ZIP files](zip.md), [Decompression](inflater.md)).
-4. The XML parser, which reads and parses 1 KB per step ([XML](xml.md)) and tells whatever comes after it, such as the package reader ([The package](package.md)), what it finds.
+4. The XML parser, which reads and parses 1 KB per step ([XML](xml.md)) and reports what it finds to the code after it, such as the package reader ([The package](package.md)).
 
 A style sheet takes the same path as far as the reader of its entry, and the CSS reader also reads it 1 KB per step ([Style sheets](css.md)).
 
@@ -71,9 +71,9 @@ The application is one loop that calls `App::Tick()`.
 Long work is written to run a piece at a time (`XmlParser::Step()`, `Package::Step()`, `CssReader::Step()`, a check's `Tick()` that works for about 20 ms and returns), so that the panel and the buttons keep working around it.
 Each such piece states a bound on the work that one call does, which no input can exceed, and a test checks that the piece stays within it (`Inflater::MostInputFor()`, `LineBreaker::MostWorkFor()`, `CssCascade::MostWorkFor()`).
 Where a piece calls other pieces that have bounds of their own, it calls them a stated number of times in one call.
-On the device a watchdog monitors the loop: if no turn comes for five seconds, the watchdog stops the firmware with a crash report ([Diagnostics](diagnostics.md#crash-reports)).
+On the device a watchdog monitors the loop: if no turn runs for five seconds, the watchdog stops the firmware with a crash report ([Diagnostics](diagnostics.md#crash-reports)).
 
-Beside the loop, the hardware layer has work that does not wait for a turn.
+Outside the loop, the hardware layer has work that does not wait for a turn.
 On the device, an ESP-IDF timer reads the buttons, in ESP-IDF's own timer task.
 An interrupt on the panel's BUSY line signals the end of a refresh, and on the T5 a task on the second core sends the refresh itself.
 
@@ -89,9 +89,9 @@ Each side touches the shared memory only while it holds the work.
 The T5's panel controller hands each refresh to its refresh task this way (`hw/t5/panel_controller.h`).
 
 The end of each busy period of the X4's or the X3's BUSY line goes through `hw::BusyWatch` (`hw/busy_watch.h`).
-The driver announces the busy period, together with what the BUSY interrupt handler should record of it, and the handler takes its end.
-The driver may give up waiting at the same moment the handler takes the end, and only one of the two gets it.
-The handler that takes the end also wakes the loop, which goes on with the panel at once instead of at the end of its pause.
+Before a busy period starts, the driver announces it, together with what the BUSY interrupt handler should record of it; when the period ends, the handler claims the end.
+The driver may give up waiting at the same moment the handler claims the end, and only one of the two gets it.
+The handler that claims the end also wakes the loop, which goes on with the panel at once instead of at the end of its pause.
 Both drivers' handlers call one function for this (`hw/xteink/busy_end.h`), so neither can leave out a step that the other takes.
 
 Every task, and an interrupt handler too, records trace spans into one ring (`core/trace.h`), and every access to the ring holds one lock: on the device, the ESP-IDF spinlock that `core::TraceSync` wraps.

@@ -15,7 +15,7 @@ So the rules table keeps only one thing from a `font-family` value: the class of
 The type's sixth value, `kUnset`, means that no family was named.
 
 With the family class, the device keeps a book's typographic distinctions even though it cannot keep the book's typefaces: a passage that the book puts in a different class of face from the surrounding text still stands apart.
-The face setting, which lays out a book's text in the faces of a fonts image, chooses a face by family class ([A book's blocks in an image's faces](face-setting.md)).
+The face setting, which lays out a book's text in the faces of a fonts image, chooses a face by family class ([The face setting](face-setting.md)).
 
 **A value's class is the class of the first of its names that has one**, just as a reading system uses the first face in the list that it has.
 `"Courier New", serif` is `mono`.
@@ -26,7 +26,7 @@ The classifier skips a name that has no class and tries the next, and a value in
 - It is one of CSS's generic family keywords: `serif`, `sans-serif`, `monospace`, `cursive`, `fantasy` (which is `other`), and the newer `ui-serif`, `ui-sans-serif`, `ui-monospace`, `system-ui` and `math`.
 - It contains a known name.
   Books write one face's name in many ways (`Palatino`, `"Palatino LT Std"`, `PalatinoLTStd-Medium`).
-  So a known name matches wherever it appears among the name's letters, with spaces, digits and punctuation between them ignored and capitals lowercased: `garamond` matches `AGaramondPro-Italic-0855`.
+  So a known name matches wherever it appears among the name's letters, once the classifier has ignored spaces, digits and punctuation between them and lowercased capitals: `garamond` matches `AGaramondPro-Italic-0855`.
   The words for a class match the same way (`sans` in `DejaVuSans`, `mono` in `FreeFontMono`).
 
 Three rules keep that matching from going wrong:

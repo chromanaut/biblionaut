@@ -13,7 +13,7 @@ The importer does its work a piece at a time, as the readers it drives do theirs
 | `OpenBookOf(path, book)` | The same, but only if the EPUB is the one a bundle records that it was built from. |
 | `BeginBundle(path, modified, madeBy)` | Builds the book's bundle, with no chapter imported yet, and closes the file once the bundle is built. |
 | `BeginAdding(path)` | Opens a bundle of the book for adding chapters. |
-| `BeginChapter(n)` | Imports and commits document `n` of the spine; commits an item that is no document, or has no file, as such. |
+| `BeginChapter(n)` | Imports and commits document `n` of the spine; commits an item that is not a document, or has no file, without importing it, as not a document or as refused. |
 | `BeginReading(path)` | Opens a bundle as a read-only reader would. |
 | `CloseBundle()` | Closes the bundle, and leaves the book open. |
 | `Close()` | Closes everything. |
@@ -42,7 +42,7 @@ Without PSRAM, it allocates 134 KB more from the heap in separate pieces, none l
 - the inflater's window (32 KB);
 - the parser's memory, the package reader's and the table of rules' (24 KB each);
 - the chapter importer's working memory (25 KB);
-- the memory that holds a chapter's characters (4 KB, [A chapter's bytes](segment.md)).
+- the memory that holds a chapter's characters (4 KB, [Segments](segment.md)).
 
 The importer lends that last piece, as it lends a spare page, to whatever reads a bundle back through it once the chapters are imported: the import check gathers a book's characters in it.
 With PSRAM, the parser's, the package reader's and the table of rules' memory total 256 KB, and the importer allocates them from PSRAM.

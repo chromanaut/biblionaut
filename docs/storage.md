@@ -13,7 +13,7 @@ Code reaches files through three pieces of `core`:
 - `core/block_file.h` declares `BlockFile`, the class that code uses to read and write files.
   It keeps its own position and buffer, requests whole blocks from storage at multiples of the block size, and counts its requests (`sd_reads`, `sd_read_bytes`, `sd_seeks`, `sd_writes`, `sd_write_bytes`, `sd_syncs`).
   It is also a `ByteSource`, so a parser can read a file without knowing that it is one.
-- `core/file_replacement.h` writes a file so that nobody ever finds it half written, whenever the power fails.
+- `core/file_replacement.h` writes a file so that nobody ever finds it half written, even if the power fails part way through.
   An SD card cannot replace one file with another in a single operation, so the replacement takes several, and `RecoverReplacement()` completes or undoes any replacement that was interrupted.
 
 On a device, ESP-IDF's SD driver and FatFS drive the card, and the firmware calls FatFS directly (`hw/esp32/sd_storage.cpp`).
@@ -44,14 +44,15 @@ Building the map follows the chain once, so the cost moves to the moment the fil
 Here a file is large if its chain is longer than one sector of the card's allocation table holds, which is 128 clusters (4 MB where a cluster is 32 KB).
 Following a shorter chain takes one read of the table however it is done, so the firmware opens such a file without a map.
 A table has room for a file in 63 fragments, and occupies half a kilobyte.
-There are four tables for the eight files that can be open, because a map is for a large file that is read from positions all over it, which is a book, and the other files open beside a book are small or are being written.
+There are four tables for the eight files that can be open.
+Four are enough, because a map is for a large file that is read from positions all over it, which is a book, and the other files open beside a book are small or are being written.
 FatFS cannot extend a file that has a map, so the firmware gives no map to a file that is opened for writing.
 A file in more than 63 fragments, and a file opened while all four tables are in use, gets no map and is only slower.
-The metrics report how many files got a map (`sd_maps`), how many had too many fragments for one (`sd_maps_refused`), how many found no table free (`sd_maps_none_free`), the most numbers that any file's map needed (`sd_map_items`, two for each fragment and two more), and the card's cluster size (`sd_cluster_bytes`).
+The metrics report how many files got a map (`sd_maps`), how many had too many fragments for one (`sd_maps_refused`), how many found no table free (`sd_maps_none_free`), the largest number of items that any file's map needed (`sd_map_items`, two for each fragment and two more), and the card's cluster size (`sd_cluster_bytes`).
 
 The driver clocks the card at 20 MHz, its own default (`sd_clock_khz` in the metrics reports the clock it set), although the firmware clocks an X4's panel on the same wires at 40 MHz.
 A card may only be clocked faster after it has been switched to high speed, and the 16 GB card in the X4 that this was tried with offers no high speed over these wires.
-Asked which speeds it supports, it lists only the default speed, and told to switch, it rejects the command.
+When asked which speeds it supports, it lists only the default speed, and when told to switch, it rejects the command.
 So the firmware does not ask any card to switch.
 
 On the desktop the card is a folder (`hw/desktop/folder_storage.h`), the one that the `BN_STORAGE` environment variable names; without that variable there is no card.

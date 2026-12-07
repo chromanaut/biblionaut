@@ -33,10 +33,10 @@ So one pattern can allow a break, and a longer one can forbid it again.
 - **Exceptions**, the words that a language lists with their hyphenation points written out, go into the table as patterns of their own, which no other pattern can change.
 - **The hyphenator does not trust a table.**
   Whatever bytes the table holds, the hyphenator reads nothing outside it.
-  It answers each word within the work that the table's own header allows: starting positions at each letter and at each end of each stretch of letters, no further from each than the longest pattern, and no more edges at each step than the widest state has (`Hyphenator::MostWorkFor`).
+  It hyphenates each word within the work that the table's own header allows: starting positions at each letter and at each end of each stretch of letters, no further from each than the longest pattern, and no more edges at each step than the widest state has (`Hyphenator::MostWorkFor`).
   With the American English table, that bound is 81,915 edges and numbers for a word of 63 letters.
   Over the 235,976 words of a dictionary, the most work any one word took was 633, and the average was 214.
-- **What the hyphenator caches when it opens a table** occupies 384 bytes of the `Hyphenator` object: the letter that each character below 128 is, and the edge that leaves the first state on each letter.
+- **What the hyphenator caches when it opens a table** occupies 384 bytes of the `Hyphenator` object: the letter that each character below 128 maps to, and the edge that leaves the first state on each letter.
   Every starting position in a word begins at the first state, which has an edge for nearly every letter (27 in English).
   Without the cache, finding the right edge there was a third of all the lookups over that dictionary.
   The hyphenator also returns before it reads a word whose byte count is smaller than the number of letters a break needs around it: 47% of the words in the Project Gutenberg books in `corpus/` are that short.
@@ -88,11 +88,11 @@ A unit test checks that the compiled-in table matches that file byte for byte, a
 
 The hyphenator's tests build tables of their own in the simplest form, with no branches shared.
 They compare the hyphenation points the hyphenator finds with those from laying every pattern over every position: 300 generated sets of patterns, 60 words each.
-The hyphenator must answer a table with any one byte changed, and byte strings that are not tables at all, within the work they state and without reading outside them.
+Given a table with any one byte changed, or byte strings that are not tables at all, the hyphenator must finish within the work they state and must not read outside them.
 The hyphenator must return the language a table was built with, a tag of any bytes up to the maximum length, where it lies in the table.
 It must reject a table whose tag is longer, and a table of version 1.
 The tests also build some three thousand tables whose first state is not what `bn-hyphen` writes (two edges on one letter, no edge marked last, more edges than the table says a state has, bytes changed anywhere among its edges), and check the hyphenator against a second reader that searches them one edge at a time (`tests/support/hyphen_patterns.h`).
-They also check that when a hyphenator opens a table while it already has another open, nothing of the first table remains.
+They also check that when a hyphenator opens a table while it already has another open, the hyphenator keeps nothing from the first table.
 The tests check the tables that `bn-hyphen` builds the same way, and against the simple tables too.
 An end-to-end test (`tests/e2e/hyphen_tool.py`) compares `bn-hyphen` with a second hyphenator that shares none of its code, on 150 generated languages with letters of one to four bytes.
 Each language has a tag of its own, which `info` must print back.
@@ -101,7 +101,7 @@ The fuzz target covers tables and words that nobody wrote (see [Fuzzing](fuzzing
 ## Choosing a table by language
 
 A table is for one language, and it would break the words of another language in places where that language does not break them.
-So the words of a run of text are hyphenated by the table of the run's language, and not at all where no table is for that language.
+So the words of a run of text are hyphenated by the table of the run's language, and not hyphenated at all where there is no table for that language.
 `layout/chapter_hyphenators.h` decides which table that is.
 
 - **A language is a tag**, as BCP 47 writes one (`en`, `en-US`, `de-1996`).
@@ -115,16 +115,16 @@ So the words of a run of text are hyphenated by the table of the run's language,
   They come from the list that the Library of Congress publishes as the standard's registration authority ([THIRD_PARTY.md](../THIRD_PARTY.md)).
   So a table added for another language needs no change here.
   A code that has no two-letter equivalent, such as `enm`, stays as it is.
-- **Each run of a chapter's text** is in one of the chapter's languages, given by its number, or in the book's own language ([A chapter's bytes](segment.md)).
-  Where the book names no language, text in the book's own language is taken to be in the reader's default language, which the code that reads the book supplies (the application defines one where it assembles its parts, in `reader/src/app.cpp`).
+- **Each run of a chapter's text** is in one of the chapter's languages, given by its number, or in the book's own language ([Segments](segment.md)).
+  Where the book names no language, text in the book's own language counts as being in the reader's default language, which the code that reads the book supplies (the application defines one where it assembles its parts, in `reader/src/app.cpp`).
   Plain text, which names no language, is in the default language too.
 - **Text whose tag the importer did not keep** (a tag of more than 23 bytes, or a sixteenth language in one document) is in the language of the element it is inside ([Computed element styles](element-styles.md)), and is hyphenated in that language: nothing in the chapter records that a tag was dropped there.
 - **`ChapterHyphenators` decides once for each chapter** which hyphenator each of the chapter's 16 language numbers has: the first hyphenator whose table is of that language, or none.
   It decides from the hyphenators that the code reading the book holds, the reader's default language, the book's own language and the chapter's tags.
   Laying out a run then looks its hyphenator up and compares no tags.
   A setting that has not been told about a chapter has no hyphenator for any language.
-  The code that opens a chapter tells the setting ([A book's blocks in an image's faces](face-setting.md), and the made-up rules of [A chapter in pages](pages.md)).
-  That code is the book viewer, the pages check or `bn-pages`, and each of them reads the book's own language from its bundle ([The file a book is imported into](bundle.md)) when it opens the bundle.
+  The code that opens a chapter tells the setting ([The face setting](face-setting.md), and the made-up rules of [A chapter in pages](pages.md)).
+  That code is the book viewer, the pages check or `bn-pages`, and each of them reads the book's own language from its bundle ([The bundle](bundle.md)) when it opens the bundle.
 - **Memory**: `ChapterHyphenators` is 64 bytes on the device, a pointer for each language number.
 - **Flash**: 2.0 KB as compiled for the device, half of it the codes, at five letters each.
 

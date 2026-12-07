@@ -30,7 +30,7 @@ It does not decide which rules apply to which element; the cascade does that ([T
   Of a border it skips the color and the left and right sides.
   Of `font-variant-numeric` it keeps only whether figures are old-style: it reports `oldstyle-nums`, or `normal` for any other valid value (`lining-nums`, `tabular-nums`, `ordinal` and the rest, with no two values of the same kind), because such a value does not ask for old-style figures.
   `font` and `font-variant` reset it to `normal`, as CSS specifies, because it is part of each.
-  In `border`, the reader takes as the color anything written like one: a hex value, a color function, or any word made of letters, which it does not look up.
+  In `border`, the reader treats anything written like a color as the color: a hex value, a color function, or any word made of letters, which it does not look up.
   It drops any other property, and any value that it does not understand.
   It reports `!important` to the handler with the declaration.
 - **A `font-family`**: the reader reports the value to the handler with its names as written and with the family class they map to: `serif`, `sans`, `mono`, `script` or `other` ([Font family classes](css-families.md)).
@@ -174,4 +174,5 @@ Style sheets: 1406 rules read, with 3882 declarations; 886 things passed over, i
 ```
 
 and continues by naming the pseudo-classes, at-rules and media blocks.
-These books come from Project Gutenberg, Standard Ebooks and IDPF, whose sheets rely on selectors more than most: the reader drops one rule in twenty for its selectors, most of them for `:root`, which begins the rules that Standard Ebooks' sheets keep for one vendor's reading application.
+These books come from Project Gutenberg, Standard Ebooks and IDPF, whose sheets rely on selectors more than most: the reader drops one rule in twenty for its selectors.
+It drops most of those for `:root`, which begins the rules that Standard Ebooks' sheets keep for one vendor's reading application.

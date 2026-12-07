@@ -54,7 +54,7 @@ The tools and Python agree about every book.
   The script makes the same comparison for the documents of the book's spine, in reading order, by the checksum of the sheets they are all given: it compares the checksum that `bn-css sheets --spine` prints with the one computed from the second implementation.
   The tool must reach that checksum both ways: with each document opened from its place, and with each document found by its name.
 - **What the rules produce**: for the first few documents of a book, up to 1,500 elements in total, what `bn-css document` assigns each element matches, by checksum, what a second computation assigns it.
-  The tool finds the document's sheets itself; the second computation is given the sheets that the second implementation found.
+  The tool finds the document's sheets itself; the script gives the second computation the sheets that the second implementation found.
   The second computation is slow, which is why it does not cover every document.
 - **Computed element styles**: for the same documents, what `bn-css document --styles` reports for each element matches a second computation, by checksum, with the same count of each kind of skipped item and of the languages named.
 - **A document's blocks**: for the same documents, the blocks that `bn-css document --blocks` produces from each document, with their records and how their text is laid out, match by checksum the blocks a second computation produces, with the same count of each kind of block and of the other things counted about them.
@@ -64,17 +64,17 @@ The tools and Python agree about every book.
 - **The bundle**: `bn-bundle make` builds the book's bundle.
   The script reads the bundle's bytes a second way, finding each thing at the offset the format defines for it, and compares what it finds with the book as `zipfile` and ElementTree read it.
   The comparison covers what the header page records about the EPUB (its size, the checksum of its ZIP directory, the checksum of its package); the title, author, language and identifier; a record for every document of the spine and every picture, with the location that `zipfile` reports for the file; and every entry of the table of contents the reader uses.
-  `bn-bundle info` must then print what that second reading produces, line for line ([The file a book is imported into](bundle.md#a-bundle-made-from-a-book)).
+  `bn-bundle info` must then print what that second reading produces, line for line ([The bundle](bundle.md#a-bundle-made-from-a-book)).
 - **The chapters**: `bn-bundle import` then imports every document of the spine into that bundle ([Importing a chapter](chapter-import.md)), and the script compares how each import ended with the book as Python reads it.
   The import must end whole where Python's expat reads the document to its end; cut short or refused, with the reason not-XML, where expat does not; refused where the book has no such file; and as no document where the item's media type is not XHTML.
   Python's reading cannot predict that the parser runs out of memory, which cuts a chapter short or refuses it; the script lets such a chapter pass and counts it on a line of its own.
   For each chapter imported whole, a second reader of the segment format (the one `e2e.SegmentTool` uses) reads the chapter's pictures from its segment.
-  In their order, they must be among the pictures that Python's expat finds in the document, an `img` by its `src` and an `image` by its `href`, each with the number that the manifest assigns to the file its address points to.
+  They must appear, in order, among the pictures that Python's expat finds in the document, an `img` by its `src` and an `image` by its `href`, each with the number that the manifest assigns to the file its address points to.
   Pictures that Python finds and the chapter does not have are either hidden (`display: none`, [Computed element styles](element-styles.md)), which only the cascade knows, or inside an `hr` (a horizontal rule), whose contents the importer leaves out; the script counts them.
   Each picture that the chapter's directory lists must have the size that a second reading of its file finds, or no size where that reading finds none.
   A PNG's and a JPEG's size come from the second readings described in [Pictures](pictures.md), a GIF's from its two numbers, and a drawing's from its first element where its lengths are whole numbers of pixels.
   The script counts a drawing whose lengths are not whole numbers of pixels, and does not compare it.
-  The cells that the chapter's blocks are in, each taken at its first block, must be among the cells that Python's expat finds in the document, in their order, laid out by HTML's rules from the document's `table`, `tr`, `td` and `th` elements and their spans ([A document's blocks](document-blocks.md) describes them).
+  The cells that contain the chapter's blocks, each taken at its first block, must appear in order among the cells that Python's expat finds in the document, laid out by HTML's rules from the document's `table`, `tr`, `td` and `th` elements and their spans ([A document's blocks](document-blocks.md) describes them).
   Cells that Python finds and the chapter does not have are cells with no text, hidden cells, and a `td` that a style sheet makes part of a line; the script counts them.
   The script counts a chapter in which one of those shifts the cells after it, which only the cascade knows, and does not compare it.
 - **The pages**: `bn-pages walk` goes through the first three chapters of each book that have text and no more than 12,000 characters of it ([A chapter in pages](pages.md)).
@@ -90,7 +90,7 @@ For every XHTML document of each book's spine, the script counts the paragraphs 
 
 - **A paragraph** is what `tools/layout-text.py` treats as one: the text between the starts and ends of block elements (the script reads that list of elements from there).
   Its size is that text in UTF-8, with each run of white space collapsed to one space and each `br` turned into a line end.
-  Text inside `head`, `script`, `style`, `svg` or `math` is no part of a paragraph, and an element with no text, such as a picture alone, is not a paragraph.
+  Text inside `head`, `script`, `style`, `svg` or `math` is not part of a paragraph, and an element with no text, such as a picture alone, is not a paragraph.
 - **An id** is the value of any element's `id`, wherever it is in the document, or of an `a` element's `name` where that element has no `id`.
   An id that appears twice in a document counts once.
 
@@ -140,7 +140,7 @@ The documents of the spines: 834 of them, in 27 books:
 
 The script reads the documents with Python's `html.parser`, which accepts whatever a document contains however badly it is formed; the script counts and reports any document that the parser gives up on.
 `e2e.DocumentCount` checks the counting on two books that it builds, whose paragraphs and ids were counted by hand as the books were written.
-The books contain a paragraph inside another paragraph's block, a line end, text in the head and in a picture, an id given twice, a document that the spine names twice, a picture in the spine, and a spine item that is no file.
+The books contain a paragraph inside another paragraph's block, a line end, text in the head and in a picture, an id given twice, a document that the spine names twice, a picture in the spine, and a spine item whose file the book does not have.
 
 Where the tools and Python differ about a book, the script prints a line starting `DIFFERENT` for each difference, at most four for each kind of check, and exits with 1.
 It uses the tools in `build/host-release` if they are built there, and otherwise those in `build/host`.
@@ -154,7 +154,7 @@ CTest runs the script over `corpus/` as `e2e.Corpus`.
 It is just as useful over any folder of books on the computer at hand, with the `host-release` tools.
 
 `tests/corpus-costs.txt` records what it costs a device to import these books and lay them out in pages, as the import check and the pages check count it, and `e2e.CorpusCosts` catches every change to those costs in an optimized build, and in other builds over eight of the books ([What the real books cost](costs.md)).
-`tests/drawn-pages/` records a handful of their pages, drawn as a device draws them, and `e2e.DrawnPages` catches every change to them ([Pages as a device draws them](drawn-pages.md)).
+`tests/drawn-pages/` records a handful of their pages, drawn as a device draws them, and `e2e.DrawnPages` catches every change to them ([Drawn pages](drawn-pages.md)).
 
 The script's readings by Python have to be as careful as the tools are.
 Some books store entry names in UTF-8 without the ZIP file's flag that says so, and Python's `zipfile` decodes such a name as CP437.

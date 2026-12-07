@@ -14,7 +14,7 @@ When the reading is over, `Package` holds:
   `Package` finds the tables of contents, and `TocReader` reads them ([The table of contents](toc.md));
 - how many of the manifest's files are pictures (JPEG, PNG, GIF or SVG, by the media type the manifest gives them), and which of them a path is (`PictureOf()`): a picture is identified by its index among the pictures, in the manifest's order.
   `Package` stores nothing more for this: `PictureOf()` computes the index when it is called, from the manifest's 16-byte records.
-  Where the manifest lists a file more than once, the first of those entries that is a picture is the one counted.
+  Where the manifest lists a file more than once, `Package` counts the first of those entries that is a picture.
 
 How it works:
 
@@ -32,7 +32,7 @@ How it works:
   The book does not decide how long a step takes.
   A step looks at 16 entries of the ZIP directory, or at as many as lie in 4 KB of it; or parses 1 KB of a file; or makes about 16,000 comparisons among the files of the manifest; or goes through the manifest a few times, which the block's size bounds.
   Because files are read 4 KB at a time, a step makes at most five reads from storage, and usually one or none.
-  `Package` also finds `container.xml` and the package file by going through the directory in such steps, the second search starting where the first one stopped.
+  `Package` also finds `container.xml` and the package file by going through the directory in such steps, and the second search starts where the first one stopped.
   It does not use the ZIP reader's `Find`, which keeps going until it has an answer.
   Until the last step, the book's documents, cover and tables of contents are not available: the spine is empty.
 - **Paths** in the package are resolved the way a link is (`ResolveBookPath`).
@@ -45,9 +45,9 @@ How it works:
 - **Speed**: on an X4, opening a book and reading its package took 26 to 301 ms for each of 33 books, with a median of 43 ms; the largest book lists 745 files, and uses 20.9 KB of the 24 KB it is given.
   Nearly half of the time is spent on the card, at about 5 ms a read, and most of the rest is spent parsing the package file.
   Matching the spine to the manifest takes a few milliseconds at most.
-  A thirty-fourth book, which lists 2,384 files, was rejected for lack of memory after 0.5 s.
+  `Package` rejected a thirty-fourth book, which lists 2,384 files, for lack of memory after 0.5 s.
   None of that time is spent in one long call: over those 34 books, the longest single step of the whole book check took 24.6 ms, and that step was opening a file, in which the card's file system finds a name in its folder.
-  Read in one call each, the same packages took 8% less time in total, but one call took up to 463 ms.
+  Reading each of the same packages in one call took 8% less time in total, but one call took up to 463 ms.
 - **Two names with one hash.**
   Nothing checks a name against the text it came from, so if two different names in one book had the same hash, `Package` would mistake one for the other.
   With 48 bits, that happens to about one book in 500 million, for a book of a thousand files.
@@ -62,7 +62,7 @@ How it works:
 - **Bad input**: `Package` trusts neither file.
   Whatever bytes they hold, reading ends with a status: `kNoContainer`, `kNoPackage`, `kNotPackage` for a package with no documents in its spine, `kUnreadable` for a ZIP file that is damaged where it had to be read, or `kNoMemory`.
   After any of those, the spine is empty.
-  The tests read every book in steps and hold each step to five reads from storage, both for the books built to be awkward (five thousand entries, a megabyte of package file, a directory whose records lie 40 KB apart) and for the damaged ones.
+  The tests read every book in steps and check that each step makes at most five reads from storage, both for the books built to be awkward (five thousand entries, a megabyte of package file, a directory whose records lie 40 KB apart) and for the damaged ones.
 
 `bn-epub` runs the same code on the desktop:
 

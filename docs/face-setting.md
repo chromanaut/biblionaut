@@ -1,16 +1,16 @@
-# A book's blocks in an image's faces
+# The face setting
 
-The pager ([A chapter in pages, on a device](chapter-pager.md)) knows nothing about lengths or faces.
-Whoever creates a pager gives it an object that the pager asks what a block's record measures on a page.
+The pager ([A chapter in pages, on a device](chapter-pager.md)) does not deal with lengths or faces.
+Whoever creates a pager gives it an object that tells the pager what a block's record measures on a page.
 `layout/face_setting.h` provides that object for a page laid out in the faces of a fonts image ([Fonts](fonts.md)).
 `FaceSetting` takes the reader's choices and reports how wide and how high each block's lines are and where they are placed.
 It also assigns each run of a block's text one of the measure's style numbers, and assigns that number the run's face.
-`bn-pages --fonts` ([A chapter in pages](pages.md)) lays out a chapter with it, and the book viewer ([A book on the panel](book-viewer.md)) shows a chapter laid out with it.
+`bn-pages --fonts` ([A chapter in pages](pages.md)) lays out a chapter with it, and the book viewer ([The book viewer](book-viewer.md)) shows a chapter laid out with it.
 
 ## What it does
 
 - **The reader chooses** serif or sans, a text size in pixels, and the page: the width and height of the page's text, and how much room the panel has beside the text.
-  The book's body class is passed in with these choices.
+  The caller passes the book's body class in with these choices.
 - **The hyphenator of a run's language breaks the run's words**, and no hyphenator ever breaks a heading's words.
   Whoever opens a chapter works out which hyphenator, if any, serves each of the chapter's languages and the book's language, and passes that to the setting (`HyphenateIn()`).
   A run in a language that no hyphenator serves gets no hyphenator ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
@@ -109,8 +109,8 @@ The setting gives a heading's runs no hyphenator: a line of a heading ends only 
 A book's style sheets are written for screens wider and taller than a reader's page.
 With text of 30 pixels, a quotation that a browser indents by 40 pixels on each side is indented by 75 panel pixels on each side of the X4's 432, and quotations or lists nested inside one another leave only a few words on a line.
 A chapter that begins 10 ems down the page begins 300 pixels down at that size, two fifths of the X4's page.
-And lines spaced three times their text size apart, or closer together than their letters are high, were spaced that way by the book for a face of its own choosing.
-So the setting limits a block's record to what a small page can give, by limits that the reader chooses (`ReadingChoices::spacing`, a `layout::SpacingLimits` in `layout/chapter_pager.h`).
+And a book that spaces lines three times their text size apart, or closer together than their letters are high, chose that spacing for a face of its own choosing.
+So the setting limits a block's record to what a small page can accommodate, by limits that the reader chooses (`ReadingChoices::spacing`, a `layout::SpacingLimits` in `layout/chapter_pager.h`).
 Every setting, including the made-up rules ([A chapter in pages](pages.md)), limits a book's spacing with the same arithmetic in that header (`CenteredMargins()`, `HeldSides()`, `HeldSpace()`, `HeldLineHeight()`), and each setting receives its limits when it is created or when the reader's choices are given to it.
 
 - **Each margin** is between zero and its limit, which is a fraction of the page's text width.
@@ -135,13 +135,13 @@ The defaults are choices, and no code depends on them:
 | How close lines are | the size their text is laid out at, so that they do not overlap |
 | How far apart | twice that size |
 
-The setting limits nothing else of a book's: text is laid out at the image's sizes, a picture is limited to the page, a table too narrow for its columns is laid out in order, and the importer drops the book's own page margins ([Computed element styles](element-styles.md)).
+The setting limits nothing else in a book: text is laid out at the image's sizes, a picture is limited to the page, a table too narrow for its columns is laid out in order, and the importer drops the book's own page margins ([Computed element styles](element-styles.md)).
 The setting uses a width that a book gives text only to center a block, as described above.
 
 ## A list's marker
 
 The record of the first block of a list item holds the item's number and the marker that stands before the item, which the importer took from the book's `list-style-type` or an `ol`'s `type`.
-`Marker()` returns what the marker is and where it goes, and the book viewer draws it ([A book on the panel](book-viewer.md)).
+`Marker()` returns what the marker is and where it goes, and the book viewer draws it ([The book viewer](book-viewer.md)).
 `bn-pages lines` prints its text ([A chapter in pages](pages.md)).
 
 - **Its text** (`layout/list_marker.h`, `MarkerText()`) is what CSS's predefined counter styles write (CSS Counter Styles Level 3):
@@ -156,7 +156,7 @@ The record of the first block of a list item holds the item's number and the mar
 - **It stands outside the item**, as a CSS marker does by default: it ends one space of the block's own face before the start of the item's first line, or, in a block read from right to left, it begins one space after the end of that line.
   So numbers of different lengths line up on their periods.
   A marker wider than the room the block leaves to its left extends past the page's text into the room that the panel has beside it (`ReadingChoices::pageMargin`), and no further.
-  Where that room is too small, the setting moves all of the lines of the item's first block in by the shortfall, from the left, or from the right in a block read from right to left, but no further than leaves them a tenth of the page's text.
+  Where that room is too small, the setting moves all of the lines of the item's first block in by the shortfall, from the left, or from the right in a block read from right to left, but not so far that they are narrower than a tenth of the page's text.
   So on a panel with a narrow margin, the item's text moves in and its marker begins at the panel's edge.
   The setting works this out when the pager asks for the block's record (`MeasureBlock()`).
   It measures the marker in the block's own face, and gives that face its number at that point, one step before the run whose style specifies nothing would give it one.
@@ -174,7 +174,7 @@ The record of the first block of a list item holds the item's number and the mar
 ## A rule's line
 
 A rule's record says whether the book shows the rule as a line or as space ([A document's blocks](document-blocks.md)), and either way the pager gives the rule an empty line of its own.
-`Rule()` returns where the line goes, and the book viewer draws it ([A book on the panel](book-viewer.md)).
+`Rule()` returns where the line goes, and the book viewer draws it ([The book viewer](book-viewer.md)).
 
 - **It is drawn as a scene break is**: across the middle of the rule's line, between the block's sides, with no first-line indent.
 - **Its width is the one the book centers it at**, where the rule has a width and `auto` margins on either side, but it is no wider than the block's lines; otherwise it is a quarter as wide as the block's lines, centered on them.
@@ -184,8 +184,8 @@ A rule's record says whether the book shows the rule as a line or as space ([A d
 
 ## Lines under and through text
 
-A run's style says whether the book underlines the run's text and whether it strikes the text through ([A chapter's bytes](segment.md)).
-`Lines()` returns, for a run's number, where those lines go, and the book viewer draws them ([A book on the panel](book-viewer.md)).
+A run's style says whether the book underlines the run's text and whether it strikes the text through ([Segments](segment.md)).
+`Lines()` returns, for a run's number, where those lines go, and the book viewer draws them ([The book viewer](book-viewer.md)).
 
 - **They are the face's own**: where the fonts image records where the face's font draws an underline and a strike-through ([Fonts](fonts.md)), it gives the top of each, in pixels from the baseline, and its thickness.
 - **Where the image records nothing for a line**, the setting works the line out from the face.
@@ -225,7 +225,7 @@ So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for lett
   Measuring a drop cap reads the outline of each of its characters once: at most three characters, of at most 1,024 points each.
 - **The setting relies on the pager's order.**
   The pager asks for a block's record before it asks about any of the block's runs, asks about the run whose style specifies nothing first, and asks about no other block until it has laid out the block (it may ask for the previous block's record first, for the space after that block).
-  So a block's runs get the same numbers each time the block is gone through from its start, which is how the pager lays it out and how whoever draws it reads it again.
+  So a block's runs get the same numbers each time the block is read from its start, which is how the pager lays it out and how whoever draws it reads it again.
 - **What a book can do to it**: nothing, except put text in the wrong face where a block has more than eight faces.
   In the 28 books of `corpus/`, laid out in the default image at 30 pixels, no block has: `bn-pages walk` counts no run laid out in its block's own face for lack of a number, in 53,355 blocks.
 
@@ -236,7 +236,7 @@ Each face draws a letter at a width of its own, so the measured width of text sh
 The tests check each behavior described above:
 
 - the steps, and choosing the nearest one
-- an item whose marker would reach past the room beside the page, moved in by the shortfall, from the left and from the right, and no further than leaves its lines a tenth of the page
+- an item whose marker would reach past the room beside the page, moved in by the shortfall, from the left and from the right, and not so far that its lines are narrower than a tenth of the page
 - each row of the table of family classes, and the body class from a book's counts
 - the nearest style, and a role that the image does not have at a step giving way to the reader's role
 - a number kept from block to block, the least recently used number given up, and a ninth face in a block

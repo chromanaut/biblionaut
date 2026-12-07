@@ -7,7 +7,7 @@
   It reports each thing to an `XmlHandler` as soon as it finds it: the start of an element, with its attributes; the end of an element; text; and an entity that it did not expand.
   A step reports what is in its own kilobyte, plus the one tag, comment or declaration that an earlier kilobyte began and this one finishes.
   So a step starts at most 342 elements (`<a>` is three bytes).
-  On its own, expat waits after an item too long to finish in one piece: it does not parse again until twice as much input has arrived, and then reports all of it in one step.
+  By default, when an item is too long to finish in one piece, expat waits: it does not parse again until twice as much input has arrived, and then reports all of it in one step.
   The parser turns that deferral off.
   Instead, it scans an unfinished item again at each step until the item ends, and a step scans no more than the parser's memory holds.
   `Begin(source, handler, tagsPerStep)` can limit the number of tags that one step reports, counting each start tag and each end tag.
@@ -23,12 +23,13 @@
   Nothing is allocated from the general heap.
   That heap checks every piece that expat frees or resizes by walking its own records to that piece.
   So if the library makes a mistake with a pointer (frees one twice, frees one kept from an earlier document, or frees one that points into the middle of a piece), the heap rejects the pointer and counts the rejection, and the mistake cannot make the heap hand out memory outside the block.
-  A check walks past 17 pieces on average, and expat frees or resizes a piece, which costs one check, about once in every 12 to 25 things the parser reports.
+  A check walks past 17 pieces on average.
+  Expat frees or resizes a piece, at a cost of one check, about once in every 12 to 25 things the parser reports.
   On the desktop, the checks cost under 1% of the parser's time.
   The parser rejects a document that needs more than the block (`kNoMemory`).
-  In practice that means a document with a single tag or comment several kilobytes long, because the parser must hold a whole tag or comment at once, or one with elements nested hundreds deep.
+  In practice that means a document with elements nested hundreds deep, or one with a single tag or comment several kilobytes long, because the parser must hold a whole tag or comment at once.
   Text can be any length.
-  On an X4, of the 2,072 documents of 34 books chosen to differ from one another, all but 8 used less than 12 KB.
+  On an X4, of the 2,072 documents in 34 books that were chosen to differ from one another, all but 8 used less than 12 KB.
   The most was 17.1 KB, for a document that begins with a comment of 5.5 KB.
 - **Speed**: on an X4, over the same documents, the parser read about 960 KB a second, with every event counted and checksummed.
   Book by book, the rate ranged from 640 KB a second, for a book dense with markup, to 1,890 KB a second, for Chinese prose with few tags, with a median of 940 KB a second.
@@ -41,7 +42,7 @@
   If the document names a DTD, as XHTML with a `PUBLIC` doctype does, the parser reports an HTML entity such as `&nbsp;` to the handler by name.
   In a document that names no DTD, such an entity is an error under XML's rules, and parsing stops there.
   An entity that a document declares for itself comes out as text, exactly as the reference was written.
-  So a document cannot make anything expand without end.
+  So no document can make the parser expand anything without end.
   The parser passes an attribute's value whole, so it has no way to report a reference inside the value by name.
   It drops an undeclared reference from the value and does not report that it did (`alt="caf&eacute;"` arrives as `caf`).
 - **Stopping, and what a handler may do**: a handler may stop the parser from inside one of its own calls.

@@ -9,7 +9,7 @@ An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the
   It is 24 bytes, and a caller can keep it, in memory or in a file, to read the entry later without finding it again.
 - `ZipDirectorySum` computes the checksum of the directory, over its bytes as they are in the file, one block of the file per step.
   The directory holds every entry's name, size and checksum, so its checksum represents the whole file.
-  A book's bundle keeps it, so that the reader can detect later whether the EPUB is still the one the bundle was built from ([The file a book is imported into](bundle.md)).
+  A book's bundle keeps it, so that the reader can detect later whether the EPUB is still the one the bundle was built from ([The bundle](bundle.md)).
 - `ZipEntryReader` provides an entry's bytes as a `ByteSource`, reading them from the file and inflating them as the caller requests them.
   It returns no more bytes than the directory records for the entry, and at the end it checks that the data stops there and has the checksum that the directory records.
   It is 2.7 KB on the device and needs the inflater's 32 KB window.

@@ -293,7 +293,7 @@ It receives a picture's file from its first byte, and the picture's kind, and re
 - **JPEG**: the frame header, read by `JpegReader` with no room for rows; the reader skips the segments before it, a piece per step.
   Any header the reader accepts gives a size, whether or not the reader can decode the picture: one of 12 bits, of four components, or with arithmetic coding still has a size.
 - **GIF**: the logical screen's width and height, the two numbers after the signature (`GIF87a` or `GIF89a`), low byte first, which is the size that `GifReader` gives a picture.
-  `PictureSizes` reads nothing else of the file.
+  `PictureSizes` reads no more of the file.
 - **SVG**: the first element's size, as the drawing viewer sizes a drawing (`SvgSize::Natural()`).
   That is its `width` and `height` in any unit other than a percentage.
   If one of them is missing, it is derived from the other and the aspect ratio of the `viewBox`; if both are missing, the size is the `viewBox`'s; and if the element gives no size at all, it is 300 by 150.
@@ -330,7 +330,7 @@ It keeps only what the rows still to come need: at most two rows of the new widt
   The sums fit in 32 bits for sides of up to 65,535.
 - **No division per pixel**: each divisor that every pixel of a row shares (the old width, the units of a new row, and twice the new size for a blend's weight) is converted once into a multiplier and two shifts (`draw/divide.h`).
   The method is Torbjörn Granlund and Peter L. Montgomery's, which gives the same quotient as division for every 32-bit dividend.
-  The scaler walks the old row once, with a separate loop for each way of scaling, and makes no decision again for each pixel.
+  The scaler walks the old row once, with a separate loop for each way of scaling, and does not repeat a decision for each pixel.
   On the X4 this made scaling twice as fast, with every output pixel the same as before.
 - **Memory**: supplied by the caller, nine bytes per pixel of the new width (4,320 for the panel's 480).
 - **Work per call**: `Row()` passes once over the old row and once over the new width, and outputs nothing.
@@ -368,7 +368,7 @@ The unit tests check that patches come out as light as their grays, that a ramp 
 
 ## Making a picture
 
-`PictureMaker` (`draw/picture_maker.h`) combines the pieces above as both viewers that show pictures use them ([Drawings and pictures on the panel](drawing-viewer.md), [A book on the panel](book-viewer.md)).
+`PictureMaker` (`draw/picture_maker.h`) combines the pieces above, and both viewers that show pictures use it ([Drawings and pictures on the panel](drawing-viewer.md), [The book viewer](book-viewer.md)).
 It decodes a PNG, JPEG or GIF file, scales it to the size at which it is shown, dithers it to a panel's levels, and outputs its rows from the top, each as soon as it is made.
 
 ```
@@ -422,5 +422,5 @@ The unit tests check:
 - and that none of the sink's time is counted in the maker's.
 
 The maker has a fuzz target ([Fuzzing](fuzzing.md)).
-The target makes pictures from the PNG and JPEG targets' seeds and from GIFs of its own, at sizes, levels and row memory of its own choosing.
+The target makes pictures from the PNG and JPEG targets' seeds and from GIFs made for it, at sizes, levels and row memory that its input chooses.
 The target holds each step to its bound and to one row, the rows to their order, their width and their number, and every pixel to one of the levels.

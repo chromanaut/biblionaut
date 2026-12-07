@@ -1,12 +1,12 @@
 # Breaking paragraphs into lines
 
 `layout/line_breaker.h` chooses where the lines of a paragraph end.
-It is the first piece of `layout`, and it knows nothing of text, fonts or pixels.
+It is the first piece of `layout`, and it does not work with text, fonts or pixels.
 The caller passes a paragraph as a sequence of items, each with a width in whatever unit the caller measures in:
 
 - boxes, which are never broken;
 - spaces, which are break points;
-- breaks, which are break points inside a word, where ending a line costs the break's penalty and shows whatever the caller gave the break's width for, usually a hyphen;
+- breaks, which are break points inside a word, where ending a line costs the break's penalty and shows something as wide as the break's width, usually a hyphen;
 - forced breaks.
 
 The breaker passes the lines to the caller's `LineSink`, each as a range of those items.
@@ -20,14 +20,14 @@ The breaker passes the lines to the caller's `LineSink`, each as a range of thos
   That is how a paragraph too long for one block is laid out a block at a time ([A chapter in pages, on a device](chapter-pager.md)).
 - **The first lines can have widths of their own**, up to eight of them, and the rest share one width.
   That is how a first line is indented, and how room is left beside a drop cap that is several lines high.
-- **Memory**: the caller provides an array of nodes, 32 bytes each, one for each break point not yet settled: a place where a line could end that is still in play, and up to nine for one near the start of a paragraph whose first lines have widths of their own.
+- **Memory**: the caller provides an array of nodes, 32 bytes each, one for each break point that has not been settled yet: a place where a line could end that is still in play, and up to nine for one near the start of a paragraph whose first lines have widths of their own.
   The breaker allocates nothing.
   256 nodes (8 KB) hold a whole paragraph of about 250 such break points.
 - **Flash**: 4.1 KB as compiled for the device.
 - **A paragraph longer than its memory.**
   How even the lines can be depends on the whole paragraph: one more word at the end can shift a little of every line before it.
   So the breaker passes on no lines before the paragraph ends, unless something forces it to.
-  When the nodes run out, the breaker settles the lines of the earlier half of the nodes as they would be if the paragraph ended there, and computes the rest again from that point.
+  When the nodes run out, the breaker settles the lines of the earlier half of the nodes as they would be if the paragraph ended there, and recomputes the rest from that point.
   The breaker breaks a paragraph of any length in the same memory, and the lines come out no further behind the items than the nodes allow.
   A caller that has room for only a limited number of items can ask for lines sooner (`Settle()`).
 - **What that costs.**
@@ -37,7 +37,7 @@ The breaker passes the lines to the caller's `LineSink`, each as a range of thos
 - **One call's work**: no paragraph can make one call take long.
   Nearly every call considers the nodes within one line's width and does no more.
   The call that does the most is one that finds the nodes used up.
-  It settles lines, and then computes again the cheapest way to reach every break point after them, with each break point looking back over the nodes before it.
+  It settles lines, and then recomputes the cheapest way to reach every break point after them, with each break point looking back over the nodes before it.
   Counted in nodes visited, a call with `n` nodes does no more than `n(n + 40) / 2`, whatever the paragraph (`LineBreaker::MostWorkFor`): 37,888 with 256 nodes.
   Settling always makes enough room within the one call.
   If one line's width holds more break points than there are nodes, the breaker ends a line at the latest of them.

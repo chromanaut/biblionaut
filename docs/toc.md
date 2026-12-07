@@ -33,7 +33,7 @@ The package reader finds the file, and `TocReader` reads it.
   That is about 0.5 ms an entry over all of them.
   The card accounts for under a fifth of that time, and it delivered most tables in one read or two.
   The rest of the time went to inflating and parsing the file and to resolving each entry, at about 450 KB of the file a second.
-  Measured from opening the book, with its package read first, the table of contents was ready after 36 to 433 ms, with a median of 64 ms.
+  Counting from when the book was opened, and including reading its package first, the table of contents was ready after 36 to 433 ms, with a median of 64 ms.
 - **Bad input**: the reader does not trust the file.
   Whatever bytes the file holds, reading ends with a status: `kNoToc` for a book that has none, `kNotToc` for a file with no table of contents in it, `kNoMemory`, or `kUnreadable`.
   If the file stops being XML part way through, the reader still passes on the entries that came before the error, and `CutShort()` reports that the file was cut short.
@@ -76,7 +76,8 @@ Then comes one line for each entry, with tabs between the fields:
 - the place within the document, or `-` for its start;
 - the entry's label.
 
-Then come the number of entries, a checksum of them (`epub/toc_digest.h`), which is what a device's book check reports for the same book, and the counters after reading the package and the table of contents.
+Then come the number of entries, a checksum of them (`epub/toc_digest.h`), and the counters after reading the package and the table of contents.
+A device's book check reports the same checksum for the same book.
 `--nav` and `--ncx` ask for that kind.
 If the book cannot be opened or its table of contents cannot be read, `bn-epub` prints the reason and exits with 1.
 

@@ -3,7 +3,7 @@
 `reader::PageFinder` (`reader/page_finder.h`) finds the page that the [book viewer](book-viewer.md) asks for, and lays it out.
 It looks up the chapter that holds the page in the open bundle, opens the chapter, and lets the [pager](chapter-pager.md) choose the page.
 The viewer gives it a goal: a chapter, and how to enter the chapter.
-The finder reports what the search found: either the page, with a copy of its lines that the viewer has the page [drawn](page-drawer.md) from, or that there is no page.
+The finder reports what the search found: either the page, with a copy of its lines, from which the viewer has the page [drawn](page-drawer.md), or that there is no page.
 While the viewer shows a page, the finder also lays out the page after it ahead of time.
 
 ## What it does
@@ -14,7 +14,7 @@ While the viewer shows a page, the finder also lays out the page after it ahead 
   When the finder reaches a document that has not been imported yet, it stops and reports that, so that the viewer can import the document.
   Once the viewer has imported the document, the viewer asks again (`Again()`), and the finder finds the page as it would have found it if the document had been imported already; this holds for the page where the book was left, too.
   When there is no further chapter in that direction, the finder reports that, and the viewer keeps the current page on the screen.
-- **A chapter that the importer could not import in full** has a note, which the viewer draws and shows ([A book on the panel](book-viewer.md)), as the chapter's record in the bundle states ([Importing a chapter](chapter-import.md)).
+- **A chapter that the importer could not import in full** has a note, which the viewer draws and shows ([The book viewer](book-viewer.md)), as the chapter's record in the bundle states ([Importing a chapter](chapter-import.md)).
   The finder returns a refused chapter as its note, whichever way the chapter is entered.
   A chapter that was cut short has its note as the page after its last page.
   The finder returns that note when the chapter is entered at its end, or when the goal asks for the page down from the chapter's last line or about its end.
@@ -24,9 +24,9 @@ While the viewer shows a page, the finder also lays out the page after it ahead 
   - filled up to a place, which for the previous page is the line before the current page; where filling up reaches a line that starts a page, the page is that line's page;
   - the first or the last page of a chapter;
   - the page about a place, used to lay out a page again after the size or the face has changed.
-- **Each block is laid out as its record asks** ([A book's blocks in an image's faces](face-setting.md)).
+- **Each block is laid out as its record asks** ([The face setting](face-setting.md)).
   The record specifies its size, its line height, its margins, its first line's indent, and the space above and below it, and each run is laid out in the face that its style resolves to.
-  The face setting limits the block's spacing to what a small page can give.
+  The face setting limits the block's spacing to what a small page can accommodate.
   When the pager lays out a page, the paragraph setter breaks a run's words with the built-in hyphenation table for the run's language, and does not break them at all where there is no table for that language ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
   A run that names no language uses the book's own language, which the viewer reads from the bundle when it opens the book.
   If the book names no language either, the run uses the reader's default language.
@@ -38,7 +38,7 @@ While the viewer shows a page, the finder also lays out the page after it ahead 
 - **A page that cannot be laid out again** comes from a goal with no direction to move in: for example, the current page laid out again in another size, when its chapter now has nothing in it.
   The finder reports this case, and the viewer shows an empty page.
 
-## The page after, laid out ahead
+## Laying out the next page ahead
 
 The finder lays out the page after the current one with the same pager, starting where the current page ends, one turn at a time (`AheadStep()`), as it would lay it out after the press.
 If more than eight faces are held when it begins that page, it releases them first.
@@ -56,7 +56,7 @@ The viewer decides when the finder lays out ahead, and for how long in each turn
 ## A step at a time
 
 Nothing in the finder waits.
-`SeekStep()` does one step of finding a chapter or opening it: it reads one record of the bundle, or does one step of the chapter's reader ([A chapter's bytes](segment.md)).
+`SeekStep()` does one step of finding a chapter or opening it: it reads one record of the bundle, or does one step of the chapter's reader ([Segments](segment.md)).
 `PageStep()` does one step of the pager.
 `SeekStep()` and `PagingDone()` each report the state of the search: still searching, the pager laying out the page, the page found, a note found, a chapter that has not been imported yet, no further chapter in the direction of the search, or a page that cannot be laid out again.
 When a chapter cannot be read, opened or laid out, the finder logs a line that gives the reason.
@@ -85,4 +85,4 @@ They check that:
 - it finds the page where a book was left in its chapter.
 
 The book viewer's tests press Up, Right and Left while the page after the current one is partly laid out ahead, and press Left while the next chapter is being opened or its first page is being laid out, and then check that pages turn as usual.
-The book viewer's tests, which find every page through the finder, check the rest of what it does ([A book on the panel](book-viewer.md#checked)).
+The book viewer's tests, which find every page through the finder, check the rest of what it does ([The book viewer](book-viewer.md#checked)).

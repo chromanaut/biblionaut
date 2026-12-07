@@ -2,7 +2,7 @@
 
 `reader::PageDrawer` (`reader/page_drawer.h`) draws a page of a book's chapter for the [book viewer](book-viewer.md).
 It takes as input the lines that the [pager](chapter-pager.md) chose for the page.
-It places their glyphs, drop caps, markers, rules, lines under and through text, and pictures in the page's list of glyphs, which the viewer then shows on the panel ([Trying faces on the panel](text-viewer.md) describes how a page is kept as that list).
+It places their glyphs, drop caps, markers, rules, lines under and through text, and pictures in the page's list of glyphs, which the viewer then shows on the panel ([The text viewer](text-viewer.md) describes how a page is kept as that list).
 For each page, the viewer gives it the chapter's reader with the chapter open, the page's lines, where to draw the page, the margin and the page's height, and the drawer draws the page a step at a time.
 
 ## What it does
@@ -15,12 +15,12 @@ For each page, the viewer gives it the chapter's reader with the chapter open, t
   A line is aligned left, right or center as its block specifies.
 - **A row of a table laid out side by side** is drawn as the pager placed it.
   Each line is drawn in its cell, at its own top, with the pen where its block's lines begin in that cell and with as much room as its block's lines may be wide in the cell.
-  The block's first line is made narrower by its indent and, in a left-to-right block, moved further by it.
+  The drawer makes the block's first line narrower by its indent and, in a left-to-right block, moves it further in by the indent.
   A picture in such a row is drawn within its cell's columns.
   A picture wider than those columns is scaled down to their width, and its height is reduced in proportion; it is drawn at the top of its line, and the line keeps the height the picture would have across the full page.
   A rule's line in such a row is drawn within its cell's columns.
   The drawer draws no marker before a list item in such a row.
-- **A drop cap is drawn beside its lines**, as the face setting lays it out ([A book's blocks in an image's faces](face-setting.md#drop-caps)).
+- **A drop cap is drawn beside its lines**, as the face setting lays it out ([The face setting](face-setting.md#drop-caps)).
   The drawer finds its characters in the block's text the same way the pager found them.
   It fills the capital's picture from its outline, a strip of 16 rows per step ([Fonts](fonts.md), "Outlines, for letters larger than text"), and places it with the page's glyphs.
   The capital's top is level with the cap height of the first line, and it stands on the baseline of the last line beside it.
@@ -29,18 +29,18 @@ For each page, the viewer gives it the chapter's reader with the chapter open, t
   The viewer provides 16 KB for the page's own pictures, and the drawer makes the pictures of the page's capitals there.
   That is enough for one capital as large as a capital can be, or for several smaller ones.
   A glyph of a capital that does not fit in the remaining space is not drawn, and the drawer counts it (`Left()`), which the viewer's log line for the page reports.
-- **The marker before a list item** is placed with the item's first line, if that line is on the page, as the face setting lays it out and positions it ([A book's blocks in an image's faces](face-setting.md#a-lists-marker)).
+- **The marker before a list item** is placed with the item's first line, if that line is on the page, as the face setting lays it out and positions it ([The face setting](face-setting.md#a-lists-marker)).
   It sits one space before the start of the line, on the line's baseline.
   It may reach into the margin as far as the panel's edge, and no further.
-  The face setting knows the margin, and where an item's marker would reach past the panel's edge, it moves the item's lines inward by the amount the marker lacks.
+  The face setting knows the margin, and where an item's marker would reach past the panel's edge, it moves the item's lines inward by the marker's shortfall.
   `bn-pages` lays out a page with no panel around it and leaves such an item's lines where the book puts them, so a page that holds such an item may end at a different place in `bn-pages`.
   A marker that is a number, letters, or a shape the face has a character for is drawn as glyphs.
   A circle or a square that the face has no character for is drawn as a picture, in the same bytes as the capitals' pictures; a marker that does not fit in the remaining space there is not drawn, and the drawer counts it.
-- **A rule that the book shows as a line** has its line drawn in the rule's empty line, as the face setting lays it out ([A book's blocks in an image's faces](face-setting.md#a-rules-line)).
+- **A rule that the book shows as a line** has its line drawn in the rule's empty line, as the face setting lays it out ([The face setting](face-setting.md#a-rules-line)).
   The line is a strip of solid ink (below); a rule that has no room left for one is not drawn, and the drawer counts it.
   A rule that the book shows as space is only its empty line.
   So is every rule in a bundle made by an importer older than the fifth version (`kImportVersion`), because those importers did not read whether a rule is a line.
-- **Text that the book underlines or strikes through** has its line drawn under or through it, where the face setting places that line for the text's face ([A book's blocks in an image's faces](face-setting.md#lines-under-and-through-text)).
+- **Text that the book underlines or strikes through** has its line drawn under or through it, where the face setting places that line for the text's face ([The face setting](face-setting.md#lines-under-and-through-text)).
   The position is the face's font's own line, as the fonts image gives it, or a line computed from the face where the image does not give one.
   The line placer reports where the text goes ([Where a line's glyphs go](line-placer.md)).
   Each stretch of a line of text that is underlined, or struck through, gets one line of that kind.
@@ -65,7 +65,7 @@ What it does not draw yet:
 - a drawing (SVG), whose place is left empty;
 - a line under or through a drop cap, which is drawn as its picture alone.
 
-The drawer draws small capitals where the fonts image has them, as the face setting specifies ([A book's blocks in an image's faces](face-setting.md)); in a face that has none, it draws the text as it is written.
+The drawer draws small capitals where the fonts image has them, as the face setting specifies ([The face setting](face-setting.md)); in a face that has none, it draws the text as it is written.
 
 ## A step at a time
 
@@ -98,4 +98,4 @@ Each of them must stay unchanged until the panel has shown the page or released 
 
 Its unit tests write bundles, have the pager lay out pages from them, and draw those pages into a glyph panel over a simulated panel.
 They check that every letter of a page's lines is placed and nothing else is, that the drawer gives the line placer no more than 512 bytes of a block's text in a step, and that it reports where the page's first block began in the source.
-The book viewer's tests, which draw through the drawer, check every kind of page it draws, with capitals, markers, rules, lines under text, pictures and tables ([A book on the panel](book-viewer.md#checked)).
+The book viewer's tests, which draw through the drawer, check every kind of page it draws, with capitals, markers, rules, lines under text, pictures and tables ([The book viewer](book-viewer.md#checked)).

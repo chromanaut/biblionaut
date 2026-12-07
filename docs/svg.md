@@ -94,7 +94,7 @@ Edges are antialiased: a pixel that the outline crosses receives the gray in pro
 - **How it works**: the filler keeps no outline.
   As each segment arrives, the filler adds it into a row of cells, one cell per pixel.
   The segment adds its contribution to the coverage of the pixels it crosses and of every pixel to their right.
-  Summing the cells along a row then gives how much of each pixel the outline has gone round, in 256ths and counted once for each time round, and the fill rule converts that into coverage.
+  Summing the cells along a row then gives how much of each pixel the outline has gone around, in 256ths, counted once for each time around, and the fill rule converts that into coverage.
   The filler supports both of SVG's fill rules, `nonzero` and `evenodd`.
 - **Memory**: the strip determines the memory, not the drawing.
   In addition to the strip itself, the cells occupy two bytes per pixel and four bytes per row: 30,848 bytes for 32 rows of 480 pixels.
@@ -182,7 +182,7 @@ So the stroke has the width SVG specifies in the outline's own coordinate system
   There the pieces end square and overlap on the inner side of the corner.
   At such corners, and where a stroke crosses itself, the pixels where edges cross come out darker than they should, and never lighter.
 - **A closed subpath with dashes** is drawn as if it were open where it begins and ends, with caps and no join there.
-- **Memory**: the stroker keeps nothing of the outline except the first and last segments of the current subpath, until it knows how the subpath begins and ends.
+- **Memory**: the stroker keeps only the first and last segments of the current subpath, until it knows how the subpath begins and ends.
   The object is 336 bytes on the device, and its code 8 KB.
 - **What a call can cost**: one segment passed to the stroker becomes at most 40 segments (`kMostLinesPerLine`), and the end of a subpath or of a dash at most 78 (`kMostLinesPerEnd`).
   The stroker begins at most 4,096 dashes in one outline (`kMostDashesPerOutline`).
@@ -198,7 +198,7 @@ For random outlines that cross themselves and turn sharply between short segment
 `SvgRenderer` (`draw/svg_render.h`) renders an SVG file into a strip of a picture.
 The caller passes it the file's bytes one piece at a time, and a `Filler` set up for the strip.
 Drawing into a `Filler`, the renderer reads the file from start to end once for each strip; a `SpoolWriter` in its place keeps the whole drawing instead ([The drawing spool](drawing-spool.md)).
-It keeps nothing of the file from one strip to the next, and within a strip it keeps only what the file defines for later use.
+It keeps none of the file from one strip to the next, and within a strip it keeps only what the file defines for later use.
 
 - **Tags**: `SvgTagReader` (`draw/svg_tags.h`) parses as much of XML as a drawing needs.
   The expat library, which parses a book's other XML, holds a whole tag in memory at once, and a drawing can have a tag of several megabytes: the outline of an engraving is a single attribute, and so is an embedded image in a cover.
@@ -223,7 +223,8 @@ It keeps nothing of the file from one strip to the next, and within a strip it k
     The renderer fills them as `fill`, `fill-rule`, `fill-opacity` and `opacity` specify, each written as an attribute, in a `style` attribute, or in a rule of the drawing's style sheet.
   - A rule overrides an attribute, and `style` overrides a rule.
     Between rules, a class selector overrides an element name, and a later rule overrides an earlier one.
-  - A style sheet applies to what comes after it in the file, which the renderer reads once from its start for each strip, and the renderer reports a sheet that comes after a shape.
+  - A style sheet applies to what comes after it in the file.
+    The renderer reads the file once from its start for each strip, and reports a sheet that comes after a shape.
   - The renderer strokes shapes and `line` elements as `Stroker` strokes an outline (above), as `stroke`, `stroke-width`, `stroke-opacity`, `stroke-linejoin`, `stroke-linecap`, `stroke-miterlimit`, `stroke-dasharray` and `stroke-dashoffset` specify, written in any of the same three ways.
     It draws the stroke over the fill.
   - `display` and `visibility` hide elements.
@@ -239,7 +240,7 @@ It keeps nothing of the file from one strip to the next, and within a strip it k
   The renderer copies what `defs` holds into it as the bytes go by, exactly as written, with eight extra bytes for each element that has an `id`.
   The renderer fills that memory in the order of the file, so what fits does not depend on how the file is divided into pieces.
   The renderer keeps a style sheet rule inside `defs` in the same memory: it records the rule once it has copied the sheet's text up to the rule's end, and copies the rest of the text after that.
-  A `use` reads its element again from the copy, with a tag reader of its own, as if the element stood where the `use` does.
+  A `use` reads its element again from the copy, with a separate tag reader, as if the element stood where the `use` does.
   2,277 files in the public books define something.
   The largest keeps 18,430 bytes; 24 KB has room for all of them, 16 KB for all but 2, 12 KB for all but 15, 8 KB for all but 113 and 4 KB for all but 766.
   The most that any one of them reads again for a strip is 82,257 bytes.
@@ -249,7 +250,8 @@ It keeps nothing of the file from one strip to the next, and within a strip it k
   - The renderer reads at most a megabyte of definitions again for one strip, and follows a `use` inside another at most four deep, so that a few kilobytes of elements that use each other cannot demand hours of work.
 - **Gradients**: a `fill` of `url(#name)` that refers to a `linearGradient` earlier in the file, inside `defs` or not, is drawn as a linear gradient.
   The renderer computes each pixel's gray from where the pixel's center lies along the gradient.
-  The gradient's endpoints and its transform can be anything, in the shape's bounding box or in the user space the shape is drawn in, and it takes whatever it does not set itself, its stops included, from the gradient its `href` refers to.
+  The gradient's endpoints and its transform can be anything, in the shape's bounding box or in the user space the shape is drawn in.
+  A gradient takes whatever it does not set itself, its stops included, from the gradient that its `href` refers to.
   The renderer keeps each gradient in the memory for definitions, as a record of 71 bytes, its name, and four bytes per stop.
   In SVG a shape's bounding box encloses the shape itself; here it encloses the outline's points and its curves' control points, so it can be a little larger where a curve does not reach its control points.
   A gradient whose `href` refers to a gradient later in the file inherits nothing from it.
@@ -290,7 +292,7 @@ It keeps nothing of the file from one strip to the next, and within a strip it k
 - **Speed**: not yet measured on a device.
   The renderer reads a used element again, tags and path data both, for every use and every strip, and that is most of what a drawing costs.
   The renderer flattens a stroked outline's curves in every strip, but a filled outline's curves only in the strips they cross, and each segment becomes about ten segments of the stroke.
-  The stroked drawing in the books that takes longest, with 2,632 strokes, comes to 5.8 million segments and takes 540 ms on the desktop drawn 480 pixels wide in strips of 16 rows, and 25 ms in one strip.
+  The stroked drawing in the books that takes longest, with 2,632 strokes, produces 5.8 million segments and takes 540 ms on the desktop drawn 480 pixels wide in strips of 16 rows, and 25 ms in one strip.
   Without its strokes it takes 300 ms in those strips, and 21 ms in one; the segments its strokes pass to the filler cost a tenth of the rest.
 - **What a call can cost**: `Step()` takes at most sixteen tokens from the tags, either the file's or those of a kept definition, and reads at most 1,024 bytes of what it has kept.
   Whatever the file holds, it passes the current outline at most nineteen commands and fills one shape or one stroke.

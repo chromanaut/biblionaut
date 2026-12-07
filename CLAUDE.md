@@ -31,7 +31,7 @@ Where to start:
 |---|---|
 | The parts, what each may use, the loop | `docs/architecture.md` |
 | Building, flashing, how a firmware detects its device | `docs/building.md` |
-| The T5, a board of its own | `docs/t5.md` |
+| The T5, a separate board | `docs/t5.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
 | Style sheets and the styles each element resolves to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
@@ -60,7 +60,7 @@ Write documents, comments, commit messages and on-screen text in clear technical
 Older documents and comments were written in a roundabout style that this section replaces.
 When you change one, rewrite the sentences you touch in this style, and keep every fact they state.
 
-Text shown on the device's screen (notes, menus) is written for someone who knows nothing of how the firmware works: no "import", "bundle" or "segment", and where the reader can do something about a problem, say what.
+Text shown on the device's screen (notes, menus) is written for someone who knows nothing about how the firmware works: no "import", "bundle" or "segment", and where the reader can do something about a problem, say what.
 
 ## Commands
 
@@ -99,7 +99,7 @@ Run its tests too (`ctest --preset host-release`): a few things are built differ
 The `window` preset (`build/window`) builds only the desktop application, with a window made with SDL, which that build downloads (`BN_DESKTOP_WINDOW`).
 `./build/window/app/desktop/biblionaut-desktop --window` draws the device's simulated panel and buttons; click the buttons, or press them from the keyboard.
 Its only test is `e2e.Window` (`ctest --preset window`).
-`hw/desktop/device_profile.h` is the one place that describes what the desktop simulates of each device, and `BN_DEVICE` selects one (`docs/panel-and-buttons.md`).
+`hw/desktop/device_profile.h` is the one place that describes which parts of each device the desktop simulates, and `BN_DEVICE` selects one (`docs/panel-and-buttons.md`).
 Opening the window puts it on the screen of whoever is at the computer.
 The test uses SDL's `dummy` video driver, which needs no screen; with that driver, `SDL_VIDEO_DUMMY_SAVE_FRAMES=1` saves each frame the window would show as a BMP in the current folder.
 
@@ -107,7 +107,7 @@ The test uses SDL's `dummy` video driver, which needs no screen; with that drive
 It imports every chapter of each book and walks the pages of the first few short ones (`--walk-all` walks every chapter; use the `host-release` tools for that).
 CTest runs it over `corpus/` as `e2e.Corpus`.
 Run it, with the `host-release` tools, over any larger collection of books that a change could affect.
-`e2e.CorpusCosts` compares what importing and paging the books in `corpus/` costs, as the import check and the pages check count it, with the baseline `tests/corpus-costs.txt`.
+`e2e.CorpusCosts` compares the cost of importing and paging the books in `corpus/`, as the import check and the pages check count it, with the baseline `tests/corpus-costs.txt`.
 A change that moves a count rewrites the baseline in the same change (`tools/check-costs.py --rewrite`), and reviewers read its diff (`docs/costs.md`).
 `e2e.DrawnPages` compares a handful of pages of those books, drawn as the book viewer draws them, with the baseline in `tests/drawn-pages/`: their lines, each glyph's position, face and character, and a checksum of their pixels.
 A change that draws any of them differently rewrites the baseline in the same change (`tools/check-drawn-pages.py --rewrite`, `docs/drawn-pages.md`).
@@ -133,7 +133,7 @@ CI runs all of these (`.github/workflows/ci.yml`); run them all before you hand 
 
 A change that needs more flash or RAM than `app/firmware/size-limits` allows raises the limit in that file, as the size check's message explains.
 
-CI checks only the documents on a pull request that changes nothing but Markdown files, and skips the jobs that build and test.
+On a pull request that changes nothing but Markdown files, CI checks only the documents and skips the jobs that build and test.
 The only check required to merge a pull request is `CI passed`, the last job, which waits for all the others.
 A new job in `ci.yml` must go in that job's `needs`, or nothing waits for it (`docs/checks.md`).
 
@@ -163,7 +163,7 @@ Do not bypass the queue by typing the `cmake` or `docker` command a script would
 ### Firmware builds in CI
 
 CI builds the X4 and X3 firmware twice, once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device), and builds the T5's firmware.
-It builds no other build switch (below), neither the device checks nor the other viewers.
+It builds no firmware with any other build switch (below): neither the device checks nor the other viewers.
 When a change touches code that a switch builds, build and test that switch locally; to have CI build a switch as well, add an entry to the matrix of its firmware job.
 
 ### Fuzzing
@@ -212,7 +212,7 @@ Every figure states which method it used, and whether it was measured on the dev
 ESP-IDF writes a build's settings to `app/firmware/sdkconfig` on the first build and keeps them.
 After a change to `sdkconfig.defaults` or to the pinned ESP-IDF, delete that file so the build picks up the change (`grep OPTIMIZATION app/firmware/sdkconfig` shows what a build uses).
 Until then the build stops and lists the settings that disagree (`tools/check-sdkconfig.py`).
-The check holds every setting that a defaults file names to that file's value, so a setting that only one build needs goes in its own defaults file, as `sdkconfig.power` does, never into `sdkconfig` through `menuconfig`.
+The check requires every setting that a defaults file names to have that file's value, so a setting that only one build needs goes in its own defaults file, as `sdkconfig.power` does, never into `sdkconfig` through `menuconfig`.
 
 ## Architecture
 
@@ -356,7 +356,7 @@ A preset that names fonts from someone's own computer stays out of the repositor
 - **Name tests as sentences about behavior** (`TEST(Package, FindsTheCoverTheWayTheBookNamesIt)`).
   End-to-end tests compare a tool with an implementation that shares none of its code (Python's `zipfile`, its expat, ElementTree) on books the test generates, and `e2e.Corpus` does the same on the real books in `corpus/`.
 - **Everything that reads bytes chosen by whoever made a book has a fuzz target** in `tests/fuzz/`, and every new reader comes with one: the target, its seed inputs (`tests/fuzz/make_seeds.py` generates them from text written for the purpose), and a row in `tools/fuzz.py`.
-  A target checks what the reader's header promises, not only that it does not crash, and holds each call to its stated bound.
+  A target checks what the reader's header promises, not only that it does not crash, and checks that each call stays within its stated bound.
   Shrink an input that finds a fault (`tools/fuzz.py --shrink`) and, once the fault is fixed, keep it as `tests/fuzz/inputs/<target>/found-<what it found>`.
   A target that does a lot of work per input (lays out text, walks pages, computes something a second way) counts its work and stops at a cap, so its slowest input takes about 20 ms in the fuzzing build.
   `tools/fuzz.py` runs in the background at the machine's lowest priority, where an input that takes a tenth of libFuzzer's 10-second limit at normal priority can reach the limit.

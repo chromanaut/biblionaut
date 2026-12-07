@@ -1,4 +1,4 @@
-# Trying faces on the panel
+# The text viewer
 
 Instead of the test pattern, the application can show text laid out in a fonts image's faces (`reader/text_viewer.h`).
 The text is the card's `/layout/paragraphs.txt`, the file that the [layout check](layout-check.md) lays out, and the viewer shows it a page at a time.
@@ -19,18 +19,18 @@ tools/idf --device x4 -DBN_TEXT_VIEWER=ON build flash        # back to normal: -
 |---|---|
 | Right, Down | Shows the next page with a fast refresh (every fifteenth page with a half refresh) |
 | Left, Up | Shows the previous page |
-| Confirm | Switches to the image's next size, starting from where the page shown begins |
+| Confirm | Switches to the image's next size, starting from the beginning of the page on screen |
 | Back | Switches from the serif to the sans, or back to the serif, starting from the same place |
 
 The viewer keeps where each page it has shown begins, as a byte of a paragraph's text, which means the same place in any size or face.
-A change of size or face sets the page shown again, starting with the line that holds the first word of the page, and the page keeps its number.
-The viewer keeps where the pages before it began, so Left or Up then shows the previous page, set in the new size or face from where that page began.
-The viewer then sets the pages after that page again from its end, so going forward from any page never skips text or shows any twice.
+After a change of size or face, the viewer lays out the page shown again, starting with the line that holds the page's first word, and the page keeps its number.
+Because the viewer keeps where the pages before it began, Left or Up then shows the previous page, laid out in the new size or face from where that page began.
+The viewer then lays out the pages after that page again from its end, so going forward from any page never skips text or shows any twice.
 Going back over pages that began in another size or face can repeat or skip a few lines between two of them, because each page begins where it began in the other size or face.
 
 The viewer reads the text as `bn-lines` does: an empty line ends a paragraph, a line end inside a paragraph ends a line of the text there, and text between two asterisks is italic.
 The paragraph setter lays out each paragraph, measuring it with the image's faces and hyphenating it with the built-in table of the reader's default language, which the viewer assumes plain text is in ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
-The viewer justifies every line to the full width except one that ends the paragraph or ends where the text ends a line.
+The viewer justifies every line to the full width except the last line of a paragraph and a line that ends where the text ends a line.
 The viewer leaves a 24-pixel margin around the text (`TextViewer::kMargin`) and puts a third of a line between paragraphs.
 Every glyph sits on a whole pixel, and each glyph is the same number of pixels after the glyph before it wherever that pair occurs, kerned as their face kerns them.
 Letters that the face joins are drawn as its ligature, and the viewer joins the letters of each line on their own, so a word broken between two f's has an f and the hyphen on one line and its remaining letters joined afresh on the next ([the measure](fonts.md#reading-the-image) explains how, and why).
@@ -56,9 +56,9 @@ So once a page is on the panel, the panel requests its bands once more and write
 Only then is the panel free for the next page.
 If a page has to be shown before that is done, the panel shows it with a half refresh.
 
-Once no page is being shown, the glyph panel can give the panel a page to write into the new-image plane before it is shown (`GlyphPanel::Prepare()`, through `core::Display::Prepare()`), so that when the page is turned to, its refresh starts at once with nothing to write first.
+Once no page is being shown, the glyph panel can give the panel a page to write into the new-image plane before it is shown (`GlyphPanel::Prepare()`, through `core::Display::Prepare()`), so that when the viewer turns to that page, its refresh starts at once with nothing to write first.
 The glyph panel gives the panel nothing to write ahead of the first page, or of a page that the cadence shows with a half refresh, which writes both planes anyway.
-To the panel, a page written ahead stays the picture it was written as until it is shown.
+The panel treats a page written ahead as a fixed picture until it shows that page.
 If the list changes before then, the glyph panel gives the panel the new list as another picture, which the panel writes like any other, so the panel never shows what it wrote ahead for a different page.
 If a page is requested while it is being written ahead, the panel shows it once the writing is done and does not write it again.
 `GiveBackMemory()` frees the list, its bands and a picture's row, once the caller has waited until the panel is not writing a page from them.

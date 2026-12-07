@@ -1,6 +1,6 @@
 # A document's blocks
 
-A bundle stores a chapter as blocks of text, each with a record of how it is laid out ([The file a book is imported into](bundle.md)).
+A bundle stores a chapter as blocks of text, each with a record of how it is laid out ([The bundle](bundle.md)).
 A document has no blocks: it has elements, with text anywhere among them.
 `epub/document_blocks.h` finds the blocks.
 A `DocumentBlocks` walks through a document together with a `StyleStack` ([Computed element styles](element-styles.md)).
@@ -35,16 +35,17 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   A `br` does this whatever display the book gives it, unless the book hides it (`display: none`).
 - **Its lines** (their alignment, their size, the spacing between them, the first line's indent, their direction and their white-space handling) follow the nearest enclosing block element.
   What an inline element sets for them does not apply to the block.
-- **To each side** a block has the sum of the margins and the paddings of every block element that contains it, kept in their three units.
+- **On each side**, a block has the sum of the margins and the paddings of every block element that contains it, kept in their three units.
   `auto` counts as zero there.
 - **Above it** a block has the largest of the margins that meet there, which is CSS's own rule, not their sum.
   The margins that meet are the bottom margins of the elements that closed since the previous block and the top margins of the elements that opened.
   When some of them are negative, the space is the largest positive margin (or zero, if none is positive) plus the most negative one.
   When their units differ, `DocumentBlocks` compares them at 16 pixels to the em and a page 30 em wide, and the winning margin keeps the unit it was written in.
-  Padding is added to the space, and keeps the margins on either side of it apart; the height that the book gives an empty element is added the same way.
+  `DocumentBlocks` adds padding to the space, and the padding keeps the margins on either side of it apart.
+  It adds the height that the book gives an empty element the same way.
   The record of the block below the space carries all of it, and no record carries a space below a block.
 - **Where a page may break.**
-  A page break after a block is recorded as a page break before the block that follows.
+  `DocumentBlocks` records a page break after a block as a page break before the block that follows.
   Whether a block is kept with what follows, or kept together, comes from the nearest enclosing block element.
 - **Floated and centered blocks.**
   A block inside a floated block element records that it is floated.
@@ -54,7 +55,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   - which table of the document the cell is in, counted from 0 in the order the tables open;
   - its row, counted from 0 in the order the table's `tr` elements open, whatever row group each is in;
   - its column, which is the first column of its row that no cell of a row above holds by its `rowspan`, as HTML lays out a table;
-  - its `rowspan` and `colspan`, each 1 for any value that is not a whole number of at least 1, and held at 255;
+  - its `rowspan` and `colspan`, each 1 for any value that is not a whole number of at least 1, and capped at 255;
   - whether it is a `th`;
   - how deeply its table is nested in tables, 1 for a table that is in no other.
 
@@ -67,21 +68,22 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   It treats a table nested deeper than that as no table, so its blocks have the cell around it, and a rowspan beyond those columns holds nothing in the rows below; `TablesLeftOut()` counts each.
   The widths of the columns are left to whatever lays out the table.
 - **Drop caps**, in the two ways a book writes one.
-  A block has the first-letter style (`p::first-letter`) of the nearest enclosing element that has one and of which it is the first block, together with whether that rule floats the letter.
+  A block takes the first-letter style (`p::first-letter`) of the nearest enclosing element that has such a style and whose first block it is, and records whether that rule floats the letter.
   A block also records that it begins floated if its first text is inside a floated inline element (`<span class="dropcap">`), and the call that closes that element reports where the floated text ends (`BlockChange::floatEnds`).
-  Whatever reads the text decides which of these are capitals, and not a bullet or a number.
+  The code that reads the text decides which of these are capitals rather than a bullet or a number.
 - **Which values the book set.**
   Most values in a record come with whether the book set them, as most values of an element's style do.
   The space above is the book's if the winning margin was the book's, or if a padding or a height that was the book's was added.
   If only zero margins met there, the space is the book's if the book set any of them.
   A side is the book's if any part of its sum is.
 
-**What it does not report**: anything of the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, and what an `svg` written in the document draws.
+**What it does not report**: anything about the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, and what an `svg` written in the document draws.
 The code that writes a chapter handles those.
-The caller tells it which elements are pictures, by calling `Picture()`; `IsPicture()` returns the same answer for every caller: an `img`, or an SVG `image` with or without a prefix, in letters of either case.
+The caller tells it which elements are pictures, by calling `Picture()`.
+`IsPicture()` returns the same answer for every caller: an `img`, or an SVG `image` with or without a prefix, in letters of either case.
 
 **How much memory.**
-Each open element uses 76 bytes, 28 of them for the `StyleStack`, after 360 bytes for the language tags, all in memory that the caller provides: 2,792 bytes for 32 open elements.
+In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 76 bytes for each open element, 28 of them for the `StyleStack`: 2,792 bytes for 32 open elements.
 Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory it is given, which makes a `DocumentBlocks` 912 bytes on the device.
 `DocumentBlocks` keeps as many open elements as its memory has room for, and never more than 255 (`kMaxLevels`).
 The `StyleStack` counts an element nested deeper than that, and the element inherits what the deepest kept element gives.
@@ -175,7 +177,7 @@ The blocks of the 141 documents they were looked for in: 6895 blocks:
 **How it is tested.**
 The unit tests have a test for each rule above.
 An end-to-end test (`tests/e2e/blocks_tool.py`) works out the blocks a second time in Python, by a different method.
-The firmware's code walks through a document once and reports what it knows of each block when the block begins.
+The firmware's code walks through a document once and reports what it knows about each block when the block begins.
 The test instead keeps the whole document, flattens it into one list of positions, and answers every question from that list.
 The two must agree line for line on a document written to exercise every rule, and on 200 randomly generated documents with their style sheets.
 `tools/check-books.py` compares them on the first documents of real books.

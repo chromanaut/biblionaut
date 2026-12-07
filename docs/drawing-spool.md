@@ -12,9 +12,10 @@ A renderer draws into a `Canvas` (`draw/fill.h`): it gives the lines of each sha
 A `Filler` is one kind of `Canvas`, and draws into its strip as the lines arrive.
 `SpoolWriter` (`draw/spool.h`) is another, which records them:
 
-- **What it records**: each line, placed as a filler would place it, at 1/256 of a pixel, including the line that closes an outline left open; and each line once for every band of the picture whose rows it crosses, because a filler ignores a line that lies wholly above or below its strip.
-  Finding those bands takes two divisions per line, done in 32 bits, which are wide enough for a place: the X4 divides 64-bit numbers with a software routine many times slower, and avoiding it cuts the time to record the card's nine drawings from 13.6 s to 12.5 s.
-  The writer records each filling for every band that has lines the filling uses up.
+- **What it records**: each line, placed as a filler would place it, at 1/256 of a pixel, including the line that closes an outline that was left open; and each line once for every band of the picture whose rows it crosses, because a filler ignores a line that lies wholly above or below its strip.
+  Finding those bands takes two divisions per line.
+  The writer does them in 32 bits, which are wide enough for a place: the X4 divides 64-bit numbers with a software routine that is many times slower, and avoiding that routine cuts the time to record the card's nine drawings from 13.6 s to 12.5 s.
+  The writer records each filling for every band that holds lines that the filling consumes.
   When `BeginBand()` and `ReplayStep()` give a band's lines and fillings back, in the order they arrived, to a filler set to that band, the filler draws the band byte for byte as it would if the drawing had been drawn into it directly.
 - **Where**: each band has a 512-byte chunk in progress, in memory the caller gives.
   When a chunk is full, the writer appends it to a store that the caller supplies (`SpoolStore`: a file on a card, or memory), and records which band the chunk belongs to, in one byte for each chunk the store may hold, also in memory the caller gives.

@@ -87,7 +87,7 @@ For each target, the list below names the code that reads its input, and then wh
   - never marks a block's own text as raised or lowered;
   - gives a line height an amount of its own kind (a multiple or a length) and none of the other kind;
   - reports a first letter exactly where a rule sets something for one;
-  - reports that an open element passes on to the elements inside it what the stack reported for it when it opened;
+  - reports that an open element passes on to the elements inside it the same style that the stack reported for the element when it opened;
   - reports the same for the document on the second walk.
 
   `epub::DocumentBlocks` finds the document's blocks, and also receives the document's text and pictures.
@@ -143,11 +143,11 @@ For each target, the list below names the code that reads its input, and then wh
 
   A link starts inside no other link, has text, a style item or a picture after its start, and ends before its block does.
   A link out of the book records no destination.
-  Any other link leads to a chapter that the book's chapters returned when asked, by a name no longer than the importer keeps.
+  Any other link leads to a chapter number that `BookChapters` returned when the importer asked it about a path, and names its place with a name no longer than the importer keeps.
 
   A block that continues another block follows a block whose end marks that the next block continues it, and only such a block does.
   A continuing block has none of the properties that only a paragraph's first block has.
-  The block that it continues is short of the most characters a block may have by no more than the margin within which the importer splits a paragraph.
+  The block that it continues falls short of the limit on a block's characters by no more than the margin within which the importer splits a paragraph.
 
   A document that is well-formed XML to its end is well-formed whatever size of pieces it is read in, and produces the same chapter.
 
@@ -455,7 +455,7 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `picture_size` feeds its input to `draw::PictureSizes`, reading the file as the kind that the input specifies, in pieces of the size that the input specifies and in pieces of 4 KB, each time after the same sizer has read a GIF of a known size.
 
-  Nothing of the earlier GIF remains.
+  Nothing remains of the earlier GIF.
   No step reads more from its source than `MostBytesPerStep()`, and the reading ends.
   Once the reading is over, a step does nothing and the size stays unchanged.
   A size is at least one pixel each way, and is the same whatever pieces the file comes in.
@@ -559,7 +559,7 @@ Each target is built in two ways.
 - **In every ordinary build**, the target is a program that runs once through the inputs kept for it in `tests/fuzz/inputs/<target>/`, and CTest runs it as `fuzz.<Target>`.
   So both compilers build the targets, the targets run with the sanitizers and without them on every change, and a fault that an input once found stays found.
   The kept inputs are the seeds and the inputs that found faults.
-  `tests/fuzz/make_seeds.py` generates the seeds from text written for the purpose: a stream of each kind, a book of each kind, a table of contents with entries in it, a language's table and words for it, paragraphs of text, and a drawing with something of everything.
+  `tests/fuzz/make_seeds.py` generates the seeds from text written for the purpose: a stream of each kind, a book of each kind, a table of contents with entries in it, a language's table and words for it, paragraphs of text, and a drawing that uses a little of everything.
   A developer reduces an input that ever found a fault to the smallest input that shows the fault (`tools/fuzz.py --shrink`), and names it `found-` followed by what it found.
   Where a seed carries a version (of a bundle's format, of the importer's text rules, or of a place file), `tests/fuzz/make_seeds.py` reads that version from the header that declares it (`kBundleFormat`, `kImportTextRules`, `kImportVersion`, `kPlaceFormat`).
   So once the script is run again, a change to the format leaves no seed rejected for its version.

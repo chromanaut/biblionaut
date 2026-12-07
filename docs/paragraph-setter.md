@@ -4,7 +4,7 @@
 It takes the text as it arrives, in runs that each have a style.
 It finds the words, asks the hyphenator where each word may be broken, and asks a measure how wide the word's pieces are.
 It gives the breaker its items, and for each line the breaker passes back, it reports which bytes of the paragraph's text are on that line.
-It knows nothing of fonts.
+It does not work with fonts.
 It gets the width of text from a `TextMeasure` that the caller provides, in whatever unit the lines' widths are in.
 
 - **Spaces** are where a line may end.
@@ -16,14 +16,14 @@ It gets the width of text from a `TextMeasure` that the caller provides, in what
   A character is in the style its first byte arrived in.
   If a run ends partway through a character, the setter takes the bytes that complete the character in that style.
   So a word changes style only where a character begins.
-  The setter takes a word in more than eight styles in parts, as it does a run of bytes too long to be one word, and cuts it only where a character begins.
+  The setter splits a word in more than eight styles into parts, as it does a run of bytes too long to be one word, and splits it only where a character begins.
 - **Where a line may end inside a word**:
   - Where the hyphenator allows a break, at a penalty the caller sets, with a hyphen shown.
   - At a soft hyphen, in the same way.
     A word that contains a soft hyphen is broken at its soft hyphens and never where the hyphenator would have chosen.
     At either of these two kinds of break, the hyphen is as wide as the measure says a hyphen is at that place.
     For each piece of a word, the measure returns the piece's width and also what a hyphen shown after the piece adds to the line's width.
-    So a measure whose face draws a word's letters differently where a line ends among them (kerned with the hyphen, or with no ligature across the line end) can have the line's width counted as the line will be drawn.
+    So a measure whose face draws a word's letters differently where a line ends among them (kerned with the hyphen, or with no ligature across the line end) lets the setter count the line's width as the line will be drawn.
   - After a hyphen or a dash written in the word, with no penalty and nothing extra shown.
     The exceptions are a hyphen or dash that the word begins with, a place between two of them, a place between a minus and a figure, a place before punctuation that no line may begin with, and a place where a word joiner (U+2060) or U+FEFF follows immediately.
     That punctuation ends a sentence or closes a bracket or a quotation (`. , ; : ! ? ) ] } > " '` and U+2019, U+201D, U+00BB).
@@ -42,7 +42,7 @@ It gets the width of text from a `TextMeasure` that the caller provides, in what
 
   So `(www.gutenberg.org),` may break into `(www.gutenberg` and `.org),`, and `www.gutenberg.org/contact` into `www.gutenberg.org` and `/contact`.
   An e-mail address may break before its `@`, and `http://` may end a line before the rest of its address.
-  A line never ends at either end of an address: a break has address on both sides, and after a character that a line ends before, more of the address follows.
+  A line never ends at either end of an address: every break has part of the address on both sides, and a character that a line may end before is always followed by more of the address.
   An address begins after the brackets and quotation marks that open its word.
   It ends before the punctuation at the end of its word that closes a bracket or a quotation or ends a sentence (`. , ; : ! ? ) ] } > " '`, and `’`, `”` and `»`).
 
@@ -54,17 +54,17 @@ It gets the width of text from a `TextMeasure` that the caller provides, in what
 
   A domain name is a sequence of labels of letters, figures and hyphens, with a dot between each two.
   The next-to-last label is two bytes or longer, and the last label is two to six letters, either all lowercase or all uppercase.
-  Letters and figures are ASCII ones, and everywhere but in the last label of a domain name, either case will do.
+  Letters and figures are ASCII ones, and everywhere but in the last label of a domain name, either case is allowed.
   Brackets and quotation marks may open the word before an address that has to be at the word's start.
   Punctuation that contains no letter or figure may follow a domain name, including a period that ends a sentence.
   The rules for a domain's last two labels keep out abbreviations run into a word, such as `e.g.`, `A.B.ish` or `St.John`.
   A name with a letter after it (`Example.com’s`) is not treated as an address.
-  When the setter takes a run of bytes too long to be one word in parts, a later part is an address if the part before it was.
-  A line may end where the later part begins by the same rules, judged with the last bytes of the part before.
+  When the setter splits a run of bytes too long to be one word into parts, a later part is an address if the part before it was.
+  The same rules decide whether a line may end where the later part begins, using the last bytes of the part before.
 - **What the setter reports for a line**: where the line's text begins and ends in the paragraph, how wide the line is, and how many places between words it has (which is what justifying it to the full width needs).
   It also reports whether a hyphen is to be shown after the line, and whether the line ends the paragraph or ends where the text asked.
   A line's text begins with the first character of its first word and ends with the last character of its last word.
-- **A paragraph that continues** after the text the setter was given, to be laid out separately from that point (one of the blocks that a paragraph too long for one block was cut into), is finished with `Finish(true)`.
+- **A paragraph that continues**: when a paragraph continues after the text the setter was given, to be laid out separately from that point (one of the blocks that a paragraph too long for one block was cut into), the caller finishes it with `Finish(true)`.
   The breaker then chooses its last line and charges its cost as it does for any other line, instead of letting it run short as a paragraph's last line may.
   The setter does not report that line as ending the paragraph, so the line is justified as the others are.
   A line that the text asked to end is still a last line.
@@ -90,7 +90,7 @@ It gets the width of text from a `TextMeasure` that the caller provides, in what
   - justifying a line, which is the job of whatever draws it.
 
 `bn-lines` (`tools/lines`) lays out a file of paragraphs with this code.
-It measures in a made-up face whose widths it documents (`layout/made_up_face.h`: a lowercase letter is 36 quarter pixels wide, an `i` 18, an `m` 54), so a reader can add a line's width up by hand.
+It measures in a made-up face whose widths it documents (`layout/made_up_face.h`: a lowercase letter is 36 quarter pixels wide, an `i` 18, an `m` 54), so a person can add up a line's width by hand.
 Laying out text in a fonts image's faces uses `layout/face_measure.h` instead, as `bn-pages --fonts` does ([A chapter in pages](pages.md)).
 Text between two asterisks is in a second style, a little wider.
 Here it runs with the table made in [Hyphenation](hyphenation.md) from the nine patterns that "hyphenation" matches:
@@ -127,7 +127,7 @@ The comparison runs on 600 made-up paragraphs, half of them with addresses among
 The second way recognizes an address with its own parser (`tests/support/address_reading.h`), which takes a word apart with the standard library's search functions and shares nothing with the setter's single scan over the bytes.
 Another 400 paragraphs, with lines as narrow as a letter, little memory, and text offered a byte or a few bytes at a time, must come out as lines that hold all the text exactly once and whose widths add up.
 For a paragraph that continues, the tests check that its last line is balanced against the line before it and is not reported as the last line.
-The tests hold every call to the bound on one call's work, including on text made to be awkward: one run of 5,000 letters with every letter wider than the line, 500 soft hyphens in a row, 700 line feeds, and a word that changes style at every other letter.
+The tests check that every call stays within the bound on one call's work, including on text made to be awkward: one run of 5,000 letters with every letter wider than the line, 500 soft hyphens in a row, 700 line feeds, and a word that changes style at every other letter.
 
 An end-to-end test (`tests/e2e/lines_tool.py`) compares `bn-lines` with a second implementation in Python that lays out the same paragraphs and shares none of its code.
 The Python implementation splits each paragraph into the stretches that no line ends inside and the places between them, using a made-up language's hyphenation.

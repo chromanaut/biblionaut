@@ -12,9 +12,9 @@ It consists of:
 - **the book**, as the bundle's header page records it: the EPUB's size, when it was written, and the checksum of its ZIP directory.
   A place saved for a different EPUB with the same name (one with a different size or a different checksum) does not match this one.
   The time the EPUB was written is stored but not compared, because a bundle built on a computer records the computer's time for it, a bundle built on a device records the card's, and a copy of the same EPUB has a different one;
-- **the text rules** of the bundle the place was saved from (`BundleBook::textRules`, [The file a book is imported into](bundle.md));
+- **the text rules** of the bundle the place was saved from (`BundleBook::textRules`, [The bundle](bundle.md));
 - **the chapter**, which is the document's index in the book's spine, and so is the same in any bundle of the book;
-- **the block, and the number of characters into it**, as they were under those text rules, and **where in the chapter's source document** the thing that began the block began, as the segment's index records it ([A chapter's bytes](segment.md)).
+- **the block, and the number of characters into it**, as they were under those text rules, and **where in the chapter's source document** the thing that began the block began, as the segment's index records it ([Segments](segment.md)).
 
 A bundle of the same book built under the same text rules has the same blocks, so the saved block is used as it is (`PlaceUnderItsRules()`), clamped to the chapter's last block.
 Under other rules, the place is found again by where its block began in the source (`PlaceFromSource()`, after `SegmentReader::FindSource()`):
@@ -49,7 +49,7 @@ Numbers are little-endian.
 Saving a place writes it over the slot that is not the newer whole one, with the next sequence number, and syncs; reading uses the whole slot with the later number.
 Sequence numbers wrap around from the largest value to 0, and one number is later than another if it is less than half the range of numbers ahead of it, so they never run out.
 
-Each slot occupies a sector of its own, so that writing one cannot touch the other: a card rewrites whole sectors, and a sector whose write is interrupted may be left holding anything.
+Each slot occupies its own sector, so that writing one cannot touch the other: a card rewrites whole sectors, and a sector whose write is interrupted may be left holding anything.
 So a power loss while a place is being saved loses that place and no other.
 The file holds two slots instead of being rewritten as a new file each time (`core/file_replacement.h`), because replacing a file takes several operations on a card, each of which changes the folder, whereas saving here changes one sector of the file.
 

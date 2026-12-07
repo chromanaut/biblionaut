@@ -1,11 +1,11 @@
-# The file a book is imported into
+# The bundle
 
-Biblionaut imports a book once, into a file of its own on the card, and afterwards reads the book from that file, which is called a *bundle*.
+Biblionaut imports a book once, into its own file on the card, called a *bundle*, and afterwards reads the book from that file.
 `epub/bundle.h` implements the bundle as a container: what it writes once when it creates the bundle, the record it keeps of each chapter, and how it adds a chapter so that a power loss at any moment loses no chapter added earlier.
-To the container, a chapter's own bytes are a run of bytes, a *segment*, whose position a record holds; [A chapter's bytes](segment.md) describes what those bytes contain.
+The container treats a chapter's bytes as a plain run of bytes, called a *segment*, and the chapter's record holds the segment's position; [Segments](segment.md) describes what those bytes contain.
 `epub/book_bundle.h` builds a book's bundle from its EPUB, with no chapter imported ([A bundle made from a book](#a-bundle-made-from-a-book), below).
 `epub/chapter_import.h` imports a chapter from a book ([Importing a chapter](chapter-import.md)).
-The book viewer reads a bundle to show the book ([A book on the panel](book-viewer.md)), and the pages check and `bn-pages` lay out its chapters in pages ([A chapter in pages](pages.md)).
+The book viewer reads a bundle to show the book ([The book viewer](book-viewer.md)), and the pages check and `bn-pages` lay out its chapters in pages ([A chapter in pages](pages.md)).
 
 ```
 0          the header page                4,096 bytes
@@ -26,8 +26,8 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
 - **The header page and the tables** are written when the bundle is created and never again.
   The header page records which EPUB the bundle was built from (its size, when it was last written, and the checksum of its ZIP directory), how many documents and pictures the book has, where the tables, the slots and the segments are, and each table's checksum.
   Its last four bytes are the checksum of the rest of the page.
-  The spine table and the pictures table hold a 24-byte record for each file: where the file is in the EPUB, as `ZipEntry` describes it, and two bytes whose meaning the code that fills the table defines.
-  To the container, the other two tables are plain bytes.
+  The spine table and the pictures table hold a 24-byte record for each file: where the file is in the EPUB, as `ZipEntry` describes it, and two bytes whose meaning is up to the code that fills the table.
+  The container treats the other two tables as plain bytes.
 - **A slot** holds an 88-byte record for each document of the spine.
   The record holds the chapter's state (not imported, imported whole, imported and cut short, not a document, refused because it could not be read at all), where its segment is, where the segment's directory is within the segment and the directory's checksum, how many blocks and characters the chapter has, its text counted by class of font family, and which rows of 256 characters it uses.
   Besides the records, a slot holds a sequence number, the offset where the segments end, and a checksum of the slot.
@@ -35,7 +35,7 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   To add a chapter, the caller writes its segment where the segments end; the commit then pads the segment with zeros to the end of its last sector and syncs.
   It then writes the slot that is not the newer one, as a copy of the newer slot with that chapter's record changed and the next sequence number, and syncs again.
   Opening chooses the slot with the higher sequence number that passes its checksum.
-  So if the power fails before the new slot is complete, the other slot remains, and that slot knows nothing of the new segment: the segment's bytes lie past the end that slot records, and the next segment overwrites them.
+  So if the power fails before the new slot is complete, the other slot remains, and that slot does not record the new segment: the segment's bytes lie past the end that slot records, and the next segment overwrites them.
   At most the chapter being added is lost.
 - **Nothing committed shares a sector with anything written later.**
   A card writes whole sectors of 512 bytes, and a write that is interrupted may leave any part of them.
@@ -52,7 +52,7 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   With the card's own spans inside them ([Storage](storage.md)), a trace shows which of a commit's steps the card made slow.
 - **Memory**: one page of 4,096 bytes that the caller owns, beginning at a multiple of four so that a card's driver can use it directly.
   The bundle uses it only while a piece of work is in progress.
-  The bundle keeps nothing of the book in memory: it reads each requested record from the file.
+  The bundle keeps none of the book in memory: it reads each requested record from the file.
 - **The book's strings** are read one at a time (`ReadString()`), into a buffer the caller provides, as much of the string as the buffer holds.
   `ReadString()` reads the length of each string before the requested one, and then its bytes: at most five records.
   A length that runs past the table's end makes the read return `kDamaged`.
@@ -62,15 +62,16 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   Opening also totals the chapters' figures (`Totals()`), since it reads every record anyway.
   It does not read the tables: `Check()` reads a table and compares it with its checksum when the caller asks.
 - **Bad input**: whatever a file holds, opening it ends in a status: `kNotBundle` (the file is too short, or does not begin as a bundle does), `kOtherVersion`, `kDamaged` (it fails a checksum, or contains values that cannot be valid), or `kStoreFailed`.
-  A checksum tells when a bundle has to be rebuilt; it is not what makes reading one safe, and the fuzz target passes the reader files whose checksums have been corrected around whatever else they hold.
+  A checksum tells when a bundle has to be rebuilt; it is not what makes reading one safe, and the fuzz target passes the reader files whose checksums it has corrected to match whatever else they hold.
 
 **Power loss.**
 The tests' fake storage loses power after any number of changes to the card, and can also lose it part way through a write: with some of the write's first bytes written, and with the rest of every sector the write was to touch left holding garbage.
-What was written and not yet synced is then lost, or kept, or kept only where it overwrote bytes the file already had, or, of that, only the bytes that the last write put there, as each test chooses: a card may keep what it is given in any order until it is told to sync.
+Each test chooses what then happens to the bytes written since the last sync: the card loses them all, keeps them all, keeps only those that overwrote bytes the file already had, or keeps only the overwriting bytes that the last write put there.
+A card may keep what it is given in any order until it is told to sync.
 One test creates a bundle, commits six chapters to it, and cuts the power at every change to the card that this involves, in each of those four ways, with the write in progress cut short in eight ways: about 2,000 cuts.
 After each cut, the file is either not a bundle, which only an unfinished creation leaves, or a bundle in which every chapter is as the last commit that returned left it, or as the commit in progress would have left it, with all of its segment; and another chapter can be committed to it.
 A second test cuts the power twice: once with a segment on the card whose chapter is not yet recorded, and again while another segment is being written over that one, with the card keeping only its last write.
-A chapter that is recorded after that has its own segment, and that is what the sync between writing a segment and writing its slot is for.
+A chapter recorded after that has its own segment; the sync between writing a segment and writing its slot ensures this.
 
 **Tests.**
 Beside the power-loss tests, `tests/unit/epub/bundle_test.cpp` checks:

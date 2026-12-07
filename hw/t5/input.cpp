@@ -32,8 +32,8 @@
 // not the firmware's to read.
 //
 // Its touch panel, a GT911, stands for the two as well (hw/touch_turns.h):
-// a finger on the left third of the page as it is read is the key held, and
-// anywhere else BOOT, from where it first lands until it lifts. A touch
+// a finger on the left third of the page as it is read is Up held, and
+// anywhere else Down, from where it first lands until it lifts. A touch
 // that lands on the band across the top of the page sets the front light
 // instead, as it slides along it (t5/light.h); one that lands on the band
 // across the bottom is Confirm held (the book viewer's menu); and the
@@ -74,7 +74,7 @@ constexpr std::uint16_t kTouchResolution = 0x8048;
 constexpr std::uint32_t kTouchClockHz = 400'000;
 constexpr int kTouchTimeoutMs = 20;
 // How the T5's touch panel lies against the page as it is read: found by
-// tapping its corners (docs/t5.md, Touch).
+// tapping its corners (docs/t5.md, The buttons and touch).
 constexpr bool kTouchSwap = false;
 constexpr bool kTouchFlipAcross = false;
 constexpr bool kTouchFlipDown = false;

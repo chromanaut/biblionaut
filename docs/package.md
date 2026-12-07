@@ -88,7 +88,7 @@ Each line of the spine is `+` for a document in the run of the text or `-` for o
 `checksum` is of everything above it (`epub/package_digest.h`), with each file given by where its entry is and not by its name: it is what a device's book check reports for the same book, so the two can be compared.
 `memory` is how many bytes of the block were used, and `cost` is the counters after the reading: here 16 records of the directory and two reads of the file.
 (`zip_finds` counts searches by the ZIP reader's `Find`, which reading a package does not use: it looks for its two files itself, a piece at a time.)
-`--memory` holds it to a block of that many bytes, as a device would, and without it `BN_DEVICE` gives it what that device gives ([What a device gives an import](memory-budgets.md)); it exits with 1, and says why, for a file it cannot read as a book.
+`--memory` holds it to a block of that many bytes, as a device would, and without it `BN_DEVICE` gives it what that device gives ([Import memory budgets](memory-budgets.md)); it exits with 1, and says why, for a file it cannot read as a book.
 
 The unit tests say what should be made of books written for them, in either version of EPUB and with their files in any order in the ZIP file, and of every bit of a package file turned over and every length it can be cut to.
 An end-to-end test (`tests/e2e/epub_tool.py`) makes books and compares `bn-epub` with a reading of them by Python's own XML parser and ZIP reader, written separately for the test: title, author, cover, tables of contents and every document of the spine have to agree.

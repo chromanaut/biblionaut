@@ -34,7 +34,7 @@ The viewer justifies every line to the full width except the last line of a para
 The viewer leaves a 24-pixel margin around the text (`TextViewer::kMargin`) and puts a third of a line between paragraphs.
 Every glyph sits on a whole pixel, and each glyph is the same number of pixels after the glyph before it wherever that pair occurs, kerned as their face kerns them.
 The viewer draws letters that the face joins as the face's ligature, and joins the letters of each line on their own, so a word broken between two f's has an f and the hyphen on one line and its remaining letters joined afresh on the next ([the measure](fonts.md#reading-the-image) explains how, and why).
-The viewer draws a line with the same code the book viewer uses ([Where a line's glyphs go](line-placer.md)), which goes through each of the line's words with the measure's own `GlyphRun`, so the page shows exactly what the measure measured.
+The viewer draws a line with the same code the book viewer uses ([The line placer](line-placer.md)), which goes through each of the line's words with the measure's own `GlyphRun`, so the page shows exactly what the measure measured.
 In a justified line, the line placer spreads the leftover width between the words in whole pixels: each gap receives the same number of pixels, and as many gaps as there are pixels still left over receive one more, spread evenly along the line.
 
 The viewer keeps no picture of the page.

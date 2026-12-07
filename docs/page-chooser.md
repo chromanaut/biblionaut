@@ -1,4 +1,4 @@
-# Choosing the lines of a page
+# The page chooser
 
 `layout/page_chooser.h` decides which lines go on a page.
 Breaking a paragraph into lines does not depend on where a page ends.

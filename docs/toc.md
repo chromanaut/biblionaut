@@ -5,7 +5,7 @@ The package reader finds the file, and `TocReader` reads it.
 
 - **Two kinds.**
   EPUB 3 has an XHTML page with a list of links in it (the "nav"), and EPUB 2 has an XML file made for the purpose (the "NCX").
-  Many books have both, and the two often differ: 53 of 138 real books with both had differences between them.
+  Many books have both, and the two often differ.
   For a book with both, the reader reads the nav unless the caller asks for the NCX.
 - **One entry at a time.**
   The reader passes each entry to a `TocHandler` as soon as it finds the entry, and passes an entry before the entries under it.
@@ -29,7 +29,7 @@ The package reader finds the file, and `TocReader` reads it.
   The caller calls `Begin()` and then `Step()`, which reads 1 KB of the file each time, so that the caller can read a long table of contents a little in each turn.
   Or the caller calls `Read()` to read all of it at once.
   One reader can read one table after another, and it reads each as if it were the first: it keeps nothing from one reading for the next.
-- **Speed**: on an X4, reading the table of contents took 4 to 159 ms for each of 33 books, with a median of 18 ms, for tables of 1 to 385 entries.
+- **Speed**: on an X4, reading the table of contents took 4 to 159 ms a book, with a median of 18 ms, for tables of 1 to 385 entries (measured on the device).
   That is about 0.5 ms an entry over all of them.
   The card accounts for under a fifth of that time, and it delivered most tables in one read or two.
   Inflating and parsing the file and resolving each entry took the rest of the time, at about 450 KB of the file a second.

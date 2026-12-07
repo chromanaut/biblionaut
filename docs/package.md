@@ -50,12 +50,11 @@ How it works:
   Nothing is allocated from the general heap.
   `Package` rejects a book that needs more than the block (`kNoMemory`).
   The caller also provides the parser's memory (`XmlParser`).
-- **Speed**: on an X4, opening a book and reading its package took 26 to 301 ms for each of 33 books, with a median of 43 ms.
-  The largest book lists 745 files, and uses 20.9 KB of its 24 KB block.
+- **Speed**: on an X4, opening a book and reading its package takes 26 to 301 ms a book, with a median of 43 ms (measured on the device).
   The card accounts for nearly half of the time, at about 5 ms a read, and parsing the package file for most of the rest.
   Matching the spine to the manifest takes a few milliseconds at most.
-  `Package` rejected a thirty-fourth book, which lists 2,384 files, for lack of memory after 0.5 s.
-  None of that time is spent in one long call: over those 34 books, the longest single step of the whole book check took 24.6 ms, and that step was opening a file, in which the card's file system finds a name in its folder.
+  `Package` rejected a book that lists 2,384 files for lack of memory, after 0.5 s.
+  None of that time is spent in one long call: the longest single step of the whole book check took 24.6 ms on an X4, and that step was opening a file, in which the card's file system finds a name in its folder.
   Reading each of the same packages in one call took 8% less time in total, but one call took up to 463 ms.
 - **Two names with one hash.**
   Nothing checks a name against the text it came from, so if two different names in one book had the same hash, `Package` would mistake one for the other.

@@ -16,7 +16,7 @@ The code computes sines, cosines and the angle of a point with shifts and additi
 No calculation can overflow: a result too large for its type saturates at the largest value that fits, and the code reports this to the caller.
 
 - `SvgPathReader` (`draw/svg_path.h`) parses path data and passes the commands it finds to a `PathSink`.
-  The caller supplies the data in pieces of any size, split at any byte, so a path never has to be in memory all at once: one path in a book is over 3 MB.
+  The caller supplies the data in pieces of any size, split at any byte, so a path never has to be in memory all at once: a path in a book can be several megabytes long.
   The commands the sink receives are simpler than the commands in the source.
   The reader converts every relative coordinate to an absolute one, splits a command with several sets of parameters into one command per set, and supplies the control point that the shorthand curve commands omit.
 - `ParseSvgTransform` (`draw/svg_transform.h`) parses a `transform` attribute, a list of `matrix`, `translate`, `scale`, `rotate`, `skewX` and `skewY`, into a single matrix.
@@ -26,7 +26,7 @@ No calculation can overflow: a result too large for its type saturates at the la
   When the caller tells it which part of the picture is being drawn (`KeepTo()`), it emits a curve that lies wholly above, below or to one side of that part as a single segment, which does not change any pixel drawn there.
 - **Arcs**: the flattener draws an arc as SVG defines it, whatever the matrix does to it.
   If the radii are too short to reach from one endpoint to the other, it scales them up until they are just long enough, and an arc with a zero radius is a straight line.
-  It draws an arc so shallow that it stays within the tolerance of a straight line as that line, so a radius of any size is harmless: two public books have arcs whose radius is seventeen digits long.
+  It draws an arc so shallow that it stays within the tolerance of a straight line as that line, so a radius of any size is harmless: an arc in a book can have a radius many digits long.
 - **Memory**: on the device the reader is 168 bytes and the flattener 128 bytes, and flattening a curve uses about half a kilobyte of stack.
   The reader and the flattener allocate nothing, and their memory does not grow with the length of the path.
 - **Flash**: 18 KB, as compiled for the device.
@@ -127,12 +127,11 @@ Edges are antialiased: a pixel that the outline crosses receives the gray in pro
   A cell cannot count a winding number above 127 in the same direction.
 - **Precision**: the filler places segments to 1/256 of a pixel, and a pixel's coverage comes out within 3/255 of the area of the shape that lies in it.
   The remaining error comes from the flattener's tolerance.
-  One engraving in a public book is a single outline of 2.4 MB and 102,891 commands.
+  An engraving that is a single outline of 2.4 MB and 102,891 commands shows how large that error is.
   The comparison draws it 480 pixels wide and compares it with the same drawing rendered at eight times the size by `rsvg-convert` and downsampled by averaging.
   At a tolerance of a quarter of a pixel, the worst pixel is off by 57/255 and the average by 2.0.
   At an eighth, they are off by 29 and 1.1, at a sixteenth by 13 and 0.5, and at a fiftieth by 5 and 0.3.
   `rsvg-convert`'s own rendering at that size is off by 34 and 1.8.
-  The same comparison over 389 paths chosen at random from public books, each drawn 160 pixels across, gives a worst pixel of 8/255 for any of them at a fiftieth, and 73 at a quarter, with half of the paths at 61 or more.
   So a drawing with antialiased edges needs a finer tolerance than the flattener's default of a quarter of a pixel.
 - **Flash**: 7 KB, as compiled for the device.
 - **Speed**: not measured on a device.
@@ -206,12 +205,12 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   So this reader passes an attribute's value on in pieces as it arrives, and keeps none of it.
   A piece is at most 512 bytes (`kLongestPiece`), however much input the reader has at once.
   The renderer consumes the front of a piece and hands the rest back, and without that limit the reader would scan the rest again on every call.
-  On the X4, with the renderer reading 8 KB at a time, the largest engraving takes 7.0 s to render with the limit and 9.6 s without it.
+  On the X4, with the renderer reading 8 KB at a time, an engraving of 3.5 MB takes 7.0 s to render with the limit and 9.6 s without it.
   The reader handles elements and attributes, the five predefined entities, numeric character references and CDATA sections, and skips comments, processing instructions and a document type declaration.
   It does not check that an end tag matches its element's name, and an entity that a file declares for itself expands to nothing.
 - **Style sheets** (`draw/svg_sheet.h`): `SvgSheetReader` parses the text of a `<style>` element as it arrives, in pieces split anywhere.
   For each rule it reports the selectors, then each declaration, then the end of the rule.
-  In every style sheet inside a drawing in the books, every selector is a class (`.st0`) or an element name (`path`), so those are the selectors it supports.
+  The style sheets inside the drawings in books select by class (`.st0`) or by element name (`path`), so those are the selectors it supports.
   It skips a whole rule that has any other selector, as CSS skips a rule with a selector it does not understand, and it skips `@` rules too.
   It handles comments, strings, brackets and the `<!--` that a sheet is written inside as CSS does.
   It holds one rule's selectors and one declaration at a time, and is 284 bytes on the device.
@@ -242,9 +241,8 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   The renderer fills that memory in the order of the file, so what fits does not depend on how the file is divided into pieces.
   The renderer keeps a style sheet rule inside `defs` in the same memory: it records the rule once it has copied the sheet's text up to the rule's end, and copies the rest of the text after that.
   For a `use`, the renderer reads the element again from the copy, with a separate tag reader, as if the element stood where the `use` does.
-  2,277 files in the public books define something.
-  The largest keeps 18,430 bytes; 24 KB has room for all of them, 16 KB for all but 2, 12 KB for all but 15, 8 KB for all but 113 and 4 KB for all but 766.
-  The most that any one of them reads again for a strip is 82,257 bytes.
+  The drawings in books keep less than 24 KB of definitions.
+  What they read again for a strip is far less than the limit of a megabyte (below).
   There are three limits, each reported and none a failure:
   - A `use` can refer only to an element in `defs` that comes before it, by `#` followed by its `id`.
   - The renderer does not draw an element where it is used if the element did not fit in the memory, or if it is a named element nested inside more than eight other named elements.
@@ -264,11 +262,11 @@ It keeps none of the file from one strip to the next, and within a strip it keep
 - **Attribute order**: attributes may come in any order, with limits for long path data.
   The renderer draws an outline as its path data arrives, so a `transform` written after a shape's path data would arrive too late.
   The renderer therefore holds path data of up to 512 bytes until the tag ends, and goes through it once for the fill and again for the stroke.
-  In the public books a transform follows its path data on 33 paths, the longest of which is 403 bytes.
+  In books, the path data that a transform follows is short enough to fit in those 512 bytes.
   If a transform follows longer path data, the renderer leaves the shape out and reports it.
   The renderer either fills or strokes longer path data as it arrives: it strokes the data if by then the shape has a stroke and no fill, and fills it otherwise.
   It leaves out and reports a stroke or fill that the shape turns out to have later, and a stroke that changes after the path data has begun.
-  Of the books' longer path data, 4 outlines in the public books and 413 in the library are stroked and not filled, and the renderer draws them; 3 and 95 are both stroked and filled, and the renderer fills them without their strokes.
+  In books, longer path data that is stroked and not filled, which the renderer draws, is more common than longer path data that is both stroked and filled, which the renderer fills without its strokes.
 - **Placement**: the renderer fits the drawing to the size that the caller specifies, and `PlaceOn()` then maps it through a matrix into the strips' pixels.
   The matrix can move the drawing to the middle of a page, or rotate it into the rows of a panel that is mounted rotated in its device.
   The renderer clips a nested `svg` to its edges after a quarter-turn rotation as it does without one.
@@ -289,11 +287,11 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   The renderer draws a stroke that would come out thinner, measured in the direction in which its shape's matrix scales things down most, at that width, and the report counts it (`widened`).
   Under a matrix that scales one axis more than the other, this widens the stroke more than necessary in the other direction.
   With no minimum set, the default, every stroke keeps its own width, and a stroke under a pixel wide comes out a light gray, which a panel with two or four gray levels shows as a broken line.
-  Drawn 480 pixels wide, the width of a page on the X4, 190 of the public books' 195 strokes and 7,040 of the library's 7,143 are under a pixel wide.
+  Drawn 480 pixels wide, the width of a page on the X4, nearly every stroke in a book's drawings is under a pixel wide.
 - **Speed**: not measured on a device.
   The renderer reads a used element again, tags and path data both, for every use and every strip, and that is most of what a drawing costs.
   The renderer flattens a stroked outline's curves in every strip, but a filled outline's curves only in the strips they cross, and each segment becomes about ten segments of the stroke.
-  The stroked drawing in the books that takes longest, with 2,632 strokes, produces 5.8 million segments and takes 540 ms on the desktop drawn 480 pixels wide in strips of 16 rows, and 25 ms in one strip.
+  A drawing with 2,632 strokes produces 5.8 million segments and takes 540 ms on the desktop drawn 480 pixels wide in strips of 16 rows, and 25 ms in one strip.
   Without its strokes it takes 300 ms in those strips, and 21 ms in one; the segments its strokes pass to the filler cost a tenth of the rest.
 - **What a call can cost**: `Step()` reads at most sixteen tokens from the tags, either the file's or those of a kept definition, and reads at most 1,024 bytes of what it has kept.
   Whatever the file holds, it passes the current outline at most nineteen commands and fills one shape or one stroke.

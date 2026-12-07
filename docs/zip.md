@@ -16,7 +16,7 @@ An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the
   It is 2.7 KB on the device and needs the inflater's 32 KB window.
 - A name is the bytes that the file holds for it, and two names are the same if their bytes are the same.
   A ZIP file has a flag that marks its names as UTF-8, and `epub/zip.h` does not read it.
-  The EPUB standard requires a book's names to be UTF-8, and the ZIP files of some books leave the flag off anyway (one Japanese book among some 500 tested).
+  The EPUB standard requires a book's names to be UTF-8, and the ZIP files of some books leave the flag off anyway.
   A reader that relies on the flag cannot find such a book's chapters.
 
 `ZipArchive`, `ZipDirectorySum` and `ZipEntryReader` all read through a `BlockFile`.

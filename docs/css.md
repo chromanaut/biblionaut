@@ -17,11 +17,11 @@ It does not decide which rules apply to which element; the cascade does that ([T
   The value may be quoted or an identifier, and an `i` after it makes the comparison case-insensitive.
   The reader reports an attribute's name as a document writes it, in lowercase: `epub|type` in a sheet becomes `epub:type`, because the XML parser reports names with their prefixes and does not resolve namespaces.
   So a sheet and a document have to use the same prefix.
-  In 520 books the sheets' prefixes are `epub` and `xml` and no other, and every document that has such an attribute writes `epub:type`.
+  In practice, a book's sheets use only the prefixes `epub` and `xml`, and its documents write `epub:type`, so the two agree.
   `[*|type]` matches the name with any prefix, or with none.
   Each attribute test counts toward specificity as a class does.
   A selector may contain up to 8 attribute tests.
-  None in those books contains more than 3.
+  The selectors of real books contain fewer.
 - **Properties**: the reader handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width` and `height`.
   It also handles page breaks (`break-before`, `break-after` and `break-inside`), and treats each `page-break-*` property as the matching `break-*` property.
   It handles the list item marker (`list-style-type`): none, a disc, a circle, a square, decimal numbers with or without a leading zero on the first nine, or letters or Roman numerals in lowercase or uppercase.
@@ -38,7 +38,7 @@ It does not decide which rules apply to which element; the cascade does that ([T
 - **Lengths**: the reader reports a length as a number of thousandths in one of four units (pixels, ems, rems and percent).
   It converts points, inches and the other absolute units to pixels (12pt is 16px), and `ex` and `ch` to half an em.
   It does not read a length that depends on the screen (`vh`, `vw`).
-- **`@media`**: the reader reads the rules in a block if the block is for `all` or `screen`, or for "not" some other kind of device (`not amzn-mobi`, which six of 335 trade books use, 709 times between them), and has no condition in parentheses.
+- **`@media`**: the reader reads the rules in a block if the block is for `all` or `screen`, or for "not" some other kind of device (`not amzn-mobi`, which some trade books use), and has no condition in parentheses.
   It skips a block for print, for one manufacturer's device, or for a screen of some size.
   The reader does not query the screen's size, because nothing built from a book may depend on the device that built it.
 - **Other at-rules**: the reader applies the same media test to an `@import`, and reports the import to the handler only if the test accepts it.
@@ -47,7 +47,7 @@ It does not decide which rules apply to which element; the cascade does that ([T
   Whatever bytes a sheet contains, the reader continues to its end, and drops any declaration or rule that it cannot parse, as CSS's own error-handling rules specify.
   In one case it is more lenient than those rules: an unclosed bracket ends with its rule, where by the rules it would consume the rest of the sheet.
   The reader drops a selector list longer than 1,024 bytes, or a declaration longer than 512.
-  The longest in the 1,027 sheets of 520 books are 649 and 179.
+  The selector lists and declarations of real books are shorter.
 - **Memory**: the reader uses about 2 KB of its own, for the selectors or the declaration it is working on.
   It allocates nothing from the heap.
 - **The reader counts what it skips**, by kind, and reports it to the handler with its text, so that a tool can total what a collection of books loses to all of the above (below).
@@ -160,8 +160,8 @@ Every line must agree, on sheets the test generates, on 600 of them damaged at r
 Over `corpus/` its report begins:
 
 ```
-Style sheets: 1406 rules read, with 3882 declarations; 886 things passed over, in 28 books:
-       527  in   28 books  property
+Style sheets: 1406 rules read, with 3947 declarations; 877 things skipped, in 28 books:
+       518  in   28 books  property
        134  in   15 books  pseudo-class
         78  in   26 books  at-rule
         76  in   17 books  rule
@@ -169,7 +169,7 @@ Style sheets: 1406 rules read, with 3882 declarations; 886 things passed over, i
         19  in    9 books  media block
         17  in   17 books  value
          2  in    1 books  sibling selector
-  property, the 30 passed over most of 33:
+  property, the 30 skipped most often of 32:
           75  in   15 books  all
           57  in   19 books  color
           39  in   19 books  background-color
@@ -177,5 +177,5 @@ Style sheets: 1406 rules read, with 3882 declarations; 886 things passed over, i
 ```
 
 and continues by naming the pseudo-classes, at-rules and media blocks.
-These books come from Project Gutenberg, Standard Ebooks and IDPF, whose sheets rely on selectors more than most: the reader drops one rule in twenty for its selectors.
+These books come from Project Gutenberg, Standard Ebooks and IDPF, whose sheets rely on selectors: the reader drops one rule in twenty for its selectors.
 It drops most of those for `:root`, which begins the rules that Standard Ebooks' sheets keep for one vendor's reading application.

@@ -1,6 +1,6 @@
-# A chapter in pages, on a device
+# The chapter pager
 
-`layout/chapter_pager.h` is where three pieces meet: the reader of a chapter's segment ([Segments](segment.md)), the paragraph setter ([Laying out a paragraph's text in lines](paragraph-setter.md)) and the page chooser ([Choosing the lines of a page](page-chooser.md)).
+`layout/chapter_pager.h` is where three pieces meet: the reader of a chapter's segment ([Segments](segment.md)), the paragraph setter ([The paragraph setter](paragraph-setter.md)) and the page chooser ([The page chooser](page-chooser.md)).
 `ChapterPager` reads a block, has the setter lay it out in lines, and passes the lines to a chooser, one block after another, until it has found the page.
 `bn-pages` ([A chapter in pages](pages.md)) is a tool built on it, the pages check ([Timing pages on a device](pages-check.md)) times it on a device, and the book viewer ([The book viewer](book-viewer.md)) shows a book's pages with it.
 Nothing else in the firmware uses it.
@@ -70,7 +70,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     The block's second line is not kept with its first.
   - The paragraph's last line is kept with the one before it even where that line is in the block before, so no paragraph ends with one line at the top of a page.
   - A cut can still show in the lines near it.
-    The setter chooses the lines on either side of the cut separately, so a line or two near the cut may end at a different word from where the cheapest breaking of the whole paragraph would end it, as can also happen where a long paragraph outgrows the breaker's nodes ([Breaking paragraphs into lines](line-breaker.md)).
+    The setter chooses the lines on either side of the cut separately, so a line or two near the cut may end at a different word from where the cheapest breaking of the whole paragraph would end it, as can also happen where a long paragraph outgrows the breaker's nodes ([The line breaker](line-breaker.md)).
     In text with spaces, the importer never cuts a word there, and the line ends where it would anyway.
 - **A picture among the words is one byte to the setter**, in the style of the text around it.
   The setter puts nothing but text in a line, and this byte stands in for the picture there.

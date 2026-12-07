@@ -9,7 +9,7 @@ It is the project's own code, the same on the desktop and the device.
   The object itself is 2.6 KB on the device.
   It allocates nothing.
 - **Flash**: 4.7 KB, as compiled for the device.
-- **Speed**: on an X4, over 34 books, it outputs about 2,920 KB a second including the ZIP checksum (which takes a quarter of that time), and consumes about 1,450 KB a second of input, where the SD card delivers about 970.
+- **Speed**: on an X4, it outputs about 2,920 KB a second including the ZIP checksum (which takes a quarter of that time), and consumes about 1,450 KB a second of input, where the SD card delivers about 970 (measured on the device).
   Three things make it that fast.
   The loop that decodes a compressed block keeps the input's state in local variables rather than in the object.
   If the state were in the object, the compiler would have to load and store it again for every symbol, because any byte the loop wrote might change it.

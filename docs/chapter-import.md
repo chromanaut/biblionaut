@@ -45,7 +45,7 @@ For a block in a table cell, it records where the cell is in its table, as [A do
 ## Paragraphs longer than a block
 
 A block holds at most 8,192 characters ([Segments](segment.md)).
-The limit exists because the pager lays out a page that begins partway down a block by laying out the block from its start, so the block's length bounds that work ([A chapter in pages, on a device](chapter-pager.md)).
+The limit exists because the pager lays out a page that begins partway down a block by laying out the block from its start, so the block's length bounds that work ([The chapter pager](chapter-pager.md)).
 The importer continues a longer paragraph in another block, and that block in another, for as long as the paragraph lasts.
 
 - **What a block that continues another holds.**
@@ -225,7 +225,7 @@ A change that improves importing without moving any text raises the second.
 The first is 3, and the second is 9; `epub/chapter_import.h` lists the change that raised each.
 
 **Where a cell's row and table begin.**
-Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([A chapter in pages, on a device](chapter-pager.md)).
+Each block in a cell records how many blocks back its row of the outermost table begins, and how many blocks back that table begins, so that the pager can reach them through the chapter's index ([The chapter pager](chapter-pager.md)).
 A row is the consecutive blocks in the cells of one row of the outermost table that has a cell open, including the blocks of tables inside those cells.
 A table is its consecutive rows.
 A block that is in no cell ends both.
@@ -247,7 +247,7 @@ It also reads the book's package for its pictures, as a device does, and reads t
 
 **Processor time.**
 A step's processor time depends mostly on the number of elements the parser reports, and much less on the amount of text.
-A least-squares fit over the steps that imported a book of 51 chapters on an X4 yields about 1.1 ms for each element that starts, about 0.7 ms more for each block the importer writes, and about 4 ms to read and parse a piece (measured on the device, one build).
+A least-squares fit over the steps that imported a book on an X4 yields about 1.1 ms for each element that starts, about 0.7 ms more for each block the importer writes, and about 4 ms to read and parse a piece (measured on the device, one build).
 The importer therefore limits each step to 16 tags (`kMostTagsPerStep`), counting each start tag and each end tag, and the parser resumes the rest of the piece at the next step ([XML](xml.md)).
 A step reports one tag more than the limit when it pauses at an empty-element tag such as `<br/>`.
 With the limit, a step that reads a piece takes at most about 35 ms on an X4: 4 ms for the piece, and 17 elements that each start a block.

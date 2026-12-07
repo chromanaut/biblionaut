@@ -1,11 +1,11 @@
-# Where a line's glyphs go
+# The line placer
 
-The paragraph setter reports which part of a paragraph's text is on a line and how wide the measure found it ([Laying out a paragraph's text in lines](paragraph-setter.md)), but not where each letter goes.
+The paragraph setter reports which part of a paragraph's text is on a line and how wide the measure found it ([The paragraph setter](paragraph-setter.md)), but not where each letter goes.
 `layout/line_placer.h` does that.
 The caller that draws a line passes `LinePlacer` the line's text again, in the styles that the setter laid it out in.
 `LinePlacer` reports each glyph that is drawn, the pen position for it, and how far above the baseline it stands.
 The text viewer draws its lines with it ([The text viewer](text-viewer.md)).
-The book viewer draws its pages and its menus with it ([The book viewer](book-viewer.md), [Drawing a book's page](page-drawer.md), [Actions and menus](menus.md)), and `bn-pages --image` draws a page with the book viewer's code ([A chapter in pages](pages.md)).
+The book viewer draws its pages and its menus with it ([The book viewer](book-viewer.md), [The page drawer](page-drawer.md), [Actions and menus](menus.md)), and `bn-pages --image` draws a page with the book viewer's code ([A chapter in pages](pages.md)).
 
 ## What it does
 

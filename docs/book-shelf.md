@@ -43,7 +43,7 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
 - **Bad input**: a book can do nothing worse than fail to open.
   The shelf does not open a file that is not a bundle, and it ignores a place that cannot be read or that is not one of the book's.
 
-## Checked
+## Tests
 
 Its unit tests write bundles and files onto a simulated card, and check:
 
@@ -61,4 +61,4 @@ Its unit tests write bundles and files onto a simulated card, and check:
 - that the shelf does not use a saved place in a chapter past the book's last;
 - that the shelf discards a kept place when another book is opened.
 
-The book viewer's tests check when the viewer saves a place, and that the book opens where it was left ([The book viewer](book-viewer.md#checked)).
+The book viewer's tests check when the viewer saves a place, and that the book opens where it was left ([The book viewer](book-viewer.md#tests)).

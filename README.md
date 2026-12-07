@@ -136,13 +136,13 @@ Reading a book:
 Laying out text:
 
 - [Hyphenation](docs/hyphenation.md): the hyphenator, its tables (one for each language), and which text of a chapter each table hyphenates.
-- [Breaking paragraphs into lines](docs/line-breaker.md): the line breaker.
-- [Laying out a paragraph's text in lines](docs/paragraph-setter.md): the paragraph setter, and `bn-lines`.
-- [Choosing the lines of a page](docs/page-chooser.md): the page chooser.
-- [A chapter in pages, on a device](docs/chapter-pager.md): the pager, which reads a chapter's blocks, has them laid out in lines, and chooses pages from those lines.
+- [The line breaker](docs/line-breaker.md): the line breaker.
+- [The paragraph setter](docs/paragraph-setter.md): the paragraph setter, and `bn-lines`.
+- [The page chooser](docs/page-chooser.md): the page chooser.
+- [The chapter pager](docs/chapter-pager.md): the pager, which reads a chapter's blocks, has them laid out in lines, and chooses pages from those lines.
 - [The face setting](docs/face-setting.md): what each block of a chapter becomes on a page, and which face each run of its text uses.
 - [A chapter in pages](docs/pages.md): `bn-pages`, which reads a chapter of a bundle, lays it out in pages on the desktop, and draws a page as a device would show it.
-- [Where a line's glyphs go](docs/line-placer.md): the placer, which computes where each glyph of a laid-out line is drawn.
+- [The line placer](docs/line-placer.md): `layout::LinePlacer`, which computes where each glyph of a laid-out line is drawn.
 - [Timing layout on a device](docs/layout-check.md): the layout check.
 - [Timing pages on a device](docs/pages-check.md): the pages check.
 - [Fonts](docs/fonts.md): the fonts image, its presets and its reader, and the partition for it.
@@ -150,9 +150,9 @@ Laying out text:
 - [The text viewer](docs/text-viewer.md): the text viewer.
 - [The book viewer](docs/book-viewer.md): the book viewer, which shows the chapters of a bundle a page at a time in an image's faces, and builds a book's bundle from its EPUB and imports a chapter when they are needed.
 - [The book shelf](docs/book-shelf.md): `reader::BookShelf`, which for the book viewer lists the bundles in `/pages` and the EPUBs there that have no bundle, opens the one requested, and reads and saves where each book was left.
-- [Drawing a book's page](docs/page-drawer.md): `reader::PageDrawer`, which for the book viewer reads a page's lines again from its chapter, and places their glyphs, capitals, markers, rules, underlines and pictures for the panel.
-- [Finding a book's page](docs/page-finder.md): `reader::PageFinder`, which for the book viewer opens the chapter of the requested page, has the pager lay out the page, finds the notes of chapters that are not fully imported, and lays out the next page ahead of time.
-- [The pictures of a book's pages](docs/page-pictures.md): `reader::PagePictures`, which for the book viewer makes a page's pictures from the book's EPUB, caches them, and passes them to the panel.
+- [The page drawer](docs/page-drawer.md): `reader::PageDrawer`, which for the book viewer reads a page's lines again from its chapter, and places their glyphs, capitals, markers, rules, underlines and pictures for the panel.
+- [The page finder](docs/page-finder.md): `reader::PageFinder`, which for the book viewer opens the chapter of the requested page, has the pager lay out the page, finds the notes of chapters that are not fully imported, and lays out the next page ahead of time.
+- [Page pictures](docs/page-pictures.md): `reader::PagePictures`, which for the book viewer makes a page's pictures from the book's EPUB, caches them, and passes them to the panel.
 
 Drawing:
 

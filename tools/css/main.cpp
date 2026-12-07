@@ -704,7 +704,7 @@ class Blocker final : public bn::epub::XmlHandler {
     out += " line_ends=" + std::to_string(lineEnds) + " pictures=" + std::to_string(pictures) +
            " markers=" + std::to_string(markers) + " first_letters=" + std::to_string(firstLetters) +
            " floated_letters=" + std::to_string(floatedLetters) + " begin_floated=" + std::to_string(beginFloated) +
-           " floated=" + std::to_string(floated) + " centred=" + std::to_string(centred) +
+           " floated=" + std::to_string(floated) + " centered=" + std::to_string(centred) +
            " in_cells=" + std::to_string(inCells) + " tables_left_out=" + std::to_string(blocks_.TablesLeftOut()) +
            " blocks_most_work=" + std::to_string(mostWork) + " work_over=" + std::to_string(workOver);
     return out;
@@ -813,7 +813,7 @@ class Blocker final : public bn::epub::XmlHandler {
       ++floated;
     }
     if (record.centred) {
-      lines_.Add("R centred: " + LengthText(record.width));
+      lines_.Add("R centered: " + LengthText(record.width));
       ++centred;
     }
     if (record.kind == bn::epub::BlockKind::kRule && (record.ruleLine || record.ruleLineFromBook)) {

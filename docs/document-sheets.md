@@ -35,8 +35,8 @@ A document receives the rules it asks for and no others, in the order CSS specif
 A link's `media` attribute, and a `<style>` element's, follow the rule for `@media` blocks ([Style sheets](css.md)).
 `DocumentSheets` accepts `all`, `screen`, or "not" some other device type, and never accepts a condition in parentheses, so that the result for a book does not depend on the device that produces it.
 So it does not read a sheet linked for `amzn-mobi`.
-It does not read one linked for `(min-device-width: 0px)` either, which one public book, in seven languages, uses to mean "any newer reader" for a second sheet.
-`DocumentSheets` reads that book's first sheet.
+It does not read one linked for `(min-device-width: 0px)` either, which some books use to mean "any newer reader" for a second sheet.
+`DocumentSheets` reads such a book's first sheet.
 
 **Everything left out is counted.**
 `DocumentSheets` counts each thing it skips by kind, and reports it, with its name, to the listener if there is one:
@@ -65,15 +65,14 @@ There are three differences, each deliberate:
 - `DocumentSheets` does not read `<?xml-stylesheet?>`.
 
 Text inside a comment is not a `<style>` element to XML, to a browser, or to `DocumentSheets`, so ignoring a `<style>` in a comment is not a difference.
-Two books made from Word have `<!--[if gte mso 9]><style>...` in 123 documents.
+Books made from Word can have `<!--[if gte mso 9]><style>...` in their documents.
 
 **Memory.**
 The object is about 2 KB.
 Its caller provides two buffers.
-The first holds the paths of the book's sheets, and 2 KB is recommended: the longest path in the books is 74 bytes, and a book has at most 18 sheets.
+The first holds the paths of the book's sheets, and 2 KB is recommended: in each book of `corpus/`, the documents ask for at most 4 sheets between them, and the names of the book's sheets occupy at most 50 bytes ("On real books", below).
 The second holds one document's `<style>` text, plus one byte after each `<style>` element's text to terminate it, and 4 KB is recommended.
 `DocumentSheets` reads through the XML parser, the CSS reader and the rule table, all of which its caller already has.
-In the books, the names of a book's sheets occupy at most 562 bytes, and 31 bytes at the median.
 
 `bn-css sheets` runs `DocumentSheets` over every document of a book (every file whose name ends in `.xhtml`, `.html` or `.htm`), in the order of the ZIP file:
 

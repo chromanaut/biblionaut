@@ -30,9 +30,7 @@
   The parser rejects a document that needs more than the block (`kNoMemory`).
   In practice, such a document has elements nested hundreds deep, or a single tag or comment several kilobytes long, which the parser must hold whole.
   Text can be any length.
-  On an X4, all but 8 of the 2,072 documents in 34 books that were chosen to differ from one another used less than 12 KB.
-  The most was 17.1 KB, for a document that begins with a comment of 5.5 KB.
-- **Speed**: on an X4, over the same documents, the parser read about 960 KB a second, with every event counted and checksummed.
+- **Speed**: on an X4, the parser read about 960 KB a second, with every event counted and checksummed (measured on the device).
   Book by book, the rate ranged from 640 KB a second, for a book dense with markup, to 1,890 KB a second, for Chinese prose with few tags, with a median of 940 KB a second.
 - **Bad input**: the parser does not trust the document.
   Whatever bytes the document holds, parsing ends with a status.

@@ -29,20 +29,20 @@ So one pattern can allow a break, and a longer one can forbid it again.
   Capital letters count as their lowercase forms.
   A character that is not a letter of the language divides the word, and the hyphenator treats each side as a word of its own; bytes that are not valid UTF-8 divide it in the same way.
   The hyphenator returns no hyphenation points for a word of more than 63 characters.
-  The paragraph setter does not pass web addresses or email addresses to the hyphenator: it breaks them where the Chicago Manual of Style says to, and never with a hyphen ([Laying out a paragraph's text in lines](paragraph-setter.md)).
+  The paragraph setter does not pass web addresses or email addresses to the hyphenator: it breaks them where the Chicago Manual of Style says to, and never with a hyphen ([The paragraph setter](paragraph-setter.md)).
 - **Exceptions** are the words that a language lists with their hyphenation points written out.
   `bn-hyphen` writes them into the table as patterns of their own, which no other pattern can change.
 - **The hyphenator does not trust a table.**
   Whatever bytes the table holds, the hyphenator reads nothing outside it.
   It hyphenates each word within the work that the table's own header allows: starting positions at each letter and at each end of each stretch of letters, no further from each than the longest pattern, and no more edges at each step than the widest state has (`Hyphenator::MostWorkFor`).
   With the American English table, that bound is 81,915 edges and numbers for a word of 63 letters.
-  Over the 235,976 words of a dictionary, the most work that any one word needs is 633, and the average is 214.
+  Real words need far less work than that bound.
 - **What the hyphenator caches when it opens a table** occupies 384 bytes of the `Hyphenator` object: the letter that each character below 128 maps to, and the edge that leaves the first state on each letter.
   Every starting position in a word begins at the first state, which has an edge for nearly every letter (27 in English).
-  Without the cache, finding the right edge there accounts for a third of all the lookups over that dictionary.
+  Without the cache, finding the right edge there accounts for a large share of all the lookups.
   The hyphenator also returns before it reads a word whose byte count is smaller than the number of letters a break needs around it: 47% of the words in the Project Gutenberg books in `corpus/` are that short.
   None of this changes what a table means: for each letter, the cache holds the edge that a search through the first state's edges in order would find.
-  On the X4, laying out the text of 34 books takes 159 s with hyphenation and 100 s without: 18 µs for each of the 3.3 million words that the setter asks the hyphenator about.
+  On the X4, hyphenation adds 18 µs to laying out text for each word that the setter asks the hyphenator about: text with 3.3 million such words takes 159 s to lay out with hyphenation and 100 s without (measured on the device).
   With a hyphenator that searches the first state's edges and looks every character up in the letter list, laying out the same text takes 187 s, 26 µs a word.
 - **Flash**: 1.9 KB as compiled for the device, without a table.
 

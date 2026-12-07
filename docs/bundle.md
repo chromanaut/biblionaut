@@ -110,7 +110,7 @@ It imports no chapter.
 
 **The pictures are in the manifest's order, but the EPUB lists its files in its own order.**
 Looking up each picture by name would read through the EPUB's directory once per picture, and writing each record where it belongs would write part of a sector once per picture.
-So `BookBundler` reads through the directory once for every 170 pictures, assembles a page of their records in memory, and then writes it: one pass for most books, and three for a book of 400 pictures.
+So `BookBundler` reads through the directory once for every 170 pictures, assembles a page of their records in memory, and then writes it: one pass for a book of up to 170 pictures (a book in `corpus/` has at most 38), and three for a book of 400 pictures.
 
 **A piece at a time**, like everything else: `Begin()`, then `Step()` until there is no more to do.
 A step reads no more of the EPUB than a step of the package reader or of the table of contents reader does (five blocks of 4 KB), writes at most two pages of the bundle, and syncs at most once.

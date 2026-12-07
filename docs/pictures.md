@@ -4,7 +4,7 @@ The pieces in this document turn a book's pictures into what a panel shows.
 A decoder for each format produces rows of 8-bit gray, the scaler ([Scaling](#scaling)) resizes them to the size at which the picture is shown, and the ditherer (`draw/dither.h`, [Dithering](#dithering)) reduces them to the gray levels the panel has.
 `PngReader` (`draw/png.h`) is the first decoder, `JpegReader` (`draw/jpeg.h`, [JPEG](#jpeg)) is the second, and `GifReader` (`draw/gif.h`, [GIF](#gif)) is the third.
 The picture maker ([Making a picture](#making-a-picture)) combines them.
-The drawing viewer uses these pieces to show the PNG, JPEG and GIF files on its card ([Drawings and pictures on the panel](drawing-viewer.md)), and the book viewer uses them to show a book's pictures ([The pictures of a book's pages](page-pictures.md)).
+The drawing viewer uses these pieces to show the PNG, JPEG and GIF files on its card ([Drawings and pictures on the panel](drawing-viewer.md)), and the book viewer uses them to show a book's pictures ([Page pictures](page-pictures.md)).
 The pieces pass rows to one another through one interface, `RowSink` (`draw/row_sink.h`).
 
 ## PNG
@@ -27,7 +27,7 @@ It keeps only the row being decoded and the row above it, which PNG's filters re
   It ignores the background color a picture asks for (`bKGD`), because the picture is laid on the page.
   It also skips text chunks and every other chunk that a decoder is allowed to skip.
   It reads an animated picture as its first picture, which its `IDAT` chunks hold.
-  In the books examined, 2,823 PNG files in all, none is interlaced and none is animated.
+  Books rarely contain an interlaced or an animated PNG file.
 - **Invalid input**: whatever bytes the reader receives, reading ends in a status: `kNotPng`, `kBadHeader`, `kBadChecksum`, `kBadChunk`, `kUnknownChunk`, `kNoPalette`, `kBadData`, `kTruncated`, `kNoRoom` or `kSourceFailed`.
   The reader checks every chunk's CRC.
   A wrong CRC ends the reading if the picture needs the chunk (`IHDR`, `PLTE`, `IDAT`); otherwise the reader skips the chunk and counts it.
@@ -36,8 +36,8 @@ It keeps only the row being decoded and the row above it, which PNG's filters re
   By then the inflater has already read it, because the inflater reads ahead, and every byte of the data has passed a chunk's CRC check.
 - **Memory**: the inflater's 32 KB window and room for two rows, both supplied by the caller.
   A row needs the larger of two sizes: its bytes with the filter-type byte in front of them, and its gray output at one byte per pixel (`PngReader::RowBytesFor()`).
-  The rows of the widest picture in the library need 10,202 bytes; in the public books, 29,426.
-  16 KB holds the rows of all but 73 of the public books' 2,435 PNG files.
+  The rows of the widest PNG picture in `corpus/` need 11,202 bytes ([Real books](real-books.md)).
+  So 16 KB holds the rows of every PNG picture in `corpus/`.
   The object itself is 3,048 bytes on the device, most of it the inflater.
   Reading only the header needs no window and no rows, and reads 33 bytes of the file.
 - **Work per call**: each call of `Step()` does one of the following things.
@@ -45,7 +45,7 @@ It keeps only the row being decoded and the row above it, which PNG's filters re
   Or it asks the inflater once for up to 1 KB of a row; if that completes the row, the reader reverses the row's filter, converts the row to gray and passes it on.
   The inflater's own bound limits the compressed bytes that the inflater consumes.
   Chunk boundaries lie between those bytes: a picture's data may be split into `IDAT` chunks of any length, down to one byte, and the reader skips up to two consecutive empty `IDAT` chunks.
-  No encoder writes an empty `IDAT` chunk, and none of the books' pictures has one; the reader rejects three consecutive empty `IDAT` chunks as invalid data.
+  No encoder writes an empty `IDAT` chunk, and the reader rejects three consecutive empty `IDAT` chunks as invalid data.
   So, whatever the file, one call consumes at most 284,196 bytes, for data stored one byte per chunk with two empty chunks after each (`PngReader::MostInputPerStep()`).
   Encoders write every `IDAT` chunk except the last at 8 KB or more, and for such a file a call consumes about as much as the inflater does.
 
@@ -119,20 +119,21 @@ It keeps one MCU row of the picture: the rows of pixels that it decodes together
   The transform multiplies the block by a table of cosines, first down the columns and then across the rows.
   Each row of the table has the same values read from either end, apart from their sign, so a pixel and its mirror pixel in the same row or column are computed from the same products.
   This halves the multiplications and changes no result.
-  With it, the X4 decodes the 11 JPEGs of the card set 4 to 13% faster than with a transform that multiplies out the whole table, and the small pictures, which the reader decodes at full size, gain the most: 12.1 s for all of them, against 12.7 s.
+  With it, the X4 decodes each of 11 JPEGs 4 to 13% faster than with a transform that multiplies out the whole table, and the small pictures, which the reader decodes at full size, gain the most: 12.1 s for all of them, against 12.7 s.
   `ReductionFor()` returns the largest reduction at which the decoded picture is still at least as large as its displayed size, and the scaler does the rest.
-  At the size of the X4's page, 480 by 800, the rows of every JPEG in the library and the public books fit in 16 KB (15,360 bytes at most); at full size, the widest need 71,424 bytes.
+  At the size of the X4's page, 480 by 800, the rows of a book's JPEGs normally fit in 16 KB.
+  At full size, the rows of the widest JPEG in `corpus/` need 40,960 bytes ([Real books](real-books.md)).
 - **Progressive pictures**: a progressive JPEG is coded in scans over the whole picture, each of which adds to every block, and no pixel is final until the last scan.
   Keeping every block's coefficients between scans would need about two bytes per pixel.
   The first scan that holds the gray's DC coefficients provides each block's average, which is the picture at an eighth of its size; the reader skips any scan before it.
   So the reader decodes a progressive picture at an eighth, whatever reduction the caller asks for, from that scan alone, and where the picture is shown larger than an eighth, the scaler enlarges it: the result is soft.
   The reader treats as zero the low bits of each DC value that a later successive-approximation scan would add.
   The `jpegtran` program from libjpeg rewrites a progressive file as baseline without changing a coefficient.
-  Of the 608 progressive JPEGs in the library and the public books, every one has such a first scan; only 27 are covers.
+  The progressive JPEGs in books have such a first scan, and few of them are covers.
 - **Not supported**: arithmetic coding, lossless and hierarchical JPEG, samples of 12 or 16 bits, four components (CMYK), color coded as RGB, a picture whose Y is sampled at a lower rate than its chroma, and a picture whose height is given only after its first scan.
   For each of these, the reader reads the header and rejects the picture (`kUnsupported`).
   The reader ignores the orientation in an Exif block.
-  Of the 10,008 JPEGs in the library and the public books, the two CMYK pictures are the only ones rejected, and every Exif orientation is upright.
+  Books seldom contain a JPEG of these kinds, or one whose Exif orientation is not upright.
 - **Invalid input**: whatever bytes the reader receives, reading ends in a status: `kNotJpeg`, `kBadMarker`, `kBadHeader`, `kBadTable`, `kBadScan`, `kUnsupported`, `kBadData`, `kTruncated`, `kNoRoom` or `kSourceFailed`.
   The reader skips and counts bytes between segments that are not a marker, as other decoders do.
   Inside a scan, a Huffman code that no table defines, a coefficient past the end of a block, or a restart marker other than the expected one is invalid data.

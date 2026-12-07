@@ -49,7 +49,7 @@ A bundle of another version is refused (`kOtherVersion`), to be made again from 
   Nothing of the book is kept: a record asked for is read from the file.
 - **The book's strings** are read one at a time (`ReadString()`), into room the caller gives, as much of the string as the room holds: the length of each string before it, and then its bytes, five records at the most.
   A length that goes past the table's end is found damaged.
-  The book viewer, the pages check and `bn-pages` read the book's language so, which says which of its text is hyphenated ([Where a word may be broken](hyphenation.md), "Which text a table is for").
+  The book viewer, the pages check and `bn-pages` read the book's language so, which says which of its text is hyphenated ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
 - **What opening checks, and what it does not.**
   The header page and the slot it takes are checked against their checksums, and then against what a header and a slot can say: tables that follow one another, slots of the length their records come to, segments that lie among the segments, a directory inside its segment.
   Opening also adds up what the chapters come to (`Totals()`), since it reads every record anyway.

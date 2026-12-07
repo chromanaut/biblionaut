@@ -135,9 +135,9 @@ Reading a book:
 
 Laying out text:
 
-- [Where a word may be broken](docs/hyphenation.md): the hyphenator, its tables (one for each language), and which text of a chapter each table hyphenates.
+- [Hyphenation](docs/hyphenation.md): the hyphenator, its tables (one for each language), and which text of a chapter each table hyphenates.
 - [Breaking paragraphs into lines](docs/line-breaker.md): the line breaker.
-- [Setting a paragraph's text in lines](docs/paragraph-setter.md): the paragraph setter, and `bn-lines`.
+- [Laying out a paragraph's text in lines](docs/paragraph-setter.md): the paragraph setter, and `bn-lines`.
 - [Choosing the lines of a page](docs/page-chooser.md): the page chooser.
 - [A chapter in pages, on a device](docs/chapter-pager.md): the pager, which reads a chapter's blocks, has them laid out in lines, and chooses pages from those lines.
 - [A book's blocks in an image's faces](docs/face-setting.md): what each block of a chapter becomes on a page, and which face each run of its text uses.

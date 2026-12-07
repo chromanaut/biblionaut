@@ -157,7 +157,7 @@ Nothing in it waits.
 A turn of the loop works for about 20 ms: a bundle and a chapter are opened a step at a turn's worth, the pager stepped, a block read an item at a step and its text given to the placer 512 bytes at a step, and the panel given a band of the page at a step.
 
 **The page after is set, drawn and written ahead.**
-While nothing else is asked, and the panel is refreshing or has the page shown, the finder sets the page after the one shown, in turns of 5 ms ([Finding a book's page](page-finder.md#the-page-after-set-ahead)).
+While nothing else is asked, and the panel is refreshing or has the page shown, the finder sets the page after the one shown, in turns of 5 ms ([Finding a book's page](page-finder.md#the-page-after-laid-out-ahead)).
 Once it is set, and the panel has let go of the page shown, it is drawn in the same turns, into the list of glyphs the page shown is done with ([Drawing a book's page](page-drawer.md)), and its pictures made; and once the panel is at rest, if the next page turned would be shown by a fast refresh, it is written into the panel's new-image plane ahead of its showing ([Trying faces on the panel](text-viewer.md)).
 Down then has only to start the refresh, or to go on from as far as the page after had got: setting it, which in a long paragraph is the longest part of a page, drawing it, making its pictures and writing its planes are done while the page shown is read.
 A press waits behind a turn of it for 5 ms at the most and a step of the pager, of the drawer or of the picture maker, or a band of the panel.

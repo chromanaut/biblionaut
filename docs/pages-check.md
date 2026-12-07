@@ -25,7 +25,7 @@ What it does (`reader/pages_check.h`): for each bundle, in the order the card li
 4. **Down again**, with the clock read round every step of the pager, which costs it something and finds the longest step.
 
 The pages are set as [`bn-pages`](pages.md) sets them: by the made-up rules (`layout/made_up_setting.h`) in the made-up face, on a page 1,760 quarter pixels wide and 760 pixels high, with 256 nodes and 768 records for the setter, and a record and an entry for every line a page could hold (761, a line being a pixel high at the least), so that no page is cut short for want of them.
-A run's words are broken by the built-in table of its language, and not at all where none is of it, as `bn-pages` breaks them with that table ([Where a word may be broken](hyphenation.md), "Which text a table is for"): the book's own language is read as its bundle is opened, the reader's default language standing for it where the book names none.
+A run's words are broken by the built-in table of its language, and not at all where none is of it, as `bn-pages` breaks them with that table ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)): the book's own language is read as its bundle is opened, the reader's default language standing for it where the book names none.
 
 What it finds goes out as log text, a line at a turn so that the serial line is not given more than it holds.
 Over bundles of two of the books in `corpus/` (Hamlet and Alice's Adventures in Wonderland), on a desktop, with the lines going up and entered left out where they are the same lines as going down's (`...`):

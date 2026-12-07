@@ -1,41 +1,64 @@
 # Where a line's glyphs go
 
-The paragraph setter says which of a paragraph's text is on a line and how wide the measure found it ([Setting a paragraph's text in lines](paragraph-setter.md)); it does not say where a letter goes.
-`layout/line_placer.h` does: whoever draws a line gives `LinePlacer` the line's text again, in the styles it was set in, and is told each glyph that is drawn, where the pen is for it, and how far above the baseline it stands.
-It is what both viewers draw with ([Trying faces on the panel](text-viewer.md), [A book on the panel](book-viewer.md)), and what the reader of a book will.
+The paragraph setter reports which of a paragraph's text is on a line and how wide the measure found it ([Laying out a paragraph's text in lines](paragraph-setter.md)), but not where each letter goes.
+`layout/line_placer.h` does that.
+Whatever draws a line gives `LinePlacer` the line's text again, in the styles it was laid out in.
+`LinePlacer` reports each glyph that is drawn, the pen position for it, and how far above the baseline it stands.
+Both viewers draw with it ([Trying faces on the panel](text-viewer.md), [A book on the panel](book-viewer.md)), and so will the reader of a book.
 
 ## What it does
 
-- **It draws what was counted.**
-  The text is gone through a stretch at a time: what lies between two spaces in one style, which is what the measure was given as one ([the measure](fonts.md#reading-the-image)).
-  A stretch is drawn in the glyphs the measure counted it in, with the measure's own `GlyphRun`: its letters joined where its face joins them, a glyph drawn where the pen is, and the pen moved on by the step the measure gave the glyph, kerned with the glyph after it in the stretch.
+- **It draws what the measure counted.**
+  The placer goes through the text a stretch at a time, where a stretch is what lies between two spaces in one style: what the measure was given as one unit ([the measure](fonts.md#reading-the-image)).
+  The placer draws a stretch in the glyphs the measure counted it in, with the measure's own `GlyphRun`.
+  The stretch's letters form ligatures where its face has them, each glyph is drawn at the pen position, and the pen advances by the advance width the measure gave the glyph, adjusted for kerning with the next glyph in the stretch.
   Everything is in whole pixels.
-  So two letters are as far apart here as anywhere else, and a line of words ends where the setter was told it would.
-- **Nothing is kerned across** a space, a change of style, or a character that is not drawn, as the measure kerns nothing across them.
-- **A space, a tab or a carriage return** moves the pen by the width of a space in its own style, and a run of them is one place between words, as the setter has it.
-- **What a line is spread by goes to those places**: the same to each, and a pixel more to as many of them as there are pixels still left over, taken evenly along the line, so that one pixel over goes to the middle of a line and not to an end of it.
-  Whoever draws the line says how much: for a line set to both sides, what its block's width has over the line's.
-- **A line that ends inside a word where a hyphen is shown** has the hyphen after its last glyph, which is kerned with it, and is in its style.
-- **Each glyph stands where its style does**: as far above the line's baseline as the measure says text in the style is drawn, or below it (`FaceMeasure::RiseOf()`), which is where the face setting has raised and lowered text stand ([A book's blocks in an image's faces](face-setting.md)).
-  The pen moves for it as for any other glyph, so nothing raised or lowered moves anything along the line.
-- **The text comes in pieces**, as a chapter's does from a card, and a stretch may lie across several: a piece's bytes are kept only until the call that gave them returns.
-  A byte that goes on with a character is in the style its character began in.
-- **Every move of the pen is told** (`GlyphSink::OnStep()`), from the line's start to its end, each from where the one before ended: over a glyph, as far as its step, after the glyph itself; over a space, by its width and the share of the spread its place has; and over the hyphen.
-  Each is told with its text's style and how far that stands above the baseline.
-- **Text may be given two marks of the caller's own**, which are kept with each of its bytes and told with each move: a glyph has the marks of the first byte it stands for, and the hyphen those of the last byte of text before it.
-  The book viewer marks the text a book underlines and the text it strikes through, and so knows how far each goes, its spaces and its kerning among it, and which moves were over spaces ([A book on the panel](book-viewer.md)).
-  The marks change nothing of where a glyph goes, and a stretch is not cut where they change: a stretch whose letters are marked two ways is kerned and joined as one.
+  So two letters are the same distance apart here as anywhere else, and a line of words ends where the setter was told it would.
+- **Nothing is kerned across** a space, a change of style, or a character that is not drawn, because the measure kerns nothing across them.
+- **A space, a tab or a carriage return** advances the pen by the width of a space in its own style, and a run of them is one place between words, as the setter counts it.
+- **The extra width that justifies a line goes to those places.**
+  Each place gets the same amount, and as many places as there are pixels still left over get one more pixel each.
+  The placer spreads those extra pixels evenly along the line, so that a single leftover pixel goes to the middle of the line and not to one end.
+  Whatever draws the line gives the amount: for a justified line, its block's width minus the line's width.
+- **A line that ends inside a word with a hyphen shown** has the hyphen after its last glyph, kerned with that glyph and in the style of the text before it.
+- **Each glyph stands where its style does**: as far above or below the line's baseline as the measure says text in the style is drawn (`FaceMeasure::RiseOf()`).
+  That is where the face setting places raised and lowered text, such as superscript and subscript, ([A book's blocks in an image's faces](face-setting.md)).
+  The pen advances for a raised or lowered glyph as for any other glyph, so raising or lowering text moves nothing along the line.
+- **The text arrives in pieces**, as a chapter's text does from a card, and a stretch may span several pieces.
+  The placer keeps a piece's bytes only until the call that gave them returns.
+  A byte that continues a character is in the style its character began in.
+- **The placer reports every pen movement** (`GlyphSink::OnStep()`), from the line's start to its end, each starting where the one before ended.
+  A movement over a glyph covers its advance and is reported after the glyph itself.
+  A movement over a space covers the space's width plus that place's share of the justification.
+  A movement over the hyphen is reported too.
+  Each movement comes with its text's style and how far that style stands above the baseline.
+- **The caller may give text two marks of its own.**
+  The placer keeps the marks with each byte and reports them with each movement.
+  A glyph has the marks of the first byte it stands for, and the hyphen has those of the last byte of text before it.
+  The book viewer marks the text a book underlines and the text it strikes through.
+  So the book viewer knows how far each marked span extends, including its spaces and its kerning, and which movements were over spaces ([A book on the panel](book-viewer.md)).
+  The marks do not change where any glyph goes, and the placer does not split a stretch where the marks change: a stretch whose letters are marked differently is kerned and forms ligatures as one stretch.
 
 ## Its limits
 
-- **A stretch longer than 252 bytes** (as much as the setter takes as one word) is drawn in parts of that many, a character under way being finished first, and nothing is kerned from one part to the next.
-  The setter takes so long a word in parts too, and one wider than a line a character at a time, where it kerns nothing: so such a word may be drawn a few pixels narrower or wider than it was counted.
-- **Memory**: 396 bytes on the device, most of it the stretch being gathered and the marks of its bytes; and none of the caller's.
+- **A stretch longer than 252 bytes** (the most the setter takes as one word) is drawn in parts of 252 bytes, with a character in progress finished first, and nothing is kerned from one part to the next.
+  The setter also takes so long a word in parts, and takes a word wider than a line one character at a time, with no kerning.
+  So such a word may be drawn a few pixels narrower or wider than the setter counted it.
+- **Memory**: 396 bytes on the device, most of it the stretch being collected and the marks of its bytes, and none of the caller's memory.
 - **Flash**: 1.4 KB, as compiled for the device.
-- **One call's work**: a call goes through the bytes it is given once, and looks up a glyph for each character of them at the most once more.
+- **One call's work**: a call goes through the bytes it is given once, and looks up a glyph for each of their characters at most once more.
 
-## Checked
+## Tests
 
-Its unit tests give it faces written for them, with letters that are kerned and joined, and hold the pen to where the faces put it: for each glyph, across spaces, styles and what is not drawn, in pieces, with a hyphen, spread by every amount over every number of places, and in a stretch too long to be one; and the moves it tells to where the pen goes, with their styles, rises and marks, a joined glyph's and the hyphen's among them.
-One sets two hundred paragraphs of words that are kerned, joined and broken, in two styles, with the paragraph setter, and has every line's glyphs end where the setter said the line would.
-The fuzz target `line_placer` ([Fuzzing](fuzzing.md)) holds it to the measure for any bytes at all.
+The unit tests give the placer faces written for them, with letters that are kerned and that form ligatures.
+They check that the pen goes where the faces put it:
+- for each glyph;
+- across spaces, styles and characters that are not drawn;
+- with the text in pieces;
+- with a hyphen;
+- with every amount of justification spread over every number of places;
+- in a stretch too long to be one.
+
+They also check that the movements the placer reports match where the pen goes, with their styles, rises and marks, including a ligature's movements and the hyphen's.
+One test lays out two hundred paragraphs of words that are kerned, form ligatures and are hyphenated, in two styles, with the paragraph setter, and checks that every line's glyphs end where the setter said the line would.
+The fuzz target `line_placer` ([Fuzzing](fuzzing.md)) holds the placer to the measure for any bytes at all.

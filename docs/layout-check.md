@@ -8,7 +8,7 @@ It writes nothing to the card, and goes with neither the storage check nor the b
 The text is a file of paragraphs at `/layout/paragraphs.txt`, made from books on a computer by `tools/layout-text.py`.
 It reads each book's documents in the order of its spine, takes a paragraph to be the text of a block element (`p`, `div`, a heading, a list item, a cell), and writes them as `bn-lines` reads a file: a `br` is a line end inside a paragraph, and `i`, `em`, `b`, `strong` and `cite` are the second style.
 It is a plain reading of a book's text and not the importer.
-The text is hyphenated by the built-in table of the reader's default language, which plain text is taken to be in, unless there is a table on the card, at `/layout/hyphenation.bnhy`, as `bn-hyphen pack --language` makes them ([Where a word may be broken](hyphenation.md)): that one is taken instead, whatever language it says, which is how another language's table, or another version of one that is built in, is timed.
+The text is hyphenated by the built-in table of the reader's default language, which plain text is taken to be in, unless there is a table on the card, at `/layout/hyphenation.bnhy`, as `bn-hyphen pack --language` makes them ([Hyphenation](hyphenation.md)): that one is taken instead, whatever language it says, which is how another language's table, or another version of one that is built in, is timed.
 
 ```
 tools/layout-text.py ~/Books/card/books --out paragraphs.txt

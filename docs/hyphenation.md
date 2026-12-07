@@ -10,10 +10,11 @@ So one pattern can allow a break, and a longer one can forbid it again.
 - **One table for each language.**
   `bn-hyphen` builds the table from the language's patterns, and the hyphenator reads it in place: in the firmware itself, or wherever else it is stored.
   The hyphenator copies nothing out of the table and allocates nothing.
-  The table holds the patterns as a trie, which the hyphenator reads one letter at a time, and it stores identical branches only once.
+  The table holds the patterns as a trie, which the hyphenator reads one letter at a time.
+  `bn-hyphen` stores identical branches of the trie only once.
 - **Each table names its language** with a BCP 47 tag (`en-US`, `de-1996`) of up to 32 bytes.
   `bn-hyphen pack --language` writes the tag into the table, and `Hyphenator::Language()` returns it where it lies in the table.
-  Nothing else in the firmware names a language: the code decides which table hyphenates which text by comparing tags ([Choosing a table by language](#choosing-a-table-by-language), below).
+  No code pairs a table with a language by name: `ChapterHyphenators` decides which table hyphenates which text by comparing tags ([Choosing a table by language](#choosing-a-table-by-language), below).
   Version 2 of the table format holds the tag.
   The hyphenator rejects a table of version 1, and reports it as a table of another version (`kOtherVersion`).
 - **Built-in tables** are listed in `hyphenation/built_in.h` (`BuiltIn()`), each with its copyright notice.
@@ -32,16 +33,16 @@ So one pattern can allow a break, and a longer one can forbid it again.
 - **Exceptions**, the words that a language lists with their hyphenation points written out, go into the table as patterns of their own, which no other pattern can change.
 - **The hyphenator does not trust a table.**
   Whatever bytes the table holds, the hyphenator reads nothing outside it.
-  It answers each word within the work that the table's own header allows: no more starting positions than the word has letters, no further from each than the longest pattern, and no more edges at each step than the widest state has (`Hyphenator::MostWorkFor`).
+  It answers each word within the work that the table's own header allows: starting positions at each letter and at each end of each stretch of letters, no further from each than the longest pattern, and no more edges at each step than the widest state has (`Hyphenator::MostWorkFor`).
   With the American English table, that bound is 81,915 edges and numbers for a word of 63 letters.
   Over the 235,976 words of a dictionary, the most work any one word took was 633, and the average was 214.
-- **What the hyphenator caches when it opens a table** takes 384 bytes in the object: the letter that each character below 128 is, and the edge that leaves the first state on each letter.
+- **What the hyphenator caches when it opens a table** occupies 384 bytes of the `Hyphenator` object: the letter that each character below 128 is, and the edge that leaves the first state on each letter.
   Every starting position in a word begins at the first state, which has an edge for nearly every letter (27 in English).
   Without the cache, finding the right edge there was a third of all the lookups over that dictionary.
   The hyphenator also returns before it reads a word whose byte count is smaller than the number of letters a break needs around it: 47% of the words in the Project Gutenberg books in `corpus/` are that short.
   None of this changes what a table means: for each letter, the cache holds the edge that a search through the first state's edges in order would find.
   On the X4, laying out the text of 34 books took 159 s with hyphenation and 100 s without: 18 µs for each of the 3.3 million words the hyphenator was asked about.
-  When it searched the first state's edges and looked every character up in the letter list, it took 187 s, 26 µs a word.
+  When the hyphenator searched the first state's edges and looked every character up in the letter list, laying out the same text took 187 s, 26 µs a word.
 - **Flash**: 1.9 KB as compiled for the device, without a table.
 
 `bn-hyphen` builds a table and hyphenates words with one:
@@ -53,7 +54,7 @@ So one pattern can allow a break, and a longer one can forbid it again.
 ```
 
 `pack` reads patterns as they are written for TeX, separated by spaces or line breaks, and takes the tag of their language (`--language`).
-It optionally reads the language's exceptions (`--exceptions`) and a list of other forms of its letters, such as their capitals (`--letters`), and takes the minimum number of letters to leave before and after a break (`--left`, `--right`; 2 and 3 by default).
+It also accepts three optional inputs: the language's exceptions (`--exceptions`), a list of other forms of its letters such as their capitals (`--letters`), and the minimum number of letters to leave before and after a break (`--left`, `--right`; 2 and 3 by default).
 For the nine TeX patterns that match the word "hyphenation", it prints:
 
 ```

@@ -3,7 +3,7 @@
 `layout/paragraph_setter.h` sits between a paragraph's text and the line breaker.
 It takes the text as it arrives, in runs that each have a style.
 It finds the words, asks the hyphenator where each word may be broken, and asks a measure how wide the word's pieces are.
-It gives the breaker its items, and for each line the breaker returns, it reports which bytes of the paragraph's text are on that line.
+It gives the breaker its items, and for each line the breaker passes back, it reports which bytes of the paragraph's text are on that line.
 It knows nothing of fonts.
 It gets the width of text from a `TextMeasure` that the caller provides, in whatever unit the lines' widths are in.
 
@@ -20,7 +20,7 @@ It gets the width of text from a `TextMeasure` that the caller provides, in what
 - **Where a line may end inside a word**:
   - Where the hyphenator allows a break, at a penalty the caller sets, with a hyphen shown.
   - At a soft hyphen, in the same way.
-    A word that contains a soft hyphen is broken only at its soft hyphens, never where the hyphenator would have chosen.
+    A word that contains a soft hyphen is broken at its soft hyphens and never where the hyphenator would have chosen.
     At either of these two kinds of break, the hyphen is as wide as the measure says a hyphen is at that place.
     For each piece of a word, the measure returns the piece's width and also what a hyphen shown after the piece adds to the line's width.
     So a measure whose face draws a word's letters differently where a line ends among them (kerned with the hyphen, or with no ligature across the line end) can have the line's width counted as the line will be drawn.
@@ -33,7 +33,7 @@ It gets the width of text from a `TextMeasure` that the caller provides, in what
   - At a zero width space.
 - **Addresses** on the web and for e-mail are never broken with a hyphen shown, except at a soft hyphen that the book put in one, and the setter does not ask the hyphenator about them.
   A line may end inside an address where the Chicago Manual of Style says a URL or an e-mail address may be broken, with nothing extra shown, at the penalty of a hyphen.
-  To the breaker, an address is a word whose breaks are at those places, so the breaker breaks an address no more readily than a word is hyphenated.
+  To the breaker, an address is a word whose breaks are at those places, and the breaker breaks an address no more readily than it hyphenates a word.
   The break points are:
   - after a colon, but not inside `://`;
   - after a double slash;
@@ -54,9 +54,9 @@ It gets the width of text from a `TextMeasure` that the caller provides, in what
 
   A domain name is a sequence of labels of letters, figures and hyphens, with a dot between each two.
   The next-to-last label is two bytes or longer, and the last label is two to six letters, either all lowercase or all uppercase.
-  Letters and figures are ASCII ones, and every label but the last may use either case.
+  Letters and figures are ASCII ones, and everywhere but in the last label of a domain name, either case will do.
   Brackets and quotation marks may open the word before an address that has to be at the word's start.
-  Punctuation that contains no letter or figure may follow a domain name, including a full stop that ends a sentence.
+  Punctuation that contains no letter or figure may follow a domain name, including a period that ends a sentence.
   The rules for a domain's last two labels keep out abbreviations run into a word, such as `e.g.`, `A.B.ish` or `St.John`.
   A name with a letter after it (`Example.com’s`) is not treated as an address.
   When the setter takes a run of bytes too long to be one word in parts, a later part is an address if the part before it was.
@@ -75,9 +75,9 @@ It gets the width of text from a `TextMeasure` that the caller provides, in what
   A line may also end without a hyphen at a place where a word could be broken, if the narrowest line has no room for the hyphen.
   Only a character that is itself wider than a line makes a line too wide.
 - **Memory** is the caller's.
-  The setter uses the breaker's nodes, and a 4-byte record for each item that is not yet on a line the setter has returned: 768 records (3 KB) go with 256 nodes.
-  When the records run out, the setter returns lines early.
-  The setter itself takes about 1 KB, most of it for the word it is working on.
+  The setter uses the breaker's nodes, and a 4-byte record for each item that is not yet on a line given out to the caller's `TextLineSink`: 768 records (3 KB) go with 256 nodes.
+  When the records run out, the setter has the breaker give out lines early.
+  The setter object itself is about 1 KB, most of it for the word it is working on.
 - **Flash**: 8.2 KB, as compiled for the device, of which recognizing addresses and finding where they may be broken takes 2.5 KB.
 - **One call's work**: a paragraph takes many calls, and a call need not accept all the text it is offered.
   Each call looks at no more than a word's worth of bytes (255), asks the hyphenator about one word at most, has the measure go over a word's worth of bytes at most, and gives the breaker one item at most (`ParagraphSetter::MostWorkFor`).

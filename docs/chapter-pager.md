@@ -39,7 +39,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   - for a row of a table, the gap between columns, the narrowest a column may be, and how wide a character of its text is;
   - for each run of text, the measure's number for its style and the hyphenator that breaks its words;
   - how high the lines of a block that is a picture are;
-  - and what a capital that the block drops comes to.
+  - and how large a capital that the block drops is.
 
   The pager knows the marks that a block's record carries for pages (a page ends before the block, the block is kept with the next, the block's lines are kept together), and nothing about lengths or faces.
   It asks about a block's record before any of the block's runs, and asks about no other block's record until it has laid out the block.
@@ -60,22 +60,22 @@ A place in a chapter is a block and a count of characters into it, counted as th
   The setter marks the last line of a block, as it marks a line that the text asked to end.
   So the pager holds back a line with that mark until the next line arrives or the block ends, and only then does it know whether the line is the block's last.
 - **The pager lays out a paragraph that continues in later blocks as one paragraph**, as far as it can while working one block at a time.
-  A paragraph longer than a block may be is stored in blocks that each continue the one before ([Importing a chapter](chapter-import.md)), so that a page deep in the paragraph has the start of a block not far above it.
+  The importer stores a paragraph longer than a block may be in blocks that each continue the one before ([Importing a chapter](chapter-import.md)), so that a page deep in the paragraph has the start of a block not far above it.
   - A block whose end says that the next block continues it ends no paragraph.
     The pager tells the setter that the paragraph goes on (`ParagraphSetter::Finish()`), so the setter chooses and charges the block's last line as it would any other line, and does not leave it short, as a paragraph's last line may be.
     The line is not marked last, so where lines are spread, it is spread like the others.
-    It is not kept with the line before.
+    The rule that keeps a paragraph's last line with the one before does not apply to it.
   - The first line of a block that continues another has no space above it, whatever either block says.
     It is kept with the line before only where its own block keeps its lines together, whatever the block before asks of what follows it.
-    Its second line is not kept with its first.
+    The block's second line is not kept with its first.
   - The paragraph's last line is kept with the one before it even where that line is in the block before, so no paragraph ends with one line at the top of a page.
   - What a reader can still see where a paragraph was cut: the setter chose the lines on either side of the cut separately, so the cheapest breaking of the whole paragraph might have ended a line or two near the cut at a different word, as it might where a long paragraph outgrows the breaker's nodes ([Breaking paragraphs into lines](line-breaker.md)).
     In text with spaces, a word is never cut there, and the line ends where it would anyway.
 - **A picture among the words is one byte to the setter**, in the style of the text around it.
   The setter puts nothing but text in a line, and this byte stands for the picture until it does.
-  In a block that is a picture, where the picture comes before any text, the lines are as high as the setting says the picture is.
+  In a block that is a picture, where the picture comes before any text, the lines are as high as the setting returns for the picture.
 - **A dropped capital stands beside the block's first lines.**
-  Where a block's record says that a number of its first characters form one (`kBreakDropped`), the pager takes those characters from the start of the block's text and asks the setting what they come to (`MeasureDropped()`): how many of the block's lines stand beside the capital, and how much narrower the capital makes them.
+  Where a block's record says that a number of its first characters form one (`kBreakDropped`), the pager takes those characters from the start of the block's text and asks the setting to measure them (`MeasureDropped()`): how many of the block's lines stand beside the capital, and how much narrower the capital makes them.
   - The setter then does not get the capital.
     The pager has the setter lay out the rest of the block's text with its first lines narrower, by that much, than the block's later lines.
     The first line has no indent, since the capital stands where the line would begin.
@@ -89,7 +89,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     A character is a byte and the bytes after it that continue it, as many as the first byte says it has.
     If a style item comes before the first of them, the pager tells the setting that the capital stands under that style.
     A style item after the first character, a picture, or the block's end ends the capital early.
-  - The pager does not drop the capital where the setting says it stands beside no line, or that it is as wide as the block's lines after the first.
+  - The pager does not drop the capital where the setting returns no lines beside it, or where the capital is as wide as the block's lines after the first.
     The setter then lays it out in the line with the rest, as the block's text has it.
     No more than eight lines stand beside a capital, which is as many first lines as the breaker accepts widths for.
 - **The pager lays out a row of a table side by side.**
@@ -99,13 +99,14 @@ A place in a chapter is a block and a count of characters into it, counted as th
     It knows the row has ended when a block's head says that the block is in no cell or in another row, so it reads nothing twice to find a row.
   - A table has as many columns as the furthest that any cell of its first row reaches, counting spans.
     A block after the first row records that number, so a page opened anywhere in a table needs nothing from the table's start.
-    For the first row itself, the pager reads that row's heads before laying it out, since its blocks are the row's own, and it remembers the result for four tables.
+    For the first row itself, the pager reads the heads of the row's own blocks before laying it out, and it remembers the result for four tables.
     The columns share the page's text width (`BlockMeasures::pageWidth`), less the setting's gap between each two columns, according to what their cells need, whichever cell a row begins with.
     A cell further over than the last column goes in the last column.
-  - **What the cells need** is what the table's columns page says ([A chapter's bytes](segment.md)): each column's longest word and longest block, in characters, which the setting converts to widths (`BlockMeasures::characterWidth`).
+  - **What the cells need** is what the table's columns page says ([A chapter's bytes](segment.md)): each column's longest word and longest block, in characters, which the pager converts to widths by the setting's width of a character (`BlockMeasures::characterWidth`).
     A column is at least as wide as its longest word and as the narrowest width the setting allows, and at most as wide as its longest block.
     A column that the columns page says nothing about needs nothing, and what the page says about columns past the row's last column counts for the last column.
-    The pager takes a word as one and a half times as wide as the same number of average characters, to allow for the capitals and wide letters it may have, so that it does not break a name laid out in its column; a block's letters even out, so the pager takes its width as it is.
+    The pager takes a word as one and a half times as wide as the same number of average characters, to allow for the capitals and wide letters it may have, so that the setter does not break a name in its column.
+    A block's letters even out, so the pager takes the block's width as it is.
     If every column fits at its widest, the pager divides the width left over among the columns in proportion to their widest.
     Otherwise each column gets its narrowest, and the pager divides the width left over in proportion to how much wider each column's widest is.
     The columns are even if the narrowest widths do not fit, if the chapter has no columns page for the table, if the table has more columns than the columns page has room for (16), or if the setting gives a character no width.
@@ -154,7 +155,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
 ## Its limits
 
 - **Memory**: all of it comes from the caller.
-  The caller provides the setter with its nodes and records; entries for the chooser that fills a page up (at least `PageFromBottom::kMinEntries`); and the records for a page's lines, at least eight.
+  The caller provides three things: the setter with its nodes and records, the entries for the chooser that fills a page up (at least `PageFromBottom::kMinEntries`), and the records for a page's lines (at least eight).
   The pager itself is about 2.1 KB on the device, including four tables' columns.
   With the setter and its usual memory (256 nodes and 768 records, about 12 KB), 128 entries (about 1.5 KB) and records for 64 lines (about 2 KB), the total is about 18 KB, not counting the reader and its page.
 - **Flash**: about 17 KB, as compiled for the device.
@@ -168,13 +169,13 @@ A place in a chapter is a block and a count of characters into it, counted as th
 - **A page has no more lines than there are records.**
   A page filled down ends where the records run out, as it would where the page was full, and lines that are kept together are left for the next page together.
   A page filled up begins with the first line that there is a record for.
-  Both report this (`ChapterPage::cutShort`), as a page filled up also does when the chooser ran out of entries.
+  In both cases the pager sets `ChapterPage::cutShort`, as it also does when the chooser that fills a page up runs out of entries.
   Every line is still on some page.
 - **One step's work**: a step makes one call of the reader that reads, or one call of the setter that lays out, and takes in the lines that call returns, which are no more than the breaker has nodes.
   For each of those lines, and for a line held back from the step before, the step makes one call of a chooser.
   Those calls bound their own work.
   Where a row of a table ends, the step goes over the row's records once to place them on the page, and makes one call of a chooser for the row.
-  Going up, the pager gives the chooser each of a row's other blocks with no line, one block a step.
+  Going up, where the pager gives the chooser blocks of a row with no line, it gives one block a step.
   The step that ends a page filled down goes over its records once.
   A page filled up counts a row as one line, but a row has a record for each line of each cell.
   Where the records run out, the pager drops lines from the top of the page, one line (as pages are chosen) at a time, in a step that goes over the records once for each line dropped, and lays out again a row that had no room.
@@ -207,8 +208,8 @@ Other tests hold the pager to the behavior described above:
 - a page with more lines than there are records, going down and going up;
 - a capital dropped beside three lines, beside more lines than its block has, and beside more lines than the limit allows;
 - a capital left in its line;
-- which characters the pager takes as one character whatever items they arrive in;
-- a block with a capital that cannot be read to its end, or that the setter rejects;
+- which of a block's first characters the pager takes as its capital, whatever items they arrive in;
+- a block that has a capital and cannot be read to its end, or that the setter rejects;
 - a chapter of 65,576 blocks, past the end of the index;
 - storage that fails at each read that a piece of work makes;
 - a bit changed anywhere in a chapter's blocks;

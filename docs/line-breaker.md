@@ -6,27 +6,27 @@ The caller passes a paragraph as a sequence of items, each with a width in whate
 
 - boxes, which are never broken;
 - spaces, which are break points;
-- breaks, which are break points inside a word, where ending a line costs a penalty and shows a hyphen;
+- breaks, which are break points inside a word, where ending a line costs the break's penalty and shows whatever the caller gave the break's width for, usually a hyphen;
 - forced breaks.
 
-The breaker returns the lines, each as a range of those items.
+The breaker passes the lines to the caller's `LineSink`, each as a range of those items.
 
-- **The breaker chooses all the lines together**, as the Knuth–Plass algorithm does, though with a simpler cost: no stretching or shrinking of spaces, and no extra cost for hyphens on consecutive lines.
+- **The breaker chooses all the lines together** (total fit, the approach of TeX's Knuth–Plass algorithm, with a simpler cost).
   Filling each line as full as it will go leaves some lines tight and others with a large gap.
   `LineBreaker` minimizes the sum of the squares of the space left on each line, so it moves a word down to the next line early where that evens out the lines after it.
   The last line of a paragraph may be short.
-- **A paragraph that continues** after the items the caller passed, to be broken separately from that point, is finished with `Finish(true)`.
+- **A paragraph that continues**: when a paragraph continues after the items the caller passed, to be broken separately from that point, the caller finishes it with `Finish(true)`.
   Its last line is then not treated as a last line, and costs what any other line does, so that the breaker does not leave it short.
   That is how a paragraph too long for one block is laid out a block at a time ([A chapter in pages, on a device](chapter-pager.md)).
 - **The first lines can have widths of their own**, up to eight of them, and the rest share one width.
   That is how a first line is indented, and how room is left beside a drop cap that is several lines high.
-- **Memory**: the caller provides an array of nodes, 32 bytes each, one for each break point not yet settled: a place where a line could end that is still in play.
+- **Memory**: the caller provides an array of nodes, 32 bytes each, one for each break point not yet settled: a place where a line could end that is still in play, and up to nine for one near the start of a paragraph whose first lines have widths of their own.
   The breaker allocates nothing.
   256 nodes (8 KB) hold a whole paragraph of about 250 such break points.
 - **Flash**: 4.1 KB as compiled for the device.
 - **A paragraph longer than its memory.**
   How even the lines can be depends on the whole paragraph: one more word at the end can shift a little of every line before it.
-  So the breaker returns no lines before the paragraph ends unless something forces it to.
+  So the breaker passes on no lines before the paragraph ends, unless something forces it to.
   When the nodes run out, the breaker settles the lines of the earlier half of the nodes as they would be if the paragraph ended there, and computes the rest again from that point.
   The breaker breaks a paragraph of any length in the same memory, and the lines come out no further behind the items than the nodes allow.
   A caller that has room for only a limited number of items can ask for lines sooner (`Settle()`).

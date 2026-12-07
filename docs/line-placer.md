@@ -11,10 +11,10 @@ Both viewers draw with it ([Trying faces on the panel](text-viewer.md), [A book 
 - **It draws what the measure counted.**
   The placer goes through the text a stretch at a time, where a stretch is what lies between two spaces in one style: what the measure was given as one unit ([the measure](fonts.md#reading-the-image)).
   The placer draws a stretch in the glyphs the measure counted it in, with the measure's own `GlyphRun`.
-  The stretch's letters form ligatures where its face has them, each glyph is drawn at the pen position, and the pen advances by the advance width the measure gave the glyph, adjusted for kerning with the next glyph in the stretch.
+  The stretch's letters form ligatures where its face has them, each glyph is drawn at the pen position, and the pen moves on by the step that the measure gave the glyph (`FaceMeasure::PenStep()`): the glyph's advance and its kerning with the next glyph in the stretch, added together and then rounded once to a whole pixel.
   Everything is in whole pixels.
   So two letters are the same distance apart here as anywhere else, and a line of words ends where the setter was told it would.
-- **Nothing is kerned across** a space, a change of style, or a character that is not drawn, because the measure kerns nothing across them.
+- **Nothing is kerned across** a space, a change of style, or a character that is not drawn, just as the measure kerns nothing across them.
 - **A space, a tab or a carriage return** advances the pen by the width of a space in its own style, and a run of them is one place between words, as the setter counts it.
 - **The extra width that justifies a line goes to those places.**
   Each place gets the same amount, and as many places as there are pixels still left over get one more pixel each.
@@ -22,13 +22,13 @@ Both viewers draw with it ([Trying faces on the panel](text-viewer.md), [A book 
   Whatever draws the line gives the amount: for a justified line, its block's width minus the line's width.
 - **A line that ends inside a word with a hyphen shown** has the hyphen after its last glyph, kerned with that glyph and in the style of the text before it.
 - **Each glyph stands where its style does**: as far above or below the line's baseline as the measure says text in the style is drawn (`FaceMeasure::RiseOf()`).
-  That is where the face setting places raised and lowered text, such as superscript and subscript, ([A book's blocks in an image's faces](face-setting.md)).
+  That is where the face setting places raised and lowered text, such as superscript and subscript ([A book's blocks in an image's faces](face-setting.md)).
   The pen advances for a raised or lowered glyph as for any other glyph, so raising or lowering text moves nothing along the line.
 - **The text arrives in pieces**, as a chapter's text does from a card, and a stretch may span several pieces.
   The placer keeps a piece's bytes only until the call that gave them returns.
   A byte that continues a character is in the style its character began in.
 - **The placer reports every pen movement** (`GlyphSink::OnStep()`), from the line's start to its end, each starting where the one before ended.
-  A movement over a glyph covers its advance and is reported after the glyph itself.
+  A movement over a glyph covers the glyph's step and is reported after the glyph itself.
   A movement over a space covers the space's width plus that place's share of the justification.
   A movement over the hyphen is reported too.
   Each movement comes with its text's style and how far that style stands above the baseline.

@@ -16,6 +16,7 @@ A page can be reached in three ways, and the page chooser has a class for each:
   It remembers only the lines that could still be the page's first, in entries the caller provides, 12 bytes each.
   128 entries (1.5 KB) are enough for a page of 128 lines.
 - **Into the middle** of a chapter, at some line: `PageHolding` begins the page with that line if a page may begin there, and otherwise with the nearest line above it that a page may begin with.
+  If that line is so far up that the line asked for would not be on the page, `PageHolding` begins the page with the line asked for.
 
 The two classes that are given blocks, `PageFromBottom` and `PageHolding`, report which of the blocks given holds the page's first line (`FirstBlock()`), as well as the tag that line was given with.
 A tag is 32 bits, which holds a place in a block and nothing more.
@@ -27,7 +28,7 @@ The rules are the same whichever way a page is reached:
   The exception is a line that starts a page whatever comes before it, such as the first line of a chapter: there, the gap is the space the book wants above that line.
 - **Lines kept together.**
   A line can be kept with the one before it.
-  A heading is kept with the paragraph under it, a paragraph's first two lines are kept together (so that no orphan is left at the foot of a page), and so are its last two (so that no widow begins a page), and the lines beside a dropped capital are kept with each other.
+  The chapter pager marks which lines to keep together: a heading with the paragraph under it, a paragraph's first two lines (so that no orphan is left at the foot of a page), its last two (so that no widow begins a page), and the lines beside a dropped capital.
   No page ends or begins between lines kept together.
   When `PageFromTop` fills a page down, the page goes back to the latest place where it may end.
   When `PageFromBottom` fills a page up, the page begins with the first line below that may begin one.
@@ -46,4 +47,4 @@ The rules are the same whichever way a page is reached:
 The tests fill pages written by hand for each rule.
 They also compare all three classes with summing the heights over the whole run of lines: 300 made-up runs of up to 600 lines, with lines of no height, lines taller than the page, gaps, lines kept together and lines that start a page, cut into blocks of 1 to 300 lines, with 40 places tried in each run.
 One test fills a page up from the end of a block of 20,000 lines, with the entries an ordinary page gets.
-Another checks that blocks whose heights add up to more than 32 bits can hold are counted correctly.
+Two more, one for `PageFromBottom` and one for `PageHolding`, check that blocks whose heights add up to more than 32 bits can hold are counted correctly.

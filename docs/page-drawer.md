@@ -10,7 +10,7 @@ For each page, the viewer gives it the chapter's reader with the chapter open, t
 - **The drawer draws a page by reading the chapter again.**
   The pager records which lines are on a page, but not their text.
   So the drawer reads the blocks that the lines belong to again: the first by the chapter's index, and the rest in order after it.
-  It asks the face setting for each block's layout in the same order that the pager asked.
+  It asks the face setting about each block's record and then about its runs in the same order that the pager asked, so that each run gets the face the pager laid it out in.
   It gives each line's text to the line placer ([Where a line's glyphs go](line-placer.md)), with the pen at the block's margin, the baseline where the line's top and the block's line height put it, and, for a justified line, the extra space it has to spread.
   A line is aligned left, right or center as its block specifies.
 - **A row of a table laid out side by side** is drawn as the pager placed it.
@@ -26,13 +26,13 @@ For each page, the viewer gives it the chapter's reader with the chapter open, t
   The capital's top is level with the cap height of the first line, and it stands on the baseline of the last line beside it.
   The lines beside it begin as far in as the capital is wide or, in a block read from right to left, end that far short of the right edge.
   The drawer logs each capital's layout and how long its picture took to fill.
-  The drawer makes the pictures of a page's capitals in the bytes the page has for its own pictures, which the viewer provides 16 KB of.
+  The viewer provides 16 KB for the page's own pictures, and the drawer makes the pictures of the page's capitals there.
   That is enough for one capital as large as a capital can be, or for several smaller ones.
-  A capital that does not fit in the remaining space is not drawn, and the drawer counts it (`Left()`), which the viewer's log line for the page reports.
+  A glyph of a capital that does not fit in the remaining space is not drawn, and the drawer counts it (`Left()`), which the viewer's log line for the page reports.
 - **The marker before a list item** is placed with the item's first line, if that line is on the page, as the face setting lays it out and positions it ([A book's blocks in an image's faces](face-setting.md#a-lists-marker)).
   It sits one space before the start of the line, on the line's baseline.
   It may reach into the margin as far as the panel's edge, and no further.
-  The face setting knows the margin, and moves the lines of an item whose marker would reach further inward by the amount the marker lacks.
+  The face setting knows the margin, and where an item's marker would reach past the panel's edge, it moves the item's lines inward by the amount the marker lacks.
   `bn-pages` lays out a page with no panel around it and leaves such an item's lines where the book puts them, so a page that holds such an item may end at a different place in `bn-pages`.
   A marker that is a number, letters, or a shape the face has a character for is drawn as glyphs.
   A circle or a square that the face has no character for is drawn as a picture, in the same bytes as the capitals' pictures; a marker that does not fit in the remaining space there is not drawn, and the drawer counts it.
@@ -45,7 +45,7 @@ For each page, the viewer gives it the chapter's reader with the chapter open, t
   The line placer reports where the text goes ([Where a line's glyphs go](line-placer.md)).
   Each stretch of a line of text that is underlined, or struck through, gets one line of that kind.
   It runs from the stretch's first glyph to the end of its last glyph, and covers the stretch's kerning, its spaces and the justification spread among them.
-  It does not cover the space after the last glyph, so a line of text ends at its last word.
+  It does not cover the space after the last glyph, so a line under or through text ends at the stretch's last word.
   Text in two faces within one stretch gets one line, at the height and thickness that the face of the stretch's first text gives, and raised or lowered as that text is.
   The drawer follows what the book's style sheets ask for: Project Gutenberg's newer books underline every link, including their tables of contents and their web addresses, as a browser shows them.
 - **The lines of rules and of text are strips of solid ink**, made in the same bytes as the capitals' and the markers' pictures.
@@ -54,10 +54,10 @@ For each page, the viewer gives it the chapter's reader with the chapter open, t
   A line that has no room left for it is not drawn, and the drawer counts it.
 - **A picture that stands alone in its block is drawn in its line.**
   The pager made that line as high as the picture, or as high as the page's width or height allows.
-  The drawer draws the picture as wide as that height makes it, within the line's width, and aligns it horizontally as the block's lines are aligned; a justified block places it where its lines start.
+  The drawer draws the picture as wide as that height makes it, within the line's width, and aligns it horizontally as the block's lines are aligned; in a justified block, the drawer places it where the block's lines start.
   It adds the picture to the page's pictures ([The pictures of a book's pages](page-pictures.md)) and places it in the list as a box whose rows those pictures supply, once the viewer has had them made.
   A page has at most eight pictures.
-  A picture whose size the chapter does not know is not drawn, and the drawer counts it as not placed.
+  A picture whose size the chapter does not know, or one past the page's eighth, is not drawn, and the drawer counts it as not placed.
 
 What it does not draw yet:
 
@@ -77,7 +77,7 @@ Each `Step()` does one piece of the drawing:
 - gives the line placer at most 512 bytes of a block's text (`kFeedBytes`);
 - or fills 16 rows of a capital's picture.
 
-The viewer steps the drawer for a turn's worth of time, about 20 ms ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
+The viewer steps the drawer for a turn's worth of time, about 20 ms, or in turns of 5 ms while it draws the next page ahead ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
 If the chapter cannot be read again, the drawing ends: the page is shown as far as it was drawn, and the drawer logs a line that says so.
 While it draws the page, the drawer finds where the page's first block began in the chapter's source document, and the viewer saves the page's place with it ([Where a book was left](book-viewer.md#where-a-book-was-left)).
 
@@ -86,13 +86,13 @@ Each of them must stay unchanged until the panel has shown the page or released 
 
 ## Its limits
 
-- **Memory**: the drawer takes about 0.9 KB on the device, as part of the viewer.
+- **Memory**: the drawer occupies about 0.9 KB on the device, as part of the viewer.
   It allocates about 12 KB from the heap at `Start()` for the painter that fills a capital's picture.
   The list of a page's glyphs, the 16 KB its own pictures are made in, and its pictures belong to the viewer, which provides them with each page.
 - **Flash**: about 8 KB, as compiled for the device, plus the code that fills a dropped capital: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
 - **What a book can do to it**: cause a page to be drawn wrong, and nothing worse.
   A chapter that cannot be read again is drawn as far as possible.
-  A capital, a marker or a line with no room left for it is not drawn, and a picture whose size is not known is not placed; the drawer counts each of these for the viewer's log line.
+  A capital, a marker or a line with no room left for it is not drawn, and a picture whose size is not known, or one past the page's eighth, is not placed; the drawer counts each of these for the viewer's log line.
 
 ## Checked
 

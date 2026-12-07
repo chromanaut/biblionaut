@@ -1,21 +1,22 @@
 # Books for testing
 
-Twenty-eight real EPUB files, kept here so that the tests have books that nobody on this project made: 16 from Project Gutenberg, 7 from Standard Ebooks, and 5 of the International Digital Publishing Forum's EPUB 3 samples.
-`tools/check-books.py corpus` runs the book tools over them and compares what each tool finds with a reading of the same file by Python; CTest runs it as `e2e.Corpus`.
+This folder holds twenty-eight real EPUB files, so that the tests have books that nobody on this project made: 16 from Project Gutenberg, 7 from Standard Ebooks, and 5 of the International Digital Publishing Forum's EPUB 3 samples.
+`tools/check-books.py corpus` runs the book tools over them and compares each tool's output with Python's reading of the same file.
+CTest runs it as `e2e.Corpus`.
 
-**These files are not under this repository's MIT licence.**
-Each is passed on here unchanged, under the terms it came with, which are below.
-Do not edit one: a changed file is no longer what its terms cover, and `SHA256SUMS` would no longer match it.
+**These files are not under this repository's MIT license.**
+Each is redistributed here unchanged, under the terms it came with, which are listed below.
+Do not edit any of them: a file's terms no longer cover it once it is changed, and `SHA256SUMS` would no longer match it.
 
-A book is here on one of two grounds:
+Each book is here on one of two grounds:
 
 - **It is in the public domain.**
   The books from Project Gutenberg and Standard Ebooks are, in the United States.
   They were chosen so that everyone who wrote, translated or illustrated them died more than seventy years ago, which puts them in the public domain in most other countries as well.
-- **Its file states a licence that lets unchanged copies be passed on.**
-  The IDPF samples do: they are recent works, under Creative Commons licences and the GNU Free Documentation License.
+- **Its file states a license that allows unchanged copies to be redistributed.**
+  The IDPF samples do: they are recent works, under Creative Commons licenses and the GNU Free Documentation License.
 
-A file that carries a font which may not be passed on is not here, whatever the terms of its text.
+No file here carries a font that may not be redistributed, whatever the terms of the file's text.
 
 ## From Project Gutenberg
 
@@ -25,8 +26,9 @@ A file that carries a font which may not be passed on is not here, whatever the 
 
 That notice is in each of these files, with the full Project Gutenberg License, which is also at <https://www.gutenberg.org/license>.
 The files are in `gutenberg/`, as fetched on 2026-11-13 from Project Gutenberg's mirror (`gutenberg.pglaf.org`, by rsync, which is how it asks programs to fetch).
-`pgN-images-3.epub` is book N as EPUB 3, and `pgN-images.epub` as EPUB 2; the page of book N is `https://www.gutenberg.org/ebooks/N`.
-Project Gutenberg makes its files again from time to time, so the file of the same name there today may not be the one here.
+`pgN-images-3.epub` is book N as EPUB 3, and `pgN-images.epub` is book N as EPUB 2.
+The page of book N is `https://www.gutenberg.org/ebooks/N`.
+Project Gutenberg rebuilds its files from time to time, so the file of the same name there today may differ from the one here.
 
 | File | Work | Language | Why it is here |
 |---|---|---|---|
@@ -66,21 +68,23 @@ Standard Ebooks offers each book in more than one form: these are the "compatibl
 
 ## From IDPF's EPUB 3 samples
 
-Sample books that the International Digital Publishing Forum gathered to show what EPUB 3 can do.
+The International Digital Publishing Forum collected these sample books to show what EPUB 3 can do.
 The files are in `idpf-epub3-samples/`, as downloaded on 2026-11-13 from release `20230704` of <https://github.com/IDPF/epub3-samples>, whose own description says: "Unless specified otherwise in the sample table, all samples are licensed under CC-BY-SA 3.0".
-Each of these five also states its licence in the file, and that statement is what is given here.
+Each of these five also states its license in the file, and the table below gives that statement.
 
-| File | Work | Its licence, as the file states it | Why it is here |
+| File | Work | Its license, as the file states it | Why it is here |
 |---|---|---|---|
 | `regime-anticancer-arabic.epub` | *Le Vrai Régime anti-cancer*, by Pr David Khayat, Nathalie Hutter-Lardeau and Marina Khalil Fayad; Hachette Antoine, 2012. An extract, in Arabic | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Arabic, read from right to left |
 | `israelsailing.epub` | *מפליגים בישראל*, by אורי עידן (Uri Idan); הליקון ספרים (Helicon Books), 2012, <http://read.heliconbooks.com> | [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) | Hebrew, read from right to left, with its own fonts |
-| `svg-in-spine.epub` | *SVG in Spine*, by the ePub Sample project | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | A fixed layout, whose pages are SVG files and not XHTML |
+| `svg-in-spine.epub` | *SVG in Spine*, by the ePub Sample project | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), and [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) for three of its parts | A fixed layout, whose pages are SVG files and not XHTML |
 | `moby-dick.epub` | Herman Melville, *Moby-Dick*, from the text of Project Gutenberg's book 2701, whose notice (above) is in the file | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Its own fonts, documents out of the reading order, and a nav with no NCX, in 144 documents |
 | `linear-algebra.epub` | Robert A. Beezer, *A First Course in Linear Algebra*. © 2004 by Robert A. Beezer | [GNU Free Documentation License, Version 1.2](https://www.gnu.org/licenses/old-licenses/fdl-1.2.html), which is in the file in full | 10,281 formulas in MathML, and 505 tables |
 
-The fonts in two of them are passed on with the files, under the fonts' own terms: DejaVu Sans in `israelsailing.epub`, under the DejaVu Fonts licence, and the STIX fonts in `moby-dick.epub`, under the STIX Font License, which follows the SIL Open Font License.
+The fonts in two of them are redistributed with the files, under the fonts' own terms: DejaVu Sans in `israelsailing.epub`, under the DejaVu Fonts License, and the STIX fonts in `moby-dick.epub`, under the STIX Font License, which follows the SIL Open Font License.
+`israelsailing.epub` also lists a 720-byte file, `OEBPS/Fonts/pdheb.ttf`, as a font in its manifest.
+The file holds no font that a reader can use: it has no TrueType or OpenType header, and the book has no `META-INF/encryption.xml` that would mark it as obfuscated.
 
 ## The files
 
-`SHA256SUMS` has the SHA-256 of each file as it was fetched, in the form `shasum -a 256 -c SHA256SUMS` reads.
-`tools/check-books.py` checks it too, and that no EPUB is here without a line in it.
+`SHA256SUMS` holds the SHA-256 of each file as it was fetched, in the format that `shasum -a 256 -c SHA256SUMS` reads.
+`tools/check-books.py` also checks the files against it, and checks that every EPUB here has a line in it.

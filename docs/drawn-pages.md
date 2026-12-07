@@ -1,39 +1,44 @@
 # Pages as a device draws them
 
-`tools/check-drawn-pages.py` draws a handful of pages of the books in `corpus/` ([Real books](real-books.md)) as the book viewer draws them on a device, with `bn-pages --image` ([A chapter in pages](pages.md), Drawing a page), and sets what it says of each beside a baseline kept in the repository, `tests/drawn-pages/`.
-CTest runs it as `e2e.DrawnPages`, so a change that draws any of those pages otherwise fails the tests until the baseline is written again: its lines, a glyph's place, face or character, or any pixel.
-The baseline's diff is then what review reads.
+`tools/check-drawn-pages.py` draws a handful of pages of the books in `corpus/` ([Real books](real-books.md)) the way the book viewer draws them on a device, with `bn-pages --image` ([A chapter in pages](pages.md), Drawing a page).
+It compares what `bn-pages` reports about each page with a baseline kept in the repository, `tests/drawn-pages/`.
+CTest runs it as `e2e.DrawnPages`, so a change that draws any of those pages differently fails the tests until the baseline is rewritten: a change to a page's lines, to a glyph's position, face or character, or to any pixel.
+Reviewers then read the baseline's diff.
 
 ## What it does
 
-- **The pages are drawn by the device's own code.**
-  `bn-pages` sets a page with the firmware's pager and draws it with the book viewer's page drawer and glyph panel, its pictures made from the book's EPUB by the viewer's own picture maker ([A book on the panel](book-viewer.md)).
-- **In an image of the fonts the build downloads for its tests**, which the script has `bn-font` make each run ([Fonts](fonts.md)): Noto Sans as the serif's regular, Noto Serif Italic as its italic, and Courier Prime's regular and bold as the monospace, at the five sizes of the reader's ladder, with the capitals' outlines.
-  The fonts of the presets are downloaded only for an image a build is asked to make, and the tests do without them; they have no regular serif, so Noto Sans stands for one.
-- **Words are broken** by the table for American English that the firmware has built in.
-- **The pages are the same in every build CI makes**: the debug build with sanitizers, the optimised build, GCC's on Linux and MSVC's on Windows.
-  A page is set in whole quarters of a pixel and drawn on whole pixels, its pictures are made in fixed point, FreeType draws a glyph in fixed point, and what the font builder works out in floating point is a product, a quotient and a rounding, which come out the same everywhere.
+- **The device's own code draws the pages.**
+  `bn-pages` lays out a page with the firmware's pager and draws it with the book viewer's page drawer and glyph panel, and the viewer's own picture maker makes the page's pictures from the book's EPUB ([A book on the panel](book-viewer.md)).
+- **The pages are drawn in a fonts image of the fonts that the build downloads for its tests**, which the script has `bn-font` build on each run ([Fonts](fonts.md)).
+  The image holds Noto Sans as the serif's regular, Noto Serif Italic as its italic, and Courier Prime's regular and bold as the monospace, at the five sizes of the reader's ladder, with the capitals' outlines.
+  The build downloads the presets' fonts only when it is asked to make an image, and the tests do without them.
+  The tests' fonts have no regular serif, so Noto Sans stands in for one.
+- **The firmware's built-in table for American English breaks words.**
+- **The pages are the same in every build that CI makes**: the debug build with sanitizers, the optimized build, GCC's on Linux and MSVC's on Windows.
+  A page is laid out in whole quarter pixels and drawn on whole pixels, and its pictures are made in fixed point.
+  FreeType draws a glyph in fixed point.
+  What the font builder computes in floating point is a product, a quotient and a rounding, which come out the same everywhere.
 
 The pages:
 
-| Page | Book, and the page | Drawn | What it is there for |
+| Page | Book and page | Drawn with | Purpose |
 |---|---|---|---|
 | `rackham-picture` | *Alice's Adventures in Wonderland*, illustrated by Arthur Rackham: chapter I, its first page | X4, margin 8, ragged, size 30 | A picture, a heading, italic, and words broken at a line's end |
-| `kafka-dropped-capital` | *Die Verwandlung*: part I, its first page | X4, margin 8, justified, size 30 | A capital dropped beside two lines and filled from its outline; German, in lines justified |
-| `hamlet-persons` | *Hamlet*: the dramatis personae, its first page | X4, margin 8, ragged, size 30 | Lines centred, in italic |
-| `hamlet-table` | *Hamlet*: act I, a page of its first scene | X4, margin 8, ragged, size 30 | A table's rows, their cells set side by side |
+| `kafka-dropped-capital` | *Die Verwandlung*: part I, its first page | X4, margin 8, justified, size 30 | A drop cap beside two lines, filled from its outline; German, in justified lines |
+| `hamlet-persons` | *Hamlet*: the dramatis personae, its first page | X4, margin 8, ragged, size 30 | Centered lines in italic |
+| `hamlet-table` | *Hamlet*: act I, a page of its first scene | X4, margin 8, ragged, size 30 | A table's rows, with their cells laid out side by side |
 | `pushkin-x3` | *Красавице, которая нюхала табак*: the book's first page | X3, margin 24, justified, size 30 | Cyrillic in a heading, and a line under a link, on the X3's panel with a wider margin |
-| `alice-last-page` | *Alice's Adventures in Wonderland*: chapter I, its last page, filled up from the chapter's end | X4, margin 8, ragged, size 22 | A page come to going back, and the smallest size |
+| `alice-last-page` | *Alice's Adventures in Wonderland*: chapter I, its last page, filled up from the chapter's end | X4, margin 8, ragged, size 22 | A page reached going backward, and the smallest size |
 
-The script lists them (`PAGES`), each with what it is there for.
-A page is added for something drawn that none of the others has; `--rewrite` writes its file, and takes out the file of a page no longer listed.
+The script lists the pages in `PAGES`, each with its purpose.
+Add a page only for something drawn that none of the others has; `--rewrite` writes the new page's file, and removes the file of a page that is no longer listed.
 
 ## The baseline
 
-`tests/drawn-pages/` has a file for each page, named for it.
-Its first line says what the page is: the book's place under `corpus/`, and what `bn-pages` is given to come to the page and to draw it.
-The rest is what `bn-pages` prints of the page: the page and its lines, the line that says what the image came to, with the checksum of its pixels, and a line for each glyph, where it is, how large, its face and the character it is.
-The first lines of the page with a dropped capital, and the capital:
+`tests/drawn-pages/` has one file for each page, named after the page.
+The file's first line identifies the page: the book's path under `corpus/`, and the arguments `bn-pages` is given to reach the page and to draw it.
+The rest is what `bn-pages` prints about the page: the page and its lines; the line that describes the resulting image, with the checksum of its pixels; and a line for each glyph, giving its position, its size, its face and the character it is.
+The first lines of the page with a drop cap, then the image's line and the first glyphs: the heading's "I." and the drop cap, which is drawn from its own outline (`own`):
 
 ```
 gutenberg/pg22367-images-3.epub: page 1 block 16 --device x4 --margin 8 --justify justified --size 30
@@ -48,14 +53,16 @@ glyph 8 334 56 63 own
 ...
 ```
 
-The glyphs are kept as text and the pixels by their checksum alone.
-An image in the repository would be a file git cannot merge and review cannot read; the lines say what moved, and the checksum that no pixel did where nothing should have.
+The baseline keeps the glyphs as text and the pixels only as a checksum.
+An image in the repository would be a file that git cannot merge and that reviewers cannot read.
+The lines show what moved, and the checksum shows that no pixel moved where nothing should have.
 
-## When a page is drawn otherwise
+## When a page is drawn differently
 
-The run prints each line of the page that differs, the baseline's after `-` and what `bn-pages` prints now after `+`, each line taken out followed by the one in its place, so that a glyph that moved is shown where it was and where it is.
-It keeps the page's image and what `bn-pages` said in a folder of their own, `differing` in the folder it worked in, and ends with 1.
-For a baseline in which a checksum and a glyph's place were changed by hand:
+The run prints each line of the page that differs, the baseline's line after `-` and what `bn-pages` prints now after `+`, up to 30 of a page's lines, and then how many more differ.
+Each removed line is followed by the line that replaces it, so that a glyph that moved is shown at its old position and at its new one.
+The run keeps the page's image and the output of `bn-pages` in a folder of their own, `differing`, inside the folder it worked in, and exits with 1.
+For a baseline in which a checksum and a glyph's position were changed by hand:
 
 ```
 hamlet-table: the page is not the baseline's (tests/drawn-pages/hamlet-table.txt): - is the baseline, + what bn-pages draws now.
@@ -70,12 +77,12 @@ If the change is meant to draw them so, rewrite the baseline in the same change:
 The pages are in /var/folders/8b/2jrz5tsj2wx9pp2k85_pgmw40000gn/T/bn-check-drawn-pages-llsb4l0u
 ```
 
-A change that draws a page otherwise rewrites the baseline in the same change, with `tools/check-drawn-pages.py --rewrite`, and the baseline's diff shows review what moved.
-The kept image is the page as the change draws it; the page as it was is drawn by a run of the code before the change.
-A page drawn otherwise where nothing should have been is the change's to explain or to mend.
-Where two changes that both draw a page otherwise conflict in its file, whichever is merged second takes the code of both and rewrites the baseline.
+A change that draws a page differently rewrites the baseline in the same change, with `tools/check-drawn-pages.py --rewrite`, and the baseline's diff shows reviewers what moved.
+The kept image is the page as the change draws it; to see the page as it was, run the code from before the change.
+A page drawn differently where nothing should have changed is for the change to explain or to fix.
+When two changes both draw a page differently and conflict in its file, the one merged second combines the code of both and rewrites the baseline.
 
-In CI, a job whose tests fail keeps the pages that differ as a file of the run, `drawn-pages-` and the system and the build's preset, to be had from the run's page or with `gh run download`.
+In CI, a job whose tests fail keeps the differing pages as an artifact of the run, named `drawn-pages-` followed by the system and the build's preset, which anyone can download from the run's page or with `gh run download`.
 
 ## Running it
 
@@ -85,6 +92,7 @@ tools/check-drawn-pages.py --rewrite
 tools/check-drawn-pages.py --tools build/host --work drawn
 ```
 
-It takes the tools, the fonts the tests download and the table for American English from `build/host-release` if `bn-pages` is built there, or else from `build/host`; `--tools` names another build, and `--pages`, `--bundle`, `--font`, `--noto`, `--courier` and `--table` each thing.
-It makes the bundles, the fonts image and the pages in a temporary folder, which it takes away if every page is the baseline's, or in the one `--work` names, which it empties first.
-In the debug build with sanitizers a run takes about ten seconds.
+It uses the tools, the fonts that the tests download and the table for American English from `build/host-release` if `bn-pages` is built there, and otherwise from `build/host`.
+`--tools` names another build, and `--pages`, `--bundle`, `--font`, `--noto`, `--courier` and `--table` each name one of those things.
+It creates the bundles, the fonts image and the pages in a temporary folder, which it deletes if every page matches the baseline, or in the folder that `--work` names, which it empties first.
+In the debug build with sanitizers, a run takes about ten seconds.

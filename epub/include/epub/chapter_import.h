@@ -378,12 +378,13 @@ inline constexpr std::uint16_t kImportVersion = 9;
 // the figures out from the sizes of the segment's records, and the build
 // fails if they come to more.)
 //
-// What the processor does at a step goes mostly with the elements it is
-// told of, each begun and each ended, and much less with the text: so the
-// parser tells a step of kMostTagsPerStep tags at the most, and one more
-// for an element written as one tag, and goes on from there at the next.
-// That is what bounds the time of a step that reads a piece of a document,
-// where a piece alone would let one step be told of a few hundred.
+// A step's processor time depends mostly on the number of elements the
+// parser reports, and much less on the amount of text. So the importer
+// limits each step to kMostTagsPerStep tags, counting each start tag and
+// each end tag, and the parser resumes the rest of the piece at the next
+// step. A step reports one tag more when it pauses at an empty-element tag
+// such as <br/>. Without the limit, one piece could start a few hundred
+// elements in a single step.
 //
 // Used by one task.
 class ChapterImporter final : private XmlHandler {

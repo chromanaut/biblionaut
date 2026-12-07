@@ -28,11 +28,14 @@
 //   - a step begins no more elements than its piece and the one thing it
 //     finishes can hold (kChunkBytes / 3 + 1): nothing read at earlier
 //     steps is kept to be told of later;
-//   - read again with a limit on the tags a step tells of (1, 2, 3 or 16,
-//     by the document's length), a step tells of no more than the limit
-//     and one more, and one that goes on from where the last stopped reads
-//     nothing; and what is told, and how it ends, is what it was without
-//     the limit, unless the parser was stopped between two steps;
+//   - when the target parses the document again with a tag limit (1, 2, 3
+//     or 16, chosen by the document's length), no step reports more than
+//     the limit plus one, and a step that resumes a paused piece reads
+//     nothing from the source;
+//   - the parse with the limit reports the same calls and ends the same way
+//     as the parse without it, unless the parser was stopped between steps
+//     or either parse ran out of memory; in those two cases the calls of
+//     one parse are the start of the calls of the other;
 //   - where it says it has got to is not past what it has read;
 //   - a handler that stops it is told nothing more, and one that tries to
 //     begin or step it from inside is refused and changes nothing;
@@ -70,7 +73,7 @@ constexpr unsigned kStoppedBetweenSteps = 7;
 // For the values below those two: the count of things told at which the
 // handler stops the parser. 0 for never.
 constexpr std::array<std::uint32_t, 6> kStopAt = {0, 1, 2, 3, 10, 100};
-// The limits on a step's tags for the second reading.
+// The tag limits for the second parse.
 constexpr std::array<std::size_t, 4> kTagLimits = {1, 2, 3, 16};
 
 std::span<const std::uint8_t> BytesOf(std::string_view text) {
@@ -184,7 +187,7 @@ void CheckMemory(const XmlParser& parser) {
                 "the parser has more memory in use than it was given");
 }
 
-// How a reading of the document ended.
+// How one parse of the document ended.
 struct Reading {
   XmlStatus status = XmlStatus::kNotStarted;
   bool finished = false;
@@ -195,10 +198,9 @@ struct Reading {
   bool stoppedBetweenSteps = false;
 };
 
-// Reads the document with `parser`, `piece` bytes from the source at a
-// call, the handler doing as `behaviour` says, and a step telling of
-// `tagsPerStep` tags at the most; and checks what has to hold of each step
-// and of the end.
+// Parses the document with `parser`, the source returning `piece` bytes a
+// call, the handler acting as `behaviour` says, and each step limited to
+// `tagsPerStep` tags. Checks what must hold after each step and at the end.
 Reading Read(XmlParser& parser, std::span<const std::uint8_t> document, std::size_t piece, unsigned behaviour,
              std::size_t tagsPerStep) {
   bn::fuzz::PiecewiseSource source(document, piece);
@@ -207,7 +209,7 @@ Reading Read(XmlParser& parser, std::span<const std::uint8_t> document, std::siz
   Reading reading;
   bool more = parser.Begin(source, listener, tagsPerStep) == XmlStatus::kOk;
   std::size_t steps = 0;
-  bool stoppedForTags = false;  // The step before told of all the tags it might.
+  bool stoppedForTags = false;  // The previous step reached the tag limit.
   while (more) {
     const std::size_t takenBefore = source.Taken();
     const std::size_t callsBefore = source.Calls();
@@ -220,9 +222,9 @@ Reading Read(XmlParser& parser, std::span<const std::uint8_t> document, std::siz
     BN_FUZZ_CHECK(listener.begun - begunBefore <= (XmlParser::kChunkBytes / 3) + 1,
                   "a step began more elements than its piece and the one thing it finished can hold");
     if (tagsPerStep != XmlParser::kAllTags) {
-      BN_FUZZ_CHECK(listener.tags - tagsBefore <= tagsPerStep + 1, "a step told of more tags than it may");
+      BN_FUZZ_CHECK(listener.tags - tagsBefore <= tagsPerStep + 1, "a step reported more tags than its limit allows");
       BN_FUZZ_CHECK(!stoppedForTags || source.Calls() == callsBefore,
-                    "a step that went on from where the last stopped read the source");
+                    "a step that resumed a paused piece read from the source");
       stoppedForTags = listener.tags - tagsBefore >= tagsPerStep;
     }
     CheckMemory(parser);
@@ -285,11 +287,22 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   const Reading whole = Read(parser, document, piece, behaviour, XmlParser::kAllTags);
   const Reading limited = Read(parser, document, piece, behaviour, kTagLimits[document.size() % kTagLimits.size()]);
-  if (!whole.stoppedBetweenSteps && !limited.stoppedBetweenSteps) {
+  if (whole.stoppedBetweenSteps || limited.stoppedBetweenSteps) {
+    // The two parses were stopped after different amounts of the document.
+  } else if (whole.status != XmlStatus::kNoMemory && limited.status != XmlStatus::kNoMemory) {
     BN_FUZZ_CHECK(limited.status == whole.status && limited.finished == whole.finished &&
                       limited.errorCode == whole.errorCode && limited.line == whole.line &&
                       limited.byteOffset == whole.byteOffset && limited.events == whole.events,
-                  "a limit on the tags a step tells of changed what was told, or how it ended");
+                  "a tag limit changed the calls the handler received, or how parsing ended");
+  } else {
+    // Expat allocates at each pause, so near the end of its memory the two
+    // parses can run out at different places, or only one of them can. Up
+    // to there, the handler receives the same calls.
+    const bool wholeIsShorter = whole.events.size() <= limited.events.size();
+    const std::string& shorter = wholeIsShorter ? whole.events : limited.events;
+    const std::string& longer = wholeIsShorter ? limited.events : whole.events;
+    BN_FUZZ_CHECK(longer.starts_with(shorter),
+                  "a tag limit changed the calls the handler received before the parser ran out of memory");
   }
 
   // Whatever that document did to it, the parser reads the next one

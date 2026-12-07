@@ -7,9 +7,15 @@ The parsing is done by [expat](https://libexpat.github.io); `XmlParser` is what 
   What is found is told to an `XmlHandler` as it is found: an element beginning, with its attributes; an element ending; text; an entity that was not expanded.
   A step tells of what is in its own kilobyte, and of the one tag, comment or declaration that an earlier kilobyte began and it finishes, so that it begins 342 elements at the most (`<a>` is three bytes).
   By itself expat would, after something too long to finish, wait to parse again until twice as much had come, and then tell of all of it in one step; that waiting is turned off, and what is unfinished is looked over again at each step until it ends, which is no more than the parser's memory a step.
-  A document can be begun with a limit on the tags a step tells of, a start and an end each counted (`Begin(source, handler, tagsPerStep)`): a step that has told of that many stops where it is, and the next goes on from there and reads nothing, so a step reads a piece or goes on with one, never both.
-  What the handler is told, and in what pieces, is the same whatever the limit; an element written as one tag (`<br/>`) is told as a start and an end together, so a step that stops at its start tells of one tag more than the limit.
-  The importer gives a limit of 16 ([Importing a chapter](chapter-import.md)); nothing else gives one.
+  `Begin(source, handler, tagsPerStep)` can limit the number of tags that one step reports, counting each start tag and each end tag.
+  When a step reaches the limit, the parser pauses expat at that tag.
+  The next step resumes expat on the rest of the same piece and reads nothing from the source, so each step either reads a new piece or finishes one it already holds, never both.
+  With enough memory, the handler receives the same calls, with the same text in each, whatever the limit.
+  Each time expat returns, at the end of a piece or at a pause, it copies the names of the open elements into memory that it allocates.
+  Pauses therefore change when expat allocates, so when a document needs nearly all of the parser's memory, a limit can change whether and where the parser runs out.
+  Up to that place, the handler receives the same calls.
+  Expat reports an empty-element tag such as `<br/>` as a start and an end together, so a step that pauses at its start reports one tag more than the limit.
+  The importer sets a limit of 16 tags ([Importing a chapter](chapter-import.md)); no other caller sets one.
 - **Memory**: the parser is given a block of memory when it is made, and everything expat needs comes out of that, through a small heap of our own that lives inside the block (`core/region_heap.h`).
   Nothing comes from the general heap.
   That heap checks every piece it is handed back by going along its own records to it, so a mistake of the library's with a pointer (one given back twice, or kept from an earlier document, or pointing into the middle of something) is turned away and counted, and cannot make the heap give out memory outside the block.

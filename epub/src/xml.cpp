@@ -197,8 +197,8 @@ bool XmlParser::Step() noexcept {
   tagsTold_ = 0;
   XML_Status parsed = XML_STATUS_OK;
   if (paused_) {
-    // The step before told of as many tags as a step may, part way through
-    // its piece: this one goes on from there.
+    // The previous step paused at the tag limit, partway through its
+    // piece: resume expat where it paused.
     parsed = XML_ResumeParser(parser_);
   } else {
     // The source reads straight into expat's own buffer.
@@ -275,9 +275,9 @@ void XmlParser::Stop() noexcept {
 }
 
 void XmlParser::Counted() noexcept {
-  // expat stops once the handler has returned, with what it was in the
-  // middle of told: the end of an element written as one tag, when this
-  // was its start.
+  // Expat pauses after the current handler returns and it has finished the
+  // token in hand: for an empty-element tag that reaches the limit at its
+  // start, expat still reports the end.
   ++tagsTold_;
   if (tagsTold_ == tagsPerStep_ && !stopped_) {
     XML_StopParser(parser_, XML_TRUE);

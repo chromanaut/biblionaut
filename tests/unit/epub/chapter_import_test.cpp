@@ -455,7 +455,7 @@ struct ImportFixture {
   std::vector<std::string> languages;
   std::vector<bn::epub::SegmentPicture> directory;  // What the chapter's directory says of its pictures.
   std::size_t steps = 0;
-  std::size_t readingSteps = 0;  // Of those, the steps that read the book.
+  std::size_t readingSteps = 0;  // Steps that read from the book.
   std::size_t mostPages = 0;
   std::size_t mostRead = 0;
   std::size_t importWrites = 0;  // How many writes the importing made, before the chapter was committed.
@@ -1881,11 +1881,11 @@ TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysWhateverTheDocument) {
                      " font-style: italic } hr { margin: 1em auto; width: 50%; page-break-before: always }"),
             ImportStatus::kOk);
   EXPECT_EQ(f.chapter.blocks, 6000U);
-  // The fixture held every step to the most it may write, which is worked
-  // out from what a piece of the document holds, for the longest record a
-  // block may have. Told of kMostTagsPerStep tags a step, this document
-  // writes far less than a piece's worth of blocks would, but still more
-  // than a page at a step.
+  // The fixture checked every step against kMostPagesPerStep, which is
+  // worked out from the longest records that one piece of a document can
+  // produce. Because the parser reports at most kMostTagsPerStep tags a
+  // step, this document writes far less than that, but still more than a
+  // page in some step.
   EXPECT_GE(f.mostPages, 2U);
   EXPECT_LE(f.mostPages, ChapterImporter::kMostPagesPerStep);
   EXPECT_LE(f.mostRead, ChapterImporter::kMostBytesPerStep);
@@ -1981,8 +1981,8 @@ TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysAfterADeclarationLongerThanAPie
   EXPECT_LE(f.mostRead, ChapterImporter::kMostBytesPerStep);
 }
 
-TEST(ChapterImport, IsToldOfSoManyTagsAStepAndGoesOnWithThePieceAtTheNext) {
-  // Paragraphs of a character, two tags each and about 128 to a piece.
+TEST(ChapterImport, LimitsTheTagsInEachStepAndResumesThePieceAtTheNextStep) {
+  // One-character paragraphs: two tags each, about 128 in a piece.
   std::string body;
   for (int i = 0; i < 1'000; ++i) {
     body += "<p>a</p>";
@@ -1991,8 +1991,9 @@ TEST(ChapterImport, IsToldOfSoManyTagsAStepAndGoesOnWithThePieceAtTheNext) {
   ImportFixture f;
   ASSERT_EQ(f.Import(page), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.blocks, 1'000U);
-  // A step is told of kMostTagsPerStep tags, and one more at the most; and
-  // reads only to begin a piece, or the document's head for its sheets.
+  // Each step receives at most kMostTagsPerStep + 1 tags, and reads from
+  // the book only to start a piece, or to read the document's head for its
+  // style sheets.
   EXPECT_GE(f.steps, 2'000U / (ChapterImporter::kMostTagsPerStep + 1));
   EXPECT_LE(f.readingSteps, (page.size() / XmlParser::kChunkBytes) + 4);
   EXPECT_EQ(f.Texts(), Strings(1'000, "a"));

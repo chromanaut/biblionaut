@@ -549,7 +549,7 @@ TEST(XmlParser, TellsOfNoMoreAtAStepThanItsPieceAndWhatThatFinishes) {
   EXPECT_LE(most, XmlParser::kChunkBytes / 4 + 2);
 }
 
-// Passes everything on to a recorder, and counts the tags.
+// Forwards every call to a recorder and counts the tags.
 class TagCounter final : public bn::epub::XmlHandler {
  public:
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override {
@@ -567,20 +567,20 @@ class TagCounter final : public bn::epub::XmlHandler {
   std::size_t tags = 0;
 };
 
-// What a document was told as, a step at a time.
+// The calls that a document produced, step by step.
 struct Stepped {
   std::string events;
-  std::vector<std::string> pieces;  // Its text as it came.
-  std::vector<std::size_t> tags;    // The tags each step told of.
-  std::vector<int> reads;           // And how often it read the source.
+  std::vector<std::string> pieces;  // Each piece of text, as the handler received it.
+  std::vector<std::size_t> tags;    // Tags reported in each step.
+  std::vector<int> reads;           // Source reads in each step.
   XmlStatus status = XmlStatus::kNotStarted;
   int errorCode = 0;
   std::uint32_t line = 0;
   std::uint32_t byteOffset = 0;
 };
 
-// Steps through `document`, read `pieceBytes` at a time, telling a step of
-// `tagsPerStep` tags at the most.
+// Parses `document` step by step, with the source returning `pieceBytes`
+// at a time and each step limited to `tagsPerStep` tags.
 Stepped StepThrough(XmlParser& parser, std::string_view document, std::size_t pieceBytes, std::size_t tagsPerStep,
                     Recorder recorder = Recorder()) {
   Stepped out;
@@ -588,7 +588,7 @@ Stepped StepThrough(XmlParser& parser, std::string_view document, std::size_t pi
   TagCounter counter;
   counter.recorder = std::move(recorder);
   if (parser.Begin(source, counter, tagsPerStep) != XmlStatus::kOk) {
-    ADD_FAILURE() << "not begun";
+    ADD_FAILURE() << "Begin() failed";
     return out;
   }
   for (bool more = true; more;) {
@@ -607,7 +607,7 @@ Stepped StepThrough(XmlParser& parser, std::string_view document, std::size_t pi
   return out;
 }
 
-TEST(XmlParser, TellsAStepOfNoMoreTagsThanItMayAndGoesOnWhereItStopped) {
+TEST(XmlParser, ReportsNoMoreTagsInAStepThanItsLimitAndResumesWhereItPaused) {
   std::string document = "<?xml version=\"1.0\"?>\n<html><body>";
   for (int i = 0; i < 200; ++i) {
     document += "<p class=\"c\">a <i>b</i> c&amp;</p><hr/>\n";
@@ -625,7 +625,7 @@ TEST(XmlParser, TellsAStepOfNoMoreTagsThanItMayAndGoesOnWhereItStopped) {
     EXPECT_EQ(stepped.status, XmlStatus::kOk) << most;
     EXPECT_TRUE(f.parser.Finished()) << most;
     EXPECT_EQ(f.parser.ByteOffset(), document.size()) << most;
-    // The same told, in the same pieces, from the same reads.
+    // The same calls, with the same text in each, from the same reads.
     EXPECT_EQ(stepped.events, whole.events) << most;
     EXPECT_EQ(stepped.pieces, whole.pieces) << most;
     EXPECT_EQ(std::accumulate(stepped.reads.begin(), stepped.reads.end(), 0), reads) << most;
@@ -633,8 +633,8 @@ TEST(XmlParser, TellsAStepOfNoMoreTagsThanItMayAndGoesOnWhereItStopped) {
     for (std::size_t step = 0; step < stepped.tags.size(); ++step) {
       EXPECT_LE(stepped.tags[step], most + 1) << most << " step " << step;
       EXPECT_LE(stepped.reads[step], 1) << most << " step " << step;
-      // A step goes on from where the one before stopped, reading nothing,
-      // when that one told of all it might; and otherwise reads a piece.
+      // A step resumes without reading when the previous step reached the
+      // limit, and otherwise reads a piece.
       if (step > 0) {
         EXPECT_EQ(stepped.reads[step] == 0, stepped.tags[step - 1] >= most) << most << " step " << step;
       }
@@ -642,8 +642,9 @@ TEST(XmlParser, TellsAStepOfNoMoreTagsThanItMayAndGoesOnWhereItStopped) {
   }
 }
 
-TEST(XmlParser, TellsTheEndOfAnElementWrittenAsOneTagWithItsBeginning) {
-  // The limit is reached at the beginning of b, and at the end of c.
+TEST(XmlParser, ReportsTheEndOfAnEmptyElementTagWithItsStart) {
+  // With a limit of 2, the first step reaches it at the start of b, and the
+  // second at the end of c.
   const std::string_view document = "<a><b/><c/><d/></a>";
   XmlFixture f;
   const Stepped two = StepThrough(f.parser, document, XmlParser::kChunkBytes, 2);
@@ -652,9 +653,9 @@ TEST(XmlParser, TellsTheEndOfAnElementWrittenAsOneTagWithItsBeginning) {
   EXPECT_EQ(two.tags, (std::vector<std::size_t>{3, 2, 2, 1, 0}));
   EXPECT_EQ(two.reads, (std::vector<int>{1, 0, 0, 0, 1}));
 
-  // At one tag a step, the last stops at the end of a, with nothing after
-  // it in its piece: the next goes on with nothing, and the one after that
-  // reads the document's end.
+  // With a limit of 1, a step pauses at the end of a, with nothing after it
+  // in the piece. The next step resumes with nothing left to parse, and the
+  // step after that reads the end of the document.
   const Stepped one = StepThrough(f.parser, document, XmlParser::kChunkBytes, 1);
   EXPECT_EQ(one.status, XmlStatus::kOk);
   EXPECT_EQ(one.events, two.events);
@@ -662,7 +663,7 @@ TEST(XmlParser, TellsTheEndOfAnElementWrittenAsOneTagWithItsBeginning) {
   EXPECT_EQ(one.reads, (std::vector<int>{1, 0, 0, 0, 0, 0, 1}));
 }
 
-TEST(XmlParser, SaysTheSameOfADocumentThatIsNotXmlWhateverItsLimitOfTags) {
+TEST(XmlParser, ReportsTheSameErrorForADocumentThatIsNotXmlWhateverTheTagLimit) {
   std::string document = "<a>";
   for (int i = 0; i < 300; ++i) {
     document += "<b>x</b>\n";
@@ -680,11 +681,11 @@ TEST(XmlParser, SaysTheSameOfADocumentThatIsNotXmlWhateverItsLimitOfTags) {
   EXPECT_EQ(one.events, whole.events);
 }
 
-TEST(XmlParser, CanBeStoppedOrBegunAgainWhenAStepStoppedPartWayThroughItsPiece) {
+TEST(XmlParser, CanBeStoppedOrRestartedWhilePausedPartwayThroughAPiece) {
   const std::string_view document = "<a><b/><c/><d/></a>";
   XmlFixture f;
 
-  // Between steps.
+  // Stopped between steps.
   PiecewiseSource source(document, XmlParser::kChunkBytes);
   Recorder recorder;
   ASSERT_EQ(f.parser.Begin(source, recorder, 1), XmlStatus::kOk);
@@ -696,8 +697,9 @@ TEST(XmlParser, CanBeStoppedOrBegunAgainWhenAStepStoppedPartWayThroughItsPiece) 
   EXPECT_EQ(recorder.Events(), "(a\n");
   EXPECT_EQ(source.reads, 1);
 
-  // From inside a handler, at a step that went on: nothing more is told,
-  // not even the end of the element it was stopped at.
+  // Stopped from inside a handler during a resumed step: the handler
+  // receives nothing more, not even the end of the element where it
+  // stopped the parser.
   Recorder stopper;
   stopper.parser = &f.parser;
   stopper.stopAt = "c";
@@ -706,8 +708,8 @@ TEST(XmlParser, CanBeStoppedOrBegunAgainWhenAStepStoppedPartWayThroughItsPiece) 
   EXPECT_EQ(stopped.events, "(a\n(b\n)b\n(c\n");
   EXPECT_EQ(stopped.tags, (std::vector<std::size_t>{1, 2, 1}));
 
-  // Begun again with a document part way through: the new one is read
-  // rightly, with no limit.
+  // Restarted partway through a document: the parser reads the new
+  // document correctly, with no limit.
   PiecewiseSource again(document, XmlParser::kChunkBytes);
   Recorder before;
   ASSERT_EQ(f.parser.Begin(again, before, 1), XmlStatus::kOk);

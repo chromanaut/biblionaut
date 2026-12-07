@@ -34,8 +34,9 @@ The scripts:
 | `tools/layout-text.py` | Writes books' paragraphs to a file for the layout check | [Timing layout on a device](layout-check.md) |
 | `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them | [Fuzzing](fuzzing.md) |
 | `tools/queued` | Queues the heavy checks so that they take turns on a machine | [Checks](checks.md#the-queue-for-heavy-checks) |
-| `tools/setup-ubuntu.sh` | Installs everything the repository needs on Ubuntu 24.04, in WSL or not: the packages for the build, the window and ESP-IDF, and the pinned LLVM | [Building](building.md#in-wsl) |
+| `tools/setup-ubuntu.sh` | Installs what the repository needs on Ubuntu 24.04, in WSL or not: the packages for the build and the window, what ESP-IDF needs before `tools/setup-idf.sh` installs it, and the pinned LLVM | [Building](building.md#in-wsl) |
 | `tools/setup-idf.sh`, `tools/idf` | `tools/setup-idf.sh` installs the pinned ESP-IDF, and `tools/idf` runs `idf.py` with it | [Building](building.md#device-build) |
+| `tools/device-port` | Finds a device's serial port by the device's name, from a list of names and MAC addresses kept outside the repository | [Building](building.md#which-device) |
 | `tools/check-sdkconfig.py` | Stops a firmware build whose ESP-IDF settings differ from the defaults | [Building](building.md#device-build) |
 | `tools/check-firmware-size.py` | Fails a firmware build that uses more flash or RAM than the limits recorded for it | [Checks](checks.md#the-firmwares-size) |
 | `tools/check-format.sh`, `tools/check-banned.py`, `tools/check-docs.py`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py`, `tools/check-firmware-symbols.sh`, `tools/linux-check.sh` | The checks that CI runs | [Checks](checks.md) |

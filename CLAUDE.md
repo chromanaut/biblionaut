@@ -249,7 +249,7 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 - The caller provides the memory: a span to work in (`Package`, `ZipEntryReader`'s window), an `Arena`, or a `RegionHeap` inside a block the caller owns (which is how expat gets its memory).
   An object that needs more memory than it was given reports that; it never allocates more.
 - Every failure is a return value, usually a status enum with a `...Name()` function for diagnostics.
-  A function that also returns a value returns `std::expected` of the value and the status (`PlaceFile::Read`); most such functions still fill in a reference parameter instead.
+  A function that also returns a value should return `std::expected` of the value and the status (`PlaceFile::Read`); most existing ones still fill in a reference parameter instead.
   Never trust input from a book or a card: any sequence of bytes must end in a status.
 
 `reader`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.

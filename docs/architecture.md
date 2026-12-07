@@ -51,7 +51,7 @@ They allocate from arenas, not from the general heap, and they call nothing that
   An object that needs more memory than it was given reports that; it does not allocate more.
 - **Every failure is a return value**, usually a status with a `...Name()` function for diagnostics.
   A call that also returns a value returns `std::expected` of the value and the status, as `PlaceFile::Read` does, so that a failure leaves no value to read.
-  Most such calls still fill in a reference that the caller passes.
+  Most calls that also return a value still fill in a reference that the caller passes, instead of returning `std::expected`.
   Nothing that a book or a card holds is trusted: whatever bytes a reader is given, it finishes with a status.
 
 ## How a book is read
@@ -61,7 +61,7 @@ The code pulls a book through a chain of small buffers, and never holds a whole 
 1. Storage, which keeps at most eight files open at once ([Storage](storage.md)).
 2. A `BlockFile`, one 4 KB buffer over a file.
 3. The ZIP reader, which finds the entries, and the reader of one entry, which inflates it through a 32 KB window ([ZIP files](zip.md), [Decompression](inflater.md)).
-4. The XML parser, which takes 1 KB per step ([XML](xml.md)) and tells whatever comes after it, such as the package reader ([What a book says of itself](package.md)), what it finds.
+4. The XML parser, which reads and parses 1 KB per step ([XML](xml.md)) and tells whatever comes after it, such as the package reader ([What a book says of itself](package.md)), what it finds.
 
 A style sheet takes the same path as far as the reader of its entry, and the CSS reader also reads it 1 KB per step ([Style sheets](css.md)).
 
@@ -86,7 +86,7 @@ None of this code relies on there being one core, or on a task's priority, to ke
 When one task hands work to another and gets it back, together with the memory they share, the work goes through `hw::Handoff` (`hw/handoff.h`).
 The giver writes the work and hands it over; the worker takes it, does the work and hands it back.
 Each side touches the shared memory only while it holds the work.
-The T5 hands its refresh to its task this way.
+The T5's panel controller hands each refresh to its refresh task this way (`hw/t5/panel_controller.h`).
 
 The end of each busy period of the X4's or the X3's BUSY line goes through `hw::BusyWatch` (`hw/busy_watch.h`).
 The driver announces the busy period, together with what the BUSY interrupt handler should record of it, and the handler takes its end.

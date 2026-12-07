@@ -50,7 +50,7 @@ It can instead be built to show one of these:
 
 - the drawings and pictures on a card;
 - the card's text, laid out in the faces of a fonts image, which a device keeps in a partition of its flash;
-- books, a page at a time, laid out in those faces and each opened where it was left.
+- books, a page at a time, which it lays out in those faces and opens where the reader left each one.
 
 The book viewer imports the books it shows: it builds a book's bundle the first time the book is opened, and imports each chapter when it is reached.
 A book's bundle can also be built beforehand, on a computer by `bn-bundle` with every chapter imported, or on a device by the import check.
@@ -68,7 +68,7 @@ A book's bundle can also be built beforehand, on a computer by `bn-bundle` with 
 | `app/` | Entry points: `app/desktop` for the host, and `app/firmware`, the ESP-IDF project that builds one firmware for the X4 and the X3 and another for the T5 |
 | `cmake/` | The CMake code both builds share: the portable parts, defined once (`BnParts.cmake`), the compiler's rules and warnings, the version, every download (`BnDownload.cmake`), and what a Windows build needs |
 | `tools/` | Host programs that run the firmware's code on one file (`bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-svg` and others), and developer scripts ([Tools](docs/tools.md)) |
-| `third_party/` | How third-party code is fetched and built: a CMake file and its settings for each dependency. The build downloads the code itself at configure time, and it is not in this repository (`THIRD_PARTY.md` lists it) |
+| `third_party/` | How third-party code is fetched and built: a CMake file and its settings for each dependency, and for some the project's own code that uses it. The build downloads the code and fonts, mostly at configure time, and none of it is in this repository (`THIRD_PARTY.md` lists it) |
 | `tests/` | Host tests, and the fuzz targets (`tests/fuzz`) |
 | `corpus/` | Real books for the tests to read: 28 EPUB files, in the public domain or openly licensed. Each is under its own terms, not this project's license (`corpus/README.md`) |
 | `docs/` | How each piece works, how to run its tool or its check, and what they print |
@@ -157,8 +157,8 @@ Laying out text:
 Drawing:
 
 - [Drawings](docs/svg.md): SVG, from path data to a whole file.
-- [Keeping a drawing](docs/drawing-spool.md): reading a drawing once, keeping the lines and fillings its renderer produced, sorted by band, and drawing a band at a time from what was kept.
-- [Pictures](docs/pictures.md): PNG, JPEG, scaling and dithering, and how the four combine into one.
+- [Keeping a drawing](docs/drawing-spool.md): reading a drawing once, keeping for each band the lines and fillings its renderer produced there, and drawing a band at a time from what was kept.
+- [Pictures](docs/pictures.md): PNG, JPEG and GIF, scaling and dithering, and making a picture from them.
 - [Keeping what is shown](docs/picture-cache.md): the cache of pictures on the card.
 - [Drawings and pictures on the panel](docs/drawing-viewer.md): the drawing viewer.
 

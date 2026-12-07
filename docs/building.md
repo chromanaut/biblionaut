@@ -12,7 +12,7 @@ When CMake configures, it downloads five things and checks each one against a ha
 - for the `bn-font` tests, the Courier Prime font files.
 
 A build with tests downloads two more font files when it builds, not when it configures, for the kerning tests.
-The fonts of a fonts image are downloaded only when a build makes that image (see [The presets](fonts.md#the-presets)).
+A build downloads the fonts of a fonts image only when it makes that image (see [The presets](fonts.md#the-presets)).
 The tests also link zlib: they check the inflater against it and make their ZIP files with it.
 `bn-font` links it too, to report how much space a fonts image would take compressed.
 On macOS zlib is part of the system, and on Linux it comes from the `zlib1g-dev` package; Windows has none, so the build downloads it with the rest (`third_party/zlib`).
@@ -20,11 +20,11 @@ Most of the end-to-end tests run only if CMake finds Python 3, and one of them m
 A build of the desktop application with its window also downloads SDL (see [A window on the desktop](panel-and-buttons.md#a-window-on-the-desktop)).
 
 The build keeps everything it downloads in `.downloads/` at the top of the checkout, which git ignores, in a folder named for each file's SHA-256 (`cmake/BnDownload.cmake`).
-Every build in the checkout, including the firmware build, takes its files from there, so each file is downloaded once, and a new build folder downloads nothing that another build already has.
+Every build in the checkout, including the firmware build, uses its files from there, so each file is downloaded once, and a new build folder downloads nothing that another build already has.
 The Linux check's builds in Docker use the folder too: it is the only part of the checkout they write to.
 `BN_DOWNLOADS`, set on CMake's command line or in the environment, names a different folder, which several checkouts can share.
-The build checks a file against its hash every time it takes the file from there, and downloads the file again if it does not match.
-If a download fails, the build retries it, five times in 30 seconds, before it gives up and reports why: now and then a server answers with an error, or a transfer is cut short.
+The build checks a file against its hash every time it uses the file from there, and downloads the file again if it does not match.
+If a download fails, the build tries it up to five times in all, waiting 30 seconds in total between the attempts, before it gives up and reports why: now and then a server answers with an error, or a transfer is cut short.
 CI keeps the folder from one run to the next ([CI's downloads](checks.md#cis-downloads)).
 
 ```
@@ -63,7 +63,7 @@ ctest --preset host
 ```
 
 MSVC has AddressSanitizer but no undefined-behavior sanitizer, so the `host` and `window` presets check less on Windows than elsewhere.
-`cmake --preset window -DBN_SANITIZE=OFF` builds the window without AddressSanitizer.
+`cmake --preset window -DBN_SANITIZE=OFF` configures the window's build without AddressSanitizer.
 The build gives each program on Windows UTF-8 as its code page and makes its standard output and error binary (`cmake/BnWindows.cmake`), so that it reads names and writes lines as it does on the other systems.
 Programs reach the computer's files through `hw/desktop/host_files.h`, which has a file for each kind of system.
 `bn-trace` reads a device from its COM port (`bn-trace COM5`), and when no port is named, it finds the device as it does elsewhere.
@@ -113,7 +113,7 @@ usbipd attach --wsl --busid BUS --auto-attach
 ```
 
 The device leaves the bus and comes back at every reset, and both flashing and `bn-trace` reset it.
-Without `--auto-attach`, the device returns to Windows at the first reset, and the next command finds nothing.
+Without `--auto-attach`, the device returns to Windows at the first reset, and whatever runs after that reset, in the same command or the next, finds nothing.
 With it, `tools/idf --device x4 flash`, its `fonts-flash` and the Linux build's `bn-trace` work in WSL as they do on Linux.
 `tools/device-port` finds the device in `/dev/serial/by-id`, which udev fills in, because Ubuntu 24.04 in WSL runs systemd.
 A serial port is open to the `dialout` group.
@@ -142,17 +142,17 @@ tools/idf build
 tools/idf --device x4 flash monitor
 ```
 
-`tools/idf` runs `idf.py` on `app/firmware` with that local install, and passes all its arguments through except `--device` ([Which device](#which-device)).
+`tools/idf` runs `idf.py` on `app/firmware` with that local install, and passes its arguments through, except `--device` ([Which device](#which-device)) and `--board` ([Other boards](#other-boards)), which it turns into options for `idf.py`.
 
 The build also needs the computer's own C and C++ compilers, the ones the host build uses.
 The firmware build makes the table of American English hyphenation patterns with `bn-hyphen`, a program that runs on the computer, not on the device.
 The firmware build compiles `bn-hyphen` from the host build's CMake files, in a separate build under `app/firmware/build/host-tools` that makes nothing else.
-`bn-hyphen` reads the patterns that the firmware build downloaded, and downloads nothing itself.
+That build uses the files that the firmware build downloaded, and downloads nothing itself.
 
 The firmware is compiled for speed (`-O2`), with ESP-IDF's assertions left on; `app/firmware/sdkconfig.defaults` sets both.
 Every figure in these documents that was measured on a device comes from such a build, and the optimization level matters.
 On an X4 reading the same 34 books, a firmware built at ESP-IDF's own default (`-Og`, for debugging) inflated at two thirds of the speed and parsed XML an eighth slower.
-A firmware compiled for size (`-Os`) was hardly faster than the `-Og` one, and took three and a half times as long to draw a test pattern.
+A firmware compiled for size (`-Os`) was hardly faster than the `-Og` one, and was the slowest of the three to draw a test pattern: 126 ms, against 71 ms at `-Og` and 36 ms at `-O2`.
 The `-O2` firmware is 22 KB larger than the `-Og` one and 74 KB larger than the `-Os` one, out of the nearly 2 MB its partition gives it.
 
 Three more settings in that file keep some of ESP-IDF's own code in flash, where ESP-IDF would otherwise copy it into RAM.
@@ -179,7 +179,7 @@ The build refuses to continue in a directory whose settings are not the ones it 
 Flashing replaces whatever firmware is on the device, including its bootloader and partition table.
 The partition table (`app/firmware/partitions.csv`) gives the firmware nearly 2 MB, and gives the 14 MB after it to the fonts image.
 Flashing a firmware does not write the fonts image; `tools/idf --device x4 -DBN_FONTS_IMAGE=/a/fonts/image fonts-flash` does ([Fonts on a device](fonts.md#fonts-on-a-device)).
-Limits kept in the repository cap how much of its 2 MB the firmware takes, and how much of the RAM, and CI checks them ([The firmware's size](checks.md#the-firmwares-size)).
+Limits kept in the repository cap how much of the partition's nearly 2 MB the firmware uses, and how much of the RAM, and CI checks them ([The firmware's size](checks.md#the-firmwares-size)).
 
 ### Which device
 
@@ -199,7 +199,7 @@ x3 02:00:00:00:00:03
 ```
 
 `tools/idf --device x4 flash` then flashes the X4, whichever port it is at.
-While more than one device is attached, `tools/idf` rejects any command that reaches a device (flashing, the monitor, erasing) unless `--device` or a port (`-p`, or `ESPPORT`) says which device:
+While more than one device is attached, `tools/idf` rejects any command that reaches a device (flashing, the monitor, erasing) unless `--device` or a port (`-p`, or `ESPPORT`) selects the device:
 
 ```
 $ tools/idf flash
@@ -276,7 +276,7 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_PLANE_CHECK=ON` | Reads back the panel's two planes whenever the panel comes to rest | [The panel's two planes](panel-and-buttons.md#the-panels-two-planes) |
 | `-DBN_WINDOW_CHECK=ON` | Writes windows of a plane, reads them back and times them | [Windows of a plane](panel-and-buttons.md#windows-of-a-plane) |
 | `-DBN_GRAY_CHECK=ON` | Shows a picture in the panel's four gray levels, for a person to inspect | [Grays](panel-and-buttons.md#grays) |
-| `-DBN_PARTITION_CHECK=ON` | Fills the fonts partition with a pattern, and checks it | [The partition check](fonts.md#the-partition-check) |
+| `-DBN_PARTITION_CHECK=ON` | Has flashing fill the fonts partition with a pattern, which the firmware checks at start | [The partition check](fonts.md#the-partition-check) |
 | `-DBN_DRAWING_VIEWER=ON`, plus `-DBN_DRAWING_TOUR=ON` to step through them automatically | Shows the drawings and pictures on the card | [Drawings and pictures on the panel](drawing-viewer.md) |
 | `-DBN_TEXT_VIEWER=ON`, plus `-DBN_TEXT_TOUR=ON` to step through it automatically | Shows the text on the card in the faces of the fonts image in the fonts partition | [Trying faces on the panel](text-viewer.md) |
 | `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Shows the books in the bundles on the card, a page at a time, in the faces of the fonts image in the fonts partition | [A book on the panel](book-viewer.md) |

@@ -46,7 +46,7 @@ The project's own Mac, where CI's lint job runs, has it installed by hand, and n
 ## The Linux check
 
 `tools/linux-check.sh` makes CI's two Linux builds, and runs no tests in them unless asked to.
-The builds compile the tests too, so they show what GCC 14 and libstdc++ reject and Apple's clang and libc++ accept.
+The builds, which compile the tests too, show what GCC 14 and libstdc++ reject and Apple's clang and libc++ accept.
 Examples are a header that one library includes by itself and the other does not, a line that GCC parses as a function declaration, and a struct initialized with some of its members named and not the rest.
 The tests find what only GCC's sanitizers or the Linux C library catch, such as a null pointer passed to `fwrite`.
 CI's Linux jobs run the tests on every pull request; locally, `tools/linux-check.sh --tests` runs them, as do arguments for `ctest` (`-R PATTERN`).
@@ -71,7 +71,7 @@ CI's Linux jobs run on x86-64, where the check is not slow, and they make it.
 
 ## The queue for heavy checks
 
-Four of the checks in the table use every processor for minutes: the Linux check, the two clang-tidy runs, and fuzzing.
+Four checks use every processor for minutes: the Linux check, the two clang-tidy runs, and fuzzing (`tools/fuzz.py`).
 When two of them start together from two checkouts of the repository on one machine, each takes twice as long, and when several people or programs work on one machine, that happens all the time.
 So each of the four waits for its turn before it starts.
 `tools/queued` gives the machine to one command at a time, in the order the commands arrived, whichever checkout each was started from.
@@ -88,7 +88,8 @@ For example, a few minutes of fuzzing on two processors keeps whatever wants the
 Run such a command in the background: `tools/queued --background COMMAND`.
 It takes its turn in a separate queue, `background`, which nothing in the other queue waits for, and it runs at the lowest priority the machine has.
 On a Mac that is the priority that keeps a process to the efficiency cores (`taskpolicy -b`), and the background queue has as many processors to share out as there are efficiency cores.
-Elsewhere it is `nice`'s lowest priority, and the queue has a quarter of the processors, at least one (`BN_QUEUE_BACKGROUND_CORES` sets another number).
+Elsewhere it is `nice`'s lowest priority, and the queue has a quarter of the processors, at least one.
+On any machine, `BN_QUEUE_BACKGROUND_CORES` sets another number of processors for the background queue.
 `--cores` means the same there as anywhere else.
 The cost is that the command does much less work per minute, about a ninth as much on a Mac whose other cores are busy, and it reads and writes files slowly, so give it more minutes or less to do.
 With every processor busy, a Mac may give it no processor time for minutes on end.
@@ -116,7 +117,7 @@ queued: sh -c 'sleep 30 & sleep 30; wait' has run for the 2 s it was given, and 
 A limit of half a minute or less, the time that makes a command short, counts as having been short, so such a command goes ahead in the same way from its first turn.
 That is meant for a build of one file, or a single test, that the queue has not seen before, which would otherwise wait behind everything the first two times.
 A limit of any length is meant for whatever might not end by itself, such as a test with a fault planted in it, which would otherwise hold its turn, and everyone behind it, until someone noticed.
-A limit belongs to a turn: a command that takes no turn runs without one.
+A limit belongs to a turn: a command that takes no turn runs as it is, with no limit.
 A command takes no turn when a command that already has its own turn started it, or when `BN_QUEUE_OFF` is set.
 To end what the command started along with it, the queue makes a command with a limit the leader of a process group of its own, unless it already is one, as it is when typed at a terminal.
 So Ctrl-C at a terminal does not reach a command that a script started with a limit; that command ends by itself or at its limit.
@@ -191,7 +192,8 @@ None of this changes CI: each CI job has a machine to itself, with nothing to wa
 
 CI gives each host build a job of its own, so that the builds run at the same time, except the two macOS builds on the project's own Mac, which take turns.
 It runs the tests one per core, as `tools/linux-check.sh --tests` does.
-A local run is much the same: the `host` and `host-release` test presets run eight tests at a time, where ctest by default runs one (`-j N` on the command line sets another number).
+A local run is much the same: the `host` and `host-release` test presets run as many tests at a time as the machine has processors, where ctest by default runs one.
+`-j N` on the command line, or `CTEST_PARALLEL_LEVEL` in the environment, sets another number.
 On a Mac with ten cores, `ctest --preset host` takes about a minute, and the same tests run one at a time take six.
 When it runs tests in parallel, CTest first starts the tests that failed last time, and then those that took longest, using the times it keeps in the build's `Testing/Temporary/CTestCostData.txt`.
 Without recorded times, it starts the tests in the order they are declared, with the end-to-end tests after every unit test, and the longest of those end the run alone.
@@ -200,7 +202,7 @@ A CI job starts from a clean checkout.
 So before its tests, each host build restores from GitHub's cache the newest times file it saved (`test-times-` and the system and the preset), and saves it again after them, whether they passed or not, as it does the downloads ([CI's downloads](#cis-downloads)).
 Deleting the caches whose names begin with `test-times-` starts the times afresh.
 So that tests can run side by side, each test writes only files that no other test writes, in a directory or under names of its own.
-When a host build's tests fail, the job keeps, as a file of the run, the pages that `e2e.DrawnPages` found drawn differently, with their images (`drawn-pages-` and the system and the preset, [Pages as a device draws them](drawn-pages.md)).
+When a host build's tests fail, the job uploads the pages that `e2e.DrawnPages` found drawn differently, with their images, as an artifact of the run (`drawn-pages-` and the system and the preset, [Pages as a device draws them](drawn-pages.md)).
 
 ## Fuzzing
 
@@ -258,7 +260,7 @@ For a build with switches that has no limits of its own, such as a device check,
 
 A limit is the size rounded up to a whole step, plus one more step: 32 KB for the image and 2 KB for RAM.
 So a build has between one and two steps of room to grow before its limit has to be raised again.
-The app partition has nearly 2 MB, so a step of flash is a small part of an image.
+The app partition has nearly 2 MB, and a step of flash is a small part of an image.
 A step of RAM is under 1% of the heap, and the RAM a firmware uses changes little from one change to the next.
 Between any two limits in the file there must be a line that is not a limit, a blank line or a comment, and the script rejects a file without one.
 Git treats changes to two adjacent lines as one change, so two pull requests that raise different limits would conflict.
@@ -298,10 +300,10 @@ The import check allocates its inflater's window and the working memory of its p
 
 ## CI's Macs
 
-The macOS jobs, lint and two of the host builds, run on a Mac kept for the project when the repository variable `MAC_RUNNER` names it by its label (`mini`), and on GitHub's own runners (`macos-latest`) when the variable is not set.
-GitHub's runners are sometimes unavailable for long enough that a job waiting for one is cancelled, and the run fails with it.
+The macOS jobs (lint, two of the host builds, and the threads job) run on a Mac kept for the project when the repository variable `MAC_RUNNER` names it by its label (`mini`), and on GitHub's own runners (`macos-latest`) when the variable is not set.
+GitHub's runners are sometimes unavailable for long enough that a job waiting for one is canceled, and the run fails with it.
 The project's Mac takes a push to `main` and a pull request from a branch of the repository; a pull request from a fork goes to GitHub's runners, whatever the variable says.
-The job What changed decides this, and its log says where the Mac jobs run.
+The job What changed decides this, and logs where the Mac jobs run.
 
 That keeps a fork off the project's Mac only while its pull request leaves `ci.yml` unchanged, since a pull request runs the workflow as the pull request has it.
 What does keep a fork off is the repository's setting that makes a workflow from any outside contributor wait for approval (Settings, Actions, General).

@@ -19,6 +19,7 @@
 #include "epub/package.h"
 #include "epub/segment.h"
 #include "epub/style_stack.h"
+#include "epub/trace_ids.h"
 #include "epub/xml.h"
 #include "segment_format.h"
 
@@ -400,6 +401,7 @@ ImportStatus ChapterImporter::Begin(ChapterDocument& document, DocumentSheets& s
     status_ = ImportStatus::kMisused;
     return status_;
   }
+  began_ = BN_TRACE_NOW();
   document_ = &document;
   sheets_ = &sheets;
   parser_ = &parser;
@@ -492,38 +494,67 @@ bool ChapterImporter::Wrote(SegmentStatus status) noexcept {
 }
 
 bool ChapterImporter::Step() noexcept {
+  // Each step is a span in the trace, named for what it did; and the last
+  // ends the chapter's.
+  const std::uint32_t began = BN_TRACE_NOW();
+  bool more = false;
   switch (stage_) {
     case Stage::kSheets:
-      return StepSheets();
+      more = StepSheets();
+      BN_TRACE_SPAN_SINCE(kSpanImportSheets, began, 0);
+      break;
     case Stage::kOpen:
-      return StepOpen();
-    case Stage::kDocument:
-      return StepDocument();
+      more = StepOpen();
+      BN_TRACE_SPAN_SINCE(kSpanImportOpen, began, 0);
+      break;
+    case Stage::kDocument: {
+      const std::uint32_t blocks = writer_.Blocks();
+      more = StepDocument();
+      BN_TRACE_SPAN_SINCE(kSpanImportPiece, began, writer_.Blocks() - blocks);
+      break;
+    }
     case Stage::kEndBlocks:
-      if (writer_.Step()) {
-        return true;
-      }
-      if (!Wrote(writer_.Status())) {
-        return End(status_);
-      }
-      stage_ = Stage::kSizes;
-      return true;
+      more = StepEndBlocks();
+      BN_TRACE_SPAN_SINCE(kSpanImportEndBlocks, began, 0);
+      break;
     case Stage::kSizes:
-      return StepSizes();
+      more = StepSizes();
+      BN_TRACE_SPAN_SINCE(kSpanImportSizes, began, 0);
+      break;
     case Stage::kFinish:
-      if (writer_.Step()) {
-        return true;
-      }
-      if (!Wrote(writer_.Status())) {
-        return End(status_);
-      }
-      chapter_ = writer_.Chapter();
-      return End(ImportStatus::kOk);
+      more = StepFinish();
+      BN_TRACE_SPAN_SINCE(kSpanImportFinish, began, 0);
+      break;
     case Stage::kIdle:
     case Stage::kDone:
-      break;
+      return false;
   }
-  return false;
+  if (!more) {
+    BN_TRACE_TOP_SPAN_SINCE(kSpanImportChapter, began_, chapter_.blocks);
+  }
+  return more;
+}
+
+bool ChapterImporter::StepEndBlocks() noexcept {
+  if (writer_.Step()) {
+    return true;
+  }
+  if (!Wrote(writer_.Status())) {
+    return End(status_);
+  }
+  stage_ = Stage::kSizes;
+  return true;
+}
+
+bool ChapterImporter::StepFinish() noexcept {
+  if (writer_.Step()) {
+    return true;
+  }
+  if (!Wrote(writer_.Status())) {
+    return End(status_);
+  }
+  chapter_ = writer_.Chapter();
+  return End(ImportStatus::kOk);
 }
 
 bool ChapterImporter::StepSheets() noexcept {

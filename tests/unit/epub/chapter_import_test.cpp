@@ -28,8 +28,10 @@
 #include "epub/html_entities.h"
 #include "epub/package.h"
 #include "epub/segment.h"
+#include "epub/trace_ids.h"
 #include "epub/xml.h"
 #include "storage_fakes.h"
+#include "trace_fakes.h"
 
 namespace {
 
@@ -1881,6 +1883,73 @@ TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysWhateverTheDocument) {
   EXPECT_GE(f.mostPages, 8U);
   EXPECT_LE(f.mostPages, ChapterImporter::kMostPagesPerStep);
   EXPECT_LE(f.mostRead, ChapterImporter::kMostBytesPerStep);
+}
+
+// The importer's records in the trace, in order: each one's id and its
+// number. Those of the sheets' finder and of the bundle's commit are left
+// out.
+std::vector<std::pair<bn::core::SpanId, std::uint32_t>> ImportRecords(bn::test::TraceFixture<1024>& trace) {
+  std::array<bn::core::TraceRecord, 1024> records{};
+  const std::size_t count = trace.tracer.Drain(records);
+  EXPECT_EQ(trace.tracer.DroppedCount(), 0U);
+  std::vector<std::pair<bn::core::SpanId, std::uint32_t>> out;
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto id = std::to_underlying(records[i].id);
+    if (id >= std::to_underlying(bn::epub::kSpanImportChapter) &&
+        id <= std::to_underlying(bn::epub::kSpanImportFinish)) {
+      EXPECT_EQ(records[i].kind, bn::core::TraceKind::kSpan);
+      out.emplace_back(records[i].id, records[i].arg);
+    }
+  }
+  return out;
+}
+
+TEST(ChapterImport, RecordsEachStepByWhatItDidAndTheWholeChapterInTheTrace) {
+  bn::test::TraceFixture<1024> trace;
+  ImportFixture f;
+  // Paragraphs enough for several pieces of the document.
+  std::string body;
+  for (int i = 0; i < 40; ++i) {
+    body += "<p>A paragraph of the chapter, long enough that the document is read in several pieces.</p>";
+  }
+  ASSERT_EQ(f.Import(Page(body)), ImportStatus::kOk);
+  ASSERT_EQ(f.chapter.blocks, 40U);
+  const auto records = ImportRecords(trace);
+  // A span for each step, and the chapter's after the last.
+  ASSERT_EQ(records.size(), f.steps + 1);
+  EXPECT_EQ(records.back(), std::make_pair(bn::epub::kSpanImportChapter, std::uint32_t{40}));
+  // The steps come in the order an import goes through them, and those
+  // that read the document wrote every block between them.
+  const std::array<bn::core::SpanId, 6> order = {bn::epub::kSpanImportSheets, bn::epub::kSpanImportOpen,
+                                                 bn::epub::kSpanImportPiece,  bn::epub::kSpanImportEndBlocks,
+                                                 bn::epub::kSpanImportSizes,  bn::epub::kSpanImportFinish};
+  std::size_t at = 0;
+  std::map<bn::core::SpanId, std::size_t> steps;
+  std::uint32_t blocks = 0;
+  for (std::size_t i = 0; i + 1 < records.size(); ++i) {
+    const auto [id, number] = records[i];
+    while (at < order.size() && order[at] != id) {
+      ++at;
+    }
+    ASSERT_LT(at, order.size()) << "step " << i << " is out of its order";
+    ++steps[id];
+    if (id == bn::epub::kSpanImportPiece) {
+      blocks += number;
+    } else {
+      EXPECT_EQ(number, 0U) << "step " << i;
+    }
+  }
+  EXPECT_EQ(blocks, 40U);
+  EXPECT_EQ(steps[bn::epub::kSpanImportOpen], 1U);
+  EXPECT_GT(steps[bn::epub::kSpanImportPiece], 3U);
+  EXPECT_GE(steps[bn::epub::kSpanImportFinish], 1U);
+
+  // A chapter that is refused ends its span as well, with no blocks.
+  ASSERT_EQ(f.Import("This is not XML. <"), ImportStatus::kOk);
+  ASSERT_EQ(f.chapter.state, ChapterState::kRefused);
+  const auto refused = ImportRecords(trace);
+  ASSERT_EQ(refused.size(), f.steps + 1);
+  EXPECT_EQ(refused.back(), std::make_pair(bn::epub::kSpanImportChapter, std::uint32_t{0}));
 }
 
 TEST(ChapterImport, WritesNoMoreAtAStepThanItSaysAfterADeclarationLongerThanAPiece) {

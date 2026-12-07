@@ -44,6 +44,7 @@ A bundle of another version is refused (`kOtherVersion`), to be made again from 
 - **A piece at a time.**
   Opening, committing and checking a table are begun, and then `Step()` is called until it says there is no more.
   A step reads one page of the file at the most, writes one at the most and syncs once at the most, however many documents the book has: a slot is 4 KB for a book of up to 46 documents and 180 KB for one of 2,014, and is read through when the bundle is opened and written through at every commit.
+  Each step of a commit is a span in the trace, named for what it did (`epub/commit_fill`, `epub/commit_sync_segment`, `epub/commit_copy` with the page of the slot it copied, `epub/commit_sync_slot`), and the commit as a whole is `epub/bundle_commit`, with the chapter's number: with the card's own spans inside them ([Storage](storage.md)), a trace says which of a commit's steps the card made long.
 - **Memory**: one page of 4,096 bytes, the caller's, beginning at a multiple of four so that a card's driver takes it as it is; used only while a piece of work is under way.
   Nothing of the book is kept: a record asked for is read from the file.
 - **The book's strings** are read one at a time (`ReadString()`), into room the caller gives, as much of the string as the room holds: the length of each string before it, and then its bytes, five records at the most.

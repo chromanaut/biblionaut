@@ -191,6 +191,11 @@ That is under 48 KB, and a page is written when it is full: with what the step b
 `epub/src/chapter_import.cpp` works the figures out from the sizes of the segment's records, and the build fails if they come to more than twelve pages or to 48 KB.
 A chapter of ordinary prose writes a page for about every four pieces it reads.
 
+**In the trace.**
+Each step is a span in the trace, named for what it did: `epub/import_sheets` for opening the document for its sheets or a step of finding them, `epub/import_open` for opening it to read it, `epub/import_piece` for a piece of it read, with how many blocks the step wrote, `epub/import_end_blocks` and `epub/import_finish` for the steps of the segment's writer, and `epub/import_sizes` for a picture's file opened or a step of reading its size.
+The import of a chapter, from `Begin()` to its last step, is `epub/import_chapter`, with how many blocks the chapter has.
+With the card's own spans inside them ([Storage](storage.md)), a trace says what of each step was the card's and what was the processor's.
+
 ## The tool
 
 `bn-bundle import` imports the chapters of a book into the bundle `make` made of it, one by its number or all of them, and commits each:

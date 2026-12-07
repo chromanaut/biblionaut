@@ -667,7 +667,9 @@ class ChapterImporter final : private XmlHandler {
   bool StepSheets() noexcept;
   bool StepOpen() noexcept;
   bool StepDocument() noexcept;
+  bool StepEndBlocks() noexcept;
   bool StepSizes() noexcept;
+  bool StepFinish() noexcept;
   void Refuse(ImportReason reason) noexcept;
 
   std::span<char> path_;
@@ -691,6 +693,7 @@ class ChapterImporter final : private XmlHandler {
   std::uint32_t offset_ = 0;
 
   Stage stage_ = Stage::kIdle;
+  std::uint32_t began_ = 0;   // When Begin() was, for the trace.
   bool sheetsBegun_ = false;  // The document has been opened for its head.
   ImportStatus status_ = ImportStatus::kMisused;
   ImportReason reason_ = ImportReason::kNone;

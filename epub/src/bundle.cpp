@@ -11,6 +11,7 @@
 
 #include "core/checksum.h"
 #include "core/endian.h"
+#include "epub/trace_ids.h"
 
 namespace bn::epub {
 
@@ -500,6 +501,10 @@ bool Bundle::Step() noexcept {
   if (job_ == Job::kNone) {
     return false;
   }
+  // A step of committing is a span in the trace, named for what it did;
+  // and the last ends the commit's.
+  const bool committing = job_ == Job::kCommitting;
+  const std::uint32_t began = BN_TRACE_NOW();
   switch (stage_) {
     case Stage::kHeader:
       OpenHeader();
@@ -512,20 +517,29 @@ bool Bundle::Step() noexcept {
       break;
     case Stage::kFill:
       Fill();
+      BN_TRACE_SPAN_SINCE(kSpanCommitFill, began, 0);
       break;
-    case Stage::kSyncSegment:
-      if (file_->Sync()) {
+    case Stage::kSyncSegment: {
+      const bool synced = file_->Sync();
+      BN_TRACE_SPAN_SINCE(kSpanCommitSyncSegment, began, 0);
+      if (synced) {
         stage_ = Stage::kCopy;
       } else {
         open_ = false;
         End(BundleStatus::kStoreFailed);
       }
       break;
-    case Stage::kCopy:
+    }
+    case Stage::kCopy: {
+      const std::uint32_t page = done_ / kPage;
       Copy();
+      BN_TRACE_SPAN_SINCE(kSpanCommitCopy, began, page);
       break;
-    case Stage::kSyncSlot:
-      if (!file_->Sync()) {
+    }
+    case Stage::kSyncSlot: {
+      const bool synced = file_->Sync();
+      BN_TRACE_SPAN_SINCE(kSpanCommitSyncSlot, began, 0);
+      if (!synced) {
         open_ = false;
         End(BundleStatus::kStoreFailed);
         break;
@@ -544,9 +558,13 @@ bool Bundle::Step() noexcept {
       }
       End(BundleStatus::kOk);
       break;
+    }
     case Stage::kTable:
       CheckSome();
       break;
+  }
+  if (committing && job_ == Job::kNone) {
+    BN_TRACE_TOP_SPAN_SINCE(kSpanBundleCommit, commitBegan_, static_cast<std::uint32_t>(chapter_));
   }
   return job_ != Job::kNone;
 }
@@ -874,6 +892,7 @@ BundleStatus Bundle::BeginCommit(std::size_t chapter, const BundleChapter& recor
   if (end > kMostBytes || sequence_ == std::numeric_limits<std::uint32_t>::max()) {
     return BundleStatus::kTooBig;
   }
+  commitBegan_ = BN_TRACE_NOW();
   // The record as it is, for what the chapters come to once it is changed.
   std::array<std::uint8_t, kBundleChapterBytes> was{};
   const std::uint32_t offset =

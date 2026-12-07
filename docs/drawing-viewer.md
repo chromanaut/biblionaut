@@ -2,7 +2,7 @@
 
 In place of the test pattern ([The panel and the buttons](panel-and-buttons.md)), the application can show the SVG, PNG, JPEG and GIF files in the card's `drawings` folder (`reader/drawing_viewer.h`).
 It draws a drawing the way it draws a drawing in a book, and it reads a picture (`draw/png.h`, `draw/jpeg.h`, `draw/gif.h`) and scales it (`draw/scale.h`); it decodes a JPEG at the smallest size it can while the result is still at least as large as it is shown.
-It fits each one to the page in the orientation in which the device is held for reading, as large as fits and centered, turns it into the panel's rows, and dithers its grays to the panel's black and white (`draw/dither.h`).
+It fits each one to the page in the orientation in which the device is held for reading, as large as fits and centered, turns it into the panel's rows, and dithers its grays to the panel's levels (`draw/dither.h`).
 The viewer is for seeing the work of the renderer and the picture reader on a panel, and it is the first place they run in the application's loop.
 On the desktop, with `BN_STORAGE` naming the folder that stands for the card:
 
@@ -21,8 +21,8 @@ A firmware built with `-DBN_DRAWING_VIEWER=ON` does the same with `/drawings` on
 In that firmware nothing else drives the panel, and none of the checks can be requested with it.
 With `-DBN_DRAWING_TOUR=ON` as well, or `BN_DRAWING_TOUR` set on the desktop, the viewer goes through the drawings twice by itself, the second time from the cache (below).
 It begins each one as the previous one's last refresh ends, as if Down had been pressed then, and logs a line when the tour is over.
+On the tour, the viewer also moves past a file that cannot be shown, as if Down had been pressed, once it has logged a line saying why.
 The tour is for timing the drawings with nobody at the buttons.
-In the same way, the viewer skips a file that cannot be shown, once it has logged a line saying why.
 
 ```
 tools/idf --device x4 -DBN_DRAWING_VIEWER=ON -DBN_DRAWING_TOUR=ON build flash
@@ -31,10 +31,10 @@ tools/idf --device x4 -DBN_DRAWING_VIEWER=ON -DBN_DRAWING_TOUR=ON build flash
 
 The viewer draws a drawing one band of 16 panel rows at a time.
 It reads the drawing's file once and records what it draws (below), dithers each band to the panel's levels, and gives the band to the panel as a strip of what it shows, which the panel takes at once ([The panel and the buttons](panel-and-buttons.md)).
-It shows the drawing with a half or full refresh, and switches the drive voltages off as it shows it.
+It shows the drawing with a half or full refresh, and asks the panel to switch the drive voltages off as soon as the drawing is shown.
 On a panel with grays, such as the X4's, it shows the drawing first in black and white, with each gray as black, and then a gray pass brings out the grays, as for a picture (below).
 A turn of the loop draws for about 20 ms and returns, so a drawing of megabytes takes many turns and the viewer responds to the buttons throughout.
-A press while a drawing is being drawn abandons it for the one the press asks for, and a press while a drawing is being shown lets go of it: its refresh finishes, and its grays are skipped if they have not been shown yet.
+A press while a drawing is being drawn abandons it for the one the press asks for, and a press while a drawing is being shown abandons it: its refresh finishes, and its grays are skipped if they have not been shown yet.
 For each drawing the viewer logs a line that says what it was, how it ended, how many shapes it filled and stroked, how long it took from the press to its refresh, and what the renderer left out:
 
 ```
@@ -42,11 +42,11 @@ drawing 2 of 3: lewis-carroll-illustration-7.svg, ok, 17 shapes, 0 strokes, 37 m
 ```
 
 That is an engraving of 932 KB from a public book, drawn by the optimized desktop application.
-The viewer draws no stroke thinner than a pixel (`SetThinnestStroke()`, in [Drawings](svg.md#a-whole-file)): a much thinner one would come out as a light gray, which the panel's levels show as a broken line.
+The viewer sets the renderer to draw no stroke thinner than a pixel (`SetThinnestStroke()`, in [Drawings](svg.md#a-whole-file)): a much thinner one would come out as a light gray, which the panel's levels show as a broken line.
 
 The viewer reads a drawing once, and records it on the card while it is shown, in a hidden file at the top of the card (`/.drawing-spool`, rebuilt for each drawing): what it draws for each band of the panel ([The drawing spool](drawing-spool.md)).
 It then draws each band from the recording, that band's own part and nothing more.
-If the card cannot store the recording, or the recording would be more than 2 MB, which is twice what the largest drawing in the public books records, the viewer reads the drawing again for each band instead, as it always could, and logs a line saying why.
+If the card cannot store the recording, or the recording would be more than 2 MB, which is about two and a half times what the largest drawing in the public books records, the viewer reads the drawing again for each band instead, as it always could, and logs a line saying why.
 The viewer allocates about 97 KB when it starts:
 
 - 26 KB for the filler's cells, which also hold each band's chunk in progress while the file is read;
@@ -67,7 +67,7 @@ It draws what the cache does not have, and stores it as it gives the strips to t
 It does not store a drawing whose file it could not read in full, or a picture that it did not read in full.
 
 A dithered row goes to the panel and to the cache as levels (`reader/gray_rows.h`).
-Most of a page is white, and much of the rest is black, so the conversion handles four or eight pixels at once and skips groups that are all white or all black without examining each pixel; the result is the same as examining every pixel.
+Most of a page is white, and much of the rest is black, so each conversion handles four or eight pixels at once and skips groups that are all white or all black without examining each pixel; the result is the same as examining every pixel.
 
 A line reports what the cache did:
 
@@ -93,7 +93,7 @@ drawing 2 timed: spool 623 KB written in 0 ms (78 writes), 623 KB read in 1 ms; 
 drawing 2 timed: gray planes 1 ms, gray pass 218 ms
 ```
 
-That is the same engraving as above, with its 932 KB read once for its size and once to record it, on the optimized desktop application, where the panel's refresh takes as long as the X4's.
+That is the same engraving as above, with the first 8 KB of its 932 KB read for its size and the whole file read once to record it, on the optimized desktop application, where the panel's refresh takes as long as the X4's.
 
 A picture's rows come from its file in reading order, which is not the panel's order when the panel is rotated for reading, as the X4's is.
 The viewer reads the file through once: it reads the rows, scales them to the size shown, dithers them, and gives them to the panel as they come, a strip at a time.
@@ -108,7 +108,7 @@ The viewer dithers a picture to as many levels as the panel shows (`core::Displa
 It shows the picture first with a half or full refresh in black and white, with each of its grays as black, and stores it in the cache at two bits per pixel; the drive voltages stay up.
 Then the panel asks for its strips again, which the viewer reads back from the cache, and the gray pass brings out the grays.
 The panel asks for the strips once more after that, again read from the cache, to write the picture into the old-image plane ([The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
-A picture with no grays has no gray pass, and a picture that the viewer could not store stays black and white.
+A picture with no grays has no gray pass, and a drawing or picture that the viewer could not store stays black and white.
 A press for another drawing or picture during the first refresh does not wait for the grays.
 
 For each picture shown, the viewer logs a line that says what it was, the size it was shown at, how long the reading, the scaling, the dithering (including setting the strips' levels) and giving the strips to the panel took, and then the time from the press to its refresh.
@@ -121,7 +121,7 @@ picture 3 timed: refreshing 1577 ms; gray planes 4 ms, gray pass 209 ms
 
 That is an illustration from a Project Gutenberg book in `corpus/`, scaled up to fill the page, on the optimized desktop application, where the refresh and the gray pass take as long as on the X4.
 The picture maker ([Making a picture](pictures.md#making-a-picture)) reads, scales and dithers a picture, and it makes the book viewer's pictures too.
-The viewer allocates what a picture needs the first time it shows one, and keeps it: about 46 KB, of which 32 KB is PNG's window (in which a GIF's tables are also decoded), 13.0 KB is the maker, which holds the JPEG, PNG and GIF readers, the scaler and the ditherer, and 0.8 KB is a row at the size shown.
+The viewer allocates what a picture needs the first time it shows one, and keeps it: about 46 KB, of which 32 KB is PNG's window, which also holds the tables the GIF reader decodes with, 13.0 KB is the maker, which holds the JPEG, PNG and GIF readers, the scaler and the ditherer, and 0.8 KB is a row at the size shown.
 The rest of what a picture needs, the viewer uses only while it reads the picture.
 It uses memory that belongs to the drawings and that a picture leaves idle, because the viewer shows one thing at a time and each begins with nothing left of the one before:
 

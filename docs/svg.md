@@ -97,18 +97,18 @@ Edges are antialiased: a pixel that the outline crosses receives the gray in pro
   Summing the cells along a row then gives how much of each pixel the outline has gone round, in 256ths and counted once for each time round, and the fill rule converts that into coverage.
   The filler supports both of SVG's fill rules, `nonzero` and `evenodd`.
 - **Memory**: the strip determines the memory, not the drawing.
-  In addition to the strip itself, the cells take two bytes per pixel and four bytes per row: 30,848 bytes for 32 rows of 480 pixels.
+  In addition to the strip itself, the cells occupy two bytes per pixel and four bytes per row: 30,848 bytes for 32 rows of 480 pixels.
   An outline of 100,000 segments needs no more memory than an outline of three.
   The object is 68 bytes on the device.
 - **Strips**: a picture taller than the available memory is drawn as several strips, and the caller goes through the drawing once for each strip.
   The result is the same, byte for byte, however the picture is divided into strips.
-- **Compositing**: the filler draws a shape over whatever the strip already holds, and with an opacity below 1, what lies underneath shows through.
+- **Compositing**: the filler draws a shape over whatever the strip already holds, and with an opacity below full (255), what lies underneath shows through.
 - **Segments outside the strip**: segments may lie anywhere.
   The filler skips a segment above or below the strip, a segment to the right of it changes nothing, and a segment to the left of it contributes only through its vertical extent.
 - **Clipping**: the caller can pass `Fill()` a clip rectangle within the picture.
   The filler draws nothing outside it, and a pixel that an edge of the rectangle crosses keeps its coverage scaled by the fraction of the pixel that lies inside the rectangle.
   The renderer uses this to clip the contents of an `svg` element to the edges of that `svg`.
-  The filler draws a pixel that lies wholly inside the rectangle as if there were no clip, with no extra computation: every drawing has a clip rectangle the size of its picture, so this applies to nearly every pixel drawn.
+  The filler draws a pixel that lies wholly inside the rectangle as if there were no clip, with no extra computation: every drawing placed by quarter turns has a clip rectangle the size of its picture, so this applies to nearly every pixel drawn.
 - **Gradients**: the caller can pass `Fill()` a `GrayRamp` instead of a single gray.
   The ramp holds the position along the ramp of the center of the picture's first pixel, how much that position increases for each pixel to the right and for each pixel down, and up to eight stops.
   Each stop is a position along the ramp with a gray and an opacity.
@@ -128,7 +128,8 @@ Edges are antialiased: a pixel that the outline crosses receives the gray in pro
   The remaining error comes from the flattener's tolerance.
   One engraving in a public book is a single outline of 2.4 MB and 102,891 commands.
   It was drawn 480 pixels wide and compared with the same drawing rendered at eight times the size by `rsvg-convert` and downsampled by averaging.
-  At a tolerance of a quarter of a pixel, the worst pixel is off by 57/255 and the average by 2.0; at an eighth, 29 and 1.1; at a sixteenth, 13 and 0.5; at a fiftieth, 5 and 0.3.
+  At a tolerance of a quarter of a pixel, the worst pixel is off by 57/255 and the average by 2.0.
+  At an eighth, they are off by 29 and 1.1, at a sixteenth by 13 and 0.5, and at a fiftieth by 5 and 0.3.
   `rsvg-convert`'s own rendering at that size is off by 34 and 1.8.
   The same comparison over 389 paths chosen at random from public books, each drawn 160 pixels across, gives a worst pixel of 8/255 for any of them at a fiftieth, and 73 at a quarter, with half of the paths at 61 or more.
   So a drawing with antialiased edges needs a finer tolerance than the flattener's default of a quarter of a pixel.
@@ -155,7 +156,7 @@ For convex shapes, they clip the shape to the pixel and measure the area that re
 For self-intersecting shapes, they sample a grid of points in each pixel.
 The tests also require the same picture however it is divided into strips, with or without `KeepTo()`.
 The end-to-end test fills random shapes made of lines, curves and arcs, and compares `bn-svg`'s pictures with a second filler written in Python.
-That filler flattens the outline very finely and casts scanlines through each row of pixels to find where the pixels are inside the shape.
+That filler flattens the outline very finely and runs several scanlines through each row of pixels to find which parts of each scanline lie inside the shape.
 
 ## Stroking an outline
 
@@ -166,12 +167,13 @@ The stroker produces the outline of the stroke, which goes through a second flat
 So the stroke has the width SVG specifies in the outline's own coordinate system, and a matrix that scales one axis more than the other makes the stroke wider in one direction than the other, as SVG requires.
 
 - **How it works**: the stroker turns each segment of the outline into a piece as wide as the stroke.
-  At each corner between two segments it adds a piece that fills the corner's outer side as `stroke-linejoin` specifies: a miter, as far as `stroke-miterlimit` allows and a bevel beyond that; round; or a bevel.
+  At each corner between two segments it adds a piece that fills the corner's outer side as `stroke-linejoin` specifies: a miter, a round join or a bevel.
+  A miter extends as far as `stroke-miterlimit` allows, and the stroker draws a bevel beyond that.
   At each open end it adds a cap as `stroke-linecap` specifies: butt, round or square.
   A subpath of zero length becomes a dot if its caps are round or square.
   Every piece has the same winding direction, so that the nonzero rule fills overlapping pieces as one shape.
   `stroke-dasharray` and `stroke-dashoffset` divide the stroke into dashes, each with its own caps, and a corner within a dash is drawn as a join.
-  The stroker approximates a round join or cap by a polygon whose sides each span at most a sixty-fourth of a full turn: for a stroke 100 pixels wide, the sides lie at most 0.06 of a pixel inside the true circle.
+  The stroker approximates a round join, cap or dot by a polygon whose sides each span at most a sixty-fourth of a full turn: for a stroke 100 pixels wide, the sides lie at most 0.06 of a pixel inside the true circle.
 - **Where pieces meet**: the filler counts a pixel twice where the edges of two overlapping pieces cross it (see its limits, above).
   To avoid that, the pieces of two segments that meet both end along the line that bisects the corner, and share that edge, and the join's own piece shares its edges with both of them.
   So along an outline no pieces overlap, and the filler counts every pixel once.
@@ -195,7 +197,7 @@ For random outlines that cross themselves and turn sharply between short segment
 
 `SvgRenderer` (`draw/svg_render.h`) renders an SVG file into a strip of a picture.
 The caller passes it the file's bytes one piece at a time, and a `Filler` set up for the strip.
-The renderer reads the file from start to end once for each strip.
+Drawing into a `Filler`, the renderer reads the file from start to end once for each strip; a `SpoolWriter` in its place keeps the whole drawing instead ([The drawing spool](drawing-spool.md)).
 It keeps nothing of the file from one strip to the next, and within a strip it keeps only what the file defines for later use.
 
 - **Tags**: `SvgTagReader` (`draw/svg_tags.h`) parses as much of XML as a drawing needs.
@@ -203,7 +205,7 @@ It keeps nothing of the file from one strip to the next, and within a strip it k
   So this reader passes an attribute's value on in pieces as it arrives, and keeps none of it.
   A piece is at most 512 bytes (`kLongestPiece`), however much input the reader has at once.
   The renderer consumes the front of a piece and hands the rest back, and without that limit the reader would scan the rest again on every call.
-  Reading 8 KB at a time on the X4, the largest engraving took 9.6 s to render without the limit and 7.0 s with it.
+  With the renderer reading 8 KB at a time on the X4, the largest engraving took 9.6 s to render without the limit and 7.0 s with it.
   The reader handles elements and attributes, the five predefined entities, numeric character references and CDATA sections, and skips comments, processing instructions and a document type declaration.
   It does not check that an end tag matches its element's name, and an entity that a file declares for itself expands to nothing.
 - **Style sheets** (`draw/svg_sheet.h`): `SvgSheetReader` parses the text of a `<style>` element as it arrives, in pieces split anywhere.
@@ -213,7 +215,7 @@ It keeps nothing of the file from one strip to the next, and within a strip it k
   It handles comments, strings, brackets and the `<!--` that a sheet is written inside as CSS does.
   It holds one rule's selectors and one declaration at a time, and is 284 bytes on the device.
 - **Attribute values** (`draw/svg_values.h`): the code parses a length in any SVG unit and a list of lengths, a color (`#rgb`, `#rrggbb`, `rgb()` and twenty named colors), a paint, an opacity, a `viewBox`, and the `preserveAspectRatio` that fits a `viewBox`.
-  The renderer draws a color as its luma, with the ITU-R BT.601 weights applied to the color's stored components: 0.299 of its red, 0.587 of its green and 0.114 of its blue.
+  `ParseSvgColour` converts a color to its luma, with the ITU-R BT.601 weights applied to the color's stored components: 0.299 of its red, 0.587 of its green and 0.114 of its blue.
 - **What it draws**:
   - `svg`, `g`, `a` and `switch` are groups.
     Each has a `transform` and paint properties, which the elements inside inherit unless they set their own.
@@ -226,16 +228,17 @@ It keeps nothing of the file from one strip to the next, and within a strip it k
     It draws the stroke over the fill.
   - `display` and `visibility` hide elements.
   - An `svg` inside another has its own position, size and `viewBox`, and the renderer clips its contents to its edges unless its `overflow` allows them to show outside.
-  - The renderer fits the whole drawing to the picture by its `viewBox` and `preserveAspectRatio`, and draws nothing outside the picture, whatever its `overflow` says.
+  - The renderer fits the whole drawing to the picture by its `viewBox` and `preserveAspectRatio`, and draws nothing outside the picture, whatever its `overflow` says, unless `PlaceOn()` turns the picture by other than a multiple of a quarter turn.
     When the picture is placed in a larger one, as the viewer places it on the page, the drawing covers its own area and no more.
 - **Definitions**: `use` draws an element that `defs` holds.
-  The renderer transforms the element by the `use` element's `transform` and then translates it by the `use` element's `x` and `y`, and paints it with the `use` element's paint properties wherever the element sets none of its own.
+  The renderer translates the element by the `use` element's `x` and `y` and then applies the `use` element's `transform`, so `x` and `y` are in the coordinates that the `transform` sets up.
+  It paints the element with the `use` element's paint properties wherever the element sets none of its own.
   A `symbol` is drawn only through a `use`, as an `svg` of the size that the `use` gives.
   This is how a formula is written: the outline of each glyph once in `defs`, and a `use` wherever the glyph appears.
   The renderer must keep a definition until it is used, and that is the only memory here whose size the file determines, so the caller provides that memory (`KeepDefinitionsIn()`).
   The renderer copies what `defs` holds into it as the bytes go by, exactly as written, with eight extra bytes for each element that has an `id`.
   The renderer fills that memory in the order of the file, so what fits does not depend on how the file is divided into pieces.
-  A style sheet rule inside `defs` is kept in the same memory: the renderer records the rule once it has copied the sheet's text up to the rule's end, and copies the rest of the text after that.
+  The renderer keeps a style sheet rule inside `defs` in the same memory: it records the rule once it has copied the sheet's text up to the rule's end, and copies the rest of the text after that.
   A `use` reads its element again from the copy, with a tag reader of its own, as if the element stood where the `use` does.
   2,277 files in the public books define something.
   The largest keeps 18,430 bytes; 24 KB has room for all of them, 16 KB for all but 2, 12 KB for all but 15, 8 KB for all but 113 and 4 KB for all but 766.
@@ -251,8 +254,9 @@ It keeps nothing of the file from one strip to the next, and within a strip it k
   In SVG a shape's bounding box encloses the shape itself; here it encloses the outline's points and its curves' control points, so it can be a little larger where a curve does not reach its control points.
   A gradient whose `href` refers to a gradient later in the file inherits nothing from it.
 - **What it leaves out**, each of which the report lists (`SvgReport`): text, images, radial gradients and patterns (and a stroke painted with any gradient), style sheet content that the sheet reader does not support, clip paths, masks, filters and markers.
-  Two things are drawn approximately.
+  Three things are drawn approximately.
   The renderer applies `opacity` on a group or a `use` to each shape inside it separately, which gives a different result where the shapes overlap.
+  It draws every child of a `switch`, not only the first that suits, and reports that it did (`SvgLeftOut::kSwitch`).
   And it does not clip a nested `svg` that a transform has rotated by other than a multiple of a quarter turn, or skewed, because its edges then do not lie along pixel boundaries.
 - **Attribute order**: attributes may come in any order, with limits for long path data.
   The renderer draws an outline as its path data arrives, so a `transform` written after a shape's path data would arrive too late.
@@ -277,7 +281,7 @@ It keeps nothing of the file from one strip to the next, and within a strip it k
 
   Nothing is allocated, and nothing grows with the file except its definitions, its style sheet's rules and its gradients, which go in the memory the caller provides for them.
 - **Flash**: as compiled for the device, the renderer is 32 KB, the stroker 8 KB and the style sheet reader 3 KB.
-  Laying out a gradient takes 4.7 KB of the renderer.
+  The code that lays out a gradient occupies 4.7 KB of the renderer's flash.
 - **Thinnest stroke**: `SetThinnestStroke()` sets the minimum stroke width, in pixels.
   The renderer draws a stroke that would come out thinner, measured in the direction in which its shape's matrix scales things down most, at that width, and the report counts it (`widened`).
   Under a matrix that scales one axis more than the other, this widens the stroke more than necessary in the other direction.
@@ -427,7 +431,7 @@ left out, or not drawn as written: use of what is not defined, definitions there
 
 The unit tests draw files small enough that every pixel's expected value can be written by hand, or compare a drawing with another drawing that must come out the same.
 For example, they compare a circle with the four arcs that make one, and a path with the same path data passed straight to the flattener and the filler.
-They pass the tag reader and the renderer 26,000 files made of randomly combined byte sequences that are meaningful to them, and hold each call to its bound.
+They pass the tag reader 20,000 files and the renderer 6,000, made of randomly combined byte sequences that are meaningful to them (and, for a quarter of the tag reader's, of any bytes at all), and hold each call to its bound.
 They compare each used element with the same element written where it is used, and require the two to match byte for byte.
 They shrink the memory for definitions to one byte less than a file needs, and further.
 With a style sheet inside `defs`, they shrink it to where one of the sheet's rules just fits and to one byte less, with the file passed in pieces of seven different sizes, and require the same result each time.
@@ -441,7 +445,7 @@ It applies the winning rule for each shape, and finds a gradient's gray at the c
 It computes a stroke as every point within half the stroke width of the outline in the shape's own coordinate system, and composites each shape over the previous ones.
 A unit test does the same for one gradient under a skewing, non-uniformly scaling transform.
 `bn-svg` must agree with the expected picture with any division into strips and pieces, and must report each feature of the drawing that it does not draw.
-The tag reader, the attribute value parsers, the path data parser and the renderer each have a fuzz target ([Fuzzing](fuzzing.md)), and the renderer's target places its picture at each of the four quarter-turn rotations.
+The tag reader, the style sheet reader, the attribute value parsers, the path data parser and the renderer each have a fuzz target ([Fuzzing](fuzzing.md)), and the renderer's target places its picture by one of four turns that the input chooses: none, a quarter turn either way, or a half turn.
 
 Another end-to-end test (`tests/e2e/drawing_viewer.py`) runs the desktop application over a folder of drawings and images (a PNG, a JPEG and a progressive JPEG), and steps from one to the next and back around to the first.
 It compares each picture that the simulated panel shows with `bn-svg`'s rendering of the same file, or with `bn-png`'s or `bn-jpeg`'s decoding of it, at the size it should have on the page and rotated onto the panel.

@@ -21,7 +21,7 @@ It keeps only the row being decoded and the row above it, which PNG's filters re
   It composites a pixel that is not fully opaque over white, in proportion to its alpha.
   It takes the high byte of a 16-bit sample, and scales a sample of fewer than 8 bits so that its largest value is white.
   A palette index past the end of the palette decodes as black.
-- **Not supported**: interlaced pictures, whose rows are not complete until the last of the seven Adam7 passes over the picture.
+- **Not supported**: interlaced pictures, whose rows are complete only after the sixth or seventh of the seven Adam7 passes over the whole picture.
   The reader reads their header and rejects their rows (`kInterlaced`).
   The reader ignores the color-management chunks (`gAMA`, `sRGB`, `iCCP`, `cHRM`), because its output is gray for paper.
   It ignores the background color a picture asks for (`bKGD`), because the picture is laid on the page.
@@ -44,10 +44,10 @@ It keeps only the row being decoded and the row above it, which PNG's filters re
   It reads the PNG signature, the start of a chunk, or up to 1 KB of a chunk.
   Or it asks the inflater once for up to 1 KB of a row; if that completes the row, the reader reverses the row's filter, converts the row to gray and passes it on.
   The inflater's own bound limits the compressed bytes that the inflater consumes.
-  Chunk boundaries lie between those bytes: a picture's data may be split into chunks of any length, down to one byte, and the reader skips two consecutive empty chunks.
-  No encoder writes an empty chunk, and none of the books' pictures has one; the reader rejects three consecutive empty chunks as invalid data.
+  Chunk boundaries lie between those bytes: a picture's data may be split into `IDAT` chunks of any length, down to one byte, and the reader skips up to two consecutive empty `IDAT` chunks.
+  No encoder writes an empty `IDAT` chunk, and none of the books' pictures has one; the reader rejects three consecutive empty `IDAT` chunks as invalid data.
   So, whatever the file, one call consumes at most 284,196 bytes, for data stored one byte per chunk with two empty chunks after each (`PngReader::MostInputPerStep()`).
-  Encoders write every chunk except the last at 8 KB or more, and for such a file a call consumes about as much as the inflater does.
+  Encoders write every `IDAT` chunk except the last at 8 KB or more, and for such a file a call consumes about as much as the inflater does.
 
 `bn-png` (`tools/png`) runs the reader on a file, or on every PNG in an EPUB:
 
@@ -104,7 +104,7 @@ The reader has a fuzz target ([Fuzzing](fuzzing.md)).
 ## JPEG
 
 `JpegReader` (`draw/jpeg.h`) reads a JPEG picture in the same way: from a `ByteSource`, a piece at a time, the header first and then the rows, top first, passing each row to a `RowSink`.
-It keeps one MCU row of the picture: the 8 or 16 rows of pixels that it decodes together.
+It keeps one MCU row of the picture: the rows of pixels that it decodes together, 8 to 32 at full size and fewer when it decodes smaller.
 
 - **Supported pictures**: baseline and extended sequential pictures with Huffman coding and 8 bits per sample.
   They may be grayscale (one component) or YCbCr color (three components), with any sampling factors the standard allows, in one scan or several.
@@ -115,7 +115,7 @@ It keeps one MCU row of the picture: the 8 or 16 rows of pixels that it decodes 
   It decodes the chroma components only as far as it must to find where Y's next block begins.
 - **Downscaling while decoding**: the reader can decode a picture at a half, a quarter or an eighth of its size in each dimension (`JpegReduction`), which saves work and memory.
   Each output pixel is then the average of the full-size pixels it covers in the block, computed from the block's DCT coefficients in one transform.
-  At an eighth, that is the block's average (its DC coefficient) alone.
+  At an eighth, that is the block's average alone, which the block's DC coefficient gives.
   The transform multiplies the block by a table of cosines, first down the columns and then across the rows.
   Each row of the table has the same values read from either end, apart from their sign, so a pixel and its mirror pixel in the same row or column are computed from the same products.
   This halves the multiplications and changes no result.
@@ -124,8 +124,8 @@ It keeps one MCU row of the picture: the 8 or 16 rows of pixels that it decodes 
   At the size of the X4's page, 480 by 800, the rows of every JPEG in the library and the public books fit in 16 KB (15,360 bytes at most); at full size, the widest need 71,424 bytes.
 - **Progressive pictures**: a progressive JPEG is coded in scans over the whole picture, each of which adds to every block, and no pixel is final until the last scan.
   Keeping every block's coefficients between scans would take about two bytes per pixel.
-  The first scan holds each block's DC coefficient (its average), which is the picture at an eighth of its size.
-  So the reader decodes a progressive picture at an eighth, whatever reduction the caller asks for, from that scan alone, and the scaler enlarges it: the result is soft.
+  The first scan that holds the gray's DC coefficients gives each block's average, which is the picture at an eighth of its size; the reader passes over any scan before it.
+  So the reader decodes a progressive picture at an eighth, whatever reduction the caller asks for, from that scan alone, and where the picture is shown larger than an eighth, the scaler enlarges it: the result is soft.
   The reader treats as zero the low bits of each DC value that a later successive-approximation scan would add.
   The `jpegtran` program from libjpeg rewrites a progressive file as baseline without changing a coefficient.
   Of the 608 progressive JPEGs in the library and the public books, every one has such a first scan; only 27 are covers.
@@ -148,7 +148,7 @@ It keeps one MCU row of the picture: the 8 or 16 rows of pixels that it decodes 
   Or it decodes up to eight of a scan's MCUs and turns the Y blocks among them back into pixels (by the inverse DCT at full size, and by a reduced transform or the block's average when reading smaller).
   Or it passes on one row.
   So, whatever the file, one call consumes at most 34,096 bytes (`JpegReader::MostInputPerStep()`).
-  That is eight MCUs of ten blocks each, in which every coefficient has the longest Huffman code and the most extra bits possible, and every byte is 0xFF and so followed by a stuffed 0, plus the bytes the reader reads ahead.
+  That is eight MCUs of ten blocks each, in which every coefficient has the longest Huffman code and the most extra bits possible, and every byte is 0xFF and so followed by a stuffed 0, a restart marker with its fill bytes after each MCU, and the bytes the reader reads ahead.
 
 `bn-jpeg` (`tools/jpeg`) runs the reader on a file, or on every JPEG in an EPUB:
 
@@ -195,7 +195,7 @@ jpeg_files=2 jpeg_failed=0 jpeg_bytes=453855 jpeg_pixels=1741892 jpeg_most_room=
 ```
 
 The unit tests build pictures from their blocks' coefficients, of every kind the reader decodes (`tests/support/jpeg_builder.h`).
-They compare the reader's output with what those coefficients give in real arithmetic: T.81's inverse DCT one pixel at a time, and, at a half and a quarter, the average of the full block's pixels.
+They compare the reader's output with what those coefficients give in real arithmetic: T.81's inverse DCT one pixel at a time, and, at a half and a quarter, the average of the full-size pixels that each output pixel stands for.
 The output must be within one gray level of that, and exact at an eighth.
 One test checks every pixel, at full size, a half and a quarter, against the value that multiplying the block by the whole table gives, in integers rounded as the reader rounds them, with tables that the test computes from the cosines itself.
 Further tests cover pictures of each kind the reader rejects, and pictures corrupted in each way it checks for, with every step held to its bound.
@@ -210,7 +210,7 @@ The reader has a fuzz target ([Fuzzing](fuzzing.md)).
 It keeps the row being decoded and the LZW tables that decompress the picture's data.
 
 - **Supported pictures**: the first image of a file of either version, `GIF87a` or `GIF89a`, with its own local color table or the file's global one.
-  The reader handles every LZW code size GIF has: 2 to 8 bits per code at the start, growing to 12.
+  The reader handles every LZW minimum code size GIF has, 2 to 8, so codes start at 3 to 9 bits and grow to 12.
   An image that does not fill the logical screen lies where its image descriptor places it, and the reader clips any part of it that extends past the screen.
 - **Output**: one byte per pixel, from black (0) to white (255), as from the PNG reader: a color becomes the gray it looks (`draw/gray.h`).
   The color that the image's Graphic Control Extension (the last one before the image) marks as transparent decodes as white, and so does the part of the screen that the image does not cover.
@@ -335,7 +335,7 @@ It keeps only what the rows still to come need: at most two rows of the new widt
 - **Memory**: supplied by the caller, nine bytes per pixel of the new width (4,320 for the panel's 480).
 - **Work per call**: `Row()` passes once over the old row and once over the new width, and outputs nothing.
   `Step()` produces one new row and outputs it.
-  When a picture is enlarged vertically, one old row can feed several new ones, so the caller takes, by calling `Step()`, all the new rows that an old row has made ready before it gives the scaler the next old row.
+  When a picture is enlarged vertically, one old row can feed several new ones, so the caller must call `Step()` until it has output every new row that an old row has made ready, before it passes the scaler the next old row.
   An old row passed in before then stops the scaling (`kOutOfTurn`).
   After each step of the decoder, the caller calls `Step()` until it outputs nothing.
 
@@ -397,7 +397,7 @@ Make(source, width, height, levels, sink); while (Step()) {}
 - **Work per call**: `Step()` outputs one row of the picture at its new size, scaled and dithered, if one is ready.
   Otherwise it takes one step of the decoder, which consumes at most `MostInputPerStep()` from its source and produces at most one row; the scaler takes that row as it comes.
   The number of steps depends on the picture: about one for each of its rows and each new row, plus the steps that read what lies between.
-- **The work for a picture** grows with its number of pixels, and a few bytes of a file can declare very many.
+- **The work for a picture** grows with its number of pixels, and a few bytes of a file can produce very many.
   A GIF's screen is white where its image is not, so 35 bytes can ask for 16384 by 65535.
   LZW codes for one color give thousands of pixels each.
   A PNG's rows of one gray compress a thousand to one.
@@ -422,5 +422,5 @@ The unit tests check:
 - and that none of the sink's time is counted in the maker's.
 
 The maker has a fuzz target ([Fuzzing](fuzzing.md)).
-It makes pictures from the PNG and JPEG targets' seeds and from GIFs of its own, at sizes, levels and row memory of its own choosing.
-It holds each step to its bound and to one row, the rows to their order, their width and their number, and every pixel to one of the levels.
+The target makes pictures from the PNG and JPEG targets' seeds and from GIFs of its own, at sizes, levels and row memory of its own choosing.
+The target holds each step to its bound and to one row, the rows to their order, their width and their number, and every pixel to one of the levels.

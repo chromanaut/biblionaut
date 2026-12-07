@@ -191,8 +191,9 @@ struct SvgSize {
 // is kept after it. So what fits is the same however the file is cut up.
 // A `use` then
 // reads its element again from that copy, as if it stood where the `use`
-// does: moved by the transform of the `use` and then by its `x` and `y`,
-// and painted as the `use` is where it says nothing of its own. A
+// does: translated by the `x` and `y` of the `use` and then transformed by
+// its `transform`, and painted as the `use` is where it says nothing of its
+// own. A
 // `symbol` is drawn only so, and as an `svg` is: with its view box fitted
 // to the width and height the `use` gives, which an `svg` that is used
 // takes too, and cut off there.

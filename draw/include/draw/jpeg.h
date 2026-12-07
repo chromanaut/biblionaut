@@ -14,7 +14,8 @@
 // whole: first its header, which says how large it is and what kind of
 // picture, and then, if they are wanted, its rows, top first, each given to
 // a RowSink. What is kept of the picture is one row of its blocks: the 8
-// or 16 rows of pixels that are made at once.
+// to 32 rows of pixels that are made at once at full size, fewer when it is
+// made smaller.
 //
 // What is read:
 //

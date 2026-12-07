@@ -44,7 +44,7 @@ left out, or not drawn as written: text
 ```
 
 The unit tests record drawings and replay them in bands of 1, 7 and 16 rows and of the whole picture, and compare the result byte for byte with the same drawings drawn directly into those bands.
-The drawings cover fillings of every kind, boxes, gradients, strokes and dashes, content beyond the picture's edges, reused content, and drawings generated at random.
+The drawings cover fillings of every kind, boxes, gradients, strokes and dashes, content beyond the picture's edges, elements drawn again through `<use>`, and drawings generated at random.
 The tests also replay a recording damaged at random.
-The renderer's fuzz target records and replays every file it is given, and compares the result in the same way.
+The renderer's fuzz target records and replays every file it is given that stays within its work cap, and compares the result in the same way.
 The nine drawings timed on the X4 come out the same, byte for byte, with and without `--spool`.

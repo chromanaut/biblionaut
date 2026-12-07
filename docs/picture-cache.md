@@ -12,7 +12,7 @@ The cache stores a picture that has been read and scaled in the same way.
   A search for a picture, or for a file to store one in, stops at the first of its places that has no file, because the cache never stores a picture past such a place.
 - **Each file**: a header, which records what the picture is and when the cache stored it, and carries a checksum of itself and a checksum of the rows; then the rows.
   The header fills one sector of the card, 512 bytes, of which it uses 44.
-  The cache writes the rows first and the header last, so a file that a button press or a power loss leaves half written has no header.
+  The cache first writes an empty header, then the rows, and the real header last, so a file that a button press or a power loss leaves half written has no valid header.
   The cache does not sync its files: rows that the card had not written when the power went fail the rows' checksum, which the cache checks as it reads the last row.
 - **Whole sectors**: a card reads and writes in sectors, and a write that begins or ends partway through a sector costs a read of that sector and a write of all of it.
   So the cache gathers the rows in memory that the caller gives it (`GatherIn()`; the viewer gives 4 KB), and writes them to the card as many whole sectors at a time as that memory holds, each write starting at a sector boundary; only the last write of a picture's rows ends partway through a sector.
@@ -29,4 +29,4 @@ A picture has 8 places starting from its home file, rather than one file chosen 
 When a tour goes round 18 pictures twice, with each picture's file chosen at random, the second round redraws at least one picture in nine tours out of ten when each picture has a single file, and in none when each has 8 places from its home.
 Checking one file costs about 3.4 ms on the X4's card, so checking all 8 places, as happens when the picture is not there and all 8 are full, costs about 27 ms.
 
-The unit tests store pictures at every number of bits per pixel and read them back in pieces; look them up with each part of the key changed; fill more files than the cache has; store as many pictures with one home as it has places, and then more; store one where a file holds no complete picture; and damage the files at every position where a byte can be damaged.
+The unit tests store pictures at every number of bits per pixel and read them back in pieces; look them up with each part of the key changed; fill more files than the cache has; store as many pictures with one home as it has places, and then more; store one where a file holds no complete picture; and damage a byte in each part of a file, or cut the file short, in turn.

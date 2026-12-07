@@ -57,7 +57,7 @@ namespace bn::reader {
 // the option in force is in bold. Its lists:
 //
 //   Font                Size, the image's sizes; Typeface, serif or sans
-//   Lines               ragged, as the book sets them, justified
+//   Alignment           left, as in the book, justified
 //   Books               the books, the one open among them
 //
 // An option chosen is taken at once, and the menu shown again in it; a

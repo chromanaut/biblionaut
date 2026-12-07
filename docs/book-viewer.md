@@ -54,7 +54,7 @@ A list longer than the page has room for is shown a page of its items at a time,
 Its lists (`reader/menu.h` has the menu, which any screen can have lists of its own in, one inside another, six deep):
 
 - **Font**: Size, the sizes the image has; and Typeface, the serif or the sans.
-- **Lines**: ragged, as the book sets them, or justified.
+- **Alignment**: left, as in the book, or justified.
 - **Books**: the books on the card, the one open among them.
 
 An option chosen is taken at once, and the menu goes up a list, shown again in what was chosen; a typeface the image has no face of is said, and the list stays.
@@ -62,8 +62,8 @@ A book chosen is opened where it was left, and the menu closed.
 Once it is closed, by Back from the top, the page shown before it is shown again by a fast refresh: the same page, or, where something chosen changes how pages are set, the page about the place it began at.
 The menu opened while a page is on its way waits for that page, and opens from it once it is on the panel.
 
-Lines are ragged to begin with: a paragraph the book spreads to both sides stands at the left, as one it says nothing of does ([A book's blocks in an image's faces](face-setting.md)).
-As the book sets them, a paragraph the book spreads to both sides is spread; justified, one it sets at the left is spread to both sides as well.
+Lines are set at the left to begin with: a paragraph the book spreads to both sides stands at the left, as one it says nothing of does ([A book's blocks in an image's faces](face-setting.md)).
+As in the book, a paragraph the book spreads to both sides is spread; justified, one it sets at the left is spread to both sides as well.
 On the desktop, `BN_BOOK_JUSTIFY` set to `ragged`, `book` or `justified` chooses how they are to begin with.
 Neither the way chosen nor the size nor the face is kept from one run to the next.
 
@@ -85,15 +85,15 @@ A margin is held to a quarter of the panel's narrower side (`BookViewer::MostMar
   Another book, or another size, typeface or justification, empties the history, and nothing of it is kept across a sleep: the page before is then filled up, as one never shown is.
   The page's text is the margin in from each edge of the panel (above): 464 by 784 on an X4, at 8 pixels.
 - **A note says where the import could not take all of a chapter**, and why, as the chapter's record in the bundle gives it ([Importing a chapter](chapter-import.md)): a page of the viewer's own words, drawn as the menu is ([Drawing a menu](menus.md#drawing-a-menu)), its title naming the chapter by its place in the book's spine.
-  A chapter refused, of which nothing could be imported, is its note and nothing else ("Chapter 2 of 3 could not be imported"); a chapter cut short has its note as the page after its last ("Chapter 1 of 2 stops here").
+  A chapter refused, of which nothing could be imported, is its note and nothing else ("Chapter 2 of 3 cannot be shown"); a chapter cut short has its note as the page after its last ("Chapter 1 of 2 is incomplete").
   The note says which of four things it was: more memory needed than the device has, the chapter's file in the book not written as it should be or damaged, or the book without the file.
   Paging comes to a note and goes past it as to any page: the page after it is the first of the chapter after, the page before the note of a chapter refused is the last of the chapter before, and the page before the note after a chapter cut short is that chapter's last.
   The menu closed on a note, or a size chosen there, shows the note again.
 - **A chapter not imported yet is imported when it is come to** ([Importing a book](book-importer.md)), the chapter of the place a book was left at first, and its page then looked for again.
   It is imported from the book's EPUB, found by the bundle's name as the pictures find it ([The pictures of a book's pages](page-pictures.md)): the first file of those names that is as long as the bundle says, and whose ZIP directory has the checksum the bundle says.
   The bundle is closed while the importer adds the chapter to it, and opened again after.
-  Once a chapter has taken a second, a note says it is being imported ("Importing chapter 2 of 3"), until its page is shown.
-  A chapter that cannot be imported, its EPUB not on the card, the memory not free, or the import failing, is a note that says so and why ("Chapter 2 of 3 is not imported"), paged to and past as the others are; nothing is recorded of it, and it is tried again when it is next come to.
+  Once a chapter has taken a second, a note says it is being prepared ("Preparing chapter 2 of 3"), until its page is shown.
+  A chapter that cannot be imported, its EPUB not on the card, the memory not free, or the import failing, is a note that says so and why ("Chapter 2 of 3 cannot be opened"), and, where its EPUB is not on the card, to copy it back, paged to and past as the others are; nothing is recorded of it, and it is tried again when it is next come to.
   While a chapter is imported, a press the other way gives the import up, as it gives up a page on its way, and so does the panel being put to sleep; anything else waits for its page.
 - **A book with no bundle it can use has one made as it is opened** ([Books that have no bundle it can use](#books-that-have-no-bundle-it-can-use)), and is then opened as any other: at the place it was left, if one was saved of the same EPUB, and from its start otherwise.
 - **A page is drawn from the chapter again** ([Drawing a book's page](page-drawer.md)): the pager says which lines are on a page and not their text, so the blocks the lines are of are read again, and each line's glyphs placed where the block and the line's top put them, with a capital dropped beside its lines, the marker before an item of a list, a rule's line, the lines under and through text, and a picture standing by itself, each as the setting says it comes to.
@@ -137,9 +137,10 @@ The book is then opened as any other: where it was left, if a place was saved of
 A place is of the same EPUB if the EPUB is as long and its directory has the same checksum, whenever it was written ([Where a book was left](place-file.md)): so a book whose bundle was made on a computer, made again on the device from the same EPUB, is opened at its place, though the card gives the EPUB another time than the computer did.
 The bundle says the book viewer made it, and that the EPUB was last written when the card says.
 
-The memory, the note once it has taken a second ("Importing" and the book's title, or "Importing the book" before its package has been read whole) and sleep are as for a chapter (above); anything else asked waits, as it does while any book's first page is on its way, since there is no page of the book to go back to.
+The memory, the note once it has taken a second ("Preparing" and the book's title, or "Preparing the book" before its package has been read whole) and sleep are as for a chapter (above); anything else asked waits, as it does while any book's first page is on its way, since there is no page of the book to go back to.
 A bundle begun and not finished, given up for sleep or failing part of the way, is taken away, so as not to be taken for one.
-A book whose bundle cannot be made is a note, with no page of the book: "This book could not be imported", for want of the memory or for the import failing, and "This book needs importing again" for a bundle that cannot be used whose EPUB is not on the card, which is left as it was.
+A book whose bundle cannot be made is a note, with no page of the book, "This book cannot be opened", saying why: for want of the memory, for the import failing, or, for a bundle that cannot be used whose EPUB is not on the card, which is left as it was, that the EPUB is needed and is to be copied back to the card.
+The notes call importing "preparing": a reader is not to be asked to know what importing a book is.
 The buttons that go about a book do nothing on it, and closing the menu on it tries again.
 A file that is no bundle at all, with no EPUB of its name, is no book, and is shown as an empty page.
 

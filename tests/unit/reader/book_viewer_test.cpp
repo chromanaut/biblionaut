@@ -717,16 +717,16 @@ TEST(BookViewer, JustifiesLinesAsTheMenuSaysAndOpensTheBookChosenInIt) {
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
 
   // As the book says: the same page drawn again once the menu is closed.
-  ASSERT_TRUE(fixture.Choose({"Lines", "As the book"}));
+  ASSERT_TRUE(fixture.Choose({"Alignment", "As in the book"}));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
   EXPECT_EQ(fixture.viewer->Book(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), spread);
   EXPECT_TRUE(fixture.Said("book: lines justified: as the book says"));
-  ASSERT_TRUE(fixture.Choose({"Lines", "Justified"}));
+  ASSERT_TRUE(fixture.Choose({"Alignment", "Justified"}));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kJustified);
   EXPECT_TRUE(fixture.Said("book: lines justified: justified"));
-  ASSERT_TRUE(fixture.Choose({"Lines", "Ragged"}));
+  ASSERT_TRUE(fixture.Choose({"Alignment", "Left"}));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
   EXPECT_TRUE(fixture.Said("book: lines justified: ragged"));
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
@@ -1469,8 +1469,8 @@ TEST(BookViewer, ShowsAChapterRefusedAsANoteThatSaysWhyAndPagesPastItEitherWay) 
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
   EXPECT_EQ(fixture.viewer->Chapter(), 1U);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 could not be imported");
-  EXPECT_EQ(fixture.viewer->NoteText(), "It needs more memory to import than this device has.");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 cannot be shown");
+  EXPECT_EQ(fixture.viewer->NoteText(), "This chapter is too large for this device to show.");
   // The viewer's own words, and none of the book's lines.
   EXPECT_TRUE(fixture.viewer->Lines().empty());
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
@@ -1509,9 +1509,9 @@ TEST(BookViewer, EndsAChapterCutShortWithANoteThatSaysWhyAfterItsLastPage) {
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0");
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 1 of 2 stops here");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 1 of 2 is incomplete");
   EXPECT_EQ(fixture.viewer->NoteText(),
-            "The rest of its file in the book is not written as it should be, and could not be read.");
+            "This chapter is not formatted correctly in the book, so the rest of it cannot be shown.");
   EXPECT_TRUE(fixture.Said("book: chapter 1: the note that it is cut short (not XML), made in ")) << fixture.AllLines();
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
 
@@ -1549,7 +1549,7 @@ TEST(BookViewer, ShowsANoteAgainWhenTheMenuIsClosedOnItAndAfterAChangeOfSize) {
 
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
-  EXPECT_EQ(fixture.viewer->NoteText(), "Its file in the book is damaged, and could not be read.");
+  EXPECT_EQ(fixture.viewer->NoteText(), "Part of the book's file is damaged, so this chapter cannot be shown.");
   ASSERT_TRUE(fixture.Choose({"Font", "Size", "30"}));
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
   EXPECT_EQ(fixture.viewer->Chapter(), 1U);
@@ -2557,7 +2557,7 @@ TEST(BookViewer, ShowsTheMenuAsAPageOfItsOwnAndThePageAgainWhenItIsClosed) {
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
   ASSERT_EQ(fixture.viewer->ShownMenuCount(), 3U);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "Font: serif, 30 px");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Lines: ragged");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Alignment: left");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Books");
   EXPECT_TRUE(fixture.Said("book: menu: Menu, 3 items, the mark on 1"));
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
@@ -2581,7 +2581,7 @@ TEST(BookViewer, ShowsTheMenuAsAPageOfItsOwnAndThePageAgainWhenItIsClosed) {
   EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 1U);
   EXPECT_TRUE(fixture.Said("book: menu: Menu, 3 items, the mark on 2"));
   fixture.Go(Button::kConfirm);
-  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Lines");
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Alignment");
   EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 0U);
   fixture.Go(Button::kLeft);
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
@@ -3861,10 +3861,10 @@ TEST(BookViewer, ShowsANoteForAChapterThatCannotBeImportedAndTriesAgainWhenItIsN
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
   EXPECT_EQ(fixture.viewer->Chapter(), 1U);
   EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kNoEpub);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 is not imported");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "Chapter 2 of 3 cannot be opened");
   EXPECT_EQ(fixture.viewer->NoteText(),
-            "It was not imported with the book, and the book's EPUB, which it would be imported from, is not on the "
-            "card.");
+            "To open this chapter, the device needs the book's EPUB file, which is not on the memory card. Copy it "
+            "back to the card to keep reading.");
   EXPECT_TRUE(fixture.Said("book: chapter 2 could not be imported (its EPUB is not on the card)"));
   EXPECT_TRUE(fixture.Said("book: chapter 2: the note that it is not imported (its EPUB is not on the card)"));
   // Past it, as past any note; and back to it, which is tried again.
@@ -3913,7 +3913,7 @@ TEST(BookViewer, SaysAChapterIsBeingImportedOnceItHasTakenASecond) {
   fixture.clock.step = 100'000;
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
-  EXPECT_EQ(fixture.viewer->ImportTitle(), "Importing chapter 2 of 2");
+  EXPECT_EQ(fixture.viewer->ImportTitle(), "Preparing chapter 2 of 2");
   EXPECT_TRUE(fixture.Said("book: chapter 2 is taking a while to import: a note says it is being imported"));
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
@@ -4041,8 +4041,8 @@ TEST(BookViewer, ShowsANoteForABookThatCannotBeImportedAndTriesAgainWhenTheMenuI
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported);
   EXPECT_FALSE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kFailed);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book could not be imported");
-  EXPECT_EQ(fixture.viewer->NoteText(), "Importing it from its EPUB failed.");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book cannot be opened");
+  EXPECT_EQ(fixture.viewer->NoteText(), "Something went wrong while preparing it from its EPUB file.");
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   EXPECT_TRUE(fixture.Said("book: a-book.bundle: its bundle could not be made (importing it failed: "))
       << fixture.AllLines();
@@ -4077,10 +4077,10 @@ TEST(BookViewer, ShowsANoteForABundleOfAnotherVersionWhoseEpubIsNotOnTheCardAndM
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported);
   EXPECT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kNoEpub);
-  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book needs importing again");
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "This book cannot be opened");
   EXPECT_EQ(fixture.viewer->NoteText(),
-            "What was imported of it is of another version of the reader, or damaged, and the book's EPUB, which it "
-            "would be imported from again, is not on the card.");
+            "To open this book, the device needs to prepare it again from its EPUB file, which is not on the memory "
+            "card. Copy it back to the card to read this book.");
   EXPECT_TRUE(fixture.Said("book: book: its bundle could not be made (its EPUB is not on the card)"))
       << fixture.AllLines();
   // The bundle is left as it was.
@@ -4122,7 +4122,7 @@ TEST(BookViewer, SaysABookIsBeingImportedOnceMakingItsBundleHasTakenASecond) {
   }
   const std::string title = fixture.viewer->ImportTitle();
   // The book's title, once its package has been read.
-  EXPECT_TRUE(title == "Importing the book" || title == "Importing Chapters") << title;
+  EXPECT_TRUE(title == "Preparing the book" || title == "Preparing Chapters") << title;
   EXPECT_TRUE(fixture.Said("book: book.bundle: its bundle is taking a while to make: a note says it is"));
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");

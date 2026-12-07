@@ -607,25 +607,23 @@ TEST(TextViewer, ChangesTheSizeAndTheFaceFromThePageShown) {
   ASSERT_NE(letter, 0U);
 
   // Confirm: the other size, the text set again from where the page began,
-  // which is then the first page there is.
+  // which keeps its number.
   fixture.Press(Button::kConfirm);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Size(), 20);
-  EXPECT_EQ(fixture.viewer->Page(), 0U);
+  EXPECT_EQ(fixture.viewer->Page(), 1U);
   EXPECT_EQ(fixture.viewer->Glyphs()[0].picture, pictureOf(0, letter));
   EXPECT_EQ(fixture.viewer->Glyphs()[0].height, 10);
-  EXPECT_EQ(fixture.LastLine().rfind("text: page 1, serif 20 px, ", 0), 0U) << fixture.LastLine();
-  fixture.Press(Button::kLeft);
-  fixture.Settle();
-  EXPECT_EQ(fixture.viewer->Page(), 0U);
+  EXPECT_EQ(fixture.LastLine().rfind("text: page 2, serif 20 px, ", 0), 0U) << fixture.LastLine();
 
   // Back: the sans, from the same place.
   fixture.Press(Button::kBack);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
+  EXPECT_EQ(fixture.viewer->Page(), 1U);
   EXPECT_EQ(fixture.viewer->Glyphs()[0].picture, pictureOf(1, letter));
   EXPECT_EQ(fixture.viewer->Glyphs()[0].height, 11);
-  EXPECT_EQ(fixture.LastLine().rfind("text: page 1, sans 20 px, ", 0), 0U) << fixture.LastLine();
+  EXPECT_EQ(fixture.LastLine().rfind("text: page 2, sans 20 px, ", 0), 0U) << fixture.LastLine();
   // Round to the first size again, and the serif.
   fixture.Press(Button::kConfirm);
   fixture.Settle();
@@ -634,6 +632,125 @@ TEST(TextViewer, ChangesTheSizeAndTheFaceFromThePageShown) {
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSerif);
   EXPECT_EQ(fixture.viewer->Glyphs()[0].picture, begins);
+}
+
+// One paragraph of `words` words, each spelled differently: word i is
+// four letters, two that say where i is among twenty and two that say how
+// many twenties come before it. So "baba" is word 1, and "abab" word 20.
+// A word of four letters is never broken.
+std::string OneParagraph(int words) {
+  std::string text;
+  for (int word = 0; word < words; ++word) {
+    const char place = static_cast<char>('a' + (word % 20));
+    const char twenties = static_cast<char>('a' + (word / 20));
+    text += {place, twenties, place, twenties};
+    text += word + 1 < words ? " " : "\n";
+  }
+  return text;
+}
+
+// The word that OneParagraph() spells `letters`.
+int WordNumber(const std::string& letters) { return (letters[0] - 'a') + (20 * (letters[1] - 'a')); }
+
+TEST(TextViewer, GoesBackAfterAChangeToWherePagesBeganBeforeIt) {
+  Fixture fixture;
+  // At 30 px, a page of 4 lines of 3 words; at 20 px, 6 lines of 5.
+  fixture.display.Resize({.width = 300, .height = 200});
+  constexpr int kWords = 150;
+  fixture.Text(OneParagraph(kWords));
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Size(), 30);
+  ASSERT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSerif);
+  bn::draw::FontImage fonts;
+  ASSERT_EQ(fonts.Open(fixture.image), bn::draw::FontStatus::kOk);
+  // The words of the page shown, in order, as numbers; the serif at 20 px
+  // is face 0 of the image, and at 30 px face 3.
+  const auto words = [&](std::size_t face) {
+    std::map<std::uint32_t, char> letters;
+    for (char letter = 'a'; letter <= 'z'; ++letter) {
+      bn::draw::Glyph glyph;
+      if (fonts.FaceAt(face).Find(static_cast<std::uint32_t>(letter), glyph)) {
+        letters[static_cast<std::uint32_t>(glyph.picture.data() - fixture.image.data())] = letter;
+      }
+    }
+    std::string spelled;
+    for (const TextViewer::Placed& placed : fixture.viewer->Glyphs()) {
+      spelled += letters.contains(placed.picture) ? letters[placed.picture] : '?';
+    }
+    std::vector<int> numbers;
+    for (std::size_t at = 0; at + 4 <= spelled.size(); at += 4) {
+      numbers.push_back(WordNumber(spelled.substr(at, 4)));
+    }
+    EXPECT_EQ(spelled.size() % 4, 0U) << spelled;
+    return numbers;
+  };
+
+  // Four pages at 30 px, and the word each begins with.
+  std::vector<int> began{words(3).front()};
+  for (int page = 1; page < 4; ++page) {
+    fixture.Press(Button::kRight);
+    fixture.Settle();
+    began.push_back(words(3).front());
+  }
+  ASSERT_EQ(began, (std::vector<int>{0, 12, 24, 36}));
+
+  // Confirm, for 20 px: the page shown keeps its number, and begins with the
+  // line that holds the word it began with, which there begins a word
+  // earlier.
+  fixture.Press(Button::kConfirm);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Size(), 20);
+  EXPECT_EQ(fixture.viewer->Page(), 3U);
+  EXPECT_EQ(fixture.LastLine().rfind("text: page 4, serif 20 px, ", 0), 0U) << fixture.LastLine();
+  EXPECT_EQ(words(0).front(), 35);
+
+  // Up: the page that began with word 24, set at 20 px from the line that
+  // holds it.
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Page(), 2U);
+  EXPECT_EQ(fixture.LastLine().rfind("text: page 3, serif 20 px, ", 0), 0U) << fixture.LastLine();
+  const std::vector<int> third = words(0);
+  ASSERT_FALSE(third.empty());
+  EXPECT_EQ(third.front(), 20);
+  // Down: the page after it begins where it ended, not where page 4 began
+  // before.
+  fixture.Press(Button::kDown);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Page(), 3U);
+  EXPECT_EQ(words(0).front(), third.back() + 1);
+  // Up again: the same page as before.
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  EXPECT_EQ(words(0), third);
+
+  // Back to the first page, and on to the end of the text at 20 px: each
+  // page begins where the one before it ended, and every word is shown once.
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Page(), 0U);
+  // Up from the first page does nothing.
+  const std::size_t shown = fixture.viewer->Shown();
+  fixture.Press(Button::kUp);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Shown(), shown);
+  std::vector<int> all = words(0);
+  EXPECT_EQ(all.front(), 0);
+  for (int page = 1; page < 20 && !fixture.viewer->AtEnd(); ++page) {
+    fixture.Press(Button::kRight);
+    fixture.Settle();
+    const std::vector<int> more = words(0);
+    all.insert(all.end(), more.begin(), more.end());
+  }
+  EXPECT_TRUE(fixture.viewer->AtEnd());
+  std::vector<int> expected(kWords);
+  for (int word = 0; word < kWords; ++word) {
+    expected[static_cast<std::size_t>(word)] = word;
+  }
+  EXPECT_EQ(all, expected);
 }
 
 TEST(TextViewer, WorksASliceAtATimeHoweverLongAParagraphIs) {
@@ -1399,11 +1516,12 @@ TEST(TextViewer, GoesThroughEachFaceAtEachSizeByItselfOnATour) {
   fixture.Settle();
   // From the smallest size: two pages in the serif and two in the sans;
   // then the next size, in the face it was left in, and then the other.
+  // Each change sets the page shown again, which keeps its number.
   const std::vector<std::string> pages = fixture.PagesSaid();
   EXPECT_EQ(pages,
-            (std::vector<std::string>{"text: page 1, serif 20", "text: page 2, serif 20", "text: page 1, sans 20",
-                                      "text: page 2, sans 20", "text: page 1, sans 30", "text: page 2, sans 30",
-                                      "text: page 1, serif 30", "text: page 2, serif 30"}));
+            (std::vector<std::string>{"text: page 1, serif 20", "text: page 2, serif 20", "text: page 2, sans 20",
+                                      "text: page 3, sans 20", "text: page 3, sans 30", "text: page 4, sans 30",
+                                      "text: page 4, serif 30", "text: page 5, serif 30"}));
   EXPECT_TRUE(fixture.viewer->TourDone());
   EXPECT_EQ(fixture.LastLine(), "text: the tour is done.");
   EXPECT_EQ(fixture.viewer->Shown(), 8U);
@@ -1419,8 +1537,8 @@ TEST(TextViewer, GoesThroughEachFaceAtEachSizeByItselfOnATour) {
   fixture.Press(Button::kRight);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Shown(), 9U);
-  EXPECT_EQ(fixture.viewer->Page(), 2U);
-  EXPECT_EQ(fixture.LastLine().rfind("text: page 3, serif 30 px, ", 0), 0U) << fixture.LastLine();
+  EXPECT_EQ(fixture.viewer->Page(), 5U);
+  EXPECT_EQ(fixture.LastLine().rfind("text: page 6, serif 30 px, ", 0), 0U) << fixture.LastLine();
 }
 
 TEST(TextViewer, OnATourShowsATextOfOnePageOnceInEachFaceAtEachSize) {

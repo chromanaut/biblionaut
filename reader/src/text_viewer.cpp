@@ -102,6 +102,7 @@ void TextViewer::Start() noexcept {
   UseFaces();
   pages_.assign(1, Place{});
   page_ = 0;
+  fresh_ = 0;
   pageWanted_ = true;
 }
 
@@ -207,6 +208,12 @@ bool TextViewer::TakeAsked() noexcept {
     case Asked::kPrevious:
       if (page_ > 0) {
         --page_;
+        if (page_ < fresh_) {
+          // The page began here in other faces or another size. The viewer
+          // sets it in these, and sets the pages after it again from its end.
+          pages_.resize(page_ + 1);
+          fresh_ = page_;
+        }
         pageWanted_ = true;
       }
       break;
@@ -230,10 +237,11 @@ bool TextViewer::TakeAsked() noexcept {
     }
   }
   if (again) {
+    // The page shown is set again from where it began, and the pages after
+    // it from its end. Where the pages before it began is kept for going back.
     UseFaces();
-    const Place shown = pages_[page_];
-    pages_.assign(1, shown);
-    page_ = 0;
+    pages_.resize(page_ + 1);
+    fresh_ = page_;
     pageWanted_ = true;
   }
   return pageWanted_;
@@ -341,7 +349,7 @@ bool TextViewer::SetStep() noexcept {
   switch (making_) {
     case Making::kFinding:
       if (paragraphSet_ && paragraph_.offset == at_.offset) {
-        making_ = Making::kPlacing;  // The one already set: a page that begins inside it.
+        BeginPlacing();  // The one already set: a page that begins inside it.
         return false;
       }
       paragraph_ = Paragraph{};
@@ -354,7 +362,7 @@ bool TextViewer::SetStep() noexcept {
       readCrWaiting_ = false;
       if (!file_.IsOpen() || !file_.Seek(at_.offset)) {
         paragraphSet_ = true;  // There is none.
-        making_ = Making::kPlacing;
+        BeginPlacing();
         return false;
       }
       making_ = Making::kReading;
@@ -372,7 +380,7 @@ bool TextViewer::SetStep() noexcept {
       if (!paragraph_.found || setter_->Begin(settings, measure_, lines_) != layout::ParagraphStatus::kOk) {
         lines_.into = nullptr;
         paragraphSet_ = true;
-        making_ = Making::kPlacing;
+        BeginPlacing();
         return false;
       }
       feedAt_ = 0;
@@ -393,7 +401,7 @@ bool TextViewer::SetStep() noexcept {
       if (setter_->Finish()) {
         lines_.into = nullptr;
         paragraphSet_ = true;
-        making_ = Making::kPlacing;
+        BeginPlacing();
       }
       return false;
 
@@ -402,24 +410,37 @@ bool TextViewer::SetStep() noexcept {
         atEnd_ = true;
         return true;
       }
-      if (at_.line < paragraph_.lines.size()) {
+      if (lineAt_ < paragraph_.lines.size()) {
+        const layout::TextLine& line = paragraph_.lines[lineAt_];
         // A page has one line at the least, however tall a line is.
         if (lineCount_ > 0 && top_ + lineHeight_ > panel_.PageHeight() - kMargin) {
+          at_.byte = line.begin;  // The next page begins with this line.
           return true;
         }
-        PlaceLine(paragraph_.lines[at_.line], top_ + ascent_);
+        PlaceLine(line, top_ + ascent_);
         top_ += lineHeight_;
         ++lineCount_;
-        ++at_.line;
+        ++lineAt_;
         return false;
       }
       // All of it is on the page: the next, a third of a line down.
-      at_ = Place{.offset = paragraph_.next, .line = 0};
+      at_ = Place{.offset = paragraph_.next, .byte = 0};
       top_ += lineHeight_ / 3;
       making_ = Making::kFinding;
       return false;
   }
   return true;
+}
+
+void TextViewer::BeginPlacing() noexcept {
+  // The first line that holds the byte, or that comes after it. The lines
+  // are in order, so a binary search finds it.
+  const std::uint32_t byte = at_.byte;
+  const auto first =
+      std::partition_point(paragraph_.lines.begin(), paragraph_.lines.end(),
+                           [byte](const layout::TextLine& line) { return line.end <= byte && line.begin < byte; });
+  lineAt_ = static_cast<std::size_t>(first - paragraph_.lines.begin());
+  making_ = Making::kPlacing;
 }
 
 bool TextViewer::ReadStep() noexcept {

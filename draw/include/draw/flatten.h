@@ -7,51 +7,53 @@
 
 namespace bn::draw {
 
-// Takes an outline that has been made into straight lines, in pixels.
+// Receives an outline that has been flattened into straight line segments, in
+// pixels.
 class LineSink {
  public:
-  // Begins a new part of the outline at `to`.
+  // Begins a new subpath of the outline at `to`.
   virtual void MoveTo(Point to) noexcept = 0;
   virtual void LineTo(Point to) noexcept = 0;
-  // Draws back to where this part began, and ends it.
+  // Draws a line back to the start of this subpath, and ends the subpath.
   virtual void Close() noexcept = 0;
 
  protected:
   ~LineSink() = default;  // Never destroyed through the interface.
 };
 
-// Turns an outline in a drawing's own coordinates, curves and all, into
-// straight lines in pixels.
+// Flattens an outline in a drawing's own coordinates, including its curves,
+// into straight line segments in pixels.
 //
-// It is a PathSink, so it can be what an SvgPathReader tells. Each point is
-// put through `matrix`, and each curve is cut into as many lines as it
-// takes for none of them to stand further from the curve than `tolerance`.
-// A flat curve takes few lines and a tight one many, up to 1,024.
+// It is a PathSink, so an SvgPathReader can pass a path to it. It transforms
+// each point by `matrix`, and divides each curve into as many line segments as
+// it needs for none of them to lie further from the curve than `tolerance`. A
+// flat curve needs few segments and a tight one many, up to 1,024.
 //
-// It keeps nothing of the outline: each line goes to the LineSink as it is
-// made. The object is 128 bytes on the device, and cutting a curve takes
+// It stores none of the outline: it passes each segment to the LineSink as it
+// makes it. The object is 128 bytes on the device, and flattening a curve uses
 // about half a kilobyte of stack.
 //
-// An arc is first made into curves, each an eighth of a turn at most and
-// less on an ellipse thousands of pixels across, where the drawing's
-// coordinates are, so it comes out right whatever `matrix` does to it.
-// What SVG says of an arc that cannot be drawn as asked is
-// followed: radii too short to reach are made just long enough, and with
-// no radius at all it is a line. An arc so shallow that it stays within
-// the tolerance of a straight line is drawn as that line, which is what
-// keeps a radius of any size from being a difficulty.
+// It first converts an arc into curves in the drawing's coordinates, each at
+// most an eighth of a turn and less on an ellipse thousands of pixels across,
+// so that the arc comes out correct whatever `matrix` does to it. It follows
+// what SVG specifies for an arc that cannot be drawn as written: it lengthens
+// radii too short to reach the end point until they are just long enough, and
+// draws an arc with a zero radius as a line. It draws an arc so shallow that it
+// stays within the tolerance of a straight line as that line, which keeps a
+// radius of any size from causing trouble.
 //
-// What one thing it is told can cost is bounded, whatever the numbers in
-// it: a line is one line, a curve kMostLinesPerCurve at the most, and an
-// arc kMostLinesPerArc.
+// The cost of each call is bounded, whatever the numbers in it: a line becomes
+// one line segment, a curve at most kMostLinesPerCurve, and an arc at most
+// kMostLinesPerArc.
 class PathFlattener final : public PathSink {
  public:
   // A quarter of a pixel.
   static constexpr Fixed kDefaultTolerance = 1024;
 
-  // The most lines a curve becomes: it is cut in half ten times at the
-  // most. And the most an arc becomes, which is thirty-two curves at the
-  // most: a whole turn, in the smallest pieces an arc is ever cut into.
+  // The most line segments that a curve becomes: the flattener halves it at
+  // most ten times. And the most that an arc becomes, which is at most
+  // thirty-two curves: a whole turn, in the smallest pieces that the flattener
+  // ever divides an arc into.
   static constexpr std::uint32_t kMostLinesPerCurve = 1024;
   static constexpr std::uint32_t kMostLinesPerArc = 32768;
 
@@ -64,28 +66,28 @@ class PathFlattener final : public PathSink {
   void ArcTo(Fixed radiusX, Fixed radiusY, Angle turn, bool largeArc, bool sweep, Point to) noexcept override;
   void Close() noexcept override;
 
-  // A point came out further off than a position can be, and was held at
-  // the edge.
+  // Whether a point came out further away than a position can be, and was
+  // clamped to the limit.
   bool Clamped() const noexcept { return clamped_; }
-  // Lines given to the sink so far.
+  // Line segments passed to the sink so far.
   std::uint32_t Lines() const noexcept { return lines_; }
 
-  // The box round every point it has been told of, before they are put in
-  // pixels: the ends of lines, curves and arcs, and a curve's control
-  // points, which keep the curve within them. Nothing, if it has been told
-  // of none. Wherever the lines are wanted, this is the same.
+  // The bounding box of every point it has received, before it transforms them
+  // to pixels: the ends of lines, curves and arcs, and a curve's control
+  // points, which contain the curve. HasBounds() is false if it has received
+  // none. The box is the same whatever part of the picture KeepTo() sets.
   bool HasBounds() const noexcept { return hasBounds_; }
   Point BoundsFrom() const noexcept { return boundsFrom_; }
   Point BoundsTo() const noexcept { return boundsTo_; }
 
-  // Says which part of the picture the lines are wanted for: the pixels
-  // from `topLeft` to `bottomRight`. A curve that lies wholly above that
-  // part, below it or to one side of it is then given as one line, from
-  // its start to its end, and not cut up. That changes nothing in what a
-  // filled shape covers within the part, since there a line that lies
-  // outside counts only for where it starts and ends, and it spares the
-  // cutting of every curve that is not in the strip being drawn. An arc
-  // is cut up wherever it lies.
+  // Sets the part of the picture that the caller needs line segments for: the
+  // pixels from `topLeft` to `bottomRight`. The flattener then passes a curve
+  // that lies wholly above that part, below it or to one side of it as one line
+  // segment, from its start to its end, without dividing it. That changes
+  // nothing in what a filled shape covers within the part, because a segment
+  // that lies outside the part counts only through its start and end, and it
+  // saves dividing every curve that is not in the strip being drawn. The
+  // flattener divides an arc wherever the arc lies.
   void KeepTo(Point topLeft, Point bottomRight) noexcept;
 
  private:
@@ -93,8 +95,8 @@ class PathFlattener final : public PathSink {
   void Bound(Point point) noexcept;
   void Line(Point to) noexcept;
   bool NearlyStraight(Fixed halfX, Fixed halfY, Fixed radiusX, Fixed radiusY) const noexcept;
-  // Whether a curve with these points, which it cannot go outside, lies
-  // wholly to one side of the part of the picture that is wanted.
+  // Whether a curve with these points, which contain the curve, lies wholly to
+  // one side of the part of the picture that KeepTo() set.
   bool Outside(Point a, Point b, Point c, Point d) const noexcept;
 
   LineSink* sink_;
@@ -103,14 +105,14 @@ class PathFlattener final : public PathSink {
   Fixed tolerance_;
   std::uint64_t flatness_;  // Sixteen times the square of the tolerance.
   bool clamped_ = false;
-  bool kept_ = false;  // KeepTo() has said what is wanted,
+  bool kept_ = false;  // KeepTo() has set the part that is needed,
   Point keptFrom_;     // from here
   Point keptTo_;       // to here.
   std::uint32_t lines_ = 0;
   bool hasBounds_ = false;
   Point boundsFrom_;
   Point boundsTo_;
-  // Where the outline has got to and where this part of it began, in the
+  // The outline's current point and the start of the current subpath, in the
   // drawing's coordinates and in pixels.
   Point current_;
   Point start_;

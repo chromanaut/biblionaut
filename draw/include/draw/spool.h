@@ -10,9 +10,9 @@
 
 namespace bn::draw {
 
-// Where a recording is kept: bytes added at its end, and read back from
-// anywhere in it. The caller's: a file on a card, or memory. Each says
-// whether it did all it was asked.
+// Where the writer stores a recording: it appends bytes at the end, and reads
+// them back from anywhere. The caller supplies it: a file on a card, or memory.
+// Each method returns whether it did everything asked of it.
 class SpoolStore {
  public:
   [[nodiscard]] virtual bool Append(std::span<const std::uint8_t> bytes) noexcept = 0;
@@ -22,76 +22,76 @@ class SpoolStore {
   ~SpoolStore() = default;  // Never destroyed through the interface.
 };
 
-// How a recording went, or its giving back.
+// The result of recording, or of replaying a recording.
 enum class SpoolStatus : std::uint8_t {
   kOk,
-  kNoRoom,       // More chunks than the caller gave bytes to say the bands of: what came after is not kept.
-  kStoreFailed,  // The store did not take a chunk, or give one back.
-  kBadRecord,    // What was read back is not what was written.
+  kNoRoom,       // More chunks than `chunkBands` has bytes for: the writer recorded nothing after that.
+  kStoreFailed,  // The store failed to append a chunk, or to read one back.
+  kBadRecord,    // What the writer read back is not what it wrote.
 };
 
 // The name of a status, for diagnostics: "ok", "no room", "store failed",
 // "bad record".
 const char* SpoolStatusName(SpoolStatus status) noexcept;
 
-// Keeps a drawing, so that it can be drawn into one strip of the picture
-// after another without being drawn again for each.
+// Records a drawing, so that the caller can draw it into one strip of the
+// picture after another without rendering the drawing again for each strip.
 //
-// It is a Canvas, so a renderer can draw a whole picture into it once.
-// Each line is placed as a Filler would place it, outlines left open are
-// closed as a Filler would close them, and each line is kept for every band
-// of the picture, `bandRows` rows high, whose rows it crosses: a Filler set
-// to a band does nothing with a line that lies wholly above or below it.
-// Each filling is kept for every band that has lines it uses up. So a
-// band's lines and fillings are given back, in the order they came, by
-// BeginBand() and ReplayStep(), and a Filler set to that band comes out the
-// same, byte for byte, as if the drawing had been drawn into it.
+// It is a Canvas, so a renderer can draw a whole picture into it once. The
+// writer places each line as a Filler would place it, closes open outlines as a
+// Filler would close them, and records each line for every band of the picture,
+// `bandRows` rows high, whose rows the line crosses: a Filler set to a band
+// ignores a line that lies wholly above or below it. The writer records each
+// filling for every band that holds lines that the filling consumes. So
+// BeginBand() and ReplayStep() replay a band's lines and fillings, in the order
+// they arrived, and a Filler set to that band comes out the same, byte for
+// byte, as if the renderer had drawn the drawing into it.
 //
-// What a band keeps goes into a chunk of kChunkBytes in `buffers`, and
-// each chunk, once full, is added to the store, and the band it is of
-// written in `chunkBands`, a byte for each chunk the store may hold: a
-// band's chunks are those with its number, in the order they were added,
-// which is the order they are given back in. A line
-// that goes on from where the band's last ended takes 2 bytes if it goes
-// less than a quarter of a pixel across and half a pixel down, 3 if less
-// than four pixels each way, and 5 or 9 beyond that; one that does not is
-// a move to where it begins first, of 4 bytes if that is within eight
-// pixels of where the last ended and 7 or 9 if not; a filling is 4 to 94.
+// The writer puts what it records for a band into the band's chunk of
+// kChunkBytes in `buffers`. When a chunk is full, the writer appends it to the
+// store and writes the chunk's band in `chunkBands`, one byte for each chunk
+// the store may hold: a band's chunks are those with its number, in the order
+// the writer appended them, which is the order in which it replays them. A line
+// that continues from where the band's previous line ended occupies 2 bytes if
+// it goes less than a quarter of a pixel across and half a pixel down, 3 if
+// less than four pixels each way, and 5 or 9 beyond that. The writer precedes a
+// line that does not continue with a move to its start, of 4 bytes if the start
+// is within eight pixels of where the previous line ended and 7 or 9 if not. A
+// filling occupies 4 to 94 bytes.
 //
-// Used by one task. The object is about a kilobyte; the memory for chunks
-// and for their bands is the caller's. ReplayStep() reads one chunk at the
-// most, looks for the band's next among the chunks' bands, a byte each and
-// each looked at once in giving a band back, and fills once at the most.
+// Used by one task. The object is about a kilobyte; the caller provides the
+// memory for chunks and for their bands. ReplayStep() reads at most one chunk,
+// searches the chunks' band bytes for the band's next chunk, examining each
+// byte once while it replays a band, and fills at most once.
 class SpoolWriter final : public Canvas {
  public:
   static constexpr std::size_t kChunkBytes = 512;
-  // A band's number is kept in a byte.
+  // The writer stores a band's number in a byte.
   static constexpr std::size_t kMostBands = 64;
-  // Chunks are numbered in two bytes, of which one number means none.
+  // Chunk numbers occupy two bytes, and one value means no chunk.
   static constexpr std::size_t kMostChunks = 65535;
 
-  // How many bands a picture `height` rows high has, cut every `bandRows`,
-  // and the bytes of `buffers` they need.
+  // How many bands a picture `height` rows high has, divided every `bandRows`
+  // rows, and the bytes of `buffers` that they need.
   static constexpr std::size_t BandsFor(std::int32_t height, std::int32_t bandRows) noexcept {
     return height <= 0 || bandRows <= 0 ? 0 : static_cast<std::size_t>((height + bandRows - 1) / bandRows);
   }
   static constexpr std::size_t BufferBytesFor(std::size_t bands) noexcept { return bands * kChunkBytes; }
 
   // Begins a recording of a picture `width` by `height` pixels, in bands of
-  // `bandRows` rows. False, and nothing is kept, if there are no bands or
-  // more than kMostBands, or `buffers` is too small, or `chunkBands` is
-  // empty.
+  // `bandRows` rows. False, and nothing is recorded, if there are no bands or
+  // more than kMostBands, or `buffers` is too small, or `chunkBands` is empty.
   [[nodiscard]] bool Begin(std::int32_t width, std::int32_t height, std::int32_t bandRows,
                            std::span<std::uint8_t> buffers, std::span<std::uint8_t> chunkBands,
                            SpoolStore& store) noexcept;
-  // Adds what each band has in hand to the store. Then the recording can be
-  // given back.
+  // Appends each band's chunk in progress to the store. The caller can then
+  // replay the recording.
   SpoolStatus Finish() noexcept;
   SpoolStatus Status() const noexcept { return status_; }
 
   std::size_t Bands() const noexcept { return bands_; }
-  // Chunks added to the store, the bytes they come to, and the lines and
-  // fillings kept, each as many times as there are bands it is kept for.
+  // The chunks appended to the store, their total bytes, and the lines and
+  // fillings recorded, each counted once for every band it is recorded for.
   std::uint32_t Chunks() const noexcept { return chunks_; }
   std::uint64_t Bytes() const noexcept { return std::uint64_t{chunks_} * kChunkBytes; }
   std::uint64_t Lines() const noexcept { return lines_; }
@@ -104,30 +104,30 @@ class SpoolWriter final : public Canvas {
   void Fill(FillRule rule, std::uint8_t gray, std::uint8_t opacity, Point from, Point to) noexcept override;
   void Fill(FillRule rule, const GrayRamp& ramp, std::uint8_t opacity) noexcept override;
   void Fill(FillRule rule, const GrayRamp& ramp, std::uint8_t opacity, Point from, Point to) noexcept override;
-  // The whole picture is wanted.
+  // The writer needs the whole picture.
   std::int32_t Width() const noexcept override { return width_; }
   std::int32_t Top() const noexcept override { return 0; }
   std::int32_t Rows() const noexcept override { return height_; }
 
-  // Begins giving back a band, reading its chunks into `chunk`, which is
-  // kChunkBytes or more. False if the recording is not finished, or did
-  // not go right, or there is no such band.
+  // Begins replaying a band, reading its chunks into `chunk`, which must be
+  // kChunkBytes or more. False if the recording is not finished, or failed, or
+  // there is no such band.
   [[nodiscard]] bool BeginBand(std::size_t band, std::span<std::uint8_t> chunk) noexcept;
-  // Gives some of the band back to `filler`, set to that band: the rest of
-  // a chunk, or as far as a filling and that filling. True while there is
-  // more; false when the band is all given back, or reading it back went
-  // wrong, which Status() then says.
+  // Replays part of the band into `filler`, which is set to that band: the rest
+  // of a chunk, or everything up to and including the next filling. True while
+  // there is more; false when the whole band has been replayed, or when reading
+  // it back failed, which Status() then reports.
   [[nodiscard]] bool ReplayStep(Filler& filler) noexcept;
 
  private:
   using Place = Filler::Place;
   static constexpr std::uint16_t kNone = 0xFFFF;
 
-  // What each band has in hand.
+  // The state of each band while the writer records.
   struct Band {
     std::uint16_t head = kNone;  // Its first chunk in the store.
-    std::uint16_t used = 0;      // Bytes of its chunk in hand.
-    bool pending = false;        // Lines kept since its last filling.
+    std::uint16_t used = 0;      // Bytes used in its chunk in progress.
+    bool pending = false;        // Lines recorded since its last filling.
     bool hasEnd = false;         // Where its last line ended:
     Place end;
   };
@@ -136,7 +136,7 @@ class SpoolWriter final : public Canvas {
   void Line(Place from, Place to) noexcept;
   void Record(std::size_t band, std::span<const std::uint8_t> record) noexcept;
   void Flush(std::size_t band) noexcept;
-  // A filling, for each band with lines it uses up.
+  // Records a filling for each band with lines that the filling consumes.
   void Filling(std::span<const std::uint8_t> record) noexcept;
   void Fail(SpoolStatus status) noexcept;
 
@@ -157,8 +157,8 @@ class SpoolWriter final : public Canvas {
   Place start_;
   Place current_;
 
-  // Giving a band back: which it is, its chunk in hand, how far into it,
-  // the next chunk, and where the last line given back ended.
+  // Replaying a band: which band it is, its current chunk, the position in that
+  // chunk, the next chunk, and where the last replayed line ended.
   std::span<std::uint8_t> chunk_;
   std::uint8_t replayBand_ = 0;
   std::uint16_t next_ = kNone;

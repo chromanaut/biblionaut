@@ -7,54 +7,54 @@
 #include "draw/fixed.h"
 #include "draw/svg_path.h"
 
-// A glyph's outline, as a fonts image keeps one (draw/font.h): the shape a
-// font draws a letter with, at no size, for letters that are filled when
-// they are wanted and not kept as pictures (draw/letter.h).
+// A glyph's outline, as a fonts image stores it (draw/font.h): the shape that a
+// font draws a letter with, independent of size, for letters that the painter
+// fills when they are needed, so that the image need not store them as pictures
+// (draw/letter.h).
 //
-// An outline is its contours, each a closed run of points, as a font file
-// has them. A point is on the outline, or it is one that a curve is pulled
-// towards: one such point between two on the outline makes a curve of the
-// second degree, and two of the other kind make one of the third. Two
-// points of the first kind of curve that follow one another have a point
-// on the outline half way between them that is not written, which is how a
-// TrueType font writes its curves; a contour may begin with such a point.
-// Coordinates are in the font's units, x to the right and y up from the
-// baseline.
+// An outline is its contours, each a closed sequence of points, as a font file
+// has them. A point is either on the curve or a control point that a curve is
+// pulled towards: one quadratic control point between two on-curve points makes
+// a quadratic curve, and two cubic control points make a cubic curve. Two
+// consecutive quadratic control points imply an on-curve point halfway between
+// them that is not stored, as in TrueType fonts; a contour may begin with a
+// quadratic control point. Coordinates are in the font's units, x to the right
+// and y up from the baseline.
 //
-// How one is written. Numbers are whole, written seven bits to a byte from
-// the lowest, every byte but the last of a number with its top bit set,
-// three bytes to a number at the most. A number that may be less than
-// nothing is folded first: twice itself if it is not, and one less than
-// twice what it lacks of nothing if it is.
+// The format. Numbers are integers, stored seven bits per byte from the lowest
+// bits up, with the top bit set in every byte of a number except the last, and
+// at most three bytes per number. A number that may be negative is folded
+// first: a number n that is not negative becomes 2n, and a negative number n
+// becomes 2(-n) - 1.
 //
 //   contours        how many contours there are
 //   for each contour:
 //     points        how many points it has
 //     for each point:
-//       across      how far to the right of the point before it is, folded,
-//                   times four, and in the low two bits what it is: 0 on
-//                   the outline, 1 pulling a curve of the second degree, 2
-//                   one of the third
-//       up          how far above the point before it is, folded
+//       across      how far right of the previous point it is, folded,
+//                   times four, plus its kind in the low two bits: 0 on the
+//                   curve, 1 a quadratic control point, 2 a cubic control
+//                   point
+//       up          how far above the previous point it is, folded
 //
-// The first point of the first contour is counted from (0, 0), and the
-// first of each contour after it from the last point of the one before.
-// An outline of no bytes is one with nothing to draw.
+// The first point of the first contour is relative to (0, 0), and the first
+// point of each later contour is relative to the last point of the contour
+// before it. An empty outline has nothing to draw.
 //
-// The bytes are not trusted. An outline that ends before it says, has a
-// number of more than three bytes or a point that is none of the three
-// kinds, has more points than kMostPoints, or has the points of a curve of
-// the third degree other than two together with a point on the outline (or
-// the contour's end) after them, is refused. A point further from (0, 0)
-// than kMostUnit either way is held there.
+// The bytes are not trusted. OutlineReader rejects an outline that ends before
+// its counts say it should, has a number of more than three bytes or a point of
+// none of the three kinds, has more than kMostPoints points, or has cubic
+// control points other than in pairs followed by an on-curve point (or the
+// contour's end). It clamps each coordinate of a point that lies further than
+// kMostUnit from (0, 0) in either direction to that limit.
 
 namespace bn::draw {
 
-// The box round an outline's points, in units: every point of it is from
-// `left` to `right` across and from `bottom` to `top` up, the points curves
-// are pulled towards among them, which a curve does not go beyond.
+// The bounding box of an outline's points, in units: every point lies from
+// `left` to `right` horizontally and from `bottom` to `top` vertically. The
+// points include the control points, which a curve does not go beyond.
 struct OutlineBox {
-  bool any = false;  // False for an outline with no points, and the rest are then nothing.
+  bool any = false;  // False for an outline with no points; the other members are then 0.
   std::int32_t left = 0;
   std::int32_t bottom = 0;
   std::int32_t right = 0;
@@ -68,17 +68,18 @@ class OutlineReader {
   // The furthest a point may be from (0, 0), either way.
   static constexpr std::int32_t kMostUnit = 32767;
 
-  // Tells `sink` the outline: for each contour that has points, where it
-  // begins, its lines and curves, and that it closes. A unit is kFixedOne,
-  // and y goes up. False if the bytes are not an outline; the sink may by
-  // then have been told part of one. It looks at each byte twice at the
-  // most, and tells the sink no more things than there are points and
-  // twice the contours.
+  // Passes the outline to `sink`: for each contour that has points, its start,
+  // its lines and curves, and its close. A unit is kFixedOne, and y goes up.
+  // False if the bytes are not a valid outline; by then the sink may have
+  // received part of one. It reads each byte at most twice, and makes no more
+  // calls to the sink than the number of points plus twice the number of
+  // contours.
   [[nodiscard]] static bool Tell(std::span<const std::uint8_t> outline, PathSink& sink) noexcept;
 
-  // The box round the outline's points, and how many points it has. False
-  // if the bytes end before they say, or have more points than may be:
-  // whether its curves are written as they may be is found in telling it.
+  // Computes the bounding box of the outline's points, and how many points it
+  // has. False if the bytes end before their counts say they should, or hold
+  // more points than an outline may have. It does not check whether the curves
+  // are stored validly: Tell() checks that.
   [[nodiscard]] static bool Measure(std::span<const std::uint8_t> outline, OutlineBox& box,
                                     std::uint32_t& points) noexcept;
 };

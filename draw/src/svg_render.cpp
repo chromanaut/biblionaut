@@ -11,14 +11,14 @@ namespace {
 
 using Kind = SvgTagToken::Kind;
 
-// A part of 255 of a part of 255.
+// The product of two fractions of 255, as a fraction of 255.
 constexpr std::uint8_t Both(std::uint8_t one, std::uint8_t other) noexcept {
   return static_cast<std::uint8_t>(((std::uint32_t{one} * other) + 127U) / 255U);
 }
 
 constexpr std::uint16_t BitOf(unsigned index) noexcept { return static_cast<std::uint16_t>(1U << index); }
 
-// What becomes of an element, by its name.
+// How the renderer handles an element, by its name.
 enum class Fate : std::uint8_t {
   kSvg,
   kGroup,
@@ -30,7 +30,7 @@ enum class Fate : std::uint8_t {
   kPolyline,
   kLine,
   kUse,
-  kPassedOver,  // Not drawn, nor anything in it; and reported, if `note` is not nothing.
+  kPassedOver,  // Neither it nor anything inside it is drawn; and it is reported if `note` is not zero.
 };
 
 struct ElementName {
@@ -41,9 +41,9 @@ struct ElementName {
 
 constexpr std::uint32_t Noted(SvgLeftOut what) noexcept { return std::to_underlying(what); }
 
-// The elements of SVG. Those that only hold what others refer to, or say
-// something about the file, are passed over without a word: nothing in
-// them is drawn where it stands.
+// The elements of SVG. The renderer skips, without reporting them, those that
+// only hold what other elements refer to, or that describe the file: nothing
+// inside them is drawn where it stands.
 constexpr ElementName kElements[] = {
     {.name = "svg", .fate = Fate::kSvg, .note = 0},
     {.name = "g", .fate = Fate::kGroup, .note = 0},
@@ -108,7 +108,7 @@ std::string_view WithoutImportant(std::string_view value) noexcept {
 
 Fixed Sum(Fixed one, Fixed other, bool& clamped) noexcept { return Clamp32(std::int64_t{one} + other, clamped); }
 
-// A number of four bytes, as it is written in the memory for definitions.
+// A four-byte number, as it is written in the memory for definitions.
 void Write32(std::span<std::uint8_t> to, std::uint32_t value) noexcept {
   for (std::size_t byte = 0; byte < 4; ++byte) {
     to[byte] = static_cast<std::uint8_t>(value >> (8U * byte));
@@ -131,14 +131,14 @@ std::int64_t Read64(std::span<const std::uint8_t> from) noexcept {
                                    (std::uint64_t{Read32(from.subspan(4, 4))} << 32U));
 }
 
-// Bytes kept, as the characters they are.
+// Kept bytes, read as characters.
 std::string_view AsText(std::span<const std::uint8_t> bytes) noexcept {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the bytes kept, as the characters they are.
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
-// Whether `classes`, as `class` writes them with space between, has `name`
-// among them.
+// Whether `classes`, a list separated by whitespace as `class` writes it,
+// contains `name`.
 bool HasClass(std::string_view classes, std::string_view name) noexcept {
   std::size_t at = 0;
   while (at < classes.size()) {
@@ -158,9 +158,9 @@ bool HasClass(std::string_view classes, std::string_view name) noexcept {
   return false;
 }
 
-// A direction, made as long as it can be while its parts stay within
-// `most`: only which way it goes matters, and the longer it is the more
-// exactly that is kept.
+// Scales a direction to be as long as it can be while its components stay
+// within `most`: only its direction matters, and the longer it is, the more
+// precisely it keeps that direction.
 void Lengthen(std::int64_t& x, std::int64_t& y, std::int64_t most) noexcept {
   if (x == 0 && y == 0) {
     return;
@@ -176,7 +176,7 @@ void Lengthen(std::int64_t& x, std::int64_t& y, std::int64_t most) noexcept {
   }
 }
 
-// A direction turned by a matrix, which does not move it.
+// Transforms a direction by a matrix, without the matrix's translation.
 void Turn(const Matrix& matrix, std::int64_t& x, std::int64_t& y) noexcept {
   constexpr std::int64_t kMost = 1073741824;
   Lengthen(x, y, kMost);
@@ -187,10 +187,10 @@ void Turn(const Matrix& matrix, std::int64_t& x, std::int64_t& y) noexcept {
   Lengthen(x, y, kMost);
 }
 
-// `over` times GrayRamp::kOne over `under`, which is not nothing: how far
-// along a ramp something is. Held to GrayRamp::kFurthest either way.
+// `over` times GrayRamp::kOne divided by `under`, which must not be zero: a
+// position along a ramp. Clamped to GrayRamp::kFurthest in either direction.
 std::int64_t Along(std::int64_t over, std::int64_t under) noexcept {
-  constexpr std::int64_t kSmallEnough = 274877906944;  // 2^38: what is left over times kOne is then within 64 bits.
+  constexpr std::int64_t kSmallEnough = 274877906944;  // 2^38: the remainder times kOne then fits in 64 bits.
   constexpr std::int64_t kMostWhole = 68719476736;     // 2^36: a whole number of ramps that is far enough.
   if (under < 0) {
     under = -under;
@@ -366,8 +366,8 @@ std::size_t SvgRenderer::Step(std::string_view bytes) noexcept {
     StrokeNext();
     return 0;
   }
-  // Something a `use` is drawing again is read to its end before any more
-  // of the file is.
+  // The renderer finishes reading an element that a `use` is drawing again
+  // before it reads any more of the file.
   if (reusing_ > 0) {
     ReuseSome();
     return 0;
@@ -378,16 +378,17 @@ std::size_t SvgRenderer::Step(std::string_view bytes) noexcept {
     const std::uint32_t before = tags_.Offset();
     std::size_t used = tags_.Next({bytes.data() + taken, bytes.size() - taken}, token);
     const bool failed = tags_.Status() != SvgTagStatus::kOk;
-    // What is inside `defs` is kept as it goes by, as it is written, and
-    // before it is acted on, so that an element is all there by the time
-    // its end makes it one that can be used. None of it is handed back:
-    // nothing in `defs` is drawn as it is read, so no value there is taken
-    // less than whole. Where the tags go wrong, what came before the
-    // fault is kept and no more, whatever else the call was given.
+    // The renderer keeps what is inside `defs` as it goes by, exactly as
+    // written, and before it acts on it, so that an element is complete by the
+    // time its end makes it available for use. The renderer gives none of it
+    // back: it draws nothing in `defs` as it reads it, so it never consumes
+    // only part of a value there. If the tags contain an error, the renderer
+    // keeps only what came before the error, whatever else the call was given.
     //
-    // A piece of a style sheet's text is the one thing not kept here but
-    // as it is read (ReadSheet()): a piece is as long as the bytes to hand
-    // made it, and a rule that ends in the middle of one takes memory too.
+    // A piece of a style sheet's text is the one thing that the renderer keeps
+    // not here but as the sheet reader reads it (ReadSheet()). A piece's length
+    // depends on the bytes available, and a rule that ends in the middle of a
+    // piece also takes memory.
     if (keeping_) {
       std::string_view passing(bytes.data() + taken,
                                failed ? std::min<std::size_t>(tags_.ErrorOffset() - before, used) : used);
@@ -421,7 +422,8 @@ bool SvgRenderer::Handle(SvgTagReader& reader, const SvgTagToken& token, std::si
       }
       break;
     case Kind::kOpen:
-      // Where it begins among the bytes kept, if they are being kept.
+      // Where the element begins among the kept bytes, if the renderer is
+      // keeping them.
       tagAt_ = reader.TagOffset() - keepingFrom_;
       Open(token.text);
       break;
@@ -430,10 +432,11 @@ bool SvgRenderer::Handle(SvgTagReader& reader, const SvgTagToken& token, std::si
       break;
     case Kind::kValue: {
       if (attribute_ == Attribute::kId) {
-        // Not held: only where it is written among the bytes kept, which
-        // a piece of it straight from the file is the last of so far. An
-        // entity is not kept as what it stands for, so a name written
-        // with one cannot be set beside what a `use` asks for.
+        // Not held: the renderer records only where the name is written among
+        // the kept bytes, and a piece of it straight from the file is the last
+        // of those bytes so far. The renderer does not keep an entity as what
+        // it stands for, so it cannot compare a name written with one against
+        // the name that a `use` asks for.
         if (!token.ofInput) {
           idPlain_ = false;
         } else if (idLength_ == 0) {
@@ -458,13 +461,13 @@ bool SvgRenderer::Handle(SvgTagReader& reader, const SvgTagToken& token, std::si
   return false;
 }
 
-// ---- What is kept, and drawn again ----
+// ---- Kept definitions, and drawing them again ----
 
 void SvgRenderer::BeginKeeping() noexcept {
   keeping_ = true;
-  // The bytes kept are a run of the file from here on, after whatever was
-  // kept before: an element that begins at some place in the file begins
-  // that much less than this further on among them.
+  // The kept bytes are a run of the file from here on, after whatever the
+  // renderer kept before: an element's position among them is its position in
+  // the file minus `keepingFrom_`.
   keepingFrom_ = tags_.Offset() - keptBytes_;
   openIdCount_ = 0;
 }
@@ -473,16 +476,17 @@ void SvgRenderer::Keep(std::string_view bytes) noexcept {
   if (blockFull_) {
     return;
   }
-  // As much as there is room for, between what is kept already and the
-  // records at the other end: so how much is kept in the end does not
-  // depend on the pieces the file came in.
+  // Keeps as much as there is room for between the bytes already kept and the
+  // records at the other end, so that how much the renderer keeps in the end
+  // does not depend on the pieces the file came in.
   const std::size_t room = block_.size() - std::size_t{recordBytes_} - keptBytes_;
   const std::size_t fits = std::min(bytes.size(), room);
   std::copy_n(bytes.begin(), fits, block_.subspan(keptBytes_, fits).begin());
   keptBytes_ += static_cast<std::uint32_t>(fits);
   report_.kept = keptBytes_;
   if (fits < bytes.size()) {
-    // No more is kept from here on. What was kept whole can still be used.
+    // The renderer keeps nothing more from here on. It can still use what it
+    // kept whole.
     blockFull_ = true;
     Note(SvgLeftOut::kNoRoom);
   }
@@ -494,7 +498,8 @@ void SvgRenderer::Define(std::uint32_t at, std::uint32_t idAt) noexcept {
 
 bool SvgRenderer::AddRecord(Record kind, std::uint32_t number, std::uint32_t other,
                             std::span<const std::uint8_t> said) noexcept {
-  // It goes below the last, from the end of the memory backwards.
+  // The record goes below the previous one: records fill the memory from its
+  // end backwards.
   const std::size_t size = kBytesPerDefinition + said.size();
   if (blockFull_ || std::size_t{recordBytes_} + size + keptBytes_ > block_.size()) {
     blockFull_ = true;
@@ -538,9 +543,8 @@ bool SvgRenderer::Find(std::uint32_t& at) const noexcept {
       continue;
     }
     const std::uint32_t idAt = kept.other;
-    // It has that name if the letters are the same and the name ends
-    // there: with the quotation mark it began with, which is the byte
-    // before it.
+    // The element has that name if the letters match and the name ends there,
+    // with the quotation mark that it began with, which is the byte before it.
     if (idAt == 0 || std::size_t{idAt} + wantedSize_ >= keptBytes_) {
       continue;
     }
@@ -558,7 +562,7 @@ bool SvgRenderer::Find(std::uint32_t& at) const noexcept {
 std::uint32_t SvgRenderer::FindGradient(std::string_view name) const noexcept {
   Kept kept;
   for (auto top = static_cast<std::uint32_t>(block_.size()); RecordAt(top, kept); top = kept.bottom) {
-    // What a gradient says begins with its name.
+    // The data of a gradient's record begins with its name.
     if (kept.kind == Record::kGradient && !kept.said.empty() && kept.said[0] < kept.said.size() &&
         AsText(kept.said.subspan(1, kept.said[0])) == name) {
       return kept.top;
@@ -578,11 +582,11 @@ void SvgRenderer::ReadSheet(std::string_view piece, bool keep) noexcept {
     SvgSheetToken token;
     const std::size_t took = sheet_.Next(piece, token);
     if (keep) {
-      // Kept as far as it has been read, before what it says is acted on.
-      // So a rule is recorded when the text up to its end has been kept
-      // and no more of it, in whatever pieces the text came: the memory is
-      // taken in the order the file has things in, and what fits does not
-      // depend on the pieces.
+      // The renderer keeps the text as far as the sheet reader has read it,
+      // before acting on it. So the renderer records a rule once it has kept
+      // the text up to the rule's end and no more, whatever pieces the text
+      // came in: the memory fills in the order of the file, and what fits does
+      // not depend on the pieces.
       std::string_view read = piece;
       read.remove_suffix(piece.size() - took);
       Keep(read);
@@ -610,8 +614,8 @@ void SvgRenderer::ReadSheet(std::string_view piece, bool keep) noexcept {
         break;
       }
       case SvgSheetToken::Kind::kDeclaration: {
-        // What the renderer has no use for is not kept; nor is what only a
-        // gradient's stop can say, since only a shape or a group is styled.
+        // The renderer does not keep what it has no use for, nor what only a
+        // gradient's stop can specify, since it styles only shapes and groups.
         const Property property = PropertyOf(token.property);
         if (property == Property::kNone || property == Property::kStopColor || property == Property::kStopOpacity ||
             ruleSize_ == 0) {
@@ -660,8 +664,8 @@ void SvgRenderer::EndRule() noexcept {
 }
 
 void SvgRenderer::Style() noexcept {
-  // For each property, what the rule that wins says, and how much the
-  // selector it won by counts for: a class 1, an element's name 0.
+  // For each property, the value from the winning rule, and the weight of the
+  // selector it won by: 1 for a class, 0 for an element's name.
   struct Winner {
     std::uint32_t at = 0;
     std::uint8_t size = 0;
@@ -678,7 +682,7 @@ void SvgRenderer::Style() noexcept {
     }
     ++seen;
     const std::span<const std::uint8_t> said = kept.said;
-    // Each part is a byte, another, and as many bytes as the second says.
+    // Each entry is a byte, a length byte, and as many bytes as that length.
     std::size_t at = 1;
     const auto fits = [&said](std::size_t from) noexcept {
       return from + 2 <= said.size() && from + 2 + said[from + 1] <= said.size();
@@ -843,7 +847,7 @@ void SvgRenderer::SetPaint(std::string_view value) noexcept {
       break;
     }
     case PaintSlot::kSpread:
-      // As SVG writes them, letter for letter, as it does the units.
+      // Matched exactly as SVG writes them, as the units are.
       if (value == "pad" || value == "reflect" || value == "repeat") {
         gradient_.spread = value == "reflect"  ? GrayRamp::Spread::kReflect
                            : value == "repeat" ? GrayRamp::Spread::kRepeat
@@ -873,8 +877,8 @@ void SvgRenderer::AddStop() noexcept {
     return;
   }
   const std::size_t stop = gradient_.stops;
-  // A stop before the one before it is taken to be where that one is, by
-  // the ramp (GrayRamp::Begin()).
+  // The ramp treats a stop that comes before the previous stop as being at
+  // the previous stop's position (GrayRamp::Begin()).
   gradient_.offsets[stop] = stopOffset_;
   gradient_.grays[stop] = stopGray_;
   gradient_.alphas[stop] = Both(stopAlpha_, stopOpacity_);
@@ -884,12 +888,13 @@ void SvgRenderer::AddStop() noexcept {
 bool SvgRenderer::EndGradient() noexcept {
   building_ = false;
   if (gradient_.nameSize == 0) {
-    return false;  // Nothing can name it.
+    return false;  // Nothing can refer to it.
   }
   bool looked = false;
   if (gradient_.linkSize > 0) {
-    // What it does not say for itself, it takes from the one it names,
-    // which was made whole from those it names when it was kept.
+    // What it does not specify itself, it inherits from the gradient it refers
+    // to, which the renderer completed from the gradients that one refers to
+    // when it kept it.
     looked = true;
     Kept kept;
     Gradient named;
@@ -933,7 +938,7 @@ bool SvgRenderer::Ramp(const Filling& filling) noexcept {
   if (!RecordAt(filling.gradient, kept) || !Unpack(kept.said, gradient) || gradient.stops == 0) {
     return false;  // With no stops it paints nothing.
   }
-  // Its stops, with where each is in the filler's terms.
+  // Its stops, with the position of each in the filler's terms.
   const std::size_t last = gradient.stops - 1;
   ramp_.stops = gradient.stops;
   for (std::size_t stop = 0; stop < gradient.stops; ++stop) {
@@ -944,8 +949,8 @@ bool SvgRenderer::Ramp(const Filling& filling) noexcept {
   }
   ramp_.spread = gradient.spread;
 
-  // Where it runs from and to, in its own space: of the shape's box, from
-  // nothing to one, unless it is in the space the shape is drawn in.
+  // Where it runs from and to, in its own space: from zero to one across the
+  // shape's box, unless it is in the space that the shape is drawn in.
   bool clamped = false;
   const bool user = gradient.userSpace;
   std::array<Fixed, 4> ends{};
@@ -956,7 +961,7 @@ bool SvgRenderer::Ramp(const Filling& filling) noexcept {
   Point from;
   Point size;
   if (!user) {
-    // A shape with no width or no height has no box to lay it over.
+    // A shape with no width or no height has no box to lay the gradient over.
     if (!flattener_.HasBounds()) {
       return false;
     }
@@ -967,7 +972,7 @@ bool SvgRenderer::Ramp(const Filling& filling) noexcept {
     }
   }
   if (ends[0] == ends[2] && ends[1] == ends[3]) {
-    // No length to it: all of it is its last stop.
+    // A gradient of zero length is its last stop throughout.
     ramp_.stops = 1;
     ramp_.offsets[0] = 0;
     ramp_.grays[0] = gradient.grays[last];
@@ -989,8 +994,9 @@ bool SvgRenderer::Ramp(const Filling& filling) noexcept {
   };
   const Point start = inPixels(ends[0], ends[1]);
   const Point stop = inPixels(ends[2], ends[3]);
-  // Its grays are the same along lines square to it in its own space,
-  // which in pixels need not be square to it: which way they go.
+  // Its gray is constant along lines perpendicular to it in its own space,
+  // which need not be perpendicular to it in pixels. This is the direction of
+  // those lines.
   std::int64_t alongX = -(std::int64_t{ends[3]} - ends[1]);
   std::int64_t alongY = std::int64_t{ends[2]} - ends[0];
   Turn(gradient.transform, alongX, alongY);
@@ -1001,8 +1007,8 @@ bool SvgRenderer::Ramp(const Filling& filling) noexcept {
   Turn(filling.matrix, alongX, alongY);
   constexpr std::int64_t kShort = 16777216;
   Lengthen(alongX, alongY, kShort);
-  // How far along a place is: how far across those lines it is from the
-  // start, over how far the stop is.
+  // How far along the gradient a position is: its distance across those lines
+  // from the start, divided by that of the stop.
   const std::int64_t toStopX = std::int64_t{stop.x} - start.x;
   const std::int64_t toStopY = std::int64_t{stop.y} - start.y;
   const std::int64_t whole = (alongX * toStopY) - (alongY * toStopX);
@@ -1021,10 +1027,11 @@ bool SvgRenderer::Ramp(const Filling& filling) noexcept {
 }
 
 bool SvgRenderer::OpenUse(bool empty) noexcept {
-  // What it draws stands where the `use` does: translated by its `x` and
-  // `y`, and then transformed by its `transform`, so that `x` and `y` are in
-  // the coordinates the transform sets up. It takes from the `use` whatever
-  // paint it does not say for itself: the `use` is a group round it.
+  // What it draws stands where the `use` does: translated by the `use`'s `x`
+  // and `y`, and then transformed by its `transform`, so that `x` and `y` are
+  // in the coordinates that the transform sets up. The element inherits from
+  // the `use` whatever paint it does not specify itself: the `use` acts as a
+  // group around it.
   bool clamped = false;
   pending_.matrix = ElementMatrix();
   const Fixed x = LengthAt(kX, 0);
@@ -1036,7 +1043,7 @@ bool SvgRenderer::OpenUse(bool empty) noexcept {
     Note(SvgLeftOut::kHeldNumber);
   }
   pending_.opacity = Both(Parent().opacity, ownOpacity_);
-  // Whatever is written inside a `use` is not drawn.
+  // The renderer does not draw anything written inside a `use`.
   const std::uint32_t skippingAfter = empty ? 0 : 1;
   if (displayNone_ || unreadable_) {
     skipping_ = skippingAfter;
@@ -1047,8 +1054,9 @@ bool SvgRenderer::OpenUse(bool empty) noexcept {
     skipping_ = skippingAfter;
     return false;
   }
-  // Looking for what it names goes through everything that is defined,
-  // so from here on this is enough work for one call, found or not.
+  // Looking for the element it refers to searches everything that is defined,
+  // so from here on this is enough work for one call, whether or not the search
+  // finds it.
   std::uint32_t at = 0;
   ++report_.looked;
   if (!Find(at)) {
@@ -1073,15 +1081,15 @@ bool SvgRenderer::OpenUse(bool empty) noexcept {
   reuse = Reuse();
   reuse.at = at;
   reuse.levels = depth_;
-  // The file's own reading goes on from here once this is over.
+  // The reading of the file itself continues from here once this reuse ends.
   reuse.skipping = skippingAfter;
   ++reusing_;
   skipping_ = 0;
   ++depth_;
   levels_[depth_] = pending_;
   report_.deepest = std::max(report_.deepest, depth_);
-  // What it names is read next. If that is an `svg`, it is as wide and as
-  // high as the `use` says.
+  // The renderer reads the element it refers to next. If that is an `svg`,
+  // its width and height are those that the `use` specifies.
   firstOfUse_ = true;
   useHasWidth_ = (lengthsSet_ & BitOf(kWidth)) != 0;
   useHasHeight_ = (lengthsSet_ & BitOf(kHeight)) != 0;
@@ -1108,8 +1116,8 @@ void SvgRenderer::ReuseSome() noexcept {
     left -= used;
     reuse.at += static_cast<std::uint32_t>(used);
     report_.reused += static_cast<std::uint32_t>(used);
-    // It is over when the element it began with is: at once, if that was
-    // written `<a/>`, and otherwise when as many have closed as opened.
+    // The reuse ends when its first element ends: at once, if that was written
+    // `<a/>`, and otherwise once as many elements have closed as opened.
     if (token.kind == Kind::kOpened && !token.empty) {
       ++reuse.open;
     } else if ((token.kind == Kind::kOpened && reuse.open == 0) || (token.kind == Kind::kClose && reuse.open <= 1)) {
@@ -1117,7 +1125,7 @@ void SvgRenderer::ReuseSome() noexcept {
     } else if (token.kind == Kind::kClose) {
       --reuse.open;
     }
-    // If it has itself begun the drawing of something, it waits for that.
+    // If it has begun a reuse of its own, it waits for that one to end.
     if (reuse.over && reusing_ == index + 1) {
       EndReuse();
     }
@@ -1136,7 +1144,7 @@ void SvgRenderer::EndReuse() noexcept {
 }
 
 SvgStatus SvgRenderer::Finish() noexcept {
-  // A shape the file ended in the middle of is not drawn.
+  // The renderer does not draw a shape that the file ended in the middle of.
   if (canvas_ != nullptr) {
     canvas_->Fill(FillRule::kNonZero, 0, 0);
   }
@@ -1147,7 +1155,8 @@ SvgStatus SvgRenderer::Finish() noexcept {
   reusing_ = 0;
   keeping_ = false;
   if (inSheet_) {
-    // A sheet the file ended in: its last rule, if it was in one, is lost.
+    // The file ended inside a sheet: the renderer loses the sheet's last rule,
+    // if the file ended inside one.
     sheet_.Finish();
     Note(SvgLeftOut::kStyleSheet);
     inSheet_ = false;
@@ -1169,7 +1178,7 @@ SvgStatus SvgRenderer::Finish() noexcept {
   return status_;
 }
 
-// ---- What the tags say ----
+// ---- Handling the tags ----
 
 void SvgRenderer::Open(std::string_view name) noexcept {
   ++report_.elements;
@@ -1201,14 +1210,14 @@ void SvgRenderer::Open(std::string_view name) noexcept {
   outlineBad_ = false;
   closesOutline_ = false;
   name = Plain(name);
-  // What a style sheet would know it by: its name, and its classes.
+  // What a style sheet can select it by: its name and its classes.
   elementNameSize_ = name.size() <= elementName_.size() ? static_cast<std::uint8_t>(name.size()) : 0;
   std::copy_n(name.begin(), elementNameSize_, elementName_.begin());
   classesSize_ = 0;
   fillNameSize_ = 0;
-  // A style sheet, and what a gradient is made of, are read wherever they
-  // are in the drawing, inside what is passed over or not; but not again
-  // from what was kept.
+  // The renderer reads a style sheet, and the elements that make up a gradient,
+  // wherever they are in the drawing, inside skipped content or not; but not
+  // again when it reads kept definitions.
   openingSheet_ = false;
   paintElement_ = PaintElement::kNone;
   if (reusing_ == 0 && rootSeen_ && (depth_ > 0 || skipping_ > 0)) {
@@ -1230,15 +1239,15 @@ void SvgRenderer::Open(std::string_view name) noexcept {
       stopOpacity_ = 255;
     }
   }
-  // A `symbol` is drawn only where a `use` names it, and there it is an
-  // `svg`: it may have a view box, and what is in it is cut off at its
-  // edges.
+  // The renderer draws a `symbol` only where a `use` refers to it, and draws it
+  // there as an `svg`: it may have a view box, and the renderer clips its
+  // contents to its edges.
   if (firstOfUse_ && name == "symbol") {
     name = "svg";
   }
   if (skipping_ > 0) {
-    // Something that moves is reported wherever it is: inside a shape, it
-    // is the shape that would have moved.
+    // The renderer reports animation wherever it is: inside a shape, it is the
+    // shape that would have moved.
     for (const ElementName& known : kElements) {
       if (name == known.name && known.note == Noted(SvgLeftOut::kAnimation)) {
         report_.leftOut |= known.note;
@@ -1262,9 +1271,9 @@ void SvgRenderer::Open(std::string_view name) noexcept {
   }
 
   Fate fate = Fate::kPassedOver;
-  // An element from some other vocabulary, which has a prefix, is passed
-  // over without a word. One with a plain name that SVG does not have is
-  // reported.
+  // The renderer skips an element from another vocabulary, which has a prefix,
+  // without reporting it. It reports an element with a plain name that SVG does
+  // not define.
   std::uint32_t note = !name.contains(':') ? Noted(SvgLeftOut::kUnknownElement) : 0;
   for (const ElementName& known : kElements) {
     if (name == known.name) {
@@ -1318,7 +1327,7 @@ void SvgRenderer::BeginAttribute(std::string_view name) noexcept {
   valueSize_ = 0;
   valueTooLong_ = false;
   if (paintElement_ != PaintElement::kNone) {
-    // What a gradient and its stops say of it, and nothing else.
+    // Only the attributes that define a gradient and its stops.
     struct PaintName {
       std::string_view name;
       PaintSlot slot;
@@ -1359,7 +1368,8 @@ void SvgRenderer::BeginAttribute(std::string_view name) noexcept {
     }
     return;
   }
-  // An element's name matters where it is being kept for a `use` to find.
+  // An element's `id` matters where the renderer is keeping the element for
+  // a `use` to find.
   if (name == "id" && keeping_ && !hasId_) {
     hasId_ = true;
     attribute_ = Attribute::kId;
@@ -1395,8 +1405,8 @@ void SvgRenderer::BeginAttribute(std::string_view name) noexcept {
     return;
   }
   if (name == "transform") {
-    // An `svg` has no transform of its own in the SVG the books are
-    // written in.
+    // In the version of SVG that the books use, an `svg` has no transform of
+    // its own.
     if (element_ != Element::kSvg) {
       attribute_ = Attribute::kTransform;
     }
@@ -1411,7 +1421,7 @@ void SvgRenderer::BeginAttribute(std::string_view name) noexcept {
     return;
   }
 
-  // The lengths that say where a shape is.
+  // The lengths that give a shape's position and size.
   struct LengthName {
     std::string_view name;
     Slot slot;
@@ -1437,7 +1447,7 @@ void SvgRenderer::BeginAttribute(std::string_view name) noexcept {
   const bool box = element_ == Element::kSvg || element_ == Element::kRect;
   const bool round = element_ == Element::kCircle || element_ == Element::kEllipse;
   const bool line = element_ == Element::kLine;
-  // A `use` has a place, and a size that only an `svg` it draws takes.
+  // A `use` has a position, and a size that only an `svg` it draws uses.
   const bool placed = element_ == Element::kUse && (name == "x" || name == "y" || name == "width" || name == "height");
   for (const LengthName& length : kLengths) {
     if (name == length.name &&
@@ -1503,10 +1513,10 @@ std::size_t SvgRenderer::TakeValue(std::string_view piece, bool ofInput) noexcep
     case Attribute::kStyle:
       TakeStyle(piece);
       break;
-    case Attribute::kId:  // Seen to before this is asked.
+    case Attribute::kId:  // Handled before the renderer calls this.
       break;
     case Attribute::kClass:
-      // As many classes as there is room for: the rest are not looked at.
+      // As many classes as there is room for: the renderer ignores the rest.
       for (const char c : piece) {
         if (classesSize_ < classes_.size()) {
           classes_[classesSize_] = c;
@@ -1521,7 +1531,7 @@ std::size_t SvgRenderer::TakeValue(std::string_view piece, bool ofInput) noexcep
     case Attribute::kFit:
     case Attribute::kLength:
     case Attribute::kProperty:
-      // Short enough to hold whole, or not one of these at all.
+      // Short enough to hold whole, or not a valid value at all.
       if (piece.size() > value_.size() - valueSize_) {
         valueTooLong_ = true;
       } else {
@@ -1545,8 +1555,8 @@ void SvgRenderer::EndAttribute() noexcept {
     return;
   }
   if (attribute == Attribute::kHref) {
-    // The name of something in this file: "#" and its `id`. Anything
-    // else, or a name too long to hold, names nothing that can be found.
+    // The name of an element in this file: "#" and its `id`. Anything else, or
+    // a name too long to hold, refers to nothing that the renderer can find.
     const std::string_view name = WithoutSpace({value_.data(), valueSize_});
     hasWanted_ = !valueTooLong_ && name.size() > 1 && name.size() - 1 <= wanted_.size() && name.front() == '#';
     if (hasWanted_) {
@@ -1567,7 +1577,7 @@ void SvgRenderer::EndAttribute() noexcept {
   bool clamped = false;
   switch (attribute) {
     case Attribute::kTransform:
-      // SVG has an element whose transform cannot be read not drawn.
+      // SVG does not draw an element whose transform cannot be parsed.
       if (ParseSvgTransform(value, own_, clamped)) {
         hasTransform_ = true;
         // If its outline is already being drawn, it is too late.
@@ -1619,8 +1629,8 @@ void SvgRenderer::SetLength(std::string_view value) noexcept {
     return;
   }
   if (element_ == Element::kSvg && !isInnerSvg_) {
-    // The drawing's own size, which is for whoever asks for it: a
-    // percentage of it is of something only they know.
+    // The drawing's own size, which is for the caller: a percentage of it
+    // refers to something only the caller knows.
     if (slot_ == kWidth) {
       size_.hasWidth = true;
       size_.width = length;
@@ -1631,8 +1641,8 @@ void SvgRenderer::SetLength(std::string_view value) noexcept {
     return;
   }
 
-  // What a percentage is of: the width, the height, or for a radius that
-  // is neither, the diagonal over the square root of two.
+  // The reference for a percentage: the width, the height, or, for a radius
+  // that is neither, the diagonal divided by the square root of two.
   const Level& parent = Parent();
   Fixed whole = 0;
   switch (slot_) {
@@ -1665,7 +1675,7 @@ void SvgRenderer::SetLength(std::string_view value) noexcept {
 }
 
 void SvgRenderer::SetProperty(Property property, std::string_view value, bool fromStyle) noexcept {
-  // What `style` says wins over the same thing said as an attribute,
+  // A property set in `style` overrides the same property set as an attribute,
   // whichever comes first in the tag.
   const std::uint32_t bit = std::uint32_t{1} << unsigned{std::to_underlying(property)};
   if (fromStyle) {
@@ -1678,7 +1688,7 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
   const bool inherit = IsWord(value, "inherit");
   const bool none = IsWord(value, "none");
   if (paintElement_ == PaintElement::kStop) {
-    // A stop of a gradient says only its colour and how solid it is.
+    // A gradient's stop specifies only its color and its opacity.
     if (property == Property::kStopColor && !inherit) {
       if (IsWord(value, "currentcolor")) {
         stopGray_ = 0;
@@ -1796,8 +1806,8 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
       }
       break;
     case Property::kOverflow:
-      // Whether an `svg` inside another lets what is in it show beyond
-      // its edges. It does not unless it says so.
+      // Whether a nested `svg` lets its contents show beyond its edges. It does
+      // not, unless this property says it does.
       overflows_ = IsWord(value, "visible") || IsWord(value, "auto");
       break;
   }
@@ -1806,8 +1816,8 @@ void SvgRenderer::SetProperty(Property property, std::string_view value, bool fr
 void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, bool inherit) noexcept {
   const Level& parent = Parent();
   StrokeStyle& style = pending_.strokeStyle;
-  // A percentage of a width or a length along the stroke is of the
-  // diagonal over the square root of two, as a radius's is.
+  // A percentage of a width or of a length along the stroke refers to the
+  // diagonal divided by the square root of two, as a radius's does.
   const auto across = static_cast<std::uint64_t>(std::max<Fixed>(parent.viewWidth, 0));
   const auto down = static_cast<std::uint64_t>(std::max<Fixed>(parent.viewHeight, 0));
   const auto whole = static_cast<Fixed>(SquareRoot(((across * across) + (down * down)) / 2));
@@ -1881,9 +1891,9 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
       } else if (IsWord(value, "none")) {
         style.dashCount = 0;
       } else if (ParseSvgLengths(value, lengths, count, clamped)) {
-        // A length less than nothing makes the stroke solid, as does a
-        // list of more lengths than are kept, which is reported as one that
-        // could not be read.
+        // A length below zero makes the stroke solid, as does a list of more
+        // lengths than the style keeps, which the renderer reports as a value
+        // that could not be parsed.
         style.dashCount = static_cast<std::uint8_t>(count);
         for (std::size_t i = 0; i < count; ++i) {
           style.dashes[i] = LengthIn(lengths[i], whole, clamped);
@@ -1917,8 +1927,8 @@ void SvgRenderer::SetStrokeProperty(Property property, std::string_view value, b
   }
 }
 
-// `style` is a list of "name: value", with a semicolon between one and the
-// next. It is read as it arrives: the name of the one in hand is in
+// `style` is a list of "name: value" declarations separated by semicolons. The
+// renderer parses it as it arrives: the name of the current declaration is in
 // `name_`, and its value collects in `value_`.
 void SvgRenderer::TakeStyle(std::string_view piece) noexcept {
   for (const char c : piece) {
@@ -1942,8 +1952,8 @@ void SvgRenderer::TakeStyle(std::string_view piece) noexcept {
     } else if (c == ';' && brackets_ == 0) {
       EndDeclaration();
     } else {
-      // A semicolon inside brackets, as in the address of a picture, does
-      // not end the value.
+      // A semicolon inside parentheses, as in the URL of a picture, does not
+      // end the value.
       if (c == '(' && brackets_ < UINT8_MAX) {
         ++brackets_;
       } else if (c == ')' && brackets_ > 0) {
@@ -1977,10 +1987,11 @@ void SvgRenderer::EndDeclaration() noexcept {
 }
 
 void SvgRenderer::TakeFillName(std::string_view value) noexcept {
-  // "url(#name)", with or without quotes round what is in the brackets.
+  // "url(#name)", with or without quotes around what is in the parentheses.
   constexpr std::string_view kUrl = "url(";
   const std::size_t close = value.find(')');
-  // The brackets cannot close before they open, in the first letters.
+  // The first letters must be "url(", so the closing parenthesis cannot come
+  // before the opening one.
   if (value.size() < kUrl.size() || close == std::string_view::npos ||
       !IsWord(std::string_view(value.begin(), value.begin() + static_cast<std::ptrdiff_t>(kUrl.size())), kUrl)) {
     return;
@@ -1998,8 +2009,8 @@ void SvgRenderer::TakeFillName(std::string_view value) noexcept {
 
 bool SvgRenderer::Opened(bool empty) noexcept {
   EndAttribute();
-  // What the style sheet says of it, and the gradient it is filled with,
-  // each a look through what is kept: that is enough for one call.
+  // Styling it from the style sheet and finding the gradient it is filled with
+  // each search the kept records: that is enough work for one call.
   bool looked = false;
   if (skipping_ == 0 && element_ != Element::kIgnored) {
     if (rules_ > 0) {
@@ -2052,8 +2063,9 @@ bool SvgRenderer::OpenedElement(bool empty) noexcept {
   }
   if (skipping_ > 0) {
     if (keeping_ && hasId_ && idPlain_ && idLength_ > 0) {
-      // An element in `defs` with a name: it can be found by it once all
-      // of it has been kept, which for one written `<a/>` is now.
+      // An element in `defs` with a name: a `use` can find it by that name once
+      // the renderer has kept all of it, which for an element written `<a/>` is
+      // now.
       if (empty) {
         Define(tagAt_, idAt_);
       } else if (openIdCount_ < openIds_.size()) {
@@ -2071,8 +2083,8 @@ bool SvgRenderer::OpenedElement(bool empty) noexcept {
   if (element_ == Element::kIgnored) {
     if (!empty) {
       skipping_ = 1;
-      // What `defs` holds is kept, unless it is being read from what was
-      // kept already.
+      // The renderer keeps what `defs` holds, unless it is reading it from what
+      // it kept already.
       if (isDefs_ && reusing_ == 0) {
         BeginKeeping();
       }
@@ -2085,7 +2097,7 @@ bool SvgRenderer::OpenedElement(bool empty) noexcept {
 
   if (element_ != Element::kSvg && element_ != Element::kGroup) {
     const bool drew = DrawShape();
-    // Whatever a shape has inside it, a title perhaps, is not drawn.
+    // The renderer does not draw anything inside a shape, such as a title.
     if (!empty) {
       skipping_ = 1;
     }
@@ -2096,8 +2108,7 @@ bool SvgRenderer::OpenedElement(bool empty) noexcept {
   if (element_ == Element::kGroup) {
     pending_.matrix = ElementMatrix();
   } else if (isInnerSvg_) {
-    // One that is hidden is not laid out, nor is what it would cut off
-    // reported.
+    // The renderer does not lay out a hidden one, or report what it would clip.
     shows = shows && OpenInnerSvg();
   } else {
     shows = OpenRoot() && shows;
@@ -2140,7 +2151,7 @@ bool SvgRenderer::Close() noexcept {
     looked = EndGradient();
   }
   if (skipping_ > 0) {
-    // An element with a name that is now over, in `defs`, can be found.
+    // An element in `defs` with a name has now ended, so a `use` can find it.
     if (keeping_ && openIdCount_ > 0 && openIds_[openIdCount_ - 1].skipping == skipping_) {
       --openIdCount_;
       Define(openIds_[openIdCount_].at, openIds_[openIdCount_].idAt);
@@ -2155,7 +2166,7 @@ bool SvgRenderer::Close() noexcept {
   return looked;
 }
 
-// ---- Where things are ----
+// ---- Placement ----
 
 Matrix SvgRenderer::ElementMatrix() noexcept {
   if (!hasTransform_) {
@@ -2182,7 +2193,7 @@ bool SvgRenderer::OpenRoot() noexcept {
   bool clamped = false;
   pending_.matrix = Matrix();
   if (hasBox_) {
-    // A view box with no width or no height says to draw nothing.
+    // A view box with no width or no height means that nothing is drawn.
     if (box_.width <= 0 || box_.height <= 0) {
       return false;
     }
@@ -2206,10 +2217,10 @@ bool SvgRenderer::OpenRoot() noexcept {
   }
   if (placed) {
     pending_.matrix = Multiply(place_, pending_.matrix, clamped);
-    // Nothing is drawn outside the picture, whatever the drawing's
-    // `overflow` says: there is nothing there to draw on. Placed turned
-    // other than by quarters, the picture is no box of pixels, and what
-    // lies outside it is drawn.
+    // Nothing is drawn outside the picture, whatever the drawing's `overflow`
+    // says: there is nothing there to draw on. When the picture is placed
+    // turned by other than a multiple of a quarter turn, it is not a rectangle
+    // of pixels, and the renderer draws what lies outside it.
     const bool square = place_.b == 0 && place_.c == 0;
     const bool quarter = place_.a == 0 && place_.d == 0;
     if (square || quarter) {
@@ -2228,9 +2239,9 @@ bool SvgRenderer::OpenRoot() noexcept {
 
 void SvgRenderer::BoxIn(const SvgBox& space) noexcept {
   const Level& parent = Parent();
-  // A box that has been turned or slanted is no box of pixels, but for a
-  // quarter turn. What is in one that is not is then drawn whole, and that
-  // is reported.
+  // A box that has been rotated or skewed is not a rectangle of pixels, except
+  // after a quarter turn. The renderer draws all the contents of a box that is
+  // not, and reports that.
   const bool square = parent.matrix.b == 0 && parent.matrix.c == 0;
   const bool quarter = parent.matrix.a == 0 && parent.matrix.d == 0;
   if (!square && !quarter) {
@@ -2243,7 +2254,7 @@ void SvgRenderer::BoxIn(const SvgBox& space) noexcept {
       parent.matrix, {.x = Sum(space.x, space.width, clamped), .y = Sum(space.y, space.height, clamped)}, clamped);
   Point from = {.x = std::min(one.x, other.x), .y = std::min(one.y, other.y)};
   Point to = {.x = std::max(one.x, other.x), .y = std::max(one.y, other.y)};
-  // Within whatever box it is in already.
+  // Clipped to whatever box it is in already.
   if (parent.boxed) {
     from = {.x = std::max(from.x, parent.boxFrom.x), .y = std::max(from.y, parent.boxFrom.y)};
     to = {.x = std::min(to.x, parent.boxTo.x), .y = std::min(to.y, parent.boxTo.y)};
@@ -2265,7 +2276,8 @@ bool SvgRenderer::OpenInnerSvg() noexcept {
   if (space.width <= 0 || space.height <= 0) {
     return false;
   }
-  // What is in it is cut off at its edges, unless it says otherwise.
+  // The renderer clips its contents to its edges, unless its `overflow` says
+  // otherwise.
   if (!overflows_) {
     BoxIn(space);
   }
@@ -2302,7 +2314,7 @@ bool SvgRenderer::Shows(std::uint8_t& gray, std::uint8_t& alpha) const noexcept 
   std::uint8_t solid = pending_.fill.alpha;
   gray = pending_.fill.gray;
   if (pending_.gradient != 0) {
-    // A gradient that was found: how solid it is is its own, at each place.
+    // A gradient that was found supplies its own opacity at each position.
     gray = 0;
     solid = 255;
   } else if (pending_.fill.kind == SvgPaint::Kind::kCurrent) {
@@ -2344,8 +2356,8 @@ bool SvgRenderer::StrokeShows(Filling& filling) const noexcept {
 
 bool SvgRenderer::DrawShape() noexcept {
   if (!displayNone_ && !pending_.hidden) {
-    // A stroke painted with a gradient or a pattern: what stands in for it
-    // is drawn.
+    // A stroke painted with a gradient or a pattern: the renderer draws its
+    // fallback paint.
     if (pending_.stroke.server && pending_.strokeStyle.width > 0) {
       Note(SvgLeftOut::kStroke);
     }
@@ -2378,8 +2390,8 @@ bool SvgRenderer::DrawShape() noexcept {
     case Element::kPolygon:
     case Element::kPolyline:
       if (streaming_) {
-        // Its lines are in the canvas already, whether or not it shows:
-        // its stroke's, if it was being stroked, or else its own.
+        // Its lines are in the canvas already, whether or not it shows: its
+        // stroke's lines, if the renderer was stroking it, or else its own.
         EndOutline();
         if (stroking_) {
           const bool same = pending_.strokeStyle == streamStyle_;
@@ -2398,9 +2410,8 @@ bool SvgRenderer::DrawShape() noexcept {
       if (heldSize_ == 0 || (!shown && !stroked)) {
         return false;
       }
-      // Its data was short enough to hold, and is gone through now that
-      // the whole of its tag has been read: for its fill, and then for its
-      // stroke.
+      // Its data was short enough to hold, and the renderer goes through it now
+      // that it has read the whole tag: for the fill, and then for the stroke.
       if (shown) {
         BeginOutline(ElementMatrix());
         drain_ = filling;
@@ -2450,7 +2461,7 @@ void SvgRenderer::StrokeNext() noexcept {
   strokeNext_ = false;
   BeginStroke(strokeMatrix_, pending_.strokeStyle);
   if (element_ == Element::kPath || element_ == Element::kPolygon || element_ == Element::kPolyline) {
-    // The data held is gone through again.
+    // The renderer goes through the held data again.
     heldAt_ = 0;
     draining_ = true;
     drain_ = strokeFilling_;
@@ -2463,7 +2474,7 @@ void SvgRenderer::StrokeNext() noexcept {
 void SvgRenderer::BeginOutline(const Matrix& matrix) noexcept {
   stroking_ = false;
   flattener_ = PathFlattener(*canvas_, matrix, tolerance_);
-  // What lies outside the strip needs no cutting up.
+  // A curve that lies outside the strip need not be divided into lines.
   bool clamped = false;
   const auto pixels = [&clamped](std::int64_t count) noexcept { return Clamp32(count * kFixedOne, clamped); };
   flattener_.KeepTo({.x = 0, .y = pixels(canvas_->Top())},
@@ -2475,10 +2486,10 @@ void SvgRenderer::BeginStroke(const Matrix& matrix, const StrokeStyle& style) no
   stroking_ = true;
   strokeOut_ = PathFlattener(*canvas_, matrix, tolerance_);
   const std::int64_t scale = std::max<Coefficient>(LargestScale(matrix), 1);
-  // A stroke is thinnest in pixels across the way the matrix makes things
-  // smallest, which is at least its determinant over how much it makes
-  // them larger: in kCoefficientOne-ths, from the four coefficients each
-  // multiplied out and brought back to that.
+  // A stroke is thinnest in pixels in the direction in which the matrix scales
+  // things down most. That scale is at least the matrix's determinant divided
+  // by its largest scale, computed in kCoefficientOne-ths from the products
+  // a times d and b times c, each shifted back to that unit.
   StrokeStyle drawn = style;
   widening_ = false;
   if (thinnest_ > 0) {
@@ -2493,10 +2504,10 @@ void SvgRenderer::BeginStroke(const Matrix& matrix, const StrokeStyle& style) no
     }
   }
   stroker_.Begin(strokeOut_, drawn);
-  // The outline is cut into lines in its own coordinates, as finely as it
-  // would be in pixels: the tolerance there is the tolerance in pixels
-  // over how much the matrix makes things larger. Not more than a 4,096th
-  // of what a position can be, which keeps its square in range.
+  // The flattener divides the outline into lines in its own coordinates, as
+  // finely as it would in pixels: the tolerance there is the tolerance in
+  // pixels divided by the matrix's largest scale. It is at most a 4,096th of
+  // the largest position, which keeps its square in range.
   constexpr std::int64_t kLoosest = 16777216;
   const std::int64_t tolerance =
       std::clamp<std::int64_t>((std::int64_t{tolerance_} * kCoefficientOne) / scale, 1, kLoosest);
@@ -2508,8 +2519,8 @@ void SvgRenderer::StartReading() noexcept {
   reader_.Reset();
   talliedCommands_ = 0;
   talliedLines_ = 0;
-  // The points of a polygon are path data but for the letter it begins
-  // with, and the one a polygon ends with.
+  // The points of a polygon are path data except for the letter that path
+  // data begins with, and the one that a polygon ends with.
   if (element_ == Element::kPolygon || element_ == Element::kPolyline) {
     reader_.Feed("M");
   }
@@ -2532,7 +2543,7 @@ void SvgRenderer::EndOutline() noexcept {
 void SvgRenderer::Tally() noexcept {
   report_.commands += reader_.Commands() - talliedCommands_;
   talliedCommands_ = reader_.Commands();
-  // The lines that went into the canvas: a stroke's, if it is one.
+  // The lines passed to the canvas: the stroke's lines, if this is a stroke.
   const std::uint32_t lines = stroking_ ? strokeOut_.Lines() : flattener_.Lines();
   report_.lines += lines - talliedLines_;
   talliedLines_ = lines;
@@ -2552,12 +2563,12 @@ void SvgRenderer::FillOutline(bool shown, const Filling& filling) noexcept {
     Note(SvgLeftOut::kHeldNumber);
   }
   Tally();
-  // A gradient that comes to nothing for this shape shows nothing.
+  // A gradient that cannot be laid out for this shape shows nothing.
   const bool graded = shown && filling.gradient != 0;
   if (graded && !Ramp(filling)) {
     shown = false;
   }
-  // With nothing of it to show, this only clears the outline away.
+  // With nothing to show, this only clears the outline from the canvas.
   const std::uint8_t alpha = shown ? filling.alpha : 0;
   if (shown && graded) {
     if (filling.boxed) {
@@ -2591,11 +2602,11 @@ void SvgRenderer::Drain() noexcept {
   }
   draining_ = false;
   if (!streaming_) {
-    // That was the whole of an outline whose tag has ended.
+    // That was all of an outline whose tag has ended.
     EndOutline();
     FillOutline(true, drain_);
     if (strokeNext_) {
-      // Its data is gone through again, for its stroke.
+      // The renderer goes through its data again, for its stroke.
       heldAt_ = 0;
       return;
     }
@@ -2605,14 +2616,14 @@ void SvgRenderer::Drain() noexcept {
 }
 
 std::size_t SvgRenderer::TakePathData(std::string_view piece, bool ofInput) noexcept {
-  // With nothing to draw into, or once the outline has been given up, the
-  // data is not read.
+  // With nothing to draw into, or once it has abandoned the outline, the
+  // renderer does not read the data.
   if (canvas_ == nullptr || outlineBad_) {
     return piece.size();
   }
   if (streaming_) {
-    // A piece an entity stood for cannot be handed back: it is a few
-    // bytes, and is taken whole.
+    // A piece that an entity stood for cannot be given back: it is a few bytes,
+    // and the path reader consumes it whole.
     const std::size_t used = ofInput ? reader_.Step(piece, kCommandsPerStep) : piece.size();
     if (!ofInput) {
       reader_.Feed(piece);
@@ -2621,13 +2632,13 @@ std::size_t SvgRenderer::TakePathData(std::string_view piece, bool ofInput) noex
     return used;
   }
 
-  // Space before the data begins is not worth holding.
+  // Whitespace before the data begins is not worth holding.
   std::size_t from = 0;
   while (heldSize_ == 0 && from < piece.size() && IsSvgSpace(piece[from])) {
     ++from;
   }
-  // The array has more room than kHeldPathData, kept for the few bytes of
-  // a piece that cannot be handed back.
+  // The array has more room than kHeldPathData, reserved for the few bytes of a
+  // piece that cannot be given back.
   const std::size_t room =
       ofInput ? kHeldPathData - std::min<std::size_t>(heldSize_, kHeldPathData) : held_.size() - heldSize_;
   const std::size_t fits = std::min(piece.size() - from, room);
@@ -2638,24 +2649,24 @@ std::size_t SvgRenderer::TakePathData(std::string_view piece, bool ofInput) noex
     return piece.size();
   }
   if (!ofInput) {
-    // Entities one after another in path data, where there was no room
-    // left even for one: the outline is given up.
+    // Several entities in a row in path data, with no room left even for one:
+    // the renderer abandons the outline.
     outlineBad_ = true;
     heldSize_ = 0;
     Note(SvgLeftOut::kBadPath);
     return piece.size();
   }
 
-  // Too long to hold. From here the data is drawn as it arrives, with what
-  // is known of the element so far: first what was held, then the rest.
+  // Too long to hold. From here the renderer draws the data as it arrives, with
+  // what it knows of the element so far: first what it held, then the rest.
   if (unreadable_) {
     outlineBad_ = true;
     heldSize_ = 0;
     return piece.size();
   }
-  // It is stroked if by then it has a stroke and no fill, and filled
-  // otherwise. A fill that names a paint is taken to have one, since what it
-  // names is not looked for until the tag ends.
+  // The renderer strokes the data if by then the shape has a stroke and no
+  // fill, and fills it otherwise. A fill that refers to a paint counts as a
+  // fill, since the renderer looks up what it refers to only when the tag ends.
   streaming_ = true;
   Filling unused;
   std::uint8_t gray = 0;
@@ -2706,8 +2717,7 @@ void SvgRenderer::Outline() noexcept {
       OutlineEllipse(LengthAt(kMiddleX, 0), LengthAt(kMiddleY, 0), LengthAt(kRadiusX, 0), LengthAt(kRadiusY, 0));
       break;
     case Element::kLine:
-      // From (x1, y1) to (x2, y2), which are in the places of x, y, width
-      // and height.
+      // From (x1, y1) to (x2, y2), in the slots of x, y, width and height.
       flattener_.MoveTo({.x = LengthAt(kX, 0), .y = LengthAt(kY, 0)});
       flattener_.LineTo({.x = LengthAt(kWidth, 0), .y = LengthAt(kHeight, 0)});
       report_.commands += 2;
@@ -2728,8 +2738,8 @@ void SvgRenderer::OutlineRect() noexcept {
   const Fixed y = LengthAt(kY, 0);
   const Fixed width = LengthAt(kWidth, 0);
   const Fixed height = LengthAt(kHeight, 0);
-  // A corner's radius that is written one way only is the same the other
-  // way, and neither is more than half the side it is on.
+  // A corner radius given in one direction only applies in the other
+  // direction too, and neither is more than half the side it is on.
   const bool hasX = (lengthsSet_ & BitOf(kRadiusX)) != 0;
   const bool hasY = (lengthsSet_ & BitOf(kRadiusY)) != 0;
   Fixed radiusX = hasX ? lengths_[kRadiusX] : (hasY ? lengths_[kRadiusY] : 0);
@@ -2776,7 +2786,7 @@ void SvgRenderer::OutlineEllipse(Fixed middleX, Fixed middleY, Fixed radiusX, Fi
   const Fixed right = Sum(middleX, radiusX, clamped);
   const Fixed top = Sum(middleY, -radiusY, clamped);
   const Fixed bottom = Sum(middleY, radiusY, clamped);
-  // Four quarters, from its right-hand end round by the bottom.
+  // Four quarter arcs, from its rightmost point around through the bottom.
   flattener_.MoveTo({.x = right, .y = middleY});
   flattener_.ArcTo(radiusX, radiusY, 0, false, true, {.x = middleX, .y = bottom});
   flattener_.ArcTo(radiusX, radiusY, 0, false, true, {.x = left, .y = middleY});

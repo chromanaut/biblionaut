@@ -8,37 +8,36 @@
 
 namespace bn::draw {
 
-// A number as it comes out of the text of an SVG file: in 1/2^32ths, which
-// is finer than any of the kinds in fixed.h, so that the same reading
-// serves a coordinate, a factor of scale and an angle. Held to 2^30 either
-// way.
+// A number parsed from the text of an SVG file, in 1/2^32ths. That is finer
+// than any of the types in fixed.h, so one parsed value can serve as a
+// coordinate, a scale factor or an angle. Its magnitude is limited to 2^30.
 using Number = std::int64_t;
 inline constexpr Number kNumberOne = 4294967296;
 
-// Reads one number as SVG writes them, a character at a time: "12", "-.5",
-// "+3.25", "1e3", "2.5E-2". It is given characters until it refuses one, and
-// that one is the first that is not part of the number. So "1.5.5" is two
-// numbers and so is "10-5", as SVG has them, and a number may arrive in
-// pieces.
+// Parses one number in SVG syntax, one character at a time: "12", "-.5",
+// "+3.25", "1e3", "2.5E-2". The caller passes it characters until it rejects
+// one, which is the first character that is not part of the number. So
+// "1.5.5" is two numbers, and so is "10-5", as SVG specifies, and a number may
+// arrive in pieces.
 //
-// It keeps what it needs in a few bytes and divides nothing, except for a
-// number written with an exponent, which path data hardly ever is.
+// It keeps its state in a few bytes and performs no division, except for a
+// number written with an exponent, which path data hardly ever contains.
 class SvgNumber {
  public:
   // Starts on a new number.
   void Reset() noexcept { *this = SvgNumber(); }
 
-  // Takes `c` if it carries the number on. False if it does not: the number
-  // is then over, and `c` belongs to whatever follows.
+  // Takes `c` if it continues the number. Returns false if it does not: the
+  // number has then ended, and `c` belongs to whatever follows.
   [[nodiscard]] bool Take(char c) noexcept;
 
-  // Whether what has been taken is a number. "1", "1." and ".5" are; "-",
-  // "." and "1e" are not.
+  // Whether the characters taken so far form a number. "1", "1." and ".5" do;
+  // "-", "." and "1e" do not.
   bool Valid() const noexcept;
 
-  // The number. One too large to hold comes out as the largest that can
-  // be, with `clamped` set. More digits after the point than can matter are
-  // dropped.
+  // The number. A number too large to hold comes out as the largest value
+  // that fits, with `clamped` set. Digits after the point beyond those that can
+  // affect the value are dropped.
   Number Value(bool& clamped) const noexcept;
 
  private:
@@ -66,17 +65,17 @@ class SvgNumber {
   std::uint64_t fraction_ = 0;  // What follows the point, in 1/2^48ths.
 };
 
-// A Number as a length or a position, as a factor, and, taken as degrees,
-// as an angle.
+// A Number converted to a length or a position, to a scale factor, and, read
+// as degrees, to an angle.
 Fixed FixedOf(Number number, bool& clamped) noexcept;
 Coefficient CoefficientOf(Number number, bool& clamped) noexcept;
 Angle AngleOfDegrees(Number number) noexcept;
 
-// Reads the number that begins at `text[at]`, and moves `at` past it. False,
-// with `at` where it was, if there is no number there.
+// Parses the number that begins at `text[at]`, and moves `at` past it.
+// Returns false, and leaves `at` unchanged, if no number begins there.
 [[nodiscard]] bool ScanNumber(std::string_view text, std::size_t& at, Number& number, bool& clamped) noexcept;
 
-// The characters SVG counts as space between things.
+// The characters SVG counts as whitespace between tokens.
 constexpr bool IsSvgSpace(char c) noexcept { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
 
 }  // namespace bn::draw

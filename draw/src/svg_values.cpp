@@ -29,7 +29,7 @@ void SkipSpace(std::string_view text, std::size_t& at) noexcept {
   }
 }
 
-// Space, and one comma if there is one.
+// Skips whitespace, and one comma if there is one.
 void SkipSeparator(std::string_view text, std::size_t& at) noexcept {
   SkipSpace(text, at);
   if (at < text.size() && text[at] == ',') {
@@ -45,7 +45,7 @@ std::int64_t InFixed(Number number) noexcept {
   return ShiftDown(number + kHalf, kShift);
 }
 
-// ---- Colours ----
+// ---- Colors ----
 
 struct NamedColour {
   std::string_view name;
@@ -54,9 +54,9 @@ struct NamedColour {
   std::uint8_t blue;
 };
 
-// CSS's seventeen basic colours, with the other spelling of gray and the
-// other names of aqua and fuchsia. The books draw in black and in colours
-// written as numbers: of all the names, the only one they use is black.
+// CSS's seventeen basic colors, with the other spelling of gray and the
+// other names of aqua and fuchsia. The books draw in black and in colors
+// written as numbers: of all the names, black is the only one they use.
 constexpr std::array<NamedColour, 20> kNamedColours = {{
     {.name = "aqua", .red = 0, .green = 255, .blue = 255},     {.name = "black", .red = 0, .green = 0, .blue = 0},
     {.name = "blue", .red = 0, .green = 0, .blue = 255},       {.name = "cyan", .red = 0, .green = 255, .blue = 255},
@@ -95,7 +95,7 @@ bool ParseHex(std::string_view digits, std::uint8_t& gray, std::uint8_t& alpha) 
     std::uint32_t high = 0;
     std::uint32_t low = 0;
     if (brief) {
-      // One digit stands for two the same: "f" is "ff".
+      // One digit stands for two identical digits: "f" is "ff".
       if (!HexDigit(digits[part], high)) {
         return false;
       }
@@ -111,15 +111,15 @@ bool ParseHex(std::string_view digits, std::uint8_t& gray, std::uint8_t& alpha) 
   return true;
 }
 
-// A part of a colour as written in "rgb(...)": a number from 0 to 255 or a
-// percentage, as 0 to 255. Or, with `ofOne`, a number from 0 to 1.
+// A component of a color as written in "rgb(...)": a number from 0 to 255 or
+// a percentage, converted to 0 to 255. Or, with `ofOne`, a number from 0 to 1.
 bool ScanPart(std::string_view text, std::size_t& at, bool ofOne, std::uint8_t& part) noexcept {
   Number number = 0;
   bool clamped = false;
   if (!ScanNumber(text, at, number, clamped)) {
     return false;
   }
-  // In 4096ths of the whole that 255 stands for.
+  // In 4096ths, on a scale where 255 stands for the whole.
   std::int64_t value = InFixed(number);
   if (at < text.size() && text[at] == '%') {
     ++at;
@@ -132,9 +132,9 @@ bool ScanPart(std::string_view text, std::size_t& at, bool ofOne, std::uint8_t& 
   return true;
 }
 
-// What is in the brackets of "rgb(...)" or "rgba(...)", and the bracket
-// that closes them: three parts, and perhaps how solid it is, with spaces,
-// commas or a stroke between them.
+// Parses the contents of the parentheses of "rgb(...)" or "rgba(...)", and
+// the parenthesis that closes them: three components, and optionally the
+// opacity, separated by spaces, commas or a slash.
 bool ParseParts(std::string_view text, std::uint8_t& gray, std::uint8_t& alpha) noexcept {
   std::array<std::uint8_t, 3> parts{};
   std::size_t at = 0;
@@ -192,8 +192,8 @@ bool IsWord(std::string_view text, std::string_view word) noexcept {
 
 bool ParseSvgLength(std::string_view text, SvgLength& length, bool& clamped) noexcept {
   text = WithoutSpace(text);
-  // The unit is the letters at the end, or a percent sign. It is taken off
-  // first, so that the "e" of "em" is not read as the start of an exponent.
+  // The unit is the letters at the end, or a percent sign. The parser removes
+  // it first, so that it does not read the "e" of "em" as an exponent.
   std::size_t split = text.size();
   while (split > 0 && (IsLetter(text[split - 1]) || text[split - 1] == '%')) {
     --split;
@@ -236,13 +236,13 @@ bool ParseSvgLength(std::string_view text, SvgLength& length, bool& clamped) noe
 bool ParseSvgLengths(std::string_view text, std::span<SvgLength> lengths, std::size_t& count, bool& clamped) noexcept {
   count = 0;
   std::size_t at = 0;
-  bool comma = true;  // Where a comma may come: not first, nor two in a row.
+  bool comma = true;  // Commas: none first, and never two in a row.
   while (true) {
     while (at < text.size() && IsSvgSpace(text[at])) {
       ++at;
     }
     if (at == text.size()) {
-      // Nor last.
+      // And none last.
       return count > 0 && !comma;
     }
     if (text[at] == ',') {
@@ -273,10 +273,10 @@ Fixed LengthIn(const SvgLength& length, Fixed whole, bool& clamped) noexcept {
     case SvgUnit::kPx:
       return Clamp32(units, clamped);
     case SvgUnit::kPercent: {
-      // units * whole / one hundred percent, a part at a time: the length
-      // can be 2^43 and the whole 2^31, whose product is past 64 bits.
+      // units * whole / one hundred percent, one part at a time: the length
+      // can be 2^43 and the whole 2^31, and their product exceeds 64 bits.
       // The quotient and the remainder have the length's sign, so the two
-      // parts round toward nothing as the whole would.
+      // parts round toward zero as the single product would.
       constexpr std::int64_t kHundred = 100 * std::int64_t{kFixedOne};
       return Clamp32(((units / kHundred) * whole) + (((units % kHundred) * whole) / kHundred), clamped);
     }
@@ -331,8 +331,8 @@ bool ParseSvgPaint(std::string_view text, SvgPaint& paint) noexcept {
   text = WithoutSpace(text);
   SvgPaint read;
   if (text.size() > 4 && IsWord(First(text, 4), "url(")) {
-    // A reference, and after its bracket what to use if there is nothing
-    // at the other end of it.
+    // A reference, and after its closing parenthesis, the fallback to use if
+    // the reference refers to nothing.
     std::size_t at = 4;
     while (at < text.size() && text[at] != ')') {
       ++at;
@@ -405,8 +405,8 @@ bool ParseSvgViewBox(std::string_view text, SvgBox& box, bool& clamped) noexcept
 
 bool ParseSvgFit(std::string_view text, SvgFit& fit) noexcept {
   text = WithoutSpace(text);
-  // Up to three words: "defer", which is for pictures and changes nothing
-  // here, then where the box goes, then "meet" or "slice".
+  // Up to three words: "defer", which applies to pictures and changes
+  // nothing here, then where the box goes, then "meet" or "slice".
   std::array<std::string_view, 3> words{};
   std::size_t count = 0;
   std::size_t at = 0;
@@ -436,7 +436,7 @@ bool ParseSvgFit(std::string_view text, SvgFit& fit) noexcept {
   if (where == "none") {
     read.stretch = true;
   } else {
-    // "xMid" and "YMax", say: four letters each.
+    // For example, "xMid" and "YMax": four letters each.
     if (where.size() != 8 || where[0] != 'x' || where[4] != 'Y') {
       return false;
     }
@@ -472,8 +472,9 @@ bool ParseSvgFit(std::string_view text, SvgFit& fit) noexcept {
 }
 
 Matrix FitBox(const SvgBox& box, const SvgBox& space, const SvgFit& fit, bool& clamped) noexcept {
-  // To the nearest that a factor can be, so that a box thousands of units
-  // wide still ends within a few hundredths of a pixel of where it should.
+  // Rounds each ratio to the nearest Coefficient, so that a box thousands of
+  // units wide still ends within a few hundredths of a pixel of where it
+  // should.
   const auto ratio = [&clamped](Fixed over, Fixed under) noexcept {
     const std::int64_t by = std::max<Fixed>(under, 1);
     return Clamp32(((std::int64_t{over} * kCoefficientOne) + (by / 2)) / by, clamped);
@@ -484,8 +485,8 @@ Matrix FitBox(const SvgBox& box, const SvgBox& space, const SvgFit& fit, bool& c
     scaleX = fit.slice ? std::max(scaleX, scaleY) : std::min(scaleX, scaleY);
     scaleY = scaleX;
   }
-  // How long a length of the box comes out, and where the box goes in
-  // what is left over of the space.
+  // The length of a side of the box once scaled, and where the box goes in
+  // the space left over.
   const auto scaled = [](Fixed length, Coefficient by) noexcept {
     constexpr std::int64_t kHalf = kCoefficientOne / 2;
     return ShiftDown((std::int64_t{length} * by) + kHalf, kCoefficientBits);

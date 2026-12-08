@@ -6,19 +6,19 @@
 
 namespace bn::draw {
 
-// Reads the value of an SVG `transform`: a list of `matrix(...)`,
+// Parses the value of an SVG `transform`: a list of `matrix(...)`,
 // `translate(...)`, `scale(...)`, `rotate(...)`, `skewX(...)` and
 // `skewY(...)`, with spaces or a comma between them and between their
-// numbers. `matrix` becomes all of them as one, which is what the first
-// does after the second, after the third, and so on: the last in the list
-// is the first to be done to a point.
+// numbers. It sets `matrix` to the product of them all, which applies the
+// first after the second, after the third, and so on: the last in the list is
+// the first applied to a point.
 //
-// False if the text is not such a list, and then `matrix` is left as it
-// was: SVG has an element with a transform that cannot be read not drawn at
-// all. An empty list is one, and changes nothing.
+// Returns false if the text is not such a list, and leaves `matrix`
+// unchanged: SVG does not draw an element at all if its transform cannot be
+// parsed. An empty list is a valid list, and changes nothing.
 //
-// `clamped` is set if a number was too large to hold, or the matrices
-// multiplied out to one, and was held at the largest that fits.
+// Sets `clamped` if a number was too large to hold, or the product of the
+// matrices was, and the value was clamped to the largest that fits.
 [[nodiscard]] bool ParseSvgTransform(std::string_view text, Matrix& matrix, bool& clamped) noexcept;
 
 }  // namespace bn::draw

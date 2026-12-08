@@ -12,21 +12,23 @@
 #include "epub/bundle.h"
 #include "epub/segment.h"
 
-// Where a book was left: a place in it, saved on the card in a file of the
-// book's own, so that it can be opened there again.
+// Where a book was left: a place in the book, which PlaceFile saves on the
+// card in a file that belongs to that book, so that the book can be opened
+// at that place again.
 //
-// A place is kept in a form that a change to importing cannot move: the
-// bundle is made again whenever importing changes, and the place is to
-// outlive that. So it says which book it is of, as the bundle's header
-// page has it (the EPUB's size, when it was written, and the checksum of
-// its ZIP directory), and the text rules of the bundle it was saved from;
-// the chapter, which is the document's place in the book's spine; and the
-// block and so many characters into it, with where in the chapter's source
-// document whatever began the block began. A bundle of the same book made
-// under the same text rules has the same blocks, and the block is taken as
-// it is. Under other rules it is found again by its source: the block that
-// began there, so far into it; or, where none began there now, the first
-// block after, from its start.
+// PlaceFile saves a place in a form that a change to importing cannot
+// move: a bundle is rebuilt whenever importing changes, and the place has
+// to survive that. So a place records which book it belongs to, as the
+// bundle's header page records it (the EPUB's size, when it was written,
+// and the checksum of its ZIP directory), and the text rules of the bundle
+// it was saved from. It also records the chapter, which is the document's
+// index in the book's spine; the block and a number of characters into
+// it; and where in the chapter's source document whatever began the block
+// began. A bundle of the same book built under the same text rules has the
+// same blocks, so the saved block is used as it is. Under other rules, the
+// place is found again by its source position: the block that began there,
+// the same number of characters into it; or, where no block begins there
+// now, the first block after that position, from its start.
 //
 // The file is two slots of 512 bytes, written in turn:
 //
@@ -44,21 +46,21 @@
 //   40       zeros
 //   508   4  a CRC-32 of the 508 bytes before (core/checksum.h)
 //
-// Numbers are little-endian. Each slot is a sector of its own, so that
-// writing one cannot touch the other, as a card rewrites whole sectors
-// and one that is cut short may be left with anything in it. A place is
-// saved over the slot that is not the newer, with the next number, and
-// synced; reading takes the whole slot with the later number, the first
-// where neither is later. Numbers count on past the last there is to 0,
-// and a number is later than another if it is less than half the numbers
-// on from it, so they never run out. So the
-// power going while a place is saved loses that place and no other, and
-// the file never has to be made again in another's place, which on a card
-// is several steps (core/file_replacement.h).
+// Numbers are little-endian. Each slot occupies its own sector, so that
+// writing one cannot touch the other: a card rewrites whole sectors, and a
+// sector whose write is cut short may be left holding anything. Saving a
+// place writes it over the slot that is not the newer one, with the next
+// sequence number, and syncs. Reading uses the whole slot with the later
+// number, or the first slot where neither number is later. Sequence
+// numbers wrap around from the largest value to 0, and one number is later
+// than another if it is less than half the range of numbers ahead of it,
+// so they never run out. So a power loss while a place is being saved
+// loses that place and no other, and the file never has to be replaced by
+// a new file, which on a card takes several steps (core/file_replacement.h).
 //
-// Whatever the bytes of a file are, reading it ends in a status, and a
-// place it gives may name any chapter, block and characters: whoever uses
-// one holds it to what the bundle has.
+// Whatever bytes a file holds, reading it ends in a status, and a place
+// that it returns may name any chapter, block and character count: the
+// code that uses the place must clamp it to what the bundle holds.
 
 namespace bn::epub {
 
@@ -66,7 +68,7 @@ namespace bn::epub {
 enum class PlaceStatus : std::uint8_t {
   kOk = 0,
   kNone,         // Nothing is saved: there is no file, or neither of its slots is whole.
-  kStoreFailed,  // Storage did not do what it was asked: StoreStatus() says how.
+  kStoreFailed,  // A storage operation failed: StoreStatus() returns how.
 };
 
 // The name of a status, for diagnostics: "ok", "none", "store failed".
@@ -78,13 +80,14 @@ inline constexpr std::uint16_t kPlaceFormat = 1;
 
 // A place saved outside a bundle.
 struct SavedPlace {
-  // The book, as the header page of the bundle it was saved from has it.
+  // The book, as the header page of the bundle that the place was saved
+  // from records it.
   std::uint32_t epubBytes = 0;
   std::uint32_t epubModified = 0;
   std::uint32_t epubDirectoryChecksum = 0;
   std::uint16_t textRules = 0;
-  // The chapter; its block, and so many characters into it; and where in
-  // the chapter's source document whatever began the block began.
+  // The chapter; the block, and the number of characters into it; and where
+  // in the chapter's source document whatever began the block began.
   std::uint32_t chapter = 0;
   std::uint32_t block = 0;
   std::uint32_t into = 0;
@@ -93,29 +96,31 @@ struct SavedPlace {
   bool operator==(const SavedPlace& other) const noexcept = default;
 };
 
-// Fills in the book a place is of, from its bundle's header page.
+// Fills in which book a place belongs to, from its bundle's header page.
 void PlaceTheBook(const BundleBook& book, SavedPlace& place) noexcept;
-// Whether a place was saved from a bundle of the same book: one made from
-// the same EPUB, under any text rules. The EPUB is the same if it is as
-// long, and its ZIP directory has the same checksum; when it was last
-// written is not looked at, since a bundle made on a computer has the
-// computer's time for it and one made on a device the card's, and the same
-// EPUB copied has another.
+// Whether a place was saved from a bundle of the same book: one built from
+// the same EPUB, under any text rules. The EPUB is the same if it has the
+// same length and its ZIP directory has the same checksum. PlaceIsOf()
+// does not compare when the EPUB was last written, since a bundle built on
+// a computer records the computer's time for it, a bundle built on a
+// device records the card's, and a copy of the same EPUB has a different
+// time.
 bool PlaceIsOf(const SavedPlace& place, const BundleBook& book) noexcept;
 
-// A slot as it is in the file, and back. Reading one says false if it is
-// not whole: its magic, its version or its checksum is not what it should
-// be.
+// Converts a place to a slot as the file holds it, and back.
+// LoadPlaceSlot() returns false if the slot is not whole: its magic, its
+// version or its checksum is wrong.
 void StorePlaceSlot(const SavedPlace& place, std::uint32_t sequence,
                     std::span<std::uint8_t, kPlaceSlotBytes> out) noexcept;
 [[nodiscard]] bool LoadPlaceSlot(std::span<const std::uint8_t, kPlaceSlotBytes> in, SavedPlace& place,
                                  std::uint32_t& sequence) noexcept;
 
 // Where a saved place is in its chapter, once the chapter is open: a block
-// and so many characters into it, the pager's terms (layout/chapter_pager.h).
-// The block after the chapter's last is the chapter's end, with nothing
-// from it on. The characters may be past the block's end, for whoever goes
-// to the place to hold to the block's last.
+// and a number of characters into it, in the pager's terms
+// (layout/chapter_pager.h). The block after the chapter's last block is
+// the chapter's end, and nothing follows it. The characters may run past
+// the block's end, and the code that goes to the place must clamp them to
+// the block's last line.
 struct PlaceInChapter {
   std::uint32_t block = 0;
   std::uint32_t into = 0;
@@ -123,24 +128,26 @@ struct PlaceInChapter {
   bool operator==(const PlaceInChapter& other) const noexcept = default;
 };
 
-// Under the text rules it was saved under, in a chapter of `blocks`
-// blocks: its block, or the chapter's last where it names one past that.
+// The place under the text rules it was saved under, in a chapter of
+// `blocks` blocks: its saved block, or the chapter's last block where it
+// names a block past that.
 PlaceInChapter PlaceUnderItsRules(const SavedPlace& place, std::uint32_t blocks) noexcept;
-// Under other rules, from what looking for its source found
-// (SegmentReader::FindSource(place.source)): the block that began there,
-// so far into it; where the block found began before it, the block after
-// that one, from its start, which may be the chapter's end; and where the
-// chapter's first began after it, or nothing was found, the chapter's
+// The place under other rules, from what a search for its source position
+// found (SegmentReader::FindSource(place.source)): the block that began at
+// that position, the same number of characters into it; where the block
+// found began before that position, the block after it, from its start,
+// which may be the chapter's end; and where the chapter's first block
+// began after that position, or the search found nothing, the chapter's
 // start.
 PlaceInChapter PlaceFromSource(const SavedPlace& place, const SegmentPlace& found, std::uint32_t blocks) noexcept;
 
 // The file of one book's place.
 //
-// Each call does all it is asked at once, and asks little of storage:
-// reading opens the file, reads each slot that is there, a sector each,
-// and closes it; saving does the same, then writes one sector, syncs once
-// and closes it. Its memory is its own: a slot, and a small buffer for the
-// file.
+// Each call does all its work at once, with few operations on storage.
+// Reading opens the file, reads each slot that the file holds, one sector
+// each, and closes the file. Saving does the same, then writes one sector,
+// syncs once and closes the file. Its memory is inside the object: a slot,
+// and a small buffer for the file.
 //
 // Used by one task at a time.
 class PlaceFile {
@@ -151,35 +158,36 @@ class PlaceFile {
   PlaceFile& operator=(const PlaceFile&) = delete;
   ~PlaceFile() = default;
 
-  // The place saved at `path`, the newer of its slots that is whole; or why
+  // The place saved at `path`, from the newer of its whole slots; or why
   // there is none, kNone or kStoreFailed.
   [[nodiscard]] std::expected<SavedPlace, PlaceStatus> Read(std::string_view path) noexcept;
-  // Saves `place` at `path`, which need not exist yet, though the directory
-  // it is in has to: over the slot that is not the newer whole one, with
-  // the next sequence number, and syncs. kOk once it is safely there.
+  // Saves `place` at `path`, which need not exist yet, though its directory
+  // must: writes it over the slot that is not the newer whole one, with the
+  // next sequence number, and syncs. Returns kOk once the place is safely
+  // on the card.
   [[nodiscard]] PlaceStatus Write(std::string_view path, const SavedPlace& place) noexcept;
 
   // How storage failed, after kStoreFailed.
   core::StorageStatus StoreStatus() const noexcept { return storeStatus_; }
 
  private:
-  // The newer of the slots that are whole: which it is, its place and its
-  // number.
+  // The newer of the whole slots: which slot it is, its place and its
+  // sequence number.
   struct NewerSlot {
     std::size_t slot = 0;
     SavedPlace place;
     std::uint32_t sequence = 0;
   };
 
-  // Reads the slots of the open file: the newer whole one, or kNone where
-  // neither is whole, or kStoreFailed.
+  // Reads the slots of the open file. Returns the newer whole one, kNone
+  // where neither is whole, or kStoreFailed.
   std::expected<NewerSlot, PlaceStatus> ReadSlots() noexcept;
   PlaceStatus Failed(core::StorageStatus status) noexcept;
 
   core::Storage& storage_;
   std::array<std::uint8_t, kPlaceSlotBytes> slot_{};
-  // The file's own buffer: a slot is read whole, straight into slot_, so it
-  // serves nothing and can be small.
+  // The file's own buffer: PlaceFile reads a slot whole, straight into
+  // slot_, so the buffer serves no purpose and can be small.
   std::array<std::uint8_t, 64> buffer_{};
   core::BlockFile file_{buffer_};
   core::StorageStatus storeStatus_ = core::StorageStatus::kOk;

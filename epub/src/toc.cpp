@@ -9,15 +9,15 @@ namespace bn::epub {
 
 namespace {
 
-// How many levels of a nav's lists are told apart when deciding whether a
-// span is an entry. Lists that deep are not found in books.
+// How many levels of a nav's lists TocReader tracks separately when it
+// decides whether a span is an entry. Books do not nest lists that deep.
 constexpr int kTrackedLevels = 32;
-// The deepest an entry is said to be.
+// The greatest depth that TocReader reports for an entry.
 constexpr int kMaxDepth = 0xFFFF;
 
 bool IsList(std::string_view local) noexcept { return local == "ol" || local == "ul"; }
 
-// Whether a nav element says it is the table of contents: an attribute
+// Whether a nav element marks itself as the table of contents: an attribute
 // called type, with whatever prefix the document gave EPUB's names (it is
 // always "epub:"), has "toc" among its words.
 bool IsTocNav(const XmlAttributes& attributes) noexcept {
@@ -85,8 +85,8 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
   level_ = 0;
   captureDepth_ = 0;
   itemHasEntry_ = 0;
-  // Nothing of an entry of the reading before: a label taken there would
-  // decide whether text before this file's first entry is taken as one.
+  // Clear any entry left from the previous reading: a label captured there
+  // would decide whether text before this file's first entry counts as one.
   BeginEntry(0);
   pending_ = false;
 
@@ -102,13 +102,13 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
     return End(TocStatus::kNoToc);
   }
 
-  // The file's own path, which the package did not keep: its links are
-  // worked out from the directory it is in.
+  // The file's own path, which Package did not keep: TocReader resolves the
+  // file's links from the directory that holds it.
   std::array<char, kMaxBookPath> name{};
   std::size_t length = 0;
   ZipStatus opened = ReadZipEntryName(entries, *entry, name, length);
   if (opened == ZipStatus::kOk && length > name.size()) {
-    opened = ZipStatus::kDamaged;  // The package found it by a name that fits.
+    opened = ZipStatus::kDamaged;  // Package found the entry by a name that fits.
   }
   if (opened == ZipStatus::kOk) {
     opened = reader.Open(entries, *entry);
@@ -119,7 +119,7 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
   ownPath_.Append(std::string_view(name.data(), length));
 
   if (xml.Begin(reader, *this) != XmlStatus::kOk) {
-    return End(TocStatus::kNoMemory);  // All that can stop a parser beginning.
+    return End(TocStatus::kNoMemory);  // The only thing that can stop a parser from beginning.
   }
   running_ = true;
   status_ = TocStatus::kOk;
@@ -147,7 +147,8 @@ bool TocReader::Step() noexcept {
       (void)End(TocStatus::kUnreadable);
       break;
     default:
-      // Not XML from here on. What it gave before that is kept.
+      // The file is not XML from here on. TocReader keeps the entries that
+      // it passed before that.
       cutShort_ = entries_ > 0;
       (void)End(cutShort_ ? TocStatus::kOk : TocStatus::kNotToc);
       break;
@@ -184,7 +185,7 @@ void TocReader::SetTarget(std::string_view reference) noexcept {
   }
   document_ = file.empty() ? Package::kNotInSpine : package_->SpineIndexOf(file);
   if (document_ == Package::kNotInSpine) {
-    return;  // A place within nothing is nowhere.
+    return;  // With no document, a place within it means nothing.
   }
   std::array<char, kMaxFragment> fragment{};
   fragment_.Append(std::string_view(fragment.data(), ReferenceFragment(reference, fragment)));
@@ -208,7 +209,7 @@ void TocReader::Emit() noexcept {
 void TocReader::OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept {
   ++depth_;
   if (stopped_) {
-    return;  // The parser may still tell of the end of the element it was in.
+    return;  // The parser may still report the end of the element it was in.
   }
   const std::string_view local = XmlLocalName(name);
   if (kind_ == TocKind::kNcx) {
@@ -228,8 +229,8 @@ void TocReader::StartInNcx(std::string_view local, const XmlAttributes& attribut
     return;
   }
   if (local == "navPoint") {
-    // An entry is given before the entries under it: if the one this is
-    // under has not been, now is the time.
+    // An entry goes to the handler before the entries under it: if the entry
+    // that this one is under has not gone yet, it goes now.
     if (pending_) {
       Emit();
     }
@@ -237,9 +238,9 @@ void TocReader::StartInNcx(std::string_view local, const XmlAttributes& attribut
     ++level_;
     return;
   }
-  // The label is the first text of the entry, and the target its first
-  // content. (What the map has outside every point, a note about itself
-  // say, is taken too, and dropped when the next entry begins.)
+  // The label is the entry's first text, and the target its first content.
+  // (TocReader also captures what the map holds outside every point, such as
+  // a note about the map itself, and drops it when the next entry begins.)
   if (local == "text" && !hasLabel_) {
     hasLabel_ = true;
     captureDepth_ = depth_;
@@ -253,7 +254,7 @@ void TocReader::StartInNcx(std::string_view local, const XmlAttributes& attribut
 
 void TocReader::StartInNav(std::string_view local, const XmlAttributes& attributes) noexcept {
   if (tableDepth_ == 0) {
-    // The first nav that says it is the table of contents.
+    // The first nav that marks itself as the table of contents.
     if (local == "nav" && !foundTable_ && IsTocNav(attributes)) {
       tableDepth_ = depth_;
       foundTable_ = true;
@@ -262,8 +263,9 @@ void TocReader::StartInNav(std::string_view local, const XmlAttributes& attribut
     return;
   }
   if (captureDepth_ != 0) {
-    // Inside a label: whatever this is, its text is the label's. A link
-    // inside a heading that had none makes the heading point somewhere.
+    // Inside a label: whatever this element is, its text belongs to the
+    // label. A link inside a heading that had no link gives the heading a
+    // target.
     std::string_view reference;
     if (local == "a" && pending_ && !hasTarget_ && attributes.Find("href", reference)) {
       SetTarget(reference);
@@ -275,7 +277,7 @@ void TocReader::StartInNav(std::string_view local, const XmlAttributes& attribut
     return;
   }
   if (level_ == 0) {
-    return;  // Not in the list yet: the table's heading, say.
+    return;  // Not in the list yet: the table's heading, for example.
   }
   const std::uint32_t bit = level_ <= kTrackedLevels ? std::uint32_t{1} << static_cast<unsigned>(level_ - 1) : 0;
   if (local == "li") {
@@ -290,7 +292,7 @@ void TocReader::StartInNav(std::string_view local, const XmlAttributes& attribut
     }
     captureDepth_ = depth_;
   } else if (local == "span" && (itemHasEntry_ & bit) == 0) {
-    // Where a link would be, a heading with no link.
+    // A heading with no link, in place of a link.
     BeginEntry(level_ - 1);
     captureDepth_ = depth_;
   }
@@ -311,7 +313,7 @@ void TocReader::OnEndElement(std::string_view name) noexcept {
     } else if (captureDepth_ == 0) {
       if (kind_ == TocKind::kNcx && local == "navPoint") {
         if (pending_) {
-          Emit();  // It had no entries under it to bring this on sooner.
+          Emit();  // No entry under it triggered this sooner.
         }
         --level_;
       } else if (kind_ == TocKind::kNav && IsList(local)) {
@@ -331,8 +333,8 @@ void TocReader::OnText(std::string_view text) noexcept {
   }
 }
 
-// An entity the parser left alone. The one that turns up is the space
-// that does not break; anything else is passed over.
+// An entity that the parser did not expand. The one that appears is the
+// no-break space; TocReader ignores any other.
 void TocReader::OnEntity(std::string_view name) noexcept {
   if (name == "nbsp") {
     OnText(" ");

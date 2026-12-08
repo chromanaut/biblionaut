@@ -124,10 +124,11 @@ PlaceInChapter PlaceFromSource(const SavedPlace& place, const SegmentPlace& foun
     return {.block = found.block, .into = place.into};
   }
   if (found.source < place.source) {
-    // No block begins there now: the first that begins after it.
+    // No block begins at that position now: use the first block that
+    // begins after it.
     return {.block = found.block + 1, .into = 0};
   }
-  // The chapter's first block begins after it.
+  // The chapter's first block begins after that position.
   return {};
 }
 
@@ -150,8 +151,8 @@ std::expected<PlaceFile::NewerSlot, PlaceStatus> PlaceFile::ReadSlots() noexcept
     }
     SavedPlace read;
     std::uint32_t number = 0;
-    // The later number, counting on past the last there is to 0, so that
-    // the numbers never run out.
+    // Keep the slot with the later number. Numbers wrap around from the
+    // largest value to 0, so that they never run out.
     if (LoadPlaceSlot(slot_, read, number) && (!any || static_cast<std::int32_t>(number - newer.sequence) > 0)) {
       any = true;
       newer = {.slot = at, .place = read, .sequence = number};
@@ -186,14 +187,14 @@ PlaceStatus PlaceFile::Write(std::string_view path, const SavedPlace& place) noe
   if (opened != core::StorageStatus::kOk) {
     return Failed(opened);
   }
-  // Over the slot that is not the newer whole one: the first, where
-  // neither is.
+  // Write over the slot that is not the newer whole one, or over the first
+  // slot where neither is whole.
   const std::expected<NewerSlot, PlaceStatus> newer = ReadSlots();
   if (!newer && newer.error() == PlaceStatus::kStoreFailed) {
     return newer.error();
   }
-  // The second slot is written only after the first is whole, so the file
-  // is long enough to begin it where it begins.
+  // PlaceFile writes the second slot only after the first is whole, so the
+  // file is long enough for the second slot to begin at its offset.
   const std::size_t slot = newer ? 1 - newer->slot : 0;
   StorePlaceSlot(place, newer ? newer->sequence + 1 : 1, slot_);
   if (!file_.Seek(static_cast<std::uint32_t>(slot * kPlaceSlotBytes)) || !file_.Write(slot_) || !file_.Sync()) {

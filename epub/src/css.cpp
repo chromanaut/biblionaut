@@ -11,7 +11,7 @@ namespace bn::epub {
 
 namespace {
 
-// Sheets read, and rules told of in them.
+// The sheets read, and the rules in them reported to a handler.
 core::Counter cssSheets{"css_sheets"};
 core::Counter cssRules{"css_rules"};
 
@@ -50,8 +50,8 @@ std::span<char> Trimmed(std::span<char> text) noexcept {
 
 std::string_view ViewOf(std::span<const char> text) noexcept { return {text.data(), text.size()}; }
 
-// The first `count` bytes of `text`, or all of it; and what comes after
-// them, or nothing.
+// First() returns the first `count` bytes of `text`, or all of it, and
+// After() returns the bytes after them, or an empty view.
 std::string_view First(std::string_view text, std::size_t count) noexcept {
   text.remove_suffix(text.size() - std::min(count, text.size()));
   return text;
@@ -62,8 +62,8 @@ std::string_view After(std::string_view text, std::size_t count) noexcept {
   return text;
 }
 
-// Who is told, and what is counted. A `style` attribute is read with no
-// counts to keep.
+// The handler to report to, and the counts to update. ReadCssDeclarations()
+// reads a `style` attribute with no counts to update.
 struct Sink {
   CssHandler& handler;
   std::uint32_t* declarations = nullptr;
@@ -91,7 +91,7 @@ struct Word {
   CssKeyword keyword;
 };
 
-// The words every property takes.
+// The keywords that every property accepts.
 constexpr std::array<Word, 3> kEverywhere = {
     {{"inherit", CssKeyword::kInherit}, {"unset", CssKeyword::kInherit}, {"initial", CssKeyword::kInitial}}};
 
@@ -103,8 +103,8 @@ constexpr std::array<Word, 4> kFontWeights = {{{"normal", CssKeyword::kNormal},
                                                {"lighter", CssKeyword::kLighter}}};
 constexpr std::array<Word, 2> kFontVariants = {
     {{"normal", CssKeyword::kNormal}, {"small-caps", CssKeyword::kSmallCaps}}};
-// The words `font-variant-numeric` may have besides normal, each of a kind:
-// no two of one kind are given together.
+// The keywords that `font-variant-numeric` accepts besides normal, each
+// with its kind: a value may not give two keywords of the same kind.
 struct NumericWord {
   std::string_view name;
   std::uint32_t kind;
@@ -153,8 +153,8 @@ constexpr std::array<Word, 5> kDisplays = {{{"block", CssKeyword::kBlock},
                                             {"none", CssKeyword::kNone}}};
 constexpr std::array<Word, 3> kFloats = {
     {{"left", CssKeyword::kLeft}, {"right", CssKeyword::kRight}, {"none", CssKeyword::kNone}}};
-// Where a page may be made to end, or kept from ending. A break to a left
-// or a right page is a break; breaks between columns are not read.
+// Where a value can force a page break or avoid one. A break to a left or
+// a right page counts as a break. CssReader skips breaks between columns.
 constexpr std::array<Word, 9> kBreaksAround = {{{"auto", CssKeyword::kAuto},
                                                 {"always", CssKeyword::kAlways},
                                                 {"avoid", CssKeyword::kAvoid},
@@ -166,8 +166,7 @@ constexpr std::array<Word, 9> kBreaksAround = {{{"auto", CssKeyword::kAuto},
                                                 {"avoid-page", CssKeyword::kAvoid}}};
 constexpr std::array<Word, 3> kBreaksInside = {
     {{"auto", CssKeyword::kAuto}, {"avoid", CssKeyword::kAvoid}, {"avoid-page", CssKeyword::kAvoid}}};
-// What stands before an item of a list. The Latin alphabet goes by two
-// names.
+// The marker before a list item. The Latin alphabet has two names.
 constexpr std::array<Word, 12> kListStyleTypes = {{{"none", CssKeyword::kNone},
                                                    {"disc", CssKeyword::kDisc},
                                                    {"circle", CssKeyword::kCircle},
@@ -180,9 +179,9 @@ constexpr std::array<Word, 12> kListStyleTypes = {{{"none", CssKeyword::kNone},
                                                    {"upper-latin", CssKeyword::kUpperAlpha},
                                                    {"lower-roman", CssKeyword::kLowerRoman},
                                                    {"upper-roman", CssKeyword::kUpperRoman}}};
-// Where a marker stands, which `list-style` may say and which is not kept.
+// The marker's position, which `list-style` may give and CssReader skips.
 constexpr std::array<std::string_view, 2> kListStylePositions = {"inside", "outside"};
-// The line of a border.
+// The line styles of a border.
 constexpr std::array<Word, 10> kBorderStyles = {{{"none", CssKeyword::kNone},
                                                  {"hidden", CssKeyword::kHidden},
                                                  {"solid", CssKeyword::kSolid},
@@ -193,14 +192,14 @@ constexpr std::array<Word, 10> kBorderStyles = {{{"none", CssKeyword::kNone},
                                                  {"ridge", CssKeyword::kRidge},
                                                  {"inset", CssKeyword::kInset},
                                                  {"outset", CssKeyword::kOutset}}};
-// How wide a border is by name, in thousandths of a pixel: CSS Backgrounds
-// and Borders has them as 1, 3 and 5 pixels.
+// The named border widths, in thousandths of a pixel: CSS Backgrounds and
+// Borders defines them as 1, 3 and 5 pixels.
 struct WidthName {
   std::string_view name;
   std::int32_t thousandths;
 };
 constexpr std::array<WidthName, 3> kBorderWidths = {{{"thin", 1000}, {"medium", 3000}, {"thick", 5000}}};
-// The functions a colour may be written with.
+// The functions that a color may be written with.
 constexpr std::array<std::string_view, 4> kColourFunctions = {"rgb(", "rgba(", "hsl(", "hsla("};
 
 CssValue KeywordValue(CssKeyword keyword) noexcept {
@@ -228,8 +227,8 @@ bool FindWord(std::span<const Word> words, std::string_view text, CssValue& valu
   return false;
 }
 
-// What a unit is in the units that are kept: one of it is `times` over
-// `over` of `unit`.
+// A unit, and how it converts to one of the units that CssReader keeps:
+// one of it is `times` over `over` of `unit`.
 struct UnitName {
   std::string_view name;
   CssUnit unit;
@@ -252,7 +251,7 @@ constexpr std::array<UnitName, 12> kUnits = {{
     {"ch", CssUnit::kEm, 1, 2},
 }};
 
-// What a length may be.
+// What a length is allowed to be.
 struct Lengths {
   bool negative = false;  // Below zero.
   bool number = false;    // A number with no unit, other than 0.
@@ -294,7 +293,7 @@ bool ParseLength(std::string_view text, Lengths may, CssValue& value) noexcept {
   const std::string_view unitName = After(text, at);
   if (unitName.size() > 1 && (unitName[0] == 'e' || unitName[0] == 'E') &&
       (IsDigit(unitName[1]) || unitName[1] == '+' || unitName[1] == '-')) {
-    return false;  // A number written with a power of ten: no book has one.
+    return false;  // A number in scientific notation: no book has one.
   }
   std::int64_t number = (whole * 1000) + thousandths;
   CssUnit unit = CssUnit::kNumber;
@@ -302,7 +301,7 @@ bool ParseLength(std::string_view text, Lengths may, CssValue& value) noexcept {
     if (number != 0 && !may.number) {
       return false;
     }
-    // Nothing of any unit is nothing of every unit.
+    // Zero in any unit is zero in every unit.
     unit = may.number ? CssUnit::kNumber : CssUnit::kPx;
   } else {
     const UnitName* found = nullptr;
@@ -332,8 +331,9 @@ bool ParseLength(std::string_view text, Lengths may, CssValue& value) noexcept {
   return true;
 }
 
-// The next piece of a value, where pieces have spaces between them:
-// brackets and quotes keep their spaces. `rest` is moved past it.
+// Returns the next piece of a value, where spaces separate the pieces:
+// the spaces inside parentheses and quotes stay in their piece. Moves
+// `rest` past the piece.
 std::string_view NextPiece(std::string_view& rest) noexcept {
   rest = Trimmed(rest);
   std::size_t at = 0;
@@ -362,12 +362,12 @@ std::string_view NextPiece(std::string_view& rest) noexcept {
   return piece;
 }
 
-// Reads one declaration's value for a property and tells the sink.
+// Parses one declaration's value for a property and reports it to the sink.
 class Declaring {
  public:
   Declaring(const Sink& sink, bool important) noexcept : sink_(sink), important_(important) {}
 
-  // A property whose value is one of some words.
+  // A property whose value is one of a set of keywords.
   bool Words(CssProperty property, std::span<const Word> words, std::string_view text) const noexcept {
     CssValue value;
     if (!Everywhere(text, value) && !FindWord(words, text, value)) {
@@ -377,7 +377,7 @@ class Declaring {
     return true;
   }
 
-  // One whose value is a length, or one of some words.
+  // A property whose value is a length, or one of a set of keywords.
   bool Length(CssProperty property, Lengths may, std::span<const Word> words, std::string_view text) const noexcept {
     CssValue value;
     if (!Everywhere(text, value) && !FindWord(words, text, value) && !ParseLength(text, may, value)) {
@@ -412,8 +412,8 @@ class Declaring {
     return true;
   }
 
-  // The lines drawn on text. Of several, the first is the one; a colour
-  // or a kind of line beside it is passed over.
+  // The lines drawn on text. Of several, the first one counts. The
+  // function skips a color or a line style beside it.
   bool TextDecoration(std::string_view text) const noexcept {
     CssValue value;
     if (!Everywhere(text, value)) {
@@ -429,8 +429,8 @@ class Declaring {
     return true;
   }
 
-  // `margin` and `padding`: one to four lengths, for the four sides as
-  // CSS deals them out.
+  // `margin` and `padding`: one to four lengths, assigned to the four
+  // sides as CSS specifies.
   bool Sides(CssProperty top, Lengths may, std::span<const Word> words, std::string_view text) const noexcept {
     std::array<CssValue, 4> values;
     std::size_t count = 0;
@@ -451,7 +451,7 @@ class Declaring {
     if (count == 0) {
       return false;
     }
-    // Top, right, bottom, left: which of the values given each one takes.
+    // For top, right, bottom and left: which of the given values each takes.
     constexpr std::array<std::array<std::size_t, 4>, 4> kWhich = {
         {{0, 0, 0, 0}, {0, 1, 0, 1}, {0, 1, 2, 1}, {0, 1, 2, 3}}};
     for (std::size_t side = 0; side < 4; ++side) {
@@ -461,8 +461,8 @@ class Declaring {
     return true;
   }
 
-  // `font-variant`: its words, and how figures are drawn set to normal, as
-  // a value of `font-variant` sets it in CSS.
+  // `font-variant`: its keywords. Also sets how figures are drawn to
+  // normal, as any value of `font-variant` does in CSS.
   bool FontVariant(std::string_view text) const noexcept {
     CssValue value;
     if (Everywhere(text, value)) {
@@ -478,9 +478,9 @@ class Declaring {
     return true;
   }
 
-  // `font-variant-numeric`: normal, or a word or more for how figures are
-  // drawn, no two of one kind. Of those only `oldstyle-nums` is kept; a
-  // value without it comes to normal.
+  // `font-variant-numeric`: normal, or one or more keywords for how
+  // figures are drawn, no two of the same kind. Of those, the function
+  // keeps only `oldstyle-nums`, and a value without it resolves to normal.
   bool FontVariantNumeric(std::string_view text) const noexcept {
     CssValue value = KeywordValue(CssKeyword::kNormal);
     if (!Everywhere(text, value) && !SameButForCase(Trimmed(text), "normal")) {
@@ -510,8 +510,8 @@ class Declaring {
   }
 
   // `font`: style, variant and weight in any order, then the size, with
-  // the line's height after a `/` if it is given, then the family. What
-  // is left out is set to normal, as CSS has it.
+  // the line height after a `/` if the value gives one, then the family.
+  // It sets whatever the value leaves out to normal, as CSS specifies.
   bool Font(std::string_view text) const noexcept {
     CssValue all;
     if (Everywhere(text, all)) {
@@ -546,7 +546,7 @@ class Declaring {
       }
       piece = NextPiece(text);
     }
-    // The size, and after a slash the line's height.
+    // The size, and the line height after a slash.
     const std::size_t slash = piece.find('/');
     const std::string_view sizeText = First(piece, slash);
     if (!FindWord(kFontSizes, sizeText, size) && !ParseLength(sizeText, {}, size)) {
@@ -572,10 +572,10 @@ class Declaring {
     return true;
   }
 
-  // `list-style`: what stands before an item, where it stands and a
-  // picture to stand there, in any order. Only the first of those is
-  // kept. A `none` is for the picture if something else is said of what
-  // stands there, and what is left out is a disc, as CSS has it.
+  // `list-style`: the marker's type, its position and a picture for the
+  // marker, in any order. The function keeps only the type. A `none`
+  // applies to the picture if the value also gives a type, and a type that
+  // the value leaves out is a disc, as CSS specifies.
   bool ListStyle(std::string_view text) const noexcept {
     CssValue type;
     if (Everywhere(text, type)) {
@@ -592,7 +592,7 @@ class Declaring {
         none = true;
       } else if (FindWord(kListStyleTypes, piece, value)) {
         if (typed) {
-          return false;  // Two things to stand there.
+          return false;  // Two marker types.
         }
         type = value;
         typed = true;
@@ -622,10 +622,10 @@ class Declaring {
     return true;
   }
 
-  // `border`, `border-top` and `border-bottom`: a width, the line's style
-  // and a colour, in any order and each at most once, for the sides
-  // given. What is left out is as CSS starts it, no line and a medium
-  // width; the colour is passed over.
+  // `border`, `border-top` and `border-bottom`: a width, a line style and
+  // a color, in any order and each at most once, for the sides that the
+  // property names. Whatever the value leaves out takes CSS's initial
+  // value: no line and a medium width. The function skips the color.
   bool Border(std::span<const CssProperty> styles, std::span<const CssProperty> widths,
               std::string_view text) const noexcept {
     CssValue style = KeywordValue(CssKeyword::kNone);
@@ -674,8 +674,8 @@ class Declaring {
     return true;
   }
 
-  // `border-style` and `border-width`: one to four values, for the four
-  // sides as CSS deals them out; the top's and the bottom's are kept.
+  // `border-style` and `border-width`: one to four values, assigned to
+  // the four sides as CSS specifies. It keeps the top's and the bottom's.
   bool BorderSides(CssProperty top, CssProperty bottom, bool styles, std::string_view text) const noexcept {
     std::array<CssValue, 4> values;
     std::size_t count = 0;
@@ -696,8 +696,8 @@ class Declaring {
     if (count == 0) {
       return false;
     }
-    // One or two values give the top's to the bottom; three or four give
-    // the bottom its own, the third.
+    // With one or two values, the bottom takes the top's value. With three
+    // or four, the bottom takes its own, the third.
     sink_.Declare(top, values[0], important_);
     sink_.Declare(bottom, values[count >= 3 ? 2 : 0], important_);
     return true;
@@ -720,10 +720,10 @@ class Declaring {
     return ParseLength(text, {.percent = false}, value);
   }
 
-  // Whether a piece of a value may be a colour: `#` and three, four, six
-  // or eight hex digits; one of the functions a colour is written with,
-  // closed; or a word of letters, a colour's name (`transparent`,
-  // `currentcolor` and the rest). Which colour it is, is not read.
+  // Whether a piece of a value may be a color: `#` and three, four, six or
+  // eight hex digits, a closed call of one of the color functions, or a
+  // word made of letters, taken as a color's name (`transparent`,
+  // `currentcolor` and the rest). It does not check which color it is.
   static bool IsColour(std::string_view piece) noexcept {
     if (!piece.empty() && piece.front() == '#') {
       const std::string_view digits = After(piece, 1);
@@ -751,7 +751,7 @@ class Declaring {
   bool important_;
 };
 
-// Takes `!important` off the end of a value, if it is there.
+// Removes `!important` from the end of a value, if it is there.
 bool TakeImportant(std::string_view& value) noexcept {
   constexpr std::string_view kWord = "important";
   std::string_view text = Trimmed(value);
@@ -768,7 +768,7 @@ bool TakeImportant(std::string_view& value) noexcept {
   return true;
 }
 
-// One declaration, "name: value", told to the sink or dropped.
+// Reports one declaration, "name: value", to the sink, or drops it.
 void Declare(const Sink& sink, std::string_view text) noexcept {
   text = Trimmed(text);
   if (text.empty()) {
@@ -883,8 +883,8 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
   }
 }
 
-// Declarations with `;` between them, where a `;` inside brackets or
-// quotes is not between two.
+// Declarations separated by `;`, where a `;` inside parentheses or quotes
+// does not separate two.
 void DeclareAll(const Sink& sink, std::string_view text) noexcept {
   std::size_t start = 0;
   std::uint32_t depth = 0;
@@ -912,15 +912,15 @@ void DeclareAll(const Sink& sink, std::string_view text) noexcept {
 
 // ---- Selectors ----
 
-// Reads what a backslash stands for: `at` is at what follows the
-// backslash, and is moved past it; the character it stands for is written
-// at `out`, which is moved past that.
+// Decodes an escape. `at` points just after the backslash, and the
+// function moves it past the escape. The function writes the escaped
+// character at `out`, and moves `out` past that character.
 void TakeEscape(std::span<char> text, std::size_t& at, std::size_t& out) noexcept {
   if (!IsHex(text[at])) {
     text[out++] = text[at++];
     return;
   }
-  // Up to six digits of a character's number, and one space after.
+  // Up to six hex digits of a code point, and one space after them.
   std::uint32_t code = 0;
   for (int digits = 0; digits < 6 && at < text.size() && IsHex(text[at]); ++digits, ++at) {
     const char digit = AsciiLower(text[at]);
@@ -930,14 +930,15 @@ void TakeEscape(std::span<char> text, std::size_t& at, std::size_t& out) noexcep
     ++at;
   }
   if (code == 0 || code > 0x10FFFFU || (code >= 0xD800U && code <= 0xDFFFU)) {
-    // No character has that number: the mark for one that is missing
-    // stands for it. The mark is three bytes, and "\0" is two: the text is
-    // written where it is read from, and must not get ahead of the
-    // reading, so there a `?` has to do.
+    // No character has that code point, so the replacement character
+    // U+FFFD stands for it. U+FFFD takes three bytes, and "\0" is two. The
+    // function writes the text in place, where it reads it from, and the
+    // writing must not overtake the reading. So where the writing is fewer
+    // than three bytes behind the reading, as after "\0", it writes `?`.
     code = at - out >= 3 ? 0xFFFDU : '?';
   }
-  // As UTF-8, which for a character that there is, is never longer than
-  // the digits it was written with and their backslash.
+  // Writes the character as UTF-8. For a valid code point, the UTF-8 is
+  // never longer than the backslash and the digits it was written with.
   if (code < 0x80U) {
     text[out++] = static_cast<char>(code);
   } else if (code < 0x800U) {
@@ -955,13 +956,13 @@ void TakeEscape(std::span<char> text, std::size_t& at, std::size_t& out) noexcep
   }
 }
 
-// Reads a name where `at` is, taking the backslashes out of it where it
-// stands, and moves `at` past it. Empty if there is no name there.
+// Reads the name at `at`, decoding its escapes in place, and moves `at`
+// past it. Returns an empty name if there is no name there.
 std::string_view TakeName(std::span<char> text, std::size_t& at) noexcept {
   const std::size_t start = at;
   std::size_t out = at;
-  // A name begins with a letter, `_` or a byte past ASCII, after one `-`
-  // or none, or with two of `-`.
+  // A name begins with a letter, `_` or a byte beyond ASCII, after one `-`
+  // or none, or with two `-`.
   std::size_t first = at;
   if (first < text.size() && text[first] == '-') {
     ++first;
@@ -985,9 +986,9 @@ std::string_view TakeName(std::span<char> text, std::size_t& at) noexcept {
   return {text.data() + start, out - start};
 }
 
-// Reads a string where `at` is, at its opening quote, taking its quotes
-// and backslashes out of it where it stands, and moves `at` past it. False
-// if it is not closed before its line or the text ends.
+// Reads the string whose opening quote is at `at`, removing its quotes and
+// decoding its escapes in place, and moves `at` past it. Returns false if
+// the string is not closed before its line or the text ends.
 bool TakeString(std::span<char> text, std::size_t& at, std::string_view& string) noexcept {
   const char quote = text[at++];
   const std::size_t start = at;
@@ -1029,9 +1030,9 @@ void SkipSpaces(std::span<const char> text, std::size_t& at) noexcept {
   }
 }
 
-// Reads what a selector asks of an attribute's value, after the
-// attribute's name, as far as the `]`, and moves `at` past that. False if
-// what is there is not that.
+// Reads a selector's test of an attribute's value, from after the
+// attribute's name up to the `]`, and moves `at` past the `]`. Returns
+// false if the text there is not such a test.
 bool TakeAttributeValue(std::span<char> text, std::size_t& at, CssAttribute& attribute) noexcept {
   SkipSpaces(text, at);
   if (at < text.size() && text[at] == ']') {
@@ -1039,7 +1040,7 @@ bool TakeAttributeValue(std::span<char> text, std::size_t& at, CssAttribute& att
     return true;
   }
 
-  // What is asked, then the value: a string or a name.
+  // The test's operator, then the value: a string or a name.
   struct Asking {
     char mark;
     CssAttributeTest test;
@@ -1074,8 +1075,8 @@ bool TakeAttributeValue(std::span<char> text, std::size_t& at, CssAttribute& att
     }
   }
 
-  // After the value there may be an `i`, for any case, or an `s`, for the
-  // case as written, which it is without one.
+  // After the value there may be an `i`, to ignore case, or an `s`, to
+  // match the case as written, which is also the default.
   SkipSpaces(text, at);
   if (at < text.size() && text[at] != ']') {
     const std::string_view flag = TakeName(text, at);
@@ -1092,16 +1093,16 @@ bool TakeAttributeValue(std::span<char> text, std::size_t& at, CssAttribute& att
   return true;
 }
 
-// Reads what a selector asks of an attribute, where `at` is at its `[`,
-// and moves `at` past its `]`. False if what is there is not that.
+// Reads an attribute test of a selector, with `at` at its `[`, and moves
+// `at` past its `]`. Returns false if the text there is not one.
 bool TakeAttribute(std::span<char> text, std::size_t& at, CssAttribute& attribute) noexcept {
   attribute = CssAttribute();
   ++at;
   SkipSpaces(text, at);
 
-  // The name, which may have a namespace's prefix and a `|` before it:
-  // `*|` for any namespace, and `|` alone for none, which is what a name
-  // without a prefix has anyway.
+  // The name, which may have a namespace prefix and a `|` before it: `*|`
+  // for any namespace, and `|` alone for no namespace, which is also what a
+  // name without a prefix means.
   bool mayHavePrefix = true;
   if (at + 1 < text.size() && text[at] == '*' && text[at + 1] == '|') {
     attribute.anyPrefix = true;
@@ -1130,9 +1131,10 @@ bool TakeAttribute(std::span<char> text, std::size_t& at, CssAttribute& attribut
     return false;
   }
 
-  // Now that it is known to be one, the name is made what a document has:
-  // in small letters, and after a prefix a `:` and the rest, which is
-  // never further on than where it was read.
+  // Now that the text is known to be an attribute test, the function
+  // rewrites the name as a document writes it: in lowercase, and after a
+  // prefix, a `:` and the rest. It writes the rest no further on than where
+  // it read it.
   if (localLength != 0) {
     text[nameStart + nameLength] = ':';
     for (std::size_t i = 0; i < localLength; ++i) {
@@ -1145,8 +1147,8 @@ bool TakeAttribute(std::span<char> text, std::size_t& at, CssAttribute& attribut
   return true;
 }
 
-// Moves `at` past brackets that open where it is, to after the one that
-// closes them, or to the end.
+// Moves `at` from the bracket that opens at it to just after the bracket
+// that closes it, or to the end.
 void SkipBrackets(std::span<const char> text, std::size_t& at) noexcept {
   std::uint32_t depth = 0;
   char quote = 0;
@@ -1171,16 +1173,16 @@ void SkipBrackets(std::span<const char> text, std::size_t& at) noexcept {
   }
 }
 
-// Reads one selector and tells the sink of it, or of why it was dropped.
-// False if it was dropped.
+// Reads one selector and reports it to the sink, or reports why it dropped
+// the selector. Returns false if it dropped the selector.
 bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
   text = Trimmed(text);
   const std::string_view whole = ViewOf(text);
   std::array<CssCompound, CssReader::kMaxCompounds> compounds;
   std::array<std::string_view, CssReader::kMaxClasses> classes;
   std::array<CssAttribute, CssReader::kMaxAttributes> attributes;
-  // Where each part's classes begin among `classes`, and how many it has;
-  // and the same for what it asks of attributes.
+  // Where each part's classes begin in `classes`, and how many it has. The
+  // same for its attribute tests.
   std::array<std::size_t, CssReader::kMaxCompounds> classStart{};
   std::array<std::size_t, CssReader::kMaxCompounds> classCount{};
   std::array<std::size_t, CssReader::kMaxCompounds> attributeStart{};
@@ -1228,14 +1230,14 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
       combinator = CssCombinator::kDescendant;
     }
     if (firstLetter || compoundCount == compounds.size()) {
-      // Nothing comes after `::first-letter`; and there is room for only
-      // so many parts.
+      // Nothing may come after `::first-letter`, and there is room for
+      // only kMaxCompounds parts.
       sink.Drop(CssDropped::kSelectorOther, whole);
       return false;
     }
 
-    // One part: an element's name or `*`, then classes, an id, what is
-    // asked of attributes and pseudo-classes, in any order.
+    // One part: an element's name or `*`, then classes, an id, attribute
+    // tests and pseudo-classes, in any order.
     CssCompound& compound = compounds[compoundCount];
     compound = CssCompound();
     compound.combinator = combinator;
@@ -1258,13 +1260,13 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
       any = true;
     }
     if (at < text.size() && text[at] == '|') {
-      sink.Drop(CssDropped::kSelectorOther, whole);  // A name with a namespace before it.
+      sink.Drop(CssDropped::kSelectorOther, whole);  // A name with a namespace prefix.
       return false;
     }
     while (at < text.size() && !IsSpace(text[at]) && text[at] != '>' && text[at] != '+' && text[at] != '~') {
       const char mark = text[at];
       if (firstLetter) {
-        sink.Drop(CssDropped::kSelectorOther, whole);  // Nothing comes after `::first-letter`, in its own part either.
+        sink.Drop(CssDropped::kSelectorOther, whole);  // Nothing may come after `::first-letter`, even in its own part.
         return false;
       }
       if (mark == '[') {
@@ -1302,8 +1304,8 @@ bool ReadSelector(const Sink& sink, std::span<char> text) noexcept {
         sink.Drop(CssDropped::kSelectorOther, whole);
         return false;
       }
-      // A pseudo-class, with one colon, or a pseudo-element, with two; and
-      // the four pseudo-elements that are older than the second colon.
+      // A pseudo-class, with one colon, or a pseudo-element, with two. The
+      // four pseudo-elements that predate the double colon may have one.
       const std::size_t colon = at;
       ++at;
       bool element = false;
@@ -1386,8 +1388,8 @@ std::size_t SelectorEnd(std::span<const char> text) noexcept {
   return text.size();
 }
 
-// What a url is, of `url(x)`, `url("x")` or `"x"`, with what follows it
-// left in `after`. Empty if `text` is none of those.
+// Returns the URL in `url(x)`, `url("x")` or `"x"`, and sets `after` to
+// what follows it. Returns an empty URL if `text` is none of those.
 std::string_view TakeUrl(std::string_view text, std::string_view& after) noexcept {
   text = Trimmed(text);
   if (text.size() >= 4 && SameButForCase(First(text, 4), "url(")) {
@@ -1413,9 +1415,9 @@ std::string_view TakeUrl(std::string_view text, std::string_view& after) noexcep
   return {};
 }
 
-// The text of a prelude without what a sheet inside an HTML page may have
-// round it (`<!--` and `-->`), or the mark that some files begin with:
-// none of them is part of the first selector.
+// The text of a prelude without the `<!--` and `-->` that may surround a
+// sheet inside an HTML page, or the byte order mark that some files begin
+// with: none of them is part of the first selector.
 std::span<char> Unwrapped(std::span<char> text) noexcept {
   text = Trimmed(text);
   for (const std::string_view wrapper :
@@ -1429,7 +1431,7 @@ std::span<char> Unwrapped(std::span<char> text) noexcept {
 
 }  // namespace
 
-// What the header says of its size.
+// The size that the header states.
 static_assert(sizeof(CssReader) < 2048);
 
 const char* CssPropertyName(CssProperty property) noexcept {
@@ -1713,12 +1715,12 @@ bool CssMediaApplies(std::string_view query) noexcept {
   if (query.empty()) {
     return true;
   }
-  // A list is for a reader if any query in it is.
+  // A list applies if any query in it applies.
   while (!query.empty()) {
     const std::size_t comma = query.find(',');
     std::string_view one = Trimmed(First(query, comma));
     query = comma == std::string_view::npos ? std::string_view() : After(query, comma + 1);
-    // A query with a condition in brackets is not for it, whatever the
+    // A query with a condition in parentheses never applies, whatever the
     // rest says: see the top of the header.
     if (one.empty() || one.contains('(')) {
       continue;
@@ -1732,7 +1734,7 @@ bool CssMediaApplies(std::string_view query) noexcept {
       word = NextPiece(one);
     }
     if (word.empty() || !Trimmed(one).empty()) {
-      continue;  // Not a query that is understood.
+      continue;  // A query that this function does not understand.
     }
     const bool screen = SameButForCase(word, "all") || SameButForCase(word, "screen");
     if (screen != turned) {
@@ -1861,8 +1863,8 @@ void CssReader::Keep(char ch) noexcept {
   }
 }
 
-// Comments are taken out here, wherever they are but inside quotes, so
-// that nothing after this sees one.
+// Take() removes comments wherever they are, except inside quotes, so that
+// nothing after it sees one.
 void CssReader::Take(char ch) noexcept {
   if (inComment_) {
     if (star_ && ch == '/') {
@@ -1882,7 +1884,7 @@ void CssReader::Take(char ch) noexcept {
       TakeText('/');
     }
     if (ch == '/') {
-      slash_ = true;  // Held back until it is known what follows.
+      slash_ = true;  // Held back until the next byte shows whether it opens a comment.
       return;
     }
   }
@@ -1890,7 +1892,7 @@ void CssReader::Take(char ch) noexcept {
 }
 
 void CssReader::TakeText(char ch) noexcept {
-  // Inside quotes, and after a backslash, a byte is only itself.
+  // Inside quotes, and after a backslash, a byte has no special meaning.
   if (quote_ != 0 || escaped_) {
     if (place_ != Place::kSkippedBlock) {
       Keep(ch);
@@ -1900,7 +1902,7 @@ void CssReader::TakeText(char ch) noexcept {
     } else if (ch == '\\') {
       escaped_ = true;
     } else if (ch == quote_ || ch == '\n') {
-      quote_ = 0;  // A string ends at its quote, and a line's end ends one that was left open.
+      quote_ = 0;  // A string ends at its closing quote, or at a line's end if it was left open.
     }
     return;
   }
@@ -1927,8 +1929,8 @@ void CssReader::TakePrelude(char ch) noexcept {
     return;
   }
   if (ch == '{') {
-    // A block begins here whatever brackets are open before it: a bracket
-    // that was never closed is not to take the rest of the sheet with it.
+    // A block begins here whatever brackets are open before it, so that a
+    // bracket that was never closed does not consume the rest of the sheet.
     EndPrelude(true);
     return;
   }
@@ -1942,8 +1944,8 @@ void CssReader::TakePrelude(char ch) noexcept {
       return;
     }
     if (ch == '}') {
-      // The end of an `@media` block that was being read; or a stray one,
-      // which is passed over with whatever came before it.
+      // The end of an `@media` block that CssReader was reading, or a stray
+      // `}`, which CssReader skips with whatever came before it.
       mediaDepth_ -= mediaDepth_ > 0 ? 1 : 0;
       ClearText();
       return;
@@ -2020,7 +2022,7 @@ void CssReader::EndAtRule(std::span<char> text, bool block) noexcept {
   const std::string_view rest = Trimmed(ViewOf(text.subspan(std::min(at, text.size()))));
   if (name == "media" && block) {
     if (CssMediaApplies(rest)) {
-      ++mediaDepth_;  // Its rules are read as any others are, and its `}` closes it.
+      ++mediaDepth_;  // CssReader reads its rules like any others, and its `}` closes it.
     } else {
       Drop(CssDropped::kMedia, rest);
       SkipBlock();
@@ -2042,8 +2044,8 @@ void CssReader::EndAtRule(std::span<char> text, bool block) noexcept {
 }
 
 void CssReader::BeginRule(std::span<char> selectors) noexcept {
-  // The handler is told a rule has begun when its first selector that can
-  // be read is found, and not before.
+  // The handler learns that a rule has begun when CssReader finds the
+  // rule's first readable selector, and not before.
   class Announcing final : public CssHandler {
    public:
     explicit Announcing(CssHandler& handler) noexcept : handler_(handler) {}
@@ -2116,7 +2118,7 @@ void CssReader::End() noexcept {
       EndRule();
       break;
     case Place::kPrelude:
-      // An at-rule with nothing after it but the end is whole.
+      // An at-rule followed only by the end of the sheet is complete.
       if (IsAtRule()) {
         EndPrelude(false);
       }

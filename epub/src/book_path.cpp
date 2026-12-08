@@ -20,9 +20,9 @@ int HexValue(char ch) noexcept {
   return -1;
 }
 
-// Writes `raw` to `out` with every %XX in it turned into the byte it
-// stands for. What only looks like one is left as it is written. Returns
-// false if it does not fit.
+// Writes `raw` to `out`, with each %XX in it decoded into the byte it
+// stands for. A '%' that only looks like the start of one stays as written.
+// Returns false if the result does not fit.
 bool Unescape(std::string_view raw, std::span<char> out, std::size_t& length) noexcept {
   length = 0;
   for (std::size_t k = 0; k < raw.size(); ++k) {
@@ -39,7 +39,7 @@ bool Unescape(std::string_view raw, std::span<char> out, std::size_t& length) no
   return true;
 }
 
-// Whether `reference` starts the way a reference to somewhere else does:
+// Whether `reference` begins as a reference to somewhere else does:
 // with a scheme and a colon ("https:", "mailto:"), or with "//".
 bool IsElsewhere(std::string_view reference) noexcept {
   if (reference.starts_with("//")) {
@@ -64,7 +64,7 @@ class PathBuilder {
  public:
   explicit PathBuilder(std::span<char> out) noexcept : out_(out) {}
 
-  // Takes one part of a path: a name, "." or "..".
+  // Applies one part of a path: a name, "." or "..".
   void Part(std::string_view part) noexcept {
     if (part.empty() || part == ".") {
       return;
@@ -92,7 +92,7 @@ class PathBuilder {
     }
   }
 
-  // Takes a run of parts with '/' between them.
+  // Applies a run of parts separated by '/'.
   void Parts(std::string_view parts) noexcept {
     std::size_t start = 0;
     for (std::size_t i = 0; i <= parts.size(); ++i) {
@@ -114,7 +114,7 @@ class PathBuilder {
 }  // namespace
 
 std::size_t ResolveBookPath(std::string_view base, std::string_view reference, std::span<char> path) noexcept {
-  // Only the part that names a file.
+  // Keep only the part that names a file.
   for (std::size_t i = 0; i < reference.size(); ++i) {
     if (reference[i] == '#' || reference[i] == '?') {
       reference.remove_suffix(reference.size() - i);
@@ -129,8 +129,8 @@ std::size_t ResolveBookPath(std::string_view base, std::string_view reference, s
   if (reference.front() != '/') {
     builder.Parts(base);
   }
-  // The reference a part at a time, each with its %XX turned into bytes
-  // first, so that a part which decodes to ".." is treated as one.
+  // Apply the reference a part at a time, decoding each part's %XX first,
+  // so that a part that decodes to ".." counts as one.
   std::size_t start = 0;
   for (std::size_t i = 0; i <= reference.size(); ++i) {
     if (i < reference.size() && reference[i] != '/') {
@@ -145,7 +145,7 @@ std::size_t ResolveBookPath(std::string_view base, std::string_view reference, s
     std::array<char, 256> decoded{};
     std::size_t length = 0;
     if (!Unescape(raw, decoded, length)) {
-      return 0;  // One name longer than any a book has.
+      return 0;  // A single name longer than any that a book has.
     }
     builder.Part(std::string_view(decoded.data(), length));
   }

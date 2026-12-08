@@ -14,14 +14,15 @@ namespace bn::epub {
 
 namespace {
 
-// What a row asked for that is not there has: no characters.
+// The bits of a requested row that the set does not have: no characters.
 constexpr std::array<std::uint8_t, kCharacterRowBits> kNoBits{};
 
 std::uint32_t NumberAt(std::span<const std::uint8_t> memory, std::size_t index) noexcept {
   return core::LoadLe16(memory.subspan(index * kCharacterRowBytes).first<2>());
 }
 
-// A part of the memory given a set, or nothing where it is too small.
+// A part of the memory given to a set, or an empty span where that memory is
+// too small.
 std::span<std::uint8_t> PartOf(std::span<std::uint8_t> memory, std::size_t from, std::size_t length) noexcept {
   return memory.size() >= kCharacterSetBytes ? memory.subspan(from, length) : std::span<std::uint8_t>{};
 }
@@ -68,15 +69,15 @@ std::span<std::uint8_t> CharacterSet::RowFor(std::uint32_t row) noexcept {
       whole_ = false;
       return {};
     }
-    // The rows after it move up one.
+    // Move the rows after it up one.
     std::memmove(memory_.subspan((index + 1) * kCharacterRowBytes).data(),
                  memory_.subspan(index * kCharacterRowBytes).data(), (rows_ - index) * kCharacterRowBytes);
     const std::span<std::uint8_t> made = memory_.subspan(index * kCharacterRowBytes, kCharacterRowBytes);
     core::StoreLe16(made.first<2>(), static_cast<std::uint16_t>(row));
     std::ranges::fill(made.subspan(2), std::uint8_t{0});
     ++rows_;
-    // The places of the row made and of those it moved, as far as the
-    // rows go that have places, which are the first.
+    // Update the places of the new row and of the rows that it moved, up to
+    // the last row that has a place; those rows come first.
     for (std::size_t i = index; i < rows_; ++i) {
       const std::uint32_t number = NumberAt(memory_, i);
       if (number >= places_.size()) {
@@ -85,7 +86,7 @@ std::span<std::uint8_t> CharacterSet::RowFor(std::uint32_t row) noexcept {
       places_[number] = static_cast<std::uint8_t>(i);
     }
   }
-  // Where its bits are, which a row made before it may have moved.
+  // Where its bits are, which creating a row may have moved.
   lastBits_ = memory_.subspan((index * kCharacterRowBytes) + 2, kCharacterRowBits);
   lastRow_ = row;
   return lastBits_;

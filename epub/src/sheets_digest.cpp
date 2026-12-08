@@ -11,13 +11,13 @@ namespace bn::epub {
 
 namespace {
 
-// `checksum` with `text` taken into it.
+// `checksum` updated with `text`.
 std::uint32_t With(std::uint32_t checksum, std::string_view text) noexcept {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
   return core::Crc32({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, checksum);
 }
 
-// And with a number, written in decimal.
+// `checksum` updated with a number, written in decimal.
 std::uint32_t WithNumber(std::uint32_t checksum, std::uint32_t value) noexcept {
   std::array<char, 10> digits{};
   std::size_t first = digits.size();

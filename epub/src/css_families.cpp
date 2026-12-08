@@ -7,18 +7,18 @@
 
 #include "epub/css.h"
 
-// Which kind of face a font-family value asks for (see css.h). The names
-// that are known are the ones the books name most, in the many ways they
-// write them, and the faces a computer or a reading device is likely to
-// have; each is classed by what the face is. A name that is not here is
-// not classed, and the next name of the list is tried.
+// The family class that a font-family value asks for (see css.h). The
+// known names are the faces that books name most often, in the many ways
+// that books write them, and the faces that a computer or a reading device
+// is likely to have. Each has the class of its face. A name that is not
+// here has no class, and the classifier tries the next name in the list.
 
 namespace bn::epub {
 
 namespace {
 
-// The most words of one name that are told apart. The longest name here
-// has 16 letters.
+// The most words of one name that the classifier keeps track of. The
+// longest known name has 16 letters.
 constexpr std::size_t kMostWords = 16;
 
 struct Keyword {
@@ -26,7 +26,7 @@ struct Keyword {
   CssFamilyClass familyClass;
 };
 
-// CSS's own words for a kind of face.
+// CSS's generic family keywords.
 constexpr auto kKeywords = std::to_array<Keyword>({
     {"serif", CssFamilyClass::kSerif},
     {"ui-serif", CssFamilyClass::kSerif},
@@ -45,17 +45,17 @@ constexpr CssFamilyClass kSans = CssFamilyClass::kSans;
 constexpr CssFamilyClass kMono = CssFamilyClass::kMono;
 constexpr CssFamilyClass kScript = CssFamilyClass::kScript;
 constexpr CssFamilyClass kOther = CssFamilyClass::kOther;
-// A maker's name, or a word like one: it says nothing of the face, and is
-// here so that a known name found inside it is not taken ("mono" in
+// A foundry's name, or a word like one: it says nothing about the face,
+// and is listed so that a known name inside it does not match ("mono" in
 // "Monotype").
 constexpr CssFamilyClass kNothing = CssFamilyClass::kUnset;
 constexpr bool kAnywhere = false;
 constexpr bool kWholeWord = true;
 
-// The names that are known, in the order of their letters. A name counts
-// wherever it is found among the letters of a family's name, or, for the
-// short ones that some other word could hold ("arial" in "Material"), only
-// as a whole word of it.
+// The known names, in alphabetical order. A known name matches wherever
+// it appears among the letters of a family's name. A short one that could
+// be part of some other word ("arial" in "Material") matches only as a
+// whole word of the family's name.
 constexpr auto kKnown = std::to_array<CssKnownFamily>({
     {"academyengraved", kSerif, kAnywhere},
     {"agencyfb", kSans, kAnywhere},
@@ -300,8 +300,8 @@ constexpr bool InOrderAndOfLetters() noexcept {
         return false;
       }
     }
-    // A name that counts as a whole word is in no word that says nothing,
-    // so a whole word found is never hidden by one.
+    // No word that says nothing about a face contains a name that matches
+    // only as a whole word, so such a word never hides a whole-word match.
     for (const CssKnownFamily& nothing : kKnown) {
       if (kKnown[i].wholeWord && nothing.familyClass == CssFamilyClass::kUnset && nothing.name.contains(name)) {
         return false;
@@ -314,8 +314,7 @@ static_assert(InOrderAndOfLetters(),
               "the names that are known are small letters only, each once, in order; one that says nothing counts "
               "anywhere, and has no name inside it that counts as a whole word");
 
-// The `length` letters of `text` from `at`, or as many of them as there
-// are.
+// Up to `length` letters of `text`, starting at `at`.
 std::string_view Part(std::string_view text, std::size_t at, std::size_t length) noexcept {
   text.remove_prefix(std::min(at, text.size()));
   text.remove_suffix(text.size() - std::min(length, text.size()));
@@ -352,8 +351,8 @@ CssFamilyClass CssClassOfFamily(std::string_view name, CssFamilyHow& how) noexce
       return keyword.familyClass;
     }
   }
-  // The name's letters with nothing between them, and where among them
-  // each of its words begins and how long it is.
+  // The name's letters with nothing between them, and, for each of its
+  // words, where the word begins among those letters and how long it is.
   struct Word {
     std::uint8_t start = 0;
     std::uint8_t length = 0;
@@ -363,7 +362,7 @@ CssFamilyClass CssClassOfFamily(std::string_view name, CssFamilyHow& how) noexce
   std::size_t count = 0;
   std::size_t wordCount = 0;
   bool inWord = false;
-  bool counted = false;  // The word being gone through is one of `words`.
+  bool counted = false;  // The current word has an entry in `words`.
   for (const char ch : name) {
     if (ch < 'a' || ch > 'z') {
       inWord = false;
@@ -386,10 +385,10 @@ CssFamilyClass CssClassOfFamily(std::string_view name, CssFamilyHow& how) noexce
   }
   const std::string_view all(letters.data(), count);
 
-  // Where the words that say nothing are: for each letter that is inside
-  // one, how far the one that reaches furthest from there goes. A name
-  // found from `at` to `end` is hidden if that is `end` or beyond; which
-  // such a word itself always is, so it is never taken.
+  // Where the words that say nothing about a face are: for each letter
+  // inside one of them, the end of the one that reaches furthest from that
+  // letter. A name found from `at` to `end` is hidden if that end is `end`
+  // or beyond. Such a word always hides itself, so it never wins.
   std::array<std::uint8_t, kCssMostFamilyLetters> nothingTo{};
   for (const CssKnownFamily& known : kKnown) {
     if (known.familyClass != CssFamilyClass::kUnset) {
@@ -404,16 +403,16 @@ CssFamilyClass CssClassOfFamily(std::string_view name, CssFamilyHow& how) noexce
   }
   const auto hidden = [&nothingTo](std::size_t at, std::size_t length) { return nothingTo[at] >= at + length; };
 
-  // The longest name that is known and is found there, not hidden; of two
-  // as long, the later.
+  // The longest known name that appears there and is not hidden; of two of
+  // equal length, the later.
   const CssKnownFamily* best = nullptr;
   std::size_t bestAt = 0;
   for (const CssKnownFamily& known : kKnown) {
     if (best != nullptr && known.name.size() < best->name.size()) {
       continue;
     }
-    // The last place it is found that is not hidden. A whole word never
-    // is: the names are checked for that where they are listed.
+    // The last place where it appears and is not hidden. A whole-word
+    // match is never hidden: the static_assert after the list checks that.
     std::size_t at = std::string_view::npos;
     if (known.wholeWord) {
       for (std::size_t word = wordCount; word-- > 0;) {

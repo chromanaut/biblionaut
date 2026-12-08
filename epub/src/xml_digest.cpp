@@ -15,7 +15,7 @@ void XmlEventDigest::Add(std::string_view bytes) noexcept {
 }
 
 void XmlEventDigest::AddEscaped(std::string_view raw) noexcept {
-  // What needs no escaping goes in runs, as long as they come.
+  // Add each run of characters that need no escaping in one call.
   std::size_t start = 0;
   for (std::size_t i = 0; i < raw.size(); ++i) {
     std::string_view escape;

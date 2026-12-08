@@ -32,7 +32,7 @@ using segment_format::Put16;
 using segment_format::Put32;
 
 // The parts of the writer's memory, after its three pages.
-constexpr std::size_t kTextItem = 1024;  // A text item being put together, its head with it.
+constexpr std::size_t kTextItem = 1024;  // A text item being assembled, with its head.
 constexpr std::size_t kTextBytes = kTextItem - kHead;
 constexpr std::size_t kIndexEntries = kSegmentIndexPages * kPageEntry;
 constexpr std::size_t kAnchorEntries = kSegmentAnchorPages * kPageEntry;
@@ -42,8 +42,8 @@ constexpr std::size_t kTableEntries = kSegmentTables * kTableEntry;
 static_assert((3 * kPage) + kTextItem + kIndexEntries + kAnchorEntries + kPictureNumbers + kTags + kTableEntries ==
               kSegmentWriterBytes);
 static_assert(kSegmentPictures * kPictureEntry <= kPage);
-// The page of characters, its head and every row there may be, is a page at
-// the most, and its count of rows goes in its head's byte.
+// The page of characters, with its head and every row it may hold, fits in a
+// page, and its count of rows fits in the byte of its head.
 static_assert(kHead + kCharacterSetRowsBytes <= kPage && kCharacterSetRows <= 255);
 
 constexpr std::uint32_t kMostLeftOut = 65535;
@@ -252,8 +252,8 @@ void SegmentWriter::CountCharacters(std::string_view text) noexcept {
     if (keep) {
       characterSet_.Add(character.codePoint);
     }
-    // A bit for each row of 256 characters; the last also for everything
-    // past the first 65,536.
+    // One bit for each row of 256 characters; the last bit also stands for
+    // every character past the first 65,536.
     const std::uint32_t row = character.codePoint < 65536 ? character.codePoint >> 8U : 255U;
     chapter_.characterRows[row / 8] |= static_cast<std::uint8_t>(1U << (row % 8));
   }
@@ -290,8 +290,9 @@ SegmentStatus SegmentWriter::Text(std::string_view text) noexcept {
     const std::size_t room = kTextBytes - textFill_;
     std::size_t take = std::min(room, text.size());
     if (take < text.size()) {
-      // Not all of it goes in this item: the item ends where a character
-      // does. Text that is no characters at all is cut where it falls.
+      // The text does not all fit in this item, so the item ends at the end
+      // of a character. Text that is not made of characters is cut where the
+      // item is full.
       std::size_t cut = take;
       for (int back = 0; back < 3 && cut > 0 && IsInsideCharacter(text[cut]); ++back) {
         --cut;
@@ -369,7 +370,8 @@ void SegmentWriter::NotePicture(std::uint16_t number) noexcept {
   if (number == kSegmentNoPicture) {
     return;
   }
-  // Where it is, or belongs, among those met: they are kept in order.
+  // Finds where the number is, or belongs, among the pictures met so far,
+  // which the writer keeps in order.
   std::size_t low = 0;
   std::size_t high = pictureCount_;
   while (low < high) {
@@ -460,7 +462,7 @@ SegmentStatus SegmentWriter::EndBlock(bool carriedOn) noexcept {
   if (stage_ != Stage::kBlocks || !inBlock_ || linkOpen_) {
     return Fail(SegmentStatus::kMisused);
   }
-  // A block is never of no characters.
+  // A block always has at least one character.
   const std::uint32_t characters = blockCharacters_ == 0 ? 1U : blockCharacters_;
   std::array<std::uint8_t, 4> number{};
   Put32(number, 0, characters);
@@ -541,7 +543,7 @@ bool SegmentWriter::EndTable() noexcept {
   }
   tableOpen_ = false;
   if (columnsMeasured_ < 2) {
-    return true;  // Nothing to share out.
+    return true;  // Fewer than two columns: no width to share among them.
   }
   if (tables_ == kSegmentTables) {
     CountLeftOut(1);
@@ -575,8 +577,8 @@ SegmentStatus SegmentWriter::Anchor(std::string_view name) noexcept {
   if (name.empty()) {
     return SegmentStatus::kOk;
   }
-  // The block in hand, or the one that follows: either way the next to
-  // be ended.
+  // The id is in the current block, or in the block that follows: either
+  // way, in the next block to be ended.
   if (name.size() > kSegmentMostName || blocks_ >= kSegmentIndexedBlocks) {
     CountLeftOut(1);
     return SegmentStatus::kOk;
@@ -584,11 +586,11 @@ SegmentStatus SegmentWriter::Anchor(std::string_view name) noexcept {
   const std::size_t bytes = name.size() + kAnchorOther;
   if (anchorFill_ + bytes > anchors_.size()) {
     if (anchorPages_ + 1 == kSegmentAnchorPages) {
-      CountLeftOut(1);  // This page is the last there may be.
+      CountLeftOut(1);  // This page is the last one allowed.
       return SegmentStatus::kOk;
     }
-    // The page goes between two items, never inside one: text that is
-    // being put together is not in the segment yet, and follows it.
+    // The page goes between two items, never inside one: the text item
+    // being assembled is not in the segment yet, and follows the page.
     const std::span<const std::uint8_t> page = BeginAnchorPage();
     if (status_ != SegmentStatus::kOk || !Append(page)) {
       return status_;
@@ -685,7 +687,8 @@ SegmentStatus SegmentWriter::BeginFinish(ChapterState state, std::uint8_t reason
   Put32(head, segment_format::kDirectoryAtCharacters, characters_);
   Put32(head, segment_format::kDirectoryAtSourceBytes, sourceBytes);
   Put16(head, segment_format::kDirectoryAtTables, static_cast<std::uint16_t>(tables_));
-  // The characters not kept: no rows, and not whole if the text had any.
+  // Where the writer does not keep the characters, the directory records no
+  // rows, and records them as not whole if the text had any.
   const bool whole = keepCharacters_
                          ? characterSet_.Whole()
                          : std::ranges::all_of(chapter_.characterRows, [](std::uint8_t bits) { return bits == 0; });
@@ -706,7 +709,8 @@ bool SegmentWriter::Step() noexcept {
     return false;
   }
   if (!waiting_.empty()) {
-    // More of what was begun: the stage moves on once it is all added.
+    // Adds more of what an earlier step began; the next stage runs once all
+    // of it is added.
     static_cast<void>(Drain());
     return status_ == SegmentStatus::kOk;
   }
@@ -718,7 +722,8 @@ bool SegmentWriter::Step() noexcept {
       }
       return status_ == SegmentStatus::kOk;
     case Stage::kEndAnchors:
-      // Characters not kept have no page, and no step of it.
+      // Where the writer does not keep the characters, there is no page of
+      // characters and no step for it.
       stage_ = keepCharacters_ ? Stage::kEndCharacters : Stage::kEndLast;
       if (anchorFill_ > 0) {
         waiting_ = BeginAnchorPage();
@@ -740,8 +745,9 @@ bool SegmentWriter::Step() noexcept {
       }
       return status_ == SegmentStatus::kOk;
     case Stage::kEndLast:
-      // The index page is done with: its memory is the pictures' records
-      // from here on, each with no size until one is given.
+      // The writer no longer needs the index page: from here on its memory
+      // holds the pictures' records, each with no size until the caller sets
+      // one.
       for (std::size_t i = 0; i < pictureCount_; ++i) {
         const std::span<std::uint8_t> entry = index_.subspan(i * kPictureEntry, kPictureEntry);
         std::fill(entry.begin(), entry.end(), std::uint8_t{0});
@@ -764,8 +770,8 @@ bool SegmentWriter::Step() noexcept {
           waiting_ = tableEntries_.first(tables_ * kTableEntry);
           return true;
         case 4:
-          // The page of characters' entry, where there is a page; and
-          // otherwise, in the same step, the tags.
+          // The entry of the page of characters, where there is such a page;
+          // otherwise the tags, in the same step.
           if (characterSet_.Rows() > 0) {
             waiting_ = std::span<const std::uint8_t>(charactersEntry_).first(kCharactersEntry);
             return true;

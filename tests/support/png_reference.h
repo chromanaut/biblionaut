@@ -13,30 +13,29 @@
 #include "draw/png.h"
 #include "png_builder.h"
 
-// A second reading of a PNG file, the plain way: the whole file at once,
-// its chunks looked at one after another, its data decompressed by zlib,
-// its filters undone and its pixels turned to gray from their samples
-// (png_builder.h). It follows the rules draw/png.h states, and shares none
-// of the reader's code. tests/e2e/png_tool.py is the same reading in
-// Python.
+// A second PNG decoder, written in the plainest way. It reads the whole file at
+// once, examines its chunks one after another, decompresses its data with zlib,
+// undoes its filters, and turns its pixels to gray from their samples
+// (png_builder.h). It follows the rules that draw/png.h states, and shares none
+// of PngReader's code. tests/e2e/png_tool.py does the same decoding in Python.
 
 namespace bn::test {
 
 struct PngReference {
   draw::PngStatus status = draw::PngStatus::kOk;
   bool headerKnown = false;
-  PngPicture picture;  // Its size and kind: the samples are not kept.
+  PngPicture picture;  // Its size and kind, without its samples.
   bool interlaced = false;
-  std::vector<std::uint8_t> gray;  // The rows given, one after another.
+  std::vector<std::uint8_t> gray;  // The rows it produced, one after another.
   std::uint32_t rows = 0;
   std::uint32_t passed = 0;
   std::uint32_t bad = 0;
-  // Whether where the reading stops is known for sure. It is not when a
-  // chunk of the data goes wrong, or zlib refuses the data: the reader may
-  // then stop sooner or later, by how far ahead its inflater has read.
+  // Whether the point where decoding stops is certain. It is not when a chunk
+  // of the data is bad, or when zlib rejects the data: PngReader may then stop
+  // sooner or later, depending on how far ahead its inflater has read.
   bool exact = true;
-  // The rows came to more than it was asked to work out, and it left off:
-  // the rows it has are right, and how the reading ends is not known.
+  // The rows exceeded what the caller asked it to compute, so it stopped. The
+  // rows it has are correct, and how the decoding would end is unknown.
   bool leftOff = false;
 };
 
@@ -45,9 +44,9 @@ inline std::uint32_t ReferenceBe32(std::span<const std::uint8_t> bytes, std::siz
          (std::uint32_t{bytes[at + 2]} << 8U) | bytes[at + 3];
 }
 
-// What the reader should make of `file`, given `room` bytes for rows and a
-// whole window. No more than `mostBytes` of decompressed rows are worked
-// out.
+// What PngReader should produce from `file`, given `room` bytes for rows and a
+// whole window. It computes no more than `mostBytes` bytes of decompressed
+// rows.
 inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint64_t room,
                                    std::size_t mostBytes = 67108864) {
   using draw::PngStatus;
@@ -69,7 +68,7 @@ inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint
   const auto named = [&](std::size_t at, const char* name) {
     return std::equal(name, name + 4, file.begin() + static_cast<std::ptrdiff_t>(at));
   };
-  std::array<std::uint8_t, 256> palette{};  // As grays, alphas taken in.
+  std::array<std::uint8_t, 256> palette{};  // As grays, with alphas applied.
   std::size_t entries = 0;
   bool seenPalette = false;
   bool seenAlphas = false;
@@ -187,7 +186,7 @@ inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint
     }
   }
 
-  // The data of the IDAT chunks that follow one another.
+  // The data of the consecutive IDAT chunks.
   std::vector<std::uint8_t> stream;
   bool chunkFailed = false;
   draw::PngStatus failure = PngStatus::kTruncated;
@@ -251,13 +250,14 @@ inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint
   const int result = inflate(&z, Z_FINISH);
   const std::size_t made = plain.size() - z.avail_out;
   inflateEnd(&z);
-  // Left off, it stopped only for want of room: what it made is all there.
+  // It left off only if zlib stopped because the output was full, so that
+  // everything zlib produced is present.
   out.leftOff = out.leftOff && made == plain.size();
   const bool zlibFailed = result == Z_DATA_ERROR || result == Z_MEM_ERROR || result == Z_NEED_DICT;
   if (zlibFailed) {
     out.exact = false;
   }
-  // The rows that came out whole, filters undone.
+  // The rows that were decompressed whole, with their filters undone.
   std::vector<std::uint8_t> above(stride, 0);
   std::vector<std::uint8_t> row(stride);
   const std::size_t back = picture.Back();

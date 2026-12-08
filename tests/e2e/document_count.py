@@ -2,17 +2,17 @@
 """End-to-end check of what tools/check-books.py counts in the documents of a spine, run by CTest.
 
 The script counts the paragraphs and the ids of every document of each
-book's spine, and compares them with nothing a tool says. So this is
-where the counting itself is checked: it is run over
-two books made here, whose paragraphs and ids were counted by hand as
-they were written, and what it prints is set beside that.
+book's spine, and compares those counts with nothing that a tool reports.
+So this test checks the counting itself: it runs the script over two
+books generated here, whose paragraphs and ids were counted by hand when
+they were written, and compares what the script prints with those counts.
 
-Between them the books have a paragraph inside a paragraph's block, a
-line end, text in the head, in a style and in an SVG picture, white space
-in rows, characters of more than one byte and characters written as
-references, an id given twice, an anchor named and not given an id, a
-document the spine names twice, an item of the spine that is a picture,
-and one that is no file of the book.
+Between them, the books have a paragraph inside the block of another
+paragraph, a line end, text in the head, in a style element and in an SVG
+picture, runs of white space, characters of more than one byte and
+characters written as references, an id used twice, an anchor with a name
+and no id, a document that the spine names twice, a spine item that is a
+picture, and one that is not a file of the book.
 
 usage: document_count.py CHECK_BOOKS BN_ZIP BN_XML BN_EPUB BN_CSS BN_PNG BN_GIF BN_JPEG BN_BUNDLE BN_PAGES WORK_DIR
 """
@@ -37,7 +37,7 @@ def xhtml(body: str, head: str = "<title>None of this is text</title>") -> bytes
 
 
 # Eight paragraphs, the largest of 38 bytes ("Plain text, on two lines," and,
-# after a line end, "and a third."), and six ids whose names come to 24
+# after a line end, "and a third."), and six ids whose names total 24
 # bytes, the longest of them 6.
 FIRST = xhtml(
     '<h1 id="top">A   heading</h1>\n'                                    # "A heading"
@@ -143,10 +143,10 @@ def main() -> int:
                              capture_output=True, check=False)
         said = ran.stdout.decode("utf-8", "replace")
         expect(ran.returncode == 0, f"check-books.py ended with {ran.returncode}:\n{said}{ran.stderr.decode()}")
-        # The first line counts what the tools read, which is not this
-        # test's; nor are the five lines about the books' chapters, their
-        # pictures and their cells, which book_chapters.py and
-        # import_tool.py have.
+        # The first line counts what the tools read, which this test does
+        # not check; nor does it check the five lines about the books'
+        # chapters, their pictures and their cells, which
+        # book_chapters.py and import_tool.py check.
         said = "".join(line for line in said.splitlines(keepends=True)
                        if not line.startswith(("The documents of their spines, imported", "Their pictures: ",
                                                "The sizes of the pictures", "Their tables' cells: ")) and

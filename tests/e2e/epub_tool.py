@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """End-to-end check of bn-epub, and through it of the package reader, run by CTest.
 
-The unit tests say what the reader should make of packages written for
-them. Here books are made the way books are, by Python's zipfile module,
-and what bn-epub says of each is compared, line for line, with what a
-reading of the same book by Python's own XML parser says: the title, the
-author, the language, the cover, the tables of contents, and every
-document of the spine in its order; and then every entry of each table of
-contents, with the document it points into.
+The unit tests state what the package reader should produce for packages
+written for them. Here the test makes books the way real books are made,
+with Python's zipfile module, and compares, line for line, what bn-epub
+reports for each with what Python's own XML parser finds in the same book:
+the title, the author, the language, the cover, the tables of contents,
+and every document of the spine in order; and then every entry of each
+table of contents, with the document it points into.
 
 usage: epub_tool.py BN_EPUB WORK_DIR
 """
@@ -52,11 +52,11 @@ def kind(media_type: str | None) -> str:
 
 
 def entry_name(info: zipfile.ZipInfo) -> str:
-    """An entry's name as a book means it: the bytes in the ZIP file, read as UTF-8.
+    """An entry's name as the book intends it: the bytes in the ZIP file, decoded as UTF-8.
 
-    zipfile reads a name as UTF-8 only where the ZIP file says that it is,
-    and as code page 437 where it does not. Books are made whose names are
-    UTF-8 and whose ZIP files do not say so.
+    zipfile decodes a name as UTF-8 only where the ZIP file marks it as
+    UTF-8, and as code page 437 where it does not. Some books have names in
+    UTF-8 in ZIP files that do not mark them so.
     """
     return info.orig_filename.encode("utf-8" if info.flag_bits & 0x800 else "cp437").decode("utf-8", "surrogateescape")
 
@@ -66,12 +66,12 @@ def tidy(element: ET.Element | None) -> str:
 
 
 def reference(path: Path) -> list[str]:
-    """What bn-epub info should print for the book at `path`, but for its last two lines.
+    """What bn-epub info should print for the book at `path`, except its last two lines.
 
-    The line before those is the checksum, which is worked out here from
-    lines of its own: the same things, with each file given not by its name
-    but by where zipfile says its entry is, how long it is and what its
-    contents' checksum is (epub/package_digest.h).
+    The line before those is the checksum, which this function computes from
+    separate lines: the same items, with each file identified not by its
+    name but by its entry's offset, its size and its contents' checksum, as
+    zipfile reports them (epub/package_digest.h).
     """
     with zipfile.ZipFile(path) as archive:
         names = {entry_name(info) for info in archive.infolist()}
@@ -81,8 +81,8 @@ def reference(path: Path) -> list[str]:
             entries.setdefault(entry_name(info), f"{info.header_offset} {info.file_size} {info.CRC:08x}")
         container = ET.fromstring(archive.read("META-INF/container.xml"))
         package_path = next(e.get("full-path") for e in container.iter() if local(e.tag) == "rootfile")
-        # The one entity of HTML's that turns up in titles is told to the
-        # parser, which would stop at it otherwise.
+        # Declare to the parser the one HTML entity that occurs in titles,
+        # at which it would otherwise stop.
         parser = ET.XMLParser()
         parser.entity["nbsp"] = " "
         parser.feed(archive.read(package_path))
@@ -154,15 +154,15 @@ SPACE = re.compile(r"[ \t\r\n]+")
 
 
 def label(element: ET.Element | None) -> str:
-    """The text of an entry: every run of spaces and line ends one space. (Not of other kinds of space.)"""
+    """The text of an entry, with every run of spaces and line ends made one space (not other kinds of space)."""
     return SPACE.sub(" ", "".join(element.itertext())).strip(" ") if element is not None else ""
 
 
 def toc_reference(path: Path, kind: str | None) -> list[str] | str:
-    """What bn-epub toc should print for the book at `path`, but for its last line; or why it should refuse.
+    """What bn-epub toc should print for the book at `path`, except its last line; or why it should refuse the book.
 
-    `kind` is "nav", "ncx", or None for whichever the book is read by: its
-    nav if it has one, its NCX if not.
+    `kind` is "nav", "ncx", or None for the one that the book is read by:
+    its nav if it has one, and its NCX if not.
     """
     with zipfile.ZipFile(path) as archive:
         # The first entry of each name.
@@ -278,7 +278,7 @@ def write_book(path: Path, package_path: str, package: str, files: dict[str, byt
 
 
 def unmark_names(path: Path) -> None:
-    """Clears, in every header of the ZIP file at `path`, the bit that says its names are UTF-8."""
+    """Clears, in every header of the ZIP file at `path`, the bit that marks its names as UTF-8."""
     data = bytearray(path.read_bytes())
     with zipfile.ZipFile(path) as archive:
         at = archive.start_dir
@@ -292,11 +292,11 @@ def unmark_names(path: Path) -> None:
 
 
 def tables(names: list[str], with_nav: bool) -> dict[str, bytes]:
-    """The tables of contents of a book of these chapters, in parts of ten: an NCX, and a nav if asked for.
+    """The tables of contents of a book of these chapters, in parts of ten chapters: an NCX, and a nav if requested.
 
-    The two are not the same. The NCX's parts point at their first
-    chapter; the nav's are headings with no link. Every third chapter is
-    pointed at by a place within it.
+    The two differ. The NCX's parts point at their first chapter; the nav's
+    parts are headings with no link. The entry for every third chapter
+    points at a place within it.
     """
     def target(number: int) -> str:
         return names[number].replace(" ", "%20") + (f"#s{number}" if number % 3 == 0 else "")
@@ -373,8 +373,8 @@ def books(work: Path) -> list[Path]:
     package, files = novel(12, "2.0")
     add("in-order.epub", "OEBPS/content.opf", package, files, shuffled=False)
 
-    # The package at the top of the book, with the opf: prefix, a mark at
-    # its front that some editors put there, and a doctype.
+    # The package at the top level of the book, with the opf: prefix, a byte
+    # order mark at its start, which some editors add, and a doctype.
     package = ('﻿<?xml version="1.0"?>\n<!DOCTYPE package PUBLIC "+//ISBN 0-9673008-1-9//DTD OEB 1.2 Package//EN" '
                '"http://openebook.org/dtds/oeb-1.2/oebpkg12.dtd">\n'
                '<opf:package xmlns:opf="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
@@ -391,10 +391,10 @@ def books(work: Path) -> list[Path]:
     add("old-style.epub", "book.opf", package,
         {"a.html": b"a", "b.html": b"b", "pictures/c.gif": b"gif", "f.otf": b"font", "contents.ncx": b"ncx"})
 
-    # Things that are not as they should be: a file the package lists and
-    # the book does not have, documents the spine names and the manifest
-    # does not, a file somewhere else, two files with one id, a cover that
-    # is a page and not a picture, a table of contents the spine misnames.
+    # Faults: a file that the package lists and the book does not have,
+    # documents that the spine names and the manifest does not, a file
+    # elsewhere on the web, two files with one id, a cover that is a page
+    # rather than a picture, and a table of contents that the spine misnames.
     package = ('<package xmlns="http://www.idpf.org/2007/opf"><metadata><title>  Untidy  </title>'
                '<meta name="cover" content="page"/></metadata>\n<manifest>\n'
                '<item id="page" href="cover.xhtml" media-type="application/xhtml+xml"/>\n'
@@ -409,9 +409,9 @@ def books(work: Path) -> list[Path]:
     add("untidy.epub", "deep/er/package.opf", package,
         {"deep/er/cover.xhtml": b"c", "deep/er/one.xhtml": b"1", "deep/er/two.xhtml": b"2", "deep/er/toc.ncx": b"n"})
 
-    # Names that are not ASCII, in a ZIP file that does not say they are
-    # UTF-8, as some books come. The package and the table of contents name
-    # one document as it is and the other with its bytes written out.
+    # Names that are not ASCII, in a ZIP file that does not mark them as
+    # UTF-8, as in some real books. The package and the table of contents
+    # name one document directly and the other percent-encoded.
     escaped = "%E6%9C%AC%E6%96%87/%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9.xhtml"
     package = ('<package xmlns="http://www.idpf.org/2007/opf" version="2.0">'
                '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>名前</dc:title>'
@@ -486,11 +486,11 @@ def main() -> int:
                 tables_read += 1
                 entries += len(expected_toc) - 3
 
-        # What it costs: a book of 600 chapters, its files in no order, is
-        # found in at most three readings of the directory (two files looked
-        # for by name, a piece at a time, and one pass for the rest) and with
-        # no call to the ZIP reader's own search, in 16 bytes a file and 28 a
-        # document.
+        # What it costs: the package reader finds the files of a book of 600
+        # chapters, stored in no order, in at most three passes over the
+        # directory (two files looked up by name, a piece at a time, and one
+        # pass for the rest), with no call to the ZIP reader's own search,
+        # and in 16 bytes for each file and 28 for each document.
         lines = info(tool, work / "many-chapters.epub").stdout.decode("utf-8").splitlines()
         expect("manifest: 604" in lines and "spine: 600" in lines, f"many-chapters.epub: {lines[:12]!r}")
         expect(lines[-2] == f"memory: {604 * 16 + 600 * 24}", f"many-chapters.epub: {lines[-2]!r}")
@@ -498,16 +498,18 @@ def main() -> int:
         expect(cost["zip_finds"] == "0" and int(cost["zip_records"]) <= 3 * 607,
                f"many-chapters.epub: the cost was {lines[-1]!r}")
 
-        # With less memory than that the book is refused, and with exactly that it is not.
+        # With less memory than that, bn-epub refuses the book, and with
+        # exactly that much it does not.
         result = info(tool, work / "many-chapters.epub", "--memory", str(604 * 16 + 600 * 24))
         expect(result.returncode == 0, f"many-chapters.epub in exactly enough memory: {result.stderr!r}")
         result = info(tool, work / "many-chapters.epub", "--memory", str(604 * 16 + 600 * 24 - 4))
         expect(result.returncode == 1 and b"no memory" in result.stderr and result.stdout == b"",
                f"many-chapters.epub in too little memory: {result.stderr!r} {result.stdout[:80]!r}")
 
-        # A book whose package wants more than an X4 gives it (24,576 bytes)
-        # is refused where BN_DEVICE names an X4 or an X3, and read where it
-        # names a T5, or none, or where --memory gives it enough.
+        # bn-epub refuses a book whose package needs more memory than an X4
+        # provides (24,576 bytes) where BN_DEVICE names an X4 or an X3, and
+        # reads it where BN_DEVICE names a T5 or is not set, or where
+        # --memory gives it enough.
         package, files = novel(700, "3.0")
         write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
         for device, options, read in (("x4", (), False), ("x3", (), False), ("t5", (), True), (None, (), True),
@@ -521,7 +523,7 @@ def main() -> int:
                 expect(result.returncode == 1 and b"no memory" in result.stderr,
                        f"{what}: {result.returncode}, {result.stderr!r}")
 
-        # What is not a book is refused, and why is said.
+        # bn-epub refuses what is not a book, and reports why.
         with zipfile.ZipFile(work / "no-container.epub", "w") as archive:
             archive.writestr("content.opf", "<package/>")
         with zipfile.ZipFile(work / "no-package.epub", "w") as archive:
@@ -536,11 +538,10 @@ def main() -> int:
             result = info(tool, work / name)
             expect(result.returncode == 1 and why in result.stderr and result.stdout == b"",
                    f"{name}: bn-epub ended with {result.returncode}: {result.stderr!r}")
-        # Twelve readings: each novel's table by default and by its kind,
-        # and the EPUB 3 novels have two kinds, which differ; and the two
-        # of the book whose names are not marked. The books of other kinds
-        # have files in place of theirs that are not tables of contents at
-        # all.
+        # Twelve tables read: each novel's table by default and by its kind,
+        # where the EPUB 3 novels have two kinds, which differ; and the two
+        # of the book whose names are not marked as UTF-8. In the other
+        # books, the files in their place are not tables of contents at all.
         expect(tables_read == 12 and entries > 2_000,
                f"{tables_read} tables of contents were read, with {entries} entries")
         both = [toc_reference(work / "novel-3.0.epub", option) for option in ("nav", "ncx")]

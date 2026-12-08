@@ -12,10 +12,10 @@
 #include <utility>
 #include <vector>
 
-// Making PNG files in memory for tests, and working out the gray a
-// picture's pixels should come to, the plain way: a pixel at a time, from
-// its samples, with nothing in common with the reader but the two rules in
-// draw/gray.h, which are written out again here.
+// Builds PNG files in memory for tests, and computes the gray that each of a
+// picture's pixels should have, in the plainest way: one pixel at a time, from
+// its samples. It shares nothing with PngReader except the two rules in
+// draw/gray.h, which it restates.
 
 namespace bn::test {
 
@@ -25,7 +25,7 @@ struct PngPicture {
   std::uint32_t width = 1;
   std::uint32_t height = 1;
   std::uint8_t depth = 8;
-  std::uint8_t colour = 0;  // PNG's number for the kind of picture.
+  std::uint8_t colour = 0;  // PNG's color type.
   std::vector<std::uint8_t> rows;
 
   std::size_t Samples() const {
@@ -59,12 +59,12 @@ struct PngPicture {
   }
 };
 
-// What the tRNS chunk and the palette of a picture say, as the reader
-// should take them.
+// What a picture's tRNS chunk and palette hold, as PngReader should interpret
+// them.
 struct PngExtras {
-  std::vector<std::array<std::uint8_t, 3>> palette;  // Its colours.
+  std::vector<std::array<std::uint8_t, 3>> palette;  // Its colors.
   std::vector<std::uint8_t> alphas;                  // A palette's alphas, if tRNS gave them.
-  bool hasKey = false;                               // tRNS gave a gray or colour for "none":
+  bool hasKey = false;                               // tRNS gave a gray or color for "none":
   std::array<std::uint32_t, 3> key{};                // this one.
 };
 
@@ -72,13 +72,14 @@ inline std::uint8_t PlainGrayOf(std::uint32_t red, std::uint32_t green, std::uin
   return static_cast<std::uint8_t>((77 * red + 150 * green + 29 * blue + 128) / 256);
 }
 
-// (gray * alpha + 255 * (255 - alpha)) / 255, to the nearest, a half up.
+// (gray * alpha + 255 * (255 - alpha)) / 255, rounded to the nearest integer,
+// with a half rounded up.
 inline std::uint8_t PlainOverWhite(std::uint32_t gray, std::uint32_t alpha) {
   const std::uint32_t mixed = gray * alpha + 255 * (255 - alpha);
   return static_cast<std::uint8_t>((2 * mixed + 255) / 510);
 }
 
-// The gray every pixel of `picture` should be given: row after row.
+// The gray that each pixel of `picture` should have, row after row.
 inline std::vector<std::uint8_t> PlainGray(const PngPicture& picture, const PngExtras& extras) {
   std::vector<std::uint8_t> gray;
   gray.reserve(std::size_t{picture.width} * picture.height);
@@ -138,8 +139,8 @@ inline std::vector<std::uint8_t> PlainGray(const PngPicture& picture, const PngE
   return gray;
 }
 
-// The rows with a filter byte in front of each, filtered by it: row y by
-// filters[y % filters.size()], 0 to 4.
+// The rows, each preceded by a filter byte and filtered by that filter: row y
+// by filters[y % filters.size()], 0 to 4.
 inline std::vector<std::uint8_t> FilterPngRows(const PngPicture& picture, std::span<const std::uint8_t> filters) {
   const std::size_t stride = picture.Stride();
   const std::size_t back = picture.Back();
@@ -208,15 +209,15 @@ inline std::vector<std::uint8_t> PngHeaderBytes(std::uint32_t width, std::uint32
   return bytes;
 }
 
-// A PNG file, a chunk at a time.
+// A PNG file, which a test builds one chunk at a time.
 class PngFile {
  public:
   static constexpr std::array<std::uint8_t, 8> kSignature = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
 
   PngFile() : bytes_(kSignature.begin(), kSignature.end()) {}
 
-  // A chunk named `name` holding `data`, with its checksum right, or
-  // wrong if `spoil`.
+  // A chunk named `name` that holds `data`, with a correct checksum, or a wrong
+  // one if `spoil` is true.
   PngFile& Add(std::string_view name, std::span<const std::uint8_t> data, bool spoil = false) {
     PutBe32(bytes_, static_cast<std::uint32_t>(data.size()));
     const std::size_t named = bytes_.size();
@@ -237,8 +238,8 @@ class PngFile {
     return Add("IHDR", bytes);
   }
 
-  // `stream` in IDAT chunks of `piece` bytes, with `empty` chunks holding
-  // nothing after each but the last.
+  // `stream` in IDAT chunks of `piece` bytes, with `empty` empty chunks after
+  // each chunk except the last.
   PngFile& Data(std::span<const std::uint8_t> stream, std::size_t piece = 65536, unsigned empty = 0) {
     piece = std::max<std::size_t>(piece, 1);
     std::size_t at = 0;
@@ -264,8 +265,9 @@ class PngFile {
   std::vector<std::uint8_t> bytes_;
 };
 
-// A whole sound file for `picture`, its rows filtered by `filters`, and
-// with `before` added ahead of its data: a palette, transparency, anything.
+// A complete, valid file for `picture`, with its rows filtered by `filters` and
+// the chunks in `before` ahead of its data: a palette, transparency, or
+// anything else.
 inline std::vector<std::uint8_t> PngFor(
     const PngPicture& picture, std::span<const std::uint8_t> filters,
     const std::vector<std::pair<std::string_view, std::vector<std::uint8_t>>>& before = {}, std::size_t piece = 65536) {

@@ -1,29 +1,30 @@
 #!/usr/bin/env python3
 """End-to-end check of bn-svg, and through it of how SVG path data is read and flattened, run by CTest.
 
-The unit tests say what the reader and the flattener should make of paths
-written for them. Here bn-svg is set beside a second reading of the same
-path data that shares none of its code: path data picked apart with regular
-expressions, transforms multiplied out, and curves and arcs worked out in
-floating point from the formulas that define them.
+The unit tests state what the path-data parser and the flattener should
+produce for paths written for them. Here the test compares bn-svg with a
+second path-data parser that shares none of its code: it parses path data
+with regular expressions, multiplies transforms out, and computes curves and
+arcs in floating point from the formulas that define them.
 
-For each path, made up at random in every way SVG lets one be written:
+For each path, generated at random in every form that SVG allows:
 
-  - the commands bn-svg reports have to be the commands that were written,
-    with every distance turned into a place;
-  - the straight lines it draws for each have to stay within the tolerance
-    of the true line, curve or arc, once put through the transform, and the
-    true curve within the tolerance of them;
-  - it has to say the same whatever pieces the data is read in.
+  - the commands that bn-svg reports must be the commands that were written,
+    with every relative coordinate made absolute;
+  - the straight lines that it draws for each must stay within the tolerance
+    of the true line, curve or arc after the transform, and the true curve
+    must stay within the tolerance of them;
+  - it must report the same whatever pieces it reads the data in.
 
-It also checks a few paths against what they are known to mean, written out
-by hand, and that what is not path data is refused where it goes wrong.
+It also checks a few paths against their known meanings, written out by
+hand, and checks that bn-svg refuses invalid path data at the place where it
+goes wrong.
 
-Then the pictures `bn-svg fill` draws are set beside a second way of filling
-the same shapes: no cover is added up, the outline is traced finely and
-lines are run through each row of pixels to see where they are inside it.
-The two have to agree on how much of every pixel is covered, and the picture
-has to come out the same byte for byte however it is cut into strips.
+Then the test compares the pictures that `bn-svg fill` draws with a second
+way of filling the same shapes, which accumulates no coverage: it traces the
+outline finely and runs lines through each row of pixels to find where they
+are inside it. The two must agree on how much of every pixel is covered, and
+cutting the picture into strips must not change a byte of it.
 
 usage: svg_tool.py BN_SVG WORK_DIR
 """
@@ -38,8 +39,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-TOLERANCE = 0.25  # Pixels: what bn-svg flattens to unless told otherwise.
-# A place is held in 4096ths and printed to four places of decimals.
+TOLERANCE = 0.25  # In pixels: the tolerance that bn-svg flattens to by default.
+# A coordinate is stored in 4096ths and printed to four decimal places.
 NEAR = 0.0004
 
 NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
@@ -59,11 +60,11 @@ def expect(condition: bool, message: str) -> None:
         raise Failure(message)
 
 
-# ---- A second reading of path data ----
+# ---- A second path-data parser ----
 
 
 def reference_commands(data: str) -> list[Command]:
-    """What well-formed path data draws, a command at a time, every place being where it is and not how far."""
+    """What well-formed path data draws, a command at a time, with every coordinate absolute rather than relative."""
     commands: list[Command] = []
     at = 0
     current = (0.0, 0.0)
@@ -160,7 +161,7 @@ def reference_commands(data: str) -> list[Command]:
 
 
 def arc_points(start: Point, rx: float, ry: float, degrees: float, large: bool, sweep: bool, end: Point):
-    """A function from 0..1 to the points of an arc, by the working in the SVG specification; or None for no arc."""
+    """A function from 0..1 to the points of an arc, computed as the SVG specification does; or None for no arc."""
     if start == end:
         return None
     if rx == 0 or ry == 0:
@@ -255,11 +256,11 @@ def lengths_along(lines: list[Point]) -> list[float]:
 
 
 def stray(points: list[Point], lines: list[Point]) -> float:
-    """The furthest any of `points` is from `lines`, both following one curve from its start to its end.
+    """The greatest distance of any of `points` from `lines`, both following one curve from its start to its end.
 
-    A point is measured to the lines that are as far along as it is, give or
-    take a few pixels, so it is not excused by being near some other part
-    of a curve that doubles back on itself.
+    The function measures a point against the lines that are as far along
+    the curve as it is, give or take a few pixels, so that a point near
+    another part of a curve that doubles back is not excused.
     """
     slack = 6.0
     along, lengths = lengths_along(points), lengths_along(lines)
@@ -298,7 +299,7 @@ def multiplied(outer, inner):
 
 
 def a_transform(rng: random.Random) -> tuple[str, tuple]:
-    """A transform as SVG writes one, and the matrix it comes to."""
+    """A transform as SVG writes one, and its matrix."""
     text, matrix = [], (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
     for _ in range(rng.randrange(1, 4)):
         kind = rng.randrange(6)
@@ -330,11 +331,11 @@ def a_transform(rng: random.Random) -> tuple[str, tuple]:
     return rng.choice([" ", ",", "", " , "]).join(text), matrix
 
 
-# ---- Paths made up at random ----
+# ---- Randomly generated paths ----
 
 
 def a_number(rng: random.Random, value: float) -> str:
-    """One of the ways a number may be written. `value` is a multiple of 1/64, so each is exact."""
+    """`value` written in one of the forms that a number may take. `value` is a multiple of 1/64, so each is exact."""
     kind = rng.randrange(8)
     text = repr(value)
     if text.endswith(".0"):
@@ -353,10 +354,10 @@ def a_number(rng: random.Random, value: float) -> str:
 
 
 def joined(rng: random.Random, parts: list[str]) -> str:
-    """Numbers put together with what SVG lets come between them, which may be nothing."""
+    """Numbers joined with the separators that SVG allows between them, which may be nothing."""
     text = parts[0]
     for before, part in zip(parts, parts[1:]):
-        # Nothing at all is enough before a sign, and before a point when the number before it has had its own.
+        # No separator is needed before a sign, or before a point when the number before it already has a point.
         bare = part[0] in "+-" or (part[0] == "." and ("." in before or "e" in before.lower()))
         if not (bare and rng.random() < 0.5):
             text += rng.choice([" ", ",", " , ", "\n", "  "])
@@ -365,7 +366,7 @@ def joined(rng: random.Random, parts: list[str]) -> str:
 
 
 def a_path(rng: random.Random) -> str:
-    """Path data with something of everything, written every which way."""
+    """Path data with every kind of command, written in every form."""
     def length(limit: int = 300) -> float:
         return rng.randrange(-limit * 64, limit * 64) / 64
 
@@ -384,7 +385,7 @@ def a_path(rng: random.Random) -> str:
         parts = numbers(letter)
         if letter.lower() != "a":
             return joined(rng, parts)
-        # The flags of an arc are already one piece, and need nothing after them.
+        # An arc's flags are already one piece, and need no separator after them.
         text = joined(rng, parts[:3]) + rng.choice([" ", ","]) + parts[3]
         tail = joined(rng, parts[4:])
         return text + ("" if parts[3][-1] == " " or tail[0] in "+-." else rng.choice(["", " "])) + tail
@@ -445,10 +446,10 @@ def check_path(tool: str, work: Path, data: str, transform: str, matrix: tuple, 
         return (matrix[0] * point[0] + matrix[2] * point[1] + matrix[4],
                 matrix[1] * point[0] + matrix[3] * point[1] + matrix[5])
 
-    # How much a 4096th of a unit of the drawing can come to in pixels.
+    # How many pixels a 4096th of a unit of the drawing can become.
     grows = max(abs(matrix[0]) + abs(matrix[2]), abs(matrix[1]) + abs(matrix[3]), 1.0)
     current = start = (0.0, 0.0)
-    pen = pen_start = (0.0, 0.0)  # Where bn-svg's own lines have got to, in pixels.
+    pen = pen_start = (0.0, 0.0)  # Where bn-svg's own lines have reached, in pixels.
     for (command, pixels, closed), want in zip(got, wanted):
         for index, (value, should) in enumerate(zip(command[1:], want[1:])):
             near = 0.0002 if command[0] == "A" and index == 2 else NEAR
@@ -474,7 +475,8 @@ def check_path(tool: str, work: Path, data: str, transform: str, matrix: tuple, 
                        f"{what}: {command} is {apart:.3f} pixels from the true curve at its worst")
                 pen = pixels[-1]
             current = end
-        # A matrix's factors are held in 1,048,576ths, which far from (0, 0) is a few hundredths of a pixel.
+        # A matrix's factors are stored in 1,048,576ths, which far from (0, 0) amounts to a few hundredths of a
+        # pixel.
         should_be = in_pixels(current)
         expect(math.hypot(pen[0] - should_be[0], pen[1] - should_be[1]) <= 0.03 + 0.001 * grows,
                f"{what}: after {command} the lines are at {pen}, should be at {should_be}")
@@ -504,17 +506,18 @@ def outlines_of(data: str, matrix: tuple) -> list[list[Point]]:
 
 
 def counted(outlines: list[list[Point]], width: int, height: int, rule: str):
-    """How much of each pixel a shape covers, from nothing to one, and which pixels are plain.
+    """How much of each pixel a shape covers, from 0 to 1, and which pixels are plain.
 
-    Lines are run across each row of pixels. Along a line, the outline goes
-    round every point between two crossings the same number of times, which
-    says whether those points are inside; how much of each pixel's width is
-    inside is then exact, and its height is counted in lines.
+    The function runs lines across each row of pixels. Along a line, the
+    outline winds the same number of times around every point between two
+    crossings, and that number decides whether those points are inside; the
+    share of each pixel's width that is inside is then exact, and its height
+    is counted in lines.
 
-    A pixel is plain if the outline goes round all of it the same number of
-    times, or one more in some parts than in others. That is every pixel but
-    those where the outline crosses itself or lies twice over, which bn-svg
-    says it only draws nearly.
+    A pixel is plain if the outline winds the same number of times around
+    all of it, or one more time in some parts than in others. That is every
+    pixel except where the outline crosses itself or runs twice along one
+    edge, which bn-svg's documentation says it draws only approximately.
     """
     edges: list[list[tuple[Point, Point]]] = [[] for _ in range(height)]
     for outline in outlines:
@@ -551,7 +554,7 @@ def counted(outlines: list[list[Point]], width: int, height: int, rule: str):
 
 
 def a_shape(rng: random.Random, width: int, height: int) -> str:
-    """Path data for a few outlines that lie over a picture of this size and some way beyond it."""
+    """Path data for a few outlines that cover a picture of this size and extend some way beyond it."""
     def place() -> str:
         return f"{rng.randrange(-32, (width + 8) * 4) / 4} {rng.randrange(-32, (height + 8) * 4) / 4}"
 
@@ -570,7 +573,7 @@ def a_shape(rng: random.Random, width: int, height: int) -> str:
 
 
 def fill(tool: str, work: Path, data: str, width: int, height: int, *options: str):
-    """Has bn-svg draw path data. What it ended with and said, and the picture's pixels, or None if it wrote none."""
+    """Has bn-svg fill path data. Returns bn-svg's result, and the picture's pixels or None if it wrote none."""
     (work / "path.d").write_bytes(data.encode("utf-8"))
     out = work / "picture.pgm"
     out.unlink(missing_ok=True)
@@ -600,7 +603,7 @@ def check_fill(tool: str, work: Path, rng: random.Random, number: int) -> tuple[
     transform, matrix = FILL_TRANSFORMS[number % len(FILL_TRANSFORMS)]
     rule = "evenodd" if number % 2 else "nonzero"
     what = f"{data!r} through {transform!r} by {rule} at {width}x{height}"
-    # Curves are cut finely, so that what is compared is the filling.
+    # Curves are flattened finely, so that the comparison tests the filling.
     options = ["--transform", transform, "--rule", rule, "--tolerance", "0.02"]
     result, drawn = fill(tool, work, data, width, height, *options)
     expect(result.returncode == 0 and drawn is not None, f"{what}: bn-svg ended with {result.returncode}: {result.stderr!r}")
@@ -628,7 +631,7 @@ def check_fill(tool: str, work: Path, rng: random.Random, number: int) -> tuple[
 
 
 def check_filling(tool: str, work: Path) -> str:
-    """Everything about `bn-svg fill`. Returns a sentence saying what was found."""
+    """Checks everything about `bn-svg fill`. Returns a sentence that reports the result."""
     rng = random.Random(20261115)
     pictures, compared, skipped, worst = 0, 0, 0, 0.0
     for number in range(32):
@@ -636,26 +639,26 @@ def check_filling(tool: str, work: Path) -> str:
         pictures, compared, skipped, worst = pictures + 1, compared + one, skipped + left_out, max(worst, apart)
     expect(skipped * 10 < compared, f"{skipped} pixels of {compared + skipped} were left out: the test is at fault")
 
-    # A rectangle whose edges fall part of the way across pixels, by hand: three quarters of the pixel at its left
-    # edge, half of the one at its right, half of each along its top and three quarters along its bottom.
+    # A rectangle whose edges fall partway across pixels, checked by hand: it covers three quarters of the pixel at
+    # its left edge, half of the one at its right, half of each along its top and three quarters along its bottom.
     result, drawn = fill(tool, work, "M2.25 1.5H6.5V4.75H2.25Z", 10, 8)
     expect(result.returncode == 0 and drawn is not None, f"a rectangle: {result.stderr!r}")
     for (x, y), gray in {(4, 3): 0, (0, 0): 255, (7, 3): 255, (2, 3): 64, (6, 3): 128, (4, 1): 128, (4, 4): 64,
                          (2, 1): 159, (6, 4): 159}.items():
         expect(abs(drawn[y * 10 + x] - gray) <= 1, f"a rectangle: the pixel at {x},{y} is {drawn[y * 10 + x]}, not {gray}")
 
-    # A gray, and a gray that lets half of the white under it show.
+    # A gray, and a gray at half opacity over the white.
     result, drawn = fill(tool, work, "M2 2H8V6H2Z", 10, 8, "--gray", "100")
     expect(result.returncode == 0 and drawn[3 * 10 + 5] == 100 and drawn[0] == 255, f"a gray: {result.stderr!r}")
     result, drawn = fill(tool, work, "M2 2H8V6H2Z", 10, 8, "--gray", "100", "--opacity", "128")
     expect(result.returncode == 0 and abs(drawn[3 * 10 + 5] - 177) <= 1, f"a thin gray: {drawn[3 * 10 + 5]}")
 
-    # What comes before a mistake in the data is still drawn.
+    # bn-svg still draws what comes before an error in the data.
     result, drawn = fill(tool, work, "M2 2H8V6H2Z K", 10, 8)
     expect(result.returncode == 1 and b"at byte 12" in result.stderr and drawn is not None and drawn[3 * 10 + 5] == 0,
            f"a mistake after a shape: ended with {result.returncode}: {result.stderr!r}")
 
-    # What it will not do.
+    # What it refuses to do.
     (work / "path.d").write_bytes(b"M2 2H8V6H2Z")
     for options in ([], ["--size", "0x8"], ["--size", "10"], ["--size", "10x8", "--rule", "sideways"],
                     ["--size", "10x8", "--gray", "256"], ["--size", "10x8", "--rows", "0"],
@@ -675,7 +678,7 @@ def check_filling(tool: str, work: Path) -> str:
 
 
 KNOWN = [
-    # What is written, and what it means, by hand.
+    # Path data, and its meaning written out by hand.
     ("M10 20", ["M 10 20"]),
     ("m10 20 5 5-5 5", ["M 10 20", "L 15 25", "L 10 30"]),
     ("M1.5.5L10-5", ["M 1.5 0.5", "L 10 -5"]),
@@ -691,7 +694,7 @@ KNOWN = [
 ]
 
 BROKEN = [
-    # What is written, how many commands come before the mistake, and the byte it is at.
+    # Path data, how many commands come before the error, and the byte it is at.
     ("L1 2", 0, 0),
     ("M0 0 K1 2", 1, 5),
     ("M0 0 L1", 1, 7),
@@ -728,7 +731,7 @@ def main() -> int:
             commands += check_path(tool, work, data, transform, matrix, ["1", "5"] if number % 4 == 0 else [])
             paths += 1
 
-        # A looser tolerance is kept to as well.
+        # bn-svg also keeps to a looser tolerance.
         loose = run(tool, work, "M0 0C100 300 400 300 500 0", "--tolerance", "2")
         fine = run(tool, work, "M0 0C100 300 400 300 500 0")
         drawn = [(0.0, 0.0)] + said(loose.stdout)[1][1]
@@ -742,7 +745,8 @@ def main() -> int:
             expect(result.returncode == 1 and len(got) == before and f"at byte {byte}," in result.stderr.decode(),
                    f"{data!r}: bn-svg ended with {result.returncode} after {len(got)} commands: {result.stderr!r}")
 
-        # A radius of seventeen digits, as two books have them: read, held, and drawn as the line it is.
+        # A radius of seventeen digits, as in two real books: bn-svg reads it, holds it at the largest value, and
+        # draws the arc as the straight line that it is.
         result = run(tool, work, "M0 0a17394593339182234 17394593339182234 0 0 0 5 5")
         got = said(result.stdout)
         expect(result.returncode == 0 and b"held at the largest" in result.stderr and len(got[1][1]) == 1

@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""End-to-end check of `bn-css cascade --styles`, and through it of what each element of a document comes to
-(epub/style_stack.h), run by CTest.
+"""End-to-end check of `bn-css cascade --styles`, and through it of element styles (epub/style_stack.h), run by CTest.
 
-The unit tests say what an element should come to for sheets and documents written for them. Here what the tool
-says of every element of a document is compared, line for line, with a second working-out of the same:
-`styles_lines` below. It takes what the rules set for each element from the second working-out of the cascade
-(css_cascade_tool.py), which shares nothing with the tool; keeps the whole document as a tree; and works each
-element out from the one it is inside by going down the tree, with its own list of what HTML's elements are
-given. The tool keeps no tree. The two were written from the same account of the rules, which is at the top of
-epub/style_stack.h, so what they can catch in one another is a slip in doing what it says.
+The unit tests state the computed style that an element should have for style sheets and documents written for them.
+Here the test compares, line for line, what the tool reports for every element of a document with a second
+implementation of the same thing: `styles_lines` below. It takes the declarations for each element from the Python
+cascade (css_cascade_tool.py), which shares nothing with the tool; keeps the whole document as a tree; and computes
+each element's style from its parent's by walking down the tree, with its own list of HTML's user-agent defaults.
+The tool keeps no tree. Both were written from the same description of the rules, at the top of epub/style_stack.h,
+so what each can catch in the other is a mistake in implementing that description.
 
-They are compared on a sheet and a document written here for every rule, and on ones made at random.
-tools/check-books.py compares them on real books.
+They are compared on a style sheet and a document written here to exercise every rule, and on randomly generated
+ones. tools/check-books.py compares them on real books.
 
 usage: styles_tool.py BN_CSS WORK_DIR
 """
@@ -37,7 +36,7 @@ LEVELS = 32          # How many open elements the tool keeps.
 MAX_LANGUAGES = 15
 MAX_LANGUAGE_BYTES = 23
 
-# ---- What HTML's elements are given, as its own account of how they are shown has it.
+# ---- HTML's user-agent defaults for its elements, as HTML's own rendering rules state them.
 
 BLOCKS = set("""address article aside blockquote body caption center dd details dir div dl dt fieldset figcaption
 figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr html legend listing main menu nav ol p plaintext pre section
@@ -78,9 +77,9 @@ MOST_MARKS = 30
 
 
 def composed_pair(first: str, second: str) -> str | None:
-    """What two characters compose to, by Python's own Unicode data: the character whose canonical decomposition
-    they are and that NFC makes of them, or None. Hangul's syllables, which Python's data gives no decomposition
-    of, are not looked for: the documents of the tests have none."""
+    """The character that two characters compose to, by Python's own Unicode data: the character whose canonical
+    decomposition they are and which NFC makes of them, or None. The function does not look for Hangul syllables,
+    for which Python's data gives no decomposition: the tests' documents have none."""
     made = unicodedata.normalize("NFC", first + second)
     if len(made) == 1 and unicodedata.decomposition(made).split() == [f"{ord(first):04X}", f"{ord(second):04X}"]:
         return made
@@ -88,11 +87,11 @@ def composed_pair(first: str, second: str) -> str | None:
 
 
 def composed(text: str) -> str:
-    """A run of text as importing composes it (epub/mark_composer.h), worked out a second way: the marks after each
-    letter put in order of their classes, no more than MOST_MARKS in a run, which a character that composes with
-    nothing then cuts; and then each mark, and each starter that comes straight after the letter, composed with the
-    letter where Unicode composes the two and nothing between blocks it, as UAX #15's sample code does. Nothing is
-    decomposed first, as NFC would."""
+    """A run of text as importing composes it (epub/mark_composer.h), computed a second way. First, the marks after
+    each letter are sorted by their combining classes, at most MOST_MARKS in a run, after which a character that
+    composes with nothing cuts the run. Then each mark, and each starter that comes straight after the letter, is
+    composed with the letter where Unicode composes the two and nothing between them blocks it, as UAX #15's sample
+    code does. Unlike NFC, the function decomposes nothing first."""
     ordered: list[str | None] = []  # None is where a run of marks was cut.
     marks: list[str] = []
     for c in text:
@@ -123,7 +122,7 @@ def composed(text: str) -> str:
 
 
 def over(a: int, b: int) -> int:
-    """a over b to the nearest whole number, a half going away from nothing."""
+    """a over b rounded to the nearest integer, with halves rounded away from zero."""
     return (a + b // 2) // b if a >= 0 else -((-a + b // 2) // b)
 
 
@@ -145,7 +144,7 @@ def amount(text: str):
 
 
 def as_length(text: str, size: int, root: int) -> tuple[int, int, int]:
-    """(64ths of the reader's size, 8ths of a pixel, 64ths of a percent of the page's width)."""
+    """(64ths of the reader's text size, 8ths of a pixel, 64ths of a percent of the page's width)."""
     number, unit = amount(text)
     if unit == "em":
         return as_part(over(number * size * 64, 1_000_000)), 0, 0
@@ -174,7 +173,7 @@ def book(from_book: bool) -> str:
 
 
 class Text:
-    """How text is set."""
+    """How text is styled."""
 
     def __init__(self, other: "Text | None" = None) -> None:
         self.bits = set(other.bits) if other else set()
@@ -205,7 +204,7 @@ class Text:
 
 
 def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text: Text) -> None:
-    """What a sheet said of how text is set, put on `text`; `outside` is what `inherit` takes."""
+    """Applies what a sheet declared about how text is styled to `text`; `outside` is what `inherit` takes."""
     size = said.get("font-size")
     if size is not None:
         found = amount(size)
@@ -258,14 +257,14 @@ def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text
 
 
 class Inside:
-    """What the elements inside an element take from it."""
+    """What an element passes on to the elements inside it."""
 
     def __init__(self) -> None:
         self.hidden = False
         self.text = Text()
         self.align = "unset"
         self.align_from_book = False
-        self.indent = None  # A length, once something has said one.
+        self.indent = None  # A length, once a declaration has given one.
         self.indent_from_book = False
         self.line_height = None  # ("x", thousandths) or ("length", a length); None for the reader's.
         self.line_height_from_book = False
@@ -286,19 +285,19 @@ class Element:
         self.content: list[Element | str] = []
         self.said: dict[str, str] = {}
         self.first_letter: dict[str, str] = {}
-        # What it came to, by name, for whoever works on from it; "display" alone for what is nothing.
+        # Its computed style, by name, for the tests that build on it; "display" alone for display none.
         self.came: dict = {}
         # Where its opening tag and its closing tag began in the document, in bytes.
         self.at = self.end_at = 0
 
 
 class Styles:
-    """What every element of a document comes to, as the lines the tool prints."""
+    """The computed style of every element of a document, as the lines that the tool prints."""
 
     def __init__(self, sheets: list[bytes], document: bytes, known: list, entity=None) -> None:
-        # `entity` says what text a reference to an entity the document does not declare is, by its name: "&"
-        # for any, unless it is given.
-        # What the rules set for each element, by the second working-out of the cascade, in the elements' order.
+        # `entity` returns, from its name, the text for a reference to an entity that the document does not declare;
+        # without it, every such reference is "&".
+        # The declarations for each element, from the Python cascade, in the elements' order.
         cascade, _ = css_cascade_tool.cascade_lines(sheets, document, known)
         said: list[tuple[dict, dict]] = []
         for line in cascade:
@@ -378,8 +377,8 @@ class Styles:
         return len(self.languages)
 
     def go(self, element: Element, kept: list[Inside], depth: int, hidden: bool) -> None:
-        """One element and all inside it. `kept` is what the elements it is inside left, the first LEVELS of them;
-        `hidden` is whether one of them, however deep, is nothing."""
+        """One element and everything inside it. `kept` holds what the elements that it is inside pass on, for the
+        first LEVELS of them; `hidden` is whether any of them, at any depth, has display none."""
         self.lines.append("< " + css_cascade_tool.bytes_as_text(element.name))
         inside = self.comes_to(element, kept[-1] if kept else Inside(), depth, hidden)
         below = kept + [inside] if depth < LEVELS else kept
@@ -393,7 +392,7 @@ class Styles:
         if depth >= LEVELS:
             self.left_out["styles_too_deep"] += 1
 
-        # What it is to the lines of a page.
+        # Its display: block, inline, list item or none.
         display = "none" if name in NOTHING else "list-item" if name == "li" else "block" if name in BLOCKS else "inline"
         asked = said.get("display")
         if asked in ("block", "inline", "list-item", "none"):
@@ -416,7 +415,7 @@ class Styles:
             out.append("C display: " + display)
         in_line = display == "inline"
 
-        # How its text is set.
+        # How its text is styled.
         text = Text(outside.text)
         if not in_line:
             text.set_bit("raised", False, False)
@@ -448,7 +447,7 @@ class Styles:
         out.extend(text.lines("C", self.languages))
         now.text = text
 
-        # What is set of a block's lines.
+        # How a block's lines are laid out.
         now.align, now.align_from_book = outside.align, outside.align_from_book
         if name in CENTRED:
             now.align, now.align_from_book = "center", False
@@ -497,7 +496,7 @@ class Styles:
         elif now.line_height_from_book:
             out.append("C line-height: normal book")
 
-        # What stands before the items of a list.
+        # The marker before the items of a list.
         now.lists = outside.lists
         now.marker, now.marker_from_book = outside.marker, outside.marker_from_book
         is_list = name in BULLETED or name in NUMBERED
@@ -529,7 +528,7 @@ class Styles:
         if now.spaces_as_written:
             out.append("C spaces-as-written")
 
-        # What is its own: the space around it.
+        # What is not inherited: the space around it.
         now.in_list = outside.in_list or name in LISTS
         em = 0 if name in LISTS and outside.in_list else MARGIN_EM.get(name, 0)
         own = (as_part(over(em * text.size * 64, 1_000_000)), 0, 0)
@@ -569,8 +568,8 @@ class Styles:
             elif asked is not None and amount(asked):
                 sizes[which] = as_length(asked, text.size, root)
                 out.append(f"C {which}: {length_text(sizes[which])}")
-        # The lines along its top and its bottom. HTML gives an `hr` a pixel's inset line all round, and anything
-        # else none, of a medium width; `initial` is the property's own start.
+        # The lines along its top and its bottom. HTML gives an `hr` a one-pixel inset line on every side, and any
+        # other element no line, of medium width; `initial` is the property's initial value.
         borders = {}
         for which in ("top", "bottom"):
             line, width = ("inset", "1px") if name == "hr" else ("none", "3px")
@@ -631,8 +630,8 @@ class Styles:
 
 
 def styles_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[list[bytes], int, dict, int]:
-    """What `bn-css cascade --styles` prints for a document given these sheets; how many elements; what was left
-    out, by the names the tool's one line has; and how many languages."""
+    """What `bn-css cascade --styles` prints for a document with these sheets; how many elements it has; what was
+    left out, by the names in the tool's summary line; and how many languages."""
     styles = Styles(sheets, document, known)
     lines = [line.translate(css_tool.ESCAPES).encode("latin-1") for line in styles.lines]
     return lines, styles.elements, styles.left_out, len(styles.languages)
@@ -821,7 +820,7 @@ def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: s
                           f"and before that came {got[max(0, number - 6):number]!r}")
     expect(len(got) == len(expected), f"{what}: {len(got)} lines, the second working-out has {len(expected)}")
 
-    # The one line that sums it up: the same checksum, and the same things left out.
+    # The summary line: the same checksum, and the same things left out.
     result = subprocess.run([tool, "cascade", "--styles", "--sum", str(work / "document.xhtml")] + names,
                             capture_output=True, check=False)
     said = result.stdout.decode().split()
@@ -851,7 +850,8 @@ def main() -> int:
         expected, elements, _, languages = styles_lines([SHEET], DOCUMENT, known)
         text = b"\n".join(expected).decode("latin-1")
         expect(elements > 140 and lines > 900, f"only {elements} elements and {lines} lines: not much of a test")
-        # The test's own working-out is not saying yes to everything: what a few elements come to is known.
+        # The test's own implementation does not simply agree with everything: the computed styles of a few elements
+        # are known.
         expect("< h1\nC display: block\nC size: 2750 book\nC text: bold\nC language: en-GB\n"
                "C align: center book\nC line-height: x1400 book\nC margin-top: 5.5em book\nC margin-right: 0 book\n"
                "C margin-bottom: 2.75em book\nC margin-left: 0 book\nC break-before\nC keep-with-next: no book\n" in text,
@@ -864,8 +864,8 @@ def main() -> int:
                f"what was left out of the document written for it is {left_out}, with {languages} languages")
         lines += compare(tool, work, [], DOCUMENT, "the document with no sheet", known)[0]
 
-        # Sheets and documents made at random; and some deeper than the tool keeps, with more languages than it
-        # has room for.
+        # Randomly generated style sheets and documents; and some nested deeper than the tool keeps, with more
+        # languages than it has room for.
         rng = random.Random(20261125)
         rounds = 0
         seen = {key: 0 for key in left_out}
@@ -879,7 +879,7 @@ def main() -> int:
                 seen[key] += value
         expect(all(seen.values()), f"the documents made at random left out {seen}: something never came up")
 
-        # What cannot be read is said to be so.
+        # The tool refuses what it cannot read.
         expect(subprocess.run([tool, "cascade", "--styles", str(work / "no-such-file.xhtml")], capture_output=True,
                               check=False).returncode == 1, "a missing file should be refused")
     except Failure as failure:

@@ -1,18 +1,18 @@
 name: Fuzz
 
-# The fuzz targets, run with the fuzzing engine (tools/fuzz.py; the document
-# is docs/fuzzing.md). The other workflow only takes them through the inputs
-# kept for them, which finds nothing new. This one looks for new inputs:
+# This workflow runs the fuzz targets with the fuzzing engine (tools/fuzz.py;
+# docs/fuzzing.md describes them). CI only runs them over the inputs kept for
+# them, which finds nothing new. This workflow looks for new inputs:
 #
 #   - for a pull request that changes anything a target is built from, five
-#     minutes a target in each of its two builds;
+#     minutes for each target in each of its two builds;
 #   - for main, every night, half an hour;
-#   - started by hand, for as long as is asked, on the targets that are named:
+#   - started by hand, for as long as requested, on the named targets:
 #       gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'
 #
-# It is no part of what a pull request has to pass, and nothing waits for it.
-# What it finds it says, the run fails, and the input is among the run's
-# files.
+# A pull request does not have to pass it, and nothing waits for it. When it
+# finds something, it reports it, the run fails, and the input is among the
+# run's artifacts.
 
 on:
   pull_request:
@@ -44,7 +44,7 @@ on:
         description: The targets to run, with spaces between them (all of them, if none is named)
         default: ""
 
-# A run for a pull request gives way to the run for its next push.
+# A new push to a pull request cancels the run for its previous push.
 concurrency:
   group: fuzz-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
@@ -53,8 +53,8 @@ permissions:
   contents: read
 
 jobs:
-  # The targets are whatever tools/fuzz.py has, so a new one is fuzzed here
-  # without being named here. They are shared out four to a job.
+  # The targets are whatever tools/fuzz.py lists, so this workflow fuzzes a
+  # new target without naming it. The plan divides them into jobs of four.
   plan:
     name: Which targets, and for how long
     runs-on: ubuntu-24.04
@@ -99,15 +99,16 @@ jobs:
     name: Fuzz ${{ matrix.targets }}
     needs: plan
     runs-on: ubuntu-24.04
-    # A job may run for six hours: that is two and a half hours a target.
+    # A job may run for six hours, which allows two and a half hours for
+    # each target.
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     env:
-      # A runner is nobody else's machine: there is nothing to take turns
-      # with, and nothing to keep out of the way of.
+      # Nobody else uses a runner, so there is nothing to take turns with
+      # and nothing to stay out of the way of.
       BN_QUEUE_OFF: 1
       SECONDS_EACH: ${{ needs.plan.outputs.seconds }}
       TARGETS: ${{ matrix.targets }}
@@ -115,8 +116,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The files the build downloads (cmake/BnDownload.cmake), as the
-      # newest run that kept them left them; whatever is missing is
-      # downloaded as the build is configured.
+      # newest run that saved them left them. Configuring the build
+      # downloads whatever is missing.
       - name: Restore downloads from cache
         id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -125,10 +126,10 @@ jobs:
           key: downloads-${{ runner.os }}
           restore-keys: downloads-${{ runner.os }}-
 
-      # LLVM of the version the other checks use, from where the firmware
-      # job has its clang-tidy, with the fuzzing engine and the sanitizers'
-      # libraries; and GCC 14 for its standard library, which is the one the
-      # Linux builds are made with.
+      # LLVM of the version that the other checks use, from the same source
+      # as the firmware job's clang-tidy, with the fuzzing engine and the
+      # sanitizers' libraries. The step also installs GCC 14, the compiler of
+      # the Linux builds, for its standard library.
       - name: Install LLVM and the build tools
         run: |
           version="$(cat tools/llvm-version)"
@@ -138,13 +139,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build g++-14 zlib1g-dev \
             "clang-$version" "libclang-rt-$version-dev" "llvm-$version"
-          # A sanitizer's report has functions and lines in place of
-          # addresses if it finds llvm-symbolizer, by that name.
+          # A sanitizer's report shows functions and lines instead of
+          # addresses if it finds llvm-symbolizer under that name.
           sudo ln -sf "/usr/bin/llvm-symbolizer-$version" /usr/local/bin/llvm-symbolizer
 
-      # What the engine kept the last time these targets were fuzzed on
-      # main, which this run goes on from: the further for it. The key is
-      # never one that is there, so the newest that begins like it is taken.
+      # The inputs the engine kept the last time a run fuzzed these targets
+      # on main. This run continues from them, and so gets further. No saved
+      # cache has this key, so the step restores the newest cache whose key
+      # begins like it.
       - name: Bring back what the engine has kept
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -168,8 +170,8 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # A run for main keeps what it has for the next. A pull request's run
-      # goes on from main's and leaves nothing behind.
+      # A run for main saves what the engine has kept, for the next run. A
+      # pull request's run continues from main's and saves nothing.
       - name: Keep what the engine has kept
         if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -177,8 +179,8 @@ jobs:
           path: .fuzz/corpus
           key: fuzz-kept-${{ matrix.number }}-${{ github.run_id }}
 
-      # Kept for the runs that come after, if this one downloaded anything
-      # (the key is the files' own hash), whether or not the job passed.
+      # Saved for later runs if this one downloaded anything (the key is the
+      # files' own hash), whether or not the job passed.
       - name: Cache downloads
         if: >-
           !cancelled() && hashFiles('.downloads/**') != '' &&
@@ -188,8 +190,8 @@ jobs:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
-      # An input that made a target fail, and what each run printed: to be
-      # had from the run's page, or with `gh run download`.
+      # An input that made a target fail, and what each run printed: download
+      # them from the run's page, or with `gh run download`.
       - name: Keep what was found
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

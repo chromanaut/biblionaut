@@ -8,14 +8,15 @@
 #   3. check that the second run opened its window and put the same
 #      pictures on the panel as the first.
 #
-# The keys of a real keyboard cannot be pressed from here. What becomes of
-# them is tested in tests/unit/hw/key_input_test.cpp; this shows that the
-# window, with the buttons it hands the application, changes nothing else.
+# This test cannot press the keys of a real keyboard; the tests in
+# tests/unit/hw/key_input_test.cpp check what happens to them. This test
+# shows that the window, with the buttons it passes to the application,
+# changes nothing else.
 #
-# Everything here hangs on the clock, not on how often the application gets
-# a turn. The panel works twenty times faster than a real one, so the
-# longest refresh, the full one Back asks for, takes under 0.2 s, and the
-# presses are half a second apart. The voltages are switched off two seconds
+# Everything here depends on the clock, not on how often the application
+# gets a turn. The panel works twenty times faster than a real one, so the
+# longest refresh, the full refresh that Back requests, takes under 0.2 s,
+# and the presses are half a second apart. The voltages go off two seconds
 # after the last refresh, after the runs are over.
 #
 # Needs -DAPP=<biblionaut-desktop> -DWORK_DIR=<scratch directory>.

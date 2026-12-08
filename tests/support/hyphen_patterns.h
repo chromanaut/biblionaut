@@ -13,16 +13,17 @@
 
 #include "layout/hyphenator.h"
 
-// For tests of hyphenation. Patterns are written as TeX writes them, in the
-// small letters a to z: "hy3ph", ".un1", "4m1p". Here are the places they
-// give a word, found by laying every pattern over every place it could go;
-// a table of them written the plainest way there is, with nothing shared;
-// and a word broken by a table, shown with its breaks.
+// Helpers for tests of hyphenation. A test writes patterns as TeX writes them,
+// in the lowercase letters a to z: "hy3ph", ".un1", "4m1p". This header finds
+// the hyphenation points that patterns give a word by laying every pattern over
+// every position where it could go. It also builds a table of patterns in the
+// plainest possible way, sharing no code with anything else, and shows a word
+// as a table breaks it, with a `-` at each break.
 
 namespace bn::test {
 
-// A pattern taken apart: its letters, with a `.` for an end of a word, and
-// the number at each place, before each letter and after the last.
+// A parsed pattern: its letters, with a `.` for an end of a word, and the
+// number at each position, before each letter and after the last one.
 struct HyphenPattern {
   std::string letters;
   std::vector<std::uint8_t> numbers;
@@ -42,8 +43,8 @@ inline HyphenPattern ParseHyphenPattern(std::string_view text) {
   return pattern;
 }
 
-// Where the patterns let `word` be broken: how many letters come before
-// each break. `word` is small letters and nothing else.
+// The hyphenation points that the patterns give `word`, each as the number of
+// letters before it. `word` holds lowercase letters and nothing else.
 inline std::vector<std::size_t> PlacesByHand(const std::vector<std::string>& patterns, std::string_view word,
                                              std::size_t leftMin, std::size_t rightMin) {
   const std::string marked = "." + std::string(word) + ".";
@@ -68,16 +69,16 @@ inline std::vector<std::size_t> PlacesByHand(const std::vector<std::string>& pat
   return places;
 }
 
-// Another character that is to count as one of the letters a to z.
+// Another character that counts as one of the letters a to z.
 struct OtherForm {
   std::uint32_t codePoint = 0;
   char letter = 'a';
 };
 
-// A table of the patterns, written the plain way: the tree as it stands,
-// a state for every branching, nothing kept once that occurs twice. The
-// letters a to z are the letters 1 to 26, capital or small. The table says
-// it is of the language `language`.
+// A table of the patterns, built in the plainest way: the trie as it is, with a
+// state for every node that branches, and with identical branches stored once
+// for each place they occur. The letters a to z, uppercase or lowercase, are
+// the table's letters 1 to 26. The table's language is `language`.
 inline std::vector<std::uint8_t> PlainHyphenTable(const std::vector<std::string>& patterns, std::uint8_t leftMin,
                                                   std::uint8_t rightMin, const std::vector<OtherForm>& others = {},
                                                   std::string_view language = "en") {
@@ -101,9 +102,9 @@ inline std::vector<std::uint8_t> PlainHyphenTable(const std::vector<std::string>
       }
       node = nodes[node].children[symbol];
     }
-    // The numbers that are not nothing, each with how far back from the
-    // pattern's end its place is. If the pattern was there already, the
-    // larger number at each place.
+    // The numbers that are not 0, each with its position counted back from the
+    // pattern's end. If the trie already held the pattern, the larger number at
+    // each position.
     std::array<std::uint8_t, 256> byBack{};
     for (std::size_t i = 1; i < nodes[node].value.size(); i += 2) {
       byBack[nodes[node].value[i]] = nodes[node].value[i + 1];
@@ -124,8 +125,8 @@ inline std::vector<std::uint8_t> PlainHyphenTable(const std::vector<std::string>
     deepest = std::max(deepest, pattern.letters.size());
   }
 
-  // Each node that branches is a state. Where each begins, the first node's
-  // first.
+  // Each node that branches is a state. `startOf` holds the edge at which each
+  // state begins, and the first node's state comes first.
   std::vector<std::size_t> startOf(nodes.size(), 0xFFFF);
   std::vector<std::size_t> order;
   std::size_t edgeCount = 0;
@@ -166,7 +167,7 @@ inline std::vector<std::uint8_t> PlainHyphenTable(const std::vector<std::string>
     }
   }
 
-  // The characters that are letters, in the order of their code points.
+  // The characters that are letters, in code-point order.
   std::map<std::uint32_t, std::uint8_t> listed;
   for (char letter = 'a'; letter <= 'z'; ++letter) {
     listed[static_cast<std::uint32_t>(letter)] = symbolOf(letter);
@@ -198,16 +199,17 @@ inline std::vector<std::uint8_t> PlainHyphenTable(const std::vector<std::string>
   return table;
 }
 
-// Where a table lets a stretch of letters be broken, found by reading the
-// table the plain way, as layout/hyphenator.h lays it out: from every place
-// in the stretch, and from the mark at each end of it, down the states for
-// as long as there are letters to follow; every state gone through an edge
-// at a time from its first, as far as the one marked last and no further
-// than the table says a state is wide, the first edge on the letter wanted
-// being the one taken. `letters` are the letters the table gives the
-// stretch's characters, and the places are how many of them come before
-// each break. The table has to be one that opens; nothing outside it is
-// read, whatever its edges and values are.
+// The hyphenation points that a table gives a stretch of letters, found by
+// reading the table in the plainest way, with the layout that
+// layout/hyphenator.h describes. From every position in the stretch, and from
+// the mark at each end of it, the search follows the states down for as long as
+// there are letters to follow. It searches each state one edge at a time from
+// its first edge, up to the edge marked last and no further than the table says
+// a state is wide, and takes the first edge on the wanted letter. `letters` are
+// the letters that the table assigns to the stretch's characters, and each
+// point is the number of letters before it. The table must be one that opens.
+// The function reads nothing outside the table, whatever its edges and values
+// are.
 inline std::vector<std::size_t> PlacesByReadingTable(std::span<const std::uint8_t> table,
                                                      std::span<const std::uint8_t> letters) {
   const auto number16 = [&](std::size_t at) { return std::uint32_t{table[at]} | (std::uint32_t{table[at + 1]} << 8U); };
@@ -242,8 +244,8 @@ inline std::vector<std::size_t> PlacesByReadingTable(std::span<const std::uint8_
         break;
       }
       const std::size_t at = edges + (taken * 5);
-      // The numbers of the pattern that ends here, if they are among the
-      // values and no more than a pattern has places.
+      // The numbers of the pattern that ends here, if they lie within the
+      // values and are no more than a pattern has positions.
       const std::size_t value = number16(at + 3) & 0x7FFFU;
       if (value != 0 && value - 1 < valueCount) {
         const std::size_t count = table[values + value - 1];
@@ -272,15 +274,15 @@ inline std::vector<std::size_t> PlacesByReadingTable(std::span<const std::uint8_
   return places;
 }
 
-// Where an open table lets `word` be broken: how many bytes of the word
-// come before each break.
+// The hyphenation points that an open table gives `word`, each as the number of
+// bytes of the word before it.
 inline std::vector<std::size_t> PlacesByTable(layout::Hyphenator& hyphenator, std::string_view word) {
   std::array<std::uint8_t, layout::Hyphenator::kMaxLetters> places{};
   const std::size_t count = hyphenator.Find(word, places);
   return {places.begin(), places.begin() + static_cast<std::ptrdiff_t>(count)};
 }
 
-// A word with a `-` at each of those places.
+// `word` with a `-` at each of `places`.
 inline std::string ShownBroken(std::string_view word, const std::vector<std::size_t>& places) {
   std::string shown;
   std::size_t next = 0;
@@ -294,8 +296,8 @@ inline std::string ShownBroken(std::string_view word, const std::vector<std::siz
   return shown;
 }
 
-// A word as a table breaks it, shown with its breaks. The table has to be
-// one that opens.
+// `word` as a table breaks it, with a `-` at each break. The table must be one
+// that opens.
 inline std::string BrokenByTable(std::span<const std::uint8_t> table, std::string_view word) {
   layout::Hyphenator hyphenator;
   if (hyphenator.Open(table) != layout::HyphenStatus::kOk) {

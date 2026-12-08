@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """End-to-end check of bn-xml, and through it of the XML parser, run by CTest.
 
-The unit tests say what the parser should make of documents written for
-them. Here what it makes of a document is compared with what another
-parser makes of the same one: the expat that Python carries, which is
-another build of the library, of another version, set up another way, and
-driven by other code. Every event has to agree: each element, each
-attribute in its order, all the text, each entity left unexpanded.
+The unit tests state what the parser should produce from documents written
+for them. Here the test compares what the parser produces from a document
+with what another parser produces from the same one: the expat that comes
+with Python, which is a separate build of the library, of a different
+version, configured differently, and driven by different code. Every event
+must agree: each element, each attribute in order, all the text, and each
+entity left unexpanded.
 
-It also checks the documents an EPUB holds, read out of the ZIP file as
-the firmware reads them, and that what is not XML is refused.
+It also checks the documents that an EPUB holds, read out of the ZIP file
+as the firmware reads them, and that bn-xml refuses what is not XML.
 
 usage: xml_tool.py BN_XML WORK_DIR
 """
@@ -93,7 +94,7 @@ def words(rng: random.Random, count: int) -> str:
 
 
 def chapter(seed: int, paragraphs: int) -> str:
-    """XHTML as a chapter of an EPUB 2 book has it, with something of everything."""
+    """XHTML as in a chapter of an EPUB 2 book, with a little of everything."""
     rng = random.Random(seed)
     parts = ['<?xml version="1.0" encoding="utf-8"?>\n', XHTML_DOCTYPE, "\n",
              '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="en">\n',
@@ -207,7 +208,7 @@ def main() -> int:
                    f"{name}: the summary is {result.stderr!r}")
             events += len(got)
 
-        # What is not XML is refused, with what came before the mistake still told.
+        # bn-xml refuses what is not XML, and still reports the events before the error.
         for name, data in bad.items():
             path = work / name
             path.write_bytes(data)
@@ -220,7 +221,8 @@ def main() -> int:
             expect(got == expected, f"{name}: before the mistake bn-xml told {got!r}, Python's expat {expected!r}")
 
         # The same parser in little memory: enough for an ordinary chapter,
-        # not for a tag of 9 KB, which is refused and not half read.
+        # but not for a tag of 9 KB, which it refuses rather than reading
+        # half of it.
         result = events_of(tool, work / "chapter.xhtml", "--memory", "16384")
         expect(result.returncode == 0, f"a chapter in 16 KB: {result.stderr!r}")
         result = events_of(tool, work / "long-tag.xhtml", "--memory", "16384")

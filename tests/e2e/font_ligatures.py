@@ -1,31 +1,33 @@
 #!/usr/bin/env python3
 """End-to-end check of the ligatures bn-font puts in a fonts image, run by CTest.
 
-The unit tests give the reader of a font's ligatures tables written for it.
-Here bn-font is set beside a second reading, which shares none of its code,
-of two real fonts that make ligatures, which the build downloads: Noto
-Serif Italic and Noto Sans Regular. Each makes five, of f with f, i and l.
+The unit tests run the code that reads a font's ligatures on tables written
+for them. Here bn-font is compared with a second parser, which shares none
+of its code, on two real fonts that form ligatures, which the build
+downloads: Noto Serif Italic and Noto Sans Regular. Each forms five, of f
+with f, i and l.
 
-  - The fonts' own tables are read here from the description of their
-    layout (GSUB of the OpenType specification): the lookups of `liga` for
-    the default language of every script, the ligature substitutions among
-    them, and each glyph's ligatures in the order the font has them.
-  - `bn-font build` makes an image of the two at two sizes, twice. Once
-    with the characters U+FB00 to U+FB04 among those it draws, whose glyphs
-    are the ligatures': each face then has the font's ligatures with those
-    characters' glyphs standing for them, and no glyph more. And once
-    without them: each face then has five glyphs after its characters',
-    which no character has, as wide as the font has the ligatures.
-  - The image is taken apart here, from the description of its layout
-    (font_tool.py's reading of it): a face's list of ligatures has to be the
-    font's, in the font's order, by the face's own numbers for its glyphs.
-  - A few words are joined by the image's list and have to come out as a
-    reader would expect: an f, an f and an i as one glyph, and the like.
-  - The glyph of a ligature is kerned as the font kerns it, a character's
-    or not: before and after every character of the image, by what
-    font_kerning.py's reading of the font's tables comes to.
-  - `bn-font info --ligatures`, which reads the image by the code the
-    firmware reads it with, has to say the same ligatures.
+  - This test reads the fonts' own tables from the description of their
+    layout (GSUB in the OpenType specification): the `liga` lookups for the
+    default language of every script, the ligature substitutions among them,
+    and each glyph's ligatures in the font's order.
+  - `bn-font build` makes an image of the two fonts at two sizes, twice.
+    Once with the characters U+FB00 to U+FB04, whose glyphs are the
+    ligatures' glyphs, among those it draws: each face then has the font's
+    ligatures, represented by those characters' glyphs, and no other glyph.
+    And once without them: each face then has five glyphs after its
+    characters' glyphs, which belong to no character and are as wide as the
+    font's ligatures.
+  - This test parses the image from the description of its layout
+    (font_tool.py's reading of it): a face's list of ligatures must be the
+    font's, in the font's order, with the face's own glyph numbers.
+  - The test joins a few words by the image's list, and they must come out
+    as someone reading them would expect, such as f, f and i as one glyph.
+  - A ligature's glyph, whether a character's glyph or not, is kerned as the
+    font kerns the ligature: before and after every character of the image,
+    by the amount that font_kerning.py's reading of the font's tables gives.
+  - `bn-font info --ligatures`, which reads the image with the code that the
+    firmware reads it with, must report the same ligatures.
 
 usage: font_ligatures.py BN_FONT FONT_DIR WORK_DIR
 """
@@ -38,8 +40,9 @@ import struct
 import sys
 from pathlib import Path
 
-# The other tests' readers of a font file and of an image are used here, and
-# nothing is to be left beside them in the source tree for that.
+# This test uses the code in font_kerning.py and font_tool.py that reads a
+# font file and an image, and must leave no compiled copy of that code in
+# the source tree.
 sys.dont_write_bytecode = True
 from font_kerning import Kerning, coverage, u16  # noqa: E402
 from font_kerning import quarters as kerning_quarters  # noqa: E402
@@ -50,7 +53,7 @@ LETTERS = ((0x20, 0x7E), (0xA0, 0xFF))
 LIGATURES = ((0xFB00, 0xFB04),)
 FACES = ((0, 2, "serif", "italic", "NotoSerif-Italic.ttf"), (1, 0, "sans", "regular", "NotoSans-Regular.ttf"))
 # What each of the two fonts joins, and the character whose glyph each
-# ligature is: found with a shaping engine, HarfBuzz, when this was written.
+# ligature uses, as a shaping engine, HarfBuzz, found when this was written.
 KNOWN = {"ff": 0xFB00, "fi": 0xFB01, "fl": 0xFB02, "ffi": 0xFB03, "ffl": 0xFB04}
 
 BUILD_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs .*; (\d+) ligatures"
@@ -60,8 +63,8 @@ LIGATURE_LINE = re.compile(r"^  ((?:U\+[0-9A-F]{4,6} ?){2,3}): glyph (\d+), adva
 
 
 def font_ligatures(font: FontFile) -> list[tuple[tuple[int, ...], int]]:
-    """The ligatures of a font's `liga` feature, read the plain way: the glyphs each is made of and the glyph that
-    stands for them, in the order the font has them."""
+    """The ligatures of a font's `liga` feature, read by a plain parser: the glyphs that each joins and the glyph
+    that replaces them, in the font's order."""
     gsub = font.tables["GSUB"]
     scripts, features, lookups = u16(gsub, 4), u16(gsub, 6), u16(gsub, 8)
     wanted = set()
@@ -108,9 +111,9 @@ def written(ranges: tuple[tuple[int, int], ...]) -> str:
 
 
 def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: bool) -> tuple[int, int]:
-    """Builds an image of the two fonts, with the ligatures' own characters among those drawn or without, and
-    holds it and what bn-font says of it to the fonts' tables. Returns how many ligatures were looked at, and how
-    many times one was found kerned with a character."""
+    """Builds an image of the two fonts, with or without the ligatures' own characters among those drawn, and checks
+    it and what bn-font reports about it against the fonts' tables. Returns how many ligatures it checked, and how
+    many times it found one kerned with a character."""
     ranges = LETTERS + (LIGATURES if with_characters else ())
     asked = [code for first, last in ranges for code in range(first, last + 1)]
     preset = work / f"{name}.preset"
@@ -137,8 +140,8 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
         kerning = Kerning(font)
         codes = [code for code in asked if font.has(code)]
         code_of = {font.glyphs[code]: code for code in reversed(codes)}
-        # The font's ligatures of the characters drawn: all of whose letters
-        # are among them.
+        # The font's ligatures of the characters drawn: those whose letters
+        # are all among them.
         wanted = [(letters, stands) for letters, stands in font_ligatures(font)
                   if all(letter in code_of for letter in letters)]
         spelt = {"".join(chr(code_of[letter]) for letter in letters): stands for letters, stands in wanted}
@@ -152,9 +155,10 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
             what = f"{name}, {role_name} {style_name} at {size}"
             expect((face.role, face.style, face.size) == (role, style, size), f"face {number} is not {what}")
             expect(sorted(face.by_code) == codes, f"{what}: the image has not the font's characters")
-            # Its list is the font's, in the font's order, by its own
-            # numbers. The glyph that stands for a ligature is a character's
-            # if the image has the character, and one of its own if not.
+            # Its list is the font's, in the font's order, with its own
+            # glyph numbers. The glyph that represents a ligature is the
+            # character's glyph if the image has the character, and a
+            # separate glyph if not.
             extras = face.glyph_count - face.character_glyphs
             expect(extras == (0 if with_characters else len(KNOWN)), f"{what}: {extras} glyphs are no character's")
             expect(len(face.ligatures) == len(wanted), f"{what}: {len(face.ligatures)} ligatures, not {len(wanted)}")
@@ -167,7 +171,7 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
                            f"{what}: a ligature's glyph is {glyph}, not its character's")
                 else:
                     expect(glyph >= face.character_glyphs, f"{what}: a ligature's glyph {glyph} is a character's")
-                # Either way it is as wide as the font has the ligature, and
+                # Either way, it is as wide as the font's ligature, and it
                 # has a picture.
                 drawn = face.glyphs[glyph]
                 wide = quarters(font.widths[min(stands, len(font.widths) - 1)], size, font.units_per_em)
@@ -205,7 +209,7 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
             expect(glyphs_of("fffi") == [stands_for("ff"), stands_for("fi")], f"{what}: fffi")
             expect(glyphs_of("if left") == plain("if left"), f"{what}: letters that are not joined")
 
-            # What build said of it, and what info says.
+            # What build reported about it, and what info reports.
             line = BUILD_LINE.match(said[number])
             expect(line is not None, f"{what}: build's line: {said[number]!r}")
             expect(line.group(1, 2) == (role_name, style_name) and
@@ -216,8 +220,8 @@ def check_image(tool: str, fonts: Path, work: Path, name: str, with_characters: 
                    [int(n) for n in line.group(3, 4, 5)] == [size, face.glyph_count, len(wanted)],
                    f"{what}: info's line: {info[0]!r}")
             info = info[1:]
-            # Of f, i, l and t, in that order: for each two, the two of them
-            # and then the three with each third.
+            # Of f, i, l and t, in that order: for each pair, the pair and
+            # then the sequences of three that begin with it.
             named = "filt"
             expected = []
             for a in named:

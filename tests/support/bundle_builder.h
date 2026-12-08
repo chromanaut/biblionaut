@@ -13,9 +13,9 @@
 #include "epub/bundle.h"
 #include "epub/segment.h"
 
-// Writing a book's bundle (epub/bundle.h) for a test, from chapters written
-// down as blocks of text: the bundle's maker and the writer of a chapter's
-// segment, driven the plain way.
+// Writes a book's bundle (epub/bundle.h) for a test, from chapters that the
+// test describes as blocks of text. It drives `BundleMaker`, and a
+// `SegmentWriter` for each chapter's segment, in the plainest way.
 
 namespace bn::test {
 
@@ -25,8 +25,8 @@ struct BookPiece {
   What what = What::kText;
   std::string text;
   epub::RunStyle run;
-  // A picture's number among the book's, and its size in pixels: none if
-  // either side is 0.
+  // The picture's number among the book's pictures, and its size in pixels. The
+  // piece gives no size if either side is 0.
   std::uint16_t picture = epub::kSegmentNoPicture;
   std::uint16_t width = 0;
   std::uint16_t height = 0;
@@ -36,20 +36,20 @@ struct BookBlock {
   epub::SegmentBlockKind kind = epub::SegmentBlockKind::kParagraph;
   epub::BlockStyle style;
   std::vector<BookPiece> pieces;
-  // Where in the source document it began: 0 for 100 bytes after the block
-  // before, the first at 100.
+  // Where the block began in its source document. 0 means 100 bytes after the
+  // block before it, which puts the first block at 100.
   std::uint32_t source = 0;
 };
 
-// A chapter: its blocks, or a document that was not imported; and the tags
-// of the languages its style items name, the first being the language 1.
-// One imported is whole, or cut short after its blocks, or refused with no
+// A chapter: its blocks, or a document that was not imported, and the tags of
+// the languages that its style items name, where the first tag is language 1.
+// An imported chapter is whole, cut short after its blocks, or refused with no
 // blocks, as `state` says, for the reason `reason` (epub::ImportReason).
 struct BookChapter {
   bool imported = true;
   std::vector<BookBlock> blocks;
-  // The compilers want every member that a list of named ones leaves out
-  // to have a value here, and clang-tidy calls this one redundant.
+  // The compilers require every member that a designated initializer leaves out
+  // to have an initializer here, and clang-tidy reports this one as redundant.
   std::vector<std::string> languages = {};  // NOLINT(readability-redundant-member-init)
   epub::ChapterState state = epub::ChapterState::kWhole;
   std::uint8_t reason = 0;
@@ -101,13 +101,14 @@ inline BookBlock BookParagraph(std::string text, const epub::BlockStyle& style =
   return block;
 }
 
-// Writes the bundle of a book of `chapters` at `path` of `storage`, which
-// has been started. A chapter's text is given to the writer `cut` bytes at
-// a time, a character under way being finished first. The header page says
-// of the book what `about` does, with as many documents as there are
-// chapters, and as many pictures as `pictures`, which are the records of
-// its table of pictures. Of the strings, the book's language is `language`
-// and the rest are empty. False if anything refused.
+// Writes the bundle of a book of `chapters` at `path` in `storage`, which the
+// caller has started. It passes a chapter's text to the segment writer `cut`
+// bytes at a time, and moves a cut that falls inside a character to the end of
+// that character. The header page describes the book as `about` does, with as
+// many documents as there are chapters and as many pictures as `pictures`
+// holds. `pictures` holds the records of the pictures table. Of the book's
+// strings, the language is `language` and the rest are empty. Returns false if
+// any call fails.
 inline bool WriteBundle(core::Storage& storage, std::string_view path, const std::vector<BookChapter>& chapters,
                         std::size_t cut = 700, const epub::BundleBook& about = {},
                         const std::vector<epub::BundleFile>& pictures = {}, std::string_view language = {}) {
@@ -121,8 +122,8 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     epub::BundleMaker maker(page);
     bool ok = maker.Begin(file) == epub::BundleStatus::kOk &&
               maker.BeginTable(epub::BundleTable::kStrings) == epub::BundleStatus::kOk;
-    // The title, the author, the language and the identifier, each its
-    // length in two bytes and then its bytes.
+    // The title, the author, the language and the identifier, each stored as a
+    // two-byte length followed by its bytes.
     for (const std::string_view text : {std::string_view(), std::string_view(), language, std::string_view()}) {
       const std::array<std::uint8_t, 2> length = {static_cast<std::uint8_t>(text.size() & 0xFFU),
                                                   static_cast<std::uint8_t>(text.size() >> 8U)};
@@ -224,7 +225,8 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     }
     while (writer.Step()) {
     }
-    // The sizes of the pictures the chapter shows, where they are given.
+    // The sizes of the pictures that the chapter shows, where the test gives
+    // them.
     for (std::size_t i = 0; i < writer.Pictures(); ++i) {
       for (const BookBlock& block : chapter.blocks) {
         for (const BookPiece& piece : block.pieces) {

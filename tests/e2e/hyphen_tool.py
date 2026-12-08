@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
 """End-to-end check of bn-hyphen, and through it of the hyphenator and the tables it reads, run by CTest.
 
-The unit tests say what the hyphenator should make of tables written for
-them. Here bn-hyphen is set beside a second way of breaking the same words
-that shares none of its code: the patterns kept in a dictionary as they were
-written, and every piece of a word looked up in it.
+The unit tests state what the hyphenator should produce from tables written
+for them. Here the test compares bn-hyphen with a second way of breaking the
+same words that shares none of its code: the patterns stored in a dictionary
+as they were written, and every substring of a word looked up in it.
 
-For each language, made up at random, with letters of one byte and of
+For each language, generated at random, with letters of one byte and of
 several, patterns of every shape, words written out with their breaks, and
 sometimes a list of the letters' other forms:
 
-  - `bn-hyphen pack` has to make a table of it, saying which language it
-    is of, and say how much went in;
-  - `bn-hyphen words` has to break every word as the second way does: words
-    of the language's letters, in capitals and small letters, with other
-    characters among them, and longer than it looks at;
-  - `bn-hyphen words --count` has to count what it broke;
-  - `bn-hyphen info` has to say what the table was made with, its language
-    among it.
+  - `bn-hyphen pack` must make a table of it, recording which language it is
+    for, and report how much went in;
+  - `bn-hyphen words` must break every word as the second way does: words of
+    the language's letters, in capitals and small letters, with other
+    characters among them, and longer than the longest word it considers;
+  - `bn-hyphen words --count` must count what it broke;
+  - `bn-hyphen info` must report the table's language and the rest of what
+    it was made with.
 
-It also checks a word whose breaks are known, and that what is not a set of
-patterns, a language's tag longer than a table holds, what is not a table,
-and a table of the format's first version, are refused.
+It also checks a word whose breaks are known, and that bn-hyphen refuses
+what is not a set of patterns, a language's tag longer than a table holds,
+what is not a table, and a table of the format's first version.
 
 usage: hyphen_tool.py BN_HYPHEN WORK_DIR
 """
@@ -34,11 +34,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-LONGEST_WORD = 63  # Characters: a longer word is given no places.
+LONGEST_WORD = 63  # In characters: a longer word gets no places to break.
 
 # Letters a made-up language may have: of one byte, two, three and four.
 LETTERS = "abcdefg" + "éñöж" + "λ" + "ḉ" + "𝒶"
-# Characters that are never letters of one.
+# Characters that are never letters of a language.
 OTHERS = "0123456789'-—!ŧ€"
 
 
@@ -52,7 +52,7 @@ def expect(condition: bool, message: str) -> None:
 
 
 class Language:
-    """A language as it is handed to bn-hyphen, and as the second way keeps it."""
+    """A language as the test passes it to bn-hyphen, and as the second way stores it."""
 
     def __init__(self, rng: random.Random):
         self.letters = rng.sample(LETTERS, rng.randint(2, 6))
@@ -76,7 +76,7 @@ class Language:
             written = "".join((str(number) if number else "") + letter for number, letter in zip(numbers, letters))
             written += str(numbers[-1]) if numbers[-1] else ""
             self.pattern_text.append(written)
-            # The same pattern twice says the larger of its numbers at each place.
+            # A pattern given twice takes the larger of its numbers at each place.
             before = self.patterns.get(letters, [0] * len(numbers))
             self.patterns[letters] = [max(a, b) for a, b in zip(before, numbers)]
 
@@ -91,10 +91,10 @@ class Language:
             self.exceptions[word] = breaks
             self.exception_text.append("".join(("-" if i in breaks else "") + letter for i, letter in enumerate(word)))
 
-        # The language's letters are the ones its patterns and those words
-        # use, and any more its list of letters names. The characters that
-        # stand for them: each letter for itself, and its other forms. With
-        # no list, a to z have their capitals.
+        # The language's letters are those that its patterns and those words
+        # use, and any others that its list of letters names. The characters
+        # that represent them are each letter itself and its other forms.
+        # With no list, a to z have their capitals as other forms.
         used = sorted({letter for text in list(self.patterns) + list(self.exceptions) for letter in text} - {"."})
         self.unused = [letter for letter in self.letters if letter not in used]
         self.forms = {letter: letter for letter in used}
@@ -152,8 +152,8 @@ class Language:
         return "".join(("-" if i in breaks else "") + character for i, character in enumerate(word))
 
     def words(self, rng: random.Random, count: int) -> list[str]:
-        # A language with no patterns has no letters; its words are then of
-        # characters that are none.
+        # A language with no patterns has no letters; its words then consist
+        # of characters that are not letters.
         shapes = list(self.forms) or list(OTHERS)
         others = list(OTHERS) + self.unused
         found = []
@@ -164,10 +164,10 @@ class Language:
                 if rng.randrange(2) == 0:
                     word = rng.choice(others) + word + rng.choice(others)
             elif kind == 1:
-                # With characters among its letters that are none.
+                # With characters that are not letters among its letters.
                 word = "".join(rng.choice(shapes + others) for _ in range(rng.randint(1, 30)))
             elif kind == 2:
-                # About as long as a word that is looked at can be, and longer.
+                # About as long as the longest word that is considered, and longer.
                 word = "".join(rng.choice(shapes) for _ in range(rng.randint(LONGEST_WORD - 2, LONGEST_WORD + 2)))
             else:
                 word = "".join(rng.choice(shapes) for _ in range(rng.randint(1, 24)))
@@ -181,7 +181,7 @@ def run(tool: str, *arguments: str, given: str | None = None) -> subprocess.Comp
 
 
 def tag_of(name: str) -> str:
-    """The tag a made-up language's table says it is of: a private use one, as BCP 47 has them."""
+    """The tag that a made-up language's table records: a private-use tag, as BCP 47 defines them."""
     return f"x-{name}"
 
 
@@ -189,7 +189,7 @@ def pack(tool: str, work: Path, name: str, language: Language) -> Path:
     patterns = work / f"{name}.pat.txt"
     lines = [f"% Patterns of {name}, made up."]
     for i, pattern in enumerate(language.pattern_text):
-        # Several to a line, and now and then something after a % sign.
+        # Several to a line, and sometimes a comment after a % sign.
         lines.append(pattern + (" % not a pattern" if i % 7 == 3 else ""))
     patterns.write_text("\n".join(lines[:1]) + "\n" + " ".join(lines[1:3]) + "\n" + "\n".join(lines[3:]) + "\n",
                         encoding="utf-8")
@@ -229,7 +229,8 @@ def main() -> int:
     places_in_all = 0
     try:
         # A word whose breaks are known: the one in the title of the thesis
-        # that set the method out, by the patterns of TeX's that it meets.
+        # that described the method, with the patterns of TeX's that apply
+        # to it.
         known = work / "known.pat.txt"
         known.write_text("hy3ph he2n hena4 hen5at\n1na n2at 1tio 2io o2n\n", encoding="utf-8")
         table = work / "known.bnhy"
@@ -249,7 +250,7 @@ def main() -> int:
             expected = [language.broken(word) for word in words]
             listed = work / f"{name}.words.txt"
             listed.write_text("".join(word + "\n" for word in words), encoding="utf-8")
-            # From a file, and one language in ten, from what it is given to read.
+            # From a file, and for one language in ten, from standard input.
             if seed % 10 == 0:
                 result = run(tool, "words", str(table), given="".join(word + "\r\n" for word in words))
             else:
@@ -326,7 +327,7 @@ def main() -> int:
                f"a tag of 33 bytes: ended with {result.returncode} and said {result.stderr!r}")
         expect(not (work / "long.bnhy").exists(), "a table with too long a tag was written all the same")
 
-        # And what it is asked that it does not do.
+        # And requests that it does not support.
         expect(run(tool).returncode == 1, "with nothing asked of it")
         expect(run(tool, "pack", str(known), "--language", "en").returncode == 1, "pack with nowhere to write")
         expect(run(tool, "pack", str(known), "--out", str(work / "x.bnhy")).returncode == 1, "pack with no language")

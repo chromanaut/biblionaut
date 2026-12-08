@@ -26,7 +26,7 @@ class FakeInput final : public core::Input {
 
   [[nodiscard]] core::InputStats Stats() noexcept override {
     const core::InputStats now = stats;
-    stats.longestGapUs = 0;  // Kept only until it is asked for, as a port does.
+    stats.longestGapUs = 0;  // Reset when read, as a port does.
     return now;
   }
 

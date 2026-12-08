@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """End-to-end check of bn-zip, and through it of the ZIP reader, run by CTest.
 
-The unit tests make their ZIP files with a writer of their own, which could
-share a misunderstanding of the format with the reader. The ZIP files here
-are made by code that has nothing to do with either: Python's zipfile
-module, and the `zip` command where the computer has one. What bn-zip says
-of each file is compared with what zipfile says of it, entry by entry and
-byte by byte.
+The unit tests make their ZIP files with their own writer, which could
+share a misunderstanding of the format with the ZIP reader. This test makes
+its ZIP files with code that has nothing to do with either: Python's
+zipfile module, and the `zip` command where the computer has one. It
+compares what bn-zip reports for each file with what zipfile reports, entry
+by entry and byte by byte.
 
 usage: zip_tool.py BN_ZIP WORK_DIR
 """
@@ -82,7 +82,7 @@ def unescaped(name: bytes) -> bytes:
 
 
 def listed(tool: str, path: Path) -> list[tuple]:
-    """What `bn-zip list` says: (checksum, size, size in the file, method, flags, name) for each entry."""
+    """What `bn-zip list` reports: (checksum, size, size in the file, method, flags, name) for each entry."""
     result = run(tool, "list", str(path))
     expect(result.returncode == 0, f"{path.name}: list ended with {result.returncode}: {result.stderr!r}")
     entries = []
@@ -93,7 +93,7 @@ def listed(tool: str, path: Path) -> list[tuple]:
 
 
 def compare(tool: str, path: Path, cat_limit: int = 40) -> int:
-    """Checks everything bn-zip says of the ZIP file at `path`. Returns how many entries it has."""
+    """Checks everything that bn-zip reports about the ZIP file at `path`. Returns how many entries it has."""
     with zipfile.ZipFile(path) as archive:
         infos = archive.infolist()
         expected = [
@@ -120,7 +120,7 @@ def compare(tool: str, path: Path, cat_limit: int = 40) -> int:
 
 
 def make_book(path: Path) -> None:
-    """Laid out as an EPUB is, with something of every ordinary kind."""
+    """A ZIP file laid out as an EPUB is, with an entry of every ordinary kind."""
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
         archive.writestr("META-INF/container.xml", text(400, 1), zipfile.ZIP_DEFLATED)
@@ -139,7 +139,7 @@ def make_book(path: Path) -> None:
 
 
 def make_streamed(path: Path) -> None:
-    """Written to something that cannot be gone back over: the sizes follow each entry's data."""
+    """Written to a stream that cannot seek back: the sizes follow each entry's data."""
     with open(path, "wb") as file, zipfile.ZipFile(WriteOnly(file), "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("first.txt", text(20_000, 7))
         archive.writestr("second.bin", noise(5_000, 8), zipfile.ZIP_STORED)
@@ -170,7 +170,7 @@ def make_long_comment(path: Path) -> None:
 
 
 def make_with_zip_command(work: Path, path: Path) -> bool:
-    """Made by the `zip` command, which gives each entry extra fields of its own."""
+    """Made by the `zip` command, which adds its own extra fields to each entry."""
     if shutil.which("zip") is None:
         return False
     source = work / "for-zip"
@@ -186,7 +186,7 @@ def make_with_zip_command(work: Path, path: Path) -> bool:
 
 
 def check_unsupported(tool: str, work: Path) -> None:
-    """Entries compressed in ways an EPUB may not use are refused, one by one."""
+    """bn-zip refuses each entry that is compressed by a method that an EPUB may not use."""
     methods = []
     for name, method in (("bz2", zipfile.ZIP_BZIP2), ("lzma", zipfile.ZIP_LZMA)):
         try:

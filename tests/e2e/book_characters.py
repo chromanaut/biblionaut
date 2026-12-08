@@ -1,26 +1,27 @@
 #!/usr/bin/env python3
-"""End-to-end check of the characters `bn-bundle` says a book's chapters use, run by CTest.
+"""End-to-end check of the characters that `bn-bundle` reports a book's chapters use, run by CTest.
 
-A chapter of a book keeps the characters its text uses in its segment, a
-page of them, and `bn-bundle figures` and `bn-bundle characters` gather
-them for a book, and set them beside a fonts image: how many of them a
-page draws, and how many of those no face of the image has. This writes
-chapters of text it chooses into two bundles with `bn-bundle
-write-chapter`, works out the characters a second way from that text,
-and what an image lacks from the font files' own tables of characters,
-read the plain way (font_tool.FontFile), with nothing of the image or of
-its reader:
+Each chapter's segment has a page of characters, which records the
+characters that its text uses. `bn-bundle figures` and `bn-bundle
+characters` collect them for a book and compare them with a fonts image:
+how many of them a page draws, and how many of those no face of the
+image has. This test writes chapters of text that it chooses into two
+bundles with `bn-bundle write-chapter`. It computes the characters a
+second way, from that text, and computes what an image lacks from the
+font files' own tables of characters, which a plain parser
+(font_tool.FontFile) reads without the image or the code that reads it:
 
-  - `bn-bundle figures --fonts` says of each bundle how many characters
-    its chapters use, in how many rows of 256, how many of them a page
-    draws (not a control character, nor a soft hyphen or a zero width
-    space, which are never drawn), and how many of those are in no face:
-    those of the text that no font file of the image has, or that the
-    preset did not ask to be drawn;
-  - `bn-bundle characters` of both bundles says the same of them
-    together, names what is lacking, and writes a preset of the
-    characters drawn and the reader's own; an image built from that
-    preset with the same fonts lacks only what no font file has.
+  - `bn-bundle figures --fonts` reports for each bundle how many
+    characters its chapters use, in how many rows of 256, how many of
+    them a page draws (not a control character, a soft hyphen or a zero
+    width space, which are never drawn), and how many of those are in no
+    face: those of the text that no font file of the image has, or that
+    the preset did not ask to draw;
+  - `bn-bundle characters` reports the same for both bundles together,
+    names the missing characters, and writes a preset of the characters
+    drawn and the characters that the firmware draws itself; an image
+    built from that preset with the same fonts lacks only what no font
+    file has.
 
 usage: book_characters.py BN_BUNDLE BN_FONT NOTO_DIR COURIER_DIR WORK_DIR
 """
@@ -42,18 +43,18 @@ from font_tool import FontFile  # noqa: E402
 from pages_tool import run  # noqa: E402
 
 # The text of each chapter of each bundle. Latin with punctuation; Greek
-# with its old accents; Cyrillic; Chinese, and a mathematical letter past
-# the first 65,536 characters, which none of the fonts has; a soft hyphen
-# and a zero width space, which are never drawn; and a line's end and a
-# tab, which are no characters a page draws.
+# with polytonic accents; Cyrillic; Chinese, and a mathematical letter
+# past the first 65,536 characters, which none of the fonts has; a soft
+# hyphen and a zero width space, which are never drawn; and a line end
+# and a tab, which are not characters that a page draws.
 FIRST = ["Plain words, with “quotes” — and a dash.", "Ελληνικἀ "
          "ἄρχή", "soft­hyphen and zero​width"]
 SECOND = ["Кириллица", "中文 \U0001d400 bold",
           "a line\nended\tand tabbed"]
 NEVER_DRAWN = {0x00AD, 0x200B}
-# The characters the reader draws of its own (layout/font_coverage.h).
+# The characters that the firmware draws itself (layout/font_coverage.h).
 READERS_OWN = set(range(0x20, 0x7F)) | {0x2010, 0x2022, 0x25AA, 0x25E6, 0xFFFD}
-# What the preset of the first image asks to be drawn.
+# The characters that the preset of the first image asks to draw.
 ASKED = "U+0020-U+007E U+0370-U+03FF U+0400-U+04FF U+1F00-U+1FFF U+2010-U+2027"
 
 
@@ -75,7 +76,7 @@ def rows_said(characters: set[int]) -> str:
 
 
 def write_bundle(bundle_tool: str, book: Path, bundle: Path, texts: list[str], work: Path) -> set[int]:
-    """A bundle of the book, a chapter of each text written into it; and the characters of the texts."""
+    """Makes a bundle of the book, writes a chapter of each text into it, and returns the characters of the texts."""
     ran = run(bundle_tool, "make", book, bundle, "--written", 1_795_000_000)
     expect(ran.returncode == 0, f"making {bundle.name} ended with {ran.returncode}")
     characters: set[int] = set()

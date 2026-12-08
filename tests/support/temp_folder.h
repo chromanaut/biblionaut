@@ -9,10 +9,11 @@
 
 namespace bn::test {
 
-// A new, empty folder of the test's own among the computer's temporary
-// files, named `prefix` and a random number, as mkdtemp makes one on the
-// systems that have it; or an empty path if none could be made. Tests run
-// side by side, and in more than one build at once, so no two share one.
+// Creates a new, empty folder for the test among the computer's temporary
+// files, named `prefix` followed by a random number, as mkdtemp does on the
+// systems that have it. Returns an empty path if it cannot create one. Tests
+// run side by side, and in more than one build at once, so no two tests share a
+// folder.
 inline std::filesystem::path MakeTempFolder(std::string_view prefix) {
   std::random_device seed;
   std::mt19937_64 numbers(seed());

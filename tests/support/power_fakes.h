@@ -7,10 +7,10 @@
 
 namespace bn::test {
 
-// A battery and a way of spending idle time that say whatever the test
-// sets, and keep what was asked of them; and a device's power that a test
-// says can sleep or not, and that counts the times it was put to sleep. It
-// cannot sleep unless the test says so.
+// A battery and a power mode that report whatever the test sets, and record the
+// calls made to them. It also stands for a device's power, which the test
+// allows to sleep or not, and it counts the times the caller put it to sleep.
+// It cannot sleep unless the test allows it.
 class FakePower final : public core::Power {
  public:
   [[nodiscard]] bool Start() noexcept override {

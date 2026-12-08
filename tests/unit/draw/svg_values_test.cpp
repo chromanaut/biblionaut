@@ -70,7 +70,7 @@ TEST(SvgValues, ReadsALengthInEachOfItsUnits) {
   EXPECT_FALSE(clamped);
 }
 
-TEST(SvgValues, RefusesWhatIsNotALength) {
+TEST(SvgValues, RejectsWhatIsNotALength) {
   for (const std::string_view text :
        {"", " ", "px", "%", "12 px", "1.2.3", "abc", "5e", "12furlongs", "1,5", "12px;"}) {
     SvgLength length = {.value = 7, .unit = SvgUnit::kIn};
@@ -82,7 +82,7 @@ TEST(SvgValues, RefusesWhatIsNotALength) {
   }
 }
 
-TEST(SvgValues, ALengthTooLargeIsHeld) {
+TEST(SvgValues, ClampsALengthThatIsTooLarge) {
   SvgLength length;
   bool clamped = false;
   ASSERT_TRUE(ParseSvgLength("400000in", length, clamped));
@@ -106,7 +106,8 @@ TEST(SvgValues, ALengthTooLargeIsHeld) {
   EXPECT_EQ(bn::draw::LengthIn(length, Units(600), clamped), Units(225));
   EXPECT_EQ(bn::draw::LengthIn(length, -Units(600), clamped), -Units(225));
   ASSERT_TRUE(ParseSvgLength("-0.01%", length, clamped));
-  EXPECT_EQ(bn::draw::LengthIn(length, Units(1), clamped), 0) << "toward nothing, as the whole would";
+  EXPECT_EQ(bn::draw::LengthIn(length, Units(1), clamped), 0)
+      << "-0.01% of a unit rounds toward zero, as a single multiplication and division would";
   EXPECT_FALSE(clamped);
 }
 
@@ -124,7 +125,7 @@ TEST(SvgValues, ReadsAListOfLengthsWithCommasOrSpaceBetween) {
   EXPECT_EQ(count, 1U);
 }
 
-TEST(SvgValues, RefusesAListWithAnythingElseInIt) {
+TEST(SvgValues, RejectsAListWithAnythingElseInIt) {
   for (const std::string_view text : {"", " ", "none", "5,,3", ",5", "5,", "5 a", "1 2 3 4 5", "5;3"}) {
     std::array<SvgLength, 4> lengths{};
     std::size_t count = 0;
@@ -149,7 +150,7 @@ int Alpha(std::string_view text) {
   return ParseSvgColour(text, gray, alpha) ? alpha : -1;
 }
 
-TEST(SvgValues, AColourIsTheGrayItLooks) {
+TEST(SvgValues, ConvertsAColorToItsLuma) {
   EXPECT_EQ(GrayOf(0, 0, 0), 0);
   EXPECT_EQ(GrayOf(255, 255, 255), 255);
   EXPECT_EQ(GrayOf(128, 128, 128), 128);
@@ -169,7 +170,7 @@ TEST(SvgValues, AColourIsTheGrayItLooks) {
   }
 }
 
-TEST(SvgValues, ReadsAColourEachWayItIsWritten) {
+TEST(SvgValues, ReadsAColorEachWayItIsWritten) {
   EXPECT_EQ(Gray("#000"), 0);
   EXPECT_EQ(Gray("#fff"), 255);
   EXPECT_EQ(Gray("#FFFFFF"), 255);
@@ -211,7 +212,7 @@ TEST(SvgValues, ReadsAColourEachWayItIsWritten) {
   EXPECT_EQ(Alpha("transparent"), 0);
 }
 
-TEST(SvgValues, RefusesWhatIsNotAColour) {
+TEST(SvgValues, RejectsWhatIsNotAColor) {
   for (const std::string_view text :
        {"", "#", "#12", "#12345", "#1234567", "#ggg", "#12 34", "rgb(1,2)", "rgb(1,2,3", "rgb(1,2,3)x",
         "rgb(1,2,3,4,5)", "rgb(a,b,c)", "rgb", "blurple", "blackk", "none", "currentColor", "0", "url(#a)"}) {
@@ -254,7 +255,7 @@ TEST(SvgValues, ReadsAPaint) {
   }
 }
 
-TEST(SvgValues, ReadsHowSolidAsAPartOf255) {
+TEST(SvgValues, ReadsAnOpacityIn255ths) {
   const auto solid = [](std::string_view text) {
     std::uint8_t opacity = 99;
     return ParseSvgOpacity(text, opacity) ? opacity : -1;
@@ -302,7 +303,7 @@ TEST(SvgValues, ReadsAViewBox) {
   }
 }
 
-TEST(SvgValues, ReadsHowABoxIsToBeFitted) {
+TEST(SvgValues, ReadsPreserveAspectRatio) {
   using Align = SvgFit::Align;
   SvgFit fit;
   EXPECT_EQ(fit, (SvgFit{.x = Align::kMid, .y = Align::kMid, .stretch = false, .slice = false}));
@@ -357,7 +358,7 @@ void ExpectPlaced(const Placed& placed, double left, double top, double right, d
   EXPECT_NEAR(placed.bottom, bottom, within);
 }
 
-TEST(SvgValues, FitsABoxIntoASpaceAsItIsTold) {
+TEST(SvgValues, FitsABoxIntoASpaceAsTheFitSpecifies) {
   // A box twice as wide as it is high, fitted into a square: its width fills
   // the square, and the space left over is above and below it.
   const SvgBox box = {.x = Units(10), .y = Units(20), .width = Units(100), .height = Units(50)};
@@ -388,7 +389,7 @@ TEST(SvgValues, FitsABoxIntoASpaceAsItIsTold) {
                0.02);
 }
 
-TEST(SvgValues, TakesSpaceOffTheEndsAndTellsAWordInAnyCase) {
+TEST(SvgValues, TrimsWhitespaceAndMatchesAWordInAnyCase) {
   EXPECT_EQ(bn::draw::WithoutSpace("  a b \t\r\n"), "a b");
   EXPECT_EQ(bn::draw::WithoutSpace(""), "");
   EXPECT_EQ(bn::draw::WithoutSpace(" \n "), "");

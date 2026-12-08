@@ -113,7 +113,7 @@ std::string Drawn(std::string_view data) {
   return outcome.drawn;
 }
 
-TEST(SvgPath, ReadsEachCommandWithPlacesAsWritten) {
+TEST(SvgPath, ReadsEachCommandWithAbsoluteCoordinates) {
   EXPECT_EQ(Drawn("M 10 20"), "M 10 20");
   EXPECT_EQ(Drawn("M 10 20 L 30 40"), "M 10 20|L 30 40");
   EXPECT_EQ(Drawn("M 10 20 H 30"), "M 10 20|L 30 20");
@@ -124,7 +124,7 @@ TEST(SvgPath, ReadsEachCommandWithPlacesAsWritten) {
   EXPECT_EQ(Drawn("M 1 2 L 3 4 Z"), "M 1 2|L 3 4|Z");
 }
 
-TEST(SvgPath, ASmallLetterMeasuresFromWhereThePenIs) {
+TEST(SvgPath, ReadsALowercaseCommandRelativeToTheCurrentPoint) {
   EXPECT_EQ(Drawn("m 10 20"), "M 10 20");
   EXPECT_EQ(Drawn("M 10 20 m 1 1"), "M 10 20|M 11 21");
   EXPECT_EQ(Drawn("M 10 20 l 30 40"), "M 10 20|L 40 60");
@@ -141,12 +141,12 @@ TEST(SvgPath, ASmallLetterMeasuresFromWhereThePenIs) {
   EXPECT_EQ(Drawn("M 1 2 l 3 4 z"), "M 1 2|L 4 6|Z");
 }
 
-TEST(SvgPath, MoreNumbersAfterAMoveAreLines) {
+TEST(SvgPath, ReadsExtraCoordinatesAfterAMoveAsLines) {
   EXPECT_EQ(Drawn("M 1 2 3 4 5 6"), "M 1 2|L 3 4|L 5 6");
   EXPECT_EQ(Drawn("m 1 2 3 4 5 6"), "M 1 2|L 4 6|L 9 12");
 }
 
-TEST(SvgPath, ACommandWrittenOnceIsRepeatedForEachSetOfNumbers) {
+TEST(SvgPath, RepeatsACommandForEachSetOfParameters) {
   EXPECT_EQ(Drawn("M 0 0 L 1 2 3 4"), "M 0 0|L 1 2|L 3 4");
   EXPECT_EQ(Drawn("M 0 0 l 1 2 3 4"), "M 0 0|L 1 2|L 4 6");
   EXPECT_EQ(Drawn("M 0 0 H 1 2 3"), "M 0 0|L 1 0|L 2 0|L 3 0");
@@ -157,7 +157,7 @@ TEST(SvgPath, ACommandWrittenOnceIsRepeatedForEachSetOfNumbers) {
   EXPECT_EQ(Draw("M 0 0 L 1 2 3 4").commands, 3u);
 }
 
-TEST(SvgPath, AShortCurveMirrorsTheControlPointOfTheCurveBeforeIt) {
+TEST(SvgPath, MirrorsThePreviousCurvesControlPointForAShorthandCurve) {
   // The previous cubic ends at (30, 30) after it bends toward (20, 40), so the
   // next one first bends toward the point at the same distance on the other
   // side.
@@ -170,7 +170,7 @@ TEST(SvgPath, AShortCurveMirrorsTheControlPointOfTheCurveBeforeIt) {
   EXPECT_EQ(Drawn("M 0 0 q 10 20 20 0 t 20 0"), "M 0 0|Q 10 20 20 0|Q 30 -20 40 0");
 }
 
-TEST(SvgPath, AShortCurveWithNoCurveOfItsKindBeforeItStartsFromThePen) {
+TEST(SvgPath, AShorthandCurveWithNoCurveOfItsKindBeforeItStartsAtTheCurrentPoint) {
   EXPECT_EQ(Drawn("M 5 5 S 10 10 20 5"), "M 5 5|C 5 5 10 10 20 5");
   EXPECT_EQ(Drawn("M 5 5 T 20 5"), "M 5 5|Q 5 5 20 5");
   // A line in between, or a curve of the other kind, does not count as the
@@ -181,7 +181,7 @@ TEST(SvgPath, AShortCurveWithNoCurveOfItsKindBeforeItStartsFromThePen) {
   EXPECT_EQ(Drawn("M 0 0 C 1 1 2 2 3 3 Z S 6 6 7 7"), "M 0 0|C 1 1 2 2 3 3|Z|M 0 0|C 0 0 6 6 7 7");
 }
 
-TEST(SvgPath, NumbersNeedNothingBetweenThemWhereItIsClearWhereOneEnds) {
+TEST(SvgPath, ReadsNumbersWithNothingBetweenThemWhereOneClearlyEnds) {
   EXPECT_EQ(Drawn("M1.5.5L10-5"), "M 1.5 0.5|L 10 -5");
   EXPECT_EQ(Drawn("M-1-2l-3-4"), "M -1 -2|L -4 -6");
   EXPECT_EQ(Drawn("M.5.5.5.5"), "M 0.5 0.5|L 0.5 0.5");
@@ -192,7 +192,7 @@ TEST(SvgPath, NumbersNeedNothingBetweenThemWhereItIsClearWhereOneEnds) {
   EXPECT_EQ(Drawn("M1 2zM3 4"), "M 1 2|Z|M 3 4");
 }
 
-TEST(SvgPath, TheFlagsOfAnArcNeedNothingAfterThem) {
+TEST(SvgPath, ReadsAnArcsFlagsWithNothingAfterThem) {
   EXPECT_EQ(Drawn("M0 0a1 1 0 011 1"), "M 0 0|A 1 1 0 0 1 1 1");
   EXPECT_EQ(Drawn("M0 0a1 1 0 1 0 5 5"), "M 0 0|A 1 1 0 1 0 5 5");
   EXPECT_EQ(Drawn("M0 0a1,1,0,1,0,5,5"), "M 0 0|A 1 1 0 1 0 5 5");
@@ -203,13 +203,13 @@ TEST(SvgPath, TheFlagsOfAnArcNeedNothingAfterThem) {
   EXPECT_EQ(Drawn("M0 0a1 1 0 011 1 1 1 0 101 1"), "M 0 0|A 1 1 0 0 1 1 1|A 1 1 0 1 0 2 2");
 }
 
-TEST(SvgPath, ARadiusWrittenWithAMinusSignIsTakenWithoutIt) {
+TEST(SvgPath, UsesTheAbsoluteValueOfANegativeRadius) {
   EXPECT_EQ(Drawn("M0 0A-5 -6 0 0 0 7 8"), "M 0 0|A 5 6 0 0 0 7 8");
   EXPECT_EQ(Drawn("M0 0A5 6 -90 0 0 7 8"), "M 0 0|A 5 6 270 0 0 7 8");
   EXPECT_EQ(Drawn("M0 0A5 6 450 0 0 7 8"), "M 0 0|A 5 6 90 0 0 7 8");
 }
 
-TEST(SvgPath, AfterClosingTheNextThingDrawnBeginsWhereTheOutlineBegan) {
+TEST(SvgPath, StartsWhatFollowsACloseWhereTheOutlineBegan) {
   EXPECT_EQ(Drawn("M 1 1 l 1 0 0 1 z l 5 0"), "M 1 1|L 2 1|L 2 2|Z|M 1 1|L 6 1");
   EXPECT_EQ(Drawn("M 1 1 L 2 2 Z L 3 3"), "M 1 1|L 2 2|Z|M 1 1|L 3 3");
   EXPECT_EQ(Drawn("M 1 1 L 2 2 z h 4 z"), "M 1 1|L 2 2|Z|M 1 1|L 5 1|Z");
@@ -222,7 +222,7 @@ TEST(SvgPath, AfterClosingTheNextThingDrawnBeginsWhereTheOutlineBegan) {
   EXPECT_EQ(Draw("M 1 1 L 2 2 Z Z z").commands, 5u);
 }
 
-TEST(SvgPath, NoDataIsNoOutlineAndNoMistake) {
+TEST(SvgPath, ReadsBlankDataAsNoCommandsAndNoError) {
   for (const char* data : {"", " ", " \n\t "}) {
     const Outcome outcome = Draw(data);
     EXPECT_EQ(outcome.status, SvgPathStatus::kOk);
@@ -231,7 +231,7 @@ TEST(SvgPath, NoDataIsNoOutlineAndNoMistake) {
   }
 }
 
-TEST(SvgPath, StopsAtAMistakeHavingDrawnEverythingBeforeIt) {
+TEST(SvgPath, StopsAtAnErrorAfterPassingOnEverythingBeforeIt) {
   const struct {
     const char* data;
     const char* drawn;
@@ -282,7 +282,7 @@ TEST(SvgPath, StopsAtAMistakeHavingDrawnEverythingBeforeIt) {
   }
 }
 
-TEST(SvgPath, NothingIsDrawnAfterAMistake) {
+TEST(SvgPath, PassesOnNothingAfterAnError) {
   Written written;
   SvgPathReader reader(written);
   reader.Feed("M 0 0 L 1 1 ! L 2 2");
@@ -318,7 +318,7 @@ TEST(SvgPath, ReadsTheSameWhereverTheDataIsCut) {
   }
 }
 
-TEST(SvgPath, HoldsAPlaceTooFarOffAtTheEdgeAndSaysSo) {
+TEST(SvgPath, ClampsAPositionOutOfRangeAndReportsIt) {
   // An arc that is almost straight, with a radius of seventeen digits, as in
   // two books.
   Outcome outcome = Draw("M0 0a17394593339182234 17394593339182234 0 0 0 5 5");
@@ -345,7 +345,7 @@ TEST(SvgPath, HoldsAPlaceTooFarOffAtTheEdgeAndSaysSo) {
   EXPECT_FALSE(Draw("M524287 -524287 L 1 1").clamped);
 }
 
-TEST(SvgPath, SmallDistancesAddUpToTheRightPlaceHoweverManyThereAre) {
+TEST(SvgPath, AddsUpAnyNumberOfSmallRelativeStepsToTheRightPosition) {
   // A ten-thousandth of a unit is less than half the smallest step a position
   // can hold. Rounded one at a time, ten thousand of them would add up to zero,
   // where they should add up to a whole unit.
@@ -405,7 +405,7 @@ Outcome DrawInSteps(std::string_view data, std::uint32_t commands) {
   return outcome;
 }
 
-TEST(SvgPath, AStepGivesOutNoMoreThanItWasAskedFor) {
+TEST(SvgPath, AStepPassesOnAtMostOneCommandMoreThanRequested) {
   const std::string_view data =
       "M10.5-20.25l1e1,2.5.5.5H40v-3.75C1 2,3 4,5 6s1-1 2-2Q0 0 9 9t1 1,2 2"
       "a25.5 26.5-30 1 0 50-25A1 1 0 011 1zh5zv5zzl1 2Zm1 1L-1.5e-1,+.25Z";
@@ -430,7 +430,7 @@ TEST(SvgPath, AStepGivesOutNoMoreThanItWasAskedFor) {
   EXPECT_EQ(reader.Commands(), 3u);
 }
 
-TEST(SvgPath, AStepIsBoundedWhateverBytesItIsGiven) {
+TEST(SvgPath, AStepIsBoundedForAnyBytes) {
   std::mt19937 random = Repeatable(15);
   const std::string_view alphabet = "MmLlHhVvCcSsQqTtAaZzzzZ0123456789+-.,eE \n01";
   for (int i = 0; i < 20000; ++i) {
@@ -448,7 +448,7 @@ TEST(SvgPath, AStepIsBoundedWhateverBytesItIsGiven) {
   }
 }
 
-TEST(SvgPath, AfterAMistakeAStepTakesTheRestUnread) {
+TEST(SvgPath, AfterAnErrorAStepConsumesTheRestUnread) {
   Written written;
   SvgPathReader reader(written);
   EXPECT_EQ(reader.Step("M0 0 L1 1 ! L2 2 L3 3", 1), 5u);
@@ -475,7 +475,7 @@ TEST(SvgPath, CanReadAnotherPathAfterAReset) {
   EXPECT_EQ(written.All(), "M 1 2|M 5 5|L 6 6");
 }
 
-TEST(SvgPath, EndsInAStatusWhateverBytesItIsGiven) {
+TEST(SvgPath, EndsInAStatusForAnyBytes) {
   // This test is for the sanitizers as much as for the results: it uses text
   // made of the characters that path data uses, and text made of any bytes.
   std::mt19937 random = Repeatable(8);

@@ -11,7 +11,7 @@ using bn::core::IsStoragePath;
 using bn::core::Storage;
 using bn::core::StorageStatus;
 
-TEST(StoragePath, StartsAtTheTopAndIsMadeOfNames) {
+TEST(StoragePath, IsAbsoluteAndMadeOfNames) {
   EXPECT_TRUE(IsStoragePath("/"));
   EXPECT_TRUE(IsStoragePath("/a"));
   EXPECT_TRUE(IsStoragePath("/biblionaut/books/0123abcd.bundle"));
@@ -27,7 +27,7 @@ TEST(StoragePath, StartsAtTheTopAndIsMadeOfNames) {
   EXPECT_FALSE(IsStoragePath("/a//b"));
 }
 
-TEST(StoragePath, CannotClimbOutOrStandStill) {
+TEST(StoragePath, RejectsDotAndDotDotNames) {
   EXPECT_FALSE(IsStoragePath("/.."));
   EXPECT_FALSE(IsStoragePath("/a/../b"));
   EXPECT_FALSE(IsStoragePath("/a/.."));
@@ -35,7 +35,7 @@ TEST(StoragePath, CannotClimbOutOrStandStill) {
   EXPECT_FALSE(IsStoragePath("/a/./b"));
 }
 
-TEST(StoragePath, HoldsOnlyWhatAnSdCardCanHold) {
+TEST(StoragePath, ContainsOnlyWhatAnSdCardAllows) {
   for (const char* path : {"/a:b", "/a*b", "/a?b", "/a\"b", "/a<b", "/a>b", "/a|b", "/a\\b", "/dir/a:b"}) {
     EXPECT_FALSE(IsStoragePath(path)) << path;
   }

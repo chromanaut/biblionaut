@@ -235,7 +235,7 @@ TEST(Inflater, ReadsLiteralsInTheFixedCode) {
   EXPECT_EQ(result.status, Status::kDone);
 }
 
-TEST(Inflater, RepeatsWhatCameBefore) {
+TEST(Inflater, RepeatsEarlierOutput) {
   // "abc", then three repeats: length 3 from 3 back, length 4 from 1 back
   // (which overlaps its own output), and the maximum, 258, from 2 back.
   StreamWriter writer;
@@ -394,8 +394,8 @@ TEST(Inflater, CopiesRepeatsOfEveryShapeAcrossTheWindowsEnd) {
   for (const std::size_t outputPiece :
        {std::size_t{1000}, std::size_t{4096}, std::size_t{33000}, std::size_t{5000000}}) {
     const Result result = Inflate(stream, SIZE_MAX, outputPiece);
-    EXPECT_EQ(result.status, Status::kDone) << "asked for " << outputPiece << " at a time";
-    EXPECT_TRUE(result.out == expected) << "asked for " << outputPiece << " at a time";
+    EXPECT_EQ(result.status, Status::kDone) << "requested " << outputPiece << " at a time";
+    EXPECT_TRUE(result.out == expected) << "requested " << outputPiece << " at a time";
   }
   const Result fed = Inflate(stream, 7, 257);
   EXPECT_EQ(fed.status, Status::kDone);
@@ -489,7 +489,7 @@ void OwnCodes(StreamWriter& writer, bool last, const std::vector<unsigned>& lite
   }
 }
 
-TEST(Inflater, FillsItsBufferAgainForADistanceWrittenTheLongestWay) {
+TEST(Inflater, RefillsItsBitBufferInsideA28BitDistance) {
   // A distance can take 28 bits: a 15-bit pattern and 13 extra bits. The
   // inflater's bit buffer holds 25 or more bits when it begins a symbol, so
   // after the pattern there may be as few as 10 left, and the inflater must
@@ -577,7 +577,7 @@ TEST(Inflater, ReadsBlocksOneAfterAnother) {
   EXPECT_EQ(result.status, Status::kDone);
 }
 
-TEST(Inflater, ReadsABlockThatBringsItsOwnCodes) {
+TEST(Inflater, ReadsABlockWithItsOwnCodes) {
   // Literal and length symbols: 'a' (97) and the end of block, one bit
   // each. No distance codes. The code-length code has two symbols, 0 and
   // 1, a bit each, so the lengths are written as 97 zeros, a one, 158
@@ -600,7 +600,7 @@ TEST(Inflater, ReadsABlockThatBringsItsOwnCodes) {
   EXPECT_EQ(result.status, Status::kDone);
 }
 
-TEST(Inflater, TakesNoNoticeOfWhatFollowsTheStream) {
+TEST(Inflater, IgnoresWhatFollowsTheStream) {
   Bytes stream = StreamWriter().BlockHeader(true, 1).FixedText("end").Fixed(256).Done();
   stream.insert(stream.end(), {0xFF, 0xFF, 0x07, 0x00});
   const Result result = Inflate(stream);
@@ -610,22 +610,22 @@ TEST(Inflater, TakesNoNoticeOfWhatFollowsTheStream) {
 
 // ---- Invalid streams ----
 
-TEST(Inflater, RefusesABlockOfNoKnownKind) {
+TEST(Inflater, RejectsABlockOfAnUnknownKind) {
   const Result result = Inflate(StreamWriter().BlockHeader(true, 3).Done());
   EXPECT_TRUE(result.out.empty());
   EXPECT_EQ(result.status, Status::kBadData);
 }
 
-TEST(Inflater, RefusesAStoredBlockWhoseTwoLengthsDisagree) {
+TEST(Inflater, RejectsAStoredBlockWhoseTwoLengthsDisagree) {
   const Bytes stream = StreamWriter().BlockHeader(true, 0).ToByteBoundary().Bits(1, 16).Bits(0, 16).Raw("x").Done();
   EXPECT_EQ(Inflate(stream).status, Status::kBadData);
 }
 
-TEST(Inflater, RefusesARepeatFromBeforeTheStart) {
+TEST(Inflater, RejectsARepeatFromBeforeTheStart) {
   // One byte of output, then a repeat from two back.
   const Bytes stream = StreamWriter().BlockHeader(true, 1).FixedText("a").Fixed(257).FixedDistance(1).Fixed(256).Done();
   const Result result = Inflate(stream);
-  EXPECT_EQ(result.out, BytesOf("a")) << "what came before the fault is still given";
+  EXPECT_EQ(result.out, BytesOf("a")) << "the output before the fault is still returned";
   EXPECT_EQ(result.status, Status::kBadData);
 
   // And with no output at all.
@@ -633,7 +633,7 @@ TEST(Inflater, RefusesARepeatFromBeforeTheStart) {
   EXPECT_EQ(Inflate(atOnce).status, Status::kBadData);
 }
 
-TEST(Inflater, RefusesSymbolsTheFormatDoesNotDefine) {
+TEST(Inflater, RejectsSymbolsTheFormatDoesNotDefine) {
   // The fixed code has patterns for length symbols 286 and 287 and for
   // distance symbols 30 and 31, none of which mean anything.
   for (const unsigned symbol : {286U, 287U}) {
@@ -647,7 +647,7 @@ TEST(Inflater, RefusesSymbolsTheFormatDoesNotDefine) {
   }
 }
 
-TEST(Inflater, RefusesCodesThatCannotBe) {
+TEST(Inflater, RejectsImpossibleCodes) {
   // A code-length code with patterns left over: one symbol of one bit.
   EXPECT_EQ(Inflate(DynamicHeader(257, 1, {0, 0, 0, 1}).Done()).status, Status::kBadData);
   // And one with too many symbols for their lengths: three of one bit.
@@ -728,7 +728,7 @@ TEST(Inflater, RefusesCodesThatCannotBe) {
   EXPECT_EQ(Inflate(withData(noEnd)).status, Status::kBadData);
 }
 
-TEST(Inflater, RefusesALiteralCodeWithTooManyOrTooFewPatterns) {
+TEST(Inflater, RejectsALiteralCodeWithTooManyOrTooFewPatterns) {
   // Code-length symbols 0, 1 and 2, with lengths 1, 2 and 2: patterns 0,
   // 10 and 11.
   // (In the order the format lists them, symbol 2 is sixteenth and symbol
@@ -769,7 +769,7 @@ TEST(Inflater, RefusesALiteralCodeWithTooManyOrTooFewPatterns) {
   EXPECT_EQ(Inflate(usesTheOther.Pattern(1, 1).Pattern(0, 1).Done()).status, Status::kBadData);
 }
 
-TEST(Inflater, SaysWhenTheInputEndsTooSoon) {
+TEST(Inflater, ReportsAStreamThatEndsTooSoon) {
   EXPECT_EQ(Inflate({}).status, Status::kTruncated);
 
   // A stored block that promises five bytes and has two.
@@ -796,7 +796,7 @@ TEST(Inflater, SaysWhenTheInputEndsTooSoon) {
   }
 }
 
-TEST(Inflater, SaysWhenTheSourceFails) {
+TEST(Inflater, ReportsWhenTheSourceFails) {
   const Bytes stream = StreamWriter().BlockHeader(true, 0).StoredLength(600).Raw(std::string(600, 'x')).Done();
   PiecewiseSource source(stream, 100);
   source.failAt = 300;
@@ -822,7 +822,7 @@ TEST(Inflater, NeedsAWindowOfTheFullSize) {
   EXPECT_EQ(source.calls, 0);
 }
 
-TEST(Inflater, GivesNothingToAnEmptyDestinationAndKeepsItsPlace) {
+TEST(Inflater, ReturnsNothingForAnEmptyDestinationAndKeepsItsPlace) {
   const Bytes stream = StreamWriter().BlockHeader(true, 1).FixedText("abc").Fixed(256).Done();
   PiecewiseSource source(stream, SIZE_MAX);
   std::vector<std::uint8_t> window(Inflater::kWindowBytes);
@@ -833,10 +833,10 @@ TEST(Inflater, GivesNothingToAnEmptyDestinationAndKeepsItsPlace) {
   EXPECT_EQ(inflater.Read(out), 3);
   EXPECT_EQ(inflater.Read(out), 0);
   EXPECT_EQ(inflater.CurrentStatus(), Status::kDone);
-  EXPECT_EQ(inflater.Read(out), 0) << "the end stays the end";
+  EXPECT_EQ(inflater.Read(out), 0) << "a read after the end still returns nothing";
 }
 
-TEST(Inflater, CanBeStartedAgainOnAnotherStream) {
+TEST(Inflater, CanBeResetToReadAnotherStream) {
   const Bytes first = StreamWriter().BlockHeader(true, 1).FixedText("first").Fixed(256).Done();
   // Cut short, so that the inflater is left failed, partway through the stream.
   const Bytes broken = StreamWriter().BlockHeader(true, 0).StoredLength(9).Raw("bro").Done();
@@ -961,7 +961,7 @@ void EmptyBlock(StreamWriter& writer, unsigned kind) {
   }
 }
 
-TEST(Inflater, ReadsTheSmallestBlockThatBringsItsOwnCodes) {
+TEST(Inflater, ReadsTheSmallestBlockWithItsOwnCodes) {
   // The blocks that the tests below are built from, inflated correctly.
   StreamWriter writer;
   TinyDynamicBlock(writer, false, "aaa");
@@ -972,7 +972,7 @@ TEST(Inflater, ReadsTheSmallestBlockThatBringsItsOwnCodes) {
   EXPECT_EQ(result.status, Status::kDone);
 }
 
-TEST(Inflater, RefusesAStreamOfBlocksThatProduceNothing) {
+TEST(Inflater, RejectsAStreamOfBlocksThatProduceNothing) {
   // A megabyte of stored blocks with nothing in them, and a quarter of a
   // megabyte of each other kind and of all three in turn. Nothing comes out, so
   // a call has nothing to return: it must stop for another reason, long
@@ -1021,7 +1021,7 @@ TEST(Inflater, AllowsAFewBlocksInARowThatProduceNothing) {
   }
 }
 
-TEST(Inflater, DoesOnlySoMuchInOneCallHoweverSmallTheBlocksAre) {
+TEST(Inflater, LimitsTheBlocksItStartsInOneCallHoweverSmallTheyAre) {
   // A stream can make every byte of output cost a whole block, with its own
   // codes to read and build. A call that requests a lot of output then returns
   // only a little, having started only a limited number of blocks, and all of
@@ -1066,7 +1066,7 @@ TEST(Inflater, DoesOnlySoMuchInOneCallHoweverSmallTheBlocksAre) {
   }
 }
 
-TEST(Inflater, TakesNoMoreFromItsSourceInOneCallThanItSaysItWill) {
+TEST(Inflater, ReadsNoMoreFromItsSourceInOneCallThanItStates) {
   // The streams that cost the most to read: blocks with their own codes, each
   // holding one byte, with as many empty blocks between them as are allowed.
   // First with the shortest such blocks, then with the longest, where every
@@ -1188,7 +1188,7 @@ Bytes Sample(std::string_view kind, std::size_t size, std::uint32_t seed) {
   return data;
 }
 
-TEST(Inflater, UndoesWhateverZlibCompresses) {
+TEST(Inflater, InflatesAnyStreamZlibWrites) {
   int streams = 0;
   for (const char* kind : {"noise", "zeros", "text", "runs", "mixed"}) {
     for (const std::size_t size : {0U, 1U, 2U, 257U, 4096U, 32767U, 32768U, 32769U, 70000U, 120000U}) {
@@ -1209,7 +1209,7 @@ TEST(Inflater, UndoesWhateverZlibCompresses) {
   EXPECT_EQ(streams, 5 * 10 * 4 * 4);
 }
 
-TEST(Inflater, UndoesStreamsOfManyBlocks) {
+TEST(Inflater, InflatesStreamsOfManyBlocks) {
   // A new block every few hundred bytes, of whichever kind zlib chooses for
   // each: stored blocks, fixed-code blocks and blocks with their own codes all
   // appear, and repeats reach back across them.
@@ -1229,7 +1229,7 @@ TEST(Inflater, UndoesStreamsOfManyBlocks) {
   ASSERT_TRUE(result.out == data);
 }
 
-TEST(Inflater, GivesTheSameBytesHoweverItIsFedAndHoweverItIsAsked) {
+TEST(Inflater, ReturnsTheSameBytesForAnyInputAndOutputPieceSizes) {
   const Bytes data = Sample("mixed", 150'000, 99);
   const Bytes compressed = Deflate(data, 6, Z_DEFAULT_STRATEGY, 20'000);
   for (const std::size_t sourcePiece : {1U, 2U, 3U, 255U, 256U, 257U, 4096U}) {

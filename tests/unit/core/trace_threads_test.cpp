@@ -170,7 +170,7 @@ TEST(Tracer, DrainsEveryRecordWholeWhileSeveralTasksRecordAtOnce) {
   EXPECT_EQ(drained.size() + tracer.DroppedCount(), written);
   // The writers' waits ensure that the drainer drains some records while the
   // writers record.
-  EXPECT_GT(drainedWhileRecording, 0u) << "the drain never overlapped the recording";
+  EXPECT_GT(drainedWhileRecording, 0u) << "no record was drained while the writers recorded";
   EXPECT_EQ(tornCopies, 0u);
   EXPECT_EQ(writtenWentBack, 0u);
 

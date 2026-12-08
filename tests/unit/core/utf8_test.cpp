@@ -47,7 +47,7 @@ TEST(Utf8, ReadsEveryCodePointThereIs) {
   }
 }
 
-TEST(Utf8, ReadsTheCharacterThatBeginsWhereItIsAsked) {
+TEST(Utf8, ReadsTheCharacterThatBeginsAtTheRequestedOffset) {
   const std::string_view text = "a\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80z";  // a, é, the euro sign, a face, z.
   std::size_t at = 0;
   for (const std::uint32_t wanted : {0x61U, 0xE9U, 0x20ACU, 0x1F600U, 0x7AU}) {
@@ -59,7 +59,7 @@ TEST(Utf8, ReadsTheCharacterThatBeginsWhereItIsAsked) {
   EXPECT_EQ(at, text.size());
 }
 
-TEST(Utf8, TakesAByteThatBeginsNoCharacterAsOneByteThatIsNone) {
+TEST(Utf8, ReadsAByteThatBeginsNoCharacterAsOneInvalidByte) {
   using namespace std::string_view_literals;
   for (const std::string_view bad : {
            "\x80z"sv,              // A continuation byte: it begins no character.
@@ -90,7 +90,7 @@ TEST(Utf8, TakesAByteThatBeginsNoCharacterAsOneByteThatIsNone) {
   }
 }
 
-TEST(Utf8, IsWorkedOutWhenTheProgramIsCompiledToo) {
+TEST(Utf8, WorksAtCompileTimeToo) {
   static constexpr std::string_view kText = "\xC3\xA9";
   static constexpr Character kRead = CharacterAt(kText, 0);
   static_assert(kRead.good && kRead.codePoint == 0xE9 && kRead.bytes == 2);

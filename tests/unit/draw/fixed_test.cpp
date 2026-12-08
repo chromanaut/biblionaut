@@ -56,7 +56,7 @@ double AngleBetween(Angle a, double radians) {
   return std::abs(difference);
 }
 
-TEST(Fixed, GivesSinesAndCosinesRightToAFewPartsInAHundredMillion) {
+TEST(Fixed, ReturnsSinesAndCosinesAccurateToAFewPartsInAHundredMillion) {
   std::mt19937 random = Repeatable(1);
   double worst = 0;
   const auto check = [&worst](Angle angle) {
@@ -77,7 +77,7 @@ TEST(Fixed, GivesSinesAndCosinesRightToAFewPartsInAHundredMillion) {
   EXPECT_LT(worst, 5e-8);
 }
 
-TEST(Fixed, TheSineOfAQuarterTurnIsAsNearOneAsMakesNoDifference) {
+TEST(Fixed, ReturnsNearlyExactlyOneForTheSineOfAQuarterTurn) {
   EXPECT_NEAR(SinCosOf(kQuarterTurn).sin, kUnitOne, 64);
   EXPECT_NEAR(SinCosOf(kQuarterTurn).cos, 0, 64);
   EXPECT_NEAR(SinCosOf(0).cos, kUnitOne, 64);
@@ -86,7 +86,7 @@ TEST(Fixed, TheSineOfAQuarterTurnIsAsNearOneAsMakesNoDifference) {
   EXPECT_NEAR(SinCosOf(kEighthTurn).sin, SinCosOf(kEighthTurn).cos, 64);
 }
 
-TEST(Fixed, FindsTheAngleOfAPointWhateverItsSize) {
+TEST(Fixed, FindsTheAngleOfAPointOfAnySize) {
   std::mt19937 random = Repeatable(2);
   double worst = 0;
   for (int i = 0; i < 200000; ++i) {
@@ -111,7 +111,7 @@ TEST(Fixed, FindsTheAngleOfAPointWhateverItsSize) {
   EXPECT_LT(worst, 1e-7);
 }
 
-TEST(Fixed, TheAngleOfEachAxisIsAQuarterTurnFromTheLast) {
+TEST(Fixed, ReturnsAnAngleForEachAxisAQuarterTurnFromTheLast) {
   // Each is correct to within a few parts in a hundred million of a turn.
   constexpr double kNear = 64.0;
   EXPECT_NEAR(static_cast<double>(AngleOf(100, 100)), static_cast<double>(kEighthTurn), kNear);
@@ -124,9 +124,9 @@ TEST(Fixed, TheAngleOfEachAxisIsAQuarterTurnFromTheLast) {
   EXPECT_LT(AngleBetween(AngleOf(0, 100), 0.0), 1e-7);
 }
 
-TEST(Fixed, TheAngleOfNoPointAtAllIsNothing) { EXPECT_EQ(AngleOf(0, 0), 0u); }
+TEST(Fixed, ReturnsZeroForTheAngleOfTheOrigin) { EXPECT_EQ(AngleOf(0, 0), 0u); }
 
-TEST(Fixed, TakesSquareRootsRoundedDown) {
+TEST(Fixed, ComputesSquareRootsRoundedDown) {
   const auto check = [](std::uint64_t value) {
     const std::uint64_t root = SquareRoot(value);
     EXPECT_LE(root * root, value) << value;
@@ -151,7 +151,7 @@ TEST(Fixed, TakesSquareRootsRoundedDown) {
   }
 }
 
-TEST(Fixed, HoldsWhatIsTooLargeAtTheEdgeAndSaysSo) {
+TEST(Fixed, ClampsAValueThatIsTooLargeAndSetsTheFlag) {
   bool clamped = false;
   EXPECT_EQ(Clamp32(123, clamped), 123);
   EXPECT_EQ(Clamp32(-123, clamped), -123);
@@ -214,7 +214,7 @@ TEST(Matrix, MultipliesAsMatricesDo) {
   }
 }
 
-TEST(Matrix, MovesAPointAsItsSixNumbersSay) {
+TEST(Matrix, MovesAPointAsItsSixNumbersSpecify) {
   std::mt19937 random = Repeatable(5);
   std::uniform_real_distribution<double> place(-30000.0, 30000.0);
   for (int i = 0; i < 20000; ++i) {
@@ -230,7 +230,7 @@ TEST(Matrix, MovesAPointAsItsSixNumbersSay) {
   }
 }
 
-TEST(Matrix, AMatrixLeftAloneChangesNothing) {
+TEST(Matrix, ChangesNothingByDefault) {
   bool clamped = false;
   const Point point = {.x = AsLength(12.5), .y = AsLength(-7.25)};
   EXPECT_EQ(Apply(Matrix(), point, clamped), point);
@@ -240,7 +240,7 @@ TEST(Matrix, AMatrixLeftAloneChangesNothing) {
   EXPECT_FALSE(clamped);
 }
 
-TEST(Matrix, TheInnerOneIsDoneFirst) {
+TEST(Matrix, AppliesTheInnerMatrixFirst) {
   bool clamped = false;
   // Scales by two, then translates ten along x: not the other way around.
   const Matrix both = Multiply(Translation(AsLength(10.0), 0), Scaling(AsFactor(2.0), AsFactor(2.0)), clamped);
@@ -249,7 +249,7 @@ TEST(Matrix, TheInnerOneIsDoneFirst) {
   EXPECT_FALSE(clamped);
 }
 
-TEST(Matrix, AQuarterTurnTakesTheXAxisOntoTheYAxisExactly) {
+TEST(Matrix, TurnsTheXAxisExactlyOntoTheYAxisByAQuarterTurn) {
   bool clamped = false;
   const Matrix turn = Rotation(kQuarterTurn);
   EXPECT_EQ(Apply(turn, {.x = AsLength(100.0), .y = 0}, clamped), (Point{.x = 0, .y = AsLength(100.0)}));
@@ -285,7 +285,7 @@ TEST(Matrix, SlantsByTheTangentOfTheAngle) {
   EXPECT_TRUE(flat.c == kFixedMax || flat.c == kFixedMin);
 }
 
-TEST(Matrix, HoldsAProductThatIsTooLargeAtTheEdgeAndSaysSo) {
+TEST(Matrix, ClampsAProductThatIsTooLargeAndSetsTheFlag) {
   bool clamped = false;
   const Matrix large = Scaling(AsFactor(1500.0), AsFactor(1500.0));
   const Matrix both = Multiply(large, large, clamped);
@@ -298,7 +298,7 @@ TEST(Matrix, HoldsAProductThatIsTooLargeAtTheEdgeAndSaysSo) {
   EXPECT_EQ(far, (Point{.x = kFixedMax, .y = kFixedMin}));
 }
 
-TEST(Matrix, NothingOverflowsAtTheEdges) {
+TEST(Matrix, DoesNotOverflowAtTheLimits) {
   // For the sanitizers: every number at its largest, positive and negative.
   for (const std::int32_t value : {kFixedMax, kFixedMin}) {
     Matrix m;
@@ -312,7 +312,7 @@ TEST(Matrix, NothingOverflowsAtTheEdges) {
   }
 }
 
-TEST(Matrix, NoLengthGrowsByMoreThanItsLargestScale) {
+TEST(Matrix, GrowsNoLengthByMoreThanItsLargestScale) {
   std::mt19937 random = Repeatable(6);
   std::uniform_real_distribution<double> around(0.0, 2.0 * std::numbers::pi);
   for (int i = 0; i < 2000; ++i) {

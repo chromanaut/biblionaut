@@ -172,7 +172,7 @@ std::vector<std::uint8_t> Filled(std::string_view data, std::string_view transfo
 
 // ---- Where a drawing goes ----
 
-TEST(SvgRender, DrawsAShapeWhereItSaysInTheGrayItSays) {
+TEST(SvgRender, DrawsAShapeAtItsPositionInItsGray) {
   const Drawing drawing = DrawBody("<rect x='2' y='3' width='5' height='4' fill='#808080'/>", 20, 10);
   EXPECT_TRUE(drawing.IsBox(2, 3, 7, 7, 128));
   EXPECT_EQ(drawing.report.leftOut, 0u);
@@ -209,7 +209,7 @@ TEST(SvgRender, FitsItsViewBoxToThePicture) {
   EXPECT_TRUE(moved.IsBox(10, 4, 30, 14, kBlack));
 }
 
-TEST(SvgRender, WithNoViewBoxItsOwnSizeIsStretchedToThePicture) {
+TEST(SvgRender, StretchesTheDrawingsOwnSizeToThePictureWithNoViewBox) {
   const Drawing drawing = Draw("<svg width='10' height='10'><rect width='5' height='5'/></svg>", 40, 20);
   EXPECT_TRUE(drawing.IsBox(0, 0, 20, 10, kBlack));
   // This also works in units other than pixels: an inch is 96 pixels, and a
@@ -218,7 +218,7 @@ TEST(SvgRender, WithNoViewBoxItsOwnSizeIsStretchedToThePicture) {
   EXPECT_TRUE(inches.IsBox(0, 0, 96, 48, kBlack));
 }
 
-TEST(SvgRender, AGroupMovesAndPaintsWhatIsInIt) {
+TEST(SvgRender, AGroupTransformsAndPaintsWhatIsInIt) {
   const Drawing drawing = DrawBody(
       "<g transform='translate(4 2)' fill='#404040'>"
       "  <rect width='2' height='2'/>"
@@ -241,7 +241,7 @@ TEST(SvgRender, AGroupMovesAndPaintsWhatIsInIt) {
   EXPECT_EQ(drawing.report.leftOut, 0u);
 }
 
-TEST(SvgRender, CurrentColorIsWhateverColorIs) {
+TEST(SvgRender, ResolvesCurrentColorToTheColorProperty) {
   const Drawing drawing = DrawBody(
       "<g color='#808080'><rect width='4' height='4' fill='currentColor'/>"
       "<rect x='10' width='4' height='4' fill='currentColor' color='#404040'/></g>"
@@ -251,7 +251,7 @@ TEST(SvgRender, CurrentColorIsWhateverColorIs) {
   EXPECT_EQ(drawing.At(21, 1), kBlack);
 }
 
-TEST(SvgRender, WhatStyleSaysWinsWhereverItIsWritten) {
+TEST(SvgRender, AppliesStyleOverAttributesWhereverItIsWritten) {
   EXPECT_EQ(DrawBody("<rect width='4' height='4' fill='#000' style='fill:#808080'/>").At(1, 1), 128);
   EXPECT_EQ(DrawBody("<rect width='4' height='4' style='fill:#808080' fill='#000'/>").At(1, 1), 128);
   // Several declarations, with whitespace, a semicolon at the end, a property
@@ -275,7 +275,7 @@ TEST(SvgRender, WhatStyleSaysWinsWhereverItIsWritten) {
   EXPECT_EQ(bracketed.report.leftOut, 0u);
 }
 
-TEST(SvgRender, InheritIsWhateverTheElementRoundItHas) {
+TEST(SvgRender, ResolvesInheritToTheEnclosingElementsValue) {
   // Each case writes `inherit` in `style`, which wins over an attribute that
   // sets something else, so what shows is the effect of `inherit`.
   const Drawing rule = DrawBody(
@@ -319,7 +319,7 @@ TEST(SvgRender, InheritIsWhateverTheElementRoundItHas) {
 
 // ---- Shapes ----
 
-TEST(SvgRender, EachShapeIsTheOutlineItStandsFor) {
+TEST(SvgRender, DrawsEachShapeAsItsEquivalentPath) {
   const auto same = [](std::string_view shape, std::string_view data) {
     const std::string open = "<g transform='translate(1.5 0.25) scale(2.5)' fill='#333'>";
     const Drawing asShape = DrawBody(open + std::string(shape) + "</g>", 48, 30);
@@ -349,7 +349,7 @@ TEST(SvgRender, EachShapeIsTheOutlineItStandsFor) {
   same("<polyline points='1,1 9,2 5,8 12,9'/>", "M1,1 9,2 5,8 12,9");
 }
 
-TEST(SvgRender, AShapeCoversWhatItsGeometrySays) {
+TEST(SvgRender, AShapeCoversItsGeometricArea) {
   // A circle of radius 10 covers pi times a hundred pixels, and an ellipse pi
   // times the product of its two radii, to within the area that the lines along
   // its edge leave out.
@@ -365,7 +365,7 @@ TEST(SvgRender, AShapeCoversWhatItsGeometrySays) {
   EXPECT_NEAR(DrawBody("<polygon points='2,2 22,2 2,18'/>", 40, 20).Covered(), 160, 0.5);
 }
 
-TEST(SvgRender, AShapeWithNoSizeIsNotDrawn) {
+TEST(SvgRender, DrawsNothingForAShapeWithNoSize) {
   for (const std::string_view shape :
        {"<rect x='2' y='2' width='0' height='5'/>", "<rect x='2' y='2' width='5' height='-5'/>", "<rect x='2' y='2'/>",
         "<circle cx='5' cy='5' r='0'/>", "<circle cx='5' cy='5'/>", "<ellipse cx='5' cy='5' rx='4' ry='0'/>",
@@ -378,7 +378,7 @@ TEST(SvgRender, AShapeWithNoSizeIsNotDrawn) {
   }
 }
 
-TEST(SvgRender, APathGoesToTheFillerAsItsDataSays) {
+TEST(SvgRender, PassesAPathToTheFillerAsItsDataSpecifies) {
   const std::string_view data =
       "M5 3C12-4 30 28 38 6S20 2 14 17Q2 24 6 8T19 14M24 4a6 5 30 1 1 8 9 3 3 0 0 0-8-9zM30 12h6v6h-6z";
   for (const std::string_view transform : {"", "translate(3 2) scale(1.5)", "rotate(20 20 10) skewX(10)"}) {
@@ -397,7 +397,7 @@ TEST(SvgRender, APathGoesToTheFillerAsItsDataSays) {
 
 // ---- Paint ----
 
-TEST(SvgRender, FillsByEitherRuleAndAsSolidAsItIsTold) {
+TEST(SvgRender, FillsByEitherRuleAndAtTheGivenOpacity) {
   const std::string_view rings = "d='M0 0h20v20h-20zM4 4h12v12h-12zM8 8h4v4h-4z'";
   const Drawing nonZero = DrawBody("<path " + std::string(rings) + "/>", 20, 20);
   EXPECT_TRUE(nonZero.IsBox(0, 0, 20, 20, kBlack));
@@ -433,7 +433,7 @@ TEST(SvgRender, FillsByEitherRuleAndAsSolidAsItIsTold) {
   EXPECT_EQ(group.report.leftOut, Bits({SvgLeftOut::kGroupOpacity}));
 }
 
-TEST(SvgRender, WhatIsHiddenIsNotDrawn) {
+TEST(SvgRender, DrawsNothingThatIsHidden) {
   for (const std::string_view body :
        {"<rect width='9' height='9' display='none'/>", "<rect width='9' height='9' style='display:none'/>",
         "<g display='none'><rect width='9' height='9'/><g display='inline'><rect width='9' height='9'/></g></g>",
@@ -471,7 +471,7 @@ TEST(SvgRender, WhatIsHiddenIsNotDrawn) {
 
 // ---- Boxes within boxes ----
 
-TEST(SvgRender, AnSvgInsideAnotherHasItsOwnPlaceAndViewBox) {
+TEST(SvgRender, PlacesANestedSvgByItsOwnPositionAndViewBox) {
   // A view box of two by one, placed where its attributes say and scaled to ten
   // times its size.
   const Drawing boxed = DrawBody(
@@ -503,7 +503,7 @@ TEST(SvgRender, AnSvgInsideAnotherHasItsOwnPlaceAndViewBox) {
   }
 }
 
-TEST(SvgRender, APercentageIsOfWhatTheDrawingIsSeenThrough) {
+TEST(SvgRender, ResolvesAPercentageAgainstTheViewBoxOrTheDrawingsSize) {
   const Drawing drawing =
       Draw("<svg viewBox='0 0 400 100'><rect x='25%' y='50%' width='50%' height='30%'/></svg>", 40, 10);
   EXPECT_TRUE(drawing.IsBox(10, 5, 30, 8, kBlack));
@@ -517,7 +517,7 @@ TEST(SvgRender, APercentageIsOfWhatTheDrawingIsSeenThrough) {
 
 // ---- What is left out ----
 
-TEST(SvgRender, SaysWhatItLeftOut) {
+TEST(SvgRender, ReportsWhatItLeftOut) {
   struct Case {
     std::string_view body;
     std::uint32_t leftOut;
@@ -611,7 +611,7 @@ TEST(SvgRender, SaysWhatItLeftOut) {
   EXPECT_STREQ(bn::draw::SvgLeftOutName(SvgLeftOut::kStroke), "a stroke");
 }
 
-TEST(SvgRender, AnAttributeTooLongToHoldIsNotRead) {
+TEST(SvgRender, SkipsAnAttributeTooLongToHold) {
   const std::string spaces(300, ' ');
   // A transform: the element is not drawn. A color: the element is drawn, in
   // the color it already had.
@@ -632,7 +632,7 @@ TEST(SvgRender, AnAttributeTooLongToHoldIsNotRead) {
   EXPECT_EQ(ignored.Covered(), 16.0);
 }
 
-TEST(SvgRender, GroupsNestedTooDeepArePassedOver) {
+TEST(SvgRender, SkipsGroupsNestedTooDeep) {
   const auto nested = [](std::size_t groups) {
     std::string body;
     for (std::size_t i = 0; i < groups; ++i) {
@@ -660,7 +660,7 @@ TEST(SvgRender, GroupsNestedTooDeepArePassedOver) {
 
 // ---- The order attributes come in ----
 
-TEST(SvgRender, ATransformWrittenAfterPathDataIsUsedIfTheDataIsShort) {
+TEST(SvgRender, UsesATransformWrittenAfterPathDataIfTheDataIsShort) {
   const std::string_view square = "M0 0h4v4h-4z";
   const Drawing before = DrawBody("<path transform='translate(10 2)' d='" + std::string(square) + "'/>");
   ASSERT_TRUE(before.IsBox(10, 2, 14, 6, kBlack));
@@ -716,7 +716,7 @@ TEST(SvgRender, ATransformWrittenAfterPathDataIsUsedIfTheDataIsShort) {
             Bits({SvgLeftOut::kLateTransform}));
 }
 
-TEST(SvgRender, LongPathDataIsDrawnAsItArrives) {
+TEST(SvgRender, DrawsLongPathDataAsItArrives) {
   // An outline of a thousand small steps, far longer than the renderer holds: a
   // staircase down the picture.
   std::string data = "M0 0";
@@ -739,7 +739,7 @@ TEST(SvgRender, LongPathDataIsDrawnAsItArrives) {
 
 // ---- Strips and pieces ----
 
-TEST(SvgRender, ComesOutTheSameInAnyStripsAndAnyPieces) {
+TEST(SvgRender, DrawsTheSameInAnyStripsAndAnyPieces) {
   std::string longPath = "M2 30";
   for (int step = 0; step < 300; ++step) {
     longPath += "l.15-.05 .02.09";
@@ -812,7 +812,7 @@ std::string With(std::string_view defs, std::string_view rest) {
   return body;
 }
 
-TEST(SvgRender, AUseDrawsWhatDefsHoldsWhereTheUseIs) {
+TEST(SvgRender, AUseDrawsWhatDefsContainsWhereTheUseIs) {
   // Nothing in `defs` is drawn where it is written.
   const Drawing unused = DrawBody(kBlock);
   EXPECT_TRUE(unused.IsBox(0, 0, 0, 0, kBlack));
@@ -861,7 +861,7 @@ TEST(SvgRender, AUseMovesWhatItDrawsByItsTransformAndThenToItsPlace) {
   EXPECT_TRUE(DrawBody(With(kBlock, "<use href='#a' x='50%' y='25%'/>")).IsBox(20, 5, 24, 8, kBlack));
 }
 
-TEST(SvgRender, WhatAUseDrawsIsPaintedAsTheUseIsWhereItSaysNothingOfItsOwn) {
+TEST(SvgRender, PaintsWhatAUseDrawsAsTheUseWhereItSetsNoPaintOfItsOwn) {
   const std::string_view defs =
       "<defs><rect id='plain' width='4' height='4'/>"
       "<rect id='gray' width='4' height='4' fill='#808080'/></defs>";
@@ -900,7 +900,7 @@ TEST(SvgRender, WhatAUseDrawsIsPaintedAsTheUseIsWhereItSaysNothingOfItsOwn) {
   EXPECT_EQ(faint.report.leftOut, Bits({SvgLeftOut::kGroupOpacity}));
 }
 
-TEST(SvgRender, AUseDrawsAGroupAndAllThatIsInIt) {
+TEST(SvgRender, AUseDrawsAGroupAndItsContents) {
   const Drawing drawing = DrawBody(
       "<defs><g id='pair' transform='translate(2 2)' fill='#808080'>"
       "<rect width='2' height='2'/><title>Two</title>"
@@ -939,7 +939,7 @@ TEST(SvgRender, AUseDrawsAGroupAndAllThatIsInIt) {
   EXPECT_TRUE(used.IsBox(0, 0, 2, 2, kBlack));
 }
 
-TEST(SvgRender, DefinitionsInsideWhatIsUsedAreKeptOnceAndNotAgain) {
+TEST(SvgRender, KeepsDefinitionsInsideAUsedElementOnlyOnce) {
   const std::string_view defined =
       "<g id='a'><defs><rect id='b' x='10' width='2' height='2'/></defs><rect width='4' height='4'/></g>";
   const std::string file = Svg(
@@ -970,7 +970,7 @@ TEST(SvgRender, DefinitionsInsideWhatIsUsedAreKeptOnceAndNotAgain) {
   }
 }
 
-TEST(SvgRender, WhatIsUsedCanItselfUseSomething) {
+TEST(SvgRender, AUsedElementCanItselfContainAUse) {
   const Drawing drawing = DrawBody(
       "<defs><rect id='dot' width='2' height='2'/>"
       "<g id='row'><use href='#dot'/><use href='#dot' x='4'><desc>Again</desc></use></g>"
@@ -1023,7 +1023,7 @@ std::string AnyShape(std::mt19937& random) {
   }
 }
 
-TEST(SvgRender, WhatIsUsedComesOutAsIfItHadBeenWrittenWhereItIsUsed) {
+TEST(SvgRender, DrawsAUsedElementAsIfItWereWrittenWhereItIsUsed) {
   std::mt19937 random = Repeatable(47);
   const auto upTo = [&random](unsigned count) { return std::to_string(random() % count); };
   for (int round = 0; round < 60; ++round) {
@@ -1084,7 +1084,7 @@ TEST(SvgRender, WhatIsUsedComesOutAsIfItHadBeenWrittenWhereItIsUsed) {
   }
 }
 
-TEST(SvgRender, AUseOfWhatCannotBeFoundDrawsNothingAndSaysSo) {
+TEST(SvgRender, AUseOfAMissingElementDrawsNothingAndReportsIt) {
   const std::string longest(SvgRenderer::kLongestId, 'n');
   const std::string cases[] = {
       With(kBlock, "<use href='#b'/>"),  // No such name.
@@ -1137,7 +1137,7 @@ TEST(SvgRender, AUseOfWhatCannotBeFoundDrawsNothingAndSaysSo) {
   EXPECT_TRUE(twice.IsBox(0, 0, 4, 3, kBlack));
 }
 
-TEST(SvgRender, KeepsWhatThereIsRoomForAndSaysWhenThereWasNotEnough) {
+TEST(SvgRender, KeepsWhatFitsAndReportsALackOfRoom) {
   const std::string_view first = "<rect id='a' width='4' height='4'/>";
   const std::string_view second = "<rect id='b' x='10' width='4' height='4'/>";
   const std::string file =
@@ -1216,7 +1216,7 @@ TEST(SvgRender, KeepsWhatThereIsRoomForAndSaysWhenThereWasNotEnough) {
   EXPECT_EQ(Draw(Svg(40, 20, "<defs/><rect width='4' height='4'/>"), 40, 20, 0, SIZE_MAX, 0).report.leftOut, 0u);
 }
 
-TEST(SvgRender, WhatOneFileDefinedIsGoneWhenTheNextBegins) {
+TEST(SvgRender, ForgetsOneFilesDefinitionsWhenTheNextBegins) {
   std::vector<std::uint8_t> gray(std::size_t{40} * 20, kWhite);
   std::vector<std::int16_t> cells(Filler::CellsFor(40, 20));
   std::vector<std::uint8_t> kept(4096);
@@ -1250,7 +1250,7 @@ TEST(SvgRender, WhatOneFileDefinedIsGoneWhenTheNextBegins) {
   EXPECT_EQ(gray[(std::size_t{11} * 40) + 21], kBlack);
 }
 
-TEST(SvgRender, ReadsWhatIsUsedEvenWithNothingToDrawInto) {
+TEST(SvgRender, ReadsUsedElementsEvenWithNothingToDrawInto) {
   const std::string file = Svg(40, 20,
                                "<defs><g id='g'><text>Words</text><rect width='2' height='2'/></g></defs>"
                                "<use href='#g'/><use href='#g' x='9'/><use href='#none'/>");
@@ -1273,7 +1273,7 @@ TEST(SvgRender, ReadsWhatIsUsedEvenWithNothingToDrawInto) {
   EXPECT_EQ(drawn.report.shapes, 2u);
 }
 
-TEST(SvgRender, AFileCannotAskForEndlessWorkByUsingWhatUsesThings) {
+TEST(SvgRender, AFileCannotDemandEndlessWorkThroughNestedUses) {
   // An element that uses itself is drawn as many levels deep as one `use` may
   // be nested inside another, and no deeper.
   const Drawing itself = DrawBody(
@@ -1411,7 +1411,7 @@ TEST(SvgRender, ACallDoesNoMoreThanItsBoundOnWhatItHasKept) {
   EXPECT_EQ(renderer.Report().reused, renderer.Report().kept - std::string_view("</defs>").size());
 }
 
-TEST(SvgRender, ACallLooksOnlyOnceForWhatAUseNames) {
+TEST(SvgRender, ACallSearchesOnlyOnceForWhatAUseNames) {
   // Looking up a name searches everything that is defined. So one `use` that
   // finds nothing is enough for a call, although such a `use` is otherwise no
   // work at all.
@@ -1444,7 +1444,7 @@ TEST(SvgRender, ACallLooksOnlyOnceForWhatAUseNames) {
 
 constexpr std::string_view kAll = "<rect x='-50' y='-50' width='200' height='200'/>";
 
-TEST(SvgRender, AnSvgInsideAnotherCutsOffWhatIsInItAtItsEdges) {
+TEST(SvgRender, ANestedSvgClipsItsContentsToItsEdges) {
   const auto inner = [](std::string_view attributes, std::string_view holds = kAll) {
     return "<svg " + std::string(attributes) + ">" + std::string(holds) + "</svg>";
   };
@@ -1496,7 +1496,7 @@ TEST(SvgRender, AnSvgInsideAnotherCutsOffWhatIsInItAtItsEdges) {
   EXPECT_TRUE(DrawBody(kAll).IsBox(0, 0, 40, 20, kBlack));
 }
 
-TEST(SvgRender, AnEdgeThatGoesThroughAPixelLeavesItTheShareThatIsInside) {
+TEST(SvgRender, AClipEdgeThroughAPixelLeavesItTheShareInside) {
   // Cut off at edges that lie inside pixels, it comes out as a box drawn there
   // does.
   const Drawing cut = DrawBody("<svg x='10.5' y='5.25' width='4.25' height='2'>" + std::string(kAll) + "</svg>");
@@ -1547,7 +1547,7 @@ Drawing DrawPlaced(std::string_view file, std::size_t width, std::size_t height,
   return drawing;
 }
 
-TEST(SvgRender, APictureTurnedByQuartersIsThePictureTurned) {
+TEST(SvgRender, APictureRotatedByQuarterTurnsMatchesThePictureRotated) {
   // Shapes, a curve, a gradient over a box, and an svg that cuts off its
   // content: 20 by 30, and rotated into 30 by 20 (or 20 by 30 again).
   const std::string file =
@@ -1603,7 +1603,7 @@ TEST(SvgRender, APictureTurnedByQuartersIsThePictureTurned) {
   }
 }
 
-TEST(SvgRender, NothingIsDrawnOutsideThePictureItIsPlacedIn) {
+TEST(SvgRender, DrawsNothingOutsideThePictureItIsPlacedIn) {
   // A drawing 20 by 20 whose shapes reach past its view box on every side,
   // placed in the middle of a picture 40 by 40, upright and rotated a quarter
   // turn: all of the drawing's 20 by 20 is covered, and nothing around it, the
@@ -1625,7 +1625,7 @@ TEST(SvgRender, NothingIsDrawnOutsideThePictureItIsPlacedIn) {
   }
 }
 
-TEST(SvgRender, APictureIsPutWhereItsPlaceSays) {
+TEST(SvgRender, PlacesAPictureByThePlaceOnMatrix) {
   // Translated into the middle of a larger picture.
   const std::string file = Svg(10, 10, "<rect width='10' height='10'/>");
   const Drawing moved = DrawPlaced(
@@ -1634,7 +1634,7 @@ TEST(SvgRender, APictureIsPutWhereItsPlaceSays) {
   EXPECT_TRUE(moved.IsBox(15, 5, 25, 15, kBlack));
 }
 
-TEST(SvgRender, AnSvgThatIsTurnedIsDrawnWholeAndThatIsReported) {
+TEST(SvgRender, DrawsARotatedSvgWholeAndReportsIt) {
   // Rotated, its edges do not lie along the rows and columns of pixels.
   const Drawing turned = DrawBody(
       "<g transform='translate(20 10) rotate(45)'>"
@@ -1662,7 +1662,7 @@ TEST(SvgRender, AnSvgThatIsTurnedIsDrawnWholeAndThatIsReported) {
   }
 }
 
-TEST(SvgRender, ASymbolIsDrawnOnlyWhereItIsUsedAndAsAnSvgThere) {
+TEST(SvgRender, DrawsASymbolOnlyWhereItIsUsedAndAsAnSvgThere) {
   const std::string_view defs =
       "<defs><symbol id='s' viewBox='0 0 10 10'>"
       "<rect x='-50' y='-50' width='200' height='200'/></symbol></defs>";
@@ -1720,7 +1720,7 @@ TEST(SvgRender, AStyleSheetPaintsByClassAndByElementsName) {
   EXPECT_EQ(DrawBody("<style>.a{fill:#808080}</style><rect width='2' height='2' class='ab A'/>").At(0, 0), kBlack);
 }
 
-TEST(SvgRender, WhatARuleSetsWinsOverAnAttributeAndLosesToStyle) {
+TEST(SvgRender, ARuleOverridesAnAttributeAndStyleOverridesARule) {
   const std::string_view sheet = "<style>.a{fill:#808080}</style>";
   EXPECT_EQ(DrawBody(std::string(sheet) + "<rect width='2' height='2' fill='#404040' class='a'/>").At(0, 0), 0x80);
   EXPECT_EQ(DrawBody(std::string(sheet) + "<rect class='a' fill='#404040' width='2' height='2'/>").At(0, 0), 0x80);
@@ -1740,7 +1740,7 @@ TEST(SvgRender, WhatARuleSetsWinsOverAnAttributeAndLosesToStyle) {
   EXPECT_NEAR(bad.At(0, 0), 128, 1);
 }
 
-TEST(SvgRender, ASheetStylesWhatComesAfterItAndSaysWhenItCameLate) {
+TEST(SvgRender, StylesWhatFollowsASheetAndReportsALateSheet) {
   const Drawing drawing = DrawBody(
       "<rect width='2' height='2' class='a'/><style>.a{fill:#808080}</style>"
       "<rect x='4' width='2' height='2' class='a'/>");
@@ -1755,7 +1755,7 @@ TEST(SvgRender, ASheetStylesWhatComesAfterItAndSaysWhenItCameLate) {
   EXPECT_EQ(inDefs.report.leftOut, 0u);
 }
 
-TEST(SvgRender, WhatIsUsedIsStyledByTheSheetAsWhereItIsDrawn) {
+TEST(SvgRender, StylesAUsedElementByTheSheetAsWhereItIsDrawn) {
   const Drawing drawing = DrawBody(
       "<style>.a{fill:#808080}</style><defs><rect id='r' class='a' width='2' height='2'/></defs>"
       "<use href='#r'/><use href='#r' x='4'/>");
@@ -1763,7 +1763,7 @@ TEST(SvgRender, WhatIsUsedIsStyledByTheSheetAsWhereItIsDrawn) {
   EXPECT_EQ(drawing.At(4, 0), 0x80);
 }
 
-TEST(SvgRender, ASheetIsKeptInTheMemoryForDefinitionsAndWhatDoesNotFitIsSaid) {
+TEST(SvgRender, KeepsASheetInTheMemoryForDefinitionsAndReportsWhatDoesNotFit) {
   const std::string file = Svg(40, 20,
                                "<style>.a{fill:#808080}.b{fill:#404040}</style><rect width='2' height='2' class='a'/>"
                                "<rect x='4' width='2' height='2' class='b'/>");
@@ -1799,7 +1799,7 @@ TEST(SvgRender, ASheetIsKeptInTheMemoryForDefinitionsAndWhatDoesNotFitIsSaid) {
   EXPECT_EQ(tooLong.report.leftOut, Bits({SvgLeftOut::kStyleSheet}));
 }
 
-TEST(SvgRender, ASheetInDefsTakesItsMemoryInTheFilesOrderWhateverThePieces) {
+TEST(SvgRender, KeepsASheetInDefsAndItsRulesInFileOrderInAnyPieces) {
   // The renderer keeps a sheet inside `defs` as text, with the rest of what
   // `defs` holds, and keeps each of its rules as a record in the same memory.
   // It records a rule once it has kept the text up to the rule's end, and keeps
@@ -1866,7 +1866,7 @@ TEST(SvgRender, ASheetInDefsTakesItsMemoryInTheFilesOrderWhateverThePieces) {
   }
 }
 
-TEST(SvgRender, ACallLooksThroughWhatIsKeptThreeTimesForAUseAndTwiceForAShape) {
+TEST(SvgRender, ACallSearchesTheKeptRecordsThreeTimesForAUseAndTwiceForAShape) {
   // A style sheet, a gradient, and a definition. The renderer styles every
   // element after them, which takes one search of the kept records. An element
   // filled with the gradient takes another. A `use` must also find what it
@@ -1937,7 +1937,7 @@ std::string Gradient(std::string_view attributes, std::string_view stops = kBlac
          "</linearGradient></defs>";
 }
 
-TEST(SvgRender, ALinearGradientGivesEachPixelTheGrayWhereItLiesAlongIt) {
+TEST(SvgRender, ALinearGradientPaintsEachPixelTheGrayAtItsPositionAlongIt) {
   // By default, the gradient runs across the shape's own box, from its left
   // edge to its right edge.
   const Drawing drawing = DrawBody(Gradient("") + "<rect x='10' y='2' width='20' height='10' fill='url(#g)'/>");
@@ -1956,7 +1956,7 @@ TEST(SvgRender, ALinearGradientGivesEachPixelTheGrayWhereItLiesAlongIt) {
   EXPECT_TRUE(GradedAs(user, 1, 0, 40, 20, [](double x, double) { return BlackToWhite((x - 1 - 4) / 26); }));
 }
 
-TEST(SvgRender, AGradientIsLaidOutByItsTransformAndTheShapesAsTheyAre) {
+TEST(SvgRender, LaysOutAGradientByItsOwnTransformAndTheShapes) {
   // The gradient and the shape are both skewed, scaled and translated. The test
   // computes the gray of each pixel in floating point, by mapping the pixel's
   // middle back into the gradient's own space and measuring how far along the
@@ -1992,7 +1992,7 @@ TEST(SvgRender, AGradientIsLaidOutByItsTransformAndTheShapesAsTheyAre) {
   EXPECT_TRUE(GradedAs(turned, 11, 6, 29, 14, [](double, double y) { return BlackToWhite((y - 5) / 10); }, 2.01));
 }
 
-TEST(SvgRender, AGradientsStopsSayItsGraysAndHowSolid) {
+TEST(SvgRender, AGradientsStopsSetItsGraysAndOpacities) {
   const std::string_view stops =
       "<stop offset='0' stop-color='#000'/><stop offset='50%' style='stop-color:#808080;stop-opacity:.5'/>"
       "<stop offset='.25' stop-color='#fff'/><stop offset='1' stop-color='#fff' stop-opacity='0'/>";
@@ -2028,7 +2028,7 @@ TEST(SvgRender, AGradientsStopsSayItsGraysAndHowSolid) {
             Bits({SvgLeftOut::kPaintServer}));
 }
 
-TEST(SvgRender, BeyondItsEndsAGradientIsWhatItsSpreadSays) {
+TEST(SvgRender, ExtendsAGradientPastItsEndsByItsSpreadMethod) {
   const auto drawn = [](std::string_view spread) {
     return DrawBody(
         Gradient("gradientUnits='userSpaceOnUse' x1='10' x2='20' spreadMethod='" + std::string(spread) + "'") +
@@ -2043,7 +2043,7 @@ TEST(SvgRender, BeyondItsEndsAGradientIsWhatItsSpreadSays) {
                        [](double x, double) { return BlackToWhite(std::fmod((x - 10) / 10, 1)); }));
 }
 
-TEST(SvgRender, AGradientTakesWhatItDoesNotSayFromTheOneItNames) {
+TEST(SvgRender, AGradientInheritsWhatItDoesNotSetFromTheOneItNames) {
   const Drawing drawing =
       DrawBody("<defs><linearGradient id='base' x2='0' y2='1'>" + std::string(kBlackToWhite) +
                "</linearGradient><linearGradient id='g' xlink:href='#base' x2='1'/>"
@@ -2058,7 +2058,7 @@ TEST(SvgRender, AGradientTakesWhatItDoesNotSayFromTheOneItNames) {
   EXPECT_TRUE(GradedAs(drawing, 20, 0, 40, 20, [](double, double) { return 128.0; }));
 }
 
-TEST(SvgRender, AGradientThatCannotBeFoundOrIsNotLinearIsReported) {
+TEST(SvgRender, ReportsAGradientThatIsMissingOrNotLinear) {
   for (const std::string_view body :
        {"<rect width='4' height='4' fill='url(#g)'/><defs><linearGradient id='g'/></defs>",
         "<defs><radialGradient id='g'><stop/></radialGradient></defs><rect width='4' height='4' fill='url(#g)'/>",
@@ -2085,7 +2085,7 @@ TEST(SvgRender, AGradientThatCannotBeFoundOrIsNotLinearIsReported) {
   EXPECT_EQ(found.At(4, 0), 0x80);
 }
 
-TEST(SvgRender, AGradientInsideAnSvgIsCutOffAtItsEdges) {
+TEST(SvgRender, ClipsAGradientInsideAnSvgToItsEdges) {
   const Drawing drawing = DrawBody(Gradient("gradientUnits='userSpaceOnUse' x2='40'") +
                                    "<svg x='10' y='4' width='20' height='8'>"
                                    "<rect x='-50' y='-50' width='100' height='100' fill='url(#g)'/></svg>");
@@ -2097,7 +2097,7 @@ TEST(SvgRender, AGradientInsideAnSvgIsCutOffAtItsEdges) {
   EXPECT_EQ(drawing.At(15, 12), kWhite);
 }
 
-TEST(SvgRender, AGradientComesOutTheSameInAnyStripsAndAnyPieces) {
+TEST(SvgRender, DrawsAGradientTheSameInAnyStripsAndAnyPieces) {
   const std::string file = Svg(40, 20,
                                Gradient("gradientTransform='rotate(30)' spreadMethod='reflect' y2='.3'") +
                                    "<style>.g{fill:url(#g)}</style>"
@@ -2129,7 +2129,7 @@ SvgSize SizeOf(std::string_view file) {
   return renderer.Size();
 }
 
-TEST(SvgRender, SaysHowLargeTheDrawingIs) {
+TEST(SvgRender, ReportsTheDrawingsSize) {
   const auto natural = [](std::string_view attributes) {
     const SvgSize size = SizeOf("<svg " + std::string(attributes) + "/>");
     EXPECT_TRUE(size.known);
@@ -2191,7 +2191,7 @@ TEST(SvgRender, KnowsTheSizeAsSoonAsTheFirstTagHasBeenRead) {
   EXPECT_EQ(height, Pixels(20));
 }
 
-TEST(SvgRender, UsedAgainItRemembersNothingOfTheFileBefore) {
+TEST(SvgRender, KeepsNothingFromThePreviousFileWhenReused) {
   // A file whose last view box is an inner one's, with everything else that an
   // element can leave behind. Then, with the same renderer, a file that states
   // nothing about itself at all.
@@ -2237,7 +2237,7 @@ TEST(SvgRender, UsedAgainItRemembersNothingOfTheFileBefore) {
   EXPECT_EQ(gray, Draw("<svg width='40' height='20'><rect width='4' height='4'/></svg>", 40, 20).gray);
 }
 
-TEST(SvgRender, WithNothingToDrawIntoItOnlyReads) {
+TEST(SvgRender, WithNothingToDrawIntoOnlyReads) {
   std::string data = "M0 0";
   for (int step = 0; step < 400; ++step) {
     data += "h.1v.1";
@@ -2276,7 +2276,7 @@ TEST(SvgRender, WithNothingToDrawIntoItOnlyReads) {
 
 // ---- Files that are not what they should be ----
 
-TEST(SvgRender, AFileThatIsNotADrawingIsRefused) {
+TEST(SvgRender, RejectsAFileThatIsNotADrawing) {
   for (const std::string_view file :
        {"", "   \n", "hello", "<html><svg><rect width='4' height='4'/></svg></html>", "<?xml version='1.0'?><!-- x -->",
         "<rect width='4' height='4'/>", "<SVG><rect width='4' height='4'/></SVG>", "<?xml", "\xFF\xFE<\0s\0v\0g\0"}) {
@@ -2304,7 +2304,7 @@ TEST(SvgRender, AFileThatIsNotADrawingIsRefused) {
   EXPECT_STREQ(bn::draw::SvgStatusName(SvgStatus::kTruncated), "truncated");
 }
 
-TEST(SvgRender, WhatComesBeforeAFaultIsDrawn) {
+TEST(SvgRender, DrawsWhatComesBeforeAnError) {
   const std::string start =
       "<svg width='40' height='20'><rect width='4' height='4'/><g><rect x='10' width='4' height='4'/>";
   // Malformed tags.
@@ -2487,7 +2487,7 @@ Drawing DrawThinnest(std::string_view body, double thinnest) {
   return drawing;
 }
 
-TEST(SvgRender, AStrokeThinnerThanAskedForIsDrawnThatWide) {
+TEST(SvgRender, WidensAStrokeThinnerThanTheMinimumToTheMinimum) {
   const std::string_view hairline = "<line x1='4' y1='10.5' x2='36' y2='10.5' stroke='#000' stroke-width='.1'/>";
   // Drawn as written, a tenth of a pixel wide: a light gray.
   const Drawing asItIs = DrawThinnest(hairline, 0);
@@ -2513,7 +2513,7 @@ TEST(SvgRender, AStrokeThinnerThanAskedForIsDrawnThatWide) {
   EXPECT_EQ(small.report.widened, 1u);
 }
 
-TEST(SvgRender, AStrokeIsWidenedByWhereItsMatrixMakesThingsSmallest) {
+TEST(SvgRender, WidensAStrokeToTheMinimumWhereItsMatrixScalesLeast) {
   // Scaled four times horizontally: a horizontal line a tenth of a unit thick
   // is a tenth of a pixel thick, and the renderer widens it to a unit, which is
   // a pixel. It also widens a vertical line to a unit, which makes that line
@@ -2526,7 +2526,7 @@ TEST(SvgRender, AStrokeIsWidenedByWhereItsMatrixMakesThingsSmallest) {
   EXPECT_EQ(drawing.report.widened, 2u);
 }
 
-TEST(SvgRender, AStrokeIsAsWideAsItIsInItsShapesOwnUnits) {
+TEST(SvgRender, MeasuresAStrokesWidthInItsShapesOwnUnits) {
   // Scaled four times horizontally: a horizontal line keeps its thickness, and
   // a vertical line is four times as thick.
   const Drawing drawing = DrawBody(
@@ -2542,7 +2542,7 @@ TEST(SvgRender, AStrokeIsAsWideAsItIsInItsShapesOwnUnits) {
   EXPECT_NEAR(wide.Covered(), 20 * 3.162, 0.5);
 }
 
-TEST(SvgRender, LongPathDataIsStrokedAsItArrivesIfItHasAStrokeAndNoFill) {
+TEST(SvgRender, StrokesLongPathDataAsItArrivesIfItHasAStrokeAndNoFill) {
   std::string data = "M2 10";
   for (int step = 0; step < 600; ++step) {
     data += "h.06";
@@ -2560,7 +2560,7 @@ TEST(SvgRender, LongPathDataIsStrokedAsItArrivesIfItHasAStrokeAndNoFill) {
   }
 }
 
-TEST(SvgRender, LongPathDataIsFilledOrStrokedAndWhatIsNotDrawnIsSaid) {
+TEST(SvgRender, FillsOrStrokesLongPathDataAndReportsWhatItDoesNotDraw) {
   std::string data = "M2 2";
   for (int step = 0; step < 300; ++step) {
     data += "l.1 .05";
@@ -2592,7 +2592,7 @@ TEST(SvgRender, LongPathDataIsFilledOrStrokedAndWhatIsNotDrawnIsSaid) {
   EXPECT_EQ(lateFill.report.strokes, 1u);
 }
 
-TEST(SvgRender, ShortPathDataIsGoneThroughOnceForTheFillAndAgainForTheStroke) {
+TEST(SvgRender, ReadsShortPathDataOnceForTheFillAndAgainForTheStroke) {
   const std::string data = "M4 4C10 0 20 20 30 4V16H4Z";
   const Drawing drawing =
       DrawBody("<path d='" + data + "' fill='#ccc' stroke='#000' stroke-width='2' stroke-dasharray='3 1'/>");
@@ -2644,7 +2644,7 @@ TEST(SvgRender, ReadsEveryStrokeProperty) {
 
 // ---- Anything at all ----
 
-TEST(SvgRender, AnyBytesAtAllEndInAStatus) {
+TEST(SvgRender, EndsInAStatusForAnyBytes) {
   // Files made of the pieces of a drawing put together in random order, and of
   // bytes that mean something to the tag reader or to nothing at all.
   std::mt19937 random = Repeatable(41);

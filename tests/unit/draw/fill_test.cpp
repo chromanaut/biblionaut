@@ -232,7 +232,7 @@ Outline Tangle(std::mt19937& random, double width, double height) {
 
 // ---- Shapes whose cover is known exactly ----
 
-TEST(Fill, ARectangleCoversEachPixelByAsMuchAsLiesInIt) {
+TEST(Fill, CoversEachPixelByThePartOfARectangleInsideIt) {
   // From 2.25 to 6.5 horizontally and from 1.5 to 4.75 vertically.
   const Picture picture = Drawn(10, 8, {{{2.25, 1.5}, {6.5, 1.5}, {6.5, 4.75}, {2.25, 4.75}}});
   for (std::size_t y = 0; y < 8; ++y) {
@@ -260,7 +260,7 @@ TEST(Fill, ASlantingEdgeCoversHalfOfEachPixelItCutsCornerToCorner) {
   }
 }
 
-TEST(Fill, AShapeWithNoDentsCoversEachPixelByWhatLiesInIt) {
+TEST(Fill, CoversEachPixelByThePartOfAConvexShapeInsideIt) {
   std::mt19937 random = Repeatable(21);
   double worst = 0;
   for (int i = 0; i < 150; ++i) {
@@ -287,7 +287,7 @@ TEST(Fill, AShapeWithNoDentsCoversEachPixelByWhatLiesInIt) {
   EXPECT_LT(worst, 0.012);
 }
 
-TEST(Fill, AShallowLineIsSharedOutAmongThePixelsItCrosses) {
+TEST(Fill, SpreadsAShallowLineAcrossThePixelsItCrosses) {
   // An edge that crosses sixteen pixels in the height of one, and an edge that
   // crosses a pixel's width in the height of sixteen.
   for (const bool lying : {true, false}) {
@@ -347,7 +347,7 @@ TEST(Fill, AnOutlineInsideAnotherIsAHoleIfItRunsTheOtherWay) {
   EXPECT_EQ(Drawn(20, 20, {outer, sameWay}, FillRule::kEvenOdd).At(4, 10), kBlack);
 }
 
-TEST(Fill, AnyShapeCoversWhatTryingPointsSaysItCovers) {
+TEST(Fill, MatchesPointSamplingForAnyShape) {
   std::mt19937 random = Repeatable(22);
   constexpr std::size_t kWidth = 24;
   constexpr std::size_t kHeight = 20;
@@ -388,7 +388,7 @@ TEST(Fill, AnyShapeCoversWhatTryingPointsSaysItCovers) {
   EXPECT_GT(crossed, 0u);
 }
 
-TEST(Fill, WhereAnOutlineCrossesItselfInAPixelItsCoverIsOnlyNear) {
+TEST(Fill, OnlyApproximatesTheCoverWhereAnOutlineCrossesItselfInAPixel) {
   // The limit of adding up cover line by line: a cell records how much of its
   // pixel the outline has gone around, counted once for each time around, and
   // not which parts of the pixel. A square whose right edge runs down the
@@ -415,7 +415,7 @@ TEST(Fill, WhereAnOutlineCrossesItselfInAPixelItsCoverIsOnlyNear) {
 
 // ---- Strips ----
 
-TEST(Fill, ComesOutTheSameHoweverThePictureIsCutIntoStrips) {
+TEST(Fill, DrawsTheSamePictureHoweverItIsDividedIntoStrips) {
   std::mt19937 random = Repeatable(23);
   constexpr std::size_t kWidth = 40;
   constexpr std::size_t kHeight = 37;
@@ -438,7 +438,7 @@ TEST(Fill, ComesOutTheSameHoweverThePictureIsCutIntoStrips) {
   }
 }
 
-TEST(Fill, WhatLiesOutsideThePictureIsCutOffAndWhatIsInsideIsUnchanged) {
+TEST(Fill, ClipsWhatLiesOutsideThePictureAndLeavesWhatIsInsideUnchanged) {
   // A scene three times the picture's size in each direction, drawn whole and
   // then through a window onto its middle.
   std::mt19937 random = Repeatable(24);
@@ -464,7 +464,7 @@ TEST(Fill, WhatLiesOutsideThePictureIsCutOffAndWhatIsInsideIsUnchanged) {
   }
 }
 
-TEST(Fill, WhatIsLeftOfThePictureCountsForItsHeightAndWhatIsRightForNothing) {
+TEST(Fill, CountsWhatIsLeftOfThePictureByItsHeightAndIgnoresWhatIsRight) {
   // A rectangle that starts far to the left: the filler never sees its left
   // edge, and every pixel up to its right edge is inside it all the same.
   Picture picture = Drawn(12, 6, {{{-500, 1}, {5, 1}, {5, 4}, {-500, 4}}});
@@ -491,7 +491,7 @@ TEST(Fill, WhatIsLeftOfThePictureCountsForItsHeightAndWhatIsRightForNothing) {
 
 // ---- Outlines, paint and layers ----
 
-TEST(Fill, AnOutlineLeftOpenIsClosedBackToWhereItBegan) {
+TEST(Fill, ClosesAnOpenOutlineBackToWhereItBegan) {
   std::vector<std::int16_t> cells(Filler::CellsFor(10, 10));
   Picture open(10, 10);
   Filler filler;
@@ -506,7 +506,7 @@ TEST(Fill, AnOutlineLeftOpenIsClosedBackToWhereItBegan) {
   EXPECT_EQ(open.At(8, 6), kBlack);
 }
 
-TEST(Fill, LaysOneShapeOverAnotherAndLetsTheOneBelowShowThroughAThinOne) {
+TEST(Fill, LaysOneShapeOverAnotherAndShowsTheOneBelowThroughATranslucentOne) {
   const Shape left = {{{0, 0}, {6, 0}, {6, 4}, {0, 4}}};
   const Shape right = {{{4, 0}, {10, 0}, {10, 4}, {4, 4}}};
   Picture picture(10, 4);
@@ -548,7 +548,7 @@ TEST(Fill, LeavesNothingBehindForTheNextShape) {
   }
 }
 
-TEST(Fill, AShapeThatGoesRoundManyTimesIsFilledAsItsRuleSays) {
+TEST(Fill, FillsAShapeThatGoesAroundManyTimesAsItsRuleRequires) {
   const Outline square = {{2, 2}, {8, 2}, {8, 8}, {2, 8}};
   const auto times = [&square](int count, FillRule rule) {
     Shape shape;
@@ -571,7 +571,7 @@ TEST(Fill, AShapeThatGoesRoundManyTimesIsFilledAsItsRuleSays) {
 
 // ---- What the filler is given to work with ----
 
-TEST(Fill, RefusesAStripItCannotDraw) {
+TEST(Fill, RejectsAStripItCannotDraw) {
   std::vector<std::uint8_t> gray(200, kWhite);
   std::vector<std::int16_t> cells(Filler::CellsFor(20, 10));
   Filler filler;
@@ -604,7 +604,7 @@ TEST(Fill, RefusesAStripItCannotDraw) {
   EXPECT_EQ(std::count(gray.begin(), gray.end(), kWhite), 200);
 }
 
-TEST(Fill, ALineCostsNoMoreThanItsBoundWhereverItRuns) {
+TEST(Fill, KeepsTheCostOfALineWithinItsBoundWhereverItRuns) {
   // This test is for the sanitizers as much as for the bound: lines from
   // anywhere to anywhere, most of them far outside the strip.
   std::mt19937 random = Repeatable(26);
@@ -671,7 +671,7 @@ Picture DrawnPath(std::string_view data, std::size_t width, std::size_t height, 
   return picture;
 }
 
-TEST(Fill, ACircleCoversAsMuchAsACircleDoes) {
+TEST(Fill, FillsACircleWithTheAreaOfACircle) {
   // A circle of radius 20 around (25, 25), as two arcs.
   const Picture picture = DrawnPath("M5 25a20 20 0 1 0 40 0a20 20 0 1 0-40 0z", 50, 50, 50, false);
   double covered = 0;
@@ -694,7 +694,7 @@ TEST(Fill, ACircleCoversAsMuchAsACircleDoes) {
   EXPECT_GT(covered, area - 20);
 }
 
-TEST(Fill, CurvesOutsideTheStripCanBeLeftUncutWithoutChangingThePicture) {
+TEST(Fill, DrawsTheSamePictureWhenCurvesOutsideTheStripAreLeftUncut) {
   // Curves, arcs and a ring that reach well beyond the picture on every side,
   // drawn in strips, with and without telling the flattener which strip it is
   // drawing.
@@ -714,7 +714,7 @@ TEST(Fill, CurvesOutsideTheStripCanBeLeftUncutWithoutChangingThePicture) {
   }
 }
 
-TEST(Fill, ACurveOutsideTheStripIsOneLine) {
+TEST(Fill, DrawsACurveOutsideTheStripAsOneLine) {
   class Counted final : public bn::draw::LineSink {
    public:
     void MoveTo(Point /*to*/) noexcept override {}
@@ -777,7 +777,7 @@ void AnyBox(std::mt19937& random, double width, double height, Real& from, Real&
   to = {std::max(one.x, other.x), std::max(one.y, other.y)};
 }
 
-TEST(Fill, WithinABoxNothingOutsideItIsDrawnAndWhatIsInsideIsAsEver) {
+TEST(Fill, DrawsNothingOutsideABoxAndTheSameInsideItAsWithoutOne) {
   std::mt19937 random = Repeatable(61);
   for (int i = 0; i < 200; ++i) {
     const Shape shape = {Tangle(random, 30, 24)};
@@ -807,7 +807,7 @@ TEST(Fill, WithinABoxNothingOutsideItIsDrawnAndWhatIsInsideIsAsEver) {
   }
 }
 
-TEST(Fill, ABoxThatAllButCoversAPixelLeavesTheLittleItDoesNot) {
+TEST(Fill, DoesNotDrawTheSliverOfAPixelThatABoxAlmostCovers) {
   // The filler skips a pixel that lies wholly inside the box when it applies
   // the box, so its choice of those pixels must be exact. A box on whole pixels
   // blackens them all. A box that stops a 256th of a pixel short of an edge, on
@@ -846,7 +846,7 @@ TEST(Fill, ABoxThatAllButCoversAPixelLeavesTheLittleItDoesNot) {
   }
 }
 
-TEST(Fill, ABoxLeavesAPixelItCrossesTheShareThatLiesInside) {
+TEST(Fill, DrawsTheShareInsideABoxOfEachPixelTheBoxCrosses) {
   // A shape that covers the whole picture, so that the filler draws the box
   // itself.
   const Shape all = {{{-5, -5}, {40, -5}, {40, 40}, {-5, 40}}};
@@ -868,7 +868,7 @@ TEST(Fill, ABoxLeavesAPixelItCrossesTheShareThatLiesInside) {
   }
 }
 
-TEST(Fill, ABoxWithNothingInItDrawsNothingAndStillUsesUpTheOutline) {
+TEST(Fill, DrawsNothingInAnEmptyBoxAndStillConsumesTheOutline) {
   const Shape square = {{{2, 2}, {8, 2}, {8, 8}, {2, 8}}};
   const Real boxes[][2] = {
       {{5, 5}, {5, 5}},      // A point.
@@ -891,7 +891,7 @@ TEST(Fill, ABoxWithNothingInItDrawsNothingAndStillUsesUpTheOutline) {
   }
 }
 
-TEST(Fill, WithinABoxItComesOutTheSameHoweverThePictureIsCutIntoStrips) {
+TEST(Fill, DrawsTheSameWithinABoxHoweverThePictureIsDividedIntoStrips) {
   std::mt19937 random = Repeatable(63);
   for (int i = 0; i < 60; ++i) {
     const Shape shape = {Tangle(random, 30, 24), NoDents(random, 30, 24)};
@@ -906,7 +906,7 @@ TEST(Fill, WithinABoxItComesOutTheSameHoweverThePictureIsCutIntoStrips) {
   }
 }
 
-TEST(Fill, ABoxLetsWhatIsUnderShowThroughAThinShapeAsEver) {
+TEST(Fill, ShowsWhatIsUnderATranslucentShapeWithinABoxAsWithoutOne) {
   // Half opaque, and half of the pixel inside the box: a quarter of the way
   // from the gray that was there to the gray that the fill lays on.
   Picture picture(4, 4);
@@ -978,7 +978,7 @@ Shape Box(double left, double top, double right, double bottom) {
   return {{{.x = left, .y = top}, {.x = right, .y = top}, {.x = right, .y = bottom}, {.x = left, .y = bottom}}};
 }
 
-TEST(Fill, ARampGivesEachPixelTheGrayWhereItsMiddleLiesAlongIt) {
+TEST(Fill, FillsEachPixelWithTheRampsGrayAtItsCenter) {
   // From black at the middle of the first pixel to white at the middle of the
   // last: the gray of each pixel is how far along the ramp it is.
   const Picture picture = DrawnWithRamp(256, 4, Box(0, 0, 256, 4), AcrossFromBlackToWhite(0.5, 255.5), 4);
@@ -989,7 +989,7 @@ TEST(Fill, ARampGivesEachPixelTheGrayWhereItsMiddleLiesAlongIt) {
   }
 }
 
-TEST(Fill, BeyondTheEndsOfARampItsSpreadSaysWhatComes) {
+TEST(Fill, FillsBeyondTheEndsOfARampAsItsSpreadDetermines) {
   // A ramp ten pixels long, from the middle of the eleventh pixel.
   const auto row = [](GrayRamp::Spread spread) {
     return DrawnWithRamp(50, 1, Box(0, 0, 50, 1), AcrossFromBlackToWhite(10.5, 20.5, spread), 1);
@@ -1013,7 +1013,7 @@ TEST(Fill, BeyondTheEndsOfARampItsSpreadSaysWhatComes) {
   EXPECT_NEAR(repeat.At(5, 0), 128, 1);
 }
 
-TEST(Fill, ARampGoesAnyWayAndIsAsSolidAsItSaysAtEachPlace) {
+TEST(Fill, DrawsARampInAnyDirectionWithItsOwnOpacityAtEachPoint) {
   // Down the picture, from black to white, half opaque at its start and fully
   // opaque at its end, laid over a gray of 100.
   GrayRamp ramp = WithStops({{.at = 0, .gray = 0, .alpha = 128}, {.at = 1, .gray = 255, .alpha = 255}});
@@ -1031,7 +1031,7 @@ TEST(Fill, ARampGoesAnyWayAndIsAsSolidAsItSaysAtEachPlace) {
   EXPECT_NEAR(DrawnWithRamp(4, 12, Box(0, 0, 4, 12), ramp, 12, 128, 100).At(2, 10), 100 + ((255 - 100) / 2.0), 1);
 }
 
-TEST(Fill, ARampComesOutTheSameInAnyStrips) {
+TEST(Fill, DrawsARampTheSameInAnyStrips) {
   std::mt19937 random = Repeatable(11);
   const auto any = [&random]() { return static_cast<std::uint8_t>(random()); };
   GrayRamp ramp = WithStops({{.at = 0, .gray = any(), .alpha = any()},
@@ -1056,7 +1056,7 @@ TEST(Fill, ARampComesOutTheSameInAnyStrips) {
   EXPECT_EQ(DrawnWithRamp(64, 48, shape, flat, 48).gray, plain.gray);
 }
 
-TEST(Fill, ARampGoesEvenlyFromStopToStopAndStepsWhereTwoAreTogether) {
+TEST(Fill, InterpolatesARampBetweenStopsWithAStepWhereTwoShareAnOffset) {
   const GrayRamp ramp = WithStops({{.at = 0.2, .gray = 200},
                                    {.at = 0.5, .gray = 50, .alpha = 100},
                                    {.at = 0.5, .gray = 250},
@@ -1084,7 +1084,7 @@ TEST(Fill, ARampGoesEvenlyFromStopToStopAndStepsWhereTwoAreTogether) {
   EXPECT_EQ(alpha, 0);
 }
 
-TEST(Fill, ARampAsSteepOrAsFarAlongAsCanBeIsHeldToWhatItsSumsCanTake) {
+TEST(Fill, ClampsARampAsSteepOrAsFarAlongAsCanBeToWhatItsSumsCanHold) {
   for (const std::int64_t extreme : {INT64_MAX, INT64_MIN, GrayRamp::kMostStep * 2, -GrayRamp::kFurthest * 2}) {
     GrayRamp ramp = AcrossFromBlackToWhite(0, 1);
     ramp.across = extreme;

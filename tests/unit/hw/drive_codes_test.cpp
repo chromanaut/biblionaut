@@ -42,7 +42,7 @@ TEST(DriveCodes, AByteOfOneDriveIsThatCodeFourTimes) {
   EXPECT_EQ(DriveRowBytes(961), 241U);
 }
 
-TEST(DriveCodes, EachPixelHasTheDriveItsTableGivesWhatItShowsAndIsToShow) {
+TEST(DriveCodes, MapsEachPixelThroughTheTableByWhatItShowsAndShouldShow) {
   const DriveTable table{Drive::kNone, Drive::kWhite, Drive::kBlack, Drive::kWhite};
   // Every pair of `from` and `to` values, in every position a pixel can take in
   // a byte of the picture and in a byte of the codes.
@@ -87,7 +87,7 @@ TEST(DriveCodes, TheFirstPixelCanBeInTheHighestBitsInstead) {
   EXPECT_EQ(codes[1], 0x80);
 }
 
-TEST(DriveCodes, EitherOrderGivesEveryPixelItsDriveInItsPlace) {
+TEST(DriveCodes, WritesEveryPixelsDriveInItsPlaceInEitherOrder) {
   const DriveTable table{Drive::kNone, Drive::kWhite, Drive::kBlack, Drive::kWhite};
   std::vector<bool> from;
   std::vector<bool> to;
@@ -106,7 +106,7 @@ TEST(DriveCodes, EitherOrderGivesEveryPixelItsDriveInItsPlace) {
   }
 }
 
-TEST(DriveCodes, PixelsPastTheRowsEndAreGivenNothingInEitherOrder) {
+TEST(DriveCodes, DrivesNoPixelPastTheRowsEndInEitherOrder) {
   std::vector<std::uint8_t> codes(DriveRowBytes(6), 0xFF);
   const std::array<std::uint8_t, 1> black{0x00};
   ASSERT_TRUE(DriveRows(bn::hw::kDriveAllWhite, PixelOrder::kFirstHighest).Make(black, black, 6, codes));
@@ -114,7 +114,7 @@ TEST(DriveCodes, PixelsPastTheRowsEndAreGivenNothingInEitherOrder) {
   EXPECT_EQ(codes[1], 0xA0);
 }
 
-TEST(DriveCodes, PixelsPastTheRowsEndAreGivenNothing) {
+TEST(DriveCodes, DrivesNoPixelPastTheRowsEnd) {
   // Six pixels: the last byte of codes holds two pixels and two places past the
   // row's end.
   std::vector<std::uint8_t> codes(DriveRowBytes(6), 0xFF);
@@ -124,7 +124,7 @@ TEST(DriveCodes, PixelsPastTheRowsEndAreGivenNothing) {
   EXPECT_EQ(codes[1], 0x0A);
 }
 
-TEST(DriveCodes, EveryWidthOfRowGivesEachPixelItsDriveInEitherOrder) {
+TEST(DriveCodes, WritesEachPixelsDriveInEitherOrderAtEveryRowWidth) {
   // Widths that fill whole bytes of the pictures and widths that do not, so
   // that the test checks both the part that DriveRows makes eight pixels at a
   // time and the rest against a pixel-by-pixel reading. It also checks that the
@@ -155,7 +155,7 @@ TEST(DriveCodes, EveryWidthOfRowGivesEachPixelItsDriveInEitherOrder) {
   }
 }
 
-TEST(DriveCodes, RefusesSpansTooShortForTheRowAndWritesNothing) {
+TEST(DriveCodes, RejectsSpansTooShortForTheRowAndWritesNothing) {
   const DriveRows rows(bn::hw::kDriveToPicture, PixelOrder::kFirstLowest);
   std::vector<std::uint8_t> row(2, 0);
   std::vector<std::uint8_t> codes(4, 0x77);

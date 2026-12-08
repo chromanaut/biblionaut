@@ -37,7 +37,7 @@ TEST(TouchTurns, AReportOfNoFingersIsTheTouchEnding) {
   EXPECT_EQ(report.x, 0);
 }
 
-TEST(TouchTurns, ReadsThePanelsOwnKeyFromAFreshReportAlone) {
+TEST(TouchTurns, ReadsThePanelsOwnKeyOnlyFromAFreshReport) {
   const std::array<std::uint8_t, 9> key = {0x90, 0, 0, 0, 0, 0, 0, 0, 0};
   EXPECT_TRUE(ParseTouchReport(key).key);
   EXPECT_EQ(ParseTouchReport(key).points, 0);
@@ -47,7 +47,7 @@ TEST(TouchTurns, ReadsThePanelsOwnKeyFromAFreshReportAlone) {
   EXPECT_FALSE(ParseTouchReport(stale).key);
 }
 
-TEST(TouchTurns, AReportNotYetReadyIsNotFreshAndTooFewBytesAreNothing) {
+TEST(TouchTurns, ReadsAReportNotYetReadyAsNotFreshAndTooFewBytesAsNothing) {
   const std::array<std::uint8_t, 9> stale = {0x01, 0x00, 0x23, 0x01, 0x45, 0x03, 0x10, 0x00, 0x00};
   EXPECT_FALSE(ParseTouchReport(stale).fresh);
   const std::array<std::uint8_t, 8> few = {0x81, 0x00, 0x23, 0x01, 0x45, 0x03, 0x10, 0x00};
@@ -67,14 +67,14 @@ TEST(TouchTurns, PlacesAPointOnThePageAsReadWhicheverWayThePanelLies) {
   EXPECT_EQ(PlaceOnPage(100, 600, flipped).down, 250);
 }
 
-TEST(TouchTurns, APointPastThePanelIsAtItsEdge) {
+TEST(TouchTurns, ClampsAPointPastThePanelToItsEdge) {
   const TouchFrame frame{.xMax = 400, .yMax = 800};
   EXPECT_EQ(PlaceOnPage(500, 900, frame).across, 1000);
   EXPECT_EQ(PlaceOnPage(500, 900, frame).down, 1000);
   EXPECT_EQ(PlaceOnPage(10, 10, TouchFrame{}).across, 0);
 }
 
-TEST(TouchTurns, TheLeftThirdTurnsBackAndTheRestTurnsOn) {
+TEST(TouchTurns, TheLeftThirdTurnsBackAndTheRestTurnsForward) {
   EXPECT_EQ(TouchTurn({.across = 0, .down = 500}), Button::kUp);
   EXPECT_EQ(TouchTurn({.across = 332, .down = 500}), Button::kUp);
   EXPECT_EQ(TouchTurn({.across = 333, .down = 500}), Button::kDown);
@@ -102,7 +102,7 @@ TEST(TouchTurns, TheLightRunsFromNoneAtTheLeftToAllAtTheRightOnACurve) {
   EXPECT_EQ(LightAcross(1200), 1000);
 }
 
-TEST(TouchTurns, WhereAFingerLandsSaysWhatItHoldsUntilItLifts) {
+TEST(TouchTurns, WhereAFingerLandsDecidesWhichButtonItHoldsUntilItLifts) {
   TouchFinger finger;
   EXPECT_FALSE(finger.IsDown());
   EXPECT_EQ(finger.Held(), std::nullopt);

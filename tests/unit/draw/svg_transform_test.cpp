@@ -73,13 +73,13 @@ TEST(SvgTransform, ReadsEachKind) {
   ExpectSix(Read("skewY(30)"), {1, tangent, 0, 1, 0, 0}, "skewY");
 }
 
-TEST(SvgTransform, NumbersThatAreLeftOutHaveTheirUsualMeaning) {
+TEST(SvgTransform, UsesTheDefaultsForOmittedNumbers) {
   ExpectSix(Read("translate(10)"), {1, 0, 0, 1, 10, 0}, "translate");
   ExpectSix(Read("scale(2)"), {2, 0, 0, 2, 0, 0}, "scale");
   ExpectSix(Read("scale(-1)"), {-1, 0, 0, -1, 0, 0}, "scale");
 }
 
-TEST(SvgTransform, TurnsAboutAPointWhenGivenOne) {
+TEST(SvgTransform, RotatesAboutAPointWhenGivenOne) {
   ExpectMoved("rotate(90 10 10)", 10, 10, 10, 10);
   ExpectMoved("rotate(90 10 10)", 20, 10, 10, 20);
   ExpectMoved("rotate(90 10 10)", 10, 0, 20, 10);
@@ -87,7 +87,7 @@ TEST(SvgTransform, TurnsAboutAPointWhenGivenOne) {
   ExpectMoved("rotate(180 5 0)", 0, 0, 10, 0);
 }
 
-TEST(SvgTransform, TheLastInTheListIsDoneFirst) {
+TEST(SvgTransform, AppliesTheLastInTheListFirst) {
   // Scales by two, then translates ten along x.
   ExpectMoved("translate(10 0) scale(2)", 1, 1, 12, 2);
   // Translates ten along x, then scales by two.
@@ -96,7 +96,7 @@ TEST(SvgTransform, TheLastInTheListIsDoneFirst) {
   ExpectMoved("translate(1707.4,0)translate(0,-533)scale(3.532,1)", 100, 10, 2060.6, -523);
 }
 
-TEST(SvgTransform, TakesSpacesAndCommasBetweenThings) {
+TEST(SvgTransform, AcceptsSpacesAndCommasAsSeparators) {
   const Six want = {2, 0, 0, 2, 1, 2};
   for (const char* text : {"translate(1 2) scale(2)", "translate(1,2),scale(2)", "translate(1 , 2) , scale(2)",
                            "  translate( 1 2 )\n\tscale( 2 )  ", "translate(1 2)scale(2)", "translate (1 2) scale (2)",
@@ -105,7 +105,7 @@ TEST(SvgTransform, TakesSpacesAndCommasBetweenThings) {
   }
 }
 
-TEST(SvgTransform, NothingAtAllChangesNothing) {
+TEST(SvgTransform, ReadsABlankTransformAsTheIdentity) {
   for (const char* text : {"", " ", "\n\t "}) {
     ExpectSix(Read(text), {1, 0, 0, 1, 0, 0}, "empty");
   }
@@ -122,7 +122,7 @@ TEST(SvgTransform, KeepsASmallFactorPreciseEnoughForAWideDrawing) {
   EXPECT_EQ(halfY, 0.0);
 }
 
-TEST(SvgTransform, SaysWhatIsNotATransformAndLeavesTheMatrixAlone) {
+TEST(SvgTransform, RejectsWhatIsNotATransformAndLeavesTheMatrixUnchanged) {
   for (const char* text : {"foo(1)",
                            "translate",
                            "translate(1 2",
@@ -157,7 +157,7 @@ TEST(SvgTransform, SaysWhatIsNotATransformAndLeavesTheMatrixAlone) {
   }
 }
 
-TEST(SvgTransform, HoldsWhatIsTooLargeAtTheEdgeAndSaysSo) {
+TEST(SvgTransform, ClampsWhatIsTooLargeAndReportsIt) {
   for (const char* text : {"scale(5000)", "translate(600000 0)", "scale(1500) scale(1500)", "skewX(90)",
                            "matrix(1 0 0 1 17394593339182234 0)", "translate(400000 0) translate(400000 0)"}) {
     Matrix matrix;

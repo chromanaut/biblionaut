@@ -163,7 +163,7 @@ void ExpectTheSame(std::string_view file, std::size_t width, std::size_t height)
   }
 }
 
-TEST(Spool, AShapeGivenBackIsTheShapeDrawn) {
+TEST(Spool, ReplaysAShapeAsItWasDrawn) {
   ExpectTheSame(Svg(40, 30, "<rect x='3.3' y='2.7' width='30' height='20' fill='#555'/>"), 40, 30);
   ExpectTheSame(Svg(40, 30,
                     "<circle cx='20' cy='15' r='14' fill-opacity='.5'/><path d='M0 0L40 30H0z' fill='#999' "
@@ -171,7 +171,7 @@ TEST(Spool, AShapeGivenBackIsTheShapeDrawn) {
                 40, 30);
 }
 
-TEST(Spool, ATallPictureIsGivenBackAsItWasDrawn) {
+TEST(Spool, ReplaysATallPictureAsItWasDrawn) {
   // The writer computes which bands a line crosses from where the line lies, in
   // 256ths of a pixel: 300 rows are 76,800 of them, more than 16 bits hold. The
   // drawing has shapes from the top of the picture to its bottom, and shapes
@@ -191,7 +191,7 @@ TEST(Spool, ATallPictureIsGivenBackAsItWasDrawn) {
   EXPECT_NE(drawn[(20 * 60) + 8], kWhite);
 }
 
-TEST(Spool, EveryKindOfFillingIsGivenBackAsItWasDrawn) {
+TEST(Spool, ReplaysEveryKindOfFillingAsItWasDrawn) {
   ExpectTheSame(Svg(48, 40,
                     "<linearGradient id='g' x2='0' y2='1' spreadMethod='reflect'><stop stop-color='#000'/>"
                     "<stop offset='.3' stop-color='#fff' stop-opacity='.5'/></linearGradient>"
@@ -201,7 +201,7 @@ TEST(Spool, EveryKindOfFillingIsGivenBackAsItWasDrawn) {
                 48, 40);
 }
 
-TEST(Spool, StrokesAndDashesAreGivenBackAsTheyWereDrawn) {
+TEST(Spool, ReplaysStrokesAndDashesAsTheyWereDrawn) {
   ExpectTheSame(Svg(48, 40,
                     "<path d='M2 2C20 40 30 -10 46 38' fill='none' stroke='#000' stroke-width='3' "
                     "stroke-dasharray='5 2' stroke-linecap='round' stroke-linejoin='round'/>"
@@ -209,7 +209,7 @@ TEST(Spool, StrokesAndDashesAreGivenBackAsTheyWereDrawn) {
                 48, 40);
 }
 
-TEST(Spool, WhatLiesBeyondThePictureAndWhatIsUsedAgainAreGivenBack) {
+TEST(Spool, ReplaysContentBeyondThePictureAndReusedElements) {
   std::string data = "M-20 -10";
   for (int step = 0; step < 400; ++step) {
     data += step % 2 == 0 ? "l.4 .3" : "c.1 .2 .3 -.1 .2 .2";
@@ -223,7 +223,7 @@ TEST(Spool, WhatLiesBeyondThePictureAndWhatIsUsedAgainAreGivenBack) {
                 40, 30);
 }
 
-TEST(Spool, DrawingsMadeAtRandomAreGivenBackAsTheyWereDrawn) {
+TEST(Spool, ReplaysRandomDrawingsAsTheyWereDrawn) {
   std::mt19937 random = Repeatable(1117);
   std::uniform_int_distribution<int> place(-10, 70);
   std::uniform_int_distribution<int> gray(0, 255);
@@ -245,7 +245,7 @@ TEST(Spool, DrawingsMadeAtRandomAreGivenBackAsTheyWereDrawn) {
   }
 }
 
-TEST(Spool, SaysWhenThereIsNoRoomToSayAChunksBandOrTheStoreFails) {
+TEST(Spool, ReportsWhenItHasNoRoomToRecordAChunksBandOrTheStoreFails) {
   std::string body;
   for (int i = 0; i < 200; ++i) {
     body += "<circle cx='" + std::to_string(i % 40) + "' cy='" + std::to_string(i % 30) + "' r='5'/>";
@@ -263,7 +263,7 @@ TEST(Spool, SaysWhenThereIsNoRoomToSayAChunksBandOrTheStoreFails) {
   EXPECT_STREQ(bn::draw::SpoolStatusName(SpoolStatus::kNoRoom), "no room");
 }
 
-TEST(Spool, WhatIsReadBackDamagedEndsInAStatus) {
+TEST(Spool, EndsInAStatusWhenWhatItReadsBackIsDamaged) {
   // Whatever the store returns, replaying a band ends, with ok or a bad record,
   // and draws only into its strip.
   const std::string file = Svg(40, 30,
@@ -362,7 +362,7 @@ Kept KeptInOneBand(const Drawn& draw) {
   return kept;
 }
 
-TEST(Spool, ALineThatGoesOnTakesAsFewBytesAsItsStepsNeed) {
+TEST(Spool, RecordsAContinuingLineInAsFewBytesAsItsStepsNeed) {
   // An outline of lines that each continue from the previous one, and that
   // comes back to where it began: each step in 256ths of a pixel, and the bytes
   // its record should occupy. Two if it goes less than a quarter of a pixel
@@ -406,7 +406,7 @@ TEST(Spool, ALineThatGoesOnTakesAsFewBytesAsItsStepsNeed) {
   EXPECT_TRUE(kept.same);
 }
 
-TEST(Spool, ALineThatBeginsSomewhereElseIsAMoveAsShortAsWillSayIt) {
+TEST(Spool, RecordsTheMoveToALineThatStartsElsewhereInAsFewBytesAsItNeeds) {
   // Outlines of one short line each, which takes two bytes, and the line that
   // closes it, two more: so the band's last line ended where the outline began.
   // Each outline begins at the given distance from the one before, in 256ths of
@@ -453,7 +453,7 @@ TEST(Spool, ALineThatBeginsSomewhereElseIsAMoveAsShortAsWillSayIt) {
   EXPECT_TRUE(kept.same);
 }
 
-TEST(Spool, RefusesWhatItCannotRecord) {
+TEST(Spool, RejectsWhatItCannotRecord) {
   MemoryStore store;
   std::vector<std::uint8_t> buffers(SpoolWriter::BufferBytesFor(2));
   std::vector<std::uint8_t> chunkBands(8);
@@ -462,10 +462,10 @@ TEST(Spool, RefusesWhatItCannotRecord) {
   EXPECT_FALSE(writer.Begin(0, 30, 16, buffers, chunkBands, store));
   EXPECT_FALSE(writer.Begin(40, 33, 16, buffers, chunkBands, store)) << "three bands, room for two";
   EXPECT_FALSE(writer.Begin(40, 30, 16, buffers, {}, store));
-  EXPECT_FALSE(writer.Begin(40, 16 * 65, 16, buffers, chunkBands, store)) << "more bands than are kept";
+  EXPECT_FALSE(writer.Begin(40, 16 * 65, 16, buffers, chunkBands, store)) << "more bands than kMostBands";
   EXPECT_TRUE(writer.Begin(40, 30, 16, buffers, chunkBands, store));
   std::vector<std::uint8_t> chunk(SpoolWriter::kChunkBytes);
-  EXPECT_FALSE(writer.BeginBand(0, chunk)) << "not finished";
+  EXPECT_FALSE(writer.BeginBand(0, chunk)) << "before the recording is finished";
   EXPECT_EQ(writer.Finish(), SpoolStatus::kOk);
   EXPECT_TRUE(writer.BeginBand(1, chunk));
   EXPECT_FALSE(writer.BeginBand(2, chunk));

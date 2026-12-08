@@ -84,7 +84,7 @@ TEST(Frame, PiecesAndIntegersEncodeTheSameAsOneBlock) {
   EXPECT_TRUE(std::equal(fromPieces.begin(), fromPieces.end(), fromWhole.begin(), fromWhole.end()));
 }
 
-TEST(Frame, ABufferThatIsTooSmallYieldsNoFrame) {
+TEST(Frame, WritesNoFrameIntoABufferThatIsTooSmall) {
   const std::vector<std::uint8_t> payload = Pattern(40, true);
   const std::size_t needed = Encode(FrameType::kText, payload).size();
 
@@ -130,7 +130,7 @@ TEST(Frame, RejectsWhenScratchIsTooSmall) {
   EXPECT_FALSE(DecodeFrame(inner, scratch).has_value());
 }
 
-TEST(Frame, PlainTextIsNotMistakenForAFrame) {
+TEST(Frame, DoesNotMistakePlainTextForAFrame) {
   const std::string_view lines[] = {"", "I (312) main_task: Calling app_main()", "Biblionaut 0.1.0 (x4)", "\x05hello"};
   for (const std::string_view line : lines) {
     const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(line.data()), line.size()};
@@ -139,7 +139,7 @@ TEST(Frame, PlainTextIsNotMistakenForAFrame) {
   }
 }
 
-TEST(Frame, FramesAndTextCanBeSeparatedOnOneLine) {
+TEST(Frame, CanBeSeparatedFromTextOnOneLine) {
   std::vector<std::uint8_t> line;
   const auto append = [&line](std::span<const std::uint8_t> bytes) {
     line.insert(line.end(), bytes.begin(), bytes.end());

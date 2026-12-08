@@ -62,7 +62,7 @@ std::vector<std::uint8_t> ImageOfTwo(std::vector<ImageOutlinePlaces>* places = n
                                 {OutlinesOf(0, 0, 100), OutlinesOf(1, kBold | kItalic, 300)}, places);
 }
 
-TEST(FontOutlines, SaysWhatEachFaceOfOutlinesIsAndFindsItsGlyphs) {
+TEST(FontOutlines, ReportTheRoleStyleAndMetricsOfEachFaceAndFindItsGlyphs) {
   const std::vector<std::uint8_t> image = ImageOfTwo();
   FontImage fonts;
   ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
@@ -155,7 +155,7 @@ TEST(FontOutlines, LeaveTheFacesAsTheyWere) {
   EXPECT_EQ(with.FaceAt(1).Size(), 30);
 }
 
-TEST(FontOutlines, AreReadWithTheRecordsOfTheFacesLinesAfterTheirs) {
+TEST(FontOutlines, AreReadWhenTheFacesLineRecordsFollowTheirs) {
   const std::vector<std::uint8_t> image =
       bn::test::WithLines(ImageOfTwo(), {bn::test::ImageLines{.underline = -2}, bn::test::ImageLines{.underline = -6}});
   for (const bool mapped : {false, true}) {
@@ -233,7 +233,7 @@ TEST(FontOutlines, AreHeldLikeFacesInAnImageOpenedThroughAMap) {
   EXPECT_EQ(other.Held(), 0U);
 }
 
-TEST(FontOutlines, AreNotHeldWithoutRoomOrPastTheMostThatMayBe) {
+TEST(FontOutlines, AreNotHeldWithoutRoomOrPastTheLimitOnHeldFaces) {
   std::vector<ImageOutlinePlaces> places;
   const std::vector<std::uint8_t> image = ImageOfTwo(&places);
   // Room for the header and the tables of faces, plus one byte less than the
@@ -268,7 +268,7 @@ TEST(FontOutlines, AreNotHeldWithoutRoomOrPastTheMostThatMayBe) {
   EXPECT_EQ(all.Held(), FontImage::kMostHeld);
 }
 
-TEST(FontOutlines, RefuseAnImageWhoseRecordsOfThemSayWhatCannotBe) {
+TEST(FontOutlines, RejectAnImageWhoseOutlineRecordsAreInvalid) {
   std::vector<ImageOutlinePlaces> places;
   const std::vector<std::uint8_t> sound = ImageOfTwo(&places);
   const auto opens = [](const std::vector<std::uint8_t>& image) {
@@ -329,7 +329,7 @@ TEST(FontOutlines, RefuseAnImageWhoseRecordsOfThemSayWhatCannotBe) {
   EXPECT_FALSE(opens(image));
 }
 
-TEST(FontOutlines, GiveNoGlyphWhoseOutlineIsNotAmongTheFaces) {
+TEST(FontOutlines, ReturnNoGlyphWhoseOutlineLiesOutsideItsFace) {
   std::vector<ImageOutlinePlaces> places;
   std::vector<std::uint8_t> image = ImageOfTwo(&places);
   // The B of the first face: the test changes its record so that its outline

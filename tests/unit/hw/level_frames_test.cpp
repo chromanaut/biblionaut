@@ -62,7 +62,7 @@ TEST(LevelFrames, DrivesEachPixelByItsOldLevelAndItsNewInEitherOrder) {
   }
 }
 
-TEST(LevelFrames, GivesNothingToThePixelsPastARowsEndAndRefusesShortSpans) {
+TEST(LevelFrames, DrivesNoPixelPastARowsEndAndRejectsShortSpans) {
   const std::vector<std::uint8_t> black(6, kBlackLevel);
   const std::vector<std::uint8_t> white(6, kWhiteLevel);
   LevelTable all;
@@ -81,7 +81,7 @@ TEST(LevelFrames, GivesNothingToThePixelsPastARowsEndAndRefusesShortSpans) {
   EXPECT_EQ(shortOut[0], 0x5A);
 }
 
-TEST(LevelFrames, MakesEachRowFromThatRowOfBothImagesAndNothingPastThem) {
+TEST(LevelFrames, MakesEachRowFromTheSameRowOfBothImagesAndDrivesNothingPastThem) {
   constexpr core::DisplaySize kSize{.width = 8, .height = 3};
   // Row 1 changes from black to white, the others stay black.
   std::vector<std::uint8_t> from(LevelRowBytes(kSize.width) * kSize.height, 0x00);
@@ -148,7 +148,7 @@ std::pair<int, int> After(core::RefreshMode mode, std::uint32_t from, std::uint3
   return {at, driven};
 }
 
-TEST(LevelFrames, EveryRefreshTakesEachLevelToEachOtherAndAFastOneLeavesALevelThatStaysAlone) {
+TEST(LevelFrames, EveryRefreshMovesAPixelFromAnyLevelToAnyOtherAndAFastOneDrivesNoUnchangedPixel) {
   for (const core::RefreshMode mode : {core::RefreshMode::kFast, core::RefreshMode::kHalf, core::RefreshMode::kFull}) {
     for (std::uint32_t from = 0; from < 4; ++from) {
       for (std::uint32_t to = 0; to < 4; ++to) {

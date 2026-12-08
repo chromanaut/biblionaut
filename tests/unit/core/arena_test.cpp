@@ -59,7 +59,7 @@ TEST(Arena, CanBeFilledExactly) {
   EXPECT_EQ(arena.FailureCount(), 0u);
 }
 
-TEST(Arena, RefusesWhatDoesNotFitAndStaysUsable) {
+TEST(Arena, RejectsWhatDoesNotFitAndStaysUsable) {
   StaticArena<32> arena;
   ASSERT_NE(arena.Allocate(24, 1), nullptr);
 
@@ -71,14 +71,14 @@ TEST(Arena, RefusesWhatDoesNotFitAndStaysUsable) {
   EXPECT_EQ(arena.Used(), 32u);
 }
 
-TEST(Arena, RefusesWhenPaddingAloneDoesNotFit) {
+TEST(Arena, RejectsWhenPaddingAloneDoesNotFit) {
   StaticArena<16> arena;
   ASSERT_NE(arena.Allocate(15, 1), nullptr);
   EXPECT_EQ(arena.Allocate(1, 8), nullptr);
   EXPECT_EQ(arena.Used(), 15u);
 }
 
-TEST(Arena, RefusesHugeSizesWithoutOverflowing) {
+TEST(Arena, RejectsHugeSizesWithoutOverflowing) {
   StaticArena<32> arena;
   ASSERT_NE(arena.Allocate(1, 1), nullptr);
   EXPECT_EQ(arena.Allocate(SIZE_MAX, 1), nullptr);
@@ -125,7 +125,7 @@ TEST(Arena, CreateReturnsNullWhenFull) {
   EXPECT_EQ(arena.FailureCount(), 1u);
 }
 
-TEST(Arena, AllocateArray) {
+TEST(Arena, AllocatesAnAlignedArray) {
   StaticArena<64> arena;
   ASSERT_NE(arena.Allocate(1, 1), nullptr);
   const std::span<std::uint32_t> values = arena.AllocateArray<std::uint32_t>(4);
@@ -137,7 +137,7 @@ TEST(Arena, AllocateArray) {
   EXPECT_EQ(values[3], 3u);
 }
 
-TEST(Arena, AllocateArrayRefusesTooManyAndOverflowingCounts) {
+TEST(Arena, AllocateArrayRejectsTooManyAndOverflowingCounts) {
   StaticArena<16> arena;
   EXPECT_TRUE(arena.AllocateArray<std::uint32_t>(5).empty());
   EXPECT_TRUE(arena.AllocateArray<std::uint32_t>(SIZE_MAX / 2).empty());

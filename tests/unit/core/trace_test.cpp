@@ -51,7 +51,7 @@ TEST(Tracer, RecordsASpanWithItsTimesArgumentAndTask) {
   EXPECT_EQ(out[0].task, 3);
 }
 
-TEST(Tracer, NestedSpansAreRecordedInnerFirst) {
+TEST(Tracer, RecordsNestedSpansInnerFirst) {
   TraceFixture<8> fixture;
   fixture.clock.now = 100;
   {
@@ -88,7 +88,7 @@ TEST(Tracer, RecordsAnInstant) {
   EXPECT_EQ(out[0].arg, 9u);
 }
 
-TEST(Tracer, DurationIsRightWhenTheClockWrapsDuringASpan) {
+TEST(Tracer, ComputesTheDurationWhenTheClockWrapsDuringASpan) {
   TraceFixture<4> fixture;
   fixture.clock.now = 0xFFFF'FFF0u;
   const std::uint32_t start = fixture.tracer.Now();
@@ -120,7 +120,7 @@ TEST(Tracer, ASpanOpenedBeforeTheTracerWasRemovedStillRecordsToIt) {
   EXPECT_EQ(fixture.tracer.WrittenCount(), 1u);
 }
 
-TEST(Tracer, DrainHandsEachRecordOutOnceInOrder) {
+TEST(Tracer, DrainReturnsEachRecordOnceInOrder) {
   TraceFixture<8> fixture;
   for (std::uint8_t i = 0; i < 5; ++i) {
     fixture.tracer.RecordInstant(IdOf(i), i);
@@ -157,7 +157,7 @@ TEST(Tracer, AFullRingKeepsTheNewestRecordsAndCountsTheRest) {
   EXPECT_EQ(out[3].arg, 5u);
 }
 
-TEST(Tracer, RecordsReadBeforeTheRingFillsAreNotCountedAsDropped) {
+TEST(Tracer, DoesNotCountRecordsDrainedBeforeTheRingFillsAsDropped) {
   TraceFixture<4> fixture;
   std::array<TraceRecord, 4> out{};
   for (std::uint8_t round = 0; round < 5; ++round) {
@@ -187,7 +187,7 @@ TEST(Tracer, CopyLatestReturnsTheNewestWithoutConsumingThem) {
   EXPECT_EQ(fixture.tracer.Drain(out), 4u);
 }
 
-TEST(Tracer, CopyLatestUnlockedGivesTheSameWithoutTheLock) {
+TEST(Tracer, CopyLatestUnlockedReturnsTheSameWithoutTheLock) {
   TraceFixture<4> fixture;
   for (std::uint8_t i = 0; i < 6; ++i) {
     fixture.tracer.RecordInstant(IdOf(i), i);
@@ -240,7 +240,7 @@ TEST(Tracer, EveryRingAccessHoldsTheLockAndReleasesIt) {
   EXPECT_EQ(fixture.sync.maxDepth, 1);
 }
 
-TEST(Tracer, WithNoStorageRecordsAreDiscardedSafely) {
+TEST(Tracer, DiscardsRecordsSafelyWithNoStorage) {
   bn::test::FakeClock clock;
   bn::test::FakeSync sync;
   bn::core::Tracer tracer({}, clock, sync);

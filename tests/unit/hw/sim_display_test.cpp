@@ -202,7 +202,7 @@ bool RowHasLevel(std::span<const std::uint8_t> levels, std::size_t row, std::uin
   return std::all_of(pixels.begin(), pixels.end(), [level](std::uint8_t pixel) { return pixel == level; });
 }
 
-TEST(SimDisplay, TheGrayPassMovesThePixelsTheOldPlaneMarksTowardsWhite) {
+TEST(SimDisplay, TheGrayPassMovesThePixelsTheOldPlaneMarksTowardWhite) {
   SimFixture fixture;
   EXPECT_EQ(fixture.display.Levels(), 4U);
   ASSERT_TRUE(fixture.display.Start());
@@ -246,7 +246,7 @@ TEST(SimDisplay, TheGrayPassMovesThePixelsTheOldPlaneMarksTowardsWhite) {
   EXPECT_TRUE(RowHasLevel(fixture.display.ShownLevels(), 140, 3));
 }
 
-TEST(SimDisplay, AFastRefreshLeavesAGrayWhereBothPlanesSayWhite) {
+TEST(SimDisplay, AFastRefreshLeavesAGrayWhereBothPlanesHoldWhite) {
   SimFixture fixture;
   ASSERT_TRUE(fixture.display.Start());
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(100, 20)));
@@ -270,7 +270,7 @@ TEST(SimDisplay, AFastRefreshLeavesAGrayWhereBothPlanesSayWhite) {
   EXPECT_TRUE(RowHasLevel(fixture.display.ShownLevels(), 115, 3));
 }
 
-TEST(SimDisplay, RefusesTheGrayPassOnAPanelDrivenBlackAndWhite) {
+TEST(SimDisplay, RejectsTheGrayPassOnAPanelDrivenBlackAndWhite) {
   bn::hw::DeviceProfile device = bn::hw::X4();
   device.levels = 2;
   bn::test::FakeClock clock;
@@ -353,7 +353,7 @@ TEST(SimDisplay, RemembersTheLastRefreshAndWhatWasShownBeforeIt) {
   EXPECT_TRUE(display.Busy());
 }
 
-TEST(SimDisplay, AFastRefreshLeavesAloneOnlyWhatBothPlanesCallWhite) {
+TEST(SimDisplay, AFastRefreshSkipsOnlyPixelsThatBothPlanesHoldAsWhite) {
   SimFixture fixture;
   ASSERT_TRUE(fixture.display.Start());
   const std::vector<std::uint8_t> first = WithBlackRows(100, 50);
@@ -389,7 +389,7 @@ TEST(SimDisplay, AFastRefreshLeavesAloneOnlyWhatBothPlanesCallWhite) {
   EXPECT_EQ(fixture.display.RefreshCount(), 4);
 }
 
-TEST(SimDisplay, AFastRefreshDrivesBlackWhateverTheOldPlaneSays) {
+TEST(SimDisplay, AFastRefreshDrivesBlackRegardlessOfTheOldPlane) {
   // Both planes say rows 100 to 149 are black, but the panel is white: a
   // wrong old-image plane costs nothing where the new image is black.
   SimFixture fixture;
@@ -436,7 +436,7 @@ const bn::hw::DeviceProfile& CopyingX4() {
   return kDevice;
 }
 
-TEST(SimDisplay, AfterAFastRefreshThePlanesHaveChangedPlaces) {
+TEST(SimDisplay, AFastRefreshSwapsThePlanes) {
   SimFixture fixture;
   EXPECT_EQ(fixture.display.PlanesKept(), bn::hw::PlaneKeeping::kSwapping);
   const std::vector<std::uint8_t> first = WithBlackRows(100, 50);
@@ -466,7 +466,7 @@ TEST(SimDisplay, AfterAFastRefreshThePlanesHaveChangedPlaces) {
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), third));
 }
 
-TEST(SimDisplay, SwitchingOffPutsThePlanesBackInTheirFirstPlaces) {
+TEST(SimDisplay, SwitchingOffReturnsThePlanesToTheirFirstPlaces) {
   SimFixture fixture;
   const std::vector<std::uint8_t> first = WithBlackRows(100, 50);
   const std::vector<std::uint8_t> second = WithBlackRows(200, 50);
@@ -527,7 +527,7 @@ TEST(SimDisplay, SwitchingOffPutsThePlanesBackInTheirFirstPlaces) {
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), third));
 }
 
-TEST(SimDisplay, OnAPanelThatCopiesEveryRefreshLeavesBothPlanesHoldingWhatIsShown) {
+TEST(SimDisplay, OnAPanelThatCopiesEveryRefreshLeavesWhatIsShownInBothPlanes) {
   SimFixture fixture(CopyingX4());
   EXPECT_EQ(fixture.display.PlanesKept(), bn::hw::PlaneKeeping::kCopying);
   const std::vector<std::uint8_t> first = WithBlackRows(100, 50);
@@ -584,7 +584,7 @@ TEST(SimDisplay, OnAPanelThatCopiesSwitchingOffChangesNeitherPlane) {
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), second));
 }
 
-TEST(SimDisplay, TheX3IsItsPanelsSizeCopiesItsPlanesAndTakesItsTimes) {
+TEST(SimDisplay, SimulatesTheX3sPanelSizePlaneCopyingAndRefreshTimes) {
   bn::test::FakeClock clock;
   SimDisplay display(clock, bn::hw::X3(), "");
   EXPECT_EQ(display.Size().width, 792u);
@@ -600,7 +600,7 @@ TEST(SimDisplay, TheX3IsItsPanelsSizeCopiesItsPlanesAndTakesItsTimes) {
   EXPECT_FALSE(display.Busy());
 }
 
-TEST(SimDisplay, TakesNothingWhileItIsBusy) {
+TEST(SimDisplay, AcceptsNothingWhileItIsBusy) {
   SimFixture fixture;
   const std::vector<std::uint8_t> first = WithBlackRows(100, 50);
   const std::vector<std::uint8_t> second = WithBlackRows(300, 50);
@@ -614,7 +614,7 @@ TEST(SimDisplay, TakesNothingWhileItIsBusy) {
   EXPECT_FALSE(fixture.display.ReadRows(DisplayPlane::kNew, 0, rows));
   fixture.Finish();
   EXPECT_TRUE(Same(fixture.display.Shown(), second));
-  EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), first)) << "nothing refused left a mark";
+  EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), first)) << "no rejected write changed the plane";
 
   // Nor while the voltages are being switched off.
   ASSERT_TRUE(fixture.display.PowerOff());
@@ -646,7 +646,7 @@ TEST(SimDisplay, ReadsBackWhatAPlaneHolds) {
   EXPECT_TRUE(fixture.display.ReadRows(DisplayPlane::kNew, 80, rows));
 }
 
-TEST(SimDisplay, RefusesRowsThatDoNotFit) {
+TEST(SimDisplay, RejectsRowsThatDoNotFit) {
   SimFixture fixture;
   ASSERT_TRUE(fixture.display.Start());
   const std::vector<std::uint8_t> rows(kRowBytes * 3, 0x00);
@@ -694,7 +694,7 @@ TEST(SimDisplay, WritesAWindowAndLeavesTheRestOfThePlaneAsItWas) {
   EXPECT_TRUE(fixture.display.WriteWindow(DisplayPlane::kNew, wholeColumn, column));
 }
 
-TEST(SimDisplay, RefusesAWindowThatDoesNotFit) {
+TEST(SimDisplay, RejectsAWindowThatDoesNotFit) {
   SimFixture fixture;
   ASSERT_TRUE(fixture.display.Start());
   const std::vector<std::uint8_t> data(4, 0x00);
@@ -909,7 +909,7 @@ void SetLevel(std::span<std::uint8_t> image, std::size_t x, std::size_t y, unsig
   byte = static_cast<std::uint8_t>((byte & ~(3U << shift)) | (level << shift));
 }
 
-TEST(SimDisplay, OnTheT5ARefreshShowsTheNextImageGraysAndAll) {
+TEST(SimDisplay, OnTheT5ARefreshShowsTheNextImageIncludingItsGrays) {
   bn::test::FakeClock clock;
   SimDisplay display(clock, bn::hw::T5(), "");
   bn::hw::LevelController& levels = display.AsLevelController();
@@ -944,7 +944,7 @@ TEST(SimDisplay, OnTheT5ARefreshShowsTheNextImageGraysAndAll) {
   EXPECT_FALSE(display.LastRefresh().gray);
 }
 
-TEST(SimDisplay, OnTheT5AFastRefreshLeavesWhatTheImageShownAlreadyHas) {
+TEST(SimDisplay, OnTheT5AFastRefreshSkipsPixelsWhoseLevelTheShownImageAlreadyHas) {
   bn::test::FakeClock clock;
   SimDisplay display(clock, bn::hw::T5(), "");
   bn::hw::LevelController& levels = display.AsLevelController();
@@ -977,7 +977,7 @@ TEST(SimDisplay, OnTheT5AFastRefreshLeavesWhatTheImageShownAlreadyHas) {
   EXPECT_EQ(display.Shown()[std::size_t{10} * (960 / 8)], 0xFF);
 }
 
-TEST(SimDisplay, APanelOfOneKindRefusesTheOthersCalls) {
+TEST(SimDisplay, APanelOfOneKindRejectsTheOtherKindsCalls) {
   bn::test::FakeClock clock;
   SimDisplay t5(clock, bn::hw::T5(), "");
   ASSERT_TRUE(t5.Start());
@@ -1041,7 +1041,7 @@ TEST(SimDisplay, UnderALevelPanelShowsAPicturesGraysInOneRefresh) {
   }
 }
 
-TEST(EncodeFourLevelPng, PacksFourPixelsToAByteBlackAsNought) {
+TEST(EncodeFourLevelPng, PacksFourPixelsToAByteWithBlackAsZero) {
   const std::vector<std::uint8_t> levels = {0, 1, 2, 3, 3, 2, 1, 0, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0};
   const DecodedPng decoded = DecodePng(bn::hw::EncodeFourLevelPng({.width = 10, .height = 2}, levels));
   EXPECT_EQ(decoded.width, 10u);

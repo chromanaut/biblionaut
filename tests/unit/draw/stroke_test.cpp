@@ -182,7 +182,7 @@ TEST(Stroker, ASquareEndReachesHalfTheWidthPastTheLine) {
   EXPECT_LT(apart.worst, 0.02);
 }
 
-TEST(Stroker, RoundCornersAndEndsAreEverythingWithinHalfTheWidth) {
+TEST(Stroker, RoundCornersAndEndsCoverEverythingWithinHalfTheWidth) {
   const std::vector<Real> points = {{8, 50}, {20, 10}, {35, 40}, {56, 12}, {58, 55}};
   Picture picture;
   Draw(picture, Style(7, StrokeJoin::kRound, StrokeCap::kRound), {{.points = points}});
@@ -224,7 +224,7 @@ TEST(Stroker, AWideStrokeAlongACurveIsAsDarkAsItShouldBeOnBothEdges) {
   }
 }
 
-TEST(Stroker, AnOutlineThatCrossesItselfIsStrokedWhereverItGoes) {
+TEST(Stroker, StrokesAnOutlineThatCrossesItselfWhereverItGoes) {
   // Where the stroke goes over itself it is no less black: every piece goes
   // around the same way, so the pieces add up. Where an edge of the stroke
   // crosses an edge of the part where it goes over itself, a pixel can come out
@@ -237,7 +237,7 @@ TEST(Stroker, AnOutlineThatCrossesItselfIsStrokedWhereverItGoes) {
   EXPECT_LT(apart.mean, 0.003);
 }
 
-TEST(Stroker, RandomOutlinesWithRoundCornersComeOutAsTheirDistance) {
+TEST(Stroker, RandomOutlinesWithRoundCornersCoverEverythingWithinHalfTheWidth) {
   // Random points make outlines that cross themselves and turn sharply between
   // short lines, where pieces overlap. Pixels there come out darker, and never
   // lighter.
@@ -261,7 +261,7 @@ TEST(Stroker, RandomOutlinesWithRoundCornersComeOutAsTheirDistance) {
   }
 }
 
-TEST(Stroker, AMiteredCornerIsSquareAndABevelledOneIsCutAcross) {
+TEST(Stroker, AMiteredCornerIsSquareAndABeveledOneIsCutAcross) {
   // A right angle, with the outside of its corner toward the top right.
   const std::vector<Part> corner = {{.points = {{10, 20}, {40, 20}, {40, 55}}}};
   Picture mitered;
@@ -279,7 +279,7 @@ TEST(Stroker, AMiteredCornerIsSquareAndABevelledOneIsCutAcross) {
   EXPECT_LT(apart.worst, 0.02);
 }
 
-TEST(Stroker, AMiterLongerThanTheLimitIsBevelled) {
+TEST(Stroker, BevelsAMiterLongerThanTheLimit) {
   // A corner of 20 degrees, whose miter reaches 5.76 widths from the corner
   // along the line that bisects it: to about (56.3, 28).
   const std::vector<Part> sharp = {{.points = {{5, 30}, {45, 30}, {5, 44.56}}}};
@@ -327,7 +327,7 @@ TEST(Stroker, DashesAndGapsGoAlongTheLineFromTheOffset) {
   EXPECT_LT(apart.worst, 0.02);
 }
 
-TEST(Stroker, AnOddNumberOfDashLengthsIsTakenTwice) {
+TEST(Stroker, UsesAnOddNumberOfDashLengthsTwice) {
   StrokeStyle style = Style(2, StrokeJoin::kMiter, StrokeCap::kButt);
   style.dashes[0] = Of(5);
   style.dashCount = 1;
@@ -338,7 +338,7 @@ TEST(Stroker, AnOddNumberOfDashLengthsIsTakenTwice) {
   EXPECT_LT(apart.worst, 0.02);
 }
 
-TEST(Stroker, DashesGoRoundCornersWithTheirJoins) {
+TEST(Stroker, DashesGoAroundCornersWithTheirJoins) {
   // A dash of 30 from (10, 10): 20 along the top and 10 down the side, with the
   // corner between them filled.
   StrokeStyle style = Style(4, StrokeJoin::kMiter, StrokeCap::kButt);
@@ -420,7 +420,7 @@ class Counter final : public PathSink {
   void Close() noexcept override { ++lines; }
 };
 
-TEST(Stroker, ALineComesToNoMoreThanItsBound) {
+TEST(Stroker, EmitsNoMoreLinesForALineThanItsBound) {
   std::mt19937 random = Repeatable(11);
   std::uniform_int_distribution<Fixed> place(-2000000000, 2000000000);
   for (const StrokeJoin join : {StrokeJoin::kMiter, StrokeJoin::kRound, StrokeJoin::kBevel}) {
@@ -451,7 +451,7 @@ TEST(Stroker, ALineComesToNoMoreThanItsBound) {
   }
 }
 
-TEST(Stroker, ADashPatternCanBeginNoMoreThanItsBoundOfDashes) {
+TEST(Stroker, BeginsNoMoreDashesInAnOutlineThanItsBound) {
   Counter counter;
   Stroker stroker;
   StrokeStyle style = Style(1, StrokeJoin::kMiter, StrokeCap::kRound);
@@ -467,7 +467,7 @@ TEST(Stroker, ADashPatternCanBeginNoMoreThanItsBoundOfDashes) {
             (Stroker::kMostDashesPerOutline + 1) * (Stroker::kMostLinesPerLine + Stroker::kMostLinesPerEnd));
 }
 
-TEST(Stroker, PointsBeyondWhatAPositionCanBeAreHeldAndSaid) {
+TEST(Stroker, ClampsAndReportsPointsBeyondTheLargestPosition) {
   Counter counter;
   Stroker stroker;
   stroker.Begin(counter, Style(1000, StrokeJoin::kMiter, StrokeCap::kSquare));

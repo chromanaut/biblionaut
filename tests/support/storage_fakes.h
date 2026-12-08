@@ -203,6 +203,18 @@ class FakeStorage final : public core::Storage {
     if (failReads) {
       return core::StorageStatus::kFailed;
     }
+    if (failReadAfter == 0) {
+      ++readsFailed;
+      --failReadCount;
+      if (failReadCount <= 0) {
+        failReadAfter = -1;
+        failReadCount = 1;
+      }
+      return core::StorageStatus::kFailed;
+    }
+    if (failReadAfter > 0) {
+      --failReadAfter;
+    }
     const Bytes& data = entries.at(found->path).data;
     if (offset < data.size()) {
       read = std::min(dst.size(), data.size() - offset);
@@ -419,6 +431,12 @@ class FakeStorage final : public core::Storage {
   bool tornSpoilsSectors = false;
 
   bool failReads = false;
+  // This many more reads succeed, and then the next `failReadCount` reads
+  // fail. -1: none fails. Once they have failed, both are as they began.
+  // `readsFailed` counts the reads that failed this way.
+  int failReadAfter = -1;
+  int failReadCount = 1;
+  int readsFailed = 0;
   core::StorageStatus failWrites = core::StorageStatus::kOk;  // What writes report, if not kOk.
   bool failSyncs = false;
   bool failSize = false;

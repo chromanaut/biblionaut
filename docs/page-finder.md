@@ -14,6 +14,11 @@ While the viewer shows a page, the finder also lays out the page after it, and t
   When the finder reaches a document that has not been imported yet, it stops and reports that, so that the viewer can import the document.
   Once the viewer has imported the document, the viewer asks again (`Again()`), and the finder finds the page as it would have found it if the document had been imported already; this holds for the page where the book was left, too.
   When there is no further chapter in that direction, the finder reports that, and the viewer keeps the current page on the screen.
+- **The finder does not skip a chapter because the card failed to read it.**
+  It logs and skips a chapter whose bytes in the bundle are damaged, so that one damaged chapter does not keep the rest of the book from being read.
+  A read that the card fails may succeed the next time, and a page of another chapter would become the place where the book was left.
+  So when storage fails to read a chapter's record, its segment or a block of its page, the search stops and reports that, with its goal unchanged, and `Again()` searches for the same page.
+  The viewer searches once more, and then keeps the page on the screen ([The book viewer](book-viewer.md)).
 - **A chapter that the importer could not import in full** has a note, which the viewer draws and shows ([The book viewer](book-viewer.md)), as the chapter's record in the bundle states ([Importing a chapter](chapter-import.md)).
   The finder returns a refused chapter as its note, whichever way the goal enters the chapter.
   A chapter that was cut short has its note as the page after its last page.
@@ -80,7 +85,7 @@ The viewer steps the finder for a turn's worth of time, about 20 ms, and times o
   It frees them at `Stop()`, so that the viewer can import a chapter in that memory, and allocates them again at the next `Start()`.
 - **Flash**: about 7 KB, as compiled for the device.
 - **What a book can do to it**: cause a page to be laid out wrong, and nothing worse.
-  The finder logs and skips a chapter that it cannot open or lay out.
+  The finder logs and skips a chapter that it cannot open or lay out, unless the reason is that the card failed a read.
 
 ## Tests
 
@@ -93,7 +98,8 @@ They check that:
 - it reports when there is no further chapter in either direction, and when a page cannot be laid out again;
 - a page laid out ahead, one turn at a time, is taken as the page asked for, and is the same, line for line, as the page laid out when asked for;
 - it discards what it laid out ahead when how pages are laid out changes;
-- it finds the page where a book was left in its chapter.
+- it finds the page where a book was left in its chapter;
+- when the card fails any one read of a search, the finder reports that and skips no chapter, and the same search then finds the page, including the page where a book was left, under the bundle's text rules and under others.
 
 The book viewer's tests press Up, Right and Left while the page after the current one is partly laid out ahead, and press Left while the next chapter is being opened or its first page is being laid out, and then check that pages turn as usual.
 They also check that the page before, laid out ahead, is the page that Up shows without it, and that Down after it still shows the page after.

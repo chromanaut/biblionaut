@@ -122,7 +122,10 @@ class BookShelf final {
   core::BlockFile& File() noexcept { return file_; }
 
   // Reads where the open book was left. True if the book is to open there,
-  // at Left().
+  // at Left(). If the card fails to read the place, the shelf reads it once
+  // more. If that read fails too, the book opens at its start, and the shelf
+  // saves no place for the first page kept after that, so that the file keeps
+  // the place it holds until the reader turns to another page.
   bool ReadPlace() noexcept;
   const epub::SavedPlace& Left() const noexcept { return left_; }
   // KeepPlace() keeps the place of a page shown: in `chapter`, beginning at
@@ -185,6 +188,7 @@ class BookShelf final {
   epub::SavedPlace left_;     // Where it was left, as read.
   bool hasSaved_ = false;     // A place of the book is saved:
   epub::SavedPlace saved_;    // this one.
+  bool unread_ = false;       // The card failed to read the place saved, so the file may hold one.
   bool kept_ = false;         // The place of the page last shown is to be saved:
   epub::SavedPlace pending_;  // this.
   bool placesMade_ = false;   // The folder of places exists.

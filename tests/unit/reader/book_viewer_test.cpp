@@ -2675,10 +2675,9 @@ TEST(BookViewer, ReadsInTheSansWhereTheImageHasNoSerif) {
   EXPECT_EQ(fixture.LinesThatBegin("book: read in the ").size(), 0U) << fixture.AllLines();
 }
 
-TEST(BookViewer, KeepsThePageShownWhenTheCardWillNotGiveAnother) {
-  Fixture fixture;
-  // Chapters long enough that nothing of the second has been read when the
-  // first page of the first is shown.
+// A chapter long enough that the viewer has read nothing of the chapter after
+// it when it shows this chapter's first page.
+BookChapter LongChapter() {
   std::string text;
   for (int word = 0; word < 60; ++word) {
     text += "xxxx ";
@@ -2687,7 +2686,12 @@ TEST(BookViewer, KeepsThePageShownWhenTheCardWillNotGiveAnother) {
   for (int paragraph = 0; paragraph < 60; ++paragraph) {
     chapter.blocks.push_back(BookParagraph(text));
   }
-  fixture.Book("book", {chapter, chapter});
+  return chapter;
+}
+
+TEST(BookViewer, KeepsThePageShownWhenTheCardWillNotGiveAnother) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
   fixture.Start();
   fixture.Settle();
   // From now on the card reads nothing: no other chapter can be opened.
@@ -2695,6 +2699,7 @@ TEST(BookViewer, KeepsThePageShownWhenTheCardWillNotGiveAnother) {
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
   EXPECT_TRUE(fixture.Said("could not be")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: the card could not be read: the page shown stays")) << fixture.AllLines();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   // The page far down the first chapter cannot be set either, and there is
@@ -2705,6 +2710,161 @@ TEST(BookViewer, KeepsThePageShownWhenTheCardWillNotGiveAnother) {
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
   EXPECT_EQ(fixture.viewer->Shown(), 2U);
+}
+
+TEST(BookViewer, ShowsTheChapterAskedForWhenTheCardFailsOneReadOnTheWay) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  // The card fails the next read, and no other.
+  fixture.storage.failReadAfter = 0;
+  fixture.Go(Button::kRight);
+  ASSERT_EQ(fixture.storage.failReadAfter, -1);
+  EXPECT_TRUE(fixture.Said("book: the card could not be read: trying once more")) << fixture.AllLines();
+  // The second chapter, not the third: the viewer skips no chapter because
+  // the card failed to read it.
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 2 at 0+0");
+}
+
+TEST(BookViewer, KeepsThePageAndItsPlaceWhenTheCardFailsTwiceOnTheWayToAnother) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  const std::string where = fixture.Where();
+  ASSERT_NE(where, "chapter 1 at 0+0");
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  ASSERT_EQ(fixture.LeftAt("book"), where);
+  const std::size_t shown = fixture.viewer->Shown();
+  // The card fails the next two reads: the search, and the second attempt.
+  fixture.storage.failReadAfter = 0;
+  fixture.storage.failReadCount = 2;
+  fixture.Go(Button::kRight);
+  ASSERT_EQ(fixture.storage.failReadAfter, -1);
+  EXPECT_TRUE(fixture.Said("book: the card could not be read: the page shown stays")) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), where);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.viewer->Shown(), shown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  EXPECT_EQ(fixture.LeftAt("book"), where);
+  // The card reads again, and the same press shows the chapter.
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+}
+
+TEST(BookViewer, ShowsANoteWhenTheCardFailsWhileThePageIsLaidOutAgainAfterTheMenu) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter(), LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  const std::string where = fixture.Where();
+  ASSERT_NE(where, "chapter 1 at 0+0");
+  fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  ASSERT_EQ(fixture.LeftAt("book"), where);
+  // The reader chooses another size, so the viewer lays the page out again
+  // when the menu closes. The panel shows the menu then, and the card reads
+  // nothing.
+  fixture.storage.failReads = true;
+  ASSERT_TRUE(fixture.Choose({"Font", "Size", "20 px"}));
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_TRUE(fixture.Said("book: the card could not be read: trying once more")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened);
+  EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kPageNotRead);
+  EXPECT_EQ(fixture.viewer->NoteTitle(), "This page cannot be shown");
+  EXPECT_EQ(fixture.viewer->NoteText(),
+            "The device could not read the book from the memory card. Open and close the menu to try again.");
+  // The place saved stays.
+  fixture.storage.failReads = false;
+  EXPECT_EQ(fixture.LeftAt("book"), where);
+  // The card reads again, and closing the menu on the note opens the book
+  // where it was left: in the new size, at the line that holds the place.
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+80");
+}
+
+// Opens a book that was left in its second chapter, once for each read that
+// opening it makes, with the card failing `count` reads from that one. After
+// each, `opened` checks the viewer, which is given how many reads succeeded
+// first. Returns how many times the card failed a read.
+template <typename Opened>
+std::size_t FailEachReadOfOpeningABook(int count, Opened opened) {
+  std::size_t failed = 0;
+  for (int after = 0; after < 1000; ++after) {
+    Fixture fixture;
+    fixture.Book("book", {LongChapter(), LongChapter(), LongChapter()});
+    fixture.Start();
+    fixture.Settle();
+    fixture.Go(Button::kRight);
+    fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+    EXPECT_EQ(fixture.LeftAt("book"), "chapter 2 at 0+0");
+    // A new start over the same card.
+    fixture.viewer.reset();
+    fixture.sink.received.clear();
+    fixture.storage.failReadAfter = after;
+    fixture.storage.failReadCount = count;
+    fixture.Start();
+    fixture.Settle();
+    const bool read = fixture.storage.readsFailed == 0;
+    // The card reads everything from here on.
+    fixture.storage.failReadAfter = -1;
+    fixture.storage.failReadCount = 1;
+    if (read) {
+      // Opening the book made no more reads than succeeded.
+      EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+      return failed;
+    }
+    ++failed;
+    opened(fixture, after);
+  }
+  ADD_FAILURE() << "the book never opened without a failed read";
+  return failed;
+}
+
+TEST(BookViewer, OpensABookWhereItWasLeftWhenTheCardFailsOneRead) {
+  std::size_t notOpened = 0;
+  const std::size_t failed = FailEachReadOfOpeningABook(1, [&notOpened](Fixture& fixture, int after) {
+    if (fixture.viewer->HasPage()) {
+      EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << "after " << after << " reads\n" << fixture.AllLines();
+    } else {
+      ++notOpened;
+    }
+    // Whatever the viewer shows, the place saved stays.
+    fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+    EXPECT_EQ(fixture.LeftAt("book"), "chapter 2 at 0+0") << "after " << after << " reads\n" << fixture.AllLines();
+  });
+  // The place's file, the chapter's record, the chapter's segment, and the
+  // blocks of its page, at the least.
+  EXPECT_GE(failed, 4U);
+  EXPECT_LT(notOpened, failed);
+}
+
+TEST(BookViewer, SavesNoPlaceOverOneThatTheCardFailedToRead) {
+  std::size_t fromStart = 0;
+  FailEachReadOfOpeningABook(2, [&fromStart](Fixture& fixture, int after) {
+    fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+    EXPECT_EQ(fixture.LeftAt("book"), "chapter 2 at 0+0") << "after " << after << " reads\n" << fixture.AllLines();
+    if (!fixture.Said("book: where it was left could not be read")) {
+      return;
+    }
+    // The viewer opened the book at its start, and saved no place for that
+    // page. It saves the place of a page that the reader turns to.
+    ++fromStart;
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << "after " << after << " reads\n" << fixture.AllLines();
+    fixture.Go(Button::kDown);
+    const std::string where = fixture.Where();
+    EXPECT_NE(where, "chapter 1 at 0+0");
+    fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+    EXPECT_EQ(fixture.LeftAt("book"), where) << "after " << after << " reads\n" << fixture.AllLines();
+  });
+  EXPECT_GE(fromStart, 1U);
 }
 
 TEST(BookViewer, GoesThroughSomePagesOfEachBookByItselfOnATour) {

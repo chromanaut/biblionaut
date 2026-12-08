@@ -321,4 +321,84 @@ TEST(PageFinder, FindsThePageWhereABookWasLeft) {
   EXPECT_EQ(fixture.finder.Lines()[0].block, 7U);
 }
 
+// Searches for the page that `go` asks for, in the second of three chapters,
+// once for each read that the search makes, with the card failing that read
+// and no other. The chapter is longer than the 4 KB that the file reads at
+// once, so the search reads the card at each of its stages. Returns how many
+// reads it failed.
+template <typename Go>
+std::size_t FailEachReadOfASearch(Go go) {
+  const std::vector<BookChapter> chapters = {Paragraphs(3), Paragraphs(600), Paragraphs(3)};
+  // The page that the search finds when no read fails.
+  ChapterPlace wanted;
+  {
+    Fixture fixture;
+    fixture.Open(chapters);
+    go(fixture);
+    EXPECT_EQ(fixture.Look(), Found::kPage);
+    EXPECT_EQ(fixture.finder.Chapter(), 1U);
+    wanted = fixture.finder.Page().first;
+  }
+  std::size_t failed = 0;
+  for (int after = 0; after < 1000; ++after) {
+    Fixture fixture;
+    fixture.Open(chapters);
+    go(fixture);
+    const PageFinder::Goal goal = fixture.finder.Wanted();
+    fixture.storage.failReadAfter = after;
+    const Found found = fixture.Look();
+    if (fixture.storage.readsFailed == 0) {
+      // The search made no more reads than succeeded.
+      EXPECT_EQ(found, Found::kPage) << "after " << after << " reads";
+      return failed;
+    }
+    ++failed;
+    // The finder does not skip the chapter. The search ends with its goal
+    // unchanged, and the same search then finds the page.
+    EXPECT_EQ(found, Found::kCardFailed) << "after " << after << " reads";
+    EXPECT_EQ(fixture.finder.Wanted().chapter, goal.chapter) << "after " << after << " reads";
+    EXPECT_EQ(fixture.finder.Wanted().entry, goal.entry) << "after " << after << " reads";
+    fixture.finder.Again();
+    EXPECT_EQ(fixture.Look(), Found::kPage) << "after " << after << " reads";
+    EXPECT_EQ(fixture.finder.Chapter(), 1U) << "after " << after << " reads";
+    EXPECT_EQ(fixture.finder.Page().first, wanted) << "after " << after << " reads";
+  }
+  ADD_FAILURE() << "the search never ran without a failed read";
+  return failed;
+}
+
+TEST(PageFinder, ReportsAFailedReadOfTheCardAndDoesNotSkipTheChapter) {
+  // A page in the middle of the chapter. The finder reads the chapter's record
+  // and opens its segment, and the pager reads the page's blocks.
+  const std::size_t failed = FailEachReadOfASearch([](Fixture& fixture) {
+    fixture.finder.Go({.chapter = 1, .entry = Entry::kDown, .place = {.block = 300, .into = 0}, .direction = 1});
+  });
+  EXPECT_GE(failed, 3U);
+}
+
+TEST(PageFinder, FindsWhereABookWasLeftAfterAFailedReadOfTheCard) {
+  // The place under the bundle's own text rules, which the finder reads
+  // nothing more to find.
+  std::size_t failed = FailEachReadOfASearch([](Fixture& fixture) {
+    bn::epub::SavedPlace place;
+    bn::epub::PlaceTheBook(fixture.bundle.Book(), place);
+    place.chapter = 1;
+    place.block = 400;
+    fixture.finder.GoWhereLeft(place);
+  });
+  EXPECT_GE(failed, 3U);
+  // The place under other text rules, which the finder finds by where its
+  // block began in the source. Each paragraph begins 100 bytes after the one
+  // before it.
+  failed = FailEachReadOfASearch([](Fixture& fixture) {
+    bn::epub::SavedPlace place;
+    bn::epub::PlaceTheBook(fixture.bundle.Book(), place);
+    place.textRules = static_cast<std::uint16_t>(place.textRules + 1);
+    place.chapter = 1;
+    place.source = 40100;
+    fixture.finder.GoWhereLeft(place);
+  });
+  EXPECT_GE(failed, 3U);
+}
+
 }  // namespace

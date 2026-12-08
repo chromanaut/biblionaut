@@ -271,6 +271,7 @@ class BookViewer final : public Screen, private MenuSource {
     kNotPrepared,    // The importer made its bundle, and the viewer still cannot open it.
     kNothingToShow,  // No chapter of it has anything to show.
     kPageNotSet,     // The finder could not lay out again the page where the book was.
+    kPageNotRead,    // The card failed to read the page where the book was, which the finder was laying out again.
   };
 
   // Why the viewer could not import a chapter, or a book's bundle, now.
@@ -573,6 +574,12 @@ class BookViewer final : public Screen, private MenuSource {
   void PageFound() noexcept;
   // There is nothing new to show.
   void Stay() noexcept;
+  // The card failed to read the book during the search. The viewer searches
+  // for the same page once more. If the card fails again, the viewer keeps the
+  // page that is on the panel. Where the panel shows no page to keep (the book
+  // is being opened, or the panel shows the menu or a note in place of the
+  // page), the viewer shows a note that it could not read the card.
+  void CardFailed() noexcept;
   // Shows the note that the viewer cannot open the book, or show its page, for
   // the reason `plain`, which the note states; the log states `why`.
   void NotOpenedNote(NotOpened plain, std::string_view why) noexcept;
@@ -812,6 +819,7 @@ class BookViewer final : public Screen, private MenuSource {
   bool importNoteDrawn_ = false;
   bool importGivenUp_ = false;
   bool importFailed_ = false;
+  bool cardRetried_ = false;  // The search under way is the second attempt after the card failed.
   NotImported whyNot_ = NotImported::kNoEpub;
   NotOpened whyNotOpened_ = NotOpened::kUnreadable;
   std::string notOpenedWhy_;  // What the log states about it.

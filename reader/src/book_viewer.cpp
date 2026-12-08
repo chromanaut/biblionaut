@@ -124,6 +124,10 @@ void NotOpenedWords(BookViewer::NotOpened why, std::string& title, std::string& 
       title = "This page cannot be shown";
       text = "Something went wrong while laying out the page. Open and close the menu to try again.";
       return;
+    case BookViewer::NotOpened::kPageNotRead:
+      title = "This page cannot be shown";
+      text = "The device could not read the book from the memory card. Open and close the menu to try again.";
+      return;
   }
   text = "The device could not read it from the memory card.";
 }
@@ -1151,10 +1155,16 @@ void BookViewer::Sleep() noexcept {
 
 void BookViewer::Go(const Goal& goal) noexcept {
   finder_.Go(goal);
+  cardRetried_ = false;
   phase_ = Phase::kSeeking;
 }
 
 void BookViewer::Looked(PageFinder::Found found) noexcept {
+  if (found != PageFinder::Found::kSeeking && found != PageFinder::Found::kPaging &&
+      found != PageFinder::Found::kCardFailed) {
+    // The search ended, so the next search begins with its first attempt.
+    cardRetried_ = false;
+  }
   switch (found) {
     case PageFinder::Found::kSeeking:
       phase_ = Phase::kSeeking;
@@ -1181,6 +1191,41 @@ void BookViewer::Looked(PageFinder::Found found) noexcept {
       // The finder cannot lay out again the page that was shown.
       NotOpenedNote(NotOpened::kPageNotSet, "the page could not be set");
       return;
+    case PageFinder::Found::kCardFailed:
+      CardFailed();
+      return;
+  }
+}
+
+void BookViewer::CardFailed() noexcept {
+  if (!cardRetried_) {
+    // A card can fail one read and succeed at the next, so the viewer
+    // searches for the same page once more.
+    cardRetried_ = true;
+    stream_.SendText("book: the card could not be read: trying once more");
+    finder_.Again();
+    phase_ = Phase::kSeeking;
+    return;
+  }
+  cardRetried_ = false;
+  if (!FromShown()) {
+    // The panel shows no page of the book that the viewer could keep.
+    NotOpenedNote(NotOpened::kUnreadable, "the card could not be read");
+    return;
+  }
+  if (finder_.Wanted().direction == 0 || importNoteDrawn_) {
+    // The viewer was laying out again the page that was shown, and the panel
+    // shows the menu or a note in its place. Drawing that page needs the card.
+    NotOpenedNote(NotOpened::kPageNotRead, "the card could not be read");
+    return;
+  }
+  // The page on the panel stays, and so does the place where the book was
+  // left. The viewer shows no page of another chapter in its place: the next
+  // press searches again.
+  BackToShown();
+  stream_.SendText("book: the card could not be read: the page shown stays");
+  if (tour_ && !tourDone_) {
+    TourOn();
   }
 }
 

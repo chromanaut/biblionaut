@@ -43,6 +43,14 @@ namespace bn::reader {
 // after its last page. The finder returns that note when the goal enters the
 // chapter at its end, or asks for the page down from its last line or about its
 // end. A note has no lines, and the finder lays out nothing ahead from a note.
+//
+// The finder logs and skips a chapter whose bytes are damaged, so that one
+// damaged chapter does not keep the rest of the book from being read. It does
+// not skip a chapter because the card failed to read it: the next read may
+// succeed, and a page of another chapter would replace the place where the
+// book was left. The search then stops and reports the failure (kCardFailed),
+// with its goal unchanged, so that Again() searches for the same page.
+//
 // The pager lays out a chapter as the face setting has been asked to lay it
 // out. It breaks a run's words with the built-in table for the run's language,
 // and does not break them at all where there is no table for that language
@@ -119,6 +127,7 @@ class PageFinder final {
     kNotImported,  // The chapter has not been imported yet (Wanted() names it): call Again() once it is.
     kNoChapter,    // There is no further chapter to show in the direction of the search.
     kNotAgain,     // The finder could not lay out the page of a goal with no direction.
+    kCardFailed,   // Storage failed to read the bundle: the goal is unchanged, and Again() tries again.
   };
 
   // `fonts`, `measure` and `setting` are the faces that the pages are laid out
@@ -160,8 +169,8 @@ class PageFinder final {
   void Go(const Goal& goal) noexcept;
   void GoWhereLeft(const epub::SavedPlace& place) noexcept;
   // Begins the last search again, from its chapter's record. Call this when the
-  // search returned kNotImported and the chapter has since been imported, or
-  // when the book has been opened again.
+  // search returned kNotImported and the chapter has since been imported, when
+  // the book has been opened again, or to try again after kCardFailed.
   void Again() noexcept;
   // The goal of the search, as it stands now: the finder moves it on as it
   // skips chapters that have nothing to show.
@@ -262,6 +271,10 @@ class PageFinder final {
   // The chapter has nothing to show: moves on to the next chapter, or reports
   // that there is none.
   Found Advance() noexcept;
+  // Storage failed to read the bundle: ends the search with its goal
+  // unchanged, and closes the open chapter so that the next search opens it
+  // again.
+  Found CardFailed() noexcept;
   Found BeginPaging() noexcept;
   // The finder found a note: it has no lines, and nothing is laid out ahead.
   Found NoteFound(Found note) noexcept;

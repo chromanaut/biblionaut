@@ -22,7 +22,7 @@ struct Result {
   std::uint64_t sum = 0;
 };
 
-TEST(Handoff, GivesNothingWhileTheWorkerHoldsTheWork) {
+TEST(Handoff, AcceptsNoMoreWorkUntilTheWorkerIsDone) {
   Handoff<Request, Result> handoff;
   EXPECT_FALSE(handoff.Busy());
   EXPECT_EQ(handoff.Take(), std::nullopt);  // Nothing given.
@@ -33,7 +33,7 @@ TEST(Handoff, GivesNothingWhileTheWorkerHoldsTheWork) {
   EXPECT_FALSE(handoff.Give(Request{.round = 8, .stop = false}));
   const std::optional<Request> taken = handoff.Take();
   if (!taken) {
-    FAIL() << "the worker was given nothing";
+    FAIL() << "the worker took no request";
   }
   EXPECT_EQ(taken->round, 7u);  // The first, not the one refused.
   EXPECT_TRUE(handoff.Busy());  // Taken is not done.
@@ -53,7 +53,7 @@ TEST(Handoff, GivesNothingWhileTheWorkerHoldsTheWork) {
 // the handoff orders their accesses. Under ThreadSanitizer (the threads
 // preset), a read or a write that the handoff does not order is reported and
 // fails the test, whether or not it went wrong this time.
-TEST(Handoff, HandsWorkAndWhatItSharesBackAndForthBetweenTwoThreads) {
+TEST(Handoff, PassesWorkAndItsSharedDataBackAndForthBetweenTwoThreads) {
   constexpr std::uint32_t kRounds = 2000;
   constexpr std::size_t kWords = 64;
   Handoff<Request, Result> handoff;

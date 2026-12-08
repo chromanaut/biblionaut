@@ -256,7 +256,7 @@ TrueArc Solve(Real from, double radiusX, double radiusY, double degrees, bool la
   return arc;
 }
 
-TEST(Flatten, PutsEveryPointThroughTheMatrix) {
+TEST(Flatten, TransformsEveryPointByTheMatrix) {
   Kept kept;
   RealMatrix matrix;
   matrix.a = 2;
@@ -281,7 +281,7 @@ TEST(Flatten, PutsEveryPointThroughTheMatrix) {
   EXPECT_FALSE(flattener.Clamped());
 }
 
-TEST(Flatten, EachMoveBeginsAnotherOutline) {
+TEST(Flatten, BeginsANewOutlineAtEachMove) {
   Kept kept;
   PathFlattener flattener(kept, Matrix());
   flattener.MoveTo(AsPoint({0, 0}));
@@ -297,7 +297,7 @@ TEST(Flatten, EachMoveBeginsAnotherOutline) {
   EXPECT_EQ(kept.Outlines()[1].back().x, 7);
 }
 
-TEST(Flatten, ACurveThatIsStraightIsOneLine) {
+TEST(Flatten, DrawsAStraightCurveAsOneLine) {
   Kept kept;
   PathFlattener flattener(kept, Matrix());
   flattener.MoveTo(AsPoint({0, 0}));
@@ -309,7 +309,7 @@ TEST(Flatten, ACurveThatIsStraightIsOneLine) {
   EXPECT_EQ(flattener.Lines(), 3u);
 }
 
-TEST(Flatten, ACubicStaysWithinTheToleranceOfTheCurve) {
+TEST(Flatten, KeepsACubicWithinTheToleranceOfTheCurve) {
   std::mt19937 random = Repeatable(9);
   std::uniform_real_distribution<double> place(-100.0, 900.0);
   double worst = 0;
@@ -338,7 +338,7 @@ TEST(Flatten, ACubicStaysWithinTheToleranceOfTheCurve) {
   EXPECT_GT(most, 8u);
 }
 
-TEST(Flatten, AQuadraticStaysWithinTheToleranceOfTheCurve) {
+TEST(Flatten, KeepsAQuadraticWithinTheToleranceOfTheCurve) {
   std::mt19937 random = Repeatable(10);
   std::uniform_real_distribution<double> place(-100.0, 900.0);
   double worst = 0;
@@ -358,7 +358,7 @@ TEST(Flatten, AQuadraticStaysWithinTheToleranceOfTheCurve) {
   EXPECT_LT(worst, kTolerance + 0.02);
 }
 
-TEST(Flatten, ACurveIsFlattenedWhereItLandsNotWhereItWasDrawn) {
+TEST(Flatten, FlattensACurveAtItsTransformedSizeNotItsOriginalOne) {
   // The same curve drawn small and scaled up a hundred times takes more lines
   // than it does at its own size, and stays as close.
   const Real p0 = {0, 0};
@@ -383,7 +383,7 @@ TEST(Flatten, ACurveIsFlattenedWhereItLandsNotWhereItWasDrawn) {
   }
 }
 
-TEST(Flatten, ALooserToleranceTakesFewerLines) {
+TEST(Flatten, DrawsFewerLinesForALooserTolerance) {
   std::uint32_t last = UINT32_MAX;
   for (const double tolerance : {0.05, 0.25, 1.0, 4.0}) {
     Kept kept;
@@ -397,7 +397,7 @@ TEST(Flatten, ALooserToleranceTakesFewerLines) {
   }
 }
 
-TEST(Flatten, ACurveIsNeverCutIntoMoreThanAThousandLines) {
+TEST(Flatten, NeverCutsACurveIntoMoreThanAThousandLines) {
   // From one end of a position's range to the other and back.
   Kept kept;
   PathFlattener flattener(kept, Matrix());
@@ -442,7 +442,7 @@ double ArcError(const ArcCase& arc, const RealMatrix& matrix, std::uint32_t* lin
   return FurthestApart(drawn, real.Points(matrix));
 }
 
-TEST(Flatten, AnArcIsTheOneOfTheFourThatItsFlagsChoose) {
+TEST(Flatten, DrawsTheOneOfFourArcsThatItsFlagsChoose) {
   // A circle of radius 100 can join two points in four ways.
   for (const bool largeArc : {false, true}) {
     for (const bool sweep : {false, true}) {
@@ -468,7 +468,7 @@ TEST(Flatten, AnArcIsTheOneOfTheFourThatItsFlagsChoose) {
   }
 }
 
-TEST(Flatten, AnyArcStaysWithinTheToleranceOfTheArcItShouldBe) {
+TEST(Flatten, KeepsAnyArcWithinTheToleranceOfTheTrueArc) {
   std::mt19937 random = Repeatable(11);
   std::uniform_real_distribution<double> place(-50.0, 850.0);
   std::uniform_real_distribution<double> radius(1.0, 600.0);
@@ -495,7 +495,7 @@ TEST(Flatten, AnyArcStaysWithinTheToleranceOfTheArcItShouldBe) {
   EXPECT_LT(worst, kTolerance + 0.05);
 }
 
-TEST(Flatten, AnArcComesOutRightWhateverTheMatrixDoesToIt) {
+TEST(Flatten, DrawsAnArcCorrectlyUnderAnyMatrix) {
   std::mt19937 random = Repeatable(12);
   std::uniform_real_distribution<double> place(-40.0, 40.0);
   std::uniform_real_distribution<double> radius(0.5, 60.0);
@@ -533,7 +533,7 @@ TEST(Flatten, AnArcComesOutRightWhateverTheMatrixDoesToIt) {
   }
 }
 
-TEST(Flatten, ACircleDrawnAsFourArcsStaysOnTheCircle) {
+TEST(Flatten, KeepsACircleDrawnAsFourArcsOnTheCircle) {
   Kept kept;
   PathFlattener flattener(kept, Matrix());
   const Fixed radius = AsLength(200);
@@ -556,7 +556,7 @@ TEST(Flatten, ACircleDrawnAsFourArcsStaysOnTheCircle) {
   EXPECT_TRUE(kept.Closed(0));
 }
 
-TEST(Flatten, RadiiTooShortToReachAreMadeJustLongEnough) {
+TEST(Flatten, LengthensRadiiThatAreTooShortJustEnoughToReach) {
   // Twenty apart, with a radius of five: SVG draws this as half a circle of
   // radius ten.
   Kept kept;
@@ -581,7 +581,7 @@ TEST(Flatten, RadiiTooShortToReachAreMadeJustLongEnough) {
   EXPECT_LT(ArcError(ellipse, RealMatrix()), kTolerance + 0.05);
 }
 
-TEST(Flatten, AnArcWithNoRadiusIsALineAndOneThatGoesNowhereIsNothing) {
+TEST(Flatten, DrawsAnArcWithNoRadiusAsALineAndAnArcToItsOwnStartAsNothing) {
   Kept kept;
   PathFlattener flattener(kept, Matrix());
   flattener.MoveTo(AsPoint({10, 10}));
@@ -596,7 +596,7 @@ TEST(Flatten, AnArcWithNoRadiusIsALineAndOneThatGoesNowhereIsNothing) {
   EXPECT_EQ(lines[2].x, 30);
 }
 
-TEST(Flatten, AnArcThatIsAllButStraightIsDrawnAsALine) {
+TEST(Flatten, DrawsANearlyStraightArcAsALine) {
   // The radius of an arc can be anything at all: two books have arcs whose
   // radius is seventeen digits long, which arrives here as the largest length.
   // Five units of such a circle is a straight line.
@@ -611,7 +611,7 @@ TEST(Flatten, AnArcThatIsAllButStraightIsDrawnAsALine) {
   EXPECT_EQ(kept.Only().back().y, 17);
 }
 
-TEST(Flatten, AShallowArcIsNeverFurtherFromItsLineThanTheTolerance) {
+TEST(Flatten, NeverDrawsAShallowArcMoreThanTheToleranceFromTheTrueArc) {
   // Long radii and short distances between the ends, where the flattener
   // chooses between drawing the arc and drawing a line. Whichever it chooses,
   // what it draws must be near the true arc.
@@ -646,7 +646,7 @@ TEST(Flatten, AShallowArcIsNeverFurtherFromItsLineThanTheTolerance) {
   EXPECT_GT(curved, 80u);
 }
 
-TEST(Flatten, HoldsAPointTooFarOffAtTheEdgeAndSaysSo) {
+TEST(Flatten, ClampsAPointThatIsTooFarAwayAndReportsIt) {
   Kept kept;
   RealMatrix matrix;
   matrix.a = 100;
@@ -660,7 +660,7 @@ TEST(Flatten, HoldsAPointTooFarOffAtTheEdgeAndSaysSo) {
   EXPECT_EQ(kept.Only().back().y, static_cast<double>(kFixedMin) / kFixedOne);
 }
 
-TEST(Flatten, NothingOverflowsOrRunsOnWhateverItIsGiven) {
+TEST(Flatten, NeverOverflowsOrExceedsItsBoundOnAnyInput) {
   // For the sanitizers, and for the bound on what one command can cost: arcs
   // and curves made of the largest and smallest numbers there are, through
   // matrices made of the same numbers.
@@ -722,7 +722,7 @@ TEST(Flatten, NothingOverflowsOrRunsOnWhateverItIsGiven) {
   EXPECT_GT(costliest, PathFlattener::kMostLinesPerArc / 4);
 }
 
-TEST(Flatten, AnArcCanBeAsManyLinesAsItsBoundAndNoMore) {
+TEST(Flatten, CanDrawAnArcInAsManyLinesAsItsBoundAndNoMore) {
   // Almost a whole turn of a circle 300,000 pixels in radius, at the finest
   // tolerance there is: thirty-two curves, each cut into the most lines that a
   // curve may have.

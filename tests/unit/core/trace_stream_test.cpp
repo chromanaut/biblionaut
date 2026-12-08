@@ -104,7 +104,7 @@ std::vector<std::uint32_t> Sequence(std::uint32_t first, std::uint32_t count) {
   return values;
 }
 
-TEST(TraceStream, HelloCarriesTheProtocolVersionWhyTheDeviceStartedAndTheFirmwareVersion) {
+TEST(TraceStream, SendsAHelloWithTheProtocolVersionStartCauseAndFirmwareVersion) {
   StreamFixture<4> fixture;
   EXPECT_TRUE(fixture.stream.SendHello("0.1.0-test", bn::core::StartCause::kBrownout));
   EXPECT_TRUE(fixture.stream.SendHello("0.1.0-test"));
@@ -122,7 +122,7 @@ TEST(TraceStream, HelloCarriesTheProtocolVersionWhyTheDeviceStartedAndTheFirmwar
   EXPECT_EQ(items[1].payload[1], std::to_underlying(bn::core::StartCause::kUnknown));
 }
 
-TEST(StartCause, HasANameForEachAndOneForWhatIsNone) {
+TEST(StartCause, HasANameForEachCauseAndUnknownForAnyOther) {
   std::vector<std::string> names;
   for (std::size_t cause = 0; cause < bn::core::kStartCauses; ++cause) {
     names.emplace_back(bn::core::StartCauseName(static_cast<bn::core::StartCause>(cause)));
@@ -146,7 +146,7 @@ TEST(TraceStream, SendsALineOfTextWithTheTimeItWasSent) {
   EXPECT_EQ(fixture.sink.writes, 1);  // One write per frame, so frames never interleave.
 }
 
-TEST(TraceStream, CutsTextThatIsTooLong) {
+TEST(TraceStream, TruncatesTextThatIsTooLong) {
   StreamFixture<4> fixture;
   const std::string longText(bn::core::kMaxTextLength + 50, 'x');
   EXPECT_TRUE(fixture.stream.SendText(longText));
@@ -274,7 +274,7 @@ TEST(TraceStream, SendsACrashReportAsPiecesThatJoinIntoTheWhole) {
   EXPECT_EQ(decoded.stack, report.stack);
 }
 
-TEST(TraceStream, ACrashPieceTheSinkRefusedCanBeSentAgain) {
+TEST(TraceStream, CanResendACrashPieceTheSinkRejected) {
   StreamFixture<4> fixture;
   const bn::core::CrashReport report = bn::test::SampleCrashReport();
 
@@ -290,7 +290,7 @@ TEST(TraceStream, ACrashPieceTheSinkRefusedCanBeSentAgain) {
   EXPECT_EQ(ParseCrashPiece(fixture.Items()[0]).offset, 0u);
 }
 
-TEST(TraceStream, CountsFramesTheSinkRefused) {
+TEST(TraceStream, CountsFramesTheSinkRejected) {
   StreamFixture<4> fixture;
   fixture.sink.full = true;
   EXPECT_FALSE(fixture.stream.SendText("lost"));
@@ -366,7 +366,7 @@ TEST(TraceStream, PumpSendsALimitedAmountPerCall) {
   EXPECT_EQ(AllArgs(fixture.Items()), Sequence(0, 100));
 }
 
-TEST(TraceStream, AFullSinkLosesNoRecords) {
+TEST(TraceStream, LosesNoRecordsToAFullSink) {
   StreamFixture<64> fixture;
   fixture.RecordInstants(0, 20);
 

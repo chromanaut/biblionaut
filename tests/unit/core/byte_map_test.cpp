@@ -18,7 +18,7 @@ std::vector<std::uint8_t> Counting(std::size_t size) {
   return bytes;
 }
 
-TEST(MemoryByteMap, GivesTheBytesAskedForWhereTheyLie) {
+TEST(MemoryByteMap, MapsTheRequestedBytesInPlace) {
   const std::vector<std::uint8_t> bytes = Counting(200);
   MemoryByteMap map(bytes);
   EXPECT_EQ(map.Size(), 200U);
@@ -36,7 +36,7 @@ TEST(MemoryByteMap, GivesTheBytesAskedForWhereTheyLie) {
   EXPECT_EQ(map.MappedBytes(), 221U);
 }
 
-TEST(MemoryByteMap, GivesNothingThatIsNotAllThere) {
+TEST(MemoryByteMap, MapsNothingUnlessAllTheBytesAreThere) {
   const std::vector<std::uint8_t> bytes = Counting(200);
   MemoryByteMap map(bytes);
   EXPECT_TRUE(map.Map(0, 0).empty());
@@ -53,7 +53,7 @@ TEST(MemoryByteMap, GivesNothingThatIsNotAllThere) {
   EXPECT_TRUE(none.Map(0, 1).empty());
 }
 
-TEST(MemoryByteMap, TakesRoomInWholePagesAndHasOnlySoMany) {
+TEST(MemoryByteMap, UsesRoomInWholePagesAndOnlyALimitedNumberOfThem) {
   const std::vector<std::uint8_t> bytes = Counting(1000);
   // Pages of 100 bytes, four of them.
   MemoryByteMap map(bytes, 100, 4);
@@ -95,7 +95,7 @@ TEST(MemoryByteMap, TakesRoomInWholePagesAndHasOnlySoMany) {
   EXPECT_EQ(map.Maps(), 5U);
 }
 
-TEST(MemoryByteMap, PassesOverWhatItDidNotGive) {
+TEST(MemoryByteMap, IgnoresUnmapOfASpanItDidNotReturn) {
   const std::vector<std::uint8_t> bytes = Counting(100);
   MemoryByteMap map(bytes);
   const std::span<const std::uint8_t> stretch = map.Map(10, 30);
@@ -115,7 +115,7 @@ TEST(MemoryByteMap, PassesOverWhatItDidNotGive) {
   EXPECT_EQ(map.MappedBytes(), 0U);
 }
 
-TEST(MemoryByteMap, HasOnlySoManyStretchesAtOnce) {
+TEST(MemoryByteMap, LimitsTheStretchesMappedAtOnce) {
   const std::vector<std::uint8_t> bytes = Counting(100);
   MemoryByteMap map(bytes);
   std::vector<std::span<const std::uint8_t>> stretches;

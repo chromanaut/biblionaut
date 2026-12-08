@@ -36,21 +36,21 @@ std::vector<std::uint32_t> NumbersFor(std::uint32_t divisor) {
   return numbers;
 }
 
-TEST(Divider, DividesByOneUntilToldOtherwise) {
+TEST(Divider, DividesByOneByDefault) {
   constexpr Divider kByOne;
   static_assert(kByOne.Divide(0) == 0);
   static_assert(kByOne.Divide(kLargest) == kLargest);
   EXPECT_EQ(kByOne.Divide(12345), 12345U);
 }
 
-TEST(Divider, CanBeWorkedOutAsTheProgramIsCompiled) {
+TEST(Divider, DividesAtCompileTime) {
   static_assert(Divider(3).Divide(kLargest) == kLargest / 3);
   static_assert(Divider(7).Divide(100) == 14);
   static_assert(Divider(kLargest).Divide(kLargest) == 1);
   static_assert(Divider(kLargest).Divide(kLargest - 1) == 0);
 }
 
-TEST(Divider, GivesWhatDivisionGivesForEveryDivisorUpTo70000) {
+TEST(Divider, MatchesDivisionForEveryDivisorUpTo70000) {
   // The divisors go past the scaler's largest side, and the test tries each at
   // the numbers where a quotient changes.
   for (std::uint32_t divisor = 1; divisor <= 70000; ++divisor) {
@@ -61,7 +61,7 @@ TEST(Divider, GivesWhatDivisionGivesForEveryDivisorUpTo70000) {
   }
 }
 
-TEST(Divider, GivesWhatDivisionGivesForEveryNumberBySomeDivisors) {
+TEST(Divider, MatchesDivisionForEveryNumberBySomeDivisors) {
   // Trying every 32-bit number would take too long, so the test tries every
   // number up to 2^22 and then steps through the rest by a prime.
   for (const std::uint32_t divisor : {3U, 7U, 641U, 4800U, 65535U, 131070U, 16776960U, 2147483649U}) {
@@ -76,7 +76,7 @@ TEST(Divider, GivesWhatDivisionGivesForEveryNumberBySomeDivisors) {
   }
 }
 
-TEST(Divider, GivesWhatDivisionGivesForPowersOfTwoAndTheirNeighbours) {
+TEST(Divider, MatchesDivisionForPowersOfTwoAndTheirNeighbors) {
   for (std::uint32_t bit = 0; bit < 32; ++bit) {
     const std::uint32_t power = 1U << bit;
     for (const std::uint32_t divisor : {power - 1, power, power + 1}) {
@@ -91,7 +91,7 @@ TEST(Divider, GivesWhatDivisionGivesForPowersOfTwoAndTheirNeighbours) {
   }
 }
 
-TEST(Divider, GivesWhatDivisionGivesForNumbersAndDivisorsAtRandom) {
+TEST(Divider, MatchesDivisionForNumbersAndDivisorsAtRandom) {
   std::mt19937 random = Repeatable(20261117);
   std::uniform_int_distribution<std::uint32_t> any(1, kLargest);
   for (std::uint32_t round = 0; round < 20000; ++round) {

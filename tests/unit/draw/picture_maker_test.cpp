@@ -130,7 +130,7 @@ PictureMakeStatus Make(Maker& m, const Bytes& file, PictureKind kind, std::uint3
   return m.maker.Status();
 }
 
-TEST(PictureMaker, MakesAPictureOfLevelsItsOwnSizeAsItIs) {
+TEST(PictureMaker, OutputsAPictureOfLevelsAtItsOwnSizeUnchanged) {
   constexpr std::array<std::uint8_t, 4> kLevels = {0, 85, 170, 255};
   const Bytes file = GrayPng(12, 5, [&](std::uint32_t x, std::uint32_t y) { return kLevels[(x + y) % 4]; });
   Maker m;
@@ -150,7 +150,7 @@ TEST(PictureMaker, MakesAPictureOfLevelsItsOwnSizeAsItIs) {
   }
 }
 
-TEST(PictureMaker, GivesWhatTheReaderTheScalerAndTheDithererGiveOneAfterAnother) {
+TEST(PictureMaker, OutputsWhatTheReaderScalerAndDithererProduceInSequence) {
   const Bytes file = GrayPng(
       40, 30, [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>(((x * 37) + (y * 11)) % 256); });
   // The PNG reader, the scaler and the ditherer, chained by hand.
@@ -198,7 +198,7 @@ TEST(PictureMaker, GivesWhatTheReaderTheScalerAndTheDithererGiveOneAfterAnother)
   }
 }
 
-TEST(PictureMaker, ReadsAJpegAsSmallAsItCanAndStillBeAsLargeAsItIsMade) {
+TEST(PictureMaker, DecodesAJpegAtTheLargestReductionThatIsStillAsLargeAsItIsMade) {
   bn::test::JpegPicture picture;
   picture.width = 64;
   picture.height = 48;
@@ -295,7 +295,7 @@ TEST(PictureMaker, MakesAGifAsItMakesAPngOfTheSameGrays) {
   }
 }
 
-TEST(PictureMaker, SaysAGifIsInterlacedOnceItsRowsBegin) {
+TEST(PictureMaker, ReportsAnInterlacedGifOnceItsRowsBegin) {
   bn::test::GifImage image;
   image.width = 4;
   image.height = 4;
@@ -321,7 +321,7 @@ TEST(PictureMaker, SaysAGifIsInterlacedOnceItsRowsBegin) {
   EXPECT_TRUE(rows.rows.empty());
 }
 
-TEST(PictureMaker, SaysAGifCutShortWasNotMadeWhole) {
+TEST(PictureMaker, ReportsATruncatedGifAsUnfinished) {
   Bytes file = GrayGif(
       20, 20, [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>(((x * 97) + (y * 31)) % 256); });
   file.resize(file.size() / 2);
@@ -333,7 +333,7 @@ TEST(PictureMaker, SaysAGifCutShortWasNotMadeWhole) {
   EXPECT_LT(rows.rows.size(), 10U);
 }
 
-TEST(PictureMaker, RefusesAFileOfAKindItDoesNotRead) {
+TEST(PictureMaker, RejectsAFileOfAKindItDoesNotRead) {
   const Bytes file = GrayPng(4, 4, [](std::uint32_t, std::uint32_t) { return std::uint8_t{0}; });
   for (const PictureKind kind : {PictureKind::kSvg, PictureKind::kOther}) {
     Maker m;
@@ -348,7 +348,7 @@ TEST(PictureMaker, RefusesAFileOfAKindItDoesNotRead) {
   EXPECT_STREQ(bn::draw::PictureMakeStatusName(PictureMakeStatus::kNotMade), "not made");
 }
 
-TEST(PictureMaker, SaysWhyAFileItCannotReadIsNotMade) {
+TEST(PictureMaker, ReportsWhyItCannotReadAFile) {
   Maker m;
   Rows rows;
   const Bytes notPng = {'n', 'o', 't', ' ', 'a', ' ', 'p', 'n', 'g'};
@@ -366,7 +366,7 @@ TEST(PictureMaker, SaysWhyAFileItCannotReadIsNotMade) {
   EXPECT_TRUE(rows.rows.empty());
 }
 
-TEST(PictureMaker, SaysAPictureCutShortWasNotMadeWhole) {
+TEST(PictureMaker, ReportsATruncatedPictureAsUnfinished) {
   Bytes file = GrayPng(20, 20, [](std::uint32_t x, std::uint32_t) { return static_cast<std::uint8_t>(x * 12); });
   file.resize(file.size() / 2);
   Maker m;
@@ -377,7 +377,7 @@ TEST(PictureMaker, SaysAPictureCutShortWasNotMadeWhole) {
   EXPECT_LT(rows.rows.size(), 10U);
 }
 
-TEST(PictureMaker, RefusesAPictureWhoseRowsNeedMoreThanItsRoom) {
+TEST(PictureMaker, RejectsAPictureWhoseRowsNeedMoreThanItsRoom) {
   const auto nine = [](std::uint32_t, std::uint32_t) { return std::uint8_t{9}; };
   for (const auto& [file, kind] :
        {std::pair{GrayPng(200, 4, nine), PictureKind::kPng}, std::pair{GrayGif(400, 4, nine), PictureKind::kGif}}) {
@@ -389,7 +389,7 @@ TEST(PictureMaker, RefusesAPictureWhoseRowsNeedMoreThanItsRoom) {
   }
 }
 
-TEST(PictureMaker, RefusesAPictureOfMorePixelsThanItsMostOnceItsHeaderIsRead) {
+TEST(PictureMaker, RejectsAPictureOverItsPixelLimitOnceItHasReadTheHeader) {
   // Headers alone, each one pixel past the most and then at it. The GIF's
   // screen is the picture, whatever its image, and the maker refuses a JPEG by
   // its full size, however much it would reduce the JPEG when reading it.
@@ -444,7 +444,7 @@ TEST(PictureMaker, RefusesAPictureOfMorePixelsThanItsMostOnceItsHeaderIsRead) {
   EXPECT_STREQ(bn::draw::PictureMakeStatusName(PictureMakeStatus::kTooLarge), "too large");
 }
 
-TEST(PictureMaker, RefusesASizeOfNothingOrWiderThanItsMemory) {
+TEST(PictureMaker, RejectsASizeOfZeroOrWiderThanItsMemory) {
   const Bytes file = GrayPng(8, 8, [](std::uint32_t, std::uint32_t) { return std::uint8_t{9}; });
   Maker m;
   Rows rows;
@@ -455,7 +455,7 @@ TEST(PictureMaker, RefusesASizeOfNothingOrWiderThanItsMemory) {
   EXPECT_TRUE(rows.rows.empty());
 }
 
-TEST(PictureMaker, RefusesToMakeAPictureWhoseHeaderIsNotKnown) {
+TEST(PictureMaker, RejectsMakingAPictureBeforeItKnowsTheHeader) {
   Maker m;
   Rows rows;
   const Bytes file = GrayPng(8, 8, [](std::uint32_t, std::uint32_t) { return std::uint8_t{9}; });
@@ -465,7 +465,7 @@ TEST(PictureMaker, RefusesToMakeAPictureWhoseHeaderIsNotKnown) {
   EXPECT_FALSE(m.maker.Step());
 }
 
-TEST(PictureMaker, GivesOneRowAStepAtTheMostAndTakesNoMoreThanItsBound) {
+TEST(PictureMaker, OutputsAtMostOneRowAStepAndReadsNoMoreThanItsBound) {
   // Made much taller, so that each row read makes many rows; the GIF's data is
   // in blocks of one byte, which makes a step of `GifReader` read the most
   // input.

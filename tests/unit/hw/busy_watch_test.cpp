@@ -33,7 +33,7 @@ bool IsSpellOf(const BusySpell& spell, std::uint32_t id) {
          spell.sinceUs == expected.sinceUs;
 }
 
-TEST(BusyWatch, OnlyTheHandlerOrTheTaskHasASpellsEnd) {
+TEST(BusyWatch, LetsOnlyTheHandlerOrTheTaskTakeASpellsEnd) {
   BusyWatch watch;
   BusySpell taken;
   EXPECT_EQ(watch.Now(), State::kNone);
@@ -66,7 +66,7 @@ TEST(BusyWatch, OnlyTheHandlerOrTheTaskHasASpellsEnd) {
   watch.Reported();
 }
 
-TEST(BusyWatch, ASpellIsPendingWhileItsEndIsToComeAndNotOverdue) {
+TEST(BusyWatch, ReportsASpellPendingUntilItsEndIsReportedOrItIsOverdue) {
   BusyWatch watch;
   EXPECT_FALSE(watch.Pending(0));
   watch.Expect(BusySpell{.span = {}, .argument = 0, .sinceTrace = 0, .sinceUs = 1'000, .maxUs = 500});
@@ -103,7 +103,7 @@ TEST(BusyWatch, ASpellIsPendingWhileItsEndIsToComeAndNotOverdue) {
 // exist before it starts. When a handler copied the spell with one memcpy to
 // storage of its own, the copy hid from ThreadSanitizer the orderings that the
 // planted faults took away (docs/checks.md, Two tasks at once).
-TEST(BusyWatch, ATaskAndAHandlerOnTwoThreadsNeverBothHaveASpellsEnd) {
+TEST(BusyWatch, NeverLetsATaskAndAHandlerOnTwoThreadsBothTakeASpellsEnd) {
   constexpr std::uint32_t kSpells = 5000;
   // How long the driver waits for a signal before it takes the spell for
   // lost: far more than the handler ever takes.
@@ -178,7 +178,7 @@ TEST(BusyWatch, ATaskAndAHandlerOnTwoThreadsNeverBothHaveASpellsEnd) {
   finished.store(true, std::memory_order_release);
   handler.join();
 
-  EXPECT_FALSE(lost) << "the driver waited in vain for a spell's end";
+  EXPECT_FALSE(lost) << "the driver timed out waiting for a spell's end";
   // Exactly one of the two took each spell's end.
   std::size_t notOnce = 0;
   std::size_t byHandler = 0;

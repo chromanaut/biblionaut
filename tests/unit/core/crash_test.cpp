@@ -118,7 +118,7 @@ TEST(CrashReport, CanBeEncodedInPiecesOfAnySize) {
   EXPECT_EQ(EncodeCrashReport(report, whole.size() + 100, extra), 0u);
 }
 
-TEST(CrashReport, TheStatedSizeIsTheSizeProducedWhateverIsInUse) {
+TEST(CrashReport, EncodesExactlyItsStatedSizeForAnyContents) {
   // EncodedCrashReportSize() computes the size from the counts, and
   // EncodeCrashReport() produces the bytes. The two must agree, or pieces would
   // be cut short or never end.
@@ -143,7 +143,7 @@ TEST(CrashReport, TheStatedSizeIsTheSizeProducedWhateverIsInUse) {
   }
 }
 
-TEST(CrashReport, EveryWindowHoldsTheSameBytesAsTheWholeEncoding) {
+TEST(CrashReport, EncodesTheSameBytesInAnyWindowAsInTheWhole) {
   // A piece that stops short of the end skips computing the checksum, but a
   // window that covers any of the checksum's four bytes must still hold the
   // right values.
@@ -166,7 +166,7 @@ TEST(CrashReport, EveryWindowHoldsTheSameBytesAsTheWholeEncoding) {
   EXPECT_EQ(EncodeCrashReport(report, 0, {}), 0u);
 }
 
-TEST(CrashReport, CountsBeyondTheArraysAreLimitedWhenEncoding) {
+TEST(CrashReport, LimitsCountsBeyondItsArraysWhenEncoding) {
   // The encoder does not trust a report that survived a restart: a count larger
   // than its array must not make the encoder read past the array.
   CrashReport report = SampleCrashReport();
@@ -202,7 +202,7 @@ TEST(CrashReport, RejectsDamagedOrIncompleteBytes) {
   EXPECT_FALSE(DecodeCrashReport(longer, decoded));
 }
 
-TEST(CrashReport, RejectsContentThatChecksOutButIsWrong) {
+TEST(CrashReport, RejectsWrongContentWithAValidChecksum) {
   const std::vector<std::uint8_t> good = EncodeAll(SampleCrashReport());
   CrashReport decoded{};
 
@@ -231,7 +231,7 @@ TEST(CrashReport, RejectsContentThatChecksOutButIsWrong) {
   EXPECT_FALSE(DecodeCrashReport(longTask, decoded));
 }
 
-TEST(CrashText, IsCutToFitAndAlwaysTerminated) {
+TEST(CrashText, IsTruncatedToFitAndAlwaysTerminated) {
   std::array<char, 8> field{};
   field.fill('x');
   SetCrashText(field, "abc");

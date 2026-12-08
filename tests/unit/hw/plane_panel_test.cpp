@@ -161,7 +161,7 @@ class PlanePanelTest : public ::testing::Test {
   PlanePanel panel{fake, clock};
 };
 
-TEST_F(PlanePanelTest, ShowsAPictureByTheRefreshAskedForAndLetsItGo) {
+TEST_F(PlanePanelTest, ShowsAPictureWithTheRequestedRefreshAndReleasesIt) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
@@ -245,7 +245,7 @@ TEST_F(PlanePanelTest, NeedsNothingMoreAfterAFastRefreshOnAPanelThatCopies) {
   EXPECT_TRUE(Shows(Squares, 2));
 }
 
-TEST_F(PlanePanelTest, KeepsTheVoltagesUpForTheTimeAskedAndShowsTheNextPictureMeanwhile) {
+TEST_F(PlanePanelTest, KeepsTheVoltagesUpForTheRequestedTimeAndShowsTheNextPictureMeanwhile) {
   fake.keeping = PlaneKeeping::kSwapping;
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
@@ -365,7 +365,7 @@ TEST_F(PlanePanelTest, ShowsAPictureOfSixteenLevelsInTheNearestOfFour) {
   EXPECT_TRUE(Shows(sixteen, 16));
 }
 
-TEST_F(PlanePanelTest, TakesStripsThatAreColumnsOfThePanel) {
+TEST_F(PlanePanelTest, AcceptsStripsThatAreColumnsOfThePanel) {
   UseLevels(4);
   ASSERT_TRUE(panel.Start());
   Picture bands(4, Bands, 16, true);
@@ -378,7 +378,7 @@ TEST_F(PlanePanelTest, TakesStripsThatAreColumnsOfThePanel) {
   EXPECT_TRUE(windows);
 }
 
-TEST_F(PlanePanelTest, AsksForTheStripsInOrderOnceEachPass) {
+TEST_F(PlanePanelTest, RequestsTheStripsInOrderOnceEachPass) {
   UseLevels(4);
   ASSERT_TRUE(panel.Start());
   Picture bands(4, Bands);
@@ -448,7 +448,7 @@ TEST_F(PlanePanelTest, WaitsForEachStripUntilThePictureHasItReady) {
   EXPECT_TRUE(Shows(Squares, 2));
 }
 
-TEST_F(PlanePanelTest, LetsGoOfAPictureWhoseRefreshHasStartedAndLeavesItsGraysOut) {
+TEST_F(PlanePanelTest, ReleasesAPictureWhoseRefreshHasStartedAndLeavesItsGraysOut) {
   UseLevels(4);
   ASSERT_TRUE(panel.Start());
   Picture bands(4, Bands);
@@ -460,20 +460,20 @@ TEST_F(PlanePanelTest, LetsGoOfAPictureWhoseRefreshHasStartedAndLeavesItsGraysOu
 
   EXPECT_TRUE(panel.Abandon());
   EXPECT_FALSE(panel.Holding());
-  EXPECT_TRUE(panel.Busy()) << "the refresh goes on";
+  EXPECT_TRUE(panel.Busy()) << "the refresh continues";
   RunOut();
   EXPECT_EQ(bands.asked, asked);
-  EXPECT_EQ(bands.shown, 0) << "told nothing more";
+  EXPECT_EQ(bands.shown, 0) << "the panel does not tell the abandoned picture that it is on the panel";
   EXPECT_FALSE(panel.LastShow().givenUp);
   EXPECT_TRUE(panel.LastShow().graysLeftOut);
   EXPECT_EQ(fake.Count(Op::kGrayRefresh), 0U);
   EXPECT_EQ(fake.Count(Op::kPowerOff), 1U);
   // Every gray black.
   EXPECT_TRUE(Shows([](std::size_t x, std::size_t y) { return Bands(x, y) == 3 ? 3U : 0U; }, 4));
-  EXPECT_FALSE(panel.Abandon()) << "nothing held";
+  EXPECT_FALSE(panel.Abandon()) << "the panel holds no picture to abandon";
 }
 
-TEST_F(PlanePanelTest, LetsGoOfAPictureWhoseGraysAreBeingWritten) {
+TEST_F(PlanePanelTest, ReleasesAPictureWhoseGraysAreBeingWritten) {
   UseLevels(4);
   ASSERT_TRUE(panel.Start());
   Picture bands(4, Bands);
@@ -501,7 +501,7 @@ TEST_F(PlanePanelTest, LetsGoOfAPictureWhoseGraysAreBeingWritten) {
   EXPECT_TRUE(Shows(Squares, 2));
 }
 
-TEST_F(PlanePanelTest, LetsGoOfAPictureBeingWrittenAgainAndMakesTheNextFastRefreshAHalfOne) {
+TEST_F(PlanePanelTest, ReleasesAPictureThatItIsWritingAgainAndMakesTheNextFastRefreshAHalfOne) {
   fake.keeping = PlaneKeeping::kSwapping;
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
@@ -530,7 +530,7 @@ TEST_F(PlanePanelTest, LetsGoOfAPictureBeingWrittenAgainAndMakesTheNextFastRefre
   EXPECT_TRUE(Shows(Squares, 2));
 }
 
-TEST_F(PlanePanelTest, ShowsAPictureWrittenAheadRightWhereverASwitchOffLeavesThePlanes) {
+TEST_F(PlanePanelTest, ShowsAPictureWrittenAheadCorrectlyWhereverASwitchOffLeavesThePlanes) {
   // When the X4's planes were read back after a half refresh and a fast one in
   // one spell of the voltages, they were the other way around from its rule
   // once the voltages were off. Here the planes swap behind the panel's back as
@@ -579,7 +579,7 @@ TEST_F(PlanePanelTest, StartsTheRefreshOfAPreparedPictureAtOnce) {
   EXPECT_TRUE(Shows(Stripes, 2));
 }
 
-TEST_F(PlanePanelTest, WritesAPictureAheadNoFurtherOnceAbandonedAndInFullIfItIsShown) {
+TEST_F(PlanePanelTest, StopsWritingAPictureAheadOnceItIsAbandonedAndWritesItInFullIfShown) {
   fake.keeping = PlaneKeeping::kCopying;
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
@@ -631,7 +631,7 @@ TEST_F(PlanePanelTest, WritesAPreparedPictureAgainOnceASwitchOffHasMovedThePlane
   EXPECT_TRUE(Shows(Squares, 2));
 }
 
-TEST_F(PlanePanelTest, RefusesAPictureWhileBusy) {
+TEST_F(PlanePanelTest, RejectsAPictureWhileBusy) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
   Picture stripes(2, Stripes);
@@ -689,7 +689,7 @@ void ShowSome(PlanePanel& panel, const std::function<void()>& runOut) {
   runOut();
 }
 
-TEST_F(PlanePanelTest, FindsThePlanesHoldingWhatItBelievesOnAPanelThatSwaps) {
+TEST_F(PlanePanelTest, FindsThatThePlanesHoldWhatItExpectsOnAPanelThatSwaps) {
   fake.keeping = PlaneKeeping::kSwapping;
   panel.CheckPlanes();
   ASSERT_TRUE(panel.Start());
@@ -699,7 +699,7 @@ TEST_F(PlanePanelTest, FindsThePlanesHoldingWhatItBelievesOnAPanelThatSwaps) {
   EXPECT_EQ(panel.PlanesUnexpected(), 0U);
 }
 
-TEST_F(PlanePanelTest, FindsThePlanesHoldingWhatItBelievesOnAPanelThatCopies) {
+TEST_F(PlanePanelTest, FindsThatThePlanesHoldWhatItExpectsOnAPanelThatCopies) {
   fake.keeping = PlaneKeeping::kCopying;
   panel.CheckPlanes();
   ASSERT_TRUE(panel.Start());
@@ -709,7 +709,7 @@ TEST_F(PlanePanelTest, FindsThePlanesHoldingWhatItBelievesOnAPanelThatCopies) {
   EXPECT_EQ(panel.PlanesUnexpected(), 0U);
 }
 
-TEST_F(PlanePanelTest, FindsThePlanesHoldingWhatItBelievesAfterAGrayPass) {
+TEST_F(PlanePanelTest, FindsThatThePlanesHoldWhatItExpectsAfterAGrayPass) {
   UseLevels(4);
   panel.CheckPlanes();
   ASSERT_TRUE(panel.Start());
@@ -762,7 +762,7 @@ Found FoundIn(test::TraceFixture<Capacity>& trace) {
   return found;
 }
 
-TEST_F(PlanePanelTest, SaysAPlaneHeldWhatTheOtherShouldWhenTheyChangedPlaces) {
+TEST_F(PlanePanelTest, ReportsThatAPlaneHeldWhatTheOtherShouldWhenTheySwapped) {
   test::TraceFixture<512> trace;
   fake.keeping = PlaneKeeping::kSwapping;
   panel.CheckPlanes();
@@ -786,7 +786,7 @@ TEST_F(PlanePanelTest, SaysAPlaneHeldWhatTheOtherShouldWhenTheyChangedPlaces) {
   EXPECT_EQ(found.oldPlane, std::vector<std::uint32_t>{2});
 }
 
-TEST_F(PlanePanelTest, SaysAPlaneHeldTheMarksOfTheGrayPassOrWhite) {
+TEST_F(PlanePanelTest, ReportsThatAPlaneHeldTheMarksOfTheGrayPassOrWhite) {
   test::TraceFixture<512> trace;
   UseLevels(4);
   fake.keeping = PlaneKeeping::kSwapping;
@@ -811,13 +811,13 @@ TEST_F(PlanePanelTest, SaysAPlaneHeldTheMarksOfTheGrayPassOrWhite) {
   fake.Plane(DisplayPlane::kNew) = dark;
   std::fill(fake.Plane(DisplayPlane::kOld).begin(), fake.Plane(DisplayPlane::kOld).end(), std::uint8_t{0xFF});
   panel.Tick(clock.now + 1);
-  EXPECT_EQ(panel.PlanesUnexpected(), 1U) << "the old-image plane; the new one's is not known";
+  EXPECT_EQ(panel.PlanesUnexpected(), 1U) << "the old-image plane; the new one's contents are not known";
   const Found found = FoundIn(trace);
   EXPECT_EQ(found.newPlane, std::vector<std::uint32_t>{4});
   EXPECT_EQ(found.oldPlane, std::vector<std::uint32_t>{6});
 }
 
-TEST_F(PlanePanelTest, SaysAPlaneHeldThePictureShownOrNothingItKnows) {
+TEST_F(PlanePanelTest, ReportsThatAPlaneHeldThePictureShownOrNothingItKnows) {
   test::TraceFixture<512> trace;
   UseLevels(4);
   panel.CheckPlanes();
@@ -841,7 +841,7 @@ TEST_F(PlanePanelTest, SaysAPlaneHeldThePictureShownOrNothingItKnows) {
   EXPECT_EQ(found.oldPlane, std::vector<std::uint32_t>{0});
 }
 
-TEST_F(PlanePanelTest, SaysANewImagePlaneNotKnownAfterASwitchOffHeldThePictureWrittenAhead) {
+TEST_F(PlanePanelTest, FindsThePictureWrittenAheadInTheNewImagePlaneThatASwitchOffLeftUnknown) {
   test::TraceFixture<512> trace;
   fake.keeping = PlaneKeeping::kSwapping;
   panel.CheckPlanes();
@@ -882,7 +882,7 @@ TEST_F(PlanePanelTest, GivesUpReadingAControllerThatCannotBeRead) {
   EXPECT_TRUE(Shows(Stripes, 2));
 }
 
-TEST_F(PlanePanelTest, APictureShownPutsOffReadingThePlanes) {
+TEST_F(PlanePanelTest, PostponesReadingThePlanesWhenAPictureIsShown) {
   panel.CheckPlanes();
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);

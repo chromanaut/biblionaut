@@ -68,7 +68,7 @@ Sized SizeOf(const Bytes& file, PictureKind kind, std::size_t piece = 4096) {
       break;
     }
   }
-  EXPECT_FALSE(sizes.Step()) << "a step once it is over";
+  EXPECT_FALSE(sizes.Step()) << "a step after it has finished";
   result.sized = sizes.Size(result.width, result.height);
   result.given = source.given;
   return result;
@@ -110,13 +110,13 @@ TEST(PictureSizes, ReadsAPngsSizeFromItsHeaderAndNothingMore) {
   ASSERT_TRUE(sized.sized);
   EXPECT_EQ(sized.width, 37U);
   EXPECT_EQ(sized.height, 21U);
-  EXPECT_LT(sized.given, file.size()) << "the picture's data is not read";
+  EXPECT_LT(sized.given, file.size()) << "it reads none of the picture's data";
   // Read a byte at a time, the same size.
   const Sized slow = SizeOf(file, PictureKind::kPng, 1);
   EXPECT_TRUE(slow.sized && slow.width == 37 && slow.height == 21);
 }
 
-TEST(PictureSizes, ReadsAJpegsSizeFromItsFrameHeaderPastWhatComesBeforeIt) {
+TEST(PictureSizes, ReadsAJpegsSizeFromItsFrameHeaderSkippingTheSegmentsBeforeIt) {
   const Bytes file = Jpeg(130, 70);
   const Sized sized = SizeOf(file, PictureKind::kJpeg);
   ASSERT_TRUE(sized.sized);
@@ -131,7 +131,7 @@ TEST(PictureSizes, ReadsAJpegsSizeFromItsFrameHeaderPastWhatComesBeforeIt) {
   const Sized past = SizeOf(later, PictureKind::kJpeg, 7);
   EXPECT_TRUE(past.sized && past.width == 16 && past.height == 8);
   EXPECT_GT(past.steps, std::size_t{40000} / PictureSizes::kMostBytesPerStep)
-      << "segments are passed over a piece at a step";
+      << "it skips the segments a piece per step";
 }
 
 TEST(PictureSizes, ReadsAGifsLogicalScreenInEitherVersion) {
@@ -142,9 +142,9 @@ TEST(PictureSizes, ReadsAGifsLogicalScreenInEitherVersion) {
   EXPECT_EQ(now.given, PictureSizes::kGifBytes);
   EXPECT_EQ(SizeOf(Gif("GIF89a", 4, 4), PictureKind::kGif, 7).given, PictureSizes::kGifBytes) << "in pieces";
   EXPECT_FALSE(SizeOf(Gif("GIF88a", 3, 3), PictureKind::kGif).sized) << "no such version";
-  EXPECT_FALSE(SizeOf(Gif("GIF89a", 0, 3), PictureKind::kGif).sized) << "a side of nothing";
-  EXPECT_FALSE(SizeOf(Gif("GIF89a", 3, 0), PictureKind::kGif).sized) << "the other side of nothing";
-  EXPECT_FALSE(SizeOf(Text("GIF89a\x03"), PictureKind::kGif).sized) << "a file that ends first";
+  EXPECT_FALSE(SizeOf(Gif("GIF89a", 0, 3), PictureKind::kGif).sized) << "a width of zero";
+  EXPECT_FALSE(SizeOf(Gif("GIF89a", 3, 0), PictureKind::kGif).sized) << "a height of zero";
+  EXPECT_FALSE(SizeOf(Text("GIF89a\x03"), PictureKind::kGif).sized) << "a file that ends before its size";
 }
 
 TEST(PictureSizes, ReadsAnSvgsSizeAsTheDrawingViewerSizesOne) {
@@ -153,15 +153,15 @@ TEST(PictureSizes, ReadsAnSvgsSizeAsTheDrawingViewerSizesOne) {
       svg("<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg' width='600' height='800'><rect/></svg>");
   EXPECT_TRUE(sized.sized && sized.width == 600 && sized.height == 800);
   sized = svg("<svg viewBox='0 0 120 90'/>");
-  EXPECT_TRUE(sized.sized && sized.width == 120 && sized.height == 90) << "the view box's";
+  EXPECT_TRUE(sized.sized && sized.width == 120 && sized.height == 90) << "the viewBox's size";
   sized = svg("<svg width='240' viewBox='0 0 120 90'/>");
-  EXPECT_TRUE(sized.sized && sized.width == 240 && sized.height == 180) << "the height by the box's shape";
+  EXPECT_TRUE(sized.sized && sized.width == 240 && sized.height == 180) << "the height from the aspect ratio";
   sized = svg("<svg/>");
-  EXPECT_TRUE(sized.sized && sized.width == 300 && sized.height == 150) << "a drawing that says nothing";
+  EXPECT_TRUE(sized.sized && sized.width == 300 && sized.height == 150) << "a drawing that specifies no size";
   sized = svg("<svg width='100%' height='100%' viewBox='0 0 7 3'/>");
-  EXPECT_TRUE(sized.sized && sized.width == 7 && sized.height == 3) << "a percentage is none";
+  EXPECT_TRUE(sized.sized && sized.width == 7 && sized.height == 3) << "a percentage counts as no size";
   sized = svg("<svg width='10.4' height='0.2'/>");
-  EXPECT_TRUE(sized.sized && sized.width == 10 && sized.height == 1) << "to the nearest, one at the least";
+  EXPECT_TRUE(sized.sized && sized.width == 10 && sized.height == 1) << "rounded to the nearest, at least one";
   EXPECT_FALSE(svg("<svg width='0' height='5'/>").sized);
   EXPECT_FALSE(svg("<svg width='-3' height='5'/>").sized);
   EXPECT_FALSE(svg("<svg").sized) << "a file that ends in its first tag";
@@ -197,7 +197,7 @@ TEST(PictureSizes, ReadsTheSizeOfAJpegItWouldNotDraw) {
   EXPECT_TRUE(arithmetic.sized && arithmetic.width == 20 && arithmetic.height == 10);
 }
 
-TEST(PictureSizes, GivesNoSizeForAFileThatIsNotOfItsKind) {
+TEST(PictureSizes, ReturnsNoSizeForAFileThatIsNotOfItsKind) {
   const Bytes png = Png(4, 4);
   const Bytes jpeg = Jpeg(8, 8);
   EXPECT_FALSE(SizeOf(png, PictureKind::kJpeg).sized);
@@ -209,7 +209,7 @@ TEST(PictureSizes, GivesNoSizeForAFileThatIsNotOfItsKind) {
   EXPECT_FALSE(SizeOf({}, PictureKind::kPng).sized);
 }
 
-TEST(PictureSizes, ForgetsTheLastPictureWhenItBeginsTheNext) {
+TEST(PictureSizes, ForgetsThePreviousPictureWhenItBeginsTheNext) {
   PictureSizes sizes;
   const Bytes png = Png(3, 5);
   bn::core::MemoryByteSource first(png);
@@ -222,7 +222,7 @@ TEST(PictureSizes, ForgetsTheLastPictureWhenItBeginsTheNext) {
   const Bytes bad = Text("not a picture");
   bn::core::MemoryByteSource second(bad);
   sizes.Begin(second, PictureKind::kPng);
-  EXPECT_FALSE(sizes.Size(width, height)) << "before it is over";
+  EXPECT_FALSE(sizes.Size(width, height)) << "before it has finished";
   while (sizes.Step()) {
   }
   EXPECT_FALSE(sizes.Size(width, height));

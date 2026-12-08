@@ -80,14 +80,14 @@ Picture Scale(const Picture& picture, std::uint32_t width, std::uint32_t height)
   for (std::uint32_t y = 0; y < picture.height; ++y) {
     const std::uint32_t before = rows.count;
     scaler.Row(y, std::span(picture.gray).subspan(std::size_t{y} * picture.width, picture.width));
-    EXPECT_EQ(rows.count, before) << "a row was given out while one was being taken";
+    EXPECT_EQ(rows.count, before) << "the scaler output a row while it accepted one";
     while (true) {
       const std::uint32_t given = rows.count;
       if (!scaler.Step()) {
         EXPECT_EQ(rows.count, given);
         break;
       }
-      EXPECT_EQ(rows.count, given + 1) << "a step gave out other than one row";
+      EXPECT_EQ(rows.count, given + 1) << "a step did not output exactly one row";
     }
   }
   EXPECT_EQ(scaler.Status(), ScaleStatus::kOk);
@@ -181,7 +181,7 @@ TEST(Scaler, KeepsAPictureOfOneGrayThatGrayAtAnySize) {
   }
 }
 
-TEST(Scaler, MakesAPixelSmallerTheAverageOfWhatItCovers) {
+TEST(Scaler, AveragesWhatEachNewPixelCoversWhenDownscaling) {
   // Halved: each new pixel is the average of a square of four.
   const Picture square{4, 2, {0, 100, 200, 255, 50, 150, 40, 60}};
   EXPECT_EQ(Scale(square, 2, 1).gray, (Bytes{75, 139}));  // 300 / 4 and 555 / 4, rounded.
@@ -191,7 +191,7 @@ TEST(Scaler, MakesAPixelSmallerTheAverageOfWhatItCovers) {
   EXPECT_EQ(Scale(three, 2, 1).gray, (Bytes{85, 105}));  // 127.5 / 1.5 and 157.5 / 1.5.
 }
 
-TEST(Scaler, KeepsALineOnePixelWideWhenMadeSmaller) {
+TEST(Scaler, KeepsALineOnePixelWideWhenDownscaling) {
   // A black line down a white picture, scaled to a tenth of its width: the line
   // is still there, and it is the only thing that is not white.
   Picture picture{100, 20, Bytes(2000, 255)};
@@ -206,7 +206,7 @@ TEST(Scaler, KeepsALineOnePixelWideWhenMadeSmaller) {
   }
 }
 
-TEST(Scaler, MakesAPixelLargerABlendOfTheTwoNearest) {
+TEST(Scaler, BlendsTheTwoNearestPixelsWhenUpscaling) {
   // Two pixels made four: the new middles lie at -1/4, 1/4, 3/4 and 5/4 of the
   // old pixels.
   const Picture two{2, 1, {0, 255}};
@@ -216,7 +216,7 @@ TEST(Scaler, MakesAPixelLargerABlendOfTheTwoNearest) {
   EXPECT_EQ(Scale(column, 1, 4).gray, (Bytes{0, 64, 191, 255}));
 }
 
-TEST(Scaler, ComesWithinAGrayOfThePlainWorkingOut) {
+TEST(Scaler, StaysWithinAGrayOfThePlainComputation) {
   std::mt19937 random = Repeatable(2);
   std::uniform_int_distribution<std::uint32_t> side(1, 60);
   double furthest = 0;
@@ -310,7 +310,7 @@ Made MadeAt(const ExactLine& line, std::uint32_t count, std::uint32_t size, std:
   return {(values[parts[0].first] * (4096 - weight)) + (values[parts[1].first] * weight), 4096};
 }
 
-TEST(Scaler, KeepsToTheWholeNumbersItsHeaderGives) {
+TEST(Scaler, MatchesTheIntegerRoundingsItsHeaderStates) {
   // Every new pixel equals the result of the stated roundings, computed another
   // way: from exact fractions, rounded where the header says.
   std::mt19937 random = Repeatable(5);
@@ -380,7 +380,7 @@ TEST(Scaler, KeepsItsSumsWithinThirtyTwoBitsAtTheLargestSides) {
   EXPECT_TRUE(std::all_of(large.gray.begin(), large.gray.end(), [](std::uint8_t v) { return v == 200; }));
 }
 
-TEST(Scaler, RefusesASideOfNothingOrTooLong) {
+TEST(Scaler, RejectsASideOfZeroOrTooLong) {
   std::vector<std::uint32_t> sums(Scaler::SumsFor(70000));
   Bytes row(70000);
   Scaler scaler(sums, row);
@@ -400,7 +400,7 @@ TEST(Scaler, RefusesASideOfNothingOrTooLong) {
   EXPECT_EQ(rows.count, 0U);
 }
 
-TEST(Scaler, SaysWhenItHasTooLittleMemoryForTheNewWidth) {
+TEST(Scaler, ReportsTooLittleMemoryForTheNewWidth) {
   std::vector<std::uint32_t> sums(Scaler::SumsFor(100) - 1);
   Bytes row(100);
   Scaler scaler(sums, row);
@@ -413,7 +413,7 @@ TEST(Scaler, SaysWhenItHasTooLittleMemoryForTheNewWidth) {
   EXPECT_EQ(other.Begin(10, 10, 99, 10, rows), ScaleStatus::kOk);
 }
 
-TEST(Scaler, RefusesARowOutOfTurn) {
+TEST(Scaler, RejectsARowOutOfTurn) {
   const auto refused = [](auto&& give) {
     std::vector<std::uint32_t> sums(Scaler::SumsFor(8));
     Bytes row(8);
@@ -446,7 +446,7 @@ TEST(Scaler, RefusesARowOutOfTurn) {
   });
 }
 
-TEST(Scaler, TakesARowMadeSmallerOnlyOnceItsNewRowIsGiven) {
+TEST(Scaler, AcceptsARowWhenDownscalingOnlyAfterOutputtingTheReadyRow) {
   // When the scaler makes a picture smaller, a finished new row also waits to
   // be taken out; the next old row would add into the row after it.
   std::vector<std::uint32_t> sums(Scaler::SumsFor(2));
@@ -464,7 +464,7 @@ TEST(Scaler, TakesARowMadeSmallerOnlyOnceItsNewRowIsGiven) {
   EXPECT_EQ(scaler.Status(), ScaleStatus::kOutOfTurn);
 }
 
-TEST(Scaler, ScalesTheRowsAPngReaderGives) {
+TEST(Scaler, ScalesTheRowsAPngReaderPassesIt) {
   // A picture reader passes its rows straight to the scaler.
   std::mt19937 random = Repeatable(4);
   bn::test::PngPicture png;

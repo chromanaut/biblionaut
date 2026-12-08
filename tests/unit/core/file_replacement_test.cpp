@@ -56,7 +56,7 @@ struct ReplacementFixture {
   FileReplacement replacement{storage, buffer};
 };
 
-TEST(FileReplacement, PutsNewContentsInAFilesPlace) {
+TEST(FileReplacement, ReplacesAFilesContentsOnCommit) {
   ReplacementFixture fixture;
   ASSERT_EQ(fixture.replacement.Begin(kPath), StorageStatus::kOk);
   // Until the replacement is committed, the file keeps its old contents, and
@@ -78,7 +78,7 @@ TEST(FileReplacement, PutsNewContentsInAFilesPlace) {
                                       "remove " + kPath, "rename " + kPath + ".new " + kPath}));
 }
 
-TEST(FileReplacement, WritesAFileThatWasNotThereBefore) {
+TEST(FileReplacement, CreatesAFileThatDidNotExist) {
   ReplacementFixture fixture;
   fixture.storage.entries.erase(kPath);
   ASSERT_EQ(fixture.Replace(), StorageStatus::kOk);
@@ -96,7 +96,7 @@ TEST(FileReplacement, CanBeUsedAgain) {
   EXPECT_EQ(fixture.replacement.Commit(), StorageStatus::kFailed) << "nothing was begun";
 }
 
-TEST(FileReplacement, AbandoningLeavesTheFileAsItWas) {
+TEST(FileReplacement, LeavesTheFileUnchangedWhenAbandoned) {
   ReplacementFixture fixture;
   ASSERT_EQ(fixture.replacement.Begin(kPath), StorageStatus::kOk);
   ASSERT_TRUE(fixture.replacement.File().Write(kNew));
@@ -121,7 +121,7 @@ TEST(FileReplacement, AbandoningLeavesTheFileAsItWas) {
   EXPECT_TRUE(fixture.storage.Has("/state/other.tmp"));
 }
 
-TEST(FileReplacement, IsEitherTheOldFileOrTheNewHoweverEarlyThePowerGoes) {
+TEST(FileReplacement, LeavesTheOldFileOrTheNewWheneverThePowerIsLost) {
   // The test cuts the power after every possible number of changes to the card,
   // both with a file already there and without one. Once recovery has run
   // afterward, the file must be whole: the old contents or the new, never a
@@ -171,7 +171,7 @@ TEST(FileReplacement, IsEitherTheOldFileOrTheNewHoweverEarlyThePowerGoes) {
   }
 }
 
-TEST(FileReplacement, RecoveryFinishesWhatWasCompleteAndThrowsAwayWhatWasNot) {
+TEST(FileReplacement, RecoversCompleteContentsAndDeletesIncompleteOnes) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), StorageStatus::kOk);
 
@@ -242,7 +242,7 @@ TEST(FileReplacement, AFailureBeforeTheNewContentsAreCompleteLeavesTheOldFile) {
   }
 }
 
-TEST(FileReplacement, AFailureAfterTheyAreCompleteIsFinishedByRecovery) {
+TEST(FileReplacement, RecoversACommitThatFailedAfterTheNewContentsWereComplete) {
   ReplacementFixture fixture;
   fixture.storage.failRemoves = true;  // The old file cannot be removed.
   EXPECT_EQ(fixture.Replace(), StorageStatus::kFailed);
@@ -255,7 +255,7 @@ TEST(FileReplacement, AFailureAfterTheyAreCompleteIsFinishedByRecovery) {
   EXPECT_TRUE(fixture.Leftovers().empty());
 }
 
-TEST(FileReplacement, IsNotStoppedByWhatAnEarlierOneLeftBehind) {
+TEST(FileReplacement, SucceedsDespiteFilesAnEarlierReplacementLeftBehind) {
   ReplacementFixture fixture;
   fixture.storage.Put(kPath + ".new", Bytes(7, 0x44));
   fixture.storage.Put(kPath + ".tmp", Bytes(9, 0x55));
@@ -264,7 +264,7 @@ TEST(FileReplacement, IsNotStoppedByWhatAnEarlierOneLeftBehind) {
   EXPECT_TRUE(fixture.Leftovers().empty());
 }
 
-TEST(FileReplacement, RefusesPathsItCannotWorkWith) {
+TEST(FileReplacement, RejectsPathsItCannotWorkWith) {
   ReplacementFixture fixture;
   EXPECT_EQ(fixture.replacement.Begin("/"), StorageStatus::kBadPath);
   EXPECT_EQ(fixture.replacement.Begin("settings"), StorageStatus::kBadPath);

@@ -68,14 +68,14 @@ bool Refused(const std::vector<std::uint8_t>& bytes) {
 
 using Things = std::vector<std::string>;
 
-TEST(OutlineReader, TellsAContourItsLinesAndThatItCloses) {
+TEST(OutlineReader, PassesAContoursLinesAndCloseToTheSink) {
   EXPECT_EQ(TellOf({{{20, 0, 0}, {20, 700, 0}, {500, 700, 0}, {500, 0, 0}}}),
             (Things{"move 20,0", "line 20,700", "line 500,700", "line 500,0", "close"}));
   // A contour of one point begins at that point, and closes.
   EXPECT_EQ(TellOf({{{7, -3, 0}}}), (Things{"move 7,-3", "close"}));
 }
 
-TEST(OutlineReader, MakesACurveOfEachPointThatPullsOne) {
+TEST(OutlineReader, MakesACurveForEachQuadraticControlPoint) {
   // A quadratic control point makes a curve to the on-curve point after it.
   EXPECT_EQ(TellOf({{{0, 0, 0}, {100, 0, 1}, {100, 100, 0}}}), (Things{"move 0,0", "quad 100,0 100,100", "close"}));
   // Two consecutive quadratic control points imply an on-curve point halfway
@@ -87,7 +87,7 @@ TEST(OutlineReader, MakesACurveOfEachPointThatPullsOne) {
             (Things{"move 0,0", "line 100,0", "quad 100,100 0,0", "close"}));
 }
 
-TEST(OutlineReader, BeginsAContourWhoseFirstPointIsNotOnTheOutline) {
+TEST(OutlineReader, BeginsAContourWhoseFirstPointIsOffTheCurve) {
   // Such a contour begins at its last point, if that point is on the curve, and
   // the contour then does not go to that point again.
   EXPECT_EQ(TellOf({{{100, 0, 1}, {100, 100, 0}, {0, 0, 0}}}), (Things{"move 0,0", "quad 100,0 100,100", "close"}));
@@ -99,7 +99,7 @@ TEST(OutlineReader, BeginsAContourWhoseFirstPointIsNotOnTheOutline) {
   EXPECT_EQ(TellOf({{{10, 10, 1}}}), (Things{"move 10,10", "quad 10,10 10,10", "close"}));
 }
 
-TEST(OutlineReader, TellsCurvesOfTheThirdDegree) {
+TEST(OutlineReader, PassesCubicCurvesToTheSink) {
   EXPECT_EQ(TellOf({{{0, 0, 0}, {0, 50, 2}, {50, 100, 2}, {100, 100, 0}, {100, 0, 0}}}),
             (Things{"move 0,0", "cubic 0,50 50,100 100,100", "line 100,0", "close"}));
   // A cubic curve whose two control points end the contour comes back to where
@@ -108,12 +108,12 @@ TEST(OutlineReader, TellsCurvesOfTheThirdDegree) {
             (Things{"move 0,0", "line 100,0", "cubic 100,50 50,100 0,0", "close"}));
 }
 
-TEST(OutlineReader, CountsEachPointFromTheOneBeforeAcrossContours) {
+TEST(OutlineReader, DecodesEachPointRelativeToThePreviousOneAcrossContours) {
   EXPECT_EQ(TellOf({{{-300, 250, 0}, {-300, -250, 0}}, {}, {{1000, 2000, 0}, {-1, -1, 0}, {0, 0, 0}}}),
             (Things{"move -300,250", "line -300,-250", "close", "move 1000,2000", "line -1,-1", "line 0,0", "close"}));
 }
 
-TEST(OutlineReader, HasNothingToTellOfAnOutlineOfNoBytesOrNoContours) {
+TEST(OutlineReader, MakesNoCallsForAnOutlineOfNoBytesOrNoContours) {
   Told told;
   EXPECT_TRUE(OutlineReader::Tell({}, told));
   EXPECT_TRUE(OutlineReader::Tell(OutlineOf({}), told));
@@ -121,14 +121,14 @@ TEST(OutlineReader, HasNothingToTellOfAnOutlineOfNoBytesOrNoContours) {
   EXPECT_TRUE(told.things.empty());
 }
 
-TEST(OutlineReader, HoldsAPointAtTheFurthestOneMayBe) {
+TEST(OutlineReader, ClampsAPointToTheFurthestAllowedPosition) {
   // Each step takes three bytes: two steps go past the furthest point, and
   // OutlineReader clamps the point there, in each direction.
   EXPECT_EQ(TellOf({{{0, 0, 0}, {30000, -30000, 0}, {60000, -60000, 0}, {59999, -59999, 0}}}),
             (Things{"move 0,0", "line 30000,-30000", "line 32767,-32767", "line 32766,-32766", "close"}));
 }
 
-TEST(OutlineReader, RefusesBytesThatAreNotAnOutline) {
+TEST(OutlineReader, RejectsBytesThatAreNotAnOutline) {
   const std::vector<std::uint8_t> sound =
       OutlineOf({{{20, 0, 0}, {20, 700, 1}, {500, 700, 0}}, {{100, 100, 0}, {300, 100, 2}, {300, 300, 2}}});
   ASSERT_FALSE(Refused(sound));
@@ -163,7 +163,7 @@ TEST(OutlineReader, RefusesBytesThatAreNotAnOutline) {
   EXPECT_TRUE(Refused(OutlineOf({{{0, 0, 0}, {10, 0, 1}, {10, 10, 2}, {0, 10, 2}, {5, 5, 0}}})));
 }
 
-TEST(OutlineReader, RefusesMorePointsThanAnOutlineMayHave) {
+TEST(OutlineReader, RejectsMorePointsThanAnOutlineMayHave) {
   OutlineContour many;
   many.reserve(OutlineReader::kMostPoints + 1);
   for (std::uint32_t i = 0; i < OutlineReader::kMostPoints; ++i) {
@@ -182,7 +182,7 @@ TEST(OutlineReader, RefusesMorePointsThanAnOutlineMayHave) {
   EXPECT_FALSE(OutlineReader::Measure(OutlineOf({many}), box, points));
 }
 
-TEST(OutlineReader, MeasuresTheBoxRoundEveryPoint) {
+TEST(OutlineReader, MeasuresTheBoxAroundEveryPoint) {
   OutlineBox box;
   std::uint32_t points = 99;
   // The box includes the control points that curves are pulled toward.
@@ -206,7 +206,7 @@ TEST(OutlineReader, MeasuresTheBoxRoundEveryPoint) {
   EXPECT_FALSE(OutlineReader::Measure(std::span(sound).first(sound.size() - 1), box, points));
 }
 
-TEST(OutlineReader, TellsNoMoreThingsThanThereArePointsAndTwiceTheContours) {
+TEST(OutlineReader, MakesNoMoreCallsThanThePointsPlusTwiceTheContours) {
   // Whatever the bytes: the test generates them from a sequence that is the
   // same on every run.
   std::uint32_t state = 12345;

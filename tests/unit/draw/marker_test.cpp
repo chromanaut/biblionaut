@@ -70,7 +70,7 @@ TEST(Marker, ACircleIsARingAFifthOfItsWidthWideWithPaperInItsMiddle) {
   EXPECT_NE(small, Ink(MarkerShape::kDisc, 4, 4));
 }
 
-TEST(Marker, ADiscInABoxNotSquareIsAsWideAsItsNarrowerSideInItsMiddle) {
+TEST(Marker, ADiscInANonSquareBoxIsCenteredAndAsWideAsItsNarrowerSide) {
   const std::vector<int> ink = Ink(MarkerShape::kDisc, 9, 5);
   // The columns outside the middle five are paper.
   for (std::size_t y = 0; y < 5; ++y) {

@@ -25,7 +25,7 @@ class TestLock {
   std::mutex mutex_;
 };
 
-TEST(TaskNumbers, NumbersTasksInTheOrderTheyFirstAsk) {
+TEST(TaskNumbers, NumbersTasksInTheOrderOfTheirFirstRequest) {
   TaskNumbers<int, 2> numbers;
   TestLock lock;
   EXPECT_EQ(numbers.Count(), 0u);
@@ -46,7 +46,7 @@ TEST(TaskNumbers, NumbersTasksInTheOrderTheyFirstAsk) {
 // searches overlap additions. Under ThreadSanitizer (the threads preset), a
 // read of an entry that nothing orders after its write fails the test as
 // well.
-TEST(TaskNumbers, GivesEachOfManyThreadsOneNumberWhileTheyAskAtOnce) {
+TEST(TaskNumbers, AssignsEachOfManyThreadsOneNumberWhenTheyRequestAtOnce) {
   constexpr std::size_t kSize = 12;
   constexpr std::size_t kThreads = 16;
   constexpr std::size_t kTables = 500;

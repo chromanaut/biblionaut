@@ -75,21 +75,21 @@ std::uint8_t Bits(std::initializer_list<SvgSheetDropped> all) {
   return bits;
 }
 
-TEST(SvgSheet, ReadsRulesOfClassesAndElementsAndWhatTheySet) {
+TEST(SvgSheet, ReadsClassAndElementRulesAndTheirDeclarations) {
   const Reading reading = Read(".st0 { fill: #FF0000; stroke : none } path{fill-opacity:.5}");
   EXPECT_EQ(reading.said, ".st0 {fill=#FF0000}{stroke=none};path {fill-opacity=.5};");
   EXPECT_EQ(reading.dropped, 0u);
 }
 
-TEST(SvgSheet, GivesEverySelectorOfARuleBeforeWhatItSets) {
+TEST(SvgSheet, ReturnsEverySelectorOfARuleBeforeItsDeclarations) {
   EXPECT_EQ(Read(".a, .b,path ,\n.c-d_9{fill:red;}").said, ".a .b path .c-d_9 {fill=red};");
 }
 
-TEST(SvgSheet, TakesAPropertysNameInSmallLettersAndItsValueAsWritten) {
+TEST(SvgSheet, LowercasesAPropertysNameAndKeepsItsValueAsWritten) {
   EXPECT_EQ(Read(".a{ FILL : URL( #G ) !important ;}").said, ".a {fill=URL( #G ) !important};");
 }
 
-TEST(SvgSheet, PassesOverCommentsAndTheMarksASheetIsWrittenInside) {
+TEST(SvgSheet, SkipsCommentsAndTheCommentMarkersAroundTheSheet) {
   const Reading reading = Read("<!-- /* .x{fill:red} */ .a /*?*/ {fill:/* no */blue} --> /**/");
   EXPECT_EQ(reading.said, ".a {fill=blue};");
   EXPECT_EQ(reading.dropped, 0u);
@@ -100,7 +100,7 @@ TEST(SvgSheet, ASemicolonOrABraceInAStringOrBracketsDoesNotEndAValue) {
             ".a {font-family=\"x;}\\\"y\"}{fill=url(a;b)}{stroke='}'};");
 }
 
-TEST(SvgSheet, PassesOverARuleWithASelectorItDoesNotRead) {
+TEST(SvgSheet, SkipsARuleWithASelectorItDoesNotSupport) {
   for (const std::string_view selector :
        {"g path", "g > path", "path.a", ".a.b", "#id", "[fill]", ".a:hover", "*", ".", "9a", "svg|path", ".a,"}) {
     const Reading reading = Read(std::string(selector) + "{fill:red}.b{fill:blue}");
@@ -112,18 +112,18 @@ TEST(SvgSheet, PassesOverARuleWithASelectorItDoesNotRead) {
   EXPECT_EQ(Read(".a, g path {fill:red}").said, "");
 }
 
-TEST(SvgSheet, PassesOverAtRulesWithTheirBlocks) {
+TEST(SvgSheet, SkipsAtRulesWithTheirBlocks) {
   const Reading reading =
       Read("@import url(x.css);@media print { .a { fill: red } @page {} } .b{fill:blue}@font-face{src:'}'}");
   EXPECT_EQ(reading.said, ".b {fill=blue};");
   EXPECT_EQ(reading.dropped, Bits({SvgSheetDropped::kAtRule}));
 }
 
-TEST(SvgSheet, ADeclarationWithNoValueOrABlockInItIsPassedOver) {
+TEST(SvgSheet, SkipsADeclarationWithNoValueOrABlockInIt) {
   EXPECT_EQ(Read(".a{fill;stroke:{x};:red;fill:blue;{q:1}opacity:1}").said, ".a {fill=blue}{opacity=1};");
 }
 
-TEST(SvgSheet, WhatIsTooLongToHoldIsPassedOverAndTheRestIsRead) {
+TEST(SvgSheet, SkipsWhatIsTooLongToHoldAndReadsTheRest) {
   const std::string longName(SvgSheetReader::kLongestSelectors, 'n');
   const Reading selectors = Read("." + longName + "{fill:red}.b{fill:blue}");
   EXPECT_EQ(selectors.said, ".b {fill=blue};");
@@ -139,7 +139,7 @@ TEST(SvgSheet, WhatIsTooLongToHoldIsPassedOverAndTheRestIsRead) {
   EXPECT_EQ(Read(".a{" + property + ":1;fill:red}").said, ".a {fill=red};");
 }
 
-TEST(SvgSheet, SaysWhenTheSheetEndsInsideSomething) {
+TEST(SvgSheet, ReportsASheetThatEndsInsideARuleCommentOrString) {
   for (const std::string_view sheet : {".a{fill:red", ".a{fill:red}/* x", ".a{fill:'red}", ".a", "@media{"}) {
     EXPECT_NE(Read(sheet).dropped & Bits({SvgSheetDropped::kUnended}), 0) << sheet;
   }
@@ -148,7 +148,7 @@ TEST(SvgSheet, SaysWhenTheSheetEndsInsideSomething) {
   EXPECT_EQ(Read(".a{fill:red}.b{stroke:none").said, ".a {fill=red};.b ");
 }
 
-TEST(SvgSheet, ComesOutTheSameInAnyPieces) {
+TEST(SvgSheet, ReadsTheSameInAnyPieces) {
   const std::string sheet =
       "<!--\n/* Inkscape */\n.st0{fill:#1D1D1B;}\n.st1 , path{fill : none ; stroke:#000;stroke-width:0.5}\n"
       "@media screen{.x{fill:red}}\ng path{fill:red}\n.st2{font-family:'A; B', serif;fill:url(#g) #fff}\n-->";
@@ -163,7 +163,7 @@ TEST(SvgSheet, ComesOutTheSameInAnyPieces) {
   }
 }
 
-TEST(SvgSheet, AnyBytesAtAllEndWithEveryCallDoingABoundedAmount) {
+TEST(SvgSheet, ReadsAnyBytesToTheEndWithEveryCallBounded) {
   constexpr std::string_view kParts[] = {".a", "{", "}", ";",  ":",    "fill", " ", ",", "'",   "\"", "\\", "/*",
                                          "*/", "(", ")", "@m", "<!--", "-->",  "g", "#", "red", "\n", "/",  "*"};
   std::mt19937 random = Repeatable(7);

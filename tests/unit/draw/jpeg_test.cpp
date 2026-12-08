@@ -268,7 +268,7 @@ TEST(Jpeg, NamesEachKindOfPicture) {
   EXPECT_STREQ(bn::draw::JpegKindName(header), "cmyk");
 }
 
-TEST(Jpeg, GivesAGrayPictureAsItsPixels) {
+TEST(Jpeg, DecodesAGrayPictureToItsPixels) {
   auto random = Repeatable(2);
   for (const std::uint32_t side : {1U, 7U, 8U, 9U, 31U}) {
     const JpegPicture picture = RandomPicture(random, side, side + 3, Gray());
@@ -278,7 +278,7 @@ TEST(Jpeg, GivesAGrayPictureAsItsPixels) {
   }
 }
 
-TEST(Jpeg, GivesAColourPicturesGrayHoweverItIsSampled) {
+TEST(Jpeg, DecodesAColorPicturesGrayHoweverItIsSampled) {
   auto random = Repeatable(3);
   const std::pair<std::uint8_t, std::uint8_t> samplings[] = {{1, 1}, {2, 1}, {2, 2}, {1, 2}, {4, 1}, {1, 4}};
   for (const auto& [across, down] : samplings) {
@@ -357,7 +357,7 @@ Bytes PixelsByTheWholeProduct(const JpegPicture& picture, std::size_t side) {
   return pixels;
 }
 
-TEST(Jpeg, GivesThePixelsMultiplyingTheWholeTableOutGives) {
+TEST(Jpeg, MatchesMultiplyingOutTheWholeTablePixelForPixel) {
   // `JpegReader` computes each product once for a pixel and for the pixel at
   // the same distance from the other end of its row or column, and it stops at
   // a block's last coefficient. Neither shortcut may change the result: every
@@ -494,7 +494,7 @@ TEST(Jpeg, ReadsAProgressivePictureFromItsFirstScanAtAnEighth) {
   }
 }
 
-TEST(Jpeg, PassesOverAProgressivePicturesScansBeforeTheGraysAverages) {
+TEST(Jpeg, SkipsAProgressivePicturesScansBeforeTheGraysAverages) {
   auto random = Repeatable(6);
   const JpegPicture picture = RandomPicture(random, 40, 24, Colour(1, 1));
   JpegOptions options;
@@ -549,7 +549,7 @@ TEST(Jpeg, FollowsRestartMarkers) {
   ExpectPicture(ReadJpeg(JpegFile(picture, options)), picture, JpegReduction::kEighth, 0, "progressive restarts");
 }
 
-TEST(Jpeg, RefusesARestartMarkerOutOfTurnOrMissing) {
+TEST(Jpeg, RejectsARestartMarkerOutOfSequenceOrMissing) {
   auto random = Repeatable(10);
   const JpegPicture picture = RandomPicture(random, 16, 32, Gray());
   JpegOptions options;
@@ -577,7 +577,7 @@ TEST(Jpeg, RefusesARestartMarkerOutOfTurnOrMissing) {
   }
 }
 
-TEST(Jpeg, PassesOverSegmentsAndWhatIsBetweenThem) {
+TEST(Jpeg, SkipsSegmentsAndTheBytesBetweenThem) {
   auto random = Repeatable(11);
   const JpegPicture picture = RandomPicture(random, 20, 20, Colour(1, 1));
   JpegOptions options;
@@ -595,7 +595,7 @@ TEST(Jpeg, PassesOverSegmentsAndWhatIsBetweenThem) {
   EXPECT_EQ(reading.junk, 4U);
 }
 
-TEST(Jpeg, TakesQuantizationTablesOfSixteenBits) {
+TEST(Jpeg, ReadsSixteenBitQuantizationTables) {
   auto random = Repeatable(12);
   JpegPicture picture = RandomPicture(random, 24, 16, Gray());
   for (std::size_t i = 0; i < 64; ++i) {
@@ -612,7 +612,7 @@ TEST(Jpeg, TakesQuantizationTablesOfSixteenBits) {
   ExpectPicture(ReadJpeg(JpegFile(picture, options)), picture, JpegReduction::kNone, 0, "sixteen bits");
 }
 
-TEST(Jpeg, RefusesTheKindsItDoesNotReadOnceItHasTheirHeader) {
+TEST(Jpeg, RejectsUnsupportedKindsOnceItHasReadTheirHeader) {
   auto random = Repeatable(13);
   const JpegPicture colour = RandomPicture(random, 16, 16, Colour(1, 1));
   const auto refused = [](const Bytes& file, const char* what) {
@@ -651,7 +651,7 @@ TEST(Jpeg, RefusesTheKindsItDoesNotReadOnceItHasTheirHeader) {
   EXPECT_EQ(reader.Header().components, 4);
 }
 
-TEST(Jpeg, RefusesWhatIsNotAJpeg) {
+TEST(Jpeg, RejectsWhatIsNotAJpeg) {
   for (const Bytes& file : {Bytes{}, Bytes{0xFF}, Bytes{0xFF, 0xD9}, Bytes{0x89, 'P', 'N', 'G'}}) {
     EXPECT_EQ(ReadJpeg(file).status, JpegStatus::kNotJpeg);
   }
@@ -687,7 +687,7 @@ Bytes WithSegment(const Bytes& file, std::uint8_t marker, const Bytes& segment) 
   return file;
 }
 
-TEST(Jpeg, RefusesAFrameHeaderJpegDoesNotAllow) {
+TEST(Jpeg, RejectsAFrameHeaderJpegDoesNotAllow) {
   auto random = Repeatable(14);
   const Bytes file = JpegFile(RandomPicture(random, 16, 16, Colour(1, 1)));
   const auto frame = [&](const Bytes& body) { return WithSegment(file, 0xC0, JpegSegment(0xC0, body)); };
@@ -708,7 +708,7 @@ TEST(Jpeg, RefusesAFrameHeaderJpegDoesNotAllow) {
   EXPECT_EQ(ReadJpeg(bad(9, 1)).status, JpegStatus::kBadHeader) << "a component twice";
   EXPECT_EQ(ReadJpeg(bad(0, 9)).status, JpegStatus::kBadHeader) << "9 bits";
   EXPECT_EQ(ReadJpeg(bad(5, 0)).status, JpegStatus::kBadHeader) << "no components";
-  EXPECT_EQ(ReadJpeg(bad(5, 2)).status, JpegStatus::kBadHeader) << "a length that is not the components'";
+  EXPECT_EQ(ReadJpeg(bad(5, 2)).status, JpegStatus::kBadHeader) << "a length that does not match the components";
   // A second frame header.
   Bytes twice = file;
   const Bytes second = JpegSegment(0xC0, good);
@@ -716,19 +716,19 @@ TEST(Jpeg, RefusesAFrameHeaderJpegDoesNotAllow) {
   EXPECT_EQ(ReadJpeg(twice).status, JpegStatus::kBadHeader);
 }
 
-TEST(Jpeg, RefusesAScanOrTheEndBeforeTheFrameHeader) {
+TEST(Jpeg, RejectsAScanOrTheEndBeforeTheFrameHeader) {
   EXPECT_EQ(ReadJpeg(Bytes{0xFF, 0xD8, 0xFF, 0xD9}).status, JpegStatus::kBadHeader);
   EXPECT_EQ(ReadJpeg(Bytes{0xFF, 0xD8, 0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0}).status, JpegStatus::kBadHeader);
   EXPECT_EQ(ReadJpeg(Bytes{0xFF, 0xD8, 0xFF, 0xFE, 0, 3, 'x'}).status, JpegStatus::kBadHeader);
 }
 
-TEST(Jpeg, RefusesMarkersThatAreNotAsJpegAllows) {
+TEST(Jpeg, RejectsMarkersJpegDoesNotAllow) {
   EXPECT_EQ(ReadJpeg(Bytes{0xFF, 0xD8, 0xFF, 0xFE, 0, 1}).status, JpegStatus::kBadMarker);
   EXPECT_EQ(ReadJpeg(Bytes{0xFF, 0xD8, 0xFF, 0xD8}).status, JpegStatus::kBadMarker);
   EXPECT_EQ(ReadJpeg(Bytes{0xFF, 0xD8, 0xFF, 0xDD, 0, 3, 0}).status, JpegStatus::kBadMarker);
 }
 
-TEST(Jpeg, RefusesTablesJpegDoesNotAllow) {
+TEST(Jpeg, RejectsTablesJpegDoesNotAllow) {
   auto random = Repeatable(15);
   const Bytes file = JpegFile(RandomPicture(random, 16, 16, Gray()));
   const auto huffman = [&](const Bytes& body) { return WithSegment(file, 0xC4, JpegSegment(0xC4, body)); };
@@ -764,7 +764,7 @@ TEST(Jpeg, RefusesTablesJpegDoesNotAllow) {
   EXPECT_EQ(ReadJpeg(steps(Bytes(40, 0))).status, JpegStatus::kBadTable);
 }
 
-TEST(Jpeg, RefusesAScanJpegDoesNotAllow) {
+TEST(Jpeg, RejectsAScanJpegDoesNotAllow) {
   auto random = Repeatable(16);
   const JpegPicture picture = RandomPicture(random, 16, 16, Colour(1, 1));
   const Bytes file = JpegFile(picture);
@@ -773,9 +773,9 @@ TEST(Jpeg, RefusesAScanJpegDoesNotAllow) {
   EXPECT_EQ(ReadJpeg(scan({0, 0, 63, 0})).status, JpegStatus::kBadScan) << "no components";
   EXPECT_EQ(ReadJpeg(scan({5, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 0, 63, 0})).status, JpegStatus::kBadScan) << "five";
   EXPECT_EQ(ReadJpeg(scan({1, 9, 0x00, 0, 63, 0})).status, JpegStatus::kBadScan) << "no such component";
-  EXPECT_EQ(ReadJpeg(scan({2, 1, 0x00, 1, 0x00, 0, 63, 0})).status, JpegStatus::kBadScan) << "one twice";
+  EXPECT_EQ(ReadJpeg(scan({2, 1, 0x00, 1, 0x00, 0, 63, 0})).status, JpegStatus::kBadScan) << "a component twice";
   EXPECT_EQ(ReadJpeg(scan({1, 1, 0x40, 0, 63, 0})).status, JpegStatus::kBadScan) << "a fifth table";
-  EXPECT_EQ(ReadJpeg(scan({1, 1, 0x22, 0, 63, 0})).status, JpegStatus::kBadScan) << "a table not given";
+  EXPECT_EQ(ReadJpeg(scan({1, 1, 0x22, 0, 63, 0})).status, JpegStatus::kBadScan) << "an undefined table";
   EXPECT_EQ(ReadJpeg(scan({1, 1, 0x00, 0, 63})).status, JpegStatus::kBadScan) << "too short";
   // More than ten blocks in a unit.
   const JpegPicture many = RandomPicture(random, 16, 16, {{1, 4, 2, 0}, {2, 2, 1, 1}, {3, 1, 1, 1}});
@@ -790,7 +790,7 @@ TEST(Jpeg, RefusesAScanJpegDoesNotAllow) {
   EXPECT_EQ(ReadJpeg(WithSegment(file, 0xDB, Bytes{})).status, JpegStatus::kBadScan);
 }
 
-TEST(Jpeg, RefusesCodedDataItsTablesDoNotAllow) {
+TEST(Jpeg, RejectsCodedDataItsTablesDoNotAllow) {
   // A gray picture whose only scan's data begins with sixteen 1 bits, which is
   // no code in the standard table for averages.
   auto random = Repeatable(17);
@@ -804,7 +804,7 @@ TEST(Jpeg, RefusesCodedDataItsTablesDoNotAllow) {
   EXPECT_EQ(reading.rows, 0U);
 }
 
-TEST(Jpeg, SaysWhereThePictureEndsTooSoon) {
+TEST(Jpeg, ReportsAPictureThatEndsTooSoon) {
   auto random = Repeatable(18);
   const JpegPicture picture = RandomPicture(random, 24, 40, Colour(2, 2));
   JpegOptions options;
@@ -827,7 +827,7 @@ TEST(Jpeg, SaysWhereThePictureEndsTooSoon) {
   EXPECT_EQ(ReadJpeg(std::span(file).first(file.size() - 2)).status, JpegStatus::kOk);
 }
 
-TEST(Jpeg, GivesTheSameRowsHoweverTheFileIsCutUp) {
+TEST(Jpeg, ProducesTheSameRowsHoweverTheFileIsSplit) {
   auto random = Repeatable(19);
   const JpegPicture picture = RandomPicture(random, 33, 17, Colour(2, 1));
   JpegOptions options;
@@ -858,7 +858,7 @@ std::size_t StepsFor(const Bytes& file) {
   return steps;
 }
 
-TEST(Jpeg, DecodesNoMoreUnitsOfBlocksAStepThanItSays) {
+TEST(Jpeg, DecodesNoMoreMcusAStepThanItsStatedLimit) {
   // Two gray pictures, each one row of blocks high, that differ only in width:
   // 17 blocks across and 1. The wider one takes as many more steps as it takes
   // to decode 16 more blocks at kMcusPerStep per step.
@@ -869,7 +869,7 @@ TEST(Jpeg, DecodesNoMoreUnitsOfBlocksAStepThanItSays) {
   EXPECT_EQ(StepsFor(wide) - StepsFor(narrow), more);
 }
 
-TEST(Jpeg, HoldsAStepToItsBoundWhateverTheData) {
+TEST(Jpeg, KeepsAStepWithinItsBoundForAnyData) {
   // The longest codes and the most bits possible, in units of ten blocks:
   // ReadJpeg checks each step against MostInputPerStep().
   JpegPicture picture;
@@ -888,7 +888,7 @@ TEST(Jpeg, HoldsAStepToItsBoundWhateverTheData) {
   EXPECT_EQ(reading.status, JpegStatus::kOk);
 }
 
-TEST(Jpeg, KeepsItsSumsInRangeWhateverTheCoefficients) {
+TEST(Jpeg, KeepsItsSumsInRangeForAnyCoefficients) {
   JpegPicture picture;
   picture.width = 16;
   picture.height = 8;
@@ -907,7 +907,7 @@ TEST(Jpeg, KeepsItsSumsInRangeWhateverTheCoefficients) {
   }
 }
 
-TEST(Jpeg, SaysWhenItHasNoRoomForThePicture) {
+TEST(Jpeg, ReportsWhenItHasNoRoomForThePicture) {
   auto random = Repeatable(20);
   const JpegPicture picture = RandomPicture(random, 40, 20, Colour(2, 2));
   const Bytes file = JpegFile(picture);
@@ -927,7 +927,7 @@ TEST(Jpeg, SaysWhenItHasNoRoomForThePicture) {
   }
 }
 
-TEST(Jpeg, SaysWhenItsSourceFails) {
+TEST(Jpeg, ReportsWhenItsSourceFails) {
   // Wherever the source fails: in a segment, between segments, in the coded
   // data, and at a restart marker.
   auto random = Repeatable(21);
@@ -983,7 +983,7 @@ TEST(Jpeg, StopsAtItsLastRow) {
   EXPECT_LE(reading.taken, length + 4);
 }
 
-TEST(Jpeg, ChoosesTheMostItCanReadSmallerAndStillBeAsLargeAsShown) {
+TEST(Jpeg, ChoosesTheLargestReductionThatKeepsThePictureAsLargeAsShown) {
   JpegHeader header;
   header.width = 1600;
   header.height = 2400;
@@ -1007,7 +1007,7 @@ TEST(Jpeg, ChoosesTheMostItCanReadSmallerAndStillBeAsLargeAsShown) {
   EXPECT_EQ(JpegReader::HeightAt(header, JpegReduction::kNone), 300U);
 }
 
-TEST(Jpeg, NeedsNoRoomForAHeaderItDoesNotRead) {
+TEST(Jpeg, NeedsNoRoomForAPictureItDoesNotDecode) {
   JpegHeader header;
   EXPECT_EQ(JpegReader::RowBytesFor(header, JpegReduction::kNone), 0U);
   header.width = 16;

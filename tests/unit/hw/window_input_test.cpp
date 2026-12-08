@@ -31,7 +31,7 @@ struct InputFixture {
   WindowInput input{clock, script};
 };
 
-TEST(WindowInput, TellsOfAPressAndAReleaseAtTheTimesTheyHappened) {
+TEST(WindowInput, ReportsAPressAndAReleaseAtTheTimesTheyHappened) {
   InputFixture f;
   EXPECT_TRUE(f.input.Start());
   EXPECT_TRUE(f.script.started);
@@ -49,7 +49,7 @@ TEST(WindowInput, TellsOfAPressAndAReleaseAtTheTimesTheyHappened) {
   EXPECT_EQ(events[1].timeUs, 81'000u);
 }
 
-TEST(WindowInput, TellsOfAHoldOnceAButtonHasBeenDownLongEnough) {
+TEST(WindowInput, ReportsAHoldOnceAButtonHasBeenDownLongEnough) {
   InputFixture f;
   ASSERT_TRUE(f.input.Start());
   f.input.Hold(ButtonBit(Button::kPower), 1'000'000);
@@ -77,7 +77,7 @@ TEST(WindowInput, TellsOfAHoldOnceAButtonHasBeenDownLongEnough) {
   EXPECT_EQ(events[0].kind, InputEventKind::kRelease);
 }
 
-TEST(WindowInput, TakesNothingBeforeItHasStarted) {
+TEST(WindowInput, AcceptsNoInputBeforeItHasStarted) {
   InputFixture f;
   f.input.Hold(ButtonBit(Button::kConfirm), 1'000);
   InputEvent event{};
@@ -92,7 +92,7 @@ TEST(WindowInput, TakesNothingBeforeItHasStarted) {
   EXPECT_TRUE(Drain(f.input).empty());
 }
 
-TEST(WindowInput, HandsOutTheWindowsAndTheScriptsEventsOldestFirst) {
+TEST(WindowInput, ReturnsTheWindowsAndTheScriptsEventsOldestFirst) {
   InputFixture f;
   ASSERT_TRUE(f.input.Start());
   f.script.Press(Button::kDown, 2'000);
@@ -116,7 +116,7 @@ TEST(WindowInput, HandsOutTheWindowsAndTheScriptsEventsOldestFirst) {
   EXPECT_EQ(events[4].timeUs, 8'000u);
 }
 
-TEST(WindowInput, SaysWhichButtonsTheApplicationHasBeenToldAreDown) {
+TEST(WindowInput, ReportsWhichButtonsTheApplicationHasBeenToldAreDown) {
   InputFixture f;
   ASSERT_TRUE(f.input.Start());
   f.script.Press(Button::kBack, 2'000);
@@ -141,7 +141,7 @@ TEST(WindowInput, SaysWhichButtonsTheApplicationHasBeenToldAreDown) {
   EXPECT_EQ(f.input.Told(), ButtonBit(Button::kBack));
 }
 
-TEST(WindowInput, LetsEveryButtonGoTogether) {
+TEST(WindowInput, ReleasesEveryButtonTogether) {
   InputFixture f;
   ASSERT_TRUE(f.input.Start());
   f.input.Hold(ButtonBit(Button::kUp), 1'000);
@@ -162,7 +162,7 @@ TEST(WindowInput, LetsEveryButtonGoTogether) {
   EXPECT_EQ(f.input.Told(), 0);
 }
 
-TEST(WindowInput, NeverDatesAnEventBeforeOneItHasAlreadyGiven) {
+TEST(WindowInput, NeverDatesAnEventBeforeOneItHasAlreadyReturned) {
   InputFixture f;
   ASSERT_TRUE(f.input.Start());
   f.input.Hold(ButtonBit(Button::kRight), 50'000);

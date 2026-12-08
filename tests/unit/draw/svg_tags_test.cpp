@@ -115,7 +115,7 @@ std::string Said(std::string_view document) {
   return reading.said;
 }
 
-TEST(SvgTags, TellsElementsAttributesAndText) {
+TEST(SvgTags, ReportsElementsAttributesAndText) {
   EXPECT_EQ(Said("<svg width=\"10\"><g><rect x='1' y=\"2\"/>hello</g></svg>"),
             "<svg width=\"10\"><g><rect x=\"1\" y=\"2\"/>{hello}</g></svg>");
   // Most places in a tag allow whitespace, and a line end is whitespace.
@@ -133,7 +133,7 @@ TEST(SvgTags, TellsElementsAttributesAndText) {
   EXPECT_EQ(Said("\xEF\xBB\xBF <a>one<b/>two</a>\n"), "{\xEF\xBB\xBF }<a>{one}<b/>{two}</a>{\n}");
 }
 
-TEST(SvgTags, SaysTheSameWhateverPiecesTheBytesComeIn) {
+TEST(SvgTags, ReportsTheSameTokensHoweverTheBytesAreSplit) {
   const std::string_view document =
       "<?xml version=\"1.0\"?>\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x.dtd\" [ <!ENTITY a \"b>c\"> ]>\n"
       "<!-- a comment -- with > and <tags/> in it -->\n"
@@ -168,7 +168,7 @@ TEST(SvgTags, ReadsTheFiveEntitiesAndCharactersByNumber) {
             "<a b=\"\x7F\xC2\x80\xDF\xBF\xE0\xA0\x80\xEF\xBF\xBF\xF0\x90\x80\x80\"/>");
 }
 
-TEST(SvgTags, AnEntityItDoesNotKnowStandsForNothing) {
+TEST(SvgTags, ExpandsAnUnknownEntityToNothing) {
   // An entity that a document type could have declared, and numbers that are
   // not characters: zero, UTF-16 surrogates, and one past the last character.
   for (const std::string_view entity :
@@ -180,7 +180,7 @@ TEST(SvgTags, AnEntityItDoesNotKnowStandsForNothing) {
   }
 }
 
-TEST(SvgTags, AnAmpersandThatBeginsNoEntityIsItself) {
+TEST(SvgTags, KeepsAnAmpersandThatBeginsNoEntity) {
   EXPECT_EQ(Said("<a b='fish & chips' c='a&&b' d='x&y z'>R&D, &c. &</a>"),
             "<a b=\"fish & chips\" c=\"a&&b\" d=\"x&y z\">{R&D, &c. &}</a>");
   // The text after the `&` is too long to be an entity's name.
@@ -190,7 +190,7 @@ TEST(SvgTags, AnAmpersandThatBeginsNoEntityIsItself) {
   EXPECT_EQ(Read("<a b='&amp' c=\"&\"/>").unknownEntities, 0u);
 }
 
-TEST(SvgTags, PassesOverCommentsInstructionsAndADocumentType) {
+TEST(SvgTags, SkipsCommentsProcessingInstructionsAndADocumentType) {
   // An instruction ends at the first `?>`, wherever that is.
   EXPECT_EQ(Said("<?xml version='1.0'?><a><?php echo '?>'; ?>x</a>"), "<a>{'; ?>x}</a>");
   EXPECT_EQ(Said("<a><?b ? > ?? >?></a>"), "<a></a>");
@@ -208,7 +208,7 @@ TEST(SvgTags, PassesOverCommentsInstructionsAndADocumentType) {
   }
 }
 
-TEST(SvgTags, TextMarkedAsTextIsGivenAsItIs) {
+TEST(SvgTags, ReturnsCdataSectionsAsWritten) {
   EXPECT_EQ(Said("<style><![CDATA[a < b && c > d &amp; <e/>]]></style>"), "<style>{a < b && c > d &amp; <e/>}</style>");
   // Square brackets that do not end the CDATA section are part of its text.
   EXPECT_EQ(Said("<a><![CDATA[x]y]]z]]]]></a>"), "<a>{x]y]]z]]}</a>");
@@ -220,7 +220,7 @@ TEST(SvgTags, TextMarkedAsTextIsGivenAsItIs) {
   }
 }
 
-TEST(SvgTags, ANameTooLongIsCutShort) {
+TEST(SvgTags, TruncatesANameThatIsTooLong) {
   const std::string name(SvgTagReader::kLongestName, 'n');
   EXPECT_EQ(Said("<" + name + " " + name + "='1'></" + name + ">"), "<" + name + " " + name + "=\"1\"></" + name + ">");
   // One byte more, or a hundred more, gives the same result.
@@ -242,7 +242,7 @@ TEST(SvgTags, CountsTheElementsThatAreOpen) {
   EXPECT_EQ(reader.Finish(), SvgTagStatus::kTruncated);
 }
 
-TEST(SvgTags, SaysWhereTagsGoWrong) {
+TEST(SvgTags, ReportsWhereTagsGoWrong) {
   struct Case {
     std::string_view document;
     SvgTagStatus status;
@@ -285,7 +285,7 @@ TEST(SvgTags, SaysWhereTagsGoWrong) {
   EXPECT_STREQ(bn::draw::SvgTagStatusName(SvgTagStatus::kUnbalanced), "unbalanced");
 }
 
-TEST(SvgTags, OnceItHasFailedItTakesEverythingAndTellsNothing) {
+TEST(SvgTags, AfterAFailureConsumesEverythingAndReturnsNoTokens) {
   SvgTagReader reader;
   SvgTagToken token;
   std::string_view bytes = "<a><<";
@@ -299,7 +299,7 @@ TEST(SvgTags, OnceItHasFailedItTakesEverythingAndTellsNothing) {
   EXPECT_EQ(reader.ErrorOffset(), 4u);
 }
 
-TEST(SvgTags, TheEndOfAPieceCanBeHandedBackAndComesAgain) {
+TEST(SvgTags, ReturnsAgainTheEndOfAPieceTheCallerGivesBack) {
   // The caller consumes at most five bytes of each piece of a value or of text,
   // and gives the rest back.
   const std::string value = "M0 0L10 10 20 20 30 30 40 40 50 50 60 60 70 70 80 80 90 90z";
@@ -342,7 +342,7 @@ TEST(SvgTags, TheEndOfAPieceCanBeHandedBackAndComesAgain) {
   }
 }
 
-TEST(SvgTags, SaysWhereTheTagItLastBeganStarts) {
+TEST(SvgTags, ReportsWhereTheLastTagItBeganStarts) {
   const std::string_view document =
       "<?xml version='1.0'?>\n<a x='1'>text &amp; <b y=\"2\" z='&lt;'/><!-- <c> --><![CDATA[<e>]]><d\n></d></a>";
   // The offset of the `<` of each start tag and each end tag.
@@ -372,7 +372,7 @@ TEST(SvgTags, SaysWhereTheTagItLastBeganStarts) {
   }
 }
 
-TEST(SvgTags, APieceOfAValueStraightFromTheBytesIsTheLastOfWhatWasTaken) {
+TEST(SvgTags, EndsAPieceOfAValueFromTheInputAtTheLastByteConsumed) {
   // So a caller that keeps the bytes can find where a value is written in them:
   // the value ends at the count of bytes consumed so far.
   const std::string_view document = "<a id='name' other=\"x&amp;yz\"/>";
@@ -397,7 +397,7 @@ TEST(SvgTags, APieceOfAValueStraightFromTheBytesIsTheLastOfWhatWasTaken) {
   }
 }
 
-TEST(SvgTags, GivesALongValueOrTextInPiecesNoLongerThanTheLongest) {
+TEST(SvgTags, ReturnsALongValueOrTextInPiecesNoLongerThanTheLimit) {
   // However many bytes the tag reader receives at once, it limits a piece to
   // kLongestPiece, so a caller that consumes the front of each piece and gives
   // the rest back makes it examine no more than that again.
@@ -422,7 +422,7 @@ TEST(SvgTags, GivesALongValueOrTextInPiecesNoLongerThanTheLongest) {
   EXPECT_EQ(texts, text + text);
 }
 
-TEST(SvgTags, AnyBytesAtAllEndInAStatus) {
+TEST(SvgTags, EndsInAStatusForAnyBytes) {
   // The documents are made of the bytes that mean something to the tag reader,
   // so that they reach each of its states, and of any byte at all.
   std::mt19937 random = Repeatable(31);

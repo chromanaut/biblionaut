@@ -156,7 +156,7 @@ TEST(InputSampler, ReportsAHoldOnceForEachLongPress) {
   EXPECT_EQ(events[0].timeUs, pressedAgain + 50'000);
 }
 
-TEST(InputSampler, AShortPressIsNeverAHold) {
+TEST(InputSampler, NeverReportsAShortPressAsAHold) {
   InputSampler sampler(2, 50'000);
   std::uint64_t time = 0;
   std::vector<InputEvent> events = Feed(sampler, time, {kDown, kDown, kDown, kNone, kNone});
@@ -166,7 +166,7 @@ TEST(InputSampler, AShortPressIsNeverAHold) {
   EXPECT_TRUE(Feed(sampler, time, {kNone, kNone}).empty());
 }
 
-TEST(InputSampler, EveryButtonChangingAndHoldingAtOnceFitsInOneAnswer) {
+TEST(InputSampler, FitsAPressAndAHoldOfEveryButtonInOneSample) {
   InputSampler sampler(1, 0);  // Accepted at once, and held at once.
   const auto all = static_cast<ButtonSet>((1U << bn::core::kButtonCount) - 1);
   const InputSampler::Events events = sampler.Sample(all, 5);
@@ -174,10 +174,10 @@ TEST(InputSampler, EveryButtonChangingAndHoldingAtOnceFitsInOneAnswer) {
   EXPECT_EQ(events.end() - events.begin(), static_cast<std::ptrdiff_t>(2 * bn::core::kButtonCount));
 }
 
-TEST(InputSampler, SaysWhetherTheLatestReadingShowedWhatIsBelieved) {
+TEST(InputSampler, ReportsWhetherTheLatestReadingMatchesTheAcceptedState) {
   InputSampler sampler;  // Two readings must agree.
   std::uint64_t time = 0;
-  EXPECT_TRUE(sampler.Settled()) << "nothing down, and nothing read";
+  EXPECT_TRUE(sampler.Settled()) << "no button down, and no reading yet";
   (void)Feed(sampler, time, {kNone});
   EXPECT_TRUE(sampler.Settled());
   // A reading shows a button down: a change may be on its way.
@@ -203,7 +203,7 @@ TEST(PowerMode, HasANameForEachMode) {
   EXPECT_STREQ(bn::core::PowerModeName(static_cast<bn::core::PowerMode>(bn::core::kPowerModes)), "awake");
 }
 
-TEST(ButtonBit, GivesEachButtonItsOwnBit) {
+TEST(ButtonBit, AssignsEachButtonItsOwnBit) {
   ButtonSet seen = 0;
   for (std::size_t i = 0; i < bn::core::kButtonCount; ++i) {
     const ButtonSet bit = ButtonBit(static_cast<Button>(i));

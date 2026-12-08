@@ -37,7 +37,7 @@ bool Holds(const std::uint8_t* piece, std::size_t size, std::uint8_t fill) {
   return std::all_of(piece, piece + size, [fill](std::uint8_t byte) { return byte == fill; });
 }
 
-TEST(RegionHeap, StartsEmptyWithAllOfItsMemoryToGive) {
+TEST(RegionHeap, StartsEmptyWithAllOfItsMemoryFree) {
   const HeapFixture fixture;
   EXPECT_EQ(fixture.heap.Capacity(), 4096u);
   EXPECT_EQ(fixture.heap.Used(), 0u);
@@ -46,7 +46,7 @@ TEST(RegionHeap, StartsEmptyWithAllOfItsMemoryToGive) {
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
 
-TEST(RegionHeap, GivesOutPiecesThatAreAlignedAndDoNotOverlap) {
+TEST(RegionHeap, AllocatesPiecesThatAreAlignedAndDoNotOverlap) {
   HeapFixture fixture;
   std::vector<std::pair<std::uint8_t*, std::size_t>> pieces;
   std::size_t used = 0;
@@ -69,9 +69,9 @@ TEST(RegionHeap, GivesOutPiecesThatAreAlignedAndDoNotOverlap) {
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
 
-TEST(RegionHeap, RefusesWhatDoesNotFitAndCountsIt) {
+TEST(RegionHeap, RejectsWhatDoesNotFitAndCountsIt) {
   HeapFixture fixture;
-  EXPECT_EQ(fixture.heap.Allocate(4096), nullptr) << "there is the overhead to fit as well";
+  EXPECT_EQ(fixture.heap.Allocate(4096), nullptr) << "the overhead must fit as well";
   EXPECT_EQ(fixture.heap.Allocate(SIZE_MAX), nullptr);
   EXPECT_EQ(fixture.heap.Allocate(SIZE_MAX - 3), nullptr);
   EXPECT_EQ(fixture.heap.FailureCount(), 3u);
@@ -109,7 +109,7 @@ TEST(RegionHeap, HandlesTheSmallestPieceAtTheVeryEndOfItsMemory) {
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
 
-TEST(RegionHeap, JoinsAPieceGivenBackToTheFreeSpaceOnEitherSide) {
+TEST(RegionHeap, MergesAFreedPieceWithTheFreeSpaceOnEitherSide) {
   // Three pieces and then the rest, freed in every order: whatever the order,
   // the whole region ends as one free piece again.
   std::array<int, 4> order = {0, 1, 2, 3};
@@ -151,7 +151,7 @@ TEST(RegionHeap, UsesTheFirstFreeSpaceThatIsBigEnough) {
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
 
-TEST(RegionHeap, ShrinksAPieceWhereItIsAndGivesBackTheRest) {
+TEST(RegionHeap, ShrinksAPieceInPlaceAndFreesTheRest) {
   HeapFixture fixture;
   std::uint8_t* piece = fixture.Get(1000, 0xAB);
   void* after = fixture.heap.Allocate(100);
@@ -172,7 +172,7 @@ TEST(RegionHeap, ShrinksAPieceWhereItIsAndGivesBackTheRest) {
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
 
-TEST(RegionHeap, GrowsAPieceWhereItIsWhenTheSpaceAfterItIsFree) {
+TEST(RegionHeap, GrowsAPieceInPlaceWhenTheSpaceAfterItIsFree) {
   HeapFixture fixture;
   std::uint8_t* piece = fixture.Get(100, 0x11);
   // Nothing after it but free space.
@@ -193,7 +193,7 @@ TEST(RegionHeap, GrowsAPieceWhereItIsWhenTheSpaceAfterItIsFree) {
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
 
-TEST(RegionHeap, MovesAPieceThatCannotGrowWhereItIs) {
+TEST(RegionHeap, MovesAPieceThatCannotGrowInPlace) {
   HeapFixture fixture;
   std::uint8_t* piece = fixture.Get(100, 0x44);
   std::uint8_t* after = fixture.Get(100, 0x55);
@@ -203,13 +203,13 @@ TEST(RegionHeap, MovesAPieceThatCannotGrowWhereItIs) {
   EXPECT_TRUE(Holds(moved, 100, 0x44));
   EXPECT_TRUE(Holds(after, 100, 0x55));
   EXPECT_EQ(fixture.heap.Used(), Cost(500) + Cost(100));
-  EXPECT_EQ(fixture.heap.HighWater(), Cost(500) + 2 * Cost(100)) << "while it moved, both were held";
+  EXPECT_EQ(fixture.heap.HighWater(), Cost(500) + 2 * Cost(100)) << "while it moved, both were allocated";
   // Its old place is free again.
   EXPECT_EQ(fixture.heap.Allocate(100), piece);
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
 
-TEST(RegionHeap, LeavesAPieceAsItWasWhenItCannotBeResized) {
+TEST(RegionHeap, LeavesAPieceUnchangedWhenItCannotBeResized) {
   HeapFixture fixture;
   std::uint8_t* piece = fixture.Get(1000, 0x66);
   std::uint8_t* after = fixture.Get(100, 0x77);
@@ -222,7 +222,7 @@ TEST(RegionHeap, LeavesAPieceAsItWasWhenItCannotBeResized) {
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
 
-TEST(RegionHeap, ResizingNothingIsAllocating) {
+TEST(RegionHeap, AllocatesWhenResizingNullptr) {
   HeapFixture fixture;
   void* piece = fixture.heap.Resize(nullptr, 64);
   ASSERT_NE(piece, nullptr);
@@ -257,7 +257,7 @@ TEST(RegionHeap, IgnoresWhatIsNotAPieceInUseAndCountsIt) {
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
 
-TEST(RegionHeap, CountsAPieceGivenBackTwiceThoughItsOldRecordStillSaysInUse) {
+TEST(RegionHeap, CountsAPieceFreedTwiceThoughItsOldRecordStillMarksItInUse) {
   // A piece freed next to free space before it merges into that space, and its
   // own record stays where it was, inside the larger free piece, still marking
   // it in use. The heap's memory here is the first half of the test's memory,
@@ -364,7 +364,7 @@ TEST(RegionHeap, IsNotFooledByBytesThatLookLikeAPieceOutsideItOrOffTheAlignment)
   EXPECT_TRUE(heap.IsConsistent());
 }
 
-TEST(RegionHeap, ResetTakesEverythingBackAndKeepsTheHighWater) {
+TEST(RegionHeap, ResetFreesEverythingAndKeepsTheHighWater) {
   HeapFixture fixture;
   ASSERT_NE(fixture.heap.Allocate(1000), nullptr);
   ASSERT_NE(fixture.heap.Allocate(2000), nullptr);
@@ -380,12 +380,12 @@ TEST(RegionHeap, ResetTakesEverythingBackAndKeepsTheHighWater) {
   EXPECT_EQ(fixture.heap.HighWaterSinceReset(), Cost(100));
   EXPECT_EQ(fixture.heap.HighWater(), most);
   fixture.heap.Free(small);
-  EXPECT_EQ(fixture.heap.HighWaterSinceReset(), Cost(100)) << "it is the most, not what is used now";
+  EXPECT_EQ(fixture.heap.HighWaterSinceReset(), Cost(100)) << "the most since the reset, not the current use";
   EXPECT_NE(fixture.heap.Allocate(4096 - kOverhead), nullptr);
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
 
-TEST(RegionHeap, MakesDoWithMemoryThatIsTooSmallOrStartsAnywhere) {
+TEST(RegionHeap, HandlesMemoryThatIsTooSmallOrMisaligned) {
   // No memory, or too little to hold one piece: the heap refuses every request.
   RegionHeap none{std::span<std::uint8_t>()};
   EXPECT_EQ(none.Capacity(), 0u);
@@ -417,7 +417,7 @@ TEST(RegionHeap, MakesDoWithMemoryThatIsTooSmallOrStartsAnywhere) {
   }
 }
 
-TEST(RegionHeap, NoticesWhenItsRecordsHaveBeenWrittenOver) {
+TEST(RegionHeap, DetectsOverwrittenRecords) {
   HeapFixture fixture;
   ASSERT_NE(fixture.heap.Allocate(100), nullptr);
   ASSERT_NE(fixture.heap.Allocate(100), nullptr);
@@ -442,7 +442,7 @@ void WriteHeader(std::span<std::uint8_t> memory, std::size_t offset, std::size_t
   std::memcpy(memory.data() + offset, header.data(), sizeof(header));
 }
 
-TEST(RegionHeap, TurnsAwayAPieceItCannotReachWhenARecordBeforeItHasBeenWrittenOver) {
+TEST(RegionHeap, RejectsAPieceItCannotReachPastAnOverwrittenRecord) {
   // The heap reaches a piece by walking the records of the pieces before it.
   // When one of those records has been overwritten, the walk ends early, leads
   // nowhere, or passes the piece, and the heap does not accept the pointer as a
@@ -502,7 +502,7 @@ TEST(RegionHeap, TurnsAwayAPieceItCannotReachWhenARecordBeforeItHasBeenWrittenOv
   }
 }
 
-TEST(RegionHeap, NoticesRecordsThatAgreeWithEachOtherButNotWithItsCounts) {
+TEST(RegionHeap, DetectsRecordsThatAgreeWithEachOtherButNotWithItsCounts) {
   // Three pieces in use, one after another from the start of the region. The
   // damage below leaves every piece's record consistent with its neighbors'
   // records, so only the heap's own counts can show it.
@@ -606,7 +606,7 @@ TEST(RegionHeap, SurvivesALongRunOfRequestsOfEveryKind) {
   EXPECT_TRUE(heap.IsConsistent());
 }
 
-TEST(RegionHeap, SurvivesALongRunInWhichWhatIsGivenBackIsOftenNotAPieceInUse) {
+TEST(RegionHeap, SurvivesALongRunInWhichWhatIsFreedIsOftenNotAPieceInUse) {
   // The same kind of run, with a caller that makes mistakes: it frees and
   // resizes pieces that it freed long before, and frees places inside pieces it
   // still holds. The heap must count each mistake and change nothing.
@@ -693,7 +693,7 @@ TEST_F(RegionHeapDeathTest, CatchesAWritePastTheEndOfAPiece) {
   EXPECT_DEATH(piece[31] = 1, "use-after-poison");
 }
 
-TEST_F(RegionHeapDeathTest, CatchesAPieceUsedAfterItWasGivenBackOrShrunk) {
+TEST_F(RegionHeapDeathTest, CatchesAPieceUsedAfterItWasFreedOrShrunk) {
   HeapFixture fixture;
   auto* piece = static_cast<volatile std::uint8_t*>(fixture.heap.Allocate(100));
   auto* shrunk = static_cast<volatile std::uint8_t*>(fixture.heap.Allocate(100));

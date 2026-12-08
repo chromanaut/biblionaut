@@ -190,7 +190,7 @@ class LevelPanelTest : public ::testing::Test {
   LevelPanel panel{fake, clock};
 };
 
-TEST_F(LevelPanelTest, ShowsAPicturesGraysInTheOneRefreshAskingForEachStripOnce) {
+TEST_F(LevelPanelTest, ShowsAPicturesGraysInOneRefreshAndRequestsEachStripOnce) {
   ASSERT_TRUE(panel.Start());
   Picture bands(4, Bands);
   ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
@@ -212,7 +212,7 @@ TEST_F(LevelPanelTest, ShowsAPicturesGraysInTheOneRefreshAskingForEachStripOnce)
   EXPECT_EQ(report.grayPassUs, 0U);
 }
 
-TEST_F(LevelPanelTest, ShowsAPictureInTwoLevelsOrSixteenInItsNearestOfFour) {
+TEST_F(LevelPanelTest, ShowsAPictureOfTwoOrSixteenLevelsInTheNearestOfFour) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
@@ -241,7 +241,7 @@ TEST_F(LevelPanelTest, WritesStripsThatAreColumnsOfThePanelEachInItsPlace) {
   }
 }
 
-TEST_F(LevelPanelTest, MakesAFastRefreshAHalfOneUntilWhatThePanelShowsIsKnown) {
+TEST_F(LevelPanelTest, MakesAFastRefreshAHalfOneUntilItKnowsWhatThePanelShows) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
   // After Start(), the panel shows whatever it showed before, which is not
@@ -274,7 +274,7 @@ TEST_F(LevelPanelTest, MakesAFastRefreshAHalfOneUntilWhatThePanelShowsIsKnown) {
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
 }
 
-TEST_F(LevelPanelTest, ShowsAPicturePreparedAheadByAFastRefreshAtOnce) {
+TEST_F(LevelPanelTest, ShowsAPreparedPictureWithAFastRefreshThatStartsAtOnce) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
   // The panel prepares nothing ahead while a fast refresh would not be correct.
@@ -309,7 +309,7 @@ TEST_F(LevelPanelTest, ShowsAPicturePreparedAheadByAFastRefreshAtOnce) {
   EXPECT_TRUE(Shows(Squares, 2));
 }
 
-TEST_F(LevelPanelTest, WritesAPictureAheadNoFurtherOnceAbandonedAndInFullIfItIsShown) {
+TEST_F(LevelPanelTest, StopsWritingAPictureAheadOnceItIsAbandonedAndWritesItInFullIfShown) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
   Picture bands(4, Bands);
@@ -355,7 +355,7 @@ TEST_F(LevelPanelTest, WaitsForAStripThatIsNotReady) {
   EXPECT_TRUE(Shows(Bands, 4));
 }
 
-TEST_F(LevelPanelTest, GivesUpAPictureWhoseStripCannotBeHadOrIsAbandonedBeforeItsRefresh) {
+TEST_F(LevelPanelTest, GivesUpAPictureWhenAStripFailsOrItIsAbandonedBeforeItsRefresh) {
   ASSERT_TRUE(panel.Start());
   Picture bands(4, Bands);
   bands.failAt = 1;
@@ -395,7 +395,7 @@ TEST_F(LevelPanelTest, LetsARefreshUnderWayFinishWhenItsPictureIsAbandoned) {
   EXPECT_FALSE(panel.LastShow().givenUp);
 }
 
-TEST_F(LevelPanelTest, RefusesAPictureWhileBusyOrNotStartedOrOfLevelsNoPictureHas) {
+TEST_F(LevelPanelTest, RejectsAPictureWhileBusyOrNotStartedOrWithAnUnsupportedLevelCount) {
   Picture bands(4, Bands);
   EXPECT_FALSE(panel.Show(bands, core::RefreshMode::kFull, 0));
   fake.present = false;
@@ -414,7 +414,7 @@ TEST_F(LevelPanelTest, RefusesAPictureWhileBusyOrNotStartedOrOfLevelsNoPictureHa
   EXPECT_TRUE(panel.Sleep());
 }
 
-TEST_F(LevelPanelTest, FailsWhenTheControllerRefusesARefreshOrNeverFinishesOne) {
+TEST_F(LevelPanelTest, FailsWhenTheControllerRejectsARefreshOrNeverFinishesOne) {
   ASSERT_TRUE(panel.Start());
   Picture bands(4, Bands);
   fake.refuse = true;

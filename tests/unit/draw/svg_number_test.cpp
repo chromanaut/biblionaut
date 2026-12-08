@@ -118,7 +118,7 @@ TEST(SvgNumber, StopsAtTheFirstCharacterThatIsNotPartOfTheNumber) {
   }
 }
 
-TEST(SvgNumber, SaysWhatIsNotANumberAndLeavesItsPlaceAlone) {
+TEST(SvgNumber, RejectsWhatIsNotANumberAndLeavesThePositionUnchanged) {
   for (const char* text :
        {"", "-", "+", ".", "-.", "+.", "e5", "E5", "1e", "1e-", "1e+", "--1", "+-1", "abc", " 1", ",1"}) {
     Number number = 99;
@@ -130,7 +130,7 @@ TEST(SvgNumber, SaysWhatIsNotANumberAndLeavesItsPlaceAlone) {
   }
 }
 
-TEST(SvgNumber, ReadsFromWhereItIsToldTo) {
+TEST(SvgNumber, ReadsFromTheGivenPosition) {
   const std::string_view text = "ab12.5cd";
   std::size_t at = 2;
   Number number = 0;
@@ -142,7 +142,7 @@ TEST(SvgNumber, ReadsFromWhereItIsToldTo) {
   EXPECT_FALSE(ScanNumber(text, at, number, clamped));
 }
 
-TEST(SvgNumber, HoldsANumberTooLargeAtTheLargestAndSaysSo) {
+TEST(SvgNumber, ClampsANumberTooLargeToTheLargestAndReportsIt) {
   constexpr double kLargest = 1073741824.0;
   for (const char* text : {"17394593339182234", "7014632285136346", "1073741825", "99999999999999999999999999999999",
                            "1e10", "5e300", "1e99999", "123456789012.5"}) {
@@ -171,7 +171,7 @@ TEST(SvgNumber, DropsDigitsAfterThePointThatCannotMatter) {
   EXPECT_EQ(tiny.value, 0);
 }
 
-TEST(SvgNumber, ReadsWhatAProgramWouldWrite) {
+TEST(SvgNumber, ReadsNumbersAsPrintfWritesThem) {
   std::mt19937 random = Repeatable(7);
   std::uniform_real_distribution<double> anywhere(-600000.0, 600000.0);
   std::uniform_real_distribution<double> small(-2.0, 2.0);
@@ -209,7 +209,7 @@ TEST(SvgNumber, CanBeUsedAgainAfterAReset) {
   EXPECT_FALSE(clamped);
 }
 
-TEST(SvgNumber, BecomesALengthAFactorOrAnAngle) {
+TEST(SvgNumber, ConvertsToALengthAScaleFactorOrAnAngle) {
   bool clamped = false;
   const auto number = [](const char* text) {
     Number value = 0;

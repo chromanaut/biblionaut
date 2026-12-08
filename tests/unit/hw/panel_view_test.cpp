@@ -238,7 +238,7 @@ TEST(PanelView, ShowsTheGraysOfAGrayPassOnceItIsOver) {
   EXPECT_EQ(view.Pixels()[(10 * kWidth) + 13], PanelView::kWhite);
 }
 
-TEST(PanelView, ChangesOnlyWhenWhatThePanelLooksLikeDoes) {
+TEST(PanelView, ChangesOnlyWhenThePanelsAppearanceChanges) {
   ViewFixture f;
   f.Show({{0, 0}});
   PanelView view({.width = kWidth, .height = kHeight}, ReadingTurn::kClockwise);

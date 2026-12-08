@@ -38,7 +38,7 @@ double Mean(const std::vector<std::uint8_t>& picture) {
   return sum / static_cast<double>(picture.size());
 }
 
-TEST(Dither, EveryPixelBecomesOneOfTheLevels) {
+TEST(Dither, ReducesEveryPixelToOneOfTheLevels) {
   std::mt19937 random = Repeatable(3);
   std::vector<std::uint8_t> picture(3072);  // 64 by 48.
   for (std::uint8_t& pixel : picture) {
@@ -50,7 +50,7 @@ TEST(Dither, EveryPixelBecomesOneOfTheLevels) {
   EXPECT_EQ(std::set<std::uint8_t>(four.begin(), four.end()), (std::set<std::uint8_t>{0, 85, 170, 255}));
 }
 
-TEST(Dither, APatchComesOutAsLightAsItsGraysWere) {
+TEST(Dither, KeepsAPatchAsLightAsItsGraysWere) {
   for (const std::uint32_t levels : {2U, 4U, 16U}) {
     for (const std::uint8_t gray : {std::uint8_t{20}, std::uint8_t{100}, std::uint8_t{128}, std::uint8_t{230}}) {
       const std::vector<std::uint8_t> patch = Dithered(std::vector<std::uint8_t>(6400, gray), 80, levels);
@@ -75,7 +75,7 @@ TEST(Dither, APatchComesOutAsLightAsItsGraysWere) {
   }
 }
 
-TEST(Dither, WhatIsALevelAlreadyStaysAsItIs) {
+TEST(Dither, LeavesPixelsThatAreAlreadyLevelsUnchanged) {
   std::vector<std::uint8_t> picture(1024, 255);  // 32 by 32.
   std::fill(picture.begin(), picture.begin() + 512, std::uint8_t{0});
   EXPECT_EQ(Dithered(picture, 32, 2), picture);
@@ -92,7 +92,7 @@ TEST(Dither, WhatIsALevelAlreadyStaysAsItIs) {
   EXPECT_EQ(Dithered(grays, 32, 256), grays);
 }
 
-TEST(Dither, WhatIsCarriedGoesOnFromOneCallToTheNext) {
+TEST(Dither, CarriesTheErrorFromOneCallToTheNext) {
   // Rows passed one at a time come out the same as rows passed in strips of any
   // size: the ditherer keeps the error it carries down from one call to the
   // next.
@@ -147,7 +147,7 @@ std::vector<std::uint8_t> DitheredThePlainWay(std::vector<std::uint8_t> picture,
   return picture;
 }
 
-TEST(Dither, ComesToWhatThePlainWayDoesForEveryKindOfPicture) {
+TEST(Dither, MatchesThePlainWayForEveryKindOfPicture) {
   // The ditherer looks up each level's gray, and skips a pixel that is white or
   // black with no error carried to it. Neither shortcut may change the result.
   // The test uses pictures of noise, of mostly paper with a little ink (the
@@ -192,7 +192,7 @@ TEST(Dither, ComesToWhatThePlainWayDoesForEveryKindOfPicture) {
   }
 }
 
-TEST(Dither, RefusesWhatItCannotDo) {
+TEST(Dither, RejectsWhatItDoesNotSupport) {
   std::vector<std::int16_t> errors(Ditherer::ErrorsFor(10));
   Ditherer ditherer;
   EXPECT_FALSE(ditherer.Begin(10, 1, errors));

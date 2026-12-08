@@ -294,6 +294,10 @@ bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
 }
 
 bool BookImporter::BeginDocument() noexcept {
+  if (!document_) {
+    Fail(Failure::kOutOfTurn, "");
+    return false;
+  }
   if (const ImportStatus began = importer_.Begin(*document_, sheets_, xml_, bundleFile_, bundle_.DataEnd(),
                                                  package_.Language(), &pictures_, sizer_.get(), &chapters_);
       began != ImportStatus::kOk) {

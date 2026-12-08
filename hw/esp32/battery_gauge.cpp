@@ -12,10 +12,10 @@ namespace {
 
 constexpr std::uint8_t kAddress = 0x55;
 constexpr std::uint32_t kClockHz = 400000;
-// A timeout under FreeRTOS's tick is none (as in t5/board.cpp).
+// A timeout shorter than FreeRTOS's tick counts as none (as in t5/board.cpp).
 constexpr int kTimeoutMs = 20;
 
-// Its standard commands, each two bytes (SLUUBD4A, table 2-1).
+// The gauge's standard commands, each two bytes (SLUUBD4A, table 2-1).
 constexpr std::uint8_t kTemperature = 0x06;  // Tenths of a kelvin.
 constexpr std::uint8_t kVoltage = 0x08;      // Millivolts.
 constexpr std::uint8_t kCurrent = 0x0C;      // Milliamps, signed: measured once a second.

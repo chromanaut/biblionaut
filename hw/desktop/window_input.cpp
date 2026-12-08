@@ -15,8 +15,8 @@ void WindowInput::Hold(core::ButtonSet down, std::uint64_t timeUs) noexcept {
 }
 
 void WindowInput::Read(std::uint64_t timeUs) noexcept {
-  // The sampler takes readings in time order: a hold is worked out from the
-  // time of the press.
+  // The sampler needs readings in time order, because it computes a hold
+  // from the time of the press.
   lastUs_ = std::max(lastUs_, timeUs);
   for (const core::InputEvent& event : sampler_.Sample(down_, lastUs_)) {
     if (count_ < queue_.size()) {
@@ -36,7 +36,7 @@ bool WindowInput::Next(core::InputEvent& event) noexcept {
   if (!started_) {
     return false;
   }
-  // A reading now, for a button that has been down long enough to be held.
+  // Takes a reading now, in case a button has been down long enough to be held.
   Read(clock_.NowUs());
   if (!scripted_) {
     core::InputEvent fromScript{};

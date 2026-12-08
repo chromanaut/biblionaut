@@ -11,38 +11,39 @@
 
 namespace bn::hw {
 
-// A panel whose controller keeps the picture it shows and the next in four
-// levels (hw/level_controller.h), shown pictures as core/display.h has it:
-// the T5's.
+// A panel whose controller keeps the picture it shows and the next picture
+// in four levels (hw/level_controller.h). It shows pictures through the
+// interface in core/display.h. The T5's panel is one.
 //
-// A picture is asked for its strips once. Each is turned into the panel's
-// four levels, each pixel the nearest, and written into the next image;
-// then one refresh shows it, grays and all. Nothing is written again after
-// it: the refresh leaves the picture in the image shown, which is what the
-// next fast refresh drives from.
+// The panel asks a picture for its strips once. It converts each strip into
+// the panel's four levels, with each pixel at the nearest one, and writes it
+// into the next image. Then one refresh shows the picture, including its
+// grays. The panel writes nothing again afterwards: the refresh leaves the
+// picture in the image shown, which the next fast refresh drives from.
 //
-// A fast refresh is right only while the image shown holds what the panel
+// A fast refresh is correct only while the image shown holds what the panel
 // shows: from the first half or full refresh after Start(), for as long as
-// every refresh is sent. A fast refresh asked for otherwise is made a half
-// one.
+// every refresh is sent. Otherwise the panel makes a half refresh instead of
+// a requested fast one.
 //
-// The drive voltages are the controller's: a panel driven frame by frame
-// takes them down after every refresh, so the time a picture asks them to
-// be kept up for is not kept, and a picture has no grays to leave out when
-// it is hurried. Nothing waits but Sleep(): Tick() writes strips until the
-// time it is given.
+// The controller manages the drive voltages: a panel driven frame by frame
+// takes them down after every refresh. So the panel ignores how long a
+// picture asks for them to be kept up, and a picture has no grays to leave
+// out when it is hurried. No method waits except Sleep(): Tick() writes
+// strips until the time it is given.
 class LevelPanel final : public core::Display {
  public:
-  // A refresh still under way after this long is taken to have failed.
+  // If a refresh is still under way after this long, the panel treats it as
+  // failed.
   static constexpr std::uint64_t kGiveUpUs = 20'000'000;
 
-  // Both outlast this.
+  // Both must outlive this object.
   LevelPanel(LevelController& controller, core::Clock& clock) noexcept;
 
   core::DisplaySize Size() const noexcept override { return controller_.Size(); }
   core::PanelTurn ReadingTurn() const noexcept override { return controller_.ReadingTurn(); }
   std::uint32_t Levels() const noexcept override { return 4; }
-  // The images keep four pixels to a byte.
+  // The images store four pixels per byte.
   std::uint16_t ColumnStep() const noexcept override { return 4; }
 
   [[nodiscard]] bool Start() noexcept override;
@@ -80,17 +81,19 @@ class LevelPanel final : public core::Display {
 
   // Starts a pass of `picture`'s strips.
   void BeginPass(core::PanelPicture& picture, bool ahead) noexcept;
-  // The pass's next strip can be written now: the picture has it ready, or
-  // the pass is over.
+  // Whether the pass's next strip can be written now: the picture has it
+  // ready, or the pass is over.
   bool NextStripReady() const noexcept;
-  // Writes the pass's next strip. True when the pass is over (or has
+  // Writes the pass's next strip. Returns true when the pass is over (or has
   // failed, or was given up).
   bool WriteNextStrip() noexcept;
-  // Turns a row of a picture's pixels into the panel's levels, into `out`.
+  // Converts a row of a picture's pixels into the panel's levels, and writes
+  // them into `out`.
   void TurnRow(std::span<const std::uint8_t> pixels, std::uint32_t levels, std::span<std::uint8_t> out) const noexcept;
   void EndPass(std::uint64_t now) noexcept;
-  // A strip could not be had, or did not fit: the pass is given up, and
-  // with it the picture, or what it was being written for.
+  // Called when a strip could not be produced or did not fit: gives up the
+  // pass, and with it the picture, or whatever the pass was writing the
+  // picture for.
   void GiveUpPass() noexcept;
   void StartRefresh(std::uint64_t now) noexcept;
   void Fail() noexcept;
@@ -100,11 +103,12 @@ class LevelPanel final : public core::Display {
 
   Phase phase_ = Phase::kIdle;
   bool started_ = false;
-  // The image shown holds what the panel shows, so a fast refresh is right.
+  // Whether the image shown holds what the panel shows, so that a fast
+  // refresh is correct.
   bool shownKnown_ = false;
 
-  // The picture being shown, while it is held, and the refresh it is shown
-  // by.
+  // The picture being shown, while the panel holds it, and the refresh that
+  // shows it.
   core::PanelPicture* showing_ = nullptr;
   core::RefreshMode mode_ = core::RefreshMode::kFull;
   // Whether the picture written into the next image has a gray in it.
@@ -118,8 +122,9 @@ class LevelPanel final : public core::Display {
   std::uint64_t waitSinceUs_ = 0;
   core::ShowReport report_;
 
-  // A byte of a picture in two levels as two bytes of levels, the first in
-  // the top byte; and a byte of a picture in sixteen as a nibble of levels.
+  // Tables that convert a byte of a picture of two levels into two bytes of
+  // levels, with the first in the top byte, and a byte of a picture of
+  // sixteen levels into a nibble of levels.
   std::array<std::uint16_t, 256> fromTwo_{};
   std::array<std::uint8_t, 256> fromSixteen_{};
 };

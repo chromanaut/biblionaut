@@ -8,7 +8,7 @@ namespace bn::hw {
 
 namespace {
 
-// What the stand-in's gauge counts as left in its battery.
+// The charge that the stand-in's gauge counts as remaining in its battery.
 constexpr std::uint16_t kSimRemainingMah = 1000;
 
 }  // namespace
@@ -40,8 +40,8 @@ core::BatteryReading SimPower::Battery() noexcept {
 }
 
 void SimPower::SwitchOff() noexcept {
-  // What is still buffered for the files this program writes goes out as
-  // it ends.
+  // Exiting flushes the data still buffered for the files that this program
+  // writes.
   // NOLINTNEXTLINE(concurrency-mt-unsafe): the program has one thread.
   std::exit(0);
 }

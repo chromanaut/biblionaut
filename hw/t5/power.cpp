@@ -14,20 +14,21 @@
 
 // The T5's power.
 //
-// Its battery is measured by a BQ27220 gauge (esp32/battery_gauge.h) and
-// charged by a BQ25896, which also says whether USB power is there and can
-// let go of the battery; both are on the board's I2C bus (t5/board.h). The
-// charger's registers are TI's datasheet's (SLUSC76C, section 9.4).
+// A BQ27220 gauge (esp32/battery_gauge.h) measures its battery, and a
+// BQ25896 charges it. The charger also reports whether USB power is present
+// and can disconnect the battery. Both are on the board's I2C bus
+// (t5/board.h). The charger's registers are as in TI's datasheet (SLUSC76C,
+// section 9.4).
 //
-// It stays awake and at full speed, and its Power key is not the
-// firmware's to read: the ways of spending idle time, and sleep at a
-// press, are not done yet.
+// The T5 stays awake and at full speed, and the firmware cannot read its
+// Power key: the ways to spend idle time, and sleep on a press, are not
+// implemented yet.
 //
-// Switching off is the charger's ship mode: on its battery the board then
-// has no power at all until the power key is pressed or USB power comes,
-// which is a start from nothing. With USB power there the charger feeds the
-// board from it whatever it is told, and would only stop charging, so the
-// device is left on.
+// Switching off uses the charger's ship mode: on battery, the board then
+// has no power at all until the power key is pressed or USB power arrives,
+// and the device then starts from nothing. While USB power is present, the
+// charger powers the board from it whatever the firmware tells it, and
+// would only stop charging, so the port leaves the device on.
 
 namespace bn::hw {
 
@@ -35,25 +36,28 @@ namespace {
 
 constexpr std::uint8_t kCharger = 0x6B;
 constexpr std::uint32_t kClockHz = 400000;
-// A timeout under FreeRTOS's tick is none (as in t5/board.cpp).
+// A timeout shorter than FreeRTOS's tick is no time at all (as in
+// t5/board.cpp).
 constexpr int kTimeoutMs = 20;
 
-// REG0B, the charger's status. Bit 2, PG_STAT: the input is there and good.
+// REG0B, the charger's status. Bit 2, PG_STAT: the input is present and
+// good.
 constexpr std::uint8_t kChargerStatus = 0x0B;
 constexpr unsigned kPowerGood = 0x04U;
-// REG09. Bit 5, BATFET_DIS: lets go of the battery, which is ship mode.
-// Bit 3, BATFET_DLY: if set, only after 10 to 15 s.
+// REG09. Bit 5, BATFET_DIS: disconnects the battery, which is ship mode.
+// Bit 3, BATFET_DLY: if set, the disconnect happens only after 10 to 15 s.
 constexpr std::uint8_t kChargerControl = 0x09;
 constexpr unsigned kBatteryOff = 0x20U;
 constexpr unsigned kBatteryOffLater = 0x08U;
 
-// ExternalPower() is asked at every turn of the loop, and the charger only
-// this often.
+// The loop calls ExternalPower() at every turn, but the port asks the
+// charger only this often.
 constexpr std::int64_t kAskChargerEveryUs = 250'000;
-// How long the card is given to finish what it was last told, before the
-// power goes (as on the X4).
+// How long the card gets to finish its last command before the power goes
+// (as on the X4).
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
-// Longer than the board takes to lose its power once the battery is let go.
+// Longer than the board takes to lose its power once the battery is
+// disconnected.
 constexpr TickType_t kAfterOff = pdMS_TO_TICKS(1000);
 
 class T5PowerPort final : public core::Power {
@@ -81,8 +85,8 @@ class T5PowerPort final : public core::Power {
 
   [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override { return mode == core::PowerMode::kAwake; }
 
-  // The gauge's own measurement, made with its own calibration. It
-  // measures once a second, so one reading is all there is to take.
+  // The gauge's own measurement, made with its own calibration. The gauge
+  // measures once a second, so a single reading is enough.
   [[nodiscard]] core::BatteryReading Battery() noexcept override {
     std::uint16_t millivolts = 0;
     if (!ready_ || !gauge_.Millivolts(millivolts)) {
@@ -132,9 +136,10 @@ class T5PowerPort final : public core::Power {
       (void)i2c_master_transmit(charger_, bytes.data(), bytes.size(), kTimeoutMs);
       vTaskDelay(kAfterOff);
     }
-    // Still running: the charger did not take it, and the device stays on.
-    // (The chip's deepest sleep would draw less, but its code is kept in
-    // the internal RAM, about 2.5 KB of it, for what should not happen.)
+    // Still running: the charger did not accept the write, and the device
+    // stays on. (The chip's deepest sleep would draw less, but its code
+    // occupies about 2.5 KB of internal RAM, for a case that should not
+    // happen.)
   }
 
  private:

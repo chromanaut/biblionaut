@@ -21,7 +21,7 @@ namespace bn::firmware {
 
 namespace {
 
-// Rows read back, or written as whole rows, at a time.
+// How many rows the check reads back, or writes as whole rows, at a time.
 constexpr std::size_t kBandRows = 80;
 // The most bytes a row of a supported panel takes: the X4's 100.
 constexpr std::size_t kMostRowBytes = 100;
@@ -48,8 +48,8 @@ Windows OddWindows(core::DisplaySize size) noexcept {
 
 alignas(4) std::array<std::uint8_t, kBandRows * kMostRowBytes> buffer{};
 
-// The byte a pattern has at a place: every byte of a plane different from
-// its neighbours, and no two patterns alike.
+// The byte that a pattern has at a position. Each byte of a plane differs
+// from its neighbors, and no two patterns are alike.
 std::uint8_t PatternAt(std::uint32_t seed, std::size_t row, std::size_t byte) noexcept {
   std::uint32_t x = (static_cast<std::uint32_t>(row) * 131U) + (static_cast<std::uint32_t>(byte) * 7919U) + seed;
   x ^= x >> 7U;
@@ -65,8 +65,8 @@ bool Inside(const hw::DisplayWindow& window, std::size_t row, std::size_t byte) 
 
 const char* PlaneName(hw::DisplayPlane plane) noexcept { return plane == hw::DisplayPlane::kNew ? "new" : "old"; }
 
-// Lets the other tasks have a turn: the idle task is watched, and the
-// firmware is ended if it gets none for a few seconds.
+// Lets the other tasks run: the watchdog watches the idle task, and ends the
+// firmware if the idle task gets no turn for a few seconds.
 void LetOthersRun() noexcept { vTaskDelay(1); }
 
 void WaitForPanel(hw::PlaneController& display) noexcept {
@@ -77,8 +77,8 @@ void WaitForPanel(hw::PlaneController& display) noexcept {
   LetOthersRun();
 }
 
-// Fills `window` of a plane with `seed`'s pattern. False if the panel would
-// not take it.
+// Fills `window` of a plane with `seed`'s pattern. Returns false if the panel
+// rejects the write.
 bool WriteWindow(hw::PlaneController& display, hw::DisplayPlane plane, hw::DisplayWindow window,
                  std::uint32_t seed) noexcept {
   const std::span<std::uint8_t> data = std::span(buffer).first(window.Size());
@@ -142,7 +142,7 @@ bool FillByEights(hw::PlaneController& display, hw::DisplayPlane plane, std::uin
   return true;
 }
 
-// Reads a plane back and says on the console whether it holds `seed`'s
+// Reads a plane back and logs to the console whether it holds `seed`'s
 // pattern, with `oddSeed`'s in the odd windows if `odd`.
 void Check(hw::PlaneController& display, hw::DisplayPlane plane, const char* how, std::uint32_t seed, bool odd,
            std::uint32_t oddSeed, std::int64_t writeUs) noexcept {
@@ -181,9 +181,9 @@ void Check(hw::PlaneController& display, hw::DisplayPlane plane, const char* how
     }
   }
   if (!read) {
-    // As on the X3, whose controller's memory is not read back: what was
-    // written cannot be checked here, only that it was taken, and how long
-    // it took.
+    // As on the X3, whose controller's memory is not read back: the check
+    // cannot verify what was written, only that the panel accepted it, and
+    // how long that took.
     esp_rom_printf("window check: %s plane, %s: written in %u us; the plane could not be read back\n", PlaneName(plane),
                    how, static_cast<unsigned>(writeUs));
     return;
@@ -233,8 +233,8 @@ void RunWindowCheck() noexcept {
   const Windows oddWindows = OddWindows(size);
   std::uint32_t seed = 1;
   for (const hw::DisplayPlane plane : {hw::DisplayPlane::kNew, hw::DisplayPlane::kOld}) {
-    // Each way twice, with another pattern, so that what one left behind
-    // cannot pass for what the next wrote.
+    // Tries each way twice, with a different pattern each time, so that what
+    // one write left behind cannot pass for what the next one wrote.
     for (int round = 0; round < 2; ++round) {
       Try(display, plane, "whole rows", FillByRows, seed++);
       Try(display, plane, "columns of a byte", FillByColumns, seed++);
@@ -260,7 +260,7 @@ void RunWindowCheck() noexcept {
     }
     Check(display, plane, "odd windows over whole rows", base, true, over, took);
   }
-  // What a window refuses.
+  // Windows that WriteWindow() must refuse.
   const std::array<std::uint8_t, 2> two{};
   const bool refused =
       !display.WriteWindow(

@@ -14,9 +14,9 @@ namespace bn::hw {
 
 namespace {
 
-// The panel over the simulated one, of the kind the device's is: a
+// The display over the simulated panel, of the kind the device uses: a
 // PlanePanel over a panel of planes, as on the X4 and the X3, or a
-// LevelPanel over one of levels, as on the T5.
+// LevelPanel over a panel of levels, as on the T5.
 PlanePanel& Planes() noexcept {
   static PlanePanel instance(SystemPlaneController(), SystemClock());
   return instance;
@@ -43,8 +43,9 @@ SimDisplay& SystemSimDisplay() noexcept {
   return instance;
 }
 
-// The simulated panel; on a device of levels it refuses every call a panel
-// of planes takes, as the T5's firmware's stand-in does (hw/t5/platform.cpp).
+// The simulated panel. On a device whose panel has levels, it rejects every
+// call that a panel of planes accepts, as the stand-in in the T5's firmware
+// does (hw/t5/platform.cpp).
 hw::PlaneController& SystemPlaneController() noexcept { return SystemSimDisplay(); }
 
 core::Display& SystemDisplay() noexcept {

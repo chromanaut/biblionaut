@@ -5,11 +5,11 @@
 # hw/x4, hw/x3 and hw/t5) needs ESP-IDF, so it is built as an ESP-IDF
 # component by app/firmware/components/bn_hw.
 
-# The computer's own files, reached one way on every system the desktop
-# builds for (desktop/host_files.h), each system's calls in a file of its
-# own. The desktop port's card is made of them, and so are the tools that
-# read a file as the firmware reads one from its card
-# (tools/support/one_file.h), which reach the header as
+# Access to the host computer's files through one interface on every system
+# the desktop builds for (desktop/host_files.h), with each system's calls in
+# a separate file. The desktop port builds its card on them, and so do the
+# tools that read a file the way the firmware reads one from its card
+# (tools/support/one_file.h); those tools include the header as
 # "desktop/host_files.h".
 if(WIN32)
   add_library(bn_host_files STATIC desktop/host_files_windows.cpp)
@@ -43,8 +43,8 @@ add_library(bn_hw STATIC
   panel/level_panel.cpp
   panel/plane_panel.cpp
   panel/touch_turns.cpp)
-# include/ is what the other parts see. A port's own headers are included
-# from this directory, as "desktop/sim_display.h".
+# Other parts see only include/. The library's sources include a port's own
+# headers relative to this directory, as "desktop/sim_display.h".
 target_include_directories(bn_hw
   PUBLIC include
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -52,10 +52,10 @@ target_link_libraries(bn_hw
   PUBLIC bn_core
   PRIVATE bn_host_files bn_options)
 
-# The desktop application's window, apart from the rest so that only the
-# application links SDL. Without BN_DESKTOP_WINDOW there is no window, and
-# opening one says so. Its user, the desktop application, reaches its
-# header as "desktop/panel_window.h".
+# The desktop application's window, in a separate library so that only the
+# application links SDL. Without BN_DESKTOP_WINDOW there is no window, and an
+# attempt to open one prints an error. The desktop application, which uses
+# the window, includes its header as "desktop/panel_window.h".
 if(BN_DESKTOP_WINDOW)
   add_library(bn_hw_window STATIC desktop/panel_window_sdl.cpp)
   target_link_libraries(bn_hw_window PRIVATE SDL3::SDL3-static)

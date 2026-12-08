@@ -1,10 +1,10 @@
-# Copies the fonts image IMAGE to OUT for flashing, if it is one and the
-# fonts partition, of PARTITION_BYTES, has room for it:
+# Copies the fonts image IMAGE to OUT for flashing, if IMAGE is a fonts
+# image and the fonts partition, of PARTITION_BYTES bytes, has room for it:
 #
 #   cmake -DIMAGE=... -DOUT=... -DPARTITION_BYTES=... -P fonts_image.cmake
 #
-# PARTITION_BYTES is as ESP-IDF's partition tool prints a size: in hex,
-# with 0x before it.
+# PARTITION_BYTES is in the form that ESP-IDF's partition tool prints a size
+# in: hex, with a 0x prefix.
 file(SIZE "${IMAGE}" bn_image_bytes)
 math(EXPR bn_partition_bytes "${PARTITION_BYTES}")
 if(bn_image_bytes GREATER bn_partition_bytes)

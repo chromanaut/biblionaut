@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Writes the bytes the partition check expects to find in the fonts partition.
 
-Each four bytes are a number worked out from where they are in the
-partition, so that a byte read from the wrong place, or not written, is
-found wherever it is. main/partition_check.cpp works out the same numbers.
+Each four bytes hold a number computed from their offset in the partition,
+so that the check detects a byte read from the wrong place, or not written,
+wherever it is. main/partition_check.cpp computes the same numbers.
 
 usage: partition_pattern.py SIZE OUT
 """
@@ -15,7 +15,7 @@ MASK = 0xFFFFFFFF
 
 
 def word_at(offset: int) -> int:
-    """The number at `offset` (a multiple of four), as partition_check.cpp has it."""
+    """Returns the number at `offset` (a multiple of four), as partition_check.cpp computes it."""
     x = offset ^ 0x6A09E667
     x ^= x >> 16
     x = (x * 0x7FEB352D) & MASK

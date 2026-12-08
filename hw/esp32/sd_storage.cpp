@@ -28,13 +28,14 @@
 
 // The SD card, on the wires it shares with the panel.
 //
-// ESP-IDF's driver speaks to the card and its copy of FatFS understands
-// the file system on it. FatFS is called directly: nothing here goes
-// through the C library's files.
+// ESP-IDF's driver talks to the card, and ESP-IDF's copy of FatFS reads the
+// file system on it. This code calls FatFS directly: nothing here goes
+// through the C library's file functions.
 //
-// Only FAT file systems are understood, which is what cards of up to 32 GB
+// Only FAT file systems are supported, which is what cards of up to 32 GB
 // are sold with. Bigger cards come with exFAT, which ESP-IDF's FatFS is
-// built without; such a card is reported as having no usable file system.
+// built without, so this code reports such a card as having no usable file
+// system.
 
 namespace bn::hw {
 
@@ -47,36 +48,36 @@ using core::StorageStatus;
 constexpr std::size_t kMaxOpenFiles = core::Storage::kMaxOpen;
 
 // FatFS's map of a file (see MakeMap() below) takes two numbers for each
-// run of the file that lies in one piece on the card, and two more: this
-// is room for a file in 63 pieces, and is half a kilobyte.
+// contiguous run of the file on the card, plus two more. This is room for a
+// file in 63 fragments, and occupies half a kilobyte.
 constexpr std::size_t kMapItems = 128;
 
-// How many open files can have a map at once. Fewer than can be open: a
-// map is for a large file read from places all over it, which is a book,
-// and what else is open beside a book is small or is being written.
+// How many open files can have a map at once. This is fewer than can be
+// open: a map is for a large file read at places all over it, which is a
+// book, and any other file open beside a book is small or is being written.
 constexpr std::size_t kMaxMapped = 4;
 
-// A file is given a map if its chain is longer than this many clusters,
-// which is what one sector of a FAT32 card's table holds: a shorter chain
-// is one read of the table however it is followed, and a map of it would
-// cost that read at every opening for nothing.
+// A file gets a map if its chain is longer than this many clusters, which is
+// what one sector of a FAT32 card's table holds. A shorter chain takes one
+// read of the table however it is followed, and a map of it would cost that
+// read at every opening for no gain.
 constexpr std::uint32_t kMapFromClusters = 128;
 
-// A card's sector, which is what it is read and written in.
+// A card's sector, the unit in which the card is read and written.
 constexpr std::size_t kSectorBytes = 512;
 
 // How many bytes of a read or a write of `size` bytes at `offset` in a
-// file, into or out of `memory`, the card's driver moves by way of a block
-// it takes from the heap for the purpose and gives back after.
+// file, into or out of `memory`, the card's driver moves through a block
+// that it allocates from the heap for the purpose and frees afterward.
 //
-// FatFS moves the part of a sector at either end through a sector of its
-// own, and hands the driver the whole sectors between, at their place in
-// the caller's memory. The driver goes straight between the card and
-// memory that begins at a multiple of four. Anything else it copies
-// through a block of its own, as large as the sectors if the heap has one.
-// So it is the whole sectors that count, and where in memory the first of
-// them falls: a read or write that begins where a sector does, with memory
-// that begins at a multiple of four, never costs this.
+// FatFS moves the partial sector at either end through its own sector
+// buffer, and passes the driver the whole sectors between them, at their
+// place in the caller's memory. The driver transfers directly between the
+// card and memory that begins at a multiple of four. It copies anything
+// else through its own block, as large as the sectors if the heap has one.
+// So what counts is the whole sectors, and where in memory the first of
+// them falls: a read or write that begins at a sector boundary, with memory
+// that begins at a multiple of four, never incurs this cost.
 std::uint32_t CopiedByTheDriver(std::uint32_t offset, std::size_t size, const void* memory) noexcept {
   const std::size_t before = (kSectorBytes - (offset % kSectorBytes)) % kSectorBytes;
   if (size < before + kSectorBytes) {
@@ -88,14 +89,15 @@ std::uint32_t CopiedByTheDriver(std::uint32_t offset, std::size_t size, const vo
   return static_cast<std::uint32_t>(((size - before) / kSectorBytes) * kSectorBytes);
 }
 
-// Files given a map, files in too many pieces to have one, files that
-// went without because every map was in use, and how many numbers the map
-// of each file needed: the most is the room that would have done for all
-// of them. And the size of the card's clusters.
+// Files that got a map, files in too many fragments to have one, files that
+// got none because every map was in use, and how many numbers each file's
+// map needed: the largest is the room that would have served all of them.
+// Also the size of the card's clusters.
 core::Counter sdMaps{"sd_maps"};
-// Reads and writes that the card's driver could not make straight between
-// the card and the caller's memory, and the bytes of the last such (so the
-// most of any, as a gauge keeps it): see CopiedByTheDriver().
+// Reads and writes that the card's driver could not transfer directly
+// between the card and the caller's memory, and the bytes of the last such
+// transfer (so the largest of any, as a gauge keeps it): see
+// CopiedByTheDriver().
 core::Counter sdReadsCopied{"sd_reads_copied"};
 core::Counter sdWritesCopied{"sd_writes_copied"};
 core::Gauge sdCopiedBytes{"sd_copied_bytes"};
@@ -103,19 +105,19 @@ core::Counter sdMapsRefused{"sd_maps_refused"};
 core::Counter sdMapsNoneFree{"sd_maps_none_free"};
 core::Gauge sdMapItems{"sd_map_items"};
 core::Gauge sdClusterBytes{"sd_cluster_bytes"};
-// The clock the card is run at, in kHz, as the driver set it.
+// The clock the card runs at, in kHz, as the driver set it.
 core::Gauge sdClockKhz{"sd_clock_khz"};
 
-// A byte of the card's identity as a character to print: itself if it is
-// one, a question mark if not.
+// A byte of the card's identity as a printable character: the byte itself if
+// it is printable, a question mark if not.
 char Printable(int byte) noexcept { return byte >= 0x20 && byte < 0x7F ? static_cast<char>(byte) : '?'; }
 
-// Says on the console which card this is, from its identification
-// register (CID), as the SD specification lays it out: the maker's number
-// and the two letters of its OEM, the product's name and revision, its
-// serial number and the year and month it was made; and its size. A capture
-// then says which card a run was on, where cards that look alike are told
-// apart only by their serial numbers.
+// Logs to the console which card this is, from its identification register
+// (CID), as the SD specification lays it out: the maker's number and the two
+// letters of its OEM, the product's name and revision, its serial number and
+// the year and month it was made; and its size. A capture then shows which
+// card a run used, where cards that look alike differ only in their serial
+// numbers.
 void SayCard(const sdmmc_card_t& card, std::uint64_t bytes) noexcept {
   const sdmmc_cid_t& id = card.cid;
   std::array<char, sizeof(id.name) + 1> name{};
@@ -133,27 +135,27 @@ void SayCard(const sdmmc_card_t& card, std::uint64_t bytes) noexcept {
                  static_cast<unsigned>(bytes >> 20U));
 }
 
-// A card that a reset of the processor left in the middle of a transfer
-// keeps its power through the reset, and takes no notice of the command
-// that starting it begins with (CMD0), so that it is never found again
-// until it loses its power: a reader would have to take it out. Told to
-// stop the transfer first, it answers as a card should. A first attempt
-// that failed within this long is taken for such a card (or no card at
-// all), and the card is told and started once more; a card that took
-// longer to fail is not, so that one start that fails slowly is not
-// repeated past the watchdog's time.
+// A card that a processor reset left in the middle of a transfer keeps its
+// power through the reset, and ignores the command that starts its
+// initialization (CMD0). The firmware then never finds the card again until
+// the card loses power: someone would have to take it out. If the card is
+// first told to stop the transfer, it answers as a card should. So when a
+// first attempt fails within this time, the code treats the card as such a
+// card (or no card at all), tells the card to stop, and starts it once more.
+// It does not retry a card that took longer to fail, so that a start that
+// fails slowly is not repeated past the watchdog's timeout.
 constexpr std::int64_t kRestartWithinUs = 500'000;
 
-// Bytes of 0xFF clocked to the card before it is told to stop, with it
-// selected: whatever it still had to send, it can send.
+// Bytes of 0xFF clocked to the card, with the card selected, before it is
+// told to stop, so that it can send whatever it still had to send.
 constexpr std::size_t kStopClockBytes = 640;
 
 // Tells the card on `host`, selected by `select`, to stop the transfer it
-// is in the middle of (CMD12, "stop transmission"), at the clock a card is
-// first spoken to at, by a device on the bus of its own that sets no select
-// line. Then deselects it, with a few more bytes clocked. Nothing it
-// answers is looked at: starting it again says whether it worked. False if
-// the bus would not take the device.
+// is in the middle of (CMD12, "stop transmission"), at the clock used for a
+// card's first commands, through a separate device on the bus that drives
+// no select line. Then deselects the card, with a few more bytes clocked.
+// This ignores the card's answer: starting the card again shows whether the
+// stop worked. Returns false if the bus rejects the device.
 bool StopTransfer(spi_host_device_t host, gpio_num_t select) noexcept {
   spi_device_interface_config_t config = {};
   config.clock_speed_hz = 400'000;
@@ -172,14 +174,14 @@ bool StopTransfer(spi_host_device_t host, gpio_num_t select) noexcept {
   };
   std::array<std::uint8_t, 64> ones{};
   ones.fill(0xFF);
-  // The driver that tried last let the select line go as an input; it is
-  // set and driven here.
+  // The driver that tried last released the select line as an input, so
+  // this sets it as an output and drives it.
   gpio_set_level(select, 0);
   gpio_set_direction(select, GPIO_MODE_OUTPUT);
   for (std::size_t sent = 0; sent < kStopClockBytes; sent += ones.size()) {
     send(ones);
   }
-  // CMD12 with its checksum, then room for its answer and its busy.
+  // CMD12 with its checksum, then room for its answer and its busy signal.
   const std::array<std::uint8_t, 6> stop = {0x4C, 0x00, 0x00, 0x00, 0x00, 0x61};
   send(stop);
   send(std::span<const std::uint8_t>(ones).first(16));
@@ -198,7 +200,7 @@ std::uint32_t ClusterBytes(const FATFS& fileSystem) noexcept {
 #endif
 }
 
-// What a FatFS result comes to.
+// Maps a FatFS result to a storage status.
 StorageStatus FromFatFs(FRESULT result) noexcept {
   switch (result) {
     case FR_OK:
@@ -213,8 +215,8 @@ StorageStatus FromFatFs(FRESULT result) noexcept {
     case FR_TOO_MANY_OPEN_FILES:
       return StorageStatus::kTooManyOpen;
     default:
-      // Among them: the card gave an error, a directory still has something
-      // in it, the file is open.
+      // These include: the card reported an error, a directory is not empty,
+      // the file is open.
       return StorageStatus::kFailed;
   }
 }
@@ -257,9 +259,9 @@ class SdCardStorage final : public core::Storage {
     if (place == nullptr) {
       return StorageStatus::kTooManyOpen;
     }
-    // FatFS itself keeps a file to one writer or any number of readers: it
-    // refuses to open one that is open to be written, and to open one that
-    // is open so as to write it.
+    // FatFS itself limits a file to one writer or any number of readers: it
+    // refuses to open a file that is open for writing, and to open for
+    // writing a file that is already open.
     BYTE access = FA_READ;
     if (mode == core::OpenMode::kCreate) {
       access = static_cast<BYTE>(FA_READ | FA_WRITE | FA_CREATE_ALWAYS);
@@ -273,8 +275,8 @@ class SdCardStorage final : public core::Storage {
       return FromFatFs(result);
     }
     place->writable = mode != core::OpenMode::kRead;
-    // A map only for a file that is read: with one, FatFS cannot make a
-    // file longer.
+    // Only a file opened for reading gets a map, because FatFS cannot extend
+    // a file that has one.
     if (!place->writable && f_size(&place->file) > std::uint64_t{kMapFromClusters} * ClusterBytes(fileSystem_)) {
       MakeMap(*place);
     }
@@ -328,7 +330,7 @@ class SdCardStorage final : public core::Storage {
   [[nodiscard]] StorageStatus WriteAt(core::FileHandle file, std::uint32_t offset,
                                       std::span<const std::uint8_t> src) noexcept override {
     OpenFile* found = Find(file);
-    // No gaps: moving past the end of a file being written would stretch it.
+    // No gaps: seeking past the end of a file being written would extend it.
     if (found == nullptr || !found->writable || offset > f_size(&found->file)) {
       return StorageStatus::kFailed;
     }
@@ -369,7 +371,7 @@ class SdCardStorage final : public core::Storage {
       return status;
     }
     if (path.size() == 1) {
-      info = {.size = 0, .isDirectory = true, .modified = 0};  // FatFS has no entry for the top directory.
+      info = {.size = 0, .isDirectory = true, .modified = 0};  // FatFS has no entry for the root directory.
       return StorageStatus::kOk;
     }
     const FatPath name(path);
@@ -434,7 +436,7 @@ class SdCardStorage final : public core::Storage {
     const FRESULT result = f_opendir(&place->directory, name.Text());
     if (result != FR_OK) {
       ReleaseDirectory(*place);
-      return FromFatFs(result);  // Among them: it is a file.
+      return FromFatFs(result);  // Possibly because the path is a file.
     }
     directory = static_cast<core::DirectoryHandle>(place - listed_.data());
     return StorageStatus::kOk;
@@ -448,8 +450,8 @@ class SdCardStorage final : public core::Storage {
       return StorageStatus::kFailed;
     }
     for (;;) {
-      // FatFS gives the long name where there is one that fits in 255
-      // bytes, and the short one otherwise; either opens the file.
+      // FatFS returns the long name where there is one that fits in 255
+      // bytes, and the short name otherwise. Either name opens the file.
       FILINFO item = {};
       const FRESULT result = f_readdir(&found->directory, &item);
       if (result != FR_OK) {
@@ -488,18 +490,18 @@ class SdCardStorage final : public core::Storage {
     FIL file;
     bool inUse = false;
     bool writable = false;
-    Map* map = nullptr;  // The map it was given, if it has one.
+    Map* map = nullptr;  // The file's map, if it has one.
   };
 
-  // Has FatFS make its map of a file just opened to be read: where each
-  // run of the file lies on the card. To go to a place in a file FatFS
-  // otherwise follows the file's chain of clusters, from the file's start
-  // if the place is behind where it is, reading the card's table of
-  // chains as it goes, which takes longer the larger the file. With the
-  // map it reads nothing. Making the map follows the chain once, here. A
-  // file in more runs than a map has room for goes without one, and so
-  // does one opened while every map is in use: either is read as it would
-  // have been.
+  // Has FatFS build its map of a file just opened for reading: where each
+  // run of the file lies on the card. Without a map, FatFS seeks within a
+  // file by following the file's chain of clusters, from the file's start
+  // if the target is before the current position, and reads the card's
+  // table of chains as it goes, which takes longer the larger the file is.
+  // With the map, a seek reads nothing. Building the map follows the chain
+  // once, here. A file in more runs than a map has room for gets no map,
+  // and neither does a file opened while every map is in use: either is
+  // read as it would be without a map.
   void MakeMap(OpenFile& place) noexcept {
     Map* map = ClaimMap();
     if (map == nullptr) {
@@ -510,7 +512,7 @@ class SdCardStorage final : public core::Storage {
     place.file.cltbl = map->items.data();
     const FRESULT mapped = f_lseek(&place.file, CREATE_LINKMAP);
     if (mapped == FR_OK || mapped == FR_NOT_ENOUGH_CORE) {
-      // Either way FatFS has said how many numbers the map needs.
+      // Either way, FatFS has reported how many numbers the map needs.
       sdMapItems.Set(static_cast<std::uint32_t>(map->items[0]));
     }
     if (mapped == FR_OK) {
@@ -523,7 +525,7 @@ class SdCardStorage final : public core::Storage {
     }
   }
 
-  // A free map, marked as taken; null if there is none.
+  // Claims a free map and marks it as taken. Returns null if there is none.
   Map* ClaimMap() noexcept {
     Map* claimed = nullptr;
     xSemaphoreTake(lock_, portMAX_DELAY);
@@ -549,9 +551,9 @@ class SdCardStorage final : public core::Storage {
     bool inUse = false;
   };
 
-  // Starts the card, as a device on its board's bus. On failure no device
-  // is left on the bus, and `busRefused` says whether the bus would not
-  // take one at all, where there may still be a card.
+  // Starts the card, as a device on its board's bus. On failure, no device
+  // is left on the bus, and `busRefused` reports whether the bus rejected
+  // the device outright, in which case there may still be a card.
   esp_err_t StartCard(const CardBus& bus, sdspi_dev_handle_t& device, bool& busRefused) noexcept {
     sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
     slot.host_id = bus.host;
@@ -562,13 +564,14 @@ class SdCardStorage final : public core::Storage {
       busRefused = true;
       return error;
     }
-    // The card is run at the driver's own choice of clock, 20 MHz, though
-    // an X4's panel on the same wires is sent to at 40. A card may only be
-    // clocked faster once it has been switched to its high speed, and the
-    // card this was tried with (16 GB, in an X4) offers none on these
-    // wires: asked which speeds it has, it names the ordinary one alone,
-    // and told to switch it refuses. So nothing is asked for. A card that
-    // did switch would be untried at 40 MHz here.
+    // The card runs at the driver's default clock, 20 MHz, although the
+    // firmware drives an X4's panel on the same wires at 40. A card may be
+    // clocked faster only after it has switched to its high speed, and the
+    // card this was tested with (16 GB, in an X4) offers no high speed on
+    // these wires: asked which speeds it supports, it names only the
+    // default one, and it refuses the command to switch. So this code
+    // requests no switch. A card that did switch would be untested at
+    // 40 MHz here.
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = device;
     error = sdmmc_card_init(&host, &card_);
@@ -641,8 +644,8 @@ class SdCardStorage final : public core::Storage {
     return core::IsStoragePath(path) ? StorageStatus::kOk : StorageStatus::kBadPath;
   }
 
-  // Whether one more file may be opened or directory listed. The lock
-  // must be held.
+  // Whether one more file may be opened or directory listed. The caller must
+  // hold the lock.
   bool HasRoomForOneMore() const noexcept {
     std::size_t taken = 0;
     for (const OpenFile& file : open_) {
@@ -654,7 +657,8 @@ class SdCardStorage final : public core::Storage {
     return taken < kMaxOpenFiles;
   }
 
-  // A free place for an open file, marked as taken; null if there is none.
+  // Claims a free slot for an open file and marks it as taken. Returns null
+  // if there is none.
   OpenFile* Claim() noexcept {
     OpenFile* claimed = nullptr;
     xSemaphoreTake(lock_, portMAX_DELAY);
@@ -705,8 +709,8 @@ class SdCardStorage final : public core::Storage {
     xSemaphoreGive(lock_);
   }
 
-  // The open file `file` names, or null. A file belongs to one task at a
-  // time, so nothing is locked to look it up.
+  // Returns the open file that `file` names, or null. A file belongs to one
+  // task at a time, so the lookup takes no lock.
   OpenFile* Find(core::FileHandle file) noexcept {
     if (!started_ || file < 0 || static_cast<std::size_t>(file) >= open_.size()) {
       return nullptr;
@@ -728,7 +732,7 @@ class SdCardStorage final : public core::Storage {
   bool hostReady_ = false;
   sdmmc_card_t card_ = {};
   FATFS fileSystem_ = {};
-  SemaphoreHandle_t lock_ = nullptr;  // Guards which places in open_, listed_ and maps_ are taken.
+  SemaphoreHandle_t lock_ = nullptr;  // Guards which slots in open_, listed_ and maps_ are taken.
   StaticSemaphore_t lockStorage_ = {};
   std::array<OpenFile, kMaxOpenFiles> open_ = {};
   std::array<Map, kMaxMapped> maps_ = {};

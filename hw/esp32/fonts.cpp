@@ -11,14 +11,14 @@
 #include "core/metrics.h"
 #include "hw/platform.h"
 
-// The fonts image where the firmware has it: the data partition of the
-// flash called `fonts`, a stretch of which is read by being mapped into the
+// The fonts image as the firmware stores it: the flash data partition named
+// `fonts`. The firmware reads a stretch of it by mapping the stretch into the
 // processor's address space.
 //
-// The processor maps flash in pages of 64 KB, 128 of them at the most, which
-// the firmware's own code and constants share: so the whole of a partition
-// of 14 MB cannot be mapped at once, and whoever reads it maps the stretch
-// that is wanted and gives it up afterwards. A stretch takes every page it
+// The processor maps flash in pages of 64 KB, at most 128 of them, and the
+// firmware's own code and constants share those pages. So a 14 MB partition
+// cannot be mapped whole at once: the code that reads it maps the stretch it
+// needs and unmaps the stretch afterwards. A stretch occupies every page it
 // touches.
 
 namespace bn::hw {
@@ -31,8 +31,8 @@ constexpr std::size_t kPageBytes = 65536;
 // The most stretches mapped at once.
 constexpr std::size_t kMostStretches = 32;
 
-// Stretches mapped since start, those refused for want of address space or
-// of a place in the list, and the most room ever taken at once.
+// Stretches mapped since start, those refused for lack of address space or
+// of a free slot in the list, and the most room ever occupied at once.
 core::Counter fontMaps{"font_maps"};
 core::Counter fontMapsRefused{"font_maps_refused"};
 core::Gauge fontMappedKb{"font_mapped_kb"};

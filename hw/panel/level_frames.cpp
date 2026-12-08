@@ -16,7 +16,8 @@ bool Flat(const LevelTable& table) noexcept {
   return std::ranges::all_of(table.drives, [&](Drive drive) { return drive == table.drives[0]; });
 }
 
-// A table from a rule of a pixel's old level and new.
+// Builds a table from a rule that gives the drive for a pixel's old level
+// and new level.
 template <typename Rule>
 constexpr LevelTable TableOf(Rule rule) noexcept {
   LevelTable table;
@@ -39,17 +40,19 @@ constexpr bool Gray(std::uint32_t level) noexcept { return level == kDarkGrayLev
 // Every pixel toward black, or toward white.
 constexpr LevelTable kAllBlack = TableOf([](std::uint32_t, std::uint32_t) { return Drive::kBlack; });
 constexpr LevelTable kAllWhite = TableOf([](std::uint32_t, std::uint32_t) { return Drive::kWhite; });
-// Each pixel toward white if it is to be white, and toward black if not.
+// Each pixel toward white if it should be white, and toward black if not.
 constexpr LevelTable kTowardBlackOrWhite =
     TableOf([](std::uint32_t, std::uint32_t to) { return to == kWhiteLevel ? Drive::kWhite : Drive::kBlack; });
-// Those to be gray toward white, from black; and those to be light gray.
+// The pixels that should be gray toward white, from black; and those that
+// should be light gray.
 constexpr LevelTable kGraysUp =
     TableOf([](std::uint32_t, std::uint32_t to) { return Gray(to) ? Drive::kWhite : Drive::kNone; });
 constexpr LevelTable kLightGraysUp =
     TableOf([](std::uint32_t, std::uint32_t to) { return to == kLightGrayLevel ? Drive::kWhite : Drive::kNone; });
 
-// The fast refresh's: as above, of the pixels whose level changes alone, and
-// with those to be white driven on toward it.
+// The fast refresh's tables: as above, but only for the pixels whose level
+// changes, and with the pixels that should be white driven further toward
+// white.
 constexpr LevelTable kChangesTowardBlackOrWhite = TableOf([](std::uint32_t from, std::uint32_t to) {
   if (from == to) {
     return Drive::kNone;
@@ -103,16 +106,15 @@ bool LevelRows::Make(std::span<const std::uint8_t> from, std::span<const std::ui
   if (from.size() < bytes || to.size() < bytes || out.size() < DriveRowBytes(columns)) {
     return false;
   }
-  // Four pixels a byte of each image, and a byte of codes for them: a row is
-  // made while the row before is driven, so this is the part that has to be
-  // quick.
+  // Each byte of each image holds four pixels and gives one byte of codes. A
+  // row is made while the row before is driven, so this loop must be fast.
   for (std::size_t at = 0; at < bytes; ++at) {
     const unsigned old = from[at];
     const unsigned next = to[at];
     out[at] = static_cast<std::uint8_t>(firstTwo_[(old & 0xF0U) | (next >> 4U)] |
                                         secondTwo_[((old & 0x0FU) << 4U) | (next & 0x0FU)]);
   }
-  // The pixels past the row's end in its last byte are given nothing.
+  // The pixels past the row's end in its last byte are not driven.
   for (auto pixel = static_cast<unsigned>(columns % 4); columns % 4 != 0 && pixel < 4; ++pixel) {
     out[bytes - 1] = static_cast<std::uint8_t>(out[bytes - 1] & ~(3U << PixelShift(order_, pixel)));
   }
@@ -123,8 +125,8 @@ LevelFrameRows::LevelFrameRows(const LevelTable& table, PixelOrder order, core::
                                std::span<const std::uint8_t> from, std::span<const std::uint8_t> to) noexcept
     : rows_(table, order), size_(size), from_(from), to_(to) {
   if (Flat(table)) {
-    // Every pixel alike, whatever the images hold: the same code in every
-    // pixel, made without reading them.
+    // Every pixel is driven alike, whatever the images hold: the same code
+    // in every pixel, made without reading the images.
     flat_ = true;
     flatByte_ = DriveByte(table.drives[0]);
   }

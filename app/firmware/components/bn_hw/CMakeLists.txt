@@ -1,9 +1,9 @@
 # ESP-IDF component wrapper for the device hardware layer. The sources live
 # under hw/ (esp32 for what every supported chip provides through ESP-IDF,
 # xteink for what the X4 and the X3 share beyond it, then one directory per
-# device or board); this is the only place they meet ESP-IDF's build system.
-# Which of them a firmware has goes by the board it is built for
-# (BN_BOARD, app/firmware/CMakeLists.txt).
+# device or board). This file is the only place where they meet ESP-IDF's
+# build system. The board a firmware is built for (BN_BOARD,
+# app/firmware/CMakeLists.txt) decides which of them the firmware includes.
 get_filename_component(bn_root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
 set(bn_hw_sources
@@ -38,7 +38,7 @@ if(BN_BOARD STREQUAL "t5")
     "${bn_root}/hw/t5/platform.cpp"
     "${bn_root}/hw/t5/power.cpp")
 else()
-  # The X4 and the X3: one image for both, their panels under PlanePanel.
+  # The X4 and the X3: one image for both, with their panels under PlanePanel.
   list(APPEND bn_hw_sources
     "${bn_root}/hw/panel/plane_panel.cpp"
     "${bn_root}/hw/panel/system_display.cpp"
@@ -56,9 +56,9 @@ else()
 endif()
 
 # The crash handler reads the processor's own exception frame, and the T5's
-# panel is on the S3's LCD unit. These go by the chip, not the board:
-# ESP-IDF works out what components require before the project's own
-# settings are read.
+# panel is on the S3's LCD unit. These depend on the chip, not the board,
+# because ESP-IDF resolves what components require before it reads the
+# project's own settings.
 if(IDF_TARGET STREQUAL "esp32s3")
   set(bn_hw_arch xtensa esp_lcd esp_driver_ledc)
 else()
@@ -68,19 +68,19 @@ endif()
 idf_component_register(
   SRCS ${bn_hw_sources}
   INCLUDE_DIRS "${bn_root}/hw/include"
-  # hw/ itself, for headers the device code shares, as "esp32/loop.h" and
-  # "xteink/panels.h".
+  # hw/ itself, for headers the device code shares, such as "esp32/loop.h"
+  # and "xteink/panels.h".
   PRIV_INCLUDE_DIRS "${bn_root}/hw"
   PRIV_REQUIRES ${bn_hw_requires} ${bn_hw_arch})
 
-# hw -> core. bn_core is defined by the project after components are
-# registered; CMake resolves the name when it generates.
+# hw -> core. The project defines bn_core after it registers the
+# components. CMake resolves the name when it generates the build.
 target_link_libraries(${COMPONENT_LIB} PUBLIC bn_core)
 
 # The trace level the portable parts are built with (BN_TRACE_LEVEL), so the
-# device code compiles the same trace points in or out. Only that setting is
-# taken from bn_options, not its warning flags: this code includes ESP-IDF
-# headers, which are not written to them.
+# device code compiles the same trace points in or out. This takes only that
+# setting from bn_options, not its warning flags, because this code includes
+# ESP-IDF headers, which are not written to pass those warnings.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
   $<TARGET_PROPERTY:bn_options,INTERFACE_COMPILE_DEFINITIONS>)
 

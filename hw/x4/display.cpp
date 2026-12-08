@@ -33,19 +33,20 @@
 // The controller keeps two images of the screen in its own memory. This
 // driver writes rows of pixels into either, tells the controller to refresh
 // the panel from them, and watches the controller's BUSY line to know when
-// it has finished. It holds no copy of the screen itself.
+// it has finished. The driver holds no copy of the screen itself.
 //
 // The panel's maker has set the controller to swap the roles of its two
-// memories after every fast refresh ("RAM ping-pong" in its datasheet), and
-// switching the drive voltages off was found to put them back, after fast
-// refreshes alone; with a half or full refresh among them they were found
-// elsewhere (hw/plane_controller.h). The driver
-// passes that on as it is: core/display.h says what it means for whoever
-// drives the panel. The commands to write and read a plane go by role, so
-// nothing here needs to know which memory is which.
+// memories after every fast refresh ("RAM ping-pong" in its datasheet).
+// Testing found that switching the drive voltages off returns them to their
+// original roles after fast refreshes alone, but leaves them in another
+// arrangement when a half or full refresh was among them
+// (hw/plane_controller.h). The driver passes this behavior on unchanged, and
+// core/display.h describes what it means for the code that drives the panel.
+// The commands to write and read a plane select it by role, so nothing here
+// needs to know which memory is which.
 //
 // The command numbers and their meanings are the controller's own. The
-// values sent while setting the panel up, the order of the steps, and the
+// values sent while setting up the panel, the order of the steps, and the
 // waveform of the gray pass follow the OpenX4 community SDK (see
 // THIRD_PARTY.md), which worked them out for this panel.
 
@@ -60,7 +61,7 @@ constexpr gpio_num_t kPinBusy = GPIO_NUM_6;  // High while the controller is wor
 
 constexpr core::DisplaySize kSize{.width = 800, .height = 480};
 constexpr int kClockHz = 40'000'000;
-// The controller answers far more slowly than it listens: 2.5 MHz at most.
+// The controller sends far more slowly than it receives: 2.5 MHz at most.
 constexpr int kReadClockHz = 1'000'000;
 
 // Controller commands.
@@ -112,23 +113,24 @@ constexpr std::uint8_t kUseBothPlanes = 0x00;
 // controller the panel is hot makes it pick its shortest waveform.
 constexpr std::uint8_t kHotTemperature = 0x5A;
 
-// The waveform of the gray pass, which the controller is given in place of
-// the panel's own (command 32h), and the drive voltages it is run at. The
-// values are the OpenX4 community SDK's own gray table for the X4 (see
-// THIRD_PARTY.md).
+// The waveform of the gray pass, which the driver sends to the controller in
+// place of the panel's own (command 32h), and the drive voltages it runs
+// at. The values are the OpenX4 community SDK's own gray table for the X4
+// (see THIRD_PARTY.md).
 //
-// A pixel's two bits, one in each plane, choose one of the first four
-// groups of ten bytes: the old-image plane's bit is the high one. Each
-// byte is four phases of two bits, a phase saying which voltage drives the
-// pixel (00 none, 01 towards black, 10 towards white); the groups of five
-// after them say how many frames each phase lasts. So a pixel marked in
-// neither plane is not driven; one marked in the old plane alone (10) is
-// driven towards white the longest, to a light gray; one marked in both
-// (11) less, to a dark gray. Twelve frames in all.
+// A pixel's two bits, one in each plane, select one of the first four
+// groups of ten bytes; the old-image plane's bit is the high one. Each byte
+// holds four phases of two bits, and each phase gives the voltage that
+// drives the pixel (00 none, 01 toward black, 10 toward white). The groups
+// of five after them give the number of frames each phase lasts. So a
+// pixel marked in neither plane is not driven; a pixel marked in the old
+// plane alone (10) is driven toward white the longest, to a light gray; and
+// a pixel marked in both (11) is driven for less time, to a dark gray.
+// Twelve frames in all.
 constexpr std::array<std::uint8_t, 105> kGrayWaveform = {
-    // Which voltage, phase by phase: neither plane marked; the new plane
-    // alone (not used by the gray pass); the old plane alone; both; and
-    // the common electrode.
+    // The voltage for each phase: neither plane marked; the new plane alone
+    // (not used by the gray pass); the old plane alone; both; and the
+    // common electrode.
     0x00,
     0x00,
     0x00,
@@ -180,7 +182,7 @@ constexpr std::array<std::uint8_t, 105> kGrayWaveform = {
     0x00,
     0x00,  //
     // How long each phase lasts, ten groups of four phases and a repeat
-    // count: the first three groups a frame a phase.
+    // count: the first three groups use one frame per phase.
     0x01,
     0x01,
     0x01,
@@ -242,22 +244,22 @@ constexpr std::uint8_t kGrayGateVoltage = 0x17;
 constexpr std::array<std::uint8_t, 3> kGraySourceVoltages = {0x41, 0xA8, 0x32};  // VSH1, VSH2, VSL.
 constexpr std::uint8_t kGrayVcom = 0x30;
 
-// A panel that has not reported back after this long never will.
+// If the panel has not reported back after this long, it never will.
 constexpr std::int64_t kMaxBusyUs = 30'000'000;
 
 constexpr std::uint8_t LowByte(std::uint16_t value) noexcept { return static_cast<std::uint8_t>(value); }
 constexpr std::uint8_t HighByte(std::uint16_t value) noexcept { return static_cast<std::uint8_t>(value >> 8U); }
 
-// At least `milliseconds`, letting other tasks run meanwhile. A delay of n
-// ticks ends at the n-th tick from now, which may be only just more than
-// n - 1 tick periods away; hence the one extra.
+// Sleeps for at least `milliseconds`, letting other tasks run meanwhile. A
+// delay of n ticks ends at the n-th tick from now, which may be only
+// slightly more than n - 1 tick periods away; hence the extra tick.
 void SleepAtLeastMs(std::uint32_t milliseconds) noexcept { vTaskDelay((milliseconds / portTICK_PERIOD_MS) + 1); }
 
 class X4Display final : public hw::PlaneController {
  public:
   core::DisplaySize Size() const noexcept override { return kSize; }
-  // The panel's rows run across the device turned a quarter-turn
-  // anticlockwise from the way a book is read on it.
+  // The panel's rows run across the device, turned a quarter-turn
+  // counterclockwise from the way a book is read on it.
   core::PanelTurn ReadingTurn() const noexcept override { return core::PanelTurn::kClockwise; }
   std::uint32_t Levels() const noexcept override { return 4; }
   // The panel's maker has set the controller to swap its memories after a
@@ -266,10 +268,10 @@ class X4Display final : public hw::PlaneController {
   hw::PlaneKeeping PlanesKept() const noexcept override { return hw::PlaneKeeping::kSwapping; }
 
   [[nodiscard]] bool Start() noexcept override {
-    // In an X3 these pins reach another controller, of another kind, for
-    // which what this driver sends means other things: leave it alone. Its
-    // select line, the same pin, is held high, so that it takes no part in
-    // what is sent to the card over the same wires.
+    // In an X3 these pins reach a controller of another kind, which would
+    // interpret this driver's commands differently, so leave it alone. Hold
+    // its select line, the same pin, high, so that the controller ignores
+    // what the firmware sends to the card over the same wires.
     const Board board = FindBoard();
     if (board != Board::kX4) {
       gpio_set_level(kPinSelect, 1);
@@ -282,8 +284,9 @@ class X4Display final : public hw::PlaneController {
     std::uint32_t busyCycles = 0;
     started_ = SetUp(busyCycles);
     analogOn_ = false;
-    // The count says how many of the three set-up steps the panel was seen
-    // to work on: fewer than three means its BUSY line was not seen moving.
+    // The count records how many of the three set-up steps the panel was
+    // observed working on: fewer than three means that its BUSY line was
+    // not seen to change.
     BN_TRACE_TOP_SPAN_SINCE(kSpanPanelStart, began, busyCycles);
     return started_;
   }
@@ -291,8 +294,8 @@ class X4Display final : public hw::PlaneController {
   [[nodiscard]] bool WriteRows(hw::DisplayPlane plane, std::uint16_t firstRow,
                                std::span<const std::uint8_t> rows) noexcept override {
     const std::size_t rowBytes = kSize.RowBytes();
-    // The controller takes nothing while it is busy: what is sent then is
-    // lost without a sign.
+    // The controller accepts nothing while it is busy: anything sent then
+    // is lost silently.
     if (!started_ || Busy() || rows.empty() || rows.size() % rowBytes != 0 ||
         firstRow + (rows.size() / rowBytes) > kSize.height) {
       return false;
@@ -335,14 +338,14 @@ class X4Display final : public hw::PlaneController {
     if (spi_device_acquire_bus(reader_, portMAX_DELAY) != ESP_OK) {
       return false;
     }
-    // Everything goes at the reading rate until the bus is given back.
+    // Everything goes at the reading rate until the code releases the bus.
     active_ = reader_;
     if (!selfReported_) {
       selfReported_ = true;
       ReportSelf();
     }
-    // The same rows, in the same order, as a write to them would cover. The
-    // first byte the controller sends back means nothing.
+    // Select the same rows, in the same order, as a write to them would. The
+    // first byte that the controller sends back is meaningless.
     const bool read = SetRows(firstRow, static_cast<std::uint16_t>(rows.size() / rowBytes)) &&
                       Command(kCmdPlaneToRead, static_cast<std::uint8_t>(plane == hw::DisplayPlane::kNew ? 0 : 1)) &&
                       Receive(kCmdReadPlane, 1, rows);
@@ -404,8 +407,9 @@ class X4Display final : public hw::PlaneController {
     if (!started_ || Busy()) {
       return false;
     }
-    // Both planes compared, by the waveform given here: the panel's own is
-    // not loaded. The next full or half refresh loads the panel's again.
+    // The controller compares both planes using the waveform sent here, and
+    // does not load the panel's own. The next full or half refresh loads the
+    // panel's waveform again.
     unsigned steps = kStepDifferential | kStepRefresh;
     if (!analogOn_) {
       steps |= kStepClockOn | kStepAnalogOn;
@@ -437,7 +441,8 @@ class X4Display final : public hw::PlaneController {
   }
 
   bool Busy() noexcept override {
-    // An end the handler is reporting, or one to come and not overdue.
+    // The handler is reporting an end, or an end is still expected and not
+    // overdue.
     if (watch_.Pending(esp_timer_get_time())) {
       return true;
     }
@@ -492,8 +497,8 @@ class X4Display final : public hw::PlaneController {
     spi_device_interface_config_t config = {};
     config.clock_speed_hz = kClockHz;
     config.mode = 0;
-    // The select line is driven by hand: it has to stay low across the
-    // several transfers that make up one stretch of pixel data.
+    // The driver sets the select line by hand: it must stay low across the
+    // several transfers that make up one run of pixel data.
     config.spics_io_num = -1;
     config.queue_size = 1;
     if (spi_bus_add_device(kSharedSpiHost, &config, &device_) != ESP_OK) {
@@ -510,8 +515,8 @@ class X4Display final : public hw::PlaneController {
                            (1ULL << unsigned{std::to_underlying(kPinReset)});
     outputs.mode = GPIO_MODE_OUTPUT;
     gpio_config(&outputs);
-    // These hold the panel's controller as it is, also while the chip
-    // sleeps: its reset line let go could reset it.
+    // These keep the panel's controller as it is, including while the chip
+    // sleeps: if its reset line were released, the controller could reset.
     KeepPinThroughSleep(kPinSelect);
     KeepPinThroughSleep(kPinDataNotCommand);
     KeepPinThroughSleep(kPinReset);
@@ -532,10 +537,10 @@ class X4Display final : public hw::PlaneController {
     return true;
   }
 
-  // A second way onto the same wires, for reading back: the controller
-  // answers on the wire it is sent data on, one direction at a time, and
-  // slowly. It is set up the first time something is read, so a firmware
-  // that never reads is not changed by it.
+  // A second device on the same wires, for reading back: the controller
+  // answers on the wire that carries data to it, one direction at a time,
+  // and slowly. The driver sets it up on the first read, so it does not
+  // affect a firmware that never reads.
   bool AttachReader() noexcept {
     if (reader_ != nullptr) {
       return true;
@@ -549,8 +554,8 @@ class X4Display final : public hw::PlaneController {
     return spi_bus_add_device(kSharedSpiHost, &config, &reader_) == ESP_OK;
   }
 
-  // Records what the controller says of itself. The reading device must
-  // hold the bus.
+  // Records what the controller reports about itself. The reading device
+  // must hold the bus.
   void ReportSelf() noexcept {
     std::array<std::uint8_t, 1> status{};
     if (Receive(kCmdReadStatus, 0, status)) {
@@ -583,14 +588,15 @@ class X4Display final : public hw::PlaneController {
   }
 
   // Resets the controller and configures it for this panel, leaving both
-  // planes white. `busyCycles` counts the steps the panel was seen to do.
+  // planes white. `busyCycles` counts the steps that the panel was observed
+  // to perform.
   bool SetUp(std::uint32_t& busyCycles) noexcept {
     if (!Attach()) {
       return false;
     }
-    // A pulse on the reset line. It wakes the controller from deep sleep,
+    // Pulse the reset line. The pulse wakes the controller from deep sleep
     // and stops whatever it was doing: the panel may be in the middle of a
-    // refresh begun before this processor was last restarted.
+    // refresh that began before this processor last restarted.
     StopExpecting();
     gpio_set_level(kPinReset, 1);
     SleepAtLeastMs(20);
@@ -610,7 +616,7 @@ class X4Display final : public hw::PlaneController {
     sent = sent &&
            // Use the controller's own temperature sensor.
            Command(kCmdTemperatureSensor, std::uint8_t{0x80}) &&
-           // How gently the drive voltages are brought up: values for this panel.
+           // How gently the drive voltages come up: values for this panel.
            Command(kCmdBoosterSoftStart, std::uint8_t{0xAE}, std::uint8_t{0xC7}, std::uint8_t{0xC3}, std::uint8_t{0xC0},
                    std::uint8_t{0x40}) &&
            // The number of rows, and the order they are scanned in.
@@ -641,7 +647,7 @@ class X4Display final : public hw::PlaneController {
   }
 
   // Points the controller at a window, so that the pixel data that follows
-  // fills it row by row. Its addresses across are in pixels.
+  // fills it row by row. Its horizontal addresses are in pixels.
   bool SetWindow(hw::DisplayWindow window) noexcept {
     // The panel is mounted with its rows in the opposite order to the
     // controller's memory, so row 0 is the highest address and the address
@@ -697,14 +703,15 @@ class X4Display final : public hw::PlaneController {
         transaction.flags = SPI_TRANS_USE_TXDATA;
         std::memcpy(transaction.tx_data, data.data(), count);
       } else {
-        // More go by DMA, which needs memory it can reach, at an aligned
-        // address. Data that qualifies is sent from where it is. The SPI
-        // driver would copy anything else into memory taken from the heap;
-        // to keep off the heap it is copied through a small buffer here.
+        // More bytes go by DMA, which needs memory it can reach, at an
+        // aligned address. Data that qualifies is sent in place. The SPI
+        // driver would copy any other data into memory allocated from the
+        // heap; to avoid the heap, this code copies it through a small
+        // buffer instead.
         const bool direct =
             esp_ptr_dma_capable(data.data()) && (reinterpret_cast<std::uintptr_t>(data.data()) % 4) == 0;
         count = std::min(data.size(), direct ? kSpiMaxTransferBytes : bounce_.size());
-        count -= count % 4;  // The odd bytes left over go in the next round, inside the transaction.
+        count -= count % 4;  // The leftover bytes go in the next round, inside the transaction.
         if (direct) {
           transaction.tx_buffer = data.data();
         } else {
@@ -721,10 +728,10 @@ class X4Display final : public hw::PlaneController {
     return sent;
   }
 
-  // Sends `command` and takes the controller's answer: `skip` bytes that
-  // mean nothing, then enough to fill `out`. The select line stays low from
-  // the command to the last byte, which is how the controller knows the
-  // answer is wanted. The reading device must hold the bus.
+  // Sends `command` and reads the controller's answer: `skip` meaningless
+  // bytes, then enough bytes to fill `out`. The select line stays low from
+  // the command to the last byte, which tells the controller to send the
+  // answer. The reading device must hold the bus.
   bool Receive(std::uint8_t command, std::size_t skip, std::span<std::uint8_t> out) noexcept {
     spi_transaction_t send = {};
     send.flags = SPI_TRANS_USE_TXDATA;
@@ -751,8 +758,8 @@ class X4Display final : public hw::PlaneController {
         received = spi_device_polling_transmit(reader_, &transaction) == ESP_OK;
         std::memcpy(out.data(), transaction.rx_data, count);
       } else {
-        // More come by DMA, through the small buffer, for the reasons given
-        // in SendData().
+        // More bytes come by DMA, through the small buffer, for the reasons
+        // given in SendData().
         count = std::min(out.size(), bounce_.size());
         count -= count % 4;
         transaction.rx_buffer = bounce_.data();
@@ -769,9 +776,9 @@ class X4Display final : public hw::PlaneController {
   // Call just before sending something that makes the controller busy: the
   // interrupt will record `span`, from now until BUSY falls.
   void ExpectBusy(core::SpanId span, std::uint32_t argument) noexcept {
-    // A handler still reporting the last spell has the semaphore to give:
-    // once it is done, its signal is forgotten here, and not taken for this
-    // spell's.
+    // A handler that is still reporting the last spell has the semaphore to
+    // give. Once the handler has finished, this code discards its signal,
+    // so that the signal does not count as this spell's.
     watch_.Clear();
     xSemaphoreTake(idle_, 0);
     watch_.Expect({.span = span,
@@ -782,21 +789,21 @@ class X4Display final : public hw::PlaneController {
   }
 
   // Stops waiting for the end of a spell, if the handler has not already
-  // taken it. Returns true if it was still to come.
+  // taken it. Returns true if the end was still pending.
   bool StopExpecting() noexcept { return watch_.StopExpecting(); }
 
-  // Waits for what ExpectBusy() announced to finish; for the short pauses of
-  // setting up and powering off. Returns true if the controller was seen to
-  // go busy and finish, false if it never went busy or did not finish in
-  // time.
+  // Waits for the work that ExpectBusy() announced to finish; used for the
+  // short pauses of setting up and powering off. Returns true if the
+  // controller went busy and finished, false if it never went busy or did
+  // not finish in time.
   bool WaitUntilIdle(std::uint32_t timeoutMs) noexcept {
     // BUSY rises within microseconds of the command; allow it 2 ms.
     for (int i = 0; i < 20 && watch_.Now() == BusyWatch::State::kExpecting && gpio_get_level(kPinBusy) == 0; ++i) {
       esp_rom_delay_us(100);
     }
     if (gpio_get_level(kPinBusy) == 0) {
-      // Either it has already been and gone, which the interrupt will have
-      // taken, or it never came.
+      // Either the spell has already come and gone, and the interrupt has
+      // taken its end, or it never came.
       return !StopExpecting();
     }
     const bool finished = xSemaphoreTake(idle_, pdMS_TO_TICKS(timeoutMs) + 1) == pdTRUE;
@@ -806,13 +813,13 @@ class X4Display final : public hw::PlaneController {
 
   static void OnBusyFell(void* context) noexcept { static_cast<X4Display*>(context)->HandleBusyFell(); }
 
-  // In the interrupt handler: the controller has finished
+  // Runs in the interrupt handler when the controller has finished
   // (xteink/busy_end.h).
   void HandleBusyFell() noexcept { ReportBusyEndFromIsr(watch_, idle_); }
 
   spi_device_handle_t device_ = nullptr;
   spi_device_handle_t reader_ = nullptr;  // For reading back: see AttachReader().
-  spi_device_handle_t active_ = nullptr;  // The one of the two that commands and data now go through.
+  spi_device_handle_t active_ = nullptr;  // The device that commands and data currently go through.
   bool selfReported_ = false;
   SemaphoreHandle_t idle_ = nullptr;  // Given by the interrupt when BUSY falls.
   StaticSemaphore_t idleStorage_ = {};
@@ -820,8 +827,9 @@ class X4Display final : public hw::PlaneController {
   bool started_ = false;
   bool analogOn_ = false;  // The panel's drive voltages are up.
 
-  // Shared with the interrupt handler, which may run on another core than
-  // the task: who has a spell of BUSY, and what it is (hw/busy_watch.h).
+  // Shared with the interrupt handler, which may run on a different core
+  // from the task: which side owns a spell of BUSY, and what the spell is
+  // (hw/busy_watch.h).
   BusyWatch watch_;
 
   alignas(4) std::array<std::uint8_t, 256> bounce_{};

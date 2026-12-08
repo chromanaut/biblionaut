@@ -18,20 +18,21 @@
 #define BN_T5_LIGHT 0
 #endif
 
-// What of the T5 is not yet driven, given as absent.
+// The parts of the T5 that the firmware does not drive yet, which this file
+// reports as absent.
 //
-// Its panel has no controller: the processor makes every frame of a
-// refresh itself, which t5/panel_controller.h does, in a firmware built
-// with -DBN_T5_PANEL=ON, under a LevelPanel (hw/level_panel.h). Without it
-// the panel is a controller that is not there, so that whatever draws finds
+// Its panel has no controller: the processor generates every frame of a
+// refresh itself. t5/panel_controller.h does this, in a firmware built with
+// -DBN_T5_PANEL=ON, under a LevelPanel (hw/level_panel.h). Without that
+// option the panel is an absent controller, so the drawing code finds that
 // the panel cannot be set up, and the rest (the card, the buttons, the
 // checks) runs as on any device.
 //
-// Nor has it a controller of two planes of a bit a pixel, which only the
-// X4's and the X3's checks of their controllers ask for: that one is not
-// there either.
+// The T5 also has no controller with two planes of one bit per pixel, which
+// only the X4's and the X3's controller checks ask for, so that controller
+// is absent too.
 //
-// Its power is t5/power.h's.
+// Its power port is the one in t5/power.h.
 
 namespace bn::hw {
 
@@ -104,7 +105,7 @@ const char* PortName() noexcept { return IsT5() ? "t5" : "not a t5"; }
 void BringUpBoard() noexcept {
   SayT5Board();
   if (IsT5()) {
-    // The build's percent, in thousandths.
+    // The build's percent, converted to thousandths.
     (void)StartT5Light(static_cast<std::uint16_t>(BN_T5_LIGHT * 10));
   }
 #if BN_T5_FIRST_LIGHT

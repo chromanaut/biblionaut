@@ -10,9 +10,9 @@ namespace bn::hw {
 
 namespace {
 
-// Held to be read, an X4 has four buttons in a row under its panel and
-// three down its right edge, in these orders. Where along the edges they
-// are is drawn near enough, and was not measured.
+// Held for reading, an X4 has four buttons in a row under its panel and
+// three down its right edge, in these orders. Their positions along the
+// edges are approximate, not measured.
 constexpr std::array<ButtonSpot, 7> kX4Buttons = {{
     {.button = core::Button::kBack, .label = "Back", .edge = Edge::kBottom, .start = 0, .length = 114},
     {.button = core::Button::kConfirm, .label = "Confirm", .edge = Edge::kBottom, .start = 122, .length = 114},
@@ -23,10 +23,10 @@ constexpr std::array<ButtonSpot, 7> kX4Buttons = {{
     {.button = core::Button::kDown, .label = "Down", .edge = Edge::kRight, .start = 370, .length = 96},
 }};
 
-// Held to be read, an X3 has the X4's four buttons in a row under its
+// Held for reading, an X3 has the X4's four buttons in a row under its
 // panel; Power on the top edge, at its right; and one button on each side,
-// toward the top: Up on the left edge, Down on the right. Where along the
-// edges they are is drawn from a description, not measured.
+// toward the top: Up on the left edge, Down on the right. Their positions
+// along the edges come from a description, not from measurement.
 constexpr std::array<ButtonSpot, 7> kX3Buttons = {{
     {.button = core::Button::kBack, .label = "Back", .edge = Edge::kBottom, .start = 0, .length = 125},
     {.button = core::Button::kConfirm, .label = "Confirm", .edge = Edge::kBottom, .start = 134, .length = 125},
@@ -37,11 +37,11 @@ constexpr std::array<ButtonSpot, 7> kX3Buttons = {{
     {.button = core::Button::kDown, .label = "Down", .edge = Edge::kRight, .start = 96, .length = 120},
 }};
 
-// The T5 has two buttons the firmware reads: BOOT, which stands for Right,
-// and the user key, for Left; touch stands for the rest (hw/t5/input.cpp).
-// Held to be read, both are on its left edge toward the bottom, BOOT above
-// the key. Where along the edge is drawn from that description, not
-// measured.
+// The T5 has two buttons that the firmware reads: BOOT, which stands for
+// Right, and the user key, which stands for Left. Touch stands for the rest
+// (hw/t5/input.cpp). Held for reading, the T5 has both on its left edge
+// toward the bottom, BOOT above the key. Their positions along the edge come
+// from that description, not from measurement.
 constexpr std::array<ButtonSpot, 2> kT5Buttons = {{
     {.button = core::Button::kRight, .label = "Right", .edge = Edge::kLeft, .start = 700, .length = 110},
     {.button = core::Button::kLeft, .label = "Left", .edge = Edge::kLeft, .start = 830, .length = 110},
@@ -50,44 +50,47 @@ constexpr std::array<ButtonSpot, 2> kT5Buttons = {{
 constexpr std::array<DeviceProfile, 3> kDevices = {{
     {.name = "x4",
      .panel = {.width = 800, .height = 480},
-     // The panel's rows run across the device turned a quarter-turn
-     // anticlockwise from the way a book is read on it.
+     // The panel's rows run across the device when it is turned a
+     // quarter-turn counterclockwise from reading orientation.
      .turn = ReadingTurn::kClockwise,
      // Black, two grays and white, the grays from a gray pass.
      .levels = 4,
      // A fast refresh swaps the planes, and switching off puts them back:
      // found by reading an X4's planes back.
      .planes = hw::PlaneKeeping::kSwapping,
-     // As measured on an X4. The gray pass was timed only with the
-     // switch-off after it, 208 ms; this is that less the switch-off.
+     // As measured on an X4. The gray pass was timed only together with the
+     // switch-off after it, at 208 ms; this figure is that time minus the
+     // switch-off.
      .times = {.fullRefreshUs = 3'579'000,
                .halfRefreshUs = 1'571'000,
                .fastRefreshUs = 418'000,
                .grayRefreshUs = 69'000,
                .powerOffUs = 139'000},
      .buttons = kX4Buttons,
-     // Of the 128 the processor has, less those the firmware's own code and
-     // constants take. An X4 with a firmware of 280 KB had 123 free.
+     // The processor's 128 pages, minus those that the firmware's own code
+     // and constants occupy. An X4 with a 280 KB firmware had 123 free.
      .fontPages = 120,
      // An ESP32-C3, which has none.
      .heapPsramBytes = 0},
     {.name = "x3",
-     // As its driver presents the panel: the controller's rows land the
-     // other way across from the X4's, and the driver sends them in reverse
-     // order, so that it turns to be read as the X4's does.
+     // The panel as its driver presents it: the controller's rows run across
+     // in the opposite direction to the X4's, and the driver sends them in
+     // reverse order, so that the panel turns into reading orientation as the
+     // X4's does.
      .panel = {.width = 792, .height = 528},
      .turn = ReadingTurn::kClockwise,
      // Black, two grays and white, the grays from a gray pass.
      .levels = 4,
      // Every refresh copies the new image into the old-image plane, and
-     // switching off changes nothing: found by what an X3 drew.
+     // switching off changes nothing: determined from what an X3 drew.
      .planes = hw::PlaneKeeping::kCopying,
-     // As measured on an X3 with its driver, each from its own spell of BUSY
-     // in the trace. The driver makes a full refresh in two, the half
-     // table's and then the full table's (hw/x3/display.cpp): 456 and
-     // 929 ms. The gray check's pass is not in the trace; this is the
-     // pass's own spell, timed with the same tables apart from the driver,
-     // which the check's 294 ms, with the switch-off after it, agrees with.
+     // As measured on an X3 with its driver, each from its own BUSY period in
+     // the trace. The driver performs a full refresh in two parts, first with
+     // the half table and then with the full table (hw/x3/display.cpp): 456
+     // and 929 ms. The gray check's pass is not in the trace. This figure is
+     // the pass's own BUSY period, timed with the same tables outside the
+     // driver, and it agrees with the check's 294 ms, which includes the
+     // switch-off after the pass.
      .times = {.fullRefreshUs = 1'385'000,
                .halfRefreshUs = 456'000,
                .fastRefreshUs = 379'000,
@@ -99,17 +102,17 @@ constexpr std::array<DeviceProfile, 3> kDevices = {{
      .heapPsramBytes = 0},
     {.name = "t5",
      .panel = {.width = 960, .height = 540},
-     // Turned a quarter clockwise as the T5 is held, as the X4's is.
+     // Turned a quarter clockwise as the T5 is held, like the X4's.
      .turn = ReadingTurn::kClockwise,
-     // Black, two grays and white, the grays in the one refresh.
+     // Black, two grays and white, the grays from the single refresh.
      .levels = 4,
-     // The firmware is the panel's controller, and keeps the picture shown
-     // and the next in four levels (hw/t5/panel_controller.h).
+     // The firmware acts as the panel's controller, and keeps the picture
+     // shown and the next one in four levels (hw/t5/panel_controller.h).
      .kind = PanelKind::kLevels,
      // As measured on a T5 in the book viewer, in one capture: a fast
-     // refresh 477 to 504 ms, a half one 743 to 751, a full one 1,122. Each
-     // takes the voltages up and down again itself, so nothing is left to
-     // switch off, and it has no gray pass.
+     // refresh took 477 to 504 ms, a half refresh 743 to 751, a full refresh
+     // 1,122. Each refresh raises and lowers the voltages itself, so nothing
+     // is left to switch off, and the panel has no gray pass.
      .times = {.fullRefreshUs = 1'122'000,
                .halfRefreshUs = 747'000,
                .fastRefreshUs = 490'000,
@@ -117,10 +120,11 @@ constexpr std::array<DeviceProfile, 3> kDevices = {{
                .powerOffUs = 0},
      .buttons = kT5Buttons,
      .touch = true,
-     // Of the 512 that an ESP32-S3 maps its flash and its PSRAM in
-     // together, less the 128 its 8 MB of PSRAM takes and the 8 a firmware
-     // with the book viewer takes: worked out from that firmware's build,
-     // not measured. The whole of the fonts partition, 224, fits at once.
+     // The 512 pages in which an ESP32-S3 maps its flash and its PSRAM
+     // together, minus the 128 that its 8 MB of PSRAM occupies and the 8
+     // that a firmware with the book viewer occupies. Computed from that
+     // firmware's build, not measured. The whole fonts partition, 224 pages,
+     // fits at once.
      .fontPages = 376,
      // As the T5's firmware finds it at start: 8 MB.
      .heapPsramBytes = 8388608},

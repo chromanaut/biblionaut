@@ -12,27 +12,28 @@
 
 // The T5's panel lines (hw/frame_clock.h), on the ESP32-S3.
 //
-// A row of codes goes out on the LCD unit's eight-line bus in its i80 form,
-// by DMA: the data on GPIO 5, 6, 7, 15, 16, 17, 18 and 8 (D0 to D7), the
+// A row of codes goes out by DMA on the LCD unit's eight-line bus in its i80
+// form: the data on GPIO 5, 6, 7, 15, 16, 17, 18 and 8 (D0 to D7), the
 // source driver's clock (CKH) on GPIO 4 as the bus's write strobe, and its
-// start line (STH) on GPIO 41 as the bus's select, which is low for as long
-// as a row goes out. The bus wants a data-or-command line as well, which
-// the panel has not: it is put on GPIO 46, which on this board goes only to
-// the select line of a radio the Lite does not have, and held high, where a
-// radio would take no notice. The rest are set by the processor: the latch
-// (LE) on GPIO 42, the gate driver's clock (CKV) on 48 and its start (STV)
-// on 45. The way of it, the select and the data-or-command line among it,
-// is M5GFX's for this panel, which the T5S3-Reader drives this board with
-// (THIRD_PARTY.md); the code is our own.
+// start line (STH) on GPIO 41 as the bus's select, which stays low while a
+// row goes out. The bus also needs a data-or-command line, which the panel
+// lacks. This code puts that line on GPIO 46, which on this board goes only
+// to the select line of a radio that the Lite does not have, and holds it
+// high, where a radio would ignore it. The processor sets the other lines
+// directly: the latch (LE) on GPIO 42, the gate driver's clock (CKV) on 48
+// and its start (STV) on 45. This arrangement, including the select and the
+// data-or-command line, follows M5GFX for this panel, which the
+// T5S3-Reader uses to drive this board (THIRD_PARTY.md); the code is our
+// own.
 //
-// Each row sent is its codes and then kRowPadding bytes that drive nothing,
-// as the T5S3-Reader sends them on this board: what makes a row is the
-// caller's, which leaves those bytes as nothing.
+// Each row sent consists of its codes followed by kRowPadding bytes that
+// drive nothing, as the T5S3-Reader sends them on this board. The caller
+// builds each row, and leaves those bytes as codes that drive nothing.
 //
-// Start() takes the pins and Stop() lets them go, as inputs with no pull:
-// the lines are driven only while the panel's 3.3 V is on (t5/panel_power.h).
-// Used by one task at a time; the end of a row's shifting is told by the
-// bus's interrupt.
+// Start() claims the pins and Stop() releases them as inputs with no pull:
+// the lines are driven only while the panel's 3.3 V is on
+// (t5/panel_power.h). Only one task at a time may use the bus. The bus's
+// interrupt reports the end of each row's shifting.
 
 namespace bn::hw {
 
@@ -40,30 +41,32 @@ class T5PanelBus final : public PanelLines {
  public:
   // The bytes of codes a row takes: 960 pixels, four to a byte.
   static constexpr std::size_t kRowBytes = 240;
-  // The bytes that drive nothing sent after them, and so the bytes sent.
+  // The bytes that drive nothing, sent after the codes, and the total bytes
+  // sent.
   static constexpr std::size_t kRowPadding = 8;
   static constexpr std::size_t kSentBytes = kRowBytes + kRowPadding;
   static constexpr std::uint16_t kRows = 540;
   // The first of a byte's four pixels is in its two highest bits, as M5GFX
-  // has it for this panel and first light showed: the other order turns a
-  // line a pixel wide into dots.
+  // has it for this panel and first light confirmed: the other order turns
+  // a line one pixel wide into dots.
   static constexpr PixelOrder kPixelOrder = PixelOrder::kFirstHighest;
   // The source driver's clock, as the T5S3-Reader runs it on this board.
   static constexpr std::uint32_t kClockHz = 16'000'000;
-  // Each row driven 50 us a frame, the gate clock low 2 us between rows,
-  // and the gate driver's four outputs before the panel's first row passed
-  // at the start of a frame, as M5GFX starts one on this panel
-  // (THIRD_PARTY.md).
+  // Each row is driven for 50 us per frame, and the gate clock is low for
+  // 2 us between rows. At the start of a frame, the gate driver passes over
+  // its four outputs before the panel's first row, as M5GFX starts a frame
+  // on this panel (THIRD_PARTY.md).
   static constexpr FrameTiming kTiming{.rowUs = 50, .gapUs = 2, .rowsBeforeFirst = 4};
 
-  // What the lines' timing came to since Measure(), as the clock read it
-  // at each: how many times the gate clock was raised, the longest it was
-  // held high, and how many times it was held longer than a row's time and
-  // the slack; how many times the bus's interrupt, saying a row was in,
-  // came in the last 10 us of a row's time or after it while the gate clock
-  // was still high, and how many of the rows held too long had it so; the
-  // longest ShiftRow() took to return; and the time from it to the bus
-  // saying the row was in, all of them and the longest.
+  // The lines' timing since Measure(), as the clock read it at each event.
+  // It records how many times the gate clock was raised, the longest time
+  // it was held high, and how many times it was held high longer than a
+  // row's time plus the slack. It records how many times the bus's
+  // interrupt, which reports that a row is in, came in the last 10 us of a
+  // row's time or after it while the gate clock was still high, and how
+  // many of the rows held too long had such an interrupt. It records the
+  // longest time ShiftRow() took to return, and the time from that call to
+  // the bus reporting that the row was in, both in total and the longest.
   struct Times {
     std::uint32_t gateHighs = 0;
     std::uint32_t longestHighUs = 0;
@@ -76,23 +79,23 @@ class T5PanelBus final : public PanelLines {
     std::uint32_t longestShiftUs = 0;
   };
 
-  // The core the bus's interrupt runs on: the one Start() is called on, or
-  // the other. The interrupt comes when a row is in, part way through the
-  // row before's time; on the core that times the rows, it can hold the
-  // gate clock high past that time.
+  // The core that the bus's interrupt runs on: the core that calls Start(),
+  // or the other one. The interrupt arrives when a row is in, partway
+  // through the previous row's time. On the core that times the rows, it
+  // can hold the gate clock high past that time.
   enum class InterruptCore : std::uint8_t { kThis, kOther };
 
-  // Takes the pins and sets the bus up at `clockHz`, its interrupt on
+  // Claims the pins and sets up the bus at `clockHz`, with its interrupt on
   // `core`.
   [[nodiscard]] bool Start(std::uint32_t clockHz, InterruptCore core) noexcept;
   void Stop() noexcept;
 
-  // Rows that waited longer than they should have to be shifted in, which
-  // would say the bus is not keeping up, or not running.
+  // The number of rows that took longer than they should to shift in, which
+  // would mean that the bus is not keeping up, or not running.
   std::uint32_t LateShifts() const noexcept { return lateShifts_; }
 
-  // Starts measuring afresh: a row's time is `rowUs`, and a gate clock
-  // held high longer than it and `slackUs` is counted as over.
+  // Restarts the measurement: a row's time is `rowUs`, and a gate clock held
+  // high longer than `rowUs` plus `slackUs` counts as over the limit.
   void Measure(std::uint32_t rowUs, std::uint32_t slackUs) noexcept;
   const Times& Measured() const noexcept { return times_; }
 
@@ -114,15 +117,15 @@ class T5PanelBus final : public PanelLines {
   std::uint32_t sent_ = 0;
   std::atomic<std::uint32_t> shifted_{0};
   std::uint32_t lateShifts_ = 0;
-  // The clock when the last row was begun and when the bus said it was in,
-  // the latter written by the bus's interrupt: microseconds, the low 32 bits.
+  // The clock when the last row began and when the bus reported it in, the
+  // latter written by the bus's interrupt: the low 32 bits of microseconds.
   std::uint32_t shiftBeganUs_ = 0;
   std::atomic<std::uint32_t> shiftEndedUs_{0};
   std::uint64_t gateRoseUs_ = 0;
   std::uint32_t rowUs_ = UINT32_MAX / 2;
   std::uint32_t slackUs_ = 0;
   Times times_;
-  // The core the bus was made on, when it is not the caller's.
+  // The core the bus was created on, when it is not the caller's.
   int otherCore_ = -1;
 };
 

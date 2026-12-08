@@ -25,21 +25,21 @@
 
 // The Xteink X4's buttons, and the X3's, which are wired alike.
 //
-// Six of the seven share two analogue pins. Each button connects its pin to
-// a different point on a chain of resistors, so which button is down is read
-// as a voltage; nothing down reads as the full voltage. Only the power
-// button has a pin of its own. A voltage cannot raise an interrupt, so the
-// pins are read every few milliseconds by a timer, which runs whatever the
-// rest of the firmware is doing, and what the readings show is queued as
-// events.
+// Six of the seven share two analog pins. Each button connects its pin to a
+// different point on a chain of resistors, so the pin's voltage shows which
+// button is down; with nothing down, the pin reads the full voltage. Only the
+// power button has its own pin. A voltage cannot raise an interrupt, so a
+// timer reads the pins every few milliseconds, whatever the rest of the
+// firmware is doing, and queues what the readings show as events.
 //
-// A chip that sleeps when the application is idle is not woken by that
-// timer: the pins are then read once each time something else wakes it,
-// which the application's loop does every few tens of milliseconds. A
+// That timer does not wake a chip that sleeps while the application is idle.
+// The timer then reads the pins once each time something else wakes the
+// chip, which the application's loop does every few tens of milliseconds. A
 // reading that shows a change keeps the chip awake, so that the readings
-// after it come at the timer's rate and a press is believed as soon as it
-// would have been; and so does a button that is down, until it is let go.
-// The Power button wakes the chip by itself.
+// after it come at the timer's rate and the sampler accepts a press as soon
+// as it would have if the chip had not slept. A button that is down also
+// keeps the chip awake, until it is released. The Power button wakes the
+// chip by itself.
 //
 // The pins and the voltage levels follow the OpenX4 community SDK (see
 // THIRD_PARTY.md), which measured them on real devices.
@@ -52,18 +52,20 @@ constexpr adc_channel_t kFrontButtons = ADC_CHANNEL_1;  // GPIO 1: Back, Confirm
 constexpr adc_channel_t kSideButtons = ADC_CHANNEL_2;   // GPIO 2: Up, Down.
 constexpr gpio_num_t kPinPower = GPIO_NUM_3;            // Low while the button is down.
 
-// How often the buttons are read. With two readings needed to agree, a
-// press is known 5 ms after it is first seen, and is dated from then.
+// How often the timer reads the buttons. Since two readings must agree, the
+// sampler accepts a press 5 ms after it is first seen, and dates the press
+// from when it was first seen.
 constexpr std::uint64_t kReadPeriodUs = 5'000;
 
-// Events waiting to be collected. A press and its release are two.
+// The number of events that can wait to be collected. A press and its
+// release are two events.
 constexpr UBaseType_t kQueueLength = 16;
 
 // A reading above this (of 4095) means no button on the pin is down.
 constexpr int kNothingDown = 3900;
 
-// One step of a pin's chain: readings above `above`, and below the step
-// before, are this button.
+// One step of a pin's chain: readings above `above`, and below the previous
+// step, mean this button.
 struct Level {
   int above;
   core::Button button;
@@ -72,8 +74,8 @@ struct Level {
 // Readings measured with each button down, on an X4: Back about 3510,
 // Confirm 2690, Left 1490, Right 5; Up about 2240, Down 5. On an X3: Back
 // 3565, Confirm 2722, Left 1484 to 1492, Right 0; Up 2267 to 2269, Down 4
-// to 5. The boundaries are half-way between the X4's neighbours, and every
-// X3 reading falls where they put it.
+// to 5. Each boundary lies halfway between neighboring X4 readings, and every
+// X3 reading falls on the correct side of each boundary.
 constexpr std::array<Level, 4> kFrontLevels = {{
     {3100, core::Button::kBack},
     {2090, core::Button::kConfirm},
@@ -118,9 +120,9 @@ class XteinkInput final : public core::Input {
     power.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&power);
 #if CONFIG_PM_ENABLE
-    // Asleep, the chip is woken by this pin going low. If that cannot be
-    // arranged, the button is found down at the next reading, as the
-    // others are.
+    // While the chip sleeps, this pin going low wakes it. If that cannot be
+    // set up, the next reading finds the button down, as it does for the
+    // others.
     if (gpio_wakeup_enable(kPinPower, GPIO_INTR_LOW_LEVEL) == ESP_OK) {
       (void)esp_sleep_enable_gpio_wakeup();
     }
@@ -134,8 +136,8 @@ class XteinkInput final : public core::Input {
     timer.arg = this;
     timer.dispatch_method = ESP_TIMER_TASK;
     timer.name = "buttons";
-    // If the chip was asleep through several periods, one reading on waking
-    // is enough.
+    // If the chip slept through several periods, one reading on waking is
+    // enough.
     timer.skip_unhandled_events = true;
     if (queue_ == nullptr || (timer_ == nullptr && esp_timer_create(&timer, &timer_) != ESP_OK) ||
         esp_timer_start_periodic(timer_, kReadPeriodUs) != ESP_OK) {
@@ -158,7 +160,7 @@ class XteinkInput final : public core::Input {
  private:
   static void OnTimer(void* self) noexcept { static_cast<XteinkInput*>(self)->Read(); }
 
-  // In the timer's task, every kReadPeriodUs.
+  // Runs in the timer's task, every kReadPeriodUs.
   void Read() noexcept {
     const auto now = static_cast<std::uint64_t>(esp_timer_get_time());
     if (lastReadUs_ != 0) {
@@ -180,8 +182,9 @@ class XteinkInput final : public core::Input {
     bool changed = false;
     for (const core::InputEvent& event : events) {
       changed = changed || event.kind != core::InputEventKind::kHold;
-      // From the reading that first showed the change to this one, which
-      // settled it. Trace times are the low half of the same clock.
+      // The span runs from the reading that first showed the change to this
+      // one, which settled it. Trace times are the low half of the same
+      // clock.
       if (event.kind == core::InputEventKind::kPress) {
         BN_TRACE_TOP_SPAN_SINCE(kSpanButtonPress, static_cast<std::uint32_t>(event.timeUs),
                                 std::uint32_t{std::to_underlying(event.button)});
@@ -194,14 +197,14 @@ class XteinkInput final : public core::Input {
       }
     }
     if (events.count != 0) {
-      WakeLoop();  // It has something to act on.
+      WakeLoop();  // The loop has events to act on.
     }
     if (!wasSettled && sampler_.Settled() && !changed) {
-      // A reading showed a change, and the readings after it took it back.
+      // A reading showed a change, and the readings after it reversed it.
       unsettled_.fetch_add(1, std::memory_order_relaxed);
     }
-    // Something is going on with the buttons: the chip stays awake for
-    // the readings that will say what.
+    // A button change is in progress or a button is down: keep the chip
+    // awake for the readings that will resolve it.
     if (!sampler_.Settled() || sampler_.Down() != 0) {
       watching_.Hold();
     } else {
@@ -209,7 +212,7 @@ class XteinkInput final : public core::Input {
     }
   }
 
-  // Which button on one pin is down. A reading that fails counts as none;
+  // Which button on one pin is down. A failed reading counts as no button;
   // one such reading alone changes nothing, since two must agree.
   template <std::size_t Count>
   core::ButtonSet ReadPin(adc_channel_t pin, const std::array<Level, Count>& levels) noexcept {
@@ -227,7 +230,7 @@ class XteinkInput final : public core::Input {
   std::array<std::uint8_t, kQueueLength * sizeof(core::InputEvent)> queueStorage_{};
   core::InputSampler sampler_;
   AwakeHold watching_{"buttons"};
-  // Kept by the timer's task, and read from the application's.
+  // Written by the timer's task, and read from the application's.
   std::uint64_t lastReadUs_ = 0;
   std::atomic<std::uint32_t> readings_{0};
   std::atomic<std::uint32_t> unsettled_{0};

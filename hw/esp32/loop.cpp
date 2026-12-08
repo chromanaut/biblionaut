@@ -14,28 +14,29 @@ namespace bn::hw {
 namespace {
 
 // How long the loop waits for its next turn when the application has work
-// in hand.
+// pending.
 constexpr TickType_t kBusyTicks = pdMS_TO_TICKS(10);
 
-// And when it has none. A chip that can sleep does so only if nothing is
-// due for longer than CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP ticks, which
-// sdkconfig.power sets to the least there is, two: three is the shortest
-// wait that is always longer. A firmware that cannot sleep has nothing to
-// gain by waiting longer, and comes round as it always did.
+// How long the loop waits when the application has no work. A chip that can
+// sleep does so only if nothing is due for longer than
+// CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP ticks, which sdkconfig.power sets
+// to the minimum, two. Three ticks is the shortest wait that is always
+// longer. A firmware that cannot sleep gains nothing by waiting longer, and
+// waits as long as when it is busy.
 #if CONFIG_PM_ENABLE
 constexpr TickType_t kIdleTicks = pdMS_TO_TICKS(30);
 #else
 constexpr TickType_t kIdleTicks = kBusyTicks;
 #endif
 
-// The task that waits in WaitForTurn(): null until it first does.
+// The task that waits in WaitForTurn(): null until it first waits there.
 std::atomic<TaskHandle_t> loopTask{nullptr};
 
 }  // namespace
 
 AwakeHold::AwakeHold(const char* name) noexcept {
   // Both fail in a firmware built without power management, and the hold
-  // is then nothing.
+  // then does nothing.
   if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, name, &speed_) != ESP_OK) {
     speed_ = nullptr;
   }
@@ -77,9 +78,8 @@ void WaitForTurn(bool idle) noexcept {
   if (loopTask.load(std::memory_order_relaxed) == nullptr) {
     loopTask.store(xTaskGetCurrentTaskHandle(), std::memory_order_relaxed);
   }
-  // With work in hand the chip stays awake and at full speed between
-  // turns as well as in them; with none, it does whatever its power mode
-  // says.
+  // With work pending, the chip stays awake and at full speed between turns
+  // as well as during them. With no work, it follows its power mode.
   if (idle) {
     working.Release();
   } else {

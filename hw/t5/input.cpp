@@ -27,23 +27,24 @@
 
 // The T5's two buttons that the firmware can read: BOOT, on GPIO0, and the
 // user key, on the expander's IO1_2, each low while it is down. Touch turns
-// the pages (below), so BOOT stands for Right, the chapter after, and the
-// key for Left, the chapter before. Its reset button and its power key are
-// not the firmware's to read.
+// the pages (below), so BOOT acts as Right, the next chapter, and the key
+// as Left, the previous chapter. The firmware cannot read the T5's reset
+// button or its power key.
 //
-// Its touch panel, a GT911, stands for the two as well (hw/touch_turns.h):
-// a finger on the left third of the page as it is read is Up held, and
-// anywhere else Down, from where it first lands until it lifts. A touch
-// that lands on the band across the top of the page sets the front light
-// instead, as it slides along it (t5/light.h); one that lands on the band
-// across the bottom is Confirm held (the book viewer's menu); and the
-// panel's own key, below it, turns the light off and on again.
+// Its touch panel, a GT911, also acts as buttons (hw/touch_turns.h): a
+// finger on the left third of the page, in reading orientation, holds Up,
+// and a finger anywhere else holds Down, from where it first lands until it
+// lifts. A touch that lands on the band across the top of the page instead
+// sets the front light as it slides along the band (t5/light.h); a touch
+// that lands on the band across the bottom holds Confirm (the book viewer's
+// menu); and the panel's own key, below it, turns the light off and on
+// again.
 //
-// None can raise an interrupt the way the firmware reads it, so all are
-// read every few milliseconds by a timer, as the X4's are (xteink/input.cpp):
-// BOOT from its pin, the key over I2C, which takes about a tenth of a
-// millisecond, and the touch panel's report over I2C after it. What the
-// readings show is queued as events.
+// None of these can raise an interrupt the way the firmware reads them, so
+// a timer reads them all every few milliseconds, as on the X4
+// (xteink/input.cpp): BOOT from its pin, the key over I2C, which takes
+// about a tenth of a millisecond, and then the touch panel's report over
+// I2C. The timer queues what the readings show as events.
 
 namespace bn::hw {
 
@@ -55,10 +56,11 @@ constexpr std::uint8_t kKeyBit = 0x04;  // In the expander's input port 1.
 constexpr core::Button kBootButton = core::Button::kRight;
 constexpr core::Button kKeyButton = core::Button::kLeft;
 
-// How often the buttons are read: two readings have to agree.
+// How often the timer reads the buttons: two readings must agree.
 constexpr std::uint64_t kReadPeriodUs = 5'000;
 
-// Events waiting to be collected. A press and its release are two.
+// The number of events that can wait to be collected. A press and its
+// release are two events.
 constexpr UBaseType_t kQueueLength = 16;
 
 // Events lost because nothing collected them in time.
@@ -73,15 +75,15 @@ constexpr std::uint16_t kTouchProduct = 0x8140;
 constexpr std::uint16_t kTouchResolution = 0x8048;
 constexpr std::uint32_t kTouchClockHz = 400'000;
 constexpr int kTouchTimeoutMs = 20;
-// How the T5's touch panel lies against the page as it is read: found by
-// tapping its corners (docs/t5.md, The buttons and touch).
+// How the T5's touch panel lies against the page in reading orientation,
+// found by tapping its corners (docs/t5.md, The buttons and touch).
 constexpr bool kTouchSwap = false;
 constexpr bool kTouchFlipAcross = false;
 constexpr bool kTouchFlipDown = false;
-// A touch with no report for this long is taken to have lifted.
+// A touch with no report for this long counts as lifted.
 constexpr std::uint64_t kTouchLostUs = 100'000;
 // The front key turns the light off or on at most this often, so that one
-// press is one change.
+// press makes one change.
 constexpr std::uint64_t kLightStepUs = 300'000;
 
 class T5Input final : public core::Input {
@@ -91,7 +93,7 @@ class T5Input final : public core::Input {
       return true;
     }
     if (!IsT5()) {
-      return false;  // On another board GPIO0 and the expander are not these.
+      return false;  // On another board, GPIO0 and the expander serve other purposes.
     }
     gpio_config_t boot = {};
     boot.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinBoot)};
@@ -138,7 +140,8 @@ class T5Input final : public core::Input {
   }
 
   // Finds the touch panel, at whichever address answers with its name, and
-  // its largest x and y. Without one, the buttons are read alone.
+  // reads its largest x and y. Without a touch panel, the timer reads only
+  // the buttons.
   void FindTouch() noexcept {
     i2c_master_bus_handle_t bus = T5Bus();
     if (touch_ != nullptr || bus == nullptr) {
@@ -171,9 +174,9 @@ class T5Input final : public core::Input {
     }
   }
 
-  // The touch panel's report, if it has one: a finger down is the button
-  // its first place stands for, held until a report says it lifted, or none
-  // has come for a while.
+  // Reads the touch panel's report, if it has one. A finger that is down
+  // holds the button that its first position maps to, until a report shows
+  // that it lifted, or no report has come for a while.
   void ReadTouchPanel(std::uint64_t now) noexcept {
     if (touch_ == nullptr) {
       return;
@@ -187,7 +190,7 @@ class T5Input final : public core::Input {
       }
       return;
     }
-    // Taken: the panel's flag is cleared, as its guide asks.
+    // The report was read: clear the panel's flag, as its guide requires.
     const std::array<std::uint8_t, 3> clear = {static_cast<std::uint8_t>(kTouchReportRegister >> 8U),
                                                static_cast<std::uint8_t>(kTouchReportRegister & 0xFFU), 0};
     (void)i2c_master_transmit(touch_, clear.data(), clear.size(), kTouchTimeoutMs);
@@ -212,7 +215,7 @@ class T5Input final : public core::Input {
     }
   }
 
-  // In the timer's task, every kReadPeriodUs.
+  // Runs in the timer's task, every kReadPeriodUs.
   void Read() noexcept {
     const auto now = static_cast<std::uint64_t>(esp_timer_get_time());
     if (lastReadUs_ != 0) {
@@ -228,8 +231,8 @@ class T5Input final : public core::Input {
     if (gpio_get_level(kPinBoot) == 0) {
       reading |= core::ButtonBit(kBootButton);
     }
-    // A reading of the key that fails counts as up; one alone changes
-    // nothing, since two must agree.
+    // A failed reading of the key counts as up; one such reading alone
+    // changes nothing, since two must agree.
     std::uint8_t keys = 0xFF;
     if (ReadT5Keys(keys) && (keys & kKeyBit) == 0) {
       reading |= core::ButtonBit(kKeyButton);
@@ -256,7 +259,7 @@ class T5Input final : public core::Input {
       }
     }
     if (events.count != 0) {
-      WakeLoop();  // It has something to act on.
+      WakeLoop();  // The loop has events to act on.
     }
     if (!wasSettled && sampler_.Settled() && !changed) {
       unsettled_.fetch_add(1, std::memory_order_relaxed);
@@ -268,14 +271,14 @@ class T5Input final : public core::Input {
   StaticQueue_t queueControl_ = {};
   std::array<std::uint8_t, kQueueLength * sizeof(core::InputEvent)> queueStorage_{};
   core::InputSampler sampler_;
-  // The touch panel, found by Start() and read by the timer's task alone.
+  // The touch panel, which Start() finds and only the timer's task reads.
   i2c_master_dev_handle_t touch_ = nullptr;
   TouchFrame touchFrame_;
   TouchFinger finger_;
   std::uint64_t lastTouchUs_ = 0;
   bool frontKeyDown_ = false;
   std::uint64_t lastLightUs_ = 0;
-  // Kept by the timer's task, and read from the application's.
+  // Written by the timer's task, and read from the application's.
   std::uint64_t lastReadUs_ = 0;
   std::atomic<std::uint32_t> readings_{0};
   std::atomic<std::uint32_t> unsettled_{0};

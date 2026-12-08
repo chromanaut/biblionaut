@@ -19,7 +19,7 @@ using core::StorageStatus;
 
 constexpr std::uint64_t kLargestFile = std::numeric_limits<std::uint32_t>::max();
 
-// What the error the computer reported comes to.
+// Maps an error that the computer reported to a storage status.
 StorageStatus FromErrno(int error) noexcept {
   switch (error) {
     case ENOENT:
@@ -129,14 +129,14 @@ StorageStatus FolderStorage::Open(std::string_view path, core::OpenMode mode, co
   }
   const int descriptor = host::Open(hostPath, how);
   if (descriptor < 0) {
-    // A directory is not a file to read or to change. Asked to make a file
-    // where a directory is, the computer says so in its own words.
+    // A directory is not a file to read or change. When asked to create a
+    // file where a directory is, this returns the computer's own error.
     return errno == EISDIR && mode != core::OpenMode::kCreate ? StorageStatus::kNotFound : FromErrno(errno);
   }
   host::Entry found;
   if (host::Describe(descriptor, found) != 0 || !found.isFile) {
     host::Close(descriptor);
-    return StorageStatus::kNotFound;  // Only a plain file is a file to open.
+    return StorageStatus::kNotFound;  // Only a regular file can be opened.
   }
   if (found.size > kLargestFile) {
     host::Close(descriptor);
@@ -178,8 +178,8 @@ StorageStatus FolderStorage::ReadAt(core::FileHandle file, std::uint32_t offset,
     }
     descriptor = found->descriptor;
   }
-  // The file is its one user's from here: the lock is not held while
-  // reading.
+  // From here on, the file belongs to its single user, so this does not
+  // hold the lock while reading.
   BN_TRACE_SCOPE_ARG(kSpanSdRead, static_cast<std::uint32_t>(dst.size()));
   const std::int64_t count = host::ReadAt(descriptor, dst, offset);
   if (count < 0) {
@@ -317,7 +317,7 @@ StorageStatus FolderStorage::OpenDirectory(std::string_view path, core::Director
   }
   std::unique_ptr<host::Listing> listing = host::Listing::Open(hostPath);
   if (listing == nullptr) {
-    return FromErrno(errno);  // Among them: it is a file.
+    return FromErrno(errno);  // Possibly because the path is a file.
   }
   listed_[place] = std::move(listing);
   directory = static_cast<core::DirectoryHandle>(place);
@@ -337,11 +337,12 @@ StorageStatus FolderStorage::NextInDirectory(core::DirectoryHandle directory, st
   if (listing == nullptr) {
     return StorageStatus::kFailed;
   }
-  // The listing is its one user's from here, like an open file.
+  // From here on, the listing belongs to its single user, like an open file.
   std::string itemName;
   host::Entry found;
   while (listing->Next(itemName, found)) {
-    // This drops "." and "..", with everything else a card could not hold.
+    // This drops "." and "..", along with every other name a card could not
+    // hold.
     if (itemName.size() > name.size() || !core::IsStorageName(itemName)) {
       continue;
     }
@@ -352,7 +353,7 @@ StorageStatus FolderStorage::NextInDirectory(core::DirectoryHandle directory, st
               .isDirectory = false,
               .modified = static_cast<std::uint32_t>(found.modified)};
     } else {
-      continue;  // Nothing Open() would open: gone since, a link to nothing, or no file of the plain kind.
+      continue;  // Nothing Open() would open: removed since listed, a link to nothing, or not a regular file.
     }
     std::memcpy(name.data(), itemName.data(), itemName.size());
     length = itemName.size();

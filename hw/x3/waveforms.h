@@ -3,31 +3,32 @@
 #include <array>
 #include <cstdint>
 
-// The waveforms the X3's panel is driven by. Its controller, a UC8253, has
-// none of its own: each refresh is given one, as a bank of five tables. The
-// first is for the common electrode, and the other four each for the pixels
-// that the two planes mark one way: with the old-image plane's bit and the
-// new-image plane's, 1 for white, (1,1), (0,1), (1,0) and (0,0).
+// The waveforms that drive the X3's panel. Its controller, a UC8253, has
+// no waveforms of its own: the driver sends one with each refresh, as a bank
+// of five tables. The first table is for the common electrode, and each of
+// the other four is for the pixels with one combination of bits in the two
+// planes: the old-image plane's bit and the new-image plane's, with 1 for
+// white, (1,1), (0,1), (1,0) and (0,0).
 //
-// A table is seven groups of six bytes. The first byte of a group says, in
-// two bits a phase for four phases, which voltage drives the pixel: 00
-// none, 01 towards black, 10 towards white. The next four say for how many
-// frames each phase lasts, and the last how many times the group is gone
-// through.
+// A table is seven groups of six bytes. The first byte of a group gives, in
+// two bits per phase for four phases, the voltage that drives the pixel: 00
+// none, 01 toward black, 10 toward white. The next four bytes give the
+// number of frames each phase lasts, and the last byte the number of times
+// the group runs.
 //
-// Every value here is the OpenX4 community SDK's (see THIRD_PARTY.md),
-// taken out of its source by a script and not retyped. The SDK says where
-// each bank came from, as the comments below repeat; the maker's tables are
-// used by the owner's decision on waveforms taken from a maker's firmware,
-// with that said here and in THIRD_PARTY.md.
+// Every value here comes from the OpenX4 community SDK (see
+// THIRD_PARTY.md); a script extracted the values from its source, and
+// nobody retyped them. The SDK states where each bank came from, as the
+// comments below repeat. The firmware uses the tables that came from the
+// maker's firmware, and this comment and THIRD_PARTY.md record their source.
 
 namespace bn::hw::x3 {
 
 using Table = std::array<std::uint8_t, 42>;
 
-// The full refresh's: as the SDK says, taken from Xteink's own firmware for
-// the X3 (V5.6.21, at 0x402b28 of its image). Each pixel's drive depends on
-// both planes.
+// The full refresh's bank: according to the SDK, taken from Xteink's own
+// firmware for the X3 (V5.6.21, at 0x402b28 of its image). Each pixel's
+// drive depends on both planes.
 // For the common electrode.
 inline constexpr Table kFullVcom = {{
     0x00, 0x18, 0x04, 0x0E, 0x0A, 0x01, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
@@ -59,10 +60,11 @@ inline constexpr Table kFullBb = {{
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 }};
 
-// The half refresh's: as the SDK says, taken from the same firmware (at
-// 0x402ad0, the first of its modes there). The tables of white to white and
-// black to white are the same, and so are the two to black: a pixel goes
-// where the new-image plane says, whatever the old-image plane holds.
+// The half refresh's bank: according to the SDK, taken from the same
+// firmware (at 0x402ad0, the first of its modes there). The tables for white
+// to white and black to white are identical, and so are the two to black: a
+// pixel goes to the level the new-image plane gives, whatever the old-image
+// plane holds.
 // For the common electrode.
 inline constexpr Table kHalfVcom = {{
     0x00, 0x06, 0x01, 0x06, 0x06, 0x01, 0x00, 0x04, 0x01, 0x01, 0x00, 0x01, 0x00, 0x00,
@@ -94,8 +96,8 @@ inline constexpr Table kHalfBb = {{
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 }};
 
-// The fast refresh's: as the SDK says, from papyrix-reader, the full
-// refresh's voltages with shorter timing.
+// The fast refresh's bank: according to the SDK, from papyrix-reader, the
+// full refresh's voltages with shorter timing.
 // For the common electrode.
 inline constexpr Table kFastVcom = {{
     0x00, 0x04, 0x02, 0x04, 0x04, 0x01, 0x00, 0x04, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00,
@@ -127,8 +129,9 @@ inline constexpr Table kFastBb = {{
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 }};
 
-// The gray pass's: as the SDK says, written by its community, not taken from
-// the maker; its four-level pass for the X4 put into the X3's form.
+// The gray pass's bank: according to the SDK, written by its community, not
+// taken from the maker; it is the SDK's four-level pass for the X4,
+// converted to the X3's form.
 // For the common electrode.
 inline constexpr Table kGrayVcom = {{
     0x00, 0x03, 0x02, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,

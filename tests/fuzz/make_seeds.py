@@ -2694,6 +2694,12 @@ def face_setting_seeds() -> None:
           + capital(b"T", 1799) + capital(b"T", 1800) + capital(b"T", 4000) + capital(b"T", 4001)
           + capital(b"T", 3000, 2) + capital(b"T", 3000, 1) + capital(b"T", 3000, 0, 2) + capital(b"T", 3000, 0, 3)
           + block(1500, multiple=2000) + capital(b"W", 65535) + capital(quote + b"TW") + capital(b"TTTT"))
+    # A Q, whose tail reaches below the baseline: beside lines far apart, lines
+    # close together and lines a pixel apart, and after a quotation mark.
+    write("face_setting", "capitals-with-tails",
+          head(size=30) + block() + capital(b"Q") + capital(b"Q", 5000) + capital(quote + b"Q") + capital(b"TQ")
+          + block(multiple=3000) + capital(b"Q") + block(multiple=800) + capital(b"Q") + capital(b"Q", 5000)
+          + block(line=length(0, 1)) + capital(b"Q") + block(1500, multiple=1000) + capital(b"Q", 3000, 2))
     write("face_setting", "capitals-not-dropped",
           head() + block() + capital(b"A") + capital(b"TA") + capital(b"") + capital(quote[:2])
           + capital(b"\xff") + block(left=length(0, 0, 40), right=length(0, 0, 40)) + capital(b"W", 5000)

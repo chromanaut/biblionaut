@@ -33,7 +33,7 @@ TEST(ListMarker, ANumberIsWrittenInFiguresFollowedByAFullStop) {
   EXPECT_EQ(Text(StyleMarker::kDecimal, 7), "7.");
   EXPECT_EQ(Text(StyleMarker::kDecimal, 1250), "1250.");
   EXPECT_EQ(Text(StyleMarker::kDecimal, UINT32_MAX), "4294967295.");
-  // Of two figures at the least.
+  // With a leading zero, a number has at least two figures.
   EXPECT_EQ(Text(StyleMarker::kDecimalLeadingZero, 0), "00.");
   EXPECT_EQ(Text(StyleMarker::kDecimalLeadingZero, 7), "07.");
   EXPECT_EQ(Text(StyleMarker::kDecimalLeadingZero, 10), "10.");
@@ -54,7 +54,7 @@ TEST(ListMarker, LettersGoFromAToZAndThenTwoAndThreeLetters) {
     EXPECT_EQ(Text(StyleMarker::kLowerAlpha, number), text) << number;
   }
   EXPECT_EQ(Text(StyleMarker::kUpperAlpha, 28), "AB.");
-  // There is no letter for 0, which is written in figures.
+  // No letter stands for 0, so MarkerText() writes it in figures.
   EXPECT_EQ(Text(StyleMarker::kLowerAlpha, 0), "0.");
   EXPECT_EQ(Text(StyleMarker::kUpperAlpha, 0), "0.");
 }
@@ -93,8 +93,8 @@ TEST(ListMarker, NoneAndANumberThatIsNoMarkerHaveNoText) {
 }
 
 TEST(ListMarker, NoTextIsLongerThanTheMostThereIsRoomFor) {
-  // The longest a style writes: 3888 in roman numerals, and the largest
-  // number in figures.
+  // The longest texts that the styles write: 3888 in roman numerals, and the
+  // largest number in figures.
   EXPECT_LE(Text(StyleMarker::kLowerRoman, 3888).size(), kMostMarkerBytes);
   EXPECT_LE(Text(StyleMarker::kDecimalLeadingZero, UINT32_MAX).size(), kMostMarkerBytes);
 }

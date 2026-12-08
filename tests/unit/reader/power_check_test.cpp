@@ -32,7 +32,7 @@ constexpr std::uint64_t kMinute = 60 * kSecond;
 struct PowerFixture {
   PowerFixture() {
     EXPECT_EQ(storage.Start(), StorageStatus::kOk);
-    clock.now = 5 * kSecond;  // Some way into the run, as the check is when it is begun.
+    clock.now = 5 * kSecond;  // Some time into the run, as it is when the check begins.
   }
 
   void Make(const PowerCheck::Settings& settings = {}) {
@@ -127,7 +127,8 @@ TEST(PowerCheck, BeginsAFileOfItsOwnAndPutsTheDeviceInTheModeItWasGiven) {
   // The same line is on the stream.
   EXPECT_EQ(fixture.Said(), std::vector<std::string>{FirstLine("light")});
 
-  // Begun again while it runs, as a press of Power does, it carries on.
+  // Begun again while it runs, as a press of Power does, the check carries on
+  // as before.
   fixture.check->Begin();
   EXPECT_EQ(fixture.power.starts, 1);
   EXPECT_EQ(fixture.check->FileNumber(), 1U);
@@ -145,11 +146,12 @@ TEST(PowerCheck, TakesANumberNotYetUsedHoweverManyFilesThereAre) {
     fixture.Make();
     fixture.check->Begin();
     EXPECT_EQ(fixture.check->FileNumber(), static_cast<std::uint32_t>(already + 1)) << already;
-    // And it found that in a few looks, not one for each file.
+    // And it found that number in a few lookups, not one for each file.
     EXPECT_EQ(fixture.storage.OpenCount(), 1) << already;
   }
 
-  // A gap in the numbers is filled, and nothing that is there is touched.
+  // The check fills a gap in the numbers, and touches nothing that is already
+  // there.
   PowerFixture gap;
   for (const char* name : {"/biblionaut-power/0001.log", "/biblionaut-power/0002.log", "/biblionaut-power/0003.log",
                            "/biblionaut-power/0005.log"}) {
@@ -168,9 +170,9 @@ TEST(PowerCheck, WritesALineAtEachIntervalWithWhatHasHappenedSinceTheLast) {
   fixture.Make({.mode = PowerMode::kLightSleep});
   fixture.check->Begin();
 
-  // Three turns, the longest wait between them 31 ms; the device asleep
-  // for 50 of the 60 seconds, in 1,900 sleeps; the buttons read 2,000
-  // times, with one change that came to nothing.
+  // Three turns, with at most 31 ms between them; the device asleep for 50 of
+  // the 60 seconds, in 1,900 sleeps; and the buttons read 2,000 times, with one
+  // change that never settled.
   fixture.TickAfter(30'000);
   fixture.TickAfter(31'000);
   fixture.TickAfter(29'000);
@@ -186,11 +188,11 @@ TEST(PowerCheck, WritesALineAtEachIntervalWithWhatHasHappenedSinceTheLast) {
             "turn_gap_us=59910000 reads=2000 read_gap_us=31150 unsettled=1 events=0 refreshes=0");
   EXPECT_EQ(fixture.check->Lines(), 1U);
   EXPECT_EQ(fixture.power.batteryReads, 1);
-  // On the stream it is marked as this check's.
+  // On the stream, the line is marked as this check's.
   EXPECT_EQ(fixture.Said().back(), "power: " + lines[1]);
 
-  // The next line counts from this one: what was counted before is not
-  // counted again.
+  // The next line counts from this one, and does not count again what this one
+  // counted.
   fixture.TickAfter(30'000);
   fixture.power.sleeping = {.asleepUs = 107 * kSecond, .sleeps = 3800};
   fixture.input.stats = {.readings = 4100, .unsettled = 1, .longestGapUs = 30'400};
@@ -227,9 +229,9 @@ TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine)
   fixture.Make();
   fixture.check->Begin();
 
-  // The loop turns four times a second, and the gauge is asked once a
-  // second: 60 readings in the minute, the first 30 of 40 mA drawn and the
-  // last 30 of 45, with a milliamp hour gone by the end.
+  // The loop turns four times a second, and the check reads the gauge once a
+  // second: 60 readings in the minute, the first 30 of 40 mA drawn and the last
+  // 30 of 45, with a milliamp hour used by the end.
   for (int turn = 1; turn <= 240; ++turn) {
     if (turn == 121) {
       fixture.power.current = {.ok = true, .milliamps = -45, .remainingMah = 1199};
@@ -240,12 +242,13 @@ TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine)
   std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
   ASSERT_EQ(lines.size(), 3U);
   EXPECT_TRUE(lines[1].starts_with("t=60 usb=0 mv=4000 "));
-  // The mean, 42.5 mA drawn, to the nearest milliamp a half away from none.
+  // The mean, 42.5 mA drawn, rounded to the nearest milliamp, with a half
+  // rounded away from zero.
   EXPECT_EQ(lines[2], "t=60 gauge ma=-43 lo=-45 hi=-40 readings=60 mah=1199");
   EXPECT_EQ(fixture.Said().back(), "power: " + lines[2]);
 
-  // The next line counts only what came after this one; charging, the
-  // current is more than none.
+  // The next line counts only what came after this one; while the battery
+  // charges, the current is above zero.
   fixture.power.current = {.ok = true, .milliamps = 250, .remainingMah = 1210};
   fixture.TickAfter(kMinute / 2);
   fixture.TickAfter(kMinute / 2);
@@ -253,7 +256,7 @@ TEST(PowerCheck, WritesWhatTheGaugeMeasuredOnALineOfItsOwnAfterEachIntervalLine)
   ASSERT_EQ(lines.size(), 5U);
   EXPECT_EQ(lines[4], "t=120 gauge ma=250 lo=250 hi=250 readings=2 mah=1210");
 
-  // A gauge that has answered and then does not is said to have gone
+  // When a gauge that has answered stops answering, the line reports it as
   // unread.
   fixture.power.current = {};
   fixture.TickAfter(kMinute);
@@ -280,7 +283,8 @@ TEST(PowerCheck, MakesEveryLineSafeBeforeGoingOnSoThatALossOfPowerLosesNone) {
   fixture.check->Begin();
   fixture.TickAfter(kMinute);
   fixture.TickAfter(kMinute);
-  // The power goes with the file still open: what was written is there.
+  // The power fails while the file is still open: what the check wrote is
+  // there.
   fixture.storage.PowerOff();
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").size(), 3U);
 }
@@ -310,7 +314,7 @@ TEST(PowerCheck, NotesEachButtonEventAtTheNextTurnWithHowLongTheLoopTookToHaveIt
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").back(),
             "t=8 hold power, with the loop 0 us after it was first read");
 
-  // The line at the interval says how many there were.
+  // The line at the interval reports how many there were.
   fixture.clock.now = 5 * kSecond + kMinute;
   fixture.check->Tick();
   EXPECT_NE(fixture.FileLines("/biblionaut-power/0001.log").back().find(" events=3 "), std::string::npos);
@@ -326,7 +330,8 @@ TEST(PowerCheck, NotesEachRefreshAndHowLongItTook) {
   fixture.TickAfter(100'000);
   EXPECT_EQ(fixture.FileLines("/biblionaut-power/0001.log").size(), 1U);
 
-  // The panel finishes 1.5 s after it was asked, and the viewer sees that.
+  // The panel finishes 1.5 s after the viewer asked for the refresh, and the
+  // viewer notices that.
   fixture.clock.now += 1'400'000;
   fixture.display.busy = false;
   fixture.viewer.Tick();
@@ -398,14 +403,14 @@ TEST(PowerCheck, SwitchesTheDeviceOffWhenTheBatteryHasReadLowThreeLinesRunning) 
   fixture.TickAfter(kMinute);
   EXPECT_EQ(fixture.power.switchedOff, 1);
   EXPECT_EQ(fixture.check->CurrentState(), State::kSwitchedOff);
-  // The file says why, and was closed first.
+  // The file states why, and the check closed it first.
   const std::vector<std::string> lines = fixture.FileLines("/biblionaut-power/0001.log");
   EXPECT_EQ(lines.back(), "t=360 the battery has read too low 3 lines running: switching off");
   EXPECT_EQ(lines.size(), 8U);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_FALSE(fixture.check->Working());
 
-  // Where switching off returns, nothing more is done.
+  // If switching off returns, the check does nothing more.
   fixture.TickAfter(5 * kMinute);
   fixture.check->Begin();
   EXPECT_EQ(fixture.power.switchedOff, 1);
@@ -421,8 +426,8 @@ TEST(PowerCheck, LeavesADeviceOnUsbPowerOnUnlessItsBatteryReadsFarTooLow) {
     fixture.TickAfter(kMinute);
   }
   EXPECT_EQ(fixture.power.switchedOff, 0);
-  // Far under it, USB power is not believed in: the pin that says so may
-  // be wrong, and the battery matters more.
+  // Far under it, the check does not trust USB power: the pin that reports it
+  // may be wrong, and the battery matters more.
   fixture.power.battery.millivolts = 3199;
   for (int line = 0; line < 3; ++line) {
     fixture.TickAfter(kMinute);
@@ -454,8 +459,8 @@ TEST(PowerCheck, LeavesADeviceOnUsbPowerOnUnlessItsBatteryReadsFarTooLow) {
 TEST(PowerCheck, SendsTheEndOfTheFileBeforeOnTheStreamAndStaysAwakeUntilItHas) {
   PowerFixture fixture;
   fixture.power.external = false;
-  // A file of fifty lines, more than is kept: the first line kept whole is
-  // where the sending starts.
+  // A file of fifty lines, more than the check keeps: it starts sending at the
+  // first line that it kept whole.
   std::string before;
   for (int line = 1; line <= 50; ++line) {
     before += "t=" + std::to_string(line * 60) + " usb=0 mv=3900 a line from the run before, number " +
@@ -485,7 +490,7 @@ TEST(PowerCheck, SendsTheEndOfTheFileBeforeOnTheStreamAndStaysAwakeUntilItHas) {
   }
   EXPECT_TRUE(said.back().ends_with(" number 50")) << said.back();
   EXPECT_TRUE(said[2].ends_with(" number " + std::to_string(50 - (said.size() - 3)))) << said[2];
-  // The file before is as it was, and closed.
+  // The earlier file is unchanged, and closed.
   EXPECT_EQ(fixture.storage.Contents("/biblionaut-power/0001.log"), BytesOf(before));
   EXPECT_EQ(fixture.storage.OpenCount(), 1);
 }
@@ -493,7 +498,8 @@ TEST(PowerCheck, SendsTheEndOfTheFileBeforeOnTheStreamAndStaysAwakeUntilItHas) {
 TEST(PowerCheck, SendsAShortFileBeforeWholeAndWhatIsNotTextAsQuestionMarks) {
   PowerFixture fixture;
   bn::test::FakeStorage::Bytes before = BytesOf("power check: version x, build light\nt=60 usb=0 mv=3900\n");
-  // A line cut short by the power going, with what a card can leave behind.
+  // A line that a power loss cut short, ending in bytes that a card can leave
+  // behind.
   for (const std::uint8_t byte : {std::uint8_t{'t'}, std::uint8_t{'='}, std::uint8_t{0x00}, std::uint8_t{0xFF},
                                   std::uint8_t{'\r'}, std::uint8_t{0x7F}}) {
     before.push_back(byte);
@@ -513,7 +519,7 @@ TEST(PowerCheck, SendsAShortFileBeforeWholeAndWhatIsNotTextAsQuestionMarks) {
   EXPECT_EQ(said[4], "power: | t=????") << "a last line with no newline is sent all the same";
   EXPECT_FALSE(fixture.check->Working());
 
-  // An empty file before has nothing to send.
+  // An empty earlier file has nothing to send.
   PowerFixture empty;
   empty.storage.Put("/biblionaut-power/0001.log", {});
   empty.Make({.awakeAtStartUs = 0});
@@ -532,12 +538,13 @@ TEST(PowerCheck, CarriesOnWithoutACardAndTakesOneUpWhenItIsBegunAgain) {
   EXPECT_EQ(fixture.check->CurrentState(), State::kRunning);
   EXPECT_EQ(fixture.check->FileNumber(), 0U);
   EXPECT_TRUE(fixture.SaidLineWith("power check: no file on the card: its folder cannot be made (absent)"));
-  // What it finds still goes out on the stream.
+  // The check still sends what it finds on the stream.
   EXPECT_TRUE(fixture.SaidLineWith(FirstLine("awake")));
   fixture.TickAfter(kMinute);
   EXPECT_TRUE(fixture.SaidLineWith("power: t=60 usb=1 mv=4000 "));
 
-  // Begun again with still no card, it says so again and no more.
+  // Begun again with still no card, the check reports that again and does
+  // nothing more.
   const std::size_t said = fixture.Said().size();
   fixture.check->Begin();
   EXPECT_EQ(fixture.Said().size(), said + 1);
@@ -568,7 +575,7 @@ TEST(PowerCheck, GivesUpAFileThatCannotBeWrittenAndSaysSo) {
   EXPECT_TRUE(
       fixture.SaidLineWith("power check: the file could not be written (no space). Lines go to the stream only"));
   EXPECT_TRUE(fixture.SaidLineWith("power: t=120 "));
-  // The lines after go to the stream alone.
+  // The lines after that go only to the stream.
   fixture.storage.failWrites = StorageStatus::kOk;
   fixture.TickAfter(kMinute);
   EXPECT_TRUE(fixture.SaidLineWith("power: t=180 "));

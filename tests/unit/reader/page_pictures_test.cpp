@@ -28,8 +28,8 @@ using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::array<std::uint8_t, 4> kLevels = {0, 85, 170, 255};
 
-// The level of a test picture's pixel: one of the four, so that one made
-// its own size in four levels comes out as it is.
+// The level of a test picture's pixel. It is one of the four levels, so that a
+// picture made at its own size in four levels comes out unchanged.
 unsigned LevelAt(std::uint32_t x, std::uint32_t y) { return (x + (2 * y)) % 4; }
 
 // An 8-bit gray PNG of those levels.
@@ -46,8 +46,8 @@ Bytes LevelsPng(std::uint32_t width, std::uint32_t height) {
   return bn::test::PngFor(picture, filters);
 }
 
-// A GIF of those levels, in a table of the four, or with its rows
-// interlaced.
+// A GIF of those levels, whose color table holds the four levels, with its rows
+// interlaced if `interlaced` is true.
 Bytes LevelsGif(std::uint32_t width, std::uint32_t height, bool interlaced = false) {
   bn::test::GifImage image;
   image.width = static_cast<std::uint16_t>(width);
@@ -68,7 +68,7 @@ Bytes LevelsGif(std::uint32_t width, std::uint32_t height, bool interlaced = fal
   return gif.Bytes();
 }
 
-// Whether picture `index`, `width` wide, gives its first row.
+// Whether picture `index`, `width` pixels wide, returns its first row.
 bool HasRow(PagePictures& pictures, std::uint32_t index, std::size_t width) {
   std::vector<std::uint8_t> ink(width);
   return pictures.Row(index, 0, ink);
@@ -80,14 +80,14 @@ struct Fixture {
     EXPECT_EQ(storage.MakeDirectory("/pages"), bn::core::StorageStatus::kOk);
   }
 
-  // Opens the bundle at `path` and gives it to the pictures.
+  // Opens the bundle at `path` and passes it to `pictures`.
   void Open(const std::string& path) {
     file.Close();
     ASSERT_EQ(file.Open(storage, path, bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
     ASSERT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
     pictures.Book(bundle, path);
   }
-  // Makes the page's pictures: how many steps it took.
+  // Makes the page's pictures, and returns how many steps that took.
   int Make() {
     pictures.BeginMaking();
     int steps = 0;
@@ -143,7 +143,8 @@ TEST(PagePictures, MakesAPictureFromTheEpubBesideItsBundleAndGivesItsRowsAsInk) 
         EXPECT_EQ(rows[y][x], 3 - LevelAt(x, y)) << x << "," << y;
       }
     }
-    // And again from its first row, as the panel asks for its grays.
+    // Reading the rows again from the first row, as the panel does when it asks
+    // for its grays, returns the same rows.
     EXPECT_EQ(fixture.Rows(0, 12, 6), rows);
   }
 }
@@ -207,9 +208,9 @@ TEST(PagePictures, PassesOverAFileOfItsNameThatIsNotItsEpubAndSaysWhenNoneIs) {
   EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
   EXPECT_EQ(fixture.pictures.EpubPath(), "/books/alice.epub");
 
-  // With its EPUB gone, and the picture made at another size so that the
-  // cache has not got it.
-  fixture.pictures.NoBook();  // It holds the EPUB open while its book is.
+  // With its EPUB removed, and the picture made at another size so that the
+  // cache does not have it.
+  fixture.pictures.NoBook();  // It holds the EPUB open while its book is open.
   ASSERT_EQ(fixture.storage.Remove("/books/alice.epub"), bn::core::StorageStatus::kOk);
   fixture.Open("/pages/alice.bundle");
   ASSERT_EQ(fixture.pictures.Add(0, 4, 4), 0U);
@@ -224,8 +225,8 @@ TEST(PagePictures, FindsItsEpubThoughTheFileWasWrittenAtAnotherTime) {
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(4, 4)}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/book.epub", "/pages/book.bundle", files, {}));
-  // Copied again, as to a card from a computer: the same bytes, written
-  // later.
+  // The EPUB is copied again, as from a computer to a card: the same bytes,
+  // written later.
   const Bytes epub = fixture.storage.Contents("/books/book.epub");
   fixture.storage.Put("/books/book.epub", epub);
   fixture.Open("/pages/book.bundle");
@@ -270,7 +271,7 @@ TEST(PagePictures, SaysWhyAPictureIsNotShown) {
   bn::epub::BundleBook book;
   std::vector<bn::epub::BundleFile> records;
   ASSERT_TRUE(bn::test::DescribeEpub(fixture.storage, "/pages/book.epub", files, book, records));
-  records[4].flags = 0;  // The package names it, and the EPUB has not got it.
+  records[4].flags = 0;  // The package names it, and the EPUB does not have it.
   ASSERT_TRUE(bn::test::WriteBundle(fixture.storage, "/pages/book.bundle", {}, 700, book, records));
   fixture.Open("/pages/book.bundle");
   for (std::uint16_t number = 0; number < 7; ++number) {
@@ -292,8 +293,8 @@ TEST(PagePictures, SaysWhyAPictureIsNotShown) {
 }
 
 TEST(PagePictures, DoesNotShowAPictureOfMorePixelsThanThePictureMakerTakes) {
-  // A screen of 4097 by 4097 with an image of one pixel: a file of a few
-  // bytes, whose rows would be many.
+  // A screen of 4097 by 4097 with an image of one pixel: a file of a few bytes
+  // that would produce many rows.
   bn::test::GifImage image;
   image.indices = {0};
   bn::test::GifFile gif;
@@ -319,7 +320,7 @@ TEST(PagePictures, MakesAgainAPictureWhoseMakingWasGivenUp) {
   for (int step = 0; step < 40; ++step) {
     ASSERT_TRUE(fixture.pictures.Step());
   }
-  // Another page is asked for, part of the way through.
+  // Part of the way through, the viewer asks for another page.
   fixture.pictures.Clear();
   EXPECT_EQ(fixture.pictures.Count(), 0U);
   ASSERT_EQ(fixture.pictures.Add(0, 40, 40), 0U);
@@ -344,7 +345,7 @@ TEST(PagePictures, KeepsNothingOfAPictureThatCannotBeReadWhole) {
     EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown) << time;
     ASSERT_NE(fixture.pictures.Note(0), nullptr);
     EXPECT_STREQ(fixture.pictures.Note(0), "truncated");
-    // Looked for again, and not found kept.
+    // PagePictures looks for the picture again and does not find it cached.
     EXPECT_TRUE(fixture.pictures.Made(0));
     EXPECT_FALSE(HasRow(fixture.pictures, 0, 30));
   }
@@ -361,7 +362,7 @@ TEST(PagePictures, AddsNoMoreThanAPageMayHaveNorOneOfNoSizeOrWiderThanThePage) {
   EXPECT_EQ(fixture.pictures.Add(0, 4, 0), PagePictures::kNone);
   EXPECT_EQ(fixture.pictures.Add(0, 101, 4), PagePictures::kNone);
   EXPECT_EQ(fixture.pictures.Add(0, 100, 4), 0U);
-  // A picture not made gives no rows.
+  // A picture that has not been made returns no rows.
   EXPECT_FALSE(HasRow(fixture.pictures, 0, 100));
   EXPECT_FALSE(HasRow(fixture.pictures, 1, 100));
 }

@@ -30,12 +30,12 @@ using bn::layout::LinePlacer;
 using bn::test::Block;
 using bn::test::ImageFace;
 
-// A serif whose letters each move the pen 10 pixels, but an a, which moves
-// it 10 and a half; a space of 5 and a hyphen of 6. A u after a q is 2
-// pixels nearer, and a hyphen after an o 1 nearer. An f and an i are joined
-// as a glyph no character has, of 15 pixels. An italic of it whose letters
-// move the pen 12, with a space of 6, which kerns and joins nothing. And a
-// fallback face with a Greek alpha of 9.
+// A serif face whose letters each move the pen 10 pixels, except a, which moves
+// it 10 and a half. Its space is 5 pixels and its hyphen 6. A u after a q is 2
+// pixels nearer, and a hyphen after an o 1 pixel nearer. An f and an i form a
+// ligature of 15 pixels, a glyph that no character maps to. An italic of the
+// serif, whose letters move the pen 12 and whose space is 6, has no kerning and
+// no ligatures. And a fallback face with a Greek alpha of 9.
 std::vector<std::uint8_t> Faces() {
   ImageFace serif = bn::test::EmptyFace(0, 0);
   ImageFace italic = bn::test::EmptyFace(0, bn::draw::kItalic);
@@ -61,8 +61,8 @@ std::vector<std::uint8_t> Faces() {
 constexpr std::uint16_t kSerif = 0;
 constexpr std::uint16_t kItalic = 1;
 
-// What is told of a line: each glyph's width and height, its pen, and how
-// far above the baseline it stands.
+// What the placer reports of a line: each glyph's width and height, its pen
+// position, and how far above the baseline it stands.
 struct Told {
   int width = 0;
   int advance = 0;
@@ -76,8 +76,9 @@ class Teller final : public bn::layout::GlyphSink {
     told.push_back({.width = glyph.width, .advance = glyph.advance, .pen = pen, .rise = rise});
   }
   void OnStep(const Step& step) noexcept override { steps.push_back(step); }
-  // Each step as "from-to", then "s" for a space and ":" and the marks if
-  // it has any, for a line of them to be held to at once.
+  // Returns each step as "from-to", followed by "s" for a space and by ":" and
+  // the marks if it has any, so that a test can compare a whole line of them at
+  // once.
   std::string Steps() const {
     std::string said;
     for (const Step& step : steps) {
@@ -115,7 +116,8 @@ class LinePlacerTest : public testing::Test {
     measure_.SetFallback(fonts_.Find(FaceRole::kFallback, 0, 20));
   }
 
-  // A line of `text` in the serif, begun at `pen`: where its pen ends.
+  // Places a line of `text` in the serif, starting at `pen`, and returns where
+  // the pen ends.
   int Place(std::string_view text, bool hyphen = false, std::int32_t pen = 0, std::uint32_t spread = 0,
             std::uint16_t spaces = 0) {
     teller_.told.clear();
@@ -135,8 +137,8 @@ class LinePlacerTest : public testing::Test {
 TEST_F(LinePlacerTest, TellsOfEachGlyphWhereThePenIsAndMovesThePenByTheGlyphsStep) {
   EXPECT_EQ(Place("bcd", false, 7), 37);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{7, 17, 27}));
-  // An a moves the pen half a pixel more, which is a whole pixel on the
-  // page, wherever it comes.
+  // An a moves the pen half a pixel more, which is a whole pixel on the page,
+  // wherever the a appears.
   EXPECT_EQ(Place("abab"), 42);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 11, 21, 32}));
   // A line of nothing.
@@ -151,10 +153,10 @@ TEST_F(LinePlacerTest, MovesThePenByEverySpaceOfARunAndTakesTheRunAsOnePlaceBetw
   EXPECT_EQ(Place("b  c"), 30);
   EXPECT_EQ(Place("b\tc"), 25);
   EXPECT_EQ(Place("b \r\tc"), 35);
-  // What is spread goes to the place once, however many spaces it is.
+  // The spread goes to the place once, however many spaces the place has.
   EXPECT_EQ(Place("b   c", false, 0, 4, 1), 39);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 29}));
-  // A space is as wide as its own style's.
+  // A space has the width of a space in its own style.
   teller_.told.clear();
   placer_.Begin(teller_, 0, 0, 1);
   placer_.Add("b", kSerif);
@@ -164,19 +166,19 @@ TEST_F(LinePlacerTest, MovesThePenByEverySpaceOfARunAndTakesTheRunAsOnePlaceBetw
 }
 
 TEST_F(LinePlacerTest, SharesWhatALineIsSpreadByAmongItsPlacesAndTheOddPixelsEvenlyAlongIt) {
-  // Four words and three places, 55 pixels as they stand.
+  // Four words and three places, 55 pixels wide before any spread.
   EXPECT_EQ(Place("b b b b", false, 0, 3, 3), 58);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 16, 32, 48}));
-  // One pixel over goes to the middle place.
+  // One leftover pixel goes to the middle place.
   EXPECT_EQ(Place("b b b b", false, 0, 4, 3), 59);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 16, 33, 49}));
   // Two go to the first and the last.
   EXPECT_EQ(Place("b b b b", false, 0, 5, 3), 60);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 17, 33, 50}));
-  // With no place to put it, nothing is spread.
+  // With no place to put it in, the placer spreads nothing.
   EXPECT_EQ(Place("bbbb", false, 0, 9, 0), 40);
-  // A line ends where it was to, whatever it is spread by and however many
-  // places it has.
+  // A line ends where it should, whatever its spread and however many places it
+  // has.
   for (std::uint16_t places = 1; places < 9; ++places) {
     std::string text = "b";
     for (std::uint16_t i = 0; i < places; ++i) {
@@ -184,7 +186,7 @@ TEST_F(LinePlacerTest, SharesWhatALineIsSpreadByAmongItsPlacesAndTheOddPixelsEve
     }
     for (std::uint32_t spread = 0; spread < 40; ++spread) {
       EXPECT_EQ(Place(text, false, 0, spread, places), static_cast<int>(10 + (15 * places) + spread));
-      // No place has more than a pixel more than another.
+      // No place receives more than one pixel more than another.
       int least = 1000;
       int most = 0;
       for (std::size_t i = 1; i < teller_.told.size(); ++i) {
@@ -201,7 +203,7 @@ TEST_F(LinePlacerTest, KernsTwoGlyphsOfAStretchAndNothingAcrossASpaceAStyleOrWha
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 8}));
   EXPECT_EQ(Place("q u"), 25);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 15}));
-  // A soft hyphen is not drawn, and nothing is told of it.
+  // A soft hyphen is not drawn, and the placer reports nothing for it.
   EXPECT_EQ(Place("q\xC2\xADu"), 20);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 10}));
   // The same letters in two styles.
@@ -229,8 +231,8 @@ TEST_F(LinePlacerTest, JoinsAndKernsTheLettersOfAStretchThatComesInSeveralPieces
   ASSERT_EQ(teller_.told.size(), 4U);
   EXPECT_EQ(teller_.told[1].width, 14);
 
-  // A character whose bytes come in two pieces is one character, in the
-  // style its first byte came in.
+  // A character whose bytes arrive in two pieces is one character, in the style
+  // of its first byte.
   teller_.told.clear();
   placer_.Begin(teller_, 0, 0, 0);
   placer_.Add("b\xC3", kSerif);
@@ -252,7 +254,7 @@ TEST_F(LinePlacerTest, ShowsAHyphenAfterTheLastGlyphOfALineThatEndsInsideAWordKe
   // After an o the hyphen is a pixel nearer.
   EXPECT_EQ(Place("bo", true), 25);
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 10, 19}));
-  // And none where the line does not ask for one.
+  // And no hyphen where the line does not ask for one.
   EXPECT_EQ(Place("bo", false), 20);
   EXPECT_EQ(teller_.told.size(), 2U);
 }
@@ -273,8 +275,8 @@ TEST_F(LinePlacerTest, TellsOfEachGlyphWhereItsStyleStandsAndMovesThePenAsForAny
   EXPECT_EQ(line(), plainEnd);
   EXPECT_EQ(teller_.Pens(), plainPens);
   EXPECT_EQ(teller_.Rises(), (std::vector<int>{0, 7, 0}));
-  // Below the baseline, and the hyphen at the line's end where the text
-  // before it stands.
+  // Below the baseline, with the hyphen at the line's end standing where the
+  // text before it stands.
   measure_.SetRise(kItalic, -5);
   teller_.told.clear();
   placer_.Begin(teller_, 0, 0, 0);
@@ -304,10 +306,10 @@ TEST_F(LinePlacerTest, DrawsAStretchLongerThanIsTakenAsOneInPartsAndKernsNothing
   text += "qub";
   EXPECT_EQ(Place(text), static_cast<int>((most + 2) * 10));
   EXPECT_EQ(teller_.told.size(), most + 2);
-  // In the middle of a part they are kerned as ever.
+  // In the middle of a part, the placer kerns them as usual.
   text = std::string(most - 2, 'b') + "qub";
   EXPECT_EQ(Place(text), static_cast<int>(((most + 1) * 10) - 2));
-  // A character under way where a part would end is finished first.
+  // A character in progress where a part would end is finished first.
   text = std::string(most - 1, 'b') +
          "\xC3\xA9"
          "b";
@@ -324,8 +326,8 @@ TEST_F(LinePlacerTest, TellsEveryMoveOfThePenFromTheLinesStartToItsEnd) {
   // kerned with the o before it.
   EXPECT_EQ(Place("bc quo", true, 7), 65);
   EXPECT_EQ(teller_.Steps(), "7-17 17-27 27-32s 32-40 40-50 50-59 59-65");
-  // What a line is spread by goes with the space its place has; a run of
-  // spaces is a move each, and what is not drawn moves nothing.
+  // A line's spread goes with the space of its place. Each space of a run is a
+  // movement of its own, and a character that is not drawn moves nothing.
   EXPECT_EQ(Place("b \t c\xC2\xAD"
                   "d",
                   false, 0, 4, 1),
@@ -360,8 +362,8 @@ TEST_F(LinePlacerTest, TellsEachMoveWithTheStyleRiseAndMarksOfItsText) {
 }
 
 TEST_F(LinePlacerTest, TellsAGlyphWithTheMarksOfTheFirstByteItStandsFor) {
-  // The glyph for an f and an i, the f marked and the i not; and the other
-  // way round; and a character whose bytes are marked two ways.
+  // The ligature of an f and an i with the f marked and the i not, then the
+  // other way around, and then a character whose bytes have different marks.
   teller_.steps.clear();
   placer_.Begin(teller_, 0, 0, 2);
   placer_.Add("f", kSerif, 1);
@@ -377,8 +379,8 @@ TEST_F(LinePlacerTest, TellsAGlyphWithTheMarksOfTheFirstByteItStandsFor) {
   EXPECT_EQ(teller_.steps[2].marks, 0);
   EXPECT_EQ(teller_.steps[4].marks, 2);
 
-  // A hyphen has the marks of the last byte of text before it: of the i
-  // the glyph for an f and an i stands for, and of what is not drawn.
+  // A hyphen has the marks of the last byte of text before it: of the i in the
+  // ligature of an f and an i, and of a character that is not drawn.
   teller_.steps.clear();
   placer_.Begin(teller_, 0, 0, 0);
   placer_.Add("f", kSerif, 1);
@@ -402,11 +404,11 @@ TEST_F(LinePlacerTest, DoesNothingUntilALineIsBegunOrOnceItIsOver) {
   EXPECT_EQ(teller_.told.size(), 2U);
 }
 
-// One of `sides` numbers from 0, as a size: what the dice give is as wide
-// as a size on one computer and not on another.
+// Returns one of `sides` numbers from 0, as a size. The type that the dice
+// return has the width of a size on one computer and not on another.
 std::size_t Roll(std::mt19937& dice, std::size_t sides) { return dice() % sides; }
 
-// What gathers a paragraph's lines.
+// Collects a paragraph's lines.
 class Gathered final : public bn::layout::TextLineSink {
  public:
   void OnLine(const bn::layout::TextLine& line) noexcept override { lines.push_back(line); }
@@ -420,19 +422,20 @@ TEST_F(LinePlacerTest, EndsEveryLineOfASetParagraphWhereTheSetterWasToldItWould)
   std::vector<bn::layout::ParagraphSetter::Record> records(bn::layout::ParagraphSetter::kUsualRecords);
   bn::layout::ParagraphSetter setter(nodes, records);
   setter.UseHyphenator(&hyphenator);
-  // Words of real letters, so that some are broken, with the pairs that are
-  // kerned and joined among them; some with a soft hyphen in them.
+  // Words of real letters, so that the hyphenator breaks some of them, with the
+  // pairs that the face kerns and joins among them. Some of the words have a
+  // soft hyphen in them.
   const std::string softened = std::string("con\xC2\xAD") + "fi\xC2\xAD" + "quo";
   const std::vector<std::string> words = {"quotation", "fine", "a",        "afflicted", "hyphenation", "of",
                                           "quo",       "fiq",  "uniquely", "office",    "ba",          "figure",
                                           softened,    "so",   "photo",    "do",        "quiff"};
-  // The same paragraphs every run, so that a failure can be found again.
+  // The same paragraphs on every run, so that a failure can be reproduced.
   std::mt19937 dice(20261128);  // NOLINT(bugprone-random-generator-seed)
   std::size_t linesSeen = 0;
   std::size_t hyphens = 0;
   for (int paragraph = 0; paragraph < 200; ++paragraph) {
-    // The text, and from which byte it is in which style: a change may
-    // come anywhere a character begins.
+    // The text, and the byte at which each style starts: a change of style may
+    // come wherever a character begins.
     std::string text;
     std::vector<std::pair<std::size_t, std::uint16_t>> styles = {{0, kSerif}};
     const std::size_t count = 5 + Roll(dice, 40);
@@ -451,8 +454,8 @@ TEST_F(LinePlacerTest, EndsEveryLineOfASetParagraphWhereTheSetterWasToldItWould)
       }
       text += word;
     }
-    // Lines wider than the widest word, so that none is taken a character
-    // at a time.
+    // Lines wider than the widest word, so that the setter lays out no word one
+    // character at a time.
     const auto pixels = static_cast<std::uint32_t>(140 + Roll(dice, 200));
     bn::layout::ParagraphSettings settings;
     settings.widths.rest = static_cast<std::uint16_t>(pixels * 4);
@@ -470,7 +473,7 @@ TEST_F(LinePlacerTest, EndsEveryLineOfASetParagraphWhereTheSetterWasToldItWould)
     }
     for (const bn::layout::TextLine& line : gathered.lines) {
       if (line.overfull) {
-        continue;  // A word wider than the line, taken a character at a time.
+        continue;  // A word wider than the line, laid out a character at a time.
       }
       teller_.told.clear();
       placer_.Begin(teller_, 3, 0, line.spaces);

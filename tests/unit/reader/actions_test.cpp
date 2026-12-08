@@ -23,7 +23,7 @@ TEST(Actions, GiveEachOfTheX4sButtonsItsActionWhenItIsPressed) {
   EXPECT_EQ(ActionOf(Event(Button::kLeft, InputEventKind::kPress)), Action::kPreviousChapter);
   EXPECT_EQ(ActionOf(Event(Button::kConfirm, InputEventKind::kPress)), Action::kSelect);
   EXPECT_EQ(ActionOf(Event(Button::kBack, InputEventKind::kPress)), Action::kBack);
-  // Power is the application's.
+  // The Power button belongs to the application.
   EXPECT_EQ(ActionOf(Event(Button::kPower, InputEventKind::kPress)), Action::kNone);
 }
 

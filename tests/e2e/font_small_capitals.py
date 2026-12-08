@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
 """End-to-end check of the small capitals and old-style figures bn-font puts in a fonts image, run by CTest.
 
-The unit tests give the reader of a font's small capitals and old-style
-figures tables written for it. Here bn-font is set beside a second reading,
-which shares none of its code, of two real fonts that have both, which the
-build downloads: Noto Serif Italic and Noto Sans Regular; and Courier
-Prime, which has neither.
+The unit tests run the code that reads a font's small capitals and old-style
+figures on tables written for them. Here bn-font is compared with a second
+parser, which shares none of its code, on two real fonts that have both,
+which the build downloads: Noto Serif Italic and Noto Sans Regular; and on
+Courier Prime, which has neither.
 
-  - The fonts' own tables are read here from the description of their
-    layout (GSUB of the OpenType specification): the lookups of `smcp` and
-    of `onum`, the single substitutions among them, and what each makes of
-    the glyphs of a to z and of 0 to 9, a lookup at a time.
-  - `bn-font build` makes an image of the two, and of Courier Prime as the
-    monospace face, at two sizes, with `small-capitals` and
+  - This test reads the fonts' own tables from the description of their
+    layout (GSUB in the OpenType specification): the `smcp` and `onum`
+    lookups, the single substitutions among them, and what each lookup in
+    turn makes of the glyphs of a to z and of 0 to 9.
+  - `bn-font build` makes an image of the two fonts, and of Courier Prime as
+    the monospace face, at two sizes, with `small-capitals` and
     `oldstyle-figures`: each face of the serif and the sans has the
     characters U+F761 to U+F77A, one for each letter, and U+F730 to U+F739,
-    one for each figure, as the Adobe Glyph List has them, and says so; the
-    monospace face has none.
-  - Each moves the pen as far as the font's width for its glyph comes to at
-    the face's size, in quarters of a pixel, and is kerned with every other
-    of its kind, and a small capital with every capital before it, by what
-    font_kerning.py's reading of the font's tables comes to.
-  - Made without the two lines, an image has none.
-  - `bn-font info --glyphs`, which reads the image by the code the firmware
-    reads it with, finds each.
+    one for each figure, as the Adobe Glyph List assigns them, and the tool
+    reports them; the monospace face has none.
+  - Each one's advance is the font's width for its glyph at the face's size,
+    in quarters of a pixel, and each is kerned with every other of its kind,
+    and a small capital with every capital before it, by the amount that
+    font_kerning.py's reading of the font's tables gives.
+  - An image made without those two lines has none.
+  - `bn-font info --glyphs`, which reads the image with the code that the
+    firmware reads it with, finds each.
 
 usage: font_small_capitals.py BN_FONT COURIER_DIR NOTO_DIR WORK_DIR
 """
@@ -36,8 +36,9 @@ import struct
 import sys
 from pathlib import Path
 
-# The other tests' readers of a font file and of an image are used here, and
-# nothing is to be left beside them in the source tree for that.
+# This test uses the code in font_kerning.py and font_tool.py that reads a
+# font file and an image, and must leave no compiled copy of that code in
+# the source tree.
 sys.dont_write_bytecode = True
 from font_kerning import Kerning, coverage, quarters, u16  # noqa: E402
 from font_tool import Failure, FontFile, expect, read_image, run  # noqa: E402
@@ -54,8 +55,8 @@ GLYPH_LINE = re.compile(r"^  U\+([0-9A-F]{4,6}): (?:no glyph|glyph (\d+), advanc
 
 
 def substitutes(font: FontFile, tag: bytes, first: str, last: str) -> dict[int, int]:
-    """The glyph the font's feature `tag` makes of each of the characters `first` to `last` that it has a glyph for
-    and changes."""
+    """The glyph that the font's feature `tag` substitutes for each of the characters `first` to `last` that the
+    font has a glyph for and that the feature changes."""
     gsub = font.tables["GSUB"]
     scripts, features, lookups = u16(gsub, 4), u16(gsub, 6), u16(gsub, 8)
     wanted = set()
@@ -97,7 +98,7 @@ def substitutes(font: FontFile, tag: bytes, first: str, last: str) -> dict[int, 
 
 
 def width_of(font: FontFile, glyph: int) -> int:
-    """A glyph's width in the font's units: the last width given stands for the glyphs after it."""
+    """A glyph's width in the font's units: the last width listed applies to the glyphs after it."""
     return font.widths[glyph] if glyph < len(font.widths) else font.widths[-1]
 
 
@@ -152,8 +153,8 @@ def main() -> int:
                 capitals = [font.glyphs[code] for code in range(ord("A"), ord("Z") + 1)]
                 for character, glyph in sorted(wanted.items()):
                     drawn = mine[character]
-                    # As far as the font's width for its glyph, in quarters
-                    # of a pixel, to the nearest.
+                    # The font's width for its glyph, in quarters of a
+                    # pixel, rounded to the nearest.
                     advance = (width_of(font, glyph) * size * 4 * 2 + font.units_per_em) // (2 * font.units_per_em)
                     expect(drawn["advance"] == advance,
                            f"{what}: that of {chr(character)} moves the pen {drawn['advance']}, not {advance}")
@@ -177,7 +178,7 @@ def main() -> int:
                                f"{what}: {chr(capital)} and {chr(character)} in small capitals are kerned otherwise")
                         checked += 1
 
-        # What the reader of the image finds, as the firmware reads it.
+        # What `bn-font info` finds, reading the image as the firmware does.
         for _, first, last, at, kind in KINDS:
             count = ord(last) - ord(first) + 1
             result = run(tool, "info", str(image_path), "--glyphs", f"U+{at:04X}-U+{at + count - 1:04X}")
@@ -188,7 +189,7 @@ def main() -> int:
             has = sum(1 for match in found if match and match.group(2) is not None)
             expect(has == count * 2 * len(SIZES), f"info found {has} {kind}")
 
-        # Without the lines, none.
+        # Without the two lines, none.
         plain = work / "plain.preset"
         plain.write_text(faces_text)
         result = run(tool, "build", str(plain), "--out", str(work / "plain.bnfn"))

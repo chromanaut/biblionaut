@@ -10,13 +10,13 @@
 #include <span>
 #include <vector>
 
-// Making JPEG files in memory for tests, from the coefficients of each block
-// rather than from pixels, and working out the gray a picture's pixels
-// should come to from the same coefficients, the plain way: T.81's inverse
-// transform in real numbers, a pixel at a time. So nothing is lost to
-// encoding, and what the reader gives can be held to within a gray of what
-// the picture is. Nothing here shares the reader's code. The Huffman tables
-// are the standard's own, from its Annex K.
+// Builds JPEG files in memory for tests from the coefficients of each block
+// rather than from pixels. It also computes the gray that each of a picture's
+// pixels should have from the same coefficients, in the plainest way: T.81's
+// inverse transform in real numbers, one pixel at a time. So encoding loses
+// nothing, and a test can require JpegReader's output to be within one gray of
+// the picture. Nothing here shares JpegReader's code. The Huffman tables are
+// the standard's own, from its Annex K.
 
 namespace bn::test {
 
@@ -72,8 +72,8 @@ struct JpegPicture {
     return blocks[i][(y * BlocksAcross(i)) + x];
   }
 
-  // Every block of every component made, all 0, and every table a step of
-  // `step`.
+  // Creates every block of every component, all 0, and fills every quantization
+  // table with `step`.
   void Make(std::uint16_t step = 1) {
     blocks.assign(components.size(), {});
     for (std::size_t i = 0; i < components.size(); ++i) {
@@ -91,18 +91,18 @@ struct JpegOptions {
   std::uint8_t precision = 8;
   bool sixteenBitSteps = false;  // Quantization tables of 16 bits.
   std::uint16_t restartInterval = 0;
-  // Whole segments, marker and all, put before the frame header, and
-  // between the tables and the first scan.
+  // Whole segments, markers included, that the file holds before the frame
+  // header, and between the tables and the first scan.
   std::vector<std::vector<std::uint8_t>> before;
   std::vector<std::uint8_t> beforeScan;
-  // Baseline: every component in one scan, or each in its own (and then the
-  // colour's first, if asked).
+  // Baseline: every component in one scan, or each in its own scan (with the
+  // color components first, if `colourFirst` is set).
   bool separateScans = false;
   bool colourFirst = false;
-  // Progressive (frame 0xC2): the first scan holds the averages shifted down
-  // by `shift`, of every component or of Y alone (and then the colour's
-  // averages next); scans of other coefficients follow, which a reader of
-  // the first scan passes over.
+  // Progressive (frame 0xC2): the first scan holds the averages, shifted down
+  // by `shift`, of every component, or of Y alone with the color components'
+  // averages next. Scans of other coefficients follow, which a decoder that
+  // reads only the first scan skips.
   std::uint8_t shift = 0;
   bool grayAverageAlone = false;
   bool colourAveragesFirst = false;
@@ -156,7 +156,8 @@ inline const Table& ChrominanceRest() {
   return kTable;
 }
 
-// The order coefficients are written in: [k] is where the k-th goes.
+// The order in which the coefficients are written: [k] is the position of the
+// k-th.
 inline const std::array<std::uint8_t, 64>& Zigzag() {
   static const std::array<std::uint8_t, 64> kOrder = [] {
     std::array<std::uint8_t, 64> made{};
@@ -209,7 +210,7 @@ class Bits {
       }
     }
   }
-  // Ones to the end of the byte.
+  // Pads with ones to the end of the byte.
   void Pad() {
     while (used_ != 0) {
       Put(1, 1);
@@ -264,8 +265,8 @@ inline void HuffmanSegment(std::vector<std::uint8_t>& out, std::uint8_t kindAndN
 
 }  // namespace jpeg_detail
 
-// `value` divided by 2 to the `shift`, rounded down: how T.81 (G.1.1.1.1)
-// has a progressive first scan shift the averages it carries.
+// `value` divided by 2 to the power `shift`, rounded down: how a progressive
+// first scan shifts the averages that it carries, under T.81 (G.1.1.1.1).
 inline std::int32_t ShiftedDown(std::int32_t value, unsigned shift) {
   const auto by = static_cast<std::int32_t>(1U << shift);
   return value >= 0 ? value / by : -((-value + by - 1) / by);
@@ -278,15 +279,15 @@ inline std::vector<std::uint8_t> JpegSegment(std::uint8_t marker, const std::vec
   return out;
 }
 
-// The file. Component 0 uses the luminance tables (0), the rest the
-// chrominance ones (1).
+// Returns the file. Component 0 uses the luminance tables (0), and the other
+// components use the chrominance tables (1).
 inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const JpegOptions& options = {}) {
   using namespace jpeg_detail;
   std::vector<std::uint8_t> out = {0xFF, 0xD8};
   for (const auto& segment : options.before) {
     out.insert(out.end(), segment.begin(), segment.end());
   }
-  // The tables of quantization the components use.
+  // The quantization tables that the components use.
   std::array<bool, 4> used{};
   for (const JpegComponent& c : picture.components) {
     used[c.table & 3U] = true;
@@ -371,7 +372,7 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
           for (std::uint32_t by = 0; by < blocksDown; ++by) {
             for (std::uint32_t bx = 0; bx < blocksAcross; ++bx) {
               const JpegBlock& block = picture.Block(i, (unitX * blocksAcross) + bx, (unitY * blocksDown) + by);
-              // The average, shifted as progressive scans have it.
+              // The average, shifted as a progressive scan shifts it.
               const std::int32_t average = progressive ? ShiftedDown(block[0], options.shift) : block[0];
               const std::int32_t difference = average - last[i];
               last[i] = average;
@@ -404,8 +405,8 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
     }
     bits.Pad();
   };
-  // A scan of coefficients past the averages, whose data a reader of the
-  // first scan never looks at: bytes that make no marker.
+  // A scan of coefficients after the averages, whose data a decoder that reads
+  // only the first scan never examines: bytes that form no marker.
   const auto passedOver = [&](std::size_t component, std::uint8_t first) {
     Segment(out, 0xDA, {1, picture.components[component].id, 0x00, first, 63, 0x00});
     for (std::size_t i = 0; i < 40; ++i) {
@@ -457,11 +458,11 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
   return out;
 }
 
-// What a block's coefficients come to as pixels at `side` by `side` (8, 4,
-// 2 or 1), in real numbers: T.81 A.3.3's inverse transform, and at fewer
-// than 8 each pixel the average of those it stands for. `steps` are the
-// quantization, row by row; `shift` how far the average was shifted down by
-// a progressive first scan, which is all that is kept of such a picture.
+// A block's coefficients as `side` by `side` pixels (8, 4, 2 or 1), in real
+// numbers: T.81 A.3.3's inverse transform, and at fewer than 8, each pixel is
+// the average of the pixels it stands for. `steps` are the quantization steps,
+// row by row. `shift` is how far a progressive first scan shifted the average
+// down, and only that scan is kept of such a picture.
 inline std::vector<double> JpegBlockPixels(const JpegBlock& block, const std::array<std::uint16_t, 64>& steps,
                                            std::size_t side, unsigned shift = 0, bool averageOnly = false) {
   std::array<double, 64> whole{};
@@ -503,9 +504,9 @@ inline std::vector<double> JpegBlockPixels(const JpegBlock& block, const std::ar
   return pixels;
 }
 
-// The gray a picture's pixels should come to, read `reduction` times
-// smaller: Y's blocks, made pixels, the picture's own width and height
-// taken from them. Not rounded or held to 0 to 255.
+// The gray that a picture's pixels should have when decoded `reduction` times
+// smaller: Y's blocks converted to pixels, cut to the picture's own width and
+// height. The values are not rounded or clamped to 0 to 255.
 inline std::vector<double> JpegExpected(const JpegPicture& picture, std::uint32_t reduction, unsigned shift = 0) {
   const std::size_t side = 8 / reduction;
   const std::uint32_t width = (picture.width + reduction - 1) / reduction;

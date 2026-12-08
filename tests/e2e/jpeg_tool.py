@@ -1,46 +1,52 @@
 #!/usr/bin/env python3
 """End-to-end check of bn-jpeg, and through it of the JPEG reader, run by CTest.
 
-bn-jpeg is set beside a second reading of the same pictures that shares none
-of its code: the file taken apart all at once by the rules the reader's
-header states (draw/jpeg.h), its coded data decoded a symbol at a time, and
-Y's blocks turned back into pixels. Read at an eighth of its size, a
-picture is each block's average, worked out in whole numbers as the reader
-does, and the two have to agree byte for byte. Read larger, the second
-reading turns each block into pixels in real numbers by T.81's inverse
-transform (at a half or a quarter, each pixel the average of those it
-stands for), and every pixel bn-jpeg gives has to be within a gray of it.
+The test compares bn-jpeg with a second reading of the same pictures, a
+decoder written here that shares none of its code. The second reading
+parses the whole file at once by the rules that the JPEG reader's header
+states (draw/jpeg.h), decodes the coded data one symbol at a time, and
+turns Y's blocks back into pixels. At an eighth of its size, a picture is
+each block's average, computed in integers as the JPEG reader computes it,
+and the two must agree byte for byte. At larger sizes, the second reading
+turns each block into pixels in floating point by T.81's inverse transform
+(at a half or a quarter, each pixel is the average of the pixels it
+represents), and every pixel that bn-jpeg returns must be within a gray
+level of it.
 
-Pictures are made up at random by an encoder written here: baseline and
-extended (some with quantization tables of 16 bits), progressive, gray and
-YCbCr sampled in each way books have them, sides that are not whole
-blocks, restart markers, the standard tables and tables made for the
-picture, a baseline picture in several scans (a colour one first, at
-times), segments to be passed over, bytes between segments that are not
-markers, and fill bytes before markers. For each:
+An encoder written here generates pictures at random: baseline and
+extended (some with 16-bit quantization tables), progressive, gray, and
+YCbCr with every sampling that books use, sides that are not whole
+blocks, restart markers, the standard Huffman tables and tables made for
+the picture, a baseline picture in several scans (sometimes with a color
+component's scan first), segments to skip, bytes between segments that
+are not markers, and fill bytes before markers. For each picture:
 
-  - `bn-jpeg read --reduce 8` has to say what the second reading says: how
-    the reading ended, the checksum of the gray, the header, the reduction,
-    the rows, the room they need, and the segments, scans and bytes passed
-    over; given the file in pieces of one byte or of seven, the same;
-  - read at its whole size, a half or a quarter, it has to say the same but
-    for the checksum, and the rows it writes with --out have to be within a
-    gray of the second reading's, and be the rows its checksum is of;
-  - `bn-jpeg header` has to read the header, and no more of the file than
-    the reader's buffer of 512 bytes holds past it.
+  - `bn-jpeg read --reduce 8` must print what the second reading reports:
+    the status, the checksum of the gray, the header, the reduction, the
+    rows, the memory they need, and the segments, scans and bytes skipped.
+    It must print the same when given the file in pieces of one byte or of
+    seven;
+  - read at full size, a half or a quarter, it must print the same except
+    for the checksum, and the rows it writes with --out must be within a
+    gray level of the second reading's and match the checksum it prints;
+  - `bn-jpeg header` must read the header, and no more of the file past it
+    than fills the JPEG reader's buffer of 512 bytes.
 
-Then the kinds the reader does not read, refused with their header read;
-and the same pictures spoiled: cut short anywhere, a byte changed, a
-restart marker wrong or left out, a table a scan needs left out. bn-jpeg
-has to end as the second reading does, with the same rows before it.
+Then the test checks pictures of the kinds the JPEG reader does not
+support, which bn-jpeg must reject after reading their header. It also
+damages the same pictures: it truncates one anywhere, changes a byte,
+makes a restart marker wrong or removes it, or removes a table that a scan
+needs. bn-jpeg must end with the same status as the second reading, with
+the same rows before the fault.
 
-And an EPUB-like ZIP file of pictures, read with `bn-jpeg book`; and some of
-the good pictures made larger, smaller, or both at once through the
-firmware's scaler (`--width`, `--height`), at the reduction the firmware
-would read them at, against a plain scaling of the second reading's rows.
+It then has `bn-jpeg book` read a ZIP file of pictures laid out like an
+EPUB. And it scales some of the good pictures up, down, or both at once
+through the firmware's scaler (`--width`, `--height`), at the reduction at
+which the firmware would decode them, and compares them with a simple
+scaling of the second reading's rows.
 
-The second reading is also what tools/check-books.py sets beside bn-jpeg on
-real books, at an eighth (read_jpeg).
+The script tools/check-books.py also compares bn-jpeg with the second
+reading (read_jpeg) on real books, at an eighth.
 
 usage: jpeg_tool.py BN_JPEG WORK_DIR
 """
@@ -67,15 +73,15 @@ NATURAL = (0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 3
 FRAMES = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 PROGRESSIVE_FRAMES = frozenset((0xC2, 0xC6, 0xCA, 0xCE))
 READ_FRAMES = frozenset((0xC0, 0xC1, 0xC2))
-# What draw/jpeg.h states: the fill bytes allowed before a marker in coded
-# data, the most a coefficient made whole and an average are held to, and
-# how much the reader reads from its source at a time.
+# Limits that draw/jpeg.h states: the fill bytes allowed before a marker in
+# coded data, the bounds the JPEG reader clamps a dequantized coefficient
+# and an average to, and how much it reads from its source at a time.
 MOST_FILL = 16
 MOST_COEFFICIENT = 16383
 MOST_AVERAGE = 32767
 INPUT_BYTES = 512
-# The most memory bn-jpeg gives a reader for rows: a picture that needs more
-# has no room.
+# The most memory bn-jpeg gives the JPEG reader for rows: a picture that
+# needs more fails with no-room.
 MOST_ROOM = 268435456
 KINDS = {(1, 1): "4:4:4", (2, 1): "4:2:2", (2, 2): "4:2:0", (1, 2): "4:4:0", (4, 1): "4:1:1"}
 
@@ -99,16 +105,16 @@ def clamp(value: int, most: int) -> int:
 class Reading:
     status: str = "ok"
     header: tuple[int, int, str] | None = None  # Width, height, kind.
-    reduction: int = 1  # The reduction taken.
-    # The rows given: bytes at an eighth; lists of real numbers, each pixel
-    # before it is rounded, at any other reduction.
+    reduction: int = 1  # The reduction actually used.
+    # The rows decoded: bytes at an eighth, and at any other reduction lists
+    # of floating-point numbers, each pixel before it is rounded.
     rows: list = field(default_factory=list)
     room: int = 0
     passed: int = 0
     scans: int = 0
     junk: int = 0
     header_bytes: int = 0  # How far into the file the header ends.
-    frame: Header | None = None  # All the header says, once it is read.
+    frame: Header | None = None  # The whole frame header, once it is read.
 
     def crc(self) -> int:
         crc = 0
@@ -167,7 +173,7 @@ class Header:
 
 
 def reduction_for(header: Header, width: int, height: int) -> int:
-    """The reduction the firmware reads a picture at to show it at a size."""
+    """The reduction at which the firmware decodes a picture to show it at a given size."""
     if header.progressive:
         return 8
     for reduction in (8, 4, 2):
@@ -178,7 +184,8 @@ def reduction_for(header: Header, width: int, height: int) -> int:
 
 
 class Table:
-    """A table of Huffman codes: what each 16 bits that may come next begin with, (length << 8) | value, or None."""
+    """A table of Huffman codes: for each value the next 16 bits may have, the code they begin with as
+    (length << 8) | value, or None."""
 
     def __init__(self, counts: bytes, values: bytes):
         self.lookup: list = [None] * 65536
@@ -201,8 +208,8 @@ class Table:
 
 
 def _data_run(data: bytes, pos: int) -> tuple[bytes, int, int]:
-    """A scan's coded data from `pos`: its bytes with the 0 after each 0xFF taken out; the marker it runs into, 0 for
-    the end of the file, or 0xFF for more fill bytes than are allowed; and where what follows the marker begins."""
+    """A scan's coded data from `pos`. Returns its bytes with the 0 after each 0xFF removed; the marker that ends it,
+    0 for the end of the file, or 0xFF for more fill bytes than are allowed; and the position after the marker."""
     out = bytearray()
     end = len(data)
     while True:
@@ -230,14 +237,14 @@ def _data_run(data: bytes, pos: int) -> tuple[bytes, int, int]:
 
 
 class Bits:
-    """The bits of one stretch of coded data, 0 past its end."""
+    """The bits of one stretch of coded data, which reads as 0 bits past its end."""
 
     __slots__ = ("data", "at", "real", "marker", "after")
 
     def __init__(self, data: bytes, pos: int):
         run, self.marker, self.after = _data_run(data, pos)
         self.real = len(run) * 8
-        # Enough 0 bytes for a unit of blocks of the longest codes past the end.
+        # Enough 0 bytes past the end for a whole unit of blocks coded with the longest codes.
         self.data = run + bytes(4096)
         self.at = 0
 
@@ -252,7 +259,7 @@ class Bits:
         return entry & 0xFF
 
     def value(self, count: int) -> int:
-        """`count` bits, as T.81 F.2.2.1 makes a number of them."""
+        """Reads `count` bits as a number, as T.81 F.2.2.1 decodes them."""
         if count == 0:
             return 0
         at = self.at
@@ -266,7 +273,8 @@ class Bits:
 
 
 def _transform_table(side: int) -> list[list[float]]:
-    """[u][X]: what frequency u gives pixel X of `side` across a block, the average over the pixels it stands for."""
+    """[u][X]: what frequency u contributes to pixel X of a block `side` pixels across, averaged over the pixels X
+    represents."""
     cells = 8 // side
     table = []
     for u in range(8):
@@ -295,7 +303,7 @@ class _Reader:
         self.tables: dict[tuple[int, int], Table] = {}
         self.steps: dict[int, list[int]] = {}
         self.header: Header | None = None
-        self.components: list[list[int]] = []  # [id, across, down, table] of the first four.
+        self.components: list[list[int]] = []  # [id, across, down, table] of the first four components.
 
     def fail(self, status: str) -> Reading:
         self.reading.status = status
@@ -336,7 +344,7 @@ class _Reader:
                 return done
 
     def marker(self, marker: int) -> Reading | None:
-        """Takes a marker and what follows it. A reading when that ends the reading."""
+        """Handles a marker and what follows it. Returns the reading if that ends it, and None otherwise."""
         while True:
             if marker == 0xD8:
                 return self.fail("bad-marker")
@@ -370,7 +378,7 @@ class _Reader:
                     return self.fail("bad-header")
                 result = self.scan(left)
                 if isinstance(result, int):
-                    marker = result  # The marker after a scan passed over.
+                    marker = result  # The marker after a skipped scan.
                     continue
                 return result
             if marker == 0xEE and not self.frame_seen:
@@ -477,7 +485,7 @@ class _Reader:
         return None
 
     def scan(self, left: int) -> Reading | int | None:
-        """Reads a scan's header, and the scan or past it. The marker after it if it is passed over."""
+        """Reads a scan's header, then decodes the scan or skips it. Returns the marker after a skipped scan."""
         if left < 1:
             return self.fail("bad-scan")
         head = self.take(1)
@@ -603,8 +611,8 @@ class _Reader:
                                 average = last[index] * (1 << successive) * steps[0]
                                 coefficients = {0: clamp(average, MOST_COEFFICIENT)}
                             if ac is not None:
-                                # The rest of the block, a code and its bits from one window of 40 bits; the
-                                # bits only passed over where the coefficients are not wanted.
+                                # The rest of the block: each code and its bits come from one 40-bit window.
+                                # Where the coefficients are not wanted, the loop only skips the bits.
                                 keep = wanted and side > 1
                                 lookup = ac.lookup
                                 coded = bits.data
@@ -647,7 +655,7 @@ class _Reader:
                     if not decoded:
                         break
                 if bits.at > bits.real:
-                    # Into the end of the file or of the picture: cut short.
+                    # Past the coded data: truncated if it ran into the end of the file or of the picture.
                     return self.fail("truncated" if bits.marker in (0, 0xD9) else "bad-data")
                 if not decoded:
                     return self.fail("bad-data")
@@ -661,8 +669,8 @@ class _Reader:
 
 def place(buffer: list, coefficients: dict[int, int], side: int, transform: list[list[float]] | None, left: int,
           top: int) -> None:
-    """A block's pixels at their place in a row of blocks: at an eighth its average as the reader works it out, and
-    otherwise in real numbers, before they are rounded."""
+    """Writes a block's pixels at their position in a row of blocks: at an eighth, its average as the JPEG reader
+    computes it, and otherwise in floating point, before rounding."""
     if side == 1:
         buffer[top][left] = min(255, max(0, ((coefficients[0] + 4) >> 3) + 128))
         return
@@ -685,15 +693,15 @@ def place(buffer: list, coefficients: dict[int, int], side: int, transform: list
 
 
 def read_jpeg(data: bytes, reduction: int = 1, *, rows_wanted: bool = True, rows_given: int | None = None) -> Reading:
-    """What the reader should make of `data` read at a reduction, by the rules its header states. `rows_given` is the
-    memory for rows, if not what the picture needs."""
+    """What the JPEG reader should return for `data` read at a reduction, by the rules its header states.
+    `rows_given` is the memory for rows, if not what the picture needs."""
     return _Reader(data, reduction, rows_wanted, rows_given).read()
 
 
 # ---- Making pictures ----
 
-# The tables of T.81 Annex K: quantization for Y and for colour, in their
-# natural order, and the codes for each.
+# The tables of T.81 Annex K: quantization for Y and for color, in their
+# natural order, and the Huffman codes for each.
 STANDARD_STEPS = (
     (16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29,
      51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121,
@@ -729,7 +737,7 @@ def magnitude(value: int) -> tuple[int, int]:
 
 
 def made_codes(counts: dict[int, int]) -> tuple[bytes, bytes]:
-    """A table of codes for the symbols counted, as T.81 K.2 makes one: no code longer than 16 bits or all ones."""
+    """A table of codes for the counted symbols, made as T.81 K.2 specifies: no code longer than 16 bits or all ones."""
     frequency = [0] * 257
     for symbol, number in counts.items():
         frequency[symbol] = number
@@ -794,7 +802,7 @@ def code_book(counts: bytes, values: bytes) -> dict[int, tuple[int, int]]:
 
 
 class Writer:
-    """Bits of coded data, each 0xFF followed by a 0."""
+    """Writes bits of coded data, with a 0 after each 0xFF."""
 
     def __init__(self):
         self.out = bytearray()
@@ -819,25 +827,25 @@ class Writer:
 
 @dataclass
 class Plan:
-    """A picture to be made: its planes and how they are coded."""
+    """A picture to generate: its planes and how to code them."""
     width: int
     height: int
-    marker: int  # The frame's: 0xC0, 0xC1 or 0xC2.
-    components: list[tuple[int, int, int, int]]  # Id, across, down, table of quantization.
+    marker: int  # The frame marker: 0xC0, 0xC1 or 0xC2.
+    components: list[tuple[int, int, int, int]]  # Id, across, down, quantization table.
     planes: list[list[bytes]]
     steps: dict[int, tuple[int, ...]]  # In their natural order.
     wide_steps: bool = False  # Quantization tables of 16 bits.
     made_tables: bool = False
     restart: int = 0
-    # The scans, each its components (indices) and Ss, Se, Ah, Al.
+    # The scans, each with its components (indices) and Ss, Se, Ah, Al.
     scans: list[tuple[list[int], int, int, int, int]] = field(default_factory=list)
     fill_before_restarts: int = 0
     end: bool = True
 
 
 def block_of(plan: Plan, cache: list[dict], index: int, bx: int, by: int) -> list[int]:
-    """A block of a component, quantized, in the order its coefficients are coded: worked out when first wanted,
-    the plane's last row and column taken again past its edges."""
+    """A block of a component, quantized, in the order its coefficients are coded. Computed when first needed, with
+    the plane's last row and column repeated past its edges."""
     if (bx, by) in cache[index]:
         return cache[index][(bx, by)]
     plane = plan.planes[index]
@@ -845,7 +853,7 @@ def block_of(plan: Plan, cache: list[dict], index: int, bx: int, by: int) -> lis
     pixels = [[plane[min(height - 1, by * 8 + y)][min(width - 1, bx * 8 + x)] - 128 for x in range(8)]
               for y in range(8)]
     if all(value == pixels[0][0] for row in pixels for value in row):
-        # One gray: its average alone, which is what the transform would give.
+        # A single gray: only its average, which is what the transform would give.
         natural = [8.0 * pixels[0][0]] + [0.0] * 63
     else:
         # Across each row, then down each column.
@@ -861,7 +869,7 @@ def block_of(plan: Plan, cache: list[dict], index: int, bx: int, by: int) -> lis
 
 
 def scan_units(plan: Plan, scan: tuple) -> list[list[tuple[int, int]]]:
-    """The units of a scan, each its blocks: (component, block across, block down) in coding order."""
+    """The units of a scan, each a list of its blocks as (component, block across, block down) in coding order."""
     chosen = scan[0]
     most_across = max(component[1] for component in plan.components)
     most_down = max(component[2] for component in plan.components)
@@ -883,7 +891,7 @@ def scan_units(plan: Plan, scan: tuple) -> list[list[tuple[int, int]]]:
 
 
 def scan_symbols(plan: Plan, cache: list[dict], scan: tuple, tables: dict[int, tuple[int, int]]) -> list[list[tuple]]:
-    """What a scan codes, unit by unit: (table, symbol, bits, count), the table None for bits by themselves.
+    """What a scan codes, unit by unit: (table, symbol, bits, count), with the table None for bits written alone.
     `tables` gives each component its (DC, AC) table numbers."""
     chosen, start, end, high, low = scan
     units = []
@@ -938,9 +946,9 @@ def scan_symbols(plan: Plan, cache: list[dict], scan: tuple, tables: dict[int, t
 
 
 def encode(plan: Plan, rng: random.Random, *, extras: bool = True) -> bytes:
-    """The file a plan comes to, with what may come with it if `extras`."""
+    """Encodes a plan as a file, with the optional segments and bytes that may surround its markers if `extras`."""
     cache: list[dict] = [{} for _ in plan.components]
-    # Y's tables are 0 and the colour's 1, or now and then the other way round.
+    # Y's tables are 0 and the color's 1, or occasionally the other way around.
     swapped = rng.random() < 0.2
     tables = {index: ((1, 1) if (index > 0) != swapped else (0, 0)) for index in range(len(plan.components))}
     if plan.marker != 0xC0 and rng.random() < 0.3:
@@ -950,7 +958,7 @@ def encode(plan: Plan, rng: random.Random, *, extras: bool = True) -> bytes:
     out = bytearray(b"\xff\xd8")
 
     def between() -> None:
-        """What may lie before a marker: bytes that are not one, and fill bytes."""
+        """Writes what may come before a marker: bytes that are not a marker, and fill bytes."""
         if extras and rng.random() < 0.1:
             out.extend(bytes(rng.choice((0, 1, 0x7F, 0xFE)) for _ in range(rng.randint(1, 4))))
         if extras and rng.random() < 0.05:
@@ -985,7 +993,7 @@ def encode(plan: Plan, rng: random.Random, *, extras: bool = True) -> bytes:
         frame += bytes((identity, across << 4 | down, table))
     add(plan.marker, bytes(frame))
     if extras and rng.random() < 0.1:
-        add(0xEE, b"Adobe\x00\x64\x00\x00\x00\x00\x00")  # After the frame, where it is not looked at.
+        add(0xEE, b"Adobe\x00\x64\x00\x00\x00\x00\x00")  # After the frame, where the JPEG reader ignores it.
     if plan.restart or (extras and rng.random() < 0.05):
         add(0xDD, struct.pack(">H", plan.restart))
     defined: dict[tuple[int, int], tuple[bytes, bytes]] = {}
@@ -1110,7 +1118,7 @@ def made_up(rng: random.Random) -> bytes:
 
 
 def refused(rng: random.Random) -> list[tuple[str, bytes]]:
-    """Pictures of the kinds the reader does not read, each made from a picture it does by changing its header."""
+    """Pictures of the kinds the JPEG reader does not support, each made by changing the header of one it supports."""
     plan = made_plan(random.Random(rng.randrange(1 << 30)))
     while len(plan.components) != 3 or plan.marker == 0xC2:
         plan = made_plan(random.Random(rng.randrange(1 << 30)))
@@ -1162,7 +1170,7 @@ def segments_of(data: bytes) -> list[tuple[int, int, int]]:
 
 
 def spoiled(rng: random.Random, data: bytes) -> bytes:
-    """`data` with one thing wrong with it: most often in the coded data, where rows have been given before it."""
+    """`data` with one fault: most often in the coded data, after the JPEG reader has already returned some rows."""
     how = rng.randrange(7)
     places = segments_of(data)
     scans = [at + 2 + length for at, marker, length in places if marker == 0xDA]
@@ -1271,7 +1279,7 @@ def check_header(tool: str, work: Path, name: str, data: bytes) -> None:
 
 
 def plain_line(old: list[float], size: int) -> list[float]:
-    """One direction of the working-out in real numbers: `old` made `size` long."""
+    """One direction of the scaling in floating point: `old` resampled to `size` values."""
     count = len(old)
     out = []
     for at in range(size):
@@ -1311,7 +1319,7 @@ def check_scaled(tool: str, work: Path, name: str, data: bytes, width: int | Non
     old_width, old_height = header.header.width, header.header.height
     out = work / f"{name}-scaled.pgm"
     command = [tool, "read", str(path), "--out", str(out)]
-    # Only the sides asked for: a side left out keeps the picture's shape.
+    # Only the sides requested: bn-jpeg sets a side that is left out so that the picture keeps its aspect ratio.
     if width is not None:
         command += ["--width", str(width)]
     if height is not None:
@@ -1332,7 +1340,7 @@ def check_scaled(tool: str, work: Path, name: str, data: bytes, width: int | Non
     given = pgm_rows(out, width)
     plain = plain_scale(expected.rows, width, height)
     furthest = max(abs(given[y][x] - plain[y][x]) for y in range(height) for x in range(width))
-    # Rounded once more when the rows are not the reader's exactly.
+    # One more rounding when the second reading's rows are not exactly the JPEG reader's.
     most = 1.0 if expected.reduction == 8 else 2.0
     expect(furthest <= most, f"{name}: scaled to {width}x{height}, a pixel is {furthest:.3f} grays from the "
                              "working-out in real numbers")
@@ -1420,7 +1428,7 @@ def main() -> int:
         expect(result.stdout.decode().strip() == wanted and wanted.startswith("no-room 00000000 "),
                f"rows: {result.stdout!r}, where {wanted!r}")
         books = check_book(tool, work, good[:24] + [spoiled(random.Random(7), good[3]), b"not a picture"])
-        # Scaled: smaller, larger, both at once, and one side asked for.
+        # Scaled: down, up, both at once, and with only one side requested.
         scaled = 0
         for seed in range(0, 160, 4):
             rng = random.Random(20000 + seed)

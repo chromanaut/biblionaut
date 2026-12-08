@@ -1,13 +1,14 @@
 name: Dependencies
 
-# Every day, which pinned dependency has a newer release than the one
-# pinned (tools/check-deps.py; docs/checks.md, Dependencies). A run fails
-# if any has, every day until the pin is moved, which shows in the Actions
-# tab, and GitHub tells whoever last changed the schedule below. Nothing
-# here changes a pin: that is done by hand, the version and its hash
-# together. A run asks GitHub a few questions and takes seconds.
+# Every day, this workflow reports which pinned dependency has a newer
+# release than the one pinned (tools/check-deps.py; docs/checks.md,
+# Dependencies). A run fails if any has one, and fails every day until
+# someone updates the pin. The failure shows in the Actions tab, and GitHub
+# notifies whoever last changed the schedule below. Nothing here changes a
+# pin: a developer updates it by hand, the version and its hash together. A
+# run makes a few requests to GitHub and takes seconds.
 #
-#   gh workflow run deps.yml     # to ask now
+#   gh workflow run deps.yml     # to run it now
 
 on:
   schedule:

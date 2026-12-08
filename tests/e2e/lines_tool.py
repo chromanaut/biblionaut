@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
 """End-to-end check of bn-lines, and through it of the paragraph setter, run by CTest.
 
-The unit tests say what the setter should make of text written for them.
-Here bn-lines is set beside a second reading of the same paragraphs that
-shares none of its code. That reading takes a whole paragraph apart at once:
-into the stretches that no line can end inside, and the places between them
-where one can. It then finds what the cheapest way of ending the lines
-costs, by trying for every place every place a line ending there could have
-begun.
+The unit tests check what the setter makes of text written for them. Here
+the test compares bn-lines with a second reading of the same paragraphs,
+which shares none of its code. The second reading splits a whole paragraph
+at once into the stretches that no line can end inside, and the places
+between them where a line can end. It then finds the cost of the cheapest
+way to end the lines: for every place, it tries every place where a line
+that ends there could have begun.
 
-For paragraphs made up at random, with words that have hyphens, dashes, soft
-hyphens, zero width spaces and word joiners in them, parts in a second style, line ends
-the text asks for, and a made-up language's hyphenation:
+For paragraphs generated at random, with words that contain hyphens, dashes,
+soft hyphens, zero width spaces and word joiners, parts in a second style,
+line ends that the text asks for, and a made-up language's hyphenation:
 
-  - every line bn-lines prints has to be a run of those stretches, in order
-    and with none left out, as wide as its text adds up to, with as many
-    places between words as it has, and marked as what it is;
-  - the lines have to cost exactly what the cheapest way costs: the squares
-    of the gaps left on them, and the price of each hyphen;
-  - with lines too narrow for a word, every line still has to be text of
-    the paragraph that adds up, and none may be too wide with more than one
-    character on it;
-  - `bn-lines --figures` has to count what the lines were.
+  - every line that bn-lines prints must be a run of those stretches, in
+    order and with none left out. It must be as wide as its text adds up
+    to, have as many places between words as its text has, and carry the
+    right flags;
+  - the lines must cost exactly what the cheapest way costs: the sum of the
+    squares of the gaps left on them, and the penalty for each hyphen;
+  - with lines too narrow for a word, every line must still be text of the
+    paragraph, with figures that add up, and no line with more than one
+    character on it may be too wide;
+  - `bn-lines --figures` must count the lines that bn-lines printed.
 
-It also checks what a missing file, a table that is none and a width of
-nothing are answered with.
+It also checks how bn-lines responds to a missing file, a table that is not
+a table, and a width of zero.
 
 usage: lines_tool.py BN_LINES BN_HYPHEN WORK_DIR
 """
@@ -40,12 +41,12 @@ from pathlib import Path
 SOFT_HYPHEN = "­"
 ZERO_WIDTH_SPACE = "​"
 DASHES = "-‐‒–—"
-JOINERS = "⁠﻿"  # A word joiner and U+FEFF: no line ends after a dash that one follows.
-# What ends a sentence or closes a bracket or a quotation: no line ends after a dash that one follows.
+JOINERS = "⁠﻿"  # A word joiner and U+FEFF: no line ends after a dash followed by one of them.
+# Characters that end a sentence or close a bracket or a quotation: no line ends after a dash followed by one.
 CLOSING = ".,;:!?)]}>\"'’”»"
-LONGEST_WORD = 63  # Characters: the hyphenator gives a longer word no places.
+LONGEST_WORD = 63  # In characters: the hyphenator finds no places to break a longer word.
 
-# The letters of the made-up language, and characters that are none of its.
+# The letters of the made-up language, and characters that are not among its letters.
 LETTERS = "abcdefg"
 OTHERS = "x0123456789'é ‑"
 
@@ -59,7 +60,7 @@ def expect(condition: bool, message: str) -> None:
         raise Failure(message)
 
 
-# ---- The made-up face, as bn-lines says it is ----
+# ---- The made-up face, as bn-lines defines it ----
 
 
 def character_width(character: str, style: int) -> int:
@@ -93,7 +94,7 @@ def hyphen_width(style: int) -> int:
 
 
 class Language:
-    """Patterns as they are handed to bn-hyphen, and as this reading keeps them."""
+    """Patterns as the test passes them to bn-hyphen, and as this second reading stores them."""
 
     def __init__(self, rng: random.Random):
         self.left = rng.randint(1, 3)
@@ -113,14 +114,14 @@ class Language:
             )
             before = self.patterns.get(letters, [0] * len(numbers))
             self.patterns[letters] = [max(a, b) for a, b in zip(before, numbers)]
-        # Its letters are the ones its patterns use; a to z have their capitals.
+        # Its letters are the ones its patterns use, and the capitals of those from a to z count as letters too.
         self.letters = {letter for text in self.patterns for letter in text} - {"."}
 
     def is_letter(self, character: str) -> bool:
         return character.lower() in self.letters and len(character.lower()) == 1 and character.isascii()
 
     def places_in(self, stretch: str) -> set[int]:
-        """Where a stretch of letters may be broken: how many letters come before each break."""
+        """The places where a stretch of letters may be broken, each given as the number of letters before it."""
         marked = "." + stretch.lower() + "."
         levels = [0] * (len(marked) + 1)
         for at in range(len(marked)):
@@ -136,7 +137,7 @@ class Language:
         }
 
     def places_in_word(self, word: str) -> set[int]:
-        """The same for a whole word: how many characters come before each break."""
+        """The same for a whole word, each place given as the number of characters before it."""
         if len(word) > LONGEST_WORD:
             return set()
         places: set[int] = set()
@@ -159,7 +160,7 @@ SPACE, HYPHEN, FREE, LINE_END = "space", "hyphen", "free", "line end"
 
 
 class Stretch:
-    """Text that no line ends inside: where it is in the paragraph's bytes, and how wide."""
+    """Text that no line ends inside: its position in the paragraph's bytes, and its width."""
 
     def __init__(self, begin: int):
         self.begin = begin
@@ -172,14 +173,14 @@ class Place:
 
     def __init__(self, kind: str, width: int = 0, extra: int = 0):
         self.kind = kind
-        self.width = width  # Of a space, where no line ends at it.
-        self.extra = extra  # Of the hyphen shown, where one does.
+        self.width = width  # The width of a space, where no line ends at it.
+        self.extra = extra  # The width of the hyphen shown, where a line ends at it.
 
 
 def take_apart(written: str, language: Language | None) -> tuple[str, list]:
-    """A paragraph as the file has it -> its text, and its stretches with the places between them."""
+    """A paragraph as the file holds it -> its text, and its stretches with the places between them."""
     # The asterisks are not text: each turns the second style on or off.
-    characters: list[tuple[str, int, int]] = []  # The character, its style, the bytes before it.
+    characters: list[tuple[str, int, int]] = []  # The character, its style, and the number of bytes before it.
     style = 0
     offset = 0
     for character in written:
@@ -193,18 +194,18 @@ def take_apart(written: str, language: Language | None) -> tuple[str, list]:
     parts: list = []  # Stretches and places, in order.
 
     def place(new: Place) -> None:
-        """Adds a place after the stretch before it, if there is one for it to follow."""
+        """Adds a place after the preceding stretch, if there is a stretch for it to follow."""
         if not parts or (isinstance(parts[-1], Place) and parts[-1].kind == LINE_END):
             if new.kind == LINE_END:
                 parts.append(new)
-            return  # Nothing has come since the paragraph began or a line was ended.
+            return  # No stretch has come since the paragraph began or since the last line end.
         if isinstance(parts[-1], Place):
             before = parts[-1]
             if new.kind == SPACE and before.kind == SPACE:
-                before.width = min(before.width + new.width, 0xFFFF)  # Spaces in a row are one.
+                before.width = min(before.width + new.width, 0xFFFF)  # Consecutive spaces count as one.
             elif new.kind in (SPACE, LINE_END):
-                parts[-1] = new  # A place inside a word gives way to what ends the word.
-            return  # And a second place inside a word, straight after a first, is none.
+                parts[-1] = new  # The space or line end that ends a word replaces a place inside the word.
+            return  # And a second place inside a word, immediately after a first, is dropped.
         parts.append(new)
 
     at = 0
@@ -234,8 +235,8 @@ def take_apart(written: str, language: Language | None) -> tuple[str, list]:
                 place(Place(HYPHEN, extra=hyphen_width(word[index - 1][1])))
                 stretch = None
             if character == SOFT_HYPHEN:
-                # It is on no line and has no width. A mark that no stretch
-                # of its word comes before is nothing at all.
+                # It appears on no line and has no width. A soft hyphen that
+                # no stretch of its word precedes is ignored entirely.
                 if stretch is not None:
                     place(Place(HYPHEN, extra=hyphen_width(word[index - 1][1])))
                 stretch = None
@@ -263,14 +264,14 @@ def take_apart(written: str, language: Language | None) -> tuple[str, list]:
                 letter_seen = True
         at = end
 
-    # A place that nothing follows is none.
+    # A place that nothing follows is dropped.
     while parts and isinstance(parts[-1], Place):
         parts.pop()
     return text, parts
 
 
 def cheapest(parts: list, widths: list[int], rest: int, penalty: int) -> int | None:
-    """What the cheapest way of ending the lines costs. None if some line cannot be made to fit."""
+    """The cost of the cheapest way to end the lines, or None if some line cannot fit."""
     if not parts:
         return 0
     first = len(widths)
@@ -279,15 +280,15 @@ def cheapest(parts: list, widths: list[int], rest: int, penalty: int) -> int | N
         return widths[line] if line < first else rest
 
     widest = max(widths + [rest])
-    # before[i] is the width of everything before part i, as it is where no
-    # line ends: stretches, and the spaces between them.
+    # before[i] is the width of everything before part i, as if no line
+    # ended before it: the stretches, and the spaces between them.
     before = [0]
     for part in parts:
         before.append(before[-1] + part.width)
 
     # The places a line can end: each place, and the paragraph's end.
     ends = [index for index, part in enumerate(parts) if isinstance(part, Place)] + [len(parts)]
-    # best[(where a line begins, how many lines came before, counted no further than `first`)] = cost so far.
+    # best[(the part where a line begins, the number of lines before it, capped at `first`)] = the cost so far.
     best: dict[tuple[int, int], int] = {(0, 0): 0}
     for end in ends:
         last = end == len(parts) or parts[end].kind == LINE_END
@@ -297,7 +298,7 @@ def cheapest(parts: list, widths: list[int], rest: int, penalty: int) -> int | N
         for (begin, lines), cost in best.items():
             inside = before[end] - before[begin]
             if inside > widest:
-                too_far_back.append((begin, lines))  # And further back still for every place after this.
+                too_far_back.append((begin, lines))  # It is further back still for every place after this one.
                 continue
             width = inside + extra
             if width > allowed(lines):
@@ -312,7 +313,7 @@ def cheapest(parts: list, widths: list[int], rest: int, penalty: int) -> int | N
         for key in too_far_back:
             del best[key]
         if last:
-            best = {}  # Nothing reaches across a line end the text asks for.
+            best = {}  # No line reaches across a line end that the text asks for.
         for lines, cost in found.items():
             best[(end + 1, lines)] = cost
         if not best:
@@ -362,7 +363,7 @@ def styles_of(written: str) -> list[int]:
 
 
 def added_up(text: bytes, styles: list[int], begin: int, end: int, hyphen: bool) -> tuple[int, int, int]:
-    """A line's width, its places between words and its characters, from its bytes alone."""
+    """A line's width, number of places between words and number of characters, computed from its bytes alone."""
     on = text[begin:end].decode()
     width = spaces = characters = 0
     offset = begin
@@ -377,7 +378,7 @@ def added_up(text: bytes, styles: list[int], begin: int, end: int, hyphen: bool)
             in_space = True
             continue
         if character in (SOFT_HYPHEN, ZERO_WIDTH_SPACE):
-            continue  # It is nothing: spaces on either side of it are spaces in a row.
+            continue  # It counts for nothing: spaces on either side of it are consecutive spaces.
         in_space = False
         width += character_width(character, style)
         characters += 1
@@ -392,7 +393,7 @@ def check_paragraph(what: str, written: str, lines: list[Line], language: Langua
     styles = styles_of(written)
     stretches = [part for part in parts if isinstance(part, Stretch)]
 
-    # Every line is text of the paragraph that adds up.
+    # Every line is text of the paragraph, and its figures add up.
     for number, line in enumerate(lines):
         expect(0 <= line.begin <= line.end <= len(data), f"{what}: line {number} is not in the text")
         shown = data[line.begin : line.end].decode() + ("-" if "h" in line.flags else "")
@@ -405,7 +406,7 @@ def check_paragraph(what: str, written: str, lines: list[Line], language: Langua
         expect("w" not in line.flags or characters <= 1,
                f"{what}: line {number} is too wide with {characters} characters on it")
 
-    # Between them the lines hold every stretch once, in order.
+    # Together the lines hold every stretch once, in order.
     held = b"".join(data[line.begin : line.end] for line in lines)
     wanted = b"".join(data[stretch.begin : stretch.end] for stretch in stretches)
 
@@ -418,7 +419,7 @@ def check_paragraph(what: str, written: str, lines: list[Line], language: Langua
     if not fits:
         return
 
-    # Each line is a run of whole stretches, and ends at a place; and the
+    # Each line is a run of whole stretches and ends at a place, and the
     # lines cost what the cheapest way costs.
     begins = {stretch.begin: index for index, stretch in enumerate(parts) if isinstance(stretch, Stretch)}
     ends = {stretch.end: index for index, stretch in enumerate(parts) if isinstance(stretch, Stretch)}
@@ -457,7 +458,7 @@ def made_up_word(rng: random.Random, most: int) -> str:
         elif chance >= 42:
             word += rng.choice(DASHES) + rng.choice(JOINERS)
         elif chance >= 40:
-            # Not a dot, which can make a word the name of a domain: an address, which this reading leaves alone.
+            # Not a dot: a dot can make a word a domain name, and so an address, which this second reading ignores.
             word += rng.choice(DASHES) + rng.choice(CLOSING.replace(".", ""))
         elif chance < 30:
             letter = rng.choice(LETTERS)
@@ -481,7 +482,7 @@ def made_up_paragraph(rng: random.Random, longest_word: int) -> str:
     """A paragraph as it goes into the file: lines of text, none of them empty."""
 
     def has_text(line: str) -> bool:
-        """Whether something of the line is on a line: not asterisks, spaces and marks alone."""
+        """Whether any of the line appears on a line of output: more than asterisks, spaces and marks alone."""
         for nothing in ("*", " ", SOFT_HYPHEN, ZERO_WIDTH_SPACE):
             line = line.replace(nothing, "")
         return line != ""
@@ -499,8 +500,8 @@ def made_up_paragraph(rng: random.Random, longest_word: int) -> str:
             lines[-1] += "   "
         else:
             lines[-1] += " "
-    # No line of the file may be empty, or it would end the paragraph; and
-    # one of asterisks or marks alone would be a line end with nothing on it.
+    # No line of the file may be empty, or it would end the paragraph. And a
+    # line of asterisks or marks alone would be a line end with nothing on it.
     lines = [line for line in lines if has_text(line)]
     return "\n".join(lines) if lines else "a"
 
@@ -534,7 +535,7 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
     for number, (written, lines) in enumerate(zip(paragraphs, printed)):
         check_paragraph(f"seed {seed}, paragraph {number}", written, lines, language, widths, rest, penalty, True)
 
-    # What it says the lines were.
+    # What bn-lines --figures reports about the lines.
     figures = run([tool, file, *options, "--figures"])
     expect(figures.returncode == 0, f"seed {seed}: bn-lines --figures failed")
     said = figures.stdout.decode()
@@ -548,8 +549,8 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
            f"seed {seed}: lines were settled early with memory to spare: {said}")
 
     # The same text on lines too narrow for some of its words, and with
-    # little memory: nothing is promised of the cost, only that every line
-    # is text of the paragraph that adds up.
+    # little memory: the setter promises nothing about the cost, only that
+    # every line is text of the paragraph and its figures add up.
     narrow = rng.randint(20, 400)
     cramped = ["--width", narrow, "--nodes", 32, "--records", 64, "--penalty", penalty]
     if language is not None:
@@ -562,14 +563,14 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
 
 
 def check_known(tool: Path, work: Path) -> None:
-    """A paragraph whose lines can be said beforehand."""
+    """A paragraph whose lines are known in advance."""
     file = work / "known.txt"
     file.write_text(
         "aaaa bbb cc dddddddd ee\n\nopen-air aaaa mmm­iiii *wide*\nlast\n\nxxxx open-air\n", encoding="utf-8"
     )
     printed = lines_of(tool, file, ["--width", 350])
     shown = [[line.text for line in lines] for lines in printed]
-    # Filled in turn, the first paragraph's second line would be "cc" alone.
+    # Filled one line at a time, each as full as it goes, the first paragraph's second line would be "cc" alone.
     expect(shown[0] == ["aaaa", "bbb cc", "dddddddd", "ee"], f"the known paragraph came out as {shown[0]}")
     # A soft hyphen where the line ends is shown as a hyphen, and is in
     # neither line's bytes; the one further in is in its line's.
@@ -579,10 +580,10 @@ def check_known(tool: Path, work: Path) -> None:
     expect([line.flags for line in second] == ["", "h", "l", "l"], "the known lines are not marked as what they are")
     expect((second[1].begin, second[1].end, second[2].begin) == (9, 17, 19), "the known lines are not where they are")
     expect(second[1].width == 144 + 18 + 162 + 22, f"the line with a hyphen shown is {second[1].width} wide")
-    # "iiii", a space, and "wide" in the second style, each character 4 wider.
+    # "iiii", a space, and "wide" in the second style, which makes each character 4 wider.
     expect(second[2].width == 72 + 18 + (58 + 22 + 40 + 40), f"the styled line is {second[2].width} wide")
     expect(second[2].spaces == 1, "the styled line's space is not counted")
-    # A line may end after a hyphen that is written, and shows no other.
+    # A line may end after a hyphen written in the text, and then shows no added hyphen.
     expect(shown[2] == ["xxxx open-", "air"], f"the third known paragraph came out as {shown[2]}")
     expect([line.flags for line in printed[2]] == ["", "l"], "a hyphen that is written is taken for one shown")
 

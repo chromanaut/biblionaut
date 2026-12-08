@@ -1,15 +1,16 @@
 # Host builds (cmake --preset ...)
 /build/
 
-# ESP-IDF and its tools, installed by tools/setup-idf.sh; in another
-# worktree, a link to a checkout's (with no slash after it, a rule matches
-# the link as well as the folder)
+# ESP-IDF and its tools, which tools/setup-idf.sh installs. In another
+# worktree this is a link to a checkout's folder, and a rule with no slash
+# after it matches the link as well as the folder.
 /.esp
 
 # ESP-IDF build output and generated configuration
 /app/firmware/build/
-# and the partition check's, which keeps its settings apart (app/firmware/CMakeLists.txt),
-# and each other board's, with its settings (tools/idf --board NAME)
+# and the partition check's, which keeps its settings separate
+# (app/firmware/CMakeLists.txt), and each other board's, with its settings
+# (tools/idf --board NAME)
 /app/firmware/build-*/
 /app/firmware/sdkconfig
 /app/firmware/sdkconfig.old
@@ -31,8 +32,8 @@
 # device can name the books on its card.
 *.log
 
-# What Python compiles of a script another imports, where the script that
-# imports it does not say not to (sys.dont_write_bytecode)
+# The bytecode Python writes for a script that another imports, when the
+# importing script does not turn it off (sys.dont_write_bytecode)
 __pycache__/
 *.pyc
 

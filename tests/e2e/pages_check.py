@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
 """End-to-end check of the pages check, run by CTest.
 
-The pages check (reader/pages_check.h) is what a device runs to find out
-how long the pages of a book take it: it sets every chapter of the
-bundles in the card's pages folder in pages, each way a reader comes to a
-page. This runs it in the desktop application, over a folder that stands
-for the card, on bundles this makes: one whose chapters `bn-bundle
-write-chapter` writes from chapters made up here, and one `bn-bundle
-import` makes of a book. What the check says each way came to (pages,
-lines and the checksum of the pages) is set beside what `bn-pages
-figures` prints for the same bundle and the same hyphenation table,
-which is how a device's pages are shown to be the desktop's; and
-`bn-pages` is itself held to a second working-out of pages by
-pages_tool.py.
+A device runs the pages check (reader/pages_check.h) to measure how long
+it takes to lay out the pages of a book: the check lays out every
+chapter of the bundles in the card's pages folder in pages, in each of
+the ways that someone reading can reach a page. This test runs it in the
+desktop application, over a folder that stands in for the card, on
+bundles that the test makes: one whose chapters `bn-bundle
+write-chapter` writes from chapters generated here, and one that
+`bn-bundle import` makes of a book. The test compares what the check
+reports for each way (pages, lines and the checksum of the pages) with
+what `bn-pages figures` prints for the same bundle and the same
+hyphenation table, which is how a device's pages are shown to match the
+desktop's; and pages_tool.py checks `bn-pages` itself against a second
+implementation of pagination.
 
-Then what is not a bundle: a file of the folder that is none fails the
-run and the others are still gone through, files and folders a computer
-leaves beside the real ones are passed over, and a card with no such
-folder fails it.
+Then what is not a bundle: a file in the folder that is not a bundle
+fails the run while the check still goes through the others, the check
+skips the files and folders that a computer leaves beside the real ones,
+and a card with no such folder fails the run.
 
 usage: pages_check.py APP BN_TRACE BN_PAGES BN_BUNDLE BUILT_IN_TABLE WORK_DIR
 """
@@ -58,8 +59,8 @@ def log_lines(trace_tool: Path, capture: Path) -> list[str]:
 
 
 def run_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[str]:
-    """Runs the check until it has said its last, which is looked for in what the application has sent so far;
-    and for no longer than ten minutes."""
+    """Runs the check until it has logged its last line, which this function looks for in what the application has
+    sent so far, and for no longer than ten minutes."""
     capture.unlink(missing_ok=True)
     environment = dict(os.environ, BN_SERIAL_OUT=str(capture), BN_STORAGE=str(card), BN_PAGES_CHECK="1",
                        BN_DISPLAY_SPEED="20")
@@ -86,7 +87,7 @@ def run_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[st
 
 
 def said_of_bundles(lines: list[str]) -> dict[str, dict]:
-    """What the check said of each bundle it went through, by the bundle's name."""
+    """What the check reported for each bundle that it went through, by the bundle's name."""
     numbers: dict[str, str] = {}
     found: dict[str, dict] = {}
     for line in lines:
@@ -154,10 +155,10 @@ def main() -> int:
     try:
         books = epub_tool.books(work)
 
-        # A bundle whose chapters are written from chapters made up here:
-        # one with long text and runs in another language, and one of more
-        # blocks than an index page holds; its other documents are not
-        # imported.
+        # A bundle with chapters written from chapters generated here: one
+        # with long text and runs in another language, and one with more
+        # blocks than an index page holds; the bundle's other documents
+        # are not imported.
         written = pages / "written.bundle"
         made = run([bundle_tool, "make", books[0], written, "--written", 1_795_000_000])
         expect(made.returncode == 0, f"making a bundle ended with {made.returncode}: {made.stderr!r}")
@@ -175,7 +176,7 @@ def main() -> int:
             expect(made.returncode == 0, f"bn-bundle {command[0]} ended with {made.returncode}: {made.stderr!r}")
 
         # What a computer leaves beside the files it copies, and a folder:
-        # none of them a bundle to be opened.
+        # none of them is a bundle that the check should open.
         (pages / "._written.bundle").write_bytes(b"\x00\x05\x16\x07")
         (pages / ".hidden").write_bytes(b"nothing")
         (pages / "a-folder").mkdir()
@@ -206,8 +207,8 @@ def main() -> int:
         for line in lines:
             expect(len(line) < 192 and line.endswith("."), f"a line that is not whole: {line!r}")
 
-        # A file that is no bundle fails the run; a bundle beside it is
-        # still gone through, and comes to what it did.
+        # A file that is not a bundle fails the run; the check still goes
+        # through a bundle beside it, with the same result as before.
         (pages / "not-one.bundle").write_bytes(bytes(range(256)) * 40)
         written.unlink()
         lines = run_check(app, trace_tool, card, capture)

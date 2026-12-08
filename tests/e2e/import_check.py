@@ -1,28 +1,29 @@
 #!/usr/bin/env python3
 """End-to-end check of the import check, run by CTest.
 
-The import check (reader/import_check.h) is what a device runs to find
-out what importing its books costs it, and whether what it makes of them
-is what a computer makes: every EPUB under the card's books folder made a
-bundle, every chapter imported, and the bundle read back. This runs it in
-the desktop application, over a folder that stands for the card, on books
-this makes: one whose documents end in each way a document can (and one
-of them holds nothing), one with
-a style sheet, dropped capitals and languages, one with a table of
-contents, and one whose table of contents goes wrong part of the way
-through, two of them in a folder of the books folder.
+A device runs the import check (reader/import_check.h) to measure what
+importing its books costs, and whether it produces the same result as a
+computer: it makes a bundle of every EPUB under the card's books folder,
+imports every chapter, and reads the bundle back. This test runs it in
+the desktop application, over a folder that stands in for the card, on
+books that the test generates: one whose documents end in each way that a
+document can (and one of them is empty), one with a style sheet, drop
+caps and languages, one with a table of contents, and one whose table of
+contents becomes invalid partway through, with two of them in a subfolder
+of the books folder.
 
-What the check says of each book is set beside `bn-bundle`: the bundle
-`bn-bundle make` and `bn-bundle import` make of the same book has to be
-the check's, byte for byte after its first page; `bn-bundle figures` has
-to say of it, line for line, what the check said (the bundle, each
-chapter, the chapters together, and the two checksums); and the dropped
-capitals, the importer's steps and the memory used have to be those
-`bn-bundle import` printed.
+The test compares what the check reports for each book with `bn-bundle`:
+the bundle that `bn-bundle make` and `bn-bundle import` make of the same
+book must be the check's, byte for byte after its first page; `bn-bundle
+figures` must report for it, line for line, what the check reported (the
+bundle, each chapter, the chapters together, and the two checksums); and
+the drop caps, the importer's steps and the memory used must be those
+that `bn-bundle import` printed.
 
-Then the folder the check is told to make its bundles in; a file that is
-no book, which fails the run while the others are still imported and
-leaves no bundle; and a card with no book at all.
+Then it tests a folder that the check is told to make its bundles in; a
+file that is not a book, which fails the run while the check still
+imports the others, and which leaves no bundle; and a card with no book
+at all.
 
 usage: import_check.py APP BN_TRACE BN_BUNDLE WORK_DIR
 """
@@ -46,7 +47,7 @@ from book_chapters import BROKEN, NOTHING, WHOLE  # noqa: E402
 from document_count import write_book, xhtml  # noqa: E402
 from epub_tool import Failure, expect  # noqa: E402
 
-PAGE_BYTES = 4096  # A bundle's first page, which says when the EPUB was written and what made the bundle.
+PAGE_BYTES = 4096  # A bundle's first page, which records when the EPUB was written and what made the bundle.
 LAST_LINE = "import check: the longest step: "
 
 
@@ -55,7 +56,7 @@ def run(command: list, **more) -> subprocess.CompletedProcess:
 
 
 def said(command: list) -> list[str]:
-    """What a tool printed, which has to have ended well."""
+    """What a tool printed; the tool must have exited successfully."""
     result = run(command)
     expect(result.returncode == 0, f"{' '.join(str(part) for part in command)} ended with {result.returncode}: "
            f"{result.stderr!r}")
@@ -72,8 +73,8 @@ def log_lines(trace_tool: Path, capture: Path) -> list[str]:
 
 
 def run_check(app: Path, trace_tool: Path, card: Path, capture: Path, folder: str | None = None) -> list[str]:
-    """Runs the check until it has said its last, which is looked for in what the application has sent so far;
-    and for no longer than ten minutes."""
+    """Runs the check until it has logged its last line, which this function looks for in what the application has
+    sent so far, and for no longer than ten minutes."""
     capture.unlink(missing_ok=True)
     environment = dict(os.environ, BN_SERIAL_OUT=str(capture), BN_STORAGE=str(card), BN_IMPORT_CHECK="1",
                        BN_DISPLAY_SPEED="20")
@@ -103,7 +104,7 @@ def run_check(app: Path, trace_tool: Path, card: Path, capture: Path, folder: st
 
 
 def said_of_books(lines: list[str]) -> dict[str, list[str]]:
-    """What the check said of each book, by the book's path on the card, less the "book N: " each line begins with."""
+    """What the check reported for each book, by the book's path on the card, without the "book N: " of each line."""
     paths: dict[str, str] = {}
     found: dict[str, list[str]] = {}
     for line in lines:
@@ -124,8 +125,8 @@ def bundle_name(book: str) -> str:
 
 
 def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: list[str], work: Path) -> None:
-    """Holds what the check said of the book at `book` under the books folder, and the bundle it made of it, to
-    what `bn-bundle` makes of the same book and says of it."""
+    """Compares what the import check reported for the book at `book` under the books folder, and the bundle that it
+    made of the book, with what `bn-bundle` makes of the same book and reports about it."""
     epub = card / "books" / book
     made = card / folder.strip("/") / bundle_name(book)
     expect(made.is_file(), f"{book}: the check made no {made}")
@@ -140,7 +141,8 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
     characters = [line for line in figures if line.startswith("characters: ")]
     expect(len(characters) == 1, f"{book}: of the characters bn-bundle figures says {characters}")
 
-    # The bundle itself: the tool's, after the page that says what made it; and its first page says the check did.
+    # The bundle itself: the tool's, after the page that records what made it; and that first page records that the
+    # check made it.
     expect(made.read_bytes()[PAGE_BYTES:] == tool_made.read_bytes()[PAGE_BYTES:],
            f"{book}: the check's bundle is not the one bn-bundle makes, after its first page")
     expect(said([bundle_tool, "figures", made]) == figures,
@@ -150,7 +152,7 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
     expect(info[-1] == "tables: ok ok ok ok", f"{book}: of the tables of the check's bundle, bn-bundle info says "
            f"{info[-1]!r}")
 
-    # What the check said that the tool says of a bundle, in its words.
+    # What the check reported that the tool also reports about a bundle, in the tool's words.
     facts = []
     costs = {}
     for line in of_book:
@@ -163,7 +165,7 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
     expect(facts == figures, f"{book}: the check said\n  " + "\n  ".join(facts) + "\nand bn-bundle figures says\n  " +
            "\n  ".join(figures))
 
-    # What only importing knows: each chapter's dropped capitals and steps, its pictures, and the memory used.
+    # What only importing knows: each chapter's drop caps and steps, its pictures, and the memory used.
     tool_costs = {}
     pictures = [0, 0, 0, 0]
     for line in imported:
@@ -210,8 +212,8 @@ def main() -> int:
                    ["whole", "broken", "nothing", "plate", "gone", "empty"],
                    {"whole.xhtml": WHOLE, "broken.xhtml": BROKEN, "nothing.xhtml": NOTHING, "plate.bin": b"not read",
                     "empty.xhtml": xhtml("")})
-        # One with a style sheet, dropped capitals, languages and all that the importer's own test writes down; and
-        # a long chapter after it.
+        # One with a style sheet, drop caps, languages and everything in the importer's own test document; and a
+        # long chapter after it.
         document = import_tool.DOCUMENT
         long_one = xhtml("".join(f"<p>Paragraph {number} of a long chapter, which goes on for a while about the "
                                  f"harbour and its lamp.</p>\n" for number in range(700)))
@@ -223,12 +225,12 @@ def main() -> int:
         # One with a table of contents.
         package, files = epub_tool.novel(12, "3.0")
         epub_tool.write_book(books / "shelf" / "novel.epub", "OEBPS/content.opf", package, files, None)
-        # And one whose table of contents goes wrong part of the way through: its bundle is made all the same,
-        # and says that something is amiss with the book.
+        # And one whose table of contents becomes invalid partway through: the check still makes its bundle, which
+        # records that something is amiss with the book.
         package, files = epub_tool.novel(12, "2.0")
         files["OEBPS/toc.ncx"] = files["OEBPS/toc.ncx"][:len(files["OEBPS/toc.ncx"]) // 2] + b"</wrong>"
         epub_tool.write_book(books / "torn.epub", "OEBPS/content.opf", package, files, None)
-        # And what is no book: passed over.
+        # And files that are not books, which the check skips.
         (books / "notes.txt").write_text("not a book\n")
         (books / "._five-ways.epub").write_bytes(b"what a Mac leaves beside a file")
         made = ["five-ways.epub", "shelf/styled.epub", "shelf/novel.epub", "torn.epub"]
@@ -262,7 +264,7 @@ def main() -> int:
                          "\n" + "\n".join(of_books["/books/shelf/styled.epub"])) is not None,
                "the styled book has no drop cap:\n" + "\n".join(of_books["/books/shelf/styled.epub"]))
 
-        # In the folder it is told: the same bundles there, and the other folder left as it was.
+        # In the folder that the check is told: the same bundles there, and the other folder unchanged.
         before = {path.name: path.read_bytes() for path in (card / "imported").iterdir()}
         (card / "pages").mkdir()
         (card / "pages" / "other.bundle").write_bytes(b"another's")
@@ -275,7 +277,7 @@ def main() -> int:
         expect({path.name: path.read_bytes() for path in (card / "imported").iterdir()} == before,
                "the check changed the folder it was not told")
 
-        # A file that is no book fails the run; the others are imported all the same, and none is made of it.
+        # A file that is not a book fails the run; the check still imports the others, and makes no bundle of it.
         shutil.rmtree(card / "imported")
         (books / "none.epub").write_bytes(b"not a ZIP file at all " * 100)
         lines = run_check(app, trace_tool, card, work / "capture.bin")

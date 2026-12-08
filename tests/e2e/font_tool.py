@@ -1,49 +1,51 @@
 #!/usr/bin/env python3
-"""End-to-end check of bn-font, and through it of the font builder and the reader of the fonts image, run by CTest.
+"""End-to-end check of bn-font, and through it of the font builder and the fonts image reader, run by CTest.
 
-The unit tests say what the builder and the reader should make of presets
-and images written for them. Here bn-font is set beside a second reading
-that shares none of its code, of a real font: Courier Prime, which the
-build downloads.
+The unit tests check what the builder and the image reader make of presets
+and images written for them. Here the test compares bn-font with a second
+reading of a real font, Courier Prime, which the build downloads. The second
+reading shares none of bn-font's code.
 
-  - `bn-font build` has to make an image of a preset, and say what went
+  - `bn-font build` must build an image from a preset, and report what went
     into each face.
-  - The image is taken apart here, from the description of its layout: its
-    header and faces, each face's ranges, glyphs, kerning, ligatures and
-    pictures, all of which have to lie inside it, in order and apart.
-    Courier Prime has no kerning and makes no ligatures, and its faces have
-    to have none: what an image makes of a font that kerns is
-    font_kerning.py's, and of one that makes ligatures font_ligatures.py's.
-  - The font file is taken apart here too, as far as its tables of
-    characters (`cmap`) and of widths (`hmtx`): a character has a glyph in
-    the image exactly when the font has one for it, and the glyph moves the
-    pen as far as the font's width for it comes to at the face's size, in
-    quarters of a pixel. And as far as its underline (`post`) and its
-    strike-out (`OS/2`): each face's record of its lines has their tops
-    and thicknesses at its size, to the nearest pixel, a half going up, and
-    a pixel thick at the least.
-  - `bn-font info --glyphs`, which reads the image by the code the firmware
-    reads it with, has to say of every character what the image's bytes say
-    here: its glyph, its advance, its picture's size and place, and its ink
-    added up.
-  - `bn-font sizes` has to say what the pictures would take kept in other
-    ways: as they are and as runs, to the byte, the runs being written out
-    again here; and compressed by DEFLATE a glyph at a time, in groups and a
-    face at a time, as Python's zlib compresses the same bytes, which may be
-    another version of zlib than bn-font has and so is held to within a
+  - The test parses the image itself, from the description of its layout:
+    its header and faces, and each face's ranges, glyphs, kerning,
+    ligatures and pictures. All of them must lie inside the image, in order
+    and without overlapping. Courier Prime has no kerning and forms no
+    ligatures, so its faces must have none. font_kerning.py tests what an
+    image holds for a font that kerns, and font_ligatures.py what it holds
+    for a font that forms ligatures.
+  - The test also parses the font file, as far as its tables of characters
+    (`cmap`) and of widths (`hmtx`). A character has a glyph in the image
+    exactly when the font has one for it, and the glyph advances the pen by
+    the font's width for it at the face's size, in quarters of a pixel. The
+    test also reads the font's underline (`post`) and strike-out (`OS/2`).
+    Each face's record of its lines must hold their tops and thicknesses at
+    its size, rounded to the nearest pixel with halves rounded up, and each
+    line must be at least a pixel thick.
+  - `bn-font info --glyphs` reads the image with the code that the firmware
+    reads it with. It must report for every character what the image's
+    bytes hold: its glyph, its advance, its picture's size and position, and
+    the sum of its ink.
+  - `bn-font sizes` must report how many bytes the pictures would occupy in
+    other encodings. Uncompressed and as runs, the sizes must match to the
+    byte, and the test encodes the runs a second time. Compressed by DEFLATE
+    a glyph at a time, in groups and a face at a time, the sizes must match
+    what Python's zlib makes of the same bytes. Python's zlib may be another
+    version than bn-font's, so the test accepts a difference of up to a
     fiftieth.
 
-Nothing here draws a glyph a second way: that its picture is the letter is
-for whoever looks at it. What is checked of the pictures is what must be so
-of any: a space has none, a letter has ink, and the bold has more of it.
+Nothing here draws a glyph a second way: whether its picture is the right
+letter is for a person to judge by looking at it. The test checks only what
+must hold for any pictures: a space has none, a letter has ink, and the
+bold face has more ink than the regular.
 
-It also checks that what is not a preset, not a font and not an image are
-refused.
+bn-font must also refuse what is not a preset, a font or an image.
 
 It checks the repository's own presets too (tools/font/presets), without
-downloading the fonts they name: every font file one of them names is one
-the build has a commit and a hash for (third_party/fonts), and the build
-has none that no preset names.
+downloading the fonts they name. The build must pin a commit and a hash
+(third_party/fonts) for every font file that one of them names, and must
+pin no file that no preset names.
 
 usage: font_tool.py BN_FONT FONT_DIR WORK_DIR SOURCE_DIR
 """
@@ -61,7 +63,7 @@ from pathlib import Path
 
 SIZES = (13, 22, 37)
 # ASCII, Latin-1, some Greek, the dashes and quotation marks, and the private
-# use area, which no text font has anything in.
+# use area, where no text font has any glyphs.
 CHARACTERS = ((0x20, 0x7E), (0xA0, 0xFF), (0x391, 0x3A9), (0x2010, 0x2026), (0xE000, 0xE003))
 FILES = (("regular", 0, "CourierPrime-Regular.ttf"), ("bold", 1, "CourierPrime-Bold.ttf"))
 
@@ -83,7 +85,7 @@ def run(tool: str, *arguments: str) -> subprocess.CompletedProcess:
 
 
 class FontFile:
-    """A TrueType file's tables of characters and widths, read the plain way."""
+    """A TrueType file's tables of characters and widths, parsed directly from its bytes."""
 
     def __init__(self, path: Path):
         data = path.read_bytes()
@@ -97,7 +99,7 @@ class FontFile:
         widths_given = struct.unpack_from(">H", tables["hhea"], 34)[0]
         hmtx = tables["hmtx"]
         self.widths = [struct.unpack_from(">H", hmtx, 4 * i)[0] for i in range(widths_given)]
-        # Each line's top, up from the baseline, and its thickness, in units.
+        # Each line's top, above the baseline, and its thickness, in the font's units.
         self.underline = struct.unpack_from(">hh", tables["post"], 8)
         size, top = struct.unpack_from(">hh", tables["OS/2"], 26)
         self.strikeout = (top, size)
@@ -106,8 +108,8 @@ class FontFile:
 
     def read_cmap(self, cmap: bytes) -> None:
         count = struct.unpack_from(">H", cmap, 2)[0]
-        # The table for Unicode with the most in it: every plane (format
-        # 12) sooner than the first alone (format 4).
+        # The Unicode table that covers the most: one for every plane (format
+        # 12) in preference to one for the first plane alone (format 4).
         best = None
         for i in range(count):
             platform, encoding, offset = struct.unpack_from(">HHI", cmap, 4 + 8 * i)
@@ -149,7 +151,7 @@ class FontFile:
         return self.glyphs.get(code, 0) != 0
 
     def line_at(self, line: tuple[int, int], size: int) -> tuple[int, int]:
-        """A line of the font, its top and its thickness, in pixels at `size`."""
+        """The top and the thickness of one of the font's lines, in pixels at `size`."""
         top, thickness = line
         if thickness <= 0:
             return (0, 0)
@@ -157,7 +159,7 @@ class FontFile:
                 max(1, math.floor(thickness * size / self.units_per_em + 0.5)))
 
     def width(self, code: int) -> int:
-        """In the font's units. Glyphs past the last width given have the last."""
+        """In the font's units. A glyph after the last one that `hmtx` gives a width for has that last width."""
         glyph = self.glyphs.get(code, 0)
         return self.widths[min(glyph, len(self.widths) - 1)]
 
@@ -173,12 +175,12 @@ class ImageFace:
          self.kern_seconds, ligature_count, moves, ligatures_at) = struct.unpack_from(
              "<BBHhhHHIIIIIIIBBBBI", image, record)
         what = f"face {number}"
-        # Its glyphs' records say how far their sides were moved, and are 14 bytes, or say nothing of it and are 12.
+        # Its glyph records either store how far each glyph's sides moved, and are 14 bytes, or do not, and are 12.
         expect(moves in (0, 1), f"{what}: its record says {moves} of its glyphs' moves")
         self.moves = moves == 1
         glyph_bytes = GLYPH_BYTES + 2 if self.moves else GLYPH_BYTES
-        # Its kerning: a table between its glyphs' records and its pictures,
-        # or none at all.
+        # Its kerning: a table between its glyph records and its pictures, or
+        # no table at all.
         kerning_bytes = self.kern_firsts * self.kern_seconds
         if kerning_bytes:
             expect(glyphs_at + glyph_bytes * self.glyph_count <= kerning_at and
@@ -189,8 +191,9 @@ class ImageFace:
                    f"{what}: it has classes for kerning and no table, or a table of none")
         self.kerning = struct.unpack_from(f"<{kerning_bytes}b", image, kerning_at)
         # Its ligatures: a list after its kerning and before its pictures, or
-        # none at all. Each is the glyphs it is made of, the third 0 for one
-        # of two, and the glyph that stands for them: glyphs the face has.
+        # no list at all. Each entry holds the glyphs that make up the
+        # ligature, with the third 0 for a ligature of two, and the glyph that
+        # replaces them. All of them must be glyphs that the face has.
         if ligature_count:
             expect(max(glyphs_at + glyph_bytes * self.glyph_count, kerning_at + kerning_bytes) <= ligatures_at and
                    ligatures_at + 8 * ligature_count <= pictures_at,
@@ -210,7 +213,7 @@ class ImageFace:
         self.lines = (0, 0, 0, 0)
 
         # Glyphs: each picture follows the one before, and the last ends
-        # where the face's pictures do.
+        # where the face's pictures end.
         self.glyphs = []
         at = 0
         for index in range(self.glyph_count):
@@ -224,7 +227,7 @@ class ImageFace:
             size = (width * height * 2 + 7) // 8
             packed = image[pictures_at + picture:pictures_at + picture + size]
             pixels = [(packed[i // 4] >> (6 - (i % 4) * 2)) & 3 for i in range(width * height)]
-            # What is left of the last byte is nothing.
+            # The unused bits of the last byte are zero.
             if (width * height) % 4:
                 expect(packed[-1] & ((1 << (8 - (width * height % 4) * 2)) - 1) == 0,
                        f"{what}, glyph {index}: the last byte of its picture is not filled out with nothing")
@@ -235,7 +238,7 @@ class ImageFace:
                                 "right_moved": right_moved})
         expect(at == picture_bytes, f"{what}: its pictures take {at} bytes, and it says {picture_bytes}")
 
-        # Ranges: in order, apart, their glyphs one after another from 1.
+        # Ranges: in order, with a gap between each two, and their glyphs numbered consecutively from 1.
         self.by_code: dict[int, dict] = {}
         free = 0
         glyph = 1
@@ -248,8 +251,8 @@ class ImageFace:
                 self.by_code[code] = self.glyphs[glyph]
                 glyph += 1
             free = first + count
-        # The glyphs after those are no character's: each stands for a
-        # ligature, and is there for nothing else.
+        # No character maps to the glyphs after those: each is the glyph of a
+        # ligature, and the face holds it for no other reason.
         self.character_glyphs = glyph
         expect(glyph <= self.glyph_count, f"{what}: its ranges come to {glyph} glyphs of {self.glyph_count}")
         standing = {stands for _, _, _, stands in self.ligatures}
@@ -257,8 +260,8 @@ class ImageFace:
                f"{what}: it has a glyph that no character has and no ligature is drawn with")
 
     def joined(self, glyphs: list[dict]) -> list[dict]:
-        """`glyphs`, which follow one another, with each ligature the face has of them put in their place: at each
-        place the first in its list that fits."""
+        """`glyphs`, which are consecutive, with each ligature that the face forms from them in place of its glyphs:
+        at each position, the first ligature in the face's list that fits."""
         out = []
         at = 0
         while at < len(glyphs):
@@ -276,7 +279,7 @@ class ImageFace:
         return out
 
     def kern(self, first: dict, second: dict) -> int:
-        """How much further on `second` is set after `first`, in quarters of a pixel."""
+        """How much further after `first` the face places `second`, in quarters of a pixel."""
         if first["kern_first"] == 0 or second["kern_second"] == 0:
             return 0
         return self.kerning[(first["kern_first"] - 1) * self.kern_seconds + second["kern_second"] - 1]
@@ -289,8 +292,8 @@ def read_image(image: bytes) -> list[ImageFace]:
     expect(outlines == 0, "the image has faces of outlines, and the preset asks for none")
     expect(lines == faces, f"the image has {lines} records of lines for {faces} faces")
     read = [ImageFace(image, number) for number in range(faces)]
-    # The records of the faces' lines, after the faces' own, and before
-    # anything of a face's.
+    # The records of the faces' lines come after the face records, and
+    # before any face's tables.
     lines_at = 16 + 48 * faces
     for number, face in enumerate(read):
         face.lines = struct.unpack_from("<hHhH", image, lines_at + 8 * number)
@@ -299,7 +302,7 @@ def read_image(image: bytes) -> list[ImageFace]:
     return read
 
 
-# A glyph's record in a face that says nothing of its glyphs' moves (draw/font.h).
+# The size of a glyph record in a face whose records store no moves (draw/font.h).
 GLYPH_BYTES = 12
 LINES = r"underline at (-?\d+), (\d+) thick, strike-out at (-?\d+), (\d+) thick"
 BUILD_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: +(\d+) glyphs \((\d+) lacking\), pictures +(\d+) bytes; "
@@ -314,7 +317,7 @@ SIZES_LINE = re.compile(r"^  (.+?) +(\d+) bytes +(\d+)%$")
 
 
 def deflated(data: bytes) -> int:
-    """How long `data` is compressed by DEFLATE at its best, with nothing round it."""
+    """The length of `data` compressed by DEFLATE at its highest level, as a raw stream with no header or trailer."""
     if not data:
         return 0
     compressor = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
@@ -322,7 +325,7 @@ def deflated(data: bytes) -> int:
 
 
 def runs_of(pixels: list[int]) -> int:
-    """How many runs of one level, of 64 pixels at the most, the pixels are."""
+    """The number of runs of one level, each at most 64 pixels long, that the pixels make up."""
     runs, level, length = 0, None, 0
     for pixel in pixels:
         if length and (pixel != level or length == 64):
@@ -334,7 +337,7 @@ def runs_of(pixels: list[int]) -> int:
 
 
 def sizes_of(faces: list[ImageFace]) -> dict[str, int]:
-    """What the pictures of `faces` would take in each of the ways `bn-font sizes` names, worked out here."""
+    """How many bytes the pictures of `faces` would occupy in each encoding `bn-font sizes` names, computed here."""
     ways = {name: 0 for name in ("as they are", "run-length, a glyph", "DEFLATE, a glyph", "the best, a glyph",
                                  "DEFLATE, groups of 16", "DEFLATE, groups of 64", "DEFLATE, groups of 256",
                                  "DEFLATE, a face")}
@@ -363,8 +366,9 @@ def main() -> int:
     asked = [code for first, last in CHARACTERS for code in range(first, last + 1)]
     written = " ".join(f"U+{first:04X}-U+{last:04X}" for first, last in CHARACTERS)
     try:
-        # The preset beside a folder of its own, so that a file is found
-        # from where the preset is, and one named from the root as well.
+        # The preset has a folder of its own beside it, so that the build finds
+        # one file relative to the preset, and the other by its path from the
+        # root.
         preset = work / "presets" / "courier.preset"
         (work / "presets" / "faces").mkdir(parents=True)
         shutil.copy(fonts / FILES[1][2], work / "presets" / "faces" / "The Bold One.ttf")
@@ -388,11 +392,11 @@ def main() -> int:
                "a face of Courier Prime, which has no kerning, has some in the image")
         expect(all(not face.ligatures and face.character_glyphs == face.glyph_count for face in faces),
                "a face of Courier Prime, which makes no ligatures, has some in the image")
-        # Courier Prime's letters are all one width, and the image keeps them so: no glyph's sides are said to
-        # have been moved, and its faces' records of glyphs are the shorter.
+        # Courier Prime's letters all have the same width, and the image keeps them that way: no face stores
+        # moves of its glyphs' sides, so its faces have the shorter glyph records.
         expect(not any(face.moves for face in faces), "a face of Courier Prime, of one width, says its glyphs' moves")
 
-        # What the reader makes of the same image.
+        # What `bn-font info` reads from the same image.
         result = run(tool, "info", str(image_path), "--glyphs", *written.split())
         expect(result.returncode == 0, f"info ended with {result.returncode} and said {result.stderr!r}")
         info = result.stdout.decode("utf-8").splitlines()
@@ -414,7 +418,7 @@ def main() -> int:
                        f"{what}: the image has glyphs for {len(face.by_code)} characters, the font for {len(has)}")
                 expect(0 < len(has) < len(asked), f"{what}: the font has all or none of what was asked")
 
-                # What build said of it, and what info says.
+                # What build reported for the face, and what info reports.
                 line = BUILD_LINE.match(said[number])
                 expect(line is not None, f"{what}: build's line: {said[number]!r}")
                 expect(line.group(1, 2) == ("mono", style_name) and
@@ -422,7 +426,7 @@ def main() -> int:
                                                                 face.picture_bytes, face.ascent, face.descent,
                                                                 face.line, face.x_height, *face.lines],
                        f"{what}: build said {said[number]!r}")
-                # Courier Prime is upright, and has stems to line up.
+                # Courier Prime is upright, and has stems for the builder to align.
                 expect(0 < int(line.groups()[-1]) <= len(has) + 1, f"{what}: build said {said[number]!r}")
                 at = 1 + number * (1 + len(asked))
                 line = INFO_LINE.match(info[at])
@@ -436,7 +440,7 @@ def main() -> int:
                 wanted = (*font.line_at(font.underline, size), *font.line_at(font.strikeout, size))
                 expect(face.lines == wanted, f"{what}: its lines are {face.lines}, and the font's come to {wanted}")
 
-                # Its numbers are a typeface's at that size.
+                # Its metrics are in the range that a typeface has at that size.
                 expect(size / 2 < face.ascent <= size * 3 / 2 and 0 < face.descent < size and face.line >= size,
                        f"{what}: ascent {face.ascent}, descent {face.descent}, line {face.line}")
                 expect(face.x_height == face.by_code[ord("x")]["top"], f"{what}: the x-height is not the top of the x")
@@ -455,16 +459,16 @@ def main() -> int:
                                                                   glyph["ink"], glyph["left_moved"],
                                                                   glyph["right_moved"]],
                            f"{what}: info said {info[at + 1 + i]!r} of U+{code:04X}, and the image has {glyph}")
-                    # The font's width for it, at this size, in quarters of
-                    # a pixel, to the nearest.
+                    # The font's width for it at this size, in quarters of a
+                    # pixel, rounded to the nearest.
                     wanted = (font.width(code) * size * 4 * 2 + font.units_per_em) // (2 * font.units_per_em)
                     expect(glyph["advance"] == wanted,
                            f"{what}: U+{code:04X} moves the pen {glyph['advance']} quarters, and the font's width "
                            f"of {font.width(code)} in {font.units_per_em} comes to {wanted}")
                     glyphs_checked += 1
 
-                # The pictures: a space has none, a letter has ink inside
-                # its picture's edges, and no picture is all ink.
+                # The pictures: a space has none, a letter has some ink
+                # within its picture, and no picture is entirely ink.
                 expect(face.by_code[0x20]["width"] == 0 and face.by_code[0x20]["ink"] == 0, f"{what}: a space has ink")
                 for letter in "AMgx@":
                     glyph = face.by_code[ord(letter)]
@@ -482,8 +486,8 @@ def main() -> int:
         expect(ink[(0, SIZES[0], 0)] < ink[(0, SIZES[1], 0)] < ink[(0, SIZES[2], 0)],
                "a larger size has no more ink than a smaller")
 
-        # What the pictures would take kept in other ways: for each size,
-        # and for all of them.
+        # How many bytes the pictures would occupy in other encodings: for
+        # each size, and for all sizes together.
         result = run(tool, "sizes", str(image_path))
         expect(result.returncode == 0, f"sizes ended with {result.returncode} and said {result.stderr!r}")
         sized = result.stdout.decode("utf-8").splitlines()
@@ -510,7 +514,7 @@ def main() -> int:
         expect(counted is not None and sum(int(n) for n in counted.groups()) == sum(face.glyph_count for face in faces),
                f"sizes' last line: {sized[at]!r}")
         expect(len(sized) == at + 1, f"sizes said {len(sized)} lines")
-        # Letters in grays do compress, and better together.
+        # Letters drawn in grays do compress, and compress better together.
         whole = sizes_of(faces)
         expect(whole["DEFLATE, a face"] < whole["DEFLATE, groups of 16"] < whole["the best, a glyph"] <
                whole["as they are"], f"the ways are not in the order they should be: {whole}")
@@ -521,8 +525,8 @@ def main() -> int:
                    f"{name}: sizes ended with {result.returncode} and said {result.stderr!r}")
         expect(run(tool, "sizes").returncode == 1, "sizes with no image")
 
-        # The same preset in parts, its files found from a folder named for
-        # them: the same image.
+        # The same preset split into two files, with its fonts in a folder
+        # that --fonts names, must build the same image.
         (work / "parts").mkdir()
         shutil.copy(fonts / FILES[1][2], fonts_copy := work / "parts" / FILES[1][2])
         shutil.copy(fonts / FILES[0][2], work / "parts" / FILES[0][2])
@@ -534,8 +538,9 @@ def main() -> int:
                      str(fonts_copy.parent), "--out", str(in_parts))
         expect(result.returncode == 0, f"build in parts ended with {result.returncode} and said {result.stderr!r}")
         expect(in_parts.read_bytes() == image, "the preset in parts made another image")
-        # Without the folder, they are looked for beside the preset, and are
-        # not there; and what is wrong in a part is said with its name.
+        # Without --fonts, bn-font looks for the fonts beside the presets,
+        # where they are not. And it reports an error in one of the parts with
+        # that part's name.
         result = run(tool, "build", str(work / "ladder.preset"), str(work / "faces.preset"), "--out", str(in_parts))
         expect(result.returncode == 1 and "FreeType cannot read it as a font" in result.stderr.decode("utf-8"),
                f"build in parts with no folder: {result.returncode}, {result.stderr!r}")
@@ -545,7 +550,7 @@ def main() -> int:
                f"a part that is wrong: {result.returncode}, {result.stderr!r}")
 
         # The repository's presets: every font file they name is pinned, and
-        # none is pinned for nothing.
+        # no file is pinned that no preset names.
         pinned = set()
         listing = (source / "third_party" / "fonts" / "CMakeLists.txt").read_text()
         for family, url, digest in re.findall(r'bn_font_file\(([\w-]+) "([^"]+)"\s+([0-9a-f]{64})\)', listing):
@@ -567,7 +572,7 @@ def main() -> int:
         expect(run(tool, "build", str(preset), "--out", str(again)).returncode == 0, "building again")
         expect(again.read_bytes() == image, "the same preset made another image the second time")
 
-        # A reading face without all its styles is warned of, and built.
+        # bn-font warns of a reading face that lacks some of its styles, and builds it.
         (work / "serif.preset").write_text(f"sizes 20\ncharacters U+0041\nserif regular {fonts / FILES[0][2]}\n")
         result = run(tool, "build", str(work / "serif.preset"), "--out", str(work / "serif.bnfn"))
         warnings = result.stderr.decode("utf-8").splitlines()
@@ -576,8 +581,8 @@ def main() -> int:
                f"a serif with one style: ended with {result.returncode} and said {result.stderr!r}")
         expect(len(read_image((work / "serif.bnfn").read_bytes())) == 1, "a serif with one style: not one face")
 
-        # What is refused: a preset that is wrong, a font that is not there
-        # or is not one, and an image that is not one.
+        # What bn-font refuses: a preset with an error, a font file that is
+        # missing or is not a font, and a file that is not an image.
         refused = {
             "no-sizes": (f"mono regular {fonts / FILES[0][2]}\n", "no sizes are given"),
             "a-size-too-large": (f"sizes 20 200\nmono regular {fonts / FILES[0][2]}\n", "line 1: a size"),
@@ -600,7 +605,7 @@ def main() -> int:
             expect(result.returncode == 1 and result.stderr.decode("utf-8").strip().endswith(": bad image"),
                    f"{name}: info ended with {result.returncode} and said {result.stderr!r}")
 
-        # And what it is asked that it does not do.
+        # And invocations that it rejects.
         expect(run(tool).returncode == 1, "with nothing asked of it")
         expect(run(tool, "build", str(preset)).returncode == 1, "build with nowhere to write")
         expect(run(tool, "build", str(work / "no-such.preset"), "--out", str(work / "x.bnfn")).returncode == 1,

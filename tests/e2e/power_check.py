@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """End-to-end check of the power check, run by CTest.
 
-The power check (reader/power_check.h) is what a device runs to keep a
-record of what its battery is used for. Here the desktop application runs
-it over a folder standing for the card, with a battery that reads whatever
-the environment says, and a gauge that measures what it says, and the record it leaves is read back here, by
-nothing that shares its code: the file's lines are taken apart with
-regular expressions, and what the stream carried is set beside them.
+A device runs the power check (reader/power_check.h) to keep a record of
+what its battery is used for. Here the desktop application runs it over a
+folder that stands in for the card, with a battery that reads whatever the
+environment sets, and a gauge that measures what the environment sets. The
+test reads back the record that the check leaves with code that shares
+none of the check's: it parses the file's lines with regular expressions,
+and compares what the stream carried with them.
 
-Three runs on the one card: a run with buttons pressed, which makes the
-first file; a second, which makes the next and sends the end of the first
-on the stream; and one with a battery that reads low, which switches
-itself off.
+Three runs on the same card: a run with buttons pressed, which makes the
+first file; a second run, which makes the next file and sends the end of
+the first on the stream; and one with a battery that reads low, which
+switches itself off.
 
 usage: power_check.py APP BN_TRACE WORK_DIR
 """
@@ -59,7 +60,7 @@ def run_application(app: str, card: Path, capture: Path, milliseconds: int, **se
 
 
 def log_lines(trace_tool: str, capture: Path) -> list[str]:
-    """The lines of log text in a capture, as bn-trace prints them, without the time."""
+    """The log lines in a capture, as bn-trace prints them, without the time."""
     result = subprocess.run([trace_tool, str(capture)], capture_output=True, check=False)
     expect(result.returncode == 0, f"bn-trace ended with {result.returncode}: {result.stderr!r}")
     lines = []
@@ -89,8 +90,8 @@ def main() -> int:
     folder = card / "biblionaut-power"
 
     try:
-        # The first run, on battery, with two buttons pressed. A line a second. How fast the application's turns
-        # come depends on the computer, so the run is given longer if it has not made its lines.
+        # The first run, on battery, with two buttons pressed, and one line a second. How fast the application's
+        # turns come depends on the computer, so the test gives the run more time if it has not written its lines.
         lines: list[str] = []
         version = ""
         for milliseconds in (4_500, 12_000, 40_000):
@@ -127,8 +128,8 @@ def main() -> int:
         refreshes = [REFRESH.match(line) for line in lines if REFRESH.match(line)]
         expect(len(refreshes) >= 2 and [int(r[2]) for r in refreshes] == list(range(1, len(refreshes) + 1)) and
                all(int(r[3]) > 0 for r in refreshes), f"the first picture's refresh and each press's:\n{said}")
-        # After each interval line, what the gauge measured since the last: asked once a second, as often as the
-        # lines come here.
+        # After each interval line, what the gauge measured since the last one: the check asks it once a second, as
+        # often as the lines come here.
         for at, line in enumerate(lines):
             if INTERVAL.match(line):
                 gauge = GAUGE.match(lines[at + 1]) if at + 1 < len(lines) else None
@@ -140,7 +141,7 @@ def main() -> int:
             expect(bool(INTERVAL.match(line) or GAUGE.match(line) or EVENT.match(line) or REFRESH.match(line)),
                    f"a line that is not understood: {line!r}")
 
-        # What went out on the stream is the same lines, marked.
+        # The stream carried the same lines, marked.
         streamed = log_lines(trace_tool, capture)
         expect(streamed[0] == lines[0], f"the stream's first line: {streamed[:2]}")
         expect([line[len("power: "):] for line in streamed if line.startswith("power: t=")] == lines[1:],
@@ -162,7 +163,7 @@ def main() -> int:
         expect(len(kept) >= 3 and kept == lines[len(lines) - len(kept):],
                f"the stream should carry the end of the first file, whole lines only:\n{kept}\nof\n{said}")
 
-        # A battery that reads low: after three lines the check says so and switches off, which on the desktop
+        # A battery that reads low: after three lines the check logs that and switches off, which on the desktop
         # ends the program, long before the time it was given.
         code, took, _ = run_application(app, card, capture, 60_000, BN_POWER_CHECK="clock", BN_BATTERY_MV="3350",
                                         BN_ON_BATTERY="1")
@@ -174,7 +175,7 @@ def main() -> int:
         expect(re.match(r"t=\d+ the battery has read too low 3 lines running: switching off$", third[-1]) is not None,
                f"its last line: {third[-1]!r}")
 
-        # What cannot be understood is refused before anything is done.
+        # The check refuses settings that it cannot parse, before it does anything.
         code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="asleep")
         expect(code == 2, f"a mode there is none of should be refused, not end with {code}")
         code, _, _ = run_application(app, card, capture, 100, BN_POWER_CHECK="light", BN_POWER_CHECK_STOP_MV="low")

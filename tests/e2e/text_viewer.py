@@ -1,42 +1,43 @@
 #!/usr/bin/env python3
 """End-to-end check of the text viewer in the desktop application, run by CTest.
 
-`bn-font` makes a fonts image of a real font, Courier Prime, which the
-build downloads: its regular as the serif and its bold as the sans, at two
-sizes. The desktop application is run with BN_TEXT naming that image, over a
-folder standing for the card whose layout/paragraphs.txt is two pages of
-text written here; and the buttons are pressed: on to the second page,
-back to the first, the other size, the other face. The simulated X4 saves a
-picture of its panel at each refresh: each page first in black and white,
-and then after its gray pass.
+`bn-font` makes a fonts image of a real font, Courier Prime, which the build
+downloads: its regular as the serif and its bold as the sans, at two sizes.
+The test runs the desktop application with BN_TEXT naming that image, over a
+folder that stands in for the card, whose layout/paragraphs.txt holds two
+pages of text written here; and it presses the buttons to go on to the
+second page, back to the first, to the other size and to the other face. The
+simulated X4 saves a picture of its panel at each refresh: each page first
+in black and white, and then after its gray pass.
 
-Nothing here sets the text in lines a second time: that is the paragraph
-setter's, which has its own checks. What is held to here is what must be so
-however the lines fall:
+This test does not lay out the text in lines a second time: that is the
+paragraph setter's job, which has its own checks. Instead it checks what
+must hold however the lines fall:
 
   - a page's two pictures agree: what was black is what has ink;
-  - the text keeps to the page's margins, the page held as a book is read;
-  - gone through from its start to its end, the text is on the panel once:
-    the ink of the two pages, added up from the pictures, is the ink of
-    every character of the text in that face, which `bn-font info` gives
-    for each glyph, and of a hyphen for each word that was broken, and
-    nothing else; and the glyphs the viewer says it placed are as many;
+  - the text stays within the page's margins, in the reading orientation;
+  - read from start to end, the text appears on the panel exactly once: the
+    ink of the two pages, summed from the pictures, is the ink of every
+    character of the text in that face, which `bn-font info` reports for
+    each glyph, plus that of a hyphen for each word that was broken, and
+    nothing else; and the viewer reports placing the same number of glyphs;
   - going back shows the first page again, pixel for pixel;
-  - the other size and the other face begin where the page shown began,
-    and the bold face puts more ink on the same letters;
-  - at the start and at each change of size or face the viewer says which
-    faces it holds of the image, which it reads a face at a time as a
-    device does: the one face text is set in, mapped in whole pages;
-  - with BN_TEXT_TOUR it goes through both sizes in both faces by itself,
-    and says when it is done; and an image that cannot be read is said;
+  - the other size and the other face begin where the page that was shown
+    began, and the bold face puts more ink on the same letters;
+  - at the start and at each change of size or face, the viewer logs which
+    faces of the image it holds: it reads the image a face at a time, as a
+    device does, and holds the one face that the text is set in, mapped in
+    whole pages;
+  - with BN_TEXT_TOUR, it goes through both sizes in both faces by itself,
+    and logs when it is done; and it reports an image that it cannot read;
   - in an image of a font that joins letters, Noto Sans, which the build
-    downloads as well, a page of words with f's in them has as many glyphs
-    as the words come to when their letters are joined here, by the list
-    `bn-font info --ligatures` gives for the image, and that is fewer than
-    they have letters.
+    also downloads, a page of words containing f has as many glyphs as the
+    words have when this test joins their letters by the list that `bn-font
+    info --ligatures` gives for the image: fewer glyphs than letters.
 
-The presses are timed by the clock, not by the application's turns, and a
-run that has not shown everything in time is run again with more.
+The test times the presses by the clock, not by the application's turns, and
+runs the application again with more time if a run has not shown everything
+in time.
 
 usage: text_viewer.py APP BN_FONT BN_TRACE FONT_DIR NOTO_DIR WORK_DIR
 """
@@ -62,17 +63,17 @@ def expect(condition: bool, message: str) -> None:
         raise Failure(message)
 
 
-# The X4's panel, in its own orientation, and the page as it is read: the
-# panel turned a quarter clockwise.
+# The X4's panel, in its own orientation, and the page in its reading
+# orientation: the panel rotated a quarter turn clockwise.
 PANEL_WIDTH, PANEL_HEIGHT = 800, 480
 PAGE_WIDTH, PAGE_HEIGHT = PANEL_HEIGHT, PANEL_WIDTH
 MARGIN = 24
 SIZES = (22, 30)
 
-# Two pages of it at the larger size. No m and no w, whose pictures in this
-# font are wider than the pen moves for them, so that no two letters' ink
-# meets and the ink of a page is the ink of its letters added up. What is
-# between asterisks is in italic, which this image has no face for.
+# Two pages of text at the larger size. No m and no w, whose pictures in
+# this font are wider than their advance, so that no two letters' ink
+# touches and the ink of a page is the sum of its letters' ink. The text
+# between asterisks is italic, for which this image has no face.
 TEXT = """The lantern stood by the door of the inn, and nobody had cause to look at it. A cart passed in the dusk; its driver nodded, *said nothing*, and drove on up the hill road to the north.
 
 In the yard a girl counted eggs into a basket, and the old dog slept through all of it. Nothing else stirred. The baker's boy ran by, late as on any other day, and the geese by the pond took no notice of that either.
@@ -83,8 +84,7 @@ The first frost of the year settled on the roofs before light, and in the kitche
 """
 
 
-# Words a font joins letters of, each paragraph a line too short to be
-# broken.
+# Words in which a font joins letters, each paragraph too short to break.
 JOINED_TEXT = """office
 
 waffle fish
@@ -103,9 +103,9 @@ def run(command: list, **more) -> subprocess.CompletedProcess:
 
 
 def read_png(path: Path) -> tuple[int, list[list[int]]]:
-    """A panel picture's bits a pixel, and its rows, each pixel its level from 0 for black. As the simulated panel
-    writes them: one bit a pixel while it shows only black and white, two once it shows grays, stored, each row with
-    a filter byte of none in front."""
+    """A panel picture's bits per pixel, and its rows, with each pixel's level from 0 for black. The simulated panel
+    writes one bit per pixel while it shows only black and white and two once it shows grays, uncompressed, with a
+    filter byte of none before each row."""
     data = path.read_bytes()
     expect(data[:8] == b"\x89PNG\r\n\x1a\n", f"{path} is not a PNG file")
     at, idat, width, height, depth = 8, b"", 0, 0, 0
@@ -131,13 +131,13 @@ def read_png(path: Path) -> tuple[int, list[list[int]]]:
 
 
 def page_of(rows: list[list[int]], lightest: int) -> list[list[int]]:
-    """The ink of each pixel of the page, from 0 for paper: the panel's rows turned back a quarter, the page's top
-    being the panel's left."""
+    """The ink of each pixel of the page, from 0 for paper: the panel's rows rotated back a quarter turn, so that
+    the page's top is the panel's left."""
     return [[lightest - rows[PANEL_HEIGHT - 1 - x][y] for x in range(PAGE_WIDTH)] for y in range(PAGE_HEIGHT)]
 
 
 def glyph_ink(bn_font: str, image: Path, characters: str) -> dict[tuple[str, int], dict[str, dict]]:
-    """For each face of the image, by role and size, what `bn-font info` says of each character."""
+    """For each face of the image, by role and size, what `bn-font info` reports for each character."""
     asked = [f"U+{ord(character):04X}" for character in sorted(set(characters))]
     done = run([bn_font, "info", image, "--glyphs", *asked])
     expect(done.returncode == 0, f"bn-font info ended with {done.returncode}: {done.stderr!r}")
@@ -163,9 +163,9 @@ def log_lines(bn_trace: str, capture: Path) -> list[str]:
 
 
 def glyphs_joined(word: str, ligatures: list[str]) -> int:
-    """How many glyphs a word is drawn with. `ligatures` is what `bn-font info --ligatures` says a face makes of
-    every three of some characters and of every two: at each place, three letters it joins are one glyph, and
-    otherwise two that it joins."""
+    """How many glyphs a word is drawn with. `ligatures` lists the sequences of two or three letters that `bn-font
+    info --ligatures` reports a face joins: at each position, three letters that it joins become one glyph, and
+    otherwise two letters that it joins do."""
     longest_first = sorted(ligatures, key=len, reverse=True)
     count, at = 0, 0
     while at < len(word):
@@ -222,9 +222,10 @@ def check_joined(app: str, bn_font: str, bn_trace: str, noto: Path, work: Path) 
 LINE = re.compile(r"^text: page (\d+), (serif|sans) (\d+) px, (\d+) lines?, (\d+) glyphs?: set \d+ ms, planes \d+ ms, "
                   r"(?:full|half|fast) refresh \d+ ms, gray planes \d+ ms, gray pass \d+ ms(?:, old plane \d+ ms)?"
                   r"(; the end of the text)?$")
-# What the viewer says when the faces text is set in change.
+# What the viewer logs when the faces that the text is set in change.
 HELD = re.compile(r"^text: (serif|sans) (\d+) px: (\d+) faces? held, (\d+) KB of the image; (\d+) KB mapped$")
-# The pages an X4 maps its flash in, which the desktop counts room in.
+# The pages in which an X4 maps its flash, and in which the desktop counts
+# mapped room.
 PAGE_KB = 64
 
 
@@ -249,7 +250,7 @@ def main() -> int:
         expect(done.returncode == 0, f"bn-font build ended with {done.returncode}: {done.stderr!r}")
         glyphs = glyph_ink(bn_font, image, TEXT.replace("\n", " ") + "-")
         serif, bold = glyphs[("serif", SIZES[1])], glyphs[("sans", SIZES[1])]
-        # The letters of the text: what is drawn of it.
+        # The letters of the text: the part of it that is drawn.
         letters = [character for character in TEXT if character not in " \n*"]
         for character in set(letters) | {"-"}:
             expect(character in serif, f"the font has no glyph for {character!r}")
@@ -260,7 +261,8 @@ def main() -> int:
 
         # The first page; Right for the second, which is the last; Left for
         # the first again; Confirm for the other size; Back for the other
-        # face. Each is two refreshes: in black and white, and the gray pass.
+        # face. Each takes two refreshes: one in black and white, and the
+        # gray pass.
         buttons = ("right", "left", "confirm", "back")
         shown = 1 + len(buttons)
         lines: list[str] = []
@@ -292,10 +294,11 @@ def main() -> int:
                [(1, "serif", 30, False), (2, "serif", 30, True), (1, "serif", 30, False), (1, "serif", 22, False),
                 (1, "sans", 22, False)], f"the pages shown: {lines}")
 
-        # The image is read as a device reads it, a face at a time: at the
-        # start, and at each change of size or face, the viewer says which
-        # faces it holds. Each of these has a regular and no italic, so one
-        # is held, in whole pages beside the page the table of faces is in.
+        # The viewer reads the image as a device does, a face at a time: at
+        # the start, and at each change of size or face, it logs which faces
+        # it holds. Each of these has a regular and no italic, so it holds
+        # one face, mapped in whole pages besides the page that holds the
+        # table of faces.
         held = [line for line in every if not line.startswith("text: page ")]
         faces = []
         for line in held:
@@ -324,15 +327,15 @@ def main() -> int:
                        f"page {number + 1}, row {y}: what was black before the gray pass is not what has ink after")
                 inked = [x for x in range(PAGE_WIDTH) if ink[y][x]]
                 if inked:
-                    # A letter's lowest row may hang a little below the last
-                    # line's own room.
+                    # A letter's lowest row may extend a little below the
+                    # last line's own space.
                     expect(MARGIN <= y < PAGE_HEIGHT - MARGIN + 6 and MARGIN <= inked[0] and
                            inked[-1] < PAGE_WIDTH - MARGIN,
                            f"page {number + 1}: ink outside the margins at row {y}, from {inked[0]} to {inked[-1]}")
             pages.append(ink)
 
-        # From its start to its end, the text is on the panel once: its
-        # letters' ink, and a hyphen's for each broken word.
+        # From start to end, the text appears on the panel once: its
+        # letters' ink, plus a hyphen's ink for each broken word.
         total = sum(sum(row) for page in pages[:2] for row in page)
         wanted = sum(serif[character]["ink"] for character in letters)
         hyphens = said[0]["glyphs"] + said[1]["glyphs"] - len(letters)
@@ -351,8 +354,8 @@ def main() -> int:
         expect(pages[2] == pages[0], "the first page shown again is not as it was")
         expect(pages[1] != pages[0], "the second page is the first")
         # The other size, and then the other face, from where the first page
-        # begins: the same letters, monospace as both are, and more ink in
-        # the bold.
+        # begins: the same letters, since both faces are monospace, and more
+        # ink in the bold.
         expect(said[3]["glyphs"] > said[0]["glyphs"], "the smaller size has no more glyphs on its page")
         expect(said[4]["glyphs"] in range(said[3]["glyphs"] - 3, said[3]["glyphs"] + 4),
                f"the bold's page has {said[4]['glyphs']} glyphs and the regular's {said[3]['glyphs']}")
@@ -360,10 +363,11 @@ def main() -> int:
         expect(bolder > smaller * 1.05, f"the bold's page has ink of {bolder}, and the regular's {smaller}")
         expect(bold["a"]["ink"] > serif["a"]["ink"], "the bold has no more ink in an a")
 
-        # A tour: the application goes through the text by itself, from the
-        # smaller size, in the serif and then the sans, and at the larger in
-        # the sans and then the serif; and says when it is done. The panel
-        # is made twenty times quicker than an X4's, and no button pressed.
+        # A tour: the application goes through the text by itself, at the
+        # smaller size in the serif and then the sans, and at the larger
+        # size in the sans and then the serif; and logs when it is done. The
+        # panel runs twenty times faster than an X4's, and the test presses
+        # no button.
         legs: list[tuple[str, int]] = []
         for seconds in (8, 20, 60):
             environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_TEXT": str(image),
@@ -383,7 +387,7 @@ def main() -> int:
         toured = len([line for line in every if line.startswith("text: page ")])
         expect(4 <= toured <= 8, f"the tour showed {toured} pages, and two at the most in each of four: {every}")
 
-        # An image that is not there is said, and nothing is run.
+        # A missing image: the application reports it, and runs nothing.
         environment = {**os.environ, "BN_STORAGE": str(work / "card"), "BN_TEXT": str(work / "no-such-image.bnfn")}
         done = run([app, "--run-ms", "100"], env=environment)
         expect(done.returncode == 2 and b"BN_TEXT: cannot read" in done.stderr,

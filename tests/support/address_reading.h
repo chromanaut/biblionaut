@@ -7,21 +7,21 @@
 #include <string_view>
 #include <vector>
 
-// What the paragraph setter takes for an address on the web or for e-mail
-// (layout/paragraph_setter.h, where the rules are written out), worked out
-// a second way for its tests: a word taken apart with the standard
-// library's searches and split into its labels, with nothing shared with
-// the setter's single pass over its bytes.
+// A second implementation, for the paragraph setter's tests, of how the
+// setter recognizes an address on the web or for e-mail (the rules are in
+// layout/paragraph_setter.h). It takes a word apart with the standard
+// library's search functions and splits it into its labels, and shares
+// nothing with the setter's single pass over the word's bytes.
 
 namespace bn::test {
 
 inline bool IsAsciiLetter(char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); }
 inline bool IsAsciiLetterOrFigure(char ch) { return IsAsciiLetter(ch) || (ch >= '0' && ch <= '9'); }
 
-// Whether `name` is the name of a domain: labels of letters, figures and
-// hyphens with a dot between each two, the one before the last of two
-// bytes or more, and the last of two to six letters, all small or all
-// capitals.
+// Whether `name` is a domain name: labels of letters, digits and hyphens
+// with a dot between each two, where the next-to-last label has two bytes
+// or more and the last label has two to six letters, all lowercase or all
+// uppercase.
 inline bool IsDomainName(std::string_view name) {
   std::vector<std::string> labels(1);
   for (const char ch : name) {
@@ -80,7 +80,7 @@ inline std::string_view WithoutClosings(std::string_view word) {
   return word;
 }
 
-// Whether the setter takes `word`, the bytes between two spaces, for an
+// Whether the setter treats `word`, the bytes between two spaces, as an
 // address.
 inline bool IsAddress(std::string_view word) {
   // "://" with a letter before it, anywhere.
@@ -89,9 +89,9 @@ inline bool IsAddress(std::string_view word) {
       return true;
     }
   }
-  // An @ with a letter or a figure on either side, and after it a dot that
-  // a letter follows: after the first such @, as any dot after a later one
-  // is after it too.
+  // An @ with a letter or a digit on each side, and after it a dot that a
+  // letter follows. The search for the dot starts at the first such @,
+  // because any dot after a later @ is also after the first one.
   std::size_t at = word.find('@');
   while (at != std::string_view::npos && (at == 0 || at + 1 >= word.size() || !IsAsciiLetterOrFigure(word[at - 1]) ||
                                           !IsAsciiLetterOrFigure(word[at + 1]))) {
@@ -105,7 +105,8 @@ inline bool IsAddress(std::string_view word) {
     }
   }
 
-  // What has to be at the start, after any brackets and quotation marks.
+  // Forms that must be at the word's start, after any opening brackets and
+  // quotation marks.
   const std::string_view rest = WithoutOpenings(word);
   if (rest.size() > 4 && rest[3] == '.' && IsAsciiLetterOrFigure(rest[4])) {
     std::string first(rest.substr(0, 3));
@@ -115,8 +116,8 @@ inline bool IsAddress(std::string_view word) {
       return true;
     }
   }
-  // The name of a domain, and after it a slash and anything, or nothing
-  // with a letter or a figure in it.
+  // A domain name, followed either by a slash and anything, or by nothing
+  // that contains a letter or a digit.
   const auto inName = [](char ch) { return IsAsciiLetterOrFigure(ch) || ch == '-' || ch == '.'; };
   const auto nameEnd = static_cast<std::size_t>(std::find_if_not(rest.begin(), rest.end(), inName) - rest.begin());
   std::string_view name = rest.substr(0, nameEnd);
@@ -125,17 +126,18 @@ inline bool IsAddress(std::string_view word) {
     return false;
   }
   if (name.ends_with('.')) {
-    name.remove_suffix(1);  // A sentence's full stop.
+    name.remove_suffix(1);  // A sentence's period.
   }
   return IsDomainName(name);
 }
 
-// Where a line may end inside `word`, an address, by the Chicago Manual of
-// Style's rule for breaking one: how many bytes of the word come before
-// each place, in order. After a colon but not inside "://", and after a
-// double slash; before a single slash or any of . - _ ~ ? # % , @ that more
-// of the address follows; before or after = and &; and never where there
-// is not address on both sides.
+// The places where a line may end inside `word`, an address, under the
+// Chicago Manual of Style's rule for breaking one, in order, each given as
+// the number of bytes of the word before it. A line may end after a colon
+// but not inside "://", and after a double slash. It may end before a
+// single slash or any of . - _ ~ ? # % , @ when more of the address
+// follows, and before or after = and &. Every place has part of the address
+// on both sides.
 inline std::vector<std::size_t> AddressBreaks(std::string_view word) {
   const std::size_t start = word.size() - WithoutOpenings(word).size();
   const std::size_t end = WithoutClosings(word).size();

@@ -1,31 +1,32 @@
 #!/usr/bin/env python3
 """End-to-end check of `bn-bundle`, run by CTest.
 
-The tool makes a book's bundle with the code the firmware makes it with
-(epub/book_bundle.h, epub/bundle.h). This reads the bundle's bytes a
-second way, by the places the format gives them and with none of that
-code, and sets what they say beside a reading of the book by Python's
-zipfile and ElementTree:
+The tool builds a book's bundle with the code that the firmware builds it
+with (epub/book_bundle.h, epub/bundle.h). This test reads the bundle's
+bytes a second way, at the offsets that the format defines and with none
+of that code, and compares what they hold with Python's reading of the
+book with zipfile and ElementTree:
 
   - the header page: the EPUB's size, when it was written, the checksum of
-    its ZIP directory, the checksum of its package (as epub_tool.py works
-    it out), how many documents, pictures and entries, and what was amiss;
+    its ZIP directory, the checksum of its package (as epub_tool.py
+    computes it), how many documents, pictures and entries the book has,
+    and what was amiss;
   - the strings: the title, the author, the language and the identifier;
-  - the spine: for each document where its file is in the EPUB, as
-    zipfile says, what kind it is, and whether it is in the run of the
-    book;
+  - the spine: for each document, where its file is in the EPUB according
+    to zipfile, what kind it is, and whether the spine marks it linear;
   - the pictures: the same for each of the manifest's pictures, in the
     manifest's order, with the cover marked;
-  - the contents: every entry of the table the book is read by;
+  - the contents: every entry of the table of contents that the book is
+    read by;
   - that the file is laid out as a new bundle is: the tables one after
-    another, each with the checksum the header gives for it, two slots
-    that pass their own, every chapter not imported, and nothing after.
+    another, each with the checksum that the header gives for it, two
+    slots that pass their own checksums, every chapter not imported, and
+    nothing after them.
 
-Then `bn-bundle info` has to print what this reading comes to, line for
-line.
+Then `bn-bundle info` must print, line for line, what this reading found.
 
-The same comparison is what tools/check-books.py makes on real books,
-with its own reading of their tables of contents.
+tools/check-books.py makes the same comparison on real books, with its own
+reading of their tables of contents.
 
 usage: bundle_tool.py BN_BUNDLE WORK_DIR
 """
@@ -53,20 +54,20 @@ from epub_tool import Failure, expect, kind, local, tidy  # noqa: E402
 PAGE = 4096
 # The version of the format this reads.
 FORMAT = 6
-# A kind of file, as a bundle has it: the number the package reader gives it.
+# A file's kind, as a bundle stores it: the number that the package reader gives it.
 KIND_NUMBERS = {"other": 0, "xhtml": 1, "css": 2, "ncx": 3, "jpeg": 4, "png": 5, "gif": 6, "svg": 7, "font": 8}
 KIND_NAMES = {number: name for name, number in KIND_NUMBERS.items()}
 PICTURES = ("jpeg", "png", "gif", "svg")
 IN_RUN, PRESENT, COVER = 1, 2, 4
 CONTENTS_NOT_WHOLE, PACKAGE_CUT_SHORT = 1, 2
 NO_CHAPTER = 0xFFFF
-# When the tool is told the EPUB was written, so that a bundle is the same
-# whenever it is made.
+# The time at which the tool is told the EPUB was written, so that the
+# tool makes the same bundle whenever it runs.
 WRITTEN = 1_795_000_000
 
 
 def cut(text: str, most: int) -> bytes:
-    """Text as the package reader keeps it: no more than `most` bytes, cut at a character."""
+    """Text as the package reader keeps it: no more than `most` bytes, cut at a character boundary."""
     data = text.encode("utf-8")
     if len(data) <= most:
         return data
@@ -77,15 +78,15 @@ def cut(text: str, most: int) -> bytes:
 
 
 def printable(text: bytes) -> str:
-    """As bn-bundle prints a name: control characters and the backslash by their numbers."""
+    """A name as bn-bundle prints it: control characters and the backslash as their numbers."""
     return b"".join(b"\\x%02X" % byte if byte < 0x20 or byte == 0x5C else bytes([byte])
                     for byte in text).decode("utf-8", "replace")
 
 
-# ---- A bundle, read by the places the format gives ----
+# ---- A bundle, read at the offsets that the format defines ----
 
 def read_bundle(data: bytes) -> dict:
-    """What a new bundle's bytes say. Raises Failure where they are not laid out as a new bundle is."""
+    """What a new bundle's bytes hold. Raises Failure where they are not laid out as a new bundle's are."""
     expect(len(data) >= PAGE and data[:4] == b"BNBK", "the file does not begin as a bundle does")
     version, text_rules, importer = struct.unpack_from("<HHH", data, 4)
     expect(version == FORMAT, f"the format's version is {version}")
@@ -150,7 +151,7 @@ def read_bundle(data: bytes) -> dict:
 # ---- The book, read by Python ----
 
 def directory_checksum(path: Path) -> int:
-    """The CRC-32 of the ZIP file's directory, from where its end record says the directory is."""
+    """The CRC-32 of the ZIP file's directory, at the position that its end record gives."""
     data = path.read_bytes()
     end = data.rfind(b"PK\x05\x06")
     length, offset = struct.unpack_from("<II", data, end + 12)
@@ -158,7 +159,7 @@ def directory_checksum(path: Path) -> int:
 
 
 def book_says(path: Path) -> dict:
-    """What a bundle of the book at `path` should hold, but for its contents."""
+    """What a bundle of the book at `path` should hold, except its contents."""
     with zipfile.ZipFile(path) as archive:
         # The first entry of each name.
         names: dict[str, zipfile.ZipInfo] = {}
@@ -188,8 +189,8 @@ def book_says(path: Path) -> dict:
     def first(tag: str) -> str:
         return next((tidy(e) for e in metadata.iter() if local(e.tag).lower() == tag and tidy(e)), "")
 
-    # The identifier the package names as its own, if that has anything in
-    # it; failing that, the first that has.
+    # The identifier that the package names as its unique identifier, if
+    # that is not empty; otherwise the first identifier that is not empty.
     identifiers = [e for e in metadata.iter() if local(e.tag).lower() == "identifier"]
     unique = package.get("unique-identifier")
     identifier = next((tidy(e) for e in identifiers if unique and e.get("id") == unique and tidy(e)), "") or \
@@ -218,8 +219,8 @@ def book_says(path: Path) -> dict:
     # with that path, and the EPUB has the file.
     pictures = []
     seen = set()
-    numbers: dict[bytes, int] = {}  # Each picture's place among them, by its path: the first, for one listed twice.
-    picture_files: dict[int, tuple[str, str]] = {}  # The file and the kind of each that the EPUB has.
+    numbers: dict[bytes, int] = {}  # Each picture's index by its path: the first, for one listed twice.
+    picture_files: dict[int, tuple[str, str]] = {}  # The file and kind of each picture that the EPUB has.
     for item in items:
         if kind(item.get("media-type")) not in PICTURES:
             continue
@@ -271,12 +272,12 @@ def info_lines(bundle: dict) -> list[str]:
 
 
 def compare(tool: str, book: Path, made: Path, contents: list[tuple] | None, contents_whole: bool) -> list[str]:
-    """Makes the bundle of `book` at `made` with the tool, and says what is not as the book has it.
+    """Makes the bundle of `book` at `made` with the tool, and returns where it differs from the book.
 
-    `contents` is the entries of the table of contents the book is read
-    by, each how far in it is, the document it points into or None, its
-    fragment and its label, the last two as bytes; and `contents_whole`
-    whether that is the whole of the book's table.
+    `contents` holds the entries of the table of contents that the book is
+    read by, each as its depth, the document it points into or None, its
+    fragment and its label (the last two as bytes). `contents_whole` is
+    whether those entries are the whole of the book's table.
     """
     ran = subprocess.run([tool, "make", str(book), str(made), "--written", str(WRITTEN)], capture_output=True, check=False)
     if ran.returncode != 0:
@@ -341,9 +342,9 @@ def contents_of(book: Path) -> tuple[list[tuple], bool]:
 
 
 def picture_book(work: Path) -> Path:
-    """A book with pictures of every kind, in an order of its own in the ZIP file: one twice in the manifest, one
-    the EPUB does not have, one named with its bytes written out, a cover named the old way, and two identifiers
-    of which the package names the second."""
+    """A book with pictures of every kind, stored in the ZIP file in an order that differs from the manifest's: one
+    listed twice in the manifest, one that the EPUB does not have, one whose name is percent-encoded, a cover named
+    the EPUB 2 way, and two identifiers, of which the package names the second."""
     manifest = ['<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
                 '<item id="one" href="text/one.xhtml" media-type="application/xhtml+xml"/>',
                 '<item id="p1" href="img/a.jpg" media-type="image/jpeg"/>',
@@ -397,7 +398,7 @@ def main() -> int:
             bundle = read_bundle(made.read_bytes())
             records += len(bundle["spine"]) + len(bundle["pictures"]) + len(bundle["contents"])
 
-        # The book of pictures is what it was written to be.
+        # The bundle of the book of pictures holds what the book was written to hold.
         bundle = read_bundle((work / "pictures.bundle").read_bytes())
         expect(bundle["strings"] == [b"Pictures", b"", b"en", b"urn:uuid:0aa1"], f"its strings: {bundle['strings']!r}")
         pictures = bundle["pictures"]
@@ -415,17 +416,17 @@ def main() -> int:
         expect((work / "again.bundle").read_bytes() == (work / "pictures.bundle").read_bytes(),
                "the same book made a different bundle the second time")
 
-        # A book with a table of contents that is no table: said in the header.
+        # A book whose table of contents is not a table: the header records that.
         bundle = read_bundle((work / "old-style.bundle").read_bytes())
         expect(bundle["amiss"] == CONTENTS_NOT_WHOLE and not bundle["contents"], f"old-style.epub: amiss {bundle['amiss']}")
 
-        # Without --written, the time is the file's own.
+        # Without --written, the time is the file's modification time.
         os.utime(books[0], (1_700_000_000, 1_700_000_123))
         ran = subprocess.run([tool, "make", str(books[0]), str(work / "timed.bundle")], capture_output=True, check=False)
         expect(ran.returncode == 0, f"make without --written ended with {ran.returncode}")
         expect(read_bundle((work / "timed.bundle").read_bytes())["epub_written"] == 1_700_000_123, "the file's own time")
 
-        # What is no book, and what is no bundle.
+        # A file that is not a book, and files that are not bundles.
         (work / "not-a-book.epub").write_bytes(b"not a ZIP file at all")
         ran = subprocess.run([tool, "make", str(work / "not-a-book.epub"), str(work / "none.bundle")],
                              capture_output=True, check=False)
@@ -441,8 +442,9 @@ def main() -> int:
         ran = subprocess.run([tool, "make", str(books[0])], capture_output=True, check=False)
         expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"too few arguments: {ran.returncode}")
 
-        # A book whose package wants more than an X4 gives it is not made
-        # where BN_DEVICE names an X4, and is where it names a T5, or none.
+        # The tool refuses to make a bundle of a book whose package needs
+        # more memory than an X4 provides where BN_DEVICE names an X4, and
+        # makes it where BN_DEVICE names a T5 or is not set.
         package, files = epub_tool.novel(700, "3.0")
         epub_tool.write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
         without = {name: value for name, value in os.environ.items() if name != "BN_DEVICE"}

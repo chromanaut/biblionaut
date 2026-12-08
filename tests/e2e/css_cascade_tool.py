@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """End-to-end check of `bn-css cascade`, and through it of the table of rules and the cascade, run by CTest.
 
-The unit tests say what the cascade should make of sheets and documents
-written for them. Here what it makes of a document is compared, line for
-line, with a second working-out of the same: `cascade_lines` below. It
-takes the rules from the second reading of CSS (css_tool.py), keeps the
-whole document as a tree, tries every selector of every rule against
-every element by going back over each choice a selector leaves, and sorts
-what the selectors that hold set into the order CSS gives. The tool keeps
-no tree and tries a selector only where it could hold, so the two share
-an account of what CSS means and nothing of how to get there.
+The unit tests state what the cascade should produce for style sheets and
+documents written for them. This test compares, line for line, what the
+tool produces for a document with a second implementation of the same
+thing: `cascade_lines` below. It takes the rules from the second CSS
+parser (css_tool.py), keeps the whole document as a tree, tries every
+selector of every rule against every element by backtracking over each
+choice that a selector leaves open, and sorts the declarations of the
+matching selectors into the order that CSS defines. The tool keeps no
+tree and tries a selector only where it could match, so the two share an
+understanding of what CSS means but no code for computing it.
 
-They are compared on sheets and documents written here, on ones made at
-random, and on a document read out of an EPUB. tools/check-books.py
-compares them on real books.
+They are compared on style sheets and documents written here, on randomly
+generated ones, and on a document read out of an EPUB.
+tools/check-books.py compares them on real books.
 
 usage: css_cascade_tool.py BN_CSS WORK_DIR
 """
@@ -72,7 +73,7 @@ class Element:
 
 
 def answers(value: str, sign: str, asked: str, any_case: bool) -> bool:
-    """Whether an attribute that is `value` is what `sign` and `asked` ask of it."""
+    """Whether an attribute whose value is `value` matches the operator `sign` with the value `asked`."""
     if any_case:
         value = css_tool.lower(value)
         asked = css_tool.lower(asked)
@@ -152,15 +153,15 @@ def holds(parts: list[tuple], index: int, element: Element) -> bool:
 
 
 def bytes_as_text(text: str) -> str:
-    """Text from a document as the second reading of CSS has text: a character to each byte of its UTF-8."""
+    """Text from a document in the form that the second CSS parser uses: one character for each byte of its UTF-8."""
     return text.encode("utf-8").decode("latin-1")
 
 
 def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[list[bytes], int]:
-    """What `bn-css cascade` prints for a document given these sheets, a line to an item; and how many elements.
+    """What `bn-css cascade` prints for a document with these sheets, one line per item; and how many elements.
 
-    `known` is the names of faces that are known (css_tool.known_families): a list of font families is given as
-    the kind of face it comes to, worked out by the second reading.
+    `known` holds the names of the known faces (css_tool.known_families): a list of font families is printed as the
+    kind of face that it resolves to, as the second CSS parser determines it.
     """
     rules: list[tuple[int, int, dict]] = []
     for order, sheet in enumerate(sheets):
@@ -173,7 +174,7 @@ def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[li
     count = 0
 
     def settle(settings: list[tuple], mark: str) -> None:
-        # In the order that decides: the last to set a property wins it.
+        # In cascade order: the last declaration that sets a property wins.
         won: dict[str, str] = {}
         for _, name, value in sorted(settings, key=lambda setting: setting[0]):
             won[name] = value
@@ -202,7 +203,7 @@ def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[li
                 if text.startswith("D "):
                     name_set, _, value = text[2:].partition(": ")
                     important = value.endswith(" !important")
-                    # The line is as the tool prints it; `settle` wants it as it was before that.
+                    # The line is escaped as the tool prints it; `settle` needs the value without that escaping.
                     own.append(((important, True, (0, 0, 0), 0, 0, position), name_set,
                                 unescaped(value[:-len(" !important")] if important else value)))
                     position += 1
@@ -225,7 +226,7 @@ def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[li
 
 
 def unescaped(text: str) -> str:
-    """A value as it was before the tool's way of printing a backslash and a line's end was put on it."""
+    """A value without the escaping that the tool applies when it prints a backslash and a line end."""
     out = ""
     at = 0
     while at < len(text):
@@ -387,7 +388,8 @@ def main() -> int:
         expected, elements = cascade_lines([SHEET, SECOND_SHEET], DOCUMENT, known)
         styled = sum(1 for line in expected if line[:2] in (b"P ", b"F "))
         expect(elements >= 50 and styled > 200, f"only {elements} elements and {styled} things set: not much of a test")
-        # The test's own working-out is not saying yes to everything: what it has to say of a few elements is known.
+        # The test's own implementation does not simply agree with everything: what it produces for a few elements is
+        # known.
         text = b"\n".join(expected).decode("latin-1")
         expect("< p\nP line-height: 1.2\nP text-align: left\nP text-indent: 4em\nP margin-top: 1em\nP margin-right: 0px\n"
                "P margin-bottom: 0px\nP margin-left: 9em\nP break-inside: avoid\n>" in text,
@@ -395,7 +397,7 @@ def main() -> int:
         expect("< d\nP break-inside: avoid\nP width: 50%\nP height: auto\n>" not in text and
                text.count("P width: 50%") == 2, "`a > b c` and `a > b > c d` are not true of what they should be")
 
-        # Sheets and documents made at random.
+        # Randomly generated style sheets and documents.
         rng = random.Random(20261116)
         rounds = 0
         for _ in range(120):
@@ -404,7 +406,7 @@ def main() -> int:
                 lines += compare(tool, work, sheets, random_document(rng), f"made at random (round {rounds})", known)
                 rounds += 1
 
-        # One line in place of all of them.
+        # The --sum line, in place of all the lines.
         result = subprocess.run([tool, "cascade", "--sum", str(work / "document.xhtml"), str(work / "sheet-0.css")],
                                 capture_output=True, check=False)
         last_sheets = [(work / "sheet-0.css").read_bytes()]
@@ -434,7 +436,7 @@ def main() -> int:
                f"book.epub: what bn-css prints is not what the second working-out has: it ended with "
                f"{result.returncode}, {result.stderr!r}")
 
-        # What cannot be read is said to be so.
+        # The tool refuses what it cannot read, and reports an error.
         for what, arguments in (("a missing document", ["cascade", str(work / "none.xhtml")]),
                                 ("a missing sheet", ["cascade", str(work / "document.xhtml"), str(work / "none.css")]),
                                 ("a missing book", ["cascade", "--in", str(work / "none.epub"), "a"]),

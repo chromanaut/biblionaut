@@ -1,25 +1,24 @@
 #!/usr/bin/env python3
 """End-to-end check of tools/check-docs.py, run by CTest.
 
-tools/check-docs.py holds the repository's Markdown to a sentence to a
-line, and with --fix writes a file so. Here it is given files the test
-writes, and what is checked is what it promises:
+tools/check-docs.py requires the repository's Markdown to have one
+sentence per line, and with --fix rewrites a file that way. This test
+passes it files that the test writes, and checks what the tool promises:
 
-  - a paragraph, wrapped at a width or kept on one line, comes out a
-    sentence to a line, and so does the text of an item of a list, under
-    the item's marker and at its column, and of a quote, each line with
-    its mark;
-  - a sentence is not ended inside code, after an initial, or where the
-    line after would begin a list;
-  - code (fenced and indented), tables, headings, HTML, a heading
-    underlined and a paragraph whose lines end on purpose are left as
-    they are;
-  - a file written so passes, one that is not fails and is named, --fix
-    writes it so, and writing it again changes nothing;
-  - a row of a table of more than 300 characters fails, named with its
-    line, and --fix leaves it and still fails; one of 300 passes however
-    long the addresses of its links, which are not counted, and so does a
-    longer line of code that begins as a row does.
+  - a paragraph, wrapped at a width or kept on one line, comes out with
+    one sentence per line, and so does the text of a list item, under the
+    item's marker and at its column, and the text of a quote, each line
+    with its mark;
+  - a sentence does not end inside code, after an initial, or where the
+    line after it would then begin a list;
+  - code (fenced and indented), tables, headings, HTML, an underlined
+    heading and a paragraph whose lines end on purpose stay unchanged;
+  - a file written that way passes, one that is not fails and is named,
+    --fix rewrites it that way, and running --fix again changes nothing;
+  - a table row of more than 300 characters fails and is named with its
+    line, and --fix leaves it as it is and still fails; a row of 300
+    passes however long its links' addresses, which are not counted, and
+    so does a longer line of code that begins as a row does.
 
   check_docs.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -114,8 +113,8 @@ Are left. As they are.
 
 
 def row(characters: int) -> str:
-    """A row of a table of that many characters, a link's text among them
-    and its long address not."""
+    """A table row of `characters` characters, counting a link's text but
+    not its long address."""
     return f"| {'x' * (characters - 10)} | [a]({'y' * 200}) |"
 
 

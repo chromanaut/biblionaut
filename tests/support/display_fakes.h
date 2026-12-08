@@ -13,16 +13,16 @@
 
 namespace bn::test {
 
-// A panel that records what is asked of it. It is absent (Start() fails)
-// unless the test says otherwise, and busy only when the test says so.
+// A panel that records the calls made to it. It is absent (Start() fails)
+// unless the test makes it present, and busy only when the test makes it busy.
 //
-// It keeps the rules core/display.h gives for the two planes: a fast
-// refresh leaves alone the pixels where both say white, and afterwards the
-// two have changed places; switching the drive voltages off puts them back
-// in their first places. So `shown` is what a real panel would show, and
-// a test of code that drives a panel can simply ask whether that is right.
-// Given four levels, it takes the gray pass as core/display.h sets it out,
-// and `shownLevels` is what it shows in them.
+// It follows the rules that core/display.h gives for the two planes. A fast
+// refresh leaves unchanged the pixels that are white in both planes, and
+// afterward the two planes have swapped roles. Switching the drive voltages off
+// restores their original roles. So `shown` is what a real panel would show,
+// and a test of code that drives a panel can simply check whether that is
+// right. With four levels, it accepts the gray pass as core/display.h describes
+// it, and `shownLevels` holds the levels that the panel shows.
 class FakeDisplay final : public hw::PlaneController {
  public:
   enum class Op : std::uint8_t { kStart, kWrite, kRefresh, kPowerOff, kSleep, kGrayRefresh };
@@ -39,7 +39,7 @@ class FakeDisplay final : public hw::PlaneController {
 
   FakeDisplay() { Resize(size); }
 
-  // Makes it a panel of another shape, blank. For before it is started.
+  // Gives the panel another shape, blank. Call it before Start().
   void Resize(core::DisplaySize newSize) {
     size = newSize;
     const std::size_t bytes = size.RowBytes() * size.height;
@@ -58,10 +58,10 @@ class FakeDisplay final : public hw::PlaneController {
   [[nodiscard]] bool Start() noexcept override {
     calls.push_back({.op = Op::kStart});
     started = present;
-    busy = false;  // Setting a panel up stops whatever it was doing.
+    busy = false;  // Starting a panel stops whatever it was doing.
     powered = false;
     if (present) {
-      // Both planes blank, and in their first places.
+      // Both planes blank, and in their original roles.
       memory[0].assign(memory[0].size(), 0xFF);
       memory[1].assign(memory[1].size(), 0xFF);
       newIs = 0;
@@ -120,7 +120,7 @@ class FakeDisplay final : public hw::PlaneController {
     calls.push_back({.op = Op::kRefresh, .mode = mode, .after = after});
     const std::vector<std::uint8_t>& newPlane = Plane(hw::DisplayPlane::kNew);
     const std::vector<std::uint8_t>& oldPlane = Plane(hw::DisplayPlane::kOld);
-    oldAtRefresh.push_back(oldPlane);  // As it was when asked.
+    oldAtRefresh.push_back(oldPlane);  // As it was when the refresh started.
     if (mode == core::RefreshMode::kFast) {
       for (std::size_t i = 0; i < shown.size(); ++i) {
         const unsigned leftAlone = static_cast<unsigned>(newPlane[i]) & oldPlane[i];  // Both white.
@@ -147,7 +147,7 @@ class FakeDisplay final : public hw::PlaneController {
     return true;
   }
 
-  // Recorded in `calls`, with the planes as they were when asked in
+  // Records the call in `calls`, and the planes as they were at the call in
   // `newAtGray` and `oldAtGray`.
   [[nodiscard]] bool StartGrayRefresh(hw::AfterRefresh after) noexcept override {
     if (levels != 4 || !started || busy) {
@@ -189,7 +189,7 @@ class FakeDisplay final : public hw::PlaneController {
       return false;
     }
     calls.push_back({.op = Op::kPowerOff});
-    busy = powered;  // Switching off takes a moment; with nothing to switch off, none.
+    busy = powered;  // Switching off takes time; with nothing to switch off, it takes none.
     if (powered && keeping == hw::PlaneKeeping::kSwapping) {
       newIs = 0;
     }
@@ -211,7 +211,7 @@ class FakeDisplay final : public hw::PlaneController {
   // The level shown at a pixel of the panel.
   std::uint8_t LevelAt(std::size_t x, std::size_t y) const { return shownLevels[(y * size.width) + x]; }
 
-  // What the plane now in that role holds.
+  // The memory of the plane that has that role now.
   std::vector<std::uint8_t>& Plane(hw::DisplayPlane plane) noexcept {
     return memory[plane == hw::DisplayPlane::kNew ? newIs : 1 - newIs];
   }
@@ -226,8 +226,8 @@ class FakeDisplay final : public hw::PlaneController {
 
   core::DisplaySize size{.width = 800, .height = 480};
   bool present = false;
-  core::PanelTurn turn = core::PanelTurn::kNone;  // How it is turned to be read.
-  std::uint32_t levels = 2;                       // Set before Resize(); 4 takes the gray pass.
+  core::PanelTurn turn = core::PanelTurn::kNone;  // How the panel is turned for reading.
+  std::uint32_t levels = 2;                       // Set before Resize(); 4 allows the gray pass.
   // How it keeps its planes: swapping as the X4's does, or copying as the
   // X3's does (core/display.h).
   hw::PlaneKeeping keeping = hw::PlaneKeeping::kSwapping;
@@ -243,13 +243,13 @@ class FakeDisplay final : public hw::PlaneController {
   std::size_t newIs = 0;                                // and which of them is the new-image plane.
   std::vector<std::uint8_t> shown;                      // What the panel shows.
   std::vector<std::vector<std::uint8_t>> oldAtRefresh;  // The old-image plane at each refresh.
-  std::vector<std::uint8_t> shownLevels;                // A byte a pixel, from 0 for black.
+  std::vector<std::uint8_t> shownLevels;                // One byte per pixel, from 0 for black.
   std::vector<std::vector<std::uint8_t>> newAtGray;     // The planes at each gray pass.
   std::vector<std::vector<std::uint8_t>> oldAtGray;
 
  private:
-  // The levels of the eight pixels of byte `i` that `driven` marks, from
-  // `rows`: black, or white.
+  // Sets the levels of the pixels of byte `i` that `driven` marks to black or
+  // white, as `rows` holds them.
   void ShowLevels(std::size_t i, std::uint8_t rows, std::uint8_t driven) {
     const std::size_t rowBytes = size.RowBytes();
     const std::size_t y = i / rowBytes;

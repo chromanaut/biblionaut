@@ -1,26 +1,25 @@
 #!/usr/bin/env python3
 """End-to-end check of bn-css, and through it of the CSS reader, run by CTest.
 
-The unit tests say what the reader should make of sheets written for them.
-Here what it makes of a sheet is compared, line for line, with what a
-second reading of the same sheet makes of it. Python has no reader of CSS
-of its own, so the second reading is written here: `read_css` below, which
-shares no code with the reader and goes about it another way (the whole
-sheet at once, with its comments taken out first, where the reader takes
-a byte at a time). The two were written from the same account of what is
-read and what is passed over, which is at the top of epub/css.h, so what
-they can catch in one another is a slip, not a misunderstanding.
+The unit tests check what the CSS reader makes of sheets written for them.
+Here the test compares, line by line, what the CSS reader makes of a sheet
+with what a second reading of the same sheet makes of it. Python has no CSS
+parser of its own, so the test contains the second reading: `read_css`
+below. It shares no code with the CSS reader and works a different way: it
+reads the whole sheet at once and removes the comments first, where the CSS
+reader reads a byte at a time. Both were written from the same description
+of what the CSS reader reads and what it skips, at the top of epub/css.h.
+So a difference between them reveals a slip, not a misunderstanding.
 
-They are compared on sheets written here, on those sheets with bytes
-changed, taken out and put in at random, and on the sheets of an EPUB read
+The test compares them on sheets written here, on those sheets with bytes
+changed, removed and inserted at random, and on the sheets of an EPUB, read
 out of the ZIP file. tools/check-books.py compares them on real books.
 
-The kind of face a font-family value comes to is worked out a second time
-here as well (`class_of_families`). The names of faces that are known are
-asked of the tool (`bn-css family --names`): they are a list of facts, and
-the unit tests say what is in it. What is done with them is written here
-another way: the words of a name found all at once, and the best of all
-that is found taken at the end.
+The test also computes a second time the kind of face that a font-family
+value resolves to (`class_of_families`). It asks the tool for the known
+face names (`bn-css family --names`): they are a list of facts, and the
+unit tests check what is in it. The test applies them differently: it finds
+all the words of a name at once, and chooses the best match at the end.
 
 usage: css_tool.py BN_CSS WORK_DIR
 """
@@ -56,12 +55,12 @@ def expect(condition: bool, message: str) -> None:
         raise Failure(message)
 
 
-# ---- The second reading. Text is handled as str with one character to a
-# ---- byte (latin-1), so that what is cut and counted is bytes.
+# ---- The second reading. It handles text as str with one character to a
+# ---- byte (latin-1), so that what it cuts and counts is bytes.
 
 
 def lower(text: str) -> str:
-    """Capitals of English made small, and nothing else changed."""
+    """Lowercases the capitals A to Z, and changes nothing else."""
     return "".join(chr(ord(ch) + 32) if "A" <= ch <= "Z" else ch for ch in text)
 
 
@@ -81,7 +80,7 @@ EVERYWHERE = {"inherit": "inherit", "unset": "inherit", "initial": "initial"}
 FONT_STYLES = {"normal": "normal", "italic": "italic", "oblique": "oblique"}
 FONT_WEIGHTS = {"normal": "normal", "bold": "bold", "bolder": "bolder", "lighter": "lighter"}
 FONT_VARIANTS = {"normal": "normal", "small-caps": "small-caps"}
-# The words of font-variant-numeric, each with its kind: no two of a kind together.
+# The keywords of font-variant-numeric, each with its kind: a value may not combine two of the same kind.
 NUMERIC = {"lining-nums": "figure", "oldstyle-nums": "figure", "proportional-nums": "spacing",
            "tabular-nums": "spacing", "diagonal-fractions": "fraction", "stacked-fractions": "fraction",
            "ordinal": "ordinal", "slashed-zero": "zero"}
@@ -104,20 +103,20 @@ LIST_STYLE_TYPES = {"none": "none", "disc": "disc", "circle": "circle", "square"
                     "lower-roman": "lower-roman", "upper-roman": "upper-roman"}
 BORDER_STYLES = {name: name for name in ("none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge",
                                          "inset", "outset")}
-# CSS Backgrounds and Borders has the widths by name as 1, 3 and 5 pixels.
+# CSS Backgrounds and Borders defines the named widths as 1, 3 and 5 pixels.
 BORDER_WIDTHS = {"thin": 1000, "medium": 3000, "thick": 5000}
-# What may be a colour in `border`: a hex colour, a colour's function, or a name (which is not looked up).
+# What may be a color in `border`: a hex color, a color function, or a name, which the test does not look up.
 COLOUR = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\(.*\)|[a-z]+",
                     re.IGNORECASE | re.DOTALL | re.ASCII)
 
-# A unit: what it is kept as, and how many of that to one of it, as a fraction.
+# A unit: the unit it is stored as, and how many of those make one of it, as a fraction.
 UNITS = {"px": ("px", 1, 1), "em": ("em", 1, 1), "rem": ("rem", 1, 1), "%": ("%", 1, 1), "pt": ("px", 4, 3),
          "pc": ("px", 16, 1), "in": ("px", 96, 1), "cm": ("px", 9600, 254), "mm": ("px", 960, 254),
          "q": ("px", 240, 254), "ex": ("em", 1, 2), "ch": ("em", 1, 2)}
 
 
 def length(text: str, *, negative: bool = False, number: bool = False, percent: bool = True) -> str | None:
-    """A length as the tool writes it, or None if `text` is not one that may be here."""
+    """A length as the tool writes it, or None if `text` is not a length allowed here."""
     at = 0
     below = False
     if at < len(text) and text[at] in "+-":
@@ -243,7 +242,7 @@ MOST_FAMILY_WORDS = 16
 
 
 def known_families(tool: str) -> list[tuple[str, str, bool]]:
-    """The names of faces that are known: each with its kind of face, and whether it counts only as a whole word."""
+    """The known face names, each with its kind of face and whether it matches only as a whole word."""
     result = subprocess.run([tool, "family", "--names"], capture_output=True, check=False)
     expect(result.returncode == 0, f"bn-css family --names ended with {result.returncode}: {result.stderr!r}")
     known = []
@@ -259,11 +258,12 @@ def known_families(tool: str) -> list[tuple[str, str, bool]]:
 
 
 def class_of_family(name: str, known: list[tuple[str, str, bool]]) -> tuple[str | None, str]:
-    """The kind of face one name is, and what said so (`keyword`, `name`); (None, `-`) if nothing says."""
+    """The kind of face that one name is, and what decided it (`keyword`, `name`); (None, `-`) if nothing does."""
     if name in FAMILY_KEYWORDS:
         return FAMILY_KEYWORDS[name], "keyword"
-    # Its words: the runs of Latin letters. Then the letters of all of them, the first so many; and where
-    # among those each of the first few words lies, a word that runs past the last letter kept being cut there.
+    # Its words are the runs of Latin letters. The test keeps the first MOST_FAMILY_LETTERS letters of all the
+    # words together, and records where among those letters each of the first MOST_FAMILY_WORDS words lies. A word
+    # that runs past the last letter kept is cut there.
     found = re.findall(r"[a-z]+", lower(name))
     letters = "".join(found)[:MOST_FAMILY_LETTERS]
     words = []
@@ -276,7 +276,7 @@ def class_of_family(name: str, known: list[tuple[str, str, bool]]) -> tuple[str 
     def places_of(known_name: str) -> list[int]:
         return [at for at in range(len(letters)) if letters.startswith(known_name, at)]
 
-    # A word that says nothing of a face is never taken, and hides what is found inside it.
+    # A known name of kind `nothing` says nothing about a face. It never matches, and hides any match inside it.
     nothings = [(at, at + len(known_name)) for known_name, kind, _ in known if kind == "nothing"
                 for at in places_of(known_name)]
     candidates = []
@@ -290,11 +290,11 @@ def class_of_family(name: str, known: list[tuple[str, str, bool]]) -> tuple[str 
             candidates.append((len(known_name), max(places), kind))
     if not candidates:
         return None, "-"
-    return max(candidates)[2], "name"  # The longest, and of two as long the later.
+    return max(candidates)[2], "name"  # The longest, and of two equally long, the later.
 
 
 def class_of_families(text: str, known: list[tuple[str, str, bool]]) -> tuple[str, str]:
-    """The kind of face a font-family value comes to, and what said so."""
+    """The kind of face that a font-family value resolves to, and what decided it."""
     for name in family_list(text, MOST_FAMILY_NAME):
         kind, how = class_of_family(name, known)
         if kind is not None:
@@ -312,8 +312,8 @@ def is_weight(text: str) -> str | None:
 def declare(text: str, out: list[str], known: list | None = None, faces: list[str] | None = None) -> None:
     """One declaration: what it sets, or why it was dropped.
 
-    A list of font families is told by its names; or, if the names of faces that are `known` are given, by the
-    kind of face it comes to, which is how a cascade gives it. Each list read is added to `faces` as written.
+    It reports a list of font families by its names, or, if the known face names (`known`) are given, by the kind
+    of face that the list resolves to, as the cascade does. Each list that it reads is added to `faces` as written.
     """
     text = text.strip(SPACE)
     if not text:
@@ -427,7 +427,7 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         return True
 
     def list_style() -> bool:
-        # What stands before an item, where, and a picture for it, in any order: the first is all that is told.
+        # The marker's type, its position and its image, in any order: only the type is reported.
         what = EVERYWHERE.get(lower(value))
         if what is not None:
             say("list-style-type", what)
@@ -457,8 +457,8 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         return number_text(named) + "px" if named is not None else length(piece, percent=False)
 
     def border(which: tuple[str, ...]) -> bool:
-        # A width, a line and a colour, any order, each once at most; the colour is not told, and what is left out
-        # is no line, of a medium width.
+        # A width, a line style and a color, in any order, each at most once. The color is not reported. A border
+        # that leaves out the style has none, and one that leaves out the width has a medium width.
         everywhere = EVERYWHERE.get(lower(value))
         line, width = "none", number_text(BORDER_WIDTHS["medium"]) + "px"
         if everywhere:
@@ -490,8 +490,8 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         return True
 
     def border_sides(kind: str) -> bool:
-        # One to four values, dealt to the sides as `margin`'s are: the top has the first, the bottom the third if
-        # there is one and otherwise the first.
+        # One to four values, assigned to the sides as `margin`'s are: the top gets the first, and the bottom gets
+        # the third if there is one, or else the first.
         told_values = []
         rest = value
         while True:
@@ -519,7 +519,7 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
     elif prop == "font-weight":
         understood = words("font-weight", FONT_WEIGHTS, is_weight)
     elif prop == "font-variant":
-        # It sets how figures are drawn to normal too, as CSS has it.
+        # As CSS specifies, it also sets how figures are drawn (font-variant-numeric) to normal.
         understood = words("font-variant", FONT_VARIANTS)
         if understood:
             say("font-variant-numeric", EVERYWHERE.get(lower(value), "normal"))
@@ -594,7 +594,8 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
 
 
 def read_style(text: bytes, known: list | None = None) -> list[bytes]:
-    """What `bn-css style` prints for a `style` attribute; with `known`, a list of families as its kind of face."""
+    """What `bn-css style` prints for a `style` attribute; with `known`, it gives a list of families
+    as its kind of face."""
     out: list[str] = []
     source = text.decode("latin-1")
     start = 0
@@ -622,7 +623,7 @@ def read_style(text: bytes, known: list | None = None) -> list[bytes]:
 
 
 def take_escape(text: list[str], at: int, out: int) -> tuple[int, int]:
-    """What the backslash before `at` stands for, written at `out`; and where both have got to."""
+    """Decodes the escape whose backslash is just before `at`, writing it at `out`; returns both new positions."""
     if text[at] not in "0123456789abcdefABCDEF":
         text[out] = text[at]
         return at + 1, out + 1
@@ -642,7 +643,7 @@ def take_escape(text: list[str], at: int, out: int) -> tuple[int, int]:
 
 
 def take_name(text: list[str], at: int) -> tuple[str, int]:
-    """A name at `at`, its backslashes taken out where it stands; and where it ends."""
+    """The name at `at`, with its escapes decoded in place, and where it ends."""
     start = at
     out = at
     first = at
@@ -691,8 +692,8 @@ ASKINGS = {"~": "~=", "|": "|=", "^": "^=", "$": "$=", "*": "*="}
 
 
 def take_attribute(text: list[str], at: int) -> tuple[str | None, int, tuple | None]:
-    """What is asked of an attribute in the brackets that open at `at`, as the tool writes it, or None if it is not
-    that; where the brackets end; and the same as (name, sign, value, any prefix, any case)."""
+    """The attribute test in the brackets that open at `at`, as the tool writes it, or None if they hold no valid
+    test; where the brackets end; and the same test as (name, sign, value, any prefix, any case)."""
 
     def spaces(at: int) -> int:
         while at < len(text) and text[at] in SPACE:
@@ -723,8 +724,9 @@ def take_attribute(text: list[str], at: int) -> tuple[str | None, int, tuple | N
         name += ":" + local
 
     def named() -> str:
-        # The name is written where it stood, as the reader leaves it, once
-        # the rest is known to be right: what is dropped is told as it was.
+        # Once the rest is known to be valid, this writes the lowercased name
+        # back where it stood, as the CSS reader leaves it. A test that is
+        # dropped is reported as it was written.
         text[name_start:name_start + len(name)] = list(lower(name))
         return "[" + ("*|" if any_prefix else "") + lower(name)
 
@@ -787,9 +789,9 @@ def skip_brackets(text: list[str], at: int) -> int:
 def read_selector(piece: str, out: list[str], shapes: list | None = None) -> bool:
     """One selector: its line, or why it was dropped. False if it was.
 
-    A selector that is read is also added to `shapes`, if that is given, as what it asks: its parts from the
-    outermost, each (how it is joined to the one before, element, id, classes, what is asked of attributes), whether
-    it is for a first letter, and its rank."""
+    If `shapes` is given, a selector that is read is also added to it, as what the selector matches: its parts
+    from the outermost, each as (its combinator with the part before, element, id, classes, attribute tests),
+    whether it is for a first letter, and its rank."""
     text = list(piece.strip(SPACE))
 
     def drop(kind: str, what: str | None = None) -> bool:
@@ -999,11 +1001,11 @@ def read_css(data: bytes, rules: list | None = None, known: list | None = None,
              faces: list[str] | None = None) -> list[bytes]:
     """What `bn-css rules` prints for a sheet, a line to an item.
 
-    Each rule that is told is also added to `rules`, if that is given: its selectors as read_selector() gives
-    them, and what it sets as (property, value, whether important), the value as it is printed."""
+    If `rules` is given, each rule that is reported is also added to it: its selectors as read_selector() records
+    them, and its declarations as (property, value, whether important), with the value as printed."""
     source = data.decode("latin-1")
-    # First, the sheet without its comments, each character marked with
-    # whether it is only itself: inside quotes, or after a backslash.
+    # First, the sheet without its comments, with each character marked
+    # with whether it is literal: inside quotes, or after a backslash.
     plain: list[tuple[str, bool]] = []
     quote = ""
     escaped = False
@@ -1123,7 +1125,7 @@ def read_css(data: bytes, rules: list | None = None, known: list | None = None,
                 too_long = True
         prelude = unwrapped("".join(text))
         if block is None:
-            # The sheet ended. An at-rule with nothing after it is whole.
+            # The sheet ended. An at-rule that runs to the end of the sheet is complete.
             if not prelude.startswith("@"):
                 break
             block = False
@@ -1229,8 +1231,8 @@ table td[colspan], li::before, q:lang(fr) { display: none }
                             b".\\31 0, .a\\:b, DIV.Up#Id, .\\0, .x\\0z, #a#b, p..q { line-height: 1.2.3; line-height: 120% }\n"
                             b"p::first-letter::first-letter, p::first-letter.x, p:first-letter, :first-letter { float: left }\n"
                             b"-->\n.end { font: bold 2em; font: caption; font: italic 700 x-large/normal a , \"B  c\" ")
-    # What a selector asks of an attribute, and the element straight after
-    # another: every form of each, then what is not one.
+    # Attribute tests, and the next-sibling combinator: every form of each,
+    # then input that is neither.
     made["selectors.css"] = rb"""@namespace epub "http://www.idpf.org/2007/ops";
 h2 + p, h1+p.first, div > h2 + p i, a + b + c { text-indent: 0 }
 section[epub|type~="chapter"] > p, [hidden], a[href], td[colspan="2"] p, li[class] + li { margin: 0 }
@@ -1278,8 +1280,8 @@ p[a=b, b { margin: 0 }
                                  (" !important" if rng.random() < 0.1 else "") for _ in range(rng.randrange(1, 5)))
         lines.append(f"{selector} {{ {declarations} }}")
     made["every-value.css"] = "\n".join(lines).encode()
-    # Font families of every kind: by a keyword, by a known name however it is written, by a short one that
-    # counts only as a whole word, by nothing; and names that hold a known one that must not be taken.
+    # Font families of every kind: classed by a keyword, by a known name however it is written, by a short name
+    # that matches only as a whole word, or by nothing. And names that contain a known name that must not match.
     made["faces.css"] = rb"""body { font-family: "AGaramondPro-Italic-0855", Georgia, serif }
 h1 { font-family: 'Trade Gothic LT Std', Arial-R, sans-serif; font: italic bold 1.5em/1.2 "Helvetica Neue", Arial }
 pre, code { font-family: "Letter Gothic", Ubuntu Mono, "Courier New", monospace }
@@ -1300,7 +1302,7 @@ kbd { font-family: monospace } samp { font-family: Foo, ui-monospace }
 
 
 def damaged(rng: random.Random, sheet: bytes) -> bytes:
-    """`sheet` with a few bytes changed, taken out or put in."""
+    """`sheet` with a few bytes changed, removed or inserted."""
     marks = b"{}()[];:,\"'\\/*@!.#> \n-=~|^$+"
     data = bytearray(sheet)
     for _ in range(rng.randrange(1, 9)):
@@ -1356,11 +1358,10 @@ def is_utf8(value: bytes) -> bool:
 
 
 def random_families(rng: random.Random, known: list[tuple[str, str, bool]]) -> bytes:
-    """A font-family value: names that are known written every way, names that are not, and things that are
-    neither, in any order."""
+    """A font-family value: known names written in every way, unknown names, and other things, in any order."""
 
     def dressed(name: str) -> str:
-        # A known name as a book might write it: in capitals, in pieces, with a maker's letters and a weight.
+        # A known name as a book might write it: in capitals, split in two, with a maker's letters and a weight.
         if rng.randrange(3) == 0:
             name = name.upper() if rng.randrange(2) else name.capitalize()
         if rng.randrange(4) == 0:
@@ -1381,7 +1382,7 @@ def random_families(rng: random.Random, known: list[tuple[str, str, bool]]) -> b
         elif choice == 9:
             name = " ".join(dressed(rng.choice(known)[0]) for _ in range(rng.randrange(2, 5)))
         elif choice == 10:
-            # Long: past the letters that are looked at, the words that are told apart, or the bytes taken.
+            # Long: past the letters that the classifier looks at, the words it distinguishes, or the bytes it keeps.
             name = rng.choice(["q" * rng.randrange(50, 70), "w " * rng.randrange(10, 80), "1 2 " * rng.randrange(20, 40),
                                "zz" * rng.randrange(20, 80) + " "]) + dressed(rng.choice(known)[0])
         else:
@@ -1409,7 +1410,7 @@ def main() -> int:
         expect(lines > 2000, f"only {lines} lines came of the sheets: the test is not testing much")
 
         # The same sheets, damaged: whatever is done to a sheet, the two
-        # readings make the same of what is left.
+        # readings agree on what is left.
         rng = random.Random(1115)
         rounds = 0
         for name in ("plain.css", "media.css", "mistakes.css", "selectors.css"):
@@ -1423,8 +1424,8 @@ def main() -> int:
         expect(result.returncode == 0 and result.stdout.split(b"\n")[:-1] == read_style(style),
                f"a style attribute: bn-css says {result.stdout!r}, the second reading {read_style(style)!r}")
 
-        # The kind of face a font-family value comes to: the tool's working-out beside the second one here, on
-        # the values the unit tests are sure of, and on values made at random from the names that are known.
+        # The kind of face that a font-family value resolves to: the tool's classification beside this test's
+        # own, on values whose kind the unit tests check, and on values generated at random from the known names.
         known = known_families(tool)
         for value, kind in (("Georgia, serif", "serif"), ("\"Helvetica Neue\", Arial", "sans"),
                             ("\"Courier New\", serif", "mono"), ("cursive", "script"), ("\"No Such Face\"", "other"),
@@ -1440,7 +1441,7 @@ def main() -> int:
             if b"\0" in value or value.startswith(b"--"):
                 continue
             if os.name == "nt" and not is_utf8(value):
-                continue  # Windows gives a program its arguments as text, which bytes that are not UTF-8 are not.
+                continue  # Windows passes a program its arguments as text, and bytes that are not UTF-8 are not text.
             result = subprocess.run([tool.encode(), b"family", value], capture_output=True, check=False)
             expected = family_lines(value.decode("latin-1"), known)
             got = result.stdout.split(b"\n")[:-1]
@@ -1451,7 +1452,7 @@ def main() -> int:
         expect(len(kinds_seen) == 5 and min(kinds_seen.values()) >= 20,
                f"the values made at random came to {kinds_seen}: not every kind of face, or too few of one")
 
-        # In an EPUB: read out of the ZIP file, inflated and read in one go.
+        # In an EPUB: each sheet read out of the ZIP file, inflated and parsed in one pass.
         book = work / "book.epub"
         with zipfile.ZipFile(book, "w") as archive:
             archive.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
@@ -1509,7 +1510,7 @@ def main() -> int:
                f"book.epub: the totals are {totals!r}")
         expect(dropped == expected_dropped, "book.epub: what was passed over, by kind and text, is not what the second "
                                             f"reading passed over: {sorted(set(dropped.items()) ^ set(expected_dropped.items()))[:6]}")
-        # Its font-family values: how many, how each was classed, and what kind of face each came to.
+        # Its font-family values: how many, how each was classed, and what kind of face each resolved to.
         faces_expected = {key: 0 for key in ("css_families", "css_families_keyword", "css_families_name",
                                               "css_families_unclassed", "css_families_serif", "css_families_sans",
                                               "css_families_mono", "css_families_script", "css_families_other")}
@@ -1543,7 +1544,7 @@ def main() -> int:
                f"book.epub: the table has {table}; the second reading keeps {kept_rules} rules and {kept_selectors} "
                "selectors")
 
-        # What cannot be read is said to be so.
+        # bn-css reports a failure for what it cannot read.
         expect(subprocess.run([tool, "rules", str(work / "no-such-file.css")], capture_output=True,
                               check=False).returncode == 1, "a missing file should be refused")
         expect(subprocess.run([tool], capture_output=True, check=False).returncode == 2, "no arguments should be refused")

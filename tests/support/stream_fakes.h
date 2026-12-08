@@ -12,8 +12,8 @@
 
 namespace bn::test {
 
-// Collects what was written. Can be told to refuse writes, like a serial
-// buffer with no room.
+// Collects what the caller writes. A test can make it refuse writes, like a
+// serial buffer with no room.
 class FakeSink final : public core::ByteSink {
  public:
   [[nodiscard]] bool Write(std::span<const std::uint8_t> bytes) noexcept override {
@@ -38,9 +38,9 @@ struct StreamItem {
   core::FrameType type = core::FrameType::kText;
   std::vector<std::uint8_t> payload;  // The frame's payload, or the raw bytes.
 
-  // The payload as text: all of it for raw bytes, and what follows the
-  // leading fields for a frame (the version byte of a hello and why the
-  // device started, the time of a text or metrics frame).
+  // The payload as text: all of it for raw bytes, and what follows the leading
+  // fields for a frame (the version byte of a hello and the reason the device
+  // started, the time of a text or metrics frame).
   std::string Text() const {
     std::size_t skip = 0;
     if (isFrame) {

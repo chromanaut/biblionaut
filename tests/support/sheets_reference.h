@@ -19,36 +19,37 @@
 #include "epub/document_sheets.h"
 #include "epub/xml.h"
 
-// The style sheets a document asks for, worked out the plain way, to set
-// beside what epub::DocumentSheets says.
+// A second implementation of the style sheets that a document asks for,
+// computed in the plainest way, for comparison with what epub::DocumentSheets
+// returns.
 //
-// It reads the whole of the document's head into lists, then goes down
-// from each link by calling itself, reading a sheet again for its imports
-// every time it comes to it, and keeps every name as a string. It shares
-// with DocumentSheets the parser of XML and the reader of CSS that tell
-// both what is in the files, the working-out of a path, and the rule for
-// a medium; and nothing of how the links are judged, how the list is
-// built, or what is kept from one document to the next. It reads a file
-// in the pieces the book gives it in, as DocumentSheets does. To say how many
-// rules a document's own `<style>` elements come to, it puts the text of
-// each, kept whole as a string, through a table of its own.
+// It reads the whole of the document's head into lists, then descends from each
+// link by calling itself. It reads a sheet again for its imports every time it
+// reaches the sheet, and keeps every name as a string. It shares with
+// DocumentSheets the XmlParser and the CssReader that report the files'
+// contents to both, the resolution of a path, and the rule for a medium. It
+// shares nothing of how the links are judged, how the list is built, or what is
+// kept from one document to the next. It reads a file in the pieces that the
+// book returns, as DocumentSheets does. To count the rules in a document's own
+// `<style>` elements, it puts the text of each element, kept whole as a string,
+// through its own rules table.
 //
-// What it does not work out is what DocumentSheets leaves out for want of
-// room (a sheet or an import past what it keeps): its book is as large as
-// it likes. Whoever sets the two side by side looks only at books where
-// DocumentSheets left nothing out for that.
+// It does not compute what DocumentSheets leaves out for lack of room (a sheet
+// or an import beyond what it keeps), because its own book can be as large as a
+// test likes. A test that compares the two uses only books where DocumentSheets
+// left nothing out for that reason.
 
 namespace bn::test {
 
-// What a document should be given.
+// What a document should receive.
 struct SheetsExpected {
   bool document = false;  // The book has the document.
-  // The paths of its sheets, in the list's order; kOwnStyle for the sheet
+  // The paths of its sheets, in the list's order, with kOwnStyle for the sheet
   // of its own `<style>` rules.
   std::vector<std::string> sheets;
   // What was left out for this document, by kind.
   std::array<std::uint32_t, epub::kSheetLeftOutKinds> leftOut{};
-  // The text of each `<style>` that its own sheet is made of, in order.
+  // The text of each `<style>` element that makes up its own sheet, in order.
   std::vector<std::string> ownStyles;
 };
 
@@ -59,7 +60,7 @@ class SheetsReference {
   // `styleBytes` is how much room the document's `<style>` text has.
   SheetsReference(const FakeBook& book, std::size_t styleBytes) : book_(book), styleBytes_(styleBytes) {}
 
-  // A book begins: no sheet has been read.
+  // Starts a book, in which no sheet has been read yet.
   void BeginBook() { read_.clear(); }
 
   SheetsExpected For(std::string_view document) {
@@ -71,7 +72,8 @@ class SheetsReference {
     Head head;
     ReadHead(document, head);
 
-    // The links that count, in their order: the first so many are followed.
+    // The links that count, in their order. It follows only the first
+    // DocumentSheets::kMaxLinks of them.
     std::vector<std::string> followed;
     for (const Link& link : head.links) {
       if (!link.hasHref || !HasWord(link.rel, "stylesheet") || HasWord(link.rel, "alternate") || !IsCss(link.type)) {
@@ -101,12 +103,13 @@ class SheetsReference {
       if (!IsCss(style.type)) {
         continue;
       }
-      // One for another medium is said as it opens, closed or not.
+      // A `<style>` for another medium is counted when it opens, whether it
+      // closes or not.
       if (!epub::CssMediaApplies(style.media)) {
         Count(epub::SheetLeftOut::kStyleMedia);
         continue;
       }
-      // Only a `<style>` that closes is one to read.
+      // Only a `<style>` element that closes is read.
       if (!style.closed || style.text.empty()) {
         continue;
       }
@@ -127,8 +130,8 @@ class SheetsReference {
     return expected_;
   }
 
-  // How many rules a document's own `<style>` texts come to: each read to
-  // its own end, into one sheet of a table with room for all of them.
+  // The number of rules in a document's own `<style>` texts: each text read to
+  // its end, into one sheet of a rules table with room for all of them.
   static std::uint32_t OwnRules(const SheetsExpected& expected) {
     std::vector<std::uint8_t> memory(65535);
     epub::CssRules rules(memory);
@@ -164,8 +167,8 @@ class SheetsReference {
     std::vector<Style> styles;
   };
 
-  // Bytes that fail after so many, and come so many at a time at the most,
-  // as a file of a FakeBook does.
+  // Bytes that fail after `failAfter` of them and arrive at most `pieceBytes`
+  // at a time, as a FakeBook's file does.
   class Failing final : public core::ByteSource {
    public:
     Failing(std::string_view bytes, std::size_t failAfter, std::size_t pieceBytes)
@@ -188,8 +191,7 @@ class SheetsReference {
     std::size_t at_ = 0;
   };
 
-  // Writes down the links and the `<style>` elements of a head, as far as
-  // `<body>`.
+  // Records the links and the `<style>` elements of a head, up to `<body>`.
   class HeadReader final : public epub::XmlHandler {
    public:
     HeadReader(epub::XmlParser& parser, Head& head) : parser_(parser), head_(head) {}
@@ -249,7 +251,7 @@ class SheetsReference {
     std::size_t inStyle_ = 0;
   };
 
-  // Writes down the imports a sheet names.
+  // Records the imports that a sheet names.
   class ImportReader final : public epub::CssHandler {
    public:
     void OnRuleBegin() noexcept override {}
@@ -325,8 +327,8 @@ class SheetsReference {
     return imports.imports;
   }
 
-  // A sheet named by a link or an import: those it imports, and then
-  // itself. `within` is the sheets on the way down to it.
+  // Adds a sheet that a link or an import names: first the sheets it imports,
+  // and then the sheet itself. `within` holds the sheets on the way down to it.
   // NOLINTNEXTLINE(misc-no-recursion): the plain way, which goes no deeper than DocumentSheets::kMaxDepth.
   void Give(const std::string& name, bool nowhere, bool isImport, const std::vector<std::string>& within) {
     if (isImport && within.size() > epub::DocumentSheets::kMaxDepth) {
@@ -343,7 +345,8 @@ class SheetsReference {
     }
     const std::string_view contents = book_.Contents(name);
     const std::size_t failAfter = book_.FailsAfter(name);
-    // A sheet whose file fails is said once for the book: when it is read.
+    // A sheet whose file fails is counted once for the book, when it is first
+    // read.
     if (read_.insert(name).second && failAfter <= contents.size()) {
       Count(epub::SheetLeftOut::kSheetNotRead);
     }
@@ -353,7 +356,7 @@ class SheetsReference {
       const std::string path = Resolved(epub::BookDirectory(name), url);
       Give(path.empty() ? url : path, path.empty(), true, inside);
     }
-    // Named before, it counts where it is named last.
+    // A sheet that was named before counts at the place where it is named last.
     std::erase(expected_.sheets, name);
     expected_.sheets.push_back(name);
   }

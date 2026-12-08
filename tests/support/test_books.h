@@ -7,9 +7,9 @@
 
 #include "zip_builder.h"
 
-// Books as a test writes them down: EPUB files with a package, a table of
-// contents, a style sheet and documents, for tests of what takes a whole
-// book in and has no business with how any one part of it is read.
+// Books that a test describes: EPUB files with a package, a table of contents,
+// a style sheet and documents. They are for tests of code that takes in a whole
+// book and does not depend on how any one part of it is read.
 
 namespace bn::test {
 
@@ -28,7 +28,7 @@ inline std::vector<std::uint8_t> Epub(const std::vector<BookFile>& files) {
   return builder.Finish();
 }
 
-// A document with this in its body, which links the book's style sheet.
+// A document with `body` in its body, which links the book's style sheet.
 inline std::string BookDocument(const std::string& body) {
   return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
          "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title>"
@@ -36,15 +36,15 @@ inline std::string BookDocument(const std::string& body) {
          body + "</body></html>\n";
 }
 
-// A book whose five documents end in each way a document can: one
-// imported whole, with a heading, a dropped capital, a picture in a line,
-// one standing by itself and one the book has not got, and text said to
-// be in the book's own language and in another; one
-// the book does not have; one that stops being XML part of the way
-// through; one that is a drawing and no document; and one set aside, of
-// `paragraphs` paragraphs. It has a style sheet, two pictures and a table
-// of contents of three entries. The first of the notes has an id too long
-// to be kept. `moreRules` is added to its style sheet.
+// A book whose five documents end in each of the ways a document can. The first
+// is imported whole, with a heading, a drop cap, a picture within a line, a
+// picture standing by itself, a picture that the book lacks, and text marked as
+// in the book's own language and in another. The second is a document that the
+// book lacks. The third stops being XML partway through. The fourth is a
+// drawing, not a document. The fifth is set aside, with `paragraphs`
+// paragraphs. The book has a style sheet, two pictures and a table of contents
+// of three entries. The first of the notes has an id too long to be kept. The
+// function adds `moreRules` to the style sheet.
 inline std::vector<BookFile> BookOfEveryKind(int paragraphs = 3, const std::string& title = "The Book",
                                              const std::string& moreRules = {}) {
   const std::string container =
@@ -112,10 +112,10 @@ inline std::vector<BookFile> BookOfEveryKind(int paragraphs = 3, const std::stri
   };
 }
 
-// A book of `chapters` documents, each of `paragraphs` paragraphs that say
-// `text`, with no style sheet, picture or table of contents. With
-// `backwards`, its documents are in the ZIP file last first: the same
-// files, and a file as long, whose directory is another.
+// A book of `chapters` documents, each of `paragraphs` paragraphs that hold
+// `text`, with no style sheet, picture or table of contents. With `backwards`,
+// the ZIP file holds its documents in reverse order: the same files, in a ZIP
+// file of the same length, with a different directory.
 inline std::vector<BookFile> BookOfChapters(std::size_t chapters, std::size_t paragraphs,
                                             const std::string& text = "xx", bool backwards = false) {
   const std::string container =

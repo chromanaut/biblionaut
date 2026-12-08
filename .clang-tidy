@@ -2,21 +2,21 @@
 #
 #   cmake --preset tidy && cmake --build --preset tidy
 #
-# Every finding is an error, so the list is deliberately limited to checks
+# Every finding is an error, so the list deliberately includes only checks
 # that find mistakes or enforce a rule the project relies on. Style is
 # clang-format's job.
 #
 # Whole groups: bugprone, clang-analyzer, misc, performance, portability.
 # From cppcoreguidelines, modernize and readability, only the checks named.
 #
-# Switched off within the whole groups, and why:
+# The checks this file turns off within the whole groups, and why:
 #   bugprone-easily-swappable-parameters   fires on most functions taking two sizes
 #   misc-include-cleaner                   demands a direct include for every std name
 #   misc-non-private-member-variables-in-classes   plain structs are fine
 #   portability-avoid-pragma-once          '#pragma once' is the project convention
 #
 # cppcoreguidelines-no-malloc is on so that malloc and free stay inside the
-# operator new / delete replacements, the one file that is allowed them.
+# operator new / delete replacements, the one file that may call them.
 #
 # readability-identifier-naming enforces the naming convention:
 #   namespaces                         snake_case
@@ -83,7 +83,7 @@ CheckOptions:
   cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
   # Deleting the copy operations already makes a type immovable.
   cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
-  # Arena storage is deliberately left uninitialised.
+  # The code deliberately leaves arena storage uninitialized.
   cppcoreguidelines-pro-type-member-init.IgnoreArrays: true
   # Flag variables that could be const, but not every pointer whose pointee could be.
   misc-const-correctness.WarnPointersAsPointers: false

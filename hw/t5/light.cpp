@@ -17,7 +17,8 @@ constexpr std::uint32_t kLightHz = 1'000;
 constexpr ledc_timer_bit_t kResolution = LEDC_TIMER_10_BIT;
 constexpr std::uint32_t kFullDuty = (1U << 10U) - 1U;
 constexpr std::uint16_t kWhole = 1'000;
-// What the key turns the light on at, if nothing has set it above none.
+// The level at which the key turns the light on, if nothing has set it above
+// zero.
 constexpr std::uint16_t kFirstOn = 20;
 
 // Set once at start, before the task that changes the light runs.
@@ -47,7 +48,7 @@ bool StartT5Light(std::uint16_t thousandths) noexcept {
   channel.duty = DutyOf(thousandths);
   channel.hpoint = 0;
   if (ledc_timer_config(&timer) != ESP_OK || ledc_channel_config(&channel) != ESP_OK) {
-    // Held low, off, if the PWM cannot be had.
+    // If the PWM cannot be set up, holds the pin low, with the light off.
     gpio_set_level(kPinLight, 0);
     gpio_set_direction(kPinLight, GPIO_MODE_OUTPUT);
     return false;

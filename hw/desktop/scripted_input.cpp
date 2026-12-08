@@ -42,7 +42,8 @@ std::optional<core::Button> ParseButton(std::string_view text) {
   return std::nullopt;
 }
 
-// The next field of `rest`, up to `separator`, which is removed with it.
+// Returns the next field of `rest`, up to `separator`, and removes the field
+// and the separator from `rest`.
 std::string_view TakeField(std::string_view& rest, char separator) {
   const std::size_t end = rest.find(separator);
   const std::string_view field = rest.substr(0, end);
@@ -95,7 +96,7 @@ ScriptedInput::ScriptedInput(core::Clock& clock, std::string_view script, bool t
       continue;
     }
     if (place) {
-      // The button a finger there stands for, if any.
+      // The button that a finger at that place stands for, if any.
       TouchFinger finger;
       (void)finger.Down(*place);
       button = finger.Held();

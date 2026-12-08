@@ -16,12 +16,12 @@ namespace bn::hw {
 
 namespace {
 
-// Times both planes were read back by the plane check, and planes found not
-// to hold what they should.
+// How many times the plane check read both planes back, and how many planes
+// it found not to hold what they should.
 core::Counter planeChecks{"plane_checks"};
 core::Counter planesUnexpected{"planes_unexpected"};
 
-// Turns a row of a picture's pixels into a plane's bits through `table`,
+// Converts a row of a picture's pixels into a plane's bits through `table`,
 // which gives the bits of each byte's `perByte` pixels.
 void TurnRow(std::span<const std::uint8_t> pixels, const std::array<std::uint8_t, 256>& table, std::uint32_t perByte,
              std::span<std::uint8_t> bits) noexcept {
@@ -63,8 +63,8 @@ bool PlanePanel::Start() noexcept {
   phase_ = Phase::kIdle;
   panelLevels_ = controller_.Levels() >= 4 ? 4 : 2;
   tableLevels_ = 0;
-  // Both planes white, in their first places; what the panel shows is not
-  // known.
+  // Both planes are white, in their initial roles; what the panel shows is
+  // not known.
   memory_ = {kBlank, kBlank};
   newIs_ = 0;
   newIsAtPowerOn_ = 0;
@@ -91,8 +91,8 @@ bool PlanePanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::
     return false;
   }
   const std::uint64_t now = clock_.NowUs();
-  // A picture held while the voltages were kept up is done with: with them
-  // up, nothing more is needed of it.
+  // The panel has finished with a picture that it held while the voltages
+  // were kept up: with the voltages up, it needs nothing more of it.
   report_ = {};
   showing_ = &picture;
   restAfterUs_ = restAfterUs;
@@ -122,7 +122,7 @@ bool PlanePanel::Prepare(core::PanelPicture& picture) noexcept {
     return false;
   }
   if (prepared_ == &picture && memory_.at(newIs_) == preparedContent_) {
-    return true;  // Written ahead already, and where it was written.
+    return true;  // Written ahead already, and still where it was written.
   }
   afterPrepare_ = phase_;
   prepared_ = &picture;
@@ -135,8 +135,8 @@ bool PlanePanel::Prepare(core::PanelPicture& picture) noexcept {
 bool PlanePanel::Busy() const noexcept { return phase_ != Phase::kIdle && phase_ != Phase::kResting; }
 
 bool PlanePanel::Abandon() noexcept {
-  // A picture being written ahead is written no further: the new-image
-  // plane, written in part, holds nothing known (BeginPass()).
+  // Stop writing a picture that is being written ahead: the new-image plane,
+  // written in part, holds nothing known (BeginPass()).
   const bool preparing = phase_ == Phase::kPreparing;
   if (preparing) {
     prepared_ = nullptr;
@@ -148,8 +148,8 @@ bool PlanePanel::Abandon() noexcept {
   showing_ = nullptr;
   switch (phase_) {
     case Phase::kWriting:
-      // Not shown: what was written of it leaves the planes holding neither
-      // it nor what they held.
+      // The picture is not shown, and the part already written leaves the
+      // planes holding neither the picture nor what they held before.
       report_.givenUp = true;
       if (powered_) {
         if (!controller_.PowerOff()) {
@@ -164,8 +164,8 @@ bool PlanePanel::Abandon() noexcept {
       break;
     case Phase::kRefreshing:
     case Phase::kGrayRefreshing:
-      // The refresh goes on; at its end nothing more is done with the
-      // picture, and the voltages go off.
+      // The refresh continues. At its end the panel does nothing more with
+      // the picture, and switches the voltages off.
       hurried_ = true;
       break;
     case Phase::kGrayWriting:
@@ -180,7 +180,7 @@ bool PlanePanel::Abandon() noexcept {
     case Phase::kPreparing:
     case Phase::kIdle:
     case Phase::kFailed:
-      // At rest nothing more is written of it.
+      // At rest, the panel writes nothing more of it.
       break;
   }
   return true;
@@ -216,7 +216,8 @@ bool PlanePanel::Sleep() noexcept {
     return true;
   }
   if (powered_) {
-    // Off first; the planes need nothing more, as sleep does not keep them.
+    // Switch the voltages off first. The planes need nothing more, because
+    // sleep does not keep them.
     showing_ = nullptr;
     if (!controller_.PowerOff()) {
       Fail();
@@ -263,7 +264,7 @@ void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
       case Phase::kSettling:
       case Phase::kPreparing:
         if (!NextStripReady()) {
-          return;  // The picture's owner has the strip still to make.
+          return;  // The picture's owner has not made the strip yet.
         }
         if (WriteNextStrip() && phase_ != Phase::kFailed) {
           EndPass(clock_.NowUs());
@@ -310,9 +311,9 @@ void PlanePanel::Tick(std::uint64_t untilUs) noexcept {
         }
         report_.grayPassUs = now - waitSinceUs_;
         report_.grays = true;
-        // Whether a panel that swaps its planes swaps them in a gray pass is
-        // not known: taken here not to, and nothing is counted on once the
-        // voltages are off (PoweredOff()).
+        // Whether a panel that swaps its planes also swaps them in a gray
+        // pass is not known. This code assumes that it does not, and relies
+        // on nothing once the voltages are off (PoweredOff()).
         if (controller_.PlanesKept() == PlaneKeeping::kCopying) {
           memory_.at(OldIs()) = memory_.at(newIs_);
           memorySum_.at(OldIs()) = memorySum_.at(newIs_);
@@ -365,7 +366,8 @@ void PlanePanel::BeginPass(core::PanelPicture& picture, Pass pass, bool toNew, b
   }
   passSum_ = {0, 0};
   Changed();
-  // Written in part, a plane holds neither what it held nor the picture.
+  // A plane that is written in part holds neither what it held nor the
+  // picture.
   if (toNew) {
     memory_.at(newIs_) = kUnknown;
   }
@@ -395,7 +397,7 @@ bool PlanePanel::WriteNextStrip() noexcept {
   }
   const bool grays = pass_.pass == Pass::kGrays;
   const bool seeking = !grays && panelLevels_ == 4 && levels > 2;
-  // A picture in two levels is its planes' own bits.
+  // A picture of two levels is already in the planes' bits.
   if (levels == 2 && !grays) {
     if ((pass_.toNew && !WritePlane(DisplayPlane::kNew, rect, rect.firstRow, rect.rows, pixels)) ||
         (pass_.toOld && !WritePlane(DisplayPlane::kOld, rect, rect.firstRow, rect.rows, pixels))) {
@@ -569,8 +571,8 @@ void PlanePanel::GiveUpPass(std::uint64_t now) noexcept {
       }
       break;
     case Pass::kGrays:
-      // Shown without its grays, as if hurried; and nothing more is asked
-      // of a picture that could not give a strip.
+      // The picture is shown without its grays, as if hurried, and the panel
+      // asks nothing more of a picture that could not produce a strip.
       showing_ = nullptr;
       LeaveGraysOut(now);
       break;
@@ -585,7 +587,8 @@ void PlanePanel::GiveUpPass(std::uint64_t now) noexcept {
 }
 
 void PlanePanel::StartRefresh(std::uint64_t now) noexcept {
-  // Up for the gray pass, if there is to be one, or for the time asked.
+  // Keep the voltages up for the gray pass, if there will be one, or for the
+  // time requested.
   const bool grayPass = graysSeen_ && panelLevels_ == 4;
   offAfterRefresh_ = !grayPass && (restAfterUs_ == 0 || hurried_);
   PowerOn();
@@ -611,11 +614,11 @@ void PlanePanel::PowerOn() noexcept {
 
 void PlanePanel::PoweredOff() noexcept {
   if (powered_ && controller_.PlanesKept() == PlaneKeeping::kSwapping) {
-    // Switching off puts the planes back as they were when the voltages
-    // came on, after fast refreshes alone. With a half or full refresh
-    // among them, or a gray pass after one, the X4's planes were read back
-    // elsewhere. So nothing is counted on: both are taken to hold what is
-    // not known, and the picture shown is written again.
+    // After fast refreshes alone, switching off puts the planes back as they
+    // were when the voltages came on. With a half or full refresh among
+    // them, or a gray pass after one, reading the X4's planes back found
+    // them elsewhere. So this code relies on nothing: it treats what both
+    // planes hold as not known, and writes the picture shown again.
     newIs_ = newIsAtPowerOn_;
     memory_ = {kUnknown, kUnknown};
   }
@@ -699,7 +702,7 @@ bool PlanePanel::CheckStep() noexcept {
   if (checkRow_ < 2 * height) {
     return true;
   }
-  // Both read: each against what it should hold.
+  // Both planes are read: compare each with what it should hold.
   checkDue_ = false;
   checkRow_ = 0;
   ++planesChecked_;

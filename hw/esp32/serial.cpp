@@ -27,8 +27,8 @@ class UsbSerial final : public core::ByteSink {
   }
 
   // The driver copies the bytes into its transmit buffer whole or not at
-  // all; with no time to wait, it refuses when the buffer is full, which is
-  // also what happens when no host is reading.
+  // all. With a timeout of zero, it rejects the write when the buffer is
+  // full, which is also what happens when no host is reading.
   [[nodiscard]] bool Write(std::span<const std::uint8_t> bytes) noexcept override {
     if (!ready_) {
       return false;

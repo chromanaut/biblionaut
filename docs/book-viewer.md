@@ -404,7 +404,7 @@ The pages are the ones the desktop shows for the same bundle.
 
 - **Memory**: the viewer occupies about 21 KB on the device.
   Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
-  About 0.6 KB is the buffer through which the shelf reads and saves the file of a book's place, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer went past.
+  About 0.6 KB is the buffer through which the shelf reads and saves the file of a book's place, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
   For the X4's panel, the viewer allocates about 90 KB more:
   - about 40 KB for the glyph list and a band;
   - about 24 KB in which the finder lays out pages (the breaker's nodes, the setter's records, the pager's entries, and records for 128 lines twice, [The page finder](page-finder.md));
@@ -508,7 +508,7 @@ The tests of presses while a page is pending check that:
 - Down three times during a refresh shows only the third page on, and Down and Up during a refresh show nothing new;
 - Down, Down and Up during a refresh show the page after the one shown, and Up, Up and Down the page before, as it was shown;
 - the viewer drops a press that arrives while 16 wait, and shows the pending page once it has skipped 15 pages;
-- Up while the viewer imports a chapter that it went past a page to reach abandons the import and shows that page;
+- Up while the viewer imports a chapter that it reached by skipping a page abandons the import and shows the skipped page;
 - the menu handles each press made before it is on the panel, in order, and the viewer shows the menu once after them; a press after the one that closes the menu turns the page;
 - the menu, requested while a book's first page is pending, opens once that page is shown;
 - the viewer handles Up, Right and Left pressed while it has laid out part of the page after the one shown, and Left pressed while it opens the next chapter or lays out its first page, and turns pages as usual afterward.

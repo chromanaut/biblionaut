@@ -23,20 +23,21 @@ namespace {
 constexpr const char* kLabel = "fonts";
 // The processor maps flash in pages of this size.
 constexpr std::size_t kPage = 65536;
-// What the whole partition is read through, a window at a time.
+// The size of the windows through which the check reads the whole
+// partition, one window at a time.
 constexpr std::size_t kWindow = 1048576;
 // How many times a window is mapped and unmapped, to time it.
 constexpr int kMapTimes = 100;
-// How many reads of kSmallRead bytes are timed, and over how much of the
-// partition when they are scattered (the cache seldom holds them), and when
-// they are not (it nearly always does).
+// How many reads of kSmallRead bytes the check times, and over how much of
+// the partition it spreads them when they are scattered (the cache seldom
+// holds them) and when they are not (the cache nearly always does).
 constexpr int kSmallReads = 20000;
 constexpr std::size_t kSmallRead = 64;
 constexpr std::size_t kScatteredOver = 4194304;
 constexpr std::size_t kGatheredIn = 8192;
 
-// What the fonts partition is filled with, a word at a time, from where the
-// word is: partition_pattern.py works out the same numbers.
+// The word that fills the fonts partition at `offset`, computed from the
+// offset. partition_pattern.py computes the same numbers.
 std::uint32_t WordAt(std::uint32_t offset) noexcept {
   std::uint32_t x = offset ^ 0x6A09E667U;
   x ^= x >> 16U;
@@ -49,11 +50,11 @@ std::uint32_t WordAt(std::uint32_t offset) noexcept {
 
 std::uint64_t NowUs() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
-// Lets the idle task run. The watchdog watches it, and the check is done
-// before anything else in the firmware gives it a turn.
+// Lets the idle task run. The watchdog watches it, and the check runs before
+// anything else in the firmware gives it a turn.
 void LetIdleRun() noexcept { vTaskDelay(1); }
 
-// What the reads add up to, kept so that the compiler cannot leave them out.
+// The sum of the reads, stored so that the compiler cannot remove them.
 volatile std::uint32_t readSum = 0;
 
 void Say(const char* text) noexcept { esp_rom_printf("partition check: %s\n", text); }
@@ -108,7 +109,7 @@ void SayMapping(const esp_partition_t& partition) noexcept {
        static_cast<unsigned>(freePages * (kPage / 1024)));
   const esp_err_t whole = TryMapping(partition, 0, partition.size);
   Line("the whole partition at once, %u KB: %s.", static_cast<unsigned>(partition.size / 1024), esp_err_to_name(whole));
-  // The most pages that can be mapped at once, found by halving.
+  // The most pages that can be mapped at once, found by binary search.
   std::size_t fits = 0;
   std::size_t fails = partition.size / kPage + 1;
   while (fails - fits > 1) {
@@ -149,9 +150,9 @@ void TimeMapping(const esp_partition_t& partition, std::size_t size) noexcept {
        static_cast<unsigned>(done > 0 ? unmapUs / done : 0), done, failed);
 }
 
-// Reads the whole partition a window at a time, timed; then goes over it
-// again and compares every word with what it should be. False if a window
-// would not map or a word is wrong.
+// Reads the whole partition a window at a time and times the reads, then
+// reads it again and compares every word with its expected value. Returns
+// false if a window fails to map or a word is wrong.
 bool ReadEverything(const esp_partition_t& partition) noexcept {
   std::uint64_t readUs = 0;
   std::uint64_t wrong = 0;
@@ -205,8 +206,8 @@ bool ReadEverything(const esp_partition_t& partition) noexcept {
   return mappedAll && wrong == 0;
 }
 
-// Reads of kSmallRead bytes at kSmallReads places within `span` bytes
-// of a window at the partition's start.
+// Times kSmallReads reads of kSmallRead bytes at offsets within the first
+// `span` bytes of a window at the partition's start.
 void TimeSmallReads(const esp_partition_t& partition, std::size_t span, const char* what) noexcept {
   const std::size_t size = span < kPage ? kPage : span;
   const void* mapped = nullptr;

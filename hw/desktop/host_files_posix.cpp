@@ -38,7 +38,8 @@ int Open(const std::string& path, OpenFor how) noexcept {
   if (file < 0) {
     return -1;
   }
-  // A directory opens to be read here, and is refused as it is elsewhere.
+  // On these systems a directory can be opened for reading. Reject it, as
+  // other systems do.
   struct stat found = {};
   if (::fstat(file, &found) == 0 && S_ISDIR(found.st_mode)) {
     ::close(file);
@@ -114,7 +115,7 @@ int Rename(const std::string& from, const std::string& to) noexcept { return std
 
 struct Listing::Place {
   DIR* stream = nullptr;
-  int descriptor = -1;  // The stream's, what each entry is looked at through.
+  int descriptor = -1;  // The stream's descriptor, which Next() examines each entry through.
 };
 
 Listing::Listing(std::unique_ptr<Place> place) : place_(std::move(place)) {}
@@ -142,12 +143,12 @@ bool Listing::Next(std::string& name, Entry& entry) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): safe where each stream has one user, which this one has.
   const struct dirent* item = ::readdir(place_->stream);
   if (item == nullptr) {
-    return false;  // errno says whether that is the end.
+    return false;  // errno shows whether that is the end.
   }
   name = static_cast<const char*>(item->d_name);
   struct stat found = {};
   if (::fstatat(place_->descriptor, static_cast<const char*>(item->d_name), &found, 0) != 0) {
-    entry = Entry{};  // Gone since, or a link to nothing.
+    entry = Entry{};  // Removed since it was listed, or a link to nothing.
   } else {
     entry = EntryOf(found);
   }

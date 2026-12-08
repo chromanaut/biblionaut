@@ -3,9 +3,9 @@
 #include <driver/gpio.h>
 #include <driver/spi_master.h>
 
-// The SPI bus the SD card is on, which each board wires its own way: the
-// X4 and the X3 share theirs with the panel (xteink/spi_bus.h), and the T5
-// has one for the card alone (t5/card_bus.cpp).
+// The SPI bus that the SD card is on, which each board wires differently:
+// the X4 and the X3 share the bus with the panel (xteink/spi_bus.h), and the
+// T5 has a bus for the card alone (t5/card_bus.cpp).
 
 namespace bn::hw {
 
@@ -14,9 +14,9 @@ struct CardBus {
   gpio_num_t select = GPIO_NUM_NC;  // The card's select line.
 };
 
-// Sets the card's bus up, the first time it is called, and says where the
-// card is on it. False if the bus could not be set up. The board's own code
-// defines it.
+// Sets up the card's bus the first time it is called, and reports in `bus`
+// where the card is on it. Returns false if the bus could not be set up.
+// Each board's code defines this function.
 [[nodiscard]] bool StartCardBus(CardBus& bus) noexcept;
 
 }  // namespace bn::hw

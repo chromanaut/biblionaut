@@ -19,20 +19,20 @@ namespace bn::hw {
 // Storage kept in a folder of the computer's own file system: the folder
 // is the card, and "/books/a" is the file books/a inside it.
 //
-// It is made to behave as a card does where that is cheap to do, so that
-// what works here works on a device: the same paths are refused, only as
-// many files can be open and directories listed at once, a file has one
-// writer or any number of readers, a file that is open cannot be removed
-// or renamed, and a rename will not replace a file. Where it cannot be the
-// same, it is more forgiving: upper and lower case are different names
-// here unless the computer's file system says otherwise.
+// It behaves as a card does where that is cheap to do, so that what works
+// here works on a device. It refuses the same paths, it allows only as many
+// open files and directory listings at once, a file has one writer or any
+// number of readers, it cannot remove or rename an open file, and a rename
+// does not replace a file. Where it cannot behave the same, it is more
+// forgiving: upper and lower case are different names here unless the
+// computer's file system treats them as the same.
 class FolderStorage final : public core::Storage {
  public:
   // As many as a device allows.
   static constexpr std::size_t kMaxOpenFiles = kMaxOpen;
 
-  // `folder` must exist by the time Start() is called; until it does, this
-  // is a device with no card in it.
+  // `folder` must exist by the time Start() is called. Until it exists, this
+  // storage acts as a device with no card in it.
   explicit FolderStorage(std::string folder);
 
   FolderStorage(const FolderStorage&) = delete;
@@ -61,27 +61,28 @@ class FolderStorage final : public core::Storage {
 
  private:
   struct OpenFile {
-    int descriptor = -1;  // -1: this place is free.
+    int descriptor = -1;  // -1: this slot is free.
     bool writable = false;
-    std::string path;  // As it was opened, to refuse removing or renaming it.
+    std::string path;  // The path as it was opened, so that Remove() and Rename() can refuse it.
   };
 
-  // Checks that storage is started and `path` acceptable, and gives the
-  // path in the computer's file system.
+  // Checks that storage is started and that `path` is acceptable, and returns
+  // the path in the computer's file system in `hostPath`.
   core::StorageStatus Locate(std::string_view path, std::string& hostPath) const;
-  // The open file `file` names, or null. The lock must be held.
+  // Returns the open file that `file` names, or null. The caller must hold
+  // the lock.
   OpenFile* Find(core::FileHandle file) noexcept;
   bool IsOpen(std::string_view path) const;
   bool IsOpenForWriting(std::string_view path) const;
-  // How many files are open and directories being listed, together. The
-  // lock must be held.
+  // The number of open files plus directories being listed. The caller must
+  // hold the lock.
   std::size_t OpenCount() const noexcept;
 
   const std::string folder_;
   mutable std::mutex mutex_;  // Guards everything below.
   bool started_ = false;
   std::array<OpenFile, kMaxOpenFiles> open_;
-  std::array<std::unique_ptr<host::Listing>, kMaxListed> listed_;  // Null: this place is free.
+  std::array<std::unique_ptr<host::Listing>, kMaxListed> listed_;  // Null: this slot is free.
 };
 
 }  // namespace bn::hw

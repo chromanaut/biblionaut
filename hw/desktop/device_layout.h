@@ -12,8 +12,8 @@
 #include "desktop/panel_view.h"
 #include "hw/touch_turns.h"
 
-// A device as a window on the desktop draws it: the panel, and the buttons
-// around it where its DeviceProfile says they are.
+// A device as a desktop window draws it: the panel, and the buttons around
+// it where its DeviceProfile places them.
 
 namespace bn::hw {
 
@@ -36,47 +36,49 @@ struct ButtonPlace {
   Rect rect;
 };
 
-// Where things are. The device is laid out held the way a book is read on
-// it: the panel turned by the profile's ReadingTurn, with a strip along
-// each edge that has buttons, and the buttons in it where the profile puts
-// them, a button at several spots at each of them. Turned to the panel's own
-// way, all of it is turned back by as much.
-// An X4, held for reading, has four buttons in a row under the panel and
-// three down its right edge; turned to the panel's own way, a quarter-turn
-// anticlockwise, the row is down the right edge, Back at the bottom, and
-// the three are along the top, Power on the left.
+// Where things are. The layout shows the device held in reading
+// orientation: the panel turned by the profile's ReadingTurn, with a strip
+// along each edge that has buttons, and the buttons in the strip where the
+// profile places them. A button at several spots appears at each of them. In
+// the panel's own orientation, the whole layout is turned back by the same
+// amount.
+// An X4 held for reading has four buttons in a row under the panel and three
+// down its right edge. Turned to the panel's own orientation, a quarter-turn
+// counterclockwise, the row runs down the right edge with Back at the
+// bottom, and the three run along the top with Power on the left.
 //
-// The layout is in units of the panel's pixels, which is what the window
-// draws everything in. A strip is deep enough for a label of seven 8 by 8
-// letters across it, so a button has room for its label whichever way the
-// layout is turned, if it is long enough for its label along the edge.
+// The layout is in units of the panel's pixels, the units in which the
+// window draws everything. A strip is deep enough for a label of seven 8 by
+// 8 letters across it, so a button has room for its label whichever way the
+// layout is turned, provided the button is long enough for its label along
+// the edge.
 class DeviceLayout {
  public:
   // `device` must stay alive as long as this does.
   DeviceLayout(const DeviceProfile& device, ViewTurn turn) noexcept;
 
-  // The size of all of it, the device's edges included.
+  // The size of the whole layout, including the device's edges.
   core::DisplaySize Size() const noexcept { return size_; }
   // Where the panel's picture goes, which is PanelView::Size() for the same
   // turn.
   Rect Panel() const noexcept { return panel_; }
   // Every button the device has, once each.
-  // Every place a button is, in the profile's order. A button at several
-  // spots is here once for each.
+  // Every place where a button is, in the profile's order. A button at
+  // several spots appears once for each spot.
   std::span<const ButtonPlace> Places() const noexcept { return std::span(places_).first(count_); }
   // Whether the device has `button`.
   bool Has(core::Button button) const noexcept;
   // The button at a point, if there is one there.
   std::optional<core::Button> ButtonAt(float x, float y) const noexcept;
-  // Where a point on the panel is on the page as it is read, in thousandths
-  // across it and down it, whichever way the layout is turned; nothing if
-  // the point is not on the panel.
+  // Where a point on the panel falls on the page in reading orientation, in
+  // thousandths across and down the page, whichever way the layout is
+  // turned. Returns nothing if the point is not on the panel.
   std::optional<PagePlace> PlaceAt(float x, float y) const noexcept;
 
  private:
   core::DisplaySize size_{};
   Rect panel_;
-  // Quarter-turns clockwise from the page as read to the layout.
+  // Quarter-turns clockwise from the page in reading orientation to the layout.
   unsigned turns_ = 0;
   std::array<ButtonPlace, kMaxButtonSpots> places_{};
   std::size_t count_ = 0;

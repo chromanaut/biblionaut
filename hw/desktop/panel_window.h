@@ -12,27 +12,29 @@
 
 namespace bn::hw {
 
-// Only a build configured with BN_DESKTOP_WINDOW has one, made with SDL.
+// Only a build configured with BN_DESKTOP_WINDOW has a window, which uses SDL.
 //
-// The device is the one `display` simulates. Its buttons are drawn where
-// its profile puts them (DeviceLayout), and are pressed by clicking them,
-// or by keys, those of them it has:
+// The device is the one that `display` simulates. The window draws its
+// buttons where the device's profile places them (DeviceLayout). Clicking a
+// button presses it, as do these keys, for the buttons the device has:
 //
 //   Left, Right, Up, Down            the buttons of those names
 //   Page Up, Page Down               Up and Down, the two on the side
 //   Return                           Confirm
 //   Escape, Backspace                Back
 //   P                                Power
-//   R                                turns the device between the way a
-//                                    book is read and the panel's own way
+//   R                                rotates the device between reading
+//                                    orientation and the panel's own
 //
-// On a device with a touch panel, the mouse held down on the page is a
-// finger there, which holds the button it stands for (hw/touch_turns.h).
+// On a device with a touch panel, the mouse button held down on the page
+// acts as a finger there, and holds the button that the spot stands for
+// (hw/touch_turns.h).
 //
-// A button is drawn lit while the application has been told it is down,
-// however it was pressed, BN_INPUT's script included. A refresh is shown as
-// it goes (RefreshStage), and named in the window's title while it lasts,
-// as is the device being asleep.
+// The window draws a button lit while the application has been told that
+// the button is down, however it was pressed, including by BN_INPUT's
+// script. The window shows a refresh as it progresses (RefreshStage), and
+// names the refresh in the window's title while it lasts. The title also
+// shows when the device is asleep.
 class PanelWindow {
  public:
   // The keys, as above, in a line or two for the person at the keyboard.
@@ -40,8 +42,8 @@ class PanelWindow {
 
   // Opens a window onto `display` and `power`, with buttons from the
   // keyboard and from `script` (the desktop's BN_INPUT) alongside them.
-  // Null, with why on the standard error stream, if no window can be
-  // opened, or this build has none.
+  // Returns null, and writes the reason to the standard error stream, if no
+  // window can be opened or this build has no window.
   static std::unique_ptr<PanelWindow> Open(core::Clock& clock, SimDisplay& display, const SimPower& power,
                                            core::Input& script);
 
@@ -53,9 +55,10 @@ class PanelWindow {
   // The buttons, for the application.
   virtual core::Input& Buttons() noexcept = 0;
 
-  // Takes what has happened in the window, and shows the panel anew if it
+  // Processes what has happened in the window, and redraws the panel if it
   // looks different. Call it every turn of the application's loop, from the
-  // thread that opened the window. False once the window has been closed.
+  // thread that opened the window. Returns false once the window has been
+  // closed.
   virtual bool Pump() = 0;
 };
 

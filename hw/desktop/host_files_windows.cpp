@@ -1,9 +1,9 @@
-// The computer's own files on Windows (desktop/host_files.h): the C
-// library's wide-character calls, which take a path as Windows keeps it
-// (UTF-16) and set errno as the other systems do; and Windows' own calls
-// for reading and writing at a place, which are what pread and pwrite are
-// elsewhere, and for listing a directory, which say what each entry is as
-// they go.
+// The computer's own files on Windows (desktop/host_files.h). This file uses
+// the C library's wide-character calls, which take a path in Windows' own
+// encoding (UTF-16) and set errno as on the other systems. It also uses
+// Windows' own calls for reading and writing at an offset, which do what
+// pread and pwrite do elsewhere, and for listing a directory, which describe
+// each entry as they list it.
 
 #ifndef NOMINMAX
 #define NOMINMAX  // Windows' min and max macros would hide std::min and std::max.
@@ -32,8 +32,8 @@ namespace bn::hw::host {
 
 namespace {
 
-// `path` in UTF-16, as Windows' calls take it. False, with errno set, if
-// it is not UTF-8.
+// Converts `path` to UTF-16, as Windows' calls take it. Returns false, with
+// errno set, if `path` is not valid UTF-8.
 bool Wide(const std::string& path, std::wstring& wide) {
   wide.clear();
   if (path.empty()) {
@@ -50,8 +50,8 @@ bool Wide(const std::string& path, std::wstring& wide) {
   return true;
 }
 
-// A name from Windows in UTF-8; false if it cannot be had so, which a name
-// with half of a pair of UTF-16 surrogates cannot.
+// Converts a name from Windows to UTF-8. Returns false if it cannot be
+// converted, as a name with half of a UTF-16 surrogate pair cannot.
 bool Narrow(const wchar_t* name, std::string& narrow) {
   narrow.clear();
   const int length = ::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name, -1, nullptr, 0, nullptr, nullptr);
@@ -60,13 +60,13 @@ bool Narrow(const wchar_t* name, std::string& narrow) {
   }
   narrow.resize(static_cast<std::size_t>(length));
   ::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name, -1, narrow.data(), length, nullptr, nullptr);
-  narrow.pop_back();  // The null that ends it.
+  narrow.pop_back();  // The terminating null.
   return true;
 }
 
-// A path naming a directory may end in a separator, which is taken off
-// before it is opened or added to; but not the one that is the whole of a
-// drive's top directory ("C:\").
+// A path naming a directory may end in a separator, which this removes
+// before the path is opened or extended, except for the separator of a
+// drive's root directory ("C:\").
 std::wstring WithoutTrailingSeparator(std::wstring path) {
   while (path.size() > 1 && (path.back() == L'\\' || path.back() == L'/') && !(path.size() == 3 && path[1] == L':')) {
     path.pop_back();
@@ -81,7 +81,7 @@ Entry EntryOf(const struct _stat64& found) {
                .modified = static_cast<std::int64_t>(found.st_mtime)};
 }
 
-// What one of Windows' own error codes comes to, as errno has it.
+// Maps one of Windows' own error codes to an errno value.
 int ErrnoOf(DWORD error) {
   switch (error) {
     case ERROR_FILE_NOT_FOUND:
@@ -108,8 +108,8 @@ int ErrnoOf(DWORD error) {
   }
 }
 
-// Seconds since 1970 began, of a time as Windows keeps it: in hundreds of
-// nanoseconds since 1601 began.
+// Converts a time as Windows keeps it, in hundreds of nanoseconds since the
+// start of 1601, to seconds since the start of 1970.
 std::int64_t SecondsOf(const FILETIME& time) {
   constexpr std::int64_t kTicksBefore1970 = 116444736000000000;
   constexpr std::int64_t kTicksPerSecond = 10000000;
@@ -117,7 +117,7 @@ std::int64_t SecondsOf(const FILETIME& time) {
   return (static_cast<std::int64_t>(ticks) - kTicksBefore1970) / kTicksPerSecond;
 }
 
-// What is said of a file or a directory, from what Windows keeps of it.
+// Describes a file or a directory from the attributes Windows keeps for it.
 Entry EntryOf(DWORD attributes, DWORD sizeHigh, DWORD sizeLow, const FILETIME& written) {
   const bool directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
   return Entry{.isDirectory = directory,
@@ -126,12 +126,13 @@ Entry EntryOf(DWORD attributes, DWORD sizeHigh, DWORD sizeLow, const FILETIME& w
                .modified = SecondsOf(written)};
 }
 
-// What is at `path`, following a link to what it links to, as stat does on
-// the other systems; the C library's stat on Windows says what the link
-// itself is, and finds a link to nothing as readily as any other. So the
-// path is opened, which follows a link and fails where it leads nowhere,
-// for its attributes alone, as a directory can be with backup semantics,
-// and sharing everything with whoever else has it open.
+// Describes what is at `path`, following a link to its target, as stat does
+// on the other systems. The C library's stat on Windows describes the link
+// itself, and succeeds on a link to nothing as on any other link. So this
+// function opens the path, which follows a link and fails if the link leads
+// nowhere. It opens the path for its attributes alone, which backup
+// semantics allow for a directory too, and shares every kind of access with
+// anyone else who has it open.
 int DescribeWide(const std::wstring& path, Entry& entry) {
   const HANDLE handle = ::CreateFileW(WithoutTrailingSeparator(path).c_str(), FILE_READ_ATTRIBUTES,
                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -154,7 +155,7 @@ int DescribeWide(const std::wstring& path, Entry& entry) {
 
 HANDLE HandleOf(int file) { return reinterpret_cast<HANDLE>(::_get_osfhandle(file)); }
 
-// Where in a file an OVERLAPPED says a read or a write is to be.
+// An OVERLAPPED that places a read or a write at `offset` in a file.
 OVERLAPPED At(std::uint64_t offset) {
   OVERLAPPED at = {};
   at.Offset = static_cast<DWORD>(offset & 0xFFFFFFFFU);
@@ -162,7 +163,7 @@ OVERLAPPED At(std::uint64_t offset) {
   return at;
 }
 
-// The most one call of Windows' reads or writes, which take a DWORD.
+// The most bytes for one call of Windows' reads or writes, which take a DWORD.
 constexpr std::size_t kMostAtOnce = 1U << 30U;
 
 }  // namespace
@@ -183,8 +184,8 @@ int Open(const std::string& path, OpenFor how) noexcept {
   int file = -1;
   const errno_t error = ::_wsopen_s(&file, wide.c_str(), flags, _SH_DENYNO, _S_IREAD | _S_IWRITE);
   if (error != 0) {
-    // Windows will not open a directory as a file, and says only that it
-    // may not.
+    // Windows refuses to open a directory as a file, and reports only that
+    // access is denied.
     const DWORD attributes = ::GetFileAttributesW(wide.c_str());
     const bool directory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     errno = error == EACCES && directory ? EISDIR : error;
@@ -278,7 +279,7 @@ int Rename(const std::string& from, const std::string& to) noexcept {
 struct Listing::Place {
   HANDLE search = INVALID_HANDLE_VALUE;
   WIN32_FIND_DATAW found = {};
-  bool waiting = false;  // `found` holds an entry not given yet.
+  bool waiting = false;  // `found` holds an entry that Next() has not returned yet.
   std::wstring directory;
 };
 
@@ -296,7 +297,7 @@ std::unique_ptr<Listing> Listing::Open(const std::string& path) {
   place->search = ::FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &place->found, FindExSearchNameMatch, nullptr,
                                      FIND_FIRST_EX_LARGE_FETCH);
   if (place->search == INVALID_HANDLE_VALUE) {
-    errno = ErrnoOf(::GetLastError());  // Among them: it is a file.
+    errno = ErrnoOf(::GetLastError());  // Possibly because `path` is a file.
     return nullptr;
   }
   place->waiting = true;
@@ -316,10 +317,10 @@ bool Listing::Next(std::string& name, Entry& entry) {
   const WIN32_FIND_DATAW& found = place_->found;
   entry = Entry{};
   if (!Narrow(static_cast<const wchar_t*>(found.cFileName), name)) {
-    return true;  // A name no card could hold, and nothing to look at.
+    return true;  // A name that no card could hold, and nothing to examine.
   }
   if ((found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-    // A link: what it links to, as the other systems say, if anything.
+    // A link: describe its target, if there is one, as the other systems do.
     const std::wstring linked = place_->directory + L"\\" + static_cast<const wchar_t*>(found.cFileName);
     if (DescribeWide(linked, entry) != 0) {
       entry = Entry{};

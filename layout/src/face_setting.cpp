@@ -17,15 +17,15 @@ namespace {
 using draw::FaceRole;
 using epub::CssFamilyClass;
 
-// A bundle counts a book's text by the classes a style sheet's families
-// come to.
+// A bundle counts a book's text by the family classes of its style sheets' font
+// families.
 static_assert(epub::kBundleClasses == epub::kCssFamilyClasses);
 
-// A length is added up in parts of a pixel this small, so that each of its
-// three amounts is whole.
+// The setting adds up a length in parts of a pixel this small, so that each of
+// its three amounts is a whole number of parts.
 constexpr std::int64_t kPartsToAPixel = 6400;
 
-// The numbers a block's record has for how its lines stand.
+// The numbers that a block's record uses for its lines' alignment.
 constexpr std::uint8_t kAlignLeft = epub::AlignNumber(epub::StyleAlign::kLeft);
 constexpr std::uint8_t kAlignRight = epub::AlignNumber(epub::StyleAlign::kRight);
 constexpr std::uint8_t kAlignCentre = epub::AlignNumber(epub::StyleAlign::kCenter);
@@ -43,8 +43,8 @@ std::uint16_t Held(std::int64_t value, std::int64_t least, std::int64_t most) no
 
 std::size_t ClassNumber(CssFamilyClass familyClass) noexcept { return std::size_t{std::to_underlying(familyClass)}; }
 
-// The character of UTF-8 at the front of `text`, which is left with what
-// comes after it. False for one cut short or wrongly written.
+// Reads the UTF-8 character at the front of `text` and removes it from `text`.
+// Returns false for a character that is truncated or invalid.
 bool TakeCharacter(std::string_view& text, std::uint32_t& codePoint) noexcept {
   const auto first = static_cast<std::uint8_t>(text.front());
   std::size_t more = 0;
@@ -109,8 +109,8 @@ BodyClass BodyClassOf(const epub::BundleTotals& totals) noexcept {
   const std::uint64_t unset = totals.classCharacters[ClassNumber(CssFamilyClass::kUnset)];
   const std::uint64_t serif = totals.classCharacters[ClassNumber(CssFamilyClass::kSerif)];
   const std::uint64_t sans = totals.classCharacters[ClassNumber(CssFamilyClass::kSans)];
-  // Each count is of a book's characters, so two of them do not come to
-  // more than 64 bits hold.
+  // Each count is a count of a book's characters, so the sum of two of them
+  // does not overflow 64 bits.
   return sans > unset + serif ? BodyClass::kSans : BodyClass::kSerif;
 }
 
@@ -125,8 +125,8 @@ bool FaceSetting::Choose(const ReadingChoices& choices) noexcept {
   itemIn_ = 0;
   Forget();
 
-  // The smallest sizes the image has a regular face of the kind at: each
-  // time through, the smallest that is larger than the last kept.
+  // The smallest sizes at which the image has a regular face in the role: each
+  // pass finds the smallest size that is larger than the last one kept.
   stepCount_ = 0;
   size_ = 0;
   std::uint16_t above = 0;
@@ -169,8 +169,8 @@ std::uint16_t FaceSetting::NearestStep(std::uint64_t wanted) const noexcept {
   if (stepCount_ == 0) {
     return 0;
   }
-  // The steps are in order, so the first that is as near as any is the
-  // smallest such.
+  // The steps are in ascending order, so the first of equally near steps is the
+  // smallest.
   std::uint16_t nearest = steps_[0];
   std::uint64_t least = UINT64_MAX;
   for (std::size_t i = 0; i < stepCount_; ++i) {
@@ -196,7 +196,7 @@ FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const e
   } else if (run.familyClass == ClassNumber(CssFamilyClass::kScript)) {
     italic = !italic;
   } else if (choices_.body != BodyClass::kUndetermined && run.familyClass <= ClassNumber(CssFamilyClass::kSans)) {
-    // Unset, serif or sans: text that names no face is as serif text is.
+    // Unset, serif or sans: text that names no face is treated as serif.
     const FaceRole named = run.familyClass == ClassNumber(CssFamilyClass::kSans) ? FaceRole::kSans : FaceRole::kSerif;
     const FaceRole body = choices_.body == BodyClass::kSans ? FaceRole::kSans : FaceRole::kSerif;
     kind = body == reader ? named : Other(named);
@@ -238,7 +238,8 @@ std::int16_t FaceSetting::RiseOf(const epub::SegmentBlock& block, const epub::Ru
 std::int32_t FaceSetting::Pixels(const epub::StyleLength& length) const noexcept {
   const std::int64_t parts = (std::int64_t{length.em} * size_ * 100) + (std::int64_t{length.px} * size_ * 50) +
                              (std::int64_t{length.percent} * choices_.pageWidth);
-  // To the nearest pixel, a half going up, below nothing as above it.
+  // Rounds to the nearest pixel, with halves rounded up, for negative lengths
+  // as for positive ones.
   const std::int64_t halfUp = parts + (kPartsToAPixel / 2);
   return static_cast<std::int32_t>((halfUp >= 0 ? halfUp : halfUp - (kPartsToAPixel - 1)) / kPartsToAPixel);
 }
@@ -249,8 +250,8 @@ FaceSetting::Sides FaceSetting::SidesOf(const epub::BlockStyle& said) const noex
   if (IsCentered(said)) {
     margins = CenteredMargins(margins.left, margins.right, Pixels(said.width), page);
   }
-  // The first line is moved in from the side lines start at, which leaves
-  // its left where it was in a block read from right to left.
+  // The indent moves the first line in from the start side, which leaves its
+  // left edge in place in a block read from right to left.
   const BlockSides held =
       HeldSides(margins.left, margins.right, Pixels(said.indent), said.direction != 0, page, choices_.spacing);
   Sides sides;
@@ -259,9 +260,9 @@ FaceSetting::Sides FaceSetting::SidesOf(const epub::BlockStyle& said) const noex
   sides.firstLeft = held.firstLeft;
   sides.first = page - held.firstLeft - held.firstRight;
   if ((said.has & epub::kBlockMarker) != 0 && itemIn_ != 0) {
-    // In from the side the marker stands at, which ItemIn() leaves a tenth
-    // of the page's text: the left, or in a block read from right to left
-    // the right.
+    // Moves the lines in from the side that the marker stands at: the left, or
+    // the right in a block read from right to left. ItemIn() leaves them a
+    // tenth of the page's text.
     sides.rest -= itemIn_;
     sides.first -= itemIn_;
     if (said.direction == 0) {
@@ -316,12 +317,12 @@ BlockPlace FaceSetting::PlaceOf(const epub::SegmentBlock& block) const noexcept 
     case kAlignEnd:
       place.align = fromRight ? LineAlign::kLeft : LineAlign::kRight;
       break;
-    default:  // The side lines start from, and any number that is none.
+    default:  // The start side, and any number that is not an alignment.
       place.align = fromRight ? LineAlign::kRight : LineAlign::kLeft;
       break;
   }
-  // As the reader would have it: ragged, or spread to both sides; a block
-  // set in the middle, at the right or at the end, and a heading, as it is.
+  // As the reader chose: ragged or justified. A block that is centered, aligned
+  // right or aligned to the end side, and a heading, stay as they are.
   const LineAlign start = fromRight ? LineAlign::kRight : LineAlign::kLeft;
   const bool heading = block.kind == std::to_underlying(epub::SegmentBlockKind::kHeading);
   if (choices_.justification == Justification::kRagged && place.align == LineAlign::kJustified) {
@@ -339,7 +340,7 @@ std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_
   }
   const std::int32_t ascent = face.Ascent();
   const std::int32_t over = std::int32_t{lineHeight} - (ascent + face.Descent());
-  // Half of what is over, going down where there is less than nothing.
+  // Half of the excess, rounded down (toward negative) where it is negative.
   const std::int32_t half = over >= 0 ? over / 2 : -((1 - over) / 2);
   return static_cast<std::int16_t>(std::clamp<std::int32_t>(ascent + half, INT16_MIN, INT16_MAX));
 }
@@ -354,8 +355,8 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
   measures.restWidth = static_cast<std::uint16_t>(sides.rest * FaceMeasure::kUnitsToAPixel);
   measures.firstWidth = static_cast<std::uint16_t>(sides.first * FaceMeasure::kUnitsToAPixel);
   measures.left = static_cast<std::uint16_t>(sides.restLeft * FaceMeasure::kUnitsToAPixel);
-  // Half the reader's text size between the columns of a table, and none
-  // narrower than twice it.
+  // Half the reader's text size between a table's columns, and no column
+  // narrower than twice that size.
   measures.columnGap =
       static_cast<std::uint16_t>(std::min<std::int64_t>(size_ / 2, 1000) * FaceMeasure::kUnitsToAPixel);
   measures.narrowestColumn =
@@ -383,8 +384,8 @@ std::size_t FaceSetting::NumberOf(const Which& which) const noexcept {
 }
 
 std::size_t FaceSetting::Give(const Which& which, bool& full) noexcept {
-  // A number with no face yet, before one whose face would be given up; and
-  // of those with faces, the one used least lately.
+  // Prefers a number with no face yet to one whose face would be replaced;
+  // among numbers with faces, picks the least recently used.
   std::size_t pick = kMostFaces;
   for (std::size_t i = 0; i < kMostFaces; ++i) {
     const Number& number = numbers_[i];
@@ -434,7 +435,7 @@ std::uint16_t FaceSetting::OwnNumber(const epub::SegmentBlock& block) noexcept {
   if (number != kMostFaces) {
     return Take(number);
   }
-  // Whatever face was used last, if any number has a face.
+  // The face used last, if any number has a face.
   for (std::size_t i = 0; i < kMostFaces; ++i) {
     if (numbers_[i].has && (number == kMostFaces || numbers_[i].used > numbers_[number].used)) {
       number = i;
@@ -472,8 +473,8 @@ void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunSty
 }
 
 std::uint16_t FaceSetting::CharacterWidth(const epub::BlockStyle& said) const noexcept {
-  // The advances of the letters most used in English, on the average, in
-  // the block's face; half its size where the face has none of them.
+  // The average advance of the letters most used in English, in the block's
+  // face; half the step where the face has none of them.
   constexpr std::string_view kLetters = "etaoinshrdlu";
   const std::uint16_t step = StepFor(said.size, 1000);
   const draw::Face face = image_.Nearest(choices_.kind, 0, step);
@@ -496,7 +497,7 @@ std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noex
   if (!SaysLineHeight(said)) {
     return Held(image_.Nearest(choices_.kind, 0, step).LineHeight(), 1, 65535);
   }
-  // So many thousandths of the step, to the nearest pixel.
+  // A number of thousandths of the step, rounded to the nearest pixel.
   const auto ofStep = [step](std::int64_t thousandths) { return ((std::int64_t{step} * thousandths) + 500) / 1000; };
   const std::int64_t lineHeight =
       said.lineMultiple != 0 ? ofStep(said.lineMultiple) : std::int64_t{Pixels(said.lineHeight)};
@@ -515,7 +516,7 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle&
   if (!face.Valid() || !image_.Hold(face)) {
     return false;
   }
-  // Its characters' glyphs, every one of which has to have an outline.
+  // Its characters' glyphs, each of which must have an outline.
   std::size_t glyphs = 0;
   std::string_view rest = capital;
   while (!rest.empty()) {
@@ -527,9 +528,9 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle&
     ++glyphs;
   }
 
-  // As high as the lines it stands beside less one, and the text's
-  // capitals: those of the regular outlines of the reader's kind at the
-  // block's step, or its own where there are none.
+  // As tall as all but one of the lines it stands beside, plus the text's
+  // capitals: those of the regular outline face of the reader's role at the
+  // block's step, or of the letter's own face where there is none.
   const epub::BlockStyle& said = block.style;
   const std::uint16_t step = StepFor(said.size, 1000);
   const std::uint32_t lineHeight = LineHeightOf(said);
@@ -545,8 +546,8 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const epub::RunStyle&
     return false;
   }
 
-  // Its ink from where it begins, each glyph a whole pixel on from the one
-  // before by its advance.
+  // Its ink, measured from where it begins, with each glyph a whole number of
+  // pixels after the one before, by the previous glyph's advance.
   std::int64_t pen = 0;
   std::int64_t right = 0;
   for (std::size_t i = 0; i < glyphs; ++i) {
@@ -606,11 +607,12 @@ bool FaceSetting::Marker(const epub::SegmentBlock& block, std::uint16_t style, L
                                : kind == epub::StyleMarker::kCircle ? 0x25E6U
                                : kind == epub::StyleMarker::kSquare ? 0x25AAU
                                                                     : 0U;
-  // Whether the block's own face has a glyph for a character, which is
-  // never glyph 0, the mark a face has for what it lacks. Its fallback's is
-  // not asked for: a shape the face has no glyph for is drawn by the face's
-  // bullet, and so is as large as its text wants, where a fallback's glyph
-  // would be as large as another font made it.
+  // Whether the block's own face has a glyph for a character, which is never
+  // glyph 0, the face's glyph for a missing character. The setting does not
+  // consult the fallback face: it draws a shape that the face has no glyph for
+  // in the box of the face's bullet, so the shape has the size that its text
+  // calls for, where a fallback's glyph would have the size that another font
+  // gave it.
   const draw::Face face = measure_.FaceOf(style);
   const auto has = [&face](std::uint32_t codePoint, draw::Glyph& glyph) {
     return face.Find(codePoint, glyph) && glyph.index != 0 && glyph.width != 0;
@@ -670,7 +672,8 @@ draw::FaceLines FaceSetting::Lines(std::uint16_t style) const noexcept {
   }
   const std::int32_t size = face.Size();
   const draw::FaceLines given = image_.Lines(face);
-  // A CSS pixel, a sixteenth of the size, to the nearest, a half going up.
+  // A CSS pixel: a sixteenth of the size, rounded to the nearest pixel, with
+  // halves rounded up.
   const std::int32_t cssPixel = (size + 8) / 16;
   const std::int32_t thickest = std::max<std::int32_t>(size / 4, 1);
   const auto thickness = [&](std::uint16_t said) {
@@ -690,8 +693,8 @@ bool FaceSetting::Rule(const epub::SegmentBlock& block, std::uint16_t lineHeight
       (block.style.breaking & epub::kBreakRuleLine) == 0) {
     return false;
   }
-  // Between the block's sides, with no first line's indent: a rule has no
-  // text to set in. In a row of a table, between its cell's.
+  // Between the block's sides, with no first-line indent, since a rule has no
+  // text to lay out. In a row of a table, between its cell's sides.
   const BlockPlace place = PlaceOf(block);
   const std::int32_t from = room != 0 ? left / FaceMeasure::kUnitsToAPixel : place.restLeft;
   const std::int32_t across = room != 0 ? room / FaceMeasure::kUnitsToAPixel : place.restWidth;

@@ -78,8 +78,9 @@ void PrintUsage(const char* program) {
                program);
 }
 
-// The number an environment variable holds, or `otherwise` if it is not
-// set. False if it is set to something that is not a number.
+// Reads into `value` the number that an environment variable holds, or
+// `otherwise` if it is not set. Returns false if it is set to something that
+// is not a number.
 bool NumberFrom(const char* name, std::uint64_t otherwise, std::uint64_t& value) {
   value = otherwise;
   // NOLINTNEXTLINE(concurrency-mt-unsafe): read before any other thread exists.
@@ -96,8 +97,8 @@ bool NumberFrom(const char* name, std::uint64_t otherwise, std::uint64_t& value)
   return true;
 }
 
-// What BN_POWER_CHECK and the variables that go with it ask for. False if
-// one of them cannot be understood.
+// Reads the settings that BN_POWER_CHECK and its companion variables ask
+// for. Returns false if one of them cannot be parsed.
 bool PowerCheckSettings(const char* mode, bn::reader::PowerCheck::Settings& settings) {
   const std::string_view name(mode);
   if (name == "awake") {
@@ -123,8 +124,8 @@ bool PowerCheckSettings(const char* mode, bn::reader::PowerCheck::Settings& sett
   return true;
 }
 
-// The services of one run: `services` with other buttons, and begun for
-// another reason.
+// The services for one run: `services` with different buttons and a
+// different start cause.
 bn::reader::Services ForRun(const bn::reader::Services& services, bn::core::Input& input,
                             bn::core::StartCause startCause) {
   return bn::reader::Services{.clock = services.clock,
@@ -141,7 +142,7 @@ bn::reader::Services ForRun(const bn::reader::Services& services, bn::core::Inpu
                               .heapPsramBytes = services.heapPsramBytes};
 }
 
-// What the environment asks of every run.
+// What the environment asks for in every run.
 struct Checks {
   bool planes = false;
   bool storage = false;
@@ -149,22 +150,23 @@ struct Checks {
   bool booksBrief = false;
   bool layout = false;
   bool pages = false;
-  // The import check, and the folder its bundles go in, if it is told one.
+  // The import check, and the folder for its bundles, if one is given.
   bool import = false;
   std::string_view importFolder;
   bool drawings = false;
   bool drawingTour = false;
-  // Text shown in the faces of the fonts image BN_TEXT names, and whether
-  // the viewer goes through it by itself.
+  // Text shown in the faces of the fonts image that BN_TEXT names, and
+  // whether the viewer pages through it on its own.
   bool text = false;
   bool textTour = false;
-  // The card's books shown in the faces of the fonts image BN_BOOK names,
-  // and whether the viewer goes through them by itself.
+  // The card's books shown in the faces of the fonts image that BN_BOOK
+  // names, and whether the viewer pages through them on its own.
   bool book = false;
   bool bookTour = false;
-  const char* justify = nullptr;        // How the book viewer justifies lines to begin with, or null.
-  std::optional<std::uint32_t> margin;  // The pixels it leaves round the text, if not the reader's.
-  // A record kept of what is done with the battery, and how.
+  const char* justify = nullptr;        // How the book viewer justifies lines at first, or null.
+  std::optional<std::uint32_t> margin;  // The pixels it leaves around the text, if not the reader's.
+  // The power check, which records what the battery is used for, and its
+  // settings.
   bool power = false;
   bn::reader::PowerCheck::Settings powerSettings;
 };
@@ -178,7 +180,7 @@ struct Limit {
   bool Over() const { return !untilClosed && std::chrono::steady_clock::now() >= deadline; }
 };
 
-// How one run of the application came to an end.
+// How one run of the application ended.
 enum class Ended : std::uint8_t {
   kOver,    // The time was up, or the window was closed.
   kAsleep,  // The device was put to sleep.
@@ -212,7 +214,7 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
     app.ViewText(checks.textTour);
   }
   if (checks.book) {
-    // The name was looked at before the run.
+    // main() checked the name before the run.
     static_cast<void>(app.ViewBook(checks.bookTour, checks.justify != nullptr ? checks.justify : "", checks.margin));
   }
   if (checks.power) {
@@ -222,14 +224,13 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   while (!limit.Over()) {
     app.Tick();
     if (app.Asleep()) {
-      return Ended::kAsleep;  // It has sent everything already.
+      return Ended::kAsleep;  // The application has already sent everything.
     }
     if (window != nullptr && !window->Pump()) {
       break;
     }
-    // As the device: a pause before each turn, none while there is work
-    // waiting but for one now and then, and the pause the hardware layer's
-    // to make.
+    // As on the device: a pause before each turn, none while work is waiting
+    // except for one now and then, and the hardware layer makes the pause.
     if (app.PauseUs() > 0) {
       bn::hw::WaitForTurn(app.Idle());
     }
@@ -239,9 +240,9 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   return app.Asleep() ? Ended::kAsleep : Ended::kOver;
 }
 
-// With the device asleep and no application running, waits for Power to
-// be pressed, passing over every other button. False if the time is up, or
-// the window is closed, first.
+// With the device asleep and no application running, waits for Power to be
+// pressed, ignoring every other button. Returns false if the time runs out,
+// or the window is closed, first.
 bool WaitForPower(bn::core::Input& input, bn::hw::PanelWindow* window, const Limit& limit) {
   while (!limit.Over()) {
     if (window != nullptr && !window->Pump()) {
@@ -341,15 +342,15 @@ int main(int argc, char** argv) {
     }
     checks.margin = static_cast<std::uint32_t>(std::min<std::uint64_t>(pixels, UINT32_MAX));
   }
-  // The hardware layer reads the image, as it has a device's partition.
+  // The hardware layer reads the image, as it reads a device's partition.
   if ((checks.text || checks.book) && bn::hw::SystemFonts().Size() == 0) {
     std::fprintf(stderr, "%s: cannot read %s, or there is nothing in it\n", checks.text ? "BN_TEXT" : "BN_BOOK",
                  checks.text ? textImage : bookImage);
     return 2;
   }
 
-  // The window is opened first, so that the application is given its
-  // buttons. It shows the same simulated panel as there is without it.
+  // Open the window first, so that the application receives the window's
+  // buttons. The window shows the same simulated panel that exists without it.
   std::unique_ptr<bn::hw::PanelWindow> window;
   if (withWindow) {
     window = bn::hw::PanelWindow::Open(bn::hw::SystemClock(), bn::hw::SystemSimDisplay(), bn::hw::SystemSimPower(),
@@ -369,7 +370,7 @@ int main(int argc, char** argv) {
   const Limit limit{.untilClosed = window != nullptr && !runMsGiven,
                     .deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(runMs)};
   // Each sleep ends a run, as it does on a device, and waking begins the
-  // next. What a device would lose in its sleep, the desktop keeps: the
+  // next. The desktop keeps what a device would lose in its sleep: the
   // panel's simulation, the scripted presses still to come, the counters.
   bn::core::StartCause cause = defaults.startCause;
   while (Run(ForRun(defaults, buttons, cause), checks, window.get(), limit) == Ended::kAsleep) {

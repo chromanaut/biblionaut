@@ -22,8 +22,9 @@ constexpr std::size_t kSentBytes = T5PanelBus::kSentBytes;
 // Four pixels of white.
 constexpr std::uint8_t kWhiteByte = 0xFF;
 
-// The refresh task: on the second core, above everything else the
-// firmware runs there, so that nothing comes between it and a row's time.
+// The refresh task runs on the second core, at a higher priority than
+// everything else the firmware runs there, so that nothing delays it past a
+// row's time.
 constexpr BaseType_t kRefreshCore = 1;
 constexpr UBaseType_t kRefreshPriority = 20;
 constexpr std::uint32_t kRefreshStackBytes = 6144;
@@ -40,8 +41,9 @@ core::SpanId SpanFor(core::RefreshMode mode) noexcept {
   return kSpanRefreshFull;
 }
 
-// A row as it is sent, in memory the bus can send from: all of it nothing
-// to begin with, which the bytes after the codes stay.
+// Allocates a row in the form it is sent, in memory the bus can send from.
+// Every byte starts as a code that drives nothing, and the bytes after the
+// codes stay that way.
 std::uint8_t* TakeRow() noexcept {
   auto* row = static_cast<std::uint8_t*>(heap_caps_malloc(kSentBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
   if (row != nullptr) {
@@ -57,12 +59,12 @@ bool T5PanelController::Start() noexcept {
     BN_TRACE_INSTANT(kInstantWrongDevice, 0);
     return false;
   }
-  // A refresh of this program's own is the only one that can be in
-  // progress: it is let finish, which takes a second at the most.
+  // Only a refresh that this program started can be in progress: wait for
+  // it to finish, which takes a second at most.
   while (refresh_.Busy()) {
     vTaskDelay(1);
   }
-  (void)Busy();  // Its trace span, if it was not yet seen to end.
+  (void)Busy();  // Records its trace span, if its end has not been seen yet.
   const std::uint32_t began = BN_TRACE_NOW();
   if (imageMemory_ == nullptr) {
     imageMemory_ = static_cast<std::uint8_t*>(heap_caps_malloc(2 * kImageBytes, MALLOC_CAP_SPIRAM));
@@ -111,7 +113,8 @@ bool T5PanelController::Busy() noexcept {
   }
   if (spanOpen_) {
     spanOpen_ = false;
-    // The voltages go down after every refresh: the span's argument says so.
+    // The voltages go down after every refresh, and the span's argument
+    // records that.
     BN_TRACE_TOP_SPAN_SINCE(busySpan_, busySince_, 1);
     BN_TRACE_INSTANT(kInstantPanelLateRows, refresh_.LastResult().lateRows);
   }
@@ -122,8 +125,8 @@ bool T5PanelController::Sleep() noexcept {
   if (Busy()) {
     return false;
   }
-  // The power chip is asleep after every refresh; the images are given up,
-  // and Start() makes them white again.
+  // The power chip is asleep after every refresh. The images are abandoned,
+  // and Start() fills them with white again.
   started_ = false;
   return true;
 }
@@ -132,13 +135,13 @@ void T5PanelController::Work(void* self) noexcept {
   auto* panel = static_cast<T5PanelController*>(self);
   for (;;) {
     (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    // The refresh handed over, if one was: it, and the images, are this
-    // task's until it is done.
+    // Takes the refresh, if one was passed: the refresh and the images
+    // belong to this task until it finishes.
     if (const std::optional<core::RefreshMode> mode = panel->refresh_.Take()) {
       panel->refresh_.Done(panel->Refresh(*mode));
-      // The loop finds out that the refresh is done when its wait ends.
-      // Waking it lets it go on with the panel at once, not after the rest
-      // of its pause.
+      // The loop learns that the refresh has finished when its wait ends.
+      // Waking the loop lets it continue with the panel at once, not after
+      // the rest of its pause.
       WakeLoop();
     }
   }
@@ -150,8 +153,8 @@ T5PanelController::RefreshResult T5PanelController::Refresh(core::RefreshMode mo
   if (!power_.Up(report)) {
     return result;  // Up() takes everything down again when it fails.
   }
-  // The bus's interrupt on the other core, so that it never holds the gate
-  // clock high past a row's time (docs/t5.md).
+  // Puts the bus's interrupt on the other core, so that it never holds the
+  // gate clock high past a row's time (docs/t5.md).
   const bool sent = bus_.Start(T5PanelBus::kClockHz, T5PanelBus::InterruptCore::kOther) &&
                     power_.SetOutputEnable(true) && power_.SetMode(true);
   if (sent) {
@@ -162,8 +165,8 @@ T5PanelController::RefreshResult T5PanelController::Refresh(core::RefreshMode mo
   bus_.Stop();
   (void)power_.Down(report);
   if (sent) {
-    // What the panel now shows is the next image; a refresh that was not
-    // sent leaves both images as they were.
+    // The panel now shows the next image. A refresh that was not sent
+    // leaves both images unchanged.
     std::copy_n(imageMemory_ + kImageBytes, kImageBytes, imageMemory_);
   }
   result.sent = sent;

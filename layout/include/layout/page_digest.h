@@ -5,29 +5,30 @@
 
 #include "layout/chapter_pager.h"
 
-// A checksum of pages, as the chapter pager gives them: so that the pages
-// a device came to can be shown to be the desktop's without either
-// carrying them all. `bn-pages figures` prints it, and so does the device
-// check for pages.
+// A checksum of pages, as the chapter pager returns them, so that a device's
+// pages can be shown to match the desktop's without either side keeping all
+// of them. `bn-pages figures` prints it, and so does the device check for
+// pages.
 //
-// Each page adds to a CRC-32 (core/checksum.h), little-endian: 29 bytes
-// for the page, which are the number of its chapter, the block and the
-// character its first line begins at, the same for the line after its
-// last, how high its lines stand and how many they are (4 bytes each),
-// and a byte of flags, 1 if it was filled down and 2 if it was cut short;
-// and then 28 bytes for each of its lines, which are its block, the
-// characters it begins and ends at, its width and where it stands on the
-// page (4 bytes each), its height, the space that belongs above it and
-// how many places between words it has (2 each), its flags (the kLine...
-// bits), and how many lines beside a dropped capital there are from it
-// down (a byte each); and, for a line of a row of a table set side by
-// side only, 4 more: where its cell begins and how wide it is (2 each).
+// Each page adds to a CRC-32 (core/checksum.h), in little-endian order. It
+// first adds 29 bytes for the page: the number of its chapter, the block and
+// the character that its first line begins at, the same for the line after
+// its last line, how far down its lines reach and how many lines it has (4
+// bytes each), and a byte of flags (1 if it was filled down, 2 if it was cut
+// short). It then adds 28 bytes for each of its lines: the line's block, the
+// characters that it begins and ends at, its width and where it stands on
+// the page (4 bytes each), its height, the space that belongs above it and
+// how many spaces between words it has (2 bytes each), its flags (the
+// kLine... bits), and how many lines beside a drop cap there are from it
+// down (1 byte each). Only for a line in a row of a table laid out side by
+// side, it adds 4 more bytes: where the line's cell begins and how wide it
+// is (2 bytes each).
 
 namespace bn::layout {
 
 class PageDigest final {
  public:
-  // A page that was found, of the chapter of that number, and its lines.
+  // Adds a page found in the chapter with that number, and its lines.
   void Add(std::uint32_t chapter, const ChapterPage& page, std::span<const ChapterLine> lines) noexcept;
 
   std::uint32_t Checksum() const noexcept { return crc_; }

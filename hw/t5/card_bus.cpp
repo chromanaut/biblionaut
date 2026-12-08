@@ -8,8 +8,8 @@
 
 #include "t5/board.h"
 
-// The T5's card is on an SPI bus of its own (MOSI 13, SCK 14, MISO 21,
-// select 12), which a radio the Lite does not have would share.
+// The T5's card has its own SPI bus (MOSI 13, SCK 14, MISO 21, select 12).
+// A radio, which the Lite does not have, would share it.
 
 namespace bn::hw {
 
@@ -29,7 +29,7 @@ std::atomic<bool> busReady{false};
 }  // namespace
 
 bool StartCardBus(CardBus& bus) noexcept {
-  // On another board these pins are something else.
+  // On another board these pins serve other purposes.
   if (!IsT5()) {
     return false;
   }

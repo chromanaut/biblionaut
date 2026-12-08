@@ -9,23 +9,23 @@
 #include "core/input.h"
 #include "hw/plane_controller.h"
 
-// The devices the desktop can simulate, each described once: its panel,
-// how long the panel takes over what it does, how the device is held to be
-// read, and its buttons. What the desktop's panel (SimDisplay) and window
-// (PanelView, DeviceLayout) do for a device comes from here.
+// The devices that the desktop can simulate, each described once: its
+// panel, how long the panel takes for each operation, how the device is held
+// for reading, and its buttons. The desktop's panel (SimDisplay) and window
+// (PanelView, DeviceLayout) take what they do for a device from here.
 
 namespace bn::hw {
 
-// How the panel's picture is turned, from the panel's own orientation, to
-// stand the way a book is read on the device: the panel's own word for it.
+// How to rotate the panel's picture from the panel's own orientation into
+// reading orientation on the device. This is core's own type for it.
 using ReadingTurn = core::PanelTurn;
 
-// An edge of the device, held the way a book is read on it.
+// An edge of the device, held in reading orientation.
 enum class Edge : std::uint8_t { kTop, kRight, kBottom, kLeft };
 
-// Where a button is: on `edge`, `length` long, from `start` along it. Both
-// are in the panel's pixels, measured from the panel's top along the left
-// and right edges, and from its left along the top and bottom.
+// Where a button is: on `edge`, `length` long, from `start` along the edge.
+// Both are in the panel's pixels, measured from the panel's top along the
+// left and right edges, and from its left along the top and bottom.
 struct ButtonSpot {
   core::Button button = core::Button::kBack;
   const char* label = "";  // Drawn on it, in 8 by 8 letters.
@@ -34,7 +34,7 @@ struct ButtonSpot {
   int length = 0;
 };
 
-// How long the panel stays busy over each thing it does.
+// How long the panel stays busy for each operation.
 struct PanelTimes {
   std::uint64_t fullRefreshUs = 0;
   std::uint64_t halfRefreshUs = 0;
@@ -43,13 +43,13 @@ struct PanelTimes {
   std::uint64_t powerOffUs = 0;
 };
 
-// What kind of controller a panel has, and so which panel is put over it.
+// What kind of controller a panel has, and so which panel class sits over it.
 enum class PanelKind : std::uint8_t {
-  // Two planes of a bit a pixel (hw/plane_controller.h), under a PlanePanel:
-  // the X4's and the X3's.
+  // Two planes of one bit per pixel (hw/plane_controller.h), under a
+  // PlanePanel: the X4's and the X3's controllers.
   kPlanes,
   // Two images of four levels (hw/level_controller.h), under a LevelPanel:
-  // the T5's, which is the firmware itself.
+  // the T5's, whose controller is the firmware itself.
   kLevels,
 };
 
@@ -57,25 +57,27 @@ struct DeviceProfile {
   const char* name = "";      // As BN_DEVICE names it.
   core::DisplaySize panel{};  // In the panel's own orientation.
   ReadingTurn turn = ReadingTurn::kNone;
-  // The levels of gray the panel shows: 2, or 4, by a gray pass on a panel
-  // of planes (hw::PlaneController::Levels()) and in the one refresh on a
-  // panel of levels.
+  // The levels of gray the panel shows: 2, or 4. A panel of planes shows 4
+  // through a gray pass (hw::PlaneController::Levels()), and a panel of
+  // levels shows them in its single refresh.
   std::uint32_t levels = 2;
   PanelKind kind = PanelKind::kPlanes;
   // How a panel of planes keeps its two planes (hw::PlaneController::PlanesKept()).
   hw::PlaneKeeping planes = hw::PlaneKeeping::kSwapping;
   PanelTimes times;
-  // Every spot a button is at. A button wired to more than one spot, as
-  // a device with Up and Down on both sides may have them, is listed once
-  // for each, and is the same button whichever is pressed.
+  // Every spot where a button is. A button wired to more than one spot, as
+  // Up and Down may be on a device with them on both sides, is listed once
+  // for each spot, and is the same button whichever spot is pressed.
   std::span<const ButtonSpot> buttons;
-  // Whether a touch panel lies over the panel, a touch on which stands for
-  // a button as on the T5 (hw/touch_turns.h).
+  // Whether a touch panel lies over the panel, where a touch stands for a
+  // button, as on the T5 (hw/touch_turns.h).
   bool touch = false;
   // How many pages of kFontPageBytes of the fonts image can be mapped at
-  // once: what the processor's address space has left beside the firmware.
+  // once: the room that the processor's address space has left beside the
+  // firmware.
   std::size_t fontPages = 0;
-  // The PSRAM its heap gives an ordinary request (hw::HeapPsramBytes()).
+  // The PSRAM that the device's heap serves to an ordinary request
+  // (hw::HeapPsramBytes()).
   std::size_t heapPsramBytes = 0;
 };
 
@@ -97,11 +99,12 @@ const DeviceProfile& T5() noexcept;
 // Every device the desktop can simulate, the X4 first.
 std::span<const DeviceProfile> Devices() noexcept;
 
-// The device of that name; null if there is none.
+// Returns the device with that name, or null if there is none.
 const DeviceProfile* FindDevice(std::string_view name) noexcept;
 
-// The device the BN_DEVICE environment variable names, or the X4 if it
-// names none, or none the desktop knows, which is said once.
+// The device that the BN_DEVICE environment variable names. Returns the X4
+// if the variable names no device, or one the desktop does not know, and
+// warns once in the second case.
 const DeviceProfile& ChosenDevice() noexcept;
 
 }  // namespace bn::hw

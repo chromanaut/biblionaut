@@ -6,9 +6,9 @@ namespace bn::hw {
 
 namespace {
 
-// A process that crashes on the desktop is examined with a debugger, so
-// nothing is saved here. For trying out what happens to a report afterwards,
-// BN_FAKE_CRASH makes this store hold an invented one.
+// On the desktop, a developer examines a crashed process with a debugger, so
+// this store saves nothing. To try out what happens to a report afterwards,
+// set BN_FAKE_CRASH, and this store holds an invented report.
 class DesktopCrashStore final : public core::CrashStore {
  public:
   DesktopCrashStore() noexcept {
@@ -63,7 +63,7 @@ class DesktopCrashStore final : public core::CrashStore {
   const core::CrashReport* Saved() noexcept override { return hasReport_ ? &report_ : nullptr; }
 
   void SetVersion(const char* version) noexcept override {
-    // The invented crash is said to come from this same build.
+    // The invented crash claims to come from this same build.
     if (hasReport_) {
       core::SetCrashText(report_.version, version);
     }

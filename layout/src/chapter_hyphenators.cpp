@@ -9,13 +9,13 @@ namespace bn::layout {
 
 namespace {
 
-// Every three-letter code of ISO 639-2 that has a two-letter code of ISO
-// 639-1, its bibliographic and its terminological form both where it has
-// two (`ger` and `deu`), each followed by that two-letter code: five letters
-// a code, in the order of the three, so that a code is found by halving.
-// From the list the Library of Congress publishes as the standard's
-// registration authority, which gives each code's ISO 639-1 code beside
-// it; THIRD_PARTY.md says so.
+// Every ISO 639-2 three-letter code that has an ISO 639-1 two-letter code,
+// in both its bibliographic and its terminological forms where it has two
+// (`ger` and `deu`), each followed by that two-letter code: five letters per
+// code, in the order of the three-letter codes, so that a binary search can
+// find a code. The codes come from the list that the Library of Congress
+// publishes as the standard's registration authority, which gives each
+// code's ISO 639-1 code beside it; THIRD_PARTY.md records this.
 constexpr std::string_view kLanguageCodes =
     "aaraaabkabafrafakaakalbsqamhamaraararganarmhyasmasavaavaveaeaymayazeazbakbabambmbaqeubelbebenbnbisbi"
     "bodbobosbsbrebrbulbgburmycatcacescschachchecechizhchucuchvcvcorkwcoscocrecrcymcyczecsdandadeudedivdv"
@@ -42,14 +42,14 @@ std::string_view PrimarySubtag(std::string_view tag) noexcept {
 
 char Small(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
 
-// The same letters, in either case.
+// Whether the two have the same letters, ignoring case.
 bool SameLetters(std::string_view one, std::string_view other) noexcept {
   return one.size() == other.size() &&
          std::equal(one.begin(), one.end(), other.begin(), [](char x, char y) { return Small(x) == Small(y); });
 }
 
-// A primary subtag, as the two-letter code where it is a three-letter code
-// that has one.
+// A primary subtag, or its two-letter code if it is a three-letter code that
+// has one.
 std::string_view CodeOf(std::string_view primary) noexcept {
   if (primary.size() != 3) {
     return primary;

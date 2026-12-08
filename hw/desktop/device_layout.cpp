@@ -8,16 +8,17 @@ namespace bn::hw {
 
 namespace {
 
-// The device's edge where it has no buttons; the gap between the panel and
-// a strip of buttons; how deep a strip is; and how far a button is inset in
-// its strip. Across a strip a button is 60 deep, enough for "Confirm", 56.
+// The width of the device's edge where it has no buttons; the gap between
+// the panel and a strip of buttons; the depth of a strip; and how far a
+// button is inset in its strip. Across a strip, a button is 60 deep, enough
+// for "Confirm", which needs 56.
 constexpr int kEdge = 16;
 constexpr int kGap = 8;
 constexpr int kStrip = 72;
 constexpr int kInset = 6;
 
-// `rect`, in something `height` high, turned a quarter-turn clockwise with
-// it.
+// Returns `rect`, inside an area `height` high, turned a quarter-turn
+// clockwise together with that area.
 Rect TurnedClockwise(const Rect& rect, int height) {
   return Rect{.x = height - rect.y - rect.height, .y = rect.x, .width = rect.height, .height = rect.width};
 }
@@ -25,7 +26,7 @@ Rect TurnedClockwise(const Rect& rect, int height) {
 }  // namespace
 
 DeviceLayout::DeviceLayout(const DeviceProfile& device, ViewTurn turn) noexcept {
-  // Laid out held as a book is read, with the panel turned to stand that way.
+  // Lays out the device held for reading, with the panel turned to match.
   const bool sideways = unsigned{std::to_underlying(device.turn)} % 2 == 1;
   const int width = sideways ? device.panel.height : device.panel.width;
   const int height = sideways ? device.panel.width : device.panel.height;
@@ -64,8 +65,9 @@ DeviceLayout::DeviceLayout(const DeviceProfile& device, ViewTurn turn) noexcept 
   }
 
   if (turn == ViewTurn::kAsPanel) {
-    // Turned back to the panel's own way: as many quarter-turns clockwise
-    // as, with the turn for reading, make a whole turn.
+    // Turns the layout back to the panel's own orientation, by as many
+    // quarter-turns clockwise as make a whole turn together with the reading
+    // turn.
     const unsigned turns = (4 - unsigned{std::to_underlying(device.turn)}) % 4;
     turns_ = turns;
     for (unsigned i = 0; i < turns; ++i) {
@@ -101,12 +103,12 @@ std::optional<PagePlace> DeviceLayout::PlaceAt(float x, float y) const noexcept 
   if (!panel_.Contains(x, y)) {
     return std::nullopt;
   }
-  // How far across and down the panel as the layout has it, from 0 to 1.
+  // How far across and down the laid-out panel the point is, from 0 to 1.
   float across = (x - static_cast<float>(panel_.x)) / static_cast<float>(panel_.width);
   float down = (y - static_cast<float>(panel_.y)) / static_cast<float>(panel_.height);
-  // Turned back to the page as read, a quarter-turn anticlockwise at a
-  // time: what is across a turned picture was down the one before, and
-  // what is down it was across, from its right.
+  // Turns the point back to the page in reading orientation, a quarter-turn
+  // counterclockwise at a time. What is across a turned picture was down the
+  // picture before the turn, and what is down it was across, from its right.
   for (unsigned i = 0; i < turns_; ++i) {
     const float before = across;
     across = down;

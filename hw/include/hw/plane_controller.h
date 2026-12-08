@@ -13,13 +13,15 @@
 // produced a band of rows at a time and written straight into a plane, and a
 // refresh then moves the panel from one image to the other.
 //
-// Pixels are in the panel's own orientation, which need not be the way the
-// device is held: turning a page into panel rows is the drawing code's job.
+// Pixels are in the panel's own orientation, which may differ from the way
+// the device is held. Turning a page into panel rows is the drawing code's
+// job.
 //
 // The two planes are roles, "new image" and "old image". What a refresh
 // leaves in them, and what switching the drive voltages off does to them,
-// is the controller's own: a port says which of the two ways below its
-// panel keeps them (PlaneController::PlanesKept()). Each was found on a device.
+// depends on the controller. A port reports which of the two ways below its
+// panel keeps them in (PlaneController::PlanesKept()). Each way was found on
+// a device.
 //
 // Swapping, as the X4's controller does (found by reading its planes back):
 //
@@ -32,11 +34,11 @@
 //    undoes the last swap: the old-image plane is then one image behind the
 //    panel, and anything written to the new-image plane for later is in the
 //    wrong one.
-//  - That holds for fast refreshes alone. With a full or half refresh among
-//    them, or a gray pass after one, the X4's planes were read back after
-//    the switch-off where it does not put them, and what the controller
-//    does then is not known: after a switch-off, what either plane holds
-//    is not to be counted on.
+//  - That holds only for fast refreshes. With a full or half refresh among
+//    them, or a gray pass after one, reading the X4's planes back after the
+//    switch-off found them where that rule does not put them, and what the
+//    controller does then is not known. So after a switch-off, the code
+//    that drives the panel must not rely on what either plane holds.
 //
 // Copying, as the X3's controller does (found by what its refreshes drew):
 //
@@ -46,18 +48,18 @@
 //
 // On either, nothing can be written while the panel is busy.
 //
-// So, for whatever drives the panel:
+// So, for the code that drives the panel:
 //
 //  - With the voltages on, the old-image plane needs nothing after a fast
-//    refresh. Write the next image and refresh again. (Swapping, the
-//    new-image plane then holds the image before the one shown; copying,
-//    the one shown.)
+//    refresh. Write the next image and refresh again. (On a panel that
+//    swaps, the new-image plane then holds the image before the one shown;
+//    on one that copies, it holds the one shown.)
 //  - On a panel that swaps, after the voltages have been switched off,
 //    write the old-image plane with what the panel shows before the next
 //    fast refresh, and write again anything written ahead of time. On one
 //    that copies, there is nothing to do.
 //  - A full or half refresh ignores the old-image plane. Writing both
-//    planes before one leaves everything right on either.
+//    planes before one leaves both planes correct on either kind of panel.
 
 namespace bn::hw {
 
@@ -78,8 +80,8 @@ enum class PlaneKeeping : std::uint8_t {
 // What the panel does once a refresh is finished.
 enum class AfterRefresh : std::uint8_t {
   kStayPowered = 0,  // Keep its drive voltages up: the next refresh starts sooner.
-  // Switch them off. The image stays; nothing more is drawn from the
-  // battery. On a panel that swaps its planes, they go back to the roles
+  // Switch them off. The image stays, and the panel draws nothing more from
+  // the battery. On a panel that swaps its planes, they go back to the roles
   // they had before the voltages came on.
   kPowerOff = 1,
 };
@@ -96,41 +98,41 @@ struct DisplayWindow {
   // The bytes it holds.
   constexpr std::size_t Size() const noexcept { return static_cast<std::size_t>(rows) * bytes; }
 
-  // Whether it is something, lies inside a panel of `size`, and `dataSize`
-  // bytes fill it exactly.
+  // Whether it is not empty, lies inside a panel of `size`, and is filled
+  // exactly by `dataSize` bytes.
   constexpr bool Fits(core::DisplaySize size, std::size_t dataSize) const noexcept {
     return rows > 0 && bytes > 0 && std::size_t{firstRow} + rows <= size.height &&
            std::size_t{firstByte} + bytes <= size.RowBytes() && dataSize == Size();
   }
 };
 
-// One panel. Implemented by each hardware port. Not for use from two tasks
+// One panel. Each hardware port implements it. Not for use from two tasks
 // at once.
 class PlaneController {
  public:
   virtual core::DisplaySize Size() const noexcept = 0;
 
-  // How the panel is turned in the device, to be read: what a page drawn
-  // the way it is read has to be turned back by to go into the panel's
-  // rows. Nothing, for a panel read as it stands.
+  // How the panel is turned in the device for reading: the turn that a page
+  // drawn in reading orientation must be turned back by to go into the
+  // panel's rows. kNone for a panel that is read as it stands.
   virtual core::PanelTurn ReadingTurn() const noexcept { return core::PanelTurn::kNone; }
 
-  // How many levels of gray the panel shows, black and white among them,
-  // evenly spaced: 2 on a panel driven black and white, 4 on one with a
+  // How many evenly spaced levels of gray the panel shows, including black
+  // and white: 2 on a panel driven in black and white, and 4 on one with a
   // gray pass (StartGrayRefresh()), which shows two grays between them.
   virtual std::uint32_t Levels() const noexcept { return 2; }
 
   // How the controller keeps its two planes through refreshes and
-  // switch-offs: see the top of this file for what each way asks of
-  // whatever drives the panel. Every port says, there being no way that
-  // every panel has.
+  // switch-offs: see the top of this file for what each way requires of the
+  // code that drives the panel. Every port must report it, because no single
+  // way holds for every panel.
   virtual PlaneKeeping PlanesKept() const noexcept = 0;
 
   // Wakes the panel and prepares it; both planes end up white. Call before
-  // anything else, and again after Sleep(). A refresh still in progress is
-  // abandoned: one may have been left running by the program's last run.
-  // May take some tens of milliseconds. Returns false if the panel could
-  // not be set up.
+  // anything else, and again after Sleep(). Start() abandons a refresh still
+  // in progress, which the program's last run may have left running. May
+  // take some tens of milliseconds. Returns false if the panel could not be
+  // set up.
   [[nodiscard]] virtual bool Start() noexcept = 0;
 
   // Writes whole rows into a plane, starting at row `firstRow`. `rows` holds
@@ -144,36 +146,37 @@ class PlaneController {
   // Writes a window of a plane, leaving the rest as it was. `data` is its
   // rows in order, each window.bytes bytes, packed as WriteRows() takes
   // them. A window one byte wide and the panel's height is eight columns of
-  // pixels: how a picture is written into a panel turned a quarter, eight of
-  // its rows at a time. Returns false, writing nothing, if the panel is not
-  // started or is busy, or the window does not fit (DisplayWindow::Fits()).
+  // pixels. This is how a picture is written into a panel turned a quarter,
+  // eight of the picture's rows at a time. Returns false, writing nothing, if
+  // the panel is not started or is busy, or the window does not fit
+  // (DisplayWindow::Fits()).
   [[nodiscard]] virtual bool WriteWindow(DisplayPlane plane, DisplayWindow window,
                                          std::span<const std::uint8_t> data) noexcept = 0;
 
   // Copies whole rows out of a plane, in the form WriteRows() takes them:
   // what the panel itself holds. This is for checking that the planes are
-  // what the code driving the panel believes them to be. It is slow, and no
-  // part of showing a picture. Returns false if the panel is busy, or
-  // cannot be read at all.
+  // what the code driving the panel believes them to be. It is slow, and not
+  // part of showing a picture. Returns false if the panel is busy, or cannot
+  // be read at all.
   [[nodiscard]] virtual bool ReadRows(DisplayPlane plane, std::uint16_t firstRow,
                                       std::span<std::uint8_t> rows) noexcept = 0;
 
-  // Starts a refresh and returns at once; Busy() says when it is over.
+  // Starts a refresh and returns at once; Busy() reports when it is over.
   // Returns false, starting nothing, if the panel is not started or is busy.
   [[nodiscard]] virtual bool StartRefresh(core::RefreshMode mode, AfterRefresh after) noexcept = 0;
 
   // Starts the gray pass, on a panel that shows grays, and returns at once;
-  // Busy() says when it is over. It follows a full or half refresh that
-  // showed a picture with each of its grays black. The planes then mark
-  // which pixels are gray, a set bit marking one: the old-image plane every
-  // gray pixel, the new-image plane the dark grays among them. A pixel the
-  // old plane marks is moved from black towards white: to a dark gray where
-  // the new plane marks it too, to a light gray where it does not. A pixel
-  // the old plane does not mark is left as it is. The planes say nothing of
-  // the picture afterwards; the next full or half refresh shows black and
-  // white again, from what is written for it. Returns false, starting
-  // nothing, on a panel that shows no grays, or if it is not started or is
-  // busy.
+  // Busy() reports when it is over. The pass follows a full or half refresh
+  // that showed a picture with each of its grays as black. The planes then
+  // mark which pixels are gray, with a set bit for each: the old-image plane
+  // marks every gray pixel, and the new-image plane marks the dark grays
+  // among them. The pass moves a pixel that the old plane marks from black
+  // toward white: to a dark gray where the new plane marks it too, and to a
+  // light gray where it does not. It leaves a pixel that the old plane does
+  // not mark as it is. Afterwards the planes do not hold the picture; the
+  // next full or half refresh shows black and white again, from what is
+  // written for it. Returns false, and starts nothing, on a panel that shows
+  // no grays, or if the panel is not started or is busy.
   [[nodiscard]] virtual bool StartGrayRefresh(AfterRefresh after) noexcept {
     static_cast<void>(after);
     return false;
@@ -183,11 +186,11 @@ class PlaneController {
   virtual bool Busy() noexcept = 0;
 
   // Switches the panel's drive voltages off, if a refresh left them on, and
-  // returns at once; Busy() says when it is done. The image stays, and the
-  // planes keep what they hold. On a panel that swaps them, they go back to
-  // the roles they had before the voltages came on, so the old-image plane
-  // may need writing again (see the top of this file). Returns false if the
-  // panel is not started or is busy.
+  // returns at once; Busy() reports when it is done. The image stays, and
+  // the planes keep what they hold. On a panel that swaps them, they go back
+  // to the roles they had before the voltages came on, so the old-image plane
+  // may need to be written again (see the top of this file). Returns false if
+  // the panel is not started or is busy.
   [[nodiscard]] virtual bool PowerOff() noexcept = 0;
 
   // Puts the panel into its lowest-power state. The image stays on it, but

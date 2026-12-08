@@ -4,17 +4,17 @@
 
 #include "layout/paragraph_setter.h"
 
-// A checksum of lines of text, as the setter gives them out: so that the
-// lines a device set can be shown to be the desktop's without either
-// carrying them all. `bn-lines --figures` prints it, and so does the
-// device check for layout.
+// A checksum of lines of text, as the paragraph setter returns them, so that
+// the lines that a device laid out can be shown to match the desktop's
+// without either side keeping all of them. `bn-lines --figures` prints it,
+// and so does the device check for layout.
 //
-// Each line adds 19 bytes to a CRC-32 (core/checksum.h), little-endian:
-// where it begins and ends, its width and its number in the paragraph
-// (4 bytes each), how many places between words it has (2), and a byte of
-// flags: 1 if a hyphen is shown, 2 if it is a last line, 4 if it is too
-// wide. A paragraph's lines begin again at number 0, so where one
-// paragraph ends and the next begins is in the checksum too.
+// Each line adds 19 bytes to a CRC-32 (core/checksum.h), in little-endian
+// order: where the line begins and ends, its width and its number in the
+// paragraph (4 bytes each), how many spaces between words it has (2 bytes),
+// and a byte of flags: 1 if it shows a hyphen, 2 if it is a last line, 4 if
+// it is too wide. Line numbers start again at 0 in each paragraph, so the
+// checksum also covers where one paragraph ends and the next begins.
 
 namespace bn::layout {
 

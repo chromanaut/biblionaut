@@ -13,14 +13,14 @@ constexpr unsigned kFresh = 0x80U;
 constexpr unsigned kKey = 0x10U;
 constexpr unsigned kPointCount = 0x0FU;
 constexpr std::uint32_t kWhole = 1000;
-// The left third of the page as read turns back.
+// A touch on the left third of the page, in reading orientation, turns back.
 constexpr std::uint16_t kBackUnder = 333;
 // The band across the top of the page that sets the light, and the one
 // across the bottom that stands for Confirm.
 constexpr std::uint16_t kLightBandUnder = 80;
 constexpr std::uint16_t kConfirmBandFrom = 920;
 
-// `value` of `max` in thousandths, the edge for anything past it.
+// `value` in thousandths of `max`, clamped to the edge for anything beyond it.
 std::uint16_t Thousandths(std::uint16_t value, std::uint16_t max) noexcept {
   if (max == 0) {
     return 0;
@@ -80,7 +80,7 @@ std::uint16_t LightAcross(std::uint16_t across) noexcept {
 
 std::optional<std::uint16_t> TouchFinger::Down(PagePlace place) noexcept {
   if (kind_ == Kind::kUp) {
-    // Where it lands says what it is, for as long as it is down.
+    // Where the finger lands decides its role for as long as it is down.
     if (OnLightBand(place)) {
       kind_ = Kind::kLight;
       light_ = LightAcross(place.across);

@@ -1,17 +1,18 @@
 # Firmware entry point: app_main().
 #
 # esp_partition, esp_timer and spi_flash are for the partition check
-# (BN_PARTITION_CHECK below). They are named whether or not it is built:
-# ESP-IDF works out what a component requires before the project's options
-# are known, and every firmware has those three anyway.
+# (BN_PARTITION_CHECK below). They are listed whether or not the check is
+# built, because ESP-IDF resolves what a component requires before the
+# project's options are known, and every firmware has those three anyway.
 idf_component_register(
   SRCS "app_main.cpp"
   PRIV_REQUIRES bn_hw esp_partition esp_rom esp_system esp_timer freertos spi_flash)
 
-# bn_reader, bn_core and bn_core_runtime are defined by the project after
-# components are registered; CMake resolves the names when it generates.
-# The parts the checks' and the viewers' headers include are named too, for
-# app_main.cpp's bound on what the application makes whole.
+# The project defines bn_reader, bn_core and bn_core_runtime after it
+# registers the components. CMake resolves the names when it generates the
+# build. The libraries whose headers the checks and the viewers include are
+# listed too, for app_main.cpp's limit on the objects that the application
+# allocates whole.
 target_link_libraries(${COMPONENT_LIB} PRIVATE bn_reader bn_core bn_epub bn_layout bn_hyph_en_us)
 
 # The operator new / delete replacements go into this component as objects,
@@ -19,7 +20,7 @@ target_link_libraries(${COMPONENT_LIB} PRIVATE bn_reader bn_core bn_epub bn_layo
 target_sources(${COMPONENT_LIB} PRIVATE $<TARGET_OBJECTS:bn_core_runtime>)
 
 # A firmware that crashes on purpose (see BN_CRASH_TEST in the project file).
-# The code for it, crash_test.cpp, is only part of such a build.
+# Only such a build compiles its code, crash_test.cpp.
 if(BN_CRASH_TEST)
   set(bn_crash_kinds fault abort oom stack hang)
   list(FIND bn_crash_kinds "${BN_CRASH_TEST}" bn_crash_kind)
@@ -164,8 +165,8 @@ elseif(BN_BOOK_TOUR)
 endif()
 
 # A firmware that checks, at start, that the panel takes windows narrower
-# than whole rows (see BN_WINDOW_CHECK in the project file). The code for
-# it, window_check.cpp, is only part of such a build.
+# than whole rows (see BN_WINDOW_CHECK in the project file). Only such a
+# build compiles its code, window_check.cpp.
 if(BN_WINDOW_CHECK)
   message(WARNING "This firmware writes the panel through windows at start, and checks what it holds. "
                   "Configure with -DBN_WINDOW_CHECK=OFF for a normal build.")
@@ -174,8 +175,8 @@ if(BN_WINDOW_CHECK)
 endif()
 
 # A firmware that shows a picture in the panel's grays at start (see
-# BN_GRAY_CHECK in the project file). The code for it, gray_check.cpp, is
-# only part of such a build.
+# BN_GRAY_CHECK in the project file). Only such a build compiles its code,
+# gray_check.cpp.
 if(BN_GRAY_CHECK)
   message(WARNING "This firmware shows a picture in grays at start, in stages, for about two minutes. "
                   "Configure with -DBN_GRAY_CHECK=OFF for a normal build.")
@@ -185,8 +186,8 @@ if(BN_GRAY_CHECK)
 endif()
 
 # A firmware that checks the fonts partition at start (see
-# BN_PARTITION_CHECK in the project file). The code for it,
-# partition_check.cpp, is only part of such a build.
+# BN_PARTITION_CHECK in the project file). Only such a build compiles its
+# code, partition_check.cpp.
 if(BN_PARTITION_CHECK)
   message(WARNING "This firmware checks the fonts partition at start. Flashing it fills that partition with a "
                   "pattern, in place of any fonts image. Configure with -DBN_PARTITION_CHECK=OFF for a normal "
@@ -210,8 +211,9 @@ if(BN_POWER_CHECK)
     message(FATAL_ERROR "BN_POWER_CHECK records the test pattern's refreshes, and a viewer takes the test pattern's "
                         "place: configure with BN_DRAWING_VIEWER, BN_TEXT_VIEWER and BN_BOOK_VIEWER OFF.")
   endif()
-  # The settings ESP-IDF made for this build directory have to be the ones
-  # this kind of firmware needs: it keeps them, whatever is asked for later.
+  # The settings that ESP-IDF made for this build directory must be the ones
+  # this kind of firmware needs, because ESP-IDF keeps them whatever is asked
+  # for later.
   if(BN_POWER_CHECK STREQUAL "awake" AND CONFIG_PM_ENABLE)
     message(FATAL_ERROR "BN_POWER_CHECK=awake is the firmware without power management, and this build "
                         "directory's settings have it. Build in a directory of its own (see BN_POWER_CHECK in "

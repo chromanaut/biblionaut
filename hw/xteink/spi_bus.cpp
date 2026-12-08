@@ -22,19 +22,19 @@ constexpr gpio_num_t kPinDataIn = GPIO_NUM_7;
 
 // What a card answers to the reset command: "idle, no errors".
 constexpr std::uint8_t kSdCardIdle = 0x01;
-// What is read when nothing answers.
+// The byte read when nothing answers.
 constexpr std::uint8_t kNoReply = 0xFF;
 
-// Tells an SD card to keep off the bus, and returns its reply.
+// Tells an SD card to stay off the bus, and returns its reply.
 //
-// A card starts out in its native mode, in which it has no select line: it
+// A card starts in its native mode, in which it has no select line: it
 // treats everything on the clock and data-out wires as addressed to it, and
 // may answer by driving the data-out wire itself. Pixel data for the panel
 // would reach it as a stream of garbled commands. The first step of talking
 // to a card over SPI, the reset command sent with its select line low,
-// switches it for good to a mode in which it ignores the bus unless
-// selected. That one step is all that is done here; using the card comes
-// with the storage layer, which starts with the same command.
+// switches it permanently to a mode in which it ignores the bus unless
+// selected. This function takes only that one step. The storage layer,
+// which uses the card, starts with the same command.
 std::uint8_t ParkSdCard() noexcept {
   // The select line: an output, high (not selected) from the start.
   gpio_set_level(kPinSdCardSelect, 1);
@@ -51,7 +51,7 @@ std::uint8_t ParkSdCard() noexcept {
   spi_device_interface_config_t config = {};
   config.clock_speed_hz = 400'000;
   config.mode = 0;
-  config.spics_io_num = -1;  // The select line is driven by hand, above and below.
+  config.spics_io_num = -1;  // The code drives the select line by hand, above and below.
   config.queue_size = 1;
   spi_device_handle_t card = nullptr;
   if (spi_bus_add_device(kSharedSpiHost, &config, &card) != ESP_OK) {
@@ -88,7 +88,7 @@ std::uint8_t ParkSdCard() noexcept {
       reply = exchange(0xFF);
     }
     gpio_set_level(kPinSdCardSelect, 1);
-    exchange(0xFF);  // A few more pulses, for the card to let go of the data-in wire.
+    exchange(0xFF);  // A few more pulses, so that the card releases the data-in wire.
   }
 
   spi_device_release_bus(card);
@@ -120,8 +120,8 @@ bool StartSharedSpiBus() noexcept {
 
   const std::uint8_t reply = ParkSdCard();
   BN_TRACE_INSTANT(kInstantSdCardParked, reply);
-  // What is driven from here stays driven while the chip sleeps: the card
-  // and the panel are still listening.
+  // The pins that this code drives stay driven while the chip sleeps: the
+  // card and the panel are still listening.
   KeepPinThroughSleep(kPinClock);
   KeepPinThroughSleep(kPinDataOut);
   KeepPinThroughSleep(kPinSdCardSelect);

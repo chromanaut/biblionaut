@@ -9,28 +9,29 @@
 #include "draw/font.h"
 #include "epub/character_set.h"
 
-// Which characters of a book no face of a fonts image has: what a reader
-// of the book would see drawn as the glyph for what a face lacks.
+// Finds which characters of a book no face of a fonts image has: the characters
+// that someone reading the book would see drawn as a face's glyph for a missing
+// character.
 //
-// Of the characters of a set (epub/character_set.h), as a book's chapters
-// keep those their text uses, the ones that count are those a page draws:
-// not a control character (below U+0020, and U+007F to U+009F), which text
-// has only as a line's end or a tab, and not one that is never drawn
-// (FaceMeasure::Drawn()), such as a soft hyphen. A face has a character if
-// it gives a glyph for it (draw::Face::Find()), whatever the face's role,
-// style or size: so what is counted is what the whole image lacks, and a
-// character the book's own face lacks and its fallback face has is not.
+// Of the characters in a set (epub/character_set.h), in which a book's chapters
+// record the characters that their text uses, only those that a page draws
+// count: not a control character (below U+0020, and U+007F to U+009F), which
+// text has only as a line end or a tab, and not a character that is never drawn
+// (FaceMeasure::Drawn()), such as a soft hyphen. A face has a character if it
+// returns a glyph for it (draw::Face::Find()), whatever the face's role, style
+// or size. So the count is of what the whole image lacks, and a character that
+// the book's own face lacks and its fallback face has is not counted.
 //
-// The set is what is worked on: the characters that do not count are taken
-// out of it, and then each that a face has, so that what is left is what
-// the image lacks. The faces are looked in one at a time, each held while
-// it is (draw::FontImage::Hold()) and then let go, so that an image read
-// through a core::ByteMap holds one face at the most for this.
+// The class works on the set itself: it removes the characters that do not
+// count, and then each character that a face has, so that what remains is what
+// the image lacks. It looks in the faces one at a time, holding each while it
+// looks (draw::FontImage::Hold()) and then releasing it, so that an image read
+// through a core::ByteMap holds at most one face for this.
 //
-// A Step() looks at one row of the set (256 characters) in one face, or
-// takes the characters that do not count out of one row: a search of the
-// face's ranges for each character left in the row at the most, 256
-// searches of draw::Face::kMostSteps steps.
+// A Step() looks at one row of the set (256 characters) in one face, or removes
+// the characters that do not count from one row: at most one search of the
+// face's ranges for each character left in the row, which is 256 searches of
+// draw::Face::kMostSteps steps.
 //
 // Used by one task.
 
@@ -38,32 +39,33 @@ namespace bn::layout {
 
 class FontCoverage {
  public:
-  // Gets ready to take out of `set` what does not count and what `fonts`
-  // has. Both are the caller's, and in use until it is over. `fonts` is
-  // open; one that is not has no faces, and lacks every character.
+  // Prepares to remove from `set` the characters that do not count and those
+  // that `fonts` has. The caller owns both, and they stay in use until the work
+  // is over. `fonts` is open; an image that is not open has no faces, and lacks
+  // every character.
   void Begin(epub::CharacterSet& set, draw::FontImage& fonts) noexcept;
 
-  // Does the next piece. Returns true if there is more to do, false once
-  // it is over.
+  // Does the next piece of work. Returns true if there is more to do, false
+  // once the work is over.
   [[nodiscard]] bool Step() noexcept;
 
-  // Once it is over: how many characters of the set counted, and how many
-  // of them no face has, which are those left in the set. And whether a
-  // face could not be held, so that what it has was not looked at, and
-  // what is said to be lacking is so much at the most.
+  // Once the work is over: how many characters of the set counted, and how many
+  // of them no face has, which are the characters left in the set. And whether
+  // some face could not be held, so that its characters were not checked and
+  // Lacking() is an upper bound.
   std::uint32_t Counted() const noexcept { return counted_; }
   std::uint32_t Lacking() const noexcept { return lacking_; }
   bool FacesUnread() const noexcept { return facesUnread_ != 0; }
 
-  // Whether a character counts: one a page of a book's text draws.
+  // Whether a character counts: whether a page of a book's text draws it.
   static bool Counts(std::uint32_t codePoint) noexcept;
 
  private:
   epub::CharacterSet* set_ = nullptr;
   draw::FontImage* fonts_ = nullptr;
-  // Which face is being looked in, held (the characters that do not count
-  // are taken out first, as though by a face before the first), and which
-  // of the set's rows.
+  // The face being looked in, which is held, and the current row of the set.
+  // Step() removes the characters that do not count first, as though for a face
+  // before the first.
   std::size_t faceIndex_ = 0;
   draw::Face face_;
   bool sifted_ = false;
@@ -74,39 +76,39 @@ class FontCoverage {
   std::uint32_t facesUnread_ = 0;
 };
 
-// What a book's characters came to, as the import check and bn-bundle
-// figures say it.
+// A summary of a book's characters, as the import check and bn-bundle figures
+// report it.
 struct CharactersFound {
-  // The characters its chapters use, the rows of 256 they are in, and
+  // The characters that its chapters use, the rows of 256 that they are in, and
   // whether every one was kept.
   std::uint32_t count = 0;
   std::size_t rows = 0;
   bool whole = true;
-  // Whether there was a fonts image to set them beside; and if there was,
-  // how many of the characters a page draws, how many of those no face
-  // has, and whether some faces could not be read.
+  // Whether there was a fonts image to compare them with; and if there was, how
+  // many of the characters a page draws, how many of those no face has, and
+  // whether some faces could not be read.
   bool fonts = false;
   std::uint32_t counted = 0;
   std::uint32_t lacking = 0;
   bool facesUnread = false;
 };
 
-// The most a line of SayCharacters() is.
+// The most bytes that a line of SayCharacters() takes.
 inline constexpr std::size_t kMostCharactersSaid = 160;
 
-// "characters: 158 in 9 rows." where there is no fonts image, and with
-// one "characters: 158 in 9 rows; 150 drawn, 2 of them in no face of the
-// fonts.", with "and more with no room" after the rows where not every
-// character was kept and "whose faces were not all read" after the fonts
-// where some could not be: made in `room`, and given.
+// Writes into `room`, and returns, "characters: 158 in 9 rows." where there is
+// no fonts image, and with one "characters: 158 in 9 rows; 150 drawn, 2 of them
+// in no face of the fonts.", with "and more with no room" after the rows where
+// not every character was kept, and "whose faces were not all read" after the
+// fonts where some faces could not be read.
 std::string_view SayCharacters(const CharactersFound& found, std::span<char, kMostCharactersSaid> room) noexcept;
 
-// The characters the reader draws of its own, whatever a book's text is:
-// Basic Latin, which a list's markers and the numbers of pages are made
-// of; the hyphen a line that ends inside a word is shown with, U+2010
-// (where a face has none, U+002D); the disc, circle and square that stand
-// before an item of a list; and U+FFFD, drawn for bytes that are not
-// UTF-8. Each as its first and last character.
+// The characters that the firmware draws itself, whatever a book's text is:
+// Basic Latin, which a list's markers and page numbers are made of; the hyphen
+// shown at the end of a line that ends inside a word, U+2010 (U+002D where a
+// face has none); the disc, circle and square that stand before an item of a
+// list; and U+FFFD, drawn for bytes that are not valid UTF-8. Each run is given
+// as its first and last character.
 struct CharacterRun {
   std::uint32_t first = 0;
   std::uint32_t last = 0;

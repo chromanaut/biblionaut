@@ -3,54 +3,57 @@
 #include <atomic>
 #include <optional>
 
-// Work handed from one task to another and back, as safe on two cores as
+// Hands work from one task to another and back, as safely on two cores as
 // on one.
 //
-// The giver writes whatever the work is to use, and hands it over with
-// Give(), which takes a request; it then wakes the worker in a way of its
-// own (a FreeRTOS notification on a device). The worker Take()s the request,
-// does the work, and hands it back with Done(), which takes the result. Once
-// Busy() says the work is back, the giver reads the result and whatever
-// else the worker wrote, and may write again.
+// The giver writes the data that the work will use, and hands the work over
+// by passing a request to Give(). It then wakes the worker by its own means
+// (a FreeRTOS notification on a device). The worker takes the request with
+// Take(), does the work, and hands the work back by passing the result to
+// Done(). Once Busy() reports that the work is back, the giver reads the
+// result and anything else the worker wrote, and may write again.
 //
-// What one side wrote before handing over is seen by the other once it has
-// what was handed: Give() and Done() release it, and Take() and Busy()
-// acquire it (std::memory_order). So everything the work shares is the
-// side's that holds it: the giver's while Busy() is false, the worker's
-// from a Take() that gave a request until Done(). Neither side touches it
-// while the other holds it. That is the whole of the rule, and nothing here
-// can hold a side to it: it is kept by reading the code of each side.
+// Each side sees what the other wrote before handing over, once it has
+// received what was handed: Give() and Done() release those writes, and
+// Take() and Busy() acquire them (std::memory_order). So all the data that
+// the work shares belongs to the side that holds the work: to the giver
+// while Busy() is false, and to the worker from a Take() that returns a
+// request until Done(). Neither side touches the data while the other holds
+// it. That is the whole rule, and this class cannot enforce it: only reading
+// the code of each side shows that the rule is kept.
 //
-// One giver and one worker, each a task of its own: the T5's refresh is
-// one (t5/panel_controller.h). Its tests hand work back and forth on two
-// threads, which a build with ThreadSanitizer watches (docs/checks.md).
+// It serves one giver and one worker, each in a separate task; the T5's
+// refresh is one such pair (t5/panel_controller.h). Its tests hand work back
+// and forth between two threads, under a build with ThreadSanitizer
+// (docs/checks.md).
 
 namespace bn::hw {
 
 template <typename Request, typename Result>
 class Handoff {
  public:
-  // The giver: hands `request` over. False, handing nothing, while the
-  // worker holds the work.
+  // For the giver: hands `request` over. Returns false, and hands nothing
+  // over, while the worker holds the work.
   [[nodiscard]] bool Give(const Request& request) noexcept {
     if (Busy()) {
       return false;
     }
     request_ = request;
-    // Last: what was written before it is the worker's to read.
+    // Store this last: the worker may read everything written before it.
     busy_.store(true, std::memory_order_release);
     return true;
   }
 
-  // The giver: whether the worker holds the work, given and not yet done.
+  // For the giver: whether the worker holds the work, which has been handed
+  // over and is not yet done.
   [[nodiscard]] bool Busy() const noexcept { return busy_.load(std::memory_order_acquire); }
 
-  // The giver, once Busy() is false: the result of the work done last, or
-  // a Result made by default before any.
+  // For the giver, once Busy() is false: the result of the last work done,
+  // or a default-constructed Result before any work is done.
   const Result& LastResult() const noexcept { return result_; }
 
-  // The worker: the request, if work has been handed over and not yet
-  // done; the work is then the worker's until Done().
+  // For the worker: returns the request if work has been handed over and is
+  // not yet done. The worker then holds the work until Done().
   [[nodiscard]] std::optional<Request> Take() const noexcept {
     if (!busy_.load(std::memory_order_acquire)) {
       return std::nullopt;
@@ -58,10 +61,11 @@ class Handoff {
     return request_;
   }
 
-  // The worker: the work is done, with `result`, and is the giver's again.
+  // For the worker: marks the work done with `result`, and hands the work
+  // back to the giver.
   void Done(const Result& result) noexcept {
     result_ = result;
-    // Last: what was written before it is the giver's to read.
+    // Store this last: the giver may read everything written before it.
     busy_.store(false, std::memory_order_release);
   }
 

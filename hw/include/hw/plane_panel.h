@@ -11,56 +11,59 @@
 
 namespace bn::hw {
 
-// A panel whose controller holds two planes of a bit a pixel (the X4's, the
-// X3's, and the desktop's simulation of them: hw/plane_controller.h), shown
-// pictures as core/display.h has it.
+// A panel whose controller holds two planes of one bit per pixel (the X4's,
+// the X3's, and the desktop's simulation of them: hw/plane_controller.h).
+// It shows pictures through the interface in core/display.h.
 //
-// What the controller's planes hold is followed here, by the rules the
-// controller keeps them by (PlaneController::PlanesKept()): which of its
-// two memories is the new-image plane, what each holds, and what the panel
-// shows. So whoever draws needs to know none of it, and this knows, at each
-// point, whether a fast refresh would be right:
+// This class tracks what the controller's planes hold, by the rules that the
+// controller keeps them by (PlaneController::PlanesKept()): which of its two
+// memories is the new-image plane, what each holds, and what the panel
+// shows. So the drawing code needs to know none of this, and this class
+// knows at each point whether a fast refresh would be correct:
 //
-//  - A fast refresh is right only if the old-image plane holds what the
-//    panel shows. If it does not, a fast refresh asked for is made a half
-//    one, which drives every pixel by the new-image plane alone.
-//  - A picture is written in black and white, every pixel that is not white
-//    black, into the new-image plane, and for a half or full refresh into
-//    the old-image plane too. On a panel that shows four levels, a picture
-//    with grays in it is then written again as the marks of its grays, and
-//    the gray pass shows them (PlaneController::StartGrayRefresh()).
+//  - A fast refresh is correct only if the old-image plane holds what the
+//    panel shows. If it does not, the panel makes a half refresh instead of
+//    a requested fast one; a half refresh drives every pixel by the
+//    new-image plane alone.
+//  - The panel writes a picture in black and white, with every pixel that
+//    is not white as black, into the new-image plane, and for a half or full
+//    refresh into the old-image plane too. On a panel that shows four
+//    levels, the panel then writes a picture that has grays a second time,
+//    as the marks of its grays, and the gray pass shows them
+//    (PlaneController::StartGrayRefresh()).
 //  - Once the picture is shown and the drive voltages are switched off, if
 //    the old-image plane may not hold the picture in black and white, the
-//    picture is written into it once more, so that the next picture can be
-//    shown by a fast refresh. Until then the picture is held (Holding()).
-//    On any panel that is after a gray pass, which leaves its marks in the
-//    planes. On a panel that swaps its planes it is after every switch-off:
-//    where the X4's planes are left then follows its rule (as they were when
-//    the voltages came on) after fast refreshes alone, and was read back
-//    otherwise with a half or full refresh among them; so what either holds
-//    is taken not to be known, and a picture written ahead is written
-//    again.
+//    panel writes the picture into it once more, so that it can show the
+//    next picture by a fast refresh. Until then it holds the picture
+//    (Holding()). On any panel, this happens after a gray pass, which leaves
+//    its marks in the planes. On a panel that swaps its planes, it happens
+//    after every switch-off. Where the X4's planes end up then follows the
+//    X4's rule (as they were when the voltages came on) after fast refreshes
+//    alone; with a half or full refresh among them, reading the planes back
+//    found them elsewhere. So this class treats what either plane holds as
+//    not known, and writes a picture written ahead again.
 //
-// A picture's pixels, in any of its levels, are turned into the planes'
-// bits through a table for each byte, kChunkBytes of each plane at a time;
-// a picture in two levels is written as it is, its bytes being the planes'
-// own. Nothing waits but Sleep(): Tick() writes strips until the time it is
-// given.
+// The panel converts a picture's pixels, at any of its levels, into the
+// planes' bits through a lookup table for each byte, kChunkBytes of each
+// plane at a time. It writes a picture of two levels unchanged, because its
+// bytes are already the planes' bits. No method waits except Sleep(): Tick()
+// writes strips until the time it is given.
 class PlanePanel final : public core::Display {
  public:
-  // A refresh, or the switching off of the voltages, still under way after
-  // this long is taken to have failed.
+  // If a refresh, or switching the voltages off, is still under way after
+  // this long, the panel treats it as failed.
   static constexpr std::uint64_t kGiveUpUs = 20'000'000;
-  // Bytes of a plane turned from a picture's pixels and written at a time.
+  // How many bytes of a plane the panel converts from a picture's pixels and
+  // writes at a time.
   static constexpr std::size_t kChunkBytes = 2048;
 
-  // Both outlast this.
+  // Both must outlive this object.
   PlanePanel(PlaneController& controller, core::Clock& clock) noexcept : controller_(controller), clock_(clock) {}
 
   core::DisplaySize Size() const noexcept override { return controller_.Size(); }
   core::PanelTurn ReadingTurn() const noexcept override { return controller_.ReadingTurn(); }
   std::uint32_t Levels() const noexcept override { return controller_.Levels(); }
-  // A plane keeps eight pixels to a byte.
+  // A plane stores eight pixels per byte.
   std::uint16_t ColumnStep() const noexcept override { return 8; }
 
   [[nodiscard]] bool Start() noexcept override;
@@ -77,39 +80,41 @@ class PlanePanel final : public core::Display {
   const core::ShowReport& LastShow() const noexcept override { return report_; }
   [[nodiscard]] bool Sleep() noexcept override;
 
-  // Has both planes read back out of the controller whenever the panel is
-  // at rest after something has changed them, and checked against what
-  // this believes they hold: whether this code keeps the planes as the
-  // controller does. Each plane's check is in the trace (hw/new_plane_held,
-  // hw/old_plane_held: 1 as it should, 0 not, 2 if what it should hold is
-  // not known), with the counts in the metrics (plane_checks,
-  // planes_unexpected). What each plane holds is followed as a sum over its
-  // bytes and where they are, which a plane read back is summed the same
-  // way to; written in any order, a plane comes to the same sum. A plane
-  // that does not hold what it should, or whose contents are not known, is
-  // compared with what else it could hold, and the trace says which it
-  // matched (hw/new_plane_found, hw/old_plane_found): what the other plane
-  // should hold, the picture last shown, the marks of the last gray pass,
-  // white, or the picture last written ahead. Reading is
-  // slow, a chunk of rows each step of Tick(), and a picture shown or
-  // prepared puts it off until the panel is next at rest. A controller
-  // that cannot be read is said once (hw/planes_unreadable), and nothing
-  // more is read. Call before Start().
+  // Makes the panel read both planes back out of the controller whenever it
+  // is at rest after something has changed them, and check them against what
+  // this class believes they hold. The check shows whether this code tracks
+  // the planes the way the controller keeps them. The trace records each
+  // plane's check (hw/new_plane_held, hw/old_plane_held: 1 if it held what
+  // it should, 0 if not, 2 if what it should hold is not known), and the
+  // metrics hold the counts (plane_checks, planes_unexpected). The panel
+  // tracks what each plane holds as a sum over its bytes and their
+  // positions, and sums a plane read back the same way; a plane written in
+  // any order gives the same sum. The panel compares a plane that does not
+  // hold what it should, or whose contents are not known, with what else it
+  // could hold, and the trace records which one it matched
+  // (hw/new_plane_found, hw/old_plane_found): what the other plane should
+  // hold, the picture last shown, the marks of the last gray pass, white, or
+  // the picture last written ahead. Reading is slow, one chunk of rows in
+  // each step of Tick(), and showing or preparing a picture postpones it
+  // until the panel is next at rest. If the controller cannot be read, the
+  // trace records that once (hw/planes_unreadable), and the panel reads
+  // nothing more. Call this before Start().
   void CheckPlanes() noexcept { checking_ = true; }
-  // Planes read back and checked, and found not to hold what they should.
+  // How many planes the panel has read back and checked, and how many it
+  // found not to hold what they should.
   std::uint32_t PlanesChecked() const noexcept { return planesChecked_; }
   std::uint32_t PlanesUnexpected() const noexcept { return planesUnexpected_; }
 
  private:
   // What the panel is doing.
   enum class Phase : std::uint8_t {
-    kIdle,            // Nothing; the picture shown may be held, the voltages off.
+    kIdle,            // Nothing; the picture shown may be held, and the voltages are off.
     kWriting,         // The picture's strips, for its refresh.
     kRefreshing,      // The refresh that shows it.
     kGrayWriting,     // Its strips again, as the marks of its grays.
     kGrayRefreshing,  // The gray pass.
-    kResting,         // The voltages kept up after it, for another picture.
-    kPoweringOff,     // The voltages being switched off.
+    kResting,         // Keeping the voltages up after it, for another picture.
+    kPoweringOff,     // Switching the voltages off.
     kSettling,        // Its strips again, into the old-image plane.
     kPreparing,       // Another picture's strips, into the new-image plane, ahead.
     kFailed,
@@ -124,8 +129,8 @@ class PlanePanel final : public core::Display {
   };
 
   // What one of the controller's memories holds: not known, the marks of a
-  // gray pass, blank (white), or a picture in black and white, by the
-  // number it was given when it came here.
+  // gray pass, blank (white), or a picture in black and white, identified by
+  // the number that the panel gave the picture when it received it.
   using Content = std::uint32_t;
   static constexpr Content kUnknown = 0;
   static constexpr Content kMarks = 1;
@@ -143,54 +148,61 @@ class PlanePanel final : public core::Display {
   };
 
   std::size_t OldIs() const noexcept { return newIs_ ^ 1U; }
-  // The old-image plane holds what the panel shows.
+  // Whether the old-image plane holds what the panel shows.
   bool FastRight() const noexcept { return shown_ >= kBlank && memory_.at(OldIs()) == shown_; }
   // Starts a pass of `picture`'s strips.
   void BeginPass(core::PanelPicture& picture, Pass pass, bool toNew, bool toOld) noexcept;
-  // The pass's next strip can be written now: the picture has it ready, or
-  // the pass is over.
+  // Whether the pass's next strip can be written now: the picture has it
+  // ready, or the pass is over.
   bool NextStripReady() const noexcept;
-  // Writes the pass's next strip. True when the pass is over (or has
+  // Writes the pass's next strip. Returns true when the pass is over (or has
   // failed, or the picture was given up).
   bool WriteNextStrip() noexcept;
-  // Writes rows of one plane, whole rows or a window, as the strip lies.
+  // Writes rows of one plane, as whole rows or as a window, depending on
+  // where the strip lies.
   bool WritePlane(DisplayPlane plane, const core::PanelRect& rect, std::uint16_t firstRow, std::uint16_t rows,
                   std::span<const std::uint8_t> bits) noexcept;
-  // Builds the tables that turn a byte of a picture in `levels` into the
-  // planes' bits.
+  // Builds the tables that convert a byte of a picture with `levels` levels
+  // into the planes' bits.
   void BuildTables(std::uint32_t levels) noexcept;
-  // The pass is over: what the planes hold, and how long it took.
+  // Ends the pass, and records what the planes hold and how long the pass
+  // took.
   void EndPass(std::uint64_t now) noexcept;
-  // The grays are left out, some of their marks perhaps written: the
-  // voltages switched off.
+  // Leaves the grays out, perhaps after writing some of their marks, and
+  // switches the voltages off.
   void LeaveGraysOut(std::uint64_t now) noexcept;
-  // A strip could not be had, or did not fit: the pass is given up, and
-  // with it the picture, its grays, or what it was being written for.
+  // Called when a strip could not be produced or did not fit: gives up the
+  // pass, and with it the picture, its grays, or whatever the pass was
+  // writing the picture for.
   void GiveUpPass(std::uint64_t now) noexcept;
   // Starts the refresh that shows the picture written.
   void StartRefresh(std::uint64_t now) noexcept;
-  // The voltages are to go off at the end of the refresh under way, or not.
+  // Whether the voltages go off at the end of the refresh under way.
   bool PowerOffAfter() const noexcept;
   void PowerOn() noexcept;
   void PoweredOff() noexcept;
-  // The picture is on the panel, its grays and all: what follows.
+  // Called when the picture, including its grays, is on the panel: starts
+  // whatever follows.
   void AfterShown(std::uint64_t now) noexcept;
-  // The voltages are off: the picture written again if it has to be.
+  // Called when the voltages are off: writes the picture again if needed.
   void AtRest(std::uint64_t now) noexcept;
-  // The picture is done with.
+  // Releases the picture: the panel has finished with it.
   void Done() noexcept;
-  // Waits on the controller. True when it is free; false while it is busy,
-  // or if it has been busy too long, and then the panel has failed.
+  // Polls the controller. Returns true when it is free, and false while it
+  // is busy. If it has been busy too long, the panel fails, and this returns
+  // false.
   bool ControllerFree(std::uint64_t now) noexcept;
   void Fail() noexcept;
-  // The planes have changed: to be read back at the next rest.
+  // Records that the planes have changed, so that the check reads them back
+  // at the next rest.
   void Changed() noexcept;
-  // Reads the next chunk of a plane back, if a check is due; after the
-  // last, records what was found. False if there was nothing to read.
+  // If a check is due, reads the next chunk of a plane back, and after the
+  // last chunk records what it found. Returns false if there was nothing to
+  // read.
   bool CheckStep() noexcept;
-  // Which of the other things a plane could hold the sum `sum` of a plane
-  // read back is, the other plane's memory being `other`: as the trace has
-  // it (hw/trace_ids.h, new_plane_found).
+  // Which of the other possible contents of a plane matches `sum`, the sum
+  // of a plane read back, where `other` is the other plane's memory. Returns
+  // the number that the trace records (hw/trace_ids.h, new_plane_found).
   std::uint32_t Found(std::uint32_t sum, std::size_t other) const noexcept;
   // What a byte at `position` of a plane adds to the plane's sum.
   static std::uint32_t Sum(std::size_t position, std::uint8_t value) noexcept;
@@ -203,9 +215,9 @@ class PlanePanel final : public core::Display {
   // The panel's levels, and whether the planes may hold grays' marks.
   std::uint32_t panelLevels_ = 2;
 
-  // The controller's two memories: which is the new-image plane, which was
-  // when the voltages came on, and what each holds; and what the panel
-  // shows, in black and white.
+  // The controller's two memories: what each holds, which one is the
+  // new-image plane, and which one was the new-image plane when the voltages
+  // came on. Also what the panel shows, in black and white.
   std::array<Content, 2> memory_{kUnknown, kUnknown};
   std::size_t newIs_ = 0;
   std::size_t newIsAtPowerOn_ = 0;
@@ -234,9 +246,9 @@ class PlanePanel final : public core::Display {
   std::uint64_t waitSinceUs_ = 0;
   core::ShowReport report_;
 
-  // A byte of a picture in its levels, as the bits it comes to: in black
-  // and white, the marks of the dark grays, and the marks of either gray;
-  // and how many pixels a byte holds.
+  // Tables that convert a byte of a picture at its levels into plane bits:
+  // in black and white, as the marks of the dark grays, and as the marks of
+  // either gray. Also how many pixels a byte holds.
   std::array<std::uint8_t, 256> blackWhite_{};
   std::array<std::uint8_t, 256> dark_{};
   std::array<std::uint8_t, 256> either_{};
@@ -246,10 +258,11 @@ class PlanePanel final : public core::Display {
   std::array<std::uint8_t, kChunkBytes> newBits_{};
   std::array<std::uint8_t, kChunkBytes> oldBits_{};
 
-  // Checking the planes (CheckPlanes()): the sum of what each memory holds,
-  // where it is known, and of what the pass under way has written to the
-  // new-image plane and the old; whether a check is due, how far it has
-  // read (rows of the new-image plane, then of the old), and the sums read.
+  // State for checking the planes (CheckPlanes()). It holds whether a check
+  // is due, the sum of what each memory holds where that is known, and the
+  // sums of what the pass under way has written to the new-image plane and
+  // the old. It also holds how far the check has read (rows of the
+  // new-image plane, then of the old) and the sums read.
   bool checking_ = false;
   bool checkDue_ = false;
   std::array<std::uint32_t, 2> memorySum_{};

@@ -30,20 +30,21 @@ constexpr std::size_t kRowBytes = T5PanelBus::kRowBytes;
 constexpr std::size_t kSentBytes = T5PanelBus::kSentBytes;
 constexpr std::size_t kPictureRowBytes = kColumns / 8;
 constexpr std::uint32_t kClockHz = T5PanelBus::kClockHz;
-// The panel's row timing. epdiy's two-level mode for this panel is five
-// frames of 100 us a row (THIRD_PARTY.md); the pictures below are four
+// The panel's row timing. epdiy's two-level mode for this panel uses five
+// frames of 100 us per row (THIRD_PARTY.md); the pictures below use four
 // frames of 50 us.
 constexpr FrameTiming kTiming = T5PanelBus::kTiming;
 constexpr int kClearFrames = 10;
-// A row driven longer than its time by more than this is counted as over.
+// A row driven longer than its time by more than this counts as over.
 constexpr std::uint32_t kDriveSlackUs = 2;
 
-// VCOM let float for 25 seconds of frames that drive nothing, measured at
-// a tenth of a second and every second after: VCOM has 4.7 uF on it, so
-// the floating line moves slowly, on the T5 along an exponential with a
-// time constant of about 3.7 s, of which 25 s is nearly seven. Taken only
-// if the last three readings are within 10 mV of each other and between
-// 0.5 and 3 V, which a panel's VCOM is (the chip can set 0 to 5.11 V).
+// VCOM floats for 25 seconds of frames that drive nothing, and the chip
+// measures it at a tenth of a second and every second after that. VCOM has
+// 4.7 uF on it, so the floating line moves slowly: on the T5 it follows an
+// exponential with a time constant of about 3.7 s, and 25 s is nearly seven
+// time constants. First light accepts the result only if the last three
+// readings are within 10 mV of each other and between 0.5 and 3 V, the
+// range of a panel's VCOM (the chip can set 0 to 5.11 V).
 constexpr std::uint64_t kFloatUs = 25'000'000;
 constexpr std::uint64_t kFirstReadingUs = 100'000;
 constexpr std::uint64_t kReadingEveryUs = 1'000'000;
@@ -53,13 +54,15 @@ constexpr std::uint16_t kVcomSettledMv = 10;
 constexpr std::uint16_t kVcomLeastMv = 500;
 constexpr std::uint16_t kVcomMostMv = 3000;
 
-// A fast refresh's frames: every changed pixel driven toward what it is to
-// show, then those turning white driven on alone, which they need more of.
+// A fast refresh's frames: first every changed pixel is driven toward its
+// new value, then the pixels turning white are driven on their own, because
+// they need more frames.
 constexpr int kChangeFrames = 4;
 constexpr int kWhiteFrames = 4;
 constexpr DriveTable kDriveToWhiteOnly{Drive::kNone, Drive::kWhite, Drive::kNone, Drive::kNone};
 
-// The test picture's frames: three came close to solid black, five gave it.
+// The test picture's frames: three came close to solid black, five reached
+// it.
 constexpr int kPictureFrames = 4;
 
 constexpr gpio_num_t kPinBoot = GPIO_NUM_0;
@@ -67,7 +70,7 @@ constexpr std::uint8_t kKeyBit = 0x04;
 
 std::uint64_t Now() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
-// What a press was.
+// Which button a press came from.
 enum class Press : std::uint8_t { kKey, kBoot };
 
 bool KeyDown() noexcept {
@@ -77,7 +80,7 @@ bool KeyDown() noexcept {
 
 bool BootDown() noexcept { return gpio_get_level(kPinBoot) == 0; }
 
-// Waits for the user key or BOOT to be pressed and let go.
+// Waits for the user key or BOOT to be pressed and released.
 Press WaitForPress() noexcept {
   while (!KeyDown() && !BootDown()) {
     vTaskDelay(pdMS_TO_TICKS(20));
@@ -90,8 +93,8 @@ Press WaitForPress() noexcept {
 }
 
 // Lines two pixels wide, 8, 16, 24 and 32 pixels in from the panel's
-// edges, each all the way round: how many show on a side says how much of
-// it the bezel hides.
+// edges, each running all the way around: the number visible on a side
+// shows how much of that side the bezel hides.
 constexpr std::array<std::uint16_t, 4> kMarkersIn = {8, 16, 24, 32};
 constexpr std::uint16_t kMarkerWidth = 2;
 
@@ -107,8 +110,9 @@ bool OnMarker(std::uint16_t row, std::uint16_t column) noexcept {
   return false;
 }
 
-// The test pictures, a bit a pixel, a set bit white. `moved` puts the
-// square a square's width to the right, for a fast refresh to move it.
+// The test pictures, at one bit per pixel, with a set bit white. `moved`
+// shifts the square one square's width to the right, so that a fast refresh
+// can move it.
 bool Black(std::uint16_t row, std::uint16_t column, bool moved) noexcept {
   if (OnMarker(row, column)) {
     return true;
@@ -118,7 +122,7 @@ bool Black(std::uint16_t row, std::uint16_t column, bool moved) noexcept {
   if (row >= 40 && row < 140 && column >= left && column < left + 100) {
     return true;
   }
-  // An F, which is not the same mirrored either way.
+  // An F, which looks different when mirrored either way.
   if (row >= 180 && row < 420 && column >= 300 && column < 320) {
     return true;
   }
@@ -128,8 +132,8 @@ bool Black(std::uint16_t row, std::uint16_t column, bool moved) noexcept {
   if (row >= 290 && row < 310 && column >= 300 && column < 400) {
     return true;
   }
-  // Lines down and to the right, a pixel wide, two and three: straight if
-  // the four pixels of each byte are in the order they are meant to be, and
+  // Lines running down and to the right, one, two and three pixels wide:
+  // straight if the four pixels of each byte are in the intended order, and
   // dotted if not.
   if (row >= 100 && row < 300) {
     const int along = static_cast<int>(column) - static_cast<int>(row);
@@ -153,7 +157,8 @@ void PictureRow(std::uint16_t row, bool moved, std::span<std::uint8_t> out) noex
 class FlatRows final : public FrameRows {
  public:
   explicit FlatRows(Drive drive) noexcept : byte_(DriveByte(drive)) {}
-  // The codes alone: the bytes after them, sent as nothing, are left so.
+  // Fills only the codes: the bytes after them, which drive nothing, stay
+  // unchanged.
   void Row(std::uint16_t /*row*/, std::span<std::uint8_t> codes) noexcept override {
     std::fill(codes.begin(), codes.begin() + kRowBytes, byte_);
   }
@@ -162,9 +167,9 @@ class FlatRows final : public FrameRows {
   std::uint8_t byte_;
 };
 
-// A frame of a picture: each pixel driven by `table`, from the first
-// picture to the second, each drawn whole beforehand (Pictures), so that a
-// row is made in a few microseconds while the row before is driven.
+// A frame of a picture: `table` drives each pixel from the first picture to
+// the second. Both pictures are drawn in full beforehand (Pictures), so that
+// building a row takes a few microseconds while the previous row is driven.
 class PictureRows final : public FrameRows {
  public:
   PictureRows(const DriveTable& table, const std::uint8_t* from, const std::uint8_t* to) noexcept
@@ -181,8 +186,8 @@ class PictureRows final : public FrameRows {
   const std::uint8_t* to_;
 };
 
-// The test picture and the one with its square moved, a bit a pixel, in
-// PSRAM, drawn once.
+// The test picture and the version with its square moved, at one bit per
+// pixel, in PSRAM, drawn once.
 struct Pictures {
   std::uint8_t* still = nullptr;
   std::uint8_t* moved = nullptr;
@@ -203,8 +208,9 @@ struct Pictures {
   }
 };
 
-// A row as it is sent, in memory the bus can send from: all of it nothing
-// to begin with, which the bytes after the codes stay.
+// Allocates a row in the form it is sent, in memory the bus can send from.
+// Every byte starts as a code that drives nothing, and the bytes after the
+// codes stay that way.
 std::uint8_t* TakeRow() noexcept {
   auto* row = static_cast<std::uint8_t*>(heap_caps_malloc(kSentBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
   if (row != nullptr) {
@@ -227,7 +233,7 @@ struct RowBuffers {
   }
 };
 
-// How long making a row took, over every row of a frame.
+// How long building a row took, over every row of a frame.
 struct RowCost {
   std::uint32_t mostUs = 0;
   std::uint32_t averageTenthsUs = 0;
@@ -319,8 +325,9 @@ class FirstLight {
     return Frames(FlatRows(Drive::kBlack), kClearFrames) && Frames(FlatRows(Drive::kWhite), kClearFrames);
   }
 
-  // The test picture from a cleared panel, the bus's interrupt on `core`.
-  // False if it could not be sent, which Refresh() has said.
+  // Shows the test picture from a cleared panel, with the bus's interrupt on
+  // `core`. Returns false if it could not be sent, which Refresh() has
+  // already logged.
   bool Picture(InterruptCore core) noexcept {
     return Refresh(
         [this] {
@@ -329,14 +336,15 @@ class FirstLight {
         core);
   }
 
-  // A fast refresh from one picture to the other: the changed pixels, then
-  // those turning white on their own.
+  // A fast refresh from one picture to the other: first the changed pixels,
+  // then the pixels turning white on their own.
   bool Change(const std::uint8_t* from, const std::uint8_t* to) noexcept {
     return Frames(PictureRows(kDriveChanges, from, to), kChangeFrames) &&
            Frames(PictureRows(kDriveToWhiteOnly, from, to), kWhiteFrames);
   }
 
-  // Says what the step is and waits: true for the key, false for BOOT.
+  // Logs what the step is and waits for a press. Returns true for the key,
+  // false for BOOT.
   bool Step(int number, const char* what) noexcept {
     esp_rom_printf("first light: step %d, %s. The key goes on; BOOT stops.\n", number, what);
     if (WaitForPress() == Press::kBoot) {
@@ -346,10 +354,10 @@ class FirstLight {
     return true;
   }
 
-  // What a row's parts cost, with nothing powered: a read of the clock, a
-  // delay counted in the processor's cycles set against the clock, and a
-  // row of codes made from the pictures in PSRAM, from one picture and from
-  // two, as the steps make them.
+  // Logs what a row's parts cost, with nothing powered: a read of the clock,
+  // a delay counted in the processor's cycles measured against the clock,
+  // and a row of codes built from the pictures in PSRAM, from one picture
+  // and from two, as the steps build them.
   void SayTimings() noexcept {
     constexpr int kReads = 1000;
     std::uint64_t began = Now();
@@ -388,10 +396,11 @@ class FirstLight {
     return cost;
   }
 
-  // Step 2: VCOM let float while frames that drive nothing go on, measured
-  // by the power chip again and again, each reading said; offered for the
-  // steps after if the last readings agree and are of a size a panel's
-  // VCOM is. False only if the voltages could not be brought up.
+  // Step 2: VCOM floats while frames that drive nothing continue, and the
+  // power chip measures it repeatedly; the code logs each reading. If the
+  // last readings agree and lie in the range of a panel's VCOM, it offers
+  // the result for the later steps. Returns false only if the voltages
+  // could not be brought up.
   bool ChooseVcom() noexcept {
     PanelPowerReport report;
     const bool up = power_.UpToMeasureVcom(report);
@@ -480,9 +489,9 @@ class FirstLight {
                    down ? "down" : "NOT seen down", static_cast<unsigned>(report.railsDownUs), report.powerGood);
   }
 
-  // The voltages up, the lines driven, then the panel's drivers enabled and
-  // MODE high around `frames`; and all of it taken down after in the
-  // opposite order, whatever `frames` came to.
+  // Brings the voltages up, drives the lines, then enables the panel's
+  // drivers and sets MODE high around `frames`. Afterward it takes all of
+  // this down in the opposite order, whatever `frames` returned.
   template <typename Frames>
   bool Refresh(Frames frames, InterruptCore core) noexcept {
     if (!Up()) {
@@ -502,9 +511,9 @@ class FirstLight {
     return sent;
   }
 
-  // What the frames came to: their own time, without the pause after each
-  // (a tick, up to 10 ms, for the idle task); and what the lines' timing
-  // was, measured on the bus.
+  // Logs the frames' results: their own time, without the pause after each
+  // (a tick, up to 10 ms, for the idle task), and the lines' timing as
+  // measured on the bus.
   void SayFrames(bool sent, InterruptCore core) noexcept {
     const std::uint64_t perFrameUs = framesSent_ == 0 ? 0 : clockedUs_ / framesSent_;
     const std::uint64_t perRowTenthsUs = perFrameUs * 10 / kRows;
@@ -531,7 +540,7 @@ class FirstLight {
         static_cast<unsigned>(bus_.LateShifts()));
   }
 
-  // Sends `count` frames of `rows`, timing each frame's clocking alone.
+  // Sends `count` frames of `rows`, timing only the clocking of each frame.
   template <typename Rows>
   bool Frames(Rows rows, int count) noexcept {
     for (int frame = 0; frame < count; ++frame) {
@@ -541,7 +550,7 @@ class FirstLight {
                               std::span<const std::uint8_t>(buffers_.idle, kSentBytes), kTiming);
       clockedUs_ += Now() - began;
       ++framesSent_;
-      // The idle task has its turn, so that the watchdog is content.
+      // Gives the idle task a turn, so that the watchdog does not fire.
       vTaskDelay(1);
     }
     return true;

@@ -31,7 +31,7 @@ alignas(4) std::array<std::uint8_t, kBandRows*(kMostWidth / 8)> band{};
 std::array<std::uint8_t, kMostWidth> row{};
 std::array<std::int16_t, draw::Ditherer::ErrorsFor(kMostWidth)> errors{};
 
-// The panel's, found as the check starts.
+// The panel's size, read as the check starts.
 std::size_t width = 0;
 std::size_t height = 0;
 // Where the picture's thirds begin: the patches, the ramp in four levels,
@@ -39,11 +39,12 @@ std::size_t height = 0;
 std::size_t fourRampRow = 0;
 std::size_t twoRampRow = 0;
 
-// Lets the other tasks have a turn: the idle task is watched, and the
-// firmware is ended if it gets none for a few seconds.
+// Lets the other tasks run: the watchdog watches the idle task, and ends the
+// firmware if the idle task gets no turn for a few seconds.
 void LetOthersRun() noexcept { vTaskDelay(1); }
 
-// Waits for the panel to be at rest; how long it took, in microseconds.
+// Waits for the panel to be idle, and returns how long that took, in
+// microseconds.
 std::int64_t WaitForPanel(hw::PlaneController& display) noexcept {
   const std::int64_t began = esp_timer_get_time();
   while (display.Busy() && esp_timer_get_time() - began < 10000000) {
@@ -63,7 +64,7 @@ void Hold(const char* what, unsigned seconds) noexcept {
 }
 
 // Which pixels a plane marks, by their level (0 black to 3 white): a set
-// bit for each that `marks` says yes to.
+// bit for each pixel whose level `marks` returns true for.
 using Marks = bool (*)(unsigned level) noexcept;
 
 bool WhiteOnly(unsigned level) noexcept { return level == 3; }
@@ -77,8 +78,8 @@ bool Square(std::size_t y, std::size_t x) noexcept { return ((y / 80) + (x / 80)
 draw::Ditherer ditherer;
 bool dithering = false;
 
-// The levels of the picture's row `y`, into `row`; rows are asked for in
-// order from the top, so the ramps can be dithered as they go.
+// Writes the levels of the picture's row `y` into `row`. Callers ask for
+// rows in order from the top, so that the ramps can be dithered row by row.
 void LevelsOf(std::size_t y) noexcept {
   if (y < fourRampRow) {
     for (std::size_t x = 0; x < width; ++x) {

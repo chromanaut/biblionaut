@@ -4,21 +4,21 @@
 A seed is an input that is known to take its target somewhere worth
 starting from: a sound stream, a sound book, a table of contents with
 entries in it, a language's hyphenation table and words for it, a drawing
-with something of everything. The fuzzing engine makes its new inputs by
-changing the ones it has, so what the seeds reach is where it begins. The
-program that goes through the kept inputs (see tests/fuzz/CMakeLists.txt)
-takes them too.
+that uses a little of everything. The fuzzing engine generates new inputs
+by mutating the ones it has, so the code that the seeds reach is where it
+begins. The program that runs through the kept inputs (see
+tests/fuzz/CMakeLists.txt) runs the seeds too.
 
-Every seed is made here, out of text written for the purpose: nothing in
-them comes from a book. Each target's file says how its input is laid out;
-the first byte or two are the target's choices, and the helpers below put
-them there.
+This script generates every seed from text written for the purpose: no
+seed contains anything from a book. Each target's file describes the
+layout of its input. The first byte or two hold the target's choices, and
+the helpers below put them there.
 
 Run it after changing how a target reads its input, and commit what it
 writes. The files named found-* beside the seeds are inputs that once found
 a fault: this script leaves them alone.
 
-The compressed seeds are made with Python's zlib, whose output can differ
+This script compresses seeds with Python's zlib, whose output can differ
 from one version of zlib to the next. Nothing depends on the bytes being
 the same: any sound stream is as good a seed as another.
 
@@ -39,9 +39,9 @@ REPOSITORY = Path(__file__).resolve().parent.parent.parent
 
 
 def declared(header: str, name: str) -> int:
-    """The number a header of the repository declares a constant to be
+    """The value that a header in the repository declares for a constant
     (`inline constexpr std::uint16_t kName = 3;`), so that a seed carries
-    the version the code reads and not one that it once did."""
+    the version that the code currently reads, not an older one."""
     match = re.search(r"\b" + name + r"\s*=\s*(\d+)\s*;", (REPOSITORY / header).read_text())
     assert match, f"{header} declares no {name}"
     return int(match.group(1))
@@ -60,7 +60,7 @@ TEXT = (
 
 
 def deflate(data: bytes, level: int = 9, strategy: int = zlib.Z_DEFAULT_STRATEGY) -> bytes:
-    """`data` as a DEFLATE stream with nothing around it."""
+    """`data` as a raw DEFLATE stream, with no header or trailer."""
     compressor = zlib.compressobj(level, zlib.DEFLATED, -15, 8, strategy)
     return compressor.compress(data) + compressor.flush()
 
@@ -79,8 +79,8 @@ def clear(target: str) -> None:
 
 
 class DeflateWriter:
-    """A DEFLATE stream written a field at a time, for what no compressor
-    can be made to write."""
+    """A DEFLATE stream written a field at a time, for streams that no
+    compressor can be made to write."""
 
     def __init__(self) -> None:
         self.data = bytearray()
@@ -93,19 +93,21 @@ class DeflateWriter:
         self.used += 1
 
     def bits(self, value: int, count: int) -> None:
-        """A field, lowest bit first: how the format packs all but a pattern."""
+        """Writes a field, lowest bit first, as the format packs every field
+        except a prefix code's pattern."""
         for i in range(count):
             self.bit((value >> i) & 1)
 
     def pattern(self, pattern: int, count: int) -> None:
-        """A prefix code's pattern, highest bit first."""
+        """Writes a prefix code's pattern, highest bit first."""
         for i in reversed(range(count)):
             self.bit((pattern >> i) & 1)
 
 
 def patterns_of(lengths: list[int]) -> list[int]:
-    """The bit patterns of a code, from how long each symbol's is (0 for a
-    symbol with none): the rule of RFC 1951, section 3.2.2."""
+    """The bit patterns of a prefix code, computed from the length of each
+    symbol's pattern (0 for a symbol with none) by the rule of RFC 1951,
+    section 3.2.2."""
     counts = [0] * 17
     for length in lengths:
         counts[length] += 1
@@ -123,7 +125,7 @@ def patterns_of(lengths: list[int]) -> list[int]:
     return patterns
 
 
-# ---- inflate: byte 0 (how output and input are cut up), then a stream ----
+# ---- inflate: byte 0 (how output and input are split), then a stream ----
 
 
 def inflate_seeds() -> None:
@@ -139,50 +141,53 @@ def inflate_seeds() -> None:
     seed("nothing-in-it", 1, 0, deflate(b""))
     seed("followed-by-more", 3, 5, deflate(text[:200]) + b"what comes after the stream")
 
-    # Three blocks, with the empty stored block a compressor writes when it
-    # is told to bring its output up to a whole byte between them.
+    # Three blocks, and between them the empty stored block that a
+    # compressor writes when a flush tells it to align its output to a byte
+    # boundary.
     compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
     blocks = compressor.compress(text[:150]) + compressor.flush(zlib.Z_FULL_FLUSH)
     blocks += compressor.compress(text[150:300]) + compressor.flush(zlib.Z_SYNC_FLUSH)
     blocks += compressor.compress(text[300:]) + compressor.flush()
     seed("three-blocks", 5, 4, blocks)
 
-    # A repeat from a long way back: some bytes with no pattern, then the
-    # first of them again.
+    # A repeat from a long distance back: some random bytes, then the first
+    # of them again.
     chooser = random.Random(7)
     noise = bytes(chooser.randrange(256) for _ in range(1500))
     seed("far-back", 7, 6, deflate(noise + noise[:400]))
 
-    # Blocks that produce nothing: the most in a row that are allowed, then
-    # one more than that, which the inflater refuses and zlib does not.
+    # Blocks that produce nothing: the most consecutive ones that the
+    # inflater allows, then one more, which the inflater rejects and zlib
+    # accepts.
     empty = bytes([0x00, 0x00, 0x00, 0xFF, 0xFF])  # A stored block, not the last, of no bytes.
     last = bytes([0x01, 0x03, 0x00, 0xFC, 0xFF]) + b"end"  # The last block, stored: three bytes.
     seed("empty-blocks", 2, 6, empty * 16 + last)
     seed("too-many-empty-blocks", 6, 6, empty * 17 + last)
-    # And 6 KB of them, read a byte at a time: more than a call that asks
-    # for one byte may take from its source. An inflater that did not
-    # refuse them would have to come back for breath among them.
+    # And 6 KB of them, read a byte at a time: more than a call that
+    # requests one byte may consume from its source. An inflater that did
+    # not reject them would have to return partway through them.
     seed("a-long-run-of-empty-blocks", 0, 6, empty * 1200 + last)
 
-    # A stored block that lies across the end of the 32 KB window. Output
-    # is copied into the window in runs, and a run has to stop where the
-    # window does and go on from its start. It is asked for 257 bytes at a
-    # time: a size the window's is a multiple of, such as 1 KB, would end
-    # every run at the window's end of itself.
+    # A stored block that lies across the end of the 32 KB window. The
+    # inflater copies output into the window in runs, and a run has to stop
+    # at the window's end and continue from its start. The target requests
+    # 257 bytes at a time: with a size that divides the window's, such as
+    # 1 KB, every run would end at the window's end anyway.
     compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
     across = compressor.compress((text * 80)[:32700]) + compressor.flush(zlib.Z_FULL_FLUSH)
     kept = bytes(chooser.randrange(256) for _ in range(200))
     across += bytes([0x01]) + struct.pack("<HH", len(kept), len(kept) ^ 0xFFFF) + kept
     seed("stored-across-the-windows-end", 5, 6, across)
 
-    # Distances written the longest way there is: a pattern of 15 bits and
-    # 13 more that go with it, 28 in all, which is more than the inflater
-    # has in hand once the pattern is read, so that it has to fill its
-    # buffer again in the middle of one. No compressor gives the furthest
-    # distances the longest patterns, so the block's codes are written
-    # here: two letters, the end, repeats of 3 and of 258; and distances
-    # of about 2,000 in one bit, the two furthest in 15, and thirteen more
-    # that nothing uses, to use up the patterns between.
+    # Distances written in the longest encoding the format allows: a
+    # pattern of 15 bits and 13 extra bits, 28 in all. That is more than the
+    # inflater holds in its bit buffer once it has read the pattern, so it
+    # has to refill the buffer in the middle of a distance. No compressor
+    # gives the furthest distances the longest patterns, so this script
+    # writes the block's codes itself: two letters, the end, and repeats of
+    # 3 and of 258; and distances of about 2,000 in one bit, the two
+    # furthest in 15, and thirteen more that nothing uses, to fill the
+    # patterns in between.
     literals = [0] * 286
     for symbol, length in ((ord("a"), 2), (ord("b"), 2), (256, 2), (257, 3), (285, 3)):
         literals[symbol] = length
@@ -195,13 +200,13 @@ def inflate_seeds() -> None:
     distance_patterns = patterns_of(distances)
     far = DeflateWriter()
     far.bits(1, 1)  # The last block,
-    far.bits(2, 2)  # with codes of its own:
+    far.bits(2, 2)  # with its own codes:
     far.bits(len(literals) - 257, 5)
     far.bits(len(distances) - 1, 5)
     far.bits(19 - 4, 4)
-    # every length given by four bits that are the length itself, which is
-    # the code-length code where the lengths 0 to 15 have four bits each
-    # and the three ways of repeating, which come first, have none.
+    # every length written as four bits that hold the length itself. That
+    # is the code-length code in which the lengths 0 to 15 have four bits
+    # each, and the three repeat codes, which come first, have none.
     for i in range(19):
         far.bits(0 if i < 3 else 4, 3)
     for length in literals + distances:
@@ -209,32 +214,32 @@ def inflate_seeds() -> None:
     for _ in range(2000):
         letter = ord("a") + chooser.randrange(2)
         far.pattern(literal_patterns[letter], 2)
-    for _ in range(100):  # 258 from 2,000 back, until there is something 24,577 back.
+    for _ in range(100):  # 258 from 2,000 back, until the output reaches 24,577 back.
         far.pattern(literal_patterns[285], 3)
         far.pattern(distance_patterns[21], 1)
         far.bits(2000 - 1537, 9)
-    for turn in range(24):  # Each begun at a different bit of a byte.
+    for turn in range(24):  # Each starting at a different bit of a byte.
         for _ in range(turn % 4):
             far.pattern(literal_patterns[ord("a")], 2)
         far.pattern(literal_patterns[257], 3)
         far.pattern(distance_patterns[28 + turn % 2], 15)
         far.bits(turn * 101, 13)
     far.pattern(literal_patterns[256], 2)
-    # From a source that gives a byte at a time, so that the inflater's own
-    # store of input runs out wherever it can, the middle of a distance
-    # among the places; and once more with the stream's end missing, which
-    # is the middle of the last of them.
+    # From a source that returns a byte at a time, so that the inflater's
+    # buffered input runs out at every place it can, the middle of a
+    # distance among them; and once more with the stream's end missing,
+    # which cuts the last distance in the middle.
     seed("distances-written-the-longest-way", 7, 0, bytes(far.data))
     seed("cut-short-in-a-long-distance", 7, 6, bytes(far.data)[:-2])
 
-    # Streams that are wrong in one place, which the inflater has to see.
-    # A stored block gives its length twice, the second time with every
-    # bit turned over: here the two do not agree.
+    # Streams with one error each, which the inflater has to detect. A
+    # stored block records its length twice, the second time with every bit
+    # inverted: here the two disagree.
     seed("stored-with-lengths-that-disagree", 6, 6, bytes([0x01, 0x03, 0x00, 0xFC, 0xFE]) + b"end")
-    # A repeat from further back than there is anything: the first thing
-    # in the stream, with the fixed codes, is "the 3 bytes 1 back".
+    # A repeat from before the start of the output: the first symbol in
+    # the stream, with the fixed codes, is "the 3 bytes 1 back".
     seed("repeat-from-before-the-start", 6, 6, bytes([0x03, 0x02, 0x00]))
-    # A good stream with its last bytes missing.
+    # A sound stream with its last bytes missing.
     seed("cut-short", 6, 6, deflate(text)[:-9])
 
 
@@ -242,7 +247,7 @@ def inflate_seeds() -> None:
 
 
 class Zip:
-    """A ZIP file written a field at a time, so that a seed can have exactly what it is for."""
+    """A ZIP file written a field at a time, so that a seed holds exactly what it tests."""
 
     def __init__(self) -> None:
         self.data = b""
@@ -262,8 +267,9 @@ class Zip:
         crc: int | None = None,
         size: int | None = None,
     ) -> None:
-        """Adds an entry. `crc` and `size` are what the file says of the
-        contents, where that is to be something other than the truth."""
+        """Adds an entry. `crc` and `size`, where given, are the checksum and
+        the size that the file records for the contents in place of the
+        true ones."""
         stored = deflate(contents) if deflated else contents
         method = (8 if deflated else 0) if method is None else method
         flags |= 0x0008 if descriptor else 0
@@ -328,12 +334,12 @@ def zip_seeds() -> None:
     seed("one-name-twice", 2, same.finish())
 
     odd = Zip()
-    odd.add("another-way", text[:40], method=12)  # A way of compressing that is not read.
+    odd.add("another-way", text[:40], method=12)  # A compression method that the code does not read.
     odd.add("locked", text[:40], flags=0x0001)  # Marked as encrypted.
     odd.add("plain", text[:40])
     seed("entries-that-are-not-read", 4, odd.finish())
 
-    # Entries of which the directory does not say the truth.
+    # Entries for which the directory records something false.
     wrong = Zip()
     wrong.add("wrong-checksum", text[:70], crc=0x12345678)
     wrong.add("wrong-checksum-compressed", text, deflated=True, crc=0x12345678)
@@ -343,10 +349,10 @@ def zip_seeds() -> None:
     seed("entries-that-are-not-what-the-directory-says", 3, wrong.finish())
 
     seed("more-entries-than-it-has", 7, book.finish(count=9))
-    seed("as-many-entries-as-a-field-holds", 5, book.finish(count=0xFFFF))  # What a ZIP64 file says.
+    seed("as-many-entries-as-a-field-holds", 5, book.finish(count=0xFFFF))  # What a ZIP64 file records.
 
 
-# ---- xml: byte 0 (memory, how the source gives, what the handler does), then a document ----
+# ---- xml: byte 0 (memory, how the source returns bytes, what the handler does), then a document ----
 
 XHTML = b"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
@@ -392,7 +398,7 @@ def xml_seeds() -> None:
     seed("nothing", 0, 0, 0, b"")
 
 
-# ---- package: byte 0, then (for a made book) container.xml and the package file ----
+# ---- package: byte 0, then (for a book that the target builds) container.xml and the package file ----
 
 CONTAINER = (
     b'<?xml version="1.0"?>\n<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
@@ -465,7 +471,7 @@ def package_seeds() -> None:
     made("package-cut-short", 0x10, usual, PACKAGE_3[: PACKAGE_3.index(b"</spine>") + 8])
     made("package-with-no-spine", 0x00, usual, PACKAGE_3[: PACKAGE_3.index(b"<spine")] + b"</package>")
 
-    # The same kind of book as a ZIP file of the bytes themselves.
+    # The same kind of book, given as the bytes of a whole ZIP file.
     book = Zip()
     book.add("mimetype", b"application/epub+zip")
     book.add("META-INF/container.xml", usual, deflated=True)
@@ -557,15 +563,15 @@ def region_heap_seeds() -> None:
     def some(kinds: list[int], count: int) -> list[tuple[int, int]]:
         return [(chooser.choice(kinds), chooser.randrange(65536)) for _ in range(count)]
 
-    # A piece given back twice, where its old record still says "in use":
-    # two pieces are asked for and given back in that order, so that the
-    # second joins the free space the first left and its record is left
-    # lying inside that space. Then the second is given back again (the
-    # request 4, with a number that picks the second of the pieces given
-    # back). A heap that goes by the bytes at the place takes it.
+    # A piece freed twice, where its old record still reads "in use": the
+    # requests allocate two pieces and free them in that order, so that the
+    # second merges with the free space that the first left, and its record
+    # remains inside that space. Then request 4 frees the second again,
+    # with a number that selects the second of the freed pieces. A heap
+    # that trusted the bytes at that address would accept the second free.
     seed("a-piece-given-back-twice", 0, 0, [(0, 32), (0, 32), (2, 0), (2, 0), (4, 4), (0, 48), (0, 16), (5, 4)])
 
-    # As a parser uses it: mostly asking, some resizing, some giving back.
+    # As a parser uses it: mostly allocating, some resizing, some freeing.
     seed("as-a-parser-would", 0, 0, some([0, 0, 0, 1, 2, 3, 3, 7], 80))
     seed("with-mistakes", 1, 0, some([0, 0, 1, 2, 2, 3, 4, 4, 5], 80))
     seed("a-block-that-starts-anywhere", 2, 3, some([0, 1, 2, 3, 4, 5, 7], 40))
@@ -576,10 +582,10 @@ def region_heap_seeds() -> None:
     seed("the-largest-block", 4, 0, some([0, 0, 1, 3], 60))
 
 
-# ---- hyphenator: byte 0 (how the language is given, room for places), a table or patterns, then words ----
+# ---- hyphenator: byte 0 (how the input supplies the language, room for places), a table or patterns, then words ----
 
-# A language made up for the purpose: its patterns, as TeX writes them, and
-# words for them to meet.
+# A language invented for the purpose: its patterns, in TeX's notation, and
+# words for them to match.
 PATTERNS = [
     "1a", "1e", "1i", "1o", "1u", "hy3ph", ".un1", "4m1p", "n2at", "he2n", "hena4", "1na", "2io", "o2n", "1tio",
     "2ph.", "a1b2c", "l1l", "t2h", ".ha2", "e4d.", "1b", "1d", "2bb", "r1b",
@@ -588,18 +594,20 @@ WORDS = ["hyphenation", "Unhappy", "lamp", "HARBOUR", "evening", "the", "nobody"
 
 
 class HyphenTable:
-    """A hyphenation table (layout/hyphenator.h) written the plain way: the
-    tree of the patterns as it stands, a state for every branching, nothing
-    kept once that occurs twice. Its pieces can be changed before it is put
-    together, for a seed whose table is to be wrong somewhere.
+    """A hyphenation table (layout/hyphenator.h) written in the simplest
+    way: the patterns' tree as it is, a state for every node that has
+    children, and no sharing of anything that occurs twice. A seed can
+    change the table's pieces before `data()` assembles them, to make a
+    table that is wrong somewhere.
 
-    `alphabet` is the language's small letters. Each is a letter of the
-    table, and so is its capital where it has one."""
+    `alphabet` holds the language's lowercase letters. Each is a letter of
+    the table, and so is its uppercase form where it has one."""
 
     def __init__(self, patterns: list[str], left: int, right: int, alphabet: str = "abcdefghijklmnopqrstuvwxyz") -> None:
         number = {letter: at + 1 for at, letter in enumerate(alphabet)}
-        # The tree: where each letter leads from each node, and the numbers
-        # of the pattern that ends at it, as they go into the table.
+        # The tree: the node that each letter leads to from each node, and
+        # the numbers of the pattern that ends at a node, encoded as the
+        # table stores them.
         children: list[dict[int, int]] = [{}]
         numbers_at = [b""]
         self.deepest = 1
@@ -619,14 +627,15 @@ class HyphenTable:
                     children.append({})
                     numbers_at.append(b"")
                 node = children[node][letter]
-            # Each number that is not nothing, with how far back from the
-            # pattern's end its place is.
+            # Each nonzero number, with its place counted back from the
+            # pattern's end.
             pairs = sorted((len(letters) - place, value) for place, value in enumerate(numbers) if value)
             numbers_at[node] = bytes([len(pairs)]) + bytes(byte for pair in pairs for byte in pair) if pairs else b""
             self.deepest = max(self.deepest, len(letters))
 
-        # Each node that branches is a state. Where each begins, the first
-        # node's first. (The list grows as it is gone through.)
+        # Each node that has children is a state. This computes where each
+        # state's edges begin, the root's first. (The loop appends to the
+        # list that it iterates over.)
         start = {0: 0} if children[0] else {}
         order = list(start)
         count = len(children[0])
@@ -692,18 +701,19 @@ def hyphenator_seeds() -> None:
     table("letters-of-several-bytes", 7, wider,
           "résumé\nÉTÉ\nλλλλ\nΛΛλλ\nStraße\n𐐨𐐨𐐨𐐀\nдддаДД\nété-λλλ".encode())
 
-    # Characters past the plain ones that the language has no letter for,
-    # each the same in its low seven bits as a letter it has: é as i, ï as
-    # o, ü as a capital of the kind, ā as a, and the long s as a word's end
-    # would be. With a break before every letter, one would come beside
-    # each if it were taken for that letter.
+    # Characters beyond ASCII that the language has no letter for, each
+    # with the same low seven bits as a letter that it has: é as i, ï as o,
+    # ü as an uppercase letter of that kind, ā as a, and the long s as a
+    # word's end would have. The patterns allow a break before every
+    # letter, so a break would appear beside each of these characters if
+    # the hyphenator mistook it for that letter.
     table("characters-past-the-plain-ones", 7, HyphenTable(["1a", "1e", "1i", "1o", "1u", "1n", "1v", "1r"], 1, 1),
           "aéa\nnaïve\nüber\nrāna\noſo\nné\néé\nvoilà\n".encode())
 
-    # A first state that is not what would be written for it: two of its
-    # edges on one letter, of which the first is the one taken; and none
-    # marked last with fewer said to be in a state than it has, so that
-    # some of its letters cannot be reached.
+    # A first state that differs from a correct one: two of its edges on
+    # one letter, of which the hyphenator follows the first; and no edge
+    # marked last, or more edges than the table declares a state may have,
+    # so that some of its letters cannot be reached.
     twice = HyphenTable(PATTERNS, 1, 1)
     twice.edges[3][0] = twice.edges[1][0]
     twice.edges[6][0] = twice.edges[2][0]
@@ -717,12 +727,12 @@ def hyphenator_seeds() -> None:
     onward.widest = first_state + 6
     table("a-first-state-that-runs-on-into-the-next", 7, onward)
 
-    # Words with things in them that are not letters, and with bytes that
-    # are not UTF-8: a character written in more bytes than it needs (a
-    # stroke, and then a letter, where a break would otherwise come), a
-    # byte that only continues one, half of a pair, a first byte that
-    # begins nothing, a code point past the last, and a character cut short
-    # by the word's end.
+    # Words that contain characters other than letters, and words with
+    # bytes that are not valid UTF-8: a character encoded in more bytes than
+    # it needs (a slash, and then a letter, where a break would otherwise
+    # fall), a lone continuation byte, half of a surrogate pair, a byte that
+    # can begin no character, a code point beyond the last, and a character
+    # cut short by the word's end.
     table("words-with-other-things-in-them", 7, HyphenTable(PATTERNS, 2, 2),
           b"well-known\ndon't\ne-mail\n3rd\nhalf/way\nlamp.\n(harbour)\nna\xc3\xafve")
     table("words-that-are-not-utf-8", 7, HyphenTable(PATTERNS, 2, 2), b"\n".join([
@@ -734,10 +744,10 @@ def hyphenator_seeds() -> None:
     table("words-too-long", 7, HyphenTable(PATTERNS, 2, 2),
           ("ab" * 31 + "a" + "\n" + "ab" * 32 + "\n" + "hyphenation" * 30).encode())
 
-    # Tables that open, and are wrong further in. Numbers that are not
-    # their pattern's: a place further back than the pattern is long, more
-    # of them than there are bytes for, and an edge that says its numbers
-    # are past the end of them all.
+    # Tables that open but are wrong further in. Numbers that do not fit
+    # their pattern: a place further back than the pattern is long, more
+    # numbers than there are bytes for, and an edge whose numbers start past
+    # the end of all the numbers.
     wrong = HyphenTable(PATTERNS, 2, 2)
     values = bytearray(wrong.values)
     values[1] = 200
@@ -746,9 +756,10 @@ def hyphenator_seeds() -> None:
     wrong.edges[4][2] |= 0x7FFF
     table("numbers-that-are-not-their-patterns", 7, wrong)
 
-    # No edge is marked as the last of its state, and the table says a
-    # state may have 255: a state is read on into the ones after it, and
-    # the last of them to the end of the edges.
+    # No edge is marked as the last of its state, and the table declares
+    # that a state may have 255 edges: the hyphenator reads each state on
+    # into the states after it, and the last state on to the end of the
+    # edges.
     endless = HyphenTable(PATTERNS, 2, 2)
     for edge in endless.edges:
         edge[2] &= 0x7FFF
@@ -761,9 +772,9 @@ def hyphenator_seeds() -> None:
     astray.edges[5][1] = len(astray.edges) - 1
     table("edges-that-lead-past-the-last", 7, astray)
 
-    # A tree that is none: each edge leads back to the first state, so
-    # that every run of these two letters is a pattern, as long as the
-    # table says a pattern may be.
+    # A tree that is not a tree: each edge leads back to the first state,
+    # so that every run of these two letters is a pattern, up to the
+    # longest pattern that the table allows.
     around = HyphenTable(["a1", "1b"], 1, 1, "ab")
     for edge in around.edges:
         edge[1] = 0
@@ -776,11 +787,11 @@ def hyphenator_seeds() -> None:
     most.widest = 255
     table("as-much-work-as-a-table-may-ask-for", 7, most)
 
-    # Tables that hold more than they say, where the work a word may take
-    # is so little that going by what a table holds, and not by what it
-    # says, is at once too much: patterns longer than the longest is said
-    # to be, states with more edges than the widest is said to have, and a
-    # pattern with more numbers than it has places.
+    # Tables that hold more than they declare, where the work allowed for a
+    # word is so small that work that follows what a table holds, and not
+    # what it declares, exceeds the bound at once: patterns longer than the
+    # declared longest, states with more edges than the declared widest,
+    # and a pattern with more numbers than it has places.
     longer = HyphenTable(["a1", "1b"], 1, 1, "ab")
     for edge in longer.edges:
         edge[1] = 0
@@ -795,7 +806,7 @@ def hyphenator_seeds() -> None:
     crowded.values = bytes([200]) + bytes([1, 1]) * 200
     table("more-numbers-than-a-pattern-has-places", 7, crowded, ("a" * 40 + "\nabab\na").encode())
 
-    # Tables that are refused.
+    # Tables that the hyphenator rejects.
     unordered = HyphenTable(PATTERNS, 2, 3)
     unordered.listed[3], unordered.listed[4] = unordered.listed[4], unordered.listed[3]
     table("letters-out-of-order", 7, unordered)
@@ -830,7 +841,7 @@ def hyphenator_seeds() -> None:
              b"hyphenationally\nlonger\nab\n" + b"a" * 70)
 
 
-# ---- css: byte 0 (how the source gives), then a style sheet ----
+# ---- css: byte 0 (how the source returns bytes), then a style sheet ----
 
 SHEET = b"""@charset "utf-8";
 @import url("more.css");
@@ -864,8 +875,8 @@ MISTAKES_SHEET = (b"\xef\xbb\xbf<!--\n} p { margin-top: 1em margin-bottom: 2em; 
                   b".\\31 0, .a\\:b, DIV.Up#Id, .\\0, .x\\0z, #a#b, p..q { line-height: 1.2.3; line-height: 120% }\n"
                   b"-->\n.end { font: bold 2em; font: caption; font: italic 700 x-large/normal a , \"B  c\" ")
 
-# What a selector asks of an attribute, in every form, and the element
-# straight after another; then brackets that hold no such thing.
+# Attribute conditions of every form in a selector, and the element
+# directly after another; then brackets that hold no valid condition.
 ATTRIBUTES_SHEET = rb"""@namespace epub "http://www.idpf.org/2007/ops";
 h2 + p, h1+p.first, div > h2 + p i { text-indent: 0 }
 section[epub|type~="chapter"] > p, [hidden], a[href^='#'], td[colspan="2"] p, li[class] + li { margin: 0 }
@@ -889,9 +900,10 @@ CUT_SHORT_SHEET = (b'[a=b i i], [a="b\\ \n{ margin: 0 }\n[a="b\n{ margin: 0 }\n[
                    b'[a="b\\\n c"], [a=\'b { margin: 0 }\n.end { float: left }\n')
 
 
-# Font families of every kind: named by a keyword, by a name that is known
-# however it is written, by a short one that counts only as a whole word,
-# by nothing; and names that hold a known one that must not be taken.
+# Font families of every kind: named by a keyword, by a known name however
+# it is written, by a short known name that counts only as a whole word,
+# and by nothing; and names that contain a known name but must not match
+# it.
 FAMILIES_SHEET = rb"""body { font-family: "AGaramondPro-Italic-0855", Georgia, serif }
 h1 { font-family: 'Trade Gothic LT Std', Arial-R, sans-serif; font: italic bold 1.5em/1.2 "Helvetica Neue", Arial }
 pre, code { font-family: "Letter Gothic", Ubuntu Mono, "Courier New", monospace }
@@ -905,8 +917,8 @@ pre, code { font-family: "Letter Gothic", Ubuntu Mono, "Courier New", monospace 
 """
 
 
-# What stands before an item of a list, by its own property and by the
-# one that says three things at once; and values that are not read.
+# A list item's marker, set by its own property and by the shorthand that
+# sets three things at once; and values that the CSS reader ignores.
 LISTS_SHEET = rb"""ol.toc, nav ol { list-style-type: none } ul { list-style-type: square }
 ol.a { list-style-type: lower-alpha } ol.b { list-style-type: UPPER-LATIN } ol.i { list-style-type: lower-roman }
 ol.z { list-style-type: decimal-leading-zero; list-style-type: lower-greek }
@@ -917,8 +929,8 @@ li { list-style: inherit !important; list-style-position: inside; list-style-ima
 """
 
 
-# The lines along a box's top and bottom, by every property and shorthand
-# that sets them; and values that are not read.
+# The borders along a box's top and bottom, set by every property and
+# shorthand that sets them; and values that the CSS reader ignores.
 BORDERS_SHEET = rb"""hr { border: none; border-top: 1px solid #000; width: 25%; margin: 1.5em auto }
 hr.space { border: 0; height: 2em } hr.thin { border-style: inset none; border-width: thin 0 thick }
 p.box { border: thick double RGB(0, 0, 0); border-bottom: medium dashed currentColor }
@@ -959,12 +971,12 @@ def css_seeds() -> None:
     seed("nothing", 0, b"")
 
 
-# ---- css_rules: byte 0 (how much memory, and how the sheets are given), then
+# ---- css_rules: byte 0 (how much memory, and how the target orders the sheets), then
 # ---- sheets and a document, a byte of zero between them ----
 #
-# A document is a line for each thing a parser tells of: `<name|attribute|
-# value` for an element that opens, `>` for one that closes, `"` and some
-# text for text, `#` for a picture.
+# A document is a line for each event that a parser reports:
+# `<name|attribute|value` for an element that opens, `>` for one that
+# closes, `"` and some text for text, `#` for a picture.
 
 RULES_SHEET = rb"""body { margin: 0 5%; font-family: Georgia, "Times New Roman", serif }
 h1, h2 { text-align: center; page-break-before: always; margin: 2em 0 1em; font-weight: bold }
@@ -994,9 +1006,9 @@ RULES_OWN_SHEET = rb"""p { float: right } a.b > p.a, zz + p.first { width: 2px }
 i { font-family: A Face } div p + q, aa + aa + p { float: none } [k*=c i] > [k] + .first { width: 3px }
 """
 
-# What is asked of attributes and is not so, in each way of asking; an id
-# asked of an element outside; something imported and something passed
-# over; and what is important written before what is not.
+# Attribute conditions that do not hold, in each form of condition; an id
+# required of an enclosing element; something imported and something
+# skipped; and an !important declaration written before one that is not.
 RULES_ASKING_SHEET = rb"""@import "more.css";
 [title~='v w'] p, [title~=''] p, [title~=zz] i, [lang|=en-GB] i, [title*=zzz] p, [k^=''] p { width: 4px }
 #start > i, #nope p, p#nope.first, div#nope > p { height: 4px }
@@ -1105,9 +1117,9 @@ RULES_DOCUMENT = b"""<html|xmlns:epub|http://www.idpf.org/2007/ops|lang|en-GB
 
 
 # ---- document_sheets: byte 0 (how much memory, and how a file is read),
-# ---- byte 1 (which file fails, and where), byte 2 (where the first
-# ---- document is given up), then the book's files, a byte of zero between
-# ---- them: a path, a line end, and what the file holds.
+# ---- byte 1 (which file fails, and where), byte 2 (where the target
+# ---- abandons the first document), then the book's files, a byte of zero
+# ---- between them: a path, a line end, and the file's contents.
 
 def sheets_page(head: str, body: str = "<p>Text.</p>") -> str:
     return (f"<?xml version='1.0' encoding='utf-8'?>\n<html xmlns='http://www.w3.org/1999/xhtml'><head>"
@@ -1197,7 +1209,7 @@ def document_sheets_seeds() -> None:
         "page.xhtml": sheets_page("<style type='text/x-other'>p { margin: 9em }</style>"),
         "typed.xhtml": sheets_page("<style type=' Text/CSS '>p { margin: 9em }</style>"),
     })
-    # The room is 64 bytes: a style of 63 fits with the byte that ends it, and one of 64 does not.
+    # The room is 64 bytes: a style of 63 bytes fits with its terminating byte, and one of 64 does not.
     fits = "p { margin: 0 }".ljust(63)
     seed("a-style-that-just-fits-and-one-a-byte-longer", {
         "fits.xhtml": sheets_page(f"<style>{fits}</style>"),
@@ -1240,10 +1252,10 @@ def document_sheets_seeds() -> None:
     })
 
 
-# Computed element styles: a sheet with every way a value is turned
+# Computed element styles: a sheet with every way of converting a value
 # into an amount, and a document with every kind of element, the
-# attributes that say how something looks or what it is, and what is
-# nothing with something inside it.
+# attributes that describe how something looks or what it is, and an
+# element that is not displayed with something inside it.
 STYLES_SHEET = rb"""html { font-size: 110%; margin: 1em } body { margin: 0 5% 2em; padding: 1px; line-height: 1.4 }
 h1 { font-size: 2.5rem; margin: 2em 0 1em; text-align: center; page-break-before: always; page-break-after: auto }
 p { text-indent: 1.5em; margin: 0; text-align: justify; line-height: 120% } .first::first-letter { float: left;
@@ -1426,11 +1438,11 @@ STYLES_DOCUMENT = b"""<html|xml:lang|en-GB|lang|fr
 >
 """
 
-# Every word the stack of styles reads, each on an item of a list with an
-# element inside it that says the same again, so that what is taken from
-# outside has something to take; all of it inside text that is raised,
-# slanted and underlined. In three parts, each short enough for the
-# engine to keep whole.
+# Every value that the style stack reads, each on a list item with an
+# element inside it that sets the same value again, so that a value
+# inherited from the enclosing element has something to inherit; all of it
+# inside text that is raised, slanted and underlined. In three parts, each
+# short enough for the engine to keep whole.
 STYLES_WORDS = [
     (b"font-size", b"xx-small x-small small medium large x-large xx-large smaller larger initial inherit 0 12px 2rem"),
     (b"font-weight", b"normal bold bolder lighter 100 600 900 initial inherit"),
@@ -1467,16 +1479,16 @@ def styles_words(part: int) -> tuple[bytes, bytes]:
     return sheet, document
 
 
-# Elements deeper than a stack keeps, each naming a language of its own,
-# with one that is nothing far down and something inside it.
+# Elements nested deeper than a stack keeps, each naming its own language,
+# with one far down that is not displayed and has something inside it.
 STYLES_DEEP_DOCUMENT = (b"".join(b"<div|lang|l%d|class|%s\n" % (n, b"gone" if n == 36 else b"big") for n in range(40)) +
                         b"<p\n>\n" + b">\n" * 40)
 
 
-# Where a document's cells are in its tables: spans, rows of a group and
-# outside any, a span that is no number, a cell inside a cell, a table in
-# a cell, tables deeper than are followed, and a rowspan past the columns
-# that are.
+# The positions of a document's cells in its tables: spans, rows inside a
+# group and outside any group, a span that is not a number, a cell inside a
+# cell, a table in a cell, tables nested deeper than the code follows, and
+# a rowspan beyond the columns that exist.
 TABLES_DOCUMENT = (
     b"<body\n<table\n<td\n\"outside a row\n>\n<thead\n<tr\n<th|colspan|2\n\"two wide\n>\n"
     b"<th|rowspan|3\n\"three high\n>\n>\n>\n<tbody\n<tr\n<td|rowspan|2\n\"two high\n>\n<td\n\"beside\n>\n>\n"
@@ -1486,11 +1498,11 @@ TABLES_DOCUMENT = (
     b"<table\n<tr\n<td|colspan|64\n\"wide\n>\n<td|rowspan|2\n\"past\n>\n>\n<tr\n<td\n\"below\n>\n>\n>\n>\n")
 
 
-# A document's blocks: text straight in an element and beside blocks,
-# white space alone, line ends and rules and pictures, headings, lists with
-# their numbers, a table's cells, quotations, margins that meet and what
-# keeps them apart, pages that end, a first letter's style, and text that
-# begins floated.
+# A document's blocks: text directly inside an element and beside blocks,
+# white space alone, line breaks, rules and pictures, headings, lists with
+# their numbers, a table's cells, quotations, adjoining margins and what
+# keeps them apart, page breaks, a first letter's style, and text that
+# begins with a float.
 BLOCKS_SHEET = rb"""body { margin: 0 5%; line-height: 1.4 } h1 { margin: 2em 0 1em; page-break-before: always }
 h2 { page-break-after: avoid } h3 { break-after: always } p { margin: 0; text-indent: 1.5em }
 p.first { text-indent: 0; margin-top: 1em } p.first::first-letter { float: left; font-size: 3em; font-weight: bold }
@@ -1746,8 +1758,8 @@ BLOCKS_DOCUMENT = b"""<html|xml:lang|en
 "After everything.
 """
 
-# The same things deeper than a few open elements, so that those too deep
-# to keep open and close blocks.
+# The same constructs nested deeper than a few open elements, so that
+# blocks open and close in elements too deep for the style stack to keep.
 BLOCKS_DEEP_DOCUMENT = (b"".join(b"<div|class|%s\n\"at %d\n" % (b"note" if n % 3 else b"spacer", n) for n in range(8)) +
                         b"<p|class|first\n\"text\n<br\n>\n>\n<hr\n>\n<ol\n<li\n\"item\n>\n>\n" + b">\n\"after\n" * 8)
 
@@ -1758,8 +1770,8 @@ def css_rules_seeds() -> None:
     def seed(name: str, choices: int, *parts: bytes) -> None:
         write("css_rules", name, bytes([choices]) + b"\0".join(parts))
 
-    # The table's memory is the two low bits, the cascade's the next two,
-    # how the sheets are given the two after.
+    # The two low bits select the table's memory, the next two the
+    # cascade's, and the two after those how the target orders the sheets.
     seed("two-sheets-and-a-document", 0, RULES_SHEET, RULES_SECOND_SHEET, RULES_DOCUMENT)
     seed("the-sheets-the-other-way", 1 << 4, RULES_SHEET, RULES_SECOND_SHEET, RULES_DOCUMENT)
     seed("a-sheet-given-twice", 2 << 4, RULES_SHEET, RULES_SECOND_SHEET, RULES_DOCUMENT)
@@ -1777,14 +1789,15 @@ def css_rules_seeds() -> None:
     seed("more-classes-than-are-looked-at", 0, b".c0 { float: left } .c15 { width: 1px } .late { height: 1px }",
          b"<p|class|" + b" ".join(b"c%d" % n for n in range(16)) + b" late\n>\n<p|class|late c0 c0\n")
     seed("what-is-asked-and-is-not-so", 0, RULES_SHEET, RULES_ASKING_SHEET, RULES_DOCUMENT)
-    # One of a higher kind outranks any number of a lower: a class eight
-    # element names, an id every class a selector can have.
+    # A selector part of a higher kind outranks any number of a lower kind:
+    # a class outranks eight element names, and an id outranks every class
+    # that a selector can have.
     seed("one-of-a-higher-kind-over-many-of-a-lower", 0,
          b".a { float: left } a a a a a a a p { float: right } #x { width: 1px } "
          b"p.a.a.a.a.a.a.a.a.a.a.a.a[b][b][b][b][b][b][b][b]:link:link:link { width: 2px; height: 2px }",
          b"<a\n" * 7 + b"<p|class|a|id|x|b|\n")
     # A table of 40 bytes, and what does not fit in it: a name, a list of
-    # families, what a rule sets, and the later selectors of a rule.
+    # families, a rule's declarations, and the later selectors of a rule.
     small = b"<p|class|first\n<q\n>\n>\n"
     seed("no-room-for-a-name", 3, b"p { float: left } a-name-that-is-too-long-for-the-table { float: right }", small)
     seed("no-room-for-an-id", 3, b"p { float: left } #an-id-that-is-too-long-for-the-table { float: right }", small)
@@ -1798,8 +1811,8 @@ def css_rules_seeds() -> None:
          small)
     seed("no-room-for-the-later-selectors-of-a-rule", 3, b"p, q, r, s, t, u, v, w { float: left } q { width: 1px }",
          b"q { float: right }", small)
-    # The stack of styles: how many open elements it keeps is the two high
-    # bits.
+    # The style stack: the two high bits select how many open elements it
+    # keeps.
     seed("what-each-element-comes-to", 0, STYLES_SHEET, STYLES_DOCUMENT)
     seed("what-each-element-comes-to-with-three-kept", 1 << 6, STYLES_SHEET, STYLES_DOCUMENT)
     seed("what-each-element-comes-to-with-one-kept", 2 << 6, STYLES_SHEET, STYLES_DOCUMENT)
@@ -1809,8 +1822,8 @@ def css_rules_seeds() -> None:
     seed("elements-deeper-than-three-kept", 1 << 6, STYLES_SHEET, STYLES_DEEP_DOCUMENT)
     for part, kept in enumerate((0, 0, 2 << 6)):
         seed(f"the-words-the-stack-of-styles-reads-{part + 1}-of-3", kept, *styles_words(part))
-    # The blocks of a document, found with as many open elements kept as
-    # the stack of styles has.
+    # The blocks of a document, which the target finds while keeping as
+    # many open elements as the style stack keeps.
     seed("the-blocks-of-a-document", 0, BLOCKS_SHEET, BLOCKS_DOCUMENT)
     seed("the-blocks-of-a-document-with-three-kept", 1 << 6, BLOCKS_SHEET, BLOCKS_DOCUMENT)
     seed("the-blocks-of-a-document-with-none-kept", 3 << 6, BLOCKS_SHEET, BLOCKS_DOCUMENT)
@@ -1824,7 +1837,7 @@ def css_rules_seeds() -> None:
     seed("nothing", 0)
 
 
-# ---- svg_tags: byte 0 (how the file is cut up and handed back), then a file ----
+# ---- svg_tags: byte 0 (how the file is split and returned), then a file ----
 
 DRAWING = b"""<?xml version="1.0" encoding="UTF-8"?>
 <!-- A drawing with something of everything the renderer draws. -->
@@ -1849,7 +1862,7 @@ DRAWING = b"""<?xml version="1.0" encoding="UTF-8"?>
 </svg>
 """
 
-# What the renderer leaves out, each of which it has to say.
+# What the renderer leaves out, each of which it has to report.
 LEFT_OUT = b"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="24">
 <defs><linearGradient id="g"><stop offset="0" stop-color="#000"/></linearGradient>
 <clipPath id="c"><rect width="9" height="9"/></clipPath><path id="p" d="M0 0h5v5z"/></defs>
@@ -1904,7 +1917,7 @@ def svg_tags_seeds() -> None:
     seed("nothing", 0, 0, b"")
 
 
-# ---- svg_sheet: byte 0 (how the sheet is cut up), then a style sheet ----
+# ---- svg_sheet: byte 0 (how the sheet is split), then a style sheet ----
 
 INKSCAPE_SHEET = (b"\n\t.st0{fill:#1D1D1B;}\n\t.st1{fill:none;stroke:#1D1D1B;stroke-width:0.5;stroke-miterlimit:10;}\n"
                   b"\t.st2{font-family:'MyriadPro-Regular';}\n\t.st3{font-size:12px;letter-spacing:1;}\n"
@@ -1937,7 +1950,7 @@ def svg_values_seeds() -> None:
     # A box of 100 by 50 units beginning at (75, -37.5), into a space of 600 by 300 pixels beginning at (6, 9).
     numbers = struct.pack("<bbBBbbBB", 2, -1, 99, 49, 2, 3, 199, 99)
 
-    # A box of another shape than its space, so that where it is put shows: 40 steps by 120 into 200 by 50.
+    # A box of a different shape from its space, so that its placement shows: 40 steps by 120 into 200 by 50.
     tall = struct.pack("<bbBBbbBB", -3, 4, 39, 119, -2, 1, 199, 49)
 
     def seed(name: str, reading: int, text: str, box: bytes = numbers) -> None:
@@ -1968,7 +1981,7 @@ def svg_values_seeds() -> None:
         seed(f"read-every-way-{index}", 7, text)
 
 
-# ---- svg_path: bytes 0 and 1 (how the data and the picture are cut up, and how it is drawn), then path data ----
+# ---- svg_path: bytes 0 and 1 (how the data and the picture are split, and how the path is drawn), then path data ----
 
 
 def svg_path_seeds() -> None:
@@ -2001,8 +2014,8 @@ def svg_path_seeds() -> None:
     seed("nothing", b"")
 
 
-# ---- svg: bytes 0 and 1 (how the file and the picture are cut up, and how much room there is for what it
-# defines), then a file ----
+# ---- svg: bytes 0 and 1 (how the file and the picture are split, and how much room there is for what the
+# file defines), then a file ----
 
 
 def svg_seeds() -> None:
@@ -2048,9 +2061,9 @@ def svg_seeds() -> None:
                                       b"viewBox='-9e9 9e9 9e9 9e9'"), piece=4, rows=1)
     seed("not-a-drawing", b"<html><body><svg><rect width='9' height='9'/></svg></body></html>")
     seed("cut-short-inside-an-outline", DRAWING[: DRAWING.index(b"h28v16") + 3], piece=3, rows=3)
-    # Cut short where the renderer is in the middle of something: path data
-    # too long to hold, which is in the filler by then, and elements it is
-    # passing over.
+    # Cut short while the renderer is in the middle of something: path data
+    # too long to hold, which has reached the filler by then, and elements
+    # that the renderer is skipping.
     seed("cut-short-inside-long-path-data",
          drawing(b"<rect width='4' height='4'/><path fill='#333' d='" + LONG_DATA)[:900], piece=5, rows=2)
     seed("cut-short-inside-what-is-passed-over",
@@ -2058,14 +2071,14 @@ def svg_seeds() -> None:
     seed("tags-that-go-wrong", drawing(b"<rect width='9' height='9'/><<<"), piece=1)
     seed("more-after-the-drawing", drawing(b"<rect width='9' height='9'/>") + b"<rect width='40' height='24'/><svg/>")
 
-    # What a file defines in one place and uses in another, and what an svg inside another cuts off.
+    # What a file defines in one place and uses in another, and what a nested svg clips.
     seed("things-defined-and-used", DEFINED)
     seed("things-defined-and-used-a-byte-at-a-time-in-strips-of-one-row", DEFINED, piece=1, rows=1)
     seed("things-defined-and-used-in-a-large-picture", DEFINED, piece=4, rows=5, size=3, tolerance=1)
-    # With no memory to keep them in, with too little for any, for the first, and for all but the last.
+    # With no memory to keep them in, and with room for none of them, for the first, and for all but the last.
     for room, name in ((1, "no"), (2, "24-bytes-of"), (3, "96-bytes-of"), (4, "300-bytes-of"), (5, "1024-bytes-of")):
         seed(f"things-defined-and-used-with-{name}-room", DEFINED, piece=3 + room % 3, rows=room, room=room)
-    # With 24 bytes: the first thing is 22 of them, and there are not eight left to say where it is.
+    # With 24 bytes: the first definition takes 22 of them, which leaves fewer than the eight that record where it is.
     seed("room-for-something-and-not-for-where-it-is",
          drawing(b"<defs><path id='first-one'/><rect id='b' width='4' height='4'/></defs><use href='#first-one'/><use href='#b'/>"),
          piece=2, rows=2, room=2)
@@ -2110,8 +2123,8 @@ def svg_seeds() -> None:
     seed("tags-that-go-wrong-inside-what-is-defined",
          drawing(b"<defs><rect id='a' width='9' height='9'/><g id='b'><<</g></defs><use href='#a'/>"), piece=4, rows=1)
 
-    # Things the engine is a long time coming to by changing bytes, since each takes several tags that agree
-    # with one another.
+    # Constructs that the engine would take a long time to reach by mutating bytes, since each needs several
+    # tags that agree with one another.
     dot = b"<defs><rect id='dot' width='3' height='2'/></defs>"
     seed("groups-inside-what-is-used",
          drawing(b"<defs><g id='a'><g fill='#555'><g><rect width='3' height='3'/></g><circle cx='8' cy='4' r='3'/></g>"
@@ -2188,7 +2201,7 @@ def svg_seeds() -> None:
                  + b"{fill:#444}</style><linearGradient id='many' spreadMethod='pad' x2='9e9' gradientTransform='scale(2047)'>"
                  + b"".join(b"<stop offset='%d%%' stop-color='currentColor' stop-opacity='lots'/>" % (n * 10) for n in range(10))
                  + b"</linearGradient><rect class='a c3' width='30' height='20' fill='url(#many)'/>"), piece=3, rows=2)
-    # Strokes: every corner and end, dashes, what is stroked and filled, and long data stroked as it arrives.
+    # Strokes: every join and cap, dashes, shapes both stroked and filled, and long path data stroked as it arrives.
     strokes = (b"<g fill='none' stroke='#000' stroke-width='2'>"
                b"<path d='M2 2l8 6 8-6' stroke-linejoin='miter' stroke-miterlimit='2'/>"
                b"<path d='M2 10l8 6 8-6' stroke-linejoin='round' stroke-linecap='round'/>"
@@ -2218,7 +2231,7 @@ def svg_seeds() -> None:
          drawing(b"<linearGradient id='g' gradientUnits='userSpaceOnUse' x2='30'><stop/><stop offset='1' stop-color='#ccc'/>"
                  b"</linearGradient><svg x='6.5' y='3.25' width='20' height='10'>"
                  b"<rect x='-9' y='-9' width='99' height='99' fill=\"url( '#g' )\"/></svg>"), piece=3, rows=2)
-    # Turned into the strips' rows, as a page is onto a panel that is turned in its device: each of the turns.
+    # Rotated into the strips' rows, as a page is for a panel that is mounted rotated in its device: each rotation.
     seed("a-drawing-turned-a-quarter-clockwise", DRAWING, piece=3, rows=2, turn=1)
     seed("things-defined-and-used-turned-a-quarter-anticlockwise", DEFINED, piece=4, rows=3, size=1, turn=2)
     seed("an-svg-that-cuts-off-what-is-in-it-turned-a-half",
@@ -2250,8 +2263,8 @@ def paragraph_seeds() -> None:
         cost: int = 2,
         face: int = 1,
     ) -> None:
-        """`width` is which of the target's eight widths the lines have; `at_a_time`, which of its four
-        ways of offering text; `cost`, which of its four prices for a hyphen; `face`, which measure."""
+        """`width` selects one of the target's eight line widths; `at_a_time`, one of its four ways of
+        passing text; `cost`, one of its four costs for a hyphen; `face`, the measure."""
         choices = width | (0x08 if first else 0) | (at_a_time << 4) | (0x40 if least else 0)
         choices |= 0x80 if hyphenator else 0
         write("paragraph", name, bytes([choices, cost | (face << 2)]) + written)
@@ -2267,13 +2280,14 @@ def paragraph_seeds() -> None:
     seed("lines-narrower-than-a-word", 2, text[:300])
     seed("lines-narrower-than-a-letter", 1, text[:200], least=True)
     seed("lines-of-no-width-to-speak-of", 0, text[:120], face=0, first=True)
-    # A byte with no width, and then in another style a character wider than
-    # the line: the two are on one line, which is too wide for the one.
+    # A byte with no width, and then, in another style, a character wider
+    # than the line: the two share one line, which is too wide because of
+    # that one character.
     seed("a-byte-of-no-width-beside-a-character-too-wide", 0, b"\xb3\x06\xc3", face=0, first=True, cost=3)
 
-    # A byte from 1 to 7 puts what follows in that style, and a byte of 0
-    # asks for the line to end: here in the middle of words as well as
-    # between them.
+    # A byte from 1 to 7 switches what follows to that style, and a byte of
+    # 0 requests a line end: here in the middle of words as well as between
+    # them.
     seed(
         "styles",
         4,
@@ -2282,9 +2296,10 @@ def paragraph_seeds() -> None:
         face=2,
     )
     seed("a-word-in-many-styles", 3, b"".join(bytes([1 + n % 7]) + b"ab" for n in range(60)) + b" and on", face=2)
-    # A word joiner or U+FEFF after a dash, where no line is to end: after a
+    # A word joiner or U+FEFF after a dash, where no line may end: after a
     # dash between words, on either side of the dash between two years,
-    # between two dashes, in another style than the dash, and beside a space.
+    # between two dashes, in a different style from the dash, and beside a
+    # space.
     seed(
         "a-joiner-after-a-dash",
         3,
@@ -2298,10 +2313,11 @@ def paragraph_seeds() -> None:
         "lit—⁠before 1914⁠–⁠1918 so—﻿—it on-﻿and".encode(),
         at_a_time=1,
     )
-    # Punctuation that no line is to begin with, after a dash: a question
-    # mark, the quotation mark that closes speech broken off, a bracket
-    # closed after a hyphen, the mark in another style than the dash, and
-    # an address, where a line may still end before a question mark.
+    # Punctuation that no line may begin with, after a dash: a question
+    # mark, the quotation mark that closes interrupted speech, a bracket
+    # that closes after a hyphen, the mark in a different style from the
+    # dash, and an address, where a line may still end before a question
+    # mark.
     seed(
         "closing-punctuation-after-a-dash",
         3,
@@ -2315,8 +2331,8 @@ def paragraph_seeds() -> None:
         "if—? to—” (half-) went—, so—! lit—\x02”\x01".encode(),
         at_a_time=1,
     )
-    # A line end asked for among a joiner's bytes, after a dash that a line
-    # of twenty characters ends with: the word ends there, so there is no
+    # A line end requested among a joiner's bytes, after a dash at the end
+    # of a line of twenty characters: the word ends there, so there is no
     # joiner, and the line ends after the dash.
     seed(
         "a-line-end-asked-for-inside-a-joiner",
@@ -2324,9 +2340,10 @@ def paragraph_seeds() -> None:
         "aaaaaaaaaa bbbbbbbb—".encode() + b"\xe2\x81\x00\xa0cccc dddd, and on\xe2\x80\x93\xef\x00\xbb\xbf it goes",
         face=0,
     )
-    # Characters whose bytes are given in two styles, a soft hyphen among
-    # them: each is in the style of its first byte. The second seed has a
-    # word in which the second byte of a soft hyphen would be a ninth style.
+    # Characters whose bytes are split across two styles, a soft hyphen
+    # among them: each takes the style of its first byte. The second seed
+    # has a word in which the second byte of a soft hyphen would be in a
+    # ninth style.
     seed(
         "characters-in-two-styles",
         3,
@@ -2342,9 +2359,9 @@ def paragraph_seeds() -> None:
     )
     seed("line-ends", 4, b"The lamp was lit\nbefore anyone  \n  had asked\n\nfor it,\x00and the har\x00bour went\n", cost=1)
 
-    # Places a line may end that are written in the text: hyphens and
-    # dashes (and where one is not such a place), soft hyphens, zero width
-    # spaces.
+    # Places where a line may end that the text marks itself: hyphens and
+    # dashes (and hyphens and dashes that are not such places), soft
+    # hyphens, zero width spaces.
     seed(
         "hyphens-and-dashes",
         3,
@@ -2356,10 +2373,10 @@ def paragraph_seeds() -> None:
         "the lamp­lighter of the har­bour​side, ­ and ​ un­happy­ one​­two".encode(),
     )
     seed("words-the-hyphenator-breaks", 3, b"hyphenation unhappy lamp cabbage abba Unhappy HYPHENATION abab " * 3)
-    # Addresses on the web and for e-mail, which show no hyphen and may end
-    # a line where the Chicago Manual of Style says, with punctuation round
-    # them; words that are nearly addresses; and an address longer than a
-    # word is taken whole.
+    # Web and e-mail addresses, which show no hyphen and may end a line
+    # where the Chicago Manual of Style allows, with punctuation around
+    # them; words that are nearly addresses; and an address longer than the
+    # longest word that the setter takes whole.
     addresses = (
         "Write to keeper@harbour.test, or mailto:the_keeper@harbour.test, or see "
         "http://www.harbour-lights.test/lamps/lighter.html?lamp=lit&quay=dark#evening "
@@ -2370,8 +2387,9 @@ def paragraph_seeds() -> None:
     seed("addresses-on-narrow-lines", 3, addresses, at_a_time=2)
     seed("an-address-too-long-for-a-word", 4, b"see http://lamp.test/" + b"harbour/" * 50 + b"evening and on")
 
-    # Runs of bytes with no space in them: longer than is taken as a word,
-    # of characters of several bytes, and with marks set over letters.
+    # Runs of bytes with no space in them: one longer than the setter takes
+    # as a word, one of multibyte characters, and one with combining marks
+    # over letters.
     seed("a-word-too-long", 4, b"see " + b"harbour" * 100 + b" and on")
     seed("a-long-word-of-wide-characters", 3, "é\U00010428中".encode() * 90, at_a_time=3)
     seed("marks-over-letters", 2, "éàố ".encode() * 20)
@@ -2383,7 +2401,7 @@ def paragraph_seeds() -> None:
 
     # Spaces: in runs, of several kinds, and at either end.
     seed("spaces", 3, b"   The  lamp\t was \r\n lit   before \t\t anyone" + b" " * 300 + b"had asked.   ")
-    # More spaces in a row than one call may look at bytes.
+    # A run of spaces longer than the bytes that one call may examine.
     seed("a-long-run-of-spaces", 4, b"lamp" + b" " * 2500 + b"lit" + b"\t" * 900)
     seed("nothing-has-any-width", 3, text, face=3, least=True)
     seed("no-words", 4, b"  \t \n \x00 \xc2\xad \xe2\x80\x8b ")
@@ -2405,15 +2423,15 @@ def face_measure_seeds() -> None:
 
     seed("a-word", b"hyphenation")
     seed("a-word-cut-in-pieces", b"hy\0phen\0ation")
-    # Letters the serif joins: two f's and an i, an f and an i, two f's, an
-    # f and an l.
+    # Letters that the serif joins in ligatures: two f's and an i, an f and
+    # an i, two f's, an f and an l.
     seed("letters-joined", b"office\0waffle\0fish\0offline\0fffi")
     seed("cut-inside-a-ligature", b"of\0fice")
     seed("cut-twice-inside-a-ligature", b"of\0f\0ice")
     seed("cut-after-two-letters-of-three", b"off\0ice")
     seed("glyphs-that-fall-in-a-letter-later", b"of\0fline")
-    # Letters whose glyphs after a cut never fall in with the whole's: the
-    # serif joins an a and a b, and a b and an a.
+    # Letters whose glyphs after a cut never come back into line with those
+    # of the whole text: the serif joins an a and a b, and a b and an a.
     seed("glyphs-that-never-fall-in", b"a\0" + b"ba" * 20)
     seed("glyphs-that-fall-in-at-the-end", b"a\0baba")
     seed("nothing-but-f", b"f\0" + b"f" * 29)
@@ -2421,7 +2439,7 @@ def face_measure_seeds() -> None:
     seed("ten-f", b"f\0fffffffff")
     seed("letters-before-a-cut-that-is-given-up", b"of\0" + b"f" * 29)
     # A ligature narrower than its last letter, so that the text before a
-    # later cut comes to less than the text before an earlier one; and one
+    # later cut measures less than the text before an earlier one; and one
     # wider than its letters with a hyphen between them.
     seed("a-ligature-narrower-than-its-last-letter", b"x\0a\0b\0x")
     seed("a-ligature-wider-than-its-letters-and-a-hyphen", b"b\0a\0b\0ab")
@@ -2432,17 +2450,19 @@ def face_measure_seeds() -> None:
     seed("italic", b"of\0f\0ice\0kz\0k\0f", style=1)
     seed("a-style-with-no-face", b"of\0fice", style=2)
     seed("a-style-past-the-last", b"of\0fice", style=3)
-    # In small capitals: the serif's of a to h, kerned, and as written past
-    # them, the fallback's i never; in the italic, which has none; in a
-    # style with no face of its own, which has the serif's; and past the
-    # last there can be, in nothing.
+    # In small capitals: the serif's small capitals of a to h, kerned, and
+    # the letters past them as written, never the fallback's small i; in
+    # the italic, which has none; in a style with no face of its own, which
+    # uses the serif's; and in a style past the last one there can be, which
+    # has no face at all.
     seed("in-small-capitals", b"abba\0ccfi\0hij\0Ab", small=True)
     seed("in-small-capitals-in-italic", b"abba\0fi", style=1, small=True)
     seed("in-small-capitals-with-no-face-of-its-own", b"ab\0ba", style=2, small=True)
     seed("in-small-capitals-past-the-last", b"ab\0ba", style=3, small=True)
-    # With old-style figures: the serif's of 0 to 4, two 1s kerned, and as
-    # written past them, the fallback's 5 never; with small capitals too; in
-    # the italic, which has none; and in a style with no face of its own.
+    # With old-style figures: the serif's old-style figures of 0 to 4, two
+    # 1s kerned, and the figures past them as written, never the fallback's
+    # old-style 5; with small capitals too; in the italic, which has none;
+    # and in a style with no face of its own.
     seed("with-oldstyle-figures", b"1911\0" + b"2025\0" + b"56\0" + b"0a1", oldstyle=True)
     seed("with-oldstyle-figures-and-small-capitals", b"ab12\0cd34\0" + b"9h", small=True, oldstyle=True)
     seed("with-oldstyle-figures-in-italic", b"1911\0" + b"20", style=1, oldstyle=True)
@@ -2451,10 +2471,11 @@ def face_measure_seeds() -> None:
     seed("without-the-fallback", "αγ\0δ\0ε".encode(), fallback=False)
     seed("from-the-fallback-in-italic", "fi\0δ\0εf\0i".encode(), style=1)
     seed("not-drawn", "f\u00ad\0i\0f\u200bf\0\u00ad\0\u200b\0f\u00ad".encode())
-    # The others that are never drawn: a word joiner and U+FEFF between
-    # letters that are kerned and letters that are joined, a zero width
-    # non-joiner, a selector, the first and the last of the runs of them,
-    # and the characters to either side of a run, which are drawn.
+    # The other characters that are never drawn: a word joiner and U+FEFF
+    # between letters that are kerned and between letters that are joined,
+    # a zero width non-joiner, a variation selector, the first and the last
+    # character of each range of them, and the characters on either side of
+    # a range, which are drawn.
     seed("a-word-joiner-between-letters", "z\u2060k\0f\ufeffi\0f\u2060\0fi\0k\ufeff\0k\u200cz".encode())
     seed("never-drawn",
          "a\ufe0e\0\u034f\u061c\0b\u200e\u200f\u202a\u202e\0\u2064\u206f\ufff8\0\U0001bca0\U0001d17a\0\U000e0001\U000e0fffc"
@@ -2543,7 +2564,7 @@ def line_placer_seeds() -> None:
     write("line_placer", "nothing", b"")
 
 
-# ---- face_setting: six bytes of choices (the reader's, the image, the page), then things asked ----
+# ---- face_setting: six bytes of choices (the reader's, the image, the page), then requests ----
 
 
 def face_setting_seeds() -> None:
@@ -2551,20 +2572,20 @@ def face_setting_seeds() -> None:
 
     def head(*, sans: bool = False, body: int = 1, image: int = 0, at_a_time: bool = False, size: int = 20,
              width: int = 400, height: int = 75, room: int = 255, beside: int = 0) -> bytes:
-        """`body` is 0 for a body class that is not known, 1 for serif and 2 for sans; `height` is an eighth of
-        the page's, `room` so many times 256 bytes, and `beside` the room beside the page's text: 0 for as much as
-        any marker takes, 1 for none, 2 for 8 pixels and 3 for 24."""
+        """`body` is 0 for an unknown body class, 1 for serif and 2 for sans; `height` is an eighth of the
+        page's height, `room` is in units of 256 bytes, and `beside` selects the room beside the page's text: 0
+        for as much as any marker needs, 1 for none, 2 for 8 pixels and 3 for 24."""
         choices = (1 if sans else 0) | (body << 1) | (image << 3) | (0x20 if at_a_time else 0) | (beside << 6)
         return bytes([choices, size]) + struct.pack("<H", width) + bytes([height, room])
 
     def length(em: int = 0, px: int = 0, percent: int = 0) -> bytes:
-        """Each amount is a signed byte, and comes to 257 times it."""
+        """Each amount is a signed byte, and stands for 257 times its value."""
         return struct.pack("<bbb", em, px, percent)
 
     def block(size: int = 1000, *, multiple: int | None = None, line: bytes | None = None, indent: bytes = b"",
               left: bytes = b"", right: bytes = b"", before: bytes = b"", after: bytes = b"",
               heading: bool = False, marker: int | None = None, number: int = 1, from_right: bool = False) -> bytes:
-        """`marker` is the marker as a record has it, or None for none."""
+        """`marker` is the marker as a record stores it, or None for no marker."""
         form = ((1 if multiple is not None or line is not None else 0) | (2 if multiple is not None else 0)
                 | (4 if heading else 0) | ((marker + 1) << 3 if marker is not None else 0)
                 | (0x80 if from_right else 0))
@@ -2589,36 +2610,37 @@ def face_setting_seeds() -> None:
         for sans in (False, True):
             write("face_setting", f"a-body-{name}-read-in-the-{'sans' if sans else 'serif'}",
                   head(sans=sans, body=body, size=30) + block() + every_class)
-    # Sizes that come to each step, and to the same distance from two.
+    # Sizes that map to each step, and sizes equally distant from two steps.
     sizes = (0, 500, 916, 917, 1000, 1124, 1125, 1126, 1250, 2000, 65535)
     write("face_setting", "sizes-of-blocks", head(size=24) + b"".join(block(size) + run(0, 0, 800) for size in sizes))
     write("face_setting", "sizes-of-runs", head(size=24) + block() + b"".join(run(2, 0, size) for size in sizes))
     for size in (0, 1, 22, 23, 27, 28, 255):
         write("face_setting", f"a-reader-who-asks-for-{size}", head(size=size) + block(1100) + run(2))
     # More faces in a block than the measure has numbers for; and the block
-    # after, which has the numbers again.
+    # after it, which has all the numbers available again.
     many = b"".join(run(bits, family, size) for size in (1000, 1200, 1500) for family in (0, 2, 3)
                     for bits in (0, 1, 2, 3))
     write("face_setting", "more-faces-than-numbers", head() + block() + many + many + block(1200) + many)
     write("face_setting", "more-faces-than-numbers-before-any-block", head(sans=True) + many + many)
-    # Text raised, lowered, and both, of two sizes, in a block, in a larger one and in one whose step is not a whole
-    # number of thirds or fifths; and at the smallest step, where raised text is in the face of the text it is in.
+    # Text raised, lowered, and both, in two sizes, in a block, in a larger one and in one whose step is not a
+    # whole number of thirds or fifths; and at the smallest step, where raised text takes the face of the text
+    # around it.
     moved = b"".join(run(bits, 0, size) for size in (800, 1000) for bits in (32, 64, 96, 33, 66))
     write("face_setting", "raised-and-lowered",
           head(size=30) + block() + run(0) + moved + block(1500) + moved + block(800) + moved)
     write("face_setting", "raised-at-the-smallest-step",
           head(size=20) + block() + run(0) + run(32, 0, 800) + run(32, 1, 900) + run(64, 0, 800))
-    # Items of lists with each marker there is, and some that are none, one
-    # with a margin to stand in, one with none, and one read from right to
-    # left.
+    # List items with every kind of marker, and some with none, one with a
+    # margin for the marker to stand in, one with no margin, and one read
+    # from right to left.
     write("face_setting", "markers",
           head(size=30) + b"".join(block(left=length(0, 40), marker=marker, number=number) + run(0)
                                    for marker, number in ((1, 1), (2, 2), (3, 3), (4, 12), (5, 7), (6, 28), (7, 0),
                                                           (8, 1994), (9, 4000), (0, 5), (14, 5)))
           + block(marker=4, number=0xFFFFFFFF) + block(left=length(0, 40), marker=8, number=3888, from_right=True))
-    # Items whose markers would reach further past the page's text than the room beside it: with no margin, with
-    # some, with a hanging indent, read from right to left, and too narrow to be moved in as far as the marker
-    # would have them.
+    # Items whose markers would extend further beyond the page's text than the room beside it allows: with no
+    # margin, with some margin, with a hanging indent, read from right to left, and too narrow to move in as far
+    # as the marker would require.
     for beside, name in ((1, "none"), (2, "8-pixels"), (3, "24-pixels")):
         write("face_setting", f"markers-with-room-beside-the-page-for-{name}",
               head(size=30, beside=beside)
@@ -2682,8 +2704,8 @@ def face_setting_seeds() -> None:
     write("face_setting", "capitals-in-images-with-no-outlines",
           head(image=2, size=40) + block() + capital(b"T") + capital(b"W", 5000))
     def told(tables: tuple[bytes, bytes], fallback: bytes, book: bytes, chapter: list[bytes]) -> bytes:
-        """The languages of a chapter told: the tags of the two hyphenators' tables, the reader's default
-        language's, the book's, and the chapter's."""
+        """A request that reports a chapter's languages: the tags of the two hyphenators' tables, the reader's
+        default language, the book's language, and the chapter's languages."""
         tags = [*tables, fallback, book] + chapter
         return bytes([0x13, len(chapter)]) + b"".join(bytes([len(tag)]) + tag for tag in tags)
 
@@ -2718,7 +2740,7 @@ def face_setting_seeds() -> None:
     write("face_setting", "nothing", b"")
 
 
-# ---- png: bytes 0 and 1 (how the file is given and how its data is cut up), then a PNG file ----
+# ---- png: bytes 0 and 1 (how the file is supplied and how its data is split), then a PNG file ----
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -2728,9 +2750,9 @@ def png_chunk(name: bytes, body: bytes) -> bytes:
 
 
 def png_rows(width: int, height: int, colour: int, depth: int, filters: list[int], seed: int) -> bytes:
-    """Rows of made-up samples, each with a filter byte in front of it. The
-    samples are not filtered: with the data given plain, that makes no
-    difference to what the reader is put through."""
+    """Rows of random samples, each preceded by a filter byte. The samples
+    are not filtered: with the data given uncompressed, that makes no
+    difference to the work the PNG reader does."""
     rng = random.Random(seed)
     samples = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour]
     stride = (width * samples * depth + 7) // 8
@@ -2767,8 +2789,8 @@ def png_seeds() -> None:
         data = png_chunk(b"IDAT", png_rows(13, 7, colour, depth, every_filter, number))
         seed(f"kind-{colour}-depth-{depth}", PNG_SIGNATURE + header(13, 7, depth, colour) + extra + data + end)
 
-    # A file as an encoder writes it, taken as it is: compressed, with
-    # chunks to pass over before the data and after.
+    # A file as an encoder writes it, used as it is: compressed, with chunks
+    # to skip before the data and after.
     rows = png_rows(40, 30, 2, 8, [1, 4, 2], 100)
     stream = zlib.compress(rows, 9)
     sound = (PNG_SIGNATURE + header(40, 30, 8, 2) + png_chunk(b"gAMA", struct.pack(">I", 45455)) +
@@ -2778,13 +2800,13 @@ def png_seeds() -> None:
     seed("a-file-as-it-is-a-byte-at-a-time", sound, piece=0, as_is=True, plain=False)
     seed("a-file-as-it-is-cut-short", sound[: len(sound) // 2], as_is=True, plain=False)
     seed("a-file-with-a-wrong-checksum", sound[:60] + bytes([sound[60] ^ 1]) + sound[61:], as_is=True, plain=False)
-    # A chunk of data after the first that says it is longer than a chunk may be.
+    # A data chunk after the first whose length is more than a chunk may hold.
     cut = sound.index(b"IDAT", sound.index(b"IDAT") + 4) - 4
     seed("a-later-chunk-of-data-too-long", sound[:cut] + b"\x80\x00\x00\x00IDAT" + sound[cut + 8:], as_is=True,
          plain=False)
 
-    # The data in chunks of a byte, with empty ones between: as many as are
-    # passed over, and one more.
+    # The data in chunks of one byte, with empty chunks between them: as many
+    # as the PNG reader skips, and one more.
     long_rows = png_rows(300, 4, 2, 8, [0], 101)
     seed("data-a-byte-to-a-chunk", PNG_SIGNATURE + header(300, 4, 8, 2) + png_chunk(b"IDAT", long_rows) + end,
          data_piece=0, empty=2, level=0)
@@ -2794,7 +2816,7 @@ def png_seeds() -> None:
     seed("a-byte-less-room", PNG_SIGNATURE + header(20, 3, 8, 6) + png_chunk(b"IDAT", png_rows(20, 3, 6, 8, [4], 102)),
          room=1)
     seed("little-room", PNG_SIGNATURE + header(5, 3, 1, 0) + png_chunk(b"IDAT", png_rows(5, 3, 0, 1, [1], 103)), room=2)
-    # What is refused.
+    # What the PNG reader rejects.
     seed("interlaced", PNG_SIGNATURE + header(8, 8, 8, 0, 1) + png_chunk(b"IDAT", png_rows(8, 8, 0, 8, [0], 104)) + end)
     seed("a-filter-there-is-not", PNG_SIGNATURE + header(8, 4, 8, 0) + png_chunk(b"IDAT", png_rows(8, 4, 0, 8, [0, 5], 105)))
     seed("a-palette-picture-without-a-palette",
@@ -2810,13 +2832,13 @@ def png_seeds() -> None:
     seed("nothing", b"")
 
 
-# ---- gif: byte 0 (how many bytes the source gives at a call, the room for rows, whether the file is taken as it
-# is), byte 1 (when the data is compressed by the target: how long its blocks are, and where its clear codes and
-# end code go), then a GIF file ----
+# ---- gif: byte 0 (how many bytes the source returns per call, the room for rows, whether the target uses the
+# file as it is), byte 1 (when the target compresses the data: how long its blocks are, and where its clear codes
+# and end code go), then a GIF file ----
 
 
 def gif_lzw(indices: bytes, size: int) -> bytes:
-    """GIF's LZW, written plainly: a clear code first, the table cleared when full, and the end code last."""
+    """GIF's LZW in its simplest form: a clear code first, the table cleared when full, and the end code last."""
     clear, end = 1 << size, (1 << size) + 1
     width, next_code, table = size + 1, clear + 2, {}
     bits, count, out = 0, 0, bytearray()
@@ -2898,7 +2920,7 @@ def gif_seeds() -> None:
         second = blocks | (int(full) << 3) | (clears << 4) | (int(no_end) << 6) | (int(no_first) << 7)
         write("gif", name, bytes([first, second]) + file)
 
-    # Every code size, the indices given plain for the target to compress.
+    # Every code size, with the indices uncompressed for the target to compress.
     for size in range(2, 9):
         entries = 1 << size
         indices = gif_indices(19 * 11, entries, size)
@@ -2919,14 +2941,14 @@ def gif_seeds() -> None:
     seed("past-the-screen", gif_screen(25, 15, 16, 57) + gif_image(10, 5, 30, 20) + b"\x04" + gif_blocks(plain) +
          b"\x3b")
     seed("of-no-size", gif_screen(25, 15, 16, 58) + gif_image(10, 5, 0, 20) + b"\x04" + gif_blocks(b"") + b"\x3b")
-    # The table filled: cleared, or gone on with full; clear codes often.
+    # The table filled: cleared, or kept in use while full; and frequent clear codes.
     many = random.Random(59).randbytes(64 * 64)
     filled = gif_screen(64, 64, 256, 60) + gif_image(0, 0, 64, 64) + b"\x08" + gif_blocks(many) + b"\x3b"
     seed("the-table-filled", filled, blocks=7)
     seed("the-table-going-on-full", filled, full=True, blocks=6)
     seed("clear-after-every-code", gif_screen(30, 20, 16, 61) + image + b"\x3b", clears=1, blocks=0)
     seed("no-end-code-no-first-clear", gif_screen(30, 20, 16, 62) + image + b"\x3b", no_end=True, no_first=True)
-    # Files as an encoder writes them, taken as they are.
+    # Files as an encoder writes them, used as they are.
     sound = gif_screen(40, 30, 32, 63) + gif_control(True, 1) + gif_image(0, 0, 40, 30) + b"\x05" + \
         gif_blocks(gif_lzw(gif_indices(1200, 32, 64), 5)) + b"\x3b"
     seed("a-file-as-it-is", sound, as_is=True)
@@ -2935,7 +2957,7 @@ def gif_seeds() -> None:
     seed("a-file-of-version-87a", gif_screen(40, 30, 32, 63, b"87a") + sound[13 + 96:], as_is=True)
     seed("a-byte-less-room", sound, room=1, as_is=True)
     seed("little-room", sound, room=2, as_is=True)
-    # What is refused.
+    # What the GIF reader rejects.
     seed("interlaced", gif_screen(8, 8, 4, 65) + gif_image(0, 0, 8, 8, interlaced=True) + b"\x02" +
          gif_blocks(gif_indices(64, 4, 66)) + b"\x3b")
     seed("no-image", gif_screen(8, 8, 4, 67) + b"\x21\xfe\x01a\x00\x3b", as_is=True)
@@ -2950,13 +2972,14 @@ def gif_seeds() -> None:
     seed("nothing", b"", as_is=True)
 
 
-# ---- jpeg: byte 0 (how many bytes the source gives at a call), byte 1 (the reduction asked, whether only the
-# header is read, whether the room for rows is a byte short), then a JPEG file ----
+# ---- jpeg: byte 0 (how many bytes the source returns per call), byte 1 (the reduction requested, whether the
+# target reads only the header, whether the room for rows is a byte short), then a JPEG file ----
 
 
 def picture_size_seeds() -> None:
-    """Pictures of each kind whose size is read: the PNG and JPEG seeds' own files (made just before this), GIFs
-    of both versions and SVGs that give their size every way; each read as its kind, as another, and in pieces."""
+    """Pictures of each kind whose size the target reads: the PNG and JPEG seeds' own files (written just before
+    this), GIFs of both versions, and SVGs that state their size in every way; each read as its own kind, as
+    another kind, and in pieces."""
     clear("picture_size")
     kinds = {"other": 0, "jpeg": 1, "png": 2, "gif": 3, "svg": 4}
 
@@ -2994,10 +3017,11 @@ def picture_size_seeds() -> None:
 
 
 def jpeg_seeds() -> None:
-    """Pictures made by the encoder of tests/e2e/jpeg_tool.py, which the end-to-end test also makes its pictures
-    with: small ones of every kind the reader reads, ones of the kinds it does not, and spoiled ones."""
+    """Pictures made by the encoder in tests/e2e/jpeg_tool.py, which the end-to-end test also uses to make its
+    pictures: small ones of every kind that the JPEG reader reads, ones of the kinds it does not read, and
+    corrupted ones."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "e2e"))
-    sys.dont_write_bytecode = True  # Or Python leaves a compiled copy of jpeg_tool beside it.
+    sys.dont_write_bytecode = True  # Otherwise Python writes a compiled copy of jpeg_tool beside it.
     import jpeg_tool  # noqa: E402  (found through the path set just above)
 
     clear("jpeg")
@@ -3021,8 +3045,8 @@ def jpeg_seeds() -> None:
     def picture(width: int, height: int, marker: int, sampling: tuple[int, int] | None, *, restart: int = 0,
                 made: bool = False, wide: bool = False, low: int = 0, together: bool = True, colour_first: bool = False,
                 fill: int = 0, quality: int = 75, end: bool = True) -> bytes:
-        """A picture: gray if `sampling` is None, and otherwise YCbCr with Y sampled so; in one scan with every
-        component (`together`) or one for each, the colour's first if `colour_first`."""
+        """A picture: gray if `sampling` is None, and otherwise YCbCr with Y sampled at that rate; in one scan
+        with every component (`together`) or one scan for each, the color's first if `colour_first`."""
         rng = random.Random(width * 1000 + height)
         scale = 5000 // quality if quality < 50 else 200 - 2 * quality
         most = 2000 if wide else 255
@@ -3058,10 +3082,10 @@ def jpeg_seeds() -> None:
         return bytes((0xFF, marker)) + struct.pack(">H", len(body) + 2) + body
 
     def ahead(file: bytes, more: bytes) -> bytes:
-        """`more` just after the start of the picture."""
+        """`file` with `more` inserted just after the start of the picture."""
         return file[:2] + more + file[2:]
 
-    # Every kind that is read, a few blocks of each.
+    # Every kind that the JPEG reader reads, a few blocks of each.
     seed("gray", picture(24, 17, 0xC0, None))
     for across, down in ((1, 1), (2, 1), (2, 2), (1, 2), (4, 1)):
         seed(f"ycbcr-{across}x{down}", picture(35, 18, 0xC0, (across, down)), reduction=2)
@@ -3079,13 +3103,13 @@ def jpeg_seeds() -> None:
     sound = picture(48, 32, 0xC0, (2, 2))
     seed("header-only", sound, header=True)
     seed("a-byte-short-of-room", sound, short=True)
-    # What lies around the segments: segments to pass over, bytes that are not
+    # What lies around the segments: segments to skip, bytes that are not
     # markers, and fill bytes.
     seed("segments-to-pass-over", ahead(sound, segment(0xE0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00") +
                                         segment(0xFE, b"the harbour") + segment(0xE1, b"Exif\x00\x00" + bytes(30)) +
                                         segment(0xEE, b"Adobe\x00\x64\x00\x00\x00\x00\x01") + b"\xff\x01"))
     seed("bytes-that-are-not-markers", ahead(sound, b"\x00\x7f\xff\x00\x01" + b"\xff" * 20))
-    # The kinds that are not read.
+    # The kinds that the JPEG reader does not read.
     places = jpeg_tool.segments_of(sound)
     at, marker, length = next(place for place in places if place[1] == 0xC0)
     frame = bytearray(sound[at + 4:at + 2 + length])
@@ -3112,7 +3136,7 @@ def jpeg_seeds() -> None:
     less = bytearray(frame)
     less[7], less[10] = 0x11, 0x22
     frame_seed("gray-sampled-less", 0xC0, bytes(less))
-    # Spoiled.
+    # Corrupted.
     data_at = next(place[0] + 2 + place[2] for place in places if place[1] == 0xDA)
     seed("cut-short-in-its-data", sound[:data_at + (len(sound) - data_at) // 2])
     seed("cut-short-in-its-header", sound[:at + 6])
@@ -3123,8 +3147,8 @@ def jpeg_seeds() -> None:
     huffman = next(place for place in places if place[1] == 0xC4)
     seed("a-table-left-out", sound[:huffman[0]] + sound[huffman[0] + 2 + huffman[2]:])
     seed("a-code-of-all-ones", ahead(sound, segment(0xC4, b"\x00" + bytes([2]) + bytes(15) + b"\x00\x01")))
-    # The first byte from the middle of the data on that, changed, leaves
-    # codes that no table has after some rows.
+    # The first byte, from the middle of the data onward, whose inversion
+    # leaves codes that no table holds after some rows.
     for offset in range((data_at + len(sound)) // 2, len(sound)):
         bad_data = bytearray(sound)
         bad_data[offset] ^= 0xFF
@@ -3152,9 +3176,9 @@ def scale_seeds() -> None:
 
     rng = random.Random(7)
     picture = bytes(rng.randrange(256) for _ in range(900))
-    # Sizes are written as the target reads them: 2 to 299 come out one
-    # more than given, 0 and 1 as they are, 65534 as the largest side and
-    # 65535 one past it.
+    # Sizes are written as the target reads them: the target adds one to 2
+    # to 299, reads 0 and 1 as they are, 65534 as the largest side and
+    # 65535 as one past it.
     seed("the-same-size", (29, 30), (29, 30), picture)
     seed("halved", (59, 39), (29, 19), picture)
     seed("made-larger", (9, 7), (63, 41), picture)
@@ -3174,12 +3198,12 @@ def scale_seeds() -> None:
 
 
 # ---- picture_maker: byte 0 (JPEG or PNG, the levels, the piece), the size
-# made, byte 5 (the room for rows, and GIF), then the file ----
+# to make, byte 5 (the room for rows, and GIF), then the file ----
 
 
 def picture_maker_gifs() -> list[tuple[str, bytes]]:
-    """GIF files as an encoder writes them, for the picture maker: the gif target's seeds hold indices for it to
-    compress, which are no GIF as they are."""
+    """GIF files as an encoder writes them, for the picture maker: the gif target's seeds hold indices for that
+    target to compress, which are not GIF files as they are."""
 
     def image(indices: bytes, size: int, block: int = 255) -> bytes:
         return bytes([size]) + gif_blocks(gif_lzw(indices, size), block) + b"\x3b"
@@ -3203,24 +3227,24 @@ def picture_maker_gifs() -> list[tuple[str, bytes]]:
          image(gif_indices(64, 4, 112), 2)),
         ("a-wide-screen", gif_screen(65535, 65535) + gif_image(0, 0, 1, 1) + image(b"\x00", 2)),
     ]
-    # Cut short in its data, which in blocks of a byte gives some rows first.
+    # Cut short in its data, which, in blocks of one byte, yields some rows first.
     whole = dict(gifs)["blocks-of-a-byte"]
     gifs.append(("cut-short", whole[: len(whole) // 2]))
     return gifs
 
 
 def picture_maker_seeds() -> None:
-    """The PNG, JPEG and GIF targets' seeds, made sizes of their own: larger
-    and smaller, in levels from two to all of them, through pieces of one
-    byte and of all, and with too little room for their rows."""
+    """The PNG, JPEG and GIF targets' seeds, each made at a size of its own:
+    larger and smaller, in levels from two to all of them, through pieces of
+    one byte and of everything, and with too little room for their rows."""
     clear("picture_maker")
     levels = {2: 0, 3: 1, 4: 2, 5: 3, 8: 4, 16: 5, 255: 6, 256: 7}
     rooms = {16384: 0, 4096: 1, 512: 2, 0: 3}
 
     def seed(name: str, file: bytes, *, jpeg: bool, width: int, height: int, level: int = 4, piece: int = 15,
              room: int = 16384, gif: bool = False) -> None:
-        # Sizes as the target reads them: 1 to 96 come out one more than
-        # given, and 0 as it is.
+        # Sizes as the target reads them: the target adds one to 1 to 96,
+        # and reads 0 as it is.
         first = int(jpeg) | (levels[level] << 1) | (piece << 4)
         header = bytes([first]) + struct.pack("<2H", width, height) + bytes([rooms[room] | (4 if gif else 0)])
         write("picture_maker", name, header + file)
@@ -3251,8 +3275,8 @@ def picture_maker_seeds() -> None:
     seed("nothing", b"", jpeg=False, width=29, height=29)
 
 
-# ---- picture_cache: byte 0 (what is mended, how many rows a call), then a
-# file of the cache ----
+# ---- picture_cache: byte 0 (which checksums the target corrects, how many
+# rows per call), then a file of the cache ----
 
 
 def picture_cache_file(width: int, height: int, levels: int, turn: int, rows: bytes) -> bytes:
@@ -3280,22 +3304,23 @@ def picture_cache_seeds() -> None:
     write("picture_cache", "cut-short", bytes([0b00111]) + picture_cache_file(20, 10, 2, 0, rows)[:512 + 26])
     write("picture_cache", "cut-short-in-the-header", bytes([0b00101]) + picture_cache_file(20, 10, 2, 0, rows)[:90])
     # Rows that fill the cache's memory several times over: 3,000 bytes of
-    # them, gathered a sector at a time and three at a time.
+    # them, gathered a sector at a time and three sectors at a time.
     rows = bytes(random.randrange(256) for _ in range(50 * 60))
     file = picture_cache_file(200, 60, 4, 0, rows)
     write("picture_cache", "many-sectors-one-at-a-time", bytes([0b0001111]) + file)
     write("picture_cache", "many-sectors-three-at-a-time", bytes([0b1011011]) + file)
     write("picture_cache", "not-a-picture", bytes([0b00001]) + b"<svg/>" * 20)
-    # A file of an odd length, so that the picture the target keeps beside
-    # it has rows of 13 bytes, and of a length that gives it 348 of them:
-    # given a row at a time to a cache with one sector of memory, the rows
-    # come to end one byte short of a sector's end.
+    # A file of an odd length, so that the picture that the target stores
+    # beside it has rows of 13 bytes, and of a length that gives that
+    # picture 348 rows: written a row at a time to a cache with one sector of
+    # memory, the rows end one byte short of a sector's end.
     write("picture_cache", "rows-that-end-a-byte-short-of-a-sector",
           bytes([0b0000011]) + picture_cache_file(20, 23, 2, 0, bytes((7 * n) % 256 for n in range(69))))
 
 
-# ---- book_bundle: byte 0 (how the book is made), then the package file,
-# the NCX and the nav of a book whose other files the target has ----
+# ---- book_bundle: byte 0 (how the target builds the book), then the
+# package file, the NCX and the nav of a book whose other files the target
+# supplies ----
 
 BUNDLE_PACKAGE = b"""<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uuid">
@@ -3348,15 +3373,15 @@ def book_bundle_seeds() -> None:
     made("a-book-with-pictures-and-an-ncx", 0x00, BUNDLE_PACKAGE, BUNDLE_NCX)
     made("compressed-last-first-with-a-comment", 0x1C, BUNDLE_PACKAGE, BUNDLE_NCX)
     made("little-room-for-the-parser", 0x06, BUNDLE_PACKAGE, BUNDLE_NCX)
-    # As EPUB 3 has it: a nav, which is the one read, and a cover named by
-    # a property.
+    # As in EPUB 3: a nav, which is the table of contents that the code
+    # reads, and a cover named by a property.
     package = BUNDLE_PACKAGE.replace(b'<item id="ncx"', b'<item id="nav" href="nav.xhtml" properties="nav" '
                                      b'media-type="application/xhtml+xml"/>\n<item id="ncx"') \
         .replace(b'<item id="plate" href="img/plate.png"', b'<item id="plate" properties="cover-image" href="img/plate.png"')
     made("a-nav-and-an-ncx", 0x04, package, BUNDLE_NCX, NAV)
     made("a-nav-that-is-no-table", 0x00, package, BUNDLE_NCX, b"<html><body><p>No list here.</p></body></html>")
-    # Tables of contents that are not there, are no table, and go wrong
-    # part way.
+    # Tables of contents that are missing, that are not tables, and that go
+    # wrong partway through.
     made("no-table-of-contents", 0x00, BUNDLE_PACKAGE.replace(b'<item id="ncx" href="toc.ncx" '
                                                                b'media-type="application/x-dtbncx+xml"/>\n', b"")
          .replace(b' toc="ncx"', b""), b"")
@@ -3369,8 +3394,8 @@ def book_bundle_seeds() -> None:
          .replace(b'<dc:identifier id="uuid">urn:uuid:0aa1</dc:identifier>', b"")
          .replace(b"<dc:creator>Ren\xc3\xa9e Writer</dc:creator>", b""), BUNDLE_NCX)
     made("an-identifier-that-is-not-the-one-named", 0x00, BUNDLE_PACKAGE.replace(b'id="uuid">', b'id="other">'), BUNDLE_NCX)
-    # More pictures than a page of records holds: the directory is gone
-    # through twice. Four of them have files.
+    # More pictures than a page of records holds, so the code walks the
+    # directory twice. Four of them have files.
     many = b"".join(b'<item id="q%d" href="img/q%d.png" media-type="image/png"/>\n' % (number, number)
                     for number in range(180))
     made("more-pictures-than-a-pass", 0x08, BUNDLE_PACKAGE.replace(b"</manifest>", many + b"</manifest>"), BUNDLE_NCX)
@@ -3382,7 +3407,7 @@ def book_bundle_seeds() -> None:
     made("not-a-package", 0x00, b"<html/>", BUNDLE_NCX)
     made("nothing", 0x00, b"", b"")
 
-    # The same kind of book as a ZIP file of the bytes themselves.
+    # The same kind of book, given as the bytes of a whole ZIP file.
     book = Zip()
     book.add("mimetype", b"application/epub+zip")
     book.add("META-INF/container.xml", CONTAINER % b"OEBPS/content.opf", deflated=True)
@@ -3395,8 +3420,8 @@ def book_bundle_seeds() -> None:
     write("book_bundle", "a-whole-zip-file", bytes([0x01]) + book.finish())
 
     # And one whose directory has a picture's name twice, an entry too
-    # large for the reader to take, and a name longer than any the package
-    # could have kept.
+    # large to read, and a name longer than any that the package could have
+    # stored.
     book = Zip()
     book.add("mimetype", b"application/epub+zip")
     book.add("META-INF/container.xml", CONTAINER % b"OEBPS/content.opf", deflated=True)
@@ -3411,20 +3436,21 @@ def book_bundle_seeds() -> None:
     write("book_bundle", "a-zip-file-with-a-name-twice-and-entries-not-to-be-read", bytes([0x01]) + book.finish())
 
 
-# ---- segment: byte 0 (written here or the input's bytes, and what is
-# mended or changed), then things to give the writer, or a segment ----
+# ---- segment: byte 0 (a segment that the target writes, or the input's
+# bytes, and what the target repairs or changes), then things to pass to the
+# writer, or a segment ----
 
 def segment_seeds() -> None:
     clear("segment")
-    # The segments that are given as bytes are written by the end-to-end
-    # test's own writer, which is made from the format and shares none of
-    # the code that is fuzzed.
+    # The end-to-end test's own writer writes the segments that are given as
+    # bytes. That writer follows the format's description and shares none of
+    # the code under test.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "e2e"))
     sys.dont_write_bytecode = True
     import segment_tool
 
-    # Things given to the writer: a byte that says what, in its low four
-    # bits, and what that kind needs.
+    # Things passed to the writer: a byte whose low four bits select the
+    # kind, followed by what that kind needs.
     def begin(kind: int = 1, mask: int = 0, step: int = 10) -> bytes:
         return bytes([(kind - 1) << 4]) + struct.pack("<HB", mask, step)
 
@@ -3490,9 +3516,9 @@ def segment_seeds() -> None:
         written(f"one-byte-changed-{number}", every, languages=1, change=change)
     written("a-byte-of-an-index-page-changed", run(300), change=8 * 6000 + 4)
 
-    # Segments as bytes. Byte 0: 1; 2 takes the directory's checksum and
-    # its counts into the chapter's record; 4 puts right the checksums of
-    # the pages in the directory.
+    # Segments as bytes. Byte 0: 1; 2 copies the directory's checksum and
+    # its counts into the chapter's record; 4 corrects the checksums of the
+    # pages in the directory.
     def given(name: str, choices: int, segment: bytes, directory: int, block: int = 1, place: int = 5,
               looked_for: bytes = b"id-0") -> None:
         write("segment", name, bytes([choices]) + struct.pack("<HHHB", directory, block, place, len(looked_for))
@@ -3521,8 +3547,8 @@ def segment_seeds() -> None:
     segment, record = segment_tool.write_segment(tables, 4)
     given("tables-and-their-columns", 3, segment, record["directory_bytes"], block=2)
 
-    # A style of a language the chapter does not name: the item is given
-    # before the block's checksum is looked at.
+    # A style in a language that the chapter does not name: the segment
+    # reader returns the item before it checks the block's checksum.
     styled = {"state": "whole", "reason": 0, "source_bytes": 9, "languages": [b"fr"], "sizes": {},
               "things": [("block", 1, 0, 0, {}), ("style", 1, 1, 2, False, 1, 900), ("text", b"x"), ("end",)]}
     segment, record = segment_tool.write_segment(styled, 3)
@@ -3552,7 +3578,7 @@ def segment_seeds() -> None:
                                                       struct.pack("<H", 999)), directory)
     given("a-page-of-another-length-among-the-blocks", 3, changed(segment, index_page - 2, b"\xf0\x0f"), directory)
 
-    # A block with an item of a kind there is none of: it is passed over.
+    # A block with an item of a kind that does not exist: the segment reader skips it.
     block = struct.pack("<BBH", 1, 0, 0) + struct.pack("<BBH", 9, 5, 3) + b"???" + struct.pack("<BBH", 1, 0, 2) + b"ok"
     block += struct.pack("<BBHI", 6, 0, 8, 2)
     block += struct.pack("<I", zlib.crc32(block))
@@ -3562,15 +3588,15 @@ def segment_seeds() -> None:
     given("an-item-of-a-kind-there-is-none-of", 3, body + directory_bytes, len(directory_bytes), block=0, place=1)
 
 
-# ---- bundle: byte 0 (what is mended, and the chapter that is committed
-# afterwards), then a bundle, given as its length and the pieces of it
-# that are not nothing ----
+# ---- bundle: byte 0 (what the target repairs, and the chapter that it
+# commits afterwards), then a bundle, given as its length and its pieces
+# that are not zeros ----
 
 
-# ---- chapter_pager: byte 0 (written here or the input's bytes, and how
-# much memory the pager has), the page's height and width, two bytes the
-# places asked about come from; then things to give the writer, or a
-# segment ----
+# ---- chapter_pager: byte 0 (a segment that the target writes, or the
+# input's bytes, and how much memory the pager has), the page's height and
+# width, two bytes from which the target computes the places it asks about;
+# then things to pass to the writer, or a segment ----
 
 def chapter_pager_seeds() -> None:
     clear("chapter_pager")
@@ -3579,9 +3605,9 @@ def chapter_pager_seeds() -> None:
     import segment_tool
 
     # Byte 0: which of four counts of records a page's lines have (8, 16,
-    # 64, one for every line a page could hold), whether the chooser has
+    # 64, or one for every line a page could hold), whether the chooser has
     # the fewest entries, which of three counts of nodes (32, 64, 256), and
-    # whether a line whose block says nothing of its height has none.
+    # whether a line whose block specifies no height has a height of zero.
     def head(records: int = 2, few: bool = False, nodes: int = 2, flat: bool = False, height: int = 400,
              width: int = 1200, places: int = 0x1234, given: bool = False, mend: bool = False,
              record: bool = False) -> bytes:
@@ -3589,14 +3615,14 @@ def chapter_pager_seeds() -> None:
         bits |= (0x40 if (mend if given else flat) else 0) | (0x80 if record else 0)
         return bytes([bits, (height - 1) // 3, (width - 200) // 8]) + struct.pack("<H", places)
 
-    # Things given to the writer: a byte that says what, in its low three
-    # bits, and what that kind needs.
-    # `dropped` is how many of the block's first characters are a capital
-    # that is dropped. By the target's rules such a capital stands beside
-    # as many lines as its first byte and its style's bits come to, over
-    # 11 (D and O beside 2, E beside 3, W beside 10, B beside none), and is
-    # five times its last byte wide. `carries` is that the block carries on
-    # the one before, whose end then says so.
+    # Things passed to the writer: a byte whose low three bits select the
+    # kind, followed by what that kind needs.
+    # `dropped` is how many of the block's first characters form a drop
+    # cap. By the target's rules, a drop cap stands beside as many lines as
+    # the sum of its first byte and its style's bits, modulo 11 (D and O
+    # beside 2, E beside 3, W beside 10, B beside none), and is five times
+    # its last byte wide. `carries` means that the block continues the one
+    # before it, whose end then records that.
     def begin(kind: int = 1, breaking: int = 0, line: int | None = None, before: int | None = None,
               after: int | None = None, indent: int | None = None, left: int | None = None,
               right: int | None = None, dropped: int = 0, carries: bool = False) -> bytes:
@@ -3638,7 +3664,7 @@ def chapter_pager_seeds() -> None:
              + begin(1) + said(b"   ") + end + begin(1) + made(60) + end)
     written("every-kind-of-thing", every)
     written("every-kind-of-thing-on-short-pages", every, height=91, width=600, places=0x0BAD)
-    # The same, with one bit of the chapter changed once it has been set.
+    # The same, with one bit of the chapter changed after it has been laid out.
     for number, places in enumerate((0x8001, 0x9234, 0xA777, 0xC0DE, 0xFFFF)):
         written(f"one-bit-changed-{number}", every, places=places)
     written("a-few-paragraphs", begin() + said(b"One.") + end + begin(before=10) + said(b"Two.") + end
@@ -3654,14 +3680,15 @@ def chapter_pager_seeds() -> None:
     written("a-page-for-every-block", b"".join(begin(1, page_before, before=number) + made(3) + end
                                                  for number in range(12)), height=250)
     written("a-run-of-small-blocks", run(200), height=97, places=0x0777)
-    # A paragraph cut into blocks that carry it on, as the importer cuts one
-    # too long for a block: its last part one line, and one kept together.
+    # A paragraph split into blocks that continue it, as the importer splits
+    # one too long for a block: one whose last part is a single line, and one
+    # kept together.
     carried = (begin(1, keep_with_next, indent=40, before=20, after=10) + made(60) + begin(carries=True, before=9)
                + made(60) + begin(carries=True) + said(b"the end.") + end + begin() + made(10) + end
                + begin(1, keep_together) + made(30) + begin(1, keep_together, carries=True) + made(30) + end)
     written("a-paragraph-carried-on-in-blocks", carried, places=0x0315)
     written("a-paragraph-carried-on-in-blocks-on-short-pages", carried, height=91, width=600, places=0x0513)
-    # A capital that is dropped, each way one comes.
+    # A drop cap, in each form that one takes.
     written("a-capital-dropped", begin(dropped=1, before=10) + style(4) + said(b"O") + style(0) + said(b"nce ")
             + made(40) + end + begin() + made(20) + end + begin(dropped=1) + said(b"Entered ") + made(30) + end,
             places=0x0102)
@@ -3686,8 +3713,8 @@ def chapter_pager_seeds() -> None:
             + begin(dropped=1) + said(b"W") + style(1) + made(120) + end + begin(dropped=1) + said(b"W") + made(8)
             + end + begin(dropped=2) + said(b"B") + style(1) + said(b"old, and on ") + made(20) + end
             + begin(dropped=1) + style(1) + said(b"A") + style(0) + said(b"nd so on ") + made(20) + end, height=150)
-    # A P is 400 wide, and beside three lines: in a block whose lines are
-    # 400 it is as wide as they are, and is not dropped.
+    # A P is 400 wide and stands beside three lines: in a block whose lines
+    # are 400 wide, it is as wide as they are, and is not dropped.
     written("a-capital-as-wide-as-its-lines", begin(dropped=1, left=250, right=250) + said(b"O") + made(20) + end
             + begin(dropped=1, indent=250, left=200) + said(b"D") + made(20) + end
             + begin(dropped=1, indent=200) + said(b"E") + made(30) + end
@@ -3758,7 +3785,7 @@ def chapter_pager_seeds() -> None:
     given("a-chapter-of-long-blocks-with-a-byte-changed", changed(segment, len(segment) // 3, b"\x00"),
           record["directory_bytes"], height=301, places=0x2468)
 
-    # Rows of tables, which the pager sets side by side: three columns, a
+    # Rows of tables, which the pager lays out side by side: three columns, a
     # cell of two blocks, a cell spanning two columns, a row of one cell,
     # and blocks before and after; then a cell of a table inside a cell.
     def cell(text: bytes, table: int, row: int, column: int, span: int = 1, depth: int = 1) -> list[tuple]:
@@ -3789,9 +3816,9 @@ def chapter_pager_seeds() -> None:
 
 
 def bundle_input(choices: int, file: bytes) -> bytes:
-    """What the target is given for a file: its length in fours of bytes,
-    and then each run of it that is not zeros, as where it goes (in fours),
-    how long it is, and its bytes."""
+    """The input that the target receives for a file: its length in units of
+    four bytes, and then each run of it that is not zeros, as its position
+    (in units of four bytes), its length, and its bytes."""
     assert len(file) % 4 == 0 and len(file) // 4 < 65536
     out = bytearray([choices]) + struct.pack("<H", len(file) // 4)
     at = 0
@@ -3809,10 +3836,10 @@ def bundle_input(choices: int, file: bytes) -> bytes:
 
 def bundle_file(documents: int, pictures: int, strings: bytes, contents: bytes,
                 chapters: list[tuple[int, bytes | None]] = (), first_sequence: int = 2) -> bytes:
-    """A bundle (epub/bundle.h) written the plain way: its header page, its
-    four tables, its two slots and its segments. `chapters` are committed
-    one after another, each a chapter's number and its segment, or None
-    for a chapter that has none."""
+    """A bundle (epub/bundle.h) written in the simplest way: its header
+    page, its four tables, its two slots and its segments. The function
+    commits `chapters` one after another, each a chapter's number and its
+    segment, or None for a chapter that has no segment."""
     def file_record(number: int, kind: int) -> bytes:
         return struct.pack("<IIIIHHHBB", 1000 + number * 37, 300 + number, 900 + number, 0xC0000000 + number,
                            8 if number % 2 else 0, 0x0800, 20 + number % 30, kind, number % 3)
@@ -3883,9 +3910,10 @@ def bundle_seeds() -> None:
     def seed(name: str, choices: int, file: bytes) -> None:
         write("bundle", name, bundle_input(choices, file))
 
-    # Byte 0: 1 mends the header page's checksum and 2 the slots'; 4, 8 and
-    # 12 commit a segment of 1, 512 and 700 bytes, and none commits a
-    # chapter with no segment; the top four bits are the chapter.
+    # Byte 0: 1 repairs the header page's checksum and 2 the slots'; 4, 8
+    # and 12 commit a segment of 1, 512 and 700 bytes, and 0 in those bits
+    # commits a chapter with no segment; the top four bits select the
+    # chapter.
     new = bundle_file(1, 0, b"", b"")
     seed("a-new-bundle-of-one-document", 12, new)
     seed("a-bundle-of-no-documents", 4, bundle_file(0, 0, some(40), some(100)))
@@ -3893,15 +3921,15 @@ def bundle_seeds() -> None:
     seed("five-documents-and-chapters-committed", 0x38, small)
     seed("a-chapter-with-no-segment-committed", 0x10, small)
     seed("a-chapter-committed-again", 0x24, small)
-    # Slots of two pages, with a record across them and chapters either
-    # side of it.
+    # Slots of two pages, with a record that spans both pages and chapters
+    # on either side of it.
     larger = bundle_file(60, 2, some(30), some(200), [(46, some(600)), (45, some(1)), (47, some(1100)), (59, None)])
     seed("slots-of-two-pages", 0xF8, larger)
-    # Tables that begin part way through a page of the file and run on over
-    # the next.
+    # Tables that begin partway through a page of the file and continue
+    # over the next.
     seed("tables-over-several-pages", 0x1C, bundle_file(5, 100, some(70), some(3000), [(3, some(200))]))
 
-    # What is not one, or not a whole one.
+    # Files that are not a bundle, or not a whole one.
     seed("nothing", 0, b"")
     seed("a-page-of-nothing", 0, bytes(4096))
     seed("a-header-page-and-no-more", 0, small[:4096])
@@ -3916,8 +3944,8 @@ def bundle_seeds() -> None:
     seed("the-newer-slot-spoiled", 0x0C, changed(small, newer + 200, b"\x55"))
     seed("both-slots-spoiled", 0x0C, changed(changed(small, newer + 200, b"\x55"), older + 200, b"\x55"))
 
-    # Headers and slots that pass their checksums, mended, and say what
-    # none should.
+    # Headers and slots that pass their checksums once the target repairs
+    # them, and state what none should.
     seed("more-documents-than-the-spine-has-records", 0x0F, changed(small, 28, b"\x06"))
     seed("a-table-that-does-not-follow-the-one-before", 0x0F, changed(small, 60, b"\x00\x20"))
     seed("slots-a-page-further-on", 0x0F, changed(small, 37, b"\x30"))
@@ -3929,20 +3957,20 @@ def bundle_seeds() -> None:
     seed("segments-that-end-out-of-the-file", 0x0F, changed(small, newer + 12, struct.pack("<I", 0x7FFFFE00)))
     seed("a-slot-that-says-it-uses-more", 0x0F, changed(small, newer + 8, struct.pack("<I", 4000)))
     seed("sixty-five-thousand-documents-in-a-small-file", 0x0F, changed(small, 28, b"\xff\xff"))
-    # A first slot of nothing, and the second with the sequence number a
-    # slot of nothing has: the second is the one in force.
+    # A first slot of zeros, and the second with the sequence number that a
+    # slot of zeros has: the second is the one in force.
     two = bundle_file(2, 1, some(8), some(20))
     seed("a-blank-first-slot-and-the-second-numbered-nothing", 0x0F,
          changed(changed(two, 8192, bytes(4096)), 12288 + 4, bytes(4)))
-    # The last sequence number there is: nothing more can be committed.
+    # The largest sequence number: nothing more can be committed.
     seed("the-last-sequence-number", 0x0C,
          bundle_file(3, 0, some(10), some(10), [(1, some(300))], first_sequence=0xFFFFFFFE))
     seed("not-a-bundle", 0x0F, b"<html/>" * 700)
 
 
-# ---- place_file: byte 0 (which slots are mended, and what looking for
-# the place's source finds), the chapter's blocks, the block found and
-# where it began, then the file ----
+# ---- place_file: byte 0 (which slots the target repairs, and what the
+# search for the place's source finds), the chapter's blocks, the block
+# found and where it began, then the file ----
 
 def place_slot(sequence: int, chapter: int, block: int, into: int, source: int, rules: int = 3) -> bytes:
     """A slot of the file of a book's place, whole."""
@@ -3955,8 +3983,9 @@ def place_slot(sequence: int, chapter: int, block: int, into: int, source: int, 
 def place_file_seeds() -> None:
     clear("place_file")
 
-    # Byte 0: 1 mends the first slot and 2 the second; 4 has the block
-    # found begin where the place's did, and 8 has nothing found.
+    # Byte 0: 1 repairs the first slot and 2 the second; 4 makes the block
+    # found begin where the place's block did, and 8 makes the search find
+    # nothing.
     def seed(name: str, choices: int, file: bytes, blocks: int = 40, found: int = 9, source: int = 1000) -> None:
         write("place_file", name, bytes([choices]) + struct.pack("<HHH", blocks, found, source) + file)
 
@@ -3979,26 +4008,29 @@ def place_file_seeds() -> None:
     seed("text", 3, TEXT.encode()[:1024])
 
 
-# ---- font: byte 0 (whether the image's length is mended, and how much room
-# the map has), four code points to ask for, then a fonts image ----
+# ---- font: byte 0 (whether the target corrects the image's length, and how
+# much room the map has), four code points to request, then a fonts image ----
 
 
 def font_image(faces: list[dict]) -> bytes:
-    """A fonts image (draw/font.h) written the plain way. A face is its
-    role, style and size, and `glyphs`: code point to (advance, width,
-    height, left, top), each drawn as a block of ink. It may have
-    `kerning`: two code points to the quarters of a pixel the second is set
-    further on after the first; each character that is the first of a pair
-    is then a class of its own as a first, in the order of the code points,
-    and each that is the second of one likewise as a second. And it may
-    have `ligatures`, in the order they are tried: the two or three code
-    points whose glyphs each is made of, and the code point whose glyph
-    stands for them, or -1, -2 and so on for the first, the second and so
-    on of its `extras`, which are glyphs no character has, drawn after the
-    rest. In every other face, from the first, each glyph's sides are said
-    to have been moved, as `bn-font` moves them to line its stems up, by a
-    little that differs from glyph to glyph, and its record is 14 bytes; in
-    the others it is 12, and says nothing of them."""
+    """A fonts image (draw/font.h) written in the simplest way. A face is
+    its role, style and size, and `glyphs`: a map from code point to
+    (advance, width, height, left, top), each glyph drawn as a block of
+    ink. It may have `kerning`: a map from two code points to the quarters
+    of a pixel by which the second moves further on after the first. Each
+    character that is the first of a pair then has a class of its own among
+    the first classes, in the order of the code points, and each that is
+    the second of a pair likewise among the second classes. And it may have
+    `ligatures`, in
+    the order the code tries them: the two or three code points whose
+    glyphs each ligature is made of, and the code point whose glyph stands
+    for them, or -1, -2 and so on for the first, the second and so on of
+    its `extras`, which are glyphs that no character has, drawn after the
+    rest. In every other face, starting with the first, each glyph's record
+    states that its sides were moved, as `bn-font` moves them to line up
+    its stems, by a small amount that differs from glyph to glyph, and the
+    record is 14 bytes; in the other faces it is 12 bytes and states no
+    such movement."""
     out = bytearray(16 + 48 * len(faces))
     out[0:5] = b"BNFN\x02"
     struct.pack_into("<H", out, 6, len(faces))
@@ -4056,12 +4088,12 @@ def font_image(faces: list[dict]) -> bytes:
     return bytes(out)
 
 
-# ---- outline: byte 0 (how many rows are filled at once, less one), the
-# size in sixteenths of a pixel to the em, the units to the em; then an
+# ---- outline: byte 0 (how many rows the target fills at once, minus one),
+# the size in sixteenths of a pixel per em, the units per em; then an
 # outline ----
 
 def outline_number(value: int) -> bytes:
-    """A number as an outline has one: seven bits to a byte from the lowest, all but the last with the top bit."""
+    """A number as an outline encodes it: seven bits per byte, lowest first, the top bit set in all but the last."""
     out = bytearray()
     while value > 0x7F:
         out.append(0x80 | (value & 0x7F))
@@ -4071,7 +4103,7 @@ def outline_number(value: int) -> bytes:
 
 
 def outline_bytes(contours: list[list[tuple[int, int, int]]]) -> bytes:
-    """An outline of contours of points, each (x, y, kind): 0 on the outline, 1 and 2 pulling a curve."""
+    """An outline of contours of points, each (x, y, kind): 0 on the outline, 1 and 2 a curve's control points."""
     folded = lambda value: value * 2 if value >= 0 else -value * 2 - 1  # noqa: E731
     out = bytearray(outline_number(len(contours)))
     x = y = 0
@@ -4109,7 +4141,7 @@ def font_seeds() -> None:
     seed("cut-short", whole[:-9])
     seed("cut-short-and-mended", whole[:-9], mended=True)
     seed("cut-in-its-faces", whole[:40], mended=True)
-    # A glyph's picture begun too late to fit, and one too large to.
+    # A glyph's picture that begins too late to fit, and one too large to fit.
     spoiled = bytearray(whole)
     glyphs_at = struct.unpack_from("<I", whole, 16 + 24)[0]
     struct.pack_into("<I", spoiled, glyphs_at + 12 * 3 + 8, 0xFFFFFFF0)
@@ -4132,10 +4164,10 @@ def font_seeds() -> None:
     struct.pack_into("<H", spoiled, 6, 1025)
     seed("more-faces-than-may-be", bytes(spoiled))
 
-    # Kerning: a face that kerns, asked for letters that do; two faces that
-    # kern the same letters otherwise, and one beside them that does not.
-    # Four classes of first glyphs and five of second, so that a row is not
-    # as long as there are rows.
+    # Kerning: a face that kerns, asked for letters that it kerns; two faces
+    # that kern the same letters differently, and one beside them that does
+    # not kern. Four classes of first glyphs and five of second glyphs, so
+    # that a row's length differs from the number of rows.
     pairs = {(0x61, 0x62): -4, (0x61, 0x63): 2, (0x64, 0x62): -8, (0x66, 0x66): 5, (0xE9, 0x61): -1,
              (0x64, 0x65): 7}
     kerned = [{"role": 0, "style": 0, "size": 20, "glyphs": letters, "kerning": pairs}]
@@ -4147,12 +4179,12 @@ def font_seeds() -> None:
          {"role": 2, "style": 0, "size": 20, "glyphs": letters}]), asked=(0x61, 0x62, 0x64, 0x63))
     whole = font_image(kerned)
     glyphs_at = struct.unpack_from("<I", whole, 16 + 24)[0]
-    # A glyph of a class the table has no row for, and one it has no place for.
+    # A glyph of a class that the table has no row for, and one of a class it has no column for.
     spoiled = bytearray(whole)
     spoiled[glyphs_at + 12 * 2 + 6] = 200
     spoiled[glyphs_at + 12 * 3 + 7] = 255
     seed("classes-the-table-has-not", bytes(spoiled), asked=(0x61, 0x62, 0x64, 0x63))
-    # And one of the class after the last there is, of each kind.
+    # And one of the class after the last, of each kind.
     firsts, seconds = struct.unpack_from("<BB", whole, 16 + 40)
     spoiled = bytearray(whole)
     spoiled[glyphs_at + 12 * 2 + 6] = firsts + 1
@@ -4178,15 +4210,15 @@ def font_seeds() -> None:
     spoiled += bytes(range(1, firsts * seconds + 1))
     seed("kerning-apart-from-its-face", bytes(spoiled), mended=True, asked=(0x61, 0x62, 0x64, 0x63))
     # And one that lies before everything else of its face: the second of
-    # two faces is given the first's.
+    # two faces receives the first face's table.
     two = bytearray(font_image(kerned + [{"role": 1, "style": 0, "size": 20, "glyphs": letters, "kerning": pairs}]))
     two[16 + 48 + 36:16 + 48 + 40] = two[16 + 36:16 + 40]
     seed("kerning-before-its-face", bytes(two), asked=(0x61, 0x62, 0x64, 0x63))
-    # Ligatures: a face that joins letters, asked for those it joins. One of
-    # three comes before one of the first two of them, as a font has them;
-    # one is drawn with a character's glyph and the others with glyphs no
-    # character has; and the last is made of what an earlier one is, so that
-    # nothing comes to it.
+    # Ligatures: a face that joins letters, asked for the letters it joins.
+    # A ligature of three letters comes before one of its first two, as a
+    # font orders them; one is drawn with a character's glyph and the
+    # others with glyphs that no character has; and the last is made of the
+    # same letters as an earlier one, so that the code never reaches it.
     joins = [((0x61, 0x62, 0x63), -1), ((0x61, 0x62), -2), ((0x64, 0x64), 0xE9), ((0x63, 0x61, 0x64), -1),
              ((0x61, 0x62), 0x66)]
     extras = [(70, 12, 9, 0, 9), (55, 9, 9, 0, 9)]
@@ -4198,23 +4230,24 @@ def font_seeds() -> None:
         [{"role": 0, "style": 0, "size": 20, "glyphs": letters, "ligatures": joins, "extras": extras},
          {"role": 0, "style": 2, "size": 20, "glyphs": letters, "ligatures": [((0x62, 0x61), 0x63)]},
          {"role": 2, "style": 0, "size": 20, "glyphs": letters}]), asked=(0x61, 0x62, 0x63, 0x64))
-    # One of two before the one of three that begins with them, which is
-    # then never made.
+    # A ligature of two letters before the ligature of three that begins
+    # with them, which the code then never forms.
     seed("a-ligature-of-two-before-one-of-three", font_image(
         [{"role": 0, "style": 0, "size": 20, "glyphs": letters,
           "ligatures": [((0x61, 0x62), 0x65), ((0x61, 0x62, 0x63), 0x66)]}]), asked=(0x61, 0x62, 0x63, 0x64))
     whole = font_image(joined)
     count, _, ligatures_at = struct.unpack_from("<BBI", whole, 16 + 42)
     glyph_count = struct.unpack_from("<I", whole, 16 + 20)[0]
-    # A ligature drawn with a glyph the face has not: the one after its
-    # last, and the last number there is. The first is the ligature of
-    # three, so the one of two after it is not come to either.
+    # A ligature drawn with a glyph that the face does not have: the glyph
+    # after its last one, and the largest glyph number. The first is the
+    # ligature of three, so the code does not reach the ligature of two
+    # after it either.
     spoiled = bytearray(whole)
     struct.pack_into("<H", spoiled, ligatures_at + 6, glyph_count)
     struct.pack_into("<H", spoiled, ligatures_at + 8 * 2 + 6, 0xFFFF)
     seed("ligatures-of-glyphs-the-face-has-not", bytes(spoiled), asked=(0x61, 0x62, 0x63, 0x64))
-    # One made of a glyph the face has not, and one made of glyph 0, which
-    # is drawn for what a face lacks.
+    # One made of a glyph that the face does not have, and one made of
+    # glyph 0, which is drawn for a character that a face lacks.
     spoiled = bytearray(whole)
     struct.pack_into("<H", spoiled, ligatures_at + 2, glyph_count + 7)
     struct.pack_into("<H", spoiled, ligatures_at + 8, 0)
@@ -4236,7 +4269,7 @@ def font_seeds() -> None:
     spoiled += whole[ligatures_at:ligatures_at + 8 * count]
     seed("ligatures-apart-from-its-face", bytes(spoiled), mended=True, asked=(0x61, 0x62, 0x63, 0x64))
     # And one that lies before everything else of its face: the second of
-    # two faces is given the first's.
+    # two faces receives the first face's list.
     two = bytearray(font_image(joined + [{"role": 1, "style": 0, "size": 20, "glyphs": letters, "ligatures": joins,
                                           "extras": extras}]))
     two[16 + 48 + 44:16 + 48 + 48] = two[16 + 44:16 + 48]
@@ -4306,7 +4339,8 @@ def font_seeds() -> None:
     seed("with-an-outline-outside-its-face", bytes(spoiled))
 
     # Records of the faces' lines: after the records of faces and of faces
-    # of outlines, the header counting them, everything after moved on.
+    # of outlines, with the header counting them and everything after them
+    # moved along.
     def with_lines(image: bytes, lines: list[tuple[int, int, int, int]]) -> bytes:
         count, outlines = struct.unpack_from("<H", image, 6)[0], struct.unpack_from("<H", image, 12)[0]
         records = 16 + count * 48 + outlines * 36
@@ -4334,17 +4368,17 @@ def font_seeds() -> None:
 
 
 # ---- chapter_import: byte 0 (how a file is read, and how much memory the
-# ---- parser and the table of rules have, and the book's own language),
-# ---- byte 1 (where the document fails, and at which write storage does),
-# ---- then the book's files, a byte of zero between them: a path, a line
-# ---- end, and what the file holds.
+# ---- parser and the rule table have, and the book's own language), byte 1
+# ---- (where the document fails, and at which write storage fails), then
+# ---- the book's files, a byte of zero between them: a path, a line end,
+# ---- and the file's contents.
 
 def import_page(body: str, html: str = "") -> str:
     return (f"<!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.1//EN' 'xhtml11.dtd'>\n<html{html}><head><title>A page</title>"
             f"<link rel='stylesheet' href='book.css'/></head><body>{body}</body></html>")
 
 
-# ---- mark_composer: byte 0 (piece's length less one, pieces of whole characters, letting go every so many), then text ----
+# ---- mark_composer: byte 0 (a piece's length minus one, pieces of whole characters, how often to flush), then text ----
 
 def mark_composer_seeds() -> None:
     clear("mark_composer")
@@ -4434,8 +4468,9 @@ def chapter_import_seeds() -> None:
               "<p>Before <span class='gone'> hidden </span> after.</p>"
               "<hr>Inside <b id='in-rule'>a rule</b><br/><img alt='r'/> </hr>")
 
-    # What a sheet says text is not: of every paragraph, where it changes
-    # nothing, and of text that an element made bold, slanted or raised.
+    # Styles that a sheet removes from text: from every paragraph, where
+    # removing them changes nothing, and from text that an element made
+    # bold, slanted or raised.
     is_not = ("<p>Plain, <b class='n'>not bold</b>, <i class='n'>not italic</i>, x<sup class='l'>2</sup>, "
               "<b>and bold all the same</b>.</p><h2 class='n'>Nor a heading</h2><p class='f n'>Nor a first letter.</p>"
               "<p style='font-weight: 400'>Nor by <b style='font-style: inherit'>its own</b> style.</p>")
@@ -4531,8 +4566,8 @@ def outline_seeds() -> None:
                   (radius, -k, 2)]
         return [(x, -y, kind) for x, y, kind in points] if backwards else points
 
-    # A capital as a font has one: an outside, and a counter that goes
-    # round the other way, in curves of the second degree.
+    # A capital letter as a font has one: an outer contour, and a counter
+    # that winds the other way, in curves of the second degree.
     letter = [[(60, 0, 0), (60, 714, 0), (330, 714, 0), (560, 714, 1), (560, 530, 0), (560, 400, 1), (440, 370, 0),
                (600, 340, 1), (600, 190, 0), (600, 0, 1), (350, 0, 0)],
               [(150, 400, 0), (310, 400, 0), (460, 400, 1), (460, 530, 0), (460, 640, 1), (320, 640, 0),

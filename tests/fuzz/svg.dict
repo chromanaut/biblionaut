@@ -1,7 +1,7 @@
-# Pieces of SVG that the readers of a drawing look for: given to the
-# fuzzing engine (tools/fuzz.py) for the targets that read SVG, which would
-# be a long time coming to them by changing bytes. One piece a line, in
-# quotes.
+# Pieces of SVG that the readers of a drawing look for. tools/fuzz.py
+# gives them to the fuzzing engine for the targets that read SVG, since the
+# engine would take a long time to reach them by mutating bytes. One piece
+# per line, in quotes.
 
 # Tags
 "<svg"
@@ -109,7 +109,7 @@
 " xlink:href='#g'"
 " fill='url(#g)'"
 
-# What they say
+# Values of attributes
 "none"
 "inherit"
 "currentColor"

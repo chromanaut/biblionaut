@@ -1,10 +1,10 @@
-# Pieces of what the target for the table of rules and the cascade is
-# given: of the selectors that make a table, and of the lines that stand
-# for a document. Given to the fuzzing engine (tools/fuzz.py), which would
-# be a long time coming to them by changing bytes. One piece a line, in
-# quotes.
+# Pieces of the input that the target for the rule table and the cascade
+# receives: pieces of the selectors that fill a table, and of the lines
+# that describe a document. tools/fuzz.py gives them to the fuzzing
+# engine, which would take a long time to reach them by mutating bytes.
+# One piece per line, in quotes.
 
-# Between the sheets, and the lines of a document
+# The separator between sheets, and the lines of a document
 "\x00"
 "\x0a<"
 "\x0a>\x0a"

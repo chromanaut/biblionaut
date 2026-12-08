@@ -1,10 +1,11 @@
 // The fuzz target for the table of contents reader (epub/toc.h).
 //
-// What it is given:
+// The input:
 //
 //   byte 0   bits 0 and 1: which tables of contents the book has: a nav,
 //                          an NCX, or (2 and 3) both
-//            bits 2 and 3: which is asked for: the best, the nav, the NCX
+//            bits 2 and 3: which one the target requests: the best, the
+//                          nav, the NCX
 //            bit 4:        the book's files are compressed
 //            bits 5 to 7:  the handler asks for no more after its first,
 //                          second, third, tenth or hundredth entry; 0 and
@@ -15,23 +16,25 @@
 //   both: 2 bytes, the length of the nav, low byte first; the nav; and the
 //   rest is the NCX.
 //
-// The book is a sound ZIP file the target makes around those bytes, with a
-// package that names them and four documents for their links to point at.
-// The table is read a step at a time, twice. What has to hold, whatever
-// the bytes are:
+// The target makes a sound ZIP file around those bytes, with a package that
+// names them and four documents for their links to point at. It reads the
+// table a step at a time, twice. What has to hold, whatever the bytes are:
 //
-//   - the reading ends, with a status it can give: never "unreadable",
-//     the ZIP file being sound;
+//   - the reading ends with a status it can return, never "unreadable",
+//     since the ZIP file is sound;
 //   - no step reads more from storage than a step may (five blocks);
-//   - each entry's label is whole characters, at most kMaxLabel bytes, with
-//     no line end, tab or two spaces together in it and no space at either
-//     end; its fragment is at most kMaxFragment bytes; it points at one of
-//     the book's documents or at none, and at no place within none;
-//   - the reader has counted the entries it gave; a handler that asked for
-//     no more is given no more, and the reading then says it was stopped;
-//   - a table is only called cut short if it gave an entry;
-//   - a second reading, never stopped, gives at least the entries of the
-//     first, and the same ones if the first was not stopped.
+//   - each entry's label consists of whole characters, is at most kMaxLabel
+//     bytes long, and holds no line end, tab or two spaces in a row and no
+//     space at either end. The entry's fragment is at most kMaxFragment
+//     bytes long. The entry points at one of the book's documents or at
+//     none, and an entry that points at no document has no fragment;
+//   - TocReader counts the entries it reports. A handler that asked for no
+//     more entries receives no more, and the reading then reports that it
+//     was stopped;
+//   - TocReader reports a table as cut short only if it reported an entry
+//     from it;
+//   - a second reading, which the handler never stops, reports at least the
+//     entries of the first, and the same ones if the first was not stopped.
 
 #include <array>
 #include <cstddef>
@@ -59,8 +62,7 @@ using bn::epub::TocStatus;
 
 constexpr std::array<std::size_t, 2> kParserMemoryBytes = {32768, 12288};
 constexpr std::array<TocKind, 4> kKinds = {TocKind::kBest, TocKind::kNav, TocKind::kNcx, TocKind::kBest};
-// The count of entries after which the handler asks for no more. 0 for
-// never.
+// The handler asks for no more entries after this many; 0 for never.
 constexpr std::array<std::uint32_t, 8> kStopAfter = {0, 1, 2, 3, 10, 100, 0, 0};
 
 constexpr std::string_view kContainer =
@@ -68,8 +70,9 @@ constexpr std::string_view kContainer =
     R"(<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>)"
     R"(</container>)";
 
-// The package of the made book: four documents, the last of them set
-// aside, and whichever tables of contents it has.
+// The package of the book the target makes: four documents, the last of
+// them outside the linear reading order, and whichever tables of contents
+// the book has.
 std::string PackageFile(bool hasNav, bool hasNcx) {
   std::string text = R"(<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0">)"
                      R"(<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A made book</dc:title>)"
@@ -89,7 +92,7 @@ std::string PackageFile(bool hasNav, bool hasNcx) {
   return text;
 }
 
-// Checks each entry it is given, and asks for no more after so many.
+// Checks each entry it receives, and asks for no more after `stopAfter`.
 class Listener final : public bn::epub::TocHandler {
  public:
   Listener(std::size_t documents, std::uint32_t stopAfter) noexcept : documents_(documents), stopAfter_(stopAfter) {}
@@ -109,7 +112,7 @@ class Listener final : public bn::epub::TocHandler {
     BN_FUZZ_CHECK(entry.document != Package::kNotInSpine || entry.fragment.empty(),
                   "an entry points at a place within no document");
     ++entries;
-    // What the entries were, for setting one reading beside another.
+    // A digest of the entries, to compare one reading with another.
     digest = (digest * 31) + bn::fuzz::Touch(label) + (entry.depth * 7U) + static_cast<std::uint32_t>(entry.document);
     if (entries == stopAfter_) {
       stopped = true;
@@ -139,7 +142,8 @@ struct Reading {
   TocReader toc;
 };
 
-// Reads the table of contents a step at a time, telling `listener`.
+// Reads the table of contents a step at a time, passing each entry to
+// `listener`.
 TocStatus ReadToc(Reading& reading, Listener& listener, TocKind kind, std::size_t bookBytes) {
   bool more = reading.toc.Begin(reading.package, reading.book.entries, reading.book.reader, reading.xml, listener,
                                 kind) == TocStatus::kOk;
@@ -213,7 +217,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 "a table is called cut short that gave no entry, or that was not read");
   BN_FUZZ_CHECK(status != TocStatus::kNotToc || first.entries == 0, "what is called no table of contents gave entries");
 
-  // And again, with the same things, not stopped this time.
+  // Reads the table again with the same objects, without stopping this time.
   Listener second(reading.package.Spine().size(), 0);
   const TocStatus again = ReadToc(reading, second, kind, file.size());
   if (first.stopped) {

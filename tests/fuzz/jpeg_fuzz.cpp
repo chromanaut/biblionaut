@@ -1,35 +1,38 @@
 // The fuzz target for the JPEG reader (draw/jpeg.h).
 //
-// What it is given:
+// The input:
 //
-//   byte 0   how many bytes the source gives at a call: 0 for 4096,
-//            otherwise that many
-//   byte 1   bits 0 and 1: the reduction asked, 1, 2, 4 or 8
-//            bit 2: only the header is read
+//   byte 0   how many bytes the source returns in each call: 4096 for 0,
+//            and otherwise that many
+//   byte 1   bits 0 and 1: the reduction to ask for: 1, 2, 4 or 8
+//            bit 2: the target reads only the header
 //            bit 3: the room for rows is a byte less than RowBytesFor()
-//              says
-//   the rest a JPEG file, or what passes for one
+//              returns
+//   the rest a JPEG file, or bytes that look like one
 //
-// The file is read for its header alone; with the pieces and room the
-// first two bytes choose; with all the room it needs, in pieces of 4 KB;
-// and at an eighth, in pieces of 4 KB. What has to hold, whatever the
-// bytes are:
+// The target reads the file for its header alone; with the pieces and
+// room that the first two bytes choose; with all the room it needs, in
+// pieces of 4 KB; and at an eighth, in pieces of 4 KB. What must hold,
+// whatever the bytes are:
 //
-//   - no step takes more from its source than MostInputPerStep(), nor gives
-//     more than one row;
-//   - rows come in order, each as wide as the picture is read, no more of
-//     them than it is high, and a picture is only whole with all of them;
-//   - it says it has no room only when the room is less than RowBytesFor()
-//     the header at the reduction taken, which is an eighth for a
-//     progressive picture, and the picture's sides at it are its own
-//     divided by the reduction, rounded up;
+//   - no step reads more from its source than MostInputPerStep(), or
+//     produces more than one row;
+//   - rows arrive in order, each as wide as the picture at the size it is
+//     decoded to, no more of them than it is high, and a picture is
+//     complete only with all of them;
+//   - the JPEG reader reports no room only when the room is less than
+//     RowBytesFor() the header at the reduction it applies, which is an
+//     eighth for a progressive picture; and the picture's sides at that
+//     reduction are its own divided by the reduction, rounded up;
 //   - once it has stopped, it stays stopped;
-//   - the header alone says what the whole reading says of the header, and
-//     a header the reader takes is one it can say how much room it needs
-//     for;
-//   - however the file is given, it ends the same way with the same rows;
-//   - read at any reduction it ends as it does at an eighth: how far the
-//     coded data can be read does not depend on the size it is made.
+//   - reading the header alone gives the same header as the whole reading,
+//     and the JPEG reader accepts a header only if it can compute the room
+//     that the picture needs;
+//   - however the file is passed in, the reading ends the same way with the
+//     same rows;
+//   - read at any reduction, the file ends as it does at an eighth: how far
+//     the coded data can be read does not depend on the size it is decoded
+//     to.
 
 #include <algorithm>
 #include <array>
@@ -49,11 +52,12 @@ using bn::draw::JpegReader;
 using bn::draw::JpegReduction;
 using bn::draw::JpegStatus;
 
-// A reading leaves off once it has given this much gray: a few KB of coded
-// data can stand for megabytes of rows, and what the engine is after is in
-// the file, not in how long it can be made to go on.
+// The target stops a reading once it has produced this much gray: a few KB
+// of coded data can stand for megabytes of rows, and the engine looks for
+// faults in what the file holds, not in how long a reading can be made to
+// run.
 constexpr std::size_t kMostGray = 1048576;
-// The most room for rows that is given.
+// The most room for rows that the target provides.
 constexpr std::uint64_t kMostRoom = 4194304;
 constexpr std::array<JpegReduction, 4> kReductions = {JpegReduction::kNone, JpegReduction::kHalf,
                                                       JpegReduction::kQuarter, JpegReduction::kEighth};

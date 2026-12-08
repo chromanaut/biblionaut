@@ -1,27 +1,29 @@
-// The fuzz target for the reader of an SVG file's own style sheet
-// (draw/svg_sheet.h).
+// The fuzz target for the sheet reader, which reads an SVG file's own style
+// sheet (draw/svg_sheet.h).
 //
-// What it is given:
+// The input:
 //
-//   byte 0    bits 0 to 2: how big a piece of the sheet the reader is given
-//             at a time, for the second reading
-//   the rest  the text of a sheet, or what passes for one
+//   byte 0    bits 0 to 2: how large a piece of the sheet the target passes
+//             to the sheet reader in each call, for the second reading
+//   the rest  the text of a sheet, or bytes that look like one
 //
-// What has to hold, whatever the bytes are:
+// What must hold, whatever the bytes are:
 //
-//   - a call takes no more than it was given, and takes a byte or tells
-//     something; so there are no more calls than twice the bytes and two,
-//     and nothing is told that the bytes did not bring;
-//   - a rule is told as its selectors, then what it sets, then its end:
-//     never something it sets, or an end, without a selector before it;
+//   - a call consumes no more than it was passed, and consumes a byte or
+//     reports something; so there are no more calls than twice the bytes
+//     plus two, and the sheet reader reports nothing that the bytes did not
+//     contain;
+//   - the sheet reader reports a rule as its selectors, then its
+//     declarations, then its end: never a declaration, or an end, without a
+//     selector before it;
 //   - a selector is a class or an element's name, made of the letters,
-//     digits, `_`, `-` and bytes beyond ASCII that a name may have, and
-//     not beginning with a digit;
-//   - a property's name is in small letters, has no space in it, and is
-//     no longer than kLongestProperty; a value has no space at either end
+//     digits, `_`, `-` and bytes beyond ASCII that a name may contain, and
+//     does not begin with a digit;
+//   - a property's name is in lowercase, contains no whitespace, and is no
+//     longer than kLongestProperty; a value has no whitespace at either end
 //     and is no longer than kLongestValue;
-//   - the sheet cut up is read as it is whole: the same things, in the
-//     same order, and the same said of what was dropped.
+//   - the sheet cut into pieces reads as it does whole: the same items, in
+//     the same order, and the same report of what was dropped.
 
 #include <cstddef>
 #include <cstdint>

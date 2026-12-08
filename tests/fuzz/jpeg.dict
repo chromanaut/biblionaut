@@ -1,13 +1,14 @@
-# Pieces of JPEG that the reader of a picture looks for: given to the
-# fuzzing engine (tools/fuzz.py) for the JPEG target, which would be a long
-# time coming to them by changing bytes. One piece a line, in quotes.
+# Pieces of JPEG that the JPEG reader looks for. tools/fuzz.py gives them
+# to the fuzzing engine for the JPEG target, since the engine would take a
+# long time to reach them by mutating bytes. One piece per line, in quotes.
 
 # The start and end of a picture
 "\xff\xd8"
 "\xff\xd9"
 
-# Frame headers: baseline, extended and progressive, which are read, and
-# lossless, hierarchical and arithmetic-coded ones, which are not
+# Frame headers: baseline, extended and progressive, which the JPEG reader
+# supports, and lossless, hierarchical and arithmetic-coded ones, which it
+# does not
 "\xff\xc0"
 "\xff\xc1"
 "\xff\xc2"
@@ -25,7 +26,7 @@
 "\xff\xd1"
 "\xff\xd7"
 
-# Segments that are passed over, and Adobe's, which is looked into
+# Segments that the JPEG reader skips, and Adobe's, which it reads
 "\xff\xe0"
 "\xff\xe1"
 "\xff\xfe"

@@ -1,38 +1,42 @@
-// The fuzz target for the cache of pictures (draw/picture_cache.h), reading
-// a file that the card holds.
+// The fuzz target for the picture cache (draw/picture_cache.h), reading a
+// file on the card.
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bit 0: the header's own checksum is mended, and the picture
-//                   looked for is the one the header says it is, so that
-//                   the rows are read; otherwise one picture is looked for
-//                   whatever the header says
-//            bit 1: the checksum of the rows is mended as well
-//            bits 2 to 4: how many rows are read at a call, less one
+//   byte 0   bit 0: the target corrects the header's own checksum, and
+//                   looks up the picture that the header describes, so
+//                   that the cache reads the rows; otherwise the target
+//                   looks up one fixed picture, whatever the header says
+//            bit 1: the target corrects the rows' checksum as well
+//            bits 2 to 4: how many rows the target reads in each call,
+//                   minus one
 //            bits 5 and 6: how much memory the cache gathers rows in: one
-//                   sector, two and a part of one, three, or eight and a
+//                   sector, two and part of a third, three, or eight and a
 //                   few bytes
-//   the rest the file, put where every picture would be looked for
+//   the rest the file, which the target puts wherever the cache could look
+//            for a picture
 //
-// What has to hold, whatever the bytes are:
+// What must hold, whatever the bytes are:
 //
-//   - reading ends in a status, and a call gives rows only when it says ok;
-//   - another picture can be kept among those files, and read back the
-//     same: one of more rows than the memory holds, as many as the file
-//     is long, given and taken the same few rows at a call; a page's width
-//     of it, or for a file of an odd length rows of 13 bytes, which end at
-//     every place in a sector there is;
-//   - a cache given no memory to gather in keeps and reads nothing;
-//   - keeping it and reading it back, storage is written and read from
-//     where a sector begins, in whole sectors but for the last of the
-//     rows; what the header leaves of its sector is nothing; and a
-//     picture given up part way through is not found whole;
-//   - no more rows are given than the picture has, and no file is left
-//     open once reading has ended;
-//   - when every row was given and the last call said ok, they are the
-//     file's own rows, the header says it is the picture looked for, and
-//     the rows' checksum is the header's;
-//   - those rows, kept again as that picture, are read back the same.
+//   - reading ends in a status, and a call returns rows only when it
+//     returns ok;
+//   - the cache can store another picture among those files, and read it
+//     back unchanged: a picture with more rows than the memory holds, as
+//     many as the file's length determines, written and read the same few
+//     rows in each call. It is a page wide, or, for a file of odd length,
+//     has rows of 13 bytes, which end at every offset within a sector;
+//   - a cache with no memory to gather in stores and reads nothing;
+//   - as the cache stores that picture and reads it back, it writes and
+//     reads storage from the start of a sector, in whole sectors except for
+//     the last write of the rows; the part of the header's sector that the
+//     header does not use is zero; and the cache does not find a picture
+//     complete if its writing was abandoned partway through;
+//   - the cache returns no more rows than the picture has, and leaves no
+//     file open once reading has ended;
+//   - when the cache returned every row and the last call returned ok, the
+//     rows are the file's own rows, the header describes the picture looked
+//     up, and the rows' checksum is the header's;
+//   - those rows, stored again as that picture, read back unchanged.
 
 #include <algorithm>
 #include <array>
@@ -69,7 +73,7 @@ void Put32(Bytes& to, std::size_t at, std::uint32_t value) {
   }
 }
 
-// What the header in `file` says the picture is.
+// The key of the picture that the header in `file` describes.
 PictureKey KeyIn(const Bytes& file) {
   return {.source = std::uint64_t{Get32(file, 16)} | (std::uint64_t{Get32(file, 20)} << 32U),
           .sourceSize = Get32(file, 24),
@@ -142,10 +146,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 "reading ended with a status it should not have");
   BN_FUZZ_CHECK(storage.OpenCount() == 0, "a file was left open once reading had ended");
 
-  // Whatever the files hold, another picture can be kept among them, in
-  // place of one of them, and read back: a page's width of it, and as many
-  // rows as the file is long, which is more than the memory holds as often
-  // as not.
+  // Whatever the files hold, the cache can store another picture among
+  // them, in place of one of them, and read it back: a picture a page wide,
+  // with as many rows as the file's length determines, which is more than
+  // the memory holds as often as not.
   {
     const std::size_t sector = PictureCache::kSectorBytes;
     PictureKey another = key;
@@ -171,7 +175,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     PictureCache beside(storage, kFolder);
     beside.GatherIn(memory);
 
-    // Given up part way through, it is not there to be read.
+    // Once its writing is abandoned partway through, it cannot be read.
     BN_FUZZ_CHECK(beside.BeginWrite(another) == PictureCacheStatus::kOk &&
                       beside.WriteRows(std::span(kept).first(2 * anotherRow)) == PictureCacheStatus::kOk,
                   "a picture could not be begun among the files there");
@@ -188,8 +192,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                     "a picture's rows could not be kept among the files there");
     }
     BN_FUZZ_CHECK(beside.FinishWrite() == PictureCacheStatus::kOk, "a picture could not be finished among the files");
-    // The header's sector, the rows, the header's sector again: each begun
-    // where a sector begins, and whole sectors but for the last of the rows.
+    // The header's sector, the rows, and the header's sector again: each
+    // write begins at the start of a sector, and is whole sectors except for
+    // the last write of the rows.
     BN_FUZZ_CHECK(storage.written.size() >= 3, "a picture was kept in fewer writes than it can be");
     for (std::size_t call = 0; call < storage.written.size(); ++call) {
       BN_FUZZ_CHECK(storage.written[call].offset % sector == 0, "a write did not begin where a sector begins");
@@ -227,14 +232,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   }
 
-  // Read through: it is the file's own rows, of the picture looked for.
+  // Read to the end: the rows are the file's own, of the picture looked up.
   BN_FUZZ_CHECK(file.size() == PictureCache::kHeaderBytes + rows.size(), "the rows given are not the file's");
   BN_FUZZ_CHECK(std::equal(rows.begin(), rows.end(), file.begin() + PictureCache::kHeaderBytes),
                 "the rows given are not the file's");
   BN_FUZZ_CHECK(KeyIn(file) == key, "a picture was given back that the header says is another");
   BN_FUZZ_CHECK(Get32(file, 32) == bn::core::Crc32(rows), "rows were given whose checksum is not the header's");
 
-  // Kept again, they come back the same.
+  // Stored again, they read back unchanged.
   bn::test::FakeStorage again;
   BN_FUZZ_CHECK(again.Start() == bn::core::StorageStatus::kOk, "the storage did not start");
   PictureCache other(again, kFolder);

@@ -1,55 +1,61 @@
-// The fuzz target for what says where the glyphs of a line of set text go
-// (layout/line_placer.h), which is given the text of a book a line at a
-// time, in pieces.
+// The fuzz target for the line placer (layout/line_placer.h), which places
+// the glyphs of a line of laid-out text and receives a book's text one line
+// at a time, in pieces.
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bit 0:        a hyphen is shown at the line's end
+//   byte 0   bit 0:        the line shows a hyphen at its end
 //            bit 1:        there is no fallback face
-//            bits 2 to 7:  how many pixels the line is spread by
+//            bits 2 to 7:  the extra width, in pixels, that justifies the
+//                          line
 //
 //   then the line's text. Three bytes in it are not text: 1, 2 and 3 put
-//   what follows in the serif, in its italic and in a style that has no
-//   face of its own; and a byte of 0 is not text either: the text is given
-//   to the placer in pieces, cut there. Text past kMostText bytes is left
-//   out. The text is given with marks that change every few bytes, worked
-//   out here from where a byte is, and is cut where they change as well.
+//   what follows in the serif, in its italic and in a style that has no face
+//   of its own. A byte of 0 is not text either: the target passes the text
+//   to the placer in pieces, cut at each 0. The target drops text past
+//   kMostText bytes. It passes the text with marks that change every few
+//   bytes, which it computes from each byte's position, and also cuts the
+//   text where the marks change.
 //
-// The faces are the same every time, made here: a serif that kerns and
-// joins letters, an italic that kerns other pairs, and a fallback face with
-// letters neither has. The serif stands below the baseline and the italic
-// above it, and the style with no face of its own is given somewhere else
-// again, which it does not have.
+// The target builds the same faces for every input: a serif that kerns and
+// forms ligatures, an italic that kerns other pairs, and a fallback face
+// with letters that neither has. The serif stands below the baseline and
+// the italic above it. The target also gives the style with no face of its
+// own a third vertical position, which that style does not take.
 //
-// What has to hold, whatever the bytes are:
+// What must hold for any input:
 //
-//   - the line ends where the measure says its text comes to: each stretch
-//     between spaces in one style as wide as the measure finds it set by
-//     itself, a stretch longer than is drawn as one taken in the parts the
-//     header says; each space as wide as its style's; all of what the line
-//     is spread by, if it has a place between words; and, where a hyphen is
-//     shown after a line that ends in a stretch, what the measure says a
-//     hyphen there comes to;
-//   - the pen never goes back, and each glyph is told of where the pen then
-//     is: the first at the line's start, in a line with no space in it, and
-//     none past its end;
-//   - a line that is spread has the glyphs it has as it stands, each as
-//     far on or further than it stands there, by no less than the glyph
-//     before it and by no more than the line is spread by;
-//   - each glyph is told of as standing where its style does: one of the
-//     serif's or the italic's own faces where that does, and one of the
-//     fallback's where one of the two does;
-//   - the same glyphs at the same places are told of however the text is
-//     cut into pieces;
-//   - every move of the pen is told: from the line's start each from where
-//     the one before ended, to the line's end; a glyph's after the glyph,
-//     from where it was told the pen is, as many as there are glyphs; and
-//     the moves over spaces as far as the spaces and what is spread come
-//     to; each with the rise of its style, and the same moves however the
-//     text is cut;
-//   - the marks change nothing told of the glyphs or of where the pen goes,
-//     and a line given one mark throughout has it with every move;
-//   - nothing is told of before a line is begun or after it is over.
+//   - the line ends where the widths that the measure finds for its parts
+//     add up to:
+//       - each stretch between spaces in one style is as wide as the
+//         measure finds it when it measures the stretch by itself, and the
+//         placer takes a stretch that is too long to draw as one in the
+//         parts that the header specifies;
+//       - each space is as wide as its style's space;
+//       - the line includes all of the extra width, if it has a place
+//         between words;
+//       - where a line that ends in a stretch shows a hyphen, the line
+//         includes the width that the measure finds for a hyphen there;
+//   - the pen never moves back, and the placer reports each glyph at the
+//     pen position at that moment: the first glyph at the line's start, in
+//     a line with no space in it, and no glyph past the line's end;
+//   - a justified line has the same glyphs as the same line without
+//     justification, each at the same position or further on, moved by no
+//     less than the glyph before it and by no more than the extra width;
+//   - the placer reports each glyph at its style's vertical position: a
+//     glyph from the serif or the italic at that face's own position, and a
+//     glyph from the fallback face at the serif's or the italic's;
+//   - the placer reports the same glyphs at the same positions however the
+//     text is cut into pieces;
+//   - the placer reports every pen move: from the line's start to its end,
+//     each starting where the one before ended; one move for each glyph,
+//     after the glyph, from the pen position reported with it; and moves
+//     over spaces that add up to the spaces and the extra width. Each move
+//     has its style's rise, and the moves are the same however the text is
+//     cut;
+//   - the marks change nothing about the glyphs or the pen moves, and a
+//     line with one mark throughout carries that mark on every move;
+//   - the placer reports nothing before a line begins or after it ends.
 
 #include <algorithm>
 #include <array>
@@ -115,7 +121,7 @@ std::vector<ImageFace> Faces() {
 bool IsSpace(char ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n'; }
 bool GoesOn(char ch) { return (static_cast<unsigned char>(ch) & 0xC0U) == 0x80U; }
 
-// What is told of a line.
+// What the placer reports for each glyph of a line.
 struct Told {
   std::uint32_t index = 0;
   std::uint16_t face = 0;
@@ -125,8 +131,8 @@ struct Told {
   bool operator==(const Told&) const = default;
 };
 
-// Where each style's text stands: the serif, the italic, and the style with
-// no face of its own, which has the serif's.
+// How far above the baseline each style's text stands: the serif, the
+// italic, and the style with no face of its own, which takes the serif's.
 constexpr std::array<std::int16_t, 3> kRises = {-4, 9, 23};
 
 using Step = bn::layout::GlyphSink::Step;
@@ -141,7 +147,7 @@ class Teller final : public bn::layout::GlyphSink {
   std::vector<Step> steps;
 };
 
-// Whether two lines' moves are the same, their marks or not.
+// Whether two lines' moves are the same, with or without their marks.
 bool SameSteps(const std::vector<Step>& one, const std::vector<Step>& other, bool marks) {
   return std::equal(one.begin(), one.end(), other.begin(), other.end(), [marks](const Step& a, const Step& b) {
     return a.from == b.from && a.to == b.to && a.rise == b.rise && a.style == b.style && a.space == b.space &&
@@ -149,8 +155,8 @@ bool SameSteps(const std::vector<Step>& one, const std::vector<Step>& other, boo
   });
 }
 
-// How wide a stretch is, and what a hyphen after it comes to, in pixels, as
-// the measure has them.
+// How wide a stretch is, and how wide a hyphen after it is, in pixels, as
+// the measure finds them.
 struct Measured {
   std::uint32_t width = 0;
   std::uint32_t hyphen = 0;
@@ -178,7 +184,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const bool withFallback = (choices & 2U) == 0;
   const std::uint32_t spread = choices >> 2U;
 
-  // The text, the style of each of its bytes, and where it is cut.
+  // The text, the style of each of its bytes, and where the input cuts it.
   std::string text;
   std::vector<std::uint16_t> styles;
   std::vector<std::size_t> cuts;
@@ -212,11 +218,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     marks[at] = static_cast<std::uint8_t>(((at / 5) + (at / 7)) % 4);
   }
 
-  // What the line comes to, by the measure: its stretches, each in the
-  // style its first byte is in, a byte that goes on with a character in
+  // The line's width as the measure finds it: its stretches, each in the
+  // style of its first byte, where a byte that continues a character takes
   // the style of the byte before it; and its spaces.
   std::uint32_t expected = 0;
-  std::uint32_t spacedBy = 0;  // What its spaces move the pen.
+  std::uint32_t spacedBy = 0;  // How far its spaces move the pen.
   std::uint16_t places = 0;
   bool endsInStretch = false;
   Measured last;
@@ -248,8 +254,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (!goesOn && !stretch.empty() && styles[at] != stretchStyle) {
       flush();
     }
-    // A stretch too long to be drawn as one: in parts, a character under
-    // way finished first.
+    // A stretch too long to draw as one goes in parts, with a character in
+    // progress finished first.
     if (stretch.size() >= LinePlacer::kMostStretchBytes &&
         (!goesOn || stretch.size() == LinePlacer::kMostStretchBytes + 3)) {
       flush();
@@ -261,15 +267,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     endsInStretch = true;
   }
   flush();
-  // A hyphen is asked for only where the line ends in a stretch, as the
-  // setter asks for one.
+  // The target asks for a hyphen only where the line ends in a stretch, as
+  // the setter does.
   const bool shown = hyphen && endsInStretch;
   expected += shown ? last.hyphen : 0;
   expected += places > 0 ? spread : 0;
   spacedBy += places > 0 ? spread : 0;
 
-  // The line given to the placer in its pieces, with `marksOf` its bytes:
-  // cut where the input says, and wherever the style or the marks change.
+  // Passes the line to the placer in pieces, with `marksOf` as the marks of
+  // its bytes: cut at the positions in `at`, and wherever the style or the
+  // marks change.
   const auto place = [&](const std::vector<std::size_t>& at, Teller& teller, const std::vector<std::uint8_t>& marksOf) {
     LinePlacer placer(measure);
     placer.Add("not yet", 0);
@@ -315,7 +322,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(own || lent, "a glyph is told of as standing where its style does not");
   }
 
-  // Every move of the pen, in order, a glyph's after the glyph.
+  // Every pen move, in order, with a glyph's move after the glyph.
   std::int32_t movedTo = kStart;
   std::size_t glyph = 0;
   std::uint32_t spaced = 0;
@@ -338,15 +345,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 "the moves told do not come to the line's end, or a glyph's is missing");
   BN_FUZZ_CHECK(spaced == spacedBy, "the moves over spaces are not as far as the spaces and the spread");
 
-  // Whole, but for its changes of style and of marks: the same glyphs at
-  // the same places, and the same moves.
+  // The line passed whole, except where its style or its marks change: the
+  // same glyphs at the same positions, and the same moves.
   Teller whole;
   BN_FUZZ_CHECK(place({}, whole, marks) == end, "a line ends otherwise when its text is cut otherwise");
   BN_FUZZ_CHECK(whole.told == inPieces.told, "a line's glyphs are others when its text is cut otherwise");
   BN_FUZZ_CHECK(SameSteps(whole.steps, inPieces.steps, true),
                 "a line's moves are others when its text is cut otherwise");
 
-  // With one mark throughout: the same, every move with it.
+  // With one mark throughout: the same glyphs and moves, and every move
+  // carries that mark.
   const auto mark = static_cast<std::uint8_t>(1 + (text.size() % 3));
   Teller marked;
   BN_FUZZ_CHECK(place(cuts, marked, std::vector<std::uint8_t>(text.size(), mark)) == end,
@@ -357,9 +365,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       std::all_of(marked.steps.begin(), marked.steps.end(), [mark](const Step& step) { return step.marks == mark; }),
       "a move of a line given one mark throughout is told with another");
 
-  // Not spread at all, each glyph is as much further left as the places
-  // before it have of what is spread: more at each place, by the same or a
-  // pixel more.
+  // Without justification, each glyph lies further left by the extra width
+  // that the places between words before it receive. Each place receives
+  // the same share of the extra width, or one pixel more.
   if (places > 0 && spread > 0) {
     const std::uint32_t was = spread;
     Teller plain;

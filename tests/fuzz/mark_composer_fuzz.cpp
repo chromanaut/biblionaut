@@ -1,33 +1,35 @@
 // The fuzz target for the composer of a letter and its marks
-// (epub/mark_composer.h), which reads a book's text as it comes.
+// (epub/mark_composer.h), which reads a book's text as it arrives.
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bits 0 to 3:  one less than how many bytes each piece of the
-//                          text is given in
-//            bit 4:        pieces end only where a character does, so that
-//                          none is cut in two (and a piece is longer for
-//                          it); otherwise anywhere
-//            bits 5 to 7:  the composer let go of after every so many
-//                          pieces, as where an element begins or ends; 0
-//                          for never but at the end
+//   byte 0   bits 0 to 3:  one less than the number of bytes in each piece of
+//                          the text
+//            bit 4:        pieces end only where a character ends, so that no
+//                          character is cut in two (the target extends a
+//                          piece to the end of its last character); otherwise
+//                          a piece can end anywhere
+//            bits 5 to 7:  how many pieces the target passes between flushes
+//                          of the composer, as where an element begins or
+//                          ends; 0 to flush only at the end
 //
 //   then the text.
 //
-// What has to hold, whatever the bytes are:
+// What must hold, whatever the bytes are:
 //
-//   - the text that comes out is the text as Unicode's own way of composing
-//     makes it (UAX #15, its sample code's way), worked out here over all
-//     of it at once: each piece read as UTF-8 by itself, so that a
-//     character cut in two is bytes that are none; those bytes, and each
-//     letting go, ending what composes; a run of more than kMostMarks
-//     marks cut as by a character that composes with nothing; and each run
-//     of marks put in order of its classes first. The composer holds back
-//     and lets go of text piece by piece, and has to come to the same;
-//   - nothing comes out longer than it went in, composing only ever making
-//     text shorter or leaving it as long;
-//   - each piece is done with in a number of calls no more than its bytes
-//     and two, and once let go of the composer holds nothing.
+//   - the composer outputs the text as Unicode's composition (the sample
+//     code of UAX #15) composes it, which the target computes over the whole
+//     text at once. The target reads each piece as UTF-8 by itself, so a
+//     character cut in two counts as bytes that are not UTF-8. Nothing
+//     composes across those bytes or across a flush. The target cuts a run
+//     of more than kMostMarks marks as if with a character that composes
+//     with nothing, and first puts each run of marks in order of combining
+//     class. The composer holds back and flushes text piece by piece, and
+//     must produce the same output;
+//   - the output is no longer than the input, since composing only ever
+//     makes text shorter or leaves its length unchanged;
+//   - the composer is done with each piece after at most as many calls as
+//     the piece has bytes, plus two, and holds nothing after a flush.
 
 #include <algorithm>
 #include <cstddef>
@@ -46,9 +48,9 @@ namespace {
 
 using bn::epub::MarkComposer;
 
-// What the text is, read as the composer is given it: a character, a byte
-// that is none, or where the composer was let go of. A barrier is where a
-// run of marks was cut, a starter that composes with nothing.
+// One unit of the text, read as the composer receives it: a character, a
+// byte that is not UTF-8, or a flush of the composer. A barrier marks where
+// a run of marks was cut, and acts as a starter that composes with nothing.
 struct Unit {
   enum class Kind : std::uint8_t { kCharacter, kByte, kLetGo, kBarrier };
   Kind kind = Kind::kCharacter;
@@ -78,9 +80,10 @@ std::uint32_t ClassOf(const Unit& unit) {
   return unit.kind == Unit::Kind::kCharacter ? bn::unicode::CombiningClass(unit.character) : 0U;
 }
 
-// A stretch of characters with nothing that ends composing in it, composed:
-// a barrier after every kMostMarks marks in a row; each run of marks put in
-// order of its classes, stably; and then UAX #15's sample code's composing.
+// Composes a stretch of characters that contains nothing that ends a
+// composition. It inserts a barrier after every kMostMarks marks in a row,
+// stably sorts each run of marks by combining class, and then composes the
+// stretch as the sample code of UAX #15 does.
 void ComposeStretch(const std::vector<Unit>& stretch, std::string& out) {
   std::vector<Unit> cut;
   std::size_t inRow = 0;
@@ -105,7 +108,7 @@ void ComposeStretch(const std::vector<Unit>& stretch, std::string& out) {
   if (cut.empty()) {
     return;
   }
-  // The sample code: the starter so far and the class of the last
+  // The sample code keeps the current starter and the class of the last
   // character kept after it, 256 where the stretch begins with a mark.
   std::vector<Unit> kept = {cut[0]};
   std::size_t starter = 0;
@@ -134,7 +137,7 @@ void ComposeStretch(const std::vector<Unit>& stretch, std::string& out) {
   }
 }
 
-// The text as composing makes it, worked out over all of it at once.
+// Returns the composed text, computed over the whole text at once.
 std::string Expected(const std::vector<Unit>& units) {
   std::string out;
   std::vector<Unit> stretch;
@@ -173,7 +176,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   while (from < text.size()) {
     std::size_t to = std::min(text.size(), from + pieceBytes);
     if (wholeCharacters) {
-      // On to the end of the character the piece would end in.
+      // Extends the piece to the end of the character it would end in.
       std::size_t at = from;
       while (at < to) {
         at += bn::core::CharacterAt(text, at).bytes;

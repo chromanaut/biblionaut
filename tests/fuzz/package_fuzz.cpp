@@ -1,38 +1,40 @@
 // The fuzz target for the package reader (epub/package.h).
 //
-// What it is given:
+// The input:
 //
 //   byte 0   bit 0:        0, the target makes the book; 1, the rest is the book
 //            bits 1 and 2: how much memory the package has
 //            bit 3:        how much memory the XML parser has
 //            bit 4:        in a book the target makes, the files are compressed
-//            bit 5:        and are in the ZIP file last first
+//            bit 5:        and are in the ZIP file in reverse order
 //            bit 6:        and the ZIP file ends with a comment
 //
 //   then, for a book the target makes:
 //
-//   2 bytes  the length of what follows, low byte first
-//   so many  META-INF/container.xml
-//   the rest OEBPS/content.opf, the package file
+//   2 bytes    the length of what follows, low byte first
+//   that many  META-INF/container.xml
+//   the rest   OEBPS/content.opf, the package file
 //
-//   The book is a sound ZIP file of those two and of a few files that a
-//   package may name (kOtherFiles below): a ZIP file made up of the bytes
-//   themselves is stopped at an entry's checksum by nearly every change to
-//   them. For a book that is the bytes themselves, the rest is the ZIP file.
+//   The target makes a sound ZIP file of those two files and of a few files
+//   that a package may name (kOtherFiles below), because nearly every
+//   change to a ZIP file made of the input's own bytes would fail at an
+//   entry's checksum. For a book that is the input's own bytes, the rest is
+//   the ZIP file.
 //
-// The package is read a step at a time, twice. What has to hold, whatever
-// the bytes are:
+// The target reads the package a step at a time, twice. What has to hold,
+// whatever the bytes are:
 //
-//   - the reading ends, with a status it can give; and a sound ZIP file is
-//     never called unreadable;
+//   - the reading ends, with a status it can return, and the package never
+//     reports a sound ZIP file as unreadable;
 //   - no step reads more from storage than a step may (five blocks);
-//   - nothing is said of the book until its reading is over;
-//   - a book that was read has documents; they, and its manifest, fit in
-//     the memory the package was given; each document that is in the ZIP
-//     file can be found again by the name its entry has, as the same file;
-//   - the title, author and language are whole characters, with no line
-//     end, tab or two spaces together in them;
-//   - the second reading says what the first said.
+//   - the package reports nothing about the book until the reading has
+//     finished;
+//   - a book that was read has documents. They and its manifest fit in the
+//     memory the package was given. Each document that is in the ZIP file
+//     can be found again, as the same file, by the name of its entry;
+//   - the title, author and language consist of whole characters, with no
+//     line end, tab or two spaces in a row;
+//   - the second reading reports what the first reported.
 
 #include <array>
 #include <cstddef>
@@ -58,16 +60,16 @@ using bn::epub::ZipStatus;
 constexpr std::array<std::size_t, 4> kPackageMemoryBytes = {24576, 4096, 512, 64};
 constexpr std::array<std::size_t, 2> kParserMemoryBytes = {32768, 12288};
 
-// The files a made book has besides its container and its package, for a
-// package to name. The kept inputs name them, and what the engine makes of
-// those mostly still does.
+// The files that a book the target makes holds besides its container and
+// its package, for a package to name. The kept inputs name them, and most
+// of the inputs that the engine derives from those still do.
 constexpr std::array<std::string_view, 9> kOtherFiles = {
     "OEBPS/toc.ncx",    "OEBPS/nav.xhtml",   "OEBPS/cover.jpg", "OEBPS/ch1.xhtml", "OEBPS/text/ch2.xhtml",
     "OEBPS/ch 3.xhtml", "OEBPS/notes.xhtml", "OEBPS/style.css", "ch4.xhtml"};
 
-// A reading can be made as long as its book's maker likes, a step at a
-// time, but not endless: a book of so many bytes cannot ask for more steps
-// than this.
+// Whoever makes a book can make its reading take as many steps as they
+// like, but not an endless number: a book of `bookBytes` bytes cannot need
+// more steps than this.
 constexpr std::size_t MostSteps(std::size_t bookBytes) noexcept { return 2048 * (bookBytes + 64); }
 
 std::vector<std::uint8_t> MadeBook(bn::fuzz::Input& input, unsigned choices) {
@@ -91,7 +93,7 @@ void CheckText(std::string_view text, std::size_t most) {
                 "a piece of what the book says of itself has a run of spaces or line ends left in it");
 }
 
-// What a reading said, to set beside what another says.
+// What a reading reported, to compare with what another reports.
 struct Said {
   PackageStatus status = PackageStatus::kOk;
   std::size_t documents = 0;
@@ -142,7 +144,7 @@ Said ReadPackage(Reading& reading, std::size_t bookBytes) {
           .title = std::string(package.Title())};
 }
 
-// Looks at everything a package that was read says.
+// Checks everything that a package reports once it has read a book.
 void CheckWhatWasRead(Reading& reading, bool made) {
   const Package& package = reading.package;
   const std::span<const SpineItem> spine = package.Spine();
@@ -163,11 +165,11 @@ void CheckWhatWasRead(Reading& reading, bool made) {
     std::size_t length = 0;
     const ZipStatus named = bn::epub::ReadZipEntryName(reading.book.entries, item.Entry(), name, length);
     if (!made) {
-      continue;  // In a ZIP file of the bytes themselves, the entry's own header may say anything.
+      continue;  // In a ZIP file of the input's own bytes, the entry's own header may hold anything.
     }
     BN_FUZZ_CHECK(named == ZipStatus::kOk && length <= name.size(), "a document's entry has no name to read back");
-    // By that name the document is found again: at this place, or at an
-    // earlier one that is the same file.
+    // That name finds the document again: at this place, or at an earlier
+    // place that holds the same file.
     const std::size_t place = package.SpineIndexOf(std::string_view(name.data(), length));
     BN_FUZZ_CHECK(place <= i && spine[place].present && spine[place].headerOffset == item.headerOffset,
                   "a document is not found, at its first place, by the name of its own entry");
@@ -217,7 +219,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a book with no container has documents");
   }
 
-  // And again, with the same things, which have all been used once.
+  // Reads the book again with the same objects, which have all been used once.
   const Said second = ReadPackage(reading, file.size());
   BN_FUZZ_CHECK(second == first, "a second reading of the same book did not say what the first said");
   return 0;

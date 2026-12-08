@@ -390,7 +390,7 @@ For each target, the list below names the code that reads its input, and then wh
   - where the target changes one bit of the chapter, the pager either returns no lines for a block, or returns the lines it returned before, except for what the first line takes from the previous block.
 
   For any bytes, every piece of work ends `kOk`, or reports that the chapter could not be read or has no such block.
-  A page that is returned has lines that follow one another down the page.
+  A page that is returned has lines that follow one another down the page, and a page of more than one line does not exceed the page's height.
   The lines of a table row, laid out side by side, count as one line, each in a cell and none above the row's first line.
 
   For both, no step makes more than one call to the segment reader or the setter, asks the file for more than a page of data, or takes in more lines than the breaker has nodes.

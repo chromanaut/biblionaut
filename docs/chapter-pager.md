@@ -172,6 +172,12 @@ A place in a chapter is a block and a count of characters into it, counted as th
   A page filled up begins with the first line that there is a record for.
   In both cases the pager sets `ChapterPage::cutShort`, as it also does when the chooser that fills a page up runs out of entries.
   Every line is still on some page.
+- **A page of more than one line never exceeds the page's height**, even in a damaged chapter.
+  The pager lays out a page filled up in two passes.
+  The first pass seeks each block through the index, and the second reads the blocks in sequence.
+  Where a damaged chapter's index holds a wrong offset for a block, the two passes read different bytes, and the second pass can produce more lines than the first pass counted.
+  The pager then drops lines from the top of the page until the remaining lines fit, or one line remains, and sets `ChapterPage::cutShort`.
+  In a chapter that the segment writer wrote, both passes read the same lines, and the pager drops none.
 - **One step's work**: a step makes one call of the reader that reads, or one call of the setter that lays out, and accepts the lines that call returns, which are no more than the breaker has nodes.
   For each of those lines, and for a line held back from the step before, the step makes one call of a chooser.
   Those calls bound their own work.
@@ -179,7 +185,8 @@ A place in a chapter is a block and a count of characters into it, counted as th
   Going up, where the pager passes the chooser blocks of a row with no line, it passes one block a step.
   The step that ends a page filled down goes over its records once.
   A page filled up counts a row as one line, but a row has a record for each line of each cell.
-  Where the records run out, the pager drops lines from the top of the page, one line (as pages are chosen) at a time, in a step that goes over the records once for each line dropped, and lays out again a row that had no room.
+  Where the records run out, the pager drops lines from the top of the page, one line (as pages are chosen) at a time, in a step that goes over the records once, and lays out again a row that had no room.
+  A step that drops lines because they exceed the page's height also goes over the records once.
   `LastStep()` reports what a step did.
 - **What a row of a table lacks.**
   Its columns are as wide as a number of average characters of the face, not as wide as their words are laid out, and there are as many columns as the table's first row has.
@@ -216,6 +223,7 @@ Other tests check the pager against the behavior described above:
 - a chapter of 65,576 blocks, past the end of the index;
 - storage that fails at each read that a piece of work makes;
 - a bit changed anywhere in a chapter's blocks;
+- a chapter whose index gives a long block the offset of a short block, and the page that ends above the block after the long one;
 - and, in all of these, every step limited to one call of the reader or the setter and to two reads of storage.
 
 For rows of tables, the tests mark each block in a cell with where its row and its table begin, as the importer does.

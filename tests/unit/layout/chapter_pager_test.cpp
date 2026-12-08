@@ -14,6 +14,8 @@
 #include <vector>
 
 #include "core/block_file.h"
+#include "core/checksum.h"
+#include "core/endian.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
@@ -2147,6 +2149,64 @@ TEST(ChapterPager, FillsAPageUpWithLinesBelowRowsThatTookTheRecordsGivingWayAtIt
   EXPECT_EQ(got.lines[6].block, 13U);
   EXPECT_EQ(got.lines[7].block, 14U);
   EXPECT_EQ(got.lines[7].top, 80U);
+}
+
+// Damages the index of the chapter that `f` wrote: copies `other`'s offset
+// into `block`'s entry, recomputes the checksums of the index page and of
+// the directory, and reopens the chapter. The chapter must have one index
+// page. The numbers come from the segment's format (docs/segment.md). A
+// directory begins with a 24-byte head, whose first two bytes hold the
+// number of index pages. Each page has a 12-byte entry after the head: the
+// page's offset, its length and its checksum. An index page holds 16 bytes
+// for each block, and the first four are the block's offset.
+void PointBlockAt(PagerFixture& f, std::uint32_t block, std::uint32_t other) {
+  BundleChapter record;
+  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
+  f.file.Close();
+  std::vector<std::uint8_t>& bytes = f.storage.entries.at(kPath).data;
+  const std::span<std::uint8_t> segment = std::span<std::uint8_t>(bytes).subspan(record.segmentOffset);
+  const std::span<std::uint8_t> directory = segment.subspan(record.directoryOffset, record.directoryBytes);
+  ASSERT_EQ(bn::core::LoadLe16(directory.subspan<0, 2>()), 1);
+  const std::span<std::uint8_t> entry = directory.subspan(24, 12);
+  const std::span<std::uint8_t> index =
+      segment.subspan(bn::core::LoadLe32(entry.subspan<0, 4>()), std::size_t{16} * record.blocks);
+  std::copy_n(index.subspan(std::size_t{16} * other).begin(), 4, index.subspan(std::size_t{16} * block).begin());
+  bn::core::StoreLe32(entry.subspan<8, 4>(), bn::core::Crc32(index));
+  record.directoryChecksum = bn::core::Crc32(directory);
+  ASSERT_EQ(f.file.Open(f.storage, kPath, OpenMode::kRead), StorageStatus::kOk);
+  ASSERT_EQ(f.reader.Open(f.file, record), SegmentStatus::kOk);
+}
+
+TEST(ChapterPager, FillsAPageUpNoHigherThanThePageWhereTheIndexAndTheBlocksDisagree) {
+  // The index gives the long third block the offset of the one-line first
+  // block. The pass that finds where the page begins seeks the third block
+  // through the index, and counts one line for it. The pass that fills the
+  // page reads the third block in sequence after the second, and gets more
+  // lines than a page holds. The pager drops lines from the top of the page.
+  PagerFixture f;
+  f.pageHeight = 100;
+  f.Write({Paragraph("Short."), Paragraph(WordsFrom(1, 300)), Paragraph(WordsFrom(2, 900)), Paragraph("Below.")});
+  const Lines hand = f.ByHand();
+  const ChapterPlace below{.block = 3, .into = 0};
+  const std::size_t end = LinesAbove(hand, below);
+  ASSERT_GT(end - LinesAbove(hand, {.block = 2, .into = 0}), 5U) << "the third block fits on a page";
+  PointBlockAt(f, 2, 0);
+  const PagerFixture::Got got = f.Up(below);
+  ASSERT_EQ(got.status, PagerStatus::kOk);
+  ASSERT_TRUE(got.page.found);
+  EXPECT_FALSE(got.page.filledDown);
+  EXPECT_TRUE(got.page.cutShort);
+  EXPECT_EQ(got.page.next, below);
+  // The page holds the five lines above the requested position.
+  ASSERT_EQ(got.lines.size(), 5U);
+  std::uint32_t top = 0;
+  for (std::size_t i = 0; i < got.lines.size(); ++i) {
+    ExpectSameLine(got.lines[i], hand[end - got.lines.size() + i], "line " + std::to_string(i));
+    EXPECT_EQ(got.lines[i].top, top);
+    top += got.lines[i].height;
+  }
+  EXPECT_EQ(got.page.first, got.lines.front().Place());
+  EXPECT_EQ(got.page.height, 100U);
 }
 
 TEST(ChapterPager, SetsARowInOrderWhereItsColumnsWouldBeTooNarrow) {

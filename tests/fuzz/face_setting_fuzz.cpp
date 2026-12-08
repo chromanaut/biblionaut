@@ -849,9 +849,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // face's descent below it. Every face that ImageOf() builds has the
     // ascent and the descent of an ImageFace.
     const bn::test::ImageFace text;
-    const std::int64_t room = std::max<std::int64_t>({std::int64_t{lineHeight} - text.ascent, text.descent, 0});
+    const std::int64_t clearance = std::max<std::int64_t>({std::int64_t{lineHeight} - text.ascent, text.descent, 0});
     std::int64_t beside = lines;
-    while (beside < 255 && tail > room + ((beside - lines) * std::int64_t{lineHeight})) {
+    while (beside < 255 && tail > clearance + ((beside - lines) * std::int64_t{lineHeight})) {
       ++beside;
     }
     BN_FUZZ_CHECK(letter.lines == beside, "a capital stands beside other lines than its size and its tail call for");

@@ -43,17 +43,18 @@ struct Services {
   core::ByteSink& serial;
   core::MemoryProbe& memory;
   core::CrashStore& crash;
-  // The panel, shown pictures.
+  // The panel, which shows the pictures.
   core::Display& display;
   core::Input& input;
   core::Storage& storage;
-  // The bytes of the fonts image (draw/font.h); none where there is none.
+  // The bytes of the fonts image (draw/font.h); empty if there is no image.
   core::ByteMap& fonts;
   core::Power& power;
-  // Why this run began, to be told at the head of the stream.
+  // Why this run began; Start() sends it at the head of the stream.
   core::StartCause startCause = core::StartCause::kUnknown;
-  // How much PSRAM the heap gives an ordinary request (hw::HeapPsramBytes()),
-  // which says how much memory an import is given (epub/memory_budget.h).
+  // How much PSRAM the heap allocates for an ordinary request
+  // (hw::HeapPsramBytes()). It sets how much memory an import gets
+  // (epub/memory_budget.h).
   std::size_t heapPsramBytes = 0;
 };
 
@@ -77,52 +78,54 @@ class App {
   App(const App&) = delete;
   App& operator=(const App&) = delete;
 
-  // Installs the tracer and announces the stream. If the device kept a
-  // report of a crash, starts sending it; Tick() sends the rest. Starts
-  // watching the buttons, sets the panel up and puts the first picture of
-  // the test pattern on it, which takes some tens of milliseconds, and
-  // then gets storage ready while the panel is busy with that. Call once.
+  // Installs the tracer and sends the stream's hello. If the device saved a
+  // crash report, starts sending it; Tick() sends the rest. Starts reading
+  // the buttons, initializes the panel and sends it the first picture of
+  // the test pattern, which takes some tens of milliseconds. Then starts
+  // storage while the panel is busy with that picture. Call once.
   void Start() noexcept;
   bool Started() const noexcept { return started_; }
 
-  // Does the application's periodic work: acting on the buttons, a
-  // heartbeat in the trace every second, the metrics (with fresh heap and
-  // stack levels) every five, and moving buffered trace records to the
-  // serial line. Call it often; it never waits.
+  // Does the application's periodic work: it handles the buttons, records
+  // a heartbeat in the trace every second, sends the metrics (with fresh
+  // heap and stack levels) every five seconds, and moves buffered trace
+  // records to the serial line. Call it often; it never waits.
   void Tick() noexcept;
 
-  // How long the loop should pause before the next Tick(): kTurnPauseUs,
-  // which is how long a button press can wait before it is acted on; or
-  // nothing while there is work waiting that can be done now, so that a
-  // drawing is not drawn a pause at a time. Even then, a pause at least
-  // every kLongestRunUs, for whatever runs only when the application waits:
-  // on the device, the idle task, which the watchdog watches.
+  // Returns how long the loop should pause before the next Tick(). That is
+  // kTurnPauseUs, the longest a button press waits before the application
+  // handles it, or zero while work is waiting that can be done now, so that
+  // a drawing does not take one pause per slice of work. Even then, it
+  // returns a pause at least every kLongestRunUs, for whatever runs only
+  // while the application waits: on the device, the idle task, which the
+  // watchdog monitors.
   static constexpr std::uint64_t kTurnPauseUs = 10'000;
   static constexpr std::uint64_t kLongestRunUs = 250'000;
   std::uint64_t PauseUs() noexcept;
   // Whether there is work waiting that can be done now (Screen::WorkWaiting()).
   bool WorkWaiting() const noexcept;
 
-  // Whether the next Tick() has nothing to get on with: the panel is at
-  // rest and no check is at work. Whoever calls Tick() can then make the
-  // pause before the next a longer one, and a device that can sleep may
-  // sleep through it. Buttons do not come into it: a port wakes its caller
-  // when it has an event. Nor does what is waiting to go out on the serial
-  // line, which on a device with nothing listening never goes: it is sent
-  // at whatever rate the turns come. With a drawing or text viewer in place
-  // of the test pattern it is never idle: a Screen says when the device can
-  // sleep for good, and not when the panel is at rest between two pictures.
+  // Whether the next Tick() has no work to do: the panel is at rest and no
+  // check is working. The caller of Tick() can then make the next pause
+  // longer, and a device that can sleep may sleep through it. The buttons
+  // do not affect the answer: a port wakes its caller when it has an event.
+  // Neither does output that waits for the serial line, which never drains
+  // on a device with nothing listening: the application sends it at
+  // whatever rate the turns come. While a drawing or text viewer replaces
+  // the test pattern, the application is never idle: a Screen reports when
+  // the device can sleep for good, not when the panel is at rest between
+  // two pictures.
   bool Idle() const noexcept;
 
   // Sends whatever trace is still buffered, for an orderly exit.
   void Flush() noexcept;
 
-  // Power puts the device to sleep, where it can sleep (core/power.h) and
-  // no device check has the button. Once the panel is at rest, with its
-  // voltages off and its controller asleep, the trace is sent and the
-  // device put to sleep, where a device stays until it starts again. Where
-  // that comes back (on the desktop), this says so, and Tick() does nothing
-  // more: the run is over.
+  // Pressing Power puts the device to sleep, if the device can sleep
+  // (core/power.h) and no device check owns the button. Once the panel is
+  // at rest, with its voltages off and its controller asleep, the
+  // application sends the trace and puts the device to sleep, where a
+  // device stays until it starts again. Where sleep returns (on the
+  // desktop), this returns true and Tick() does nothing more: the run is over.
   bool Asleep() const noexcept { return asleep_; }
 
   // Microseconds since Start(); 0 before it.
@@ -130,92 +133,94 @@ class App {
 
   const PatternViewer& Viewer() const noexcept { return viewer_; }
 
-  // Has storage put through its paces (reader/storage_check.h): once at
-  // start, and again whenever the Power button is pressed, which also
-  // looks for a card again if none was found before. Call before Start().
+  // Tests storage (reader/storage_check.h): once at start, and again
+  // whenever the Power button is pressed. A press also looks for a card
+  // again if none was found before. Call before Start().
   void CheckStorage() noexcept;
   // The check, if CheckStorage() was called; null otherwise.
   const StorageCheck* StorageChecker() const noexcept { return storageCheck_; }
 
-  // Has every book on the card read from end to end
-  // (reader/book_check.h): once at start, and again whenever the Power
-  // button is pressed, which also looks for a card again if none was found
-  // before. Call before Start(). Not together with CheckStorage(): the two
-  // would get in each other's way on the card. With `brief`, each book is
-  // opened and none is read through.
+  // Reads every book on the card from end to end (reader/book_check.h):
+  // once at start, and again whenever the Power button is pressed. A press
+  // also looks for a card again if none was found before. Call before
+  // Start(). Do not combine it with CheckStorage(): the two checks would
+  // interfere with each other on the card. With `brief`, the check opens
+  // each book and reads none of them through.
   void CheckBooks(bool brief = false) noexcept;
   // The check, if CheckBooks() was called; null otherwise.
   const BookCheck* BookChecker() const noexcept { return bookCheck_; }
 
-  // Has the layout code timed (reader/layout_check.h), and the text on the
-  // card set: once at start, and again whenever the Power button is
-  // pressed, as the book check is. Call before Start(). Not together with
-  // CheckStorage() or CheckBooks(), which would take the card's time while
-  // this is being timed.
+  // Times the layout code (reader/layout_check.h) and lays out the text on
+  // the card: once at start, and again whenever the Power button is
+  // pressed, as the book check does. Call before Start(). Do not combine it
+  // with CheckStorage() or CheckBooks(), which would use the card while
+  // this check is being timed.
   void CheckLayout() noexcept;
   // The check, if CheckLayout() was called; null otherwise.
   const LayoutCheck* LayoutChecker() const noexcept { return layoutCheck_; }
 
-  // Has the chapters of the bundles on the card set in pages, each way a
-  // reader comes to a page, and timed (reader/pages_check.h): once at
-  // start, and again whenever the Power button is pressed, as the book
-  // check is. Call before Start(). Not together with the other checks,
-  // which would take the card's time while this is being timed.
+  // Lays out the chapters of the bundles on the card in pages, in each way
+  // that someone reading can reach a page, and times the work
+  // (reader/pages_check.h): once at start, and again whenever the Power
+  // button is pressed, as the book check does. Call before Start(). Do not
+  // combine it with the other checks, which would use the card while this
+  // check is being timed.
   void CheckPages() noexcept;
   // The check, if CheckPages() was called; null otherwise.
   const PagesCheck* PagesChecker() const noexcept { return pagesCheck_; }
 
-  // Has every book on the card made a bundle and every chapter of it
-  // imported, and timed (reader/import_check.h): once at start, and again
-  // whenever the Power button is pressed, as the book check is. The
-  // bundles are made in `folder`, or where the check makes them if it is
-  // empty. Call before Start(). Not together with the other checks, which
-  // would take the card's time while this is being timed.
+  // Makes a bundle of every book on the card, imports every chapter of it,
+  // and times the work (reader/import_check.h): once at start, and again
+  // whenever the Power button is pressed, as the book check does. The check
+  // makes the bundles in `folder`, or in its default folder if `folder` is
+  // empty. Call before Start(). Do not combine it with the other checks,
+  // which would use the card while this check is being timed.
   void CheckImport(std::string_view folder = {}) noexcept;
   // The check, if CheckImport() was called; null otherwise.
   const ImportCheck* ImportChecker() const noexcept { return importCheck_; }
 
   // Shows the drawings in `folder` on storage, one at a time, in place of
-  // the test pattern (reader/drawing_viewer.h). Storage is then got ready
-  // before the panel is, and the first drawing comes up once it is. Call
-  // before Start(). Not together with the checks, which would take the
-  // card's time while drawings are being read from it.
-  // With `tour`, the viewer goes round the drawings twice by itself
+  // the test pattern (reader/drawing_viewer.h). Start() then starts storage
+  // before the panel, and the first drawing appears once the panel is ready.
+  // Call before Start(). Do not combine it with the checks, which would use
+  // the card while the viewer reads drawings from it.
+  // With `tour`, the viewer goes through the drawings twice by itself
   // (DrawingViewer::Tour()).
   void ViewDrawings(std::string_view folder, bool tour = false) noexcept;
   // The viewer, if ViewDrawings() was called; null otherwise.
   const DrawingViewer* DrawingsViewer() const noexcept { return drawingViewer_; }
 
-  // Shows the text of the card's /layout/paragraphs.txt set in the faces of
-  // the fonts image (the services' `fonts`), a page at a time, in place of
-  // the test pattern (reader/text_viewer.h). Call before Start(). Not
-  // together with the checks or the drawing viewer. With `tour`, the viewer
-  // goes through the text by itself (TextViewer::Tour()).
+  // Shows the text of the card's /layout/paragraphs.txt, laid out in the
+  // faces of the fonts image (the services' `fonts`), a page at a time, in
+  // place of the test pattern (reader/text_viewer.h). Call before Start().
+  // Do not combine it with the checks or the drawing viewer. With `tour`,
+  // the viewer goes through the text by itself (TextViewer::Tour()).
   void ViewText(bool tour = false) noexcept;
   // The viewer, if ViewText() was called; null otherwise.
   const TextViewer* TextsViewer() const noexcept { return textViewer_; }
 
   // Shows the books in the bundles of the card's /pages, a page at a time,
-  // set in the faces of the fonts image (the services' `fonts`), in place
-  // of the test pattern (reader/book_viewer.h). Call before Start(). Not
-  // together with the checks or the other viewers. With `tour`, the viewer
-  // goes through some pages of each book by itself (BookViewer::Tour()). It
-  // justifies lines as `justify` names to begin with: "ragged", "book" (as
-  // the book says) or "justified", and ragged where it names nothing. False,
-  // and nothing is shown, for a name that is none of those. It leaves
-  // `margin` pixels round a page's text, held to a quarter of the panel's
-  // narrower side (BookViewer::MostMargin()), and where that is not given
-  // the reader's: 8.
+  // laid out in the faces of the fonts image (the services' `fonts`), in
+  // place of the test pattern (reader/book_viewer.h). Call before Start().
+  // Do not combine it with the checks or the other viewers. With `tour`,
+  // the viewer goes through some pages of each book by itself
+  // (BookViewer::Tour()). The viewer starts by justifying lines as
+  // `justify` names: "ragged", "book" (as the book specifies) or
+  // "justified", and ragged where `justify` is empty. For any other name,
+  // ViewBook() returns false and shows nothing. The viewer leaves `margin`
+  // pixels around a page's text, limited to a quarter of the panel's
+  // narrower side (BookViewer::MostMargin()). Without `margin`, it leaves
+  // the application's default: 8.
   [[nodiscard]] bool ViewBook(bool tour = false, std::string_view justify = {},
                               std::optional<std::uint32_t> margin = {}) noexcept;
   // The viewer, if ViewBook() was called; null otherwise.
   const BookViewer* BooksViewer() const noexcept { return bookViewer_; }
 
-  // Has a record kept of what the device does with its battery
-  // (reader/power_check.h), from the start on. Call before Start(). It
-  // goes with any of the other checks, though a check that keeps the
-  // device at work leaves little to record; not with the viewers, since
-  // the refreshes it records are the test pattern's.
+  // Records what the device does with its battery (reader/power_check.h),
+  // from the start onward. Call before Start(). It combines with any of the
+  // other checks, though a check that keeps the device working leaves
+  // little to record. It does not combine with the viewers, since the
+  // refreshes it records are the test pattern's.
   void CheckPower(const PowerCheck::Settings& settings) noexcept;
   // The check, if CheckPower() was called; null otherwise.
   const PowerCheck* PowerChecker() const noexcept { return powerCheck_; }
@@ -233,23 +238,24 @@ class App {
   core::Tracer tracer_;
   core::TraceStream stream_;
   PatternViewer viewer_;
-  // The checks, each on the heap and only when asked for: the storage
-  // check is 9 KB, the book check 109 KB, the layout check 93 KB, the
-  // pages check 60 KB, the import check 177 KB (and 20 KB beside it) and
-  // the power check 1.6 KB. They are kept twice. These are for telling
-  // callers about them,
+  // The checks, each allocated on the heap and only when requested: the
+  // storage check is 9 KB, the book check 109 KB, the layout check 93 KB,
+  // the pages check 60 KB, the import check 177 KB (plus 20 KB that it
+  // allocates beside itself) and the power check 1.6 KB. The application
+  // stores each one twice. These pointers serve the accessors above,
   StorageCheck* storageCheck_ = nullptr;
   BookCheck* bookCheck_ = nullptr;
   LayoutCheck* layoutCheck_ = nullptr;
   PagesCheck* pagesCheck_ = nullptr;
   ImportCheck* importCheck_ = nullptr;
   PowerCheck* powerCheck_ = nullptr;
-  // and these are the same as the application uses them: it reaches a
-  // check's code only through DeviceCheck, so that a build which asks for
-  // none has none in it.
+  // and these point to the same checks, as the application uses them: it
+  // calls a check's code only through DeviceCheck, so that a build that
+  // requests no check contains none.
   std::array<DeviceCheck*, 6> checks_{};
-  // In place of the test pattern, if asked for: the drawing viewer, kept
-  // twice for the same reason as the checks, and 94 KB of its own memory.
+  // In place of the test pattern, if requested: the drawing viewer, which
+  // the application stores twice for the same reason as the checks, and
+  // which uses 94 KB of memory of its own.
   DrawingViewer* drawingViewer_ = nullptr;
   TextViewer* textViewer_ = nullptr;
   BookViewer* bookViewer_ = nullptr;
@@ -258,11 +264,11 @@ class App {
   std::uint64_t startedAtUs_ = 0;
   std::uint64_t nextHeartbeatUs_ = 0;
   std::uint64_t nextMetricsUs_ = 0;
-  std::uint64_t lastPauseUs_ = 0;                   // When PauseUs() last asked for a pause.
-  const core::CrashReport* crashReport_ = nullptr;  // Being sent; null when there is none or it is done.
+  std::uint64_t lastPauseUs_ = 0;                   // When PauseUs() last returned a pause.
+  const core::CrashReport* crashReport_ = nullptr;  // The report being sent; null if none, or once all of it is sent.
   std::size_t crashSent_ = 0;                       // Bytes of its encoded form sent so far.
   bool started_ = false;
-  // Power was pressed to sleep, at this time; and the device was put to sleep.
+  // Whether and when Power was pressed to sleep; whether the device is asleep.
   bool sleepAsked_ = false;
   std::uint64_t sleepPressedAtUs_ = 0;
   bool asleep_ = false;

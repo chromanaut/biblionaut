@@ -19,7 +19,7 @@ void Menu::Enter(std::uint16_t list) noexcept {
   Level& level = levels_[depth_++];
   level.list = list;
   level.mark = 0;
-  // On the option in force, if the list has one.
+  // Puts the mark on the option in force, if the list has one.
   const std::size_t count = source_.MenuCount(list);
   for (std::size_t index = 0; index < count; ++index) {
     const MenuItem item = source_.MenuItemAt(list, index);

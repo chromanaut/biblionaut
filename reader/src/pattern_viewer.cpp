@@ -26,7 +26,7 @@ core::Counter buttonPresses{"button_presses"};
 
 constexpr int kPictureCount = draw::TestPattern::kStepCount;
 
-// The picture after `picture`, going round from the last to the first.
+// The picture after `picture`, wrapping around from the last to the first.
 std::uint8_t NextPicture(std::uint8_t picture) noexcept {
   return static_cast<std::uint8_t>((picture % kPictureCount) + 1);
 }
@@ -139,7 +139,7 @@ void PatternViewer::Tick() noexcept {
     return;
   }
   if (sleepAsked_) {
-    // The voltages, if they are up, go off first.
+    // The voltages, if they are on, go off first.
     if (display_.Sleep()) {
       state_ = State::kAsleep;
     } else if (display_.Failed()) {
@@ -151,9 +151,9 @@ void PatternViewer::Tick() noexcept {
     Act(std::exchange(request_, Request{}));
     return;
   }
-  // Nothing is waiting: get the picture Down would ask for ready, while
-  // the panel holds this one, and again once it is done with it, as
-  // switching the voltages off may have moved the planes.
+  // Nothing is waiting: have the panel write ahead the picture that Down would
+  // ask for, while it holds this one, and again once it has finished with it,
+  // since switching the voltages off may have changed the planes.
   const bool holding = display_.Holding();
   bool& prepared = holding ? preparedHolding_ : preparedAtRest_;
   if (!prepared) {
@@ -178,7 +178,7 @@ bool PatternViewer::Idle() const noexcept {
 }
 
 void PatternViewer::Act(const Request& request) noexcept {
-  // Pictures run 1 to kPictureCount and wrap round both ways.
+  // Pictures run from 1 to kPictureCount and wrap around in both directions.
   const int current = picture_ == 0 ? 0 : picture_ - 1;
   const int wrapped = (((current + request.steps) % kPictureCount) + kPictureCount) % kPictureCount;
   const auto target = static_cast<std::uint8_t>(wrapped + 1);
@@ -202,8 +202,8 @@ void PatternViewer::Act(const Request& request) noexcept {
 
 void PatternViewer::RefreshStarted() noexcept {
   if (pressedAtUs_ != 0) {
-    // From the button going down to the refresh being under way. Trace
-    // times are the low half of the clock the press was timed on.
+    // From the button going down to the start of the refresh. Trace times are
+    // the low half of the clock that timed the press.
     BN_TRACE_TOP_SPAN_SINCE(kSpanPressToRefresh, static_cast<std::uint32_t>(pressedAtUs_),
                             std::uint32_t{std::to_underlying(pressed_)});
     pressedAtUs_ = 0;

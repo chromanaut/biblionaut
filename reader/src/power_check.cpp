@@ -10,10 +10,11 @@ namespace bn::reader {
 
 namespace {
 
-// Under the stop voltage by this much, the device is switched off even
-// while USB power is said to be there: the saying may be wrong.
+// At this much under the stop voltage, the check switches the device off
+// even while the device reports USB power: the report may be wrong.
 constexpr std::uint32_t kStopWhateverUnderMv = 200;
-// Lines of the file before that go out on the stream in one Tick().
+// How many lines of the previous file the check sends on the stream in
+// one Tick().
 constexpr int kTailLinesPerTick = 2;
 
 std::string_view ButtonName(core::Button button) noexcept {
@@ -122,7 +123,7 @@ void PowerCheck::Begin() noexcept {
   }
   OpenFile();
   if (again && file_ == core::kNoFile) {
-    return;  // Still no card: what there was to say of that has been said.
+    return;  // Still no card: the check has already logged that.
   }
 
   LogLine line;
@@ -167,10 +168,10 @@ void PowerCheck::OpenFile() noexcept {
     return;
   }
 
-  // A number not yet used, found in a few looks however many files there
-  // are: the numbers are tried at 1, 2, 4 and so on until one is free, and
-  // then the first free one between that and the last one taken is closed
-  // in on by halves.
+  // Finds an unused number in a few lookups however many files there are.
+  // It tries the numbers 1, 2, 4 and so on until one is free, and then
+  // finds the first free number between that one and the last taken one by
+  // halving the range.
   core::StorageStatus failed = core::StorageStatus::kOk;
   const auto taken = [this, &failed](std::uint32_t number) {
     core::FileInfo info{};
@@ -232,8 +233,8 @@ void PowerCheck::KeepTailOf(std::uint32_t number) noexcept {
     if (storage_.ReadAt(before, from, tail_, read) == core::StorageStatus::kOk) {
       tailLength_ = std::min(read, tail_.size());
       if (from != 0) {
-        // What is kept begins part of the way through a line: leave that
-        // line out.
+        // What the check kept begins partway through a line: it leaves
+        // that line out.
         const std::span<const std::uint8_t> kept = std::span(tail_).first(tailLength_);
         const auto newline = std::find(kept.begin(), kept.end(), std::uint8_t{'\n'});
         tailSent_ = newline == kept.end() ? tailLength_ : static_cast<std::size_t>(newline - kept.begin()) + 1;
@@ -266,8 +267,8 @@ void PowerCheck::OnInput(const core::InputEvent& event) noexcept {
     return;
   }
   ++events_;
-  // Kept for Tick() to write, so that writing to the card does not come
-  // between a press and what the application does about it.
+  // The check keeps the event for Tick() to write, so that writing to the
+  // card does not come between a press and the application's response.
   if (pendingCount_ < pending_.size()) {
     pending_[pendingCount_++] = Pending{.event = event, .seenUs = clock_.NowUs()};
   }
@@ -318,13 +319,13 @@ void PowerCheck::Tick() noexcept {
   }
 
   SendSomeOfTheTail();
-  // On the same footing as the lines, so that a line every second has a
-  // reading in it, taken before it.
+  // Scheduled the same way as the lines, so that a line written every
+  // second has a reading in it, taken before the line.
   if (now >= nextCurrentUs_) {
     ReadCurrent();
     nextCurrentUs_ += kCurrentEveryUs;
     if (nextCurrentUs_ <= now) {
-      nextCurrentUs_ = now + kCurrentEveryUs;  // Readings were missed: no making up for them.
+      nextCurrentUs_ = now + kCurrentEveryUs;  // Readings were missed: the check does not make them up.
     }
   }
   if (now >= nextLineUs_) {
@@ -332,8 +333,8 @@ void PowerCheck::Tick() noexcept {
   }
 
   holdingAwake_ = external_ || now - beganUs_ < settings_.awakeAtStartUs || tailSent_ < tailLength_;
-  // The gap between turns is counted from the end of this one, so that it
-  // is the wait and not the writing above.
+  // The check counts the gap between turns from the end of this one, so
+  // that the gap measures the wait and not the writing above.
   lastTickUs_ = clock_.NowUs();
 }
 
@@ -366,7 +367,7 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
   lastLineUs_ = now;
   nextLineUs_ += settings_.lineUs;
   if (nextLineUs_ <= now) {
-    nextLineUs_ = now + settings_.lineUs;  // Lines were missed: no making up for them.
+    nextLineUs_ = now + settings_.lineUs;  // Lines were missed: the check does not make them up.
   }
   sleepBefore_ = sleeping;
   inputBefore_ = input;
@@ -375,7 +376,7 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
   events_ = 0;
   refreshes_ = 0;
 
-  // The battery is not to be emptied by a run nobody ends.
+  // A run that nobody ends must not drain the battery.
   const std::uint32_t stop = settings_.stopMillivolts;
   const bool low = battery.ok && stop != 0 &&
                    (external_ ? battery.millivolts + kStopWhateverUnderMv < stop : battery.millivolts < stop);
@@ -412,14 +413,14 @@ void PowerCheck::ReadCurrent() noexcept {
 
 void PowerCheck::WriteGaugeLine(std::uint64_t now) noexcept {
   if (!hasGauge_ || currentAsks_ == 0) {
-    return;  // No gauge, none yet that answered, or nothing asked of it since the last line.
+    return;  // No gauge, none that has answered yet, or no request to it since the last line.
   }
   LogLine line;
   line.Text("t=").Number(Seconds(now)).Text(" gauge");
   if (currentReadings_ == 0) {
     line.Text(" unread");
   } else {
-    // The mean to the nearest milliamp, a half away from none.
+    // The mean to the nearest milliamp, rounding a half away from zero.
     const auto count = static_cast<std::int64_t>(currentReadings_);
     const std::int64_t mean = (currentSum_ >= 0 ? currentSum_ + (count / 2) : currentSum_ - (count / 2)) / count;
     line.Text(" ma=").Signed(mean).Text(" lo=").Signed(leastMilliamps_).Text(" hi=").Signed(mostMilliamps_);
@@ -458,8 +459,8 @@ void PowerCheck::Put(std::string_view line) noexcept {
 }
 
 void PowerCheck::Say(std::string_view line) noexcept {
-  // Lines of the record begin "t=": on the stream they are marked as this
-  // check's, as the others already are.
+  // Lines of the record begin "t=". On the stream, the check marks them as
+  // its own, as its other lines already are.
   if (line.starts_with("t=") || line.starts_with("| ")) {
     LogLine marked;
     marked.Text("power: ").Text(line);

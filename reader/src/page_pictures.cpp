@@ -12,9 +12,9 @@ namespace bn::reader {
 
 namespace {
 
-// The cache's sectors gathered into reads and writes of this much.
+// The cache gathers its sectors into reads and writes of this size.
 constexpr std::size_t kGatherBytes = 4096;
-// The EPUB is read through a block of this much.
+// PagePictures reads the EPUB through a block of this size.
 constexpr std::size_t kBlockBytes = 4096;
 
 }  // namespace
@@ -56,8 +56,8 @@ void PagePictures::NoBook() noexcept {
 }
 
 void PagePictures::Clear() noexcept {
-  // A picture part of the way written is left without its header, and is
-  // made again when it is next wanted.
+  // Closing the cache leaves a partly written picture without its header,
+  // and PagePictures makes it again when it next needs it.
   cache_.Close();
   reading_ = kNone;
   count_ = 0;
@@ -72,7 +72,7 @@ void PagePictures::GiveBackMemory() noexcept {
     epubFile_->Close();
   }
   cache_.GatherIn({});
-  // What works in the rest first.
+  // Frees the objects that work in the other memory first.
   maker_.reset();
   entry_.reset();
   sum_.reset();
@@ -121,7 +121,7 @@ bool PagePictures::MakingMemory() noexcept {
   if (maker_) {
     return true;
   }
-  // The largest first, while the heap has the most room in one piece.
+  // Allocates the largest first, while the heap has the most room in one block.
   zipWindow_.reset(new (std::nothrow) std::uint8_t[core::Inflater::kWindowBytes]);
   pictureWindow_.reset(new (std::nothrow) std::uint8_t[draw::PngReader::kWindowBytes]);
   rows_.reset(new (std::nothrow) std::uint8_t[kRowBytes]);
@@ -148,7 +148,7 @@ bool PagePictures::MakingMemory() noexcept {
     maker_.reset(new (std::nothrow) draw::PictureMaker(memory, &clock_));
   }
   if (!epubFile_ || !archive_ || !sum_ || !entry_ || !maker_) {
-    // All of it, or none: what was had is given back.
+    // All of it, or none: frees whatever was allocated.
     maker_.reset();
     entry_.reset();
     sum_.reset();
@@ -311,7 +311,8 @@ void PagePictures::MakeStep() noexcept {
       picture.times = maker_->Timing();
       picture.makingUs += clock_.NowUs() - started;
       if (!maker_->Finished()) {
-        // Not read whole: the card may have failed, and nothing is kept.
+        // The maker did not read the whole picture: the card may have
+        // failed, so the cache stores nothing.
         cache_.Close();
         Done(maker_->Status() == draw::PictureMakeStatus::kUnreadable ? maker_->ReaderStatusName()
                                                                       : draw::PictureMakeStatusName(maker_->Status()));
@@ -374,8 +375,8 @@ void PagePictures::LookStep() noexcept {
     epubFile_->Close();
     return;
   }
-  // Summed through the memory the cache gathers in, which nothing is
-  // reading or writing while the EPUB is looked for.
+  // Computes the checksum in the memory where the cache gathers sectors:
+  // nothing reads or writes the cache while PagePictures looks for the EPUB.
   sum_->Begin(*archive_, *epubFile_, {gather_.get(), kGatherBytes});
   epub_ = Epub::kSumming;
 }
@@ -398,7 +399,7 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
     reading_ = index;
     nextRow_ = 0;
   }
-  // Rows passed over are read and left.
+  // Reads and discards the rows before row `y`.
   while (nextRow_ <= y) {
     if (cache_.ReadRows(kept) != draw::PictureCacheStatus::kOk) {
       cache_.Close();

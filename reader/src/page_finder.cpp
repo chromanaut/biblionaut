@@ -52,7 +52,7 @@ bool PageFinder::Start(std::span<layout::Hyphenator> hyphenators) noexcept {
 
 void PageFinder::Stop() noexcept {
   Close();
-  // The pager first, which works in all the rest.
+  // The pager first, because it works in the memory of all the rest.
   pager_.reset();
   setter_.reset();
   lines_.reset();
@@ -70,7 +70,7 @@ void PageFinder::Book(epub::Bundle& bundle, core::BlockFile& file, std::string_v
 }
 
 void PageFinder::Close() noexcept {
-  // The pager reads through the reader: what it had under way first.
+  // The pager reads through the segment reader, so abandon its work first.
   GiveUpWork();
   reader_.Close();
   chapterOpen_ = false;
@@ -92,10 +92,10 @@ void PageFinder::GiveUpWork() noexcept {
   DropAhead();
 }
 
-// ---- Looking for a page ----
+// ---- Finding a page ----
 
 void PageFinder::Go(const Goal& goal) noexcept {
-  // The pager is given other work.
+  // The search gives the pager other work.
   GiveUpWork();
   goal_ = goal;
   findLeft_ = false;
@@ -103,15 +103,16 @@ void PageFinder::Go(const Goal& goal) noexcept {
 }
 
 void PageFinder::GoWhereLeft(const epub::SavedPlace& place) noexcept {
-  // Down from the place: the page shown when it was saved began there.
+  // Down from the place: the page that was shown when the place was saved began
+  // there.
   Go({.chapter = place.chapter, .entry = Entry::kDown, .place = {}, .direction = 1});
   findLeft_ = true;
   left_ = place;
 }
 
 void PageFinder::Again() noexcept {
-  // The goal, and where the book was left if that is what is looked for,
-  // stay as they are.
+  // The goal, and where the book was left if the search is for that place, stay
+  // unchanged.
   GiveUpWork();
   seek_ = Seek::kRecord;
 }
@@ -119,8 +120,8 @@ void PageFinder::Again() noexcept {
 PageFinder::Found PageFinder::SeekStep() noexcept {
   switch (seek_) {
     case Seek::kRecord: {
-      // One before the first chapter is one past every chapter, as a count
-      // that cannot go below nothing has it.
+      // The chapter before the first is past every chapter, because the count
+      // is unsigned and wraps around below zero.
       if (goal_.chapter >= chapters_) {
         return Found::kNoChapter;
       }
@@ -139,15 +140,16 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
         stream_.SendText(line.View());
         return Advance();
       }
-      // A chapter refused is its note, whichever way it is come into.
+      // A refused chapter is its note, whichever way the goal enters it.
       if (record_.state == ChapterState::kRefused) {
         return NoteFound(Found::kRefused);
       }
-      // One not imported yet is the viewer's to import, and look for again.
+      // The viewer imports a chapter that has not been imported yet, and
+      // searches for it again.
       if (record_.state == ChapterState::kNotImported) {
         return Found::kNotImported;
       }
-      // A document that is no chapter, or has nothing in it, is none to
+      // A document that is not a chapter, or that is empty, has nothing to
       // show.
       if ((record_.state != ChapterState::kWhole && record_.state != ChapterState::kCutShort) ||
           record_.segmentBytes == 0 || record_.blocks == 0) {
@@ -231,16 +233,17 @@ void PageFinder::FindLeft() noexcept {
 
 PageFinder::Found PageFinder::Advance() noexcept {
   if (goal_.direction == 0) {
-    // The page that was shown cannot be made again.
+    // The finder cannot lay out again the page that was shown.
     return Found::kNotAgain;
   }
-  // Going back for a page comes into a chapter at its end; going to a
-  // chapter, back or forward, at its start.
+  // A search that moves back for a page enters a chapter at its end. A search
+  // for a chapter's start, back or forward, enters it at its start.
   goal_.entry = goal_.direction > 0 || goal_.entry == Entry::kStart ? Entry::kStart : Entry::kEnd;
   goal_.chapter = goal_.direction > 0 ? goal_.chapter + 1 : goal_.chapter - 1;
   goal_.place = {};
   findLeft_ = false;
-  // A page set ahead that came to nothing: the page now looked for is not.
+  // A page laid out ahead that led to nothing: the page that the finder looks
+  // for now was not laid out ahead.
   cameAhead_ = false;
   seek_ = Seek::kRecord;
   return Found::kSeeking;
@@ -249,8 +252,9 @@ PageFinder::Found PageFinder::Advance() noexcept {
 PageFinder::Found PageFinder::BeginPaging() noexcept {
   KeepFewFaces();
   lineCount_ = 0;
-  // The end of a chapter cut short is its note: come into at its end, or
-  // asked for down from its last line or about its end.
+  // The end of a chapter that was cut short is its note, when the goal enters
+  // the chapter at its end, or asks for the page down from its last line or
+  // about its end.
   if (openRecord_.state == ChapterState::kCutShort &&
       (goal_.entry == Entry::kEnd ||
        ((goal_.entry == Entry::kDown || goal_.entry == Entry::kAbout) && goal_.place == pager_->End()))) {
@@ -312,11 +316,11 @@ PageFinder::Found PageFinder::PagingDone() noexcept {
   }
   const layout::ChapterPage& page = pager_->Page();
   if (!page.found || page.lines == 0) {
-    // Nothing above a chapter's first line, and nothing from its end on.
+    // There is no page above a chapter's first line, and none from its end on.
     return Advance();
   }
-  // A copy, so that the pager can set the page after while this one is
-  // drawn and shown.
+  // A copy, so that the pager can lay out the page after while the viewer draws
+  // and shows this one.
   const std::span<const ChapterLine> lines = pager_->Lines();
   std::copy(lines.begin(), lines.end(), lines_.get());
   lineCount_ = lines.size();
@@ -326,15 +330,15 @@ PageFinder::Found PageFinder::PagingDone() noexcept {
 }
 
 void PageFinder::KeepFewFaces() noexcept {
-  // The setting holds each face a page asks for and gives none up. The
-  // page before has been shown, or is to be made again.
+  // The face setting holds every face that a page asks for and releases none.
+  // The page before has been shown, or the finder will lay it out again.
   if (fonts_.Held() > kKeptFaces) {
     fonts_.ReleaseFaces();
     setting_.Forget();
   }
 }
 
-// ---- Setting the page after the one shown ahead ----
+// ---- Laying out the page after the one shown ahead ----
 
 bool PageFinder::CanSetAhead(std::size_t chapter) const noexcept {
   return (ahead_ == Ahead::kNone || ahead_ == Ahead::kSetting) && chapterOpen_ && openChapter_ == chapter;
@@ -343,15 +347,16 @@ bool PageFinder::CanSetAhead(std::size_t chapter) const noexcept {
 void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t until) noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (ahead_ == Ahead::kNone) {
-    // The page after a chapter's last is the first of another chapter,
-    // which is not opened ahead.
+    // The page after a chapter's last page is the first page of another
+    // chapter, which the finder does not open ahead.
     if (from == pager_->End()) {
       ahead_ = Ahead::kDone;
       return;
     }
-    // As BeginPaging() does, so that the page is set as it would be after
-    // the press; a page looked for and given up part of the way, as for a
-    // press the other way, is given up for it.
+    // As BeginPaging() does, so that the finder lays out the page as it would
+    // after the press. The finder also abandons the pager's work on a page that
+    // a search left partly laid out, such as a page that a press in the other
+    // direction abandoned.
     KeepFewFaces();
     pager_->GiveUp();
     if (pager_->BeginDown(from, choices_.pageHeight) != PagerStatus::kOk) {
@@ -369,8 +374,8 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
   } while (more && clock_.NowUs() < until);
   aheadUs_ += clock_.NowUs() - began;
   if (!more) {
-    // One that could not be set is set again when it is asked for, and
-    // what became of it said then.
+    // When the viewer asks for a page that the finder could not lay out ahead,
+    // the finder lays it out again and reports the result then.
     ahead_ = pager_->Status() == PagerStatus::kOk ? Ahead::kSet : Ahead::kDone;
   }
 }
@@ -391,8 +396,8 @@ void PageFinder::CopyAhead() noexcept {
   const std::span<const ChapterLine> lines = pager_->Lines();
   std::copy(lines.begin(), lines.end(), lines_.get());
   lineCount_ = lines.size();
-  // Its page is kept beside its lines, so that the pager is free to set the
-  // page before.
+  // The finder keeps its page beside its lines, so that the pager is free to
+  // lay out the page before.
   aheadPage_ = pager_->Page();
   ahead_ = Ahead::kCopied;
 }
@@ -416,7 +421,7 @@ PageFinder::Found PageFinder::TakeAhead(const Goal& goal) noexcept {
   goal_ = goal;
   findLeft_ = false;
   cameAhead_ = true;
-  // The page before, which the pager has or is setting.
+  // The page before, which the pager has or is laying out.
   if ((before_ == Before::kSetting || before_ == Before::kSet) && SameGoal(beforeGoal_, goal)) {
     const bool set = before_ == Before::kSet;
     cameAheadUs_ = beforeUs_;
@@ -424,7 +429,7 @@ PageFinder::Found PageFinder::TakeAhead(const Goal& goal) noexcept {
     return set ? PagingDone() : Found::kPaging;
   }
   cameAheadUs_ = aheadUs_;
-  // The page after, copied out: its lines are the page found's already.
+  // The page after, copied out: its lines are already the page found's.
   if (ahead_ == Ahead::kCopied) {
     page_ = aheadPage_;
     DropAhead();
@@ -435,7 +440,7 @@ PageFinder::Found PageFinder::TakeAhead(const Goal& goal) noexcept {
   return set ? PagingDone() : Found::kPaging;
 }
 
-// ---- Setting the page before the one shown ahead ----
+// ---- Laying out the page before the one shown ahead ----
 
 bool PageFinder::CanSetBefore(const Goal& goal) const noexcept {
   if (!chapterOpen_ || openChapter_ != goal.chapter || (goal.entry != Entry::kDown && goal.entry != Entry::kUp)) {
@@ -444,18 +449,18 @@ bool PageFinder::CanSetBefore(const Goal& goal) const noexcept {
   if (before_ == Before::kSetting) {
     return SameGoal(beforeGoal_, goal);
   }
-  // The pager is free once the page after is copied out, or where that page
-  // is not to be set.
+  // The pager is free once the finder has copied the page after out, or where
+  // the finder will not lay that page out.
   return before_ == Before::kNone && (ahead_ == Ahead::kCopied || ahead_ == Ahead::kDone);
 }
 
 void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (before_ == Before::kNone) {
-    // As BeginPaging() does, so that the page is set as it would be after
-    // the press. The viewer asks only while no more faces are held than
-    // kKeptFaces, so that none is given up that the page after, drawn
-    // ahead, is drawn in.
+    // As BeginPaging() does, so that the finder lays out the page as it would
+    // after the press. The viewer asks only while no more than kKeptFaces faces
+    // are held, so that the finder releases no face in which the viewer drew
+    // the page after ahead.
     KeepFewFaces();
     pager_->GiveUp();
     const PagerStatus begun = goal.entry == Entry::kDown ? pager_->BeginDown(goal.place, choices_.pageHeight)
@@ -474,8 +479,8 @@ void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
   } while (more && clock_.NowUs() < until);
   beforeUs_ += clock_.NowUs() - began;
   if (!more) {
-    // One that could not be set is set again when it is asked for, and
-    // what became of it said then.
+    // When the viewer asks for a page that the finder could not lay out ahead,
+    // the finder lays it out again and reports the result then.
     before_ = pager_->Status() == PagerStatus::kOk ? Before::kSet : Before::kDone;
   }
 }

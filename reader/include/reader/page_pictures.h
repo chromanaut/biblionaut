@@ -20,58 +20,61 @@
 
 namespace bn::reader {
 
-// The pictures of a page of a book: each made the size it is shown and the
-// panel's levels and kept in the picture cache (draw/picture_cache.h),
-// and its rows given to the glyph panel from there as the page's bands are
-// made (GlyphPanel::PictureRows).
+// The pictures of a page of a book. PagePictures makes each picture at the
+// size it is shown and in the panel's levels, stores it in the picture
+// cache (draw/picture_cache.h), and supplies its rows from there to the
+// glyph panel as the glyph panel makes the page's bands
+// (GlyphPanel::PictureRows).
 //
-// A bundle has no picture in it, only where each is in the book's EPUB
-// (epub/bundle.h), so a picture the cache does not have is read from the
-// EPUB. That is found by the bundle's name (reader/book_epub.h): the first
-// file of the names it may have that is as long as the bundle says its
-// EPUB is, and whose ZIP directory has the checksum the bundle says
-// (epub::ZipDirectorySum). So nothing of the EPUB is opened for a book
-// whose pictures the cache has, and only one of these names is ever looked
-// for at a time, no folder being listed.
+// A bundle holds no pictures, only where each one is in the book's EPUB
+// (epub/bundle.h), so PagePictures reads a picture that the cache does not
+// have from the EPUB. It finds the EPUB by the bundle's name
+// (reader/book_epub.h): the EPUB is the first file, among the names it may
+// have, whose length is the one the bundle records for its EPUB, and whose
+// ZIP directory has the checksum the bundle records
+// (epub::ZipDirectorySum). So PagePictures opens nothing of the EPUB for a
+// book whose pictures the cache has, looks for only one of these names at
+// a time, and lists no folder.
 //
-// A picture is known to the cache by what the bundle says of it: its
+// The cache knows a picture by what the bundle records about it: its
 // source is the checksum of its EPUB's directory and where its entry
-// begins, its size and time the entry's size and checksum. So a picture
-// made for one bundle serves every bundle of the same EPUB, and a picture
-// whose file changes is made again.
+// begins, and its size and time are the entry's size and checksum. So a
+// picture made for one bundle serves every bundle of the same EPUB, and
+// PagePictures makes a picture again when its file changes.
 //
-// What is read is not trusted. A picture that cannot be found, read or
-// kept is shown as nothing, and what became of it is said (Note()).
+// PagePictures does not trust what it reads. It shows nothing for a picture
+// that it cannot find, read or store, and reports what happened to it (Note()).
 //
-// Memory. Reading a page's pictures from the cache takes about 4.5 KB, and
-// making one the cache does not have about 106 KB more: the EPUB's 4 KB
-// block and the ZIP reader's 32 KB window, PNG's 32 KB window (where a
-// GIF's tables are undone), 16 KB for the rows of a picture as it is read,
-// the maker of 13.0 KB, and the scaler's and the ditherer's rows. Each is
-// taken from the heap the first time it is wanted, and kept.
+// Memory. Reading a page's pictures from the cache uses about 4.5 KB, and
+// making one that the cache does not have about 106 KB more: the EPUB's
+// 4 KB block and the ZIP reader's 32 KB window, PNG's 32 KB window (which
+// also holds a GIF's decoding tables), 16 KB for the rows of a picture as
+// it is read, the picture maker's 13.0 KB, and the scaler's and the
+// ditherer's rows. PagePictures allocates each from the heap the first
+// time it needs it, and keeps it.
 //
-// Nothing here waits. Making the page's pictures is begun (BeginMaking())
-// and done a step at a time (Step()): a step is one look for the EPUB (a
-// file's size, opening it as a ZIP file, or one read of its directory), a
-// record read from the bundle, a look in the cache, or a step of the
-// picture maker and the rows it gives being kept.
+// Nothing here waits. The caller begins making the page's pictures
+// (BeginMaking()) and continues a step at a time (Step()). A step is one
+// look for the EPUB (a file's size, opening it as a ZIP file, or one read
+// of its directory), a record read from the bundle, a look in the cache,
+// or a step of the picture maker together with storing the rows it makes.
 //
-// Used by one task.
+// One task uses it.
 class PagePictures final : public GlyphPanel::PictureRows {
  public:
   // The most pictures of a page.
   static constexpr std::size_t kMostPictures = GlyphPanel::kMostPictures;
-  // The room for a picture's rows as they are read: one whose rows need
-  // more is not shown.
+  // The space for a picture's rows as they are read; PagePictures does not
+  // show a picture whose rows need more.
   static constexpr std::size_t kRowBytes = 16384;
-  // What Add() gives for a picture that is not added.
+  // What Add() returns for a picture that it does not add.
   static constexpr std::uint32_t kNone = 0xFFFFFFFF;
 
-  // What became of one of the page's pictures.
+  // What happened to one of the page's pictures.
   enum class State : std::uint8_t {
     kWaiting,   // Not looked for yet.
-    kKept,      // The cache has it: from there, or made just now.
-    kNotShown,  // It cannot be: Note() says why.
+    kKept,      // The cache has it: found there, or made just now.
+    kNotShown,  // It cannot be shown: Note() returns why.
   };
 
   // `storage` is the card, `cacheFolder` where the cache keeps pictures,
@@ -83,36 +86,36 @@ class PagePictures final : public GlyphPanel::PictureRows {
   PagePictures& operator=(const PagePictures&) = delete;
   ~PagePictures() = default;
 
-  // The book whose pages these are: its bundle, open, which outlasts its
-  // use here, and the path the bundle was opened by. The EPUB of the book
-  // before is forgotten, and nothing of this one's is looked for yet.
+  // Sets the book whose pages these are: its open bundle, which outlasts
+  // its use here, and the path through which the bundle was opened. Forgets
+  // the previous book's EPUB, and does not look for this book's EPUB yet.
   void Book(epub::Bundle& bundle, std::string_view bundlePath);
   // No book.
   void NoBook() noexcept;
 
-  // A page with no pictures. What was being made or read is given up.
+  // Clears the page's pictures, and abandons whatever was being made or read.
   void Clear() noexcept;
-  // Gives back to the heap the memory it took: the page has no pictures,
-  // the EPUB is closed and looked for again when it is next wanted, and the
-  // memory is taken again as it is.
+  // Frees the memory it allocated from the heap. The page then has no
+  // pictures. PagePictures closes the EPUB and looks for it again when it
+  // next needs it, and allocates the memory again as it needs it.
   void GiveBackMemory() noexcept;
   // Adds picture `number` of the book to the page, to be shown `width` by
-  // `height`: its index, which the glyph panel is given, or kNone if the
-  // page has kMostPictures already or the size is nothing or wider than
+  // `height`. Returns its index, which the glyph panel receives, or kNone if
+  // the page has kMostPictures already, or the size is zero or wider than
   // the page.
   std::uint32_t Add(std::uint16_t number, std::uint16_t width, std::uint16_t height) noexcept;
   std::size_t Count() const noexcept { return count_; }
 
-  // Makes what the cache does not have of the page's pictures: Begin, and
-  // Step() until it says there is no more.
+  // Makes the page's pictures that the cache does not have: call
+  // BeginMaking(), then Step() until it reports that there is no more.
   void BeginMaking() noexcept;
   [[nodiscard]] bool Step() noexcept;
 
-  // Of picture `index`: its number in the book, what became of it, why not
-  // if it is not shown, whether it was made just now (and not found in the
-  // cache), how large it was read, what kind of file it is ("JPEG", "PNG"
-  // or "GIF") and of picture ("4:2:0", "palette", "89a"), and how long
-  // making it took and in what.
+  // For picture `index`: its number in the book, what happened to it, why
+  // it is not shown if it is not, whether it was made just now (and not
+  // found in the cache), the size at which it was read, its kind of file
+  // ("JPEG", "PNG" or "GIF") and of picture ("4:2:0", "palette", "89a"),
+  // and how long making it took and on what.
   std::uint16_t Number(std::uint32_t index) const noexcept { return pictures_[index].number; }
   std::uint16_t Width(std::uint32_t index) const noexcept { return pictures_[index].width; }
   std::uint16_t Height(std::uint32_t index) const noexcept { return pictures_[index].height; }
@@ -141,26 +144,26 @@ class PagePictures final : public GlyphPanel::PictureRows {
   bool EpubFound() const noexcept { return epub_ == Epub::kFound; }
   const std::string& EpubPath() const noexcept { return epubPath_; }
 
-  // GlyphPanel::PictureRows: a row of a picture that is kept, from the
-  // cache, its levels as ink.
+  // GlyphPanel::PictureRows: reads a row of a stored picture from the
+  // cache, and writes its levels into `ink` as ink.
   [[nodiscard]] bool Row(std::uint32_t index, std::uint32_t y, std::span<std::uint8_t> ink) noexcept override;
 
  private:
-  // How far looking for the book's EPUB has got.
+  // How far the search for the book's EPUB has progressed.
   enum class Epub : std::uint8_t {
     kUnknown,  // Not looked for.
-    kLooking,  // The next of the names it may have is to be looked at.
-    kSumming,  // A file of the right length is open, its directory being summed.
+    kLooking,  // The next of the EPUB's possible names is to be checked.
+    kSumming,  // A file of the right length is open, and its directory's checksum is being computed.
     kFound,
-    kAbsent,  // None of the names is it.
+    kAbsent,  // No file with any of the names is the EPUB.
   };
 
-  // How far making the picture in hand has got.
+  // How far making the current picture has progressed.
   enum class Making : std::uint8_t {
-    kRecord,  // Its record is to be read from the bundle, and the cache looked in.
-    kEpub,    // The EPUB is being looked for.
-    kHeader,  // Its header is being read.
-    kRows,    // Its rows are being made and kept.
+    kRecord,  // Next: read its record from the bundle, and look in the cache.
+    kEpub,    // Looking for the EPUB.
+    kHeader,  // Reading its header.
+    kRows,    // Making its rows and storing them.
   };
 
   struct Picture {
@@ -181,7 +184,7 @@ class PagePictures final : public GlyphPanel::PictureRows {
     std::uint64_t makingUs = 0;
   };
 
-  // Where a made row goes: packed, and kept.
+  // Receives each row that the picture maker makes, and packs and stores it.
   class Kept final : public draw::RowSink {
    public:
     explicit Kept(PagePictures& owner) noexcept : owner_(owner) {}
@@ -191,17 +194,18 @@ class PagePictures final : public GlyphPanel::PictureRows {
     PagePictures& owner_;
   };
 
-  // The memory for reading from the cache, and for making a picture: true
-  // if it is had.
+  // Allocates the memory for reading from the cache, and for making a
+  // picture: true if the memory is allocated.
   bool ReadingMemory() noexcept;
   bool MakingMemory() noexcept;
   // One step of looking for the EPUB.
   void LookStep() noexcept;
-  // The picture in hand is done with: kept, or not shown for `why`.
+  // Finishes the current picture: stored, or not shown for `why`.
   void Done(const char* why) noexcept;
-  // Its entry opened from its start, for its reader. False if it cannot be.
+  // Opens the current picture's entry from its start, for the picture's
+  // reader. False if it cannot.
   bool OpenEntry() noexcept;
-  // A step of making the picture in hand.
+  // A step of making the current picture.
   void MakeStep() noexcept;
   void KeepRow(std::span<const std::uint8_t> gray) noexcept;
 
@@ -210,15 +214,16 @@ class PagePictures final : public GlyphPanel::PictureRows {
   std::uint32_t levels_;
   std::uint16_t pageWidth_;
   draw::PictureCache cache_;
-  // The ink of each level a kept row's pixel can have, the panel's levels
-  // made the four of a glyph's: black, level 0, the most. A level above
-  // the panel's top, which only a damaged row could have, is the top's.
+  // The ink for each level that a pixel of a stored row can have, which
+  // maps the panel's levels to a glyph's four: black, level 0, has the most
+  // ink. A level above the panel's top level, which only a damaged row
+  // could have, gets the top level's ink.
   std::array<std::uint8_t, 256> inkOf_{};
 
   epub::Bundle* bundle_ = nullptr;
   std::string bundlePath_;
   Epub epub_ = Epub::kUnknown;
-  std::size_t nameAt_ = 0;  // Which of the names it may have is looked at next.
+  std::size_t nameAt_ = 0;  // Which of the EPUB's possible names to check next.
   std::string epubPath_;
   const char* epubNote_ = nullptr;
 
@@ -227,13 +232,13 @@ class PagePictures final : public GlyphPanel::PictureRows {
   std::size_t at_ = 0;  // The picture being made.
   Making making_ = Making::kRecord;
   bool makingOn_ = false;
-  bool keptWell_ = true;  // Every row of the picture being made was kept.
+  bool keptWell_ = true;  // Every row of the picture being made was stored.
 
   // The picture whose rows are being read from the cache, and its next row.
   std::uint32_t reading_ = kNone;
   std::uint32_t nextRow_ = 0;
 
-  // For reading: the cache's sectors, and a row as it keeps it.
+  // For reading: the cache's sectors, and a row as the cache stores it.
   std::unique_ptr<std::uint8_t[]> gather_;
   std::unique_ptr<std::uint8_t[]> kept_;
   // For making.

@@ -8,12 +8,11 @@
 
 #include "core/trace_stream.h"
 
-// What the device checks write their lines of log text with.
+// The device checks write their lines of log text with this.
 
 namespace bn::reader {
 
-// A line of text put together piece by piece. What does not fit is left
-// off the end.
+// A line of text built piece by piece. It drops whatever does not fit.
 class LogLine {
  public:
   LogLine& Text(std::string_view text) noexcept {
@@ -34,16 +33,17 @@ class LogLine {
     }
     return *this;
   }
-  // A number that may be less than none, with a minus sign then.
+  // A signed number, with a minus sign if it is negative.
   LogLine& Signed(std::int64_t value) noexcept {
     if (value < 0) {
       Put('-');
-      // As an unsigned number, so that the least there is has its own.
+      // Negates it as an unsigned number, so that even the most negative
+      // value prints correctly.
       return Number(0 - static_cast<std::uint64_t>(value));
     }
     return Number(static_cast<std::uint64_t>(value));
   }
-  // Eight digits of hexadecimal, as checksums are written.
+  // Eight hexadecimal digits, the form in which the logs show checksums.
   LogLine& Hex8(std::uint32_t value) noexcept {
     constexpr std::string_view kDigits = "0123456789abcdef";
     for (int shift = 28; shift >= 0; shift -= 4) {
@@ -51,8 +51,8 @@ class LogLine {
     }
     return *this;
   }
-  // Bytes read from somewhere, as text: anything that is not a printing
-  // character of ASCII becomes a '?'.
+  // Bytes read from somewhere, as text: any byte that is not a printable
+  // ASCII character becomes a '?'.
   LogLine& Bytes(std::span<const std::uint8_t> bytes) noexcept {
     for (const std::uint8_t byte : bytes) {
       Put(byte >= 0x20 && byte < 0x7F ? static_cast<char>(byte) : '?');
@@ -64,7 +64,7 @@ class LogLine {
     return Number(value).Text(value == 1 ? one : many);
   }
   std::string_view View() const noexcept { return {text_.data(), length_}; }
-  // Starts another line in the same place.
+  // Starts another line in the same buffer.
   void Clear() noexcept { length_ = 0; }
 
  private:

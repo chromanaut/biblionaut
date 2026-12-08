@@ -28,69 +28,70 @@
 
 namespace bn::reader {
 
-// What the application shows in place of the test pattern when it is given
-// a fonts image (App::ViewText()): the text of the card's
-// /layout/paragraphs.txt, set in the image's faces a page at a time, for
-// trying faces and sizes on the panel.
+// What the application shows in place of the test pattern when it is given a
+// fonts image (App::ViewText()): the text of the card's /layout/paragraphs.txt,
+// laid out in the image's faces a page at a time, for trying faces and sizes on
+// the panel.
 //
-//   at start           the first page, by a full refresh
-//   Right or Down      the next page, by a fast refresh
-//   Left or Up         the page before, by a fast refresh
-//   Confirm            the next size of the image's, from the page shown
-//   Back               serif or sans, the other of them, from the page shown
+//   at start           the first page, with a full refresh
+//   Right or Down      the next page, with a fast refresh
+//   Left or Up         the previous page, with a fast refresh
+//   Confirm            the image's next size, from the page shown
+//   Back               the other of serif and sans, from the page shown
 //
-// GlyphPanel shows every fifteenth page turned by a half refresh instead of
-// a fast one (GlyphPanel::kHalfEvery).
+// GlyphPanel shows every fifteenth page turned with a half refresh instead of a
+// fast one (GlyphPanel::kHalfEvery).
 //
-// The text is read as `bn-lines` reads a file: an empty line ends a
-// paragraph, a line end inside one is a line the text ends, and what is
-// between two asterisks is in italic. Each paragraph is set by the
-// paragraph setter in the faces (layout/face_measure.h), hyphenated by the
-// built-in table of the reader's default language, which plain text is taken
-// to be in, if there is one; with lines spread to the full width
-// but the last; a paragraph longer than kMostParagraphBytes is cut there.
-// Paragraphs are a third of a line apart.
+// The viewer reads the text as `bn-lines` reads a file: an empty line ends a
+// paragraph, a line end inside a paragraph ends a line of the text there, and
+// text between two asterisks is italic. The paragraph setter lays out each
+// paragraph in the faces (layout/face_measure.h), and hyphenates it with the
+// built-in table of the application's default language, which the viewer
+// assumes plain text is in, if there is such a table. The viewer justifies
+// every line of a paragraph to the full width except the last. The viewer cuts
+// a paragraph longer than kMostParagraphBytes at that length. Paragraphs are a
+// third of a line apart.
 //
-// The viewer reads the image through a core::ByteMap, as a device does; an
-// X4 or an X3 cannot map the whole of a large image. It holds only the faces
-// it lays out text in (draw::FontImage::Hold()): the regular and the italic
-// of the serif or the sans at one size, and the fallback face at that size.
-// Changing the size or the face releases those and holds the next, and the
-// viewer logs how many faces it holds and how much of the image is mapped
-// for them. It logs a face that there is no room for, and draws nothing of
-// the text that face would have drawn.
+// The viewer reads the image through a core::ByteMap, as a device does; an X4
+// or an X3 cannot map the whole of a large image. It holds only the faces it
+// lays out text in (draw::FontImage::Hold()): the regular and the italic of the
+// serif or the sans at one size, and the fallback face at that size. Changing
+// the size or the face releases those and holds the next, and the viewer logs
+// how many faces it holds and how much of the image is mapped for them. It logs
+// a face that there is no room for, and draws none of the text that face would
+// have drawn.
 //
-// No picture of the page is kept. Setting a page leaves a list of its
-// glyphs, each with where on the page its picture goes
-// (layout/line_placer.h says where), and the panel is shown the page from
-// that list, in black and white and then, on a panel that has them, in its
-// grays (reader/glyph_panel.h). A page of more glyphs than the list holds
-// has the rest left out, and a line says so.
+// The viewer keeps no picture of the page. Laying out a page produces a list of
+// its glyphs, each with the position of its picture on the page
+// (layout/line_placer.h computes the positions), and the panel shows the page
+// from that list, in black and white and then, on a panel that has grays, in
+// its grays (reader/glyph_panel.h). On a page with more glyphs than the list
+// holds, the viewer leaves out the rest and logs a line that says so.
 //
-// Nothing here waits. Tick() works for about kSliceUs and returns: a
-// paragraph is read some bytes at a time and given to the setter a call at
-// a time, its lines are placed one at a time, and the panel is written a
-// band at a time; so a long paragraph takes many turns of the loop, and the
-// buttons go on around it. What a button asks for is done when the page
-// under way is set and the panel is free: while its refresh has not begun
-// the page is given up for the one asked for, and so are its grays.
+// Nothing here waits. Tick() works for about kSliceUs and returns. The viewer
+// reads a paragraph some bytes at a time and passes it to the setter one call
+// at a time, it places the paragraph's lines one at a time, and the panel
+// writes a band at a time. So a long paragraph takes many turns of the loop,
+// and the buttons keep working around it. The viewer acts on a button once the
+// page in progress is laid out and the panel is free. While a page's refresh
+// has not begun, the viewer abandons the page, and its grays, for the one that
+// the button asks for.
 //
-// The viewer keeps where each page it has gone through begins, as a byte of
-// a paragraph's text, so a place stays good in any face and size. A change
-// of size or face sets the page shown again from where it began, in the
-// new faces, and keeps where the pages before it began. Going back shows a
-// page that began in other faces or another size from where it began, set
-// in the faces now in use, and sets the pages after it again from its end.
-// So going forward from any page neither passes over text nor shows any
-// twice. A page begins with the line that holds its first byte, which in
-// other faces may begin a few words earlier. For each page shown, a line
-// of log text says which page it was, counted from the first page of the
-// text, and how long each part of showing it took.
+// The viewer records where each page it has gone through begins, as a byte of a
+// paragraph's text, so a place stays valid in any face and size. A change of
+// size or face lays out the page shown again from where it began, in the new
+// faces, and keeps where the pages before it began. Going back shows a page
+// that began in other faces or another size from where it began, laid out in
+// the faces now in use, and lays out the pages after it again from its end. So
+// going forward from any page neither skips text nor shows any twice. A page
+// begins with the line that holds its first byte, which in other faces may
+// begin a few words earlier. For each page shown, the viewer logs a line that
+// states which page it was, counted from the first page of the text, and how
+// long each part of showing it took.
 //
-// The memory for the glyphs of a page, a band, the breaker and the
-// setter is taken from the heap at Start(): about 51 KB for the X4's
-// panel, most of it the glyphs. A paragraph being set is kept as well, its
-// text and its lines.
+// Start() allocates the memory for the glyphs of a page, a band, the breaker
+// and the setter: about 51 KB for the X4's panel, most of it the glyphs. The
+// viewer also keeps the paragraph it is laying out: its text and lines.
 class TextViewer final : public Screen, private layout::GlyphSink {
  public:
   static constexpr std::string_view kTextPath = "/layout/paragraphs.txt";
@@ -98,21 +99,21 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   enum class State : std::uint8_t {
     kNotStarted,
     kReady,
-    kFailed,  // The image is not one, the panel failed, or there was no memory.
+    kFailed,  // The image is not a fonts image, the panel failed, or there was no memory.
     kAsleep,
   };
 
-  // The space left round the text, in pixels.
+  // The space left around the text, in pixels.
   static constexpr std::uint16_t kMargin = 24;
-  // Rows of the panel made and written at a time, and the most glyphs of a
-  // page that are placed.
+  // Rows of the panel made and written at a time, and the most glyphs of a page
+  // that the viewer places.
   static constexpr std::size_t kBandRows = GlyphPanel::kBandRows;
   static constexpr std::size_t kMostGlyphs = GlyphPanel::kMostGlyphs;
-  // The most bytes of a paragraph that are set.
+  // The most bytes of a paragraph that the viewer lays out.
   static constexpr std::size_t kMostParagraphBytes = 65536;
-  // Bytes of the file gone through at a step.
+  // Bytes of the file read in a step.
   static constexpr std::size_t kReadBytes = 256;
-  // What a hyphen costs, as the layout check has it.
+  // The penalty for a hyphen, the same as the layout check's.
   static constexpr std::uint32_t kHyphenPenalty = 12100;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
@@ -123,20 +124,21 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   // The pages a tour shows in each face at each size.
   static constexpr std::size_t kTourPages = 2;
 
-  // `fonts` has the bytes of the fonts image (draw/font.h), and
-  // `defaultLanguage` is the tag of the reader's default language; both
-  // have to outlast the viewer.
+  // `fonts` holds the bytes of the fonts image (draw/font.h), and
+  // `defaultLanguage` is the tag of the application's default language; both
+  // must outlive the viewer.
   TextViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
              core::ByteMap& fonts, std::string_view defaultLanguage);
   ~TextViewer() override;
   TextViewer(const TextViewer&) = delete;
   TextViewer& operator=(const TextViewer&) = delete;
 
-  // Has the viewer go through the text by itself, for timing it on a device
-  // with nobody at the buttons: from the image's smallest size to its
-  // largest, kTourPages pages in the serif or the sans and then as many in
-  // the other, if the image has both at that size; a line says when it is
-  // done, and the buttons are then as they always are. Call before Start().
+  // Makes the viewer go through the text by itself, for timing it on a device
+  // with nobody at the buttons. At each of the image's sizes, from the smallest
+  // to the largest, it shows kTourPages pages in the serif or the sans, and
+  // then as many in the other if the image has both at that size. The viewer
+  // logs a line when the tour is done, and the buttons then work as usual. Call
+  // before Start().
   void Tour() noexcept { tour_ = true; }
   bool TourDone() const noexcept { return tourDone_; }
 
@@ -148,20 +150,20 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   bool WorkWaiting() const noexcept override;
 
   State CurrentState() const noexcept { return state_; }
-  // The page on the panel or on its way, counted from 0 for the first page
-  // of the text; a change of size or face keeps the number of the page
-  // shown. And how many pages have been fully shown.
+  // The page on the panel or on its way there, counted from 0 for the first
+  // page of the text; a change of size or face keeps the number of the page
+  // shown. And how many pages have been shown in full.
   std::size_t Page() const noexcept { return page_; }
   std::size_t Shown() const noexcept { return shown_; }
-  // The sizes the image has, and the one text is set in.
+  // The sizes the image has, and the one the text is laid out in.
   const std::vector<std::uint16_t>& Sizes() const noexcept { return sizes_; }
   std::uint16_t Size() const noexcept { return sizes_.empty() ? 0 : sizes_[sizeIndex_]; }
   draw::FaceRole Role() const noexcept { return role_; }
-  // Whether the page last set is the last of the text.
+  // Whether the page laid out last is the last of the text.
   bool AtEnd() const noexcept { return atEnd_; }
   // Whether the page last shown had its gray pass.
   bool GrayShown() const noexcept { return panel_.GrayShown(); }
-  // The page last set: its glyphs, how many lines they are, and its size.
+  // The page laid out last: its glyphs, its number of lines, and its size.
   std::span<const Placed> Glyphs() const noexcept { return panel_.Glyphs(); }
   std::size_t Lines() const noexcept { return lineCount_; }
   std::uint16_t PageWidth() const noexcept { return panel_.PageWidth(); }
@@ -176,10 +178,10 @@ class TextViewer final : public Screen, private layout::GlyphSink {
     std::uint32_t byte = 0;
   };
 
-  // One paragraph, read and set.
+  // One paragraph, read and laid out.
   struct Paragraph {
     std::uint32_t offset = 0;  // Where it begins in the file,
-    std::uint32_t next = 0;    // and where the one after it is looked for.
+    std::uint32_t next = 0;    // and where to look for the one after it.
     bool found = false;        // False at the end of the text.
     std::string text;
     std::vector<std::pair<std::uint32_t, std::uint16_t>> styles;  // From which byte, which style.
@@ -195,37 +197,38 @@ class TextViewer final : public Screen, private layout::GlyphSink {
 
   enum class Phase : std::uint8_t {
     kIdle,
-    kSetting,  // A page being set: its glyphs placed.
-    kShowing,  // The panel being shown it.
+    kSetting,  // A page being laid out: its glyphs being placed.
+    kShowing,  // The panel showing it.
   };
 
-  // What a paragraph is having done to it, on the way to a page.
+  // The stage a paragraph is at, on the way to a page.
   enum class Making : std::uint8_t {
-    kFinding,    // Its place in the file looked for.
-    kReading,    // Its bytes read.
-    kFeeding,    // Its text given to the setter.
-    kFinishing,  // The setter giving out the last lines.
-    kPlacing,    // Its lines put on the page.
+    kFinding,    // Looking for its place in the file.
+    kReading,    // Reading its bytes.
+    kFeeding,    // Passing its text to the setter.
+    kFinishing,  // The setter producing the last lines.
+    kPlacing,    // Placing its lines on the page.
   };
 
-  // What a button asked for, to be done when it can be.
+  // What a button asked for, which the viewer does when it can.
   enum class Asked : std::uint8_t { kNothing, kNext, kPrevious, kSize, kFace };
 
-  // Sets the faces in use from the role and the size: gives up those held,
-  // and with them the glyphs of the page set in them, and holds these.
+  // Selects the faces in use from the role and the size: releases the faces it
+  // holds, and with them the glyphs of the page laid out in them, and holds the
+  // new ones.
   void UseFaces() noexcept;
   // What a tour does when a page has been shown.
   void TourOn() noexcept;
-  // Does what a button asked for, if it can be done from the page shown.
-  // True if a page is now to be set.
+  // Does what a button asked for, if the viewer can do it from the page shown.
+  // True if there is now a page to lay out.
   bool TakeAsked() noexcept;
   void BeginPage() noexcept;
-  // One step of setting the page. True when the page is set.
+  // One step of laying out the page. True when the page is laid out.
   bool SetStep() noexcept;
   // Places the paragraph's lines from the one the page begins with.
   void BeginPlacing() noexcept;
   bool ReadStep() noexcept;  // True when the paragraph is read, or there is none.
-  bool FeedStep() noexcept;  // True when it has all been given to the setter.
+  bool FeedStep() noexcept;  // True when the setter has received all of it.
   void PageSet() noexcept;
   // Places `line` of the paragraph with its baseline `baseline` pixels down.
   void PlaceLine(const layout::TextLine& line, std::int32_t baseline) noexcept;
@@ -273,13 +276,13 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   core::BlockFile file_{fileBuffer_};
   std::vector<Place> pages_;
   std::size_t page_ = 0;
-  // The first of pages_ that was set in the faces now in use. The places
-  // before it are where pages began in other faces or sizes.
+  // The first of pages_ that the viewer laid out in the faces now in use. The
+  // places before it are where pages began in other faces or sizes.
   std::size_t fresh_ = 0;
   std::size_t shown_ = 0;
   bool atEnd_ = false;
 
-  // The paragraph being set, and how far that has gone.
+  // The paragraph being laid out, and how far that work has gone.
   Paragraph paragraph_;
   bool paragraphSet_ = false;
   Making making_ = Making::kFinding;
@@ -292,7 +295,7 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   std::size_t feedBreakAt_ = 0;
   std::uint16_t feedStyle_ = 0;
 
-  // The page being set, and the line of the paragraph to be placed next.
+  // The page being laid out, and the line of the paragraph to place next.
   Place at_;
   std::size_t lineAt_ = 0;
   std::int32_t top_ = 0;
@@ -305,11 +308,12 @@ class TextViewer final : public Screen, private layout::GlyphSink {
   std::unique_ptr<layout::ParagraphSetter> setter_;
   LineKeeper lines_;
 
-  // The page's glyphs and the panel, and what says where a line's go.
+  // The page's glyphs and the panel, and the line placer, which positions a
+  // line's glyphs.
   GlyphPanel panel_;
   layout::LinePlacer placer_;
 
-  // How long setting the page took.
+  // How long laying out the page took.
   std::uint64_t setUs_ = 0;
 };
 

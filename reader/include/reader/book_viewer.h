@@ -37,72 +37,75 @@
 
 namespace bn::reader {
 
-// What the application shows in place of the test pattern when it is asked
-// to show a book (App::ViewBook()): the books imported into the bundles in
-// the card's /pages (epub/bundle.h), a page at a time, set in the faces of
+// What the application shows in place of the test pattern when it is asked to
+// show a book (App::ViewBook()): the books imported into the bundles in the
+// card's /pages (epub/bundle.h), one page at a time, laid out in the faces of
 // the fonts image as a book's styles ask (layout/face_setting.h).
 //
-// It is gone through by the actions (reader/actions.h):
+// The actions (reader/actions.h) move through it:
 //
 //   at start            the first page of the first book, by a full refresh
 //   next                the next page, by a half refresh
 //   previous            the page before
-//   next chapter        the chapter after, from its start
-//   previous chapter    the chapter before, from its start
+//   next chapter        the next chapter, from its start
+//   previous chapter    the previous chapter, from its start
 //   select, menu        the menu, from the page shown
 //
-// The menu (reader/menu.h) is a page of its own, drawn as a page of text is
-// and shown by a fast refresh, a line for each item of the list shown and
-// the list's title above them; the item marked has a square before it, and
-// the option in force is in bold. Its lists:
+// The menu (reader/menu.h) is a separate page, drawn as a page of text is and
+// shown with a fast refresh: a line for each item of the list shown, with the
+// list's title above them. The marked item has a square before it, and the
+// option in force is in bold. Its lists:
 //
 //   Font                Size, the image's sizes; Typeface, serif or sans
 //   Alignment           left, as in the book, justified
-//   Books               the books, the one open among them
+//   Books               the books, with the open book among them
 //
-// An option chosen is taken at once, and the menu shown again in it; a
-// book chosen is opened, where it was left, and the menu closed. Once the
-// menu is closed the page shown before it is shown again: the same page, or
-// where something chosen changes how pages are set, the page about the
-// place it began at.
+// The viewer applies a chosen option at once, and shows the menu again with the
+// new choice. Choosing a book opens it where it was left and closes the menu.
+// Once the menu is closed, the viewer shows again the page that was shown
+// before it: the same page, or, where a choice changes how pages are laid out,
+// the page about the place where that page began.
 //
-// The books are listed and opened, and where each was left kept, by
-// reader::BookShelf (reader/book_shelf.h). The place of a page is saved in
-// a file of its own, of the bundle's name, in the folder's .places
-// (epub/place_file.h): once a page has been shown, grays and all, and kSaveAfterUs have gone by with no other asked
-// for; and before the panel is put to sleep, and before another book is
-// opened, if the page shown has not been saved by then. A book is opened
-// where it was left, if its place is of the same book's EPUB, and from
-// its start otherwise. On a tour no place is read or saved.
+// reader::BookShelf (reader/book_shelf.h) lists and opens the books, and keeps
+// where each was left. The viewer saves the place of a page in a separate file
+// for each book, named after the bundle, in the folder's .places
+// (epub/place_file.h). It saves the place once a page has been shown, including
+// its grays, and kSaveAfterUs have passed with no other request. It also saves
+// it before the panel goes to sleep, and before another book opens, if it has
+// not saved the page shown by then. The viewer opens a book where it was left,
+// if its place belongs to the same book's EPUB, and from its start otherwise.
+// On a tour, the viewer neither reads nor saves a place.
 //
 // The books are the files of the folder, in the order of their names: the
-// bundles, and the EPUBs that have none beside them. A chapter is a
-// document of the book's spine that was imported and has something in it;
-// the others are passed over, in whichever direction is being gone. The
-// page after a chapter's last is the first of the chapter after, and the
-// page before its first is the last of the chapter before.
+// bundles, and the EPUBs that have no bundle beside them. A chapter is a
+// document of the book's spine that was imported and has content. The viewer
+// skips the other documents, in whichever direction it is moving. The page
+// after a chapter's last page is the first page of the next chapter, and the
+// page before its first page is the last page of the previous chapter.
 //
-// A book with no bundle it can use has one made from its EPUB as it is
-// opened, by reader::BookImporter, with none of its chapters imported yet,
-// and is then opened as any other: an EPUB with no bundle beside it; a
-// bundle of another version of the format, or damaged, made again from the
-// first EPUB of its name that is found (reader/book_epub.h); and a bundle of
-// another EPUB than the one beside it, made again from that one
-// (BookShelf::ToBeMade()). A bundle that cannot be made is not left half
-// made. The memory, the note after kImportNoteAfterUs and sleep are as for
-// a chapter (below), and what is asked meanwhile waits, as it does while
-// any book's first page is on its way. A book that cannot be made is a note
-// that says so and why, with no page of the book; closing the menu on it
-// tries again.
+// When a book has no bundle that the viewer can use, reader::BookImporter makes
+// one from its EPUB as the book is opened, with none of its chapters imported
+// yet, and the viewer then opens the book like any other. This happens for an
+// EPUB with no bundle beside it; for a bundle of another version of the format,
+// or a damaged one, which the importer rebuilds from the first EPUB of its name
+// that the viewer finds (reader/book_epub.h); and for a bundle of another EPUB
+// than the one beside it, which the importer rebuilds from that EPUB
+// (BookShelf::ToBeMade()). The viewer does not leave a half-made bundle behind.
+// The memory, the note after kImportNoteAfterUs and sleep are handled as for a
+// chapter (below), and any request waits meanwhile, as it does while any book's
+// first page is pending. A book whose bundle cannot be made shows a note that
+// says so and why, with no page of the book; closing the menu on it tries
+// again.
 //
-// A document that is not imported yet is imported when it is come to, the
-// chapter of the place a book was left at first, by reader::BookImporter
-// (reader/book_importer.h), and its page then looked for again. It is
-// imported from the book's EPUB, found by the bundle's name
-// (reader/book_epub.h), as long as the bundle says and with the checksum of
-// its ZIP directory the bundle says; the bundle is closed while the
-// importer adds the chapter to it, and opened again after. The viewer
-// allocates the importer for the chapter and frees it afterward.
+// When the viewer reaches a document that has not been imported yet,
+// reader::BookImporter (reader/book_importer.h) imports it, starting with the
+// chapter that holds the place where a book was left, and the finder then looks
+// for its page again. The importer reads the chapter from the book's EPUB,
+// which the viewer finds by the bundle's name (reader/book_epub.h): the file
+// with the length that the bundle records, whose ZIP directory has the checksum
+// that the bundle records. The viewer closes the bundle while the importer adds
+// the chapter to it, and opens it again afterward. The viewer allocates the
+// importer for the chapter and frees it afterward.
 //
 // On a device with PSRAM, the importer's memory fits beside the viewer's.
 // The viewer shows a note that it is preparing the chapter once the import
@@ -115,218 +118,225 @@ namespace bn::reader {
 // for a page's own pictures. It imports the chapter, and then allocates all
 // of that memory again.
 //
-// A chapter that cannot be imported, for
-// want of the EPUB or of the memory, or because importing it failed, is a
-// note that says so and why; nothing is recorded of it, and it is tried
-// again when it is next come to. While a chapter is imported, a press the
-// other way gives the import up, as it gives up a page on its way, and so
-// does the panel being put to sleep; anything else waits for the page.
+// A chapter that the viewer cannot import, because the EPUB is missing, there
+// is not enough free memory, or importing it failed, shows a note that says so
+// and why. The viewer records nothing about the chapter, and tries again when
+// it next reaches it. While the importer imports a chapter, a press in the
+// other direction cancels the import, as it abandons a pending page, and so
+// does putting the panel to sleep; any other request waits for the page.
 //
-// Where the import could not take all of a chapter, a note says so, and
-// why, as its bundle's record gives it (epub/chapter_import.h): a page drawn
-// as the menu is, of the viewer's own words. A chapter refused, of which
-// nothing could be imported, is that note and nothing else; a chapter cut
-// short has the note as the page after its last. Paging comes to a note and
-// goes past it as to any other page: the page after it is the first of the
-// chapter after, and the page before the note after a chapter cut short is
-// that chapter's last. No place is saved on a note: the place saved stays
-// that of the page before it.
+// Where the importer could not import all of a chapter, a note says so and why,
+// as the chapter's record in the bundle states (epub/chapter_import.h). The
+// note is a page of the viewer's own words, drawn as the menu is. A refused
+// chapter, of which the importer could import nothing, is that note and nothing
+// else. A chapter that was cut short has the note as the page after its last
+// page. Paging reaches a note and moves past it as it does any other page: the
+// page after it is the first page of the next chapter, and the page before the
+// note after a chapter that was cut short is that chapter's last page. The
+// viewer saves no place on a note: the saved place stays that of the page
+// before it.
 //
-// Up shows the page shown before, as it was shown. The viewer keeps the
-// last kPagesRemembered pages of the book open that it has shown, each
-// once: where each began and ended, and whether it was filled down from its
-// first line or up from its last. The page before the one shown is the one
-// of them that ended where it begins, set again the same way, which sets
-// the same lines; from a chapter's start, the page that ended the chapter
-// just before, where that chapter is whole. Filled up anew, it could hold a
-// line or two more at its top, where the page shown there going down ended
-// early to keep lines together. Another book, or another size, typeface or
-// justification, empties the history; and where it has no such page, the
-// page before is filled up, as a page never shown is.
+// Up shows the page that was shown before, as it was shown. The viewer keeps
+// the last kPagesRemembered pages of the open book that it has shown, each
+// once: where each began and ended, and whether the finder filled it down from
+// its first line or up from its last. The page before the one shown is the kept
+// page that ended where the page shown begins, and the finder lays it out again
+// the same way, which produces the same lines. From a chapter's start, it is
+// the page that ended the previous chapter, where that chapter is whole. A page
+// that the finder filled up anew could hold a line or two more at its top,
+// where the page shown there on the way forward ended early to keep lines
+// together. Opening another book, or choosing another size, typeface or
+// alignment, empties the history. Where the history has no such page, the
+// finder fills the page before upward, as it does a page that was never shown.
 //
-// A page is found and set by reader::PageFinder (reader/page_finder.h),
-// which also finds the notes: filled down from the line after the page
-// shown, the page shown before it as it was, filled up to the line before
-// it, or, where the size or the face has changed, the page about the place
-// the page shown began at; and drawn
-// by reader::PageDrawer (reader/page_drawer.h), which reads the blocks of
-// the page's lines again from the chapter and places their glyphs, dropped
-// capitals, markers, rules, lines under text and pictures. The page's text
-// is as far in from each edge of the panel as the margin the viewer is
-// given. The book's own language is read from its bundle when it is opened,
-// and given to the finder, whose chapters are set in it.
+// reader::PageFinder (reader/page_finder.h) finds and lays out a page, and also
+// finds the notes. It fills the page down from the line after the page shown,
+// uses the page shown before it as it was, fills the page up to the line before
+// it, or, where the size or the face has changed, finds the page about the
+// place where the page shown began. reader::PageDrawer (reader/page_drawer.h)
+// draws the page: it reads the blocks of the page's lines again from the
+// chapter, and places their glyphs, drop caps, markers, rules, lines under text
+// and pictures. The page's text is as far in from each edge of the panel as the
+// margin that the viewer is given. The viewer reads the book's own language
+// from its bundle when it opens the book, and passes it to the finder, which
+// lays out the chapters in it.
 //
-// The fonts image is read through a core::ByteMap, as a device has it.
+// The viewer reads the fonts image through a core::ByteMap, as a device has it.
 //
-// Each picture the drawer placed on the page is made the size it is shown,
-// from the book's EPUB, unless the picture cache has it, and its rows go
-// into the page's bands as they are made (reader/page_pictures.h). A line
-// of log text says what became of each, and one what was not drawn of the
-// page for want of room.
+// The viewer makes each picture that the drawer placed on the page at the size
+// it is shown, from the book's EPUB, unless the picture cache has it, and the
+// picture's rows go into the page's bands as they are made
+// (reader/page_pictures.h). The viewer logs a line about what happened to each
+// picture, and one about what it did not draw on the page for lack of room.
 //
-// Nothing here waits. Tick() works for about kSliceUs and returns: a book
-// and a chapter are opened, a page chosen, its blocks read and the panel
-// written a piece at a time, and the buttons go on around it.
+// Nothing here waits. Tick() works for about kSliceUs and returns: the viewer
+// opens a book and a chapter, chooses a page, reads its blocks and writes the
+// panel a piece at a time, and the buttons keep working around it.
 //
-// While nothing else is asked, and the panel is refreshing or has the page
-// shown, the finder sets the page after it ahead, in turns of
-// kAheadSliceUs, and the setting is done while the page shown is read. It
-// is set as it would be after the press, faces and all: a page begun with
-// more faces held than kKeptFaces gives them up first, so setting it ahead
-// waits for the panel to let go of the page shown. Once the panel has let go
-// of it, and the page after is set, that page is drawn ahead too, into the
-// list the page shown is done with, in the same turns: its glyphs placed
-// (reader/page_drawer.h), its pictures made, and, where the page turned next
-// would be shown by a fast refresh, written into the panel ahead of its
-// showing (GlyphPanel::Prepare()). Down then has only to start the refresh,
-// or to go on from as far as the page after had got. Anything else asked
-// leaves what was set or drawn ahead, and so does anything that changes how
-// pages are set: the list is drawn into again, and the panel writes a page
-// shown as any other.
+// While nothing else is requested, and the panel is refreshing or showing the
+// page, the finder lays out the page after it ahead, in turns of kAheadSliceUs,
+// so that the layout happens while the page shown is being read. The finder
+// lays out the page as it would after the press, faces included. When a page
+// begins with more than kKeptFaces faces held, the finder releases them first,
+// so laying the page out ahead waits until the panel has released the page
+// shown. Once the panel has released that page, and the page after is laid out,
+// the viewer draws that page ahead too, in the same turns, into the list that
+// the page shown no longer needs. It places the page's glyphs
+// (reader/page_drawer.h) and makes its pictures. Where the next page turned
+// would be shown with a fast refresh, the panel also writes the page before
+// showing it (GlyphPanel::Prepare()). Down then only has to start the refresh,
+// or to continue from where the work on the page after stopped. Any other
+// request discards what was laid out or drawn ahead, and so does anything that
+// changes how pages are laid out: the viewer draws into the list again, and the
+// panel writes the page that the viewer then shows as it writes any other.
 //
-// Once the page after has been drawn and written ahead, or where it is not
-// to be, the finder sets the page before the one shown ahead in the same
-// turns: the page as it was shown, where the viewer has it, and otherwise
-// the page filled up to the top of the page shown. Up then takes that page
-// as Down takes the page after, and only draws and writes it. The finder
-// sets it only in the chapter of the page shown, and only while no more
-// faces are held than kKeptFaces, so that it gives up no face the page
-// after was drawn in. The viewer does not set the page before ahead while
-// drawing ahead is off (DrawAhead()). A tour asks for its next page only
-// once there is nothing more to do ahead, as a reader turns a page that
-// has been read.
+// Once the viewer has drawn and written the page after ahead, or where it will
+// not do so, the finder lays out ahead the page before the one shown, in the
+// same turns: the page as it was shown, where the viewer has it, and otherwise
+// the page filled up to the top of the page shown. Up then takes that page as
+// Down takes the page after, and only draws and writes it. The finder lays it
+// out only in the chapter of the page shown, and only while no more than
+// kKeptFaces faces are held, so that it releases no face that the page after
+// was drawn in. The viewer does not lay out the page before ahead while drawing
+// ahead is off (DrawAhead()). A tour asks for its next page only once there is
+// nothing more to do ahead, as a person reading turns a page once it is read.
 //
-// Every press counts. The viewer takes presses in the order they arrive,
-// and keeps up to kMostWaiting of them while it cannot take them yet. It
-// drops a press that arrives while that many wait, and logs a line. While a
-// page is on its way, the viewer takes a press as soon as it can:
+// Every press counts. The viewer takes presses in the order they arrive, and
+// keeps up to kMostWaiting of them while it cannot take them yet. It drops a
+// press that arrives while that many wait, and logs a line. While a page is
+// pending, the viewer takes a press as soon as it can:
 //   - a press the same way as the one that asked for the page (Down after
-//     Down) waits until the page is set, and the viewer then goes past the
+//     Down) waits until the page is laid out, and the viewer then skips the
 //     page without drawing or showing it;
-//   - a press the other way (Up after Down, Left after Right) gives up the
-//     page on its way. If the viewer went past pages on the way to it, it
-//     sets the last of them again, as it was set, and shows it. Otherwise
-//     the page shown stays, and the viewer leaves the panel alone;
-//   - a press for a chapter waits until the page on its way is set, and the
-//     viewer takes it from that page;
+//   - a press the other way (Up after Down, Left after Right) abandons the
+//     pending page. If the viewer skipped pages on the way to it, it lays
+//     out the last of them again, as it laid it out before, and shows it.
+//     Otherwise the page shown stays, and the viewer leaves the panel alone;
+//   - a press for a chapter waits until the pending page is laid out, and
+//     the viewer takes it from that page;
 //   - the menu waits for the page, and opens once the page is on the panel.
-// So Down, Down and Up while a refresh is under way show the page after the
-// one shown, and Down and Up show nothing new. The viewer keeps the goal of
-// the page on its way, and of each page it went past since the page shown,
-// up to kMostLegs of them; a press that would go past more waits until the
-// page on its way is shown.
-// The viewer lets a refresh that has begun finish, but gives up its grays.
-// While a book's first page is on its way, there is no page of the book to
+// So Down, Down and Up while a refresh is under way show the page after the one
+// shown, and Down and Up show nothing new. The viewer keeps the goal of the
+// pending page, and of each page it skipped since the page shown, up to
+// kMostLegs of them; a press that would skip more waits until the pending page
+// is shown. The viewer lets a refresh that has begun finish, but skips its
+// grays. While a book's first page is pending, there is no page of the book to
 // return to, so the viewer takes a press once that page is drawn, from it.
-// While the menu is open, the menu takes each press, in order, once the
-// panel is at rest, and the viewer then draws and shows the menu once. For
-// each page shown, the viewer logs where the page is and how long making it
-// took, and, on another line, how long the panel took to show it.
+// While the menu is open, the menu takes each press, in order, once the panel
+// is at rest, and the viewer then draws and shows the menu once. For each page
+// shown, the viewer logs where the page is and how long making it took, and, on
+// another line, how long the panel took to show it.
 //
-// The memory for the glyphs of a page, the bands, the bytes of the page's
-// own pictures, the finder's breaker, setter, pager's records and lines of
-// the page found, and the drawer's painter is taken from the heap at
-// Start(): about 92 KB for the X4's panel. What a page's
-// pictures need is taken the first time it is wanted, and kept: about 4.5
-// KB to show one the cache has, and about 106 KB more to make one
+// At Start(), the viewer allocates from the heap the memory for the glyphs of a
+// page, the bands, the bytes of the page's own pictures, the finder's line
+// breaker, paragraph setter, pager's records and lines of the page found, and
+// the drawer's painter: about 92 KB for the X4's panel. It allocates what a
+// page's pictures need the first time a page needs it, and keeps it: about 4.5
+// KB to show a picture that the cache has, and about 106 KB more to make one
 // (reader/page_pictures.h).
 class BookViewer final : public Screen, private MenuSource {
  public:
   static constexpr std::string_view kFolder = BookShelf::kFolder;
-  // Where the books' places are saved, a file for each, of the bundle's
-  // name. It begins with a dot, and is passed over as the books are listed.
+  // The folder where the viewer saves the books' places, a file for each book,
+  // named after its bundle. Its name begins with a dot, so the shelf skips it
+  // when it lists the books.
   static constexpr std::string_view kPlaces = BookShelf::kPlaces;
-  // Where the pictures of the books' pages are kept, made: the same cache
-  // as the drawing viewer's.
+  // Where the viewer keeps the pictures that it has made for the books' pages:
+  // the same cache as the drawing viewer's.
   static constexpr std::string_view kPictureCache = "/.picture-cache";
 
   enum class State : std::uint8_t {
     kNotStarted,
     kReady,
-    kFailed,  // The image is not one, the panel failed, or there was no memory.
+    kFailed,  // The fonts image is not valid, the panel failed, or there was no memory.
     kAsleep,
   };
 
-  // Which note a page is, if it is one.
+  // Which note a page is, if it is a note, and what the note says.
   enum class Note : std::uint8_t {
     kNone,             // A page of the chapter's text.
-    kRefused,          // That nothing of the chapter could be imported.
-    kCutShort,         // That the rest of the chapter, after the page before, could not be.
-    kNotImported,      // That the chapter is not imported, and could not be now.
-    kBookNotImported,  // That the book has no bundle it can use, and one could not be made now.
-    kBookNotOpened,    // That the book cannot be opened, or its page shown (NotOpened says why).
-    kNoBooks,          // That the folder has no books.
+    kRefused,          // The importer could import none of the chapter.
+    kCutShort,         // The importer could not import the rest of the chapter, after the page before.
+    kNotImported,      // The chapter is not imported, and the viewer could not import it now.
+    kBookNotImported,  // The book has no bundle that the viewer can use, and it could not make one now.
+    kBookNotOpened,    // The viewer cannot open the book, or show its page (NotOpened says why).
+    kNoBooks,          // The folder has no books.
   };
 
-  // Why a book cannot be opened, or the page it was at shown, other than
-  // for want of a bundle (NotImported).
+  // Why the viewer cannot open a book, or show the page where the book was,
+  // other than for lack of a bundle (NotImported).
   enum class NotOpened : std::uint8_t {
-    kNotABook,       // Its file is no bundle, and there is no EPUB of its name.
-    kUnreadable,     // Its file could not be read, or its bundle could not be opened.
-    kNotPrepared,    // Its bundle was made, and still cannot be opened.
+    kNotABook,       // Its file is not a bundle, and there is no EPUB of its name.
+    kUnreadable,     // The viewer could not read its file, or open its bundle.
+    kNotPrepared,    // The importer made its bundle, and the viewer still cannot open it.
     kNothingToShow,  // No chapter of it has anything to show.
-    kPageNotSet,     // The page it was at could not be set again.
+    kPageNotSet,     // The finder could not lay out again the page where the book was.
   };
 
-  // Why a chapter, or a book's bundle, could not be imported now.
+  // Why the viewer could not import a chapter, or a book's bundle, now.
   enum class NotImported : std::uint8_t {
     kNoEpub,    // The book's EPUB is not on the card.
-    kNoMemory,  // There is not the memory free.
+    kNoMemory,  // There is not enough free memory.
     kFailed,    // Importing it failed.
   };
 
-  // What a bundle made here says made it.
+  // What a bundle that the viewer makes records as its maker.
   static constexpr std::string_view kMadeBy = "book viewer";
 
-  // The widest margin left round the text, on a panel whose page is `width`
-  // by `height`: a quarter of its narrower side, 120 pixels on an X4. A
-  // margin given wider is held to it.
+  // The widest margin around the text, on a panel whose page is `width` by
+  // `height`: a quarter of its narrower side, 120 pixels on an X4. The viewer
+  // limits a wider margin to this.
   static constexpr std::uint16_t MostMargin(std::uint16_t width, std::uint16_t height) noexcept {
     return static_cast<std::uint16_t>((width < height ? width : height) / 4);
   }
-  // The size text is first read at, in pixels: the image's nearest.
+  // The size in which the viewer first lays out text, in pixels: the nearest
+  // size that the image has.
   static constexpr std::uint16_t kFirstSize = 30;
-  // The most books of the folder that are listed.
+  // The most books of the folder that the shelf lists.
   static constexpr std::size_t kMostBooks = BookShelf::kMostBooks;
-  // The most lines of a page: one of more is cut short there.
+  // The most lines a page holds: the pager cuts a page short at this many.
   static constexpr std::size_t kMostLines = PageFinder::kMostLines;
-  // When a page is begun with more faces than this held, all are given up.
+  // When a page begins with more faces than this held, the finder releases them
+  // all.
   static constexpr std::size_t kKeptFaces = PageFinder::kKeptFaces;
-  // Bytes kept for a page's own pictures (PageDrawer::Target::own): its
-  // dropped capitals, one as large as a letter's may be, 255 pixels either
-  // way, or several smaller; its markers drawn as pictures; and its strip
-  // of ink.
+  // Bytes for a page's own pictures (PageDrawer::Target::own): its drop caps,
+  // either one as large as a letter's picture can be, 255 pixels each way, or
+  // several smaller ones; its markers drawn as pictures; and its strip of ink.
   static constexpr std::size_t kLetterBytes = 16384;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
-  // How long a turn of setting the page after the one shown ahead works:
-  // a press waits behind it for no longer, and one step of the pager.
+  // How long a turn of laying out the page after the one shown ahead works: a
+  // press waits behind it for no longer than this and one step of the pager.
   static constexpr std::uint64_t kAheadSliceUs = 5'000;
-  // How long a page is shown before its place is saved: pages gone through
-  // one after another are not each saved, and the page stopped at is.
+  // How long the viewer shows a page before it saves the page's place: it does
+  // not save each of the pages turned one after another, only the page where
+  // the turning stops.
   static constexpr std::uint64_t kSaveAfterUs = 500'000;
-  // How long a chapter is imported before a note says it is being.
+  // How long the importer imports a chapter before the viewer shows a note that
+  // it is doing so.
   static constexpr std::uint64_t kImportNoteAfterUs = 1'000'000;
-  // On a tour: the pages gone forward through in each book, and then back.
+  // On a tour: how many pages the viewer turns forward in each book, and then
+  // back.
   static constexpr std::size_t kTourForward = 6;
   static constexpr std::size_t kTourBack = 2;
-  // How many of the pages shown are kept, for Up to show the page before as
-  // it was shown.
+  // How many of the pages shown the viewer keeps, so that Up shows the page
+  // before as it was shown.
   static constexpr std::size_t kPagesRemembered = 32;
-  // How many presses wait to be taken, at the most.
+  // The most presses that wait to be taken.
   static constexpr std::size_t kMostWaiting = 16;
-  // How many pages the route from the page shown holds, at the most: the
-  // page on its way and the pages gone past before it.
+  // The most pages that the route from the page shown holds: the pending page
+  // and the pages skipped before it.
   static constexpr std::size_t kMostLegs = 16;
 
   using Placed = GlyphPanel::Placed;
 
-  // `fonts` has the bytes of the fonts image (draw/font.h), and
-  // `defaultLanguage` is the tag of the reader's default language, which a
-  // book that names none is taken to be in; both have to outlast the viewer.
-  // `margin` is the space left round the page's text, in pixels, on every
-  // side, held to MostMargin() at Start(). `budget` is what a chapter is
-  // imported with: the device's (epub/memory_budget.h).
+  // `fonts` holds the bytes of the fonts image (draw/font.h), and
+  // `defaultLanguage` is the tag of the application's default language, which
+  // the viewer assumes for a book that names none; both must outlast the
+  // viewer. `margin` is the space around the page's text, in pixels, on every
+  // side, which Start() limits to MostMargin(). `budget` is the memory budget
+  // that the importer imports a chapter with: the device's
+  // (epub/memory_budget.h).
   BookViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
              core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
              const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram);
@@ -334,15 +344,15 @@ class BookViewer final : public Screen, private MenuSource {
   BookViewer(const BookViewer&) = delete;
   BookViewer& operator=(const BookViewer&) = delete;
 
-  // Has the viewer go through the books by itself, for timing it on a
-  // device with nobody at the buttons: in each book, kTourForward pages
-  // forward from its start and then kTourBack back, each timed from when the
-  // tour asked for it as a page a button asks for is from the press; a line
-  // says when it is done, and the buttons are then as they always are. Call
-  // before Start().
+  // Makes the viewer move through the books by itself, to time it on a device
+  // with nobody at the buttons: in each book, kTourForward pages forward from
+  // its start and then kTourBack back. The viewer times each page from when the
+  // tour asked for it, as it times a page that a button asks for from the
+  // press. It logs a line when the tour is done, and the buttons then work as
+  // usual. Call before Start().
   void Tour() noexcept { tour_ = true; }
-  // How lines are justified to begin with (layout::Justification): ragged
-  // unless this says otherwise. Call before Start().
+  // How the viewer justifies lines to begin with (layout::Justification):
+  // ragged unless this sets otherwise. Call before Start().
   void Justify(layout::Justification justification) noexcept { choices_.justification = justification; }
   layout::Justification Justification() const noexcept { return choices_.justification; }
   bool TourDone() const noexcept { return tourDone_; }
@@ -353,10 +363,10 @@ class BookViewer final : public Screen, private MenuSource {
   // importer beside its own memory, and frees its memory only if that
   // allocation fails. Call it before Start().
   void GiveUpMemoryToImport() noexcept { giveUpMemory_ = true; }
-  // Whether the page after the one shown is drawn and written ahead: it is
-  // unless this says not. Call before Start(); for tests that look at the
-  // list (Glyphs(), Lines()) as the page shown has it, which drawing ahead
-  // fills with the page after.
+  // Whether the viewer draws and writes the page after the one shown ahead: it
+  // does unless this turns it off. Call before Start(). This is for tests that
+  // inspect the list (Glyphs(), Lines()) as the page shown has it, which
+  // drawing ahead fills with the page after.
   void DrawAhead(bool on) noexcept { drawAhead_ = on; }
 
   void Start() noexcept override;
@@ -367,11 +377,12 @@ class BookViewer final : public Screen, private MenuSource {
   bool WorkWaiting() const noexcept override;
 
   State CurrentState() const noexcept { return state_; }
-  // The names of the books, in the order they are shown; and which is open.
+  // The names of the books, in the order the viewer lists them, and which book
+  // is open.
   const std::vector<std::string>& Books() const noexcept { return shelf_.Names(); }
   std::size_t Book() const noexcept { return shelf_.Book(); }
-  // Whether a page of the book is shown or on its way; then which chapter
-  // it is of, the place of its first line and of the line after its last.
+  // Whether a page of the book is shown or pending; and then its chapter, the
+  // place of its first line, and the place of the line after its last.
   bool HasPage() const noexcept { return hasPage_; }
   std::size_t Chapter() const noexcept { return chapter_; }
   layout::ChapterPlace First() const noexcept { return page_.first; }
@@ -380,36 +391,37 @@ class BookViewer final : public Screen, private MenuSource {
   Note PageNote() const noexcept { return note_; }
   const std::string& NoteTitle() const noexcept { return noteTitle_; }
   const std::string& NoteText() const noexcept { return noteText_; }
-  // Whether a chapter, or a book's bundle, is being imported; how many
-  // chapters have been, how many bundles made, and how many times the memory
-  // of the pages was given up for one; what the note that one is being
-  // imported says; and why the last that could not be was not.
+  // Whether the viewer is importing a chapter or a book's bundle; how many
+  // chapters it has imported, how many bundles it has made, and how many times
+  // it freed the memory of the pages for an import; the title of the note that
+  // says it is importing; and why the last import that failed did not succeed.
   bool Importing() const noexcept { return phase_ == Phase::kImporting; }
   std::size_t ChaptersImported() const noexcept { return imported_; }
   std::size_t BooksMade() const noexcept { return booksMade_; }
   std::size_t MemoryGivenUp() const noexcept { return memoryGivenUp_; }
   const std::string& ImportTitle() const noexcept { return importTitle_; }
   NotImported WhyNotImported() const noexcept { return whyNot_; }
-  // Why the last book that could not be opened was not.
+  // Why the last book that the viewer could not open failed to open.
   NotOpened WhyNotOpened() const noexcept { return whyNotOpened_; }
-  // How many pages have been fully shown, and how many places saved.
+  // How many pages the panel has fully shown, and how many places the shelf has
+  // saved.
   std::size_t Shown() const noexcept { return shown_; }
   std::size_t PlacesSaved() const noexcept { return shelf_.PlacesSaved(); }
-  // The size text is read at, and whether in the serif or the sans.
+  // The size in which text is laid out, and whether in the serif or the sans.
   std::uint16_t Size() const noexcept { return setting_.Size(); }
   draw::FaceRole Role() const noexcept { return choices_.kind; }
   // Whether the page last shown had its gray pass.
   bool GrayShown() const noexcept { return panel_.GrayShown(); }
-  // The page last drawn, or being drawn: its lines, until another is to be
-  // drawn, its glyphs, and its size.
+  // The page last drawn, or being drawn: its lines, until the viewer begins to
+  // draw another page, its glyphs, and its size.
   std::span<const layout::ChapterLine> Lines() const noexcept { return finder_.Lines(); }
   std::span<const Placed> Glyphs() const noexcept { return panel_.Glyphs(); }
   std::uint16_t PageWidth() const noexcept { return panel_.PageWidth(); }
   std::uint16_t PageHeight() const noexcept { return panel_.PageHeight(); }
-  // The space left round the page's text: as given, and once started as
-  // held.
+  // The space around the page's text: as given, and, once the viewer has
+  // started, as limited.
   std::uint16_t Margin() const noexcept { return margin_; }
-  // The setting, for what it counted.
+  // The face setting, for its counts.
   const layout::FaceSetting& Setting() const noexcept { return setting_; }
   // Whether the menu is open; and if it is, which list it shows, and of
   // that list its title, how many items it has, and each one's text.
@@ -432,50 +444,50 @@ class BookViewer final : public Screen, private MenuSource {
  private:
   enum class Phase : std::uint8_t {
     kIdle,
-    kOpeningBook,  // The bundle being opened.
-    kSeeking,      // A chapter being looked for and opened.
-    kPaging,       // The pager choosing the page.
-    kDrawing,      // The page's blocks read again, and its glyphs placed.
-    kPicturing,    // The page's pictures made, where the cache does not have them.
-    kShowing,      // The panel being shown it.
-    kMenu,         // The menu on the panel, or on its way to it.
-    kImporting,    // The chapter looked for being imported (Import says how far).
+    kOpeningBook,  // The viewer is opening the bundle.
+    kSeeking,      // The finder is finding and opening a chapter.
+    kPaging,       // The pager is choosing the page.
+    kDrawing,      // The drawer is reading the page's blocks again and placing its glyphs.
+    kPicturing,    // The viewer is making the page's pictures that the cache does not have.
+    kShowing,      // The panel is showing the page.
+    kMenu,         // The menu is on the panel, or on its way to it.
+    kImporting,    // The importer is importing the chapter that the finder looked for (Import says how far).
   };
 
-  // How far importing a chapter, or making a book's bundle, has got.
+  // How far importing a chapter, or making a book's bundle, has progressed.
   enum class Import : std::uint8_t {
-    kLooking,    // The book's EPUB is looked for, a name at a time,
-    kOpening,    // and one of its length opened, if it is the bundle's.
-    kAdding,     // The bundle is opened to be added to,
-    kChapter,    // and the chapter imported.
-    kReopening,  // The book is opened again.
+    kLooking,    // The viewer looks for the book's EPUB, one name at a time,
+    kOpening,    // and the importer opens a file of its length and checks that it is the bundle's EPUB.
+    kAdding,     // The importer opens the bundle to add to it,
+    kChapter,    // and imports the chapter.
+    kReopening,  // The viewer opens the book again.
     kRoom,       // The viewer shows the note, then frees its memory for the importer.
-    kFinding,    // The EPUB a bundle is to be made of is looked for, a name at a time,
-    kReading,    // and opened, and its package read;
-    kMaking,     // and the bundle made.
+    kFinding,    // The viewer looks for the EPUB to make a bundle from, one name at a time,
+    kReading,    // the importer opens it and reads its package,
+    kMaking,     // and the importer makes the bundle.
   };
 
-  // What was asked for, to be done when it can be.
+  // What was asked for, which the viewer does when it can.
   enum class Asked : std::uint8_t {
     kNothing,
     kNextPage,
     kPreviousPage,
     kNextChapter,
     kPreviousChapter,
-    kMenu,    // The menu opened.
-    kBook,    // The book bookAsked_ opened.
-    kAgain,   // The page shown before the menu, set again about its place in what was chosen.
-    kReturn,  // The page shown before the menu, shown again.
+    kMenu,    // Open the menu.
+    kBook,    // Open the book bookAsked_.
+    kAgain,   // Lay out the page shown before the menu again, about its place, with what was chosen.
+    kReturn,  // Show the page shown before the menu again.
   };
 
-  // How far the page after the one shown has been drawn ahead.
+  // How far the viewer has drawn the page after the one shown ahead.
   enum class DrawnAhead : std::uint8_t {
     kNone,       // Not begun.
-    kDrawing,    // Its glyphs are being placed.
-    kPicturing,  // Its pictures are being made.
-    kDrawn,      // Drawn, waiting for the panel to be at rest to be written ahead.
-    kWriting,    // The panel is writing it ahead of its showing.
-    kDone,       // All that is to be done ahead of it is done.
+    kDrawing,    // The drawer is placing its glyphs.
+    kPicturing,  // The viewer is making its pictures.
+    kDrawn,      // Drawn, and waiting for the panel to be at rest, so that the panel can write it ahead.
+    kWriting,    // The panel is writing it ahead of showing it.
+    kDone,       // The viewer has done all the work on it that it does ahead.
   };
 
   using Goal = PageFinder::Goal;
@@ -486,12 +498,12 @@ class BookViewer final : public Screen, private MenuSource {
   static bool OtherWay(Asked asked, Asked before) noexcept;
 
   void OpenBook(std::size_t index) noexcept;
-  // The bundle is open, or would not open.
+  // The bundle is open, or failed to open.
   void BookOpened() noexcept;
-  // Keeps the place of the page just shown, to be saved kSaveAfterUs later.
+  // Keeps the place of the page just shown, to save it kSaveAfterUs later.
   void KeepPlace() noexcept;
-  // Takes what the reader chose to the setting. False if the image has no
-  // face to read in.
+  // Passes the reading choices to the face setting. Returns false if the image
+  // has no face to lay out text in.
   bool Choose() noexcept;
   // What a press of `action` asks for on a page: nothing for Back.
   static Asked AskedOf(Action action) noexcept;
@@ -507,81 +519,88 @@ class BookViewer final : public Screen, private MenuSource {
   // Gives the menu every press that waits, in order, and shows the menu
   // once after them, unless one of them closed it.
   void TakeMenuPresses() noexcept;
-  // Does what a button asked for, if it can be done from the page shown or
-  // on its way. True if a page is now being looked for.
+  // Does what a button asked for, if the viewer can do it from the page that is
+  // shown or pending. Returns true if the finder is now looking for a page.
   bool TakeAsked() noexcept;
-  // Begins the page that `goal` leads to, which `asked` asked for: gives up
-  // the page on its way, if it is being drawn or written, and takes the
-  // page set or drawn ahead where that is the page asked for.
+  // Begins the page that `goal` leads to, which `asked` asked for. It abandons
+  // the pending page if the viewer is drawing or writing it, and takes the page
+  // laid out or drawn ahead where that is the page asked for.
   void BeginPage(const Goal& goal, Asked asked, bool asShown, DrawnAhead drawn) noexcept;
-  // Removes the page on its way from the route and begins the page gone
-  // past before it, as it was set. The route holds at least two pages.
+  // Removes the pending page from the route and begins the page skipped before
+  // it, as the finder laid it out. The route holds at least two pages.
   void BackAlongRoute() noexcept;
-  // Whether the page on its way was asked for from a page of the book that
-  // is on the panel, which it can be given up for.
+  // Whether the pending page was asked for from a page of the book that is on
+  // the panel, so that the viewer can abandon it for that page.
   bool FromShown() const noexcept;
-  // A press while a page is on its way: done now, if it can be. True if it
-  // was, and the turn is over.
+  // Handles a press made while a page is pending, now if it can. Returns true
+  // if it did, and the turn is over.
   bool TakeOver() noexcept;
-  // Abandons what was on its way, and keeps the page on the panel; and
-  // draws and shows the current page again, for when the panel shows the
-  // note that a chapter or a book is being prepared in its place.
+  // BackToShown() abandons what was pending, and keeps the page on the panel.
+  // ShowShownAgain() draws and shows the current page again, for when the panel
+  // shows the note that a chapter or a book is being prepared in its place.
   void BackToShown() noexcept;
   void ShowShownAgain() noexcept;
-  // The page shown kept with the pages shown before it, if it is a page and
-  // is not among them; those pages forgotten; and the goal for the page
-  // before the one shown as it was shown, if it is among them.
+  // RememberShown() keeps the page shown with the pages shown before it, if it
+  // is a page and is not among them. ForgetShown() forgets those pages.
+  // ShownBefore() sets the goal for the page before the one shown, as it was
+  // shown, if that page is among them.
   void RememberShown() noexcept;
   void ForgetShown() noexcept;
   bool ShownBefore(Goal& goal) const noexcept;
-  // The goal for the page before the one shown: as it was shown, where the
-  // pages shown have it, and true; otherwise filled up, or the chapter
-  // before at its end, and false.
+  // Sets the goal for the page before the one shown: as it was shown, where the
+  // kept pages have it, and returns true; otherwise filled up, or the chapter
+  // before at its end, and returns false.
   bool PreviousGoal(Goal& goal) const noexcept;
-  // Whether the page after the one shown is to be set ahead now.
+  // Whether the finder should lay out the page after the one shown ahead now.
   bool AheadWanted() const noexcept;
-  // Whether the page before the one shown is to be set ahead now, and its
-  // goal.
+  // Whether the finder should lay out the page before the one shown ahead now,
+  // and that page's goal.
   bool BeforeWanted(Goal& goal) const noexcept;
-  // Whether it is to be drawn ahead, and not all of it is yet; whether a
-  // turn of that can be had now, without waiting for the panel; a turn of
-  // it, until `until`; and the page drawn ahead, as far as `drawn` had got,
-  // taken as the page asked for.
+  // DrawAheadWanted() returns whether the viewer should draw the page after
+  // ahead and has not finished it. DrawAheadReady() returns whether a turn of
+  // that work can run now, without waiting for the panel. DrawAheadStep() does
+  // a turn of it, until `until`. TakeDrawnAhead() takes the page drawn ahead,
+  // as far as `drawn` had progressed, as the page asked for.
   bool DrawAheadWanted() const noexcept;
   bool DrawAheadReady() const noexcept;
   void DrawAheadStep(std::uint64_t until) noexcept;
   void TakeDrawnAhead(DrawnAhead drawn) noexcept;
-  // The finder is to look for the page of `goal`; and what a step of its
-  // came to, taken up.
+  // Go() has the finder look for the page of `goal`. Looked() acts on the
+  // result of one of the finder's steps.
   void Go(const Goal& goal) noexcept;
   void Looked(PageFinder::Found found) noexcept;
-  // The finder has found the page: it is drawn.
+  // The finder has found the page: begins drawing it.
   void PageFound() noexcept;
-  // Nothing new can be shown.
+  // There is nothing new to show.
   void Stay() noexcept;
-  // Shows the note that the book cannot be opened, or its page shown, for
-  // the reason `plain`, which the note says; the log says `why`.
+  // Shows the note that the viewer cannot open the book, or show its page, for
+  // the reason `plain`, which the note states; the log states `why`.
   void NotOpenedNote(NotOpened plain, std::string_view why) noexcept;
   // Shows the note that the folder has no books.
   void ShowNoBooks() noexcept;
-  // Shows the note `note` of the chapter looked for, whose record is
-  // `record`, as its page.
+  // Shows the note `note` of the chapter that the finder looked for, whose
+  // record is `record`, as its page.
   void ShowNote(Note note, const epub::BundleChapter& record) noexcept;
   // Draws the note `title` and `text` into the panel and shows it.
   void DrawAndShowNote() noexcept;
 
-  // Importing the chapter looked for: begun; the importer had, the memory
-  // of the pages given up for it if it cannot be had beside them, and that
-  // memory taken back; a step of it; what could not be done; the importer
-  // let go, and the book opened again; the book open again, and the page
-  // looked for again, or what else is to be done; given up for a press or
-  // for sleep; and the notes that it is being imported, and that it could
-  // not be.
+  // Importing the chapter that the finder looked for. BeginImport() begins it.
+  // The viewer allocates the importer, frees the memory of the pages for it if
+  // it cannot allocate the importer beside them, and allocates that memory
+  // again afterward (below). ImportStep() does a step of the import, and
+  // ImportFailed() handles what it could not do. FinishImport() frees the
+  // importer and opens the book again. AfterImport() acts once the book is open
+  // again: the finder looks for the page again, or the viewer does whatever
+  // else is to be done. GiveUpImport() cancels the import for a press or for
+  // sleep. ShowImportNote() and ShowNotImported() show the notes that the
+  // viewer is importing the chapter, and that it could not.
   void BeginImport() noexcept;
-  // Making the bundle of the book being opened, which has none it can use:
-  // begun; a step of it, until the importer is taken and the EPUB opened;
-  // the importer let go, and the book opened, or what else is to be done;
-  // and the note that it could not be made.
+  // Making the bundle of the book being opened, which has no bundle that the
+  // viewer can use. BeginMaking() begins it. FindStep() does a step of it,
+  // until the viewer has allocated the importer and the importer has opened the
+  // EPUB. AfterMaking() acts once the importer is freed: the viewer opens the
+  // book, or does whatever else is to be done. ShowBookNotImported() shows the
+  // note that the viewer could not make the bundle.
   void BeginMaking() noexcept;
   void FindStep() noexcept;
   void AfterMaking() noexcept;
@@ -608,11 +627,11 @@ class BookViewer final : public Screen, private MenuSource {
   void ShowImportNote(bool atOnce) noexcept;
   void ShowNotImported() noexcept;
   void BeginDrawing() noexcept;
-  // The page's pictures are made, or were given up: what became of them
-  // said.
+  // The viewer has made the page's pictures, or abandoned them: logs what
+  // happened to each.
   void SayPictures() noexcept;
-  // The page's glyphs are placed: its pictures are made, if it has any,
-  // and then it is shown.
+  // The drawer has placed the page's glyphs: the viewer makes its pictures, if
+  // it has any, and then shows it.
   void Drawn() noexcept;
   void ShowDrawn() noexcept;
   void Finished() noexcept;
@@ -621,9 +640,9 @@ class BookViewer final : public Screen, private MenuSource {
   void SayFaces() noexcept;
   void Fail() noexcept;
 
-  // The menu: opened, from the page shown; drawn as the list it shows and
-  // given to the panel; what an action came to; and closed, the page shown
-  // before it asked for again.
+  // The menu. OpenMenu() opens it from the page shown. ShowMenu() and
+  // DrawMenu() draw it as the list it shows and pass it to the panel.
+  // CloseMenu() closes it, and asks for the page shown before it again.
   void OpenMenu() noexcept;
   void ShowMenu() noexcept;
   void DrawMenu() noexcept;
@@ -634,8 +653,8 @@ class BookViewer final : public Screen, private MenuSource {
   std::string MenuLabel(std::uint16_t list, std::size_t index) const override;
   MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
-  // The size, the kind of face or the way lines are justified chosen: taken
-  // to the setting, and said. False if the image has no face to read in.
+  // Passes a chosen size, kind of face or justification to the face setting,
+  // and logs it. Returns false if the image has no face to lay out text in.
   bool ChooseSetting() noexcept;
 
   core::Display& display_;
@@ -651,10 +670,11 @@ class BookViewer final : public Screen, private MenuSource {
   std::size_t tourSteps_ = 0;
   Asked tourAsk_ = Asked::kNothing;  // What the tour asks for once nothing is left to do ahead.
 
-  // The page after the one shown drawn ahead: whether it is to be, how far
-  // it has got, whether its pictures were begun and the panel took it to
-  // write ahead, and how long drawing, making and writing it took; and of
-  // the page being shown, the same of what came ahead.
+  // The page after the one shown, drawn ahead: whether the viewer draws it
+  // ahead, how far it has progressed, whether the viewer began its pictures and
+  // the panel accepted it to write ahead, and how long drawing it, making its
+  // pictures and writing it took. And the same figures for the page being
+  // shown, for the work that was done on it ahead.
   bool drawAhead_ = true;
   DrawnAhead drawnAhead_ = DrawnAhead::kNone;
   bool madeAhead_ = false;
@@ -674,16 +694,17 @@ class BookViewer final : public Screen, private MenuSource {
   Asked asked_ = Asked::kNothing;
   std::size_t bookAsked_ = 0;  // The book Asked::kBook opens.
   bool sleepAsked_ = false;
-  GlyphPanel::Press pressAsked_;  // The press `asked_` came of, if any.
+  GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.
 
   // The presses that wait to be taken, the oldest at `waitingAt_`.
   std::array<Waiting, kMostWaiting> waiting_{};
   std::size_t waitingAt_ = 0;
   std::size_t waitingCount_ = 0;
 
-  // The route from the page shown: the goal each page was set from, with
-  // what asked for it and whether it was set as it was shown. The last is
-  // the page on its way, and the others are the pages gone past before it.
+  // The route from the page shown: the goal that the finder laid out each page
+  // from, what asked for the page, and whether the finder laid it out as it was
+  // shown. The last is the pending page, and the others are the pages skipped
+  // before it.
   struct Leg {
     Goal goal;
     Asked asked = Asked::kNothing;
@@ -692,13 +713,13 @@ class BookViewer final : public Screen, private MenuSource {
   std::array<Leg, kMostLegs> route_{};
   std::size_t legs_ = 0;
 
-  // The menu, whether the panel has shown it as it is, and whether
-  // something chosen in it changes how pages are set.
+  // The menu, whether the panel has shown it as it is, and whether a choice in
+  // it changes how pages are laid out.
   Menu menu_{*this};
   bool menuShown_ = false;
   bool menuChanged_ = false;
 
-  // The faces, and what the reader chose.
+  // The faces, and the reading choices.
   draw::FontImage fonts_;
   layout::FaceMeasure measure_;
   layout::FaceSetting setting_;
@@ -706,22 +727,22 @@ class BookViewer final : public Screen, private MenuSource {
   std::unique_ptr<layout::Hyphenator[]> hyphenators_;
   std::size_t hyphenatorCount_ = 0;
   layout::ReadingChoices choices_;
-  std::size_t facesSaid_ = 0;  // How many were held when a line last said.
+  std::size_t facesSaid_ = 0;  // How many faces were held when the viewer last logged them.
 
-  // The books, the one that is open, and where each was left; and when the
-  // place kept of the page shown is to be saved.
+  // The books, the open book, and where each was left; and when the viewer
+  // saves the kept place of the page shown.
   BookShelf shelf_;
   std::uint64_t saveAtUs_ = 0;
 
-  // The page shown or on its way.
+  // The page that is shown or pending.
   bool hasPage_ = false;
-  bool needsShow_ = false;  // It was given up, or gone past, before the panel showed it.
+  bool needsShow_ = false;  // The viewer abandoned it, or skipped it, before the panel showed it.
   std::size_t chapter_ = 0;
   Note note_ = Note::kNone;         // It is a note,
   std::uint8_t noteReason_ = 0;     // for the reason its chapter's record gave,
-  std::string noteTitle_;           // and the last note drawn said this,
-  std::string noteText_;            // and this.
-  GlyphPanel::Press press_;         // The press it was asked for by, if any,
+  std::string noteTitle_;           // and the last note drawn has this title
+  std::string noteText_;            // and this text.
+  GlyphPanel::Press press_;         // The press that asked for it, if any,
   Asked flight_ = Asked::kNothing;  // and what that press asked for.
   bool hasShown_ = false;           // The page on the panel is of a chapter:
   std::size_t shownBook_ = 0;       // of this book,
@@ -731,9 +752,10 @@ class BookViewer final : public Screen, private MenuSource {
   layout::ChapterPage page_;
   std::size_t shown_ = 0;
 
-  // A page shown, as it is kept: of which chapter, where it began and
-  // ended, whether it was filled down from its first line or up from its
-  // last, and whether it was the last page of a chapter imported whole.
+  // A page shown, as the viewer keeps it: its chapter, where it began and
+  // ended, whether the finder filled it down from its first line or up from its
+  // last, and whether it was the last page of a chapter that was imported
+  // whole.
   struct PageShown {
     std::size_t chapter = 0;
     layout::ChapterPlace first;
@@ -741,9 +763,9 @@ class BookViewer final : public Screen, private MenuSource {
     bool filledDown = true;
     bool endsChapter = false;
   };
-  // The pages shown of the book open, each once, the last kPagesRemembered
-  // of them, the newest just before `historyAt_`; and whether the page on
-  // its way was asked for as it was shown.
+  // The pages shown of the open book, each once, the last kPagesRemembered of
+  // them, with the newest just before `historyAt_`; and whether the pending
+  // page was asked for as it was shown.
   std::array<PageShown, kPagesRemembered> history_{};
   std::size_t historyCount_ = 0;
   std::size_t historyAt_ = 0;
@@ -751,9 +773,9 @@ class BookViewer final : public Screen, private MenuSource {
 
   // The page's pictures.
   std::unique_ptr<PagePictures> pictures_;
-  bool epubSaid_ = false;  // A line has said where the open book's EPUB is.
+  bool epubSaid_ = false;  // The viewer has logged where the open book's EPUB is.
 
-  // What finds and sets the pages.
+  // What finds and lays out the pages.
   PageFinder finder_;
   // The bytes of the page's own pictures, which the panel places them from.
   std::unique_ptr<std::uint8_t[]> letters_;
@@ -764,20 +786,20 @@ class BookViewer final : public Screen, private MenuSource {
   PageDrawer drawer_;
   MenuDrawer menuDrawer_;
 
-  // How long the parts of making the page took.
+  // How long each part of making the page took.
   std::uint64_t openUs_ = 0;
   std::uint64_t pagedUs_ = 0;
   std::uint64_t drawnUs_ = 0;
   std::uint64_t picturedUs_ = 0;
 
-  // The state of a chapter's import: the budget and the importer, and how
-  // far the import has got; which chapter, and what the bundle records of
-  // the book, which the EPUB must match; the EPUB being looked for, by the
-  // names it may have, and which name is next; when the import began; whether
-  // the note is on its way to the panel, and whether the viewer has drawn it;
-  // whether the import was cancelled, or failed and why; whether the book's
-  // bundle is closed; and whether the viewer has freed its memory for the
-  // import.
+  // The state of a chapter's import: the budget and the importer, and how far
+  // the import has progressed; which chapter, and what the bundle records of
+  // the book, which the EPUB must match; the EPUB that the viewer is looking
+  // for, by the names it may have, and which name is next; when the import
+  // began; whether the note is on its way to the panel, and whether the viewer
+  // has drawn it; whether the import was canceled, or failed and why; whether
+  // the book's bundle is closed; and whether the viewer has freed its memory
+  // for the import.
   epub::MemoryBudget budget_;
   std::unique_ptr<BookImporter> importer_;
   Import import_ = Import::kLooking;
@@ -792,18 +814,19 @@ class BookViewer final : public Screen, private MenuSource {
   bool importFailed_ = false;
   NotImported whyNot_ = NotImported::kNoEpub;
   NotOpened whyNotOpened_ = NotOpened::kUnreadable;
-  std::string notOpenedWhy_;  // What the log says of it.
+  std::string notOpenedWhy_;  // What the log states about it.
   std::string importTitle_;
   bool bundleClosed_ = false;
   bool memoryOut_ = false;
   bool giveUpMemory_ = false;
   std::size_t imported_ = 0;
   std::size_t memoryGivenUp_ = 0;
-  // Making a book's bundle: whether it is that, and not a chapter, being
-  // imported; when the EPUB it is made of was last written; whether
-  // anything of it has been written, which is taken away if it is not
-  // finished; whether one was made as the book was last chosen, which is not
-  // made again if it still cannot be used; and how many have been.
+  // Making a book's bundle: whether the viewer is making a bundle, and not
+  // importing a chapter; when the EPUB it is made from was last written;
+  // whether the importer has written any of it, which the viewer removes if it
+  // is not finished; whether the importer made one when the book was last
+  // chosen, which the viewer does not make again if it still cannot use it; and
+  // how many bundles the viewer has made.
   bool making_ = false;
   std::uint32_t epubModified_ = 0;
   bool bundleBegun_ = false;

@@ -25,9 +25,9 @@ constexpr std::string_view kReplacedFile = "/biblionaut-check/settings";
 
 constexpr std::size_t kFileBytes = StorageCheck::kBlockBytes * StorageCheck::kBlocks;
 
-// The files that are held open together: the data file, and as many more
-// as storage has room for, each made for the purpose. Their names differ
-// in the last character.
+// The files that the check holds open together: the data file, and as
+// many more as storage has room for, each created for the purpose. Their
+// names differ in the last character.
 constexpr std::string_view kOneOfMany = "/biblionaut-check/open-0";
 constexpr std::size_t kMadeToBeOpen = core::Storage::kMaxOpen - 1;
 
@@ -44,19 +44,19 @@ constexpr std::size_t kFirstLength = 100;
 constexpr std::uint8_t kSecondFill = 0xB2;
 constexpr std::size_t kSecondLength = 300;
 
-// The byte the data file holds at `offset`: different from its neighbours
-// and from the byte a block further on, so that data landing in the wrong
-// place shows.
+// The byte the data file holds at `offset`: different from its neighbors
+// and from the byte a block further on, so that data that lands in the
+// wrong place shows up.
 constexpr std::uint8_t ByteAt(std::size_t offset) noexcept {
   return static_cast<std::uint8_t>((static_cast<std::uint32_t>(offset) * 2654435761U) >> 24U);
 }
 
-// What the block that is written over holds afterwards: every bit of what
-// it held before turned over.
+// What the overwritten block holds afterward: every bit of what it held
+// before, inverted.
 constexpr std::uint8_t kChangedBits = 0xFF;
 
-// What every byte of a block is combined with: nothing, but for the block
-// that was written over.
+// What the check combines every byte of a block with: nothing, except for
+// the block that it overwrote.
 constexpr std::uint8_t BitsOfBlock(std::size_t block) noexcept {
   return block == StorageCheck::kChangedBlock ? kChangedBits : std::uint8_t{0};
 }
@@ -70,8 +70,9 @@ bool HoldsFileFrom(std::span<const std::uint8_t> bytes, std::size_t offset, std:
   return true;
 }
 
-// The blocks read back after the file was changed: the one written over,
-// those either side of it, and the one added at the end.
+// The blocks the check reads back after it changes the file: the
+// overwritten block, the blocks on either side of it, and the block
+// appended at the end.
 constexpr std::array<std::size_t, 4> kReadBack = {StorageCheck::kChangedBlock - 1, StorageCheck::kChangedBlock,
                                                   StorageCheck::kChangedBlock + 1, StorageCheck::kBlocks};
 
@@ -105,8 +106,8 @@ void StorageCheck::Tick() noexcept {
     case Step::kNone:
       break;
     case Step::kMakeDirectory: {
-      // Left behind by a run that was cut short, perhaps: that is no
-      // failure.
+      // A run that was cut short may have left the directory behind,
+      // which is not a failure.
       const StorageStatus status = storage_.MakeDirectory(kDirectory);
       if (status != StorageStatus::kOk && status != StorageStatus::kExists) {
         Fail(status);
@@ -231,7 +232,7 @@ void StorageCheck::ReadScattered() noexcept {
 void StorageCheck::Update() noexcept {
   const StorageStatus status = file_.Open(storage_, kDataFile, core::OpenMode::kUpdate);
   if (status != StorageStatus::kOk || file_.Size() != kFileBytes) {
-    Fail(status);  // kOk: it opened, and is not the length it was written.
+    Fail(status);  // kOk: it opened, but its length is not the length the check wrote.
     return;
   }
   // A file that is open to be written cannot be opened again.
@@ -244,7 +245,7 @@ void StorageCheck::Update() noexcept {
     Fail(again);
     return;
   }
-  // Over one block in the middle.
+  // Overwrites one block in the middle.
   const std::size_t offset = kChangedBlock * kBlockBytes;
   for (std::size_t i = 0; i < data_.size(); ++i) {
     data_[i] = static_cast<std::uint8_t>(ByteAt(offset + i) ^ kChangedBits);
@@ -299,7 +300,7 @@ void StorageCheck::OpenMany() noexcept {
     many_.fill(core::kNoFile);
   }
   if (count_ < kMadeToBeOpen) {
-    // One more file made, and kept open.
+    // Creates one more file, and keeps it open.
     OneOfManyPath path{};
     const StorageStatus status = storage_.Open(OneOfMany(count_, path), core::OpenMode::kCreate, many_[count_]);
     if (status != StorageStatus::kOk) {
@@ -309,7 +310,8 @@ void StorageCheck::OpenMany() noexcept {
     ++count_;
     return;
   }
-  // The last place, and then one more than there is room for.
+  // Fills the last slot, and then opens one more file than there is room
+  // for.
   StorageStatus status = storage_.Open(kDataFile, core::OpenMode::kRead, many_.back());
   if (status != StorageStatus::kOk) {
     Fail(status);
@@ -356,7 +358,8 @@ void StorageCheck::Replace(std::uint8_t fill, std::size_t length) noexcept {
 }
 
 void StorageCheck::ReadReplaced() noexcept {
-  // The way a file written like that is read: recovery first.
+  // Reads the file the way a file written like that is read: recovery
+  // first.
   StorageStatus status = core::RecoverReplacement(storage_, kReplacedFile);
   if (status == StorageStatus::kOk) {
     status = file_.Open(storage_, kReplacedFile, core::OpenMode::kRead);
@@ -417,7 +420,7 @@ void StorageCheck::Fail(StorageStatus status) noexcept {
   failedStatus_ = status;
   BN_TRACE_INSTANT(kInstantStorageCheckFailed,
                    (std::uint32_t{std::to_underlying(step_)} * 100U) + std::uint32_t{std::to_underlying(status)});
-  // Leave as little behind as can be managed; none of this is checked.
+  // Leaves as little behind as possible, and checks none of the results.
   file_.Close();
   CloseMany();
   replacement_.Abandon();

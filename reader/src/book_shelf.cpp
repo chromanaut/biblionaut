@@ -12,14 +12,14 @@ namespace bn::reader {
 
 namespace {
 
-// The longest name of a book that is listed.
+// The longest book name that the shelf lists.
 constexpr std::size_t kLongestName = 255;
 constexpr std::string_view kBundleEnding = ".bundle";
 constexpr std::string_view kEpubEnding = ".epub";
 
 char Folded(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
 
-// Whether two names are the same, in any case, as a card's are.
+// Whether two names are the same, ignoring case, as a card compares them.
 bool SameFolded(std::string_view a, std::string_view b) noexcept {
   return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) { return Folded(x) == Folded(y); });
 }
@@ -29,14 +29,15 @@ bool IsEpubName(std::string_view name) noexcept {
   return name.size() >= kEpubEnding.size() && SameFolded(name.substr(name.size() - kEpubEnding.size()), kEpubEnding);
 }
 
-// The name of the book a file is of: a bundle's without .bundle, as the
-// EPUB it is of is named (reader/book_epub.h), and an EPUB's without .epub.
+// The name of the book that a file belongs to: a bundle's name without
+// .bundle, which is how its EPUB is named (reader/book_epub.h), and an
+// EPUB's name without .epub.
 std::string_view BundleStem(std::string_view name) noexcept {
   return name.ends_with(kBundleEnding) ? name.substr(0, name.size() - kBundleEnding.size()) : name;
 }
 std::string_view EpubStem(std::string_view name) noexcept { return name.substr(0, name.size() - kEpubEnding.size()); }
 
-// The statuses of a bundle that is to be made again from its EPUB.
+// The statuses of a bundle that must be rebuilt from its EPUB.
 bool IsUnusable(epub::BundleStatus status) noexcept {
   return status == epub::BundleStatus::kNotBundle || status == epub::BundleStatus::kOtherVersion ||
          status == epub::BundleStatus::kDamaged;
@@ -60,7 +61,7 @@ BookShelf::~BookShelf() = default;
 void BookShelf::List() noexcept {
   names_.clear();
   epubs_.clear();
-  // Every file of the folder, a bundle or an EPUB.
+  // Every file in the folder, each a bundle or an EPUB.
   core::DirectoryHandle directory = core::kNoDirectory;
   if (storage_.OpenDirectory(kFolder, directory) != core::StorageStatus::kOk) {
     return;
@@ -72,8 +73,8 @@ void BookShelf::List() noexcept {
   core::FileInfo info;
   while (storage_.NextInDirectory(directory, name, length, info) == core::StorageStatus::kOk && length > 0) {
     const std::string_view found(name.data(), std::min(length, name.size()));
-    // A name that begins with a dot is hidden, as the `._` files a Mac
-    // writes beside each file it copies to a card are.
+    // A name that begins with a dot is hidden, as are the `._` files a Mac
+    // writes beside each file it copies to a card.
     if (info.isDirectory || found.starts_with('.')) {
       continue;
     }
@@ -84,8 +85,8 @@ void BookShelf::List() noexcept {
   }
   storage_.CloseDirectory(directory);
 
-  // Each bundle; and each EPUB that has none beside it, as the bundle it is
-  // to have; in the order of their names.
+  // Lists each bundle, and each EPUB that has no bundle beside it as the
+  // bundle it is to have, in the order of their names.
   const auto besideEpub = [](std::string_view bundle, std::string_view epub) {
     return SameFolded(BundleStem(bundle), EpubStem(epub));
   };
@@ -197,7 +198,7 @@ bool BookShelf::BeginCheck() noexcept {
   if (path.empty() || checked_) {
     return false;
   }
-  // An EPUB gone since the books were listed has nothing to say.
+  // The shelf does not check an EPUB removed since it listed the books.
   core::FileInfo info;
   if (storage_.Stat(path, info) != core::StorageStatus::kOk || info.isDirectory) {
     return false;
@@ -221,7 +222,7 @@ bool BookShelf::BeginCheck() noexcept {
     stream_.SendText(line.View());
     return false;
   }
-  // One that is no ZIP file is no EPUB a bundle was made of.
+  // An EPUB that is not a ZIP file cannot be one a bundle was built from.
   if (check_->archive.Open(check_->file) != epub::ZipStatus::kOk) {
     ToMakeAgain(Remake::kOtherEpub);
     return false;
@@ -251,7 +252,7 @@ bool BookShelf::Opened() noexcept {
     return false;
   }
   chapters_ = bundle_.Book().documents;
-  // A language that cannot be read is taken as none named.
+  // Treats a language that cannot be read as none named.
   static_cast<void>(bundle_.ReadString(epub::BundleString::kLanguage, languageRoom_, language_));
   return true;
 }
@@ -292,7 +293,7 @@ bool BookShelf::ReadPlace() noexcept {
     stream_.SendText(line.View());
     return false;
   }
-  // It stays saved as it was, until a page is shown elsewhere.
+  // The saved place stays as it is until the viewer shows a page elsewhere.
   hasSaved_ = true;
   saved_ = place;
   left_ = place;
@@ -341,7 +342,7 @@ void BookShelf::SavePlace() noexcept {
   const epub::PlaceStatus status = places_.Write(path, place);
   LogLine line;
   if (status != epub::PlaceStatus::kOk) {
-    // Tried again for the next page shown.
+    // The shelf tries again for the next page shown.
     placesMade_ = false;
     line.Text("book: its place could not be saved (")
         .Text(epub::PlaceStatusName(status))

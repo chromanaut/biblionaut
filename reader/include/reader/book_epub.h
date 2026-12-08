@@ -6,25 +6,26 @@
 
 namespace bn::reader {
 
-// Where on the card the EPUB a bundle was made of may be, by the bundle's
-// name, as the import check names a bundle after its book
-// (reader/import_check.h): a bundle `NAME.bundle`, or `NAME`, is of
-// `NAME.epub` beside it; or of `/books/NAME.epub`, or of `/books/A/B.epub`
-// for a NAME that is `A-B`, which is what a book one folder down has its
-// bundle called; and the same from the top of the card, which the import
-// check looks in when `/books` has no book.
+// The places on the card where the EPUB that a bundle was built from may
+// be, found from the bundle's name, as the import check names a bundle
+// after its book (reader/import_check.h). A bundle `NAME.bundle`, or
+// `NAME`, may belong to `NAME.epub` beside it; to `/books/NAME.epub`; or,
+// for a NAME of the form `A-B`, to `/books/A/B.epub`, which is how the
+// import check names the bundle of a book one folder down; and to the same
+// names from the top of the card, where the import check looks when
+// `/books` has no book.
 //
-// Which of them is the bundle's EPUB is the caller's to find: the first
-// that is as long as the bundle says its EPUB is, and whose ZIP directory
-// has the checksum the bundle says (epub::ZipDirectorySum). When it was
-// last written is not looked at, since a bundle made on a computer has the
-// computer's time for its EPUB, which a card's file system keeps in
-// another form.
+// The caller finds which of them is the bundle's EPUB: the first whose
+// length is the one the bundle records for its EPUB, and whose ZIP
+// directory has the checksum the bundle records (epub::ZipDirectorySum).
+// The search ignores when the EPUB was last written, since a bundle built
+// on a computer records the computer's time for its EPUB, which a card's
+// file system stores in another form.
 //
 // Puts the next of those paths, from the one numbered `at`, into `path`,
-// moves `at` past it, and says true; or says false, `path` empty, once
-// there are no more. Begin with `at` 0. A name that is no path storage
-// takes is passed over, and so is one looked at already.
+// moves `at` past it, and returns true; or returns false, with `path`
+// empty, once there are no more. Begin with `at` 0. Skips a name that is
+// not a path the storage accepts, and a name already considered.
 bool NextEpubPath(std::string_view bundlePath, std::size_t& at, std::string& path) noexcept;
 
 }  // namespace bn::reader

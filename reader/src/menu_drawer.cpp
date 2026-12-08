@@ -15,8 +15,8 @@ MenuDrawer::Look MenuDrawer::Begin(GlyphPanel& panel, std::span<std::uint8_t> ow
   panel_ = &panel;
   panel.Clear();
   Look look;
-  // Its text is set as a paragraph that says nothing of how it is set: the
-  // title and the option in force bold.
+  // Lays out the text as an unstyled paragraph, with the title and the
+  // option in force in bold.
   const epub::SegmentBlock head;
   layout::BlockMeasures measures;
   setting_.MeasureBlock(head, measures);
@@ -36,7 +36,7 @@ MenuDrawer::Look MenuDrawer::Begin(GlyphPanel& panel, std::span<std::uint8_t> ow
   look.height = panel.PageHeight();
   clipRight_ = look.width - look.edge;
 
-  // The strip all ink, as thick as the square before the item marked.
+  // The strip of solid ink, as thick as the square before the marked item.
   look.box = static_cast<std::uint8_t>(std::clamp<std::int32_t>(look.lineHeight / 3, 2, UINT8_MAX));
   const std::size_t inkBytes = draw::PictureBytes(UINT8_MAX, look.box);
   inkThickness_ = 0;
@@ -62,7 +62,7 @@ void MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::span<std::uint8_
   PlaceText(source.MenuTitle(list), look.edge, look.edge + look.below, look.bold);
   PlaceRule(look, look.edge);
 
-  // As many of the list's items as there is room for, the window of them
+  // As many of the list's items as there is room for: the window of items
   // that holds the mark.
   const std::int32_t firstTop = look.edge + (2 * look.pitch);
   const auto rows =
@@ -151,9 +151,10 @@ void MenuDrawer::PlaceInk(std::int32_t left, std::int32_t top, std::uint32_t wid
   if (width == 0 || thickness == 0 || thickness > inkThickness_) {
     return;
   }
-  // A shorter or thinner piece of the strip is as much ink, its first bytes
-  // read as a picture of that size; placed again along the line as many
-  // times as it takes, the last where the line ends, over the one before.
+  // A shorter or thinner piece of the strip is just as much ink: the panel
+  // reads the strip's first bytes as a picture of that size. The drawer
+  // places the piece along the line as many times as it takes, the last
+  // piece ending where the line ends and overlapping the one before.
   const auto piece = static_cast<std::uint8_t>(std::min<std::uint32_t>(width, UINT8_MAX));
   for (std::uint32_t done = 0; done < width; done += piece) {
     const std::uint32_t at = std::min<std::uint32_t>(done, width - piece);

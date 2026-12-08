@@ -27,87 +27,90 @@
 
 namespace bn::reader {
 
-// Imports a book on the device: makes the bundle of an EPUB (epub/bundle.h,
+// Imports a book on the device: builds the bundle of an EPUB (epub/bundle.h,
 // epub/book_bundle.h), and imports the documents of its spine into it as
-// chapters (epub/chapter_import.h), one at a time and in whatever order
-// they are asked for. It is what the import check imports with
-// (reader/import_check.h), and what a reader that imports its own books
-// would.
+// chapters (epub/chapter_import.h), one at a time and in whatever order the
+// caller asks for them. The import check imports with it
+// (reader/import_check.h), and so would a reading application that imports
+// its own books.
 //
-// The work is done a piece at a time, as the readers it drives do theirs:
-// each piece is begun, and then Step() is called until it says there is no
-// more. In the order they are done:
+// The importer does its work a piece at a time, as the readers it drives do
+// theirs: the caller begins each piece, and then calls Step() until Step()
+// reports that there is no more to do. In the order the caller does them:
 //
-//   OpenBook()      the EPUB opened, and its package read
-//   OpenBookOf()    the same, if it is the EPUB a bundle was made of
-//   BeginBundle()   its bundle made; the bundle's file is closed once it is
-//   BeginAdding()   a bundle of the book opened to be added to
-//   BeginChapter()  a document of its spine imported, and committed
-//   BeginReading()  a bundle opened as something that only reads it would
-//   CloseBundle()   the bundle closed, the book staying open
-//   Close()         all of it closed
+//   OpenBook()      opens the EPUB and reads its package
+//   OpenBookOf()    the same, if it is the EPUB a bundle was built from
+//   BeginBundle()   builds its bundle, and closes the file once it is built
+//   BeginAdding()   opens a bundle of the book for adding chapters
+//   BeginChapter()  imports a document of its spine, and commits it
+//   BeginReading()  opens a bundle as code that only reads it would
+//   CloseBundle()   closes the bundle, and leaves the book open
+//   Close()         closes everything
 //
-// A bundle may be added to whether it was made a moment ago or long
-// before, but it has to be of the book that is open. OpenBookOf() opens an
-// EPUB only if it is the one a bundle says it was made of: as long as the
-// bundle says, and with the checksum of its ZIP directory the bundle says
-// (epub::ZipDirectorySum), which is summed first, a step at a time.
+// A caller may add to a bundle whether it was built a moment ago or long
+// before, but the bundle must belong to the book that is open. OpenBookOf()
+// opens an EPUB only if a bundle records that it was built from that EPUB:
+// the EPUB must have the length the bundle records, and its ZIP directory
+// the checksum the bundle records (epub::ZipDirectorySum). The importer
+// computes that checksum first, a step at a time.
 //
 // A step is one call into one of the readers: a step of the package reader,
-// of the bundle's maker, of opening the bundle, of the chapter importer or
-// of a commit. Whoever drives it may let go between any two, and may give
-// it all up between any two (Close()): the bundle keeps every chapter
-// committed before, and a chapter whose commit was given up is committed or
-// is not, as when the power goes (epub/bundle.h).
+// of the bundle builder, of opening the bundle, of the chapter importer or
+// of a commit. The caller may pause between any two steps, and may abandon
+// all the work between any two (Close()). The bundle then keeps every
+// chapter committed before, and a chapter whose commit was abandoned is
+// either committed or not, as when the power fails (epub/bundle.h).
 //
-// The parser, the package reader and the table of a book's rules are given
-// what the budget it is made with gives them (epub/memory_budget.h). It
-// does all it does to the card through the storage it is given.
+// The importer gives the parser, the package reader and the table of a
+// book's rules the memory that its budget sets (epub/memory_budget.h). It
+// does all its reading and writing of the card through the storage that
+// the caller passes.
 //
-// Used by one task. Without PSRAM it is 173 KB, and more with a larger
-// budget: 39 KB itself, most of it the pages a book's files and its bundle
-// are read and written through; and 134 KB it takes from the heap by
-// itself, in pieces none larger than 32 KB, so that the heap need give no
-// block larger than it: the inflater's window, the parser's memory, the
-// package reader's, the table of rules, what the chapter importer works in
-// and what it keeps a chapter's characters in. What reads pictures' sizes
-// is 20 KB more, apart from it too.
+// One task uses it. Without PSRAM it uses 173 KB, and more with a larger
+// budget. It occupies 39 KB itself, most of it the pages through which it
+// reads and writes a book's files and its bundle. It allocates 134 KB more
+// from the heap separately, in pieces none larger than 32 KB, so that the
+// heap need provide no block larger than that: the inflater's window, the
+// parser's memory, the package reader's, the table of rules, the chapter
+// importer's working memory and the memory that holds a chapter's
+// characters. The code that reads pictures' sizes needs 20 KB more, which
+// the importer also allocates separately.
 class BookImporter {
  public:
   // What it is doing, or has open.
   enum class State : std::uint8_t {
     kNothing,         // No book is open.
-    kSumming,         // A book is being opened: its ZIP directory summed,
-    kReadingPackage,  // and its package read.
+    kSumming,         // Opening a book: computing its ZIP directory's checksum,
+    kReadingPackage,  // then reading its package.
     kBookOpen,        // A book is open, and no bundle.
-    kMakingBundle,    // Its bundle is being made.
-    kOpeningToAdd,    // A bundle is being opened to be added to,
-    kAdding,          // and is open, to be added to.
-    kImporting,       // A chapter is being imported,
-    kCommitting,      // or committed.
-    kOpeningToRead,   // A bundle is being opened to be read,
-    kReading,         // and is open, to be read.
-    kFailed,          // Something failed: Failed() says what.
+    kMakingBundle,    // Building its bundle.
+    kOpeningToAdd,    // Opening a bundle for adding chapters.
+    kAdding,          // The bundle is open for adding chapters.
+    kImporting,       // Importing a chapter,
+    kCommitting,      // or committing it.
+    kOpeningToRead,   // Opening a bundle for reading.
+    kReading,         // The bundle is open for reading.
+    kFailed,          // Something failed: Failed() returns what.
   };
 
   // What failed.
   enum class Failure : std::uint8_t {
     kNone,
-    kOutOfTurn,         // Something was asked of it that is not to be asked now.
+    kOutOfTurn,         // The caller asked for something out of turn.
     kBookNotOpened,     // The EPUB's file.
     kNotZip,            // The EPUB is not a ZIP file that can be read.
     kPackage,           // Its package.
-    kBundleNotCreated,  // The bundle's file: nothing of it was made.
-    kBundleNotMade,     // The bundle, whose file was made.
-    kNotAddedTo,        // The bundle, opened to be added to.
+    kBundleNotCreated,  // The bundle's file, which was not created.
+    kBundleNotMade,     // The bundle, whose file was created.
+    kNotAddedTo,        // The bundle, opened for adding chapters.
     kSpine,             // The bundle's record of a document of the spine.
-    kNotImported,       // A chapter, which the importer could not go on with.
+    kNotImported,       // A chapter, which the chapter importer could not continue.
     kNotCommitted,      // A chapter's commit.
-    kNotRead,           // The bundle, opened to be read.
-    kNotTheBook,        // The EPUB, which is not the one the bundle was made of.
+    kNotRead,           // The bundle, opened for reading.
+    kNotTheBook,        // The EPUB, which is not the one the bundle was built from.
   };
 
-  // What failed, as the import check says it: "its package cannot be read".
+  // What failed, in the import check's words: "its package cannot be read".
   static const char* FailureName(Failure failure) noexcept;
 
   // `storage` has the card; `budget` is the device's.
@@ -117,78 +120,80 @@ class BookImporter {
   BookImporter& operator=(const BookImporter&) = delete;
   ~BookImporter() = default;
 
-  // Whether it has the memory it takes from the heap besides itself: without
-  // it, it is not to be used.
+  // Whether it allocated the memory it needs from the heap besides itself.
+  // Without that memory, the caller must not use the importer.
   bool HasMemory() const noexcept {
     return window_ && !xmlMemory_.empty() && !packageMemory_.empty() && !rulesMemory_.empty() && work_ && characters_;
   }
   const epub::MemoryBudget& Budget() const noexcept { return budget_; }
 
-  // Opens the EPUB at `path`, and begins reading its package; whatever was
-  // open is closed first. False if it failed at once.
+  // Closes whatever was open, opens the EPUB at `path`, and begins reading
+  // its package. False if it failed at once.
   [[nodiscard]] bool OpenBook(std::string_view path) noexcept;
-  // Opens the EPUB at `path` as OpenBook() does, if it is the one `book`
-  // says a bundle was made of: it fails kNotTheBook if it is not as long,
-  // and once its directory is summed if that has another checksum. False
-  // if it failed at once.
+  // Opens the EPUB at `path` as OpenBook() does, if it is the EPUB that
+  // `book` records a bundle was built from. It fails with kNotTheBook if the
+  // EPUB's length differs, or, once it has computed the checksum of the
+  // EPUB's directory, if that checksum differs. False if it failed at once.
   [[nodiscard]] bool OpenBookOf(std::string_view path, const epub::BundleBook& book) noexcept;
-  // Begins making the bundle of the book that is open, at `path`: whatever
-  // is there is made again from nothing. The bundle says the EPUB was last
-  // written at `epubModified`, and that `madeBy` made it, as much of it as
-  // a bundle has room for. False if it failed at once.
+  // Begins building, at `path`, the bundle of the open book, and rebuilds
+  // whatever is there from nothing. The bundle records that the EPUB was
+  // last written at `epubModified`, and that `madeBy` built it, as much of
+  // `madeBy` as a bundle has room for. False if it failed at once.
   [[nodiscard]] bool BeginBundle(std::string_view path, std::uint32_t epubModified, std::string_view madeBy) noexcept;
-  // Begins opening the bundle at `path`, of the book that is open, to be
-  // added to. False if it failed at once.
+  // Begins opening the bundle at `path`, which belongs to the open book,
+  // for adding chapters. False if it failed at once.
   [[nodiscard]] bool BeginAdding(std::string_view path) noexcept;
-  // Begins importing the document `chapter` of the spine of the bundle
-  // that is open to be added to, and committing it; a document that is
-  // none, or has no file, is committed as such and not imported. False if
-  // it failed at once.
+  // Begins importing document `chapter` of the spine into the bundle that
+  // is open for adding chapters, and committing it. It commits a spine item
+  // that is no document, or that has no file, as such, without importing
+  // it. False if it failed at once.
   [[nodiscard]] bool BeginChapter(std::size_t chapter) noexcept;
-  // Begins opening the bundle at `path` to be read, while no bundle is open.
-  // False if it failed at once.
+  // Begins opening the bundle at `path` for reading. Call it only while no
+  // bundle is open. False if it failed at once.
   [[nodiscard]] bool BeginReading(std::string_view path) noexcept;
 
-  // Does the next piece of whatever was begun. True if there is more to do;
-  // false once it is over, and then CurrentState() says whether it ended well.
+  // Does the next piece of whatever was begun. Returns true if there is more
+  // to do; false once the work is over, and then CurrentState() reports
+  // whether it succeeded.
   [[nodiscard]] bool Step() noexcept;
 
-  // Closes the bundle, giving up whatever was being done with it; the book
-  // stays open.
+  // Closes the bundle and abandons whatever work was under way on it; the
+  // book stays open.
   void CloseBundle() noexcept;
-  // Closes everything, giving up whatever was under way.
+  // Closes everything, and abandons whatever work was under way.
   void Close() noexcept;
 
   State CurrentState() const noexcept { return state_; }
-  // What failed, and the status of what it failed in, by name ("no
-  // container"); kNone and "" while nothing has.
+  // What failed, and the name of the status of the part that failed ("no
+  // container"); kNone and "" while nothing has failed.
   Failure Failed() const noexcept { return failure_; }
   const char* FailedStatus() const noexcept { return failedStatus_; }
 
-  // Of the book that is open: its package, once read; what its bundle's
-  // maker made, once it has; and the bundle open, to be added to or read.
+  // For the open book: its package, once read; what the bundle builder
+  // built, once it has built it; and the open bundle, for adding chapters
+  // or reading.
   const epub::Package& Package() const noexcept { return package_; }
   const epub::BookBundler& Bundler() const noexcept { return bundler_; }
   epub::Bundle& Bundle() noexcept { return bundle_; }
   core::BlockFile& BundleFile() noexcept { return bundleFile_; }
-  // A page of memory, the bundle's size of one, that nothing of the
-  // importer's uses while a bundle is open to be read: for the caller to
-  // read the bundle into.
+  // A page of memory, of the bundle's page size, that the importer does not
+  // use while a bundle is open for reading. The caller can read the bundle
+  // into it.
   std::span<std::uint8_t> SparePage() noexcept { return records_; }
-  // The memory the chapter importer keeps the characters of the chapter in
-  // hand in (epub/segment.h, the page of characters), which nothing of the
-  // importer's uses while no chapter is being imported: for the caller to
-  // gather a book's characters in, kCharacterSetBytes.
+  // The memory in which the chapter importer holds the characters of the
+  // chapter it is importing (epub/segment.h, the page of characters). The
+  // importer does not use it while no chapter is being imported, so the
+  // caller can gather a book's characters in it: kCharacterSetBytes.
   std::span<std::uint8_t> SpareCharacters() noexcept { return BytesOf(characters_); }
 
-  // Of the chapter imported last, or in hand: its record, once it is
-  // committed or is being; whether the importer was given a document of
-  // it; and how many steps of the importer's it took.
+  // For the chapter imported last, or being imported: its record, once the
+  // importer commits it or begins to; whether the chapter importer received
+  // a document for it; and how many steps the chapter importer took over it.
   const epub::BundleChapter& Record() const noexcept { return record_; }
   bool HadDocument() const noexcept { return hadDocument_; }
   std::uint32_t ChapterSteps() const noexcept { return chapterSteps_; }
-  // What imported it, the parser, the table of the book's rules and what
-  // finds a document's sheets, for what they say they used.
+  // The chapter importer, the parser, the table of the book's rules and the
+  // code that finds a document's style sheets, for the use they report.
   const epub::ChapterImporter& Importer() const noexcept { return importer_; }
   const epub::XmlParser& Parser() const noexcept { return xml_; }
   const epub::CssRules& Rules() const noexcept { return rules_; }
@@ -196,14 +201,14 @@ class BookImporter {
 
  private:
   void Fail(Failure failure, const char* status) noexcept;
-  // Begins committing record_ as the chapter in hand.
+  // Begins committing record_ as the chapter being imported.
   bool BeginCommit() noexcept;
-  // Opens the EPUB at `path` twice and reads its ZIP directory, whatever
-  // was open closed first. False if it failed.
+  // Closes whatever was open, then opens the EPUB at `path` twice and reads
+  // its ZIP directory. False if it failed.
   bool OpenFiles(std::string_view path) noexcept;
-  // Begins reading the package of the EPUB open.
+  // Begins reading the package of the open EPUB.
   bool BeginPackage() noexcept;
-  // The step taken in each thing being done.
+  // One step of each piece of work.
   bool SumDirectory() noexcept;
   bool ReadPackage() noexcept;
   bool MakeBundle() noexcept;
@@ -211,10 +216,11 @@ class BookImporter {
   bool Import() noexcept;
   bool Commit() noexcept;
 
-  // A piece of memory it takes from the heap by itself: the larger ones
-  // are had so, apart from it, so that the device's heap need give no block
-  // larger than the largest of them. Empty where it could not be had, and
-  // then it is not to be used (HasMemory()).
+  // A piece of memory that the importer allocates from the heap separately.
+  // It allocates the larger pieces this way, apart from itself, so that the
+  // device's heap need provide no block larger than the largest of them. A
+  // piece is empty where its allocation failed, and then the caller must not
+  // use the importer (HasMemory()).
   template <std::size_t Bytes>
   struct alignas(8) Piece {
     std::array<std::uint8_t, Bytes> bytes{};
@@ -227,10 +233,10 @@ class BookImporter {
   static std::span<std::uint8_t> BytesOf(const std::unique_ptr<Piece<Bytes>>& piece) noexcept {
     return piece ? std::span<std::uint8_t>(piece->bytes) : std::span<std::uint8_t>();
   }
-  // A piece whose size is the budget's, known only as the importer is made:
-  // `words` is made to hold it, in words of eight bytes so that it is
-  // aligned as a Piece is, and the bytes are given; none where they could
-  // not be had.
+  // A piece whose size the budget sets, known only when the importer is
+  // constructed. Allocates `words` to hold it, in words of eight bytes so
+  // that it is aligned as a Piece is, and returns the bytes; returns none
+  // where the allocation failed.
   static std::span<std::uint8_t> TakeBytes(std::unique_ptr<std::uint64_t[]>& words, std::size_t bytes) noexcept;
 
   core::Storage& storage_;
@@ -244,14 +250,14 @@ class BookImporter {
   bool hadDocument_ = false;
   std::uint32_t chapterSteps_ = 0;
 
-  // Aligned, and a multiple of four long, so that a device's card driver
-  // takes them as they are. The book is open twice, once for its directory
-  // and once for its entries, as epub/zip.h advises.
+  // Aligned, and a multiple of four bytes long, so that a device's card
+  // driver uses them as they are. The importer opens the book twice, once
+  // for its directory and once for its entries, as epub/zip.h recommends.
   alignas(4) std::array<std::uint8_t, 4096> directoryBuffer_{};
   alignas(4) std::array<std::uint8_t, 4096> entriesBuffer_{};
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> bundleBuffer_{};
-  // The page the bundle's maker works in, and then whatever opens the
-  // bundle; and the page the maker gathers records in.
+  // The page that the bundle builder works in, and then the code that opens
+  // the bundle; and the page in which the builder gathers records.
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page_{};
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> records_{};
   epub::MemoryBudget budget_;
@@ -270,8 +276,8 @@ class BookImporter {
   core::BlockFile directoryFile_;
   core::BlockFile entriesFile_;
   epub::ZipArchive archive_;
-  // What sums its directory, for OpenBookOf(), and the checksum the bundle
-  // says it has.
+  // The code that computes the checksum of the EPUB's directory, for
+  // OpenBookOf(), and the checksum that the bundle records.
   epub::ZipDirectorySum sum_;
   std::uint32_t directoryChecksum_ = 0;
   epub::ZipEntryReader entryReader_;
@@ -279,10 +285,11 @@ class BookImporter {
   epub::XmlParser xml_;
   epub::Package package_;
   epub::PackageChapters chapters_;  // Which chapter a link leads to, for the importer.
-  epub::BundlePictures pictures_;   // The book's, for the importer,
-  // and what reads their sizes: 20 KB of its own on the heap, apart from
-  // the importer, so that it takes no larger a block than it must. None if
-  // it could not be had, and then no size is read.
+  epub::BundlePictures pictures_;   // The book's pictures, for the importer,
+  // and the code that reads their sizes: 20 KB that the importer allocates
+  // on the heap separately, so that it needs no larger a block than it
+  // must. Null if the allocation failed, and then the importer reads no
+  // sizes.
   std::unique_ptr<draw::PictureSizes> sizer_;
   epub::BookBundler bundler_;
   core::BlockFile bundleFile_;
@@ -291,7 +298,7 @@ class BookImporter {
   epub::CssRules rules_;
   epub::DocumentSheets sheets_;
   epub::ChapterImporter importer_;
-  std::optional<epub::ZipChapterDocument> document_;  // The document of the chapter in hand.
+  std::optional<epub::ZipChapterDocument> document_;  // The document of the chapter being imported.
 };
 
 }  // namespace bn::reader

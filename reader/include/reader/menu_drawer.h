@@ -13,43 +13,46 @@
 
 namespace bn::reader {
 
-// Draws the list a menu (reader/menu.h) shows as a page of its own, placed
-// in a glyph panel (reader/glyph_panel.h), for any screen that has a menu;
-// and a note of the screen's own, such as why part of a book is not there,
-// as a page of the same look.
+// Draws the list that a menu (reader/menu.h) shows as a separate page,
+// placed in a glyph panel (reader/glyph_panel.h), for any screen that has a
+// menu. It also draws a screen's own note, such as why part of a book is
+// missing, as a page that looks the same.
 //
-// Its text is set in the faces the screen reads in, as a paragraph that
-// says nothing of how it is set: the list's title in bold at the top, with
-// a line under it, and then as many of its items as there is room for, a
-// line and a half apart and indented by a line's height, the window of them
-// that holds the mark (Menu::FirstShown()); a square of ink before the item
-// marked, and an option in force in bold. A label too long for the page is
-// cut where its next glyph would pass the right margin.
+// The drawer lays out the text in the faces the screen reads in, as an
+// unstyled paragraph. It puts the list's title in bold at the top, with a
+// line under it, and then as many of the list's items as there is room
+// for, a line and a half apart and indented by one line height: the window
+// of items that holds the mark (Menu::FirstShown()). It puts a square of
+// ink before the marked item, and draws an option in force in bold. It
+// cuts off a label too long for the page where the label's next glyph
+// would cross the right margin.
 //
-// A note is its title in bold at the top, with a line under it, and below
-// them its text; each broken into lines at its spaces, with as many words
-// on a line as fit between the margins, and as many lines as the page has
-// room for. A word too long for a line by itself is cut where its next
-// glyph would pass the right margin.
+// A note has its title in bold at the top, with a line under it, and its
+// text below them. The drawer breaks each into lines at its spaces, with as
+// many words on a line as fit between the margins, and as many lines as
+// the page has room for. It cuts off a word too long for a line by itself
+// where the word's next glyph would cross the right margin.
 //
-// The line and the square are pieces of one strip all ink, made in the
-// bytes the screen gives for the page's own pictures, which the panel
-// places them from (GlyphPanel::UseOwnPictures()): 255 pixels wide and as
-// thick as the square, a few hundred bytes. With no room for it there they
-// are not drawn.
+// The line and the square are pieces of one strip of solid ink, 255 pixels
+// wide and as thick as the square, a few hundred bytes. The drawer makes
+// the strip in the bytes the screen provides for the page's own pictures,
+// from which the panel places the pieces (GlyphPanel::UseOwnPictures()). If
+// there is no room for the strip there, the drawer draws neither the line
+// nor the square.
 //
-// A list or a note is drawn at once, in one call: a list's rows are as many
-// as the page has room for, and each is a label of the screen's.
+// The drawer draws a list or a note at once, in one call: a list has only
+// as many rows as the page has room for, and each row is one of the
+// screen's labels.
 class MenuDrawer final : private layout::GlyphSink {
  public:
-  // `setting` sets text as the screen reads it, in the faces `measure`
-  // measures; both have to outlast the drawer.
+  // `setting` lays out text as the screen reads it, in the faces that
+  // `measure` measures; both must outlast the drawer.
   MenuDrawer(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept;
 
-  // Draws the list `menu` shows into `panel`, which is cleared first, `margin`
-  // in from each edge of its page, the strip of ink made in `own`, which has
-  // to stay as it is until the panel has shown the page or let it go. The
-  // menu has to be open.
+  // Clears `panel` and draws the list that `menu` shows into it, `margin` in
+  // from each edge of its page. Makes the strip of ink in `own`, which must
+  // stay unchanged until the panel has shown the page or discarded it. The
+  // menu must be open.
   void Draw(const Menu& menu, GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin) noexcept;
 
   // Draws a note, `title` and then `text`, into `panel` as Draw() does a
@@ -73,7 +76,7 @@ class MenuDrawer final : private layout::GlyphSink {
   };
 
   // Clears `panel`, makes the strip of ink in `own` if there is room, and
-  // says how a page is to be drawn.
+  // returns how to draw a page.
   Look Begin(GlyphPanel& panel, std::span<std::uint8_t> own, std::uint16_t margin) noexcept;
   // Places a line under a title whose last line's top is `top`.
   void PlaceRule(const Look& look, std::int32_t top) noexcept;
@@ -102,7 +105,7 @@ class MenuDrawer final : private layout::GlyphSink {
   std::int32_t clipRight_ = 0;     // and the edge no glyph of it passes.
   bool measuring_ = false;         // Its glyphs are only measured, not placed,
   std::int32_t reach_ = 0;         // and this is as far right as they reach.
-  std::uint8_t inkThickness_ = 0;  // The strip's, at the start of the own bytes: 0 for none.
+  std::uint8_t inkThickness_ = 0;  // The strip's thickness, at the start of the own bytes: 0 for none.
 };
 
 }  // namespace bn::reader

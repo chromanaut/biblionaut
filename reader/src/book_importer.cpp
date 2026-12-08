@@ -131,8 +131,8 @@ bool BookImporter::OpenBookOf(std::string_view path, const epub::BundleBook& boo
     Fail(Failure::kNotTheBook, "not as long as its bundle says");
     return false;
   }
-  // Summed through the page the bundle's maker gathers records in, which
-  // nothing is making a bundle with while a book is opened.
+  // Computes the checksum in the page where the bundle builder gathers
+  // records: no bundle is being built while a book is being opened.
   directoryChecksum_ = book.epubDirectoryChecksum;
   sum_.Begin(archive_, entriesFile_, records_);
   state_ = State::kSumming;
@@ -167,7 +167,7 @@ bool BookImporter::ReadPackage() noexcept {
   return false;
 }
 
-// ---- Its bundle made ----
+// ---- Building its bundle ----
 
 bool BookImporter::BeginBundle(std::string_view path, std::uint32_t epubModified, std::string_view madeBy) noexcept {
   if (state_ != State::kBookOpen) {
@@ -202,14 +202,14 @@ bool BookImporter::MakeBundle() noexcept {
     Fail(Failure::kBundleNotMade, epub::BookBundleStatusName(bundler_.Status()));
     return false;
   }
-  // Making and adding to are two openings of the file, as they are for
-  // `bn-bundle make` and `bn-bundle import`.
+  // Building the bundle and adding chapters to it open the file separately,
+  // as `bn-bundle make` and `bn-bundle import` do.
   bundleFile_.Close();
   state_ = State::kBookOpen;
   return false;
 }
 
-// ---- The bundle opened ----
+// ---- Opening the bundle ----
 
 bool BookImporter::BeginAdding(std::string_view path) noexcept {
   if (state_ != State::kBookOpen) {
@@ -257,14 +257,14 @@ bool BookImporter::OpenBundle() noexcept {
     return false;
   }
   if (toAdd) {
-    // The sheets a document names are read again for each book.
+    // DocumentSheets reads the sheets a document names again for each book.
     sheets_.BeginBook();
   }
   state_ = toAdd ? State::kAdding : State::kReading;
   return false;
 }
 
-// ---- A chapter imported, and committed ----
+// ---- Importing a chapter, and committing it ----
 
 bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
   if (state_ != State::kAdding) {
@@ -330,7 +330,7 @@ bool BookImporter::Commit() noexcept {
   return false;
 }
 
-// ---- Steps, and ends ----
+// ---- Steps, and closing ----
 
 bool BookImporter::Step() noexcept {
   switch (state_) {

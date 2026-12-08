@@ -60,7 +60,7 @@ void TextViewer::Start() noexcept {
     Fail();
     return;
   }
-  // The middle size, which is the one text is first read in; a tour goes
+  // The middle size, in which the viewer first shows the text; a tour starts
   // from the smallest.
   sizeIndex_ = tour_ ? 0 : sizes_.size() / 2;
   if (!fonts_.Find(draw::FaceRole::kSerif, 0, sizes_[sizeIndex_]).Valid()) {
@@ -108,7 +108,7 @@ void TextViewer::Start() noexcept {
 
 void TextViewer::UseFaces() noexcept {
   const std::uint16_t size = sizes_[sizeIndex_];
-  // The glyphs of the page before are of the faces given up here.
+  // The previous page's glyphs belong to the faces released here.
   panel_.Clear();
   fonts_.ReleaseFaces();
   draw::Face regular = fonts_.Nearest(role_, 0, size);
@@ -194,7 +194,7 @@ void TextViewer::OnInput(const core::InputEvent& event) noexcept {
 bool TextViewer::TakeAsked() noexcept {
   const Asked asked = asked_;
   asked_ = Asked::kNothing;
-  bool again = false;  // The pages are set again, from the one shown.
+  bool again = false;  // Whether to lay out the pages again, from the one shown.
   switch (asked) {
     case Asked::kNothing:
       break;
@@ -209,8 +209,8 @@ bool TextViewer::TakeAsked() noexcept {
       if (page_ > 0) {
         --page_;
         if (page_ < fresh_) {
-          // The page began here in other faces or another size. The viewer
-          // sets it in these, and sets the pages after it again from its end.
+          // The page began here in other faces or another size: lay it out in
+          // these, and the pages after it again from its end.
           pages_.resize(page_ + 1);
           fresh_ = page_;
         }
@@ -220,7 +220,7 @@ bool TextViewer::TakeAsked() noexcept {
     case Asked::kSize:
       if (sizes_.size() > 1) {
         sizeIndex_ = (sizeIndex_ + 1) % sizes_.size();
-        // The face read in may not be had at every size.
+        // The face in use may not exist at every size.
         if (!fonts_.Find(role_, 0, sizes_[sizeIndex_]).Valid()) {
           role_ = role_ == draw::FaceRole::kSerif ? draw::FaceRole::kSans : draw::FaceRole::kSerif;
         }
@@ -237,8 +237,8 @@ bool TextViewer::TakeAsked() noexcept {
     }
   }
   if (again) {
-    // The page shown is set again from where it began, and the pages after
-    // it from its end. Where the pages before it began is kept for going back.
+    // Lay out the page shown again from where it began, and the pages after it
+    // from its end. Keep where the pages before it began, for going back.
     UseFaces();
     pages_.resize(page_ + 1);
     fresh_ = page_;
@@ -276,7 +276,7 @@ void TextViewer::Tick() noexcept {
         return;
       }
       if (sleepAsked_) {
-        // The voltages, if they are up, go off first.
+        // The voltages, if they are on, go off first.
         if (display_.Sleep()) {
           state_ = State::kAsleep;
         } else if (display_.Failed()) {
@@ -303,8 +303,8 @@ void TextViewer::Tick() noexcept {
     }
 
     case Phase::kShowing:
-      // Something else asked for while the page's rows are being written:
-      // this page is given up for it.
+      // Something else was asked for while the panel writes the page's rows:
+      // abandon this page for it.
       if (panel_.Writing() && asked_ != Asked::kNothing && TakeAsked()) {
         BeginPage();
         return;
@@ -331,7 +331,7 @@ void TextViewer::Sleep() noexcept {
   }
 }
 
-// ---- Setting a page ----
+// ---- Laying out a page ----
 
 void TextViewer::BeginPage() noexcept {
   pageWanted_ = false;
@@ -349,7 +349,7 @@ bool TextViewer::SetStep() noexcept {
   switch (making_) {
     case Making::kFinding:
       if (paragraphSet_ && paragraph_.offset == at_.offset) {
-        BeginPlacing();  // The one already set: a page that begins inside it.
+        BeginPlacing();  // The paragraph already laid out: a page that begins inside it.
         return false;
       }
       paragraph_ = Paragraph{};
@@ -412,7 +412,7 @@ bool TextViewer::SetStep() noexcept {
       }
       if (lineAt_ < paragraph_.lines.size()) {
         const layout::TextLine& line = paragraph_.lines[lineAt_];
-        // A page has one line at the least, however tall a line is.
+        // A page has at least one line, however tall a line is.
         if (lineCount_ > 0 && top_ + lineHeight_ > panel_.PageHeight() - kMargin) {
           at_.byte = line.begin;  // The next page begins with this line.
           return true;
@@ -423,7 +423,7 @@ bool TextViewer::SetStep() noexcept {
         ++lineAt_;
         return false;
       }
-      // All of it is on the page: the next, a third of a line down.
+      // All of it is on the page: the next one begins a third of a line down.
       at_ = Place{.offset = paragraph_.next, .byte = 0};
       top_ += lineHeight_ / 3;
       making_ = Making::kFinding;
@@ -469,7 +469,7 @@ bool TextViewer::ReadStep() noexcept {
           paragraph_.next = file_.Position();
           return true;  // An empty line ends the paragraph.
         }
-        continue;  // Empty lines before it are passed over.
+        continue;  // Skip empty lines before it.
       }
       readLineHasText_ = false;
       readLineBegun_ = true;
@@ -477,7 +477,7 @@ bool TextViewer::ReadStep() noexcept {
     }
     paragraph_.found = true;
     if (!readLineHasText_ && readLineBegun_) {
-      // A line end inside the paragraph: a line the text ends.
+      // A line end inside the paragraph ends a line of the text.
       paragraph_.breaks.push_back(static_cast<std::uint32_t>(paragraph_.text.size()));
     }
     readLineHasText_ = true;
@@ -529,13 +529,13 @@ void TextViewer::PageSet() noexcept {
 }
 
 void TextViewer::PlaceLine(const layout::TextLine& line, std::int32_t baseline) noexcept {
-  // What is over, on a line to be spread, goes between its words.
+  // On a line to be justified, the leftover width goes between its words.
   const std::int32_t available = panel_.PageWidth() - (2 * kMargin);
   const auto width = static_cast<std::int32_t>(line.width / layout::FaceMeasure::kUnitsToAPixel);
   const bool spread = !line.last && !line.overfull && line.spaces > 0 && width < available;
   baseline_ = baseline;
   placer_.Begin(*this, kMargin, spread ? static_cast<std::uint32_t>(available - width) : 0, line.spaces);
-  // The line's text, as far as the style next changes at a time.
+  // The line's text, one run of a single style at a time.
   const std::string_view text = paragraph_.text;
   const std::size_t end = std::min<std::size_t>(line.end, text.size());
   std::size_t nextStyle = 0;

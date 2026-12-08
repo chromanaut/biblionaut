@@ -8,7 +8,7 @@ using core::StorageStatus;
 
 namespace {
 
-// Adds the time from its making to its end to `total`.
+// Adds the time from its construction to its destruction to `total`.
 class Stopwatch {
  public:
   Stopwatch(core::Clock& clock, std::uint64_t& total) noexcept : clock_(clock), total_(total), began_(clock.NowUs()) {}

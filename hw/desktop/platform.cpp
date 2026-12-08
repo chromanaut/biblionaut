@@ -31,11 +31,11 @@ core::Clock& SystemClock() noexcept {
 
 core::StartCause WhyStarted() noexcept { return core::StartCause::kPowerOn; }
 
-// The desktop has nothing to save by waiting longer, and nothing here wakes
-// the loop early: every turn comes after the same short wait, 10 ms or as
-// many as BN_TURN_PAUSE_MS says. None at all has the turns come one after
-// another, for a run that wants only the work done; a longer one stands
-// for a slower machine.
+// The desktop saves nothing by waiting longer, and nothing here wakes the
+// loop early, so every turn comes after the same short wait: 10 ms, or the
+// number of milliseconds that BN_TURN_PAUSE_MS gives. A pause of zero runs
+// the turns back to back, for a run that needs only the work done. A longer
+// pause simulates a slower machine.
 void WaitForTurn(bool /*idle*/) noexcept {
   static const long kPauseMs = [] {
     // NOLINTNEXTLINE(concurrency-mt-unsafe): read once; nothing sets the environment as the loop runs.

@@ -8,18 +8,19 @@
 
 namespace bn::hw {
 
-// The desktop cannot be put to sleep, so this notes that the device is
-// asleep, and whoever runs the application's loop does the rest: the
-// desktop application ends the run, and begins a new one, as after a deep
-// sleep, when Power is pressed (app/desktop/main.cpp).
+// The desktop cannot sleep, so this class records that the device is
+// asleep, and the code that runs the application's loop does the rest. The
+// desktop application ends the run, and when Power is pressed, begins a new
+// one, as after a deep sleep (app/desktop/main.cpp).
 //
-// Nor has the desktop a battery, or anything to save by idling one way or
-// another: this stands in for one, so that what asks about power can be run
-// and tested here. The battery reads 4,000 mV, or what the environment
-// variable BN_BATTERY_MV says, and the device is on outside power unless
-// BN_ON_BATTERY is set. It has no gauge unless BN_BATTERY_MA says what
-// current the gauge measures, in milliamps, negative for a battery drawn
-// on; the gauge then counts 1,000 mAh left. All are read at Start().
+// The desktop also has no battery, and saves nothing by idling in one way
+// rather than another. This class stands in for a battery, so that code that
+// asks about power can run and be tested here. The battery reads 4,000 mV,
+// or the value of the environment variable BN_BATTERY_MV, and the device is
+// on external power unless BN_ON_BATTERY is set. It has no gauge unless
+// BN_BATTERY_MA gives the current the gauge measures, in milliamps, negative
+// for a battery that is discharging. The gauge then counts 1,000 mAh
+// remaining. Start() reads all of these variables.
 class SimPower final : public core::Power {
  public:
   [[nodiscard]] bool Start() noexcept override;
@@ -33,11 +34,11 @@ class SimPower final : public core::Power {
   bool CanSleep() noexcept override { return true; }
   void Sleep() noexcept override { asleep_ = true; }
 
-  // Ends the program, as a device switched off runs nothing more.
+  // Ends the program, because a device that is switched off runs nothing.
   void SwitchOff() noexcept override;
 
   bool Asleep() const noexcept { return asleep_; }
-  // Woken, for the new run that follows.
+  // Wakes the device for the new run that follows.
   void Wake() noexcept { asleep_ = false; }
 
  private:
@@ -47,7 +48,7 @@ class SimPower final : public core::Power {
   bool asleep_ = false;
 };
 
-// The desktop's, as what it is: the one SystemPower() hands out.
+// The desktop's power, as its concrete type: the object SystemPower() returns.
 SimPower& SystemSimPower() noexcept;
 
 }  // namespace bn::hw

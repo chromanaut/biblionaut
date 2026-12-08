@@ -21,10 +21,11 @@ namespace {
 constexpr gpio_num_t kPinData = GPIO_NUM_39;
 constexpr gpio_num_t kPinClock = GPIO_NUM_40;
 constexpr std::uint32_t kClockHz = 400000;
-// As on the X3 (xteink/board.cpp): a timeout under FreeRTOS's tick is none.
+// As on the X3 (xteink/board.cpp): a timeout shorter than FreeRTOS's tick
+// is no time at all.
 constexpr int kTimeoutMs = 20;
 
-// The expander (TI's PCA9535): its registers, a pair for each, port 0 and
+// The expander (TI's PCA9535): its registers, each a pair, for port 0 and
 // port 1.
 constexpr std::uint8_t kExpander = 0x20;
 constexpr std::uint8_t kExpanderInput0 = 0x00;
@@ -32,13 +33,15 @@ constexpr std::uint8_t kExpanderOutput0 = 0x02;
 constexpr std::uint8_t kExpanderPolarity0 = 0x04;
 constexpr std::uint8_t kExpanderConfig0 = 0x06;
 // Port 0: IO0_0 switches on the rail for a radio, which the Lite does not
-// have; the rest are not connected. All left as the expander starts: inputs.
+// have; the rest are not connected. All stay as the expander starts them:
+// inputs.
 constexpr std::uint8_t kPort0Output = 0xFF;
 constexpr std::uint8_t kPort0Config = 0xFF;
 // Port 1: IO1_0 the panel's OE, IO1_1 its MODE, IO1_2 the user key (in),
 // IO1_3 the power chip's PWRUP, IO1_4 its VCOM_CTRL, IO1_5 its WAKEUP,
-// IO1_6 its PWR_GOOD (in), IO1_7 its INT (in). The outputs all low: the
-// power chip asleep, which makes no voltage and answers nothing on I2C.
+// IO1_6 its PWR_GOOD (in), IO1_7 its INT (in). The outputs are all low,
+// which keeps the power chip asleep: it generates no voltage and does not
+// answer on I2C.
 constexpr std::uint8_t kPort1Output = 0x00;
 constexpr std::uint8_t kPort1Config = 0xC4;
 
@@ -96,13 +99,13 @@ bool WriteExpander(std::uint8_t reg, std::uint8_t value) noexcept {
   return i2c_master_transmit(expander, bytes.data(), bytes.size(), kTimeoutMs) == ESP_OK;
 }
 
-// The expander answers, and its configuration registers can be read.
+// Whether the expander answers and its configuration registers can be read.
 bool ExpanderAnswers() noexcept {
   std::array<std::uint8_t, 2> config{};
   return Read(kExpander, kExpanderConfig0, config.data(), config.size());
 }
 
-// The gauge gives a battery's voltage, or its charge in percent.
+// Whether the gauge returns a battery's voltage, or its charge in percent.
 bool GaugeAnswers() noexcept {
   std::uint16_t millivolts = 0;
   std::uint16_t percent = 0;
@@ -110,7 +113,7 @@ bool GaugeAnswers() noexcept {
          (ReadWord(kGauge, kGaugeCharge, percent) && percent <= 100);
 }
 
-// The charger says it is a BQ25896.
+// Whether the charger reports that it is a BQ25896.
 bool ChargerAnswers() noexcept {
   std::uint8_t part = 0xFF;
   return Read(kCharger, kChargerPart, &part, 1) && ((static_cast<unsigned>(part) >> 3U) & 0x7U) == 0;
@@ -118,7 +121,8 @@ bool ChargerAnswers() noexcept {
 
 bool LooksLikeT5() noexcept { return ExpanderAnswers() && (GaugeAnswers() || ChargerAnswers()); }
 
-// The expander's outputs as they are kept while the panel is not in use.
+// Sets the expander's outputs to the state they keep while the panel is not
+// in use.
 bool HoldPanelOff() noexcept {
   return AddDevice(kExpander, expander) && WriteExpander(kExpanderPolarity0, 0x00) &&
          WriteExpander(kExpanderPolarity0 + 1, 0x00) && WriteExpander(kExpanderOutput0, kPort0Output) &&
@@ -142,7 +146,7 @@ void Look() noexcept {
   esp_rom_delay_us(2000);
   t5 = t5 && LooksLikeT5();
   if (!t5) {
-    // Not a T5: the pins are let go, and nothing more is done with them.
+    // Not a T5: release the pins, and do nothing more with them.
     i2c_del_master_bus(bus);
     bus = nullptr;
     return;
@@ -166,8 +170,8 @@ void SayAnswering() noexcept {
 }
 
 void SayExpander() noexcept {
-  // The expander reads on from a register only to the other of its pair,
-  // so each pair is read by itself.
+  // A read from one of the expander's registers continues only into the
+  // other register of its pair, so the code reads each pair separately.
   std::array<std::uint8_t, 8> registers{};
   for (std::size_t pair = 0; pair < registers.size(); pair += 2) {
     if (!Read(kExpander, static_cast<std::uint8_t>(kExpanderInput0 + pair), &registers[pair], 2)) {

@@ -30,15 +30,16 @@
 // firmware is linked so that calls to that handler come here first (the
 // linker's --wrap option, set where this component is registered). This code
 // copies what a report needs into RTC memory, which a restart leaves alone,
-// and then lets ESP-IDF's handler carry on as usual.
+// and then lets ESP-IDF's handler continue as usual.
 
 // The handler being wrapped and its replacement. The linker's --wrap option
 // fixes these names, underscores and all.
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
 extern "C" void __real_esp_panic_handler(panic_info_t* info);
 extern "C" void __wrap_esp_panic_handler(panic_info_t* info);
-// ESP-IDF calls this, if the firmware has one, from the interrupt that finds
-// a watched task has not reported in time, before it does anything else.
+// If the firmware defines this function, ESP-IDF calls it from the interrupt
+// that finds that a watched task has not reported in time, before it does
+// anything else.
 extern "C" void esp_task_wdt_isr_user_handler(void);
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
 
@@ -60,10 +61,10 @@ constexpr std::size_t kFrameRegisters = 36;
 constexpr std::size_t kFirstRegister = 0;
 static_assert(offsetof(RvExcFrame, mepc) == 0);
 static_assert(offsetof(RvExcFrame, mtval) == (kFrameRegisters - 1) * sizeof(std::uint32_t));
-// What a frame holds that an interrupt saved, and not a fault: the program
-// counter and the 31 registers a task is switched with, as far as t6. The
-// four after them (mstatus, mtvec, mcause, mtval) are only written by the
-// entry that a fault comes in by.
+// What a frame holds when an interrupt saved it, rather than a fault: the
+// program counter and the 31 registers that a task switch saves, up to t6.
+// Only the entry path for a fault writes the four after them (mstatus,
+// mtvec, mcause, mtval).
 constexpr std::size_t kInterruptFrameRegisters = 32;
 static_assert(offsetof(RvExcFrame, mstatus) == kInterruptFrameRegisters * sizeof(std::uint32_t));
 // The stack pointer, as the frame keeps it.
@@ -71,8 +72,8 @@ std::uint32_t StackPointer(const Frame& frame) noexcept { return static_cast<std
 // The stack is saved from the stack pointer up.
 constexpr std::uint32_t kStackBelowPointer = 0;
 #elif defined(__XTENSA__)
-// The S3's exception frame. Its first word is where the handler returns to,
-// which is the handler's own and left out; the report has the rest from pc
+// The S3's exception frame. Its first word is the handler's own return
+// address, which the report leaves out. The report holds the rest, from pc
 // to lcount, in the frame's order: pc, ps, a0 to a15, sar, exccause,
 // excvaddr, lbeg, lend and lcount.
 using Frame = XtExcFrame;
@@ -85,10 +86,10 @@ static_assert(offsetof(XtExcFrame, lcount) == (kFirstRegister + kFrameRegisters 
 constexpr std::size_t kInterruptFrameRegisters = kFrameRegisters;
 // The stack pointer, a1.
 std::uint32_t StackPointer(const Frame& frame) noexcept { return static_cast<std::uint32_t>(frame.a1); }
-// The stack is saved from 16 bytes under the stack pointer: a call through
+// The stack is saved from 16 bytes below the stack pointer: a call through
 // the register window keeps the caller's caller's return address and stack
-// pointer there, where ESP-IDF's own backtrace starts from. (Its panic
-// handler has written every window out to the stack before this runs.)
+// pointer there, and ESP-IDF's own backtrace starts there. (ESP-IDF's panic
+// handler has written every window out to the stack before this code runs.)
 constexpr std::uint32_t kStackBelowPointer = 16;
 #else
 #error "Crash reports are made for the ESP32-C3 and the ESP32-S3 only."
@@ -101,7 +102,7 @@ struct SavedCrash {
   std::uint32_t checksum;  // Of the report's bytes.
   core::CrashReport report;
 };
-// Nothing may run to initialise it: that would wipe what the last run left.
+// No code may run to initialize it: that would wipe what the last run left.
 static_assert(std::is_trivially_default_constructible_v<SavedCrash>);
 
 // RTC memory keeps its contents through a restart and through deep sleep,
@@ -112,11 +113,12 @@ RTC_NOINIT_ATTR SavedCrash saved;
 // The firmware's name for itself, from SetVersion().
 const char* firmwareVersion = nullptr;
 
-// The watchdog has found a task that did not report in time. When that is
-// set to end in the panic handler, ESP-IDF gets there by the way abort()
-// does, with no reason given: this is how the report knows better. It is
-// set in the watchdog's interrupt and read in the panic handler, which on a
-// chip with two cores may run on the other one.
+// Set when the watchdog has found a task that did not report in time. When
+// the watchdog is configured to end in the panic handler, ESP-IDF reaches
+// the handler the same way abort() does, with no reason given, so this flag
+// is how the report learns the real cause. The watchdog's interrupt sets it
+// and the panic handler reads it. On a chip with two cores, the handler may
+// run on the other core.
 std::atomic<bool> watchdogTimedOut{false};
 
 std::uint32_t ReportChecksum() noexcept {
@@ -140,7 +142,7 @@ void SaveCrash(const panic_info_t& info) noexcept {
   const bool watchdog = watchdogTimedOut.load(std::memory_order_acquire);
   if (watchdog) {
     // The task, the registers and the stack below are those of whatever
-    // was running when the time ran out: the call that did not come back.
+    // was running when the time ran out: the call that did not return.
     reason = "watchdog: a watched task did not report in time";
   } else if (reason == nullptr) {
     reason = g_panic_abort ? "abort() was called" : "unknown";
@@ -158,10 +160,11 @@ void SaveCrash(const panic_info_t& info) noexcept {
   core::SetCrashText(report.buildId, esp_app_get_elf_sha256_str());
 
   if (const auto* frame = static_cast<const Frame*>(info.frame)) {
-    // The watchdog hands over the frame of the task its interrupt broke in
-    // on, which on the C3 is the shorter kind: read to its full length, the
-    // last four "registers" would be the first four words of that task's
-    // stack. They are left as nothing, which is what is known of them.
+    // The watchdog passes the frame of the task that was running when its
+    // interrupt fired, which on the C3 is the shorter kind. Read to its full
+    // length, its last four "registers" would be the first four words of
+    // that task's stack. This code leaves them zero, because nothing is
+    // known of them.
     const std::size_t held = watchdog ? kInterruptFrameRegisters : kFrameRegisters;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the frame's words, as the report keeps them.
     const auto* words = reinterpret_cast<const std::uint32_t*>(frame);
@@ -170,8 +173,8 @@ void SaveCrash(const panic_info_t& info) noexcept {
 
     // The stack, upwards from the stack pointer (on the S3, a little under
     // it): return addresses and local variables of the functions that were
-    // running. The stack pointer itself may be what went wrong, so it is only
-    // followed if it points into RAM, and never past the end of RAM.
+    // running. The stack pointer itself may be what went wrong, so this code
+    // follows it only if it points into RAM, and never past the end of RAM.
     const std::uint32_t sp = StackPointer(*frame) - kStackBelowPointer;
     // The stack pointer is a number in the saved registers; reading the
     // stack means treating it as an address.
@@ -228,13 +231,13 @@ extern "C" void esp_task_wdt_isr_user_handler(void) { bn::hw::watchdogTimedOut.s
 
 extern "C" void __wrap_esp_panic_handler(panic_info_t* info) {
   // Only the first entry saves a report. If saving faults, or something
-  // later in the handler does, the handler is entered again; that must
-  // neither loop nor replace the report of the original crash. On a chip
-  // with two cores both may panic at once, and only one of them saves: the
-  // flag is taken in one step, so the other finds it taken. (On the C3,
-  // which has no atomic instructions, ESP-IDF takes it with interrupts
-  // masked, as they already are here; the S3's two cores take it with an
-  // atomic instruction.)
+  // later in the handler faults, the handler is entered again, and that
+  // entry must neither loop nor replace the report of the original crash. On
+  // a chip with two cores, both may panic at once, and only one of them
+  // saves: the exchange sets the flag in one step, so the other core finds it
+  // already set. (On the C3, which has no atomic instructions, ESP-IDF
+  // performs the exchange with interrupts masked, as they already are here;
+  // the S3's two cores use an atomic instruction.)
   static std::atomic<bool> entered{false};
   if (info != nullptr && !entered.exchange(true, std::memory_order_acq_rel)) {
     bn::hw::SaveCrash(*info);

@@ -14,9 +14,10 @@ Drive DriveFor(const DriveTable& table, bool fromWhite, bool toWhite) noexcept {
   return toWhite ? table.blackToWhite : table.blackToBlack;
 }
 
-// Four pixels of a row of a bit a pixel: those from pixel `first`, which is
-// a multiple of four, as a nibble with the first in its top bit. Pixels past
-// the row's end are black, and given nothing by the caller's mask.
+// Four pixels of a row of one bit per pixel, starting at pixel `first`,
+// which is a multiple of four, as a nibble with the first pixel in its top
+// bit. Pixels past the row's end read as black, and the caller's mask leaves
+// them undriven.
 unsigned Nibble(std::span<const std::uint8_t> row, std::size_t first) noexcept {
   const std::uint8_t byte = row[first / 8];
   return (first % 8 == 0) ? (static_cast<unsigned>(byte) >> 4U) & 0xFU : static_cast<unsigned>(byte) & 0xFU;
@@ -52,9 +53,9 @@ bool DriveRows::Make(std::span<const std::uint8_t> from, std::span<const std::ui
   if (from.size() < rowBytes || to.size() < rowBytes || out.size() < outBytes) {
     return false;
   }
-  // Eight whole pixels at a time, a byte of each picture making two of
-  // codes: a row is made while the row before is driven, so this is the
-  // part that has to be quick.
+  // Eight whole pixels at a time: a byte of each picture gives two bytes of
+  // codes. A row is made while the row before is driven, so this loop must
+  // be fast.
   const std::size_t wholeBytes = columns / 8;
   for (std::size_t at = 0; at < wholeBytes; ++at) {
     const unsigned fromByte = from[at];

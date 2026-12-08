@@ -14,7 +14,7 @@ namespace bn::firmware {
 
 namespace {
 
-// In the order the build's list of kinds is in.
+// In the same order as the build's list of kinds.
 enum class CrashTest : std::uint8_t { kFault = 0, kAbort = 1, kOutOfMemory = 2, kStackOverflow = 3, kHang = 4 };
 
 constexpr std::uint64_t kDelayUs = 10'000'000;
@@ -57,9 +57,9 @@ void CrashOnPurpose() noexcept {
       testAddress = RecurseForever(0);
       break;
     case CrashTest::kHang:
-      // What a call that never comes back does to the loop: nothing lets
-      // go of the processor, and nothing reports to the watchdog, which is
-      // what ends it.
+      // This is what a call that never returns does to the loop: nothing
+      // yields the processor, and nothing reports to the watchdog, which
+      // ends the firmware.
       while (keepWaiting) {
         testAddress = testAddress + 1;
       }
@@ -67,9 +67,9 @@ void CrashOnPurpose() noexcept {
   }
 }
 
-// True if this start is the restart after a crash. Asked of the chip, not of
-// the saved crash report, so the test cannot loop even if saving the report
-// is the thing that is broken.
+// Returns true if this start is the restart after a crash. It asks the chip,
+// not the saved crash report, so that the test cannot crash in a loop even
+// if saving the report is what is broken.
 bool StartedByACrash() noexcept {
   switch (esp_reset_reason()) {
     case ESP_RST_PANIC:

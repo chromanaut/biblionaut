@@ -22,15 +22,15 @@
 
 // The Xteink X4's power.
 //
-// The battery's voltage is on an analogue pin, halved by two resistors.
-// One pin says whether USB power is there, and one holds the battery's
-// power on: a switch in the battery's line stays closed for as long as
-// that pin is high, and pulling it low is how the device is switched off.
-// With no USB power the chip then has no power at all, and the Power
-// button starts it again by its own wiring.
+// The battery's voltage reaches an analog pin, halved by two resistors. One
+// pin reports whether USB power is present, and another holds the battery's
+// power on: a switch in the battery's line stays closed as long as that pin
+// is high, and the port switches the device off by pulling the pin low.
+// Without USB power the chip then has no power at all, and the Power button
+// starts it again through its own wiring.
 //
 // The battery's pin and its divider follow the OpenX4 community SDK, and
-// the other two pins, with the way of switching off, follow CrossPoint
+// the other two pins, with the method of switching off, follow CrossPoint
 // (see THIRD_PARTY.md for both).
 
 namespace bn::hw {
@@ -38,14 +38,15 @@ namespace bn::hw {
 namespace {
 
 constexpr adc_channel_t kBattery = ADC_CHANNEL_0;   // GPIO 0: half the battery's voltage.
-constexpr gpio_num_t kPinUsbPower = GPIO_NUM_20;    // High while USB power is there.
+constexpr gpio_num_t kPinUsbPower = GPIO_NUM_20;    // High while USB power is present.
 constexpr gpio_num_t kPinPowerHold = GPIO_NUM_13;   // High keeps the battery's power on.
 constexpr gpio_num_t kPinPowerButton = GPIO_NUM_3;  // Low while the button is down.
 
-// Readings that go into one voltage.
+// The number of readings averaged into one voltage.
 constexpr int kReadings = 64;
-// What the converter's full reading stands for where the chip has no
-// calibration of its own to apply: its nominal range at this setting.
+// The voltage that the converter's full reading represents where the chip
+// has no calibration of its own to apply: its nominal range at this
+// setting.
 constexpr int kNominalFullScaleMv = 2500;
 constexpr int kFullReading = 4095;
 
@@ -54,8 +55,8 @@ constexpr int kFullReading = 4095;
 constexpr int kFullSpeedMhz = 160;
 constexpr int kLowSpeedMhz = 10;
 
-// How long the card is given to finish what it was last told, before the
-// power goes.
+// How long the card gets to finish its last command before the power
+// goes.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 
 class X4PowerPort final : public core::Power {
@@ -66,12 +67,12 @@ class X4PowerPort final : public core::Power {
     }
     started_ = true;
     // An input with neither of the chip's pulls. The pin is the chip's
-    // serial receive line, and the chip starts with its pull-up on it. The
-    // board pulls the pin low by itself when there is no USB power, and
-    // with the pull-up against that the pin rests part of the way to its
-    // threshold: while the panel's supply is on it then reads high for a
-    // fraction of a microsecond thousands of times a second. With the
-    // pull-up off it does not.
+    // serial receive line, and the chip starts with its pull-up enabled on
+    // it. The board pulls the pin low by itself when there is no USB power,
+    // and with the pull-up working against that, the pin rests partway to
+    // its threshold. While the panel's supply is on, the pin then reads high
+    // for a fraction of a microsecond thousands of times a second. With the
+    // pull-up disabled it does not.
     gpio_set_direction(kPinUsbPower, GPIO_MODE_INPUT);
     gpio_set_pull_mode(kPinUsbPower, GPIO_FLOATING);
 
@@ -102,17 +103,18 @@ class X4PowerPort final : public core::Power {
     config.min_freq_mhz = mode == core::PowerMode::kLowClock ? kLowSpeedMhz : kFullSpeedMhz;
     config.light_sleep_enable = mode == core::PowerMode::kLightSleep;
     if (config.light_sleep_enable) {
-      // The pin that keeps the battery's power on is to stay as it is
-      // while the chip sleeps, where other pins are switched off
+      // The pin that keeps the battery's power on must stay unchanged
+      // while the chip sleeps, when other pins are switched off
       // (esp32/loop.h): without this the device would switch itself off
-      // at its first sleep. That is all it needs: this chip keeps its
-      // pins powered in light sleep. A pad hold would do more than that,
-      // and outlive a restart, keeping the pin from the next firmware.
+      // at its first sleep. That is all it needs, because this chip keeps
+      // its pins powered in light sleep. A pad hold would do more than
+      // that: it would survive a restart and keep the pin from the next
+      // firmware.
       KeepPinThroughSleep(kPinPowerHold);
     }
     return esp_pm_configure(&config) == ESP_OK;
 #else
-    // Awake and at full speed is all this firmware does.
+    // This firmware supports only staying awake at full speed.
     return mode == core::PowerMode::kAwake;
 #endif
   }
@@ -129,10 +131,10 @@ class X4PowerPort final : public core::Power {
     int most = INT_MIN;
     int taken = 0;
     for (int i = 0; i < kReadings; ++i) {
-      // The buttons' timer reads the same converter from a task of its
-      // own, and a reading that finds the converter in use is refused. So
-      // this one is made where no other task can come in: a refused
-      // reading of the buttons would look like a button let go.
+      // The buttons' timer reads the same converter from its own task, and
+      // the converter rejects a reading while it is in use. So this code
+      // takes its reading while no other task can run: a rejected reading
+      // of the buttons would look like a released button.
       int raw = 0;
       vTaskSuspendAll();
       const esp_err_t read = adc_oneshot_read(adc, kBattery, &raw);
@@ -162,8 +164,8 @@ class X4PowerPort final : public core::Power {
     return result;
   }
 
-  // The X4 has no gauge: its battery is measured on an analogue pin, which
-  // says nothing of the current.
+  // The X4 has no gauge: the port measures its battery on an analog pin,
+  // which reveals nothing about the current.
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return {}; }
 
   [[nodiscard]] bool ExternalPower() noexcept override { return gpio_get_level(kPinUsbPower) != 0; }
@@ -172,25 +174,25 @@ class X4PowerPort final : public core::Power {
     return {.asleepUs = asleepUs_.load(std::memory_order_relaxed), .sleeps = sleeps_.load(std::memory_order_relaxed)};
   }
 
-  // The X4 is not put to sleep by its Power button yet. The chip can sleep,
-  // but which of the device's pins can wake it, and what of it has to be
-  // switched off first for it to draw little, have not been found out.
+  // The X4's Power button does not put it to sleep yet. The chip can sleep,
+  // but nobody has found out yet which of the device's pins can wake it, or
+  // which of its parts must be switched off first for it to draw little.
   bool CanSleep() noexcept override { return false; }
   void Sleep() noexcept override {}
 
   void SwitchOff() noexcept override {
     vTaskDelay(kBeforeOff);
-    // Let go of the battery, and keep the pin there through what follows.
-    // (A hold left on it by an earlier switching off, which a restart on
-    // USB power does not clear, would keep it from moving.)
+    // Release the battery, and hold the pin at that level through what
+    // follows. (A hold left on the pin by an earlier switch-off, which a
+    // restart on USB power does not clear, would keep it from moving.)
     gpio_hold_dis(kPinPowerHold);
     gpio_set_direction(kPinPowerHold, GPIO_MODE_OUTPUT);
     gpio_set_level(kPinPowerHold, 0);
     gpio_hold_en(kPinPowerHold);
     gpio_deep_sleep_hold_en();
-    // With USB power there the chip is still fed, and this is only its
-    // deepest sleep, which the Power button ends. Either way what runs
-    // next is a start from the beginning.
+    // While USB power is present the chip still has power, and this is only
+    // its deepest sleep, which the Power button ends. Either way, the
+    // firmware next starts from the beginning.
     (void)esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << unsigned{std::to_underlying(kPinPowerButton)},
                                                               ESP_GPIO_WAKEUP_GPIO_LOW);
     esp_deep_sleep_start();
@@ -198,8 +200,8 @@ class X4PowerPort final : public core::Power {
 
  private:
 #if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
-  // In the idle task, each time the chip has been through its going to
-  // sleep, with how long it was away. Nothing here may wait.
+  // Runs in the idle task each time the chip has gone through its sleep
+  // sequence, with how long it slept. Nothing here may wait.
   static esp_err_t OnWake(std::int64_t sleptUs, void* self) noexcept {
     auto* power = static_cast<X4PowerPort*>(self);
     if (sleptUs > 0) {

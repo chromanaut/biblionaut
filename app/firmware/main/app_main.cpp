@@ -28,15 +28,16 @@
 
 namespace {
 
-// The most the firmware may ask the heap for in one block at start. What the
-// application makes whole there, a check or a viewer, is one block; what each
-// works in besides is taken in pieces of its own, none larger. The heap's
-// largest region is what the firmware's static RAM leaves of the first 256 KiB
-// of an ESP32-C3's RAM (app/firmware/size-limits holds static RAM to its
-// limit, about 74 KB), less what the hardware layer takes before the
-// application starts: so a block of 128 KiB leaves room for both. Every
-// class the application can make so is held to it here, whichever build
-// switch makes it, so that the firmwares CI builds hold them all to it.
+// The most the firmware may request from the heap in one block at start. The
+// object that the application allocates whole there, a check or a viewer, is
+// one block. The memory each one works in besides comes from separate
+// allocations, none larger. The heap's largest region is what the firmware's
+// static RAM leaves of the first 256 KiB of an ESP32-C3's RAM
+// (app/firmware/size-limits keeps static RAM within its limit, about 74 KB),
+// minus what the hardware layer allocates before the application starts.
+// So a block of 128 KiB leaves room for both. The asserts below hold every
+// class that the application can allocate this way to the limit, whichever
+// build switch enables it, so that the firmwares CI builds check them all.
 constexpr std::size_t kMostInOnePiece = 131072;
 static_assert(sizeof(bn::reader::BookCheck) <= kMostInOnePiece, "the book check is more than a block the heap has");
 static_assert(sizeof(bn::reader::LayoutCheck) <= kMostInOnePiece, "the layout check is more than a block the heap has");
@@ -55,7 +56,7 @@ static_assert(sizeof(bn::reader::DrawingViewer) <= kMostInOnePiece,
 // off-by-one in its buffered put path (fputc and friends) that can write one
 // byte past the stream buffer and corrupt the heap.
 //
-// It is only used before the diagnostic stream starts and for fatal
+// The firmware uses it only before the diagnostic stream starts and for fatal
 // conditions: ROM output bypasses the serial driver, so printing while frames
 // are being sent could land in the middle of one.
 void OnHeapFailure(const bn::core::HeapFailure& failure) noexcept {
@@ -66,22 +67,22 @@ void OnHeapFailure(const bn::core::HeapFailure& failure) noexcept {
   }
   // Nothing can be returned to the caller, so the firmware stops here. Doing
   // it with this message, instead of leaving it to the abort() that follows,
-  // puts the size that could not be had into the crash report.
+  // puts the size that could not be allocated into the crash report.
   static char message[64];
   std::snprintf(message, sizeof(message), "out of memory: %u bytes, alignment %u", static_cast<unsigned>(failure.size),
                 static_cast<unsigned>(failure.alignment));
   esp_system_abort(message);
 }
 
-// Says on the console that an earlier run crashed. The report itself goes
-// out on the diagnostic stream once the application starts.
+// Logs to the console that an earlier run crashed. The application sends the
+// report itself on the diagnostic stream once it starts.
 void AnnounceSavedCrash() noexcept {
   const bn::core::CrashReport* report = bn::hw::SystemCrashStore().Saved();
   if (report == nullptr) {
     return;
   }
-  // No addresses here: they would be read as belonging to this firmware,
-  // and the crash may have been in an earlier one.
+  // No addresses here: anyone reading them would take them as belonging to
+  // this firmware, and the crash may have been in an earlier one.
   esp_rom_printf("Crash report saved %u restart(s) ago: %s, in task %s. bn-trace shows all of it.\n",
                  static_cast<unsigned>(report->bootsSince), report->reason.data(), report->task.data());
 }
@@ -90,8 +91,9 @@ void AnnounceSavedCrash() noexcept {
 
 extern "C" void app_main() {
   bn::core::SetHeapFailureHandler(OnHeapFailure);
-  // The port's name is the device found, an X4 or an X3, before anything
-  // can drive the panel: which panel driver is used goes by it.
+  // The port's name is the device that was found, an X4 or an X3. It is
+  // known before anything can drive the panel, because the firmware chooses
+  // the panel driver by it.
   esp_rom_printf("Biblionaut %s (%s)\n", bn::reader::Version(), bn::hw::PortName());
   bn::hw::BringUpBoard();
   AnnounceSavedCrash();
@@ -217,24 +219,24 @@ extern "C" void app_main() {
 #endif
   app.Start();
 
-  // From here on the loop is watched. Each turn reports to the watchdog,
-  // and if none does for CONFIG_ESP_TASK_WDT_TIMEOUT_S seconds, because
-  // something a turn called has not come back, the firmware stops in the
-  // panic handler with a crash report that says where it was, and restarts
-  // (sdkconfig.defaults has the settings). Starting is not watched: the
-  // panel takes seconds over its first picture, and a card over being
-  // found.
+  // From here on, the watchdog watches the loop. Each turn reports to the
+  // watchdog. If no turn reports for CONFIG_ESP_TASK_WDT_TIMEOUT_S seconds,
+  // because something a turn called has not returned, the firmware stops in
+  // the panic handler with a crash report that shows where it was, and
+  // restarts (sdkconfig.defaults has the settings). The watchdog does not
+  // watch the start: the panel takes seconds to show its first picture, and
+  // a card takes seconds to be found.
   if (esp_task_wdt_add(nullptr) != ESP_OK) {
     esp_rom_printf("The watchdog would not take the application's task: a hang will not be noticed.\n");
   }
   while (true) {
     // A pause before each turn, if the application asks for one: none
-    // while it has work waiting, but for one now and then. The pause is the
-    // hardware layer's to make: it ends sooner if that layer has something
-    // for the application, a button event or the panel coming to rest, and
-    // with nothing in hand it is the layer's to lengthen, and to sleep
-    // through, if this firmware can sleep. (The buttons are read, and
-    // presses timed, by the hardware layer on its own schedule.)
+    // while it has work waiting, except for one now and then. The hardware
+    // layer makes the pause. The layer ends the pause sooner if it has
+    // something for the application, such as a button event or the panel
+    // coming to rest. With no work pending, the layer may lengthen the
+    // pause, and sleep through it if this firmware can sleep. (The hardware
+    // layer reads the buttons, and times presses, on its own schedule.)
     if (app.PauseUs() > 0) {
       bn::hw::WaitForTurn(app.Idle());
     } else {

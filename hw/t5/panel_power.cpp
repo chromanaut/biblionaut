@@ -16,12 +16,12 @@ namespace {
 
 constexpr std::uint8_t kChip = 0x68;
 constexpr std::uint32_t kClockHz = 400000;
-constexpr int kTimeoutMs = 20;  // As t5/board.cpp's: under a tick is none.
+constexpr int kTimeoutMs = 20;  // As in t5/board.cpp: a timeout under one tick is none.
 
 constexpr std::uint8_t kTemperature = 0x00;  // TMST_VALUE, degrees, signed.
 constexpr std::uint8_t kEnable = 0x01;
 constexpr std::uint8_t kVcom1 = 0x03;  // VCOM's low eight bits, in 10 mV.
-constexpr std::uint8_t kVcom2 = 0x04;  // Its ninth bit, and the bits never set.
+constexpr std::uint8_t kVcom2 = 0x04;  // VCOM's ninth bit, and the bits the firmware never sets.
 constexpr std::uint8_t kInterrupts1 = 0x07;
 constexpr std::uint8_t kInterrupts2 = 0x08;
 constexpr std::uint8_t kThermistor = 0x0D;  // TMST1.
@@ -39,13 +39,13 @@ constexpr std::uint8_t kReadThermistor = 0x80;  // TMST1's READ_THERM.
 constexpr unsigned kEndOfConversion = 0x01U;    // INT2's EOC.
 constexpr unsigned kEveryRailGood = 0xFAU;      // VB, VDDH, VN, VPOS, VEE and VNEG.
 
-// A register's value, to be masked.
+// A register's value as unsigned, for masking.
 constexpr unsigned Bits(std::uint8_t value) noexcept { return value; }
 constexpr std::array<std::uint8_t, 4> kRevisions = {0x45, 0x55, 0x65, 0x66};
 
-// How long each wait is given. The rails come up in four steps of about
-// 6 ms after the boost converters; they go down in four, and the negative
-// converter stays up 100 ms after to discharge them.
+// The timeout for each wait. The rails come up in four steps of about 6 ms
+// after the boost converters; they go down in four, and the negative
+// converter stays up 100 ms afterward to discharge them.
 constexpr std::uint64_t kWakeUs = 50'000;
 constexpr std::uint64_t kConversionUs = 20'000;
 constexpr std::uint64_t kRailsUpUs = 200'000;
@@ -101,7 +101,8 @@ bool T5PanelPower::UpToMeasureVcom(PanelPowerReport& report) noexcept {
 bool T5PanelPower::StartVcomMeasurement() noexcept {
   std::uint8_t flags = 0;
   std::uint8_t vcom2 = 0;
-  // INT1 read first, which clears it, so that ACQC is this measurement's.
+  // Read INT1 first, which clears it, so that ACQC belongs to this
+  // measurement.
   return floating_ && Read(kInterrupts1, flags) && Read(kVcom2, vcom2) &&
          Write(kVcom2, static_cast<std::uint8_t>((Bits(vcom2) & (kVcom2Kept | kVcomHigh)) | kVcomFloat |
                                                  kVcomAverageEight | kVcomAcquire));
@@ -148,7 +149,7 @@ bool T5PanelPower::Up(PanelPowerReport& report, bool driveVcom) noexcept {
     }
   }
 
-  // Awake, with nothing powered: its I2C answers.
+  // Wake the chip with nothing powered, so that its I2C answers.
   if (!SetOutputs(kT5Wakeup)) {
     return Fail(report, "WAKEUP");
   }
@@ -167,7 +168,7 @@ bool T5PanelPower::Up(PanelPowerReport& report, bool driveVcom) noexcept {
     return Fail(report, "waking: not a TPS65185");
   }
 
-  // VCOM, in steps of 10 mV, nine bits.
+  // VCOM, in nine bits of 10 mV steps.
   const unsigned steps = (static_cast<unsigned>(vcomMv_) + 5U) / 10U;
   std::uint8_t vcom2 = 0;
   if (steps > 0x1FFU || !Write(kVcom1, static_cast<std::uint8_t>(steps & 0xFFU)) || !Read(kVcom2, vcom2) ||
@@ -181,10 +182,10 @@ bool T5PanelPower::Up(PanelPowerReport& report, bool driveVcom) noexcept {
   }
   report.vcomMv = static_cast<std::uint16_t>((((Bits(high) & 1U) << 8U) | Bits(low)) * 10U);
 
-  // The panel's temperature, which a refresh's timing may go by: asked
-  // for, and awaited by INT2's end of conversion, which is latched (TMST1's
-  // CONV_END reads 1 before a conversion has begun as well as after it).
-  // INT2 is read first, which clears it.
+  // The panel's temperature, on which a refresh's timing may depend. The
+  // code requests a conversion and waits for INT2's end of conversion,
+  // which is latched (TMST1's CONV_END reads 1 before a conversion has
+  // begun as well as after it). It reads INT2 first, which clears it.
   std::uint8_t flags = 0;
   if (Read(kInterrupts2, flags) && Write(kThermistor, kReadThermistor)) {
     const std::uint64_t asked = Now();
@@ -200,9 +201,9 @@ bool T5PanelPower::Up(PanelPowerReport& report, bool driveVcom) noexcept {
     }
   }
 
-  // The rails, by a rising edge on PWRUP; then the panel's 3.3 V and every
-  // rail's own enable switched on at once, as LilyGo's code and the
-  // T5S3-Reader do on this board.
+  // Bring up the rails with a rising edge on PWRUP; then switch on the
+  // panel's 3.3 V and every rail's own enable at once, as LilyGo's code and
+  // the T5S3-Reader do on this board.
   if (!SetOutputs(kT5Wakeup | kT5PowerUp)) {
     return Fail(report, "PWRUP");
   }
@@ -218,7 +219,7 @@ bool T5PanelPower::Up(PanelPowerReport& report, bool driveVcom) noexcept {
   }
   report.railsUpUs = static_cast<std::uint32_t>(Now() - raised);
 
-  // VCOM driven, unless it is to be measured.
+  // Drive VCOM, unless it is to be measured.
   if (driveVcom) {
     if (!SetOutputs(kT5Wakeup | kT5PowerUp | kT5VcomControl)) {
       return Fail(report, "VCOM_CTRL");
@@ -245,8 +246,8 @@ bool T5PanelPower::SetMode(bool high) noexcept {
 
 bool T5PanelPower::Down(PanelPowerReport& report) noexcept {
   up_ = false;
-  // The drivers and VCOM first, then the rails, which go down in the order
-  // the chip keeps.
+  // Switch off the drivers and VCOM first, then the rails, which go down in
+  // the chip's fixed order.
   (void)SetOutputs(outputs_ & (kT5Wakeup | kT5PowerUp));
   (void)SetOutputs(kT5Wakeup);
   const std::uint64_t lowered = Now();
@@ -259,7 +260,7 @@ bool T5PanelPower::Down(PanelPowerReport& report) noexcept {
     esp_rom_delay_us(kPollUs);
   }
   report.railsDownUs = static_cast<std::uint32_t>(Now() - lowered);
-  // VCOM no longer let float, as the datasheet's calibration ends.
+  // Stop VCOM floating, as the datasheet's calibration procedure ends.
   if (floating_) {
     std::uint8_t vcom2 = 0;
     if (Read(kVcom2, vcom2)) {
@@ -267,8 +268,8 @@ bool T5PanelPower::Down(PanelPowerReport& report) noexcept {
     }
     floating_ = false;
   }
-  // The chip asleep, whatever the rails said: asleep, it switches
-  // everything off itself, the panel's 3.3 V among it.
+  // Put the chip to sleep, whatever the rails reported: asleep, it switches
+  // everything off itself, including the panel's 3.3 V.
   if (!SetOutputs(0)) {
     esp_rom_delay_us(kPollUs);
     (void)SetOutputs(0);

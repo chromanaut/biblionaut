@@ -11,22 +11,22 @@
 
 #include "hw/platform.h"
 
-// The way an X3 is told from an X4, which chips are looked for and what each
-// has to answer to count, follows CrossPoint (see THIRD_PARTY.md), which
+// The way this code tells an X3 from an X4, which chips it looks for and what
+// each must answer to count, follows CrossPoint (see THIRD_PARTY.md), which
 // tells them apart the same way. The code is our own.
 
 namespace bn::hw {
 
 namespace {
 
-// The X3's I2C wires. On an X4 the first is the line that says USB is
+// The X3's I2C wires. On an X4 the first is the line that reports USB
 // attached, and the second carries the battery's voltage, halved.
 constexpr gpio_num_t kPinData = GPIO_NUM_20;
 constexpr gpio_num_t kPinClock = GPIO_NUM_0;
 constexpr std::uint32_t kClockHz = 400000;
-// Each read is given this long. The driver waits for it in FreeRTOS's ticks,
-// rounded down, and a tick here is 10 ms: a timeout shorter than one is no
-// time at all, and every read fails (6 ms did, on an X3). On an X4 a read can
+// The timeout for each read. The driver waits in FreeRTOS's ticks, rounded
+// down, and a tick here is 10 ms: a timeout shorter than one tick is no time
+// at all, and every read fails (6 ms did, on an X3). On an X4 a read can
 // only fail.
 constexpr int kTimeoutMs = 20;
 
@@ -72,7 +72,7 @@ bool ClockAnswers(i2c_master_bus_handle_t bus) noexcept {
   if (!Read(bus, kClock, kClockSeconds, &seconds, 1)) {
     return false;
   }
-  // Two digits of BCD, the top bit aside: it is a flag on some clocks.
+  // Two digits of BCD, ignoring the top bit, which is a flag on some clocks.
   const unsigned value = seconds;
   return ((value >> 4U) & 0x07U) <= 5 && (value & 0x0FU) <= 9;
 }
@@ -87,7 +87,7 @@ bool MotionAnswers(i2c_master_bus_handle_t bus) noexcept {
   return false;
 }
 
-// How many of the three answer, in one look.
+// How many of the three chips answer, in one look.
 int Look() noexcept {
   i2c_master_bus_config_t config = {};
   config.i2c_port = I2C_NUM_0;
@@ -102,7 +102,8 @@ int Look() noexcept {
     answered = (GaugeAnswers(bus) ? 1 : 0) + (ClockAnswers(bus) ? 1 : 0) + (MotionAnswers(bus) ? 1 : 0);
     i2c_del_master_bus(bus);
   }
-  // Back to plain inputs, as they were: on an X4 they are read as levels.
+  // Returns the pins to plain inputs, as they were: on an X4 the firmware
+  // reads them as levels.
   for (const gpio_num_t pin : {kPinData, kPinClock}) {
     gpio_reset_pin(pin);
     gpio_set_direction(pin, GPIO_MODE_INPUT);
@@ -112,8 +113,8 @@ int Look() noexcept {
 }
 
 Board Decide() noexcept {
-  // On an X4 every read fails, and the I2C driver would say so on the
-  // console each time.
+  // On an X4 every read fails, and the I2C driver would log each failure to
+  // the console.
   esp_log_level_set("i2c.master", ESP_LOG_NONE);
   const int first = Look();
   esp_rom_delay_us(2000);

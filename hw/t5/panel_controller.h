@@ -15,29 +15,29 @@
 #include "t5/panel_bus.h"
 #include "t5/panel_power.h"
 
-// The T5's panel as a controller of the firmware's own, keeping two images
-// in four levels (hw/level_controller.h).
+// The T5's panel, driven by a controller that the firmware implements
+// itself, which keeps two images in four levels (hw/level_controller.h).
 //
-// The panel has none: the processor sends every frame of a refresh itself
-// (t5/panel_bus.h, hw/frame_clock.h). So the image it shows and the next
-// are kept in PSRAM, two bits a pixel, and a refresh is sent from them by a
-// task of its own on the second core: the voltages up (t5/panel_power.h),
-// the frames of the refresh's phases, each pixel driven by a table from its
-// level in the one image to its level in the other (hw/level_frames.h,
-// LevelPhasesFor()), and the voltages down. It then copies the next image
-// over the one shown. Busy() is true until it has done, and nothing is
-// written to the images meanwhile: the refresh is handed to the task and
-// back by a Handoff (hw/handoff.h), and while the task holds it the images
-// are the task's.
+// The panel has no controller: the processor sends every frame of a refresh
+// itself (t5/panel_bus.h, hw/frame_clock.h). So this class keeps the image
+// the panel shows and the next one in PSRAM, at two bits per pixel, and a
+// dedicated task on the second core sends a refresh from them. The task
+// brings the voltages up (t5/panel_power.h), sends the frames of the
+// refresh's phases, and takes the voltages down. In each frame, a table
+// drives each pixel from its level in one image to its level in the other
+// (hw/level_frames.h, LevelPhasesFor()). The task then copies the next
+// image over the one shown. Busy() is true until the task has finished, and
+// nothing writes to the images meanwhile: a Handoff (hw/handoff.h) passes
+// the refresh to the task and back, and while the task holds the refresh,
+// the images belong to the task.
 //
-// Every refresh takes the voltages down after it: bringing them up again
-// takes about 33 ms and taking them down about 180, which a refresh pays
-// each time.
+// Every refresh takes the voltages down afterward, so each refresh pays
+// about 33 ms to bring them up again and about 180 ms to take them down.
 //
 // The panel is turned a quarter clockwise in the T5 as it is held: the
 // panel's first row is the right edge, and its first column the top.
 //
-// It is a T5's alone: Start() refuses on any other board.
+// It works only on a T5: Start() fails on any other board.
 
 namespace bn::hw {
 
@@ -54,40 +54,41 @@ class T5PanelController final : public LevelController {
   bool LastSent() const noexcept override { return refresh_.LastResult().sent; }
   [[nodiscard]] bool Sleep() noexcept override;
 
-  // How many of the last refresh's rows were driven longer than their
-  // time, once Busy() is false.
+  // How many of the last refresh's rows were driven past their time. Valid
+  // once Busy() is false.
   std::uint32_t LastLateRows() const noexcept { return refresh_.LastResult().lateRows; }
 
  private:
-  // What a refresh comes to: whether it was sent, and its rows driven past
-  // their time.
+  // The result of a refresh: whether it was sent, and how many of its rows
+  // were driven past their time.
   struct RefreshResult {
     bool sent = false;
     std::uint32_t lateRows = 0;
   };
 
   static void Work(void* self) noexcept;
-  // On the refresh task: one refresh of `mode`, the voltages up and down.
+  // Runs on the refresh task: one refresh of `mode`, bringing the voltages up
+  // and down.
   RefreshResult Refresh(core::RefreshMode mode) noexcept;
-  // The rows driven past their time.
+  // Returns the number of rows driven past their time.
   std::uint32_t SendPhases(std::span<const LevelPhase> phases) noexcept;
 
   T5PanelPower power_{kT5VcomMv};
   T5PanelBus bus_;
   // Both images, the one shown and then the next, in PSRAM; and three rows
-  // of codes as they are sent, in memory the bus can send from: two used in
-  // turn, and one that drives nothing.
+  // of codes in the form they are sent, in memory the bus can send from:
+  // two that the code uses alternately, and one that drives nothing.
   std::uint8_t* imageMemory_ = nullptr;
   std::array<std::uint8_t*, 3> rows_{};
   TaskHandle_t task_ = nullptr;
   bool started_ = false;
 
-  // The refresh, handed to the task by StartRefresh() and back by the task
-  // when it is over; and with it the images and the rows of codes, which
-  // are the task's while it holds the refresh.
+  // The refresh, which StartRefresh() passes to the task and the task passes
+  // back when it is over. The images and the rows of codes go with it: they
+  // belong to the task while it holds the refresh.
   Handoff<core::RefreshMode, RefreshResult> refresh_;
 
-  // The refresh in progress, for its trace span when Busy() sees it end.
+  // The refresh in progress, for its trace span when Busy() detects its end.
   bool spanOpen_ = false;
   std::uint32_t busySince_ = 0;
   core::SpanId busySpan_{};

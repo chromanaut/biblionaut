@@ -89,10 +89,11 @@ void PanelView::Paint(std::span<const std::uint8_t> shownLevels, std::uint32_t l
       // Evenly spaced from black to white, the same in red, green and blue.
       const std::uint32_t gray = (level * 255) / top;
       const std::uint32_t pixel = 0xFF000000U | (gray << 16U) | (gray << 8U) | gray;
-      // Turned a quarter-turn clockwise, a pixel's row becomes its column
-      // counted from the right, and its column its row; a half turn puts it
-      // as far from the other corner; a quarter-turn anticlockwise makes its
-      // row its column, and its column its row counted from the bottom.
+      // A quarter-turn clockwise makes a pixel's row its column counted from
+      // the right, and its column its row. A half turn puts the pixel the
+      // same distance from the opposite corner. A quarter-turn
+      // counterclockwise makes its row its column, and its column its row
+      // counted from the bottom.
       std::size_t at = (y * width) + x;
       if (turns == 1) {
         at = (x * height) + (height - 1 - y);

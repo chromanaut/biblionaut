@@ -1,3 +1,4 @@
-# The ESP32-C3's own settings, after those of every chip (sdkconfig.defaults):
-# the Xteink X4 and X3. It has none of its own: what it needs, every chip
-# the firmware is built for needs.
+# Settings for the ESP32-C3 (the Xteink X4 and X3) alone, applied after the
+# settings for every chip (sdkconfig.defaults). The file sets nothing,
+# because every setting this chip needs, every chip the firmware is built for
+# also needs.

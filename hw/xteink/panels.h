@@ -3,13 +3,13 @@
 #include "core/display.h"
 #include "hw/plane_controller.h"
 
-// The panels of the two Xteink devices, each driven by its own driver. One
-// firmware runs on both: SystemPlaneController() gives the one for the device it
-// finds itself in (hw/xteink/display.cpp, by xteink/board.h).
+// The panels of the two Xteink devices, each with its own driver. One
+// firmware runs on both, and SystemPlaneController() returns the driver for
+// the device it runs on (hw/xteink/display.cpp, using xteink/board.h).
 //
-// Each driver also checks for itself, as its panel starts, that it is in
-// its own device, and leaves the panel alone if not: a controller of the
-// other kind takes the same command numbers to mean other things.
+// As its panel starts, each driver also checks that it is running in its own
+// device, and leaves the panel alone if not: a controller of the other kind
+// gives the same command numbers different meanings.
 
 namespace bn::hw {
 

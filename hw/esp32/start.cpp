@@ -8,8 +8,8 @@
 
 namespace bn::hw {
 
-// The chip keeps why it last reset, and ESP-IDF adds what its own code
-// knows: that the reset was its panic handler's, or a watchdog's.
+// The chip records why it last reset, and ESP-IDF adds what its own code
+// knows: whether its panic handler or a watchdog caused the reset.
 core::StartCause WhyStarted() noexcept {
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON:
@@ -38,9 +38,9 @@ core::StartCause WhyStarted() noexcept {
   }
 }
 
-// Only a build whose heap gives `new` PSRAM by itself counts it: in one that
-// adds PSRAM to the heap for requests that name it, an ordinary request is
-// given none.
+// Counts PSRAM only in a build whose heap serves `new` from PSRAM
+// automatically. In a build that adds PSRAM to the heap only for requests
+// that ask for it explicitly, an ordinary request gets none of it.
 std::size_t HeapPsramBytes() noexcept {
 #if CONFIG_SPIRAM_USE_MALLOC
   return heap_caps_get_total_size(MALLOC_CAP_SPIRAM);

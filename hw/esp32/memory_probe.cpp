@@ -10,10 +10,10 @@ namespace {
 
 class EspMemoryProbe final : public core::MemoryProbe {
  public:
-  // The chip's own RAM. On a chip without PSRAM (the C3) this is every
-  // region the C and C++ allocators draw from, so the figures are those of
-  // the whole heap; on one whose allocators use PSRAM as well (the S3), it
-  // leaves the PSRAM out, which Psram() reports.
+  // The chip's internal RAM. On a chip without PSRAM (the C3), this covers
+  // every region the C and C++ allocators draw from, so the figures cover the
+  // whole heap. On a chip whose allocators also use PSRAM (the S3), the
+  // figures leave out the PSRAM, which Psram() reports.
   std::optional<core::HeapStats> Heap() noexcept override { return Stats(MALLOC_CAP_INTERNAL); }
 
   std::optional<core::HeapStats> Psram() noexcept override {
@@ -23,8 +23,8 @@ class EspMemoryProbe final : public core::MemoryProbe {
     return Stats(MALLOC_CAP_SPIRAM);
   }
 
-  // FreeRTOS records the deepest each task's stack has ever reached; on this
-  // port the figure is in bytes.
+  // FreeRTOS records the deepest point each task's stack has ever reached. On
+  // this port, the figure is in bytes.
   std::optional<std::uint32_t> StackHeadroom() noexcept override {
     return static_cast<std::uint32_t>(uxTaskGetStackHighWaterMark(nullptr));
   }

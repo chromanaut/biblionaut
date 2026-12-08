@@ -20,19 +20,18 @@ namespace bn::hw {
 // also gives a hold event, as on a device.
 //
 // On a device with a touch panel, "touch/ACROSS/DOWN" in place of a button's
-// name is a finger on the page as it is read, ACROSS and DOWN thousandths
-// of the way across it and down it, which presses the button it stands for
-// there (hw/touch_turns.h): "3000:touch/800/500" is Down, the page after.
-// One on the band across the top, which sets the light, presses nothing,
-// the desktop having no light.
+// name is a finger on the page in reading orientation, ACROSS and DOWN
+// thousandths of the way across and down it. The touch presses the button
+// that the touched spot stands for (hw/touch_turns.h): "3000:touch/800/500"
+// is Down, the next page. A touch on the band across the top, which sets the
+// light, presses nothing, because the desktop has no light.
 class ScriptedInput final : public core::Input {
  public:
   static constexpr std::uint64_t kDefaultPressUs = 80'000;
   static constexpr std::uint64_t kHoldUs = 600'000;
 
-  // Entries of `script` that cannot be read are skipped; Problems() says
-  // which. A touch is read only if `touch` says the device has a touch
-  // panel.
+  // Skips the entries of `script` that cannot be parsed, which Problems()
+  // lists. Parses a touch only if `touch` says the device has a touch panel.
   ScriptedInput(core::Clock& clock, std::string_view script, bool touch = false);
 
   [[nodiscard]] bool Start() noexcept override;

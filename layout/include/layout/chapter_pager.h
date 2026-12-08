@@ -218,9 +218,12 @@ struct ChapterLine {
   // On a line that stands beside its block's dropped capital: how many
   // such lines there are from this one down, itself among them, which on
   // the block's first line is all of them. 0 on any other line. The first
-  // line's characters begin with the capital's, and its width is of the
-  // rest. The last of them may be higher than the block's lines are, by
-  // one line for each that the block lacks: its text is at the top.
+  // line's characters begin with the capital's, and its width covers only
+  // the text after the capital. The setter leaves out any spaces between
+  // the capital and the next word (ParagraphSetter::IsSpace), so the width
+  // does not count them, and code that draws the line skips them. The
+  // last of these lines may be higher than the block's other lines, by one
+  // line for each line that the block lacks: its text is at the top.
   std::uint8_t beside = 0;
   // In a row of a table set side by side: where its block's lines begin in
   // its cell, from the side of the page lines are measured from, and how

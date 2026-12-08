@@ -249,6 +249,12 @@ class ParagraphSetter final : private LineSink {
   // square of any gap on a line 4,000 wide.
   static constexpr std::uint32_t kLastResortPenalty = 1U << 24U;
 
+  // Whether the setter treats `ch` as a space between words: a space, a tab
+  // or a carriage return. No line begins with one. Code that gives a line's
+  // text to something else, such as LinePlacer, uses this to agree with the
+  // setter.
+  static constexpr bool IsSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r'; }
+
   // The most work one call does with `records` records, whatever the text.
   // Work is counted in bytes of text looked at, bytes given to the measure,
   // and records gone over for the lines that are given out. A call looks at

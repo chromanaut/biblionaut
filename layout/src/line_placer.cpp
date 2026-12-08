@@ -6,9 +6,6 @@ namespace bn::layout {
 
 namespace {
 
-// What the setter takes as a space between words.
-constexpr bool IsSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r'; }
-
 // Whether a byte goes on with a character of UTF-8 that began before it.
 constexpr bool GoesOn(char ch) noexcept { return (static_cast<unsigned char>(ch) & 0xC0U) == 0x80U; }
 
@@ -39,7 +36,7 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t ma
   }
   marks &= kMarks;
   for (const char ch : text) {
-    if (IsSpace(ch) || ch == '\n') {
+    if (ParagraphSetter::IsSpace(ch) || ch == '\n') {
       Flush(true);
       std::int32_t by = 0;
       if (!inSpace_) {

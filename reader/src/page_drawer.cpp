@@ -377,6 +377,23 @@ void PageDrawer::Feed(std::string_view text) noexcept {
           return;
         }
       }
+      if (line.Is(layout::kLineFirst) && line.beside != 0) {
+        // The pager records this line as beginning with the capital's
+        // characters, so `begin` does not give where the line's first word
+        // begins. The setter received the text after the capital and left
+        // out the spaces before its first word, as it does at the start of
+        // any paragraph, so the drawer skips them too. A capital that is a
+        // whole word, such as "I" or "A", has such a space after it.
+        std::size_t spaces = 0;
+        while (spaces < text.size() && layout::ParagraphSetter::IsSpace(text[spaces])) {
+          ++spaces;
+        }
+        text.remove_prefix(spaces);
+        characters_ += static_cast<std::uint32_t>(spaces);
+        if (text.empty()) {
+          return;  // The first word has not arrived yet.
+        }
+      }
       OpenLine(line);
     }
     const std::size_t take = line.end > characters_ ? std::min<std::size_t>(text.size(), line.end - characters_) : 0;

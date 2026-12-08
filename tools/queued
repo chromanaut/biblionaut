@@ -1,157 +1,172 @@
 #!/usr/bin/env python3
 """Runs a command when its turn comes.
 
-Some of the checks here take every processor for minutes: CI's Linux jobs
-in Docker, the fuzz targets, clang-tidy. Two of them started at once, from
-two checkouts of the repository, each take twice as long, and five make the
-machine useless for anything else. This makes them take turns:
+Some of the checks here use every processor for minutes: CI's Linux jobs
+in Docker, the fuzz targets, clang-tidy. When two of them start at once,
+from two checkouts of the repository, each takes twice as long, and five
+make the machine useless for anything else. This program makes them take
+turns:
 
     tools/queued COMMAND [ARGUMENT...]
 
 waits until no other command started this way is running, then runs
-COMMAND. Those that wait are served in the order they came. The heavy
+COMMAND. Waiting commands start in the order they arrived. The heavy
 checks call it for themselves (tools/linux-check.sh, tools/fuzz.py,
 tools/check-tidy.sh, tools/check-firmware-tidy.py), so there is usually
-nothing to type; and a command started by one that is having its turn
-does not wait for a turn of its own.
+nothing to type. And when a command that has its turn starts another
+command, that command does not wait for a turn of its own.
 
-A command that keeps to a few processors need not have the machine to
-itself, and says how many it uses:
+A command that uses only a few processors does not need the machine to
+itself, and states how many it uses:
 
-    tools/queued --cores 2 COMMAND...     shares the machine with others
-                                          that say so, as long as what they
-                                          ask for comes to no more than the
-                                          machine has
+    tools/queued --cores 2 COMMAND...     shares the machine with other
+                                          commands that state theirs, as
+                                          long as their total is no more
+                                          than the machine has
 
-One that says nothing has the whole machine, and so has one that asks for
-all of it or more. The order is still the order they came: a command waits
-for every one before it to have begun, so one that wants the whole machine
-is not kept waiting by small ones that came after it. The machine is taken
-to have the processors Python counts, or $BN_QUEUE_CORES of them.
+A command that states nothing receives the whole machine, and so does a
+command that asks for all of its processors or more. Commands still start
+in the order they arrived: a command waits until every command before it
+has begun, so small commands that arrive later do not keep a command that
+wants the whole machine waiting. The queue takes the machine to have as
+many processors as Python counts, or $BN_QUEUE_CORES.
 
-With one exception to the order. Most commands that come this way are
-over in seconds, a build of the file just changed, and most of the waiting
-there is is theirs, behind something that takes a quarter of an hour and
-whatever is waiting for that to end. So a command that has been short
-does not wait behind them: while something that is not short is running,
-it goes as soon as there is a processor free, with as many as are free up
-to what it asked for. A command has been short if the last three turns
-written down for it, the same words in the same folder, of which there
-have to be two, each ran less than half a minute ($BN_QUEUE_BRIEF seconds,
-if that is set; 0 for none to count). What was waiting is held up by
-this no longer than that: once nothing but short commands is running, no
-more of them begin until those that came first have.
+There is one exception to the order. Most commands that go through the
+queue finish in seconds, such as a build of the file just changed. In
+strict order, these commands would do most of the waiting, behind
+something that takes a quarter of an hour and whatever is waiting for
+that to finish. So a command that has been short does not wait behind
+them: while something that is not short is running, the short command
+starts as soon as a processor is free, with as many free processors as it
+asked for at most. A command has been short if each of its last three
+recorded turns (the same words in the same folder) ran for less than half
+a minute ($BN_QUEUE_BRIEF seconds, if that is set; with 0, no command
+counts as short), and it needs at least two recorded turns. This holds up
+the commands that arrived first only while the long command runs: once
+only short commands are running, no more short commands start until the
+commands that arrived first have started.
 
-A command can say how long it will be at the most, and is held to it:
+A command can state the longest it will take, and the queue enforces that
+limit:
 
     tools/queued --limit 20 COMMAND...    over in 20 seconds, or ended then
 
-When its turn has lasted that long, the command and whatever it started
-are ended: asked to end (SIGTERM) and, five seconds later, made to
-(SIGKILL), and the queue says so where the command's errors go. A limit of
-no more than the half minute that makes a command short counts as having
-been short: such a command goes ahead in the same way from its first
-turn, with nothing yet written down for it. It is for the build of one
-file, or one test, that nothing has seen before; and for whatever might
-not end by itself, which would otherwise hold its turn until someone
-noticed. A limit is a turn's: a command that takes no turn, because it was
-started by one that is having its turn or because of BN_QUEUE_OFF, is run
-as it is, for as long as it likes.
+When its turn has lasted that long, the queue ends the command and
+everything it started. It first asks them to stop (SIGTERM), and five
+seconds later forces them to (SIGKILL), and it reports this on the
+command's standard error. A limit of half a minute or less, the time that
+makes a command short, counts as having been short: such a command goes
+ahead in the same way from its first turn, before the queue has recorded
+any turn for it. A limit is meant for a build of one file, or one test,
+that the queue has not seen before, and for whatever might not end by
+itself, which would otherwise hold its turn until someone notices. A
+limit belongs to a turn. A command that takes no turn runs as it is, for
+as long as it likes: one that a command with a turn started, or one that
+runs while BN_QUEUE_OFF is set.
 
-    tools/queued --name NAME COMMAND...   a queue of its own: what is in
-                                          one does not wait for another.
-                                          Without it the name is "heavy".
+    tools/queued --name NAME COMMAND...   a separate queue: a command in
+                                          one queue does not wait for
+                                          another. Without it the name is
+                                          "heavy".
     tools/queued --limit SECONDS COMMAND...  ended if its turn lasts longer
     tools/queued --background COMMAND...  for what is in no hurry and is
                                           not being timed: see below
-    tools/queued --list                   what is running and what waits
+    tools/queued --list                   what is running and what is
+                                          waiting
     tools/queued --watch                  the same, kept up to date until
-                                          it is stopped with Ctrl-C
+                                          you stop it with Ctrl-C
 
-A device with one cable is such a thing too. A run on it, flashing and
-capturing together as one command, can take its turn in a queue named
-for the device:
+A device with one cable also needs commands to take turns. A run on it,
+flashing and capturing together as one command, can take its turn in a
+queue named after the device:
 
     tools/queued --name x4 sh -c 'tools/idf flash && bn-trace --seconds 60 > run.log'
 
-A command that is in no hurry holds up the others for nothing: a quarter
-of an hour of fuzzing on two processors keeps whatever wants the whole
-machine waiting, and everything behind that. --background is for such a
-command. It has its turn in a queue of its own, named "background", which
-nothing in another queue waits for, and it is run at the lowest priority
-the machine has. On a Mac that is the one that keeps a process to the
-efficiency cores (taskpolicy -b), so the queue has as many processors to
-share out as the machine has of those; elsewhere it is nice's lowest, and
-the queue has a quarter of the processors, one at the least.
-$BN_QUEUE_BACKGROUND_CORES says another number. --cores means there what
-it means anywhere: so many of the queue's processors, and all of them if
-it is not said. What is run this way gets much less done in a minute, on
-a Mac that is busy about a ninth of what it would, and reads and writes
-files slowly; so it is given more minutes, or does less. With every
-processor busy, a Mac may give it none for minutes on end. With
-$BN_QUEUE_KEEP_PRIORITY set to anything, a command in the background is
-run at the priority it was started at, in the background's queue all the
-same: the queue's own test does that where it waits for such commands to
-begin and end, and is not looking at what they are run at.
+A command that is in no hurry holds the others up for no reason: a
+quarter of an hour of fuzzing on two processors keeps whatever wants the
+whole machine waiting, and everything behind that. --background is for
+such a command. It takes its turn in a separate queue, named
+"background", which nothing in another queue waits for, and it runs at
+the lowest priority the machine has. On a Mac that is the priority that
+confines a process to the efficiency cores (taskpolicy -b), so the queue
+has as many processors to share out as the machine has efficiency cores.
+Elsewhere it is nice's lowest priority, and the queue has a quarter of
+the processors, at least one. $BN_QUEUE_BACKGROUND_CORES sets another
+number. --cores means the same there as anywhere else: that many of the
+queue's processors, or all of them if the option is absent. A command run
+this way does much less work per minute, about a ninth as much on a busy
+Mac, and reads and writes files slowly, so give it more minutes or less
+to do. With every processor busy, a Mac may give it no processor time for
+minutes on end. When $BN_QUEUE_KEEP_PRIORITY is set to any value, a
+background command runs at the priority it was started at, still in the
+background queue: the queue's own test sets it where the test waits for
+such commands to begin and end and does not check their priority.
 
-A command is told how many processors its turn has, in
-$BN_QUEUE_TURN_CORES, so that it can run that many things at once.
+The queue passes a command the number of processors its turn has, in
+$BN_QUEUE_TURN_CORES, so that the command can run that many things at
+once.
 
-How it works. A turn is locks on files, taken with flock(2), in a folder
-every checkout on the machine shares: ~/.cache/biblionaut/queue, or
-$XDG_CACHE_HOME/biblionaut/queue, or $BN_QUEUE_DIR. The command is not
-run as a child: this program becomes it, so the locks are the command's
-own, they end when the command and whatever it started have ended, however
-they end, and nothing is left to clear up after one that was killed.
+How it works. A turn is a set of locks on files, taken with flock(2), in
+a folder that every checkout on the machine shares:
+~/.cache/biblionaut/queue, or $XDG_CACHE_HOME/biblionaut/queue, or
+$BN_QUEUE_DIR. This program does not run the command as a child: it
+becomes the command. So the command holds the locks itself, they are
+released when the command and whatever it started have ended, however
+they end, and a command that is killed leaves nothing to clean up.
 
-A command with a limit is ended by a process left behind for that, which
-holds none of the locks. So that whatever the command started is ended
-with it, such a command is made the leader of a group of processes of its
-own, if it is not one already (typed at a terminal, it is), and it is the
-group that is ended. Something that has left the group is not reached,
-and the turn lasts as long as it does. And a key at a terminal that stops
-a script does not stop a command the script started with a limit: that
-ends by itself, or at its limit.
+A process that this program leaves behind for the purpose, the guard,
+ends a command that has a limit, and holds none of the locks. To end
+whatever the command started along with it, this program makes such a
+command the leader of its own process group, unless it already is one
+(as it is when someone types it at a terminal), and the guard ends the
+whole group. A process that has left the group is out of the guard's
+reach, and the turn lasts as long as that process does. And a key at a
+terminal that stops a script does not stop a command that the script
+started with a limit: that command ends by itself, or at its limit.
 
-NAME.lock is the whole machine. A command that wants all of it locks the
-file for itself alone; one that shares locks it along with the others
-that share, and locks for itself as many of the files in NAME.cores, one
-for each processor, as it asked for. So a tools/queued that knows only of
-whole turns, in a checkout not brought up to date, waits for those that
-share and is waited for by them. Whoever waits keeps a file of its own in
-NAME.waiting, named for when it came and locked in the same way, so that
-the others can tell both the order and whether its owner is still there;
-and whoever has a turn keeps one in NAME.running, which says what it is.
-The owner locks such a file for itself alone, and whatever only looks at
-it, or waits for the owner to let go, locks it along with others; so a
-turn is over, for all of them, as soon as the command and whatever it
-started have ended.
+NAME.lock stands for the whole machine. A command that wants all of it
+locks the file exclusively. A command that shares the machine locks it
+shared, together with the others that share, and also locks exclusively
+as many of the files in NAME.cores, one for each processor, as it asked
+for. So a tools/queued that supports only whole turns, in a checkout that
+has not been updated, waits for the commands that share, and they wait
+for it. Each waiting command keeps its own file in NAME.waiting, named
+after the time it arrived and locked in the same way, so that the others
+can tell both the order and whether its owner still exists. Each command
+that has a turn keeps a file in NAME.running, which describes the
+command. The owner locks such a file exclusively, and whatever only looks
+at it, or waits for the owner to release it, locks it shared. So a turn
+is over, for all of them, as soon as the command and whatever it started
+have ended.
 
-Each turn is written down when it ends, a line in the file turns.log of
-that folder: when it began, the queue, how many processors it had, how
-many seconds it waited and how many it ran, where it was started, the
-command, and how many of the machine's processors were at work while it
-ran, with a tab between each. That last is an average over the turn, of
-how many the machine has, written 7.3/10; it is the machine's own count
-of the time its processors were not idle, so it is of everything that
-ran then, whatever started it and wherever it ran, a container's work
-among it. Beside the processors a turn had, it says whether they were
-used. A turn that was over in a second or so has nothing there: the
-machine does not count so finely. (The machine's load is not written:
-where the work is many short processes it runs far above the processors
-there are.) The line is
-written by a process left behind for it, which holds none of the locks
-and waits for them to go.
+When each turn ends, the queue records it as a line in the file turns.log
+in that folder, with these fields separated by tabs: when the turn began,
+the queue, how many processors it had, the seconds it waited, the seconds
+it ran, where it was started, the command, and how many of the machine's
+processors were busy while it ran. The last field is an average over the
+turn, out of the number of processors the machine has, written 7.3/10.
+It comes from the machine's own count of the time its processors were
+not idle, so it covers everything that ran during the turn, whatever
+started it and wherever it ran, including a container's work. Compared
+with the processors a turn had, it shows whether they were used. A turn
+that ended within a second or so has nothing in that field: the machine
+does not count so finely. (The log does not record the machine's load:
+when the work is many short processes, the load runs far above the
+number of processors.) A process that this program leaves behind for the
+purpose, the witness, writes the line. The witness holds none of the
+locks, and waits for them to be released.
 
-With BN_QUEUE_OFF set to anything the command is run at once, and as it
-is; if the folder cannot be used it is run at once too.
+When BN_QUEUE_OFF is set to any value, this program runs the command at
+once and unchanged. It also runs the command at once if it cannot use
+the folder.
 
---watch draws each queue again twice a second: what has a turn, with how
-many processors and for how long, and each that waits, with the checkout's
-folder and the command, a long path in it cut to its last name; and under
-them what the turns that began today and are over waited. Written to a
-file or a pipe and not a terminal, it says the same once each time
-something changes.
+--watch redraws each queue twice a second: what has a turn, with how many
+processors and for how long, and each command that is waiting, with the
+checkout's folder and the command, where it shortens a long path to its
+last component. Under the queues it shows how long the turns that began
+today and have ended waited. When its output goes to a file or a pipe
+rather than a terminal, it prints the same once each time something
+changes.
 """
 
 from __future__ import annotations
@@ -171,19 +186,20 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
-HELD = "BN_QUEUE_HELD"  # The queues a command's ancestors are having their turn in.
+HELD = "BN_QUEUE_HELD"  # The queues in which a command's ancestors have their turns.
 TURN_CORES = "BN_QUEUE_TURN_CORES"  # How many processors the command's turn has.
-WITNESS_HOLD = "BN_QUEUE_WITNESS_HOLD"  # A file a witness waits for before it goes on, for its test.
-BACKGROUND = "background"  # The queue of what is run at the lowest priority.
+WITNESS_HOLD = "BN_QUEUE_WITNESS_HOLD"  # A file that a witness waits for before it continues, for its test.
+BACKGROUND = "background"  # The queue for commands that run at the lowest priority.
 TASKPOLICY = "/usr/sbin/taskpolicy"
 POLL_SECONDS = 0.5
 LOOK_AGAIN_SECONDS = 0.05
 LOG = "turns.log"
 BRIEF_SECONDS = 30  # A turn that ran less than this was short.
-BRIEF_TURNS = 3  # How many of a command's last turns have to have been, and two of them there have to be.
-GRACE_SECONDS = 5  # Between asking a command that has outrun its limit to end and making it.
-# What those that share the machine leave where one that has all of it says
-# what it is: for a tools/queued that knows only of whole turns to show.
+BRIEF_TURNS = 3  # How many of a command's last turns must have been short; at least two must be recorded.
+GRACE_SECONDS = 5  # Between asking a command that has outrun its limit to end and forcing it to.
+# What commands that share the machine write in the lock file, where a
+# command that has the whole machine describes itself, for a tools/queued
+# that supports only whole turns to show.
 SHARED = "commands that share the machine, which tools/queued --list in a checkout that is up to date names"
 UNSAID = "something that has not said what it is"
 
@@ -197,9 +213,9 @@ def queue_folder() -> Path:
 
 
 def efficiency_cores() -> int:
-    """How many of a Mac's processors are the slower, sparing kind, which a
-    process at background priority is kept to. None where the machine has
-    no such kind, or does not say."""
+    """How many of a Mac's processors are the slower, efficient kind, to
+    which the system confines a process at background priority. None where
+    the machine has no such kind, or does not report it."""
     if sys.platform != "darwin":
         return 0
     try:
@@ -225,11 +241,11 @@ def machine_cores(name: str) -> int:
 
 
 def in_the_background(command: list[str]) -> list[str]:
-    """A command as it is run at the lowest priority the machine has: on a
-    Mac the one that keeps it and whatever it starts to the efficiency
-    cores, elsewhere nice's lowest. One that is not there to be run is left
-    as it is, to be told of in the usual way, and so is every one where
-    $BN_QUEUE_KEEP_PRIORITY is set."""
+    """A command as it runs at the lowest priority the machine has: on a
+    Mac, the priority that confines it and whatever it starts to the
+    efficiency cores; elsewhere, nice's lowest. A command that cannot be
+    found is left as it is, so that the usual error reports it, and so is
+    every command where $BN_QUEUE_KEEP_PRIORITY is set."""
     if os.environ.get("BN_QUEUE_KEEP_PRIORITY") or shutil.which(command[0]) is None:
         return command
     if sys.platform == "darwin" and os.access(TASKPOLICY, os.X_OK):
@@ -249,7 +265,7 @@ def try_lock(descriptor: int, shared: bool = False) -> bool:
 
 
 def from_home(where: str) -> str:
-    """A folder as it is written from the home folder, if it is in it."""
+    """A folder's path written from the home folder (~), if the folder is in it."""
     home = str(Path.home())
     if where == home or where.startswith(home + os.sep):
         return "~" + where[len(home) :]
@@ -257,8 +273,9 @@ def from_home(where: str) -> str:
 
 
 def describe(command: list[str], cores: int | None, brief: bool = False) -> str:
-    """One line saying what a command is, where, and since when; whether
-    it has been short; and how many processors it asked for, if not all."""
+    """One line that describes a command, where it was started and since
+    when, whether it has been short, and how many processors it asked for,
+    if not all."""
     now = datetime.datetime.now().strftime("%H:%M:%S")
     share = "" if cores is None else f", {cores} core{'' if cores == 1 else 's'}"
     short = ", brief" if brief else ""
@@ -266,7 +283,7 @@ def describe(command: list[str], cores: int | None, brief: bool = False) -> str:
 
 
 def is_brief(line: str) -> bool:
-    """Whether a line of describe() is of a command that has been short."""
+    """Whether a line from describe() describes a command that has been short."""
     return ", brief" in line.rpartition(", process ")[2]
 
 
@@ -276,9 +293,9 @@ def brief_seconds() -> int:
 
 
 def has_been_brief(folder: Path, name: str, command: list[str]) -> bool:
-    """Whether the turns written down for this command, the same words in
-    the same folder and queue, say it is short: the last few of them, of
-    which there are at least two, each under brief_seconds()."""
+    """Whether the turns recorded for this command (the same words in the
+    same folder and queue) show that it is short: at least two recorded
+    turns, and each of the last few under brief_seconds()."""
     limit = brief_seconds()
     if limit <= 0:
         return False
@@ -288,8 +305,9 @@ def has_been_brief(folder: Path, name: str, command: list[str]) -> bool:
     ran: list[int] = []
     try:
         with open(folder / LOG, "rb") as log:
-            # The end of it is enough: a command's last few turns. What it
-            # begins with is then the end of a line, and is left out.
+            # The end of the log is enough: it holds a command's last few
+            # turns. The text read then begins partway through a line, so the
+            # first line is skipped.
             skipped = max(0, os.fstat(log.fileno()).st_size - 262144)
             log.seek(skipped)
             lines = log.read().decode(errors="replace").splitlines()[1 if skipped else 0 :]
@@ -304,7 +322,7 @@ def has_been_brief(folder: Path, name: str, command: list[str]) -> bool:
 
 
 def cores_of(line: str) -> int | None:
-    """How many processors a line of describe() asks for: nothing, if all."""
+    """How many processors a line from describe() asks for: None, if all."""
     said = re.search(r", (\d+) cores?$", line)
     return int(said.group(1)) if said else None
 
@@ -317,19 +335,20 @@ def read_line(path: Path) -> str:
 
 
 def is_held(descriptor: int) -> bool:
-    """Whether a file of the queue's is held by its owner, who locks it for
-    itself alone. Whoever only looks, or waits for the owner to let go, as
-    the witness of a turn and its guard do, locks it along with others: so
-    a turn is over for everyone as soon as its command and whatever that
-    started have ended, though the witness is still writing it down."""
+    """Whether a file of the queue's is held by its owner, which locks it
+    exclusively. Whatever only looks at the file, or waits for the owner to
+    release it, as a turn's witness and guard do, locks it shared. So a turn
+    is over for everyone as soon as its command and whatever that command
+    started have ended, even while the witness is still recording it."""
     return not try_lock(descriptor, shared=True)
 
 
 def owned(folder: Path) -> list[Path]:
-    """The files in a folder whose owners are still there, in the order of
-    their names. Each is locked by its owner for as long as that lasts; one
-    that nobody holds was left by an owner that was killed, or that has
-    ended and is being written down, and is removed."""
+    """The files in a folder whose owners still exist, in the order of their
+    names. Each owner keeps its file locked for as long as the owner exists.
+    A file that nobody holds was left by an owner that was killed, or by one
+    that has ended and whose turn is being recorded, and this function
+    removes it."""
     alive = []
     try:
         files = sorted(path for path in folder.iterdir() if not path.name.startswith("."))
@@ -339,7 +358,7 @@ def owned(folder: Path) -> list[Path]:
         try:
             descriptor = os.open(file, os.O_RDWR)
         except OSError:
-            continue  # It went between the listing and now.
+            continue  # Something removed it after the listing.
         try:
             if not is_held(descriptor):
                 try:
@@ -354,13 +373,13 @@ def owned(folder: Path) -> list[Path]:
 
 
 def waiting(folder: Path, name: str) -> list[Path]:
-    """The files of those waiting in a queue, in the order they came."""
+    """The files of the commands waiting in a queue, in the order they arrived."""
     return owned(folder / f"{name}.waiting")
 
 
 def running(folder: Path, name: str) -> list[tuple[str, Path]]:
-    """What has a turn in a queue: for each, what it described itself as,
-    and a file that is as old as its turn."""
+    """What has a turn in a queue: for each, its description of itself, and
+    a file that is as old as its turn."""
     found = [(read_line(mark), mark) for mark in owned(folder / f"{name}.running")]
     lock = folder / f"{name}.lock"
     try:
@@ -370,11 +389,11 @@ def running(folder: Path, name: str) -> list[tuple[str, Path]]:
     try:
         whole = not try_lock(descriptor, shared=True)
     finally:
-        os.close(descriptor)  # And with it the lock, if it was taken to look.
+        os.close(descriptor)  # This also releases the lock, if it was taken to look.
     if whole and all(cores_of(line) is not None for line, _ in found):
-        # Something has the whole machine and keeps no file to say so: it
-        # was started by a tools/queued that knows only of whole turns,
-        # which says what it is in the lock itself.
+        # Something has the whole machine and keeps no file that says so: a
+        # tools/queued that supports only whole turns started it, and such a
+        # tools/queued describes the command in the lock itself.
         found.insert(0, (read_line(lock), lock))
     return found
 
@@ -389,10 +408,10 @@ def duration(seconds: float) -> str:
 
 
 def locked_file(folder: Path, line: str) -> tuple[Path, int]:
-    """Makes a file in a folder that says `line`, named for now and locked
-    by this process. It is locked before it has the name the others look
-    for, so that none of them can find it unlocked and take its owner for
-    gone."""
+    """Creates a file in a folder that holds `line`, named after the current
+    time and locked by this process. This function locks the file before it
+    gives the file the name that the others look for, so that none of them
+    can find it unlocked and take its owner for gone."""
     folder.mkdir(exist_ok=True)
     unnamed = folder / f".new-{os.getpid()}"
     descriptor = os.open(unnamed, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -404,9 +423,9 @@ def locked_file(folder: Path, line: str) -> tuple[Path, int]:
 
 
 def take(folder: Path, name: str, lock: int, cores: int | None) -> list[int] | None:
-    """Takes a turn if there is one to be had now: the whole machine, or
-    `cores` of its processors. Returns the descriptors that hold it beside
-    the lock's own, or nothing if there is none."""
+    """Takes a turn if one is available now: the whole machine, or `cores`
+    of its processors. Returns the descriptors that hold the turn besides
+    the lock's own, or None if no turn is available."""
     if cores is None:
         return [] if try_lock(lock) else None
     if not try_lock(lock, shared=True):
@@ -430,8 +449,8 @@ def take(folder: Path, name: str, lock: int, cores: int | None) -> list[int] | N
 
 def take_what_is_free(folder: Path, name: str, lock: int, most: int) -> list[int] | None:
     """Takes a turn with whatever processors are free, up to `most` of
-    them: the descriptors that hold it beside the lock's own, or nothing if
-    none is free or something has the whole machine."""
+    them. Returns the descriptors that hold it besides the lock's own, or
+    None if no processor is free or something has the whole machine."""
     if not try_lock(lock, shared=True):
         return None
     slots = folder / f"{name}.cores"
@@ -452,13 +471,13 @@ def take_what_is_free(folder: Path, name: str, lock: int, most: int) -> list[int
 
 
 def processor_ticks() -> list[int] | None:
-    """What the machine's processors have done since it started, as the
-    machine counts it: ticks of time at work, of one kind or several, and
-    last the ticks idle, each added up over all the processors. Nothing
-    where the machine does not say."""
+    """What the machine's processors have done since the machine started, as
+    the machine counts it: ticks of busy time, of one kind or several, and
+    last the idle ticks, each summed over all the processors. None where
+    the machine does not report them."""
     try:
         if sys.platform == "darwin":
-            import ctypes  # Here: only what writes a turn down needs it.
+            import ctypes  # Imported here: only the code that records a turn needs it.
 
             system = ctypes.CDLL(None)
             system.mach_host_self.restype = ctypes.c_uint
@@ -473,7 +492,7 @@ def processor_ticks() -> list[int] | None:
             return [user, kernel, nice, idle]
         with open("/proc/stat") as stat:
             fields = stat.readline().split()
-        # user, nice, system, idle, iowait, irq, softirq, steal; what follows is in the first two already.
+        # user, nice, system, idle, iowait, irq, softirq, steal; the fields after these are counted in the first two.
         counts = [int(field) for field in fields[1:9]]
         if fields[0] != "cpu" or len(counts) < 5:
             return None
@@ -484,15 +503,15 @@ def processor_ticks() -> list[int] | None:
 
 
 def processors_in_use(before: list[int] | None, after: list[int] | None) -> str:
-    """How many of the machine's processors were at work between two
-    readings of processor_ticks(), on average, written as so many of how
-    many there are: "7.3/10". Nothing if a reading is missing, or if the
-    machine counted less than a second of all its processors' time between
-    them: a Mac brings its count up to date a few times a second and not
-    as the time passes, so over less than that the count says little."""
+    """How many of the machine's processors were busy between two readings
+    of processor_ticks(), on average, written as a count out of the total:
+    "7.3/10". Empty if a reading is missing, or if the machine counted less
+    than a second of all its processors' time between them: a Mac updates
+    its count only a few times a second, not continuously, so over a
+    shorter time the count shows little."""
     if before is None or after is None or len(before) != len(after):
         return ""
-    # A Mac counts in 32 bits, and goes round.
+    # A Mac counts in 32 bits, and wraps around.
     spent = [(later - earlier) % (1 << 32) for earlier, later in zip(before, after)]
     processors = os.cpu_count() or 0
     try:
@@ -505,8 +524,8 @@ def processors_in_use(before: list[int] | None, after: list[int] | None) -> str:
 
 
 class Turn(NamedTuple):
-    descriptors: list[int]  # Open, and locked: the turn lasts as long as any process has them.
-    mark: Path  # The file in NAME.running that says what has the turn.
+    descriptors: list[int]  # Open and locked: the turn lasts as long as any process holds them.
+    mark: Path  # The file in NAME.running that describes what has the turn.
     began: float
     waited: float
     cores: int
@@ -514,8 +533,8 @@ class Turn(NamedTuple):
 
 def take_turn(folder: Path, name: str, command: list[str], cores: int | None, said_brief: bool = False) -> Turn:
     """Waits for a turn in the queue `name`, with the whole machine or
-    `cores` of its processors. A command that has `said_brief` is taken to
-    be short without having been."""
+    `cores` of its processors. A command with `said_brief` counts as short
+    without having been short."""
     folder.mkdir(parents=True, exist_ok=True)
     lock = os.open(folder / f"{name}.lock", os.O_RDWR | os.O_CREAT, 0o600)
     brief = said_brief or has_been_brief(folder, name, command)
@@ -529,7 +548,7 @@ def take_turn(folder: Path, name: str, command: list[str], cores: int | None, sa
             mine = None if ahead else take(folder, name, lock, cores)
             if mine is None and not ahead and said is None:
                 # --list and --watch take locks for a moment to see whether
-                # anything has them. Look once more before saying that
+                # anything holds them. Look once more before reporting that
                 # something is running.
                 time.sleep(LOOK_AGAIN_SECONDS)
                 mine = take(folder, name, lock, cores)
@@ -537,9 +556,10 @@ def take_turn(folder: Path, name: str, command: list[str], cores: int | None, sa
                 break
             going_now = running(folder, name)
             if brief and any(not is_brief(line) for line, _ in going_now):
-                # Something that is not short is running, and whatever came
-                # before this is waiting for that. This will be over before
-                # it matters to them: it goes with what is free.
+                # Something that is not short is running, and whatever
+                # arrived before this command is waiting for it. This command
+                # will finish before the delay matters to them, so it starts
+                # with whatever processors are free.
                 mine = take_what_is_free(folder, name, lock, cores or machine_cores(name))
                 if mine is not None:
                     cores = len(mine)
@@ -559,8 +579,8 @@ def take_turn(folder: Path, name: str, command: list[str], cores: int | None, sa
             pass
         os.close(ticket_descriptor)
 
-    # What is running, for the others to say: with the time its turn began,
-    # where the line in the queue had the time it came.
+    # What is running, for the others to report: with the time its turn
+    # began, where the waiting command's line had the time it arrived.
     line = describe(command, cores, brief)
     os.ftruncate(lock, 0)
     os.pwrite(lock, ((line if cores is None else SHARED) + "\n").encode(), 0)
@@ -572,18 +592,19 @@ def take_turn(folder: Path, name: str, command: list[str], cores: int | None, sa
 
 
 def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> None:
-    """Leaves a process behind that writes the turn down when it ends. This
-    program becomes the command, so nothing of it is there at the end; and
-    the end is when the last process to hold the turn's locks has gone,
-    which may be long after the command. The witness holds none of them: it
-    asks for the lock on the turn's own file, which it is given when
-    everything else has let go.
+    """Leaves a process behind, the witness, that records the turn when it
+    ends. This program becomes the command, so none of this program remains
+    at the end. The end comes when the last process that holds the turn's
+    locks has gone, which may be long after the command. The witness holds
+    none of the locks: it requests the lock on the turn's own file, which it
+    receives when everything else has released it.
 
-    The file is opened here, before the fork, so the witness has it before
-    the command can begin. A busy machine may give the witness no processor
-    for a while; had it opened the file by its name, it could find the
-    command already over and the file taken away by whoever looked at the
-    queue meanwhile (owned()), and the turn would not be written down."""
+    This function opens the file here, before the fork, so that the witness
+    has it before the command can begin. A busy machine may give the
+    witness no processor time for a while. If the witness opened the file
+    by its name, it could find the command already over and the file
+    deleted by whatever looked at the queue meanwhile (owned()), and the
+    turn would go unrecorded."""
     when = datetime.datetime.fromtimestamp(turn.began).strftime("%Y-%m-%d %H:%M:%S")
     before = f"{when}\t{name}\t{turn.cores}\t{turn.waited:.0f}"
     after = re.sub(r"\s", " ", from_home(os.getcwd())) + "\t" + re.sub(r"\s", " ", shlex.join(command))
@@ -601,8 +622,9 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
         os.waitpid(child, 0)
         return
     try:
-        # Twice removed, and in a session of its own: nobody's child to
-        # wait for, and not stopped with the command by a key at a terminal.
+        # Fork twice and start a new session: no process has to wait for
+        # this one, and a key at a terminal that stops the command does not
+        # stop this one.
         if os.fork():
             os._exit(0)
         os.setsid()
@@ -615,14 +637,14 @@ def leave_a_witness(folder: Path, name: str, command: list[str], turn: Turn) -> 
         os.closerange(mark + 1, 256)
         hold = os.environ.get(WITNESS_HOLD)
         if hold:
-            # Its test holds it here, as a busy machine might, for a minute
-            # at the most.
+            # The witness's test holds it here, as a busy machine might, for
+            # a minute at most.
             until = time.monotonic() + 60
             while not os.path.exists(hold) and time.monotonic() < until:
                 time.sleep(0.02)
         at_its_start = processor_ticks()
-        # Shared, so that the turn is not taken to be going on while this
-        # writes it down (is_held()).
+        # Shared, so that nothing takes the turn to be running while the
+        # witness records it (is_held()).
         fcntl.flock(mark, fcntl.LOCK_SH)
         ran = time.time() - turn.began
         in_use = processors_in_use(at_its_start, processor_ticks())
@@ -650,7 +672,7 @@ def queues(folder: Path) -> list[str]:
 
 
 def owner_has_ended(line: str) -> bool:
-    """Whether the process a line names is gone, while its turn goes on."""
+    """Whether the process that a line names has gone while its turn continues."""
     owners = re.findall(r", process (\d+)", line)
     return bool(owners) and not process_exists(int(owners[-1]))
 
@@ -673,13 +695,13 @@ def show(folder: Path) -> int:
     return 0
 
 
-# A path of three folders or more, up to its last name.
+# A path with three or more folders, up to its last component.
 LONG_PATH = re.compile(r"[~/]?(?:[\w.@+-]+/){3,}(?=[\w.@+-])")
 
 
 class Row(NamedTuple):
     queue: str
-    doing: str  # "running", "waiting", or what else there is to say of the queue.
+    doing: str  # "running", "waiting", or another note about the queue.
     since: float | None
     share: str  # The processors it has or asked for.
     where: str
@@ -687,8 +709,9 @@ class Row(NamedTuple):
 
 
 def row_of(queue: str, doing: str, since: float | None, line: str) -> Row:
-    """A row for a line of describe(): the command, and the last name of
-    where it was started. A line that is not one is all command."""
+    """A row for a line from describe(): the command, and the last component
+    of the folder where it was started. A line that describe() did not
+    write goes entirely in the command."""
     rest, found, _ = line.rpartition(", since ")
     command, within, where = rest.rpartition(", in ")
     if not found or not within:
@@ -701,9 +724,9 @@ def row_of(queue: str, doing: str, since: float | None, line: str) -> Row:
 
 
 def began(path: Path) -> float | None:
-    """When a turn began, or a wait: a file in NAME.running or NAME.waiting
-    is named for when it was made, and the lock is written as a turn with
-    the whole machine begins."""
+    """When a turn or a wait began: a file in NAME.running or NAME.waiting
+    is named after the time it was created, and the lock file is written
+    when a turn with the whole machine begins."""
     try:
         stamp = path.name.split("-", 1)[0]
         return int(stamp) / 1e9 if stamp.isdigit() else path.stat().st_mtime
@@ -728,8 +751,8 @@ def picture(folder: Path) -> list[Row]:
 
 
 def drawn(rows: list[Row], now: float, width: int | None) -> list[str]:
-    """The rows as lines of text in columns, a queue's name on the first of
-    its rows only, each line cut to `width` if there is one."""
+    """The rows as lines of text in columns, with a queue's name only on the
+    first of its rows, and each line cut to `width` if it is given."""
     times = [duration(now - row.since) if row.since is not None else "" for row in rows]
     names = max((len(row.queue) for row in rows), default=0)
     shares = max((len(row.share) for row in rows), default=0)
@@ -753,8 +776,8 @@ def drawn(rows: list[Row], now: float, width: int | None) -> list[str]:
 
 
 def today(folder: Path) -> list[str]:
-    """What the turns that began today and are over waited, a line for each
-    queue that had any."""
+    """How long the turns that began today and have ended waited, in one
+    line for each queue that had any."""
     day = datetime.date.today().isoformat()
     waits: dict[str, list[float]] = {}
     try:
@@ -774,9 +797,9 @@ def today(folder: Path) -> list[str]:
 
 
 def watch(folder: Path) -> int:
-    """Says what is in the queues until it is stopped: on a terminal by
-    drawing them again and again in one place, and otherwise once each time
-    something other than a time changes."""
+    """Shows what is in the queues until it is stopped: on a terminal, by
+    redrawing them in one place, and otherwise by printing them once each
+    time something other than a time changes."""
     terminal = sys.stdout.isatty()
     last = None
     try:
@@ -803,7 +826,7 @@ def watch(folder: Path) -> int:
     except KeyboardInterrupt:
         return 0
     except BrokenPipeError:
-        # Whoever was reading has gone. Nothing more is written, at the end either.
+        # Whatever was reading the output has gone. Write nothing more, at exit either.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 0
 
@@ -819,9 +842,9 @@ def process_exists(process: int) -> bool:
 
 
 def lead_a_group() -> int | None:
-    """Makes this process the leader of a group of processes of its own, if
-    it is not one already, so that it and whatever it starts can be ended
-    together. The group's number, or nothing if it could not be done."""
+    """Makes this process the leader of its own process group, unless it
+    already is one, so that the guard can end it and whatever it starts
+    together. Returns the group's number, or None if that fails."""
     try:
         if os.getpgrp() != os.getpid():
             os.setpgid(0, 0)
@@ -831,11 +854,11 @@ def lead_a_group() -> int | None:
 
 
 def watch_for_the_end_of(process: int):
-    """Something to ask whether a process has ended: a function that says
-    so. A process that has ended is still there to be signalled, and looks
-    alive, until whoever started it has taken note of its end, which may
-    be waiting to read all it wrote first; so the machine is asked to tell
-    of the end itself, where it has a way."""
+    """Returns a function that reports whether a process has ended. A
+    process that has ended can still be signaled, and looks alive, until
+    its parent has collected its exit status, which the parent may put off
+    until it has read everything the process wrote. So this function asks
+    the system to report the end itself, where the system has a way to."""
     try:
         if hasattr(select, "kqueue"):
             queue = select.kqueue()
@@ -852,14 +875,14 @@ def watch_for_the_end_of(process: int):
 
 
 def leave_a_guard(turn: Turn, command: list[str], limit: int, group: int | None) -> None:
-    """Leaves a process behind that ends the command, and whatever it
-    started, if the turn has not ended `limit` seconds after it began. Like
-    the witness it holds none of the turn's locks. It tries the lock on the
-    turn's own file many times a second, which it is given when the turn
-    has ended, and then goes without a word. It ends the group `group`, or
-    this process alone if there is none. It keeps the command's standard
-    error to say what it did, for as long as the command is there to have
-    it."""
+    """Leaves a process behind, the guard, that ends the command and
+    whatever it started if the turn has not ended `limit` seconds after it
+    began. Like the witness, the guard holds none of the turn's locks. It
+    tries the lock on the turn's own file many times a second, receives it
+    when the turn has ended, and then exits silently. It ends the group
+    `group`, or this process alone if there is no group. It keeps the
+    command's standard error open to report what it did, for as long as the
+    command is still running."""
     process = os.getpid()
     try:
         child = os.fork()
@@ -880,16 +903,16 @@ def leave_a_guard(turn: Turn, command: list[str], limit: int, group: int | None)
         os.closerange(3, 256)
         mark = os.open(turn.mark, os.O_RDWR)
         ended = watch_for_the_end_of(process)
-        heard = True  # Whether the command's standard error is still this one's.
-        there = True  # Whether there is still something for this to end.
+        heard = True  # Whether the guard still holds the command's standard error.
+        there = True  # Whether anything remains for the guard to end.
 
         def something_is_left() -> bool:
-            """Whether anything of the command's is still there to be ended,
-            asked once the command itself has ended. A number that nothing
-            has any more may be given to something else, which is not to be
-            ended in the command's place: so once nothing is left nothing
-            more is ended, though the turn may go on for something that
-            left the group."""
+            """Whether anything of the command's remains to be ended,
+            checked once the command itself has ended. The system may give a
+            group number that nothing holds any more to something else,
+            which must not be ended in the command's place. So once nothing
+            is left, the guard ends nothing more, though the turn may
+            continue for something that left the group."""
             if group is None:
                 return False
             try:
@@ -897,14 +920,15 @@ def leave_a_guard(turn: Turn, command: list[str], limit: int, group: int | None)
             except ProcessLookupError:
                 return False
             except OSError:
-                pass  # Something is there, which this may not signal.
+                pass  # Something exists that the guard may not signal.
             return True
 
         def over_within(seconds: float) -> bool:
-            """Whether the turn ends in that long. Once the command itself
-            has gone nobody is waiting to read what is said of it, and to
-            hold its standard error open would only keep whoever reads that
-            from finishing: so it is let go."""
+            """Whether the turn ends within that many seconds. Once the
+            command itself has gone, nobody is waiting to read what the
+            guard reports about it, and holding its standard error open
+            would only keep whatever reads that from finishing, so the guard
+            closes it."""
             nonlocal heard, there
             until = time.monotonic() + seconds
             while True:
@@ -1005,22 +1029,25 @@ def main(arguments: list[str]) -> int:
     held = os.environ.get(HELD, "").split(":")
     if name in held:
         return become(arguments)
-    # What the command starts is told not to wait for a turn in this queue:
-    # it is having one. That is said even where no turn is taken, so that a
-    # script which calls this for itself can tell that it has been through.
+    # Tell whatever the command starts not to wait for a turn in this queue,
+    # since it already has one. This program sets the variable even when it
+    # takes no turn, so that a script that calls this program for itself can
+    # tell that it has been through it.
     os.environ[HELD] = ":".join(part for part in [*held, name] if part)
     if os.environ.get("BN_QUEUE_OFF"):
         return become(arguments)
-    # What is run in the background is run so whether or not it gets a turn.
+    # A background command runs at background priority whether or not it
+    # gets a turn.
     command = in_the_background(arguments) if name == BACKGROUND else arguments
     if name == BACKGROUND:
-        # All the background has is so many of its processors, and said so:
-        # it is never the whole machine.
+        # A turn in the background queue is always a number of the queue's
+        # processors: it is never the whole machine.
         cores = min(cores or machine_cores(name), machine_cores(name))
     elif cores is not None and cores >= machine_cores(name):
         cores = None  # All of it.
     folder = queue_folder()
-    # One that will be over in what counts as short is short from the start.
+    # A command that will finish within the time that counts as short is
+    # short from the start.
     said_brief = limit is not None and limit <= brief_seconds()
     try:
         turn = take_turn(folder, name, arguments, cores, said_brief)

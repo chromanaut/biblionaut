@@ -1,5 +1,6 @@
-# Sets BN_VERSION_STRING, for example "0.1.0-dev+5e068ca". The commit is read
-# when CMake configures, so it goes stale until the next configure.
+# Sets BN_VERSION_STRING, for example "0.1.0-dev+5e068ca". CMake reads the
+# commit at configure time, so the string goes stale until the next
+# configure.
 set(BN_VERSION_BASE "0.1.0")
 
 find_package(Git QUIET)

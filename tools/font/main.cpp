@@ -1,6 +1,6 @@
-// bn-font: makes the fonts image the firmware draws text from, out of font
-// files a preset names, and says what an image holds, by the code the
-// firmware reads it with.
+// bn-font: builds the fonts image that the firmware draws text from, out of
+// the font files that a preset names, and reports what an image holds, using
+// the code that the firmware reads it with.
 
 #include <algorithm>
 #include <array>
@@ -31,9 +31,9 @@ using bn::font_tool::Preset;
 using bn::font_tool::RoleName;
 using bn::font_tool::StyleName;
 
-// What a face's lines are, as `build` and `info` say it: "underline at -3,
-// 2 thick, strike-out at 10, 2 thick", either "no underline" or "no
-// strike-out" for one that is nothing thick.
+// A face's lines, as `build` and `info` print them: "underline at -3, 2
+// thick, strike-out at 10, 2 thick", with "no underline" or "no strike-out"
+// for a line whose thickness is zero.
 std::string LinesText(std::int16_t underline, std::uint16_t underlineThickness, std::int16_t strikeout,
                       std::uint16_t strikeoutThickness) {
   const auto line = [](const char* name, std::int16_t top, std::uint16_t thickness) {
@@ -212,7 +212,7 @@ int RunBuild(const std::vector<std::string>& arguments) {
     } else {
       std::printf("no kerning");
     }
-    // What the font has of kerning that an image cannot hold.
+    // The font's kerning that an image cannot hold.
     if (face.kernLookupsLeftOut > 0) {
       std::printf(", %zu %s at more than two glyphs left out", face.kernLookupsLeftOut,
                   face.kernLookupsLeftOut == 1 ? "lookup that looks" : "lookups that look");
@@ -255,7 +255,7 @@ int RunBuild(const std::vector<std::string>& arguments) {
   return 0;
 }
 
-// Says what `face` has for each of `characters`.
+// Prints what `face` has for each of `characters`.
 void PrintGlyphs(const bn::draw::Face& face, const std::vector<bn::font_tool::CodePoints>& characters) {
   for (const auto& [first, last] : characters) {
     for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
@@ -281,7 +281,7 @@ void PrintGlyphs(const bn::draw::Face& face, const std::vector<bn::font_tool::Co
   }
 }
 
-// Says every two of `characters` that `face` kerns, and by how much.
+// Prints every pair of `characters` that `face` kerns, and by how much.
 void PrintKerning(const bn::draw::Face& face, const std::vector<bn::font_tool::CodePoints>& characters) {
   std::vector<std::pair<std::uint32_t, bn::draw::Glyph>> glyphs;
   for (const auto& [first, last] : characters) {
@@ -303,8 +303,8 @@ void PrintKerning(const bn::draw::Face& face, const std::vector<bn::font_tool::C
   }
 }
 
-// Says every two and every three of `characters` that `face` draws one
-// glyph for: the characters, the glyph's number and its advance.
+// Prints every sequence of two or three of `characters` that `face` draws
+// as one glyph: the characters, the glyph's number and its advance width.
 void PrintLigatures(const bn::draw::Face& face, const std::vector<bn::font_tool::CodePoints>& characters) {
   std::vector<std::pair<std::uint32_t, bn::draw::Glyph>> glyphs;
   for (const auto& [first, last] : characters) {
@@ -337,7 +337,7 @@ void PrintLigatures(const bn::draw::Face& face, const std::vector<bn::font_tool:
   }
 }
 
-// Says what a face of outlines has for each of `characters`.
+// Prints what a face of outlines has for each of `characters`.
 void PrintOutlines(const bn::draw::OutlineFace& face, const std::vector<bn::font_tool::CodePoints>& characters) {
   for (const auto& [first, last] : characters) {
     for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
@@ -362,7 +362,8 @@ void PrintOutlines(const bn::draw::OutlineFace& face, const std::vector<bn::font
   }
 }
 
-// A role and a style as a preset names them. False if either is neither.
+// Reads a role and a style as a preset names them. Returns false if either
+// name is unknown.
 bool ReadRoleAndStyle(const std::string& role, const std::string& style, bn::draw::FaceRole& which,
                       std::uint8_t& bits) {
   for (std::uint8_t r = 0; r <= 3; ++r) {
@@ -470,8 +471,8 @@ int RunLetter(const std::vector<std::string>& arguments) {
   if (against.empty()) {
     return 0;
   }
-  // The same letter as FreeType draws it from the font, pixel by pixel
-  // over the two pictures together.
+  // Compare with the same letter as FreeType rasterizes it from the font,
+  // pixel by pixel over the area that the two pictures cover together.
   const bn::font_tool::DrawnLetter other = bn::font_tool::DrawWithFreeType(against, codePoints.first, size);
   if (!other.ok) {
     std::fprintf(stderr, "bn-font: %s\n", other.error.c_str());
@@ -587,7 +588,7 @@ int RunInfo(const std::vector<std::string>& arguments) {
   return 0;
 }
 
-// A count of bytes, and what share of `whole` it is.
+// Prints a count of bytes, and its share of `whole`.
 void PrintShare(const char* name, std::size_t bytes, std::size_t whole) {
   std::printf("  %-22s %9zu bytes  %3zu%%\n", name, bytes, whole == 0 ? 0 : ((bytes * 100) + (whole / 2)) / whole);
 }

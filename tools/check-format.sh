@@ -5,8 +5,8 @@
 #   tools/check-format.sh         report files that differ, exit 1 if any
 #   tools/check-format.sh --fix   rewrite them in place
 #
-# clang-format's output changes between major versions, so the major version
-# is pinned in tools/llvm-version. Set CLANG_FORMAT to use a specific binary.
+# clang-format's output changes between major versions, so tools/llvm-version
+# pins the major version. Set CLANG_FORMAT to use a specific binary.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"

@@ -1,10 +1,10 @@
-# The sizes text is drawn at, in pixels to the em: the steps of the size
-# ladder. Every face of an image is drawn at each. The third is the size
-# text is first read in.
+# The sizes that text is drawn at, in pixels per em: the steps of the size
+# ladder. Every face of an image is rasterized at each. The third is the
+# initial text size.
 sizes 22 26 30 34 38
 
-# The capitals a paragraph may begin with are kept as outlines besides, for
-# every role and style: a capital that stands beside several lines is far
-# larger than any of these sizes, and is filled from its outline at
-# whatever size its lines make it.
+# The image also stores the outlines of the capitals that a paragraph may
+# begin with, for every role and style. A drop cap, which stands beside
+# several lines, is far larger than any of these sizes, and is filled from
+# its outline at whatever size its lines require.
 outlines capitals

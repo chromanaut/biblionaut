@@ -126,8 +126,8 @@ std::vector<std::pair<std::size_t, std::uint32_t>> ReturnAddressCandidates(const
   return found;
 }
 
-// A trace record of a crash report as an event, with its time worked out
-// back from the time of the crash.
+// A trace record of a crash report as an event, with its time computed
+// backward from the time of the crash.
 Event CrashTraceEvent(const core::CrashReport& report, const core::TraceRecord& record) {
   Event event;
   event.kind = record.kind == core::TraceKind::kSpan ? EventKind::kSpan : EventKind::kInstant;
@@ -152,8 +152,8 @@ std::string FormatCrash(const Event& event) {
   const std::size_t registerCount = std::min<std::size_t>(report.registerCount, report.registers.size());
 
   std::string out = "=== crash report: " + BootsAgo(report.bootsSince) + " ended in a crash ===\n";
-  // The firmware comes first: it names the build every address below
-  // belongs to, and the reason of an abort already holds one.
+  // The firmware comes first: it names the build that every address below
+  // belongs to, and the reason for an abort already holds an address.
   out += "  firmware   " + (version.empty() ? std::string("(not recorded)") : std::string(version));
   if (!buildId.empty()) {
     out += "  (ELF " + std::string(buildId) + ")";
@@ -182,8 +182,8 @@ std::string FormatCrash(const Event& event) {
     out += "; nothing in them looks like a return address\n";
   } else {
     out += "; values in them that could be return addresses:\n";
-    // Where each is, from the stack pointer: the S3's stack is saved from
-    // 16 bytes under it (hw/esp32/crash.cpp).
+    // Each value's place relative to the stack pointer: the S3's stack is
+    // saved from 16 bytes below the stack pointer (hw/esp32/crash.cpp).
     const std::size_t below = report.arch == core::CrashArch::kEsp32S3 ? 16 : 0;
     for (const auto& [at, address] : candidates) {
       std::array<char, 48> line{};
@@ -261,14 +261,15 @@ bool IsCodeAddress(core::CrashArch arch, std::uint32_t address) noexcept {
       const bool rom = address >= 0x40000000 && address < 0x40060000;
       const bool ram = address >= 0x40380000 && address < 0x403E0000;
       const bool flash = address >= 0x42000000 && address < 0x42800000;
-      // Instructions are 2 or 4 bytes long, so an odd value is not one's address.
+      // Instructions are 2 or 4 bytes long, so none is at an odd address.
       return (rom || ram || flash) && (address & 1U) == 0;
     }
     case core::CrashArch::kEsp32S3: {
-      // The same three, where the S3 has them. Its instructions are 2 or 3
-      // bytes long, so any address may be one's. A return address that a
-      // windowed call left in a register has the size of the call in its
-      // top two bits in place of the address's own, and is not taken here.
+      // The same three regions, where the S3 has them. Its instructions are
+      // 2 or 3 bytes long, so any address may be an instruction's. A return
+      // address that a windowed call left in a register has the size of the
+      // call in its top two bits in place of the address's own, and this
+      // check rejects it.
       const bool rom = address >= 0x40000000 && address < 0x40060000;
       const bool ram = address >= 0x40370000 && address < 0x403E0000;
       const bool flash = address >= 0x42000000 && address < 0x44000000;

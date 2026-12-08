@@ -1,26 +1,27 @@
 #!/usr/bin/env python3
-"""Says which of the pinned dependencies has a newer release than the one
+"""Reports which of the pinned dependencies has a newer release than the one
 pinned, and fails if any has.
 
-Each dependency is pinned in the file that fetches it, by version and by
-the SHA-256 of what is downloaded (cmake/BnDownload.cmake), where nothing
-that watches for new releases looks. expat matters most: the firmware
-parses every book's XML with it, and its releases mend faults that a
-file can find. A workflow runs this every day (.github/workflows/deps.yml).
+The file that downloads each dependency pins it by version and by the
+SHA-256 of the download (cmake/BnDownload.cmake), and no service that
+watches for new releases looks there. expat matters most: the firmware
+parses every book's XML with it, and its releases fix faults that a file
+can trigger. A workflow runs this script every day
+(.github/workflows/deps.yml).
 
-The newest release is the highest version among a project's releases (or
-for FreeType its tags) that are neither drafts nor pre-releases, not the
-one GitHub calls latest: ESP-IDF, for one, makes releases of an older
-line after those of a newer.
+The script takes the newest release to be the highest version among a
+project's releases (or, for FreeType, its tags) that are neither drafts nor
+pre-releases, not the one GitHub calls latest: ESP-IDF, for one, publishes
+releases of an older line after those of a newer one.
 
-Moving to a newer version is done by hand, in the file named: the version
-and the hash together, and THIRD_PARTY.md's entry.
+Move to a newer version by hand, in the file that the script names: change
+the version and the hash together, and THIRD_PARTY.md's entry.
 
 Usage: tools/check-deps.py [--newest NAME=VERSION ...]
-  --newest gives a project's newest version instead of asking GitHub, for
-  each project it names; one not named is asked about. GITHUB_TOKEN, or
-  GH_TOKEN, is sent with the requests if it is set, which GitHub limits
-  less.
+  --newest gives the newest version of each project it names, instead of
+  asking GitHub; the script asks GitHub about every other project. If
+  GITHUB_TOKEN or GH_TOKEN is set, the script sends it with the requests,
+  and GitHub then limits them less.
 """
 
 from __future__ import annotations
@@ -39,10 +40,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class Dependency(NamedTuple):
     name: str
-    file: str  # Where it is pinned, from the top of the checkout.
+    file: str  # The file that pins it, relative to the top of the checkout.
     pinned: str  # A pattern whose first group is the pinned version.
     repository: str  # Its project on GitHub.
-    tags: bool  # Whether its versions are tags, having no releases.
+    tags: bool  # Whether its versions are tags, because it has no releases.
     version: str  # A pattern whose first group is the version in a release's tag.
 
 

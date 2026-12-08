@@ -1,38 +1,39 @@
 #!/usr/bin/env python3
-"""Fails if a Markdown file is not written a sentence to a line.
+"""Fails if a Markdown file does not have one sentence per line.
 
 Git merges a file line by line. A paragraph kept on one line, or wrapped
-at a width, puts several sentences on a line, or spreads one change over
-the lines after it; so two changes to different sentences of a paragraph
-meet on the same line and conflict. Written a sentence to a line, they do
-not. Markdown shows a paragraph the same either way: a line ending inside
-a paragraph is a space.
+at a fixed width, puts several sentences on one line, or spreads one change
+over the lines after it. Two changes to different sentences of the
+paragraph then touch the same line and conflict. With one sentence per
+line, they do not. Markdown renders a paragraph the same either way: a
+line break inside a paragraph renders as a space.
 
-So every paragraph, and the text of every item of a list and of a quote,
-is a sentence to a line: a line ends where a sentence does, and nowhere
-else. What is not prose is left as it is: code, between fences or
-indented; tables; headings; HTML; definitions of links; and a paragraph
-that ends a line on purpose (two spaces or a backslash) or is a heading
-underlined.
+So every paragraph, and the text of every list item and every quote, must
+have one sentence per line: a line ends where a sentence ends, and nowhere
+else. The script leaves everything that is not prose as it is: code,
+fenced or indented; tables; headings; HTML; link definitions; a paragraph
+that ends a line on purpose (with two spaces or a backslash); and an
+underlined heading.
 
-A sentence ends at a full stop, a question mark or an exclamation mark,
-with any closing brackets, quotation marks and marks of emphasis after it,
-where a space follows and then something a sentence can begin with: a
-capital, a figure, a backtick, a bracket, a quotation mark or a mark of
-emphasis. Not inside code (`find('.')`), not after an initial (H. G.), and
-not where the line after would begin as something else in Markdown (a
-list, a heading, a quote, a table, HTML).
+A sentence ends at a period, a question mark or an exclamation mark,
+together with any closing brackets, quotation marks and emphasis marks
+after it, when a space follows and then something that a sentence can
+begin with: a capital letter, a digit, a backtick, a bracket, a quotation
+mark or an emphasis mark. A sentence does not end inside code
+(`find('.')`), after an initial (H. G.), or where the next line would
+begin as something else in Markdown (a list, a heading, a quote, a table,
+HTML).
 
-A row of a table is one line however long it is, so cells that hold
-paragraphs have the same fault: two changes to one row meet on its line.
-So a row, outside code, may be 300 characters at the most, a link counted
-by its text and not by where it leads. What is more than a short entry
-goes after the table, a sentence to a line, or the table becomes a list.
---fix does not shorten a row.
+A table row is a single line however long it is, so cells that hold
+paragraphs have the same problem: two changes to one row touch the same
+line. So a row outside code may be at most 300 characters long, where a
+link counts as its text and not its address. Anything longer than a short
+entry goes after the table, one sentence per line, or the table becomes a
+list. --fix does not shorten a row.
 
 Usage: tools/check-docs.py [--fix] [FILE ...]
-  With no FILE, every Markdown file git has. --fix rewrites the files that
-  are not written a sentence to a line.
+  With no FILE, checks every Markdown file that git tracks. --fix rewrites
+  the files that do not have one sentence per line.
 """
 
 from __future__ import annotations
@@ -52,9 +53,9 @@ LINK_DEFINITION = re.compile(r"^\s{0,3}\[[^\]]+\]:\s")
 ITEM = re.compile(r"^(\s*)([-*+]|\d{1,9}[.)])(\s+)(\S.*)$")
 QUOTE = re.compile(r"^(\s{0,3}>\s?)(.*)$")
 
-# What a line may not begin with when it is made by ending the line before
-# at a sentence: it would be read as something other than more of the
-# paragraph.
+# What a line must not begin with when the script creates it by ending the
+# line before at a sentence: Markdown would read such a line as something
+# other than more of the paragraph.
 NOT_A_START = re.compile(r"^([-*+](\s|$)|\d{1,9}[.)](\s|$)|#{1,6}(\s|$)|>|\||`{3}|~{3}|<|=+\s*$|-+\s*$|\[[^\]]*\]:)")
 ENDS = ".?!"
 CLOSERS = ")]\"'”’*_"
@@ -64,7 +65,7 @@ LINK_ADDRESS = re.compile(r"\]\([^)]*\)")
 
 
 def code_spans(text: str) -> list[tuple[int, int]]:
-    """Where the code spans of a line of inline text are, as CommonMark has them."""
+    """The positions of the code spans in a line of inline text, as CommonMark defines them."""
     spans = []
     i = 0
     while i < len(text):
@@ -146,7 +147,7 @@ def sentences(text: str) -> list[str]:
 
 
 class Paragraph:
-    """Lines of prose, with what goes before the text of its first line and of the rest."""
+    """Lines of prose, with the prefix before the text of the first line and the prefix before the others."""
 
     def __init__(self, first: str, rest: str, text: str, raw: str) -> None:
         self.first = first
@@ -169,11 +170,11 @@ class Paragraph:
 
 
 def reformat(text: str) -> str:
-    """The text written a sentence to a line."""
+    """The text rewritten with one sentence per line."""
     lines = text.split("\n")
     out: list[str] = []
     paragraph: Paragraph | None = None
-    # The column the text of each open item of a list begins at.
+    # The column where the text of each open list item begins.
     items: list[int] = []
     previous_blank = True
 
@@ -188,8 +189,8 @@ def reformat(text: str) -> str:
         line = lines[i]
         indent = len(line) - len(line.lstrip(" "))
         if line.strip() and not ITEM.match(line) and (previous_blank or paragraph is None):
-            # A line less indented than an item's text, and not more of a
-            # paragraph, is past the item.
+            # A line that is indented less than an item's text, and does not
+            # continue a paragraph, is outside the item.
             while items and indent < items[-1]:
                 items.pop()
         container = items[-1] if items else 0
@@ -294,8 +295,8 @@ def reformat(text: str) -> str:
 
 
 def long_rows(text: str) -> list[tuple[int, int]]:
-    """The rows of tables, outside fenced code, longer than MOST_IN_A_ROW,
-    a link counted by its text: each as its line's number and its length."""
+    """The table rows outside fenced code that are longer than MOST_IN_A_ROW,
+    with a link counted as its text, each as its line number and its length."""
     found = []
     fence = None
     for number, line in enumerate(text.split("\n"), 1):

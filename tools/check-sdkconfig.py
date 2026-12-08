@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Fails if a firmware build's ESP-IDF settings are not what its defaults say.
 
-ESP-IDF makes a build's settings, its sdkconfig, from the files of defaults
-the first time it builds in a directory, and keeps them after that: a change
-to the defaults, or another version of ESP-IDF, is not taken up until the
-file is deleted, and nothing else says so. A firmware built with a sdkconfig
-kept from before the fonts partition had no fonts partition, and 13 KB less
-heap.
+ESP-IDF generates a build's settings, its sdkconfig, from the defaults files
+the first time it builds in a directory, and keeps them after that. It
+ignores a change to the defaults, or another version of ESP-IDF, until
+someone deletes the file, and nothing else reports the difference. A
+firmware built with a sdkconfig kept from before the fonts partition had no
+fonts partition, and 13 KB less heap.
 
-So the firmware's build runs this once ESP-IDF has made its settings, and
-stops if it fails. Each setting a file of defaults names has to be in
-sdkconfig as that file names it, the last file to name it winning, as in
-ESP-IDF (a setting given as `n` is written `# CONFIG_X is not set` there);
-and sdkconfig has to have been made by the version of ESP-IDF that is
-building.
+So the firmware's build runs this script once ESP-IDF has generated its
+settings, and stops if the script fails. Every setting that a defaults file
+names must have that file's value in sdkconfig. Where several files name a
+setting, the last one wins, as in ESP-IDF, which writes a setting given as
+`n` as `# CONFIG_X is not set` in sdkconfig. And sdkconfig must come from
+the version of ESP-IDF that is building.
 
 Usage: tools/check-sdkconfig.py SDKCONFIG IDF_VERSION DEFAULTS...
 
@@ -31,7 +31,7 @@ NOT_SET = re.compile(r"^# (CONFIG_[A-Za-z0-9_]+) is not set$")
 
 
 def settings(path: Path) -> dict[str, str]:
-    """The settings a file gives, a setting that is not set as `n`."""
+    """The settings that a file gives, with `n` for a setting that is not set."""
     found: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()

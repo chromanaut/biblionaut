@@ -1,11 +1,11 @@
-// bn-lines: sets paragraphs of text in lines, by the code the firmware sets
-// them with, and says what is on each line or what the setting took.
+// bn-lines: lays out paragraphs of text in lines with the code that the
+// firmware uses, and prints what is on each line or what the layout took.
 //
-// There are no fonts here to measure text with. A made-up face stands in
-// for one (layout/made_up_face.h): every character has a width that depends
-// on its first byte and on nothing else, so that whoever reads the output
-// can add a line up. The device check for layout sets text in the same
-// face, and its figures are these.
+// The tool has no fonts to measure text with. A made-up face stands in for
+// one (layout/made_up_face.h): every character has a width that depends
+// only on its first byte, so that anyone who reads the output can add up a
+// line's width. The device's layout check lays out text in the same face,
+// and reports these same figures.
 
 #include <algorithm>
 #include <cstdint>
@@ -92,7 +92,8 @@ struct Run {
   std::uint16_t style = 0;
 };
 
-// A paragraph as it is written in the file, taken apart at its asterisks.
+// Splits a paragraph, as it is written in the file, into runs at its
+// asterisks.
 std::vector<Run> RunsOf(const std::string& written) {
   std::vector<Run> runs(1);
   for (const char ch : written) {
@@ -105,7 +106,8 @@ std::vector<Run> RunsOf(const std::string& written) {
   return runs;
 }
 
-// What setting the paragraphs took, added up.
+// What laying out all the paragraphs took: totals, and the largest values
+// for one paragraph or call.
 struct Figures {
   std::uint64_t paragraphs = 0;
   std::uint64_t bytes = 0;
@@ -128,7 +130,7 @@ class Printer final : public bn::layout::TextLineSink {
  public:
   Printer(bool print, Figures& figures) noexcept : print_(print), figures_(figures) {}
 
-  // The text the lines that follow are lines of.
+  // Sets the text that the following lines come from.
   void Of(const std::string* text) noexcept { text_ = text; }
 
   const LineDigest& Digest() const noexcept { return digest_; }
@@ -169,7 +171,8 @@ bool ReadFile(const std::string& path, std::string& contents) {
   return true;
 }
 
-// The number an option is given, from 0 to `most`. False if it is not one.
+// Reads the number given to an option, from 0 to `most`. Returns false if
+// the text is not such a number.
 bool Number(const std::string& text, unsigned long most, unsigned long& number) {
   char* end = nullptr;
   number = std::strtoul(text.c_str(), &end, 10);

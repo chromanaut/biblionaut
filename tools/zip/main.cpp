@@ -1,10 +1,10 @@
-// bn-zip: lists, checks and reads out the entries of a ZIP file, such as an
-// EPUB, with the code the firmware reads one with: the same reader, through
-// the same kind of file object with the same 4 KB buffer.
+// bn-zip: lists, checks and extracts the entries of a ZIP file, such as an
+// EPUB, with the code that the firmware uses to read one: the same ZIP
+// reader, through the same kind of file object with the same 4 KB buffer.
 //
-// It has the file open twice, once for the directory and once for the
-// entries. With one file object for both, every step from an entry back to
-// the directory would read a block of the file over again.
+// It opens the file twice, once for the directory and once for the entries.
+// With one file object for both, every move from an entry back to the
+// directory would read a block of the file again.
 
 #include <array>
 #include <chrono>
@@ -50,8 +50,8 @@ void PrintUsage(const char* program) {
                program, program, program);
 }
 
-// A name as it is printed: every byte that could confuse a reader of lines
-// written out as its number.
+// A name as the tool prints it: the tool writes as its number every byte
+// that could confuse a program that reads the output line by line.
 std::string Printable(std::string_view name) {
   std::string out;
   for (const char ch : name) {
@@ -77,11 +77,11 @@ std::string MethodName(const ZipEntry& entry) {
   return "method-" + std::to_string(entry.method);
 }
 
-// The ZIP file, open as the firmware would have it.
+// The ZIP file, opened as the firmware would open it.
 struct OpenZip {
   explicit OpenZip(const std::string& path) : storage(path) {}
 
-  // Says what is wrong and returns false if it cannot be opened.
+  // Reports what is wrong and returns false if the file cannot be opened.
   bool Open(const std::string& path) {
     const StorageStatus started = storage.Start();
     if (started != StorageStatus::kOk ||
@@ -172,8 +172,8 @@ int Check(OpenZip& zip) {
       status = zip.reader.Status();
       bytesIn += entry.compressedSize;
     }
-    // The other way to an entry: by its name. It must lead to the same
-    // place, unless two entries share the name.
+    // The other way to reach an entry: by its name. The lookup must find the
+    // same entry, unless two entries share the name.
     if (status == ZipStatus::kOk) {
       ZipEntry found;
       const ZipStatus byName = zip.archive.Find(name, found);

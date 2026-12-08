@@ -101,8 +101,9 @@ void BootFilter::Push(Event event, std::vector<Event>& shown) {
     return;
   }
 
-  // The ROM's first line. What was left over can end in a frame cut short
-  // by the restart, with no line ending, so the line may not begin with it.
+  // The ROM's first line. The leftover bytes can end in a frame that the
+  // restart cut short, with no line ending, so the banner may not be at the
+  // start of the line.
   constexpr std::string_view kRomBanner = "ESP-ROM:";
   const std::size_t banner = event.kind == EventKind::kRawText ? event.text.find(kRomBanner) : std::string::npos;
   if (banner != std::string::npos) {
@@ -369,8 +370,9 @@ void StreamDecoder::HandleTrace(std::span<const std::uint8_t> payload) {
     event.arg = core::LoadLe32(record.subspan(8).first<4>());
     event.id = static_cast<core::SpanId>(core::LoadLe16(record.subspan(12).first<2>()));
     event.task = record[14];
-    // A span is recorded when it ends, so the end is what follows on from the
-    // previous record; place that, then step back to the start.
+    // A span is recorded when it ends, so its end is the time that follows on
+    // from the previous record. The decoder places the end, then steps back
+    // to the start.
     const std::uint64_t end = Unwrap(start + duration);
     event.durationUs = event.kind == EventKind::kSpan ? duration : 0;
     event.timeUs = end >= event.durationUs ? end - event.durationUs : 0;

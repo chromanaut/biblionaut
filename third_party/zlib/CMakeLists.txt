@@ -1,15 +1,15 @@
-# zlib (https://zlib.net), on Windows, which has none of its own.
+# zlib (https://zlib.net), for Windows, which does not provide it.
 #
 # The tests check the inflater against zlib and make their ZIP files with
-# it, and bn-font says with it what a fonts image would take compressed.
-# macOS has zlib, and Linux has it as a package (zlib1g-dev on Ubuntu):
-# a build there uses that, and never comes here. Nothing of the firmware,
-# nor of the desktop application, uses zlib.
+# it, and bn-font uses it to report how much space a fonts image would take
+# compressed. macOS has zlib, and Linux has it as a package (zlib1g-dev on
+# Ubuntu): a build there uses that, and never adds this directory. Neither
+# the firmware nor the desktop application uses zlib.
 #
-# None of zlib is in this repository. The release named below is
-# downloaded when the build is configured (cmake/BnDownload.cmake) and
-# checked against the hash, and the library's files are compiled into a
-# static library; zlib's own build is not used.
+# None of zlib is in this repository. When the build is configured, it
+# downloads the release named below (cmake/BnDownload.cmake), checks it
+# against the hash, and compiles the library's files into a static library,
+# without using zlib's own build.
 #
 # To move to another release: change the version and the hash together.
 # The hash is the SHA-256 of the .tar.gz on zlib's releases page on GitHub.
@@ -23,8 +23,8 @@ FetchContent_Declare(
   zlib
   URL "${bn_zlib_archive}"
   URL_HASH SHA256=${bn_zlib_hash}
-  # zlib's own build is not used. Naming a directory that is not there
-  # keeps FetchContent from running it.
+  # This build does not use zlib's own build. Naming a directory that does
+  # not exist keeps FetchContent from running it.
   SOURCE_SUBDIR not-built-by-its-own-cmake)
 FetchContent_MakeAvailable(zlib)
 
@@ -40,8 +40,8 @@ add_library(bn_zlib STATIC
   "${zlib_SOURCE_DIR}/trees.c"
   "${zlib_SOURCE_DIR}/uncompr.c"
   "${zlib_SOURCE_DIR}/zutil.c")
-# Those who use the library see its header as a system's, so that their
-# own warnings stop at the door.
+# Targets that use the library include its header as a system header, so
+# that the compiler reports no warnings from it.
 target_include_directories(bn_zlib SYSTEM PUBLIC "${zlib_SOURCE_DIR}")
 # It is not our code to tidy: its warnings are its maintainers' business.
 target_compile_options(bn_zlib PRIVATE -w)

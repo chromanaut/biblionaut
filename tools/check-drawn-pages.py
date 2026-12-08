@@ -1,31 +1,33 @@
 #!/usr/bin/env python3
-"""Checks a handful of pages of the books of corpus/, drawn as a device draws them, against the baseline.
+"""Compares a handful of pages of the books of corpus/, drawn as a device draws them, with the baseline.
 
-Each page is drawn by bn-pages --image, with the book viewer's own code, in
-a fonts image made of the fonts the build downloads for its tests, and set
-beside what tests/drawn-pages/ keeps of it: the page's lines, the line that
-says what the image came to, with a checksum of its pixels, and every glyph
-placed on it, where it is, its face and the character it is. A line that
-differs is a page that is drawn otherwise, and the run says which page and
-how, keeps that page's image and what bn-pages said of it in a folder of
-their own, and ends with 1.
+bn-pages --image draws each page with the book viewer's own code, in a
+fonts image built from the fonts that the build downloads for its tests.
+The script compares what bn-pages reports with what tests/drawn-pages/
+keeps of the page: the page's lines, the line that describes the image,
+with a checksum of its pixels, and every glyph placed on the page, with its
+position, its face and its character. A line that differs means that the
+page is drawn differently. The run then reports which page differs and
+how, keeps that page's image and what bn-pages reported about it in a
+separate folder, and exits with 1.
 
-With --rewrite it writes the baseline instead, from what bn-pages says.
+With --rewrite, it writes the baseline instead, from what bn-pages reports.
 
 usage: tools/check-drawn-pages.py [--rewrite] [--tools BUILD] [--pages BN_PAGES] [--bundle BN_BUNDLE]
                                   [--font BN_FONT] [--noto FOLDER] [--courier FOLDER] [--table TABLE]
                                   [--work DIR]
 
-BUILD is a build folder to take the tools, the fonts and the hyphenation
-table from: build/host-release if it has bn-pages, or else build/host. Each
-can be named by itself: the three tools; the folders the build downloads
-Noto and Courier Prime to for its tests; and American English's table,
-which bn-hyphen makes. DIR is the folder to make the bundles, the fonts
-image and the pages in, which is emptied first (default: a temporary
-folder, which is kept if a page differs).
+BUILD is the build folder that holds the tools, the fonts and the
+hyphenation table (default: build/host-release if it has bn-pages, or else
+build/host). The other options name each of these separately: the three
+tools; the folders where the build downloads Noto and Courier Prime for
+its tests; and American English's table, which bn-hyphen generates. DIR is
+the folder in which the script makes the bundles, the fonts image and the
+pages; the script empties it first (default: a temporary folder, which the
+script keeps if a page differs).
 
-It ends with 0 if every page is the baseline's, 1 if any is not or a tool
-failed, 2 if it could not start.
+It exits with 0 if every page matches the baseline, 1 if any page differs
+or a tool failed, and 2 if it could not start.
 """
 
 from __future__ import annotations
@@ -44,50 +46,51 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 CORPUS = REPOSITORY / "corpus"
 BASELINE = REPOSITORY / "tests" / "drawn-pages"
 REWRITE = "tools/check-drawn-pages.py --rewrite"
-# Where the pages that differ are kept, in the work folder.
+# The folder in the work folder where the script keeps the pages that
+# differ.
 DIFFERING = "differing"
-# How long a tool may take, in seconds, before the run is given up.
+# How long a tool may take, in seconds, before the script gives up the run.
 LIMIT = 300
-# The most lines that differ shown of a page.
+# The most differing lines that the script shows for a page.
 MOST_SHOWN = 30
 
 
 @dataclass(frozen=True)
 class Page:
     name: str  # Its file in the baseline, without .txt.
-    book: str  # Its place under corpus/.
+    book: str  # Its book's path under corpus/.
     chapter: int
-    place: tuple[str, ...]  # How bn-pages comes to it: the command and the place.
+    place: tuple[str, ...]  # How bn-pages reaches the page: the command and the place in the chapter.
     device: str
     margin: int
     justify: str
     size: int
 
 
-# The pages, each for something the others have less of.
+# The pages, each chosen for something the others have less of.
 PAGES = (
     # A picture, a heading, italic, and words broken at the end of a line.
     Page("rackham-picture", "gutenberg/pg28885-images-3.epub", 2, ("page", "start"), "x4", 8, "ragged", 30),
-    # A capital dropped beside two lines, filled from its outline; German,
-    # in lines justified.
+    # A drop cap beside two lines, filled from its outline; German, in
+    # justified lines.
     Page("kafka-dropped-capital", "gutenberg/pg22367-images-3.epub", 1, ("page", "block", "16"), "x4", 8,
          "justified", 30),
-    # Lines centred, in italic.
+    # Centered lines, in italic.
     Page("hamlet-persons", "standard-ebooks/william-shakespeare_hamlet.epub", 2, ("page", "start"), "x4", 8,
          "ragged", 30),
-    # A table's rows, their cells set side by side.
+    # A table's rows, with their cells laid out side by side.
     Page("hamlet-table", "standard-ebooks/william-shakespeare_hamlet.epub", 4, ("page", "block", "40"), "x4", 8,
          "ragged", 30),
     # Cyrillic in a heading, and a line under a link, on the X3's panel with
-    # a wider margin, in lines justified.
+    # a wider margin, in justified lines.
     Page("pushkin-x3", "gutenberg/pg5316-images-3.epub", 1, ("page", "start"), "x3", 24, "justified", 30),
     # A chapter's last page, filled up from its end, at the smallest size.
     Page("alice-last-page", "gutenberg/pg11-images-3.epub", 2, ("back", "end"), "x4", 8, "ragged", 22),
 )
 
-# The fonts image the pages are drawn in: the sizes of the reader's ladder,
-# and the faces of the fonts the build downloads for its tests, Noto Sans
-# as the serif's regular.
+# The fonts image that bn-pages draws the pages in: the sizes of the
+# reader's ladder, and the faces of the fonts that the build downloads for
+# its tests, with Noto Sans as the serif's regular.
 PRESET = """sizes 22 26 30 34 38
 outlines capitals
 serif regular {noto}/NotoSans-Regular.ttf
@@ -112,7 +115,7 @@ def built(given: str | None, builds: list[Path], part: str, program: bool = True
 
 
 def run(work: Path, *arguments: object) -> list[str]:
-    """Runs a tool in the work folder, and gives the lines it printed."""
+    """Runs a tool in the work folder, and returns the lines it printed."""
     done = subprocess.run([str(argument) for argument in arguments], cwd=work, capture_output=True, timeout=LIMIT,
                           check=False)
     if done.returncode != 0:
@@ -126,7 +129,7 @@ def stem(page: Page) -> str:
 
 
 def heading(page: Page) -> str:
-    """The first line of a page's file: its book, and what bn-pages is given to draw it."""
+    """The first line of a page's file: its book, and the arguments that bn-pages draws it with."""
     return (f"{page.book}: {page.place[0]} {page.chapter} {' '.join(page.place[1:])} --device {page.device} "
             f"--margin {page.margin} --justify {page.justify} --size {page.size}")
 
@@ -138,8 +141,8 @@ def draw(tools: dict[str, Path], work: Path) -> dict[str, list[str]]:
     (work / "pages.preset").write_text(PRESET.format(noto=tools["noto"].as_posix(),
                                                      courier=tools["courier"].as_posix()), encoding="utf-8")
     run(work, tools["font"], "build", "pages.preset", "--out", "pages.bnfn")
-    # Each book's bundle, with the chapters its pages are in imported, and
-    # its EPUB beside it, where its pictures are found.
+    # Each book's bundle, with the chapters that hold its pages imported,
+    # and its EPUB beside it, where bn-pages finds its pictures.
     chapters: dict[str, set[int]] = {}
     for page in PAGES:
         chapters.setdefault(page.book, set()).add(page.chapter)
@@ -164,8 +167,8 @@ def baseline_files() -> list[str]:
 
 
 def differences(expected: list[str], got: list[str]) -> list[str]:
-    """The lines that differ, as a unified diff has them but with each line taken out followed by the one in its
-    place, so that a glyph that moved is shown where it was and where it is."""
+    """The lines that differ, as in a unified diff, but with each removed line followed by the line that replaces
+    it, so that the output shows a glyph that moved at both its old and its new position."""
     lines: list[str] = []
     matcher = difflib.SequenceMatcher(a=expected, b=got, autojunk=False)
     for tag, first, last, new_first, new_last in matcher.get_opcodes():
@@ -180,7 +183,10 @@ def differences(expected: list[str], got: list[str]) -> list[str]:
 
 
 def compare(drawn: dict[str, list[str]], work: Path) -> int:
-    """Sets each page beside its baseline; says how those that differ do, and keeps them. 0 if none does."""
+    """Compares each page with its baseline, reports how each differing page differs, and keeps those pages.
+
+    Returns 0 if no page differs.
+    """
     differing = 0
     baseline = BASELINE.relative_to(REPOSITORY).as_posix()
     for name, got in drawn.items():

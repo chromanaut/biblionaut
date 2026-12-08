@@ -1,20 +1,21 @@
-# What the Unicode Character Database says of how a letter and the marks
-# after it compose, made into the tables that unicode/composition.h reads:
+# The Unicode Character Database's data on how a letter composes with the
+# marks after it, made into the tables that unicode/composition.h reads:
 # each character's canonical combining class, and the pairs of characters
-# that canonical composition makes one (Unicode Standard Annex #15).
+# that canonical composition combines into one (Unicode Standard Annex #15).
 #
-# None of Unicode's data is in this repository. The files below are
-# downloaded when the build is configured (cmake/BnDownload.cmake), from
-# the Unicode Character Database of the version named, and each is checked
-# against its hash. composition.cmake picks out of them, as the build goes,
+# None of Unicode's data is in this repository. When the build is
+# configured, it downloads the files below from the Unicode Character
+# Database of the named version (cmake/BnDownload.cmake), and checks each
+# against its hash. During the build, composition.cmake extracts from them
 # each character's class and each pair of characters that composes, and
 # writes them out as C++ that composition.cpp packs into its tables as it
 # compiles.
-# NormalizationTest.txt, Unicode's own test of normalization, is downloaded
-# only for a build with tests, which hold the tables to it.
+# The build downloads NormalizationTest.txt, Unicode's own test of
+# normalization, only when it builds the tests, which check the tables
+# against it.
 #
-# BN_UNICODE_DIR is the folder the files are copied to, under their own
-# names.
+# BN_UNICODE_DIR is the folder that the build copies the files to, under
+# their own names.
 #
 # To move to another version: change it and every hash together. The hashes
 # are the SHA-256 of the files as Unicode publishes them for that version.
@@ -24,7 +25,7 @@ set(bn_unicode_url "https://www.unicode.org/Public/${bn_unicode_version}/ucd")
 set(BN_UNICODE_DIR "${CMAKE_BINARY_DIR}/_deps/unicode" CACHE PATH
     "The folder the Unicode Character Database's files are copied to")
 
-# The file `name` of the database.
+# Fetches the file `name` of the database.
 function(bn_unicode_fetch name hash)
   bn_download_to("${bn_unicode_url}/${name}" "${hash}" "${BN_UNICODE_DIR}/${name}")
 endfunction()
@@ -51,12 +52,13 @@ add_library(bn_unicode STATIC composition.cpp "${bn_unicode_classes}" "${bn_unic
 target_include_directories(bn_unicode PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(bn_unicode PRIVATE bn_options)
 # composition.cpp packs a few thousand entries as it compiles, in single
-# passes, well within the steps GCC and clang allow it; MSVC allows far
-# fewer by default, so it is given as many.
+# passes, well within the constant-evaluation steps that GCC and clang
+# allow. MSVC allows far fewer by default, so the build gives it as many.
 if(MSVC)
   target_compile_options(bn_unicode PRIVATE /constexpr:steps1048576)
 endif()
-# The version, for whatever says which one the tables are of.
+# The version, for any code that reports which version the tables are of.
 target_compile_definitions(bn_unicode PRIVATE "BN_UNICODE_VERSION=\"${bn_unicode_version}\"")
-# Unicode's test of normalization, for the tests that hold the tables to it.
+# Unicode's test of normalization, for the tests that check the tables
+# against it.
 set_target_properties(bn_unicode PROPERTIES BN_NORMALIZATION_TEST "${BN_UNICODE_DIR}/NormalizationTest.txt")

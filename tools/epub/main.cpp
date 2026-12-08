@@ -1,7 +1,7 @@
-// bn-epub: says what a book says of itself, read with the code the
-// firmware reads it with: its title and author, the documents it is made
-// of in reading order, where its cover and its tables of contents are,
-// and what a table of contents has in it.
+// bn-epub: prints what a book records about itself, read with the code
+// that the firmware uses to read it: its title and author, its documents in
+// reading order, where its cover and its tables of contents are, and the
+// entries of a table of contents.
 
 #include <array>
 #include <cstddef>
@@ -35,11 +35,11 @@ using bn::epub::TocKind;
 using bn::epub::TocStatus;
 using bn::epub::ZipStatus;
 
-// More than any book needs, so that what a book uses is what it wants;
-// or, where BN_DEVICE names a device, what that device's budget gives the
-// package reader. --memory holds it to what it says.
+// More than any book needs, so that the memory a book uses is the memory it
+// needs. Where BN_DEVICE names a device, the default is instead what that
+// device's budget gives the package reader. --memory sets the amount.
 constexpr std::size_t kDefaultMemoryBytes = 256UL * 1024UL;
-// What the XML parser is given: what a device would give it.
+// The memory the XML parser receives: what a device would give it.
 constexpr std::size_t kXmlMemoryBytes = 16UL * 1024UL;
 
 void PrintUsage(const char* program) {
@@ -85,8 +85,8 @@ void PrintUsage(const char* program) {
                program, program, kDefaultMemoryBytes);
 }
 
-// Text as it is printed: every byte that could confuse a reader of lines
-// written out as its number.
+// Text as the tool prints it: the tool writes as its number every byte
+// that could confuse a program that reads the output line by line.
 std::string Printable(std::string_view text) {
   std::string out;
   for (const char ch : text) {
@@ -112,13 +112,13 @@ std::string PathOf(bn::core::BlockFile& file, const bn::epub::ZipEntry& entry) {
   return Printable(std::string_view(name.data(), length));
 }
 
-// A book open as the firmware has one open: twice, with its directory
-// found and its package read.
+// A book opened as the firmware opens one: twice, with its directory found
+// and its package read.
 struct Book {
   Book(const std::string& path, std::size_t memoryBytes) : storage(path), memory(memoryBytes), package(memory) {}
 
-  // Opens the file and reads its package. Says why, and returns false, if
-  // that cannot be done.
+  // Opens the file and reads its package. If either fails, reports why and
+  // returns false.
   bool Open(const std::string& path) {
     if (storage.Start() != StorageStatus::kOk ||
         directory.Open(storage, "/zip", bn::core::OpenMode::kRead) != StorageStatus::kOk ||
@@ -131,8 +131,9 @@ struct Book {
       return false;
     }
     const PackageStatus status = package.Read(archive, entries, reader, xml);
-    // What the reading cost, before anything is printed: printing a path
-    // reads it back from the file, which costs a read and is no part of it.
+    // Record what reading the package cost before printing anything:
+    // printing a path reads it back from the file, which costs a read that
+    // is not part of reading the package.
     bn::core::DefaultMetrics().FormatLine(cost);
     if (status != PackageStatus::kOk) {
       std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::PackageStatusName(status));
@@ -163,7 +164,8 @@ int Info(const std::string& path, std::size_t memoryBytes) {
   }
   const bn::epub::Package& package = book.package;
   bn::core::BlockFile& entries = book.entries;
-  // What a book does not say is shown as "-", as a file it has not got is.
+  // A field that the book leaves empty is shown as "-", as is a file that
+  // the book does not have.
   const auto said = [](std::string_view text) { return text.empty() ? std::string("-") : Printable(text); };
   std::printf("title: %s\n", said(package.Title()).c_str());
   std::printf("author: %s\n", said(package.Author()).c_str());
@@ -195,8 +197,9 @@ int Info(const std::string& path, std::size_t memoryBytes) {
   return 0;
 }
 
-// Keeps a line for each entry of a table of contents, to print once it is
-// known that the table could be read, and takes the checksum of them all.
+// Keeps a line for each entry of a table of contents, to print once the
+// tool knows that the table could be read, and computes the checksum of all
+// the entries.
 class EntryLines final : public bn::epub::TocHandler {
  public:
   bool OnEntry(const bn::epub::TocEntry& entry) noexcept override {

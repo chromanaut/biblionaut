@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs idf.py on the firmware project (app/firmware) with the ESP-IDF that
-# tools/setup-idf.sh installed under .esp/. Arguments are passed through:
+# tools/setup-idf.sh installed under .esp/, and passes its arguments through:
 #
 #   tools/idf build
 #   tools/idf --device x4 flash monitor
@@ -8,20 +8,21 @@
 #   tools/idf --board t5 build
 #
 # --board NAME builds for a board other than the X4 and the X3 (BN_BOARD in
-# app/firmware/CMakeLists.txt), in a directory of its own,
-# app/firmware/build-NAME, or the one given with -B, where its ESP-IDF
-# settings are kept as well.
+# app/firmware/CMakeLists.txt) in a separate directory, either
+# app/firmware/build-NAME or the directory given with -B. That directory
+# holds the board's ESP-IDF settings as well.
 #
-# What reaches a device (flashing, the monitor, erasing) goes to the one
-# named by --device NAME, which tools/device-port finds by its MAC, or to a
-# port given with -p. With more than one device attached and neither given,
-# it is refused: an X4's firmware is not to reach an X3, nor the other way.
+# A command that reaches a device (flashing, the monitor, erasing) goes to
+# the device named by --device NAME, which tools/device-port finds by its
+# MAC, or to the port given with -p. If more than one device is attached and
+# neither option is given, this script refuses the command: an X4's firmware
+# must not reach an X3, nor an X3's firmware an X4.
 #
-# A port, however it is given, is passed to idf.py with -p and in ESPPORT
-# both. idf.py turns -p into ESPPORT for its own actions (flash, monitor)
-# but not for the project's own targets, fonts-flash among them, and
-# ESP-IDF's serial targets read only ESPPORT: given -p alone, such a target
-# lets esptool search for a port, and it may take the wrong device.
+# However the port is given, this script passes it to idf.py both with -p
+# and in ESPPORT. idf.py turns -p into ESPPORT for its own actions (flash,
+# monitor), but not for the project's own targets, such as fonts-flash.
+# ESP-IDF's serial targets read only ESPPORT, so with -p alone such a target
+# lets esptool search for a port, and esptool may choose the wrong device.
 #
 # With BN_IDF_SHOW=1 it prints the port and the idf.py command it would run,
 # and runs nothing (for the tests).
@@ -60,9 +61,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# A board of its own: its own build directory and settings, before the
-# rest, since idf.py takes its options first. A build directory given with
-# -B is taken instead, and the settings kept in it.
+# A board other than the X4 and the X3 gets its own build directory and
+# settings. Their options go before the other arguments, since idf.py takes
+# its options first. A build directory given with -B replaces the default
+# one, and the settings go in it.
 if [ -n "$board" ] && [ "$board" != "xteink" ]; then
   build_dir=""
   settings_given=0
@@ -91,7 +93,7 @@ if [ -n "$board" ] && [ "$board" != "xteink" ]; then
   args=(${board_args[@]+"${board_args[@]}"} ${args[@]+"${args[@]}"})
 fi
 
-# The port given with -p, in any of its forms, and whether anything given
+# Find the port given with -p, in any of its forms, and whether any argument
 # reaches a device.
 port=""
 port_given=0

@@ -1,9 +1,10 @@
-// bn-bundle: makes the bundle of a book, the file the firmware imports a
-// book into, with the code the firmware makes it with; says what a bundle
-// holds, and what the import check says of one (reader/import_check.h);
-// prints a chapter of one as text, writes one from that text, and looks
-// for a place in one (chapter.h); and says which characters a book's
-// chapters use, for bn-font (characters.h).
+// bn-bundle: builds a book's bundle, the file that the firmware imports a
+// book into, with the code that the firmware builds it with. It prints what
+// a bundle holds, and what the import check reports about one
+// (reader/import_check.h). It prints a chapter of a bundle as text, writes
+// a chapter from that text, and finds a place in a chapter (chapter.h). It
+// also prints which characters a book's chapters use, for bn-font
+// (characters.h).
 
 #include <algorithm>
 #include <array>
@@ -49,16 +50,17 @@ using bn::epub::PackageStatus;
 using bn::epub::ZipStatus;
 using bn::tools::Printable;
 
-// What the package reader and the XML parser are given: the budget of the
-// device BN_DEVICE names, so that a book that device cannot open is not
-// made here either; without it, more than any book needs for its manifest
-// and its spine, and what the X4 gives the parser.
+// The memory that the package reader and the XML parser receive: the budget
+// of the device that BN_DEVICE names, so that the tool does not build a
+// bundle of a book that the device cannot open. Without BN_DEVICE, the
+// package reader receives more than any book needs for its manifest and its
+// spine, and the parser receives what the X4 provides it.
 constexpr bn::epub::MemoryBudget kWithoutDevice{.packageBytes = 1024UL * 1024UL,
                                                 .xmlBytes = bn::epub::kBudgetWithoutPsram.xmlBytes,
                                                 .rulesBytes = bn::epub::kBudgetWithoutPsram.rulesBytes};
 
-// The versions of the importer's rules that a bundle made here says it was
-// made under.
+// The versions of the importer's rules that a bundle built here records as
+// the ones it was built under.
 constexpr std::uint16_t kTextRules = bn::epub::kImportTextRules;
 constexpr std::uint16_t kImporter = bn::epub::kImportVersion;
 
@@ -236,7 +238,8 @@ const char* KindName(std::uint8_t kind) {
              : "unknown";
 }
 
-// Where a file is in the EPUB, as bn-epub's checksum has an entry.
+// Where a file is in the EPUB, in the form in which bn-epub's checksum
+// records an entry.
 std::string Place(const BundleFile& file) {
   if ((file.flags & bn::epub::kBundleFilePresent) == 0) {
     return "?";
@@ -334,8 +337,8 @@ int Info(const std::string& path) {
     }
   }
 
-  // The contents: how far in, the fragment's length, the document, the
-  // label's length, the fragment, the label.
+  // The contents: each entry holds its depth, the fragment's length, the
+  // document, the label's length, the fragment and the label.
   if (!readTable(BundleTable::kContents, bytes)) {
     return 1;
   }
@@ -375,7 +378,7 @@ int Info(const std::string& path) {
                 bn::epub::ChapterStateName(static_cast<bn::epub::ChapterState>(state)));
   }
   std::printf("\n");
-  // And a line for each that has a segment.
+  // Then a line for each chapter that has a segment.
   for (std::size_t i = 0; i < book.documents; ++i) {
     BundleChapter chapter;
     if (bundle.ReadChapter(i, chapter) != BundleStatus::kOk) {
@@ -409,7 +412,8 @@ std::string Counted(std::uint64_t value, const char* one, const char* many) {
   return std::to_string(value) + (value == 1 ? one : many);
 }
 
-// What became of a chapter, as the import check says it.
+// A chapter's state, with the reason where it has one, as the import check
+// reports it.
 std::string Became(const BundleChapter& chapter) {
   std::string became = bn::epub::ChapterStateName(chapter.state);
   if (chapter.state == bn::epub::ChapterState::kCutShort || chapter.state == bn::epub::ChapterState::kRefused) {
@@ -482,8 +486,8 @@ int Figures(const std::string& path, const std::string& fontsPath) {
     }
     std::printf("\n");
   }
-  // In the order the import check gives them, with those not imported last
-  // and only if there are any.
+  // The states in the order the import check prints them, with the chapters
+  // not imported last, and only if there are any.
   std::printf("chapters:");
   const char* between = " ";
   for (const bn::epub::ChapterState state :
@@ -499,8 +503,8 @@ int Figures(const std::string& path, const std::string& fontsPath) {
               Counted(characters, " character, ", " characters, ").c_str(), static_cast<unsigned long long>(leftOut),
               static_cast<unsigned long long>(segmentBytes));
 
-  // All of the file after its first page, which is the page that says
-  // when the EPUB was written and what made the bundle.
+  // All of the file after its first page, which is the page that records
+  // when the EPUB was written and what built the bundle.
   alignas(4) static std::array<std::uint8_t, 4096> read{};
   std::uint32_t rest = 0;
   for (std::uint32_t at = bn::epub::kBundlePageBytes; at < file.Size();) {
@@ -525,7 +529,7 @@ int Figures(const std::string& path, const std::string& fontsPath) {
     return 1;
   }
   if (notKept > 0) {
-    return 0;  // Its characters were not kept, and the import check says nothing of them either.
+    return 0;  // Its characters were not kept, and the import check reports nothing of them either.
   }
   std::array<char, bn::layout::kMostCharactersSaid> said{};
   const std::string_view line =

@@ -1,15 +1,15 @@
 # Courier Prime (https://quoteunquoteapps.com/courierprime), a monospace
-# typeface under the SIL Open Font License 1.1: the font files the tests
-# give bn-font (tools/font) to draw, so that the font builder is tried on a
-# real font.
+# typeface under the SIL Open Font License 1.1: the font files that the
+# tests give bn-font (tools/font) to draw, so that they exercise the font
+# builder on a real font.
 #
-# None of it is in this repository. The files below are downloaded when the
-# build is configured (cmake/BnDownload.cmake), from the typeface's own
-# repository at the commit named, and each is checked against its hash: the
-# regular and the bold.
+# None of it is in this repository. When the build is configured, it
+# downloads the two files below, the regular and the bold, from the
+# typeface's own repository at the named commit (cmake/BnDownload.cmake),
+# and checks each against its hash.
 #
-# BN_COURIER_PRIME_DIR is the folder the files are copied to, under their
-# own names, for the tests to read.
+# BN_COURIER_PRIME_DIR is the folder that the build copies the files to,
+# under their own names, for the tests to read.
 #
 # To move to another commit: change it and the hashes together. The hashes
 # are the SHA-256 of the files as they are at that commit.
@@ -19,7 +19,7 @@ set(bn_courier_url "https://raw.githubusercontent.com/quoteunquoteapps/CourierPr
 set(BN_COURIER_PRIME_DIR "${CMAKE_BINARY_DIR}/_deps/courier-prime" CACHE PATH
     "The folder the Courier Prime font files are copied to")
 
-# The file `from` of the typeface's repository, as `name`.
+# Fetches the file `from` of the typeface's repository, as `name`.
 function(bn_courier_fetch from name hash)
   bn_download_to("${bn_courier_url}/${from}" "${hash}" "${BN_COURIER_PRIME_DIR}/${name}")
 endfunction()

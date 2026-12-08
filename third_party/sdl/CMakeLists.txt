@@ -1,12 +1,12 @@
 # SDL (https://libsdl.org), for the desktop application's window
 # (hw/desktop/panel_window.h). Only a build configured with
-# BN_DESKTOP_WINDOW comes here; nothing of SDL is in the firmware.
+# BN_DESKTOP_WINDOW adds this directory, and none of SDL is in the firmware.
 #
-# None of SDL is in this repository. The release named below is downloaded
-# when the build is configured (cmake/BnDownload.cmake) and checked against
-# the hash, and built with SDL's own CMake files: the library alone, static,
-# and of it only what a window needs, which is video, drawing and the events
-# that come with them.
+# None of SDL is in this repository. When the build is configured, it
+# downloads the release named below (cmake/BnDownload.cmake), checks it
+# against the hash, and builds it with SDL's own CMake files: the library
+# alone, static, with only the parts that a window needs, which are video,
+# drawing and the events that come with them.
 #
 # To move to another release: change the version and the hash together.
 # The hash is the SHA-256 of the .tar.gz on SDL's releases page.
@@ -20,8 +20,8 @@ FetchContent_Declare(
   sdl
   URL "${bn_sdl_archive}"
   URL_HASH SHA256=${bn_sdl_hash}
-  # Those who use it see its headers as a system's, so that their own
-  # warnings stop at the door.
+  # Targets that use it include its headers as system headers, so that the
+  # compiler reports no warnings from them.
   SYSTEM)
 
 set(SDL_SHARED OFF)
@@ -35,10 +35,10 @@ foreach(subsystem AUDIO GPU CAMERA JOYSTICK HAPTIC HIDAPI POWER SENSOR DIALOG TR
   set(SDL_${subsystem}_DEFAULT OFF)
 endforeach()
 
-# It is built as its makers build it, not as Biblionaut's own code is:
-# without the sanitizers, which would end the program at whatever they found
-# in SDL, and without clang-tidy, whose findings in it are its maintainers'
-# business.
+# This builds SDL as its maintainers build it, not as Biblionaut builds its
+# own code: without the sanitizers, which would end the program at anything
+# they found in SDL, and without clang-tidy, whose findings in SDL are its
+# maintainers' business.
 set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "")
 set_property(DIRECTORY PROPERTY LINK_OPTIONS "")
 set(CMAKE_C_CLANG_TIDY "")

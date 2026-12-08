@@ -1,9 +1,10 @@
-// bn-pages: sets a chapter of a bundle in pages, with the reader of the
-// format and the layout the firmware has, in the made-up face or in the
-// faces of a fonts image, and prints them as text: the page a chapter entered at some place is shown, the
-// page after a line and the page before one, every page of a chapter or of
-// a book with each way of coming to it tried against the others, and the
-// page an entry of the table of contents leads to.
+// bn-pages: lays out a chapter of a bundle in pages, with the segment reader
+// and the firmware's layout, in the made-up face or in the faces of a fonts
+// image, and prints pages as text. It prints the page shown when a chapter
+// is entered at some place, the page after a line and the page before one,
+// every page of a chapter or of a book with each way of reaching a page
+// tested against the others, and the page that an entry of the table of
+// contents leads to.
 
 #include <algorithm>
 #include <array>
@@ -45,8 +46,8 @@
 
 namespace {
 
-// The margin the reader leaves round a book's text unless told otherwise,
-// in pixels (reader/src/app.cpp).
+// The margin, in pixels, that the application leaves around a book's text
+// unless told otherwise (reader/src/app.cpp).
 constexpr std::uint16_t kReaderMargin = 8;
 
 using bn::core::StorageStatus;
@@ -171,8 +172,8 @@ void PrintUsage(const char* program) {
                program, program, program, program, program, program, program, program);
 }
 
-// Text as it is printed: every byte that could confuse a reader of lines
-// written out as its number.
+// Returns text as the tool prints it: each byte that could confuse a program
+// that reads the lines is written as its number.
 std::string Printable(std::string_view text) {
   std::string out;
   for (const char ch : text) {
@@ -216,11 +217,11 @@ struct Options {
   std::uint16_t margin = kReaderMargin;
   bool glyphs = false;
   bn::tools::ImagePanel panel;
-  std::vector<std::string> words;  // What is not an option, after the command.
+  std::vector<std::string> words;  // The arguments after the command that are not options.
 };
 
-// Limits as --spacing gives them: five, apart by commas, each a number of
-// thousandths or "none".
+// Reads limits as --spacing gives them: five values separated by commas,
+// each a number of thousandths or "none".
 bool Limits(const std::string& word, bn::layout::SpacingLimits& limits) {
   std::array<std::uint16_t, 5> values{};
   std::size_t at = 0;
@@ -228,7 +229,7 @@ bool Limits(const std::string& word, bn::layout::SpacingLimits& limits) {
     const std::size_t comma = std::min(word.find(',', at), word.size());
     const std::string value = word.substr(at, comma - at);
     std::uint32_t number = 0;
-    // No least line height is a least of nothing.
+    // For the least line height, "none" means a least of 0.
     if (value == "none") {
       values.at(i) = i == 3 ? 0 : bn::layout::kNoSpacingLimit;
     } else if (Number(value, bn::layout::kNoSpacingLimit - 1, number)) {
@@ -249,7 +250,7 @@ bool Limits(const std::string& word, bn::layout::SpacingLimits& limits) {
   return true;
 }
 
-// How lines stand, as --justify names it.
+// Reads how lines are aligned, as --justify names it.
 bool Justification(const std::string& word, bn::layout::Justification& justification) {
   if (word == "ragged") {
     justification = bn::layout::Justification::kRagged;
@@ -306,7 +307,7 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
   return true;
 }
 
-// A bundle's file, open to be read, with the bundle it is.
+// A bundle file opened for reading, and the bundle that it holds.
 class OpenBundle {
  public:
   explicit OpenBundle(const std::string& path) : storage_(path) {
@@ -319,8 +320,8 @@ class OpenBundle {
       std::fprintf(stderr, "error: %s: %s\n", path.c_str(), bn::epub::BundleStatusName(status));
       return;
     }
-    // A language that cannot be read is taken as none named, as the
-    // firmware takes it.
+    // The tool treats a language that cannot be read as no language named,
+    // as the firmware does.
     static_cast<void>(bundle.ReadString(bn::epub::BundleString::kLanguage, languageRoom_, language));
     ok = true;
   }
@@ -339,9 +340,9 @@ class OpenBundle {
   bool ok = false;
 };
 
-// What a book's text is set in: the made-up face, by the made-up rules for
-// what a block comes to (layout/made_up_setting.h); or the faces of a fonts
-// image, by the rules a book is read by.
+// What a book's text is laid out in: the made-up face, with the made-up
+// rules for what a block measures (layout/made_up_setting.h), or the faces
+// of a fonts image, with the rules that the firmware lays out a book by.
 class Setting {
  public:
   Setting(const Options& options, Hyphenator* hyphenator, const bn::epub::BundleTotals& totals)
@@ -386,8 +387,8 @@ class Setting {
   }
 
   bn::layout::BlockSetting& Blocks() { return inFaces_ ? static_cast<bn::layout::BlockSetting&>(faces_) : madeUp_; }
-  // The chapter `chapter` of a book whose own language is `book` is in
-  // hand: which hyphenator each of its languages has.
+  // Called once the chapter `chapter` of a book whose own language is `book`
+  // is open: sets which hyphenator each of the chapter's languages uses.
   void Chapter(std::string_view book, const SegmentReader& chapter) {
     const bn::layout::ChapterHyphenators hyphenators(hyphenators_, defaultLanguage_, book, chapter);
     madeUp_.HyphenateIn(hyphenators);
@@ -396,12 +397,12 @@ class Setting {
   bn::layout::TextMeasure& Measure() {
     return inFaces_ ? static_cast<bn::layout::TextMeasure&>(measure_) : madeUpFace_;
   }
-  // The image's faces, and what sets and measures text in them.
+  // The image's faces, and what lays out and measures text in them.
   const bn::draw::FontImage& Fonts() const { return fonts_; }
   bn::layout::FaceSetting& Faces() { return faces_; }
   bn::layout::FaceMeasure& FaceMeasure() { return measure_; }
 
-  // Says what the text was set in, if that was an image's faces.
+  // Prints what the text was laid out in, if that was an image's faces.
   void Print() const {
     if (!inFaces_) {
       return;
@@ -430,7 +431,7 @@ class Setting {
   std::string defaultLanguage_;
 };
 
-// A chapter of a bundle, open to be set in pages.
+// A chapter of a bundle, opened to be laid out in pages.
 class OpenChapter {
  public:
   OpenChapter(OpenBundle& opened, std::size_t number, const Options& options, Setting& setting)
@@ -461,7 +462,8 @@ class OpenChapter {
   bool ok = false;
 };
 
-// Whether a chapter has a segment to set: one that was imported.
+// Whether a chapter has a segment to lay out, which means that it was
+// imported.
 bool IsImported(Bundle& bundle, std::size_t number) {
   BundleChapter record;
   return bundle.ReadChapter(number, record) == BundleStatus::kOk &&
@@ -475,9 +477,10 @@ std::string Where(const Pager& pager, LineRef line, const std::optional<ChapterL
   return std::to_string(line.block) + "+" + std::to_string(at->begin);
 }
 
-// The line a reference is to: a copy of it, since the pager keeps only so
-// many blocks set and lets one go for another. None for the chapter's
-// end, and where the chapter could not be read.
+// Returns a copy of the line that a reference points to, since the pager
+// keeps only a fixed number of laid-out blocks and drops one to make room
+// for another. Returns none for the chapter's end, and where the chapter
+// could not be read.
 std::optional<ChapterLine> LineAt(Pager& pager, LineRef line) {
   std::shared_ptr<const SetBlock> set;
   if (line == pager.End() || !pager.Block(line.block, set) || line.line >= set->lines.size()) {
@@ -494,7 +497,7 @@ void PrintLine(std::uint32_t block, const ChapterLine& line) {
   flags += line.last ? "l" : "";
   flags += line.beside != 0 ? std::to_string(line.beside) : "";
   flags += line.sameRow ? "r" : "";
-  // A line of a row of a table set side by side says where its cell is.
+  // A line in a row of a table laid out side by side also shows its cell.
   const std::string cell =
       line.room != 0 ? " cell " + std::to_string(line.left) + "+" + std::to_string(line.room) : std::string();
   std::printf("%u %u %u %u %u %u %s%s |%s\n", static_cast<unsigned>(block), static_cast<unsigned>(line.begin),
@@ -531,8 +534,8 @@ int PrintPage(std::size_t chapter, Pager& pager, const Page& page) {
   return 0;
 }
 
-// What a page is given out with besides its text: the bundle it is of, and
-// what it is set in, for --image.
+// What the tool needs besides a page's text to draw it for --image: the
+// bundle that the page belongs to, and what it is laid out in.
 struct Out {
   const Options& options;
   OpenBundle& opened;
@@ -540,7 +543,7 @@ struct Out {
 };
 
 // Draws `page` of `chapter` as the book viewer would on the device, writes
-// it as an image, and says what it came to.
+// it as an image, and prints what was drawn.
 int DrawImage(const Out& out, std::size_t number, OpenChapter& chapter, const Page& page) {
   const Options& options = out.options;
   if (!page.found) {
@@ -603,7 +606,7 @@ int DrawImage(const Out& out, std::size_t number, OpenChapter& chapter, const Pa
   return 0;
 }
 
-// Prints a page, and draws it if an image of it is asked for.
+// Prints a page, and draws it if --image asks for an image of it.
 int Give(const Out& out, std::size_t number, OpenChapter& chapter, const Page& page) {
   const int printed = PrintPage(number, chapter.pager, page);
   if (printed != 0 || out.options.imagePath.empty()) {
@@ -632,8 +635,8 @@ int Lines(OpenChapter& chapter, std::uint32_t first, std::uint32_t count) {
   return 0;
 }
 
-// Finds the place the words after a command name, as a block and how far
-// into it. `atEnd` if it is the chapter's end.
+// Finds the place given by the words that follow a command's name, as a
+// block and how far into it. Sets `atEnd` if the place is the chapter's end.
 int FindPlace(OpenChapter& chapter, const std::vector<std::string>& words, std::size_t from, std::uint32_t& block,
               std::uint32_t& into, bool& atEnd) {
   SegmentReader& reader = chapter.reader;
@@ -677,8 +680,8 @@ int FindPlace(OpenChapter& chapter, const std::vector<std::string>& words, std::
   return 0;
 }
 
-// The page a chapter entered at a place is shown; at its end, its last
-// page, filled up.
+// Prints the page shown when a chapter is entered at a place, or, at the
+// chapter's end, its last page, filled upward.
 int Enter(const Out& out, std::size_t number, OpenChapter& chapter, std::uint32_t block, std::uint32_t into,
           bool atEnd) {
   Page page;
@@ -707,7 +710,7 @@ Hyphenator* OpenTable(const Options& options, std::string& bytes, Hyphenator& hy
   return &hyphenator;
 }
 
-// What a walk of a chapter came to.
+// The results of a walk through a chapter.
 struct Walked {
   std::uint64_t pages = 0;
   std::uint64_t lines = 0;
@@ -715,16 +718,16 @@ struct Walked {
   std::uint64_t characters = 0;
   std::uint64_t backs = 0;
   std::uint64_t entered = 0;
-  // Blocks whose records say they begin with a capital that is dropped,
-  // and those of them the setting dropped it for.
+  // Blocks whose records state that they begin with a drop cap, and those of
+  // them for which the setting laid out the drop cap.
   std::uint64_t capitals = 0;
   std::uint64_t dropped = 0;
   std::uint32_t checksum = 0;
 };
 
-// Goes through every page of a chapter, and tries the other ways of coming
-// to a page against them. False, with what was wrong said, if any does not
-// agree or the chapter cannot be read.
+// Goes through every page of a chapter, and tests the other ways of reaching
+// a page against those pages. Returns false, and prints what was wrong, if
+// any of them disagrees or the chapter cannot be read.
 bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& walked) {
   Pager& pager = chapter.pager;
   const auto wrong = [number](const std::string& what) {
@@ -775,10 +778,10 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
     return wrong("its pages hold " + std::to_string(lines) + " lines, and it has " + std::to_string(all));
   }
 
-  // The page above each: it ends where that page begins, and holds the
-  // lines of the page before, unless that one began with a line that is
-  // kept with the one above it; or it is the page of a line that starts
-  // one, filled down.
+  // The page above each page: either it ends where that page begins, and
+  // holds the lines of the page before unless that page began with a line
+  // that is kept with the line above it, or it is the page filled down from
+  // a line that starts a page.
   Page above;
   if (!pager.Back(LineRef{}, above)) {
     return wrong(pager.Error());
@@ -814,10 +817,10 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
     }
   }
 
-  // The page each place a reader might enter at is shown: it holds the
-  // line the place is on, and begins with it if a page may; or, for a line
-  // of a row of a table set side by side, with the row's first line if a
-  // page may.
+  // The page shown at each place where a reader might enter: it holds the
+  // line that the place is on, and begins with that line if a page may
+  // begin there. For a line in a row of a table laid out side by side, the
+  // page begins with the row's first line if a page may begin there.
   LineRef rowFirst;
   ChapterLine rowLine;
   for (std::uint32_t block = 0; block < chapter.reader.Blocks(); ++block) {
@@ -854,8 +857,8 @@ bool Walk(std::size_t number, OpenChapter& chapter, bool printPages, Walked& wal
   return true;
 }
 
-// What going through chapters each way came to, as the device check for
-// pages has it (reader/pages_check.h): down, up and entered.
+// The results of going through chapters in each way, as the pages check
+// reports them (reader/pages_check.h): down, up and entered.
 struct Figured {
   std::size_t chapters = 0;
   std::uint64_t blocks = 0;
@@ -863,9 +866,9 @@ struct Figured {
   std::array<bn::layout::PageDigest, 3> ways;
 };
 
-// Adds a page to the checksum of a way, as the pager itself gives a page:
-// its lines by their blocks and characters. False if the chapter could
-// not be read.
+// Adds a page to the checksum of a way, in the form in which the pager
+// itself returns a page: its lines by their blocks and characters. Returns
+// false if the chapter could not be read.
 bool AddPage(std::size_t number, Pager& pager, const Page& page, bn::layout::PageDigest& digest) {
   const auto place = [&pager](LineRef line, bn::layout::ChapterPlace& at) {
     if (line == pager.End()) {
@@ -917,10 +920,11 @@ bool AddPage(std::size_t number, Pager& pager, const Page& page, bn::layout::Pag
   return true;
 }
 
-// Goes through a chapter the three ways the device check does: down from
-// its first line, each page from where the one before ended; up from its
-// end, each page the one above the page before; and the pages going down
-// came to again, each as the chapter entered at its first line is shown.
+// Goes through a chapter in the three ways that the pages check does: down
+// from its first line, each page starting where the one before ended; up
+// from its end, each page being the one above the page before; and again
+// through the pages found going down, each as the page shown when the
+// chapter is entered at that page's first line.
 bool Figure(std::size_t number, OpenChapter& chapter, Figured& figured) {
   Pager& pager = chapter.pager;
   const auto wrong = [number](const std::string& what) {
@@ -1086,8 +1090,8 @@ int Run(const std::string& command, const Options& options) {
     if (!chapter.ok) {
       return 1;
     }
-    // The place it names; or the chapter's start, if it names none or the
-    // chapter has none of that name.
+    // The place that the entry names, or the chapter's start if it names
+    // none or the chapter has no place of that name.
     std::uint32_t block = 0;
     std::uint32_t into = 0;
     bool atEnd = chapter.reader.Blocks() == 0;
@@ -1150,8 +1154,8 @@ int Run(const std::string& command, const Options& options) {
     if (page.found || command == "forward") {
       return Give(out, number, chapter, page);
     }
-    // Above a chapter's first line: the last page of the chapter before
-    // that has one.
+    // Above a chapter's first line: the last page of the nearest earlier
+    // chapter that has a page.
     for (std::size_t before = number; before-- > 0;) {
       if (!IsImported(opened.bundle, before)) {
         continue;
@@ -1173,10 +1177,10 @@ int Run(const std::string& command, const Options& options) {
   return 2;
 }
 
-// For --image: the page is the device's panel, held the way a book is read
-// on it, less the margin, which is held to the reader's widest, as the book
-// viewer has it (reader/book_viewer.h). False, saying why, if the image
-// cannot be drawn as asked.
+// For --image: the page is the device's panel, in the orientation for
+// reading a book, less the margin, which the tool limits to the widest that
+// the book viewer allows (reader/book_viewer.h). Returns false, and prints
+// why, if the image cannot be drawn as requested.
 bool PlaceOnDevice(const std::string& command, Options& options) {
   if (options.imagePath.empty()) {
     return true;

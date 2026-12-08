@@ -61,6 +61,17 @@ namespace bn::reader {
 // chapter committed before, and a chapter whose commit was abandoned is
 // either committed or not, as when the power fails (epub/bundle.h).
 //
+// The chapter importer records a chapter that it could not read from the book
+// as refused or cut short, and imports a chapter without a style sheet or a
+// picture's size that it could not read. That is right for a book that is
+// damaged. It is wrong when the card failed a read, and the bundle would keep
+// the record for as long as the bundle exists. So the importer watches the
+// reads of the EPUB and of the bundle while it imports a chapter
+// (core::BlockFile::FailedReads()). When storage fails one, the importer
+// begins the chapter again, once, because a card can fail one read and
+// succeed at the next. If storage fails another read, the importer fails with
+// kCardNotRead and commits nothing, so the chapter stays not imported.
+//
 // The importer gives the parser, the package reader and the table of a
 // book's rules the memory that its budget sets (epub/memory_budget.h). It
 // does all its reading and writing of the card through the storage that
@@ -108,6 +119,7 @@ class BookImporter {
     kNotCommitted,      // A chapter's commit.
     kNotRead,           // The bundle, opened for reading.
     kNotTheBook,        // The EPUB, which is not the one the bundle was built from.
+    kCardNotRead,       // A chapter, because the card failed to read the EPUB or the bundle: nothing is committed.
   };
 
   // What failed, in the import check's words: "its package cannot be read".
@@ -188,10 +200,14 @@ class BookImporter {
 
   // For the chapter imported last, or being imported: its record, once the
   // importer commits it or begins to; whether the chapter importer received
-  // a document for it; and how many steps the chapter importer took over it.
+  // a document for it; and how many steps the chapter importer took over it,
+  // counting only the import that it finished. ChapterBegunAgain() returns
+  // whether the importer began the chapter again because the card failed a
+  // read.
   const epub::BundleChapter& Record() const noexcept { return record_; }
   bool HadDocument() const noexcept { return hadDocument_; }
   std::uint32_t ChapterSteps() const noexcept { return chapterSteps_; }
+  bool ChapterBegunAgain() const noexcept { return begunAgain_; }
   // The chapter importer, the parser, the table of the book's rules and the
   // code that finds a document's style sheets, for the use they report.
   const epub::ChapterImporter& Importer() const noexcept { return importer_; }
@@ -203,6 +219,12 @@ class BookImporter {
   void Fail(Failure failure, const char* status) noexcept;
   // Begins committing record_ as the chapter being imported.
   bool BeginCommit() noexcept;
+  // Begins the chapter importer on the document of the chapter being
+  // imported.
+  bool BeginDocument() noexcept;
+  // How many reads of the EPUB and of the bundle storage has failed since
+  // their files were opened.
+  std::uint32_t FailedReads() const noexcept;
   // Closes whatever was open, then opens the EPUB at `path` twice and reads
   // its ZIP directory. False if it failed.
   bool OpenFiles(std::string_view path) noexcept;
@@ -249,6 +271,8 @@ class BookImporter {
   epub::BundleChapter record_;
   bool hadDocument_ = false;
   std::uint32_t chapterSteps_ = 0;
+  std::uint32_t failedReads_ = 0;  // FailedReads() when the chapter's import began.
+  bool begunAgain_ = false;        // The importer began the chapter again after the card failed a read.
 
   // Aligned, and a multiple of four bytes long, so that a device's card
   // driver uses them as they are. The importer opens the book twice, once

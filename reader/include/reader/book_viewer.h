@@ -276,9 +276,10 @@ class BookViewer final : public Screen, private MenuSource {
 
   // Why the viewer could not import a chapter, or a book's bundle, now.
   enum class NotImported : std::uint8_t {
-    kNoEpub,    // The book's EPUB is not on the card.
-    kNoMemory,  // There is not enough free memory.
-    kFailed,    // Importing it failed.
+    kNoEpub,      // The book's EPUB is not on the card.
+    kNoMemory,    // There is not enough free memory.
+    kFailed,      // Importing it failed.
+    kCardFailed,  // The card failed to read the book twice while the importer imported the chapter.
   };
 
   // What a bundle that the viewer makes records as its maker.

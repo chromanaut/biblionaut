@@ -46,6 +46,8 @@ const char* BookImporter::FailureName(Failure failure) noexcept {
       return "its bundle cannot be opened to be read";
     case Failure::kNotTheBook:
       return "it is not the EPUB its bundle was made of";
+    case Failure::kCardNotRead:
+      return "the card failed to read the book";
   }
   return "unknown";
 }
@@ -275,6 +277,8 @@ bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
   record_ = {};
   hadDocument_ = false;
   chapterSteps_ = 0;
+  begunAgain_ = false;
+  failedReads_ = FailedReads();
   document_.reset();
   epub::BundleFile spine;
   if (const BundleStatus status = bundle_.ReadSpine(chapter, spine); status != BundleStatus::kOk) {
@@ -286,6 +290,10 @@ bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
   }
   hadDocument_ = true;
   document_.emplace(files_, spine.entry);
+  return BeginDocument();
+}
+
+bool BookImporter::BeginDocument() noexcept {
   if (const ImportStatus began = importer_.Begin(*document_, sheets_, xml_, bundleFile_, bundle_.DataEnd(),
                                                  package_.Language(), &pictures_, sizer_.get(), &chapters_);
       began != ImportStatus::kOk) {
@@ -296,8 +304,32 @@ bool BookImporter::BeginChapter(std::size_t chapter) noexcept {
   return true;
 }
 
+std::uint32_t BookImporter::FailedReads() const noexcept {
+  return directoryFile_.FailedReads() + entriesFile_.FailedReads() + bundleFile_.FailedReads();
+}
+
 bool BookImporter::Import() noexcept {
-  if (importer_.Step()) {
+  const bool more = importer_.Step();
+  if (const std::uint32_t failed = FailedReads(); failed != failedReads_) {
+    // The card failed a read, so what the chapter importer has made of the
+    // chapter is not what the book holds, and the importer does not commit it.
+    if (begunAgain_) {
+      const core::BlockFile& file = entriesFile_.FailedReads() != 0     ? entriesFile_
+                                    : directoryFile_.FailedReads() != 0 ? directoryFile_
+                                                                        : bundleFile_;
+      Fail(Failure::kCardNotRead, core::StorageStatusName(file.LastStatus()));
+      return false;
+    }
+    // The importer begins the chapter again. The sheet finder keeps the
+    // book's sheets from one chapter to the next, and it keeps a sheet that
+    // the card failed to read as read or as missing, so it forgets them all.
+    begunAgain_ = true;
+    failedReads_ = failed;
+    chapterSteps_ = 0;
+    sheets_.BeginBook();
+    return BeginDocument();
+  }
+  if (more) {
     ++chapterSteps_;
     return true;
   }

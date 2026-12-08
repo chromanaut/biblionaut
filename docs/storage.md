@@ -14,6 +14,8 @@ Code reaches files through three pieces of `core`:
 - `core/block_file.h` declares `BlockFile`, the class that code uses to read and write files.
   It keeps its own position and buffer, requests whole blocks from storage at multiples of the block size, and counts its requests (`sd_reads`, `sd_read_bytes`, `sd_seeks`, `sd_writes`, `sd_write_bytes`, `sd_syncs`).
   It is also a `ByteSource`, so a parser can read a file without knowing that it is one.
+  It counts the reads that storage has failed since the file was opened (`FailedReads()`), and does not count a read that ends early because the file is shorter than the caller expected.
+  So a caller can tell a card that failed a read from a file that is damaged.
 - `core/file_replacement.h` writes a file so that nobody ever finds it half written, even if the power fails part way through.
   An SD card cannot replace one file with another in a single operation, so a replacement needs several, and `RecoverReplacement()` completes or undoes any replacement that was interrupted.
 

@@ -81,6 +81,11 @@ void NotImportedWords(BookViewer::NotImported why, std::size_t chapter, std::siz
     case BookViewer::NotImported::kNoMemory:
       text = "The device does not have enough free memory to open it right now.";
       return;
+    case BookViewer::NotImported::kCardFailed:
+      text =
+          "The device could not read the book's EPUB file from the memory card. Open and close the menu to try "
+          "again.";
+      return;
     case BookViewer::NotImported::kFailed:
       break;
   }
@@ -100,6 +105,7 @@ void BookNotImportedWords(BookViewer::NotImported why, std::string& title, std::
       text = "The device does not have enough free memory to prepare it right now.";
       return;
     case BookViewer::NotImported::kFailed:
+    case BookViewer::NotImported::kCardFailed:  // Only a chapter's import ends this way.
       break;
   }
   text = "Something went wrong while preparing it from its EPUB file.";
@@ -139,6 +145,8 @@ const char* NotImportedName(BookViewer::NotImported why) noexcept {
       return "its EPUB is not on the card";
     case BookViewer::NotImported::kNoMemory:
       return "no memory for the importer";
+    case BookViewer::NotImported::kCardFailed:
+      return "the card failed to read the book";
     case BookViewer::NotImported::kFailed:
       break;
   }
@@ -1545,11 +1553,21 @@ void BookViewer::ImportStep() noexcept {
         return;
       }
       if (importer_->CurrentState() != BookImporter::State::kAdding) {
-        ImportFailed(NotImported::kFailed);
+        // After a read that the card failed, the bundle records nothing about
+        // the chapter, and the viewer imports it when the reader next asks.
+        ImportFailed(importer_->Failed() == BookImporter::Failure::kCardNotRead ? NotImported::kCardFailed
+                                                                                : NotImported::kFailed);
         return;
       }
       ++imported_;
       const epub::BundleChapter& record = importer_->Record();
+      if (importer_->ChapterBegunAgain()) {
+        LogLine again;
+        again.Text("book: chapter ")
+            .Number(importChapter_ + 1)
+            .Text(": the card failed a read, and the importer began the chapter again");
+        stream_.SendText(again.View());
+      }
       LogLine line;
       line.Text("book: chapter ")
           .Number(importChapter_ + 1)
@@ -1640,6 +1658,8 @@ void BookViewer::ImportFailed(NotImported why) noexcept {
   line.Text(NotImportedName(why));
   if (why == NotImported::kFailed && importer_) {
     line.Text(": ").Text(BookImporter::FailureName(importer_->Failed())).Text(", ").Text(importer_->FailedStatus());
+  } else if (why == NotImported::kCardFailed && importer_) {
+    line.Text(": ").Text(importer_->FailedStatus());
   }
   line.Text(")");
   stream_.SendText(line.View());

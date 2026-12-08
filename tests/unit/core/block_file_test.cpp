@@ -254,6 +254,31 @@ TEST(BlockFile, ReportsAReadThatFailed) {
   fixture.ExpectRead(10, 0);
 }
 
+TEST(BlockFile, CountsTheReadsThatStorageFailedAndNoOthers) {
+  FileFixture fixture;
+  ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
+  Bytes ten(10);
+  // A file that ends before the caller expected is not a failure of storage.
+  EXPECT_FALSE(fixture.file.ReadAt(9'995, ten));
+  EXPECT_FALSE(fixture.file.ReadAt(20'000, ten));
+  EXPECT_EQ(fixture.file.LastStatus(), StorageStatus::kFailed);
+  EXPECT_EQ(fixture.file.FailedReads(), 0U);
+
+  fixture.storage.failReads = true;
+  EXPECT_FALSE(fixture.file.ReadAt(0, ten));
+  EXPECT_EQ(fixture.file.FailedReads(), 1U);
+  Bytes many(8'192);
+  EXPECT_FALSE(fixture.file.ReadAt(0, many)) << "straight to the caller";
+  EXPECT_EQ(fixture.file.FailedReads(), 2U);
+
+  // The count stays when a later read succeeds, until the file is opened again.
+  fixture.storage.failReads = false;
+  EXPECT_TRUE(fixture.file.ReadAt(0, ten));
+  EXPECT_EQ(fixture.file.FailedReads(), 2U);
+  ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
+  EXPECT_EQ(fixture.file.FailedReads(), 0U);
+}
+
 TEST(BlockFile, AFileThatHasShrunkSinceItWasOpenedReadsShort) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);

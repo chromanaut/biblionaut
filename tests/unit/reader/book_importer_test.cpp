@@ -43,13 +43,17 @@ constexpr std::size_t kChapters = 5;  // Of BookOfEveryKind().
 
 // A card with the book on it, and a folder for its bundle.
 struct Card {
-  Card() {
+  explicit Card(const std::vector<bn::test::BookFile>& book = BookOfEveryKind(40)) {
     EXPECT_EQ(storage.Start(), StorageStatus::kOk);
-    storage.Put(std::string(kBook), Epub(BookOfEveryKind(40)));
+    storage.Put(std::string(kBook), Epub(book));
     storage.Put("/imported/.keep", {});
   }
   FakeStorage storage;
 };
+
+// The book with its files spread out, so that the importer reads the card for
+// each file that it opens.
+std::vector<bn::test::BookFile> BookSpreadOut() { return bn::test::SpreadOut(BookOfEveryKind(40)); }
 
 // Steps until there is no more; returns how many steps that took.
 std::size_t StepThrough(BookImporter& importer) {
@@ -301,6 +305,113 @@ TEST(BookImporter, MayBeGivenUpBetweenAnyTwoStepsOfAChapter) {
     EXPECT_EQ(Placeless(read.records[4]), Placeless(inOrder.records[4])) << "given up after " << givenUpAfter;
     EXPECT_EQ(read.segments[4], inOrder.segments[4]) << "given up after " << givenUpAfter;
   }
+}
+
+// Chapter 0 of the book spread out, as the importer imports it from a card
+// that fails no read.
+Read SpreadOutRead() {
+  Card card(BookSpreadOut());
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  MakeBundle(importer);
+  EXPECT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 0);
+  EXPECT_FALSE(importer.ChapterBegunAgain());
+  importer.Close();
+  return ReadBundle(card.storage);
+}
+
+// Imports chapter 0 of the book spread out, which has a style sheet and two
+// pictures, once for each read of storage that the import makes. Each time,
+// the card fails `count` reads in a row, beginning with that read. Calls
+// `check` with the card, the importer and which read failed first, and returns
+// how many imports had a failed read.
+template <typename Check>
+int FailEachReadOfAChapter(int count, Check check) {
+  int failed = 0;
+  for (int after = 0; after < 1000; ++after) {
+    Card card(BookSpreadOut());
+    BookImporter importer(card.storage, kBudgetWithoutPsram);
+    MakeBundle(importer);
+    EXPECT_TRUE(importer.BeginAdding(kBundle));
+    StepThrough(importer);
+    card.storage.failReadAfter = after;
+    card.storage.failReadCount = count;
+    if (importer.BeginChapter(0)) {
+      StepThrough(importer);
+    }
+    card.storage.failReadAfter = -1;
+    card.storage.failReadCount = 1;
+    if (card.storage.readsFailed == 0) {
+      break;  // The import makes no more reads than `after`.
+    }
+    ++failed;
+    check(card, importer, after);
+  }
+  return failed;
+}
+
+TEST(BookImporter, ImportsAChapterAgainWhenTheCardFailsOneRead) {
+  const Read whole = SpreadOutRead();
+  ASSERT_EQ(whole.records.size(), kChapters);
+  ASSERT_EQ(whole.records[0].state, ChapterState::kWhole);
+  int again = 0;
+  const int failed = FailEachReadOfAChapter(1, [&](Card& card, BookImporter& importer, int after) {
+    if (importer.CurrentState() == State::kFailed) {
+      // The bundle's own code reports a read of the bundle that fails.
+      EXPECT_NE(importer.Failed(), Failure::kCardNotRead) << "read " << after;
+      importer.Close();
+      const Read left = ReadBundle(card.storage);
+      ASSERT_TRUE(left.opened) << "read " << after;
+      EXPECT_EQ(left.records[0].state, ChapterState::kNotImported) << "read " << after;
+      return;
+    }
+    ASSERT_EQ(importer.CurrentState(), State::kAdding) << "read " << after;
+    EXPECT_TRUE(importer.ChapterBegunAgain()) << "read " << after;
+    ++again;
+    importer.Close();
+    const Read read = ReadBundle(card.storage);
+    ASSERT_TRUE(read.opened) << "read " << after;
+    EXPECT_EQ(Placeless(read.records[0]), Placeless(whole.records[0])) << "read " << after;
+    EXPECT_EQ(read.segments[0], whole.segments[0]) << "read " << after;
+  });
+  // The reads of the document's head, of its sheet, of the document and of
+  // its pictures.
+  EXPECT_GE(again, 4);
+  EXPECT_GE(failed, again);
+}
+
+TEST(BookImporter, CommitsNothingForAChapterWhenTheCardFailsTwoReads) {
+  const Read whole = SpreadOutRead();
+  ASSERT_EQ(whole.records.size(), kChapters);
+  int notRead = 0;
+  FailEachReadOfAChapter(2, [&](Card& card, BookImporter& importer, int after) {
+    ASSERT_EQ(importer.CurrentState(), State::kFailed) << "read " << after;
+    // The bundle's own code reports a read of the bundle that fails.
+    if (importer.Failed() == Failure::kCardNotRead) {
+      ++notRead;
+      EXPECT_STREQ(BookImporter::FailureName(importer.Failed()), "the card failed to read the book");
+      EXPECT_STREQ(importer.FailedStatus(), "failed");
+    }
+    importer.Close();
+    const Read left = ReadBundle(card.storage);
+    ASSERT_TRUE(left.opened) << "read " << after;
+    EXPECT_EQ(left.records[0].state, ChapterState::kNotImported) << "read " << after;
+
+    // The chapter is imported later as if nothing had happened.
+    ASSERT_TRUE(importer.OpenBook(kBook));
+    StepThrough(importer);
+    ASSERT_TRUE(importer.BeginAdding(kBundle));
+    StepThrough(importer);
+    ImportChapter(importer, 0);
+    EXPECT_FALSE(importer.ChapterBegunAgain());
+    importer.Close();
+    const Read read = ReadBundle(card.storage);
+    ASSERT_TRUE(read.opened) << "read " << after;
+    EXPECT_EQ(Placeless(read.records[0]), Placeless(whole.records[0])) << "read " << after;
+    EXPECT_EQ(read.segments[0], whole.segments[0]) << "read " << after;
+  });
+  EXPECT_GE(notRead, 4);
 }
 
 TEST(BookImporter, ReadsABundleAsWhatOnlyReadsOneWould) {

@@ -126,6 +126,8 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   The viewer then shows the chapter's page with a half refresh, which clears what the fast refresh left.
   If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened"), and, where the EPUB is not on the card, tells the reader to copy it back.
   The reader can page to this note and past it as to the others; the viewer records nothing about the chapter, and tries again when the reader next reaches it.
+  When the card fails a read of the book during a chapter's import, the book importer begins the chapter again, once ([Importing a book](book-importer.md)).
+  If the card fails another read, the bundle records nothing about the chapter, and the note states that the device could not read the book's EPUB file from the memory card, and that opening and closing the menu tries again.
   While the importer imports a chapter, a press in the other direction cancels the import, just as it abandons a pending page, and putting the panel to sleep also cancels it.
   Any other request waits for its page.
 - **The viewer makes a bundle for a book that has no bundle it can use when the book is opened** ([Books without a usable bundle](#books-without-a-usable-bundle)), and then opens the book like any other: at the place where it was left, if one was saved for the same EPUB, and from its start otherwise.
@@ -266,6 +268,7 @@ The glyph panel reads a page's pictures once more if the panel requests the page
 
 For each note shown, the viewer logs a line that states the chapter, the note, the reason that the chapter's record holds, as `bn-bundle` names it, and how long finding the chapter took: `book: chapter 2: the note that it is refused (no memory), made in`, followed by the milliseconds.
 For each chapter it imports, the viewer logs that the chapter is not imported, which EPUB it imports the chapter from, and how long importing took and the result (`book: chapter 2 imported in`, the milliseconds, `whole` and its blocks), or why it could not import the chapter.
+It logs that the importer began a chapter again after the card failed a read (`book: chapter 2: the card failed a read, and the importer began the chapter again`).
 It also logs whether it freed all the memory it could for the import, and whether a press or sleep canceled the import.
 For each book whose bundle it makes, the viewer logs why (`book: book.bundle: no bundle yet: making it from its EPUB`), which EPUB it makes the bundle from, and how long making it took and from how many documents (`its bundle made in`, the milliseconds, `of 3 documents, none imported yet`), or why it could not make the bundle, and that it removed a bundle it had begun.
 
@@ -470,6 +473,8 @@ They check that:
 - the viewer imports the chapter that holds the saved place first, and opens the book at that place;
 - the viewer finds the EPUB that the bundle was made from where the import check would have put it, and skips another file with the same name and length;
 - a chapter whose EPUB is not on the card shows a note, the reader can page past it, and the viewer tries the import again when the reader returns to the chapter;
+- with the card failing each read of paging on into a chapter that is not imported, in turn, the bundle never records the chapter as refused or cut short, and the viewer shows the chapter where the importer began it again;
+- with the card failing two reads in a row, a failure during the chapter's import shows the note that the device could not read the EPUB, the bundle records the chapter as not imported, and opening and closing the menu imports and shows the chapter;
 - the viewer frees all the memory it can for each chapter after the panel has refreshed the chapter's note, allocates the memory again afterward, and lays out and draws pages as usual;
 - the viewer shows the note that it is preparing a chapter once the import has taken a second;
 - a press in the other direction cancels a chapter's import, and the viewer draws the current page again; sleep also cancels the import.

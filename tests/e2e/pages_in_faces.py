@@ -618,8 +618,8 @@ def main() -> int:
                        f"{ran.stdout[-200:]!r} {ran.stderr!r}")
                 first = re.fullmatch(r"set in the (serif|sans) at (\d+) px, the book's body (\w+): a number was "
                                      r"given a face (\d+) times,", said[0])
-                second = re.fullmatch(r"and (\d+) runs were set in their block's own face for want of a number, "
-                                      r"(\d+) for want of room", said[1])
+                second = re.fullmatch(r"and (\d+) runs were set in their block's own face with every number in use, "
+                                      r"(\d+) with no room to hold their face", said[1])
                 expect(first is not None and second is not None, f"walking the {name} book said {said[:2]!r}")
                 expect((first.group(1), int(first.group(2)), first.group(3)) == (reader, size, body or "undetermined"),
                        f"walking the {name} book said {said[0]!r}")

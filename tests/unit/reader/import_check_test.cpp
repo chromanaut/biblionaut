@@ -472,8 +472,8 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndSaysWhatItCameTo) {
   EXPECT_EQ(byHand.pictures, 3U);
   EXPECT_EQ(byHand.picturesUnknown, 1U);
   EXPECT_EQ(byHand.picturesAlone, 1U);
-  EXPECT_EQ(fixture.LineWith("with a dropped capital"),
-            "book 1: 1 block begins with a dropped capital; the importer took " + std::to_string(byHand.steps) +
+  EXPECT_EQ(fixture.LineWith("with a drop cap"),
+            "book 1: 1 block begins with a drop cap; the importer took " + std::to_string(byHand.steps) +
                 " steps; 3 pictures, 1 of them none of the book's, 1 standing by themselves; 1 size read.");
   EXPECT_EQ(fixture.LineWith("book 1: memory: "),
             "book 1: memory: the parser " + std::to_string(byHand.parserBytes) +

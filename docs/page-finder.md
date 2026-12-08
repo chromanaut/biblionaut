@@ -44,9 +44,9 @@ The finder lays out the page after the current one with the same pager, starting
 If more than eight faces are held when it begins that page, it releases them first.
 The pager returns a page's lines in its own records, and the page found is a copy of them, so that the finder can lay out the next page while the viewer draws and shows the current one.
 Once the next page is laid out (`AheadSet()`), the finder can copy its lines into the page found before the viewer asks for it (`CopyAhead()`), so that the viewer can draw it ahead once the current page no longer needs its own lines.
-The page stays laid out ahead after the copy: the viewer can still take it, and the finder discards it in the same cases as a page that it has not copied (below).
+The page stays laid out ahead after the copy: the viewer can still use it, and the finder discards it in the same cases as a page that it has not copied (below).
 The finder lays out ahead only within the current page's chapter: it does not lay out the first page of the next chapter ahead.
-When the viewer asks for the page that was laid out ahead, the finder takes it as it is, whether it is finished or still being laid out (`TakeAhead()`), and the viewer's log line for that page reports how long laying it out took before the viewer asked for it.
+When the viewer asks for the page that was laid out ahead, the finder returns that page, whether it is finished or still being laid out (`TakeAhead()`), and the viewer's log line for that page reports how long laying it out took before the viewer asked for it.
 A search for any other page discards the page laid out ahead, and so does any change to how pages are laid out (`Forget()`).
 Discarding it also abandons the pager's work on it if the page is still being laid out.
 A search for a page also abandons the pager's work on any page that was left partly laid out, such as a page that was being found when a press in the other direction abandoned it.

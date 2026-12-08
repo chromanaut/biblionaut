@@ -86,7 +86,7 @@ void PrintUsage(const char* program) {
                "committing it. It prints a line for each: what became of it (whole, cut-short,\n"
                "refused, no-document), why if it was cut short or refused, its blocks and\n"
                "characters, the bytes of its segment, how many things were left out of it, how\n"
-               "many of its blocks begin with a dropped capital, and how many steps it took.\n"
+               "many of its blocks begin with a drop cap, and how many steps it took.\n"
                "And then a line for the memory importing was given, and how much of the\n"
                "parser's and of the table of rules' it used at the most.\n"
                "\n"

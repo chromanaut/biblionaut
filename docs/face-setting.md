@@ -18,9 +18,9 @@ It also assigns each run of a block's text one of the measure's style numbers, a
 - **Sizes come from the image.**
   The steps that text is laid out at are the sizes at which the image has a regular face in the role the reader chose (serif or sans): the 16 smallest, if there are more.
   The reader's size is the step nearest to the size the reader asked for.
-  A run's wanted size is the reader's size, multiplied by the proportion of it that the block's record specifies as the block's size, multiplied by the proportion of the block's size that the run's style specifies as the run's size.
-  The setting chooses for the run's text the step nearest to that wanted size, and the smaller of two equally near steps.
-  So a footnote that wants a size below the lowest step is laid out at the lowest step, and a heading that wants a size above the top step is laid out at the top step.
+  A run's target size is the reader's size, multiplied by the proportion of it that the block's record specifies as the block's size, multiplied by the proportion of the block's size that the run's style specifies as the run's size.
+  The setting chooses for the run's text the step nearest to that target size, and the smaller of two equally near steps.
+  So a footnote whose target size is below the lowest step is laid out at the lowest step, and a heading whose target size is above the top step is laid out at the top step.
 - **Every face comes from the fonts image, never from a book's own fonts.**
   From the face that a book names for a run, the setting keeps only the difference between one family class and another ([Font family classes](css-families.md)):
 

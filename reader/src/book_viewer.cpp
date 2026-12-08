@@ -580,13 +580,14 @@ bool BookViewer::TakeOver() noexcept {
     press_ = pressAsked_;
     pressAsked_ = {};
     if (legs_ > 1) {
-      stream_.SendText("book: the page on its way is given up for the press the other way, for the page gone past");
+      stream_.SendText(
+          "book: a press the other way abandons the pending page, and the viewer returns to the last page skipped");
       BackAlongRoute();
       return true;
     }
     BackToShown();
     // The page that stays is the one whose line was said last.
-    stream_.SendText("book: the page on its way is given up for the press the other way");
+    stream_.SendText("book: a press the other way abandons the pending page");
     // If the panel shows an import's note in place of that page, as after
     // the viewer imported a chapter for the page on its way, the viewer
     // shows the page again.
@@ -920,7 +921,7 @@ void BookViewer::Tick() noexcept {
       // from this press.
       press_ = pressAsked_;
       pressAsked_ = {};
-      stream_.SendText("book: the chapter being imported is given up for the press the other way");
+      stream_.SendText("book: a press the other way cancels the chapter's import");
       GiveUpImport();
       return;
     }
@@ -1975,10 +1976,10 @@ void BookViewer::Finished() noexcept {
       }
     };
     note(panel_.LeftOut(), " glyph", " glyphs", " left out");
-    note(left.letters, " letter", " letters", " not drawn, for want of room");
-    note(left.markers, " marker", " markers", " not drawn, for want of room");
-    note(left.rules, " rule", " rules", " not drawn, for want of room");
-    note(left.lines, " line under or through text", " lines under or through text", " not drawn, for want of room");
+    note(left.letters, " letter", " letters", " not drawn, no room left");
+    note(left.markers, " marker", " markers", " not drawn, no room left");
+    note(left.rules, " rule", " rules", " not drawn, no room left");
+    note(left.lines, " line under or through text", " lines under or through text", " not drawn, no room left");
     note(left.pictures, " picture", " pictures", " not placed");
     stream_.SendText(notes.View());
   }
@@ -2030,9 +2031,9 @@ void BookViewer::SayFaces() noexcept {
       .Number(fontMap_.MappedBytes() / 1024)
       .Text(" KB mapped; ")
       .Count(setting_.RunsGivenUp(), " run", " runs")
-      .Text(" in another face for want of a number, ")
+      .Text(" in their block's own face with every number in use, ")
       .Number(setting_.RunsNotHeld())
-      .Text(" for want of room");
+      .Text(" with no room to hold their face");
   stream_.SendText(line.View());
 }
 

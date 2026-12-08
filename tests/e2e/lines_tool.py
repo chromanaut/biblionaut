@@ -544,8 +544,8 @@ def check_made_up(tool: Path, hyphen_tool: Path, work: Path, seed: int) -> int:
            f"seed {seed}: the figures do not count the paragraphs and lines: {said}")
     expect(f"lines with a hyphen shown {hyphens}, too wide 0\n" in said,
            f"seed {seed}: the figures do not count the hyphens: {said}")
-    expect("lines given out early 0, in 0 paragraphs; ended for want of records 0\n" in said,
-           f"seed {seed}: lines were given out early with memory to spare: {said}")
+    expect("lines settled early 0, in 0 paragraphs; lines cut short when the records ran out 0\n" in said,
+           f"seed {seed}: lines were settled early with memory to spare: {said}")
 
     # The same text on lines too narrow for some of its words, and with
     # little memory: nothing is promised of the cost, only that every line

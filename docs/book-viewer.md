@@ -63,7 +63,7 @@ The viewer applies a chosen option at once, and shows the menu again, one list u
 The viewer marks a typeface that the image has no face for "(not available)" in its list, and choosing it leaves the list as it was.
 Choosing a book opens it where it was left and closes the menu.
 When the reader closes the menu with Back from the top list, the viewer again shows the page that was on the panel before the menu, with a fast refresh: the same page, or, where a choice changes how pages are laid out, the page around the place where that page began.
-If the reader opens the menu while a page is on its way, the menu waits for that page and opens from it once the page is on the panel.
+If the reader opens the menu while the viewer is still preparing a page, the menu waits for that page and opens from it once the page is on the panel.
 
 The initial alignment is left: the viewer aligns left a paragraph that the book justifies, as it does one for which the book specifies no alignment ([The face setting](face-setting.md)).
 With "As in the book", the viewer justifies a paragraph that the book justifies; with "Justified", it also justifies a paragraph that the book aligns left.
@@ -121,7 +121,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   The viewer then shows the chapter's page with a half refresh, which clears what the fast refresh left.
   If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened"), and, where the EPUB is not on the card, tells the reader to copy it back.
   The reader can page to this note and past it as to the others; the viewer records nothing about the chapter, and tries again when the reader next reaches it.
-  While the importer imports a chapter, a press in the other direction cancels the import, just as it abandons a page on its way, and putting the panel to sleep also cancels it.
+  While the importer imports a chapter, a press in the other direction cancels the import, just as it abandons a pending page, and putting the panel to sleep also cancels it.
   Any other request waits for its page.
 - **The viewer makes a bundle for a book that has no bundle it can use when the book is opened** ([Books without a usable bundle](#books-without-a-usable-bundle)), and then opens the book like any other: at the place where it was left, if one was saved for the same EPUB, and from its start otherwise.
 - **The drawer draws a page by reading the chapter again** ([The page drawer](page-drawer.md)).
@@ -131,7 +131,7 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
 - **The viewer makes a page's pictures before it shows the page.**
   Once the drawer has placed the page's glyphs, the viewer makes the page's pictures that the picture cache does not have from the book's EPUB, one step at a time, and then shows the page with them ([Page pictures](page-pictures.md)).
   The glyph panel reads the pictures' rows from the cache as it makes the page's bands.
-  The viewer handles a press while it makes them as it handles one while the page is on its way ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
+  The viewer handles a press while it makes them as it handles one while a page is pending ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
   The viewer logs a line about what happened to each picture, and one after them with how many pictures the page had and how long they took to be ready.
   A page has at most eight pictures; the viewer does not draw one whose size the chapter does not know, and a log line after the page's line counts it as not placed.
 - **It reads the fonts image one face at a time**, as a device must ([Reading the image](fonts.md#reading-the-image)).
@@ -171,7 +171,7 @@ So a book whose bundle was made on a computer and rebuilt on the device from the
 The bundle records that the book viewer made it, and that the EPUB was last written at the time the card records.
 
 The viewer handles memory and sleep, and shows the note once the work has taken a second ("Preparing" and the book's title, or "Preparing the book" before the importer has read the book's package whole), as it does for a chapter (above).
-Any other request waits, as it does while any book's first page is on its way, since there is no page of the book to go back to.
+Any other request waits, as it does while any book's first page is pending, since there is no page of the book to go back to.
 If the importer begins a bundle and does not finish it, because sleep canceled it or it failed partway, the viewer removes the bundle, so that it is not mistaken for a finished one.
 A book whose bundle cannot be made shows a note with no page of the book, "This book cannot be opened", that states the reason: there is not enough memory, the import failed, or, for an unusable bundle whose EPUB is not on the card, the device needs the EPUB and the reader should copy it back to the card.
 In that last case the viewer leaves the bundle as it was.
@@ -216,30 +216,31 @@ So the viewer lays out the page before ahead only while no more than eight faces
 With drawing ahead off (`DrawAhead(false)`), the viewer does not lay out the page before ahead.
 
 **Every press counts.**
-The viewer takes presses in the order they arrive, and keeps up to 16 presses waiting while it cannot take them yet.
+The viewer handles presses in the order they arrive, and keeps up to 16 presses waiting while it cannot handle them yet.
 It drops a press that arrives while 16 wait, and logs `book: a press is dropped: 16 presses already wait`.
-While a page is on its way, the viewer takes a press as soon as it can:
+A requested page is pending until the panel shows it: while the viewer lays it out and draws it, and while the panel writes it.
+While a page is pending, the viewer handles a press as soon as it can:
 
 - A press the same way as the one that asked for the page (Down after Down) waits until the pager has laid out the page, because the next page begins where that page ends.
-  The viewer then goes past the page without drawing or showing it.
-- A press for a chapter waits until the page on its way is laid out, and the viewer takes it from that page.
-- A press the other way (Up after Down, Left after Right) abandons the page on its way, and the viewer logs a line.
-  If the viewer went past pages on the way to it, it lays out the last of them again, as it laid out that page before, and shows it.
+  The viewer then skips the page without drawing or showing it.
+- A press for a chapter waits until the pending page is laid out, and the viewer handles it from that page.
+- A press the other way (Up after Down, Left after Right) abandons the pending page, and the viewer logs a line.
+  If the viewer skipped pages on the way to it, it lays out the last of them again, as it laid out that page before, and shows it.
   Otherwise it keeps the page shown and leaves the panel alone.
   If the panel shows the note that a chapter is being prepared, as it does after the viewer has imported a chapter for the abandoned page, the viewer draws and shows the current page again.
 - The menu waits until the page is on the panel, and opens from it.
 
 So presses made during a refresh end where the reader expects them to.
 Down three times shows the third page on, Down and Up show nothing new, and Down, Down and Up show the page after the one shown.
-The viewer keeps the goal from which it laid out the page on its way, and the goals of up to 15 pages it went past before that page.
-A press that would go past more pages waits until the page on its way is shown.
+The viewer keeps the goal from which it laid out the pending page, and the goals of up to 15 pages it skipped before that page.
+A press that would skip more pages waits until the pending page is shown.
 
 The viewer lets a refresh that has begun finish, and skips the page's grays.
-While a book's first page is on its way, there is no page of the book to return to, so the viewer waits until that page is drawn, and then takes the press from it.
-While the menu is open, the menu takes each press in order once the panel is at rest, and the viewer then draws and shows the menu once.
+While a book's first page is pending, there is no page of the book to return to, so the viewer waits until that page is drawn, and then handles the press from it.
+While the menu is open, the menu handles each press in order once the panel is at rest, and the viewer then draws and shows the menu once.
 For example, Down twice and Confirm choose the item two below the mark.
 A press after the one that closes the menu waits for the page that the menu closes on.
-If a request leads nowhere, as a request for the page after a book's last page does, the viewer lays out again the page it gave up or went past for that request, and shows that page.
+If a request leads nowhere, as a request for the page after a book's last page does, the viewer lays out again the page that it abandoned or skipped for that request, and shows that page.
 
 The viewer keeps the page as the text viewer keeps one, and shows it the same way (`reader/glyph_panel.h`).
 The page is a list of its glyphs, 12 bytes each and at most 3,072, from which the glyph panel makes the panel's bands, 16 rows at a time, as the panel requests them: once for the black-and-white refresh, and on a panel with four levels once more for the gray pass ([The text viewer](text-viewer.md) explains more).
@@ -286,21 +287,21 @@ It shows the first book's first page and the next, the first page of the next ch
 ```
 book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
 book: its EPUB, for its pictures: /pages/1-pg11-images-3.epub
-book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 203 ms: reading 100 ms, scaling 25 ms, dithering 42 ms, keeping 6 ms
-book: 1 picture on the page, ready in 204 ms
+book: picture 1 of 1, 464x640: made from a JPEG, 4:2:0, read at 800x1104 in 10 ms: reading 4 ms, scaling 1 ms, dithering 3 ms, keeping 0 ms
+book: 1 picture on the page, ready in 10 ms
 book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
-book: the panel: planes 19 ms, full refresh 3594 ms, gray planes 27 ms, gray pass 226 ms, old plane 23 ms
-book: 2 faces held, 397 KB of the image; 576 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 1 at 0+0, in 11 ms
-book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 0 ms, paged 3 ms, drawn 1 ms
-book: the panel: planes 10 ms, half refresh 1586 ms, gray planes 12 ms, gray pass 225 ms, old plane 10 ms
-book: from the press, 35 ms to the refresh and 1613 ms to the page
+book: the panel: planes 1 ms, full refresh 3588 ms, gray planes 3 ms, gray pass 214 ms, old plane 1 ms
+book: 2 faces held, 401 KB of the image; 576 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
+book: its place is saved, chapter 1 at 0+0, in 1 ms
+book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
+book: the panel: planes 0 ms, half refresh 1577 ms, gray planes 1 ms, gray pass 210 ms, old plane 0 ms
+book: from the press, 11 ms to the refresh and 1588 ms to the page
 ...
-book: 8 faces held, 2038 KB of the image; 2560 KB mapped; 0 runs in another face for want of a number, 0 for want of room
-book: its place is saved, chapter 3 at 0+0, in 0 ms
-book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms (set ahead in 4 ms), drawn 0 ms (drawn ahead in 1 ms)
-book: the panel: planes 0 ms (written ahead in 6 ms), fast refresh 427 ms, gray planes 15 ms, gray pass 221 ms, old plane 14 ms
-book: from the press, 7 ms to the refresh and 430 ms to the page
+book: 8 faces held, 2055 KB of the image; 2624 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
+book: its place is saved, chapter 3 at 0+0, in 1 ms
+book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms (set ahead in 0 ms), drawn 0 ms (drawn ahead in 0 ms)
+book: the panel: planes 0 ms (written ahead in 1 ms), fast refresh 422 ms, gray planes 0 ms, gray pass 218 ms, old plane 0 ms
+book: from the press, 6 ms to the refresh and 428 ms to the page
 book: its place is saved, chapter 3 at 2+0, in 1 ms
 book: menu: Menu, 3 items, the mark on 1
 ...
@@ -316,9 +317,9 @@ The next run, with nothing pressed, opens the first book where it was left, in t
 ```
 book: 1-pg11-images-3.bundle: 15 chapters, its body serif; read in the serif at 30 px
 book: where it was left: chapter 3 at 2+0
-book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 3 ms, drawn 1 ms
-book: the panel: planes 6 ms, full refresh 3586 ms, gray planes 7 ms, gray pass 211 ms, old plane 6 ms
-book: 2 faces held, 473 KB of the image; 704 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+book: chapter 3 at 2+0, 18 lines, 440 glyphs: opened 0 ms, paged 0 ms, drawn 0 ms
+book: the panel: planes 0 ms, full refresh 3592 ms, gray planes 1 ms, gray pass 221 ms, old plane 1 ms
+book: 3 faces held, 657 KB of the image; 896 KB mapped; 0 runs in their block's own face with every number in use, 0 with no room to hold their face
 ```
 
 (In a build with the sanitizers, the refreshes are the simulated panel's, and the other times are no measure of a device.)
@@ -348,11 +349,11 @@ book: 1 picture on the page, ready in 12 ms
 book: chapter 1 at 0+0, 1 line, 0 glyphs: opened 19 ms, paged 2 ms, drawn 0 ms
 book: the panel: planes 280 ms, half refresh 1565 ms, gray planes 296 ms, gray pass 202 ms, old plane 246 ms
 book: from the tour's asking, 331 ms to the refresh and 1896 ms to the page
-book: 2 faces held, 397 KB of the image; 576 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+...
 book: chapter 2 at 0+0, 14 lines, 264 glyphs: opened 8 ms, paged 18 ms, drawn 12 ms
 book: the panel: planes 68 ms, half refresh 1565 ms, gray planes 77 ms, gray pass 202 ms, old plane 52 ms
 book: from the tour's asking, 109 ms to the refresh and 1674 ms to the page
-book: 5 faces held, 1196 KB of the image; 1536 KB mapped; 0 runs in another face for want of a number, 0 for want of room
+...
 book: chapter 2 at 1+256, 16 lines, 273 glyphs: opened 0 ms, paged 0 ms (set ahead in 22 ms), drawn 0 ms (drawn ahead in 13 ms)
 book: the panel: planes 0 ms (written ahead in 38 ms), fast refresh 503 ms, gray planes 75 ms, gray pass 202 ms, old plane 51 ms
 book: from the tour's asking, 0 ms to the refresh and 503 ms to the page
@@ -381,7 +382,7 @@ The finder lays out a page up that was shown before only once, the way it was.
 With somebody at the buttons, on an X4, the viewer had laid out ahead each page that the reader turned forward in a chapter while the panel was at rest.
 Its refresh began 54 to 92 ms after the press (24 presses, most of them 75 to 82 ms), and it was on the panel in black and white 0.56 to 0.6 seconds after the press.
 For a page up, which the viewer does not lay out ahead, the refresh began 109 to 213 ms after the press (5 presses).
-A press that came while a page was still on its way waited for that page's refresh and its old-image plane, and its refresh began up to 0.68 seconds after the press (0.94 seconds behind a half refresh).
+A press that came while a page was still pending waited for that page's refresh and its old-image plane, and its refresh began up to 0.68 seconds after the press (0.94 seconds behind a half refresh).
 The first page of another chapter or book, shown with a half refresh, was on the panel 1.7 to 2.5 seconds after the press.
 
 This run shows drop caps on the same X4, in a book written for the purpose whose paragraphs float their first letters at five times and at three times their text size (its bundle is `capitals.bundle`, beside the others on the card):
@@ -486,29 +487,30 @@ The tests of pages drawn ahead check that:
 - the panel's first command after Down starts the refresh;
 - after pages turned down and up, chapters changed in either direction, and a size chosen in the menu, the panel shows the same pixels as with nothing drawn ahead;
 - Down shows the same page, pixel for pixel, whether the viewer was laying out the page after, drawing it, making its picture, or writing it, or had finished;
-- when a second Down goes past a page that the first took from the work ahead while that page was still being drawn, the viewer does not log that the page after it came drawn ahead;
+- when a second Down skips a page that the first Down took from the work ahead while the viewer was still drawing it, the log line of the page after it does not report `drawn ahead in`;
 - Up while the panel writes the page after ahead stops that writing, and the viewer writes and shows the page before as it would with nothing written ahead;
 - the viewer draws the fifteenth page turned ahead, but does not write it ahead;
 - the viewer logs a page's pictures when it takes the page, before the page's own line, and not when it abandons the page;
 - pages turned through chapters that the viewer imports as the reader reaches them, freeing all the memory it can for each import, match the pages with nothing drawn ahead;
 - a tour asks for each page once the viewer has drawn the page after ahead;
-- the viewer lays out the page before ahead once it has drawn and written the page after, and Up uses it, as it was shown or filled up, and the viewer logs a line that says so; the viewer does not lay out the last page of the chapter before ahead;
+- the viewer lays out the page before ahead once it has drawn and written the page after, and Up uses that page, whether it is the page as it was shown or the page filled up, and the page's log line reports `set ahead in`;
+- the viewer does not lay out ahead the last page of the chapter before;
 - after pages turned down and up, chapters changed in either direction, and a size chosen in the menu, the panel shows the same pixels with the page before laid out ahead as with nothing laid out ahead;
 - Up shows the same page, pixel for pixel, whether the viewer had not begun the page before, was laying it out, or had laid it out;
 - the viewer does not lay out the page before ahead where that would release the faces it drew the page after in.
 
-The tests of presses while a page is on its way check that:
+The tests of presses while a page is pending check that:
 
 - Down while the viewer is still looking for a page skips that page, and the viewer never makes its picture;
 - Up while the viewer draws a page, or while the panel writes its rows, abandons the page, and the page shown stays without a refresh;
 - when a press in the other direction abandons the page that follows a chapter's import, with the import's note on the panel, the viewer shows the current page again;
-- Right while a page is on its way goes to the chapter after that page, and waits until the viewer has laid out that page;
+- Right while a page is pending goes to the chapter after that page, and waits until the viewer has laid out that page;
 - Down three times during a refresh shows only the third page on, and Down and Up during a refresh show nothing new;
 - Down, Down and Up during a refresh show the page after the one shown, and Up, Up and Down the page before, as it was shown;
-- the viewer drops a press that arrives while 16 wait, and shows the page on its way once it has gone past 15 pages;
+- the viewer drops a press that arrives while 16 wait, and shows the pending page once it has skipped 15 pages;
 - Up while the viewer imports a chapter that it went past a page to reach abandons the import and shows that page;
-- the menu takes each press made before it is on the panel, in order, and the viewer shows the menu once after them; a press after the one that closes the menu turns the page;
-- the menu, asked for while a book's first page is on its way, opens once that page is shown;
+- the menu handles each press made before it is on the panel, in order, and the viewer shows the menu once after them; a press after the one that closes the menu turns the page;
+- the menu, requested while a book's first page is pending, opens once that page is shown;
 - the viewer handles Up, Right and Left pressed while it has laid out part of the page after the one shown, and Left pressed while it opens the next chapter or lays out its first page, and turns pages as usual afterward.
 
 The tests of the menu check that:

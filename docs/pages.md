@@ -272,11 +272,11 @@ The book has no block that says it begins with a drop cap:
 
 ```
 set in the serif at 30 px, the book's body serif: a number was given a face 7 times,
-and 0 runs were set in their block's own face for want of a number, 0 for want of room
+and 0 runs were set in their block's own face with every number in use, 0 with no room to hold their face
 capitals dropped 0, of 0 blocks that say they begin with one
-chapters 15, pages 386, lines 6404, blocks 879, characters 168838
-pages above a page 386, and places entered at 4120: all agree with the pages
-checksum of where the pages begin c01786c0
+chapters 15, pages 386, lines 6387, blocks 879, characters 168838
+pages above a page 386, and places entered at 4116: all agree with the pages
+checksum of where the pages begin 46da9937
 ```
 
 ## Drawing a page

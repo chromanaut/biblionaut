@@ -58,25 +58,25 @@ book 1: bundle: 15 documents, 1 picture, 16 entries of the contents; package 5ff
 book 1: opened in 0 ms, reading 0 ms in 7 reads of 18 KB; the package took 696 bytes.
 book 1: made in 0 ms, reading 0 ms in 5 reads of 13 KB, writing 0 ms in 5 writes of 20 KB, 0 ms in 1 sync; 1 of its pictures in the book, found in 1 pass.
 book 1: its bundle is /imported/alice.bundle
-book 1: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory 34ae8edd; 0 dropped, 40 steps, 0 ms, the card 0 ms of it.
-book 1: chapter 1: whole, 39 blocks, 1327 characters, 4769 bytes, 0 left out, directory 87597129; 0 dropped, 49 steps, 0 ms, the card 0 ms of it.
+book 1: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory 34ae8edd; 0 dropped, 41 steps, 0 ms, the card 0 ms of it.
+book 1: chapter 1: whole, 39 blocks, 1327 characters, 4769 bytes, 0 left out, directory 87597129; 0 dropped, 58 steps, 0 ms, the card 0 ms of it.
 ...
 book 1: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 236689 bytes.
-book 1: 0 blocks begin with a dropped capital; the importer took 725 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
-book 1: imported in 12 ms, reading 0 ms in 80 reads of 320 KB, writing 1 ms in 96 writes of 295 KB, 2 ms in 30 syncs.
-book 1: the longest chapter, 6, took 1 ms; the longest step of the importer 144 us.
+book 1: 0 blocks begin with a drop cap; the importer took 825 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
+book 1: imported in 18 ms, reading 0 ms in 80 reads of 320 KB, writing 1 ms in 96 writes of 295 KB, 3 ms in 30 syncs.
+book 1: the longest chapter, 14, took 2 ms; the longest step of the importer 212 us.
 book 1: memory: the parser 12544 bytes at the most, the table of rules 2217 (0 rules left out), the names of its sheets 38.
 book 1: read back: 257024 bytes; records 319b8455, bundle 410bbb7f.
-book 1: read back in 1 ms, reading 0 ms in 99 reads of 394 KB.
+book 1: read back in 2 ms, reading 0 ms in 99 reads of 394 KB.
 book 1: characters: 91 in 3 rows.
 book 2: 650898 bytes, /books/hamlet.epub
 ...
 import check: 2 books, 27 documents: 27 whole, 0 cut short, 0 refused, 0 no document; 5614 blocks, 345783 characters.
-import check: opened in 1 ms, made in 0 ms, imported in 35 ms, 1304 us a chapter imported, the longest 4 ms; read back in 2 ms.
-import check: importing, the card: reading 2 ms in 162 reads of 647 KB, writing 3 ms in 272 writes of 932 KB, 4 ms in 54 syncs.
+import check: opened in 2 ms, made in 1 ms, imported in 49 ms, 1826 us a chapter imported, the longest 7 ms; read back in 6 ms.
+import check: importing, the card: reading 2 ms in 162 reads of 647 KB, writing 4 ms in 272 writes of 932 KB, 5 ms in 54 syncs.
 import check: memory: the parser 12544 bytes at the most, the table of rules 4135 (0 rules left out), the package reader 696; bundles of 856 KB.
 import check: passed.
-import check: the longest step: 430 us, opening a book.
+import check: the longest step: 1521 us, opening a book.
 ```
 
 For each book, the check first reports:

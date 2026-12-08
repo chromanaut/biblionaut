@@ -172,7 +172,7 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
         if match:
             tool_costs[int(match.group(1))] = (int(match.group(2)), int(match.group(7)))
             pictures = [had + int(match.group(at)) for at, had in zip((3, 4, 5, 6), pictures)]
-    expect(costs == tool_costs, f"{book}: the check's dropped capitals and steps by chapter are {costs}, and "
+    expect(costs == tool_costs, f"{book}: the check's drop caps and steps by chapter are {costs}, and "
            f"bn-bundle import's {tool_costs}")
     memory = re.fullmatch(r"memory .* parser_used=(\d+) .* rules_used=(\d+) .*", imported[-1])
     expect(memory is not None, f"{book}: bn-bundle import's last line is {imported[-1]!r}")
@@ -181,7 +181,7 @@ def check_book(bundle_tool: Path, card: Path, folder: str, book: str, of_book: l
            "\n".join(of_book))
     dropped = sum(cost[0] for cost in tool_costs.values())
     steps = sum(cost[1] for cost in tool_costs.values())
-    wanted = (f"{dropped} block{' begins' if dropped == 1 else 's begin'} with a dropped capital; the importer took "
+    wanted = (f"{dropped} block{' begins' if dropped == 1 else 's begin'} with a drop cap; the importer took "
               f"{steps} step{'' if steps == 1 else 's'}; {pictures[0]} picture{'' if pictures[0] == 1 else 's'}, "
               f"{pictures[1]} of them none of the book's, {pictures[2]} standing by themselves; {pictures[3]} "
               f"size{'' if pictures[3] == 1 else 's'} read.")
@@ -258,9 +258,9 @@ def main() -> int:
                        "(no file);", "chapter 5: whole, 0 blocks, 0 characters, ", "chapters: 2 whole, 1 cut short, 2 "
                        "refused, 1 no document; 4 blocks, 44 characters, 0 left out; "):
             expect(wanted in five, f"of the book of five ways the check did not say {wanted!r}:\n{five}")
-        expect(re.search(r"\n[1-9]\d* blocks? begins? with a dropped capital; ",
+        expect(re.search(r"\n[1-9]\d* blocks? begins? with a drop cap; ",
                          "\n" + "\n".join(of_books["/books/shelf/styled.epub"])) is not None,
-               "the styled book has no dropped capital:\n" + "\n".join(of_books["/books/shelf/styled.epub"]))
+               "the styled book has no drop cap:\n" + "\n".join(of_books["/books/shelf/styled.epub"]))
 
         # In the folder it is told: the same bundles there, and the other folder left as it was.
         before = {path.name: path.read_bytes() for path in (card / "imported").iterdir()}

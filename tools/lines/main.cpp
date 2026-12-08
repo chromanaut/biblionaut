@@ -332,7 +332,7 @@ int SetFile(const Options& options) {
     std::printf("lines with a hyphen shown %llu, too wide %llu\n", count(figures.hyphens), count(figures.tooWide));
     std::printf("words the hyphenator was asked about %llu, places made as a last resort %llu\n",
                 count(figures.wordsAsked), count(figures.lastResortCuts));
-    std::printf("lines given out early %llu, in %llu paragraphs; ended for want of records %llu\n",
+    std::printf("lines settled early %llu, in %llu paragraphs; lines cut short when the records ran out %llu\n",
                 count(figures.settledEarly), count(figures.paragraphsSettledEarly), count(figures.linesCutShort));
     std::printf("nodes in use at the most %zu of %zu\n", figures.mostNodes, options.nodes);
     std::printf("calls %llu; the most work in one, by the setter %u of %u, by the breaker %u of %u\n",

@@ -8,7 +8,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-// The order matters: initguid.h has devguid.h define the GUIDs it names.
+// The order matters: initguid.h makes devguid.h define the GUIDs it names.
 #include <initguid.h>
 //
 #include <devguid.h>
@@ -71,8 +71,8 @@ std::vector<std::string> FindSerialDevices() {
   SP_DEVINFO_DATA device = {};
   device.cbSize = sizeof(device);
   for (DWORD i = 0; ::SetupDiEnumDeviceInfo(devices, i, &device) != 0; ++i) {
-    // A USB device of the CDC ACM kind, as the ESP32-C3's own USB port is,
-    // is driven by usbser, Windows' own driver for the kind.
+    // Windows drives a USB device of the CDC ACM kind, such as the
+    // ESP32-C3's own USB port, with usbser, its own driver for that kind.
     std::array<wchar_t, 64> service{};
     if (::SetupDiGetDeviceRegistryPropertyW(devices, &device, SPDRP_SERVICE, nullptr,
                                             reinterpret_cast<BYTE*>(service.data()),
@@ -104,12 +104,12 @@ struct Input::Source {
     kFile,     // Read to its end.
     kPipe,     // Read until the other end closes it.
     kConsole,  // A terminal: read until the user stops.
-    kSerial,   // A COM port: read until the user stops, or the device goes.
+    kSerial,   // A COM port: read until the user stops, or the device is unplugged.
   };
   HANDLE handle = INVALID_HANDLE_VALUE;
   bool owned = false;
   Kind kind = Kind::kFile;
-  int timeoutMs = -1;  // What a COM port was last told to wait for.
+  int timeoutMs = -1;  // The timeout that Read() last set on a COM port.
 };
 
 Input::Input() = default;
@@ -126,8 +126,9 @@ bool Input::Open(const std::string& path, std::string& error) {
   if (path == "-") {
     source.handle = ::GetStdHandle(STD_INPUT_HANDLE);
   } else {
-    // A COM port is opened by its name among the devices, the only way to
-    // reach COM10 and those after it; and by nothing else at the same time.
+    // The tool opens a COM port by its name in the device namespace, the
+    // only way to reach COM10 and the ports after it, and opens it
+    // exclusively, so that nothing else can open it at the same time.
     const bool port = IsComPort(path);
     std::wstring wide;
     if (!Wide(port ? "\\\\.\\" + path : path, wide)) {
@@ -157,11 +158,11 @@ bool Input::Open(const std::string& path, std::string& error) {
   live_ = source.kind == Source::Kind::kSerial || source.kind == Source::Kind::kConsole;
 
   if (source.kind == Source::Kind::kSerial && source.owned) {
-    // Raw: every byte as it comes, none of them given a meaning, and no flow
-    // control. DTR and RTS are held off: on an ESP32 they reach the chip's
-    // boot-mode pin and its reset, and with DTR on a restart would leave it
-    // in its download mode (ResetDevice). A USB port pays no heed to the
-    // speed, which is set to what a real one would be.
+    // Raw mode: every byte as it arrives, with no special meaning for any
+    // byte, and no flow control. DTR and RTS are held off: on an ESP32 they
+    // reach the chip's boot-mode pin and its reset, and with DTR on, a
+    // restart would leave the chip in its download mode (ResetDevice). A USB
+    // port ignores the speed, which is set to a real serial port's speed.
     settings.BaudRate = CBR_115200;
     settings.ByteSize = 8;
     settings.Parity = NOPARITY;
@@ -192,8 +193,8 @@ bool Input::ResetDevice() {
   if (!live_ || source_ == nullptr || !source_->owned || source_->kind != Source::Kind::kSerial) {
     return false;
   }
-  // As on the other systems (input_posix.cpp): DTR held off so the chip
-  // starts the application, then a pulse of RTS, which is its reset.
+  // As on the other systems (input_posix.cpp): hold DTR off so the chip
+  // starts the application, then pulse RTS, which is its reset.
   const HANDLE port = source_->handle;
   if (::EscapeCommFunction(port, CLRDTR) == 0 || ::EscapeCommFunction(port, SETRTS) == 0) {
     return false;
@@ -212,8 +213,8 @@ Input::Result Input::Read(std::span<std::uint8_t> buffer, int timeoutMs, std::si
   DWORD got = 0;
   switch (source.kind) {
     case Source::Kind::kSerial:
-      // Whatever has come, at once; if nothing has, what comes first within
-      // the time allowed.
+      // Return whatever has arrived at once; if nothing has, return whatever
+      // arrives first within the time allowed.
       if (source.timeoutMs != timeoutMs) {
         COMMTIMEOUTS timeouts = {};
         timeouts.ReadIntervalTimeout = MAXDWORD;
@@ -232,8 +233,8 @@ Input::Result Input::Read(std::span<std::uint8_t> buffer, int timeoutMs, std::si
       }
       break;
     case Source::Kind::kPipe: {
-      // A pipe cannot be waited on, so it is looked at, a few milliseconds
-      // at a time. It has failed once the other end has closed it.
+      // A pipe cannot be waited on, so Read() checks it every few
+      // milliseconds. The check fails once the other end has closed the pipe.
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
       DWORD available = 0;
       while (available == 0) {

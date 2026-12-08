@@ -9,10 +9,10 @@
 
 namespace bn::trace_tool {
 
-// The USB serial devices a device could be on, of the kind the ESP32-C3's
-// own USB port is (CDC ACM), sorted: on macOS and Linux the paths matching
-// SerialDevicePatterns(), and on Windows the COM ports whose driver is
-// Windows' own for that kind (usbser), as "COM5".
+// The USB serial devices that a device could be attached as, sorted. They
+// are of the kind that the ESP32-C3's own USB port is (CDC ACM): on macOS
+// and Linux, the paths that match SerialDevicePatterns(); on Windows, the
+// COM ports that use Windows' own driver for that kind (usbser), as "COM5".
 std::vector<std::string> FindSerialDevices();
 
 #ifndef _WIN32
@@ -51,8 +51,8 @@ class Input {
 
   // Restarts the device on the other end of a serial line by pulsing its
   // reset line. Returns false if the line's control signals cannot be
-  // driven, in which case nothing was done. What the device had still to
-  // send from before the restart arrives first; see BootFilter.
+  // driven, in which case nothing was done. Whatever the device still had
+  // to send from before the restart arrives first; see BootFilter.
   bool ResetDevice();
 
   enum class Result : std::uint8_t {
@@ -65,7 +65,7 @@ class Input {
   Result Read(std::span<std::uint8_t> buffer, int timeoutMs, std::size_t& count);
 
  private:
-  struct Source;  // Each system's own.
+  struct Source;  // Each operating system defines its own.
   std::unique_ptr<Source> source_;
   bool live_ = false;
 };

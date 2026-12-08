@@ -6,20 +6,20 @@
 #include <span>
 #include <vector>
 
-// What the reading of a font's kerning (font/kerning.h) and of its
-// ligatures (font/ligatures.h) share: the two tables they are in, GPOS and
-// GSUB, are laid out alike as far as their scripts, features and lookups
-// go, and name glyphs in the same two ways.
+// What the code that reads a font's kerning (font/kerning.h) and the code
+// that reads its ligatures (font/ligatures.h) share. The two tables that
+// hold them, GPOS and GSUB, lay out their scripts, features and lookups the
+// same way, and name glyphs in the same two ways.
 //
-// A table is a font's, and is not trusted to be whole.
+// A table comes from a font, and this code does not trust it to be whole.
 
 namespace bn::font_tool {
 
 // A font numbers its glyphs in 16 bits.
 inline constexpr std::size_t kGlyphNumbers = 65536;
 
-// A font's table, whose numbers are big-endian. A number that would be read
-// from outside it is nothing, and `damaged` is then set.
+// A font's table, whose numbers are big-endian. Reading a number from
+// outside the table returns 0 and sets `damaged`.
 class Table {
  public:
   Table(std::span<const std::uint8_t> bytes, bool& damaged) : bytes_(bytes), damaged_(&damaged) {}
@@ -41,8 +41,8 @@ class Table {
   bool* damaged_;
 };
 
-// A coverage table at `at`: for each glyph, its place among the glyphs
-// covered, or -1 for one that is not.
+// A coverage table at `at`: for each glyph, its index among the glyphs that
+// the table covers, or -1 for a glyph that it does not cover.
 std::vector<std::int32_t> Coverage(const Table& table, std::size_t at);
 
 // A table of classes at `at`: the class of each glyph, 0 for one it does
@@ -50,8 +50,8 @@ std::vector<std::int32_t> Coverage(const Table& table, std::size_t at);
 std::vector<std::uint16_t> Classes(const Table& table, std::size_t at);
 
 // The numbers of the lookups of the feature `tag` (its four letters, the
-// first highest) for the default language of every script a GPOS or GSUB
-// table names, taken together, in order.
+// first in the highest byte) for the default language of every script that a
+// GPOS or GSUB table names, merged and in order.
 std::set<std::uint16_t> FeatureLookups(const Table& table, std::uint32_t tag);
 
 }  // namespace bn::font_tool

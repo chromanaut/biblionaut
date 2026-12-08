@@ -1,27 +1,28 @@
-// bn-jpeg: reads JPEG pictures with the reader the firmware reads them with,
-// and says what it made of them: for one file, its header, or its rows
-// as gray; for an EPUB, a line for each JPEG in it.
+// bn-jpeg: reads JPEG pictures with the JPEG reader that the firmware uses,
+// and prints what it decoded: for one file, its header, or its rows as
+// gray; for an EPUB, a line for each JPEG in it.
 //
-// A picture read whole is written as one line:
+// For a picture that it reads to the end, the tool prints one line:
 //
 //   STATUS CRC WIDTH HEIGHT KIND REDUCTION ROWS ROOM PASSED SCANS JUNK
 //
 // where STATUS is how the reading ended ("ok", or what went wrong, with a
-// hyphen for a space: "bad-data"), CRC the CRC-32 of the rows of gray that
-// were given, one after another, in hex; WIDTH, HEIGHT and KIND what the
-// header says ("-" for each if it was not read; KIND with a hyphen for a
-// space, "progressive-4:2:0"); REDUCTION how many times smaller each way it
-// was read (1, 2, 4 or 8); ROWS how many rows were given; ROOM how much
-// memory the rows need at that reduction (what the reader would have to be
-// given); PASSED how many marker segments were passed over, SCANS how many
-// scans, and JUNK how many bytes between segments were not a marker. For
-// an EPUB each line ends with the entry's name, and a last line adds them
-// up.
+// hyphen for a space: "bad-data"). CRC is the CRC-32, in hex, of the rows
+// of gray that JpegReader produced, one after another. WIDTH, HEIGHT and
+// KIND are the header's fields ("-" for each if the header was not read;
+// KIND with a hyphen for a space, "progressive-4:2:0"). REDUCTION is how
+// many times smaller in each direction JpegReader read the picture (1, 2,
+// 4 or 8). ROWS is how many rows JpegReader produced. ROOM is how much
+// memory the rows need at that reduction (what JpegReader would have to be
+// given). PASSED is how many marker segments JpegReader skipped, SCANS how
+// many scans it skipped, and JUNK how many bytes between segments were not
+// a marker. For an EPUB each line ends with the entry's name, and a last
+// line gives the totals.
 //
-// Given a new size, `read` reads the picture at the reduction the
-// firmware would for that size, unless one is given, and puts the rows
-// through the scaler as well: CRC and ROWS are then the new picture's, and
-// the line ends with
+// Given a new size, `read` reads the picture at the reduction that the
+// firmware would choose for that size, unless the command gives one, and
+// also passes the rows through the scaler. CRC and ROWS then describe the
+// new picture, and the line ends with
 //
 //   scaled NEWWIDTH NEWHEIGHT
 
@@ -57,8 +58,8 @@ using bn::draw::Scaler;
 using bn::draw::ScaleStatus;
 using bn::epub::ZipStatus;
 
-// The most memory for rows this tool will give a reader: a picture that
-// needs more is said to have no room.
+// The most memory for rows that this tool gives JpegReader: the tool
+// reports a picture that needs more as having no room.
 constexpr std::uint64_t kMostRoom = 268435456;
 
 void PrintUsage(const char* program) {
@@ -131,7 +132,8 @@ std::string Escaped(std::string_view raw) {
   return out;
 }
 
-// Gives at most so many bytes at a call, and counts what it has given.
+// Returns at most `piece` bytes per call, and counts the bytes it has
+// returned.
 class Pieces final : public bn::core::ByteSource {
  public:
   Pieces(bn::core::ByteSource& source, std::size_t piece) : source_(source), piece_(std::max<std::size_t>(piece, 1)) {}
@@ -173,7 +175,7 @@ class Rows final : public bn::draw::RowSink {
   std::vector<std::uint8_t> pixels_;
 };
 
-// A size asked for; 0 for a side that is not.
+// A requested size; 0 for a side that was not requested.
 struct Size {
   std::uint32_t width = 0;
   std::uint32_t height = 0;
@@ -220,9 +222,9 @@ std::string Line(const Result& result) {
   return line;
 }
 
-// The size a picture is made: what was asked, with a side that was not
-// asked for keeping the picture's shape, rounded to the nearest pixel and
-// at least one.
+// The size to scale a picture to: the requested size, where a side that
+// was not requested keeps the picture's shape, rounded to the nearest pixel
+// and at least one pixel.
 Size NewSize(const bn::draw::JpegHeader& header, Size asked) {
   Size size = asked;
   if (size.width == 0) {
@@ -235,9 +237,10 @@ Size NewSize(const bn::draw::JpegHeader& header, Size asked) {
   return size;
 }
 
-// Reads the picture that `open` gives a source for, twice: once for its
-// header, to know what its rows need, and once through. `open` is called
-// once for each reading. `reduce` is 0 to have it chosen.
+// Reads the picture that `open` returns a source for, twice: once for its
+// header, to learn what its rows need, and once to its end. It calls `open`
+// once for each reading. A `reduce` of 0 lets the function choose the
+// reduction.
 template <typename Open>
 Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, unsigned reduce, Size asked, Rows& rows) {
   Result result;
@@ -261,8 +264,8 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, unsigned
   }
   result.reduction = JpegReader::ReductionTaken(result.header, reduction);
   result.room = result.headerKnown ? JpegReader::RowBytesFor(result.header, reduction) : 0;
-  // As much as the picture needs, or as given; none if that is more than
-  // kMostRoom, and the reader then says it has no room.
+  // As much as the picture needs, or the amount given; none if that is more
+  // than kMostRoom, and JpegReader then reports that it has no room.
   const std::uint64_t wanted = rowLimit > 0 ? rowLimit : result.room;
   std::vector<std::uint8_t> rowMemory(wanted <= kMostRoom ? static_cast<std::size_t>(wanted) : 0);
   JpegReader reader(rowMemory);
@@ -272,7 +275,8 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, unsigned
     return result;
   }
   Pieces piecewise(*source, pieces);
-  // Scaled, the reader's rows go through the scaler on their way to `rows`.
+  // To scale the picture, JpegReader's rows pass through the scaler on
+  // their way to `rows`.
   const std::uint32_t scaledWidth = std::min(result.scaled.width, Scaler::kMaxSide);
   std::vector<std::uint32_t> sums(Scaler::SumsFor(scaledWidth));
   std::vector<std::uint8_t> scaledRow(scaledWidth);
@@ -291,8 +295,8 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, unsigned
     sink = &scaler;
   }
   reader.Begin(piecewise, sink, reduction);
-  // The new rows a step of the reader makes ready are taken out after it,
-  // the last step's too.
+  // After each step of JpegReader, the last one included, the loop takes
+  // from the scaler the new rows that the step made ready.
   bool more = true;
   while (more) {
     more = reader.Step();
@@ -322,7 +326,7 @@ bool WritePgm(const std::string& path, std::size_t width, std::size_t height, co
   return std::fclose(out) == 0 && written;
 }
 
-// A file of the computer's, open to be read as the card's are.
+// A file on the computer, opened to be read as files on the card are.
 class FileOnDisk {
  public:
   explicit FileOnDisk(const std::string& path) : storage_(path), file_(buffer_) {}
@@ -441,8 +445,8 @@ int Book(const std::string& path, std::size_t rowLimit, unsigned reduce) {
           return opened ? &entryReader : nullptr;
         },
         4096, rowLimit, reduce == 0 ? 1 : reduce, Size{}, rows);
-    // A picture that stopped where its entry could not be read further is
-    // the ZIP file's fault, and said to be so.
+    // If a picture stopped where its entry could not be read further, the
+    // fault is the ZIP file's, and the tool reports the entry as unreadable.
     const bool entryFailed = !opened || entryReader.Status() != ZipStatus::kOk;
     if (result.status != JpegStatus::kOk || entryFailed) {
       ++failed;

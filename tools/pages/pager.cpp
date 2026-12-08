@@ -19,17 +19,17 @@ using epub::SegmentStatus;
 using layout::ChapterPlace;
 using layout::PagerStatus;
 
-// How many blocks are kept set.
+// How many laid-out blocks Pager keeps.
 constexpr std::size_t kBlocksKept = 256;
 
-// What gathers the lines the pager gives of a block.
+// Collects the lines of a block that the pager returns.
 class Gathered final : public layout::ChapterLineSink {
  public:
   void OnChapterLine(const layout::ChapterLine& line) noexcept override { lines.push_back(line); }
   std::vector<layout::ChapterLine> lines;
 };
 
-// Whether a line of a page is the line of its block it should be.
+// Whether a line on a page matches the same line of its block.
 bool Same(const layout::ChapterLine& on, const ChapterLine& line) {
   return on.begin == line.begin && on.end == line.end && on.width == line.width && on.height == line.height &&
          on.gap == line.gap && on.spaces == line.spaces && on.Is(layout::kLineKept) == line.keep &&
@@ -43,9 +43,9 @@ bool Same(const layout::ChapterLine& on, const ChapterLine& line) {
 
 // ---- The pager, and what the tool adds to it ----
 
-// The chooser is given an entry, and a page a record, for every line a
-// page could hold, a line being a pixel high at the least: so no page is
-// cut short for want of either.
+// The page chooser receives an entry, and a page receives a line record, for
+// every line that a page could hold, since a line is at least a pixel high.
+// So no page is cut short for lack of either.
 Pager::Pager(epub::SegmentReader& reader, const PageGeometry& geometry, layout::BlockSetting& setting,
              layout::TextMeasure& measure)
     : reader_(reader),
@@ -84,8 +84,8 @@ bool Pager::Read(std::uint32_t block, SetBlock& set, std::string& characters) {
     error_ = "the chapter has no block " + std::to_string(block);
     return false;
   }
-  // By the index; or, for a block past the last that is indexed, from that
-  // one on.
+  // Finds the block by the index, or, for a block past the last indexed
+  // block, reads on from that indexed block.
   const std::uint32_t indexed = std::min(block, reader_.IndexedBlocks() - 1);
   if (const SegmentStatus status = reader_.FindBlock(indexed); status != SegmentStatus::kOk) {
     return Fail("the index", status);
@@ -244,8 +244,8 @@ bool Pager::RefOf(ChapterPlace place, LineRef& line) {
 }
 
 bool Pager::Take(Page& page) {
-  // What the pager has is gone once it is asked for a block's lines, so it
-  // is taken first.
+  // The pager's page and lines are lost once anything asks it for a block's
+  // lines, so Take() copies them first.
   const layout::ChapterPage made = pager_.Page();
   const std::vector<layout::ChapterLine> lines(pager_.Lines().begin(), pager_.Lines().end());
   page.found = made.found;

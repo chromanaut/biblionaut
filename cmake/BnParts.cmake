@@ -13,11 +13,12 @@
 # build adds device support as an ESP-IDF component
 # (app/firmware/components/bn_hw).
 #
-# Before them comes what they use that is not ours, fetched and built by
-# the files under third_party/: expat and Unicode's tables of composition,
-# for epub; and the table of American English's hyphenation patterns, for
-# reader, which bn-hyphen makes as the build goes. Whoever calls this sets
-# BN_HYPHEN to the bn-hyphen to run (third_party/hyph-en-us/CMakeLists.txt).
+# Before the parts, bn_add_portable_parts adds the third-party code they
+# use, which the files under third_party/ fetch and build: expat and
+# Unicode's composition tables, for epub, and the table of American English
+# hyphenation patterns, for reader, which bn-hyphen generates during the
+# build. The caller sets BN_HYPHEN to the bn-hyphen to run
+# (third_party/hyph-en-us/CMakeLists.txt).
 function(bn_add_portable_parts binary_root)
   add_subdirectory("${BN_ROOT}/third_party/expat" "${binary_root}/third_party/expat")
   add_subdirectory("${BN_ROOT}/third_party/unicode" "${binary_root}/third_party/unicode")

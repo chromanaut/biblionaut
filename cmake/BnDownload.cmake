@@ -1,23 +1,25 @@
 # Every file the build downloads comes through here: the releases of the
 # libraries it compiles (third_party/ and GoogleTest), the font files of the
-# presets, Courier Prime and the hyphenation patterns. Once downloaded, a
-# file is kept in one folder that every build of the checkout shares, in a
-# folder named for its SHA-256, and checked against that hash each time it
-# is used. So a file is downloaded once for all of a checkout's builds, and
-# a build made afresh downloads nothing that another has.
+# presets, Courier Prime and the hyphenation patterns. The build keeps each
+# downloaded file in one folder that every build of the checkout shares, in
+# a subfolder named for the file's SHA-256, and checks the file against that
+# hash each time it uses it. So the checkout downloads a file once for all
+# of its builds, and a fresh build downloads nothing that another build
+# already has.
 #
 # The folder is .downloads/ at the top of the checkout, which git ignores,
-# or the one BN_DOWNLOADS names, on CMake's command line or in the
-# environment: checkouts can share one so. CI keeps it from one run to the
-# next (docs/checks.md).
+# or the folder that BN_DOWNLOADS names on CMake's command line or in the
+# environment, so that several checkouts can share one. CI keeps the folder
+# from one run to the next (docs/checks.md).
 #
-# A download that fails is tried again, five times in all, a little longer
-# apart each time (30 s in all), whatever went wrong: now and then a server
-# answers with an error, or a transfer is cut short, and CMake's own
-# downloading of a release for FetchContent gives up at either at once.
+# bn_download makes up to five attempts at a download, and waits a little
+# longer before each retry (30 s in all), whatever made the attempt fail.
+# Now and then a server answers with an error or cuts a transfer short, and
+# when FetchContent downloads a release itself, it gives up at once on
+# either.
 #
-# A script run with `cmake -P` can include this too, as the fonts' fetch.cmake
-# does, given the folder in BN_DOWNLOADS.
+# A script that runs with `cmake -P` can include this file too, as the
+# fonts' fetch.cmake does, with the folder in BN_DOWNLOADS.
 include_guard(GLOBAL)
 
 get_filename_component(bn_download_checkout "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -35,8 +37,9 @@ else()
       "Where downloaded files are kept, for every build of the checkout (cmake/BnDownload.cmake)")
 endif()
 
-# Sets `var` to the path of the file at `url`, whose SHA-256 is `hash`, in
-# the folder of downloads: downloaded now, unless it is there already.
+# Sets `var` to the path, in the downloads folder, of the file at `url`
+# whose SHA-256 is `hash`. Downloads the file first unless it is already
+# there.
 function(bn_download url hash var)
   string(TOLOWER "${hash}" hash)
   get_filename_component(name "${url}" NAME)
@@ -52,9 +55,9 @@ function(bn_download url hash var)
   endif()
 
   file(MAKE_DIRECTORY "${folder}")
-  # Downloaded under a name of its own, and renamed once it is whole and
-  # checked, so that builds that download the same file at the same moment
-  # never see one another's halves.
+  # Download to a temporary name that no other build uses, and rename the
+  # file once it is complete and checked, so that builds that download the
+  # same file at the same moment never see each other's partial files.
   string(RANDOM LENGTH 12 tag)
   set(part "${path}.${tag}.part")
   set(why "")
@@ -66,7 +69,7 @@ function(bn_download url hash var)
       execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep ${wait})
     endif()
     # A transfer that stalls for a minute counts as a failure, rather than
-    # holding the build for ever.
+    # holding up the build forever.
     file(DOWNLOAD "${url}" "${part}" STATUS status INACTIVITY_TIMEOUT 60)
     list(GET status 0 code)
     if(code EQUAL 0)
@@ -93,9 +96,9 @@ function(bn_download url hash var)
   message(FATAL_ERROR "Could not download ${url}: ${why}")
 endfunction()
 
-# Makes `path` a copy of the file at `url`, whose SHA-256 is `hash`, from
-# the folder of downloads, unless it is that file already: for whatever
-# wants the file under its own name, in a folder of its own.
+# Makes `path` a copy, from the downloads folder, of the file at `url` whose
+# SHA-256 is `hash`, unless `path` already is that file. This is for code
+# that needs the file under a name and in a folder of its own choosing.
 function(bn_download_to url hash path)
   string(TOLOWER "${hash}" hash)
   if(EXISTS "${path}")

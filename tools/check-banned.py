@@ -8,19 +8,19 @@ The compiler cannot enforce that, so this script does:
 
   - std::string, std::vector, std::function, std::shared_ptr: each allocates
     from the general heap, at sizes that are decided at run time.
-  - iostreams: heap, locales and static initialisers; large in flash.
+  - iostreams: heap, locales and static initializers; large in flash.
   - C stdio streams (fopen, printf, FILE* and friends): file access belongs
     to the storage interface, and the device C library's buffered stream
-    output has a heap-corrupting bug. Formatting into a caller's buffer
-    (snprintf) is fine and is not flagged.
-  - .value() of std::optional or std::expected: where there is no value it
+    output has a bug that corrupts the heap. Formatting into a caller's
+    buffer (snprintf) is fine, and the script does not flag it.
+  - .value() of std::optional or std::expected: when there is no value it
     throws, which without exceptions is an abort, and it leaves no symbol
-    for tools/check-firmware-symbols.sh to find. Test for the value, then
-    take it with * or ->.
+    for tools/check-firmware-symbols.sh to find. Check for the value, then
+    read it with * or ->.
 
-Comments and string literals are ignored, so code may still talk about these
-names. The reader application, the hardware layer, tools and tests are not
-checked.
+The script ignores comments and string literals, so code may still mention
+these names. It does not check the reader application, the hardware layer,
+the tools or the tests.
 
 Usage: tools/check-banned.py [ROOT]    (ROOT defaults to the repository)
 """

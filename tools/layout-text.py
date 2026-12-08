@@ -1,35 +1,36 @@
 #!/usr/bin/env python3
 """Writes the paragraphs of EPUB books to a file, for the layout check.
 
-The layout check (reader/layout_check.h) sets the text at
-/layout/paragraphs.txt on a device's card in lines, and `bn-lines` sets the
-same file on a computer, so that the two can be compared. This makes that
-file out of books: every document of each book's spine, in order, taken
-apart into paragraphs as a reader would see them.
+The layout check (reader/layout_check.h) lays out the text at
+/layout/paragraphs.txt on a device's card in lines, and `bn-lines` lays out
+the same file on a computer, so that the two can be compared. This script
+builds that file from books: every document of each book's spine, in
+order, split into paragraphs as a reader would see them.
 
-It is not the importer, and nothing here is what the firmware will do with
-a book. It is a plain reading, enough to give the layout code a book's text
-in a book's proportions:
+It is not the importer, and nothing here matches what the firmware does
+with a book. It is a plain reading, enough to give the layout code a
+book's text in a book's proportions:
 
   - a paragraph is the text between the starts and ends of block elements
     (p, div, h1 to h6, li, blockquote, td and the like);
-  - white space in a row is one space, as a browser takes it;
+  - a run of white space is one space, as in a browser;
   - a br is a line end inside the paragraph;
-  - what is in i, em, b, strong or cite is in the second style, between two
-    asterisks, and an asterisk of the text itself is written as U+2217;
-  - head, script and style are left out, and so are pictures.
+  - text inside i, em, b, strong or cite is in the second style, between
+    two asterisks, and the script writes an asterisk in the text itself as
+    U+2217;
+  - the script leaves out head, script and style, and pictures too.
 
-The file is as `bn-lines` reads one: UTF-8, an empty line between two
-paragraphs, a line end inside a paragraph where it ends a line, and
-asterisks round the second style. Two line ends in a row inside a
-paragraph are written with a space between them, so that they are not
-taken for the end of it.
+The file has the form that `bn-lines` reads: UTF-8, an empty line between
+two paragraphs, a line end inside a paragraph where the paragraph breaks a
+line, and asterisks around the second style. The script writes two
+consecutive line ends inside a paragraph with a space between them, so that
+`bn-lines` does not take them for the paragraph's end.
 
 usage: layout-text.py [--out FILE] BOOK_OR_FOLDER...
 
-A folder is looked through for files ending in .epub, at any depth, in
-order of their paths. Without --out the text goes to standard output. What
-was found is said on standard error.
+The script searches a folder for files ending in .epub, at any depth, in
+order of their paths. Without --out, the text goes to standard output. The
+script reports what it found on standard error.
 """
 
 from __future__ import annotations
@@ -55,22 +56,22 @@ SPACE = re.compile(r"[ \t\r\n\f]+")
 
 
 class Paragraphs(HTMLParser):
-    """Takes one document apart into paragraphs."""
+    """Splits one document into paragraphs."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.paragraphs: list[str] = []
         self.pieces: list[str] = []
-        self.left_out = 0     # How deep inside elements whose text is left out.
-        self.styled = 0       # How deep inside elements of the second style.
+        self.left_out = 0     # The depth inside elements whose text the script leaves out.
+        self.styled = 0       # The depth inside elements of the second style.
         self.written_styled = False  # Whether the paragraph's text so far ends in the second style.
 
     def _end_paragraph(self) -> None:
         text = "".join(self.pieces)
         self.pieces = []
         self.written_styled = False
-        # Line ends at either end are dropped; two in a row get a space
-        # between them; and a paragraph of spaces and asterisks is none.
+        # Drop line ends at either end, put a space between two consecutive
+        # line ends, and drop a paragraph of only spaces and asterisks.
         text = text.strip("\n")
         while "\n\n" in text:
             text = text.replace("\n\n", "\n \n")
@@ -126,8 +127,8 @@ def local(tag: str) -> str:
 
 
 def documents_of(book: zipfile.ZipFile) -> list[str]:
-    """The names of the book's documents, in the order of its spine; every
-    XHTML file in the ZIP's order if its package cannot be found or read."""
+    """The names of the book's documents, in the order of its spine, or every
+    XHTML file in the ZIP's order if the package cannot be found or read."""
     names = book.namelist()
     try:
         container = ElementTree.fromstring(book.read("META-INF/container.xml"))
@@ -180,9 +181,9 @@ def main() -> int:
     parser.add_argument("--out", help="where to write the text (default: standard output)")
     arguments = parser.parse_args()
 
-    # Lines end in a line feed alone, as the file's do, and what is written out is UTF-8, as the
-    # file is. On Windows Python would end each line of its standard output and error in a
-    # carriage return as well.
+    # Lines end in a line feed alone, as the file's lines do, and the output is UTF-8, as the
+    # file is. On Windows, Python would otherwise end each line of its standard output and
+    # standard error with a carriage return as well.
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     sys.stderr.reconfigure(newline="\n")
     out = open(arguments.out, "w", encoding="utf-8", newline="\n") if arguments.out else sys.stdout

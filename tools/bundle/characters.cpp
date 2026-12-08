@@ -182,8 +182,8 @@ int Characters(std::span<char* const> arguments) {
     }
   }
 
-  // What a preset is to draw: the characters a page draws of the books',
-  // and the reader's own.
+  // The characters that a preset must provide: those of the books'
+  // characters that a page draws, and those that the firmware draws itself.
   alignas(4) static std::array<std::uint8_t, epub::kCharacterSetBytes> drawnMemory{};
   epub::CharacterSet drawn(drawnMemory);
   ForEach(set, [&drawn](std::uint32_t character) {

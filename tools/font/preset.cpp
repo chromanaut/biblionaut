@@ -11,8 +11,8 @@ namespace bn::font_tool {
 
 namespace {
 
-// True for a path that does not lean on the folder it is read in: one that
-// begins at a root, "/" or on Windows "C:\" and the like.
+// True for a path that is not relative to a folder: one that begins at a
+// root, such as "/", or on Windows "C:\" and the like.
 bool IsAbsolute(std::string_view path) { return std::filesystem::path(path).has_root_directory(); }
 
 constexpr std::uint16_t kSmallestSize = 6;
@@ -30,8 +30,8 @@ std::string_view Trimmed(std::string_view text) {
   return text.substr(first, last - first + 1);
 }
 
-// The first word of `text`, and what is left after it and the spaces that
-// follow.
+// Returns the first word of `text`, and sets `text` to what follows the
+// word and the spaces after it.
 std::string_view FirstWord(std::string_view& text) {
   const std::size_t end = std::min(text.find_first_of(" \t"), text.size());
   const std::string_view word = text.substr(0, end);
@@ -95,9 +95,9 @@ const std::vector<CodePoints>& DefaultCharacters() {
 }
 
 const std::vector<CodePoints>& DefaultOutlines() {
-  // The capitals: each run is from its first to its last, every one or
-  // every other one, as the alphabets have capitals and small letters by
-  // turns.
+  // The capitals: each run goes from its first code point to its last,
+  // taking every one or every other one, since parts of the alphabets
+  // alternate capitals and lowercase letters.
   struct Run {
     std::uint32_t first;
     std::uint32_t last;
@@ -137,8 +137,8 @@ const std::vector<CodePoints>& DefaultOutlines() {
 
 namespace {
 
-// Adds what one preset's text says to `preset`. False, with the error said,
-// at the first line that is wrong.
+// Adds the settings in one preset's text to `preset`. Returns false, and
+// sets the preset's error, at the first line that is wrong.
 bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
   std::size_t lineNumber = 0;
   while (!text.empty()) {
@@ -239,7 +239,7 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
         .path = IsAbsolute(line) || folder.empty() ? std::string(line) : std::string(folder) + "/" + std::string(line),
         .line = lineNumber};
     // The fallback may be named more than once for a style: each file after
-    // the first draws what those before it lack.
+    // the first supplies the glyphs that those before it lack.
     for (const FaceFile& named : preset.faces) {
       if (named.role == face.role && named.style == face.style && face.role != draw::FaceRole::kFallback) {
         preset.error = At(lineNumber, std::string(RoleName(face.role)) + " " + std::string(StyleName(face.style)) +
@@ -252,7 +252,7 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
   return true;
 }
 
-// What has to be so of a preset once all of it is read.
+// The checks that apply to a preset once all of it has been read.
 void FinishPreset(Preset& preset) {
   if (preset.sizes.empty()) {
     preset.error = "no sizes are given";

@@ -1,34 +1,35 @@
 #!/usr/bin/env python3
-"""Finds the serial port a device is attached at, by its name.
+"""Finds the serial port that a device is attached to, by the device's name.
 
 More than one device can be attached to the same computer, an X4 and an X3
-among them, and the port each appears at can change from one day to the
-next. A firmware meant for one and flashed to the other would drive a panel
-it was not written for, so whatever reaches a device asks for it by name:
+among them, and the port where each appears can change from one day to the
+next. A firmware built for one device and flashed to the other would drive
+a panel that it was not written for, so every tool that reaches a device
+asks for the device by name:
 
-    tools/device-port x4        the port the X4 is attached at; fails, and
-                                says what is attached, if it is not
-    tools/device-port --list    what is attached: a line each, its name (or
-                                "?" for one not in the list), its MAC and
-                                its port
-    tools/device-port --count   how many are attached
+    tools/device-port x4        the port the X4 is attached to; if the X4 is
+                                not attached, fails and lists what is
+    tools/device-port --list    what is attached, one line per device: its
+                                name (or "?" for a device not in the list),
+                                its MAC and its port
+    tools/device-port --count   how many devices are attached
 
-The names are in a list of the devices of whoever builds, kept outside the
-repository since it names their own hardware: ~/.config/biblionaut/devices,
-or the file $BN_DEVICES names. A line each, a name and then the MAC address
-that the chip's USB serial unit gives as its serial number (esptool's
-`chip-id` says it too):
+The names come from a list of the devices of whoever builds, which stays
+outside the repository because it names that person's own hardware:
+~/.config/biblionaut/devices, or the file that $BN_DEVICES names. Each line
+holds a name and then the MAC address that the chip's USB serial unit
+reports as its serial number (esptool's `chip-id` reports it too):
 
     x4 02:00:00:00:00:04
     x3 02:00:00:00:00:03
 
-Anything from a `#` to the end of a line is left out.
+The script ignores everything from a `#` to the end of a line.
 
-Only Espressif's USB serial devices are counted, and none is opened: on
-macOS they are read from the I/O registry (ioreg), and on Linux from the
-names in /dev/serial/by-id. ($BN_DEVICE_REGISTRY names a file to read in
-place of the I/O registry, and $BN_SERIAL_BY_ID a folder in place of
-/dev/serial/by-id; the tests give both.)
+The script counts only Espressif's USB serial devices, and opens none of
+them: on macOS it reads them from the I/O registry (ioreg), and on Linux
+from the names in /dev/serial/by-id. ($BN_DEVICE_REGISTRY names a file to
+read in place of the I/O registry, and $BN_SERIAL_BY_ID a folder in place of
+/dev/serial/by-id; the tests set both.)
 """
 
 import os

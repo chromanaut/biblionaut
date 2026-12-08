@@ -2,40 +2,43 @@
 """Fails if a firmware build takes more flash or RAM than its limits.
 
 A firmware's flash and RAM grow a little with many changes, and nothing
-else says so until something no longer fits. So CI runs this after each
-firmware it builds, and fails a build that takes more than the limits
-kept in app/firmware/size-limits: a pull request that needs more raises a
-limit there, and the growth is seen in review.
+else reports the growth until something no longer fits. So CI runs this
+script after each firmware it builds, and fails a build that needs more
+than the limits in app/firmware/size-limits. A pull request that needs
+more raises a limit there, so that reviewers see the growth.
 
-It reads two of ESP-IDF's own figures for the build, from the report
+It reads two of ESP-IDF's own figures for the build, from the report that
 `idf.py size --format json2` writes:
 
   image  the app image ("Total image size"), which goes in the app
          partition (app/firmware/partitions.csv);
-  dram   the RAM the image takes before anything runs (DRAM, used): code
-         kept in RAM, and static data. On the ESP32-C3 code and data share
-         that memory, and the heap is what is left of it. The ESP32-S3's
-         report calls the memory they share DIRAM, and that is read there.
+  dram   the RAM that the image uses before anything runs (DRAM, used):
+         code kept in RAM, and static data. On the ESP32-C3, code and data
+         share that memory, and the heap is what remains of it. The
+         ESP32-S3's report calls the memory they share DIRAM, and the
+         script reads that figure there.
 
-Each build has limits of its own. Which build it is, it finds in the
+Each build has its own limits. The script identifies the build from the
 build's CMakeCache.txt: the firmware's switches (BN_ settings) whose value
 is not the default that the firmware's CMakeLists.txt gives them, written
-as tools/idf is given them (-DBN_BOOK_VIEWER=ON). The firmware with no
-switches has to have a limit for each figure; a build with switches that
-has none of its own has its figures printed, and passes.
+as tools/idf takes them (-DBN_BOOK_VIEWER=ON). The firmware with no
+switches must have a limit for each figure. For a build with switches that
+has no limits of its own, the script prints its figures, and the build
+passes.
 
-The limits file has a limit to a line, `FIGURE BYTES [SWITCH ...]`, with
+The limits file has one limit per line, `FIGURE BYTES [SWITCH ...]`, with
 `#` comments, and a line that is not a limit between any two limits: git
-takes changes to two lines next to each other as one, and two pull
-requests that raise different limits would conflict.
+treats changes to two adjacent lines as one change, so two pull requests
+that raise different limits would conflict.
 
 Usage: tools/check-firmware-size.py [--limits FILE] [--report FILE] [BUILD]
-  BUILD is the firmware's build directory, app/firmware/build unless
-  named. Without --report, the report is made by running
+  BUILD is the firmware's build directory (default: app/firmware/build).
+  Without --report, the script makes the report by running
   tools/idf -B BUILD size --format json2.
 
 Prints the build's figures and its limits. Exits 1 if a figure is over
-its limit, or if the build, its report or the limits cannot be read.
+its limit, or if the script cannot read the build, its report or the
+limits.
 """
 
 from __future__ import annotations
@@ -50,11 +53,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# What a raised limit is: the size rounded up to a whole step, and a step
-# more, so that a build has between one and two steps to grow into before
-# its limit is raised again. Flash is plentiful (the app partition is
-# nearly 4 MB), so its step is large; static RAM is taken from the heap,
-# and moves little from one change to the next, so its step is small.
+# A raised limit is the size rounded up to a whole step, plus one step, so
+# that a build has between one and two steps to grow into before its limit
+# needs raising again. Flash is plentiful (the app partition is nearly
+# 4 MB), so its step is large. Static RAM comes out of the heap, and varies
+# little from one change to the next, so its step is small.
 STEPS = {"image": 32768, "dram": 2048}
 
 CACHE_ENTRY = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):([A-Z]+)=(.*)$")
@@ -64,11 +67,11 @@ SWITCH = re.compile(r"^-D(BN_\w+)=(.*)$")
 
 
 class Unreadable(Exception):
-    """What could not be read, said in a sentence."""
+    """What the script could not read, described in a sentence."""
 
 
 def true_to_cmake(value: str) -> bool:
-    """Whether CMake takes the value of a BOOL setting as true."""
+    """Whether CMake treats the value of a BOOL setting as true."""
     upper = value.strip().upper()
     if upper in ("1", "ON", "YES", "TRUE", "Y"):
         return True
@@ -115,14 +118,14 @@ def read_defaults(source: Path) -> dict[str, tuple[str, str]]:
 
 
 def switch(name: str, kind: str, value: str, defaults: dict[str, tuple[str, str]]) -> str | None:
-    """The switch a setting is, as tools/idf is given it, or None if it is none.
+    """The setting as a switch, written as tools/idf takes it, or None if the setting is not a switch.
 
-    A setting is a switch where its value is not its default: what the
-    firmware's CMakeLists.txt declares, or OFF or nothing where it declares
-    nothing. A BOOL is ON or OFF, however CMake writes it. A file's or a
-    folder's place (PATH, FILEPATH) is never a switch, nor is a setting
-    given on the command line and declared nowhere (UNINITIALIZED), which
-    the build does not use.
+    A setting is a switch when its value is not its default: the default
+    that the firmware's CMakeLists.txt declares or, where it declares none,
+    OFF for a BOOL and an empty value otherwise. A BOOL is ON or OFF,
+    however CMake writes it. A file's or a folder's path (PATH, FILEPATH)
+    is never a switch, nor is a setting that is given on the command line
+    and declared nowhere (UNINITIALIZED), since the build does not use it.
     """
     kind, default = defaults.get(name, (kind, "OFF" if kind == "BOOL" else ""))
     if kind == "BOOL" and true_to_cmake(value) != true_to_cmake(default):
@@ -189,7 +192,7 @@ def read_report(text: str, name: str) -> dict[str, int]:
     dram = None
     layout = report.get("layout")
     if isinstance(layout, list):
-        # The C3's DRAM, or the S3's DIRAM, where the other is not.
+        # The C3's DRAM, or, if the report has none, the S3's DIRAM.
         for called in ("DRAM", "DIRAM"):
             for memory in layout:
                 if dram is None and isinstance(memory, dict) and memory.get("name") == called:
@@ -221,12 +224,12 @@ def raised(figure: str, size: int) -> int:
 
 
 def row(figure: str, size: int) -> str:
-    """A figure and its size, as a line of what is printed."""
+    """A figure and its size, as a line of the script's output."""
     return f"  {figure:<5} {size:>7} bytes"
 
 
 def shown(path: Path) -> str:
-    """A path as the repository names it, where it is in the repository."""
+    """A path relative to the repository, if the path is inside the repository."""
     try:
         return path.resolve().relative_to(ROOT).as_posix()
     except ValueError:
@@ -271,8 +274,8 @@ def main(argv: list[str]) -> int:
     lines = []
     for figure, size in figures.items():
         if figure not in own:
-            # The firmware with no switches is always built, and is what
-            # the others grow from: a limit of its gone is a check gone.
+            # CI always builds the firmware with no switches, and the other
+            # builds grow from it: losing one of its limits loses a check.
             if not switches:
                 missing.append(figure)
             lines.append(f"{row(figure, size)}, with no limit")

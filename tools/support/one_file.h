@@ -15,8 +15,8 @@
 
 namespace bn::tools {
 
-// One file of the computer's, standing in for a whole card: whatever path is
-// asked for, this is the file that is opened. For reading only.
+// One file on the computer that stands in for a whole card: whatever path a
+// caller asks for, OneFile opens this file. It is for reading only.
 class OneFile final : public core::Storage {
  public:
   explicit OneFile(std::string path) : path_(std::move(path)) {}
@@ -74,12 +74,12 @@ class OneFile final : public core::Storage {
     return core::StorageStatus::kOk;
   }
 
-  // How many reads have been asked of it, and what they brought: what a
-  // device would count as reads of its card.
+  // How many reads callers have requested, and how many bytes they returned:
+  // what a device would count as reads of its card.
   std::uint32_t Reads() const noexcept { return reads_; }
   std::uint64_t ReadBytes() const noexcept { return readBytes_; }
-  // When the file was last written, as a folder standing for a card says
-  // it: in seconds.
+  // When the file was last written, in seconds, as a folder that stands in
+  // for a card reports it.
   std::uint32_t Modified() const noexcept { return modified_; }
 
   // Nothing here changes anything.
@@ -123,10 +123,11 @@ class OneFile final : public core::Storage {
   std::uint64_t readBytes_ = 0;
 };
 
-// One file of the computer's that a tool makes or changes: whatever path
-// is asked for, this is the file, made new and empty when it is opened to
-// be made, and as it is when it is opened to be changed; and then written
-// and read back.
+// One file on the computer that a tool creates or changes: whatever path a
+// caller asks for, OneNewFile opens this file. When a caller opens it to
+// create it, the file starts new and empty; when a caller opens it to change
+// it, the file keeps its contents. The caller can then write the file and
+// read it back.
 class OneNewFile final : public core::Storage {
  public:
   explicit OneNewFile(std::string path) : path_(std::move(path)) {}
@@ -195,7 +196,7 @@ class OneNewFile final : public core::Storage {
                                                                 : core::StorageStatus::kFailed;
   }
 
-  // Nothing else is here to be asked for.
+  // Nothing else is available.
   [[nodiscard]] core::StorageStatus Stat(std::string_view /*path*/, core::FileInfo& /*info*/) noexcept override {
     return core::StorageStatus::kFailed;
   }

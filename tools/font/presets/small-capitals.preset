@@ -1,5 +1,5 @@
-# Each face of the serif and the sans has its font's small capitals of a to
-# z besides, where the font has them, for text a book sets in small
-# capitals. The build puts this with every preset of its own
-# (tools/font/CMakeLists.txt).
+# Each face of the serif and the sans also includes its font's small
+# capitals of a to z, where the font has them, for text that a book styles
+# in small capitals. The build combines this file with each of its own
+# presets (tools/font/CMakeLists.txt).
 small-capitals

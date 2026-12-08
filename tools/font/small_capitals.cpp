@@ -25,14 +25,14 @@ FontSubstitutes ReadSubstitutes(std::span<const std::uint8_t> gsubBytes, std::ui
     const std::size_t lookup = list + gsub.U16(list + 2 + (std::size_t{2} * index));
     const std::uint16_t type = gsub.U16(lookup);
     const std::uint16_t subtables = gsub.U16(lookup + 4);
-    // Each glyph is changed by the first subtable of the lookup that covers
-    // it, and by no other of the lookup's.
+    // The first subtable of the lookup that covers a glyph changes it, and no
+    // other subtable of the lookup does.
     std::vector<bool> taken(glyphs.size(), false);
     for (std::size_t s = 0; s < subtables && !gsub.Damaged(); ++s) {
       std::size_t sub = lookup + gsub.U16(lookup + 6 + (2 * s));
       std::uint16_t kind = type;
       if (type == kExtension) {
-        // An extension is a longer way to say where a subtable is.
+        // An extension gives a subtable's location with a longer offset.
         kind = gsub.U16(sub + 2);
         sub += gsub.U32(sub + 4);
       }
@@ -49,7 +49,7 @@ FontSubstitutes ReadSubstitutes(std::span<const std::uint8_t> gsubBytes, std::ui
         }
         taken[i] = true;
         if (form == 1) {
-          // A number added to the glyph's, its 16 bits kept.
+          // A number added to the glyph's number, kept to 16 bits.
           now[i] = static_cast<std::uint16_t>(now[i] + gsub.U16(sub + 4));
         } else if (place < gsub.U16(sub + 4)) {
           now[i] = gsub.U16(sub + 6 + (2 * static_cast<std::size_t>(place)));

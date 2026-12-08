@@ -1,23 +1,24 @@
-// bn-png: reads PNG pictures with the reader the firmware reads them with,
-// and says what it made of them: for one file, its header, or its rows
-// as gray; for an EPUB, a line for each PNG in it.
+// bn-png: reads PNG pictures with the PNG reader that the firmware uses,
+// and prints what it decoded: for one file, its header, or its rows as
+// gray; for an EPUB, a line for each PNG in it.
 //
-// A picture read whole is written as one line:
+// For a picture that it reads to the end, the tool prints one line:
 //
 //   STATUS CRC WIDTH HEIGHT KIND DEPTH ROWS ROOM PASSED BAD
 //
 // where STATUS is how the reading ended ("ok", or what went wrong, with a
-// hyphen for a space: "bad-checksum"), CRC the CRC-32 of the rows of gray
-// that were given, one after another, in hex; WIDTH, HEIGHT, KIND and
-// DEPTH what the header says ("-" for each if it was not read); ROWS how
-// many rows were given; ROOM how much memory the rows need (what the
-// reader would have to be given); PASSED how many chunks were passed over,
-// and BAD how many of those had a wrong checksum. For an EPUB each line
-// ends with the entry's name, and a last line adds them up.
+// hyphen for a space: "bad-checksum"). CRC is the CRC-32, in hex, of the
+// rows of gray that PngReader produced, one after another. WIDTH, HEIGHT,
+// KIND and DEPTH are the header's fields ("-" for each if the header was
+// not read). ROWS is how many rows PngReader produced. ROOM is how much
+// memory the rows need (what PngReader would have to be given). PASSED is
+// how many chunks PngReader skipped, and BAD is how many of those had a
+// wrong checksum. For an EPUB each line ends with the entry's name, and a
+// last line gives the totals.
 //
-// Given a new size, `read` puts the rows through the scaler as well, as
-// the firmware will to show a picture at the size layout gives it: CRC and
-// ROWS are then the new picture's, and the line ends with
+// Given a new size, `read` also passes the rows through the scaler, as the
+// firmware does to show a picture at the size that layout gives it. CRC and
+// ROWS then describe the new picture, and the line ends with
 //
 //   scaled NEWWIDTH NEWHEIGHT
 
@@ -51,8 +52,8 @@ using bn::draw::Scaler;
 using bn::draw::ScaleStatus;
 using bn::epub::ZipStatus;
 
-// The most memory for rows this tool will give a reader: a picture that
-// needs more is said to have no room.
+// The most memory for rows that this tool gives PngReader: the tool reports
+// a picture that needs more as having no room.
 constexpr std::uint64_t kMostRoom = 268435456;
 
 void PrintUsage(const char* program) {
@@ -119,7 +120,8 @@ std::string Escaped(std::string_view raw) {
   return out;
 }
 
-// Gives at most so many bytes at a call, and counts what it has given.
+// Returns at most `piece` bytes per call, and counts the bytes it has
+// returned.
 class Pieces final : public bn::core::ByteSource {
  public:
   Pieces(bn::core::ByteSource& source, std::size_t piece) : source_(source), piece_(std::max<std::size_t>(piece, 1)) {}
@@ -164,7 +166,7 @@ class Rows final : public bn::draw::RowSink {
   std::vector<std::uint8_t> pixels_;
 };
 
-// A size asked for; 0 for a side that is not.
+// A requested size; 0 for a side that was not requested.
 struct Size {
   std::uint32_t width = 0;
   std::uint32_t height = 0;
@@ -206,9 +208,9 @@ std::string Line(const Result& result) {
   return line;
 }
 
-// The size a picture is made: what was asked, with a side that was not
-// asked for keeping the picture's shape, rounded to the nearest pixel and
-// at least one.
+// The size to scale a picture to: the requested size, where a side that
+// was not requested keeps the picture's shape, rounded to the nearest pixel
+// and at least one pixel.
 Size NewSize(const bn::draw::PngHeader& header, Size asked) {
   Size size = asked;
   if (size.width == 0) {
@@ -221,8 +223,8 @@ Size NewSize(const bn::draw::PngHeader& header, Size asked) {
   return size;
 }
 
-// Reads the picture that `open` gives a source for, twice: once for its
-// header, to know what its rows need, and once through. `open` is called
+// Reads the picture that `open` returns a source for, twice: once for its
+// header, to learn what its rows need, and once to its end. It calls `open`
 // once for each reading.
 template <typename Open>
 Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, Size asked, Rows& rows) {
@@ -239,8 +241,8 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, Size ask
     result.header = peek.Header();
     result.room = result.headerKnown ? PngReader::RowBytesFor(peek.Header()) : 0;
   }
-  // As much as the picture needs, or as given; none if that is more than
-  // kMostRoom, and the reader then says it has no room.
+  // As much as the picture needs, or the amount given; none if that is more
+  // than kMostRoom, and PngReader then reports that it has no room.
   const std::uint64_t wanted = rowLimit > 0 ? rowLimit : result.room;
   std::vector<std::uint8_t> window(PngReader::kWindowBytes);
   std::vector<std::uint8_t> rowMemory(wanted <= kMostRoom ? static_cast<std::size_t>(wanted) : 0);
@@ -251,7 +253,8 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, Size ask
     return result;
   }
   Pieces piecewise(*source, pieces);
-  // Scaled, the reader's rows go through the scaler on their way to `rows`.
+  // To scale the picture, PngReader's rows pass through the scaler on their
+  // way to `rows`.
   if (asked.Asked() && result.headerKnown) {
     result.scaled = NewSize(result.header, asked);
   }
@@ -272,8 +275,8 @@ Result ReadPicture(Open open, std::size_t pieces, std::size_t rowLimit, Size ask
     sink = &scaler;
   }
   reader.Begin(piecewise, sink);
-  // The new rows a step of the reader makes ready are taken out after it,
-  // the last step's too.
+  // After each step of PngReader, the last one included, the loop takes
+  // from the scaler the new rows that the step made ready.
   bool more = true;
   while (more) {
     more = reader.Step();
@@ -301,7 +304,7 @@ bool WritePgm(const std::string& path, std::size_t width, std::size_t height, co
   return std::fclose(out) == 0 && written;
 }
 
-// A file of the computer's, open to be read as the card's are.
+// A file on the computer, opened to be read as files on the card are.
 class FileOnDisk {
  public:
   explicit FileOnDisk(const std::string& path) : storage_(path), file_(buffer_) {}
@@ -418,8 +421,8 @@ int Book(const std::string& path, std::size_t rowLimit) {
           return opened ? &entryReader : nullptr;
         },
         4096, rowLimit, Size{}, rows);
-    // A picture that stopped where its entry could not be read further is
-    // the ZIP file's fault, and said to be so.
+    // If a picture stopped where its entry could not be read further, the
+    // fault is the ZIP file's, and the tool reports the entry as unreadable.
     const bool entryFailed = !opened || entryReader.Status() != ZipStatus::kOk;
     if (result.status != PngStatus::kOk || entryFailed) {
       ++failed;

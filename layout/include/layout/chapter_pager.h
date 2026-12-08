@@ -162,6 +162,14 @@
 // was full. A page filled up begins with the first line that there is a
 // record for. Both report this (ChapterPage::cutShort).
 //
+// A page of more than one line never exceeds the page's height, whatever
+// bytes the chapter holds. The pager lays out a page filled up in two
+// passes: the first seeks each block through the index, and the second
+// reads the blocks in sequence. Where a damaged chapter's index holds a
+// wrong offset for a block, the second pass can produce more lines than the
+// first pass counted. The pager then drops lines from the top of the page
+// until the remaining lines fit, and sets ChapterPage::cutShort.
+//
 // The pager works one step at a time. A step makes one call of the reader
 // that reads, or one call of the setter that lays out text, and accepts the
 // lines that call returns, which are no more than the breaker has nodes.
@@ -255,7 +263,10 @@ struct ChapterPage {
   // True if it was filled down from its first line; false if it was filled
   // up from its last.
   bool filledDown = true;
-  // It holds fewer lines than it could, because the records or entries ran out.
+  // It holds fewer lines than it could. Either the records or entries ran
+  // out, or the pager dropped lines from the top of a page filled up because
+  // the lines it read exceeded the page's height, which only a damaged
+  // chapter causes.
   bool cutShort = false;
   // Its first line, and the line after its last.
   ChapterPlace first;
@@ -806,6 +817,12 @@ class ChapterPager final : private TextLineSink {
   // Filling a page up: drops lines from the top of the page, one line (as
   // pages are chosen) at a time, until `wanted` more records are free.
   void MakeRoom(std::uint32_t wanted) noexcept;
+  // Drops lines from the top of the page being filled up until the
+  // remaining lines fit the page's height, or one line remains.
+  void FitUp() noexcept;
+  // Removes the first `records` records of the page being filled up, and
+  // recomputes the top of each remaining line from the new first line.
+  void DropTop(std::uint32_t records) noexcept;
   // Going up: passes the row's blocks after its first to the chooser with
   // no line, one block a step, and then its first block with the row's line.
   void StepRowGive() noexcept;

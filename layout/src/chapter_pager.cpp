@@ -943,6 +943,7 @@ void ChapterPager::TakeLine(const ChapterLine& line) noexcept {
       lines_[count_].top = count_ == 0 ? 0U : y_ + line.gap;
       y_ = lines_[count_].top + line.height;
       ++count_;
+      FitUp();
       return;
     case Job::kAboutFind:
       if (!seeking_) {
@@ -1662,6 +1663,7 @@ void ChapterPager::RowOver() noexcept {
         }
         count_ += rowLines_;
         y_ = top + line.height;
+        FitUp();
       }
       if (asked_.block >= row_.first && asked_.block <= row_.last && (asked_.block != row_.first || asked_.into != 0)) {
         // The row holds the place asked for, and is all on this page.
@@ -1699,15 +1701,47 @@ void ChapterPager::RowOver() noexcept {
 }
 
 void ChapterPager::MakeRoom(std::uint32_t wanted) noexcept {
-  while (count_ != 0 && std::uint64_t{count_} + wanted > lines_.size()) {
-    std::uint32_t first = 1;
+  // Dropping a line drops every record of its row.
+  std::uint32_t first = 0;
+  while (first < count_ && std::uint64_t{count_ - first} + wanted > lines_.size()) {
+    ++first;
     while (first < count_ && lines_[first].Is(kLineSameRow)) {
       ++first;
     }
-    for (std::uint32_t at = first; at < count_; ++at) {
-      lines_[at - first] = lines_[at];
+  }
+  DropTop(first);
+}
+
+void ChapterPager::FitUp() noexcept {
+  // The chooser counted lines that fit the page, from blocks that the first
+  // pass reached through the index. This pass reads the blocks in sequence.
+  // In a damaged chapter whose index holds a wrong offset for a block, this
+  // pass reads different bytes, and its lines can exceed the page's height.
+  if (count_ == 0) {
+    return;  // The page has no record yet: a row added none.
+  }
+  std::uint32_t first = 0;
+  while (y_ - lines_[first].top > pageHeight_) {
+    std::uint32_t next = first + 1;
+    while (next < count_ && lines_[next].Is(kLineSameRow)) {
+      ++next;
     }
-    count_ -= first;
+    if (next == count_) {
+      break;  // One line remains. A line taller than the page gets a page to itself.
+    }
+    first = next;
+  }
+  if (first != 0) {
+    DropTop(first);
+  }
+}
+
+void ChapterPager::DropTop(std::uint32_t records) noexcept {
+  if (records != 0) {
+    for (std::uint32_t at = records; at < count_; ++at) {
+      lines_[at - records] = lines_[at];
+    }
+    count_ -= records;
     forced_ = true;
   }
   // The page begins with what is now the first line.

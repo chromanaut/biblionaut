@@ -26,6 +26,9 @@ For each page, the viewer passes it the chapter's reader with the chapter open, 
   It fills the capital's picture from its outline, a strip of 16 rows per step ([Fonts](fonts.md), "Outlines, for letters larger than text"), and places it with the page's glyphs.
   The capital's top is level with the cap height of the first line, and it stands on the baseline of the last line beside it.
   The lines beside it begin as far in as the capital is wide or, in a block read from right to left, end that far short of the right edge.
+  The first line begins with the first word after the capital.
+  A capital that is a whole word, such as "I" or "A", has a space after it, which the setter leaves out of the line ([The paragraph setter](paragraph-setter.md)).
+  The pager records the first line as beginning with the capital's characters, not with that word, so the drawer skips the spaces itself, by the setter's own rule for what a space is (`ParagraphSetter::IsSpace()`).
   The drawer logs each capital's layout and how long its picture took to fill.
   The viewer provides 16 KB for the page's own pictures, and the drawer makes the pictures of the page's capitals there.
   That is enough for one capital as large as a capital can be, or for several smaller ones.

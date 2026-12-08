@@ -27,8 +27,6 @@ constexpr std::uint8_t Byte(char ch) noexcept { return static_cast<std::uint8_t>
 // A byte that continues a UTF-8 character and does not begin one.
 constexpr bool GoesOn(char ch) noexcept { return (Byte(ch) & 0xC0U) == 0x80U; }
 
-constexpr bool IsSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r'; }
-
 // The third byte of U+2010, U+2012, U+2013 or U+2014, whose first two are
 // E2 80: a hyphen or a dash that a line may end after.
 constexpr bool IsDashByte(std::uint8_t third) noexcept {

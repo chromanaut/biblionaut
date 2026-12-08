@@ -3088,6 +3088,31 @@ TEST(BookViewer, BeginsTheFirstLineBesideADroppedCapitalWithoutItsIndent) {
   EXPECT_TRUE(indentedAfter);
 }
 
+TEST(BookViewer, BeginsTheFirstLineBesideADroppedCapitalThatIsAWholeWordWithTheNextWord) {
+  // A drop cap that is a whole word, as "I" or "A" is, has a space after
+  // it. The setter leaves that space out of the first line, so the drawer
+  // must place the line's glyphs exactly where it places them when the
+  // book has no space there.
+  const std::vector<std::uint8_t> image = ImageWithAW();
+  const ExpectedW w = WBesideTwoLines(image);
+  const auto firstLine = [&image](const std::vector<bn::test::BookPiece>& between) {
+    BookBlock block = DroppingAW(12);
+    block.pieces.insert(block.pieces.end() - 1, between.begin(), between.end());
+    Fixture fixture;
+    fixture.image = image;
+    fixture.Book("book", {{.imported = true, .blocks = {block}}});
+    fixture.Start();
+    fixture.Settle();
+    return fixture.LeftsAt(TopOfLine(0));
+  };
+  const std::vector<int> joined = firstLine({});
+  ASSERT_FALSE(joined.empty());
+  EXPECT_EQ(joined.front(), kMargin + w.width);
+  EXPECT_EQ(firstLine({BookText(" ")}), joined);
+  // Several spaces that arrive in more than one item.
+  EXPECT_EQ(firstLine({BookText(" \t"), BookText(" ")}), joined);
+}
+
 TEST(BookViewer, DrawsADroppedCapitalOnceTheMemoryOfItsPagesGivenUpToImportIsTakenAgain) {
   Fixture fixture;
   fixture.image = ImageWithAW();

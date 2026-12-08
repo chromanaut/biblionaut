@@ -6,10 +6,10 @@ namespace bn::layout {
 
 namespace {
 
-// What the setter takes as a space between words.
+// What the setter treats as a space between words.
 constexpr bool IsSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r'; }
 
-// Whether a byte goes on with a character of UTF-8 that began before it.
+// Whether a byte continues a UTF-8 character that began before it.
 constexpr bool GoesOn(char ch) noexcept { return (static_cast<unsigned char>(ch) & 0xC0U) == 0x80U; }
 
 }  // namespace
@@ -21,8 +21,8 @@ void LinePlacer::Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, 
   const auto over = static_cast<std::int32_t>(std::min<std::uint32_t>(spread, FaceMeasure::kMostPixels));
   extra_ = spaces_ > 0 ? over / spaces_ : 0;
   leftOver_ = spaces_ > 0 ? over % spaces_ : 0;
-  // What is owed begins at a half, so that one pixel over goes to the
-  // middle of the line and not to an end of it.
+  // The amount owed starts at a half, so that a single leftover pixel goes
+  // to the middle of the line and not to one end.
   owed_ = spaces_ / 2;
   inSpace_ = false;
   stretchSize_ = 0;
@@ -43,8 +43,9 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t ma
       Flush(true);
       std::int32_t by = 0;
       if (!inSpace_) {
-        // The pixels left over are owed a share at each place, and a place
-        // has one when what is owed has come to a whole pixel.
+        // Each place adds its share of the leftover pixels to the amount
+        // owed, and a place receives a pixel when the amount owed reaches a
+        // whole pixel.
         owed_ += leftOver_;
         std::int32_t more = 0;
         if (leftOver_ > 0 && owed_ >= spaces_) {
@@ -65,8 +66,8 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t ma
       continue;
     }
     inSpace_ = false;
-    // A byte that goes on with a character is in the style the character
-    // began in, as the setter has it.
+    // A byte that continues a character is in the style the character began
+    // in, as in the setter.
     const bool goesOn = GoesOn(ch) && stretchSize_ != 0;
     if (!goesOn && stretchSize_ != 0 && style != style_) {
       Flush(true);
@@ -90,7 +91,7 @@ std::int32_t LinePlacer::End(bool hyphen) noexcept {
   }
   Flush(false);
   // The last glyph of a line that ends inside a word, where a hyphen is
-  // shown, has the hyphen after it, and is kerned with that.
+  // shown, has the hyphen after it, and is kerned with the hyphen.
   draw::Glyph mark;
   const bool shown = hyphen && measure_->HyphenGlyph(style_, mark);
   PlaceKept(shown ? &mark : nullptr);
@@ -105,14 +106,14 @@ std::int32_t LinePlacer::End(bool hyphen) noexcept {
 
 void LinePlacer::Flush(bool more) noexcept {
   if (stretchSize_ == 0) {
-    return;  // Nothing has come since the stretch before, whose last glyph has been told of.
+    return;  // Nothing has come since the previous stretch, whose last glyph has been reported.
   }
   GlyphRun run(*measure_, std::string_view(stretch_.data(), stretchSize_), style_);
   draw::Glyph glyph;
   bool drawn = false;
   std::size_t at = run.At();
   while (run.Next(glyph, drawn)) {
-    // What is not drawn comes between two glyphs as a space does.
+    // A character that is not drawn separates two glyphs as a space does.
     PlaceKept(drawn ? &glyph : nullptr);
     if (drawn) {
       kept_ = glyph;

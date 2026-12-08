@@ -9,8 +9,8 @@ namespace bn::layout {
 
 namespace {
 
-// Lines given out; those of them that were too wide; and those given out
-// before their paragraph was over.
+// Lines emitted, those of them that were too wide, and those emitted before
+// their paragraph ended.
 core::Counter linesBroken{"lines_broken"};
 core::Counter linesOverfull{"lines_overfull"};
 core::Counter linesSettledEarly{"lines_settled_early"};
@@ -18,7 +18,7 @@ core::Counter linesSettledEarly{"lines_settled_early"};
 // In a node's `parent`: it has none.
 constexpr std::uint16_t kNone = 0xFFFF;
 
-// What a node's flags say of its place,
+// What a node's flags record about its place,
 constexpr std::uint32_t kHyphen = 0x01;  // a line ending there ends at a break inside a word;
 constexpr std::uint32_t kLast = 0x02;    // a line ending there ends at a forced break or with the paragraph;
 constexpr std::uint32_t kOfThePlace = kHyphen | kLast;
@@ -28,16 +28,16 @@ constexpr std::uint32_t kStartsPlace = 0x08;  // it is the first of its place's 
 
 constexpr std::uint32_t kCostCeiling = std::numeric_limits<std::uint32_t>::max();
 
-// Widths are counted from the first node's place, and lines are settled to
-// move that place on before the count passes this. Only a stretch with
-// nowhere at all to end a line can take it further, and then it stops at
-// the most 32 bits hold: such a stretch is too wide for any line, which is
-// all that needs to be known of it.
+// The breaker counts widths from the first node's place, and settles lines
+// to move that place forward before the count passes this. Only a stretch
+// with nowhere at all to end a line can take the count further, and then the
+// count stops at the largest value 32 bits hold. Such a stretch is too wide
+// for any line, which is all the breaker needs to know about it.
 constexpr std::uint32_t kFarEnough = 1U << 31U;
 constexpr std::uint32_t kWidthCeiling = std::numeric_limits<std::uint32_t>::max();
 
-// The flags are kept in a byte; these do the sums on them as plain unsigned
-// numbers.
+// The flags are stored in a byte. These functions do the arithmetic on them
+// as plain unsigned numbers.
 constexpr bool Has(std::uint8_t flags, std::uint32_t flag) noexcept { return (std::uint32_t{flags} & flag) != 0; }
 constexpr std::uint8_t With(std::uint8_t flags, std::uint32_t flag) noexcept {
   return static_cast<std::uint8_t>(std::uint32_t{flags} | flag);
@@ -46,7 +46,7 @@ constexpr std::uint8_t Only(std::uint8_t flags, std::uint32_t mask) noexcept {
   return static_cast<std::uint8_t>(std::uint32_t{flags} & mask);
 }
 
-// A cost that has outgrown its 32 bits stays at the most they hold.
+// A cost that overflows 32 bits stays at the largest value they hold.
 constexpr std::uint32_t Capped(std::uint64_t cost) noexcept {
   return cost > kCostCeiling ? kCostCeiling : static_cast<std::uint32_t>(cost);
 }
@@ -70,10 +70,10 @@ void Consider(Best& best, std::uint64_t cost, std::size_t parent) noexcept {
 
 }  // namespace
 
-// What the header says of its size.
+// The size that the header states.
 static_assert(sizeof(LineBreaker::Node) == 32);
-// A place makes a node for each count of lines there could be before it,
-// and there has to be room for two places at the least.
+// A place creates a node for each count of lines that could come before it,
+// and there must be room for at least two places.
 static_assert(LineBreaker::kMinNodes >= 2 * (LineBreaker::kMaxFirstLines + 1));
 
 const char* BreakStatusName(BreakStatus status) noexcept {
@@ -90,7 +90,7 @@ const char* BreakStatusName(BreakStatus status) noexcept {
   return "unknown";
 }
 
-// A node is named by a 16-bit number, with one value kept for "none".
+// A node is identified by a 16-bit number, with one value reserved for "none".
 static_assert(LineBreaker::kMaxNodes <= kNone);
 
 LineBreaker::LineBreaker(std::span<Node> nodes) noexcept
@@ -151,11 +151,11 @@ std::uint16_t LineBreaker::WidthOf(std::uint8_t line) const noexcept {
 // ---- The items ----
 //
 // Whether a line can end at a space or a break depends on what follows it:
-// only a box makes it a place worth ending a line. So each waits until the
-// next item says, and nothing is made of one that a box does not follow.
+// only a box makes it a place worth ending a line. So each one waits until
+// the next item decides, and the breaker ignores one that no box follows.
 //
-// Each call that goes over nodes counts them from nothing, and says when it
-// is done.
+// Each call that visits nodes counts them from zero, and calls CallDone()
+// when it is done.
 
 void LineBreaker::CallDone() noexcept { mostWork_ = std::max(mostWork_, work_); }
 
@@ -178,8 +178,8 @@ void LineBreaker::AddSpace(std::uint16_t width) noexcept {
     return;
   }
   if (!boxSincePlace_) {
-    // Nothing has come since the paragraph began, or since a line was made
-    // to end: the space is dropped, and the line begins after it.
+    // Nothing has come since the paragraph began, or since a forced break:
+    // the breaker drops the space, and the line begins after it.
     for (std::size_t n = lastPlace_; n < count_; ++n) {
       nodes_[n].nextItem = items_ + 1;
     }
@@ -189,8 +189,8 @@ void LineBreaker::AddSpace(std::uint16_t width) noexcept {
     return;
   }
   if (waiting_ != Waiting::kSpace) {
-    // A break that was waiting gives way to it: a line would not end at a
-    // hyphen with a space to follow.
+    // The space replaces a break that was waiting: a line would not end at
+    // a hyphen that a space follows.
     waiting_ = Waiting::kSpace;
     waitingEnd_ = total_;
     waitingItem_ = items_;
@@ -221,8 +221,8 @@ void LineBreaker::AddForcedBreak() noexcept {
   }
   work_ = 0;
   MakeRoom();
-  // A space straight before it is not on the line; a break straight before
-  // it comes to nothing.
+  // A space straight before it is not on the line, and a break straight
+  // before it has no effect.
   const bool afterSpace = waiting_ == Waiting::kSpace;
   Place place;
   place.end = afterSpace ? waitingEnd_ : total_;
@@ -262,7 +262,7 @@ BreakStatus LineBreaker::Finish(bool goesOn) noexcept {
   work_ = 0;
   if (boxSincePlace_) {
     // The last line: what has come since the latest place a line could end.
-    // Where the paragraph goes on, it is no last line.
+    // Where the paragraph continues, it is not a last line.
     MakeRoom();
     const bool afterSpace = waiting_ == Waiting::kSpace;
     Place place;
@@ -275,7 +275,7 @@ BreakStatus LineBreaker::Finish(bool goesOn) noexcept {
   }
   waiting_ = Waiting::kNothing;
 
-  // The lines of the cheapest way to have got to the end.
+  // Emit the lines of the cheapest way to reach the end.
   const std::size_t leaf = CheapestAtLatestPlace();
   TurnChainRound(leaf);
   for (std::size_t at = 0; at != leaf;) {
@@ -290,14 +290,15 @@ BreakStatus LineBreaker::Finish(bool goesOn) noexcept {
 
 // ---- Places where a line could end ----
 //
-// The nodes are in the order of their places. Each has for a parent the
-// node where, the cheapest way, the line that ends at it began; the first
-// node, which has none, is where the lines not yet given out begin.
+// The nodes are in the order of their places. A node's parent is the node
+// where the line that ends at it begins, in the cheapest breaking. The first
+// node has no parent: it is where the lines not yet emitted begin.
 
 void LineBreaker::AddPlace(const Place& place, std::size_t room) noexcept {
-  // One line could end here for each node it could begin at. Of the ones
-  // with the same number of lines before them, only the cheapest is worth
-  // keeping: whatever comes after would cost the same after any of them.
+  // There is one line that could end here for each node it could begin at.
+  // Of the lines with the same number of lines before them, only the
+  // cheapest is worth keeping: whatever comes after would cost the same after
+  // any of them.
   std::array<Best, kMaxFirstLines + 1> best{};
   const bool last = Has(place.flags, kLast);
   bool any = false;
@@ -321,8 +322,8 @@ void LineBreaker::AddPlace(const Place& place, std::size_t room) noexcept {
 
   std::uint8_t flags = place.flags;
   if (!any) {
-    // Nothing fits, so the line is what has come since the latest place one
-    // could end, however wide that is.
+    // Nothing fits, so the line is what has come since the latest place a
+    // line could end, however wide that is.
     flags = With(flags, kOverfull);
     looks += static_cast<std::uint32_t>(count_ - lastPlace_);
     for (std::size_t n = lastPlace_; n < count_; ++n) {
@@ -336,10 +337,10 @@ void LineBreaker::AddPlace(const Place& place, std::size_t room) noexcept {
     }
   }
 
-  // No more nodes than there is room for: the dearest are left out. That is
-  // only ever needed when the places are being gone through again from a
-  // later start, where a place can be got to with a count of lines it could
-  // not be before.
+  // Create no more nodes than there is room for, leaving out the most
+  // expensive. That is needed only when the breaker goes through the places
+  // again from a later start, where a place can be reached with a count of
+  // lines that could not reach it before.
   std::size_t found = 0;
   for (const Best& one : best) {
     found += one.found ? 1U : 0U;
@@ -378,7 +379,8 @@ void LineBreaker::AddPlace(const Place& place, std::size_t room) noexcept {
 }
 
 std::size_t LineBreaker::CheapestAtLatestPlace() noexcept {
-  // Of equals, the one with the fewest lines before it, which is the first.
+  // Among nodes of equal cost, take the one with the fewest lines before it,
+  // which is the first.
   std::size_t cheapest = lastPlace_;
   for (std::size_t n = lastPlace_ + 1; n < count_; ++n) {
     if (nodes_[n].cost < nodes_[cheapest].cost) {
@@ -389,7 +391,7 @@ std::size_t LineBreaker::CheapestAtLatestPlace() noexcept {
   return cheapest;
 }
 
-// ---- Giving lines out ----
+// ---- Emitting lines ----
 
 void LineBreaker::GiveOut(const Node& from, const Node& to) noexcept {
   Line line;
@@ -425,9 +427,9 @@ void LineBreaker::TurnChainRound(std::size_t leaf) noexcept {
 }
 
 std::size_t LineBreaker::CheapestOpenEnd() noexcept {
-  // As if the paragraph ended with what has been added: its last line
-  // would run from some node to there, and costs nothing if it fits. The
-  // first node is left out, since no line ends at it to settle.
+  // Treat the paragraph as if it ended with what has been added: its last
+  // line would run from some node to there, and would cost nothing if it
+  // fits. The loop skips the first node, since no line ends at it to settle.
   const std::uint32_t end = waiting_ == Waiting::kNothing ? total_ : waitingEnd_;
   std::size_t cheapest = 0;
   std::uint32_t looks = 0;
@@ -453,9 +455,9 @@ bool LineBreaker::OutOfRoom() const noexcept {
 }
 
 void LineBreaker::MakeRoom() noexcept {
-  // When the nodes run out, lines are settled. The same is done if the
-  // widths have been counted a very long way. If the only node is the first
-  // there is no line to settle, and room enough.
+  // When the nodes run out, the breaker settles lines. It does the same if
+  // the widths have been counted past kFarEnough. If the only node is the
+  // first, there is no line to settle, and there is room enough.
   if (!OutOfRoom()) {
     return;
   }
@@ -463,12 +465,12 @@ void LineBreaker::MakeRoom() noexcept {
   if (leaf == 0) {
     return;
   }
-  // The lines settled are those of the earlier half of the nodes: up to the
-  // last node, on the way to `leaf`, that is no further on than half way.
-  // If there is none, or settling to it would free fewer nodes than a place
-  // can need, they are settled up to the node after it. Going back from
-  // `leaf`, that is the first node met in the earlier half, if it is far
-  // enough on, and otherwise the one met before it.
+  // The breaker settles the lines of the earlier half of the nodes: up to
+  // the last node on the way to `leaf` that is no further than halfway. If
+  // there is none, or settling to it would free fewer nodes than a place can
+  // need, it settles up to the node after it on the way. Going back from
+  // `leaf`, that is the first node found in the earlier half if it is far
+  // enough along, and otherwise the node found before it.
   const std::size_t need = firstCount_ + 1U;
   std::size_t root = leaf;
   for (std::size_t at = leaf; at != 0 && at >= need; at = nodes_[at].parent) {
@@ -481,10 +483,9 @@ void LineBreaker::MakeRoom() noexcept {
   TurnChainRound(root);
   SettleTo(root);
   // That leaves room unless the last line itself would begin among the very
-  // first nodes, with nearly every place there is inside it: more places in
-  // the width of one line than there are nodes. Then a line is made to end
-  // at the latest place, and nothing is left but the node that begins the
-  // next.
+  // first nodes, with nearly every place inside it: more places within one
+  // line's width than there are nodes. Then the breaker ends a line at the
+  // latest place, and only the node that begins the next line is left.
   if (OutOfRoom() && lastPlace_ != 0) {
     const std::size_t latest = CheapestAtLatestPlace();
     TurnChainRound(latest);
@@ -496,7 +497,7 @@ void LineBreaker::Settle(std::uint32_t item) noexcept {
   if (status_ != BreakStatus::kOk || nodes_[0].nextItem >= item) {
     return;
   }
-  // While everything not yet given out would go on one line, the cheapest
+  // While everything not yet emitted would go on one line, the cheapest
   // thing is to leave it there. (The first node's place is where widths are
   // counted from.)
   const std::uint32_t end = waiting_ == Waiting::kNothing ? total_ : waitingEnd_;
@@ -526,10 +527,10 @@ void LineBreaker::SettleTo(std::size_t root) noexcept {
     at = next;
   }
 
-  // `root` becomes the first node, and widths are counted from its place,
-  // which keeps them small however long the paragraph goes on. What its
-  // place's other nodes stood for, a different count of lines before it, is
-  // no longer so.
+  // `root` becomes the first node, and the breaker counts widths from its
+  // place, which keeps them small however long the paragraph is. The other
+  // nodes at its place stood for other counts of lines before it, which no
+  // longer apply, so the breaker drops them.
   const Node base = nodes_[root];
   const std::size_t had = count_;
   work_ += static_cast<std::uint32_t>(had - root);  // The nodes after it, each read once below.
@@ -548,13 +549,13 @@ void LineBreaker::SettleTo(std::size_t root) noexcept {
   barrier_ = 0;
   lastPlace_ = 0;
 
-  // Every place after it is gone through again, in order. The cheapest way
-  // to each had been found among all the ways from the old first node, and
-  // now has to be one that comes by way of the new. A place's new nodes go
-  // where nodes already gone through were, and no nearer to the next
-  // place's than `root` was to the first node: so there is always room for
-  // one, and when all are done there are `root` nodes fewer in use, or
-  // fewer still.
+  // The breaker goes through every place after it again, in order. It had
+  // found the cheapest way to each place among all the ways from the old
+  // first node, and now the way must pass through the new first node. A
+  // place's new nodes overwrite nodes that the loop has already read, and
+  // stay at least as far behind the next place's nodes as `root` was behind
+  // the first node. So there is always room for one, and when the loop is
+  // done, at least `root` fewer nodes are in use.
   while (read < had) {
     const Node old = nodes_[read];
     ++read;

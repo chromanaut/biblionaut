@@ -1,8 +1,8 @@
 # layout: book layout. Hyphenation, line breaking, the lines of a paragraph,
-# the measures and settings text is set by (a made-up face, and a fonts
-# image's faces), the text of a list item's marker, the pages of a chapter
-# read from its segment, and where each glyph of a line goes. Its output is lines and the places of glyphs; it
-# never touches pixels.
+# the measures and settings that text is laid out with (a made-up face, and a
+# fonts image's faces), the text of a list item's marker, the pages of a
+# chapter read from its segment, and where each glyph of a line goes. Its
+# output is lines and the positions of glyphs; it never touches pixels.
 #
 # Depends on core, on draw (the fonts image, and the measures of letters
 # drawn from its outlines) and on epub (the segment's reader, the bundle's

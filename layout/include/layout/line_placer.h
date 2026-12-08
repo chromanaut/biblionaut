@@ -9,75 +9,77 @@
 #include "layout/face_measure.h"
 #include "layout/paragraph_setter.h"
 
-// Where the glyphs of a line of set text go.
+// Where the glyphs of a line of laid-out text go.
 //
-// The paragraph setter says which of a paragraph's text is on a line and how
-// wide the measure found it (layout/paragraph_setter.h, TextLine). Whoever
-// draws the line gives its text here again, in the styles it was set in, and
-// is told each glyph that is drawn and where the pen is for it. Everything
-// is in whole pixels, as the measure counted the line
-// (layout/face_measure.h).
+// The paragraph setter reports which part of a paragraph's text is on a
+// line and how wide the measure found it (layout/paragraph_setter.h,
+// TextLine). The code that draws the line passes its text here again, in the
+// styles that the setter laid it out in, and the placer reports each glyph
+// that is drawn and the pen position for it. Everything is in whole pixels,
+// as the measure counted the line (layout/face_measure.h).
 //
-// The text is gone through a stretch at a time: what lies between two
-// spaces in one style, which is what the measure was given as one. A
-// stretch is drawn in the glyphs the measure counted it in, its letters
-// joined where its face joins them (GlyphRun); a glyph is drawn where the
-// pen is, and the pen moves on by the step the measure gave the glyph,
-// kerned with the glyph after it in the stretch. So two letters are as far
-// apart here as anywhere else, and a line of words ends where the setter
-// was told it would. Nothing is kerned across a space, a change of style or
-// a character that is not drawn.
+// The placer reads the text one stretch at a time: the text between two
+// spaces in one style, which the measure was given as one unit. It draws a
+// stretch in the glyphs that the measure counted it in, with its letters
+// joined where its face joins them (GlyphRun). It draws each glyph at the
+// pen position, and the pen moves on by the step that the measure gave the
+// glyph, kerned with the next glyph in the stretch. So two letters are the
+// same distance apart here as anywhere else, and a line of words ends where
+// the setter was told it would. Nothing is kerned across a space, a change
+// of style or a character that is not drawn.
 //
 // A space, a tab or a carriage return moves the pen by the width of a space
 // in its style, and a run of them is one place between words, as the setter
-// has it. What a line is to be spread by goes to those places: the same to
-// each, and a pixel more to as many of them as there are pixels still left
-// over, taken evenly along the line.
+// counts it. The extra width that justifies a line goes to those places.
+// Each place receives the same amount, and as many places as there are
+// pixels still left over receive one more pixel each, spread evenly along
+// the line.
 //
 // A line that ends inside a word where a hyphen is shown has the hyphen
-// after its last glyph, which is kerned with it, and is in its style.
+// after its last glyph, kerned with that glyph and in its style.
 //
-// Each glyph is told with how far above the line's baseline its style's
-// text is drawn (FaceMeasure::RiseOf()), and the line's pen is the same
-// for it as for any other: text raised or lowered moves nothing along the
-// line.
+// The placer reports each glyph with how far above the line's baseline the
+// text of its style is drawn (FaceMeasure::RiseOf()). The pen advances for a
+// raised or lowered glyph as for any other glyph, so raising or lowering
+// text moves nothing along the line.
 //
-// Text may be given with two marks of the caller's own, which the placer
-// keeps with each of its bytes and tells back with every move of the pen
-// (GlyphSink::OnStep()): over a glyph, as far as its step; over a space, by
-// its width and the share of the spread its place has; and over the
-// hyphen. A glyph has the marks of the first byte it stands for, and the
-// hyphen those of the last byte of text before it. So whoever
-// draws a line under or through some of its text knows how far that text
-// goes, its spaces and its kerning among it, and whether a move was over a
-// space; and the moves told from a line's start to its end follow on from
-// one another, as the pen goes.
+// The caller may pass text with two marks of its own. The placer keeps the
+// marks with each byte and reports them with every pen movement
+// (GlyphSink::OnStep()): over a glyph, by the glyph's step; over a space, by
+// the space's width plus that place's share of the justification; and over
+// the hyphen. A glyph has the marks of the first byte it stands for, and the
+// hyphen has those of the last byte of text before it. So the code that
+// draws a line under or through some of the text knows how far that text
+// extends, including its spaces and its kerning, and whether a movement was
+// over a space. Each movement reported from a line's start to its end starts
+// where the one before ended, as the pen goes.
 //
 // A stretch longer than kMostStretchBytes is drawn in parts of that many
-// bytes, a character under way being finished first, and nothing is kerned
-// from one part to the next. The setter takes so long a word in parts too,
-// and one wider than a line a character at a time, where it kerns nothing:
-// so such a word may be drawn a few pixels narrower or wider than it was
-// counted.
+// bytes, with a character in progress finished first, and nothing is kerned
+// from one part to the next. The setter also splits such a long word into
+// parts, and measures a word wider than a line one character at a time,
+// with no kerning. So such a word may be drawn a few pixels narrower or
+// wider than the setter counted it.
 //
-// The text is given in pieces, in order, and a stretch may lie across
-// pieces: a piece's bytes are kept only until the call that gave them
-// returns. A call goes through the bytes it is given once, and looks up a
-// glyph for each character of them at the most once more. Used by one task.
+// The text arrives in pieces, in order, and a stretch may span several
+// pieces. The placer keeps a piece's bytes only until the call that gave
+// them returns. A call goes through the bytes it is given once, and looks up
+// a glyph for each of their characters at most once more. Used by one task.
 
 namespace bn::layout {
 
-// What is told of a line's glyphs.
+// Receives a line's glyphs and the pen's movements.
 class GlyphSink {
  public:
-  // A glyph that is drawn, where the pen is for it, and how many pixels
-  // above the line's baseline it stands: its picture goes Glyph::left
-  // pixels on from the pen, and its top Glyph::top pixels above where it
+  // A glyph that is drawn, the pen position for it, and how many pixels
+  // above the line's baseline it stands: its picture starts Glyph::left
+  // pixels after the pen, and its top is Glyph::top pixels above where it
   // stands. It must not call the placer.
   virtual void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept = 0;
-  // The pen moved over text: from `from` to `to`, over what was given in
-  // `style` with `marks`, which stands `rise` pixels above the baseline; a
-  // glyph's move is told after the glyph. It must not call the placer.
+  // The pen moved over text: from `from` to `to`, over text passed in
+  // `style` with `marks`, which stands `rise` pixels above the baseline. The
+  // placer reports a glyph's movement after the glyph. It must not call the
+  // placer.
   struct Step {
     std::int32_t from = 0;
     std::int32_t to = 0;
@@ -94,72 +96,74 @@ class GlyphSink {
 
 class LinePlacer {
  public:
-  // The most bytes of a stretch that are drawn as one: as many as the
-  // setter takes as one word.
+  // The most bytes of a stretch that the placer draws as one: as many as
+  // the setter accepts as one word.
   static constexpr std::size_t kMostStretchBytes = ParagraphSetter::kMaxWordBytes;
-  // The marks text may be given with (GlyphSink::Step): two bits.
+  // The marks that the caller may pass with text (GlyphSink::Step): two bits.
   static constexpr std::uint8_t kMarks = 3;
 
-  // `measure` is what the line was set with, and has the faces it had then.
-  // It outlasts this.
+  // `measure` is the measure that the line was laid out with, holding the
+  // faces it had then. It must outlive this object.
   explicit LinePlacer(const FaceMeasure& measure) noexcept : measure_(&measure) {}
 
-  // Begins a line whose pen starts at `pen`. `spread` pixels are shared out
-  // among the line's `spaces` places between words; with no places they go
-  // nowhere. `sink` is told the glyphs, and stays alive until End().
+  // Begins a line whose pen starts at `pen`. The placer shares `spread`
+  // pixels out among the line's `spaces` places between words; with no
+  // places, the pixels go nowhere. The placer reports the glyphs to `sink`,
+  // which stays alive until End().
   void Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, std::uint16_t spaces) noexcept;
-  // More of the line's text, in the style `style`, with `marks` (of which
-  // only kMarks are kept).
+  // Adds more of the line's text, in the style `style`, with `marks` (of
+  // which the placer keeps only the bits in kMarks).
   void Add(std::string_view text, std::uint16_t style, std::uint8_t marks = 0) noexcept;
-  // The line is over; `hyphen` if a hyphen is shown after it. Returns where
-  // the pen is left: after the last glyph, and the hyphen.
+  // Ends the line. `hyphen` is true if a hyphen is shown after it. Returns
+  // the pen position at the end: after the last glyph and the hyphen.
   std::int32_t End(bool hyphen) noexcept;
 
-  // Where the pen is now, but for the stretch still being gathered.
+  // The current pen position, not counting the stretch still being collected.
   std::int32_t Pen() const noexcept { return pen_; }
 
  private:
-  // Room for a stretch, and for the character that was under way when one
-  // came to kMostStretchBytes.
+  // Room for a stretch, plus the rest of the character that was in progress
+  // when the stretch reached kMostStretchBytes.
   static constexpr std::size_t kStretchBufferBytes = kMostStretchBytes + 3;
 
-  // Draws the stretch gathered so far. `more` if text of the line follows
-  // it, so that its last glyph is not kept for a hyphen.
+  // Draws the stretch collected so far. `more` is true if more of the line's
+  // text follows it, so that the placer does not keep its last glyph for a
+  // hyphen.
   void Flush(bool more) noexcept;
-  // Tells the sink of the glyph that is kept, and moves the pen past it: by
-  // its step before `next`, if `next` follows it, and by its own otherwise.
+  // Reports the kept glyph to the sink and moves the pen past it: by its
+  // step before `next`, if `next` follows it, and by its own step otherwise.
   void PlaceKept(const draw::Glyph* next) noexcept;
-  // Moves the pen `by`, over text in `style` with `marks`, and tells the
-  // sink.
+  // Moves the pen `by`, over text in `style` with `marks`, and reports the
+  // movement to the sink.
   void Move(std::int32_t by, std::uint16_t style, std::uint8_t marks, bool space) noexcept;
-  // The marks of byte `at` of the stretch, and setting them.
+  // Read and set the marks of byte `at` of the stretch.
   std::uint8_t MarksAt(std::size_t at) const noexcept;
   void SetMarks(std::size_t at, std::uint8_t marks) noexcept;
 
   const FaceMeasure* measure_;
   GlyphSink* sink_ = nullptr;
   std::int32_t pen_ = 0;
-  // What is spread: the pixels each place has, how many places have one
-  // more, and of those how much is owed so far, in parts of a pixel,
-  // `spaces_` to one.
+  // The justification: the pixels each place receives, how many places
+  // receive one more, and how much of those is owed so far, in units of
+  // 1/`spaces_` of a pixel.
   std::int32_t extra_ = 0;
   std::int32_t leftOver_ = 0;
   std::int32_t spaces_ = 0;
   std::int32_t owed_ = 0;
   bool inSpace_ = false;
-  // The stretch being gathered, and its style; and the marks of its bytes,
-  // two bits each, four to a byte.
+  // The stretch being collected and its style, and the marks of its bytes,
+  // two bits each, four per byte.
   std::array<char, kStretchBufferBytes> stretch_{};
   std::array<std::uint8_t, (kStretchBufferBytes + 3) / 4> marks_{};
   std::size_t stretchSize_ = 0;
   std::uint16_t style_ = 0;
-  // The last glyph gone through, which is told of once what follows it is
-  // known; the style it is in and its marks.
+  // The last glyph read, which the placer reports once it knows what
+  // follows it, with its style and its marks.
   draw::Glyph kept_;
   bool keeping_ = false;
   std::uint16_t keptStyle_ = 0;
   std::uint8_t keptMarks_ = 0;
-  std::uint8_t lastMarks_ = 0;  // Of the last byte of text, which a hyphen has.
+  std::uint8_t lastMarks_ = 0;  // The marks of the last byte of text, which a hyphen takes.
 };
 
 }  // namespace bn::layout

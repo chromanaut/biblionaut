@@ -69,7 +69,7 @@ bool FontCoverage::Step() noexcept {
     ++row_;
     return true;
   }
-  // The rows are gone through: on to the next face, letting go of this one.
+  // Every row is done: move on to the next face, releasing this one.
   row_ = 0;
   if (!sifted_) {
     sifted_ = true;

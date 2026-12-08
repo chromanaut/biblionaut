@@ -20,8 +20,8 @@ With --rewrite it writes the baseline instead, from what the checks said.
 With --few it has only the eight books named in FEW on the card, and sets
 their lines beside theirs in the baseline. CTest gives it --few in a build
 with sanitizers, which imports books more than ten times slower than the
-optimised build and sets pages more than fifteen times slower: the
-optimised build goes through every book in seconds, and the other would
+optimized build and sets pages more than fifteen times slower: the
+optimized build goes through every book in seconds, and the other would
 take minutes.
 
 Each line of the baseline begins with the book's place under corpus/; the
@@ -61,7 +61,7 @@ REWRITE = "tools/check-costs.py --rewrite"
 # The books --few takes, each for something the others have less of.
 FEW = (
     "gutenberg/pg11-images-3.epub",  # A small plain novel.
-    "gutenberg/pg22367-images-3.epub",  # German, in one long document, with a dropped capital.
+    "gutenberg/pg22367-images-3.epub",  # German, in one long document, with a drop cap.
     "gutenberg/pg28885-images-3.epub",  # Pictures, JPEG and PNG.
     "gutenberg/pg5316-images-3.epub",  # Cyrillic.
     "idpf-epub3-samples/israelsailing.epub",  # Hebrew, from right to left.
@@ -154,7 +154,7 @@ IMPORT_LINES = [
     (re.compile(r"chapter (\d+): (.*); (\d+ dropped, \d+ steps?), \d+ ms, the card \d+ ms of it\."),
      r"chapter \1: \2; \3."),
     (re.compile(r"chapters: .*"), r"\g<0>"),
-    (re.compile(r"\d+ blocks? begins? with a dropped capital; .*"), r"\g<0>"),
+    (re.compile(r"\d+ blocks? begins? with a drop cap; .*"), r"\g<0>"),
     (re.compile(r"imported in \d+ ms, (reading .*syncs?)\."), lambda match: f"imported: {card(match.group(1))}."),
     (re.compile(r"the longest chapter, \d+, took \d+ ms; the longest step of the importer \d+ us\."), None),
     (re.compile(r"memory: the parser \d+ bytes at the most, (the table of rules .*)"), r"memory: \1"),

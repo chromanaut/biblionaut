@@ -951,7 +951,7 @@ bool ImportCheck::BookLine(std::size_t index, LogLine& line) const noexcept {
       return true;
     case 1:
       line.Count(book_.dropped, " block begins", " blocks begin")
-          .Text(" with a dropped capital; the importer took ")
+          .Text(" with a drop cap; the importer took ")
           .Count(book_.steps, " step; ", " steps; ")
           .Count(book_.picturesWritten, " picture, ", " pictures, ")
           .Number(book_.picturesUnknown)

@@ -220,7 +220,7 @@ Other tests check the pager against the behavior described above:
 
 For rows of tables, the tests mark each block in a cell with where its row and its table begin, as the importer does.
 The second implementation finds the rows by those marks over the whole chapter, and each table's columns by its first row.
-It lays out each block of a row side by side as wide as its cell, makes each such row one line as high as its highest cell, and lays out a row in order where the rule above says so.
+It lays out each block of a row side by side as wide as its cell, makes each such row one line as high as its highest cell, and lays out a row in order in the four cases listed above.
 The tests compare three made-up chapters with tables in them (rows of up to four columns, cells spanning two columns, cells of two blocks, blocks in a table inside a cell, and rows higher than the page) in this way.
 The tests compare every block's lines, every page going down, the page above each of those and above eighty places inside and outside rows, and the page about 120 places together with the page going down from each.
 Other tests check the pager on:

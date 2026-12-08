@@ -1025,9 +1025,9 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     capital = by_block(21)
     expect([len(line["text"].split()) for line in capital[:5]] == [9, 9, 9, 10, 10] and
            capital[0]["text"].startswith(b"Wabcd abcd") and capital[0]["width"] == 9 * 144 + 8 * 18,
-           f"the lines beside a dropped capital: {[line['text'][:12] for line in capital[:5]]}")
+           f"the lines beside a drop cap: {[line['text'][:12] for line in capital[:5]]}")
     expect([line["beside"] for line in capital[:5]] == [3, 2, 1, 0, 0] and
-           [line["keep"] for line in capital[1:5]] == [True, True, False, False], "the lines beside a dropped capital "
+           [line["keep"] for line in capital[1:5]] == [True, True, False, False], "the lines beside a drop cap "
            "are kept with it")
     short = by_block(22)
     expect(len(short) == 1 and (short[0]["begin"], short[0]["height"], short[0]["beside"]) == (0, 40, 2) and

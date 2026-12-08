@@ -408,7 +408,7 @@ class Setting {
     }
     std::printf(
         "set in the %s at %u px, the book's body %s: a number was given a face %u times,\n"
-        "and %u runs were set in their block's own face for want of a number, %u for want of room\n",
+        "and %u runs were set in their block's own face with every number in use, %u with no room to hold their face\n",
         kind_ == bn::draw::FaceRole::kSans ? "sans" : "serif", static_cast<unsigned>(faces_.Size()),
         bn::layout::BodyClassName(body_), static_cast<unsigned>(faces_.FacesSet()),
         static_cast<unsigned>(faces_.RunsGivenUp()), static_cast<unsigned>(faces_.RunsNotHeld()));

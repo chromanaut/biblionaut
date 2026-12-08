@@ -1861,8 +1861,8 @@ def main() -> int:
         print(f"{totals.get('chapters walked', 0)} of the chapters walked, in {totals.get('pages walked', 0)} pages of "
               f"{totals.get('lines walked', 0)} lines: every page reached three ways, and all agree.")
     if totals.get("chapters short of memory"):
-        print(f"{totals['chapters short of memory']} chapters are cut short or refused for want of memory for the "
-              "parser, which Python's reading does not foresee.")
+        print(f"{totals['chapters short of memory']} chapters are cut short or refused because the parser ran out of "
+              "memory, a limit that Python's reading does not have.")
     if totals.get("chapters not compared"):
         print(f"{totals['chapters not compared']} books' chapters were not imported: Python could not read the "
               "book's package.")

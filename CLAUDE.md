@@ -382,7 +382,7 @@ A preset that names fonts from someone's own computer stays out of the repositor
 - **Third-party code** is never copied into the repository.
   The build downloads each dependency at configure time through `cmake/BnDownload.cmake` (which shares it across builds and retries a failed download), pinned by hash (see `third_party/expat/`).
   Each dependency gets an entry in `THIRD_PARTY.md`, with its license checked against its own license file, before it is merged.
-  Where a method or a set of values comes from elsewhere, a comment and `THIRD_PARTY.md` say so.
+  Where a method or a set of values comes from elsewhere, a comment and `THIRD_PARTY.md` name the source.
   `tools/check-deps.py` reports which pinned dependencies have newer releases, and a workflow runs it every day; update a pin by hand, version and hash together (`docs/checks.md`, Dependencies).
   The workflows' actions are pinned to commits, with the version in a comment, and Dependabot updates them: pin any new `uses:` the same way.
 - **The only real books in the repository are the ones in `corpus/`**, each kept byte for byte as it was downloaded, and each listed with its authors, its source and its terms in `corpus/README.md`, and in `corpus/SHA256SUMS`.

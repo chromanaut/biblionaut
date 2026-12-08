@@ -720,7 +720,7 @@ TEST(App, LetsTheRefreshInProgressFinishBeforeSleeping) {
   fixture.app.Start();
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(1'000'000);
-  EXPECT_EQ(fixture.power.sleeps, 0) << "the first picture is still on its way";
+  EXPECT_EQ(fixture.power.sleeps, 0) << "the viewer is still preparing the first picture";
 
   fixture.display.busy = false;
   fixture.RunFor(50'000);

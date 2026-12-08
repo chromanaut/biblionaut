@@ -184,7 +184,7 @@ def figures_of(lines_tool: Path, text: Path, table: Path | None) -> dict[str, in
     pattern = (r"paragraphs (\d+), bytes of text (\d+), lines (\d+), the most in one paragraph \d+\n"
                r"lines with a hyphen shown (\d+), too wide (\d+)\n"
                r"words the hyphenator was asked about (\d+), places made as a last resort (\d+)\n"
-               r"lines given out early (\d+), in (\d+) paragraphs; ended for want of records (\d+)\n"
+               r"lines settled early (\d+), in (\d+) paragraphs; lines cut short when the records ran out (\d+)\n"
                r"nodes in use at the most (\d+) of \d+\n"
                r"calls \d+; the most work in one, by the setter \d+ of \d+, by the breaker \d+ of \d+\n"
                r"bytes measured (\d+); checksum of the lines ([0-9a-f]{8})\n$")

@@ -427,7 +427,7 @@ TEST(PatternViewer, SaysWhenItHasNothingInHandAndHowLongARefreshTook) {
   ViewerFixture fixture;
   EXPECT_TRUE(fixture.viewer.Idle()) << "not started: nothing will be done";
   fixture.viewer.Start();
-  EXPECT_FALSE(fixture.viewer.Idle()) << "the first picture is on its way";
+  EXPECT_FALSE(fixture.viewer.Idle()) << "the viewer is preparing the first picture";
   fixture.viewer.Tick();
   ASSERT_TRUE(fixture.display.busy) << "its refresh under way";
   EXPECT_FALSE(fixture.viewer.Idle());

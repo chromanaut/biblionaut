@@ -2043,7 +2043,7 @@ TEST(BookViewer, KeepsThePageShownWhenThePressAfterGoesTheOtherWay) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 1U);
-  EXPECT_TRUE(fixture.Said("book: the page on its way is given up for the press the other way")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
   // And Up while its rows are being written: the same.
   fixture.Press(Button::kDown);
   fixture.TickUntilWritten();
@@ -2125,7 +2125,7 @@ TEST(BookViewer, ShowsNothingNewForDownAndUpPressedDuringARefresh) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
   EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0"}));
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 2U);
-  EXPECT_TRUE(fixture.Said("book: the page on its way is given up for the press the other way")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
 }
 
 TEST(BookViewer, ShowsThePageGonePastForAPressTheOtherWayAfterIt) {
@@ -2145,7 +2145,8 @@ TEST(BookViewer, ShowsThePageGonePastForAPressTheOtherWayAfterIt) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 18+0");
   EXPECT_EQ(fixture.PagesSaid(),
             (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 1 at 18+0"}));
-  EXPECT_TRUE(fixture.Said("book: the page on its way is given up for the press the other way, for the page gone past"))
+  EXPECT_TRUE(fixture.Said(
+      "book: a press the other way abandons the pending page, and the viewer returns to the last page skipped"))
       << fixture.AllLines();
   // And Up, Up and Down: one page back from it, as it was shown.
   fixture.Press(Button::kDown);
@@ -2229,7 +2230,7 @@ TEST(BookViewer, ShowsThePageGonePastWhenAChapterAfterItIsGivenUpForAPressTheOth
   fixture.clock.step = SteppingClock{}.step;
   fixture.Settle();
   EXPECT_FALSE(fixture.viewer->Importing());
-  EXPECT_TRUE(fixture.Said("book: the chapter being imported is given up for the press the other way"));
+  EXPECT_TRUE(fixture.Said("book: a press the other way cancels the chapter's import"));
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
 }
@@ -3187,7 +3188,7 @@ TEST(BookViewer, SaysWhenThereIsNoRoomLeftForTheLettersOfACapital) {
   EXPECT_EQ(own, 3U);
   EXPECT_LE(bytes, BookViewer::kLetterBytes);
   EXPECT_GT(bytes * 2, BookViewer::kLetterBytes);
-  EXPECT_TRUE(fixture.Said("3 letters not drawn, for want of room")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("3 letters not drawn, no room left")) << fixture.AllLines();
 }
 
 TEST(BookViewer, SetsACapitalTheSettingCannotDropInItsLine) {
@@ -4329,7 +4330,7 @@ TEST(BookViewer, GivesUpAChapterBeingImportedForAPressTheOtherWay) {
   fixture.Press(Button::kUp);
   fixture.Settle();
   EXPECT_FALSE(fixture.viewer->Importing());
-  EXPECT_TRUE(fixture.Said("book: the chapter being imported is given up for the press the other way"));
+  EXPECT_TRUE(fixture.Said("book: a press the other way cancels the chapter's import"));
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 0U);
   EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported);
@@ -4565,7 +4566,7 @@ TEST(BookViewer, ShowsThePageShownAgainWhereThePageAfterAnImportIsGivenUpForAPre
   fixture.Press(Button::kLeft);
   fixture.clock.step = 10;
   fixture.Settle();
-  EXPECT_TRUE(fixture.Said("book: the page on its way is given up for the press the other way")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
   // The panel shows the page shown before again, in place of the note.
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_TRUE(fixture.display.shownLevels == shown);

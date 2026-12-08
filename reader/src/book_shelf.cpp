@@ -128,6 +128,7 @@ std::string BookShelf::EpubBesidePath() const {
 std::string_view BookShelf::BeginOpen(std::size_t index) noexcept {
   book_ = index;
   hasSaved_ = false;
+  unread_ = false;
   kept_ = false;
   checked_ = false;
   return BeginReopen();
@@ -272,12 +273,19 @@ bool BookShelf::ReadPlace() noexcept {
     stream_.SendText("book: its name is too long for its place to be saved");
     return false;
   }
-  const std::expected<epub::SavedPlace, epub::PlaceStatus> read = places_.Read(path);
+  std::expected<epub::SavedPlace, epub::PlaceStatus> read = places_.Read(path);
+  if (!read && read.error() == epub::PlaceStatus::kStoreFailed) {
+    // A card can fail one read and succeed at the next.
+    read = places_.Read(path);
+  }
   if (!read && read.error() == epub::PlaceStatus::kNone) {
     return false;
   }
   LogLine line;
   if (!read) {
+    // The file may hold a place, so the shelf does not save the book's first
+    // page over it (KeepPlace()).
+    unread_ = true;
     line.Text("book: where it was left could not be read (")
         .Text(epub::PlaceStatusName(read.error()))
         .Text(", ")
@@ -318,6 +326,14 @@ void BookShelf::KeepPlace(std::size_t chapter, layout::ChapterPlace first, std::
   pending_.block = first.block;
   pending_.into = first.into;
   pending_.source = source;
+  if (unread_) {
+    // The card failed to read the saved place, and this is the page that the
+    // book opened at instead. The shelf treats its place as the one saved, so
+    // SavePlace() saves a place only once the reader turns to another page.
+    unread_ = false;
+    hasSaved_ = true;
+    saved_ = pending_;
+  }
   kept_ = true;
 }
 

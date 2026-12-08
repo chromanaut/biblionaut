@@ -138,7 +138,7 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
             .Text(epub::BundleStatusName(status))
             .Text(")");
         stream_.SendText(line.View());
-        return Advance();
+        return status == epub::BundleStatus::kStoreFailed ? CardFailed() : Advance();
       }
       // A refused chapter is its note, whichever way the goal enters it.
       if (record_.state == ChapterState::kRefused) {
@@ -164,7 +164,7 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
             .Text(epub::SegmentStatusName(status))
             .Text(")");
         stream_.SendText(line.View());
-        return Advance();
+        return status == SegmentStatus::kStoreFailed ? CardFailed() : Advance();
       }
       seek_ = Seek::kOpen;
       return Found::kSeeking;
@@ -182,7 +182,7 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
             .Text(epub::SegmentStatusName(reader_.Status()))
             .Text(")");
         stream_.SendText(line.View());
-        return Advance();
+        return reader_.Status() == SegmentStatus::kStoreFailed ? CardFailed() : Advance();
       }
       chapterOpen_ = true;
       openChapter_ = goal_.chapter;
@@ -199,6 +199,10 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
       if (reader_.Status() == SegmentStatus::kOk) {
         const epub::PlaceInChapter place = epub::PlaceFromSource(left_, reader_.Place(), reader_.Blocks());
         goal_.place = ChapterPlace{.block = place.block, .into = place.into};
+      } else if (reader_.Status() == SegmentStatus::kStoreFailed) {
+        // The place is still to be found: the next attempt looks for it again.
+        findLeft_ = true;
+        return CardFailed();
       } else {
         goal_.place = {};
       }
@@ -247,6 +251,17 @@ PageFinder::Found PageFinder::Advance() noexcept {
   cameAhead_ = false;
   seek_ = Seek::kRecord;
   return Found::kSeeking;
+}
+
+PageFinder::Found PageFinder::CardFailed() noexcept {
+  // The goal stays as it is, so that Again() searches for the same page. The
+  // next search opens its chapter again, and so uses nothing that this
+  // attempt left in the segment reader.
+  chapterOpen_ = false;
+  cameAhead_ = false;
+  DropAhead();
+  seek_ = Seek::kRecord;
+  return Found::kCardFailed;
 }
 
 PageFinder::Found PageFinder::BeginPaging() noexcept {
@@ -312,6 +327,9 @@ PageFinder::Found PageFinder::PagingDone() noexcept {
                                                   : layout::PagerStatusName(status))
         .Text(")");
     stream_.SendText(line.View());
+    if (status == PagerStatus::kReadFailed && pager_->ReaderStatus() == SegmentStatus::kStoreFailed) {
+      return CardFailed();
+    }
     return Advance();
   }
   const layout::ChapterPage& page = pager_->Page();

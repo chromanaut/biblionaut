@@ -82,6 +82,11 @@ The viewer limits a margin to a quarter of the panel's narrower side (`BookViewe
   A file that is not a bundle, and has no EPUB of the same name to make one from, shows a note that it cannot be opened: "This file is not a book the device can read".
   A book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, also shows a note that it cannot be opened, and each note states the reason in a sentence.
   A page that the viewer cannot lay out again shows a note, "This page cannot be shown".
+  When the card fails a read while the finder looks for a page, the viewer searches for the same page once more, because a card can fail one read and succeed at the next.
+  If the card fails again, the viewer keeps the page that is on the panel and shows no page of another chapter in its place, and the next press searches again.
+  Where the panel shows no page of the book to keep, the viewer shows a note that it could not read the book from the card.
+  That is the case while the book is being opened, and while the panel shows the menu or a note in place of the page that the viewer was laying out again; the second note is titled "This page cannot be shown".
+  Closing the menu on either note opens the book again where it was left.
   On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line states the reason in the code's terms.
   A folder with no books shows a note, "No books", that tells the reader to copy EPUB files to the card's `pages` folder; closing the menu on it looks in the folder again.
   If the viewer cannot start, because the panel does not start, the fonts image is not valid or has no regular serif or sans, or there is no memory for the viewer, the viewer can draw nothing, and only the log records why.
@@ -150,6 +155,7 @@ A page's place is where the page begins, and the viewer saves it:
 - **before the panel goes to sleep**, and **before another book opens**, if the page shown has not been saved by then.
 
 A note is not a place in the book, and the viewer saves no place on one: the saved place stays that of the page shown before the note.
+A page that stays on the panel because the card failed to read another keeps its saved place too.
 
 The viewer opens a book where it was left if the saved place belongs to the book ([The book shelf](book-shelf.md)), and the finder finds the place again in its chapter ([The page finder](page-finder.md)); otherwise the viewer opens the book from its start and logs why.
 Each run begins in the first size and the serif, whatever size and typeface a book was left in.
@@ -541,7 +547,11 @@ The tests of where a book was left check that:
 - the viewer saves the place half a second after its page is shown and not before, saves none for the pages turned through on the way, and saves it before the panel sleeps and before another book opens, once, and not on a tour;
 - the viewer opens the book at the saved place at the next start, also where the place is part of the way down a block, and finds the place by where its page began in the book's source when the text rules have changed;
 - the viewer opens the book from its start for a place of another EPUB, or of a chapter that the bundle does not have, and at the next chapter where the chapter the book was left in now has nothing;
-- the viewer continues when the card fails to save the place.
+- the viewer continues when the card fails to save the place;
+- when the card fails one read on the way to another chapter, the viewer shows that chapter and saves its place, and when the card fails two, the viewer keeps the page shown and its saved place;
+- when the card fails while the viewer lays out the page again after a choice in the menu, the viewer shows a note, keeps the saved place, and opens the book there when the reader closes the menu on the note;
+- with the card failing any one read while a book opens, the book opens where it was left or shows a note, and the saved place stays;
+- with the card failing any two reads in a row, the saved place stays, and where the viewer opened the book at its start because it could not read the place, it saves a place only once the reader turns the page.
 
 The tests of pictures use books whose pictures are PNG files in an EPUB beside their bundles, and check that:
 

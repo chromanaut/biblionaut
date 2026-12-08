@@ -28,6 +28,8 @@ It lists the bundles in the card's `/pages` folder and the EPUBs there that have
   The shelf reads the place as it opens the book.
   If the place was saved from the same EPUB as the bundle, and names a chapter that the bundle has, the shelf opens the book there and logs where, and whether the bundle was built under different text rules from those the place was saved under.
   Otherwise the shelf opens the book at its start, and if a place was saved but cannot be used, the shelf logs the reason.
+  If the card fails to read the place, the shelf reads it once more.
+  If that read fails too, the file may still hold a place, so the shelf does not save the page that the book opens at: it saves a place only once the reader turns to another page.
 - **The shelf keeps the place of the page shown**, and saves it when the viewer asks ([Where a book was left](book-viewer.md#where-a-book-was-left)), but only if it differs from the place already saved, or from the place the shelf read when it opened the book.
   The shelf logs that it saved the place and how long saving took, or why it could not save it.
   If saving fails, the shelf recreates the folder before it tries to save the next place it keeps.
@@ -59,6 +61,7 @@ Its unit tests write bundles and files onto a simulated card, and check:
 - that a file that is not a bundle does not open;
 - that the shelf keeps and saves a place once and does not save it again while it stays the same, and that a shelf at the next start reads it back and does not save it again either;
 - that the shelf does not use a saved place in a chapter past the book's last;
+- that the shelf reads a place again when the card fails to read it once, and, when the card keeps failing, saves no place for the first page kept and saves the place of the next;
 - that the shelf discards a kept place when another book is opened.
 
 The book viewer's tests check when the viewer saves a place, and that the book opens where it was left ([The book viewer](book-viewer.md#tests)).

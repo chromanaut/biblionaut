@@ -274,6 +274,59 @@ TEST(BookShelf, DoesNotOpenABookAtAPlaceThatIsNotOneOfIt) {
   EXPECT_FALSE(fixture.shelf->ReadPlace());
 }
 
+TEST(BookShelf, ReadsAPlaceAgainWhenTheCardFailsToReadItOnce) {
+  Fixture fixture;
+  fixture.Book("/pages/a.bundle");
+  fixture.shelf->List();
+  ASSERT_TRUE(fixture.Open(0));
+  fixture.shelf->KeepPlace(1, ChapterPlace{.block = 3, .into = 5}, 300);
+  fixture.shelf->SavePlace();
+  ASSERT_EQ(fixture.shelf->PlacesSaved(), 1U);
+
+  fixture.NewShelf();
+  fixture.shelf->List();
+  ASSERT_TRUE(fixture.Open(0));
+  fixture.storage.failReadAfter = 0;
+  ASSERT_TRUE(fixture.shelf->ReadPlace());
+  EXPECT_EQ(fixture.storage.readsFailed, 1);
+  EXPECT_EQ(fixture.shelf->Left().chapter, 1U);
+  EXPECT_EQ(fixture.shelf->Left().block, 3U);
+}
+
+TEST(BookShelf, SavesNoPlaceForTheFirstPageKeptAfterTheCardFailedToReadThePlaceSaved) {
+  Fixture fixture;
+  fixture.Book("/pages/a.bundle");
+  fixture.shelf->List();
+  ASSERT_TRUE(fixture.Open(0));
+  fixture.shelf->KeepPlace(1, ChapterPlace{.block = 3, .into = 5}, 300);
+  fixture.shelf->SavePlace();
+  ASSERT_EQ(fixture.shelf->PlacesSaved(), 1U);
+
+  fixture.NewShelf();
+  fixture.shelf->List();
+  ASSERT_TRUE(fixture.Open(0));
+  fixture.storage.failReads = true;
+  EXPECT_FALSE(fixture.shelf->ReadPlace());
+  fixture.storage.failReads = false;
+  // The page that the book opens at, at its start: the file keeps the place
+  // that it holds.
+  fixture.shelf->KeepPlace(0, ChapterPlace{}, 100);
+  fixture.shelf->SavePlace();
+  EXPECT_EQ(fixture.shelf->PlacesSaved(), 0U);
+  bn::epub::PlaceFile file(fixture.storage);
+  const std::expected<bn::epub::SavedPlace, bn::epub::PlaceStatus> held = file.Read("/pages/.places/a.bundle");
+  ASSERT_TRUE(held.has_value());
+  EXPECT_EQ(held->chapter, 1U);
+  // The shelf saves the place of another page, and then the place of the
+  // first page when the reader returns to it.
+  fixture.shelf->KeepPlace(0, ChapterPlace{.block = 4, .into = 0}, 500);
+  fixture.shelf->SavePlace();
+  EXPECT_EQ(fixture.shelf->PlacesSaved(), 1U);
+  fixture.shelf->KeepPlace(0, ChapterPlace{}, 100);
+  fixture.shelf->SavePlace();
+  EXPECT_EQ(fixture.shelf->PlacesSaved(), 2U);
+}
+
 TEST(BookShelf, ForgetsThePlaceKeptWhenAnotherBookIsOpened) {
   Fixture fixture;
   fixture.Book("/pages/a.bundle");

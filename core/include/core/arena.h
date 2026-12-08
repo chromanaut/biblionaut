@@ -16,8 +16,8 @@ namespace bn::core {
 //
 // Each stage of work (import, layout, image decode) runs inside one arena of
 // a fixed size, so peak memory is a design-time number. The counters exist so
-// that number can be checked: HighWater() says how close a stage came to its
-// budget and FailureCount() says whether it ever went over.
+// that number can be checked: HighWater() reports how close a stage came to
+// its budget, and FailureCount() reports whether it ever went over.
 //
 // Not thread safe: an arena belongs to exactly one task.
 class Arena {
@@ -41,8 +41,8 @@ class Arena {
     return p ? ::new (p) T(std::forward<Args>(args)...) : nullptr;
   }
 
-  // Allocates `count` default-initialised T (so trivial types are left
-  // uninitialised). Returns an empty span if they do not fit.
+  // Allocates `count` default-initialized T (so trivial types are left
+  // uninitialized). Returns an empty span if they do not fit.
   template <typename T>
   [[nodiscard]] std::span<T> AllocateArray(std::size_t count) noexcept {
     static_assert(std::is_trivially_destructible_v<T>, "arenas never run destructors");

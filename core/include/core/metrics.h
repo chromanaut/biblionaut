@@ -24,9 +24,9 @@ namespace bn::core {
 class Counter;
 class Gauge;
 
-// The set of metrics to report together. Metrics register while they are
-// being constructed, which for the usual namespace-scope metric is before
-// main() and on one thread; after that the registry is only read.
+// The set of metrics to report together. Metrics register in their
+// constructors. For the usual namespace-scope metric, that happens before
+// main() and on one thread. After that, the registry is only read.
 class MetricRegistry {
  public:
   constexpr MetricRegistry() noexcept = default;
@@ -72,7 +72,7 @@ class MetricRegistry {
   std::size_t gaugeCount_ = 0;
 };
 
-// The registry metrics join unless they are given another one.
+// The registry that a metric joins unless its constructor is given another.
 MetricRegistry& DefaultMetrics() noexcept;
 
 // A total that only increases. Any task may add to it while another task
@@ -99,10 +99,11 @@ class Counter {
   std::atomic<std::uint32_t> value_{0};
 };
 
-// A value sampled from time to time, with the lowest and highest values set.
-// Any task may set it while another task reads it. A task that reads Last()
-// and then Min() and Max() finds the value between the two, because Set()
-// updates the lowest and highest values before it stores the value.
+// A value sampled from time to time, with the lowest and highest values that
+// Set() has stored. Any task may set it while another task reads it. A task
+// that reads Last() and then Min() and Max() finds the value between the
+// two, because Set() updates the lowest and highest values before it stores
+// the value.
 // Its tests set and read one gauge from several threads at once, under
 // ThreadSanitizer (docs/checks.md).
 class Gauge {

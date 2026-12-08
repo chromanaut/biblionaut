@@ -8,7 +8,8 @@ std::span<const std::uint8_t> MemoryByteMap::Map(std::size_t at, std::size_t len
   if (length == 0 || at > bytes_.size() || length > bytes_.size() - at || stretches_ == kMostStretches) {
     return {};
   }
-  // The pages the stretch touches, from the one its first byte is in.
+  // The number of pages the stretch touches, counting from the page that
+  // holds its first byte.
   const std::size_t pages = ((at % pageBytes_) + length + pageBytes_ - 1) / pageBytes_;
   if (pages > pages_ - mappedPages_) {
     return {};

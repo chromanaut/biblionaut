@@ -141,9 +141,9 @@ class Tracer {
   std::uint32_t dropped_ = 0;
 };
 
-// The tracer the macros record into. Null until one is installed, in which
-// case the macros do nothing. Install it once at startup, before other tasks
-// run.
+// The tracer the macros record into. Null until one is installed, and while
+// it is null the macros do nothing. Install it once at startup, before other
+// tasks run.
 void SetActiveTracer(Tracer* tracer) noexcept;
 Tracer* ActiveTracer() noexcept;
 
@@ -213,9 +213,9 @@ inline void TraceSpanSince(SpanId id, std::uint32_t startUs, std::uint32_t arg =
 // TOP_SCOPE is for the few spans that make up the outline of an interaction
 // (lay out a page, refresh the panel); SCOPE is for the detail inside them.
 // INSTANT marks a moment. TOP_SPAN_SINCE ends a top-level span that began at
-// a time taken earlier with BN_TRACE_NOW(), possibly somewhere else, and
-// SPAN_SINCE does the same for a span of the detail: work done a piece at
-// a time has no scope to give one to.
+// a time taken earlier with BN_TRACE_NOW(), possibly somewhere else.
+// SPAN_SINCE does the same for a detail span. Work done a piece at a time
+// has no single scope that a span could cover, so it needs these forms.
 #if BN_TRACE_LEVEL >= 1
 #define BN_TRACE_TOP_SCOPE(id) BN_TRACE_SCOPE_IMPL(id, 0)
 #define BN_TRACE_TOP_SCOPE_ARG(id, arg) BN_TRACE_SCOPE_IMPL(id, arg)

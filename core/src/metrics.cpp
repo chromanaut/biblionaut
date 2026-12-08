@@ -8,8 +8,8 @@ namespace bn::core {
 
 namespace {
 
-// Constant-initialised, so it exists before any metric in another file is
-// constructed, whatever order the files' static objects come up in.
+// Constant-initialized, so it exists before any metric in another file is
+// constructed, whatever order the files' static objects are initialized in.
 constinit MetricRegistry defaultRegistry;
 
 // Longest single metric the line can carry, including its name.
@@ -67,9 +67,10 @@ void Gauge::Set(std::uint32_t value) noexcept {
   while (value > seen && !max_.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
   }
 
-  // The value and the flag go last, with release ordering. A task that loads
-  // either with acquire ordering then sees the lowest and highest values
-  // updated for it, and they only move outward.
+  // Store the value and the flag last, with release ordering. A task that
+  // loads either with acquire ordering then sees the lowest and highest
+  // values already updated for that value, and those values only move
+  // outward.
   last_.store(value, std::memory_order_release);
   hasValue_.store(true, std::memory_order_release);
 }

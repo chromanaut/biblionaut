@@ -37,7 +37,7 @@ void FrameWriter::EncodeByte(std::uint8_t byte) noexcept {
     ++code_;
   }
   if (byte == 0 || code_ == kFullBlock) {
-    // Close the block: its length byte says how far the next zero is.
+    // Close the block: its length byte gives the distance to the next zero.
     if (codeIndex_ < out_.size()) {
       out_[codeIndex_] = code_;
     }

@@ -6,16 +6,17 @@ namespace bn::core {
 
 namespace {
 
-// What each byte does to a checksum: the usual table of 256, worked out
-// when this is compiled, so that a byte costs one lookup. It is 1 KB of
-// flash.
+// The standard 256-entry table that gives each byte value's effect on the
+// checksum. The compiler computes it, so that each byte costs one lookup.
+// It occupies 1 KB of flash.
 //
-// Two other ways were timed on an X4, each by itself and in the reading of
-// 34 books. A table of 16, looked up twice a byte, is 64 bytes and seven
-// tenths as fast as this. Four tables of 256, which take four bytes at
-// once, are 4 KB and nearly twice as fast as this by themselves; but with
-// them the books took a tenth longer to read, all of it in the code that
-// runs between one checksum and the next.
+// Two alternatives were timed on an X4, each in isolation and while reading
+// 34 books. A 16-entry table, with two lookups per byte, occupies 64 bytes
+// and runs at seven tenths of the speed of this one. Four 256-entry tables,
+// which process four bytes at once, occupy 4 KB and run nearly twice as
+// fast as this one in isolation. With them, however, the books took a tenth
+// longer to read, and all of the extra time was in the code that runs
+// between one checksum and the next.
 constexpr std::array<std::uint32_t, 256> MakeTable() noexcept {
   std::array<std::uint32_t, 256> table{};
   for (std::uint32_t byte = 0; byte < table.size(); ++byte) {

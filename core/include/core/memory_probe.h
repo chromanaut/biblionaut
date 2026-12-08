@@ -12,16 +12,16 @@ struct HeapStats {
   std::uint32_t lowestFreeBytes;   // The least that has ever been free since boot.
 };
 
-// How much memory the system has left. Implemented by each hardware port; a
-// port that cannot tell (the desktop) answers with nothing.
+// How much memory the system has left. Each hardware port implements it. A
+// port that cannot measure a value (the desktop) returns std::nullopt.
 class MemoryProbe {
  public:
-  // The heap in the chip's own RAM, which stacks, buffers a peripheral
-  // reads by DMA and small allocations come from.
+  // The heap in the chip's internal RAM. Stacks, buffers that a peripheral
+  // reads by DMA, and small allocations come from it.
   virtual std::optional<HeapStats> Heap() noexcept = 0;
 
-  // The heap in RAM outside the chip (PSRAM), on a device that has it; none
-  // on one that has not.
+  // The heap in RAM outside the chip (PSRAM), on a device that has it;
+  // std::nullopt on a device that does not.
   virtual std::optional<HeapStats> Psram() noexcept = 0;
 
   // Bytes of the calling task's stack that have never been used: how close

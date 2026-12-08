@@ -15,12 +15,13 @@ constexpr std::size_t kChecksumSize = 4;
 constexpr std::size_t kWireTraceRecordSize = 16;
 
 // Receives the encoding in order and keeps only the part that falls in a
-// window: bytes before `offset` are counted and dropped, and so are bytes
-// after the window is full.
+// window: it counts and drops the bytes before `offset`, and drops the bytes
+// that arrive after the window is full.
 //
-// The checksum that ends the encoding covers everything before it, so it
-// costs a pass over the whole report. A window that stops short of those
-// last bytes has no use for it; `checksum` says whether to work it out.
+// The checksum at the end of the encoding covers everything before it, so
+// computing it costs a pass over the whole report. A window that ends before
+// those last bytes does not need it; `checksum` selects whether to compute
+// it.
 class WindowWriter {
  public:
   WindowWriter(std::size_t offset, std::span<std::uint8_t> out, bool checksum) noexcept
@@ -83,8 +84,9 @@ class WindowWriter {
   std::uint32_t crc_ = 0;
 };
 
-// The counts of a report, limited to what its arrays hold: a report read
-// from memory that survived a restart is not trusted to be sane.
+// The counts of a report, limited to what its arrays hold, because this code
+// does not trust a report read from memory that survived a restart to be
+// sane.
 struct Counts {
   std::size_t registers;
   std::size_t stack;
@@ -99,7 +101,8 @@ Counts CountsOf(const CrashReport& report) noexcept {
   };
 }
 
-// Takes values off the front of a byte span, noting if it ever runs short.
+// Reads values from the front of a byte span, and records whether it ever
+// runs short.
 class Reader {
  public:
   explicit Reader(std::span<const std::uint8_t> bytes) noexcept : rest_(bytes) {}
@@ -119,8 +122,8 @@ class Reader {
     return bytes.empty() ? 0 : LoadLe32(bytes.first<4>());
   }
 
-  // The next `count` bytes, or nothing (and the reader fails) if fewer are
-  // left.
+  // Returns the next `count` bytes, or an empty span (and marks the reader
+  // failed) if fewer are left.
   std::span<const std::uint8_t> Take(std::size_t count) noexcept {
     if (count > rest_.size()) {
       failed_ = true;
@@ -132,8 +135,8 @@ class Reader {
     return bytes;
   }
 
-  // A length byte and that many characters, into a text field. Fails if the
-  // text would not fit the field.
+  // Reads a length byte and that many characters into a text field. Fails
+  // if the text would not fit in the field.
   void Text(std::span<char> field) noexcept {
     const std::size_t length = U8();
     const std::span<const std::uint8_t> bytes = Take(length);
@@ -152,7 +155,7 @@ class Reader {
   bool failed_ = false;
 };
 
-// The whole encoding, in order, into `writer`.
+// Writes the whole encoding, in order, to `writer`.
 void Encode(const CrashReport& report, WindowWriter& writer) noexcept {
   const Counts counts = CountsOf(report);
 
@@ -207,7 +210,7 @@ std::string_view CrashText(std::span<const char> field) noexcept {
   while (length < field.size() && field[length] != '\0') {
     ++length;
   }
-  // A field with no terminator is damaged; its last place is not text.
+  // A field with no terminator is damaged; its last byte is not text.
   if (length == field.size() && length > 0) {
     --length;
   }

@@ -97,7 +97,7 @@ std::size_t Tracer::CopyLatestUnlocked(std::span<TraceRecord> out) const noexcep
   if (capacity == 0 || out.empty()) {
     return 0;
   }
-  // The values are limited to the ring in case the crash interrupted a write.
+  // Clamp head_ and held_ to the ring in case the crash interrupted a write.
   const std::size_t count = std::min({out.size(), held_, capacity});
   std::size_t slot = ((head_ % capacity) + capacity - count) % capacity;
   for (std::size_t i = 0; i < count; ++i) {

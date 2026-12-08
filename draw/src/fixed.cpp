@@ -8,11 +8,11 @@ namespace bn::draw {
 
 namespace {
 
-// Sines, cosines and angles are found by CORDIC: a point is turned through
-// a fixed list of ever smaller angles, each of them one whose tangent is a
-// power of two, so that a turn is two shifts and two additions. Turning
-// towards a wanted angle gives its sine and cosine; turning a point down
-// onto the x axis and adding up the turns gives its angle.
+// SinCosOf() and AngleOf() use CORDIC: they rotate a point through a fixed list
+// of ever smaller angles, each with a tangent that is a power of two, so that
+// each rotation is two shifts and two additions. Rotating towards a target
+// angle gives its sine and cosine; rotating a point down onto the x axis and
+// summing the rotations gives its angle.
 //
 // The angles whose tangents are 1, 1/2, 1/4 and so on, as Angles.
 constexpr std::array<std::int32_t, 31> kTurns = {
@@ -20,9 +20,9 @@ constexpr std::array<std::int32_t, 31> kTurns = {
     333772,    166886,    83443,     41722,    20861,    10430,    5215,     2608,    1304,    652,     326,
     163,       81,        41,        20,       10,       5,        3,        1,       1};
 
-// Each of those turns also stretches the point a little. This is what all
-// of them together stretch it by, upside down, as a Unit: starting from a
-// point this far out ends on the circle of radius one.
+// Each of those rotations also stretches the point a little. This is the
+// reciprocal of the total stretch of all of them, as a Unit: a point that
+// starts this far out ends on the circle of radius one.
 constexpr Unit kStartingRadius = 652032874;
 
 // A Coefficient times a Coefficient or a Fixed, in the units of the second.
@@ -101,9 +101,8 @@ Angle AngleOf(std::int32_t y, std::int32_t x) noexcept {
   }
   std::int64_t wideX = x;
   std::int64_t wideY = y;
-  // The larger of the two is brought to 28 bits: large enough to lose
-  // nothing in the shifts below, small enough that the stretching cannot
-  // overflow.
+  // Scale the larger of the two to 28 bits: large enough to lose nothing in the
+  // shifts below, and small enough that the stretching cannot overflow.
   constexpr std::int64_t kLow = 134217728;
   constexpr std::int64_t kHigh = 268435456;
   std::int64_t larger = std::max(wideX < 0 ? -wideX : wideX, wideY < 0 ? -wideY : wideY);
@@ -117,8 +116,8 @@ Angle AngleOf(std::int32_t y, std::int32_t x) noexcept {
     wideY *= 2;
     larger *= 2;
   }
-  // The turning below reaches a little over a quarter turn either way, so a
-  // point left of the y axis is first turned half way round.
+  // The rotations below reach a little over a quarter turn in either direction,
+  // so a point left of the y axis is first rotated by a half turn.
   Angle angle = 0;
   if (wideX < 0) {
     wideX = -wideX;

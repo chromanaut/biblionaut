@@ -4,7 +4,8 @@
 
 namespace bn::draw {
 
-// GIF's tables are undone in the memory PNG's inflater has for its window.
+// The GIF reader decompresses with its LZW tables in the memory that PNG's
+// inflater uses for its window.
 static_assert(GifReader::kTableBytes <= PngReader::kWindowBytes);
 
 const char* PictureMakeStatusName(PictureMakeStatus status) noexcept {
@@ -100,7 +101,8 @@ bool PictureMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint
   JpegReduction reduction = JpegReduction::kNone;
   switch (kind_) {
     case core::PictureKind::kJpeg:
-      // As small as it can be read and still be as large as it is made.
+      // The smallest reduction at which the decoded picture is still at least
+      // as large as the size it is made at.
       reduction = JpegReader::ReductionFor(jpegHeader_, width, height);
       readWidth_ = JpegReader::WidthAt(jpegHeader_, reduction);
       readHeight_ = JpegReader::HeightAt(jpegHeader_, reduction);
@@ -239,23 +241,24 @@ bool PictureMaker::Step() noexcept {
       const std::uint64_t started = Now();
       sinkUs_ = 0;
       if (scaler_.Ready()) {
-        // A new row, dithered and given out; the scaling is what is left
-        // once the dithering and the sink are taken out.
+        // A new row, dithered and output. The scaling time is the step's time
+        // minus the dithering time and the sink's time.
         const std::uint64_t dithering = times_.dithering;
         static_cast<void>(scaler_.Step());
         times_.scaling += (Now() - started) - sinkUs_ - (times_.dithering - dithering);
       } else {
-        // A step of the reader; what the scaler does with a row it gives
-        // is counted by Taken.
+        // A step of the picture's reader. Taken counts the time that the
+        // scaler spends on a row that the reader passes to it.
         const std::uint64_t scaling = times_.scaling;
         const bool more = ReaderStep();
         times_.reading += (Now() - started) - (times_.scaling - scaling);
-        // Once its last row is given the reader reads on to the file's
-        // end, so that what comes after the rows is checked as well.
+        // After it passes on its last row, the reader reads on to the end of
+        // the file, so that it also checks what follows the rows.
         if (!more && !scaler_.Ready()) {
           phase_ = Phase::kIdle;
           if (!ReaderOk()) {
-            // A GIF's rows are found to be interlaced only as they begin.
+            // The GIF reader finds that a GIF's rows are interlaced only when
+            // they begin.
             const bool interlaced = kind_ == core::PictureKind::kGif && gif_.Status() == GifStatus::kInterlaced;
             status_ = interlaced ? PictureMakeStatus::kInterlaced : PictureMakeStatus::kUnreadable;
           }

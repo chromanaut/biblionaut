@@ -11,34 +11,34 @@ namespace bn::draw {
 
 namespace {
 
-// What a record is, in its first byte.
+// A record's type, in its first byte.
 //
-// Nearly all of what a drawing keeps is lines that go on from where the
-// band's last ended, and in an engraving most of them are shorter than a
-// pixel. So the commonest have no byte to say what they are: the top bits
-// of a record's first byte say that it is such a line and how long its
-// steps are, and its other bits are the start of them.
+// Nearly all of what a drawing records is lines that continue from where the
+// band's previous line ended, and in an engraving most of them are shorter than
+// a pixel. So the most common records have no type byte: the top bits of a
+// record's first byte mark it as such a line and select the size of its steps,
+// and its other bits hold the start of the steps.
 //
-//   0xxxxxxx yyyyyyyy            a line on by (dx, dy): 7 bits and 8
-//   10xxxxxx xxxxxyyy yyyyyyyy   a line on by (dx, dy): 11 bits each
-//   11......                     one of the tags below, and what it says
+//   0xxxxxxx yyyyyyyy            a continuing line of (dx, dy): 7 bits and 8
+//   10xxxxxx xxxxxyyy yyyyyyyy   a continuing line of (dx, dy): 11 bits each
+//   11......                     one of the tags below, and its data
 //
-// A step is in 256ths of a pixel and has a sign: a quarter of a pixel
-// across and half down in two bytes, four pixels each way in three. A line
-// that begins somewhere else is a move to there, and then a line on. A
-// chunk ends at its end or at kEnd.
+// A step is signed, in 256ths of a pixel: up to a quarter of a pixel across and
+// half a pixel down in two bytes, and four pixels each way in three. The writer
+// records a line that begins somewhere else as a move to its start, followed by
+// a continuing line. A chunk ends at its last byte or at kEnd.
 constexpr std::uint8_t kShortLine = 0x00;   // In the top bit.
 constexpr std::uint8_t kMiddleLine = 0x80;  // In the top two.
 enum Tag : std::uint8_t {
   kEnd = 0xC0,
-  kMoveOn = 0xC1,      // To (dx, dy) from where the last ended: 12 bits each, in three bytes.
+  kMoveOn = 0xC1,      // To (dx, dy) from where the previous line ended: 12 bits each, in three bytes.
   kMove = 0xC2,        // To (x, y): two numbers of three bytes.
   kMoveFar = 0xC3,     // To (x, y): two of four bytes.
-  kLineOn = 0xC4,      // A line on by (dx, dy), two of two bytes.
-  kLineOnFar = 0xC5,   // A line on to (x, y), two of four bytes.
+  kLineOn = 0xC4,      // A continuing line of (dx, dy), two numbers of two bytes.
+  kLineOnFar = 0xC5,   // A continuing line to (x, y), two numbers of four bytes.
   kFill = 0xC6,        // The rule, the gray and the opacity.
   kFillBox = 0xC7,     // And the box, four numbers of four bytes.
-  kFillRamp = 0xC8,    // The rule, the opacity, a byte of nothing and the ramp.
+  kFillRamp = 0xC8,    // The rule, the opacity, a zero byte and the ramp.
   kFillRampBox = 0xC9  // And the box.
 };
 
@@ -50,14 +50,14 @@ constexpr std::int64_t kMoveOnStep = 2048;
 constexpr std::int64_t kMovePlace = 8388608;  // What three bytes hold.
 
 constexpr bool Within(std::int64_t value, std::int64_t limit) noexcept { return value >= -limit && value < limit; }
-// A number of `bits` bits, as the number with a sign it stands for.
+// A number of `bits` bits, as the signed number that it represents.
 constexpr std::int32_t Signed(std::uint32_t value, unsigned bits) noexcept {
   const std::uint32_t top = std::uint32_t{1} << (bits - 1);
   return static_cast<std::int32_t>(value ^ top) - static_cast<std::int32_t>(top);
 }
 
-// A ramp: three numbers of eight bytes, how many stops, how it spreads,
-// and for each stop its place in four bytes, its gray and how solid.
+// A ramp: three numbers of eight bytes, the number of stops, the spread, and
+// for each stop its offset in four bytes, its gray and its alpha.
 constexpr std::size_t kRampBytes = 24 + 2 + (GrayRamp::kMostStops * 6);
 constexpr std::size_t kMostRecord = 4 + kRampBytes + 16;
 static_assert(kMostRecord < SpoolWriter::kChunkBytes);
@@ -98,7 +98,8 @@ class Built {
   std::size_t size_ = 0;
 };
 
-// A record being read back. Reading past its chunk's end says so.
+// A record being read back. Fits() reports whether a read would pass the
+// chunk's end.
 class Reading {
  public:
   Reading(std::span<const std::uint8_t> bytes, std::size_t at) noexcept : bytes_(bytes), at_(at) {}
@@ -142,8 +143,8 @@ class Reading {
   std::size_t at_ = 0;
 };
 
-// How long each record is, by its first byte; nothing for one there is
-// not.
+// The length of each record, by its first byte; 0 for a first byte that begins
+// no record.
 constexpr std::size_t RecordBytes(std::uint8_t first) noexcept {
   if ((first & 0x80U) == kShortLine) {
     return 2;
@@ -263,8 +264,9 @@ void SpoolWriter::Line(Place from, Place to) noexcept {
   if (!recording_ || from.y == to.y) {
     return;
   }
-  // Which bands it crosses. Worked out in 32 bits, which hold a place and
-  // a band's height: the device divides those far more quickly than 64.
+  // Which bands it crosses, computed in 32 bits, which hold a place and a
+  // band's height: the device divides 32-bit numbers far more quickly than
+  // 64-bit ones.
   const std::int32_t low = std::min(from.y, to.y);
   const std::int32_t high = std::max(from.y, to.y);
   if (high <= 0) {
@@ -277,7 +279,8 @@ void SpoolWriter::Line(Place from, Place to) noexcept {
   for (std::size_t band = first; band <= last && recording_; ++band) {
     Band& kept = band_[band];
     if (!kept.hasEnd || kept.end != from) {
-      // It begins somewhere else: a move to there, as short as will say it.
+      // It begins somewhere else: record a move to its start, in the shortest
+      // form that holds it.
       const std::int64_t mx = std::int64_t{from.x} - kept.end.x;
       const std::int64_t my = std::int64_t{from.y} - kept.end.y;
       if (kept.hasEnd && Within(mx, kMoveOnStep) && Within(my, kMoveOnStep)) {
@@ -298,15 +301,15 @@ void SpoolWriter::Line(Place from, Place to) noexcept {
       }
     }
     if (!recording_) {
-      break;  // The move was not taken.
+      break;  // The move was not recorded.
     }
-    // And the line on from there, as short as will say it.
+    // Then the continuing line, in the shortest form that holds it.
     if (Within(dx, kShortAcross) && Within(dy, kShortDown)) {
       Built record(static_cast<std::uint8_t>(kShortLine | (static_cast<std::uint32_t>(dx) & 0x7FU)));
       record.Byte(static_cast<std::uint8_t>(static_cast<std::uint32_t>(dy) & 0xFFU));
       Record(band, record.Bytes());
     } else if (Within(dx, kMiddleStep) && Within(dy, kMiddleStep)) {
-      // Eleven bits and eleven, the first of them in the first byte.
+      // Eleven bits each, with the top six bits of dx in the first byte.
       const std::uint32_t both =
           ((static_cast<std::uint32_t>(dx) & 0x7FFU) << 11U) | (static_cast<std::uint32_t>(dy) & 0x7FFU);
       Built record(static_cast<std::uint8_t>(kMiddleLine | (both >> 16U)));
@@ -440,7 +443,8 @@ bool SpoolWriter::ReplayStep(Filler& filler) noexcept {
       Fail(next_ >= chunks_ ? SpoolStatus::kBadRecord : SpoolStatus::kStoreFailed);
       return false;
     }
-    // The band's next chunk is the first after this one that is of it.
+    // The band's next chunk is the first chunk after this one that belongs to
+    // the band.
     const std::size_t from = std::size_t{next_} + 1;
     const std::span<const std::uint8_t> after = chunkBands_.first(chunks_).subspan(from);
     const auto found = std::find(after.begin(), after.end(), replayBand_);
@@ -543,7 +547,7 @@ bool SpoolWriter::ReplayStep(Filler& filler) noexcept {
     }
     return true;
   }
-  // The chunk is all given back.
+  // The whole chunk has been replayed.
   loaded_ = false;
   return next_ != kNone;
 }

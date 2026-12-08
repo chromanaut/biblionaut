@@ -6,21 +6,21 @@ namespace bn::draw {
 
 namespace {
 
-// Lines are placed to a 256th of a pixel, and a pixel wholly covered by a
-// shape that goes round it once is 256 in its cell.
+// The filler places lines to a 256th of a pixel, and the count for a pixel that
+// a shape covers wholly, going around it once, is 256.
 constexpr int kStepBits = 8;
-constexpr unsigned kStepShift = 8;  // The same, for shifting a number that has no sign.
+constexpr unsigned kStepShift = 8;  // The same, for shifting an unsigned number.
 constexpr std::int32_t kPixel = 256;
 
 // How far `top` may be from the picture's first row.
 constexpr std::int32_t kFurthestTop = 1048576;
 
-// `over` over `under`, which is more than nothing, rounded down. Most of
-// what is divided here is small, and the device divides 32 bits far more
-// quickly than 64.
+// `over` divided by `under`, which is positive, rounded down. Most numbers
+// divided here are small, and the device divides 32-bit numbers far more
+// quickly than 64-bit ones.
 std::int64_t Floored(std::int64_t over, std::int64_t under) noexcept {
   if (under <= 0) {
-    return 0;  // Nothing here divides by that; and nothing could.
+    return 0;  // No caller here divides by such a number, and none could.
   }
   if (over >= INT32_MIN && over <= INT32_MAX && under <= INT32_MAX) {
     const auto small = static_cast<std::int32_t>(over);
@@ -35,15 +35,15 @@ std::int64_t Floored(std::int64_t over, std::int64_t under) noexcept {
 // The row a height is in.
 std::int32_t RowOf(std::int32_t y) noexcept { return ShiftDown(y, kStepBits); }
 
-// How much of a pixel is covered, out of 256, where the outline has gone
-// round it `winding` 256ths of a time.
+// How much of a pixel is covered, out of 256, where the outline has gone around
+// it `winding` 256ths of a time.
 std::uint32_t Covered(std::int32_t winding, FillRule rule) noexcept {
   const auto size = static_cast<std::uint32_t>(winding < 0 ? -winding : winding);
   if (rule == FillRule::kNonZero) {
     return std::min<std::uint32_t>(size, kPixel);
   }
-  // Round once is in, round twice is out again, and so on: the count is
-  // folded back on itself at each whole number.
+  // Around once is inside, around twice is outside again, and so on: the count
+  // folds back on itself at each whole number.
   const std::uint32_t folded = size & 511U;
   return folded <= kPixel ? folded : 512U - folded;
 }
@@ -73,8 +73,8 @@ bool Filler::Begin(std::span<std::uint8_t> gray, std::size_t width, std::int32_t
   cellsTouched_ = 0;
   pixelsVisited_ = 0;
   std::fill(cells_.begin(), cells_.end(), std::int16_t{0});
-  // After the cells, for each row: the first cell in use and the last. A
-  // first after the last says the row has none.
+  // After the cells, for each row: the first and the last cell in use. A first
+  // after the last means that the row has none.
   const std::size_t extents = width * rows;
   for (std::size_t row = 0; row < rows; ++row) {
     cells_[extents + (2 * row)] = static_cast<std::int16_t>(width_);
@@ -112,8 +112,8 @@ void Filler::CloseOutline() noexcept {
 }
 
 void Filler::Add(std::int32_t row, std::int32_t pixel, std::int32_t amount) noexcept {
-  // What is right of the strip changes nothing in it. What is left of it
-  // covers every pixel of its row, as if it were in the first.
+  // Anything to the right of the strip changes nothing in it. Anything to the
+  // left of it covers every pixel of its row, as if it were in the first pixel.
   if (amount == 0 || pixel >= width_) {
     return;
   }
@@ -121,7 +121,7 @@ void Filler::Add(std::int32_t row, std::int32_t pixel, std::int32_t amount) noex
   const auto wide = static_cast<std::size_t>(width_);
   const auto at = static_cast<std::size_t>(row);
   std::int16_t& cell = cells_[(at * wide) + static_cast<std::size_t>(pixel)];
-  // Cells wrap round rather than overflow: see the limit in fill.h.
+  // Cells wrap around rather than overflow: see the limit in fill.h.
   cell = static_cast<std::int16_t>(
       static_cast<std::uint16_t>(static_cast<std::uint16_t>(cell) + static_cast<std::uint16_t>(amount)));
   const std::size_t extents = (wide * static_cast<std::size_t>(rows_)) + (2 * at);
@@ -136,8 +136,8 @@ void Filler::AddLine(Place from, Place to) noexcept {
   if (rows_ == 0 || from.y == to.y) {
     return;
   }
-  // The line is taken from its upper end to its lower, and `sign` says
-  // which way it really ran.
+  // Take the line from its upper end to its lower end, with `sign` recording
+  // the direction it actually ran.
   std::int32_t sign = 1;
   if (from.y > to.y) {
     std::swap(from, to);
@@ -147,10 +147,10 @@ void Filler::AddLine(Place from, Place to) noexcept {
     return;
   }
 
-  // A pixel either side of the strip is kept, and what lies beyond that is
-  // cut off: on the left it counts for its height alone, on the right for
-  // nothing. Where the line crosses those two edges is worked out from the
-  // whole line, so it is the same whichever strip is being drawn.
+  // Keep one pixel on either side of the strip, and cut off what lies beyond:
+  // on the left, it counts only through its vertical extent, and on the right,
+  // not at all. The points where the line crosses those two edges are computed
+  // from the whole line, so they are the same whichever strip is being drawn.
   const std::int32_t left = -kPixel;
   const std::int32_t right = (width_ + 1) * kPixel;
   if (from.x <= left && to.x <= left) {
@@ -162,8 +162,8 @@ void Filler::AddLine(Place from, Place to) noexcept {
   }
   const std::int64_t dx = std::int64_t{to.x} - from.x;
   const std::int64_t dy = std::int64_t{to.y} - from.y;
-  // The height at which the line is `x` across. It only crosses an edge if
-  // it is not upright, so `dx` is not nothing here.
+  // The height at which the line reaches `x`. It crosses an edge only if it is
+  // not vertical, so `dx` is not 0 here.
   const auto heightAt = [&from, &to, dx, dy](std::int32_t x) noexcept {
     const std::int64_t along = (std::int64_t{x} - from.x) * dy;
     const std::int64_t y = from.y + (dx > 0 ? Floored(along, dx) : Floored(-along, -dx));
@@ -203,9 +203,9 @@ void Filler::AddBeside(std::int32_t top, std::int32_t bottom, std::int32_t sign)
 void Filler::AddAcross(std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, std::int32_t sign) noexcept {
   const std::int64_t dx = std::int64_t{x1} - x0;
   const std::int64_t dy = std::int64_t{y1} - y0;
-  // How far across the line is at a height: always worked out from its two
-  // ends, never from where the last row left off, so that every strip
-  // finds it in the same place.
+  // The line's x at a height: always computed from its two ends, never from
+  // where the previous row left off, so that every strip finds it in the same
+  // place.
   const auto acrossAt = [x0, y0, x1, y1, dx, dy](std::int32_t y) noexcept {
     if (y == y0) {
       return x0;
@@ -232,16 +232,16 @@ void Filler::AddAcross(std::int32_t x0, std::int32_t y0, std::int32_t x1, std::i
   }
 }
 
-// What a slice of a line adds to its row. Every pixel to the right of the
-// line gains the slice's height, every pixel to the left of it nothing,
-// and a pixel the line passes through gains as much of the height as lies
-// to the right of the line within it.
+// Adds a slice of a line to its row. Every pixel to the right of the line gains
+// the slice's height, every pixel to the left of it gains nothing, and a pixel
+// that the line passes through gains the part of the height that lies to the
+// right of the line within it.
 //
-// Cells hold differences: a cell is what its pixel gains beyond what the
-// pixel before it gained. So the cells a slice adds to are those of the
-// pixels it passes through and the one after, and what it adds to them
-// comes to its height exactly, however the parts are rounded. That is what
-// keeps a shape's cover from leaking along the row past its far edge.
+// Cells hold differences: a cell holds what its pixel gains beyond what the
+// previous pixel gained. So a slice adds to the cells of the pixels it passes
+// through and of the pixel after them, and what it adds to them sums to its
+// height exactly, however the parts are rounded. That keeps a shape's coverage
+// from leaking along the row past its far edge.
 void Filler::AddSlice(std::int32_t row, std::int32_t x0, std::int32_t x1, std::int32_t height) noexcept {
   if (height == 0) {
     return;
@@ -251,8 +251,8 @@ void Filler::AddSlice(std::int32_t row, std::int32_t x0, std::int32_t x1, std::i
   const std::int32_t first = ShiftDown(nearer, kStepBits);
   const std::int32_t firstEdge = first * kPixel;
   if (further <= firstEdge + kPixel) {
-    // All within one pixel. It gains the height less the share that lies
-    // left of the line, which goes on the middle of the slice; and the
+    // All within one pixel. The pixel gains the height minus the share that
+    // lies left of the line, which depends on the middle of the slice; and the
     // pixel after it gains the rest.
     const std::int32_t middle = (x0 + x1) - (2 * firstEdge);
     const std::int32_t rest = ShiftDown((height * middle) + kPixel, kStepBits + 1);
@@ -261,13 +261,13 @@ void Filler::AddSlice(std::int32_t row, std::int32_t x0, std::int32_t x1, std::i
     return;
   }
 
-  // Across several pixels. What each has gained, once the line has passed
-  // it, is worked out a pixel at a time and then rounded, and each cell is
-  // given the difference between its pixel and the one before.
+  // Across several pixels. The loop computes what each pixel has gained once
+  // the line has passed it, one pixel at a time, rounds it, and gives each cell
+  // the difference between its pixel and the previous one.
   const std::int32_t sign = height < 0 ? -1 : 1;
   const auto size = static_cast<std::uint32_t>(height < 0 ? -height : height);
   const auto span = static_cast<std::uint32_t>(further - nearer);
-  // What a whole pixel of the line's way across adds, in 16,384ths.
+  // What each whole pixel of the line's horizontal extent adds, in 16,384ths.
   constexpr unsigned kFiner = 14;
   constexpr std::uint64_t kHalf = 8192;
   const std::uint64_t perPixel = (size << (kFiner + kStepShift)) / span;
@@ -276,8 +276,8 @@ void Filler::AddSlice(std::int32_t row, std::int32_t x0, std::int32_t x1, std::i
   const auto inLast = static_cast<std::uint64_t>(further - (last * kPixel));
   const std::uint64_t whole = std::uint64_t{size} << kFiner;
 
-  // The line cuts a corner off the first pixel and off the last, each a
-  // triangle; between them the gain goes up by the same amount a pixel.
+  // The line cuts a triangular corner off the first pixel and off the last;
+  // between them, the gain rises by the same amount per pixel.
   constexpr unsigned kHalfOfSquare = 1 + (2 * kStepShift);
   std::uint64_t gained = (perPixel * inFirst * inFirst) >> kHalfOfSquare;
   std::int32_t given = 0;
@@ -302,8 +302,7 @@ void GrayRamp::Begin() noexcept {
   for (std::size_t stop = 1; stop < stops; ++stop) {
     offsets[stop] = std::max(offsets[stop], offsets[stop - 1]);
     const std::int64_t length = std::int64_t{offsets[stop]} - offsets[stop - 1];
-    // Two stops in one place are a step, with no part between them to go
-    // along.
+    // Two stops at the same offset make a step, with no segment between them.
     grayRates_[stop] = length == 0 ? 0 : ((std::int64_t{grays[stop]} - grays[stop - 1]) * kRateOne) / length;
     alphaRates_[stop] = length == 0 ? 0 : ((std::int64_t{alphas[stop]} - alphas[stop - 1]) * kRateOne) / length;
   }
@@ -320,7 +319,8 @@ void GrayRamp::At(std::int64_t along, std::uint8_t& gray, std::uint8_t& alpha) c
       along = std::clamp<std::int64_t>(along, 0, kOne);
       break;
     case Spread::kReflect: {
-      // To and fro: twice the ramp's length, and back down the second half.
+      // Alternating directions: the pattern repeats every two ramp lengths, and
+      // runs backwards in the second half.
       constexpr std::int64_t kTwice = 2 * kOne;
       along = ((along % kTwice) + kTwice) % kTwice;
       if (along > kOne) {
@@ -332,8 +332,9 @@ void GrayRamp::At(std::int64_t along, std::uint8_t& gray, std::uint8_t& alpha) c
       along = ((along % kOne) + kOne) % kOne;
       break;
   }
-  // The first stop beyond the place: the place is between it and the one
-  // before. At a step, the place where both stops are is past the first.
+  // The first stop beyond the position: the position lies between it and the
+  // previous stop. At a step, a position at the step's offset counts as past
+  // both of its stops.
   std::size_t after = 0;
   while (after < stops && offsets[after] <= along) {
     ++after;
@@ -375,11 +376,11 @@ void Filler::Fill(FillRule rule, const GrayRamp& ramp, std::uint8_t opacity, Poi
 void Filler::FillWithin(FillRule rule, std::uint8_t gray, const GrayRamp* ramp, std::uint8_t opacity, const Place* from,
                         const Place* to) noexcept {
   CloseOutline();
-  // Opacity out of 256, so that the whole of it leaves nothing showing.
+  // Opacity out of 256, so that full opacity leaves nothing underneath showing.
   const auto outOf256 = [](std::uint32_t solid) noexcept { return solid + (solid >> 7U); };
   const std::uint32_t strength = outOf256(opacity);
-  // Along a ramp, where each pixel is: held to where no sum below can
-  // overflow, whatever the ramp says.
+  // Each pixel's position along a ramp: clamped so that no sum below can
+  // overflow, whatever the ramp holds.
   const std::int64_t rampAt = ramp == nullptr ? 0 : std::clamp(ramp->at, -GrayRamp::kFurthest, GrayRamp::kFurthest);
   const std::int64_t rampAcross =
       ramp == nullptr ? 0 : std::clamp(ramp->across, -GrayRamp::kMostStep, GrayRamp::kMostStep);
@@ -393,10 +394,11 @@ void Filler::FillWithin(FillRule rule, std::uint8_t gray, const GrayRamp* ramp, 
     const std::int64_t inside = std::min<std::int64_t>(start + kPixel, high) - std::max<std::int64_t>(start, low);
     return static_cast<std::uint32_t>(std::clamp<std::int64_t>(inside, 0, kPixel));
   };
-  // The pixels that lie wholly inside the box across: from the first whose
-  // left edge is not left of the box's, up to the one whose right edge is
-  // past the box's. For those, in a row that is wholly inside it down, the
-  // box changes nothing, and nothing is worked out for it.
+  // The pixels that lie wholly inside the box horizontally: from the first
+  // whose left edge is not left of the box's left edge, up to the one whose
+  // right edge is past the box's right edge. For those pixels, in a row that
+  // lies wholly inside the box vertically, the box changes nothing, and the
+  // loop computes nothing for it.
   const std::int64_t wholeFrom = boxed ? ShiftDown(std::int64_t{from->x} + (kPixel - 1), kStepBits) : 0;
   const std::int64_t wholeTo = boxed ? ShiftDown(std::int64_t{to->x}, kStepBits) : 0;
   for (std::int32_t row = firstRow_; row <= lastRow_; ++row) {
@@ -408,9 +410,9 @@ void Filler::FillWithin(FillRule rule, std::uint8_t gray, const GrayRamp* ramp, 
     const std::int32_t last = cells_[extents + (2 * at) + 1];
     cells_[extents + (2 * at)] = static_cast<std::int16_t>(width_);
     cells_[extents + (2 * at) + 1] = -1;
-    // Going along the row, the cells add up to how many times the outline
-    // has gone round each pixel. Past the last cell in use that changes no
-    // more: the row is done unless the shape runs on to the strip's edge.
+    // Along the row, the cells sum to how many times the outline has gone
+    // around each pixel. Past the last cell in use, the sum stops changing: the
+    // row is done unless the shape continues to the strip's edge.
     std::uint16_t sum = 0;
     for (std::int32_t pixel = first; pixel < width_; ++pixel) {
       const std::size_t index = (at * wide) + static_cast<std::size_t>(pixel);
@@ -431,7 +433,8 @@ void Filler::FillWithin(FillRule rule, std::uint8_t gray, const GrayRamp* ramp, 
       std::uint32_t cover = Covered(static_cast<std::int16_t>(sum), rule) * pixelStrength;
       const bool wholePixel = wholeRow && pixel >= wholeFrom && pixel < wholeTo;
       if (boxed && cover != 0 && !wholePixel) {
-        // Only as much of it as is inside the box, across and down.
+        // Only the part of it that is inside the box, horizontally and
+        // vertically.
         const std::uint32_t inside = ((share(std::int64_t{pixel} * kPixel, from->x, to->x) * rowShare) + 128U) >> 8U;
         cover = ((cover * inside) + 128U) >> 8U;
       }

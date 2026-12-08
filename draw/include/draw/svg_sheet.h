@@ -7,8 +7,8 @@
 
 namespace bn::draw {
 
-// What a style sheet held that was not read. Dropped() has one bit for
-// each kind met.
+// What a style sheet contained that the sheet reader did not parse. Dropped()
+// has one bit for each kind that the sheet reader encountered.
 enum class SvgSheetDropped : std::uint8_t {
   kSelector = 1U << 0U,  // A selector other than a class or an element's name: its rule is passed over.
   kAtRule = 1U << 1U,    // An `@` rule, such as `@media` or `@import`: passed over, with its block.
@@ -17,7 +17,7 @@ enum class SvgSheetDropped : std::uint8_t {
   kUnended = 1U << 3U,  // The sheet ended inside a rule, a comment or a string: what was not finished is lost.
 };
 
-// What a selector picks out.
+// What a selector matches.
 struct SvgSelector {
   enum class Kind : std::uint8_t {
     kClass,    // `.name`: an element with `name` among its classes.
@@ -28,7 +28,7 @@ struct SvgSelector {
   std::string_view name;
 };
 
-// One thing a style sheet says.
+// One item that SvgSheetReader reports from a style sheet.
 struct SvgSheetToken {
   enum class Kind : std::uint8_t {
     kNone,         // Nothing yet: the text ran out.
@@ -40,80 +40,84 @@ struct SvgSheetToken {
 
   Kind kind = Kind::kNone;
   SvgSelector selector;
-  // In small letters, as CSS takes a property's name whatever its case.
+  // In lowercase, because CSS treats a property's name the same in any case.
   std::string_view property;
-  // Without the space round it. As written otherwise, `!important` and all.
+  // As written, `!important` included, but without the whitespace around it.
   std::string_view value;
 };
 
-// Reads the text of an SVG file's own style sheet, the inside of a
-// `<style>` element, as much of CSS as the drawings in books use.
+// Parses the text of an SVG file's own style sheet, the contents of a
+// `<style>` element: as much of CSS as the drawings in books use.
 //
-// Of every sheet inside a drawing in the books, every selector is a class,
-// `.st0`, or an element's name, `path`; and what they set is a handful of
-// properties. So this reads rules whose selectors are each one of those,
-// and gives the declarations of each as they are written; which of them
-// matter, and what they come to, is for whoever reads it. A rule with any
-// other selector is passed over whole, as CSS passes over a rule with one
-// it does not understand, and so is an `@` rule; Dropped() says what was.
+// In every sheet inside a drawing in the books, every selector is a class,
+// `.st0`, or an element's name, `path`, and the sheets set only a handful of
+// properties. So this reader parses rules whose selectors are each one of
+// those, and reports the declarations of each rule as they are written. The
+// caller decides which of them matter and what they mean. The sheet reader
+// skips a whole rule that has any other selector, as CSS skips a rule with a
+// selector it does not understand, and it skips an `@` rule too. Dropped()
+// reports what it skipped.
 //
-// The text comes in pieces of any size, cut anywhere. Comments are passed
-// over, and so are the `<!--` and `-->` a sheet may be written inside. A
-// value may have strings and brackets in it, and a semicolon inside either
-// does not end it.
+// The text arrives in pieces of any size, split anywhere. The sheet reader
+// skips comments, and also the `<!--` and `-->` that a sheet may be written
+// inside. A value may contain strings and brackets, and a semicolon inside
+// either does not end the value.
 //
-// It gives one thing at a call, and holds no more of the sheet than one
-// rule's selectors and one declaration: kLongestSelectors bytes, and
-// kLongestProperty and kLongestValue. Whatever the text, it ends with a
-// report of what it dropped. The object is 284 bytes on the device.
+// The sheet reader reports one item per call, and holds no more of the sheet
+// than one rule's selectors and one declaration: kLongestSelectors bytes, and
+// kLongestProperty and kLongestValue. Whatever the text, reading ends with a
+// report of what the sheet reader dropped. The object is 284 bytes on the
+// device.
 class SvgSheetReader {
  public:
   // The most bytes of selectors before a rule's `{`, of a property's name,
-  // and of a value. A rule or a declaration that is longer is passed over.
+  // and of a value. The sheet reader skips a rule or a declaration that is
+  // longer.
   static constexpr std::size_t kLongestSelectors = 128;
   static constexpr std::size_t kLongestProperty = 32;
   static constexpr std::size_t kLongestValue = 80;
 
-  // Takes text from the front of `text` until it has something to tell,
-  // and says it in `token`. Returns how many bytes it took, which may be
-  // none when it has something still to tell from what it took before.
-  // Call it until the text is gone and `token` says nothing.
+  // Consumes text from the front of `text` until it has an item to report,
+  // and returns the item in `token`. Returns how many bytes it consumed, which
+  // may be none when it still has an item to report from text it consumed
+  // before. Call it until the text is used up and `token` holds nothing.
   [[nodiscard]] std::size_t Next(std::string_view text, SvgSheetToken& token) noexcept;
 
-  // Says the sheet has ended. Anything begun and not finished is dropped.
+  // Signals the end of the sheet, and drops anything begun and not finished.
   void Finish() noexcept;
 
-  // A bit of SvgSheetDropped for each kind of thing passed over.
+  // One bit of SvgSheetDropped for each kind of content the sheet reader
+  // skipped.
   std::uint8_t Dropped() const noexcept { return dropped_; }
 
  private:
   enum class State : std::uint8_t {
     kSelectors,  // Before a rule's `{`.
-    kTelling,    // Giving out the selectors of a rule whose `{` has come.
+    kTelling,    // Reporting the selectors of a rule whose `{` has arrived.
     kProperty,   // Inside a rule, reading a property's name.
     kValue,      // After its colon.
-    kSkipping,   // Passing over a block, or a statement up to its `;`.
+    kSkipping,   // Skipping a block, or a statement up to its `;`.
   };
 
-  // What one byte does. True if there is something to tell. Take() sees to
-  // comments, and gives Byte() everything else.
+  // Handles one byte, and returns true if there is an item to report. Take()
+  // handles comments, and passes everything else to Byte().
   bool Take(char c, SvgSheetToken& token) noexcept;
   bool Byte(char c, SvgSheetToken& token) noexcept;
-  // What the selectors before a `{` come to. True if every one can be read.
+  // Parses the selectors before a `{`. Returns true if it can parse every one.
   bool ReadSelectors() noexcept;
   bool NextSelector(SvgSheetToken& token) noexcept;
   bool EndDeclaration(SvgSheetToken& token) noexcept;
-  // Passes over a block, `depth` deep, and then reads selectors again.
+  // Skips a block, `depth` deep, and then reads selectors again.
   void Skip(std::uint32_t depth) noexcept;
-  // Keeps track of a string, in whatever state: true if `c` was in one, or
-  // began or ended one.
+  // Tracks strings, whatever state the sheet reader is in. Returns true if `c`
+  // was inside a string, or began or ended one.
   bool InString(char c) noexcept;
 
   State state_ = State::kSelectors;
-  State resume_ = State::kSelectors;  // What skipping goes back to.
+  State resume_ = State::kSelectors;  // The state to return to after skipping.
   std::uint8_t dropped_ = 0;
-  // A comment, a string, and what came just before, which may begin or
-  // end a comment.
+  // Whether the sheet reader is in a comment or a string, and the byte just
+  // before, which may begin or end a comment.
   bool inComment_ = false;
   bool afterSlash_ = false;  // A `/` that may begin a comment, held back.
   bool afterStar_ = false;   // A `*` in a comment that may end it.
@@ -121,13 +125,13 @@ class SvgSheetReader {
   bool escaped_ = false;     // After a `\` in a string.
   std::uint32_t depth_ = 0;  // Blocks open while skipping.
   std::uint8_t brackets_ = 0;
-  bool ruleEnded_ = false;  // The `}` of a rule has come, and the end of the rule is yet to be told.
+  bool ruleEnded_ = false;  // The `}` of a rule has arrived, and the sheet reader has yet to report the rule's end.
 
   std::array<char, kLongestSelectors> selectors_{};
   std::size_t selectorsSize_ = 0;
   bool selectorsTooLong_ = false;
-  std::size_t telling_ = 0;     // How far through the selectors the telling has got,
-  std::size_t tellingEnd_ = 0;  // and where they end.
+  std::size_t telling_ = 0;     // Where the next selector to report begins,
+  std::size_t tellingEnd_ = 0;  // and where the selectors end.
 
   std::array<char, kLongestProperty> property_{};
   std::size_t propertySize_ = 0;

@@ -17,81 +17,88 @@
 
 namespace bn::draw {
 
-// How making a picture has gone.
+// The status of making a picture.
 enum class PictureMakeStatus : std::uint8_t {
-  kOk = 0,      // Well so far, or to the end.
-  kNotBegun,    // Nothing has been begun, or Make() was asked for before the header was known.
-  kNotMade,     // A kind of file that is not read here: not a PNG, a JPEG or a GIF.
-  kUnreadable,  // The reader of its kind stopped: ReaderStatusName() says why.
-  kInterlaced,  // A PNG or a GIF whose rows are interlaced, which are not read here.
-  kNoRoom,      // Its rows, as they are read, need more than the room given for them.
-  kBadSize,     // Asked for a size of nothing, wider than the memory given, or that the scaler will not make.
-  kTooLarge,    // More pixels than kMostPixels, as its header says.
+  kOk = 0,      // No error so far, or the picture is finished.
+  kNotBegun,    // Nothing has been begun, or the caller called Make() before the header was known.
+  kNotMade,     // A kind of file that the maker does not read: not a PNG, a JPEG or a GIF.
+  kUnreadable,  // The reader for the file's kind stopped: ReaderStatusName() reports why.
+  kInterlaced,  // A PNG or a GIF whose rows are interlaced, which the maker does not read.
+  kNoRoom,      // The picture's rows, as decoded, need more than the room supplied for them.
+  kBadSize,     // The requested size is zero, wider than the memory supplied, or one that the scaler rejects.
+  kTooLarge,    // More pixels than kMostPixels, according to the header.
 };
 
 // The name of a status, for diagnostics: "ok", "not begun", "not made",
 // "unreadable", "interlaced", "no room", "bad size", "too large".
 const char* PictureMakeStatusName(PictureMakeStatus status) noexcept;
 
-// A picture's file made a size and a panel's levels: read (draw/png.h,
-// draw/jpeg.h, draw/gif.h), made the size asked (draw/scale.h) and dithered
-// (draw/dither.h), its rows given out from the top, each as it is made.
+// Makes a picture file at a size and in a panel's levels: reads it
+// (draw/png.h, draw/jpeg.h, draw/gif.h), scales it to the requested size
+// (draw/scale.h) and dithers it (draw/dither.h), and outputs its rows from
+// the top, each as soon as it is made.
 //
 //   BeginHeader(source, kind); while (Step()) {}  // its header: how large it is
 //   Make(source, width, height, levels, sink); while (Step()) {}
 //
-// The source is read from its start each time: the header is read alone,
-// so that the size it is made can depend on it, and then the file is read
-// through again from its start (a source that cannot go back is opened
-// again). A JPEG is read as small as it can be and still be as large as
-// it is made (JpegReader::ReductionFor()). A GIF is read as its first
-// image, and a GIF's header does not say whether its rows are interlaced,
-// as a PNG's does: Make() takes an interlaced GIF, and Step() ends with
-// kInterlaced once the image's own descriptor says so, before any row.
+// The maker reads the source from its start each time. It reads the header
+// alone, so that the size at which it makes the picture can depend on the
+// header, and then reads the file again from its start (the caller reopens a
+// source that cannot go back). It decodes a JPEG as small as it can while
+// the result is still at least as large as the size it makes
+// (JpegReader::ReductionFor()). It decodes a GIF as its first image. Unlike
+// a PNG's header, a GIF's header does not record whether its rows are
+// interlaced: Make() accepts an interlaced GIF, and Step() ends with
+// kInterlaced as soon as the image's own descriptor states that the image is
+// interlaced, before any row.
 //
-// A row given out is a byte a pixel, each the gray of its level as the
-// ditherer has it: 0 for black and 255 for white, and between them the
-// levels evenly spaced. The sink may change it; it stays the sink's until
+// An output row has one byte per pixel, each the gray of its level as the
+// ditherer defines it: 0 for black, 255 for white, and the levels evenly
+// spaced between them. The sink may change the row; the sink owns it until
 // the next Step().
 //
-// Memory is the caller's (Memory below), and nothing is taken besides. The
-// object is about 13 KB, its readers inside it: keep it off a stack.
+// The caller supplies the memory (Memory below), and the maker allocates
+// nothing else. The object is about 13 KB, with its readers inside it, so
+// keep it off the stack.
 //
-// One call's work. Step() does one of these and returns: a step of the
-// reader of the picture's kind, which gives at most one row and takes at
-// most MostInputPerStep() from its source; or one row of the picture at
-// its new size made, dithered and given out, which is as much work as the
-// row is wide. A row the reader gives is taken by the scaler as it comes,
-// which is a pass over it and over the new width. How many steps there are
-// is the picture's to decide: about one for each of its rows and each of
-// the new ones, and the steps of reading what lies between.
+// Work per call. Each call of Step() does one of the following things and
+// returns. It does one step of the reader for the picture's kind, which
+// outputs at most one row and consumes at most MostInputPerStep() from its
+// source. Or it makes one row of the picture at its new size, dithers it and
+// outputs it, which is work in proportion to the row's width. The scaler
+// accepts each row that the reader outputs as it comes, with one pass over
+// the row and one over the new width. The number of steps depends on the
+// picture: about one for each of its rows and each new row, plus the steps
+// that read what lies between.
 //
-// All of it together grows with the picture's pixels, which a few bytes of
-// a file can make many: a GIF's screen is white where its image is not, and
-// a PNG's rows of one gray compress a thousand to a byte. So a picture of
-// more pixels than kMostPixels, as its header says, is refused once the
-// header is read (kTooLarge): a JPEG's too, read smaller or not, since every
-// block of it is decoded.
+// The total work grows with the picture's number of pixels, and a few bytes
+// of a file can produce very many: a GIF's screen is white where its image
+// is not, and a PNG's rows of one gray compress a thousand to one. So the
+// maker rejects a picture of more than kMostPixels pixels, according to its
+// header, as soon as it has read the header (kTooLarge). That includes a
+// JPEG, whether or not the maker decodes it smaller, because the JPEG reader
+// decodes every block of it.
 //
-// With a clock, the time spent in each part is added up (Times()): the
-// sink's own time is not counted in any of them.
+// With a clock, the maker adds up the time spent in each part (Times()), and
+// counts none of the sink's own time in any of them.
 //
 // Used by one task.
 class PictureMaker {
  public:
-  // The caller's memory. `widest` is the widest picture that will be made.
+  // Memory that the caller supplies. `widest` is the width of the widest
+  // picture that the maker will make.
   struct Memory {
     std::span<std::uint8_t> window;  // PngReader::kWindowBytes: PNG's inflater, or GIF's tables.
-    std::span<std::uint8_t> rows;    // The reader's rows: the most a picture's rows may need as they are read.
+    std::span<std::uint8_t> rows;    // The reader's rows: the most room a picture's rows may need as decoded.
     std::span<std::uint32_t> sums;   // Scaler::SumsFor(widest).
     std::span<std::uint8_t> scaled;  // `widest` bytes: the scaler's row.
     std::span<std::uint8_t> row;     // `widest` bytes: a row being dithered.
     std::span<std::int16_t> errors;  // Ditherer::ErrorsFor(widest).
   };
 
-  // Where the time of making a picture went, in microseconds.
+  // The time spent on each part of making a picture, in microseconds.
   struct Times {
-    std::uint64_t reading = 0;  // Reading the file, and turning it into rows of gray.
+    std::uint64_t reading = 0;  // Reading the file and decoding it into rows of gray.
     std::uint64_t scaling = 0;
     std::uint64_t dithering = 0;
   };
@@ -99,12 +106,13 @@ class PictureMaker {
   // The most pixels a picture may have, its width times its height.
   static constexpr std::uint64_t kMostPixels = 16777216;
 
-  // The most bytes one Step() takes from its source, whatever the file.
+  // The most bytes that one Step() consumes from its source, whatever the
+  // file.
   static constexpr std::size_t MostInputPerStep() noexcept {
     return std::max({PngReader::MostInputPerStep(), JpegReader::MostInputPerStep(), GifReader::MostInputPerStep()});
   }
 
-  // `clock` may be null, and then nothing is timed.
+  // `clock` may be null, and then the maker times nothing.
   PictureMaker(const Memory& memory, core::Clock* clock) noexcept;
 
   PictureMaker(const PictureMaker&) = delete;
@@ -112,51 +120,57 @@ class PictureMaker {
   ~PictureMaker() = default;
 
   // Begins reading the header of a file of `kind` from the start of
-  // `source`, which has to last until Step() says there is no more. A kind
-  // that is not read here is refused at once (kNotMade).
+  // `source`, which must last until Step() returns false. The maker at once
+  // rejects a kind of file that it does not read (kNotMade).
   void BeginHeader(core::ByteSource& source, core::PictureKind kind) noexcept;
-  // Whether the header is known, and the picture's size as it says: known
-  // for a picture refused as too large, or interlaced, as well.
+  // Whether the header is known, and the picture's size as the header
+  // records it. The header is also known for a picture that the maker
+  // rejected as too large or as interlaced.
   bool HeaderKnown() const noexcept { return headerKnown_; }
   std::uint32_t Width() const noexcept { return width_; }
   std::uint32_t Height() const noexcept { return height_; }
-  // What the file is, as its reader names it: "palette", "baseline 4:2:0",
+  // The file's kind, as its reader names it: "palette", "baseline 4:2:0",
   // and for a GIF its version, "89a" or "87a".
   const char* KindName() const noexcept;
 
-  // Once the header is known: begins making the picture `width` by
-  // `height` in `levels` levels, reading `source` from its start again,
-  // the rows going to `sink`. Both have to last until Step() says there is
-  // no more. False, with the status saying why, if it cannot be made.
+  // Once the header is known: begins making the picture at `width` by
+  // `height` in `levels` levels, reading `source` from its start again and
+  // passing the rows to `sink`. Both must last until Step() returns false.
+  // Returns false, with the status set to the reason, if the maker cannot
+  // make the picture.
   [[nodiscard]] bool Make(core::ByteSource& source, std::uint32_t width, std::uint32_t height, std::uint32_t levels,
                           RowSink& sink) noexcept;
 
-  // One step. True while there is more to do.
+  // Does one step. Returns true while there is more to do.
   [[nodiscard]] bool Step() noexcept;
 
   PictureMakeStatus Status() const noexcept { return status_; }
-  // The status of the reader of the picture's kind: "ok" while it is well.
+  // The status of the reader for the picture's kind: "ok" while the reader
+  // has no error.
   const char* ReaderStatusName() const noexcept;
-  // Whether every row has been made and given out from a file read whole.
+  // Whether the maker has made and output every row, and has read the file
+  // to its end.
   bool Finished() const noexcept;
-  // How large the picture is read, before it is scaled, and for a JPEG how
-  // much smaller than it is that is (kNone for a PNG or a GIF).
+  // The picture's size as decoded, before scaling, and for a JPEG the
+  // reduction at which it is decoded (kNone for a PNG or a GIF).
   std::uint32_t ReadWidth() const noexcept { return readWidth_; }
   std::uint32_t ReadHeight() const noexcept { return readHeight_; }
   JpegReduction Reduction() const noexcept {
     return kind_ == core::PictureKind::kJpeg ? jpeg_.Reduction() : JpegReduction::kNone;
   }
-  // The room its rows need as they are read, once Make() has been asked:
-  // more than the memory's, and it was refused (kNoRoom).
+  // The room that the picture's rows need as they are decoded, once the
+  // caller has called Make(). If that is more than the memory holds, the
+  // maker rejected the picture (kNoRoom).
   std::uint64_t RowRoom() const noexcept { return rowRoom_; }
-  // How many rows have been given out.
+  // How many rows the maker has output.
   std::uint32_t RowsMade() const noexcept { return scaler_.RowsGiven(); }
   const Times& Timing() const noexcept { return times_; }
 
  private:
   enum class Phase : std::uint8_t { kIdle, kHeader, kMaking };
 
-  // Between the reader and the scaler: takes each row the reader gives.
+  // Between the picture's reader and the scaler: accepts each row that the
+  // reader outputs.
   class Taken final : public RowSink {
    public:
     explicit Taken(PictureMaker& maker) noexcept : maker_(maker) {}
@@ -193,7 +207,7 @@ class PictureMaker {
   RowSink* sink_ = nullptr;
 
   Phase phase_ = Phase::kIdle;
-  core::PictureKind kind_ = core::PictureKind::kOther;  // A PNG, a JPEG or a GIF, once BeginHeader() takes it.
+  core::PictureKind kind_ = core::PictureKind::kOther;  // A PNG, a JPEG or a GIF, once BeginHeader() accepts it.
   bool headerKnown_ = false;
   PictureMakeStatus status_ = PictureMakeStatus::kNotBegun;
   PngHeader pngHeader_;
@@ -206,7 +220,7 @@ class PictureMaker {
   std::uint32_t newWidth_ = 0;
   std::uint64_t rowRoom_ = 0;
   Times times_;
-  std::uint64_t sinkUs_ = 0;  // The sink's time, within the step under way.
+  std::uint64_t sinkUs_ = 0;  // The sink's time within the current step.
 };
 
 }  // namespace bn::draw

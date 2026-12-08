@@ -24,8 +24,8 @@ std::string_view Trimmed(std::string_view text) noexcept {
   return {text.data() + from, to - from};
 }
 
-// The text without the `<!--` and `-->` that a sheet may be written
-// inside, wherever they stand at its front.
+// Returns the text without the `<!--` and `-->` that a sheet may be written
+// inside, however many of them stand at its front.
 std::string_view WithoutMarks(std::string_view text) noexcept {
   constexpr std::string_view kOpen = "<!--";
   constexpr std::string_view kClose = "-->";
@@ -48,7 +48,8 @@ bool BeginsName(char c) noexcept {
 
 bool InName(char c) noexcept { return BeginsName(c) || (c >= '0' && c <= '9'); }
 
-// One selector, if it is one this reads: a class or an element's name.
+// Parses one selector, if it is a kind this reader supports: a class or an
+// element's name.
 bool ReadSelector(std::string_view text, SvgSelector& selector) noexcept {
   text = Trimmed(text);
   SvgSelector read;
@@ -90,7 +91,7 @@ std::size_t SvgSheetReader::Next(std::string_view text, SvgSheetToken& token) no
 }
 
 bool SvgSheetReader::Take(char c, SvgSheetToken& token) noexcept {
-  // A comment is nothing at all, anywhere but inside a string.
+  // The sheet reader ignores a comment anywhere except inside a string.
   if (inComment_) {
     if (afterStar_ && c == '/') {
       inComment_ = false;
@@ -107,8 +108,8 @@ bool SvgSheetReader::Take(char c, SvgSheetToken& token) noexcept {
         inComment_ = true;
         return false;
       }
-      // The `/` held back was itself. On its own it ends nothing, so
-      // there is nothing to tell from it.
+      // The `/` held back did not begin a comment. On its own it ends
+      // nothing, so it produces no item to report.
       static_cast<void>(Byte('/', token));
     }
     if (c == '/') {
@@ -141,7 +142,8 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
   switch (state_) {
     case State::kSelectors:
       if (InString(c)) {
-        // Part of selectors that are not ones this reads; kept, to say so.
+        // Part of selectors that this reader does not support; kept, so that
+        // the sheet reader reports them as dropped.
       } else if (c == '{') {
         const std::string_view written = WithoutMarks({selectors_.data(), selectorsSize_});
         if (!written.empty() && written.front() == '@') {
@@ -155,9 +157,9 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
         }
         return false;
       } else if (c == ';') {
-        // An `@` rule with no block, such as `@import`, ends here. In front
-        // of anything else a semicolon is part of selectors that are not
-        // ones this reads.
+        // An `@` rule with no block, such as `@import`, ends here. After any
+        // other text, a semicolon is part of selectors that this reader does
+        // not support.
         const std::string_view written = WithoutMarks({selectors_.data(), selectorsSize_});
         if (!written.empty() && written.front() == '@') {
           dropped_ |= std::to_underlying(SvgSheetDropped::kAtRule);
@@ -166,7 +168,7 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
           return false;
         }
       } else if (c == '}') {
-        // A `}` with no rule open: what came before it is no rule.
+        // A `}` with no rule open: the text before it is not a rule.
         selectorsSize_ = 0;
         selectorsTooLong_ = false;
         return false;
@@ -180,7 +182,7 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
       return false;
 
     case State::kTelling:
-      // Bytes are only taken once the selectors have all been told.
+      // The sheet reader takes no bytes until it has reported every selector.
       return false;
 
     case State::kProperty:
@@ -199,8 +201,8 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
         token.kind = SvgSheetToken::Kind::kRuleEnd;
         return true;
       } else if (c == '{') {
-        // A block where a declaration should be: passed over, and the rule
-        // goes on after it.
+        // A block where a declaration should be: the sheet reader skips it,
+        // and the rule continues after it.
         Skip(1);
         resume_ = State::kProperty;
       } else if (!IsCssSpace(c)) {
@@ -235,7 +237,8 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
         }
         return true;
       } else if (c == '{') {
-        // A block inside a value makes it no declaration this reads.
+        // A block inside a value makes the declaration one that this reader
+        // does not support.
         propertySize_ = 0;
         declarationTooLong_ = false;
         Skip(1);
@@ -252,7 +255,7 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
 
     case State::kSkipping:
       if (InString(c)) {
-        // A brace in a string is no block.
+        // A brace in a string does not open or close a block.
       } else if (c == '{') {
         depth_ = std::min<std::uint32_t>(depth_ + 1, UINT32_MAX - 1);
       } else if (c == '}') {
@@ -295,7 +298,7 @@ bool SvgSheetReader::ReadSelectors() noexcept {
     }
     rest.remove_prefix(comma + 1);
   }
-  // They are told from where the marks before them end.
+  // The sheet reader reports them from where the marks before them end.
   telling_ = static_cast<std::size_t>(written.data() - selectors_.data());
   tellingEnd_ = telling_ + written.size();
   return true;
@@ -312,7 +315,7 @@ bool SvgSheetReader::NextSelector(SvgSheetToken& token) noexcept {
   const std::size_t comma = rest.find(',');
   const std::size_t length = comma == std::string_view::npos ? rest.size() : comma;
   telling_ += comma == std::string_view::npos ? rest.size() : comma + 1;
-  // Each was read once already, when the `{` came.
+  // ReadSelectors() already parsed each one when the `{` arrived.
   static_cast<void>(
       ReadSelector(std::string_view(rest.begin(), rest.begin() + static_cast<std::ptrdiff_t>(length)), token.selector));
   token.kind = SvgSheetToken::Kind::kSelector;

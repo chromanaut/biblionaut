@@ -13,16 +13,16 @@ constexpr bool IsDigit(char c) noexcept { return c >= '0' && c <= '9'; }
 constexpr bool IsLetter(char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 
 // A name begins with a letter, `_` or `:`, or with any character beyond
-// ASCII, and goes on with those, digits, `-` and `.`.
+// ASCII, and continues with those, digits, `-` and `.`.
 constexpr bool BeginsName(char c) noexcept {
   return IsLetter(c) || c == '_' || c == ':' || static_cast<unsigned char>(c) >= 0x80;
 }
 constexpr bool CarriesName(char c) noexcept { return BeginsName(c) || IsDigit(c) || c == '-' || c == '.'; }
 
-// What follows `<!` where text is marked as text.
+// What follows `<!` at the start of a CDATA section.
 constexpr std::string_view kCDataStart = "[CDATA[";
 
-// The largest character there is, and the range kept for writing the
+// The largest Unicode character, and the range reserved for encoding the
 // larger ones in UTF-16, which are not characters themselves.
 constexpr std::uint32_t kLastCharacter = 0x10FFFF;
 constexpr std::uint32_t kFirstSurrogate = 0xD800;
@@ -89,7 +89,7 @@ std::size_t SvgTagReader::Decoded() noexcept {
     return 0;
   }
 
-  // A character by its number, in tens or, after an `x`, in sixteens.
+  // A numeric character reference: decimal, or hexadecimal after an `x`.
   const bool sixteens = name[1] == 'x' || name[1] == 'X';
   std::uint32_t character = 0;
   std::size_t digits = 0;
@@ -247,7 +247,8 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
           ++at;
           state_ = State::kBeforeValue;
         } else {
-          // An attribute with no value, as HTML writes them: it has none.
+          // An attribute with no value, as HTML writes them: the tag reader
+          // reports no value for it.
           state_ = State::kInTag;
         }
         break;
@@ -300,9 +301,8 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
           ++entitySize_;
           ++at;
         } else {
-          // Not an entity after all: the `&` and what followed it are
-          // given as they were written, and `c` is read again as what it
-          // is.
+          // Not an entity after all: the tag reader reports the `&` and what
+          // followed it as written, and examines `c` afresh.
           state_ = back_;
           return Give(kind, {entity_.data(), entitySize_}, false, at, token);
         }
@@ -345,9 +345,9 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
         break;
 
       case State::kBang:
-        // A comment begins `<!--`, marked text `<![CDATA[`, and anything
-        // else is a declaration, of which a file has only its document
-        // type.
+        // A comment begins `<!--`, a CDATA section `<![CDATA[`, and anything
+        // else is a declaration. The only declaration a file has is its
+        // document type declaration.
         if (nameSize_ == 0 && c != '-' && c != '[') {
           quote_ = 0;
           nesting_ = 0;
@@ -376,7 +376,7 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
         break;
 
       case State::kComment:
-        // Over at `-->`: `matched_` is how many dashes have just gone by.
+        // The comment ends at `-->`: `matched_` counts the dashes just read.
         ++at;
         if (c == '>' && matched_ == 2) {
           state_ = State::kContent;
@@ -388,8 +388,9 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
         break;
 
       case State::kCData:
-        // Over at `]]>`. A bracket is kept back until it is known whether
-        // it is part of that: `matched_` is how many are.
+        // The section ends at `]]>`. The tag reader holds back a bracket until
+        // it knows whether the bracket is part of that end: `matched_` counts
+        // the brackets held back.
         if (matched_ == 0) {
           const std::size_t from = at;
           const std::size_t end = std::min(size, from + kLongestPiece);
@@ -405,7 +406,7 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
           ++at;
           matched_ = 2;
         } else if (c == ']') {
-          // A third: the first of them was text.
+          // A third bracket: the first of the three was text.
           ++at;
           entity_[0] = ']';
           return Give(Kind::kText, {entity_.data(), 1}, false, at, token);
@@ -414,7 +415,7 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
           matched_ = 0;
           state_ = State::kContent;
         } else {
-          // The brackets were text, and `c` is read again as what it is.
+          // The brackets were text, and the tag reader examines `c` afresh.
           const std::size_t brackets = matched_;
           matched_ = 0;
           entity_[0] = ']';
@@ -424,7 +425,8 @@ std::size_t SvgTagReader::Next(std::string_view bytes, SvgTagToken& token) noexc
         break;
 
       case State::kDeclaration:
-        // Over at a `>` that is not inside quotes or square brackets.
+        // The declaration ends at a `>` that is not inside quotes or square
+        // brackets.
         ++at;
         if (quote_ != 0) {
           if (c == quote_) {

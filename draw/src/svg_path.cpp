@@ -65,7 +65,8 @@ std::size_t SvgPathReader::Step(std::string_view text, std::uint32_t commands) n
   std::size_t taken = 0;
   while (taken < text.size() && commands_ - before < commands) {
     if (status_ != SvgPathStatus::kOk) {
-      // Nothing after a mistake is looked at: the rest is taken unread.
+      // After an error, the path reader examines nothing more: it consumes the
+      // rest of the text unread.
       return text.size();
     }
     Take(text[taken]);
@@ -79,8 +80,8 @@ SvgPathStatus SvgPathReader::Finish() noexcept {
   if (status_ == SvgPathStatus::kOk && inNumber_) {
     EndNumber();
   }
-  // The data may not end part of the way through a command, on a command
-  // that has had no numbers, or on a comma.
+  // The data may not end partway through a command, on a command that has
+  // received no numbers, or on a comma.
   if (status_ == SvgPathStatus::kOk && (argumentCount_ != 0 || commaPending_ || !satisfied_)) {
     Fail();
   }
@@ -93,8 +94,8 @@ void SvgPathReader::Fail() noexcept {
 }
 
 // The two flags of an arc are each a single 0 or 1, and nothing need come
-// between one of them and what follows it: "a1 1 0 011 1" ends in a place of
-// (1, 1). So they are not read as numbers are.
+// between one of them and what follows it: "a1 1 0 011 1" ends at (1, 1). So
+// the path reader does not parse them as numbers.
 bool SvgPathReader::WantsFlag() const noexcept {
   return (command_ == 'A' || command_ == 'a') && (argumentCount_ == 3 || argumentCount_ == 4);
 }
@@ -108,7 +109,7 @@ void SvgPathReader::Take(char c) noexcept {
     if (status_ != SvgPathStatus::kOk) {
       return;
     }
-    // `c` is not part of the number, and is looked at afresh.
+    // `c` is not part of the number, so the code below examines it afresh.
   }
   if (IsSvgSpace(c)) {
     return;
@@ -131,7 +132,7 @@ void SvgPathReader::Take(char c) noexcept {
     return;
   }
   if (StartsNumber(c)) {
-    // A number belongs to a command, and to one that takes numbers.
+    // A number must belong to a command, and to one that takes numbers.
     if (command_ == 0 || ArgumentsOf(command_) == 0) {
       Fail();
       return;
@@ -143,8 +144,8 @@ void SvgPathReader::Take(char c) noexcept {
     return;
   }
   const int arguments = ArgumentsOf(c);
-  // A command may not come before the last one has its numbers, nor after
-  // a comma, and the first has to be a move.
+  // A command may not come before the previous one has all its numbers, nor
+  // after a comma, and the first command must be a move.
   if (arguments < 0 || argumentCount_ != 0 || commaPending_ || !satisfied_ || (command_ == 0 && c != 'M' && c != 'm')) {
     Fail();
     return;
@@ -201,7 +202,7 @@ Point SvgPathReader::Rounded(Place place) noexcept {
   return {.x = FixedOf(place.x, clamped_), .y = FixedOf(place.y, clamped_)};
 }
 
-// After an outline is closed, whatever is drawn next that is not a move
+// After an outline is closed, the next command that draws, other than a move,
 // begins a new outline where the closed one began.
 void SvgPathReader::BeginDrawing() noexcept {
   if (needsMove_) {
@@ -247,8 +248,8 @@ void SvgPathReader::Emit() noexcept {
     }
     case 'c':
     case 's': {
-      // The short form's first control point mirrors the second of the
-      // cubic before it, or is where the pen is if there was none.
+      // The short form's first control point mirrors the second control point
+      // of the cubic before it, or is the current point if there was none.
       const bool full = Lower(command_) == 'c';
       const Place control1 = full ? PlaceAt(0, relative) : (lastCurve_ == Curve::kCubic ? Mirrored() : current_);
       const Place control2 = PlaceAt(full ? 2 : 0, relative);
@@ -273,7 +274,7 @@ void SvgPathReader::Emit() noexcept {
       break;
     }
     case 'a': {
-      // A radius written with a minus sign is taken without it.
+      // The path reader ignores the minus sign of a radius written with one.
       const Fixed radiusX = FixedOf(arguments_[0], clamped_);
       const Fixed radiusY = FixedOf(arguments_[1], clamped_);
       const Place to = PlaceAt(5, relative);

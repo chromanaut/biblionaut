@@ -10,39 +10,39 @@
 
 namespace bn::draw {
 
-// Which parts are inside, of an outline that crosses itself or has other
-// outlines within it.
+// Which parts of an outline that crosses itself, or that has other outlines
+// within it, are inside.
 enum class FillRule : std::uint8_t {
-  kNonZero,  // Wherever the outline goes round more times one way than the other.
+  kNonZero,  // Wherever the outline goes around more times one way than the other.
   kEvenOdd,  // Wherever a line out to the edge would cross the outline an odd number of times.
 };
 
 // A gray that changes along one direction across the picture, as a linear
-// gradient's does. What a pixel takes is found by where the middle of it
-// lies along the ramp.
+// gradient does. A pixel's gray depends on where the pixel's center lies along
+// the ramp.
 struct GrayRamp {
-  // How far along the ramp a place is, in kOne-ths: nothing at its start,
-  // kOne at its end.
+  // Positions along the ramp are in kOne-ths: 0 at its start, kOne at its end.
   static constexpr std::int64_t kOne = 16777216;
-  // The most a step across or down may be, and the furthest along the
-  // first pixel may be. More is taken as that much.
+  // The largest step across or down, and the furthest along that the first
+  // pixel may be. The filler clamps larger values to these.
   static constexpr std::int64_t kMostStep = 1099511627776;
   static constexpr std::int64_t kFurthest = 1152921504606846976;
 
-  // What lies beyond either end: the gray at that end; the ramp again, the
-  // other way, and on to and fro; or the ramp again from its start.
+  // What lies beyond either end: the gray at that end; the ramp repeated in
+  // alternating directions; or the ramp repeated from its start.
   enum class Spread : std::uint8_t { kPad, kReflect, kRepeat };
 
-  // How far along the middle of the picture's top left pixel is, and how
-  // much further along each pixel to the right is, and each pixel down.
+  // How far along the ramp the center of the picture's top left pixel is, and
+  // how much further along each pixel to the right is, and each pixel down.
   std::int64_t at = 0;
   std::int64_t across = 0;
   std::int64_t down = 0;
 
-  // Its stops: where each is along it, from nothing to kOne and none before
-  // the one before it, and the gray and how solid it is there. Between two
-  // the gray goes from the one to the other evenly, and two in one place
-  // make a step. Before the first and after the last there is that one's.
+  // Its stops: the offset of each along the ramp, from 0 to kOne and none
+  // before the previous stop, and the gray and alpha at each. Between two
+  // stops, the gray changes linearly from one to the other, and two stops at
+  // the same offset make a step. Before the first stop and after the last, the
+  // gray and alpha are that stop's.
   static constexpr std::size_t kMostStops = 8;
   std::array<std::int32_t, kMostStops> offsets{};
   std::size_t stops = 0;
@@ -50,26 +50,26 @@ struct GrayRamp {
   std::array<std::uint8_t, kMostStops> alphas{};
   Spread spread = Spread::kPad;
 
-  // Works out how fast each part of it changes, once its stops are set.
+  // Computes how fast each segment of the ramp changes, once its stops are set.
   void Begin() noexcept;
-  // The gray and how solid it is at a place `along`, what lies beyond the
-  // ends taken as `spread` says. Black and clear, with no stops.
+  // The gray and alpha at position `along`, with what lies beyond the ends
+  // determined by `spread`. Black and transparent if there are no stops.
   void At(std::int64_t along, std::uint8_t& gray, std::uint8_t& alpha) const noexcept;
 
  private:
-  // For each part, from one stop to the next: how much gray, and how much
-  // solid, a kOne-th of the way along adds, in 2^24ths.
+  // For each segment, from one stop to the next: how much gray and how much
+  // alpha each kOne-th along adds, in 2^24ths.
   std::array<std::int64_t, kMostStops> grayRates_{};
   std::array<std::int64_t, kMostStops> alphaRates_{};
 };
 
-// What a drawing is drawn into: the lines of each shape's outline, in
-// pixels of the picture, and then the shape's filling, which uses up the
-// lines given since the last. A Filler draws them into a strip of the
-// picture as they come; a SpoolWriter (draw/spool.h) keeps them, to be
-// drawn into each strip later. Width(), Top() and Rows() say which part of
-// the picture is wanted, so that what lies outside it need not be cut up
-// finely.
+// What a renderer draws a drawing into: the lines of each shape's outline, in
+// the picture's pixels, and then the shape's filling, which consumes the lines
+// passed since the previous filling. A Filler draws them into a strip of the
+// picture as they arrive; a SpoolWriter (draw/spool.h) records them, to draw
+// into each strip later. Width(), Top() and Rows() give the part of the picture
+// that the caller needs, so that the flattener need not divide finely what lies
+// outside it.
 class Canvas : public LineSink {
  public:
   virtual void Fill(FillRule rule, std::uint8_t gray, std::uint8_t opacity) noexcept = 0;
@@ -84,48 +84,48 @@ class Canvas : public LineSink {
   ~Canvas() = default;  // Never destroyed through the interface.
 };
 
-// Fills outlines with a gray, a strip of a picture at a time.
+// Fills outlines with a gray, one strip of a picture at a time.
 //
-// It is a LineSink, so it can be what a PathFlattener gives its lines to.
-// The lines of one shape are given to it, and then Fill() lays the shape
-// over the strip: over whatever is there already, which is how one shape
-// comes to lie on top of another. Edges are smoothed: a pixel the outline
-// passes through takes as much of the gray as the shape covers of it,
-// worked out from the outline itself and not by trying points.
+// It is a LineSink, so a PathFlattener can pass its lines to it. The caller
+// passes it the lines of one shape, and then Fill() lays the shape over the
+// strip, over whatever the strip already holds, which is how one shape comes to
+// lie on top of another. Edges are antialiased: a pixel that the outline passes
+// through receives as much of the gray as the shape covers of it, computed from
+// the outline itself and not by sampling points.
 //
-// It keeps nothing of an outline. As each line arrives, what it adds to or
-// takes from the cover of each pixel is added into a cell for that pixel,
-// and the line is forgotten. So the memory it needs is set by the strip,
-// two bytes a pixel and four a row, and not by the drawing: an outline of
-// a hundred thousand lines takes no more than one of three. A picture
-// taller than the memory to hand is drawn as several strips, the drawing
-// being gone through once for each, and comes out the same however it is
-// cut into strips.
+// It stores none of an outline. As each line arrives, the filler adds what the
+// line adds to or subtracts from each pixel's coverage into a cell for that
+// pixel, and then forgets the line. So the strip determines the memory that it
+// needs, two bytes per pixel and four per row, not the drawing: an outline of a
+// hundred thousand lines needs no more than one of three. The caller draws a
+// picture taller than the available memory as several strips, going through the
+// drawing once for each strip, and the picture comes out the same however it is
+// divided into strips.
 //
-// Lines may lie anywhere. What is above or below the strip is passed over,
-// what is to the right of it changes nothing, and what is to the left of
-// it counts for its height alone.
+// Lines may lie anywhere. The filler skips a line above or below the strip, a
+// line to the right of it changes nothing, and a line to the left of it
+// contributes only through its vertical extent.
 //
-// Nor can a line make a call long: a line adds to no more cells than
-// MostCellsPerLine(), wherever it runs, and Fill() looks at each pixel of
-// the strip once at the most.
+// No line can make a call slow, either: wherever a line runs, it adds to no
+// more cells than MostCellsPerLine(), and Fill() examines each pixel of the
+// strip at most once.
 //
 // Two limits.
 //
-// A cell knows how much of its pixel the outline has gone round, counted
-// once for each time round, and not which parts of the pixel those were.
-// That is exact wherever the count is the same over the whole pixel but
-// for one step, which is every pixel with one edge of a shape through it,
-// or a corner, or the edge between two parts that overlap. It is only
-// near where the outline crosses itself inside the pixel, or runs twice
-// along the same edge: there the parts are counted as if they lay side by
-// side. A shape drawn twice over in one outline comes out with a heavier
-// edge by kNonZero, and by kEvenOdd, where it should not show at all, with
-// a line a pixel wide where its edge was.
+// A cell holds how much of its pixel the outline has gone around, counted once
+// for each time around, and not which parts of the pixel those were. That is
+// exact wherever the count is the same over the whole pixel except for one
+// step, which is the case for every pixel with one edge of a shape through it,
+// or a corner, or the edge between two overlapping parts. It is inexact only
+// near where the outline crosses itself inside the pixel, or runs twice along
+// the same edge: there the filler counts the parts as if they lay side by side.
+// A shape drawn twice in one outline comes out with a heavier edge by kNonZero,
+// and by kEvenOdd, where it should not show at all, with a line a pixel wide
+// where its edge was.
 //
-// And an outline that goes round a pixel more than 127 times the same way
-// is beyond what a cell can count. Filled by kEvenOdd it still comes out
-// right; by kNonZero it can come out empty where it has gone round a
+// And an outline that goes around a pixel more than 127 times in the same
+// direction exceeds what a cell can count. Filled by kEvenOdd, it still comes
+// out correct; by kNonZero, it can come out empty where it has gone around a
 // multiple of 256 times.
 //
 // Used by one task. The object is 68 bytes on the device.
@@ -145,50 +145,49 @@ class Filler final : public Canvas {
 
   Filler() = default;
 
-  // Sets the strip to draw into. `gray` is its rows, one after another,
-  // each `width` bytes, a byte a pixel from black (0) to white (255): they
-  // are the caller's, and are drawn over, not cleared. `top` is which row
-  // of the picture the first of them is. `cells` is the working memory,
-  // CellsFor() of them or more.
+  // Sets the strip to draw into. `gray` is the strip's rows, one after another,
+  // each `width` bytes, one byte per pixel from black (0) to white (255): the
+  // caller owns them, and the filler draws over them without clearing them.
+  // `top` is the picture row of the first of them. `cells` is the working
+  // memory: CellsFor() cells or more.
   //
-  // False, and nothing can be drawn, if the strip is empty or too large,
-  // the rows are not a whole number of rows, `top` is more than a million
-  // rows from the picture's first, or there are too few cells.
+  // False, and nothing can be drawn, if the strip is empty or too large, `gray`
+  // does not hold a whole number of rows, `top` is more than a million rows
+  // from the picture's first row, or there are too few cells.
   [[nodiscard]] bool Begin(std::span<std::uint8_t> gray, std::size_t width, std::int32_t top,
                            std::span<std::int16_t> cells) noexcept;
 
-  // The outline of a shape, in pixels of the picture. An outline left open
-  // is closed by a line back to where it began.
+  // The outline of a shape, in the picture's pixels. The filler closes an open
+  // outline with a line back to its start.
   void MoveTo(Point to) noexcept override;
   void LineTo(Point to) noexcept override;
   void Close() noexcept override;
 
-  // Lays everything outlined since the last Fill() over the strip, in
-  // `gray`. With an `opacity` under 255, what was there shows through.
+  // Lays everything outlined since the last Fill() over the strip, in `gray`.
+  // With an `opacity` below 255, what lies underneath shows through.
   void Fill(FillRule rule, std::uint8_t gray, std::uint8_t opacity = 255) noexcept override;
 
-  // The same, cut off at the edges of a box of the picture, from `from` to
-  // `to` in pixels: nothing outside the box is drawn, and a pixel an edge
-  // of it passes through takes as much less as lies outside. A box with
-  // nothing in it draws nothing. Everything outlined is used up all the
-  // same.
+  // The same, clipped to a box of the picture from `from` to `to`, in pixels:
+  // the filler draws nothing outside the box, and reduces the coverage of a
+  // pixel that an edge of the box crosses by the fraction of the pixel that
+  // lies outside. An empty box draws nothing. The fill consumes everything
+  // outlined all the same.
   void Fill(FillRule rule, std::uint8_t gray, std::uint8_t opacity, Point from, Point to) noexcept override;
 
-  // The same two, with a gray for each pixel from `ramp`, as solid as the
-  // ramp says there and `opacity` together. Each pixel costs a few more
-  // additions and a look in the ramp.
+  // The same two, with each pixel's gray from `ramp`, and its opacity the
+  // product of the ramp's alpha there and `opacity`. Each pixel costs a few
+  // more additions and a lookup in the ramp.
   void Fill(FillRule rule, const GrayRamp& ramp, std::uint8_t opacity) noexcept override;
   void Fill(FillRule rule, const GrayRamp& ramp, std::uint8_t opacity, Point from, Point to) noexcept override;
 
-  // The strip that was set: how many pixels wide it is, which row of the
-  // picture its first row is, and how many rows it has. No rows, if
-  // Begin() refused it.
+  // The strip that Begin() set: its width in pixels, the picture row of its
+  // first row, and how many rows it has. No rows if Begin() rejected it.
   std::int32_t Width() const noexcept override { return width_; }
   std::int32_t Top() const noexcept override { return top_ / 256; }
   std::int32_t Rows() const noexcept override { return rows_; }
 
-  // A place in 256ths of a pixel, which is how finely lines are placed:
-  // where MoveTo() and LineTo() put a point.
+  // A position in 256ths of a pixel, the precision to which the filler places
+  // lines: where MoveTo() and LineTo() put a point.
   struct Place {
     std::int32_t x = 0;
     std::int32_t y = 0;
@@ -197,12 +196,13 @@ class Filler final : public Canvas {
   };
   static Place PlaceOf(Point point) noexcept;
 
-  // A line already placed, as LineTo() would add it, with nothing to do
-  // with the outline in hand: how a recording of lines is given back.
+  // Adds a line that is already placed, as LineTo() would add it, without
+  // affecting the current outline: this is how a recording of lines is
+  // replayed.
   void AddPlaced(Place from, Place to) noexcept { AddLine(from, to); }
 
-  // How many times a cell has been added to, and a pixel looked at, since
-  // Begin(): what the work so far has come to.
+  // How many times the filler has added to a cell, and examined a pixel, since
+  // Begin(): the work done so far.
   std::uint32_t CellsTouched() const noexcept { return cellsTouched_; }
   std::uint32_t PixelsVisited() const noexcept { return pixelsVisited_; }
 
@@ -216,9 +216,9 @@ class Filler final : public Canvas {
   void AddBeside(std::int32_t top, std::int32_t bottom, std::int32_t sign) noexcept;
   // A line's part across the strip, from (x0, y0) down to (x1, y1).
   void AddAcross(std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, std::int32_t sign) noexcept;
-  // The part of a line that lies in one row, from x0 at its top to x1 at
-  // its bottom, `height` 256ths of a pixel high: less than nothing for a
-  // line that runs upwards.
+  // The part of a line that lies in one row, from x0 at its top to x1 at its
+  // bottom, `height` 256ths of a pixel high: negative for a line that runs
+  // upwards.
   void AddSlice(std::int32_t row, std::int32_t x0, std::int32_t x1, std::int32_t height) noexcept;
   void Add(std::int32_t row, std::int32_t pixel, std::int32_t amount) noexcept;
 

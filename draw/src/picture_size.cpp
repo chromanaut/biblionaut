@@ -17,8 +17,8 @@ namespace bn::draw {
 
 namespace {
 
-// A side of a drawing in pixels, from its fixed-point size: to the nearest,
-// and one at the least; nothing for nothing or less.
+// A side of a drawing in pixels, from its fixed-point size: rounded to the
+// nearest pixel, with a minimum of one; 0 for a size of zero or less.
 std::uint32_t Pixels(Fixed side) noexcept {
   if (side <= 0) {
     return 0;
@@ -50,7 +50,7 @@ void PictureSizes::Begin(core::ByteSource& source, core::PictureKind kind) noexc
     case core::PictureKind::kGif:
       break;
     case core::PictureKind::kOther:
-      static_cast<void>(Done(0, 0));  // A kind it does not read: no size, and nothing to read.
+      static_cast<void>(Done(0, 0));  // A kind that PictureSizes does not read: no size, and nothing to read.
       break;
   }
 }
@@ -59,7 +59,7 @@ bool PictureSizes::Done(std::uint32_t width, std::uint32_t height) noexcept {
   more_ = false;
   const bool sized = width != 0 && height != 0;
   width_ = sized ? width : 0;
-  height_ = height;  // Of no use where the width is nothing.
+  height_ = height;  // Unused where the width is 0.
   return false;
 }
 
@@ -77,7 +77,8 @@ bool PictureSizes::Step() noexcept {
       if (jpeg_.Step()) {
         return true;
       }
-      // Known, and checked, whether or not it is a picture the reader draws.
+      // The JPEG reader has read and checked the header, whether or not it
+      // can decode the picture.
       return jpeg_.HeaderKnown() ? Done(jpeg_.Header().width, jpeg_.Header().height) : Done(0, 0);
     case core::PictureKind::kGif:
       return StepGif();
@@ -91,8 +92,8 @@ bool PictureSizes::Step() noexcept {
 
 bool PictureSizes::StepGif() noexcept {
   // The signature and the logical screen's width and height, low byte
-  // first, all in the first kGifBytes; read here until they are in or the
-  // file ends.
+  // first, are all in the first kGifBytes. The sizer reads them over one or
+  // more steps, until they are all in memory or the file ends.
   const std::ptrdiff_t read = source_->Read(std::span<std::uint8_t>(bytes_).subspan(fill_, kGifBytes - fill_));
   if (read <= 0) {
     return Done(0, 0);
@@ -123,7 +124,7 @@ bool PictureSizes::StepSvg() noexcept {
   }
   if (at_ == fill_) {
     if (ended_) {
-      return Done(0, 0);  // The file has ended before its first tag did.
+      return Done(0, 0);  // The file ended before its first tag ended.
     }
     const std::ptrdiff_t read = source_->Read(bytes_);
     if (read < 0) {
@@ -141,7 +142,7 @@ bool PictureSizes::StepSvg() noexcept {
 }
 
 bool PictureSizes::Size(std::uint32_t& width, std::uint32_t& height) const noexcept {
-  // Done() gives both sides or neither.
+  // Done() sets both sides or neither.
   if (more_ || width_ == 0) {
     return false;
   }

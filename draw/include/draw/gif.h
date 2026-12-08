@@ -8,187 +8,192 @@
 #include "core/byte_source.h"
 #include "draw/row_sink.h"
 
-// Reading a GIF picture, as CompuServe's specification of GIF89a has it
-// (which reads GIF87a's files too).
+// Reads a GIF picture, as CompuServe's specification of GIF89a defines it
+// (which also covers GIF87a's files).
 //
-// A picture is read from a ByteSource a piece at a time and never held
-// whole: first its header, the logical screen's descriptor, which says how
-// large it is, and then, if they are wanted, its rows, top first, each
-// given to a RowSink as soon as it is whole. All that is kept of the
-// picture is the row being read and the tables its compressed data is
-// undone with.
+// The GIF reader reads a picture from a ByteSource a piece at a time and never
+// holds the whole picture in memory. It reads the header first, the logical
+// screen descriptor, which gives the picture's size, and then, if the caller
+// wants them, the rows, top first, passing each row to a RowSink as soon as the
+// row is complete. It keeps only the row being decoded and the tables that
+// decompress the picture's data.
 //
-// What is read:
+// Supported pictures:
 //
-//   - The first image of the file, in its own colour table or the file's
-//     global one, at any of the minimum code sizes GIF has (2 to 8, so
-//     codes of 3 to 9 bits to begin with, up to 12).
-//   - Transparency, by the Graphic Control Extension last before the
-//     image, which names the colour that stands for "none".
-//   - An image that does not fill the screen, or that reaches past it:
-//     where it lies on the screen, and no further.
+//   - The first image of the file, with its own local color table or the
+//     file's global one, at any LZW minimum code size that GIF has (2 to 8,
+//     so codes start at 3 to 9 bits and grow to 12).
+//   - Transparency, from the last Graphic Control Extension before the
+//     image, which names the color that marks transparent pixels.
+//   - An image that does not fill the screen, or that extends past it: the GIF
+//     reader places it where it lies on the screen and clips the rest.
 //
-// What is given out is 8-bit gray, a byte a pixel, as the picture looks on
-// white paper: a colour as the gray it looks (GrayOf() in draw/gray.h), the
-// colour that stands for "none" white, and the screen where the image does
-// not lie white. An index past the end of the colour table, or where there
-// is no table, is black.
+// The output is 8-bit gray, one byte per pixel, as the picture looks on
+// white paper: a color becomes the gray it looks (GrayOf() in draw/gray.h),
+// the transparent color becomes white, and so does the part of the screen
+// that the image does not cover. An index past the end of the color table,
+// or any index when there is no table, decodes as black.
 //
-// What is not read:
+// Not supported:
 //
-//   - Interlaced images. The header is read, and the rows refused
-//     (kInterlaced) once the image's own descriptor says so: its rows come
-//     in four passes over the whole of it, and so cannot be given a row at
-//     a time.
-//   - Every image after the first: an animated picture is read as its
-//     first, and the rest of the file is not read.
-//   - The screen's background colour, and its aspect ratio: the picture is
+//   - Interlaced images. The GIF reader reads the header, and rejects the rows
+//     (kInterlaced) once the image's own descriptor states that the image is
+//     interlaced. Its rows come in four passes over the whole image, so the GIF
+//     reader cannot pass them on a row at a time.
+//   - Every image after the first: the GIF reader reads an animated picture as
+//     its first image, and does not read the rest of the file.
+//   - The screen's background color and its aspect ratio: the picture is
 //     laid on the page.
-//   - Comments, text drawn over the picture, and the extensions of
-//     applications: passed over, and counted.
+//   - Comments, plain text extensions (text drawn over the picture) and
+//     application extensions: the GIF reader skips and counts them.
 //
-// The file is not trusted. Whatever its bytes are, reading ends in a
-// status. A file whose compressed data ends before the image's last pixel,
-// by its end code or its last block, is cut short (kTruncated), as one
-// whose bytes end is: the rows before were given. Data after the image's
-// last pixel is not read.
+// The file is not trusted. Whatever bytes the file holds, reading ends in a
+// status. A file whose compressed data ends before the image's last pixel, at
+// its end code or at its last sub-block, is truncated (kTruncated), just as a
+// file that ends early is; the GIF reader has already passed on the rows before
+// that point. The GIF reader does not read the data after the image's last
+// pixel.
 //
-// Memory. The tables the compressed data is undone with, kTableBytes, and
-// room for one row (RowBytesFor()) are the caller's, and given when the
-// reader is made. Reading only the header needs neither, and either may be
-// empty for that. The object itself holds the colour table as grays and
-// one block of the data: about 0.6 KB.
+// Memory. The caller supplies the LZW tables, kTableBytes, and room for one row
+// (RowBytesFor()) when it constructs the GIF reader. Reading only the header
+// needs neither, and either may then be empty. The object itself holds the
+// color table converted to grays and one sub-block of the data: about 0.6 KB.
 //
-// One call's work. Step() does one of these and returns: it reads GIF's
-// signature and the screen's descriptor; or a colour table; or the start
-// of a block, an extension's label or an image's descriptor with it; or
-// one block of an extension's data; or the image's code size; or gives a
-// row of the screen above or below the image, which is white; or it undoes
-// up to kPixelsPerStep of the image's pixels from up to kDataBytesPerStep
-// of its compressed data, and if that completes a row, gives it. The data
-// is in blocks of 1 to 255 bytes, each after its length: so the most a
-// call takes from its source, whatever the file, is MostInputPerStep(),
-// 2,304 bytes, for data in blocks of one byte.
+// Work per call. Each call of Step() does one of the following things and
+// returns. It reads GIF's signature and the logical screen descriptor. Or it
+// reads a color table. Or it reads the start of a block, with an extension's
+// label or an image descriptor. Or it reads one sub-block of an extension's
+// data. Or it reads the image's LZW code size. Or it passes on a row of the
+// screen above or below the image, which is white. Or it decodes up to
+// kPixelsPerStep of the image's pixels from up to kDataBytesPerStep of its
+// compressed data, and passes on the row if that completes one. The data is
+// stored in sub-blocks of 1 to 255 bytes, each preceded by its length. So,
+// whatever the file, one call consumes at most MostInputPerStep() bytes from
+// its source, 2,304 bytes, for data in one-byte sub-blocks.
 //
 // Used by one task.
 
 namespace bn::draw {
 
-// How reading a picture has gone.
+// The status of reading a picture.
 enum class GifStatus : std::uint8_t {
-  kOk = 0,        // Well so far, or to the end.
-  kNotGif,        // It does not begin with GIF's signature, `GIF87a` or `GIF89a`.
-  kBadHeader,     // Its screen is of no size.
-  kBadBlock,      // Where a block begins, a byte that begins none GIF has.
-  kNoImage,       // It ends, by its trailer, before its first image.
-  kBadData,       // Its compressed data is not what GIF's makes, or its code size is not one GIF has.
-  kTruncated,     // It ended before its last row. The rows before that were given.
-  kInterlaced,    // Its first image is interlaced. The header was read; no rows are given.
-  kNoRoom,        // The tables or the room for rows it was given are too small for this picture.
+  kOk = 0,        // No error so far, or the reading finished.
+  kNotGif,        // The file does not begin with GIF's signature, `GIF87a` or `GIF89a`.
+  kBadHeader,     // The screen's width or height is zero.
+  kBadBlock,      // Where a block begins, a byte that begins no block that GIF has.
+  kNoImage,       // The file ends, at its trailer, before its first image.
+  kBadData,       // The compressed data is not valid GIF data, or its code size is not one that GIF has.
+  kTruncated,     // The file ended before its last row. The GIF reader passed on the rows before that point.
+  kInterlaced,    // The first image is interlaced. The GIF reader read the header and outputs no rows.
+  kNoRoom,        // The tables or the room for rows that the caller supplied are too small for this picture.
   kSourceFailed,  // The source reported an error.
 };
 
 // The name of a status, for diagnostics: "ok", "not gif", ...
 const char* GifStatusName(GifStatus status) noexcept;
 
-// What a picture's header, the logical screen's descriptor, says.
+// The fields of a picture's header, the logical screen descriptor.
 struct GifHeader {
   std::uint32_t width = 0;  // In pixels: from 1 to 65,535.
   std::uint32_t height = 0;
   bool version89 = false;     // `GIF89a`, where false is `GIF87a`.
-  std::uint16_t colours = 0;  // Entries of the global colour table: 2 to 256, or 0 where there is none.
+  std::uint16_t colours = 0;  // Entries of the global color table: 2 to 256, or 0 where there is none.
 };
 
-// Reads one GIF picture after another. The rows it gives a RowSink stay as
-// they are until the next call of Step().
+// Reads one GIF picture after another. The rows it passes to a RowSink stay
+// unchanged until the next call of Step().
 class GifReader final {
  public:
-  // The tables it needs for reading rows: exactly this much, or more.
+  // The tables that the GIF reader needs for reading rows: exactly this much,
+  // or more.
   static constexpr std::size_t kTableBytes = 16384;
-  // The most pixels one Step() undoes, and the most bytes of compressed
-  // data it takes for them.
+  // The most pixels that one Step() decodes, and the most bytes of
+  // compressed data that it consumes for them.
   static constexpr std::size_t kPixelsPerStep = 1024;
   static constexpr std::size_t kDataBytesPerStep = 1024;
-  // The longest a block of data or of an extension may be.
+  // The longest that a sub-block of data or of an extension may be.
   static constexpr std::size_t kBlockBytes = 255;
 
-  // How much room the rows of a picture need: one row, a byte a pixel.
+  // How much room the rows of a picture need: one row, at one byte per pixel.
   static std::uint64_t RowBytesFor(const GifHeader& header) noexcept { return header.width; }
 
-  // The most bytes one Step() takes from its source, whatever the file.
+  // The most bytes that one Step() consumes from its source, whatever the
+  // file.
   static constexpr std::size_t MostInputPerStep() noexcept {
-    // Undoing pixels: each byte of data it takes may be a block of its
-    // own, after its length; the last block it reads may be read whole
-    // with only its first byte taken; and the end of the data, a block's
-    // length of nothing, may follow.
+    // Decoding pixels: each byte of data that the call consumes may be a
+    // sub-block by itself, after its length byte; the GIF reader may read the
+    // last sub-block completely and consume only its first byte; and the end of
+    // the data, a length byte of zero, may follow.
     constexpr std::size_t kData = (2 * kDataBytesPerStep) + kBlockBytes + 1;
-    // A colour table, with nothing before it in the same call.
+    // A color table, with nothing before it in the same call.
     constexpr std::size_t kTable = 768;
     return kData > kTable ? kData : kTable;
   }
 
-  // `tables` and `rows` are where the reader undoes a picture's compressed
-  // data and keeps its row. Both are the caller's and have to last as long
-  // as the reader is used. Either may be empty, or too small, if only
-  // headers will be read: a picture whose rows are asked for and do not fit
-  // is refused with kNoRoom once its header has been read.
+  // `tables` and `rows` are where the GIF reader decompresses a picture's data
+  // and keeps its row. The caller supplies both, and they must last as long as
+  // the GIF reader is in use. Either may be empty, or too small, if the GIF
+  // reader will read only headers: if the caller asks for a picture's rows and
+  // they do not fit, the GIF reader rejects the picture with kNoRoom once it
+  // has read the header.
   GifReader(std::span<std::uint8_t> tables, std::span<std::uint8_t> rows) noexcept;
 
   GifReader(const GifReader&) = delete;
   GifReader& operator=(const GifReader&) = delete;
   ~GifReader() = default;
 
-  // Gets ready to read a picture from `source`, which has to last until
-  // the reading is done. With a sink, Step() reads on through the
-  // picture's rows and gives each to it. Without one it stops once the
-  // header has been read and checked: Header() then says what it says.
-  // Reads nothing yet.
+  // Prepares to read a picture from `source`, which must last until the
+  // reading finishes. With a sink, Step() goes on through the picture's rows
+  // and passes each row to the sink. Without one, Step() stops once it has
+  // read and checked the header, and Header() then returns the header's
+  // fields. Begin() reads nothing.
   void Begin(core::ByteSource& source, RowSink* sink) noexcept;
 
-  // Does the next piece of the reading, a bounded amount (see above).
-  // Returns true if there is more to do, false once the header has been
-  // read (without a sink), every row has been given, or the reading has
-  // failed: Status() says which.
+  // Does the next piece of the reading, a bounded amount (see above). Returns
+  // true if there is more to do, and false once the GIF reader has read the
+  // header (without a sink), has passed on every row, or has failed: Status()
+  // reports which.
   [[nodiscard]] bool Step() noexcept;
 
-  // Begin(), and Step() until there is no more.
+  // Calls Begin(), and then Step() until it returns false.
   GifStatus Read(core::ByteSource& source, RowSink* sink) noexcept;
 
   GifStatus Status() const noexcept { return status_; }
 
-  // Whether the header has been read and checked, and what it says.
+  // Whether the GIF reader has read and checked the header, and the header's
+  // fields.
   bool HeaderKnown() const noexcept { return headerKnown_; }
   const GifHeader& Header() const noexcept { return header_; }
 
-  // Whether the first image has a colour that stands for "none", once its
-  // descriptor has been read.
+  // Whether the first image has a transparent color, once the GIF reader has
+  // read the image's descriptor.
   bool Transparent() const noexcept { return transparent_; }
 
-  // How many rows have been given to the sink.
+  // How many rows the GIF reader has passed to the sink.
   std::uint32_t RowsGiven() const noexcept { return rowsGiven_; }
-  // How many extensions before the first image were passed over: every one
-  // but a Graphic Control Extension that was taken.
+  // How many extensions before the first image the GIF reader skipped: every
+  // one except a Graphic Control Extension that it accepted.
   std::uint32_t ExtensionsPassedOver() const noexcept { return passedOver_; }
 
  private:
-  static constexpr std::size_t kScreenBytes = 13;  // The signature and the screen's descriptor.
-  static constexpr std::size_t kImageBytes = 9;    // An image's descriptor, after its first byte.
+  static constexpr std::size_t kScreenBytes = 13;  // The signature and the logical screen descriptor.
+  static constexpr std::size_t kImageBytes = 9;    // An image descriptor, after its first byte.
   static constexpr std::uint32_t kMostCodes = 4096;
 
   enum class Stage : std::uint8_t {
-    kScreen,       // Nothing is read yet.
-    kGlobalTable,  // The global colour table is next.
+    kScreen,       // Nothing has been read yet.
+    kGlobalTable,  // The global color table comes next.
     kBlock,        // A block begins next.
-    kExtension,    // In an extension: a block of its data, or its end, is next.
-    kLocalTable,   // The image's colour table is next.
-    kCodeSize,     // The image's code size is next.
-    kAbove,        // Giving the rows of the screen above the image.
-    kImage,        // Undoing the image's pixels.
-    kBelow,        // Giving the rows of the screen below the image.
+    kExtension,    // In an extension: a sub-block of its data, or its end, comes next.
+    kLocalTable,   // The image's color table comes next.
+    kCodeSize,     // The image's code size comes next.
+    kAbove,        // Passing on the rows of the screen above the image.
+    kImage,        // Decoding the image's pixels.
+    kBelow,        // Passing on the rows of the screen below the image.
     kDone,         // Finished, one way or another.
   };
 
-  // What came of asking for the next code.
+  // The result of asking for the next code.
   enum class Code : std::uint8_t { kGot, kPause, kFailed };
 
   bool ReadScreen() noexcept;
@@ -199,19 +204,21 @@ class GifReader final {
   bool ReadCodeSize() noexcept;
   bool GiveWhiteRow() noexcept;
   bool ReadImage() noexcept;
-  // The next code of the data into `code`, taking no more of it than this
-  // call of Step() may (`taken` so far).
+  // Reads the next code of the data into `code`, consuming no more of the
+  // data than this call of Step() may (`taken` so far).
   Code NextCode(std::uint32_t& code, std::size_t& taken) noexcept;
-  // Undoes one code: puts its pixels on the stack, last first, and adds to
-  // the table. False, with the status set, if it is not one that can come.
+  // Decodes one code: pushes its pixels onto the stack, last pixel first,
+  // and adds an entry to the table. Returns false, with the status set, if
+  // the code cannot appear at this point.
   bool TakeCode(std::uint32_t code) noexcept;
   void StartCodes() noexcept;
-  // Puts `count` pixels from the stack in the row, where the image lies.
+  // Moves `count` pixels from the stack into the row, where the image lies.
   void PlacePixels(std::size_t count) noexcept;
-  // The screen's row in hand is whole: gives it, and makes the next white.
+  // The current row of the screen is complete: passes it on, and fills the
+  // next row with white.
   bool GiveRow() noexcept;
-  // Reads `dst` whole from the source, or as much of it as there is.
-  // False, with the status set, if the source failed or ended first.
+  // Fills all of `dst` from the source, or as much of it as the source holds.
+  // Returns false, with the status set, if the source failed or ended first.
   bool Fill(std::span<std::uint8_t> dst) noexcept;
   bool Fail(GifStatus status) noexcept;
   bool Finish() noexcept;
@@ -229,22 +236,23 @@ class GifReader final {
 
   GifHeader header_;
   bool headerKnown_ = false;
-  // The colour table the image is drawn in, as the grays its entries are;
-  // black past its end, and white for the colour that stands for "none".
+  // The color table that the image uses, as the grays of its entries; black
+  // past its end, and white for the transparent color.
   std::array<std::uint8_t, 256> gray_{};
   bool transparent_ = false;
   std::uint8_t transparentIndex_ = 0;
-  std::uint16_t localColours_ = 0;  // Entries of the image's own table, while it is read.
+  std::uint16_t localColours_ = 0;  // Entries of the image's local table, while the GIF reader reads it.
 
   // The extension being read: whether it is a Graphic Control Extension,
-  // whether its first block of data is next, and whether it was taken.
+  // whether its first sub-block of data comes next, and whether the GIF reader
+  // accepted it.
   bool control_ = false;
   bool firstBlock_ = false;
   bool taken_ = false;
   std::uint32_t passedOver_ = 0;
 
-  // The image: where it lies on the screen, and how far its pixels have
-  // come.
+  // The image: where it lies on the screen, and how far the GIF reader has
+  // decoded its pixels.
   std::uint32_t left_ = 0;
   std::uint32_t top_ = 0;
   std::uint32_t width_ = 0;
@@ -252,19 +260,20 @@ class GifReader final {
   std::uint32_t x_ = 0;  // The next pixel's column in the image, and its row.
   std::uint32_t y_ = 0;
 
-  // The compressed data: the block in hand, and how much of it is taken.
+  // The compressed data: the current sub-block, and how much of it the GIF
+  // reader has consumed.
   std::array<std::uint8_t, kBlockBytes> block_{};
   std::size_t blockLength_ = 0;
   std::size_t blockAt_ = 0;
-  std::uint32_t bits_ = 0;  // Bits of the data read and not yet taken, the next lowest.
+  std::uint32_t bits_ = 0;  // Bits of the data read and not yet consumed, the next bit lowest.
   unsigned bitCount_ = 0;
 
-  // Undoing the codes, as GIF's variant of LZW has it.
-  unsigned minimumSize_ = 0;  // The code size the data begins with, less one.
+  // Decoding the codes, as GIF's variant of LZW defines it.
+  unsigned minimumSize_ = 0;  // The code size at which the data begins, minus one.
   unsigned codeSize_ = 0;
   std::uint32_t clear_ = 0;
-  std::uint32_t next_ = 0;      // The code the next string will be given.
-  std::uint32_t previous_ = 0;  // The code before, or kMostCodes where there is none since a clear.
+  std::uint32_t next_ = 0;      // The code that the next string will receive.
+  std::uint32_t previous_ = 0;  // The previous code, or kMostCodes where there is none since a clear.
   std::uint8_t previousFirst_ = 0;
   std::size_t stacked_ = 0;  // Pixels waiting on the stack.
 

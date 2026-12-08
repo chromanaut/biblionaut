@@ -27,8 +27,9 @@ constexpr std::uint8_t kRestartInterval = 0xDD;
 constexpr std::uint8_t kStartOfScan = 0xDA;
 constexpr std::uint8_t kAdobe = 0xEE;
 
-// The frame headers: 0xC0 to 0xCF but for the three above that share their
-// range. Baseline, extended and progressive, with Huffman codes, are read.
+// The frame headers: 0xC0 to 0xCF, except the three above that share the range.
+// The JPEG reader reads baseline, extended and progressive frames with Huffman
+// coding.
 bool IsFrame(std::uint8_t marker) noexcept {
   return marker >= 0xC0 && marker <= 0xCF && marker != kHuffmanTables && marker != kExtension &&
          marker != kArithmeticConditioning;
@@ -37,17 +38,18 @@ bool IsProgressiveFrame(std::uint8_t marker) noexcept {
   return marker == 0xC2 || marker == 0xC6 || marker == 0xCA || marker == 0xCE;
 }
 
-// Where each coefficient goes in its block, in the order they are coded.
+// The position of each coefficient in its block, in the order the
+// coefficients are coded.
 constexpr std::array<std::uint8_t, 64> kNatural = {
     0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,  12, 19, 26, 33, 40, 48,
     41, 34, 27, 20, 13, 6,  7,  14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23,
     30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
 };
 
-// The inverse transform, one direction at a time: [u][x] is what frequency u
-// gives pixel x, C(u)/2 * cos((2x + 1)u pi / 16), C(0) being 1/sqrt(2) and
-// C(u) 1 otherwise, times 4096 and rounded. Used both ways, it is T.81's
-// inverse transform (A.3.3).
+// The inverse transform in one dimension: [u][x] is the contribution of
+// frequency u to pixel x, C(u)/2 * cos((2x + 1)u pi / 16), where C(0) is
+// 1/sqrt(2) and every other C(u) is 1, multiplied by 4096 and rounded.
+// Applied in both dimensions, it is T.81's inverse transform (A.3.3).
 constexpr std::array<std::array<std::int32_t, 8>, 8> kWhole = {{
     {1448, 1448, 1448, 1448, 1448, 1448, 1448, 1448},
     {2009, 1703, 1138, 400, -400, -1138, -1703, -2009},
@@ -58,10 +60,11 @@ constexpr std::array<std::array<std::int32_t, 8>, 8> kWhole = {{
     {784, -1892, 1892, -784, -784, 1892, -1892, 784},
     {400, -1138, 1703, -2009, 2009, -1703, 1138, -400},
 }};
-// The same made smaller: [u][X] is the average of what frequency u gives the
-// 2 or 4 pixels that pixel X stands for (worked out from the cosines, not
-// from the rounded table above). So each pixel read at a half or a quarter
-// is the average of those the block would have at its whole size.
+// The same transform at a reduction: [u][X] is the average contribution of
+// frequency u to the 2 or 4 full-size pixels that pixel X covers (computed
+// from the cosines, not from the rounded table above). So each pixel decoded
+// at a half or a quarter is the average of the pixels it covers in the block
+// at full size.
 constexpr std::array<std::array<std::int32_t, 4>, 8> kHalf = {{
     {1448, 1448, 1448, 1448},
     {1856, 769, -769, -1856},
@@ -83,14 +86,16 @@ constexpr std::array<std::array<std::int32_t, 2>, 8> kQuarter = {{
     {-261, 261},
 }};
 
-// A coefficient made whole by its quantization step is held to this: far
-// more than any picture's (1,024 and half a step), and small enough that
-// the transform's sums cannot overflow.
+// The limit on a coefficient after the JPEG reader multiplies it by its
+// quantization step: far more than any picture's coefficient (1,024 plus half a
+// step), and small enough that the transform's sums cannot overflow.
 constexpr std::int32_t kMostCoefficient = 16383;
-// The transform's numbers between its two directions, with 3 bits below
-// the point: past what any picture gives (about 37,000).
+// The limit on the transform's intermediate values between its two passes,
+// which keep 3 fractional bits: more than any picture produces (about
+// 37,000).
 constexpr std::int32_t kMostBetween = 65535;
-// An average as a scan carries it, before its quantization step.
+// The limit on an average as a scan carries it, before the JPEG reader
+// multiplies it by its quantization step.
 constexpr std::int32_t kMostAverage = 32767;
 
 std::int32_t Clamp(std::int64_t value, std::int32_t most) noexcept {
@@ -101,10 +106,11 @@ std::uint8_t ToPixel(std::int32_t value) noexcept {
   return static_cast<std::uint8_t>(std::clamp<std::int32_t>(value + 128, 0, 255));
 }
 
-// Each row of the three tables reads the same from either end, with its
-// sign turned for an odd frequency: the cosine of an even frequency is the
-// same either side of the block's middle, and of an odd one the opposite.
-// The transform below leans on it, so it is held here.
+// Each row of the three tables has the same values read from either end,
+// with the sign reversed for an odd frequency: the cosine of an even
+// frequency has the same value on either side of the block's middle, and the
+// cosine of an odd frequency has the opposite value. The transform below
+// relies on this, so this check enforces it.
 template <std::size_t N>
 constexpr bool ReadsTheSameFromEitherEnd(const std::array<std::array<std::int32_t, N>, 8>& table) noexcept {
   for (std::size_t u = 0; u < 8; ++u) {
@@ -119,16 +125,19 @@ constexpr bool ReadsTheSameFromEitherEnd(const std::array<std::array<std::int32_
 static_assert(ReadsTheSameFromEitherEnd(kWhole) && ReadsTheSameFromEitherEnd(kHalf) &&
               ReadsTheSameFromEitherEnd(kQuarter));
 
-// The block's coefficients turned into N by N pixels, down each column of
-// frequencies and then across each row, rows `stride` apart. Every
-// coefficient right of `lastAcross` or below `lastDown` is 0.
+// Converts the block's coefficients into N by N pixels, first down each
+// column of frequencies and then across each row, and writes the rows of
+// pixels `stride` apart. Every coefficient right of `lastAcross` or below
+// `lastDown` is 0.
 //
-// A pixel and the one as far from the other end of its row or column are
-// worked out together. What the even frequencies give the two is the same,
-// and what the odd ones give them is the same with its sign turned, so
-// each product is made once and serves both: one is the two sums added,
-// the other the one taken from the other. They are the numbers a product
-// of the whole table gives, to the bit, with half the multiplying.
+// The transform computes a pixel together with its mirror pixel, the one at
+// the same distance from the other end of its row or column. The even
+// frequencies contribute the same to both, and the odd frequencies
+// contribute the same with the sign reversed, so the transform computes
+// each product once for both pixels: one pixel is the sum of the even and
+// odd sums, and the other is their difference. The results equal, bit for
+// bit, what multiplying by the whole table gives, with half the
+// multiplications.
 template <std::size_t N>
 void Transform(const std::array<std::int32_t, 64>& block, std::array<std::int32_t, 64>& work,
                const std::array<std::array<std::int32_t, N>, 8>& table, std::size_t lastAcross, std::size_t lastDown,
@@ -143,7 +152,7 @@ void Transform(const std::array<std::int32_t, 64>& block, std::array<std::int32_
       for (std::size_t v = 1; v <= lastDown; v += 2) {
         odd += table[v][y] * block[(v * 8) + u];
       }
-      // Three bits kept below the point.
+      // Keeps three fractional bits.
       work[(y * 8) + u] = std::clamp<std::int32_t>(ShiftDown(even + odd + 256, 9), -kMostBetween, kMostBetween);
       work[((N - 1 - y) * 8) + u] =
           std::clamp<std::int32_t>(ShiftDown(even - odd + 256, 9), -kMostBetween, kMostBetween);
@@ -269,14 +278,14 @@ std::uint64_t JpegReader::RowBytesFor(const JpegHeader& header, JpegReduction as
   }
   const std::uint64_t side = 8 / std::uint64_t{std::to_underlying(ReductionTaken(header, asked))};
   if (header.components == 1) {
-    // One component is always a scan by itself, a block to a unit.
+    // A single component is always in a scan by itself, one block per MCU.
     return ((header.width + 7) / 8) * side * side;
   }
   if (header.components != 3 || header.colourAcross > header.grayAcross || header.colourDown > header.grayDown) {
     return 0;
   }
-  // Units of blocks across, each Y's blocks across, and Y's blocks down. A
-  // scan of Y alone needs no more.
+  // The MCUs across, times Y's blocks across each MCU, times Y's blocks
+  // down. A scan of Y alone needs no more room.
   const std::uint64_t across = header.grayAcross;
   const std::uint64_t units = (header.width + (8 * across) - 1) / (8 * across);
   return units * across * side * header.grayDown * side;
@@ -457,7 +466,7 @@ bool JpegReader::SkipScan() noexcept {
       continue;
     }
     sawFF_ = false;
-    // A 0xFF of the data, and restart markers, are the scan's own.
+    // A 0xFF in the coded data, and the restart markers, belong to the scan.
     if (byte == 0x00 || (byte >= kFirstRestart && byte <= kLastRestart)) {
       continue;
     }
@@ -471,7 +480,7 @@ bool JpegReader::TakeMarker(std::uint8_t marker) noexcept {
     return Fail(JpegStatus::kBadMarker);
   }
   if (marker == kEndOfImage) {
-    // Before the scan that has the picture's rows.
+    // The end marker came before the scan that holds the picture's rows.
     return Fail(frameSeen_ ? JpegStatus::kTruncated : JpegStatus::kBadHeader);
   }
   if (marker == kTemporary || (marker >= kFirstRestart && marker <= kLastRestart)) {
@@ -547,7 +556,7 @@ bool JpegReader::ReadSegment() noexcept {
 }
 
 bool JpegReader::ReadAdobe(std::size_t length) noexcept {
-  // "Adobe", its version and two words of flags, and the colour transform:
+  // "Adobe", its version and two words of flags, and the color transform:
   // 0 for RGB (or CMYK), 1 for YCbCr, 2 for YCCK.
   std::array<std::uint8_t, 12> body{};
   segment_ = Segment::kPass;
@@ -608,8 +617,8 @@ bool JpegReader::ReadHuffman() noexcept {
   if (!Fill(std::span(table.values).first(total))) {
     return false;
   }
-  // The codes, shortest first and in order within a length (T.81 C.2), none
-  // of them all ones.
+  // Assigns the codes shortest first, in increasing order within a length
+  // (T.81 C.2), and rejects a table in which any code is all ones.
   std::uint32_t code = 0;
   std::uint32_t at = 0;
   for (std::size_t length = 1; length <= 16; ++length) {
@@ -807,8 +816,8 @@ bool JpegReader::ReadScan(std::size_t length) noexcept {
       return Fail(JpegStatus::kBadScan);
     }
   }
-  // The scan read is the first that has Y: in a progressive picture, the
-  // first of its averages. Every other is passed over.
+  // The JPEG reader decodes the first scan that has Y: in a progressive
+  // picture, the first scan of Y's averages. It skips every other scan.
   const bool wanted = hasGray && (!header_.progressive || (start == 0 && high == 0));
   if (!wanted) {
     ++scansPassedOver_;
@@ -836,7 +845,7 @@ bool JpegReader::StartRows() noexcept {
   interleaved_ = scanCount_ > 1;
   const Component& gray = components_[0];
   if (interleaved_) {
-    // Y has the most blocks of any component, both ways.
+    // Y has the most blocks of any component, in both dimensions.
     mcusAcross_ = (header_.width + (8U * gray.across) - 1) / (8U * gray.across);
     mcusDown_ = (header_.height + (8U * gray.down) - 1) / (8U * gray.down);
     bufferWidth_ = mcusAcross_ * gray.across * blockSide_;
@@ -928,8 +937,8 @@ bool JpegReader::DecodeMcu() noexcept {
     return Fail(JpegStatus::kSourceFailed);
   }
   if (ranOut_) {
-    // Into the end of the file or of the picture: cut short. Into any other
-    // marker: data that is not as it should be.
+    // Data that runs into the end of the file or of the picture is
+    // truncated. Data that runs into any other marker is invalid.
     return Fail(dataMarker_ == 0 || dataMarker_ == kEndOfImage ? JpegStatus::kTruncated : JpegStatus::kBadData);
   }
   return decoded || Fail(JpegStatus::kBadData);
@@ -950,7 +959,7 @@ bool JpegReader::DecodeBlock(Component& component, bool wanted) noexcept {
     lastAcross_ = 0;
     lastDown_ = 0;
   }
-  // At an eighth the average is all that is wanted.
+  // At an eighth, the JPEG reader needs only the average.
   const bool keep = wanted && blockSide_ > 1;
   const Huffman& ac = huffman_[4 + component.acTable];
   for (std::uint32_t k = 1; k < 64;) {
@@ -1004,7 +1013,7 @@ void JpegReader::MakePixels(std::uint32_t blockX, std::uint32_t blockY) noexcept
   const std::size_t side = blockSide_;
   std::uint8_t* out = rowMemory_.data() + (std::size_t{blockY} * side * bufferWidth_) + (std::size_t{blockX} * side);
   if (!acSeen_ || side == 1) {
-    // The average alone: every pixel the same.
+    // Only the average: every pixel has the same value.
     const std::uint8_t pixel = ToPixel(ShiftDown(block_[0] + 4, 3));
     for (std::size_t y = 0; y < side; ++y) {
       std::fill_n(out + (y * bufferWidth_), side, pixel);
@@ -1021,8 +1030,8 @@ void JpegReader::MakePixels(std::uint32_t blockX, std::uint32_t blockY) noexcept
 }
 
 JpegStatus JpegReader::Restart() noexcept {
-  // What is left of the data before the marker can only be the bits that
-  // fill out its last byte.
+  // Before the marker, the only data left can be the bits that pad out the
+  // last byte.
   if (bitCount_ - zeroBits_ >= 8) {
     return JpegStatus::kBadData;
   }
@@ -1080,8 +1089,8 @@ void JpegReader::MoreBits() noexcept {
           dataEnded_ = true;
           dataMarker_ = 0;
         } else if (next != 0x00) {
-          // A marker; or fill bytes past what is allowed, taken as a marker
-          // that is none of JPEG's.
+          // A marker, or more fill bytes than allowed, which the JPEG reader
+          // treats as a marker that JPEG does not define.
           dataEnded_ = true;
           dataMarker_ = next;
         }
@@ -1119,7 +1128,7 @@ std::int32_t JpegReader::ReceiveExtend(unsigned count) noexcept {
   }
   const std::uint32_t bits = PeekBits(count);
   SkipBits(count);
-  // T.81 F.2.2.1: below half the range is the negative half.
+  // T.81 F.2.2.1: a value below half the range is negative.
   const auto value = static_cast<std::int32_t>(bits);
   if (bits < (1U << (count - 1))) {
     return value - static_cast<std::int32_t>((1U << count) - 1U);

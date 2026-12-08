@@ -17,9 +17,9 @@ using bn::draw::SvgSheetReader;
 using bn::draw::SvgSheetToken;
 using Kind = bn::draw::SvgSheetToken::Kind;
 
-// What a reader made of a sheet, written out again in one way: `.a` or
-// `p` for a selector, `{name=value}` for a declaration, `;` for the end of
-// a rule.
+// The tokens an SvgSheetReader returned for a sheet, written out in one fixed
+// form: `.a` or `p` for a selector, `{name=value}` for a declaration, `;` for
+// the end of a rule.
 struct Reading {
   std::string said;
   std::uint8_t dropped = 0;
@@ -63,8 +63,8 @@ Reading Read(std::string_view sheet, std::size_t piece = SIZE_MAX) {
   return reading;
 }
 
-// A source of numbers that gives the same ones every run, so that a
-// failure can be found again.
+// A random generator that returns the same numbers on every run, so that a
+// failure can be reproduced.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
 std::uint8_t Bits(std::initializer_list<SvgSheetDropped> all) {
@@ -107,7 +107,8 @@ TEST(SvgSheet, PassesOverARuleWithASelectorItDoesNotRead) {
     EXPECT_EQ(reading.said, ".b {fill=blue};") << selector;
     EXPECT_EQ(reading.dropped, Bits({SvgSheetDropped::kSelector})) << selector;
   }
-  // One that cannot be read is enough to lose the rule, as in CSS.
+  // A single selector that the SvgSheetReader cannot read drops the whole rule,
+  // as in CSS.
   EXPECT_EQ(Read(".a, g path {fill:red}").said, "");
 }
 
@@ -143,7 +144,7 @@ TEST(SvgSheet, SaysWhenTheSheetEndsInsideSomething) {
     EXPECT_NE(Read(sheet).dropped & Bits({SvgSheetDropped::kUnended}), 0) << sheet;
   }
   EXPECT_EQ(Read(".a{fill:red} <!-- -->").dropped, 0u);
-  // What was told before the end stands.
+  // The tokens returned before the end still stand.
   EXPECT_EQ(Read(".a{fill:red}.b{stroke:none").said, ".a {fill=red};.b ");
 }
 
@@ -173,8 +174,8 @@ TEST(SvgSheet, AnyBytesAtAllEndWithEveryCallDoingABoundedAmount) {
       sheet += kParts[random() % std::size(kParts)];
     }
     const Reading whole = Read(sheet);
-    // Every call takes a byte or tells something, and nothing is told
-    // without bytes to tell it from.
+    // Every call consumes a byte or returns a token, and the SvgSheetReader
+    // returns no token without bytes to make it from.
     EXPECT_LE(whole.calls, (2 * sheet.size()) + 2) << sheet;
     const Reading cut = Read(sheet, 1 + (random() % 5));
     EXPECT_EQ(cut.said, whole.said) << sheet;

@@ -21,7 +21,8 @@ using bn::core::StorageStatus;
 using bn::test::FakeStorage;
 using Bytes = FakeStorage::Bytes;
 
-// Bytes that say where in the file they are, so a misplaced read shows.
+// Bytes whose values give their position in the file, so a read from the wrong
+// place shows.
 Bytes Numbered(std::size_t count, std::size_t from = 0) {
   Bytes bytes(count);
   for (std::size_t i = 0; i < count; ++i) {
@@ -31,7 +32,7 @@ Bytes Numbered(std::size_t count, std::size_t from = 0) {
   return bytes;
 }
 
-// The present value of one of the counters kept for every BlockFile.
+// The current value of one of the counters kept for every BlockFile.
 std::uint32_t CounterNow(const std::string& name) {
   std::array<char, 2048> line{};
   bn::core::DefaultMetrics().FormatLine(line);
@@ -92,7 +93,7 @@ TEST(BlockFile, SaysWhyAFileCouldNotBeOpened) {
   EXPECT_EQ(absent.Start(), StorageStatus::kAbsent);
   EXPECT_EQ(fixture.file.Open(absent, "/book", OpenMode::kRead), StorageStatus::kAbsent);
 
-  // If its size cannot be had, it is not left open.
+  // If Open() cannot read the file's size, it does not leave the file open.
   fixture.storage.failSize = true;
   EXPECT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kFailed);
   EXPECT_FALSE(fixture.file.IsOpen());
@@ -107,7 +108,7 @@ TEST(BlockFile, ServesSmallReadsFromOneBlockAtATime) {
   }
   EXPECT_EQ(fixture.file.Position(), 5'000u);
   EXPECT_EQ(fixture.file.Remaining(), 5'000u);
-  // Fifty reads of the file: two of the card, a block each.
+  // Fifty reads of the file make two reads of the card, one block each.
   ASSERT_EQ(fixture.storage.reads.size(), 2u);
   EXPECT_EQ(fixture.storage.reads[0].offset, 0u);
   EXPECT_EQ(fixture.storage.reads[0].size, 4096u);
@@ -170,8 +171,9 @@ TEST(BlockFile, LongReadsGoStraightToTheCallerInWholeBlocks) {
   EXPECT_EQ(fixture.storage.reads[1].offset, 8192u);
   EXPECT_EQ(fixture.storage.reads[1].size, 1808u);
 
-  // Starting off a block: up to the next block through the buffer, whole
-  // blocks straight in, and the rest through the buffer again.
+  // A read that starts inside a block reads up to the next block through the
+  // buffer, reads whole blocks straight into the caller's span, and reads the
+  // rest through the buffer again.
   fixture.storage.reads.clear();
   ASSERT_TRUE(fixture.file.Seek(100));
   fixture.ExpectRead(8'192, 100);
@@ -200,7 +202,7 @@ TEST(BlockFile, CountsReadsOfTheCardTheirBytesAndTheJumpsBetweenThem) {
   EXPECT_EQ(CounterNow("sd_read_bytes"), bytes + 10'000);
   EXPECT_EQ(CounterNow("sd_seeks"), seeks);
 
-  // Back to the start is a jump; so is skipping a block.
+  // A seek back to the start counts as a jump, and so does skipping a block.
   ASSERT_TRUE(fixture.file.Seek(0));
   fixture.ExpectRead(1, 0);
   EXPECT_EQ(CounterNow("sd_seeks"), seeks + 1);
@@ -247,7 +249,7 @@ TEST(BlockFile, ReportsAReadThatFailed) {
   Bytes many(8'192);
   EXPECT_EQ(fixture.file.Read(many), bn::core::ByteSource::kError) << "straight to the caller, too";
 
-  // It can be tried again.
+  // A failed read can be tried again.
   fixture.storage.failReads = false;
   fixture.ExpectRead(10, 0);
 }
@@ -281,7 +283,7 @@ TEST(BlockFile, WritesAtThePositionAndReadsBack) {
   EXPECT_EQ(CounterNow("sd_write_bytes"), bytes + 5'100);
   EXPECT_EQ(CounterNow("sd_seeks"), seeks);
 
-  // Over what is there, which is a jump back.
+  // A write over existing bytes, which is a jump back.
   ASSERT_TRUE(fixture.file.Seek(50));
   ASSERT_TRUE(fixture.file.Write(Bytes(10, 0xEE)));
   EXPECT_EQ(fixture.file.Size(), 5'100u);
@@ -359,7 +361,7 @@ TEST(BlockFile, ClosesWhenItIsDoneWith) {
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/other", OpenMode::kRead), StorageStatus::kOk);
   EXPECT_EQ(fixture.storage.OpenCount(), 1);
   EXPECT_EQ(fixture.file.Size(), 3u);
-  // So does failing to.
+  // So does failing to open another file.
   EXPECT_EQ(fixture.file.Open(fixture.storage, "/nothing", OpenMode::kRead), StorageStatus::kNotFound);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
@@ -400,7 +402,7 @@ TEST(BlockFile, AFileThatIsThereCanBeOpenedToBeChangedAndKeepsWhatItHolds) {
   EXPECT_EQ(fixture.file.Position(), 0u);
   fixture.ExpectRead(100, 0);
 
-  // Over what is there, and on past its end.
+  // A write over existing bytes, and one past the end.
   ASSERT_TRUE(fixture.file.Seek(4'000));
   ASSERT_TRUE(fixture.file.Write(Bytes(10, 0xEE)));
   EXPECT_EQ(fixture.file.Size(), 10'000u);
@@ -443,7 +445,8 @@ TEST(BlockFile, AFileHasOneWriterOrAnyNumberOfReaders) {
   std::array<std::uint8_t, 16> otherBuffer{};
   BlockFile other(otherBuffer);
 
-  // Open to be read: it can be read again, and not written.
+  // While the file is open for reading, another BlockFile can open it for
+  // reading, but not for writing.
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
   EXPECT_EQ(other.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);
   other.Close();
@@ -452,7 +455,8 @@ TEST(BlockFile, AFileHasOneWriterOrAnyNumberOfReaders) {
   EXPECT_EQ(fixture.storage.Contents("/book"), Numbered(10'000)) << "and it was not emptied";
   fixture.file.Close();
 
-  // Open to be written, either way: it cannot be opened at all.
+  // While the file is open for writing, in either mode, no other BlockFile can
+  // open it at all.
   for (const OpenMode writing : {OpenMode::kUpdate, OpenMode::kCreate}) {
     ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", writing), StorageStatus::kOk);
     for (const OpenMode mode : {OpenMode::kRead, OpenMode::kUpdate, OpenMode::kCreate}) {
@@ -484,7 +488,7 @@ TEST(BlockFile, WorksWithABufferOfAnySizeOrNone) {
     EXPECT_EQ(call.offset % 7, 0u);
   }
 
-  // None: every read goes to storage as it is.
+  // With no buffer, every read goes to storage unchanged.
   storage.reads.clear();
   BlockFile bare({});
   ASSERT_EQ(bare.Open(storage, "/book", OpenMode::kRead), StorageStatus::kOk);

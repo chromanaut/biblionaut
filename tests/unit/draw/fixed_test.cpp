@@ -39,8 +39,8 @@ using bn::draw::Translation;
 
 constexpr double kTurn = 4294967296.0;
 
-// A source of numbers that gives the same ones every run, so that a
-// failure can be found again.
+// A random generator that returns the same numbers on every run, so that a
+// failure can be reproduced.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
 double Radians(Angle angle) { return static_cast<double>(angle) / kTurn * 2.0 * std::numbers::pi; }
@@ -50,7 +50,7 @@ double Length(Fixed value) { return static_cast<double>(value) / kFixedOne; }
 Coefficient AsFactor(double value) { return static_cast<Coefficient>(std::lround(value * kCoefficientOne)); }
 Fixed AsLength(double value) { return static_cast<Fixed>(std::lround(value * kFixedOne)); }
 
-// How far apart two angles are, the short way round, in radians.
+// Returns how far apart two angles are, the short way around, in radians.
 double AngleBetween(Angle a, double radians) {
   const double difference = std::remainder(Radians(a) - radians, 2.0 * std::numbers::pi);
   return std::abs(difference);
@@ -67,7 +67,8 @@ TEST(Fixed, GivesSinesAndCosinesRightToAFewPartsInAHundredMillion) {
   for (int i = 0; i < 200000; ++i) {
     check(static_cast<Angle>(random()));
   }
-  // The quarters, and either side of each, where the working changes over.
+  // The quarter turns, and each side of each, where the calculation changes
+  // from one case to the next.
   for (std::uint64_t quarter = 0; quarter < 4; ++quarter) {
     for (const std::int64_t beside : {-2, -1, 0, 1, 2}) {
       check(static_cast<Angle>((quarter * kQuarterTurn) + static_cast<std::uint64_t>(beside)));
@@ -89,7 +90,7 @@ TEST(Fixed, FindsTheAngleOfAPointWhateverItsSize) {
   std::mt19937 random = Repeatable(2);
   double worst = 0;
   for (int i = 0; i < 200000; ++i) {
-    // Sizes from a single unit up to all that fits.
+    // Sizes from a single unit up to the largest that fits.
     const int bits = 1 + static_cast<int>(random() % 31);
     const auto limit = static_cast<std::int32_t>((std::uint64_t{1} << static_cast<unsigned>(bits)) - 1);
     std::uniform_int_distribution<std::int32_t> within(-limit, limit);
@@ -98,8 +99,8 @@ TEST(Fixed, FindsTheAngleOfAPointWhateverItsSize) {
     if (x == 0 && y == 0) {
       continue;
     }
-    // A point a few units from (0, 0) has no finer angle than its own
-    // coarseness; only larger ones are held to the tight bound.
+    // The angle of a point a few units from (0, 0) is no more precise than the
+    // point itself, so only larger points must meet the tight bound.
     const double error = AngleBetween(AngleOf(y, x), std::atan2(static_cast<double>(y), static_cast<double>(x)));
     if (bits >= 12) {
       worst = std::max(worst, error);
@@ -111,7 +112,7 @@ TEST(Fixed, FindsTheAngleOfAPointWhateverItsSize) {
 }
 
 TEST(Fixed, TheAngleOfEachAxisIsAQuarterTurnFromTheLast) {
-  // Right to within a few parts in a hundred million of a turn.
+  // Each is correct to within a few parts in a hundred million of a turn.
   constexpr double kNear = 64.0;
   EXPECT_NEAR(static_cast<double>(AngleOf(100, 100)), static_cast<double>(kEighthTurn), kNear);
   EXPECT_NEAR(static_cast<double>(AngleOf(100, 0)), static_cast<double>(kQuarterTurn), kNear);
@@ -119,7 +120,7 @@ TEST(Fixed, TheAngleOfEachAxisIsAQuarterTurnFromTheLast) {
   EXPECT_NEAR(static_cast<double>(AngleOf(-100, 0)), 3.0 * kQuarterTurn, kNear);
   EXPECT_NEAR(static_cast<double>(AngleOf(INT32_MAX, INT32_MAX)), static_cast<double>(kEighthTurn), kNear);
   EXPECT_NEAR(static_cast<double>(AngleOf(-INT32_MAX, -INT32_MAX)), 5.0 * kEighthTurn, kNear);
-  // Along the x axis the angle may come out a hair either side of nothing.
+  // Along the x axis the angle may miss zero by a tiny amount either way.
   EXPECT_LT(AngleBetween(AngleOf(0, 100), 0.0), 1e-7);
 }
 
@@ -129,7 +130,7 @@ TEST(Fixed, TakesSquareRootsRoundedDown) {
   const auto check = [](std::uint64_t value) {
     const std::uint64_t root = SquareRoot(value);
     EXPECT_LE(root * root, value) << value;
-    // The next one up is too large, or would not fit.
+    // The next integer up is too large, or would not fit.
     if (root < UINT32_MAX) {
       EXPECT_GT((root + 1) * (root + 1), value) << value;
     }
@@ -163,7 +164,7 @@ TEST(Fixed, HoldsWhatIsTooLargeAtTheEdgeAndSaysSo) {
   clamped = false;
   EXPECT_EQ(Clamp32(INT64_MIN, clamped), kFixedMin);
   EXPECT_TRUE(clamped);
-  // Once set it stays set, so one flag can follow a whole calculation.
+  // Once set, the flag stays set, so one flag can track a whole calculation.
   EXPECT_EQ(Clamp32(5, clamped), 5);
   EXPECT_TRUE(clamped);
 }
@@ -203,8 +204,7 @@ TEST(Matrix, MultipliesAsMatricesDo) {
     const Real got = AsReal(Multiply(outer, inner, clamped));
     const Real want = Product(AsReal(outer), AsReal(inner));
     ASSERT_FALSE(clamped);
-    // Each factor is right to a part in a million, each offset to a
-    // 4096th.
+    // Each factor is correct to a part in a million, each offset to a 4096th.
     ASSERT_NEAR(got.a, want.a, 2e-6);
     ASSERT_NEAR(got.b, want.b, 2e-6);
     ASSERT_NEAR(got.c, want.c, 2e-6);
@@ -242,7 +242,7 @@ TEST(Matrix, AMatrixLeftAloneChangesNothing) {
 
 TEST(Matrix, TheInnerOneIsDoneFirst) {
   bool clamped = false;
-  // Twice as large, and then ten across: not the other way about.
+  // Scales by two, then translates ten along x: not the other way around.
   const Matrix both = Multiply(Translation(AsLength(10.0), 0), Scaling(AsFactor(2.0), AsFactor(2.0)), clamped);
   EXPECT_EQ(Apply(both, {.x = AsLength(1.0), .y = AsLength(1.0)}, clamped),
             (Point{.x = AsLength(12.0), .y = AsLength(2.0)}));
@@ -279,7 +279,7 @@ TEST(Matrix, SlantsByTheTangentOfTheAngle) {
   EXPECT_NEAR(Factor(SkewY(angle, clamped).b), tangent, 2e-6);
   EXPECT_EQ(SkewY(angle, clamped).c, 0);
   EXPECT_FALSE(clamped);
-  // A slant of a quarter turn has no end to it.
+  // A skew of a quarter turn is infinite.
   const Matrix flat = SkewX(kQuarterTurn, clamped);
   EXPECT_TRUE(clamped);
   EXPECT_TRUE(flat.c == kFixedMax || flat.c == kFixedMin);
@@ -299,7 +299,7 @@ TEST(Matrix, HoldsAProductThatIsTooLargeAtTheEdgeAndSaysSo) {
 }
 
 TEST(Matrix, NothingOverflowsAtTheEdges) {
-  // For the sanitizers: every number as large as it can be, both ways.
+  // For the sanitizers: every number at its largest, positive and negative.
   for (const std::int32_t value : {kFixedMax, kFixedMin}) {
     Matrix m;
     m.a = m.b = m.c = m.d = m.e = m.f = value;

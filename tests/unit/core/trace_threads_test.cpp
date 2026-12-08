@@ -168,13 +168,14 @@ TEST(Tracer, DrainsEveryRecordWholeWhileSeveralTasksRecordAtOnce) {
   const std::uint32_t written = tracer.WrittenCount();
   EXPECT_EQ(written, kWriters * kRecordsEach);
   EXPECT_EQ(drained.size() + tracer.DroppedCount(), written);
-  // The writers' waits ensure it.
+  // The writers' waits ensure that the drainer drains some records while the
+  // writers record.
   EXPECT_GT(drainedWhileRecording, 0u) << "the drain never overlapped the recording";
   EXPECT_EQ(tornCopies, 0u);
   EXPECT_EQ(writtenWentBack, 0u);
 
-  // Each drained record whole, and each writer's in the order it made them,
-  // so none was drained twice.
+  // Each drained record must be whole, and each writer's records must be in the
+  // order the writer made them, so none was drained twice.
   std::size_t torn = 0;
   std::size_t outOfOrder = 0;
   std::size_t wrongTask = 0;
@@ -199,7 +200,7 @@ TEST(Tracer, DrainsEveryRecordWholeWhileSeveralTasksRecordAtOnce) {
   EXPECT_EQ(torn, 0u);
   EXPECT_EQ(outOfOrder, 0u);
   EXPECT_EQ(wrongTask, 0u);
-  // Each writer had a number of its own.
+  // Each writer had its own task number.
   for (std::uint32_t a = 0; a < kWriters; ++a) {
     for (std::uint32_t b = a + 1; b < kWriters; ++b) {
       if (task[a] && task[b]) {

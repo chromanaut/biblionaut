@@ -18,7 +18,7 @@ constexpr std::size_t kOverhead = RegionHeap::kOverhead;
 // What a piece of `size` bytes takes from the region.
 constexpr std::size_t Cost(std::size_t size) { return std::max<std::size_t>(8, (size + 7) / 8 * 8) + kOverhead; }
 
-// A heap over 4 KB of its own.
+// A heap over 4 KB of memory that the fixture owns.
 struct HeapFixture {
   alignas(8) std::array<std::uint8_t, 4096> memory{};
   RegionHeap heap{memory};
@@ -60,7 +60,7 @@ TEST(RegionHeap, GivesOutPiecesThatAreAlignedAndDoNotOverlap) {
     used += Cost(size);
     EXPECT_EQ(fixture.heap.Used(), used) << size;
   }
-  // Each still holds what was put in it: none was written over by another.
+  // Each piece still holds what the test wrote into it: none overwrote another.
   for (std::size_t i = 0; i < pieces.size(); ++i) {
     EXPECT_TRUE(Holds(pieces[i].first, pieces[i].second, static_cast<std::uint8_t>(i + 1))) << i;
   }
@@ -77,7 +77,7 @@ TEST(RegionHeap, RefusesWhatDoesNotFitAndCountsIt) {
   EXPECT_EQ(fixture.heap.FailureCount(), 3u);
   EXPECT_EQ(fixture.heap.Used(), 0u);
 
-  // All of it in one piece, and then there is none left.
+  // The whole region in one piece, after which no room is left.
   void* all = fixture.heap.Allocate(4096 - kOverhead);
   ASSERT_NE(all, nullptr);
   EXPECT_EQ(fixture.heap.Used(), 4096u);
@@ -92,14 +92,14 @@ TEST(RegionHeap, RefusesWhatDoesNotFitAndCountsIt) {
 
 TEST(RegionHeap, HandlesTheSmallestPieceAtTheVeryEndOfItsMemory) {
   HeapFixture fixture;
-  // Everything but room for one piece of the smallest size, and then that.
+  // Everything except room for one piece of the smallest size, then that piece.
   void* most = fixture.heap.Allocate(4096 - Cost(1) - kOverhead);
   auto* last = static_cast<std::uint8_t*>(fixture.heap.Allocate(1));
   ASSERT_NE(most, nullptr);
   ASSERT_NE(last, nullptr);
   EXPECT_EQ(fixture.heap.Used(), 4096u);
   EXPECT_GT(last + 8, fixture.memory.data() + 4096 - kOverhead) << "it is the last thing in the region";
-  // It can be made as big as its room allows, and given back.
+  // The last piece can grow as far as its room allows, and can be freed.
   EXPECT_EQ(fixture.heap.Resize(last, 8), last);
   EXPECT_EQ(fixture.heap.Resize(last, 9), nullptr);
   fixture.heap.Free(last);
@@ -110,8 +110,8 @@ TEST(RegionHeap, HandlesTheSmallestPieceAtTheVeryEndOfItsMemory) {
 }
 
 TEST(RegionHeap, JoinsAPieceGivenBackToTheFreeSpaceOnEitherSide) {
-  // Three pieces and then the rest, given back in every order: whichever
-  // way round, the whole region is one free piece again at the end.
+  // Three pieces and then the rest, freed in every order: whatever the order,
+  // the whole region ends as one free piece again.
   std::array<int, 4> order = {0, 1, 2, 3};
   do {
     HeapFixture fixture;
@@ -143,7 +143,7 @@ TEST(RegionHeap, UsesTheFirstFreeSpaceThatIsBigEnough) {
   fixture.heap.Free(second);
   // 300 bytes do not fit where the 200 were, and go where the 400 were.
   EXPECT_EQ(fixture.heap.Allocate(300), second);
-  // 100 fit in the first gap, and what is left of it can still be had.
+  // 100 bytes fit in the first gap, and the rest of it can still be allocated.
   EXPECT_EQ(fixture.heap.Allocate(100), first);
   void* inTheGap = fixture.heap.Allocate(200 - Cost(100));
   EXPECT_GT(inTheGap, first);
@@ -159,12 +159,12 @@ TEST(RegionHeap, ShrinksAPieceWhereItIsAndGivesBackTheRest) {
   EXPECT_EQ(fixture.heap.Resize(piece, 200), piece);
   EXPECT_TRUE(Holds(piece, 200, 0xAB));
   EXPECT_EQ(fixture.heap.Used(), Cost(200) + Cost(100));
-  // What was given back is there to be had again, between the two.
+  // The freed bytes can be allocated again, between the two pieces.
   void* inBetween = fixture.heap.Allocate(1000 - Cost(200));
   EXPECT_GT(inBetween, static_cast<void*>(piece));
   EXPECT_LT(inBetween, after);
 
-  // A change too small to make a piece of leaves the piece as it is.
+  // A change too small to make a free piece from leaves the piece as it is.
   EXPECT_EQ(fixture.heap.Resize(piece, 196), piece);
   EXPECT_EQ(fixture.heap.Resize(piece, 200), piece);
   EXPECT_EQ(fixture.heap.Resize(piece, 0), piece);
@@ -181,8 +181,8 @@ TEST(RegionHeap, GrowsAPieceWhereItIsWhenTheSpaceAfterItIsFree) {
   std::memset(piece, 0x22, 2000);
   EXPECT_EQ(fixture.heap.Used(), Cost(2000));
 
-  // A free piece after it, with a piece in use beyond that: it can grow
-  // into the gap, exactly to its end, and no further.
+  // A free piece after it, with a piece in use beyond that: the piece can grow
+  // into the gap, exactly to the gap's end, and no further.
   void* gap = fixture.heap.Allocate(300);
   std::uint8_t* beyond = fixture.Get(100, 0x33);
   fixture.heap.Free(gap);
@@ -204,7 +204,7 @@ TEST(RegionHeap, MovesAPieceThatCannotGrowWhereItIs) {
   EXPECT_TRUE(Holds(after, 100, 0x55));
   EXPECT_EQ(fixture.heap.Used(), Cost(500) + Cost(100));
   EXPECT_EQ(fixture.heap.HighWater(), Cost(500) + 2 * Cost(100)) << "while it moved, both were held";
-  // Where it was is free again.
+  // Its old place is free again.
   EXPECT_EQ(fixture.heap.Allocate(100), piece);
   EXPECT_TRUE(fixture.heap.IsConsistent());
 }
@@ -239,7 +239,7 @@ TEST(RegionHeap, IgnoresWhatIsNotAPieceInUseAndCountsIt) {
 
   int elsewhere = 0;
   fixture.heap.Free(&elsewhere);
-  fixture.heap.Free(fixture.memory.data());         // The region's first byte, which is a header's.
+  fixture.heap.Free(fixture.memory.data());         // The region's first byte, which belongs to a header.
   fixture.heap.Free(piece + 3);                     // Not where a piece starts,
   fixture.heap.Free(piece + 16);                    // and neither is this, though it is aligned.
   fixture.heap.Free(fixture.memory.data() + 4096);  // One past the end.
@@ -247,7 +247,7 @@ TEST(RegionHeap, IgnoresWhatIsNotAPieceInUseAndCountsIt) {
   EXPECT_EQ(fixture.heap.MisuseCount(), 6u);
   EXPECT_EQ(fixture.heap.Used(), 2 * Cost(64));
 
-  // Given back twice: the second time it is no longer a piece in use.
+  // Freed twice: the second time, it is no longer a piece in use.
   fixture.heap.Free(piece);
   fixture.heap.Free(piece);
   EXPECT_EQ(fixture.heap.MisuseCount(), 7u);
@@ -258,10 +258,10 @@ TEST(RegionHeap, IgnoresWhatIsNotAPieceInUseAndCountsIt) {
 }
 
 TEST(RegionHeap, CountsAPieceGivenBackTwiceThoughItsOldRecordStillSaysInUse) {
-  // A piece given back next to free space before it joins that space, and
-  // its own record is left where it was, inside the larger free piece,
-  // still saying "in use". The heap's memory here is the first half of the
-  // test's, so that anything written past its end shows.
+  // A piece freed next to free space before it merges into that space, and its
+  // own record stays where it was, inside the larger free piece, still marking
+  // it in use. The heap's memory here is the first half of the test's memory,
+  // so that anything written past its end shows.
   alignas(8) std::array<std::uint8_t, 8192> memory{};
   std::memset(memory.data() + 4096, 0xEE, 4096);
   RegionHeap heap{std::span(memory).first(4096)};
@@ -281,7 +281,8 @@ TEST(RegionHeap, CountsAPieceGivenBackTwiceThoughItsOldRecordStillSaysInUse) {
   EXPECT_EQ(heap.LargestFree(), heap.Capacity() - kOverhead);
   EXPECT_TRUE(heap.IsConsistent());
 
-  // What it gives out afterwards is inside its memory, and no more than it has.
+  // What the heap allocates afterward lies inside its memory, and is no more
+  // than it has.
   auto* large = static_cast<std::uint8_t*>(heap.Allocate(4000));
   ASSERT_NE(large, nullptr);
   EXPECT_EQ(heap.Allocate(2000), nullptr);
@@ -297,7 +298,7 @@ TEST(RegionHeap, CountsAPieceFromBeforeAResetAsNotInUse) {
   void* third = fixture.heap.Allocate(200);
   fixture.heap.Reset();
 
-  // Their records are still in the memory, as they were.
+  // Their records are still in memory, unchanged.
   fixture.heap.Free(third);
   fixture.heap.Free(second);
   fixture.heap.Free(first);
@@ -310,8 +311,8 @@ TEST(RegionHeap, CountsAPieceFromBeforeAResetAsNotInUse) {
 }
 
 TEST(RegionHeap, IsNotFooledByBytesInsideAPieceThatLookLikeAPiece) {
-  // Whoever holds a piece may write anything in it, and this is what a
-  // piece in use of 16 bytes, coming after one of 24, has in front of it.
+  // The holder of a piece may write anything in it. These are the bytes in
+  // front of a 16-byte piece in use that follows a 24-byte piece.
   const std::array<std::uint32_t, 2> looksInUse = {static_cast<std::uint32_t>(Cost(16)) | 1U, 24U};
   HeapFixture fixture;
   std::uint8_t* piece = fixture.Get(256, 0x00);
@@ -337,10 +338,10 @@ TEST(RegionHeap, IsNotFooledByBytesInsideAPieceThatLookLikeAPiece) {
 }
 
 TEST(RegionHeap, IsNotFooledByBytesThatLookLikeAPieceOutsideItOrOffTheAlignment) {
-  // What a piece in use of 16 bytes has in front of it.
+  // The bytes in front of a 16-byte piece in use.
   const std::array<std::uint32_t, 2> looksInUse = {16U | 1U, 0U};
 
-  // Past the end of the heap's memory, in memory that is the test's own.
+  // Past the end of the heap's memory, in memory that only the test uses.
   alignas(8) std::array<std::uint8_t, 4096 + 32> memory{};
   RegionHeap heap{std::span(memory).first(4096)};
   std::memcpy(memory.data() + 4104, looksInUse.data(), sizeof(looksInUse));
@@ -385,7 +386,7 @@ TEST(RegionHeap, ResetTakesEverythingBackAndKeepsTheHighWater) {
 }
 
 TEST(RegionHeap, MakesDoWithMemoryThatIsTooSmallOrStartsAnywhere) {
-  // Nothing, or too little to hold one piece: a heap that refuses.
+  // No memory, or too little to hold one piece: the heap refuses every request.
   RegionHeap none{std::span<std::uint8_t>()};
   EXPECT_EQ(none.Capacity(), 0u);
   EXPECT_EQ(none.Allocate(1), nullptr);
@@ -399,8 +400,8 @@ TEST(RegionHeap, MakesDoWithMemoryThatIsTooSmallOrStartsAnywhere) {
   EXPECT_EQ(tooSmall.Capacity(), 0u);
   EXPECT_EQ(tooSmall.Allocate(1), nullptr);
 
-  // Memory that starts off the alignment, and is an odd length: the
-  // pieces are aligned all the same, and stay inside it.
+  // Memory that starts off the alignment and has an odd length: the pieces are
+  // still aligned, and stay inside it.
   alignas(8) std::array<std::uint8_t, 256> odd{};
   for (std::size_t start = 1; start < 8; ++start) {
     const std::span<std::uint8_t> memory = std::span(odd).subspan(start, 200 + start);
@@ -432,8 +433,8 @@ TEST(RegionHeap, NoticesWhenItsRecordsHaveBeenWrittenOver) {
   EXPECT_FALSE(fixture.heap.IsConsistent());
 }
 
-// Puts what a piece has in front of it at `offset` in `memory`: its size,
-// whether it is in use, and the size of the piece before it.
+// Writes a piece's header at `offset` in `memory`: its size, whether it is in
+// use, and the size of the piece before it.
 void WriteHeader(std::span<std::uint8_t> memory, std::size_t offset, std::size_t size, bool inUse,
                  std::size_t previous) {
   const std::array<std::uint32_t, 2> header = {static_cast<std::uint32_t>(size) | (inUse ? 1U : 0U),
@@ -442,9 +443,10 @@ void WriteHeader(std::span<std::uint8_t> memory, std::size_t offset, std::size_t
 }
 
 TEST(RegionHeap, TurnsAwayAPieceItCannotReachWhenARecordBeforeItHasBeenWrittenOver) {
-  // The way to a piece is along the records of the pieces before it. With
-  // one of those written over, the way ends early, or leads nowhere, or
-  // goes past the piece, and the piece is not taken for one.
+  // The heap reaches a piece by walking the records of the pieces before it.
+  // When one of those records has been overwritten, the walk ends early, leads
+  // nowhere, or passes the piece, and the heap does not accept the pointer as a
+  // piece.
   const std::array<std::uint32_t, 6> wrongSizes = {
       0U,
       4U,
@@ -468,9 +470,9 @@ TEST(RegionHeap, TurnsAwayAPieceItCannotReachWhenARecordBeforeItHasBeenWrittenOv
     EXPECT_FALSE(fixture.heap.IsConsistent()) << wrong;
   }
 
-  // A record that sends the way back to the start, where it would go round
-  // for ever: the second piece's size written as one that, added to where
-  // the piece is, comes to nothing.
+  // A record that sends the walk back to the start, where it would loop
+  // forever: the test overwrites the second piece's size with a value that,
+  // added to the piece's offset, gives 0.
   {
     HeapFixture fixture;
     ASSERT_NE(fixture.heap.Allocate(100), nullptr);
@@ -483,8 +485,8 @@ TEST(RegionHeap, TurnsAwayAPieceItCannotReachWhenARecordBeforeItHasBeenWrittenOv
     EXPECT_FALSE(fixture.heap.IsConsistent());
   }
 
-  // And one that sends it into the middle of free space, where there is no
-  // record to read.
+  // And one that sends the walk into the middle of free space, where there is
+  // no record to read.
   {
     HeapFixture fixture;
     ASSERT_NE(fixture.heap.Allocate(100), nullptr);
@@ -501,9 +503,9 @@ TEST(RegionHeap, TurnsAwayAPieceItCannotReachWhenARecordBeforeItHasBeenWrittenOv
 }
 
 TEST(RegionHeap, NoticesRecordsThatAgreeWithEachOtherButNotWithItsCounts) {
-  // Three pieces in use, one after another from the start of the region.
-  // The damage below leaves every piece's record in step with its
-  // neighbours', so only the heap's own counts can show it.
+  // Three pieces in use, one after another from the start of the region. The
+  // damage below leaves every piece's record consistent with its neighbors'
+  // records, so only the heap's own counts can show it.
   HeapFixture fixture;
   ASSERT_NE(fixture.heap.Allocate(100), nullptr);
   void* second = fixture.heap.Allocate(100);
@@ -511,8 +513,8 @@ TEST(RegionHeap, NoticesRecordsThatAgreeWithEachOtherButNotWithItsCounts) {
   ASSERT_TRUE(fixture.heap.IsConsistent());
   const std::size_t cost = Cost(100);
 
-  // The first two made into one piece in use: the same bytes in use, one
-  // piece fewer.
+  // The first two pieces rewritten as one piece in use: the same bytes in use,
+  // but one piece fewer.
   WriteHeader(fixture.memory, 0, 2 * cost, true, 0);
   WriteHeader(fixture.memory, 2 * cost, cost, true, 2 * cost);
   EXPECT_FALSE(fixture.heap.IsConsistent());
@@ -520,8 +522,8 @@ TEST(RegionHeap, NoticesRecordsThatAgreeWithEachOtherButNotWithItsCounts) {
   WriteHeader(fixture.memory, 2 * cost, cost, true, cost);
   ASSERT_TRUE(fixture.heap.IsConsistent());
 
-  // The second given back, and then the first made to cover it: as many
-  // pieces in use as the heap thinks, and more bytes.
+  // The second piece freed, and then the first rewritten to cover it: as many
+  // pieces in use as the heap counts, but more bytes.
   fixture.heap.Free(second);
   ASSERT_TRUE(fixture.heap.IsConsistent());
   WriteHeader(fixture.memory, 0, 2 * cost, true, 0);
@@ -529,9 +531,9 @@ TEST(RegionHeap, NoticesRecordsThatAgreeWithEachOtherButNotWithItsCounts) {
   EXPECT_FALSE(fixture.heap.IsConsistent());
 }
 
-// Thousands of requests of every kind in no particular order, checked
-// against a list kept on the side: every piece holds what was last put in
-// it until it is given back, and the heap's records stay in order.
+// Thousands of requests of every kind in random order, checked against a
+// separate list: every piece holds what the test last wrote into it until the
+// test frees it, and the heap's records stay consistent.
 TEST(RegionHeap, SurvivesALongRunOfRequestsOfEveryKind) {
   alignas(8) static std::array<std::uint8_t, 24'576> memory{};
   RegionHeap heap{memory};
@@ -605,9 +607,9 @@ TEST(RegionHeap, SurvivesALongRunOfRequestsOfEveryKind) {
 }
 
 TEST(RegionHeap, SurvivesALongRunInWhichWhatIsGivenBackIsOftenNotAPieceInUse) {
-  // The same kind of run, with a caller that makes mistakes: it gives back
-  // and resizes pieces it gave back long ago, and places inside pieces it
-  // still holds. Each mistake is to be counted and to change nothing.
+  // The same kind of run, with a caller that makes mistakes: it frees and
+  // resizes pieces that it freed long before, and frees places inside pieces it
+  // still holds. The heap must count each mistake and change nothing.
   alignas(8) static std::array<std::uint8_t, 16'384> memory{};
   RegionHeap heap{memory};
   struct Piece {
@@ -641,8 +643,8 @@ TEST(RegionHeap, SurvivesALongRunInWhichWhatIsGivenBackIsOftenNotAPieceInUse) {
       pieces[which] = pieces.back();
       pieces.pop_back();
     } else if (choice < 10 && !givenBack.empty()) {
-      // A piece given back before. Where it was may be a piece again by
-      // now, which would make this no mistake, so those are passed over.
+      // A piece freed earlier. Its place may hold a piece in use again by now,
+      // which would make this no mistake, so the test skips those.
       std::uint8_t* old = givenBack[below(givenBack.size())];
       if (!inUse(old)) {
         if (below(2) == 0) {
@@ -677,9 +679,9 @@ TEST(RegionHeap, SurvivesALongRunInWhichWhatIsGivenBackIsOftenNotAPieceInUse) {
 }
 
 #if defined(BN_REGION_HEAP_GUARDS)
-// In a build with AddressSanitizer, what has not been given out may not be
-// touched, so that a library which runs off the end of its memory is
-// caught here as it would be on the general heap.
+// In a build with AddressSanitizer, nothing may touch memory that the heap has
+// not allocated, so AddressSanitizer catches a library that runs off the end of
+// its memory here, as it would on the general heap.
 using RegionHeapDeathTest = testing::Test;
 
 TEST_F(RegionHeapDeathTest, CatchesAWritePastTheEndOfAPiece) {
@@ -701,7 +703,7 @@ TEST_F(RegionHeapDeathTest, CatchesAPieceUsedAfterItWasGivenBackOrShrunk) {
   ASSERT_EQ(fixture.heap.Resize(const_cast<std::uint8_t*>(shrunk), 10), shrunk);
   shrunk[9] = 1;
   EXPECT_DEATH(shrunk[10] = 1, "use-after-poison");
-  // Grown again where it is, the bytes are its own once more.
+  // Once the piece grows again in place, those bytes belong to it again.
   ASSERT_EQ(fixture.heap.Resize(const_cast<std::uint8_t*>(shrunk), 60), shrunk);
   shrunk[59] = 1;
   EXPECT_DEATH(shrunk[60] = 1, "use-after-poison");

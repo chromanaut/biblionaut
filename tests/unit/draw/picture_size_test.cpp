@@ -21,8 +21,8 @@ using bn::core::PictureKind;
 using bn::draw::PictureSizes;
 using Bytes = std::vector<std::uint8_t>;
 
-// A source that gives its bytes no more than so many at a read, and counts
-// what it has given.
+// A source that returns at most `piece` bytes from each read, and counts the
+// bytes it has returned.
 class Counted final : public bn::core::ByteSource {
  public:
   Counted(std::span<const std::uint8_t> data, std::size_t piece) : data_(data), piece_(piece) {}
@@ -48,11 +48,11 @@ struct Sized {
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   std::size_t steps = 0;
-  std::size_t given = 0;  // Of the file, in all.
+  std::size_t given = 0;  // Bytes of the file returned in all.
 };
 
-// Reads a size, holding every step to what it may take of the file, read
-// in pieces of `piece` bytes.
+// Reads a size from the file in pieces of `piece` bytes, and checks every step
+// against the most that it may read of the file.
 Sized SizeOf(const Bytes& file, PictureKind kind, std::size_t piece = 4096) {
   static PictureSizes sizes;
   Counted source(file, piece);
@@ -111,7 +111,7 @@ TEST(PictureSizes, ReadsAPngsSizeFromItsHeaderAndNothingMore) {
   EXPECT_EQ(sized.width, 37U);
   EXPECT_EQ(sized.height, 21U);
   EXPECT_LT(sized.given, file.size()) << "the picture's data is not read";
-  // A byte at a time, the same.
+  // Read a byte at a time, the same size.
   const Sized slow = SizeOf(file, PictureKind::kPng, 1);
   EXPECT_TRUE(slow.sized && slow.width == 37 && slow.height == 21);
 }
@@ -167,12 +167,13 @@ TEST(PictureSizes, ReadsAnSvgsSizeAsTheDrawingViewerSizesOne) {
   EXPECT_FALSE(svg("<svg").sized) << "a file that ends in its first tag";
   EXPECT_FALSE(svg("<<<").sized) << "no XML";
   EXPECT_FALSE(svg("").sized);
-  // The size is known at the first tag: what follows is not read.
+  // The size is known at the first tag, so `PictureSizes` does not read what
+  // follows.
   const std::string longDrawing = "<svg width='5' height='6'>" + std::string(100000, ' ') + "</svg>";
   sized = SizeOf(Text(longDrawing), PictureKind::kSvg);
   EXPECT_TRUE(sized.sized && sized.width == 5 && sized.height == 6);
   EXPECT_LT(sized.given, 2 * PictureSizes::kSvgBytes);
-  // Nor of one that has gone wrong.
+  // Nor what follows in a drawing that goes wrong.
   const std::string wrong = "<svg width='5' height='6'<<" + std::string(100000, ' ');
   sized = SizeOf(Text(wrong), PictureKind::kSvg);
   EXPECT_FALSE(sized.sized);
@@ -180,8 +181,8 @@ TEST(PictureSizes, ReadsAnSvgsSizeAsTheDrawingViewerSizesOne) {
 }
 
 TEST(PictureSizes, ReadsTheSizeOfAJpegItWouldNotDraw) {
-  // Of 12 bits, and coded arithmetically: the header is read and checked,
-  // and says how large the picture is.
+  // Of 12 bits, and arithmetic-coded: `PictureSizes` reads and checks the
+  // header, which gives the picture's size.
   bn::test::JpegPicture picture;
   picture.width = 20;
   picture.height = 10;
@@ -225,7 +226,8 @@ TEST(PictureSizes, ForgetsTheLastPictureWhenItBeginsTheNext) {
   while (sizes.Step()) {
   }
   EXPECT_FALSE(sizes.Size(width, height));
-  // And of a kind it does not read, which ends at once.
+  // And it forgets the last picture when it begins one of a kind that it does
+  // not read, which ends at once.
   bn::core::MemoryByteSource third(png);
   sizes.Begin(third, PictureKind::kPng);
   while (sizes.Step()) {

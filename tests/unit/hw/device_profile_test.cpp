@@ -40,7 +40,7 @@ TEST(DeviceProfile, PutsEachDevicesButtonsWithinItsEdgesAndApart) {
     EXPECT_GT(device.times.fastRefreshUs, 0u) << device.name;
     ASSERT_LE(device.buttons.size(), bn::hw::kMaxButtonSpots) << device.name;
 
-    // Held for reading, the panel is this wide and high.
+    // When the device is held for reading, the panel is this wide and high.
     const bool sideways = unsigned{std::to_underlying(device.turn)} % 2 == 1;
     const int across = sideways ? device.panel.height : device.panel.width;
     const int down = sideways ? device.panel.width : device.panel.height;
@@ -94,11 +94,11 @@ TEST(DeviceProfile, DescribesTheT5AsItWasMeasured) {
   EXPECT_EQ(t5.times.fullRefreshUs, 1'122'000u);
   EXPECT_EQ(t5.times.halfRefreshUs, 747'000u);
   EXPECT_EQ(t5.times.fastRefreshUs, 490'000u);
-  // No gray pass: the grays are in the one refresh. And every refresh takes
-  // the voltages down itself.
+  // No gray pass: the grays are part of the single refresh. And every refresh
+  // powers the voltages down itself.
   EXPECT_EQ(t5.times.grayRefreshUs, 0u);
   EXPECT_EQ(t5.times.powerOffUs, 0u);
-  // BOOT and the user key, and touch for the rest.
+  // BOOT and the user key; touch stands in for the other buttons.
   std::set<bn::core::Button> buttons;
   for (const ButtonSpot& spot : t5.buttons) {
     buttons.insert(spot.button);

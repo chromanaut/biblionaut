@@ -26,7 +26,7 @@ using bn::epub::SheetLeftOut;
 using bn::epub::SheetsStatus;
 using bn::test::FakeBook;
 
-// A page of XHTML with that in its head and that in its body.
+// Returns a page of XHTML with `head` in its head and `body` in its body.
 std::string Page(const std::string& head, const std::string& body = "<p>Text.</p>") {
   return "<?xml version='1.0' encoding='utf-8'?>\n<html xmlns='http://www.w3.org/1999/xhtml'><head><title>A "
          "page</title>" +
@@ -37,7 +37,8 @@ std::string LinkTo(const std::string& href, const std::string& more = "") {
   return "<link rel='stylesheet' type='text/css' href='" + href + "'" + (more.empty() ? "" : " " + more) + "/>";
 }
 
-// Who is told: what was left out, as "kind: text", and the sheets read.
+// The listener, which records what was left out, as "kind: text", and the
+// sheets read.
 struct Told final : public bn::epub::SheetsListener {
   void OnSheetRead(std::string_view path, std::uint8_t sheet, const bn::epub::CssReader& reader) noexcept override {
     read.emplace_back(std::string(path) + " as " + std::to_string(sheet) + " with " + std::to_string(reader.Rules()) +
@@ -58,15 +59,15 @@ struct Fixture {
     sheets.BeginBook();
   }
 
-  // The document's list, as the paths of its sheets, with "<style>" for
-  // its own.
+  // Finds the document's sheets and returns their paths, with "<style>" for the
+  // document's own style.
   std::vector<std::string> Find(std::string_view document) {
     EXPECT_EQ(sheets.Find(document), SheetsStatus::kOk) << document;
     return Listed();
   }
-  // The same for a document handed over open: by the book's own one
-  // source for whatever is open, as a book in a ZIP file has one reader
-  // of entries.
+  // The same for a document that the caller has opened, through the book's
+  // single source for whatever is open, as a book in a ZIP file has a single
+  // entry reader.
   std::vector<std::string> FindGiven(std::string_view document) {
     bn::core::ByteSource* const source = book.Open(document);
     EXPECT_NE(source, nullptr) << document;
@@ -151,7 +152,7 @@ TEST(DocumentSheets, ALinkCountsIfItIsAStyleSheetThatIsNotAnAlternateAndIsCss) {
     f.book.Put(name, "p { margin-left: 0 }");
   }
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{"caps.css", "typed.css", "words.css", "prefixed.css"}));
-  // What does not count is not left out: it was never asked for.
+  // A link that does not count is not left out: nothing asked for it.
   EXPECT_EQ(f.LeftOutInAll(), 0U);
 }
 
@@ -169,7 +170,7 @@ TEST(DocumentSheets, PassesOverALinkForAnotherMediumByTheRuleOfMediaBlocks) {
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kLinkMedia), 3U);
   EXPECT_EQ(f.told.leftOut, (Paths{"link for another medium: kindle.css", "link for another medium: newer.css",
                                    "link for another medium: speech.css"}));
-  // A sheet that is passed over is not opened.
+  // DocumentSheets does not open a sheet that it passes over.
   EXPECT_EQ(std::count(f.book.opened.begin(), f.book.opened.end(), "kindle.css"), 0);
 }
 
@@ -185,7 +186,7 @@ TEST(DocumentSheets, CountsALinkToNoFileOfTheBookForEachDocumentThatHasIt) {
                                    "link to no file of the book: ", "link to no file of the book: gone.css"}));
   EXPECT_EQ(f.Find("two.xhtml"), (Paths{"here.css"}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kLinkNotInBook), 6U);
-  // The file that is not there was looked for once.
+  // DocumentSheets looked for the missing file once.
   EXPECT_EQ(std::count(f.book.opened.begin(), f.book.opened.end(), "gone.css"), 1);
 }
 
@@ -216,7 +217,8 @@ TEST(DocumentSheets, PutsTheSheetsASheetImportsBeforeItAndTheirsBeforeThem) {
   f.book.Put("css/more/c.css", "p { margin-left: 0 }");
   f.book.Put("d.css", "p { margin-left: 0 }");
   f.book.Put("z.css", "p { margin-left: 0 }");
-  // An import is found from the folder of the sheet that names it.
+  // DocumentSheets resolves an import from the folder of the sheet that names
+  // it.
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{"d.css", "css/b.css", "css/more/c.css", "css/a.css", "z.css"}));
   EXPECT_EQ(f.LeftOutInAll(), 0U);
 }
@@ -240,15 +242,15 @@ TEST(DocumentSheets, FollowsImportsSoFarDownFromALinkAndNoFurther) {
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{"s4.css", "s3.css", "s2.css", "s1.css", "s0.css"}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kImportTooDeep), 1U);
   EXPECT_EQ(f.told.leftOut, (Paths{"import too deep: s5.css"}));
-  // What is too far down is not read.
+  // DocumentSheets does not read a sheet that is too far down.
   EXPECT_EQ(std::count(f.book.opened.begin(), f.book.opened.end(), "s5.css"), 0);
 
-  // Linked itself, the sheet that was fourth down is the first, and those
-  // under it are near enough to be read now.
+  // When a document links it directly, the sheet that was fourth down is the
+  // first, and the sheets under it are now near enough to be read.
   f.book.Put("deep.xhtml", Page(LinkTo("s4.css")));
   EXPECT_EQ(f.Find("deep.xhtml"), (Paths{"s6.css", "s5.css", "s4.css"}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kImportTooDeep), 1U);
-  // s6.css imports s7.css, which the book has not.
+  // s6.css imports s7.css, which the book does not have.
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kImportNotInBook), 1U);
 }
 
@@ -301,7 +303,7 @@ TEST(DocumentSheets, ReadsEachSheetOnceForTheWholeBook) {
   EXPECT_EQ(f.book.opens, 4U);
   const std::uint32_t rules = f.rules.Rules();
   EXPECT_EQ(f.Find("two.xhtml"), (Paths{"b.css", "c.css", "a.css"}));
-  // The second document was opened, and nothing else.
+  // DocumentSheets opened the second document and nothing else.
   EXPECT_EQ(f.book.opened, (Paths{"one.xhtml", "a.css", "c.css", "b.css", "two.xhtml"}));
   EXPECT_EQ(f.rules.Rules(), rules);
   EXPECT_EQ(f.rules.Sheets(), 3U);
@@ -310,7 +312,8 @@ TEST(DocumentSheets, ReadsEachSheetOnceForTheWholeBook) {
 
 TEST(DocumentSheets, KeepsADocumentsOwnStyleAfterItsLinkedSheetsAndOnlyForThatDocument) {
   Fixture f;
-  // The `<style>` stands before the link, and is still read after it.
+  // The `<style>` comes before the link, and DocumentSheets still places it
+  // after the link's sheet.
   f.book.Put("styled.xhtml",
              Page("<style type='text/css'>p { text-indent: 2em } h1 { font-weight: bold }</style>" + LinkTo("a.css")));
   f.book.Put("plain.xhtml", Page(LinkTo("a.css")));
@@ -352,16 +355,16 @@ TEST(DocumentSheets, TheCascadeGivesWhatTheListsOrderSays) {
     return std::pair(style[bn::epub::CssProperty::kTextIndent].number,
                      style[bn::epub::CssProperty::kMarginLeft].number);
   };
-  // The later sheet over the earlier, the importing over the imported,
-  // and the document's own over them all.
+  // The later sheet wins over the earlier, the importing sheet over the
+  // imported, and the document's own style over them all.
   EXPECT_EQ(indent(nullptr), std::pair(3000, 2000));
   EXPECT_EQ(indent("own"), std::pair(4000, 2000));
 }
 
 TEST(DocumentSheets, ReadsSeveralStyleElementsAsOneSheetEachEndingWhereItEnds) {
   Fixture f;
-  // The first is not closed: its end closes it, as the end of a sheet
-  // does, and the second is read as written.
+  // The first style's rule is not closed: the style's end closes it, as the end
+  // of a sheet does, and DocumentSheets reads the second as written.
   f.book.Put("page.xhtml", Page("<style>p { text-indent: 1em</style><style>h1 { font-weight: bold }</style>"));
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{"<style>"}));
   EXPECT_EQ(f.rules.Sheets(), 1U);
@@ -377,8 +380,8 @@ TEST(DocumentSheets, LeavesOutAStyleThatDoesNotFitAndKeepsThoseThatDo) {
   EXPECT_EQ(f.rules.Rules(), 2U);
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kStyleTooLong), 1U);
 
-  // To the byte: one of 63 fits in 64 with the byte that ends it, and one
-  // of 64 does not.
+  // To the byte: a style of 63 bytes fits in 64 with the byte that ends it, and
+  // one of 64 does not.
   Fixture exact(DocumentSheets::kNamesBytes, 64);
   exact.book.Put("fits.xhtml", Page("<style>" + std::string(63, ' ') + "</style>"));
   exact.book.Put("over.xhtml", Page("<style>" + std::string(64, ' ') + "</style>"));
@@ -418,8 +421,8 @@ TEST(DocumentSheets, TextInsideACommentIsNotAStyle) {
 
 TEST(DocumentSheets, ReadsTheHeadAndNothingOfTheBody) {
   Fixture f;
-  // A link and a style in the body are not seen, and a body of 200 KB is
-  // not read.
+  // DocumentSheets does not see a link and a style in the body, and does not
+  // read a body of 200 KB.
   const std::string body =
       LinkTo("late.css") + "<style>p { text-indent: 1em }</style>" + std::string(200000, 'x') + "<p>The end.</p>";
   f.book.Put("page.xhtml", Page(LinkTo("a.css"), body));
@@ -449,15 +452,15 @@ TEST(DocumentSheets, CountsAHeadThatCannotBeReadThroughAndKeepsWhatCameBeforeIt)
                                  "</style></head><body/></html>");
   f.book.Put("cut.xhtml", "<html><head>" + LinkTo("a.css") + "<style>p { text-indent: 1em }");
   f.book.Put("a.css", "p { margin-left: 0 }");
-  // `<meta>` is not closed, which shows at `</head>`: the style before
-  // that was whole, and is kept.
+  // `<meta>` is not closed, which the parser detects at `</head>`: the style
+  // before that was whole, and DocumentSheets keeps it.
   EXPECT_EQ(f.Find("broken.xhtml"), (Paths{"a.css", "<style>"}));
   EXPECT_EQ(f.told.leftOut, (Paths{"head not read through: not well-formed"}));
-  // A `<style>` that the head ends inside is not one.
+  // A `<style>` that the head ends inside does not count.
   EXPECT_EQ(f.Find("cut.xhtml"), (Paths{"a.css"}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kHeadNotRead), 2U);
 
-  // A file that fails part way is the same.
+  // A file that fails partway gives the same result.
   f.book.Put("failing.xhtml", Page(LinkTo("a.css") + std::string(3000, ' ') + LinkTo("b.css")));
   f.book.Put("b.css", "p { margin-left: 0 }");
   f.book.FailAfter("failing.xhtml", 2000);
@@ -469,8 +472,9 @@ TEST(DocumentSheets, AFileThatFailsIsCountedUnlessTheBodyHadBeenToldOf) {
   const std::string page = Page(LinkTo("a.css"));
   const std::size_t body = page.find("<body>") + 6;
 
-  // Read in whole pieces, the body is told of in the piece that has it,
-  // and the reading stops there: the file never comes to fail.
+  // When the file is read in whole pieces, the parser reports the body in the
+  // piece that holds it, and reading stops there, so the file never reaches the
+  // point where it fails.
   Fixture whole;
   whole.book.Put("page.xhtml", page);
   whole.book.Put("a.css", "p { margin-left: 0 }");
@@ -478,8 +482,8 @@ TEST(DocumentSheets, AFileThatFailsIsCountedUnlessTheBodyHadBeenToldOf) {
   EXPECT_EQ(whole.Find("page.xhtml"), (Paths{"a.css"}));
   EXPECT_EQ(whole.LeftOutInAll(), 0U);
 
-  // A byte at a time it is the same: the parser tells of the tag as soon as
-  // it has the tag's last byte.
+  // A byte at a time gives the same result: the parser reports the tag as soon
+  // as it has the tag's last byte.
   Fixture bytes;
   bytes.book = whole.book;
   bytes.book.FailAfter("page.xhtml", body + 3);
@@ -487,8 +491,8 @@ TEST(DocumentSheets, AFileThatFailsIsCountedUnlessTheBodyHadBeenToldOf) {
   EXPECT_EQ(bytes.Find("page.xhtml"), (Paths{"a.css"}));
   EXPECT_EQ(bytes.LeftOutInAll(), 0U);
 
-  // A file that fails inside the tag, however its bytes come: the head was
-  // not read through, as far as anything could tell.
+  // A file that fails inside the tag, however its bytes come, counts as a head
+  // that was not read through, as far as anything can tell.
   for (const bool byteAtATime : {false, true}) {
     Fixture inside;
     inside.book = whole.book;
@@ -519,8 +523,9 @@ TEST(DocumentSheets, TakesADocumentItsCallerHasOpenedAndOpensOnlyItsSheets) {
   f.book.Put("text/page.xhtml", page);
   f.book.Put("css/a.css", "@import 'b.css'; p { margin-left: 0 }");
   f.book.Put("css/b.css", "h1 { margin-left: 0 }");
-  // The document is whatever its caller opened: the name says only where
-  // its links are from, and is not looked for in the book.
+  // The document is whatever its caller opened: the name only sets the folder
+  // that its links start from, and DocumentSheets does not look for it in the
+  // book.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
   bn::core::MemoryByteSource source({reinterpret_cast<const std::uint8_t*>(page.data()), page.size()});
   EXPECT_EQ(f.sheets.Find("text/not-in-the-book.xhtml", source), SheetsStatus::kOk);
@@ -537,10 +542,10 @@ TEST(DocumentSheets, TakesADocumentItsCallerHasOpenedAndOpensOnlyItsSheets) {
 }
 
 TEST(DocumentSheets, ADocumentGivenMayComeFromTheReaderItsSheetsAreOpenedWith) {
-  // The book has one source for whatever is open, as a ZIP file's book has
-  // one reader of entries: the document comes from it, and opening the
-  // first sheet takes it away. The head has been read by then, and the
-  // long body is never asked for.
+  // The book has a single source for whatever is open, as a book in a ZIP file
+  // has a single entry reader. The document comes from that source, and opening
+  // the first sheet takes it over. DocumentSheets has read the head by then,
+  // and never asks for the long body.
   Fixture f;
   f.book.Put("page.xhtml", Page(LinkTo("a.css") + LinkTo("b.css"), std::string(100'000, 'x')));
   f.book.Put("a.css", "p { margin-left: 0 }");
@@ -569,10 +574,10 @@ TEST(DocumentSheets, ADocumentGivenWithNoPathOrOneTooLongIsNoDocument) {
   EXPECT_EQ(f.sheets.Find("", *document), SheetsStatus::kNoDocument);
   EXPECT_EQ(f.sheets.Find(std::string(bn::epub::kMaxBookPath + 1, 'x'), *document), SheetsStatus::kNoDocument);
   EXPECT_TRUE(f.sheets.Sheets().empty());
-  // Nothing of it was read, and no sheet was looked for.
+  // DocumentSheets read none of it, and looked for no sheet.
   EXPECT_EQ(f.book.bytesRead, 0U);
   EXPECT_EQ(f.book.opens, 1U);
-  // A path as long as a path may be is one.
+  // A path exactly as long as a path may be is accepted.
   f.book.Put(std::string(bn::epub::kMaxBookPath - 6, 'x') + "/a.css", "p { margin-left: 0 }");
   bn::core::ByteSource* const again = f.book.Open("page.xhtml");
   ASSERT_NE(again, nullptr);
@@ -588,17 +593,18 @@ TEST(DocumentSheets, ADocumentGivenIsForgottenWhenAnotherIsBegun) {
   f.book.Put("b.css", "h1 { margin-left: 0 }");
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
   bn::core::MemoryByteSource source({reinterpret_cast<const std::uint8_t*>(first.data()), first.size()});
-  // Begun with a source, and then another document begun by its path
-  // before a step was taken: that one is opened, and the source left.
+  // DocumentSheets begins with a source, and then begins another document by
+  // its path before taking a step: it opens that document and leaves the source
+  // alone.
   f.sheets.Begin("a.xhtml", source);
   EXPECT_EQ(f.Find("b.xhtml"), (Paths{"b.css"}));
   EXPECT_EQ(f.book.opened, (Paths{"b.xhtml", "b.css"}));
-  // And a book begun leaves nothing to step.
+  // And beginning a book leaves nothing to step.
   f.sheets.Begin("a.xhtml", source);
   f.sheets.BeginBook();
   EXPECT_FALSE(f.sheets.Step());
   EXPECT_EQ(f.sheets.Status(), SheetsStatus::kNotStarted);
-  // The source is as it was: it can still be given.
+  // The source is unchanged, and the caller can still pass it.
   EXPECT_EQ(f.sheets.Find("a.xhtml", source), SheetsStatus::kOk);
   EXPECT_EQ(f.Listed(), (Paths{"a.css"}));
 }
@@ -613,7 +619,7 @@ TEST(DocumentSheets, SaysWhenTheBookHasNoSuchDocument) {
   EXPECT_EQ(f.sheets.Find(""), SheetsStatus::kNoDocument);
   EXPECT_EQ(f.sheets.Find(std::string(bn::epub::kMaxBookPath + 1, 'a')), SheetsStatus::kNoDocument);
   EXPECT_STREQ(bn::epub::SheetsStatusName(SheetsStatus::kNoDocument), "no document");
-  // And the next document is found as ever.
+  // And DocumentSheets finds the next document as usual.
   f.book.Put("page.xhtml", Page(""));
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{}));
 }
@@ -629,7 +635,8 @@ TEST(DocumentSheets, CountsASheetWhoseFileFailsAndKeepsWhatWasReadOfIt) {
   EXPECT_EQ(f.Find("one.xhtml"), (Paths{"b.css", "a.css"}));
   EXPECT_EQ(f.told.leftOut, (Paths{"sheet not read to its end: a.css"}));
   EXPECT_EQ(f.rules.Rules(), 2U);
-  // Said once: the sheet is not read again for the next document.
+  // Reported once: DocumentSheets does not read the sheet again for the next
+  // document.
   EXPECT_EQ(f.Find("two.xhtml"), (Paths{"b.css", "a.css"}));
   EXPECT_EQ(f.LeftOut(SheetLeftOut::kSheetNotRead), 1U);
 }
@@ -729,9 +736,9 @@ TEST(DocumentSheets, ADocumentBegunPartWayThroughAnotherLeavesTheTableWhole) {
   f.book.Put("a.css", "@import 'b.css';\n" + big);
   f.book.Put("b.css", "p { margin-left: 0 }");
   f.book.Put("other.xhtml", Page(""));
-  // Given up after every number of steps there is: the next document
-  // finds the table without the sheet that was half read, and the first
-  // document found again comes to the same as it does when left alone.
+  // Abandoned after each possible number of steps: the next document finds the
+  // table without the sheet that was half read, and finding the first document
+  // again gives the same result as an uninterrupted search.
   Fixture whole;
   whole.book = f.book;
   const Paths expected = whole.Find("page.xhtml");
@@ -780,8 +787,8 @@ TEST(DocumentSheets, ABookBegunPartWayThroughADocumentStartsClean) {
   Fixture whole;
   whole.book = f.book;
   const Paths expected = whole.Find("page.xhtml");
-  // After every number of steps there is: in the head, in the sheet, and
-  // in the document's own rules.
+  // After each possible number of steps: in the head, in the sheet, and in the
+  // document's own rules.
   for (int stop = 0; stop < 40; ++stop) {
     f.sheets.Begin("page.xhtml");
     for (int step = 0; step < stop; ++step) {
@@ -797,8 +804,8 @@ TEST(DocumentSheets, ABookBegunPartWayThroughADocumentStartsClean) {
 }
 
 TEST(DocumentSheets, CountsAHeadItHasNoMemoryToParse) {
-  // A parser with no room to begin: the document is there, and nothing of
-  // its head could be read.
+  // A parser with no room to begin: the document exists, and the parser could
+  // read none of its head.
   FakeBook book;
   book.Put("page.xhtml", Page(LinkTo("a.css")));
   book.Put("a.css", "p { margin-left: 0 }");
@@ -829,8 +836,8 @@ TEST(DocumentSheets, AnEntityInTheHeadIsPassedOver) {
   f.book.Put("a.css", "p { margin-left: 0 }");
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{"a.css", "<style>"}));
   EXPECT_EQ(f.LeftOutInAll(), 0U);
-  // The entity is not text: the style's text is what stood around it, two
-  // rules beside the sheet's one.
+  // The entity is not text: the style's text is what surrounds it, which holds
+  // two rules besides the sheet's one.
   EXPECT_EQ(f.rules.Rules(), 3U);
 }
 
@@ -839,7 +846,7 @@ TEST(DocumentSheets, TakesTheTextOfAnElementInsideAStyleWithTheRest) {
   f.book.Put("page.xhtml",
              Page("<style><b>p { text-indent: 1em }</b> h1 { font-weight: bold }<i/></style>" + LinkTo("a.css")));
   f.book.Put("a.css", "p { margin-left: 0 }");
-  // The link after it is still a link: the style ended where it ended.
+  // The link after it is still a link: the style ended at its end tag.
   EXPECT_EQ(f.Find("page.xhtml"), (Paths{"a.css", "<style>"}));
   EXPECT_EQ(f.rules.Rules(), 3U);
 }
@@ -856,8 +863,9 @@ TEST(DocumentSheets, CountsAnImportWhoseNameThereIsNoRoomFor) {
 }
 
 TEST(DocumentSheets, LeavesOutEverySheetWhenTheTableWasFilledBehindItsBack) {
-  // The table is its own to add to. If something else has filled it, the
-  // sheets a document asks for are left out, counted, and not opened.
+  // DocumentSheets expects to be the only one adding to the table. If something
+  // else has filled it, DocumentSheets leaves out and counts the sheets that a
+  // document asks for, and does not open them.
   Fixture f;
   for (std::size_t i = 0; i < CssRules::kMaxSheets; ++i) {
     std::uint8_t number = 0;
@@ -883,7 +891,7 @@ TEST(DocumentSheets, NamesEveryKindOfThingItLeavesOut) {
   EXPECT_EQ(std::adjacent_find(names.begin(), names.end()), names.end());
 }
 
-// ---- Books made at random, beside the plain working-out ----
+// ---- Books made at random, compared with a plain reference ----
 
 std::string RandomHead(std::mt19937& random, int sheets) {
   const auto pick = [&](int below) { return static_cast<int>(random() % static_cast<unsigned>(below)); };
@@ -959,7 +967,8 @@ TEST(DocumentSheets, AgreesWithThePlainWorkingOutOnBooksMadeAtRandom) {
       }
       const bn::test::SheetsExpected expected = reference.For(name);
       ASSERT_TRUE(expected.document);
-      // Every other one is handed over open, which comes to the same.
+      // Every other document is passed already open, which gives the same
+      // result.
       ASSERT_EQ(turn % 2 == 0 ? f.Find(name) : f.FindGiven(name), expected.sheets)
           << "book " << book << ", " << name << ":\n"
           << f.book.Contents(name);
@@ -971,8 +980,8 @@ TEST(DocumentSheets, AgreesWithThePlainWorkingOutOnBooksMadeAtRandom) {
         leftOut += expected.leftOut[kind];
       }
       listed += expected.sheets.size();
-      // Its own rules, which beginning a document takes out again: those
-      // of its `<style>` texts, each read to its own end.
+      // The document's own rules, which beginning a document removes again: the
+      // rules of its `<style>` texts, each read to its own end.
       ASSERT_EQ(f.rules.LeftOutForRoom() + f.rules.LeftOutForNodes(), 0U);
       const std::uint32_t with = f.rules.Rules();
       f.sheets.Begin(name);
@@ -981,11 +990,11 @@ TEST(DocumentSheets, AgreesWithThePlainWorkingOutOnBooksMadeAtRandom) {
           << f.book.Contents(name);
       ownRules += with - f.rules.Rules();
     }
-    // Nothing here is so large as to want room there is not.
+    // Nothing here is large enough to need more room than there is.
     ASSERT_EQ(f.LeftOut(SheetLeftOut::kSheetTooMany), 0U);
     ASSERT_EQ(f.LeftOut(SheetLeftOut::kImportTooMany), 0U);
   }
-  // The books were worth making: sheets were given, and things left out.
+  // The books were worth making: they listed sheets and left things out.
   EXPECT_GT(listed, 500U);
   EXPECT_GT(leftOut, 300U);
   EXPECT_GT(ownRules, 100U);

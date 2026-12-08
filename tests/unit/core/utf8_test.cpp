@@ -12,8 +12,8 @@ namespace {
 using bn::core::Character;
 using bn::core::CharacterAt;
 
-// A code point written as UTF-8 the plain way, whatever it is: surrogates
-// and all.
+// Encodes a code point as UTF-8 by the plain rule, whatever it is, surrogates
+// included.
 std::string Written(std::uint32_t codePoint) {
   std::string out;
   if (codePoint < 0x80U) {
@@ -62,15 +62,15 @@ TEST(Utf8, ReadsTheCharacterThatBeginsWhereItIsAsked) {
 TEST(Utf8, TakesAByteThatBeginsNoCharacterAsOneByteThatIsNone) {
   using namespace std::string_view_literals;
   for (const std::string_view bad : {
-           "\x80z"sv,              // Goes on with a character, and begins none.
+           "\x80z"sv,              // A continuation byte: it begins no character.
            "\xBFz"sv,              //
-           "\xC0\xAFz"sv,          // A slash the long way round,
+           "\xC0\xAFz"sv,          // A slash in an overlong form,
            "\xC1\xBFz"sv,          //
            "\xE0\x80\xAFz"sv,      // in three bytes,
            "\xE0\x9F\xBFz"sv,      // and the last such.
            "\xF0\x80\x80\xAFz"sv,  // In four.
            "\xF0\x8F\xBF\xBFz"sv,  //
-           "\xED\xA0\x80z"sv,      // Half of a pair: the first there is,
+           "\xED\xA0\x80z"sv,      // Half of a surrogate pair: the first surrogate,
            "\xED\xBF\xBFz"sv,      // and the last.
            "\xF4\x90\x80\x80z"sv,  // Past the last code point,
            "\xF5\x80\x80\x80z"sv,  // by a long way,

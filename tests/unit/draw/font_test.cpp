@@ -33,11 +33,12 @@ using bn::test::ImageLines;
 using bn::test::PutLe16;
 using bn::test::PutLe32;
 
-// A face with the letters a to e, a space, and é. It kerns three pairs: a
-// b after an a is a pixel nearer, a c after an a half a pixel further, and
-// a b after a d two pixels nearer. And it has three ligatures, made of
-// glyphs it has for characters: é stands for c, d and e; a for c and d
-// with nothing or anything else after them; and the space for two e's.
+// A face with the letters a to e, a space, and é. It kerns three pairs: it
+// moves a b after an a one pixel nearer, a c after an a half a pixel further,
+// and a b after a d two pixels nearer. It has three ligatures, each of which
+// uses a glyph that the face has for a character: é replaces c, d and e; a
+// replaces c and d when nothing or anything but e follows them; and the space
+// replaces two e's.
 ImageFace SmallFace(std::uint8_t role = 0, std::uint8_t style = 0, std::uint16_t size = 20) {
   ImageFace face = bn::test::EmptyFace(role, style, size);
   face.glyphs[' '] = bn::test::Blank(20);
@@ -54,9 +55,10 @@ ImageFace SmallFace(std::uint8_t role = 0, std::uint8_t style = 0, std::uint16_t
   return face;
 }
 
-// Asks an opened image for everything it can be asked for, reading every
-// byte it gives; with the image in memory of exactly its size, the
-// sanitizer sees a byte read outside it. True if all it gave lay inside.
+// Calls every query that an opened image answers, and reads every byte that
+// each one returns. When the image's memory is exactly its size, the sanitizer
+// catches a read outside it. Returns true if everything returned lies inside
+// the image.
 bool EverythingLiesInside(const FontImage& fonts, std::span<const std::uint8_t> image) {
   const auto inside = [&](const Glyph& glyph) {
     if (glyph.picture.size() != bn::draw::PictureBytes(glyph.width, glyph.height)) {
@@ -108,8 +110,8 @@ bool EverythingLiesInside(const FontImage& fonts, std::span<const std::uint8_t> 
     if (face.Missing(glyph) && !inside(glyph)) {
       return false;
     }
-    // Its kerning, for every two of those glyphs: a byte each of the table,
-    // wherever the image says that is.
+    // The face's kerning, for every pair of those glyphs: each pair reads one
+    // byte of the table, wherever the image places the table.
     static_cast<void>(face.KernFirsts());
     static_cast<void>(face.KernSeconds());
     int kerned = 0;
@@ -119,8 +121,9 @@ bool EverythingLiesInside(const FontImage& fonts, std::span<const std::uint8_t> 
       }
     }
     static_cast<void>(kerned);
-    // And its ligatures, of every two and three of the first of them: the
-    // glyph given for one is as much inside the image as any.
+    // And its ligatures, for every two and three of the first ten of those
+    // glyphs: the glyph that a ligature returns must lie inside the image like
+    // any other glyph.
     static_cast<void>(face.Ligatures());
     const std::size_t some = std::min<std::size_t>(first.size(), 10);
     for (std::size_t a = 0; a < some; ++a) {
@@ -199,9 +202,9 @@ TEST(FontImage, FindsAFaceByItsRoleStyleAndSize) {
 }
 
 TEST(FontImage, GivesTheNearestStyleARoleHas) {
-  // A serif with all four, a sans with a regular and a bold, a monospace
-  // with an italic alone, and no fallback. At 26, a serif with all but the
-  // bold italic, and a sans with a regular alone.
+  // At size 20, a serif with all four styles, a sans with a regular and a bold,
+  // a monospace with only an italic, and no fallback. At 26, a serif with every
+  // style but bold italic, and a sans with only a regular.
   const std::vector<std::uint8_t> image =
       FontImageBytes({SmallFace(0, 0), SmallFace(0, kBold), SmallFace(0, kItalic), SmallFace(0, kBold | kItalic),
                       SmallFace(1, 0), SmallFace(1, kBold), SmallFace(2, kItalic), SmallFace(0, kItalic, 26),
@@ -211,20 +214,20 @@ TEST(FontImage, GivesTheNearestStyleARoleHas) {
 
   EXPECT_EQ(fonts.Nearest(FaceRole::kSerif, kBold | kItalic, 20).Style(), kBold | kItalic);
   EXPECT_EQ(fonts.Nearest(FaceRole::kSerif, kItalic, 20).Style(), kItalic);
-  // Bold italic gives way to bold, and italic to regular.
+  // Bold italic falls back to bold, and italic to regular.
   EXPECT_EQ(fonts.Nearest(FaceRole::kSans, kBold | kItalic, 20).Style(), kBold);
   EXPECT_EQ(fonts.Nearest(FaceRole::kSans, kItalic, 20).Style(), 0);
   EXPECT_TRUE(fonts.Nearest(FaceRole::kSans, kItalic, 20).Valid());
-  // Bold italic to italic, where there is no bold.
+  // Bold italic falls back to italic where there is no bold.
   EXPECT_EQ(fonts.Nearest(FaceRole::kMono, kBold | kItalic, 20).Style(), kItalic);
-  // To bold sooner than to italic, where there are both; and to regular,
-  // where there is neither.
+  // Bold italic prefers bold to italic where there are both, and falls back to
+  // regular where there is neither.
   EXPECT_EQ(fonts.Nearest(FaceRole::kSerif, kBold | kItalic, 26).Style(), kBold);
   EXPECT_EQ(fonts.Nearest(FaceRole::kSerif, kBold | kItalic, 26).Size(), 26);
   EXPECT_TRUE(fonts.Nearest(FaceRole::kSans, kBold | kItalic, 26).Valid());
   EXPECT_EQ(fonts.Nearest(FaceRole::kSans, kBold | kItalic, 26).Style(), 0);
   EXPECT_TRUE(fonts.Nearest(FaceRole::kSans, kBold, 26).Valid());
-  // Nothing the role has at the size is near.
+  // No face that the role has at the size is near enough.
   EXPECT_FALSE(fonts.Nearest(FaceRole::kMono, kBold, 20).Valid());
   EXPECT_FALSE(fonts.Nearest(FaceRole::kFallback, 0, 20).Valid());
   EXPECT_FALSE(fonts.Nearest(FaceRole::kSerif, 0, 30).Valid());
@@ -262,8 +265,8 @@ TEST(Face, FindsAGlyphByItsCodePoint) {
 
 TEST(Face, GivesAPicturesInkAPixelAtATime) {
   ImageFace face;
-  // Three by three, the levels going round, so that a picture's rows do not
-  // end where its bytes do.
+  // Three by three, with the ink levels cycling through 0 to 3, so that the
+  // picture's rows do not end where its bytes do.
   face.glyphs['x'] = ImageGlyph{.advance = 12,
                                 .width = 3,
                                 .height = 3,
@@ -287,7 +290,7 @@ TEST(Face, GivesAPicturesInkAPixelAtATime) {
       EXPECT_EQ(glyph.Ink(x, y), wanted[(y * 3) + x]) << x << "," << y;
     }
   }
-  // The glyph after it begins at its own byte.
+  // The next glyph's picture begins at a new byte.
   ASSERT_TRUE(fonts.FaceAt(0).Find('y', glyph));
   EXPECT_EQ(glyph.Ink(0, 0), 3);
   EXPECT_EQ(glyph.Ink(1, 1), 3);
@@ -313,15 +316,15 @@ TEST(Face, SaysHowFarAGlyphsSidesWereMovedToLineUpItsStems) {
   ASSERT_TRUE(fonts.FaceAt(0).Find('l', glyph));
   EXPECT_EQ(glyph.leftMoved, -128);
   EXPECT_EQ(glyph.rightMoved, 127);
-  // One whose stems were not lined up, or that has none.
+  // A glyph whose stems were not lined up, or that has no stems.
   ASSERT_TRUE(fonts.FaceAt(0).Find('o', glyph));
   EXPECT_EQ(glyph.leftMoved, 0);
   EXPECT_EQ(glyph.rightMoved, 0);
 }
 
 TEST(Face, ReadsGlyphsWhoseRecordsSayNoMovesAsMovedNowhere) {
-  // A face with moves has records of 14 bytes, and one without of 12, side
-  // by side in one image.
+  // A face with moves has glyph records of 14 bytes, and a face without them
+  // has records of 12 bytes. This image holds one of each.
   ImageFace moved;
   moved.glyphs['n'] = Block(40, 8, 9);
   moved.glyphs['n'].leftMoved = 12;
@@ -341,14 +344,14 @@ TEST(Face, ReadsGlyphsWhoseRecordsSayNoMovesAsMovedNowhere) {
   EXPECT_EQ(glyph.rightMoved, 0);
   EXPECT_TRUE(EverythingLiesInside(fonts, image));
 
-  // A face that says anything else of its moves is not a face's.
+  // A face record with any other value for its moves makes a bad image.
   for (const std::uint8_t says : {std::uint8_t{2}, std::uint8_t{0xFF}}) {
     std::vector<std::uint8_t> spoiled = image;
     spoiled[places[1].record + 43] = says;
     EXPECT_EQ(fonts.Open(spoiled), FontStatus::kBadImage) << unsigned{says};
   }
-  // One that says it has moves, its records read 14 bytes at a time, finds
-  // nothing outside the image.
+  // A face that claims moves, so that its records are read 14 bytes at a time,
+  // returns nothing outside the image.
   std::vector<std::uint8_t> longer = FontImageBytes({still}, &places);
   longer[places[0].record + 43] = 1;
   if (fonts.Open(longer) == FontStatus::kOk) {
@@ -362,8 +365,8 @@ TEST(Face, KernsTwoOfItsGlyphsThatFollowOneAnother) {
   FontImage fonts;
   ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
   const Face face = fonts.FaceAt(0);
-  // a and d are firsts of pairs, b and c seconds: two classes of each, and
-  // a byte of table for each two.
+  // a and d are the first glyphs of pairs, and b and c the second: two classes
+  // of each, and one byte of table for each pair of classes.
   EXPECT_EQ(face.KernFirsts(), 2);
   EXPECT_EQ(face.KernSeconds(), 2);
   EXPECT_EQ(face.KerningBytes(), 4U);
@@ -384,9 +387,10 @@ TEST(Face, KernsTwoOfItsGlyphsThatFollowOneAnother) {
   EXPECT_EQ(face.Kern(glyph('a'), glyph('b')), -4);
   EXPECT_EQ(face.Kern(glyph('a'), glyph('c')), 2);
   EXPECT_EQ(face.Kern(glyph('d'), glyph('b')), -8);
-  // A pair it was given nothing for, though each kerns with another.
+  // A pair that the face has no kerning for, though each glyph kerns with
+  // another.
   EXPECT_EQ(face.Kern(glyph('d'), glyph('c')), 0);
-  // The other way round is another pair.
+  // The same glyphs in reverse order are a different pair.
   EXPECT_EQ(face.Kern(glyph('b'), glyph('a')), 0);
   EXPECT_EQ(face.Kern(glyph('c'), glyph('a')), 0);
   // And glyphs that kern with nothing: a letter, the space, glyph 0.
@@ -425,8 +429,8 @@ TEST(Face, KernsNoGlyphThatIsNotItsOwn) {
   EXPECT_EQ(sansA.face, 1);
   EXPECT_EQ(serif.Kern(serifA, serifB), -4);
   EXPECT_EQ(sans.Kern(sansA, sansB), 12);
-  // One glyph of each face, either way, asked of either face; and a face
-  // asked about two glyphs of another.
+  // A pair with one glyph of each face, in either order, passed to either face;
+  // and a face passed two glyphs of another face.
   EXPECT_EQ(serif.Kern(serifA, sansB), 0);
   EXPECT_EQ(serif.Kern(sansA, serifB), 0);
   EXPECT_EQ(sans.Kern(serifA, sansB), 0);
@@ -443,19 +447,19 @@ TEST(Face, KernsNoGlyphThatIsNotItsOwn) {
   ASSERT_TRUE(mono.Find('b', monoB));
   EXPECT_EQ(monoA.kernFirst, 0);
   EXPECT_EQ(mono.Kern(monoA, monoB), 0);
-  // Nor does a face that is not one.
+  // Nor does a face that is not valid.
   EXPECT_EQ(Face().Kern(serifA, serifB), 0);
 }
 
 TEST(Face, KernsNothingByAClassItsTableHasNot) {
   std::vector<ImageFacePlaces> places;
   const std::vector<std::uint8_t> good = FontImageBytes({SmallFace()}, &places);
-  // The records of a and b: glyph 0, the space, a, b.
+  // The records of a and b, which follow glyph 0 and the space.
   const std::size_t a = places[0].glyphs + (std::size_t{2} * places[0].glyphBytes);
   const std::size_t b = places[0].glyphs + (std::size_t{3} * places[0].glyphBytes);
   for (const std::uint8_t spoiled : {std::uint8_t{3}, std::uint8_t{4}, std::uint8_t{0x80}, std::uint8_t{0xFF}}) {
-    // In memory of exactly the image's size, so that a byte read past the
-    // table, which ends where the pictures begin, would be another's.
+    // The image's memory is exactly its size. The table ends where the pictures
+    // begin, so a byte read past the table would belong to the pictures.
     std::vector<std::uint8_t> image = good;
     image[a + 6] = spoiled;
     FontImage fonts;
@@ -489,7 +493,7 @@ TEST(Face, KernsNothingByAClassItsTableHasNot) {
   EXPECT_EQ(face.Kern(first, second), -8);
 }
 
-// The glyphs a face has for `text`, a character a byte.
+// Returns the glyphs that a face has for `text`, one character for each byte.
 std::vector<Glyph> GlyphsOf(const Face& face, const std::string& text) {
   std::vector<Glyph> glyphs;
   for (const char letter : text) {
@@ -513,7 +517,7 @@ TEST(Face, DrawsOneGlyphInPlaceOfTwoOrThreeThatFollowOneAnother) {
   ASSERT_TRUE(face.Find('a', a));
   ASSERT_TRUE(face.Find(' ', space));
 
-  // Three letters, with more after them or none.
+  // Three letters, followed by more letters or by none.
   Glyph ligature;
   EXPECT_EQ(face.Ligature(GlyphsOf(face, "cde"), ligature), 3U);
   EXPECT_EQ(ligature.index, accented.index);
@@ -526,16 +530,17 @@ TEST(Face, DrawsOneGlyphInPlaceOfTwoOrThreeThatFollowOneAnother) {
   EXPECT_EQ(ligature.index, a.index);
   EXPECT_EQ(face.Ligature(GlyphsOf(face, "cd"), ligature), 2U);
   EXPECT_EQ(ligature.index, a.index);
-  // A ligature's glyph kerns as that glyph does, and is this face's.
+  // A ligature's glyph kerns as that glyph does, and belongs to this face.
   EXPECT_EQ(ligature.kernFirst, a.kernFirst);
   EXPECT_EQ(ligature.face, a.face);
   EXPECT_EQ(face.Ligature(GlyphsOf(face, "ee"), ligature), 2U);
   EXPECT_EQ(ligature.index, space.index);
   EXPECT_TRUE(ligature.picture.empty());
 
-  // What it has none of leaves the glyph as it was: the letters the other
-  // way round, the first two letters of one with something between, one
-  // that begins later, and too few.
+  // A sequence that the face has no ligature for leaves the glyph unchanged:
+  // the letters in reverse order, the first two letters of a ligature with
+  // something between them, a ligature that begins later in the sequence, and
+  // too few letters.
   ligature = a;
   for (const char* letters : {"dc", "dce", "cad", "ce", "ab", "acd", "ed", "c", ""}) {
     EXPECT_EQ(face.Ligature(GlyphsOf(face, letters), ligature), 0U) << letters;
@@ -544,8 +549,9 @@ TEST(Face, DrawsOneGlyphInPlaceOfTwoOrThreeThatFollowOneAnother) {
 }
 
 TEST(Face, MakesTheFirstOfItsLigaturesThatFits) {
-  // The same ligatures with the one of two letters before the one of three
-  // that begins as it does: the three are never joined.
+  // The same ligatures, with the two-letter ligature placed before the
+  // three-letter one that begins with the same letters: the face never joins
+  // the three.
   ImageFace face = SmallFace();
   std::swap(face.ligatures[0], face.ligatures[1]);
   const std::vector<std::uint8_t> image = FontImageBytes({face});
@@ -571,9 +577,9 @@ TEST(Face, MarksTheGlyphsThatBeginALigature) {
   ASSERT_TRUE(face.Find('e', e));
   EXPECT_EQ(face.LigatureFirsts(), (std::uint64_t{1} << c.index) | (std::uint64_t{1} << e.index));
 
-  // A glyph numbered past 63 has the mark of what its number leaves over
-  // 64: here the glyph of the 81st of a hundred characters, which is glyph
-  // 81, and the glyph of the 40th, in a ligature that comes last.
+  // A glyph numbered past 63 sets the bit of its number modulo 64: here the
+  // glyph of the 81st of a hundred characters, which is glyph 81, and the glyph
+  // of the 40th, in the last ligature.
   ImageFace wide = bn::test::EmptyFace(0, 0);
   for (std::uint32_t code = 0x100; code < 0x164; ++code) {
     wide.glyphs[code] = Block(40, 4, 4);
@@ -589,7 +595,8 @@ TEST(Face, MarksTheGlyphsThatBeginALigature) {
   EXPECT_EQ(first.index, 81U);
   EXPECT_EQ(wideFonts.FaceAt(0).LigatureFirsts(), (std::uint64_t{1} << 17U) | (std::uint64_t{1} << 40U));
 
-  // A face with no ligatures has no marks, and no face has none.
+  // A face with no ligatures marks no glyphs, and a face that is not valid
+  // marks none either.
   ImageFace plain = SmallFace();
   plain.ligatures.clear();
   const std::vector<std::uint8_t> plainImage = FontImageBytes({plain});
@@ -600,8 +607,8 @@ TEST(Face, MarksTheGlyphsThatBeginALigature) {
 }
 
 TEST(Face, DrawsALigatureWithAGlyphNoCharacterHas) {
-  // A face with two glyphs after its characters' own, and a ligature for
-  // each: of a and b, and of a, b and c.
+  // A face with two glyphs after the glyphs of its characters, and a ligature
+  // for each: one of a and b, and one of a, b and c.
   ImageFace face = SmallFace();
   face.extras = {Block(70, 15, 10, 2), Block(96, 22, 11, 3)};
   face.ligatures = {{.letters = {'a', 'b', 'c'}, .glyph = 0, .extra = 1},
@@ -610,7 +617,7 @@ TEST(Face, DrawsALigatureWithAGlyphNoCharacterHas) {
   FontImage fonts;
   ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
   const Face opened = fonts.FaceAt(0);
-  // Glyph 0, a space, five letters and é, and the two.
+  // Glyph 0, a space, five letters, é, and the two extra glyphs.
   EXPECT_EQ(opened.Glyphs(), 10U);
   EXPECT_EQ(opened.Ligatures(), 2);
   Glyph ligature;
@@ -623,12 +630,12 @@ TEST(Face, DrawsALigatureWithAGlyphNoCharacterHas) {
   EXPECT_EQ(ligature.index, 9U);
   EXPECT_EQ(ligature.advance, 96);
   EXPECT_EQ(ligature.Ink(21, 10), 3);
-  // No character finds them, and their numbers do.
+  // No character finds them, but their numbers do.
   Glyph byNumber;
   ASSERT_TRUE(opened.GlyphAt(9, byNumber));
   EXPECT_EQ(byNumber.picture.data(), ligature.picture.data());
   EXPECT_FALSE(opened.GlyphAt(10, byNumber));
-  // A ligature can be the first letter of another: here it is not.
+  // A ligature's glyph could begin another ligature; here it does not.
   const std::array<Glyph, 2> joined = {ligature, GlyphsOf(opened, "c")[0]};
   EXPECT_EQ(opened.Ligature(joined, byNumber), 0U);
 }
@@ -648,21 +655,23 @@ TEST(Face, MakesNoLigatureOfGlyphsThatAreNotItsOwn) {
   const std::vector<Glyph> sanses = GlyphsOf(sans, "cde");
   Glyph ligature;
   EXPECT_EQ(serif.Ligature(serifs, ligature), 3U);
-  // Another face's glyphs, all of them or either of the first two.
+  // Another face's glyphs: all three of them, or either of the first two.
   EXPECT_EQ(serif.Ligature(sanses, ligature), 0U);
   EXPECT_EQ(sans.Ligature(serifs, ligature), 0U);
   EXPECT_EQ(serif.Ligature(std::array<Glyph, 3>{sanses[0], serifs[1], serifs[2]}, ligature), 0U);
   EXPECT_EQ(serif.Ligature(std::array<Glyph, 3>{serifs[0], sanses[1], serifs[2]}, ligature), 0U);
-  // With a third that is another face's, the first two are joined as two.
+  // When the third glyph belongs to another face, the face joins the first two
+  // as a ligature of two.
   Glyph a;
   ASSERT_TRUE(serif.Find('a', a));
   EXPECT_EQ(serif.Ligature(std::array<Glyph, 3>{serifs[0], serifs[1], sanses[2]}, ligature), 2U);
   EXPECT_EQ(ligature.index, a.index);
-  // Each face has its own: the sans joins a and b, which the serif does not.
+  // Each face has its own ligatures: the sans joins a and b, and the serif does
+  // not.
   EXPECT_EQ(sans.Ligature(GlyphsOf(sans, "ab"), ligature), 2U);
   EXPECT_EQ(ligature.face, 1);
   EXPECT_EQ(serif.Ligature(GlyphsOf(serif, "ab"), ligature), 0U);
-  // A face with none, and a face that is not one.
+  // A face with no ligatures, and a face that is not valid.
   EXPECT_EQ(mono.Ligatures(), 0);
   EXPECT_EQ(mono.Ligature(GlyphsOf(mono, "cde"), ligature), 0U);
   EXPECT_EQ(Face().Ligature(serifs, ligature), 0U);
@@ -673,8 +682,8 @@ TEST(Face, MakesNoLigatureWhoseGlyphItCannotGive) {
   std::vector<ImageFacePlaces> places;
   const std::vector<std::uint8_t> good = FontImageBytes({SmallFace()}, &places);
   ASSERT_EQ(places[0].ligatureCount, 3U);
-  // The first ligature, of c, d and e, made to name a glyph past the last,
-  // and the last glyph there could be.
+  // The first ligature, of c, d and e, changed to name a glyph past the face's
+  // last glyph, and then the largest glyph number possible.
   for (const std::uint32_t named : {8U, 9U, 0xFFFFU}) {
     std::vector<std::uint8_t> image = good;
     PutLe16(image, places[0].ligatures + 6, named);
@@ -683,10 +692,10 @@ TEST(Face, MakesNoLigatureWhoseGlyphItCannotGive) {
     const Face face = fonts.FaceAt(0);
     Glyph ligature;
     EXPECT_EQ(face.Ligature(GlyphsOf(face, "cde"), ligature), 0U) << named;
-    // The others are as they were.
+    // The other ligatures are unchanged.
     EXPECT_EQ(face.Ligature(GlyphsOf(face, "ee"), ligature), 2U) << named;
   }
-  // One made to stand for glyph 0, which every face has, stands for it.
+  // A ligature changed to name glyph 0, which every face has, returns glyph 0.
   std::vector<std::uint8_t> image = good;
   PutLe16(image, places[0].ligatures + 6, 0);
   FontImage fonts;
@@ -736,7 +745,7 @@ TEST(Face, ThatIsNotOneHasNothing) {
 }
 
 TEST(Face, FindsAGlyphInNoMoreStepsThanHalvingTakes) {
-  // Every other code point, so that each is a range of its own.
+  // Every other code point, so that each code point forms its own range.
   ImageFace made;
   constexpr std::uint32_t kRanges = 5000;
   for (std::uint32_t i = 0; i < kRanges; ++i) {
@@ -757,12 +766,12 @@ TEST(Face, FindsAGlyphInNoMoreStepsThanHalvingTakes) {
     most = std::max(most, face.LastSteps());
     fewest = std::min(fewest, face.LastSteps());
     ASSERT_FALSE(face.Find(0x101 + (i * 2), glyph)) << i;
-    // What is not there is only known not to be when the halving is done.
+    // The face knows that a code point is missing only when the halving ends.
     ASSERT_GE(face.LastSteps(), 12U);
     ASSERT_LE(face.LastSteps(), 13U);
   }
-  // The steps are counted: the middle range is found at the first, and some
-  // range takes all thirteen.
+  // The face counts its steps: it finds the middle range at the first step, and
+  // some range takes all thirteen.
   EXPECT_EQ(fewest, 1U);
   EXPECT_EQ(most, 13U);
   EXPECT_FALSE(face.Find(0xFF, glyph));
@@ -774,9 +783,10 @@ TEST(Face, FindsAGlyphInNoMoreStepsThanHalvingTakes) {
 TEST(Face, FindsNothingThroughARangeThatPointsPastItsGlyphs) {
   std::vector<ImageFacePlaces> places;
   std::vector<std::uint8_t> image = FontImageBytes({SmallFace()}, &places);
-  // The range of a to e: its first glyph made the last but one, so that c
-  // and after are glyphs the face does not have; then made as large as a
-  // number can be, so that adding to it goes past what 32 bits hold.
+  // The range of a to e: its first glyph changed to the second-to-last glyph,
+  // so that c and the letters after it map to glyphs that the face does not
+  // have; then changed to the largest number that 32 bits hold, so that adding
+  // to it overflows.
   const std::size_t range = places[0].ranges + 12;
   PutLe32(image, range + 8, 6);
   FontImage fonts;
@@ -801,7 +811,7 @@ TEST(Face, GivesNoGlyphWhosePictureLiesOutsideItsPictures) {
   FontImage fonts;
   Glyph glyph;
 
-  // Begun a byte too late to fit in.
+  // A picture that begins one byte too late to fit.
   std::vector<std::uint8_t> image = good;
   PutLe32(image, record + 8, static_cast<std::uint32_t>(places[0].pictureBytes - bn::draw::PictureBytes(9, 10) + 1));
   ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
@@ -809,13 +819,13 @@ TEST(Face, GivesNoGlyphWhosePictureLiesOutsideItsPictures) {
   EXPECT_TRUE(fonts.FaceAt(0).Find('b', glyph));
   EXPECT_TRUE(EverythingLiesInside(fonts, image));
 
-  // Begun far outside.
+  // A picture that begins far outside.
   image = good;
   PutLe32(image, record + 8, 0xFFFFFFF0U);
   ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
   EXPECT_FALSE(fonts.FaceAt(0).Find('c', glyph));
 
-  // Made larger than the face's pictures altogether.
+  // A picture larger than all of the face's pictures together.
   image = good;
   image[record + 2] = 255;
   image[record + 3] = 255;
@@ -823,7 +833,8 @@ TEST(Face, GivesNoGlyphWhosePictureLiesOutsideItsPictures) {
   EXPECT_FALSE(fonts.FaceAt(0).Find('c', glyph));
   EXPECT_TRUE(EverythingLiesInside(fonts, image));
 
-  // The last glyph of the first face, as it is, ends where its pictures do.
+  // In the unchanged image, the last glyph of the first face ends where the
+  // face's pictures end.
   ASSERT_EQ(fonts.Open(good), FontStatus::kOk);
   ASSERT_TRUE(fonts.FaceAt(0).Find(0xE9, glyph));
   EXPECT_EQ(glyph.picture.data() + glyph.picture.size(), good.data() + places[0].pictures + places[0].pictureBytes);
@@ -851,12 +862,13 @@ TEST(FontImage, RefusesWhatIsNotAnImage) {
   image[4] = 0;
   EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
 
-  // Says it is longer than it is.
+  // The header claims more bytes than the image has.
   image = good;
   PutLe32(image, 8, static_cast<std::uint32_t>(good.size() + 1));
   EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
 
-  // Says it has more faces than it has room for, or than an image may.
+  // The header claims more faces than the image has room for, or than an image
+  // may have.
   image = good;
   PutLe16(image, 6, 400);
   EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
@@ -864,9 +876,9 @@ TEST(FontImage, RefusesWhatIsNotAnImage) {
 }
 
 TEST(FontImage, HoldsAsManyFacesAsItSaysItMayAndNoMore) {
-  // Faces with no glyphs at all, glyph 0 included: a record each and
-  // nothing else, so that nothing but their number is wrong with one too
-  // many.
+  // Faces with no glyphs at all, not even glyph 0: each has a record and
+  // nothing else, so that with one face too many, only the number of faces is
+  // wrong.
   const auto empty = [](std::size_t faces) {
     std::vector<std::uint8_t> image(16 + (faces * 48), 0);
     image[0] = 'B';
@@ -877,7 +889,7 @@ TEST(FontImage, HoldsAsManyFacesAsItSaysItMayAndNoMore) {
     PutLe16(image, 6, static_cast<std::uint32_t>(faces));
     PutLe32(image, 8, static_cast<std::uint32_t>(image.size()));
     for (std::size_t face = 0; face < faces; ++face) {
-      PutLe16(image, 16 + (face * 48) + 2, static_cast<std::uint32_t>(face + 1));  // Each its own size.
+      PutLe16(image, 16 + (face * 48) + 2, static_cast<std::uint32_t>(face + 1));  // Each face has its own size.
     }
     return image;
   };
@@ -900,8 +912,8 @@ TEST(FontImage, HoldsAsManyFacesAsItSaysItMayAndNoMore) {
 }
 
 TEST(FontImage, ReadsOnlyAsMuchAsItSaysItIs) {
-  // An image with more after it, as a partition has after the image
-  // written to it.
+  // An image followed by more bytes, as a partition has after the image written
+  // to it.
   std::vector<std::uint8_t> image = FontImageBytes({SmallFace()});
   const std::size_t size = image.size();
   image.resize(size + 4096, 0xFF);
@@ -910,11 +922,11 @@ TEST(FontImage, ReadsOnlyAsMuchAsItSaysItIs) {
   Glyph glyph;
   EXPECT_TRUE(fonts.FaceAt(0).Find('a', glyph));
 
-  // A table that lies in what comes after is outside the image.
+  // A table that lies in the bytes after the image is outside the image.
   PutLe32(image, 16 + 28, static_cast<std::uint32_t>(size + 8));
   EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
 
-  // An image with no faces is one.
+  // An image with no faces is a valid image.
   std::vector<std::uint8_t> none = FontImageBytes({});
   ASSERT_EQ(fonts.Open(none), FontStatus::kOk);
   EXPECT_EQ(fonts.Faces(), 0U);
@@ -929,7 +941,7 @@ TEST(FontImage, RefusesAFaceWhoseTablesLieOutsideIt) {
   FontImage fonts;
 
   struct Spoiling {
-    std::size_t at;  // In the record.
+    std::size_t at;  // Offset in the record.
     std::uint32_t value;
   };
   for (const Spoiling& spoiling : {
@@ -937,17 +949,17 @@ TEST(FontImage, RefusesAFaceWhoseTablesLieOutsideIt) {
            Spoiling{12, (size / 12) + 1},                                         // by a few,
            Spoiling{16, size - 12},                                               // or begun too near the end,
            Spoiling{16, 0xFFFFFFF0U},                                             // or beyond it.
-           Spoiling{20, 0x20000000U},                                             // The same of the glyphs,
+           Spoiling{20, 0x20000000U},                                             // The same for the glyphs,
            Spoiling{24, size - 24},                                               //
            Spoiling{24, size + 1},                                                //
-           Spoiling{28, size - 8},                                                // and of the pictures.
+           Spoiling{28, size - 8},                                                // and for the pictures.
            Spoiling{32, static_cast<std::uint32_t>(places[1].pictureBytes + 1)},  // Which end where the image does.
            Spoiling{32, 0xFFFFFFFFU},
-           Spoiling{36, size - 3},     // And of the kerning, which is four bytes:
+           Spoiling{36, size - 3},     // And for the kerning, which is four bytes:
            Spoiling{36, size + 1},     // begun too near the end, or beyond it,
            Spoiling{36, 0xFFFFFFFEU},  //
            Spoiling{40, 0x0000FFFFU},  // or with more classes than the image has bytes.
-           Spoiling{44, size - 23},    // And of the ligatures, which are three of eight bytes.
+           Spoiling{44, size - 23},    // And for the ligatures, three of eight bytes each.
            Spoiling{44, size + 1},     //
            Spoiling{44, 0xFFFFFFF8U},  //
        }) {
@@ -956,7 +968,7 @@ TEST(FontImage, RefusesAFaceWhoseTablesLieOutsideIt) {
     EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage) << spoiling.at << " " << spoiling.value;
     EXPECT_EQ(fonts.Faces(), 0U);
   }
-  // A role or a style there is none of.
+  // A role or a style that does not exist.
   std::vector<std::uint8_t> image = good;
   image[record] = 4;
   EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
@@ -975,7 +987,8 @@ TEST(FontImage, CutShortAnywhereIsRefused) {
   FontImage fonts;
   for (const std::vector<std::uint8_t>& good : {plain, bn::test::WithLines(plain, {ImageLines{}, ImageLines{}})}) {
     for (std::size_t length = 0; length < good.size(); ++length) {
-      // In memory of its own, so that a byte read past the cut is seen.
+      // In its own memory, so that the sanitizer catches a byte read past the
+      // cut.
       const std::vector<std::uint8_t> cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(length));
       ASSERT_EQ(fonts.Open(cut), FontStatus::kBadImage) << length;
     }
@@ -1010,7 +1023,7 @@ TEST(FontImage, WithAnyByteChangedGivesNothingFromOutsideIt) {
 // ---- Where a face's font draws its lines ----
 
 TEST(FontImage, SaysWhereEachFacesFontDrawsItsLines) {
-  // The second face's font says nothing of a strike-out.
+  // The second face's font gives no strike-out.
   const std::vector<std::uint8_t> image = bn::test::WithLines(
       FontImageBytes({SmallFace(), SmallFace(1, kBold, 26)}),
       {ImageLines{.underline = -3, .underlineThickness = 2, .strikeout = 8, .strikeoutThickness = 2},
@@ -1028,7 +1041,7 @@ TEST(FontImage, SaysWhereEachFacesFontDrawsItsLines) {
   EXPECT_EQ(second.underlineThickness, 1);
   EXPECT_EQ(second.strikeout, 0);
   EXPECT_EQ(second.strikeoutThickness, 0);
-  // Its faces are as they were, their tables after the lines.
+  // The faces are unchanged, with their tables after the lines.
   Glyph glyph;
   EXPECT_TRUE(fonts.FaceAt(1).Find('a', glyph));
   EXPECT_EQ(glyph.width, 9);
@@ -1046,8 +1059,8 @@ TEST(FontImage, SaysNoLinesOfAnImageMadeBeforeThereWereAnyNorOfAFaceNotItsOwn) {
   EXPECT_EQ(none.strikeout, 0);
   EXPECT_EQ(none.strikeoutThickness, 0);
 
-  // A face that is not one, a face of another image, and one of an image
-  // since closed.
+  // A face that is not valid, a face of another image, and a face of an image
+  // that has since been closed.
   const std::vector<std::uint8_t> image = bn::test::WithLines(before, {ImageLines{}});
   FontImage other;
   ASSERT_EQ(other.Open(image), FontStatus::kOk);
@@ -1060,8 +1073,8 @@ TEST(FontImage, SaysNoLinesOfAnImageMadeBeforeThereWereAnyNorOfAFaceNotItsOwn) {
   EXPECT_EQ(other.Lines(stale).underlineThickness, 0);
 }
 
-// An image of `faces` faces with nothing but their records, and `lines`
-// records of lines after them, as many as are written of `written`.
+// An image of `faces` faces with nothing but their records. Its header claims
+// `lines` records of lines after them, and the image holds `written` of them.
 std::vector<std::uint8_t> BareImage(std::size_t faces, std::size_t lines, std::size_t written) {
   std::vector<std::uint8_t> image(16 + (faces * 48) + (written * 8), 0);
   image[0] = 'B';
@@ -1073,7 +1086,7 @@ std::vector<std::uint8_t> BareImage(std::size_t faces, std::size_t lines, std::s
   PutLe16(image, 14, static_cast<std::uint32_t>(lines));
   PutLe32(image, 8, static_cast<std::uint32_t>(image.size()));
   for (std::size_t face = 0; face < faces; ++face) {
-    PutLe16(image, 16 + (face * 48) + 2, static_cast<std::uint32_t>(face + 1));  // Each its own size.
+    PutLe16(image, 16 + (face * 48) + 2, static_cast<std::uint32_t>(face + 1));  // Each face has its own size.
   }
   return image;
 }
@@ -1089,13 +1102,14 @@ TEST(FontImage, RefusesRecordsOfLinesThatAreNotOneForEachFaceOrRunOutsideIt) {
   EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
   EXPECT_FALSE(fonts.HasLines());
 
-  // Records said and not there, and there.
+  // Records that the header claims and the image lacks, and records that it
+  // has.
   EXPECT_EQ(fonts.Open(BareImage(2, 2, 0)), FontStatus::kBadImage);
   EXPECT_EQ(fonts.Open(BareImage(2, 2, 1)), FontStatus::kBadImage);
   const std::vector<std::uint8_t> two = BareImage(2, 2, 2);
   ASSERT_EQ(fonts.Open(two), FontStatus::kOk);
   EXPECT_TRUE(fonts.HasLines());
-  // And as many as an image may have faces.
+  // And as many records as an image may have faces.
   const std::vector<std::uint8_t> most = BareImage(FontImage::kMostFaces, FontImage::kMostFaces, FontImage::kMostFaces);
   ASSERT_EQ(fonts.Open(most), FontStatus::kOk);
   EXPECT_EQ(fonts.Lines(fonts.Find(FaceRole::kSerif, 0, 1024)).underlineThickness, 0);
@@ -1111,7 +1125,7 @@ TEST(FontImage, OpenedThroughAMapKeepsItsFacesLinesReadable) {
   ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
   EXPECT_EQ(map.Stretches(), 1U);
   EXPECT_EQ(map.MappedBytes(), 16U + (2 * 48U) + (2 * 8U));
-  // A face that is not held has its lines, and nothing more is mapped.
+  // A face that is not held returns its lines, and the image maps nothing more.
   const Face bold = fonts.FaceAt(1);
   EXPECT_FALSE(bold.Held());
   EXPECT_EQ(fonts.Lines(bold).underline, -4);
@@ -1134,13 +1148,15 @@ bool SameGlyph(const Glyph& one, const Glyph& other) {
          one.kernFirst == other.kernFirst && one.kernSecond == other.kernSecond && one.face == other.face;
 }
 
-// Whether `image` opened through a map goes as it goes opened whole; and,
-// where it opens, whether every face has the same numbers, has no glyphs
-// until it is held, and then gives for every code point and glyph asked
-// what the whole image's face gives, the picture where the image has it,
-// and kerns every two of those glyphs alike.
-// Each stretch mapped is a copy of exactly its size, so the sanitizer sees
-// a byte read outside it; and nothing may be left mapped at the end.
+// Checks whether `image` opened through a map opens with the same status as
+// `image` opened whole. Where it opens, checks that every face has the same
+// numbers and has no glyphs until it is held. Once held, the face must return,
+// for every code point and glyph asked, what the whole image's face returns,
+// with the picture where the image has it, and must kern every two of those
+// glyphs alike.
+// Each stretch that the map maps is a copy of exactly its size, so the
+// sanitizer catches a byte read outside it; and nothing may be left mapped at
+// the end.
 ::testing::AssertionResult SameThroughAMap(const std::vector<std::uint8_t>& image) {
   FontImage whole;
   const FontStatus status = whole.Open(image);
@@ -1192,7 +1208,7 @@ bool SameGlyph(const Glyph& one, const Glyph& other) {
             (found && !SameGlyph(glyph, same))) {
           return ::testing::AssertionFailure() << "face " << i << " differs at code point " << codePoint;
         }
-        // Where the image has the picture, and where it is to be read.
+        // Where the image has the picture, and where `Bytes()` reads it from.
         if (found && !glyph.picture.empty() &&
             (glyph.pictureAt != static_cast<std::size_t>(glyph.picture.data() - image.data()) ||
              mapped.Bytes(same.pictureAt, same.picture.size()).data() != same.picture.data())) {
@@ -1263,7 +1279,8 @@ TEST(FontImage, OpenedThroughAMapKeepsOnlyItsHeaderAndItsFacesReadable) {
   EXPECT_EQ(fonts.Held(), 0U);
   EXPECT_EQ(fonts.HeldBytes(), 0U);
 
-  // A face says what it is, and is found by it, with nothing more mapped.
+  // A face reports what it is, and can be found by that, with nothing more
+  // mapped.
   ASSERT_EQ(fonts.Faces(), 3U);
   const Face sans = fonts.Find(FaceRole::kSans, kBold, 30);
   ASSERT_TRUE(sans.Valid());
@@ -1289,15 +1306,15 @@ TEST(FontImage, GivesAHeldFacesGlyphsAsTheImageOpenedWholeGivesThem) {
   std::vector<ImageFacePlaces> places;
   const std::vector<std::uint8_t> image = FontImageBytes({SmallFace(), many, SmallFace(3)}, &places);
   EXPECT_TRUE(SameThroughAMap(image));
-  // With its faces' lines, an image with no faces, and one whose faces
-  // have nothing in them.
+  // The same image with its faces' lines, an image with no faces, and one whose
+  // faces are empty.
   EXPECT_TRUE(SameThroughAMap(bn::test::WithLines(image, {ImageLines{}, ImageLines{.strikeout = 9}, ImageLines{}})));
   EXPECT_TRUE(SameThroughAMap(FontImageBytes({})));
   ImageFace nothing = bn::test::EmptyFace(2, 0, 16);
   EXPECT_TRUE(SameThroughAMap(FontImageBytes({nothing, nothing})));
 
-  // What is mapped for a face is its own tables and pictures, from the
-  // first byte of them to the last.
+  // Holding a face maps its own tables and pictures, from their first byte to
+  // their last.
   bn::core::MemoryByteMap map(image);
   FontImage fonts;
   ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
@@ -1323,10 +1340,11 @@ TEST(FontImage, HoldsAFaceOnceHoweverOftenItIsAsked) {
   Glyph first;
   ASSERT_TRUE(face.Find('c', first));
 
-  // Asked again, and of the face found again: the same stretch.
+  // Holding the face again, or the same face found again, uses the same
+  // stretch.
   EXPECT_TRUE(fonts.Hold(face));
   Face again = fonts.Find(FaceRole::kSans, 0, 20);
-  EXPECT_TRUE(again.Held());  // Found while it is held, it is held.
+  EXPECT_TRUE(again.Held());  // A face found while it is held is held.
   EXPECT_TRUE(fonts.Hold(again));
   Glyph second;
   ASSERT_TRUE(again.Find('c', second));
@@ -1334,7 +1352,7 @@ TEST(FontImage, HoldsAFaceOnceHoweverOftenItIsAsked) {
   EXPECT_EQ(fonts.Held(), 1U);
   EXPECT_EQ(map.Maps(), maps);
   EXPECT_EQ(map.Stretches(), 2U);
-  // The other face is not held for it.
+  // The other face is not held as a result.
   EXPECT_FALSE(fonts.FaceAt(0).Held());
 }
 
@@ -1355,7 +1373,8 @@ TEST(FontImage, GivesUpTheFacesItHoldsAndEverythingWhenItCloses) {
     EXPECT_EQ(fonts.Held(), 0U);
     EXPECT_EQ(fonts.HeldBytes(), 0U);
     EXPECT_EQ(map.Stretches(), 1U);
-    // Found again, a face is as it was at first, and can be held again.
+    // A face found again is as it was when the image opened, and can be held
+    // again.
     Face again = fonts.FaceAt(0);
     EXPECT_TRUE(again.Valid());
     EXPECT_FALSE(again.Held());
@@ -1364,7 +1383,8 @@ TEST(FontImage, GivesUpTheFacesItHoldsAndEverythingWhenItCloses) {
     ASSERT_TRUE(fonts.Hold(again));
     EXPECT_TRUE(again.Find('a', glyph));
 
-    // Opened again, it has given up what it had: the table of faces too.
+    // Opening the image again releases everything it had mapped, the table of
+    // faces included.
     ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
     EXPECT_EQ(fonts.Held(), 0U);
     EXPECT_EQ(map.Stretches(), 1U);
@@ -1377,7 +1397,7 @@ TEST(FontImage, GivesUpTheFacesItHoldsAndEverythingWhenItCloses) {
     EXPECT_FALSE(fonts.FaceAt(0).Valid());
     EXPECT_EQ(map.Stretches(), 0U);
 
-    // And an image that goes while it holds faces leaves nothing mapped.
+    // And an image destroyed while it holds faces leaves nothing mapped.
     ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
     Face last = fonts.FaceAt(2);
     ASSERT_TRUE(fonts.Hold(last));
@@ -1404,8 +1424,8 @@ TEST(FontImage, HoldsOnlySoManyFacesAndOnlyWhatThereIsRoomFor) {
       ASSERT_TRUE(fonts.Hold(face)) << i;
     }
     EXPECT_EQ(fonts.Held(), FontImage::kMostHeld);
-    // One more is refused, and nothing was mapped for it; one already held
-    // is still to be had.
+    // Holding one more face fails, and maps nothing for it; holding a face that
+    // is already held still succeeds.
     Face over = fonts.FaceAt(FontImage::kMostHeld);
     const std::size_t asked = map.asked;
     EXPECT_FALSE(fonts.Hold(over));
@@ -1414,7 +1434,7 @@ TEST(FontImage, HoldsOnlySoManyFacesAndOnlyWhatThereIsRoomFor) {
     EXPECT_EQ(fonts.Held(), FontImage::kMostHeld);
     Face held = fonts.FaceAt(3);
     EXPECT_TRUE(fonts.Hold(held));
-    // With the others given up, it is held.
+    // Once the others are released, it can be held.
     fonts.ReleaseFaces();
     over = fonts.FaceAt(FontImage::kMostHeld);
     EXPECT_TRUE(fonts.Hold(over));
@@ -1435,7 +1455,7 @@ TEST(FontImage, HoldsOnlySoManyFacesAndOnlyWhatThereIsRoomFor) {
   EXPECT_FALSE(second.Find('a', glyph));
   EXPECT_EQ(fonts.Held(), 1U);
   EXPECT_EQ(small.Stretches(), 2U);
-  EXPECT_TRUE(first.Find('a', glyph));  // The one held is as it was.
+  EXPECT_TRUE(first.Find('a', glyph));  // The held face is unchanged.
   fonts.ReleaseFaces();
   second = fonts.FaceAt(1);
   ASSERT_TRUE(fonts.Hold(second));
@@ -1455,7 +1475,7 @@ TEST(FontImage, SaysWhenItsTableOfFacesCannotBeHad) {
   bn::test::CopyingByteMap none(image, 8);
   EXPECT_EQ(fonts.Open(none), FontStatus::kNoRoom);
   EXPECT_EQ(none.Stretches(), 0U);
-  // Bytes too few to be an image are a bad one, whatever room there is.
+  // Too few bytes to be an image make a bad image, however much room there is.
   const std::vector<std::uint8_t> few(image.begin(), image.begin() + 15);
   bn::test::CopyingByteMap tiny(few);
   EXPECT_EQ(fonts.Open(tiny), FontStatus::kBadImage);
@@ -1464,8 +1484,8 @@ TEST(FontImage, SaysWhenItsTableOfFacesCannotBeHad) {
 
 TEST(FontImage, HoldsNoFaceThatIsNotItsOwn) {
   const std::vector<std::uint8_t> image = FontImageBytes({SmallFace(), SmallFace(1)});
-  // Each map gives copies of its own, so the two images' tables of faces
-  // are in different places, as two images' are.
+  // Each map returns its own copies, so the two images' tables of faces lie in
+  // different places, as two different images' tables do.
   bn::test::CopyingByteMap map(image);
   bn::test::CopyingByteMap otherMap(image);
   FontImage fonts;
@@ -1479,13 +1499,13 @@ TEST(FontImage, HoldsNoFaceThatIsNotItsOwn) {
   EXPECT_FALSE(foreign.Held());
   EXPECT_EQ(fonts.Held(), 0U);
   EXPECT_EQ(map.Stretches(), 1U);
-  // Nor one of an image since closed.
+  // Nor a face of an image that has since been closed.
   Face stale = fonts.FaceAt(0);
   fonts.Close();
   EXPECT_FALSE(fonts.Hold(stale));
 
-  // Every face of an image opened as a span is held from the first, and
-  // holding one changes nothing.
+  // Every face of an image opened as a span is held from the start, and holding
+  // one changes nothing.
   FontImage whole;
   ASSERT_EQ(whole.Open(image), FontStatus::kOk);
   Face face = whole.FaceAt(1);
@@ -1511,11 +1531,11 @@ TEST(FontImage, GivesTheBytesOfWhatIsReadableAndNoOthers) {
   ASSERT_TRUE(sans.Find('e', glyph));
   ASSERT_FALSE(glyph.picture.empty());
 
-  // A picture again, from where the glyph said it is.
+  // The picture again, from the position that the glyph records.
   const std::span<const std::uint8_t> again = fonts.Bytes(glyph.pictureAt, glyph.picture.size());
   EXPECT_EQ(again.data(), glyph.picture.data());
   EXPECT_EQ(again.size(), glyph.picture.size());
-  // All of the held face's stretch, and nothing that runs out of it.
+  // All of the held face's stretch, and nothing that runs outside it.
   const std::size_t begins = places[1].ranges;
   const std::size_t ends = places[1].pictures + places[1].pictureBytes;
   EXPECT_EQ(fonts.Bytes(begins, ends - begins).size(), ends - begins);
@@ -1523,14 +1543,14 @@ TEST(FontImage, GivesTheBytesOfWhatIsReadableAndNoOthers) {
   EXPECT_TRUE(fonts.Bytes(begins - 1, 2).empty());
   EXPECT_TRUE(fonts.Bytes(ends - 1, 2).empty());
   EXPECT_TRUE(fonts.Bytes(begins, SIZE_MAX).empty());
-  // Nothing of the face that is not held, nor of the table of faces.
+  // No bytes of the face that is not held, nor of the table of faces.
   EXPECT_TRUE(fonts.Bytes(places[0].pictures, 1).empty());
   EXPECT_TRUE(fonts.Bytes(0, 16).empty());
-  // And nothing once the face is given up.
+  // And nothing once the face is released.
   fonts.ReleaseFaces();
   EXPECT_TRUE(fonts.Bytes(glyph.pictureAt, 1).empty());
 
-  // Of an image opened as a span: any of it, and nothing past its end.
+  // From an image opened as a span: any of its bytes, and nothing past its end.
   FontImage whole;
   ASSERT_EQ(whole.Open(image), FontStatus::kOk);
   EXPECT_EQ(whole.Bytes(0, image.size()).data(), image.data());
@@ -1541,9 +1561,9 @@ TEST(FontImage, GivesTheBytesOfWhatIsReadableAndNoOthers) {
 }
 
 TEST(FontImage, HoldsAFaceWhoseTablesAreApartAsOneStretch) {
-  // The first face's pictures are made the third face's, which lie after
-  // the second's: so its stretch runs from its own ranges over the whole
-  // of the second face to the end of those pictures.
+  // The first face's pictures are changed to the third face's, which lie after
+  // the second face's: so the first face's stretch runs from its own ranges,
+  // over the whole of the second face, to the end of those pictures.
   std::vector<ImageFacePlaces> places;
   std::vector<std::uint8_t> image = FontImageBytes({SmallFace(), SmallFace(1), SmallFace(2)}, &places);
   PutLe32(image, places[0].record + 28, static_cast<std::uint32_t>(places[2].pictures));
@@ -1562,21 +1582,21 @@ TEST(FontImage, HoldsAFaceWhoseTablesAreApartAsOneStretch) {
   EXPECT_GE(glyph.pictureAt, places[2].pictures);
   EXPECT_LE(glyph.pictureAt + glyph.picture.size(), places[2].pictures + places[2].pictureBytes);
 
-  // With a byte less of room than that, it is not held at all.
+  // With one byte less room than that, the face cannot be held at all.
   bn::test::CopyingByteMap small(image, head + stretch - 1);
   FontImage cramped;
   ASSERT_EQ(cramped.Open(small), FontStatus::kOk);
   Face apart = cramped.FaceAt(0);
   EXPECT_FALSE(cramped.Hold(apart));
-  // The second face, whose tables are together, is.
+  // The second face, whose tables are together, can be held.
   Face second = cramped.FaceAt(1);
   EXPECT_TRUE(cramped.Hold(second));
 }
 
 TEST(FontImage, HoldsAFacesKerningWhereverItLies) {
-  // The first face's table of kerning is made the third face's, which lies
-  // after the whole of the second face: its stretch runs on to the end of
-  // that table, and its kerning is read from there.
+  // The first face's kerning table is changed to the third face's, which lies
+  // after the whole of the second face: the first face's stretch runs on to the
+  // end of that table, and the face reads its kerning from there.
   ImageFace last = SmallFace(2);
   last.kerning = {{{'a', 'b'}, 20}, {{'a', 'c'}, 21}, {{'d', 'b'}, 22}, {{'d', 'c'}, 23}};
   std::vector<ImageFacePlaces> places;
@@ -1597,16 +1617,16 @@ TEST(FontImage, HoldsAFacesKerningWhereverItLies) {
   ASSERT_TRUE(face.Find('d', first));
   ASSERT_TRUE(face.Find('c', second));
   EXPECT_EQ(face.Kern(first, second), 23);
-  // A face that is not held kerns nothing, whatever glyphs it is shown.
+  // A face that is not held kerns nothing, whatever glyphs it is passed.
   const Face unheld = fonts.FaceAt(1);
   EXPECT_EQ(unheld.Kern(first, second), 0);
-  // Nor does the face itself once it is given up, shown its own glyphs:
-  // its table is no longer to be read.
+  // Nor does the face itself once it is released, even when passed its own
+  // glyphs: it can no longer read its table.
   fonts.ReleaseFaces();
   EXPECT_EQ(fonts.FaceAt(0).Kern(first, second), 0);
 
-  // A table before everything else of the face's is in its stretch too: the
-  // third face's is made the first's.
+  // A table that lies before all the face's other parts is in its stretch too:
+  // here the third face's table is changed to the first face's.
   PutLe32(image, places[2].record + 36, static_cast<std::uint32_t>(places[0].kerning));
   EXPECT_TRUE(SameThroughAMap(image));
   bn::test::CopyingByteMap again(image);
@@ -1621,9 +1641,9 @@ TEST(FontImage, HoldsAFacesKerningWhereverItLies) {
 }
 
 TEST(FontImage, HoldsAFacesLigaturesWhereverTheyLie) {
-  // The first face's list of ligatures is made the third face's, which
-  // lies after the whole of the second face: its stretch runs on to the end
-  // of that list, and its ligatures are read from there.
+  // The first face's list of ligatures is changed to the third face's, which
+  // lies after the whole of the second face: the first face's stretch runs on
+  // to the end of that list, and the face reads its ligatures from there.
   ImageFace last = SmallFace(2);
   last.ligatures = {{.letters = {'a', 'b'}, .glyph = 'e', .extra = -1},
                     {.letters = {'b', 'a'}, .glyph = 'd', .extra = -1},
@@ -1634,7 +1654,7 @@ TEST(FontImage, HoldsAFacesLigaturesWhereverTheyLie) {
   EXPECT_TRUE(SameThroughAMap(image));
 
   const std::size_t head = 16 + (3 * 48);
-  // The last face's three ligatures, of eight bytes each, are the end of it.
+  // The last face ends with its three ligatures, of eight bytes each.
   const std::size_t stretch = places[2].ligatures + 24 - places[0].ranges;
   bn::test::CopyingByteMap map(image, head + stretch);
   FontImage fonts;
@@ -1649,30 +1669,31 @@ TEST(FontImage, HoldsAFacesLigaturesWhereverTheyLie) {
   EXPECT_EQ(face.Ligature(letters, ligature), 3U);
   EXPECT_EQ(ligature.index, c.index);
   EXPECT_EQ(face.Ligature(GlyphsOf(face, "cde"), ligature), 0U);
-  // The glyphs that begin them are marked from there too: an a, a b and a d.
+  // The face also marks the glyphs that begin them from that list: an a, a b
+  // and a d.
   Glyph a;
   Glyph b;
   Glyph d;
   ASSERT_TRUE(face.Find('a', a) && face.Find('b', b) && face.Find('d', d));
   EXPECT_EQ(face.LigatureFirsts(),
             (std::uint64_t{1} << a.index) | (std::uint64_t{1} << b.index) | (std::uint64_t{1} << d.index));
-  // A face that is not held makes none, shown its own glyphs or another's,
-  // and marks none.
+  // A face that is not held makes no ligature, whether passed its own glyphs or
+  // another face's, and marks no glyphs.
   EXPECT_EQ(fonts.FaceAt(1).Ligature(letters, ligature), 0U);
   EXPECT_EQ(fonts.FaceAt(1).LigatureFirsts(), 0U);
   fonts.ReleaseFaces();
   EXPECT_EQ(fonts.FaceAt(0).Ligature(letters, ligature), 0U);
   EXPECT_EQ(fonts.FaceAt(0).LigatureFirsts(), 0U);
 
-  // With a byte less of room than that, it is not held at all.
+  // With one byte less room than that, the face cannot be held at all.
   bn::test::CopyingByteMap small(image, head + stretch - 1);
   FontImage cramped;
   ASSERT_EQ(cramped.Open(small), FontStatus::kOk);
   Face apart = cramped.FaceAt(0);
   EXPECT_FALSE(cramped.Hold(apart));
 
-  // A list before everything else of the face's is in its stretch too: the
-  // third face's is made the first's.
+  // A list that lies before all the face's other parts is in its stretch too:
+  // here the third face's list is changed to the first face's.
   PutLe32(image, places[2].record + 44, static_cast<std::uint32_t>(places[0].ligatures));
   EXPECT_TRUE(SameThroughAMap(image));
   bn::test::CopyingByteMap again(image);
@@ -1695,13 +1716,13 @@ TEST(FontImage, OpenedThroughAMapRefusesWhatItRefusesWhole) {
     const std::vector<std::uint8_t> cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(length));
     ASSERT_TRUE(SameThroughAMap(cut)) << length;
   }
-  // With more after it, as a partition has.
+  // With more bytes after it, as a partition has.
   std::vector<std::uint8_t> longer = good;
   longer.resize(good.size() + 300, 0xFF);
   EXPECT_TRUE(SameThroughAMap(longer));
-  // And with every byte changed three ways: refused if it is refused
-  // whole, and if not, every face gives what it gives whole, read from
-  // nowhere but its own stretch.
+  // And with every byte changed three ways: the mapped image must be refused if
+  // the whole one is, and otherwise every face must return what it returns
+  // whole, reading from nowhere but its own stretch.
   for (std::size_t at = 0; at < good.size(); ++at) {
     for (const std::uint8_t change : {std::uint8_t{0x01}, std::uint8_t{0x80}, std::uint8_t{0xFF}}) {
       std::vector<std::uint8_t> image = good;

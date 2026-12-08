@@ -24,8 +24,8 @@ using Op = test::FakeDisplay::Op;
 
 constexpr core::DisplaySize kSize{.width = 64, .height = 40};
 
-// A picture in `levels`, each pixel's level `level(x, y)`, given in strips
-// `across` rows high, or `across` columns wide.
+// A picture in `levels` levels, with each pixel's level given by `level(x, y)`,
+// returned in strips `across` rows high, or `across` columns wide.
 class Picture final : public core::PanelPicture {
  public:
   using Level = std::function<std::uint32_t(std::size_t, std::size_t)>;
@@ -96,7 +96,8 @@ std::uint32_t Bands(std::size_t x, std::size_t y) {
   return static_cast<std::uint32_t>(x / 16);
 }
 
-// The panel's level for a picture's, as the panel takes it: the nearest.
+// The panel's level for a picture's level, as the panel converts it: the
+// nearest.
 std::uint32_t Nearest(std::uint32_t level, std::uint32_t levels, std::uint32_t panelLevels) {
   return ((level * (panelLevels - 1) * 2) + (levels - 1)) / (2 * (levels - 1));
 }
@@ -114,9 +115,9 @@ class PlanePanelTest : public ::testing::Test {
     fake.Resize(kSize);
   }
 
-  // Lets the panel do all it can, the controller finishing each thing at
-  // once, until it holds nothing and is not busy; the clock moved on by
-  // `step` each round.
+  // Lets the panel do all the work it can, with the controller finishing each
+  // operation at once, until the panel holds nothing and is not busy. The clock
+  // advances by `step` each round.
   void RunOut(std::uint64_t step = 10'000) {
     for (int round = 0; round < 10'000 && (panel.Busy() || panel.Holding()); ++round) {
       panel.Tick(clock.now + step);
@@ -125,8 +126,8 @@ class PlanePanelTest : public ::testing::Test {
     }
   }
 
-  // Gives the panel a step at a time, the controller finishing each thing
-  // at once, while `more` says so.
+  // Gives the panel one step at a time, with the controller finishing each
+  // operation at once, for as long as `more` returns true.
   void StepWhile(const std::function<bool()>& more) {
     for (int step = 0; step < 10'000 && more(); ++step) {
       panel.Tick(clock.now);
@@ -201,7 +202,7 @@ TEST_F(PlanePanelTest, WritesOnlyTheNewImagePlaneForAFastRefresh) {
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
   for (const auto& call : fake.calls) {
     if (call.op == Op::kWrite && call.plane == DisplayPlane::kOld) {
-      // Only after the refresh, to set the old-image plane right.
+      // Only after the refresh, to correct the old-image plane.
       EXPECT_TRUE(panel.LastShow().settled);
     }
   }
@@ -219,8 +220,8 @@ TEST_F(PlanePanelTest, WritesThePictureAgainAfterASwitchOffThatFollowedAFastRefr
   RunOut();
 
   EXPECT_TRUE(panel.LastShow().settled);
-  // So the next fast refresh is right: it is not made a half one, and the
-  // panel shows the picture, not what the planes would leave of it.
+  // So the next fast refresh is correct: the panel does not turn it into a half
+  // refresh, and it shows the picture, not what the planes would leave of it.
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
   RunOut();
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
@@ -264,8 +265,8 @@ TEST_F(PlanePanelTest, KeepsTheVoltagesUpForTheTimeAskedAndShowsTheNextPictureMe
   EXPECT_TRUE(fake.powered);
   EXPECT_EQ(fake.Count(Op::kPowerOff), 0U);
 
-  // Another before the time is up: shown at once, by a fast refresh, with
-  // nothing written again in between.
+  // Another picture before the time is up: the panel shows it at once, by a
+  // fast refresh, without writing anything again in between.
   clock.now += 1'000'000;
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
   RunOut();
@@ -299,8 +300,8 @@ TEST_F(PlanePanelTest, ShowsGraysByAGrayPassOnAPanelOfFourLevels) {
   EXPECT_TRUE(panel.LastShow().grays);
   EXPECT_EQ(fake.Count(Op::kGrayRefresh), 1U);
   EXPECT_TRUE(Shows(Bands, 4));
-  // The old-image plane was written again, the grays black, for a fast
-  // refresh after it.
+  // The panel wrote the old-image plane again, with the grays as black, for a
+  // fast refresh after it.
   EXPECT_TRUE(panel.LastShow().settled);
   Picture squares(4, [](std::size_t x, std::size_t y) { return Squares(x, y) * 3; });
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
@@ -384,7 +385,8 @@ TEST_F(PlanePanelTest, AsksForTheStripsInOrderOnceEachPass) {
   ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
   RunOut();
 
-  // Black and white, the grays, and written again after.
+  // Once for black and white, once for the grays, and once more when the panel
+  // writes the picture again afterward.
   EXPECT_EQ(static_cast<std::size_t>(bands.asked), 3 * bands.StripCount());
 }
 
@@ -412,8 +414,8 @@ TEST_F(PlanePanelTest, GivesUpAPictureWhoseRefreshHasNotStarted) {
   EXPECT_FALSE(panel.Holding());
   EXPECT_FALSE(panel.Busy());
 
-  // Its strips may have reached the new-image plane; a fast refresh is
-  // still right, as the old-image plane was not touched.
+  // Its strips may have reached the new-image plane, but a fast refresh is
+  // still correct, because nothing touched the old-image plane.
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
   RunOut();
   EXPECT_TRUE(Shows(Squares, 2));
@@ -429,8 +431,8 @@ TEST_F(PlanePanelTest, WaitsForEachStripUntilThePictureHasItReady) {
   EXPECT_TRUE(panel.Busy());
   EXPECT_FALSE(panel.WorkWaiting());
 
-  // One made: it is work the panel can do, which it does at its next turn,
-  // and then it waits again.
+  // Once one strip is ready, the panel has work it can do. It does that work at
+  // its next turn, and then waits again.
   squares.ready = 1;
   EXPECT_TRUE(panel.WorkWaiting());
   panel.Tick(clock.now + 10'000);
@@ -478,7 +480,7 @@ TEST_F(PlanePanelTest, LetsGoOfAPictureWhoseGraysAreBeingWritten) {
   ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
   panel.Tick(clock.now + 10'000);
   ASSERT_EQ(bands.asked, 3);
-  // The refresh over, the first strip of its grays.
+  // Once the refresh is over, the panel writes the first strip of the grays.
   bands.ready = 1;
   fake.busy = false;
   panel.Tick(clock.now + 10'000);
@@ -490,8 +492,8 @@ TEST_F(PlanePanelTest, LetsGoOfAPictureWhoseGraysAreBeingWritten) {
   EXPECT_EQ(bands.asked, 4);
   EXPECT_TRUE(panel.LastShow().graysLeftOut);
   EXPECT_EQ(fake.Count(Op::kGrayRefresh), 0U);
-  // The marks written in part leave the planes holding nothing known: a
-  // fast refresh after it is made a half one.
+  // The partly written marks leave the planes' contents unknown, so the panel
+  // turns the next fast refresh into a half refresh.
   Picture squares(2, Squares);
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
   RunOut();
@@ -509,7 +511,8 @@ TEST_F(PlanePanelTest, LetsGoOfAPictureBeingWrittenAgainAndMakesTheNextFastRefre
   ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
   panel.Tick(clock.now + 10'000);
   ASSERT_EQ(stripes.asked, 3);
-  // The refresh over and the voltages off, the first strip written again.
+  // Once the refresh is over and the voltages are off, the panel writes the
+  // first strip again.
   stripes.ready = 1;
   fake.busy = false;
   panel.Tick(clock.now + 10'000);
@@ -528,11 +531,11 @@ TEST_F(PlanePanelTest, LetsGoOfAPictureBeingWrittenAgainAndMakesTheNextFastRefre
 }
 
 TEST_F(PlanePanelTest, ShowsAPictureWrittenAheadRightWhereverASwitchOffLeavesThePlanes) {
-  // The X4's planes, after a half refresh and a fast one in one spell of
-  // the voltages, were read back the other way round from its rule once
-  // they were off. Here the planes change places behind the panel's back as
-  // the voltages go off; the panel writes both again, and the picture
-  // written ahead is shown right by a fast refresh.
+  // When the X4's planes were read back after a half refresh and a fast one in
+  // one spell of the voltages, they were the other way around from its rule
+  // once the voltages were off. Here the planes swap behind the panel's back as
+  // the voltages go off. The panel writes both again, and a fast refresh shows
+  // the picture written ahead correctly.
   fake.keeping = PlaneKeeping::kSwapping;
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
@@ -583,7 +586,7 @@ TEST_F(PlanePanelTest, WritesAPictureAheadNoFurtherOnceAbandonedAndInFullIfItIsS
   Picture stripes(2, Stripes);
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
   RunOut();
-  // One strip of three written ahead, and then given up.
+  // One strip of three written ahead, and then the picture is abandoned.
   ASSERT_TRUE(panel.Prepare(stripes));
   panel.Tick(clock.now);
   ASSERT_EQ(stripes.asked, 1);
@@ -594,8 +597,8 @@ TEST_F(PlanePanelTest, WritesAPictureAheadNoFurtherOnceAbandonedAndInFullIfItIsS
   EXPECT_EQ(stripes.asked, 1);
   EXPECT_FALSE(panel.Abandon());
 
-  // Shown by a fast refresh: written in full first, not taken as written
-  // ahead.
+  // Shown by a fast refresh, the picture is written in full first, not treated
+  // as already written ahead.
   const std::size_t refreshes = fake.Count(Op::kRefresh);
   ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
   EXPECT_EQ(fake.Count(Op::kRefresh), refreshes);
@@ -612,8 +615,9 @@ TEST_F(PlanePanelTest, WritesAPreparedPictureAgainOnceASwitchOffHasMovedThePlane
   Picture stripes(2, Stripes);
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
   RunOut();
-  // A fast refresh with the voltages kept up; the next picture prepared
-  // while they are; then they go off, which puts the planes back.
+  // A fast refresh with the voltages kept up, then the next picture prepared
+  // while they are still up. Then the voltages go off, which puts the planes
+  // back.
   ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 1'000'000));
   for (int round = 0; round < 100 && panel.Busy(); ++round) {
     panel.Tick(clock.now);
@@ -727,8 +731,8 @@ TEST_F(PlanePanelTest, CountsAPlaneThatDoesNotHoldWhatItShould) {
   RunOut();
   ASSERT_EQ(panel.PlanesUnexpected(), 0U);
 
-  // The old-image plane changed behind the panel's back; the next reading
-  // finds it.
+  // The old-image plane changes behind the panel's back, and the next reading
+  // finds the change.
   std::uint8_t& changed = fake.Plane(DisplayPlane::kOld)[17];
   changed = static_cast<std::uint8_t>(changed ^ 0x0FU);
   ASSERT_TRUE(panel.Prepare(stripes));
@@ -736,9 +740,9 @@ TEST_F(PlanePanelTest, CountsAPlaneThatDoesNotHoldWhatItShould) {
   EXPECT_EQ(panel.PlanesUnexpected(), 1U);
 }
 
-// What the plane check said the new-image plane and the old held, where
-// they did not hold what they should: the arguments of the trace's
-// new_plane_found and old_plane_found, in order.
+// What the plane check reported that the new-image plane and the old-image
+// plane held, where they did not hold what they should: the arguments of the
+// trace's new_plane_found and old_plane_found, in order.
 struct Found {
   std::vector<std::uint32_t> newPlane;
   std::vector<std::uint32_t> oldPlane;
@@ -767,8 +771,8 @@ TEST_F(PlanePanelTest, SaysAPlaneHeldWhatTheOtherShouldWhenTheyChangedPlaces) {
   Picture stripes(2, Stripes);
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
   RunOut();
-  // The voltages kept up after a fast refresh: the planes differ, the new
-  // one still holding the picture before.
+  // The voltages kept up after a fast refresh: the planes differ, and the new
+  // one still holds the picture from before.
   ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 1'000'000));
   StepWhile([this] { return panel.Busy(); });
   ASSERT_EQ(panel.PlanesUnexpected(), 0U);
@@ -792,10 +796,10 @@ TEST_F(PlanePanelTest, SaysAPlaneHeldTheMarksOfTheGrayPassOrWhite) {
   Picture bands(4, Bands);
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kHalf, 0));
   RunOut();
-  // A fast refresh and a gray pass, the voltages switched off after it,
-  // and the picture written again into the old-image plane. What the new
-  // one holds is then not known, and is said: here, the marks of every
-  // gray.
+  // A fast refresh and a gray pass, with the voltages switched off after it,
+  // and the picture written again into the old-image plane. The panel then does
+  // not know what the new-image plane holds, and the check reports it: here,
+  // the marks of every gray.
   ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFast, 0));
   StepWhile([this] { return panel.Holding() || panel.Busy(); });
   ASSERT_EQ(fake.newAtGray.size(), 1U);
@@ -850,8 +854,8 @@ TEST_F(PlanePanelTest, SaysANewImagePlaneNotKnownAfterASwitchOffHeldThePictureWr
   StepWhile([this] { return panel.Busy(); });
   static_cast<void>(FoundIn(trace));
 
-  // The voltages go off; the picture shown is written again, and the
-  // planes read back.
+  // The voltages go off, the panel writes the picture shown again, and it reads
+  // the planes back.
   clock.now += 2'000'000;
   RunOut();
   EXPECT_EQ(panel.PlanesUnexpected(), 0U);
@@ -892,7 +896,7 @@ TEST_F(PlanePanelTest, APictureShownPutsOffReadingThePlanes) {
   ASSERT_GT(fake.reads, 0);
   ASSERT_EQ(panel.PlanesChecked(), 0U);
 
-  // Shown at once, the reading put off.
+  // The picture is shown at once, and the reading is put off.
   ASSERT_TRUE(panel.Show(stripes, core::RefreshMode::kFast, 0));
   RunOut(100'000);
   EXPECT_TRUE(Shows(Stripes, 2));

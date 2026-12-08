@@ -15,11 +15,11 @@
 #include "core/byte_source.h"
 #include "gif_builder.h"
 
-// The reader is given GIF files made here with an LZW encoder of the
-// test's own, at every code size, with every way of placing an image on
-// the screen, and what it gives out is set beside the gray each pixel of
-// the screen should come to, worked out a pixel at a time
-// (gif_builder.h). Then files spoiled in each way the reader looks for.
+// These tests give `GifReader` GIF files that the test's own LZW encoder makes,
+// at every code size and with every way of placing an image on the screen. They
+// compare the rows that `GifReader` returns with the gray that each pixel of
+// the screen should have, which gif_builder.h computes one pixel at a time.
+// Then they give it files damaged in each way that `GifReader` checks for.
 
 namespace {
 
@@ -36,11 +36,11 @@ using Bytes = std::vector<std::uint8_t>;
 
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
-// A number from 0 to `below` less one.
+// Returns a number from 0 to `below` minus one.
 std::size_t Draw(std::mt19937& random, std::size_t below) { return static_cast<std::size_t>(random()) % below; }
 
-// A source that gives at most so many bytes at a call and counts what it
-// has given.
+// A source that returns at most `piece` bytes from each call, and counts the
+// bytes it has returned.
 class PieceSource final : public bn::core::ByteSource {
  public:
   PieceSource(std::span<const std::uint8_t> bytes, std::size_t piece) : bytes_(bytes), piece_(piece) {}
@@ -56,7 +56,7 @@ class PieceSource final : public bn::core::ByteSource {
   }
 
   std::size_t Taken() const { return taken_; }
-  // The source fails once this many bytes have been given.
+  // The source fails once it has returned this many bytes.
   void FailAt(std::size_t at) { failAt_ = at; }
 
  private:
@@ -66,7 +66,8 @@ class PieceSource final : public bn::core::ByteSource {
   std::size_t failAt_ = SIZE_MAX;
 };
 
-// Keeps every row it is given, and checks they come in order and whole.
+// Keeps every row it receives, and checks that the rows arrive in order and
+// whole.
 class Rows final : public RowSink {
  public:
   void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
@@ -81,7 +82,7 @@ class Rows final : public RowSink {
   Bytes pixels;
 };
 
-// What reading a file came to.
+// The result of reading a file.
 struct Reading {
   GifStatus status = GifStatus::kOk;
   GifHeader header;
@@ -94,10 +95,10 @@ struct Reading {
   bool transparent = false;
 };
 
-// Reads `file` a step at a time, from a source that gives `piece` bytes at
-// a call, with `rowBytes` of room for rows (by default, what the picture
-// needs) and `tableBytes` for the tables. Holds every step to the
-// reader's bounds: the input it takes, and a row given at the most.
+// Reads `file` a step at a time from a source that returns `piece` bytes from
+// each call, with `rowBytes` of room for rows (by default, what the picture
+// needs) and `tableBytes` for the tables. Checks every step against
+// `GifReader`'s bounds: the input it reads, and at most one row.
 Reading ReadGif(std::span<const std::uint8_t> file, std::size_t piece = 4096, std::size_t rowBytes = 0,
                 std::size_t tableBytes = GifReader::kTableBytes) {
   if (rowBytes == 0) {
@@ -152,8 +153,8 @@ std::vector<GifColour> RandomTable(std::mt19937& random, std::size_t entries) {
   return table;
 }
 
-// An image `width` by `height` at the origin, of indices below `colours`,
-// in runs, as pictures have them, so that the encoder's strings grow long.
+// An image `width` by `height` at the origin, with indices below `colours` in
+// runs, as pictures have them, so that the encoder's strings grow long.
 GifImage RandomImage(std::mt19937& random, std::uint16_t width, std::uint16_t height, std::size_t colours) {
   GifImage image;
   image.width = width;
@@ -214,8 +215,9 @@ TEST(Gif, GivesEveryCodeSizeAsTheGrayItsColoursLook) {
 }
 
 TEST(Gif, ReadsCodesAsTheyGrowToTwelveBitsAndTheTableFills) {
-  // Pixels at random, from every index, fill the table many times over: it
-  // is cleared when full, or goes on full, as encoders do either.
+  // Random pixels, from every index, fill the table many times over. The
+  // encoder either clears the table when it is full or goes on with it full,
+  // since encoders do both.
   std::mt19937 random = Repeatable(20);
   const std::vector<GifColour> table = RandomTable(random, 256);
   GifImage image;
@@ -253,8 +255,9 @@ TEST(Gif, TakesClearCodesWhereverTheyCome) {
 }
 
 TEST(Gif, UndoesACodeForTheStringItIsAboutToMake) {
-  // One colour throughout: each code is the string the code before made,
-  // and a pixel more, which the table does not have until it is read.
+  // One color throughout: each code is the string that the previous code made
+  // plus one more pixel, which the table does not have until `GifReader` reads
+  // the code.
   GifImage image;
   image.width = 200;
   image.height = 50;
@@ -283,7 +286,7 @@ TEST(Gif, TakesTheLastControlBeforeTheImageAndNoneBeforeText) {
   const std::vector<GifColour> table = RandomTable(random, 8);
   const GifImage image = RandomImage(random, 20, 20, 8);
   {
-    // A second control says nothing is transparent.
+    // A second control states that nothing is transparent.
     const Bytes file = GifFile().Screen(20, 20, table).Control(true, 3).Control(false, 5).Image(image).End().Bytes();
     const Reading reading = ReadGif(file);
     EXPECT_FALSE(reading.transparent);
@@ -295,7 +298,7 @@ TEST(Gif, TakesTheLastControlBeforeTheImageAndNoneBeforeText) {
     EXPECT_EQ(ReadGif(file).pixels, bn::test::PlainGifRows(20, 20, image, table, true, 5));
   }
   {
-    // Text drawn over the picture takes the control before it.
+    // Text drawn over the picture uses the control before it.
     const Bytes text(12, 1);
     const Bytes file =
         GifFile().Screen(20, 20, table).Control(true, 3).Extension(0x01, {text, {'h', 'i'}}).Image(image).End().Bytes();
@@ -312,7 +315,7 @@ TEST(Gif, PassesOverExtensionsAndCountsThem) {
   const GifImage image = RandomImage(random, 9, 9, 4);
   const Bytes longComment(255, 'c');
   const Bytes application = {'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0'};
-  // A control whose block is not four bytes long says nothing.
+  // A control whose block is not four bytes long has no effect.
   const Bytes oddControl = {1, 0, 0, 2, 0};
   const Bytes file = GifFile()
                          .Screen(9, 9, table)
@@ -334,7 +337,7 @@ TEST(Gif, TakesTheImagesOwnTableOverTheGlobalOne) {
   std::mt19937 random = Repeatable(40);
   const std::vector<GifColour> global = RandomTable(random, 16);
   GifImage image = RandomImage(random, 12, 8, 16);
-  // Its own is shorter: the indices past it are black.
+  // The image's own table is shorter: the indices past it are black.
   image.table = RandomTable(random, 4);
   for (const bool withGlobal : {true, false}) {
     const Bytes file =
@@ -365,8 +368,8 @@ TEST(Gif, LaysTheImageWhereItLiesOnTheScreenAndWhiteElsewhere) {
   struct Place {
     std::uint16_t left, top, width, height;
   };
-  // Inside; at each edge; past the right and the bottom; wholly to the
-  // right of it or below it; and of no size.
+  // Inside the screen; at each edge; past the right and the bottom; wholly to
+  // the right of the screen or below it; and of no size.
   const std::array<Place, 9> places = {Place{3, 4, 10, 6},  Place{0, 0, 20, 15}, Place{0, 9, 20, 6},
                                        Place{15, 2, 9, 30}, Place{5, 12, 4, 9},  Place{25, 3, 6, 6},
                                        Place{2, 15, 6, 6},  Place{4, 4, 0, 6},   Place{4, 4, 6, 0}};
@@ -398,8 +401,8 @@ TEST(Gif, GivesTheSameRowsHoweverTheFileIsCutUp) {
 }
 
 TEST(Gif, HoldsAStepToItsBoundWhenTheDataIsInBlocksOfOneByte) {
-  // The most a step can be made to take: codes that give no pixels, a byte
-  // of data to a block, and then a block of the most bytes.
+  // The most input that a step can be made to read: codes that produce no
+  // pixels, one byte of data to a block, and then a block of the most bytes.
   const std::uint32_t clear = 256;
   bn::test::LzwBits bits;
   for (int i = 0; i < 1200; ++i) {
@@ -408,7 +411,7 @@ TEST(Gif, HoldsAStepToItsBoundWhenTheDataIsInBlocksOfOneByte) {
   bits.Put(5, 9);
   bits.Put(clear + 1, 9);
   const Bytes codes = bits.Done();
-  // The step's 1,024th byte the first of a block of the most bytes.
+  // The step's 1,024th byte is the first of a block of the most bytes.
   Bytes data = bn::test::GifBlocks(std::span(codes).first(1023), 1, false);
   const Bytes rest = bn::test::GifBlocks(std::span(codes).subspan(1023), 255);
   data.insert(data.end(), rest.begin(), rest.end());
@@ -445,7 +448,8 @@ TEST(Gif, GivesARowAStepAtTheMostAndPlacesNoMorePixelsThanItsBound) {
   }
   ASSERT_EQ(reader.Status(), GifStatus::kOk);
   EXPECT_EQ(sink.pixels, bn::test::PlainGifRows(3000, 6, image, table));
-  // Three steps to a row of the image at the least, and a row each below.
+  // At least three steps to each row of the image, and one step to each row
+  // below it.
   EXPECT_GE(steps, (4 * 3) + 2);
 }
 
@@ -469,7 +473,7 @@ TEST(Gif, RefusesWhatIsNotAGif) {
     EXPECT_EQ(reading.status, GifStatus::kNotGif) << start;
     EXPECT_FALSE(reading.headerKnown);
   }
-  // Too short to say.
+  // Too short to tell.
   const Bytes shortFile = {'G', 'I', 'F'};
   EXPECT_EQ(ReadGif(shortFile).status, GifStatus::kTruncated);
   EXPECT_EQ(ReadGif(Bytes{}).status, GifStatus::kTruncated);
@@ -507,9 +511,9 @@ TEST(Gif, RefusesCodesThatCannotComeAndCodeSizesGifHasNot) {
     const Bytes data = bits.Done();
     return GifFile().Screen(4, 4, table).ImageStart(image, 2).Raw(bn::test::GifBlocks(data)).End().Bytes();
   };
-  // After a clear, a code of the table's, which is empty.
+  // After a clear, a code from the table, which is empty.
   EXPECT_EQ(ReadGif(withCodes({4, 6}, 3)).status, GifStatus::kBadData);
-  // A code past the next the table will give.
+  // A code past the next code that the table will add.
   EXPECT_EQ(ReadGif(withCodes({4, 1, 7}, 3)).status, GifStatus::kBadData);
   for (const unsigned size : std::array<unsigned, 5>{0, 1, 9, 12, 255}) {
     const Bytes file =
@@ -608,8 +612,8 @@ TEST(Gif, ReadsOnePictureAfterAnother) {
 }
 
 TEST(Gif, StopsAtTheScreensLastRow) {
-  // Whatever comes after the last pixel is not read: more codes, no end
-  // code, a broken block, a second image.
+  // `GifReader` reads nothing after the last pixel: more codes, no end code, a
+  // broken block, a second image.
   std::mt19937 random = Repeatable(93);
   const std::vector<GifColour> table = RandomTable(random, 4);
   const GifImage image = RandomImage(random, 10, 3, 4);

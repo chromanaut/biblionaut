@@ -22,8 +22,8 @@ struct SetFixture {
   CharacterSet set{memory};
 };
 
-// What the set holds, character by character, read from its bytes as a
-// page of characters has them.
+// Returns the characters the set holds, read from its bytes in the form
+// that a segment's page of characters holds them.
 std::set<std::uint32_t> FromBytes(const CharacterSet& set) {
   std::set<std::uint32_t> characters;
   const std::span<const std::uint8_t> bytes = set.Bytes();
@@ -63,7 +63,7 @@ TEST(CharacterSet, KeepsNoCharacterPastTheLastOrOfARowPastTheMost) {
   f.set.Add(0x110000);
   EXPECT_EQ(f.set.Rows(), 0U);
   EXPECT_TRUE(f.set.Whole()) << "a number past the last is no character";
-  // A character in each of as many rows as there is room for, from the
+  // Adds a character in each of as many rows as there is room for, from the
   // last row down, and then one more.
   for (std::uint32_t row = 0; row < kCharacterSetRows; ++row) {
     f.set.Add((0x200U - row) << 8U);
@@ -74,7 +74,7 @@ TEST(CharacterSet, KeepsNoCharacterPastTheLastOrOfARowPastTheMost) {
   EXPECT_EQ(f.set.Rows(), kCharacterSetRows);
   EXPECT_FALSE(f.set.Has(0x41));
   EXPECT_FALSE(f.set.Whole());
-  // A character of a row it has is still kept.
+  // The set still keeps a character of a row that it has.
   f.set.Add((0x200U << 8U) + 1);
   EXPECT_TRUE(f.set.Has((0x200U << 8U) + 1));
   for (std::size_t i = 1; i < f.set.Rows(); ++i) {
@@ -87,8 +87,9 @@ TEST(CharacterSet, KeepsNoCharacterPastTheLastOrOfARowPastTheMost) {
 
 TEST(CharacterSet, AddsToTheRightRowWhicheverRowWasAddedToLastAndWhereverItHasMoved) {
   SetFixture f;
-  // Each in the row of the one before but for the first of a row: a row
-  // made before the others moves them, the last asked for among them.
+  // Each character is in the row of the one before it, except the first of
+  // each row. A row that the set inserts before rows it already has moves
+  // those rows, among them the row last added to.
   for (const std::uint32_t character :
        {0x4E2DU, 0x4E2EU, 0x61U, 0x62U, 0x4E2FU, 0x101U, 0x102U, 0x63U, 0x4E30U, 0x1D400U, 0x1D401U, 0x103U}) {
     f.set.Add(character);
@@ -96,14 +97,15 @@ TEST(CharacterSet, AddsToTheRightRowWhicheverRowWasAddedToLastAndWhereverItHasMo
   EXPECT_EQ(FromBytes(f.set), (std::set<std::uint32_t>{0x61, 0x62, 0x63, 0x101, 0x102, 0x103, 0x4E2D, 0x4E2E, 0x4E2F,
                                                        0x4E30, 0x1D400, 0x1D401}));
   EXPECT_EQ(f.set.Rows(), 4U);
-  // Taken out of the row last added to, and added to it again.
+  // Removes a character from the row last added to, then adds one to it again.
   f.set.Remove(0x103);
   EXPECT_FALSE(f.set.Has(0x103));
   f.set.Add(0x104);
   EXPECT_TRUE(f.set.Has(0x104));
 
-  // What has no row, after the set is cleared and with nothing asked for
-  // since, or after a row was: not kept, and nothing written.
+  // A number that has no row, added after the set is cleared with no row
+  // used since, or after a row was used: the set does not keep it, and
+  // writes nothing.
   f.set.Clear();
   for (const std::uint32_t none : {0x110000U, 0x1100FFU, 0xFFFFFFFFU}) {
     f.set.Add(none);
@@ -120,8 +122,8 @@ TEST(CharacterSet, AddsToTheRightRowWhicheverRowWasAddedToLastAndWhereverItHasMo
 TEST(CharacterSet, AddsToTheRightRowWhereverRowsWereMadeBeforeIt) {
   SetFixture f;
   // Characters in 110 rows, 86 of the Basic Multilingual Plane and 24
-  // above it, drawn in an order that makes rows before those there and
-  // goes back and forth among them.
+  // above it, drawn in an order that creates rows before those the set
+  // already has and goes back and forth among them.
   std::set<std::uint32_t> given;
   std::uint32_t state = 1;
   std::size_t rowsBefore = 0;
@@ -161,8 +163,9 @@ TEST(CharacterSet, ForgetsWhereItsRowsWereWhenClearedOrMadeAgainInTheSameMemory)
   EXPECT_EQ(FromBytes(f.set), (std::set<std::uint32_t>{0x62, 0x3043, 0x4E01}));
   EXPECT_EQ(f.set.Rows(), 3U);
 
-  // Another set in the same memory, as a book's set is made in what a
-  // chapter's was kept in: the places left there are not taken for its.
+  // Another set in the same memory, as when a book's set is created in the
+  // memory that held a chapter's set: the new set does not mistake the
+  // places left there for its own.
   CharacterSet again(f.memory);
   again.Add(0x4E02);
   again.Add(0x0101);
@@ -187,7 +190,7 @@ TEST(CharacterSet, AddsTheCharactersOfARowToThoseItHas) {
   bits[31] = 0x80;  // U+04FF.
   f.set.AddRow(0x04, bits);
   f.set.AddRow(0x20, bits);
-  f.set.AddRow(0x1100, bits);  // No row there is: nothing.
+  f.set.AddRow(0x1100, bits);  // Past the last row: adds nothing.
   EXPECT_EQ(FromBytes(f.set), (std::set<std::uint32_t>{0x0400, 0x0401, 0x0410, 0x04FF, 0x2000, 0x2001, 0x20FF}));
   EXPECT_TRUE(f.set.Whole());
   f.set.MarkNotWhole();
@@ -199,7 +202,7 @@ TEST(CharacterSet, TakesACharacterOutAndLeavesItsRow) {
   f.set.Add('x');
   f.set.Add('y');
   f.set.Remove('x');
-  f.set.Remove(0x4E00);  // Not there: nothing.
+  f.set.Remove(0x4E00);  // Not in the set: does nothing.
   EXPECT_FALSE(f.set.Has('x'));
   EXPECT_TRUE(f.set.Has('y'));
   f.set.Remove('y');

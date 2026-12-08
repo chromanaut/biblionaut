@@ -21,7 +21,7 @@ struct Six {
   double a, b, c, d, e, f;
 };
 
-// Reads a transform that should be one.
+// Parses text that should be a valid transform, and returns its matrix.
 Six Read(std::string_view text) {
   Matrix matrix;
   bool clamped = false;
@@ -41,7 +41,7 @@ void ExpectSix(const Six& got, const Six& want, std::string_view what) {
   EXPECT_NEAR(got.f, want.f, 0.001) << what;
 }
 
-// Where a transform puts a point.
+// Returns where a transform puts a point.
 std::pair<double, double> Moved(std::string_view text, double x, double y) {
   Matrix matrix;
   bool clamped = false;
@@ -88,9 +88,9 @@ TEST(SvgTransform, TurnsAboutAPointWhenGivenOne) {
 }
 
 TEST(SvgTransform, TheLastInTheListIsDoneFirst) {
-  // Made twice as large and then moved ten across.
+  // Scales by two, then translates ten along x.
   ExpectMoved("translate(10 0) scale(2)", 1, 1, 12, 2);
-  // Moved ten across and then made twice as large.
+  // Translates ten along x, then scales by two.
   ExpectMoved("scale(2) translate(10 0)", 1, 1, 22, 2);
   ExpectMoved("translate(100 100) rotate(90) scale(2 1)", 3, 4, 96, 106);
   ExpectMoved("translate(1707.4,0)translate(0,-533)scale(3.532,1)", 100, 10, 2060.6, -523);
@@ -112,8 +112,8 @@ TEST(SvgTransform, NothingAtAllChangesNothing) {
 }
 
 TEST(SvgTransform, KeepsASmallFactorPreciseEnoughForAWideDrawing) {
-  // A drawing 31,976 units wide brought down to 480 pixels: the far edge
-  // has to land within a fiftieth of a pixel.
+  // A drawing 31,976 units wide, scaled down to 480 pixels: its far edge must
+  // land within a fiftieth of a pixel.
   const auto [farX, farY] = Moved("scale(0.015011258)", 31976, 31976);
   EXPECT_NEAR(farX, 480.0, 0.02);
   EXPECT_NEAR(farY, 480.0, 0.02);
@@ -165,7 +165,7 @@ TEST(SvgTransform, HoldsWhatIsTooLargeAtTheEdgeAndSaysSo) {
     EXPECT_TRUE(ParseSvgTransform(text, matrix, clamped)) << text;
     EXPECT_TRUE(clamped) << text;
   }
-  // A flag that was already set is left set.
+  // ParseSvgTransform leaves set a flag that was already set.
   Matrix matrix;
   bool clamped = true;
   EXPECT_TRUE(ParseSvgTransform("scale(2)", matrix, clamped));

@@ -27,8 +27,8 @@ struct ReplacementFixture {
     EXPECT_EQ(storage.Start(), StorageStatus::kOk);
   }
 
-  // Writes kNew in two pieces and commits. Returns how the commit ended,
-  // or the first thing to go wrong before it.
+  // Writes kNew in two pieces and commits. Returns the commit's status, or the
+  // status of the first step that failed before it.
   StorageStatus Replace() {
     if (const StorageStatus status = replacement.Begin(kPath); status != StorageStatus::kOk) {
       return status;
@@ -59,8 +59,8 @@ struct ReplacementFixture {
 TEST(FileReplacement, PutsNewContentsInAFilesPlace) {
   ReplacementFixture fixture;
   ASSERT_EQ(fixture.replacement.Begin(kPath), StorageStatus::kOk);
-  // Until it is committed the file is as it was, and the new contents are
-  // being written beside it.
+  // Until the replacement is committed, the file keeps its old contents, and
+  // FileReplacement writes the new contents to a file beside it.
   EXPECT_EQ(fixture.storage.Contents(kPath), kOld);
   EXPECT_EQ(fixture.Leftovers(), (std::vector<std::string>{kPath + ".tmp"}));
   ASSERT_TRUE(fixture.replacement.File().Write(kNew));
@@ -71,8 +71,8 @@ TEST(FileReplacement, PutsNewContentsInAFilesPlace) {
   EXPECT_TRUE(fixture.Leftovers().empty());
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 
-  // In this order: safe on the card, named as complete, and only then is
-  // the old file touched.
+  // The steps run in this order: FileReplacement syncs the new contents to the
+  // card, renames them as complete, and only then touches the old file.
   EXPECT_EQ(fixture.storage.log,
             (std::vector<std::string>{"sync " + kPath + ".tmp", "rename " + kPath + ".tmp " + kPath + ".new",
                                       "remove " + kPath, "rename " + kPath + ".new " + kPath}));
@@ -122,11 +122,11 @@ TEST(FileReplacement, AbandoningLeavesTheFileAsItWas) {
 }
 
 TEST(FileReplacement, IsEitherTheOldFileOrTheNewHoweverEarlyThePowerGoes) {
-  // The power is lost after every possible number of changes to the card,
-  // with a file already there and without. Afterwards, once recovery has
-  // run, the file must be whole: the old contents or the new, never a
-  // mixture, never a part. And if the commit said it had succeeded, the
-  // new.
+  // The test cuts the power after every possible number of changes to the card,
+  // both with a file already there and without one. Once recovery has run
+  // afterward, the file must be whole: the old contents or the new, never a
+  // mixture, never a part. If the commit reported success, the file must hold
+  // the new contents.
   for (const bool hadOldFile : {true, false}) {
     int changesInAll = 0;
     {
@@ -182,19 +182,19 @@ TEST(FileReplacement, RecoveryFinishesWhatWasCompleteAndThrowsAwayWhatWasNot) {
   ASSERT_EQ(RecoverReplacement(storage, "/state/never-written"), StorageStatus::kOk);
   EXPECT_FALSE(storage.Has("/state/never-written"));
 
-  // Contents still being written when it stopped.
+  // Contents that were still being written when the replacement stopped.
   storage.Put(kPath + ".tmp", Bytes(10, 0x33));
   ASSERT_EQ(RecoverReplacement(storage, kPath), StorageStatus::kOk);
   EXPECT_EQ(storage.Contents(kPath), kOld);
   EXPECT_FALSE(storage.Has(kPath + ".tmp"));
 
-  // Complete contents, the old file not yet removed.
+  // Complete contents, with the old file not yet removed.
   storage.Put(kPath + ".new", kNew);
   ASSERT_EQ(RecoverReplacement(storage, kPath), StorageStatus::kOk);
   EXPECT_EQ(storage.Contents(kPath), kNew);
   EXPECT_FALSE(storage.Has(kPath + ".new"));
 
-  // Complete contents, the old file already gone.
+  // Complete contents, with the old file already gone.
   storage.entries.erase(kPath);
   storage.Put(kPath + ".new", kOld);
   ASSERT_EQ(RecoverReplacement(storage, kPath), StorageStatus::kOk);
@@ -208,7 +208,8 @@ TEST(FileReplacement, RecoveryFinishesWhatWasCompleteAndThrowsAwayWhatWasNot) {
   EXPECT_FALSE(storage.Has(kPath + ".tmp"));
   EXPECT_FALSE(storage.Has(kPath + ".new"));
 
-  // If storage will not do it, it says so and the file stays whole.
+  // If storage refuses a step, RecoverReplacement() reports the failure and the
+  // file stays whole.
   storage.Put(kPath + ".new", kOld);
   storage.failRemoves = true;
   EXPECT_EQ(RecoverReplacement(storage, kPath), StorageStatus::kFailed);
@@ -271,7 +272,8 @@ TEST(FileReplacement, RefusesPathsItCannotWorkWith) {
   EXPECT_EQ(RecoverReplacement(fixture.storage, "/"), StorageStatus::kBadPath);
   EXPECT_EQ(RecoverReplacement(fixture.storage, "settings"), StorageStatus::kBadPath);
 
-  // The names used on the way are four bytes longer than the path.
+  // The temporary names that FileReplacement uses are four bytes longer than
+  // the path.
   const std::string longest = "/" + std::string(FileReplacement::kMaxPath - 1, 'a');
   ASSERT_EQ(longest.size(), bn::core::Storage::kMaxPath - 4);
   ASSERT_EQ(fixture.replacement.Begin(longest), StorageStatus::kOk);

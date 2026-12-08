@@ -16,7 +16,7 @@ using bn::hw::FrameTiming;
 using bn::hw::PanelLines;
 
 constexpr std::size_t kRowBytes = 6;
-constexpr std::uint64_t kShiftUs = 3;  // A row's shifting, in the model.
+constexpr std::uint64_t kShiftUs = 3;  // How long shifting a row takes, in the model.
 
 // What a row of the panel was driven with, and for how long.
 struct Driven {
@@ -25,9 +25,9 @@ struct Driven {
   std::uint64_t us = 0;
 };
 
-// A model of the two drivers, as frame_clock.h describes them, on a clock
-// that moves only when it is waited on. What breaks the description goes in
-// `faults`.
+// A model of the two drivers, as frame_clock.h describes them, on a clock that
+// advances only when code waits on it. The model records anything that breaks
+// the description in `faults`.
 class DriverModel final : public PanelLines {
  public:
   explicit DriverModel(int outputs) : gate_(static_cast<std::size_t>(outputs), false) {}
@@ -36,8 +36,8 @@ class DriverModel final : public PanelLines {
 
   void SetGateClock(bool high) noexcept override {
     if (high && !clock_) {
-      // The rising edge: the start goes in at the first output, and the
-      // rest move on by one.
+      // The rising edge: the start signal enters at the first output, and the
+      // other outputs shift along by one.
       for (std::size_t output = gate_.size() - 1; output > 0; --output) {
         gate_[output] = gate_[output - 1];
       }
@@ -97,8 +97,8 @@ class DriverModel final : public PanelLines {
 
   std::vector<Driven> driven;
   std::vector<std::string> faults;
-  // For each row begun to be sent while a row was driven, how long after
-  // that row's rise.
+  // For each row whose sending began while a row was driven, how long after
+  // that row's rise it began.
   std::vector<std::uint64_t> shiftsAfterRise;
 
  private:
@@ -228,16 +228,16 @@ TEST(FrameClock, CountsTheRowsDrivenLongerBecauseTheOneAfterNextTookLongerToMake
   EXPECT_EQ(frame.model.driven[2].us, 15U);
   EXPECT_EQ(frame.model.driven[3].us, 10U);
   EXPECT_EQ(frame.model.driven[4].us, 10U);
-  // Made in time, none is.
+  // With rows made in time, no row is driven too long.
   Frame quick(8);
   SlowRows enough(quick.model, 9);
   EXPECT_EQ(ClockFrame(quick.model, enough, 5, quick.first, quick.second, quick.idle, timing), 0U);
 }
 
 TEST(FrameClock, BeginsSendingTheNextRowAsSoonAsARowIsDrivenHoweverLongMakingTakes) {
-  // Rows that take most of a row's time to make: each next row is still
-  // begun at its row before's rise, so the port's word that it is in comes
-  // at the same point of every row.
+  // Rows that take most of a row's time to make: ClockFrame still begins
+  // sending each row at the rise of the row before, so the port's signal that
+  // the row has shifted in comes at the same point of every row.
   Frame frame(8);
   SlowRows slow(frame.model, 7);
   const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 2};
@@ -253,8 +253,8 @@ TEST(FrameClock, AFrameTakesItsRowsTimesWithAGapAndAShiftAround) {
   Frame frame(600);
   const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 0};
   EXPECT_EQ(frame.Clock(540, timing), 0U);
-  // Each row its time and its gap; and before the first, a row of nothing
-  // shifted, and the first row shifted.
+  // Each row takes its time and its gap. Before the first row, the frame shifts
+  // a row of nothing and then the first row.
   const std::uint64_t ends = frame.model.NowUs();
   const std::uint64_t rows = std::uint64_t{540} * (timing.rowUs + timing.gapUs);
   EXPECT_GE(ends, rows);

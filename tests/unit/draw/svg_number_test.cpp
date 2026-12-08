@@ -24,11 +24,11 @@ using bn::draw::Number;
 using bn::draw::ScanNumber;
 using bn::draw::SvgNumber;
 
-// What reading the start of `text` as a number gives.
+// The result of scanning the start of `text` as a number.
 struct Reading {
   bool found = false;
   double value = 0;
-  std::size_t length = 0;  // How many characters the number took.
+  std::size_t length = 0;  // How many characters the number used.
   bool clamped = false;
 };
 
@@ -40,11 +40,11 @@ Reading Read(std::string_view text) {
   return reading;
 }
 
-// A Number is in 1/2^32ths, so this is as near as one can be.
+// A Number counts 1/2^32ths, so no Number can come nearer than this.
 constexpr double kNearest = 1.0 / 4294967296.0;
 
-// A source of numbers that gives the same ones every run, so that a
-// failure can be found again.
+// A random generator that returns the same numbers on every run, so that a
+// failure can be reproduced.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
 TEST(SvgNumber, ReadsWholeNumbersFractionsAndSigns) {
@@ -88,9 +88,9 @@ TEST(SvgNumber, ReadsANumberWrittenWithAnExponent) {
   for (const auto& c : cases) {
     const Reading reading = Read(c.text);
     EXPECT_TRUE(reading.found) << c.text;
-    // A number is rounded to what a Number can hold before its exponent is
-    // applied, so these are a little less exact than a number written out
-    // plainly: by a 2^32th for each power of ten.
+    // ScanNumber rounds a number to what a Number can hold before it applies
+    // the exponent, so these are a little less exact than a number written out
+    // in full: by a 2^32th for each power of ten.
     EXPECT_NEAR(reading.value, c.value, 1e-7) << c.text;
     EXPECT_EQ(reading.length, std::string_view(c.text).size()) << c.text;
     EXPECT_FALSE(reading.clamped) << c.text;
@@ -107,8 +107,8 @@ TEST(SvgNumber, StopsAtTheFirstCharacterThatIsNotPartOfTheNumber) {
   for (const auto& c : cases) {
     const Reading reading = Read(c.text);
     if (std::string_view(c.text) == "1.e") {
-      // The "e" is taken for the start of an exponent that never comes, and
-      // then there is no number: the reader cannot give the "e" back.
+      // ScanNumber takes the "e" for the start of an exponent that never
+      // follows, and then finds no number: it cannot give the "e" back.
       EXPECT_FALSE(reading.found);
       continue;
     }
@@ -155,7 +155,7 @@ TEST(SvgNumber, HoldsANumberTooLargeAtTheLargestAndSaysSo) {
   const Reading negative = Read("-17394593339182234");
   EXPECT_TRUE(negative.clamped);
   EXPECT_EQ(negative.value, -kLargest);
-  // Just inside is not clamped.
+  // A value just inside the range is not clamped.
   const Reading inside = Read("1073741823.5");
   EXPECT_FALSE(inside.clamped);
   EXPECT_EQ(inside.value, 1073741823.5);
@@ -187,7 +187,7 @@ TEST(SvgNumber, ReadsWhatAProgramWouldWrite) {
     std::snprintf(text.data(), text.size(), "%.*e", places, value);
     const Reading scientific = Read(text.data());
     ASSERT_TRUE(scientific.found) << text.data();
-    // Dividing by ten a few times loses a little at each.
+    // Dividing by ten a few times loses a little at each division.
     ASSERT_NEAR(scientific.value, std::strtod(text.data(), nullptr), 1e-7 + std::abs(value) * 1e-9) << text.data();
   }
 }
@@ -218,7 +218,7 @@ TEST(SvgNumber, BecomesALengthAFactorOrAnAngle) {
     EXPECT_TRUE(ScanNumber(text, at, value, held)) << text;
     return value;
   };
-  // A length is in 4096ths, and is rounded to the nearest.
+  // A length counts 4096ths, and FixedOf rounds it to the nearest.
   EXPECT_EQ(FixedOf(number("1.5"), clamped), 6144);
   EXPECT_EQ(FixedOf(number("-1.5"), clamped), -6144);
   EXPECT_EQ(FixedOf(number("0.0001"), clamped), 0);

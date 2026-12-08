@@ -32,8 +32,8 @@ PictureKey Key() {
           .turn = 1};
 }
 
-// A cache, and the memory it gathers rows in: two sectors of it unless
-// the test says otherwise.
+// A cache, and the memory that it gathers rows in: two sectors unless the test
+// passes another size.
 struct Gathering {
   explicit Gathering(FakeStorage& storage, std::size_t bytes = 2 * PictureCache::kSectorBytes)
       : buffer(bytes), cache(storage, kFolder) {
@@ -43,7 +43,7 @@ struct Gathering {
   PictureCache cache;
 };
 
-// Rows for `key`, each byte something of its own.
+// Rows for `key`, with bytes that vary from one to the next.
 Bytes RowsFor(const PictureKey& key, std::uint8_t seed = 0) {
   Bytes rows(PictureCache::RowBytesFor(key) * key.height);
   for (std::size_t at = 0; at < rows.size(); ++at) {
@@ -52,7 +52,7 @@ Bytes RowsFor(const PictureKey& key, std::uint8_t seed = 0) {
   return rows;
 }
 
-// Keeps `rows` as the picture of `key`, a row at a time.
+// Stores `rows` as the picture of `key`, one row at a time.
 void Keep(PictureCache& cache, const PictureKey& key, const Bytes& rows) {
   ASSERT_EQ(cache.BeginWrite(key), PictureCacheStatus::kOk);
   const std::size_t rowBytes = PictureCache::RowBytesFor(key);
@@ -62,8 +62,8 @@ void Keep(PictureCache& cache, const PictureKey& key, const Bytes& rows) {
   ASSERT_EQ(cache.FinishWrite(), PictureCacheStatus::kOk);
 }
 
-// Reads the picture of `key` back in pieces of `rowsAtATime` rows: the
-// last status, and the bytes read until then.
+// Reads the picture of `key` back in pieces of `rowsAtATime` rows. Returns the
+// last status, and leaves the bytes read until then in `rows`.
 PictureCacheStatus ReadBack(PictureCache& cache, const PictureKey& key, Bytes& rows, std::size_t rowsAtATime = 2) {
   rows.clear();
   PictureCacheStatus status = cache.BeginRead(key);
@@ -128,9 +128,10 @@ TEST(PictureCache, SaysWhenNothingIsKept) {
 }
 
 TEST(PictureCache, APictureOfAnythingElseIsNotGivenBack) {
-  // Each part of the key: another file, the same file changed, another
-  // size, other levels, turned otherwise. Where it goes in the same file,
-  // it is another picture; where it does not, there is none.
+  // A change to each part of the key: another file, the same file changed,
+  // another size, other levels, turned differently. Where the changed key goes
+  // into the same file, the cache finds another picture there; where it does
+  // not, the cache finds none.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -172,7 +173,8 @@ TEST(PictureCache, KeepsUpToItsSlotsAndOneTakesTheLastOnesPlace) {
     files += path.starts_with(std::string(kFolder) + "/") ? 1 : 0;
   }
   EXPECT_LE(files, PictureCache::kSlots);
-  // The last is there, and anything there is what was put there.
+  // The last picture is in the cache, and every picture the cache returns is
+  // the one stored under its key.
   std::size_t found = 0;
   for (std::uint32_t at = 0; at < keys.size(); ++at) {
     Bytes read;
@@ -189,7 +191,7 @@ TEST(PictureCache, KeepsUpToItsSlotsAndOneTakesTheLastOnesPlace) {
   EXPECT_EQ(ReadBack(cache, keys.back(), read), PictureCacheStatus::kOk);
 }
 
-// The file the picture of `key` goes in when the cache is empty.
+// Returns the file that the picture of `key` goes into when the cache is empty.
 std::string FileFor(const PictureKey& key) {
   FakeStorage storage;
   EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
@@ -204,10 +206,10 @@ std::string FileFor(const PictureKey& key) {
   return {};
 }
 
-// `count` keys with the same home as `first`, `first` among them.
+// Returns `count` keys with the same home as `first`, including `first`.
 std::vector<PictureKey> KeysOfOneHome(const PictureKey& first, std::size_t count) {
-  // An empty cache puts a picture in its home, so keys with one home go in
-  // one file then.
+  // An empty cache stores a picture in its home, so keys with one home then go
+  // into the same file.
   const std::string file = FileFor(first);
   std::vector<PictureKey> keys = {first};
   for (int at = 0; keys.size() < count && at < 100000; ++at) {
@@ -221,7 +223,7 @@ std::vector<PictureKey> KeysOfOneHome(const PictureKey& first, std::size_t count
   return keys;
 }
 
-// Whether the picture of `key` is there to be read.
+// Returns whether the picture of `key` can be read from the cache.
 bool There(PictureCache& cache, const PictureKey& key) {
   Bytes read;
   return ReadBack(cache, key, read) == PictureCacheStatus::kOk;
@@ -242,7 +244,7 @@ TEST(PictureCache, PicturesWithOneHomeAreAllKeptWhileThereArePlaces) {
     EXPECT_EQ(ReadBack(cache, keys[at], read), PictureCacheStatus::kOk) << at;
     EXPECT_EQ(read, RowsFor(keys[at], static_cast<std::uint8_t>(at))) << at;
   }
-  // Kept again, a picture takes its own place, not another's.
+  // Stored again, a picture takes its own place, not another picture's.
   Keep(cache, keys[0], RowsFor(keys[0], 99));
   for (std::size_t at = 0; at < keys.size(); ++at) {
     Bytes read;
@@ -273,7 +275,7 @@ TEST(PictureCache, APictureTakesThePlaceOfWhatWasKeptLongestAgo) {
     EXPECT_TRUE(There(cache, keys[at])) << at;
   }
   EXPECT_TRUE(There(cache, keys[0]));
-  // And by a cache that has only just begun, the same.
+  // And a cache that has only just started does the same.
   Gathering again(storage);
   PictureCache& later = again.cache;
   Keep(later, keys[1], RowsFor(keys[1]));  // In place of the fourth.
@@ -292,7 +294,8 @@ TEST(PictureCache, AFileThatHoldsNothingWholeIsTakenFirst) {
   for (std::size_t at = 0; at < PictureCache::kPlaces; ++at) {
     Keep(cache, keys[at], RowsFor(keys[at]));
   }
-  // The last kept again, and given up partway: its file has no header.
+  // The last picture stored again, and abandoned partway: its file has no
+  // header.
   const PictureKey& halfKept = keys[PictureCache::kPlaces - 1];
   const Bytes rows = RowsFor(halfKept);
   ASSERT_EQ(cache.BeginWrite(halfKept), PictureCacheStatus::kOk);
@@ -300,7 +303,8 @@ TEST(PictureCache, AFileThatHoldsNothingWholeIsTakenFirst) {
   cache.Close();
   Bytes read;
   EXPECT_EQ(ReadBack(cache, halfKept, read), PictureCacheStatus::kDamaged);
-  // The next takes its place, not that of the one kept longest ago.
+  // The next picture takes its place, not the place of the picture stored
+  // longest ago.
   Keep(cache, keys[PictureCache::kPlaces], RowsFor(keys[PictureCache::kPlaces]));
   for (std::size_t at = 0; at + 1 < PictureCache::kPlaces; ++at) {
     EXPECT_TRUE(There(cache, keys[at])) << at;
@@ -310,8 +314,8 @@ TEST(PictureCache, AFileThatHoldsNothingWholeIsTakenFirst) {
 }
 
 TEST(PictureCache, APictureNotFinishedIsFoundDamaged) {
-  // Given up after some rows, as by a press, or the power gone: there is
-  // no header.
+  // Abandoned after some rows, as after a button press or a power loss: the
+  // file has no header.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -375,8 +379,8 @@ TEST(PictureCache, RefusesWhatCannotBe) {
   EXPECT_EQ(cache.BeginRead(levels), PictureCacheStatus::kMisused);
   levels.levels = 257;
   EXPECT_EQ(cache.BeginWrite(levels), PictureCacheStatus::kMisused);
-  // Rows with nothing begun, rows not whole, more rows than there are, and
-  // finished too soon.
+  // Rows before anything has begun, rows that are not whole, more rows than the
+  // picture has, and a write finished too soon.
   const Bytes rows = RowsFor(Key());
   Bytes into(2);
   EXPECT_EQ(cache.WriteRows(std::span(rows).first(2)), PictureCacheStatus::kMisused);
@@ -413,8 +417,8 @@ TEST(PictureCache, SaysWhenStorageFails) {
 }
 
 TEST(PictureCache, AFileOfAnyOtherLengthIsFoundDamagedBeforeARowIsRead) {
-  // The header is whole and says what the picture is, so how long the file
-  // has to be is known before anything of the rows is asked for.
+  // The header is whole and describes the picture, so the cache knows the
+  // file's length before the caller asks for any rows.
   const Bytes rows = RowsFor(Key());
   for (const std::ptrdiff_t change : {std::ptrdiff_t{-1}, std::ptrdiff_t{1}, std::ptrdiff_t{-6}, std::ptrdiff_t{700}}) {
     FakeStorage storage;
@@ -433,8 +437,8 @@ TEST(PictureCache, AFileOfAnyOtherLengthIsFoundDamagedBeforeARowIsRead) {
 }
 
 TEST(PictureCache, AFileThatGrowsShorterWhileItIsReadIsFoundDamagedAtOnce) {
-  // Storage that gives fewer bytes than the file was found to hold: said
-  // at that read, and nothing of what the memory held before is given out
+  // Storage that returns fewer bytes than the file was found to hold: the cache
+  // reports it at that read, and returns none of the memory's earlier contents
   // as rows.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
@@ -454,10 +458,10 @@ TEST(PictureCache, AFileThatGrowsShorterWhileItIsReadIsFoundDamagedAtOnce) {
 }
 
 TEST(PictureCache, AFileCutShortInTheHeadersSectorHoldsNothingWhole) {
-  // All of what the header says is there, and its checksum is right, but
-  // the sector it is in is not all there: no file the cache finished. It
-  // is the first to be written over, like any other that holds nothing
-  // whole.
+  // All of the header's fields are there, and its checksum is right, but the
+  // header's sector is incomplete, which no file that the cache finished can
+  // be. The cache writes over this file first, like any other file that holds
+  // nothing whole.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -485,7 +489,8 @@ TEST(PictureCache, AFileCutShortInTheHeadersSectorHoldsNothingWhole) {
   ASSERT_EQ(found, 1U);
   Bytes read;
   EXPECT_EQ(ReadBack(cache, cut, read), PictureCacheStatus::kDamaged);
-  // The next takes its place, not that of the one kept longest ago.
+  // The next picture takes its place, not the place of the picture stored
+  // longest ago.
   Keep(cache, keys[PictureCache::kPlaces], RowsFor(keys[PictureCache::kPlaces]));
   for (std::size_t at = 0; at + 1 < PictureCache::kPlaces; ++at) {
     EXPECT_TRUE(There(cache, keys[at])) << at;
@@ -495,9 +500,9 @@ TEST(PictureCache, AFileCutShortInTheHeadersSectorHoldsNothingWhole) {
 }
 
 TEST(PictureCache, LeavesNothingInTheRestOfTheHeadersSector) {
-  // The header goes to storage from the memory the rows were gathered in,
-  // and what it does not use of its sector is nothing: a file is the same
-  // bytes whatever was in that memory before.
+  // The cache writes the header from the memory that it gathered the rows in,
+  // and the part of the header's sector that the header does not use is zeros:
+  // a file has the same bytes whatever that memory held before.
   PictureKey key = Key();
   key.width = 480;
   key.height = 40;
@@ -515,7 +520,7 @@ TEST(PictureCache, LeavesNothingInTheRestOfTheHeadersSector) {
         ASSERT_GT(entry.data.size(), PictureCache::kHeaderBytes);
         const auto rest = std::span(entry.data).subspan(44, PictureCache::kHeaderBytes - 44);
         EXPECT_TRUE(std::all_of(rest.begin(), rest.end(), [](std::uint8_t byte) { return byte == 0; })) << memory;
-        // And the header's own bytes are not all nothing.
+        // And the header's own bytes are not all zeros.
         EXPECT_EQ(entry.data[0], 'B');
       }
     }
@@ -524,17 +529,17 @@ TEST(PictureCache, LeavesNothingInTheRestOfTheHeadersSector) {
 }
 
 TEST(PictureCache, ReadsAndWritesWholeSectorsEachBegunWhereASectorBegins) {
-  // A write that begins or ends part way through a sector costs a card a
-  // read of that sector and a write of all of it. So whatever pieces the
-  // rows come in, they go to storage as many whole sectors at a time as
-  // the cache has memory for, each write begun where a sector begins, and
-  // only the last of the rows may end part way through one. A page of the
-  // panel in four levels, given a band at a time, a row at a time and all
-  // at once, to caches with a sector of memory, with eight, with a size
-  // that is no whole number of them, and with more than the picture. And
-  // a picture whose rows are 13 bytes, which given a row at a time end
-  // at every place in a sector there is: one byte short of its end, and
-  // of the memory's, among them.
+  // A write that begins or ends partway through a sector costs a card a read of
+  // that sector and a write of all of it. So whatever pieces the rows arrive
+  // in, the cache writes them to storage as many whole sectors at a time as it
+  // has memory for, beginning each write where a sector begins, and only the
+  // last of the rows may end partway through a sector. The test gives a page of
+  // the panel in four levels a band at a time, a row at a time and all at once,
+  // to caches with a sector of memory, with eight, with a size that is not a
+  // whole number of sectors, and with more than the picture. It also gives a
+  // picture whose rows are 13 bytes, which, given a row at a time, end at every
+  // position in a sector, including one byte short of the sector's end and one
+  // byte short of the memory's end.
   struct Page {
     std::uint16_t width;
     std::uint16_t height;
@@ -618,7 +623,8 @@ TEST(PictureCache, RefusesEverythingUntilItHasASectorToGatherIn) {
   Bytes read;
   EXPECT_EQ(ReadBack(cache, Key(), read), PictureCacheStatus::kOk);
   EXPECT_EQ(read, RowsFor(Key()));
-  // Given other memory part way through, it has ended what was begun.
+  // Given other memory partway through a read, the cache ends what it had
+  // begun.
   ASSERT_EQ(cache.BeginRead(Key()), PictureCacheStatus::kOk);
   cache.GatherIn(small);
   EXPECT_EQ(storage.OpenCount(), 0);
@@ -627,8 +633,9 @@ TEST(PictureCache, RefusesEverythingUntilItHasASectorToGatherIn) {
 }
 
 TEST(PictureCache, SaysWhenARowCannotBeWrittenHoweverLateItFindsOut) {
-  // Rows are not written as they are given, so a card that fails, or is
-  // full, is found out when the memory is full or the picture finished.
+  // The cache does not write rows as it receives them, so it finds out that a
+  // card has failed, or is full, only when the memory is full or the picture is
+  // finished.
   PictureKey key = Key();
   key.width = 480;
   key.height = 20;
@@ -641,7 +648,7 @@ TEST(PictureCache, SaysWhenARowCannotBeWrittenHoweverLateItFindsOut) {
     PictureCache& cache = made.cache;
     ASSERT_EQ(cache.BeginWrite(key), PictureCacheStatus::kOk);
     if (lateFailure) {
-      // The first two sectors' worth goes; what is left fails at the end.
+      // The first two sectors' worth is written; the rest fails at the end.
       ASSERT_EQ(cache.WriteRows(std::span(rows).first(1200)), PictureCacheStatus::kOk);
       ASSERT_EQ(cache.WriteRows(std::span(rows).subspan(1200)), PictureCacheStatus::kOk);
       storage.failWrites = bn::core::StorageStatus::kNoSpace;
@@ -649,7 +656,7 @@ TEST(PictureCache, SaysWhenARowCannotBeWrittenHoweverLateItFindsOut) {
     } else {
       storage.failWrites = bn::core::StorageStatus::kNoSpace;
       EXPECT_EQ(cache.WriteRows(rows), PictureCacheStatus::kStoreFailed);
-      EXPECT_EQ(cache.FinishWrite(), PictureCacheStatus::kMisused);  // Nothing is begun any more.
+      EXPECT_EQ(cache.FinishWrite(), PictureCacheStatus::kMisused);  // No write is in progress now.
     }
     EXPECT_EQ(storage.OpenCount(), 0);
     storage.failWrites = bn::core::StorageStatus::kOk;

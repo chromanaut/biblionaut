@@ -117,7 +117,7 @@ TEST(TraceStream, HelloCarriesTheProtocolVersionWhyTheDeviceStartedAndTheFirmwar
   EXPECT_EQ(items[0].payload[0], bn::core::kStreamProtocolVersion);
   EXPECT_EQ(items[0].payload[1], std::to_underlying(bn::core::StartCause::kBrownout));
   EXPECT_EQ(items[0].Text(), "0.1.0-test");
-  // With nothing said of why, it is not known.
+  // A hello that gives no cause reports the cause as unknown.
   ASSERT_GE(items[1].payload.size(), 2u);
   EXPECT_EQ(items[1].payload[1], std::to_underlying(bn::core::StartCause::kUnknown));
 }

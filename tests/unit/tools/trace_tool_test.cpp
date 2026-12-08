@@ -656,7 +656,7 @@ TEST(Names, DescribesKnownIdsAndNumbersUnknownOnes) {
   EXPECT_EQ(unknown.part, "draw");
   EXPECT_EQ(unknown.name, "#200");
 
-  // Every part with ids of its own is known: the hardware layer's too.
+  // Describe knows every part with its own ids, the hardware layer's too.
   const bn::trace_tool::SpanInfo refresh = bn::trace_tool::Describe(bn::hw::kSpanRefreshFast);
   EXPECT_TRUE(refresh.known);
   EXPECT_EQ(refresh.part, "hw");
@@ -691,7 +691,7 @@ TEST(StreamDecoder, ReadsWhyTheDeviceStartedAndACaptureFromBeforeThatWasSaid) {
   old.Put(Bytes("old"));
   ASSERT_TRUE(sink.Write(old.Finish()));
   stream.SendText("from the old");
-  // And one that says something there is no name for.
+  // And one with a start cause that has no name.
   bn::core::FrameWriter odd(bn::core::FrameType::kHello, buffer);
   odd.Put(bn::core::kStreamProtocolVersion);
   odd.Put(std::uint8_t{77});
@@ -901,10 +901,10 @@ TEST(ReturnAddressOf, TakesTheCallSizeOutOfAnEsp32S3sWindowedReturnAddress) {
   using bn::trace_tool::ReturnAddressOf;
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x8200C373), 0x4200C373U);  // A CALL8's.
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0xC2001234), 0x42001234U);  // A CALL12's.
-  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x42001235), 0x42001235U);  // As it is.
+  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x42001235), 0x42001235U);  // Unchanged.
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x3FC9F150), 0U);           // Data.
-  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x8FC9F150), 0U);           // Not code with its bits back.
-  // Only the S3's calls do so: on the C3 such a value is no address.
+  EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x8FC9F150), 0U);           // Not code once its top bits are restored.
+  // Only the S3's calls do so: on the C3, such a value is not an address.
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32C3, 0x8200C372), 0U);
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32C3, 0x4200C372), 0x4200C372U);
 }
@@ -1060,8 +1060,9 @@ TEST(Input, ChoosesTheOnlyDeviceAndNamesThemAllWhenThereAreMore) {
 }
 
 #ifndef _WIN32
-// Where macOS and Linux put serial devices, and a terminal read raw
-// (input_posix.cpp). Windows' COM ports have no stand-in to try them on.
+// Where macOS and Linux put serial devices, and how the tool reads a terminal
+// in raw mode (input_posix.cpp). Windows' COM ports have no stand-in to test
+// them on.
 
 TEST(Input, FindsDevicesByPatternAndChoosesTheOnlyOne) {
   std::array<char, 64> directory{};
@@ -1111,8 +1112,8 @@ TEST(Input, KnowsWhereUsbSerialDevicesAppear) {
 }
 
 TEST(Input, ReadsASerialDeviceWithoutAlteringAnyByte) {
-  // A pseudo-terminal stands in for the USB serial device: this side writes
-  // to the master end, the tool opens the other end by name.
+  // A pseudo-terminal stands in for the USB serial device: the test writes to
+  // the master end, and the tool opens the other end by name.
   const int master = posix_openpt(O_RDWR | O_NOCTTY);
   ASSERT_GE(master, 0);
   ASSERT_EQ(grantpt(master), 0);

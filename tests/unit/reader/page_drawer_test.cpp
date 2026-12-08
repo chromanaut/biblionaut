@@ -40,7 +40,7 @@ using bn::reader::PageDrawer;
 using bn::test::BookChapter;
 using bn::test::BookParagraph;
 
-// A clock that moves on a little every time it is read.
+// A clock that advances a little each time it is read.
 class SteppingClock final : public bn::core::Clock {
  public:
   std::uint64_t NowUs() noexcept override {
@@ -50,9 +50,10 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t now = 0;
 };
 
-// A page of 400 by 600 with no margin, a serif at 20 whose letters a to z
-// are each a block of ink 10 pixels on, and its space 5; a book written
-// onto a card, its first chapter open, and the pager that sets its pages.
+// A page 400 by 600 pixels with no margin, and a serif face at size 20 whose
+// letters a to z are each a block of ink that advances the pen 10 pixels, and
+// whose space advances it 5. The fixture writes a book onto a card, opens its
+// first chapter, and holds the pager that lays out its pages.
 struct Fixture {
   Fixture() {
     bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
@@ -78,8 +79,8 @@ struct Fixture {
     EXPECT_TRUE(drawer.Start());
   }
 
-  // Writes a book of `chapters`, its text given to the writer `cut` bytes at
-  // a time, opens its first chapter, and sets that chapter's first page.
+  // Writes a book of `chapters`, passing its text to the writer `cut` bytes at
+  // a time, opens its first chapter, and lays out that chapter's first page.
   void Open(const std::vector<BookChapter>& chapters, std::size_t cut) {
     ASSERT_TRUE(bn::test::WriteBundle(storage, "/book.bundle", chapters, cut));
     ASSERT_EQ(file.Open(storage, "/book.bundle", bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
@@ -138,7 +139,7 @@ struct Fixture {
   PageDrawer drawer{clock, stream, setting, measure};
 };
 
-// Words of four letters, `count` of them, a space between each two.
+// `count` words of four letters, with a space between each two.
 std::string Words(std::size_t count) {
   std::string text;
   for (std::size_t i = 0; i < count; ++i) {
@@ -149,8 +150,8 @@ std::string Words(std::size_t count) {
 
 TEST(PageDrawer, GivesThePlacerNoMoreThanItsFeedOfTextAStep) {
   Fixture fixture;
-  // One paragraph whose text the chapter holds as an item of 4000 bytes,
-  // more than a page: 800 words.
+  // One paragraph of 800 words, more than a page, whose text the chapter holds
+  // as an item of 4000 bytes.
   const std::string text = Words(800);
   BookChapter chapter;
   chapter.blocks.push_back(BookParagraph(text));
@@ -168,15 +169,15 @@ TEST(PageDrawer, GivesThePlacerNoMoreThanItsFeedOfTextAStep) {
     most = std::max(most, fixture.panel.Glyphs().size() - before);
   }
   ASSERT_TRUE(done);
-  // A glyph a letter, and four letters to every five bytes of text: the
-  // most a feed holds, which a step that gave the placer a byte more could
-  // pass.
+  // Each letter is one glyph, and every five bytes of text hold four letters.
+  // That gives the most glyphs a feed can hold, and a step that passed the
+  // placer one byte more could exceed it.
   constexpr std::size_t kMostLetters =
       ((PageDrawer::kFeedBytes / 5) * 4) + std::min<std::size_t>(PageDrawer::kFeedBytes % 5, 4);
   EXPECT_LE(most, kMostLetters);
-  // And the text did go to the placer a feed at a time.
+  // The drawer did pass the text to the placer a feed at a time.
   EXPECT_GT(most, PageDrawer::kFeedBytes / 2);
-  // Every letter of the page's lines is placed, and nothing else.
+  // The drawer places every letter of the page's lines, and nothing else.
   std::size_t letters = 0;
   for (const ChapterLine& line : fixture.lines) {
     ASSERT_EQ(line.block, 0U);
@@ -198,8 +199,8 @@ TEST(PageDrawer, SaysWhereThePagesFirstBlockBeganInTheSource) {
   EXPECT_FALSE(fixture.drawer.SourceKnown());
   while (!fixture.drawer.Step()) {
   }
-  // The test's bundles have their blocks begin 100 bytes apart in the
-  // source, from 100.
+  // In the test's bundles, the blocks begin 100 bytes apart in the source,
+  // starting at 100.
   EXPECT_TRUE(fixture.drawer.SourceKnown());
   EXPECT_EQ(fixture.drawer.Source(), 100U);
   EXPECT_EQ(fixture.panel.Glyphs().size(), 12U);

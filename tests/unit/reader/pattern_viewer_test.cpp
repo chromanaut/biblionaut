@@ -48,8 +48,8 @@ struct ViewerFixture {
     viewer.Tick();
   }
 
-  // Gives the viewer turns, whatever the panel starts finishing at once,
-  // until it asks nothing more of the panel.
+  // Gives the viewer turns, with the panel finishing whatever it starts at
+  // once, until the viewer asks nothing more of the panel.
   void Settle() {
     for (int turn = 0; turn < 32; ++turn) {
       const std::size_t before = display.calls.size();
@@ -61,22 +61,22 @@ struct ViewerFixture {
     }
   }
 
-  // Starts the viewer and lets its first picture be shown and the next one
-  // written ahead.
+  // Starts the viewer, and lets it show its first picture and write the next
+  // one ahead.
   void StartAndSettle() {
     viewer.Start();
     Settle();
     seen = display.calls.size();
   }
 
-  // Lets the two seconds pass, the voltages go off, and the panel and the
-  // viewer do whatever they do about that.
+  // Lets the two seconds pass and the voltages go off, and lets the panel and
+  // the viewer respond to that.
   void Pause() {
     clock.now += PatternViewer::kPowerOffAfterUs;
     Settle();
   }
 
-  // The calls made since the last time this was asked.
+  // The calls made since the last time a test asked for them.
   std::vector<FakeDisplay::Call> NewCalls() {
     std::vector<FakeDisplay::Call> calls(display.calls.begin() + static_cast<std::ptrdiff_t>(seen),
                                          display.calls.end());
@@ -149,9 +149,9 @@ TEST(PatternViewer, DoesNothingUntilStartedAndFailsIfThePanelCannotBeSetUp) {
 }
 
 TEST(PatternViewer, HoldsNoBandOfThePictureUntilItIsStarted) {
-  // The band the pictures are drawn through is 8,000 bytes. The viewer is
-  // part of the application whether or not it is what the panel shows, so
-  // the band is not part of the viewer: it is taken when the viewer starts.
+  // The band the pictures are drawn through is 8,000 bytes. The viewer is part
+  // of the application whether or not it is what the panel shows, so the band
+  // is not part of the viewer: Start() allocates it.
   EXPECT_LT(sizeof(PatternViewer), 1000u);
 }
 
@@ -169,7 +169,7 @@ TEST(PatternViewer, StartsWithTheFirstPictureByAFullRefreshAndGetsTheSecondReady
   EXPECT_EQ(calls[13].op, Op::kRefresh);
   EXPECT_EQ(calls[13].mode, RefreshMode::kFull);
   EXPECT_TRUE(fixture.Shows(1));
-  // The second, written ahead into the new-image plane.
+  // The viewer writes the second ahead into the new-image plane.
   ExpectSweep(std::span(calls).subspan(14), DisplayPlane::kNew);
   EXPECT_EQ(fixture.display.Plane(DisplayPlane::kNew), Picture(fixture.display, 2));
 }
@@ -215,7 +215,7 @@ TEST(PatternViewer, TheFourDirectionButtonsStepForwardAndBackAndWrapRound) {
 TEST(PatternViewer, APictureThatIsNotReadyIsWrittenWhenItIsAskedFor) {
   ViewerFixture fixture;
   fixture.StartAndSettle();
-  fixture.Press(Button::kUp);  // Picture 4: the one got ready is 2.
+  fixture.Press(Button::kUp);  // Picture 4: the one prepared ahead is 2.
   fixture.Settle();
 
   const std::vector<FakeDisplay::Call> calls = fixture.NewCalls();
@@ -433,7 +433,7 @@ TEST(PatternViewer, SaysWhenItHasNothingInHandAndHowLongARefreshTook) {
   EXPECT_FALSE(fixture.viewer.Idle());
   EXPECT_EQ(fixture.viewer.Refreshes(), 0u);
 
-  // The panel finishes 1.2 s after the picture was asked for. The viewer
+  // The panel finishes 1.2 s after the viewer asked for the picture. The viewer
   // then still has the next picture to write ahead.
   fixture.clock.now += 1'200'000;
   fixture.FinishBusy();
@@ -443,7 +443,7 @@ TEST(PatternViewer, SaysWhenItHasNothingInHandAndHowLongARefreshTook) {
   fixture.Settle();
   EXPECT_TRUE(fixture.viewer.Idle()) << "waiting only for the clock, to switch the voltages off";
 
-  // A press is something in hand until its refresh is over.
+  // A press counts as pending work until its refresh ends.
   fixture.Press(Button::kDown);
   EXPECT_FALSE(fixture.viewer.Idle());
   fixture.viewer.Tick();
@@ -463,8 +463,8 @@ TEST(PatternViewer, SaysWhenItHasNothingInHandAndHowLongARefreshTook) {
   EXPECT_EQ(fixture.viewer.Refreshes(), 2u);
   EXPECT_TRUE(fixture.viewer.Idle());
 
-  // Being put to sleep is something in hand until the panel is asleep, and
-  // after that nothing ever is.
+  // Going to sleep counts as pending work until the panel is asleep, and after
+  // that nothing ever does.
   fixture.viewer.Sleep();
   EXPECT_FALSE(fixture.viewer.Idle());
   fixture.viewer.Tick();
@@ -481,7 +481,7 @@ TEST(PatternViewer, SaysWhenItHasNothingInHandAndHowLongARefreshTook) {
 TEST(PatternViewer, GivesUpOnAPanelThatNeverFinishes) {
   ViewerFixture fixture;
   fixture.viewer.Start();
-  fixture.viewer.Tick();  // Its first picture written, and its refresh started.
+  fixture.viewer.Tick();  // Writes its first picture and starts its refresh.
   fixture.clock.now += bn::hw::PlanePanel::kGiveUpUs;
   fixture.viewer.Tick();
   EXPECT_EQ(fixture.viewer.CurrentState(), PatternViewer::State::kReady);
@@ -490,7 +490,7 @@ TEST(PatternViewer, GivesUpOnAPanelThatNeverFinishes) {
   fixture.viewer.Tick();
   EXPECT_EQ(fixture.viewer.CurrentState(), PatternViewer::State::kFailed);
 
-  // Even if the panel comes back, it is over.
+  // Even if the panel comes back, the viewer does nothing more.
   const std::size_t calls = fixture.display.calls.size();
   fixture.Press(Button::kDown);
   fixture.FinishBusy();
@@ -509,7 +509,7 @@ TEST(PatternViewer, FailsIfThePanelRefusesAWrite) {
   EXPECT_FALSE(fixture.Shows(4)) << "the picture never reached the panel";
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 1u);
 
-  // The picture got ready ahead of time.
+  // The picture prepared ahead of time.
   ViewerFixture ahead;
   ahead.viewer.Start();
   ahead.display.failWrites = true;
@@ -568,10 +568,10 @@ TEST(PatternViewer, TracesEachPressFromTheButtonToTheRefreshBeingStarted) {
     viewer.Tick();
   }
   std::array<bn::core::TraceRecord, 64> records{};
-  (void)trace.tracer.Drain(records);  // The first picture, and the second got ready: no button was involved.
+  (void)trace.tracer.Drain(records);  // The first picture, and the second prepared ahead: no button was involved.
 
-  // Pressed at 1.000 s, with nothing in the way; acted on at 1.006 s. The
-  // picture was ready, so there is no sweep.
+  // A press at 1.000 s, with nothing in the way, which the viewer acts on at
+  // 1.006 s. The picture was ready, so there is no sweep.
   trace.clock.now = 1'000'000;
   viewer.OnInput({.timeUs = trace.clock.now, .button = Button::kDown, .kind = InputEventKind::kPress});
   trace.clock.now = 1'006'000;
@@ -589,8 +589,8 @@ TEST(PatternViewer, TracesEachPressFromTheButtonToTheRefreshBeingStarted) {
   viewer.OnInput({.timeUs = 1'500'000, .button = Button::kRight, .kind = InputEventKind::kPress});
   viewer.OnInput({.timeUs = 1'700'000, .button = Button::kConfirm, .kind = InputEventKind::kPress});
   display.busy = false;
-  viewer.Tick();  // The presses acted on.
-  viewer.Tick();  // The picture written, and its refresh started.
+  viewer.Tick();  // Acts on the presses.
+  viewer.Tick();  // Writes the picture and starts its refresh.
   count = trace.tracer.Drain(records);
   ASSERT_EQ(count, 2u);
   EXPECT_EQ(records[0].id, bn::hw::kSpanPicturePass);

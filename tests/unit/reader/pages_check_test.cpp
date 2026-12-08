@@ -66,8 +66,8 @@ using Bytes = std::vector<std::uint8_t>;
 using State = PagesCheck::State;
 using Way = PagesCheck::Way;
 
-// A clock that moves on a little every time it is read, so that whatever
-// is timed takes some time.
+// A clock that advances a little each time code reads it, so that everything
+// timed takes some time.
 class SteppingClock final : public bn::core::Clock {
  public:
   std::uint64_t NowUs() noexcept override {
@@ -84,7 +84,7 @@ Bytes BetweenAAndB() { return bn::test::PlainHyphenTable({"a1b"}, 1, 1, {}, "en-
 // The reader's default language, as the application has it.
 constexpr std::string_view kDefaultLanguage = "en";
 
-// ---- The pages of a bundle, come to with a pager of the test's own ----
+// ---- The pages of a bundle, found with the test's own pager ----
 
 struct Walked {
   std::uint64_t pages = 0;
@@ -92,8 +92,9 @@ struct Walked {
   std::uint32_t checksum = 0;
 };
 
-// What going through every chapter of the bundle at `path` comes to, down,
-// up and entered, with the pager driven here and nothing of the check.
+// What going through every chapter of the bundle at `path` produces, down, up
+// and entered, with this function driving the pager and none of the check
+// involved.
 std::array<Walked, 3> WalkByHand(FakeStorage& storage, const std::string& path, std::span<const std::uint8_t> table) {
   std::array<PageDigest, 3> digests;
   alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
@@ -167,7 +168,7 @@ std::array<Walked, 3> WalkByHand(FakeStorage& storage, const std::string& path, 
 struct CheckFixture {
   CheckFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
 
-  // Makes the check afresh, given `table` as its one built-in table.
+  // Makes the check again, with `table` as its only built-in table.
   void GiveBuiltIn(const Bytes& table) {
     builtIn = table;
     tables = {bn::hyphenation::Patterns{.table = builtIn, .notice = {}}};
@@ -260,7 +261,8 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
   CheckFixture fixture;
   const std::string path = "/pages/a.bundle";
   const TestChapter longOne = OneLongParagraph(4000);
-  // The long paragraph is written in blocks that carry it on.
+  // The bundle holds the long paragraph as several blocks, each continuing the
+  // one before.
   const std::size_t longBlocks = bn::test::CutIntoBlocks(longOne.paragraphs[0]).size();
   ASSERT_GT(longBlocks, 1U);
   const std::size_t blocks = 90U + 40U + longBlocks;
@@ -298,8 +300,8 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
     EXPECT_EQ(figures.steps, figures.readerCalls + figures.setterCalls) << name;
     EXPECT_GE(figures.linesSet, figures.lines) << name;
     EXPECT_GE(figures.blocksSet, blocks) << name;
-    // A page's first block is gone to by the index or by a place that was
-    // kept, and a block of more than one page by its place every time
+    // The check finds a page's first block by the index or by a place that it
+    // kept, and finds a block of more than one page by its place every time
     // after the first.
     EXPECT_GT(figures.blocksFound, 0U) << name;
     EXPECT_GT(figures.blocksKnown, 0U) << name;
@@ -317,13 +319,13 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
         << fixture.AllLines();
     EXPECT_NE(fixture.LineWith(name + ": ").find("checksum " + Hex8(figures.checksum) + "."), std::string::npos);
   }
-  // Every line of a chapter is on one page going down: all of its
-  // characters but the spaces lines end at.
+  // Going down, every line of a chapter is on one page, so the pages show all
+  // of its characters except the spaces at which lines end.
   EXPECT_LE(fixture.Figures(Way::kDown).charactersShown, bundle.characters);
   EXPECT_GT(fixture.Figures(Way::kDown).charactersShown, bundle.characters * 9 / 10);
   EXPECT_GE(fixture.Figures(Way::kUp).charactersShown, fixture.Figures(Way::kDown).charactersShown);
 
-  // The second time down comes to the same pages, with a step timed.
+  // The second pass down produces the same pages, with every step timed.
   const PagesCheck::WayFigures& again = fixture.Figures(Way::kDownTimed);
   EXPECT_EQ(again.pages, byHand[0].pages);
   EXPECT_EQ(again.checksum, byHand[0].checksum);
@@ -343,9 +345,9 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndSaysWhatItCameTo) {
 
 TEST(PagesCheck, SetsABlockFromItsStartForEveryPageFurtherDownIt) {
   CheckFixture fixture;
-  // As long a block as may be, near enough: every seven words of the
-  // paragraph take 38 characters with their spaces, and it ends in four
-  // more, before the line end a block leaves room for.
+  // A block nearly as long as a block may be: every seven words of the
+  // paragraph take 38 characters with their spaces, and the paragraph ends in
+  // four more, before the line end that a block leaves room for.
   const TestChapter one = OneLongParagraph((bn::epub::kSegmentMostBlockCharacters - 5) / 38 * 7);
   ASSERT_EQ(bn::test::CutIntoBlocks(one.paragraphs[0]).size(), 1U);
   PutBundle(fixture.storage, "/pages/long.bundle", {one});
@@ -354,12 +356,13 @@ TEST(PagesCheck, SetsABlockFromItsStartForEveryPageFurtherDownIt) {
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   const PagesCheck::WayFigures& down = fixture.Figures(Way::kDown);
   ASSERT_GT(down.pages, 4U);
-  // The one block is set once for each page, as far as the page's end.
+  // The check lays out the one block once for each page, as far as the page's
+  // end.
   EXPECT_EQ(down.blocksSet, down.pages);
   EXPECT_GT(down.charactersShown, fixture.check->LastBundle().characters * 9 / 10);
   EXPECT_GT(down.charactersSet, (down.pages / 2) * down.charactersShown / 2);
-  // Going up, it is set twice for each: to find where the page begins, and
-  // for its lines.
+  // Going up, the check lays it out twice for each page: once to find where the
+  // page begins, and once for its lines.
   const PagesCheck::WayFigures& up = fixture.Figures(Way::kUp);
   EXPECT_GT(up.blocksSet, down.blocksSet);
   EXPECT_GT(up.charactersSet, down.charactersSet);
@@ -400,10 +403,10 @@ TEST(PagesCheck, BreaksWordsByTheTableItWasGiven) {
 }
 
 TEST(PagesCheck, BreaksTheWordsOfTextInTheTablesLanguageAndOfNoOther) {
-  // The checksum of the pages going down of a chapter of words that break
-  // between an a and a b, in a book whose own language is `book`, or in
-  // the chapter's language `tag` where it is given; set with the table, of
-  // English, or with none.
+  // The checksum of the pages, going down, of a chapter of words that break
+  // between an a and a b, in a book whose own language is `book`, or in the
+  // chapter's language `tag` where one is given; laid out with the table, which
+  // is English, or with no table.
   const auto checksum = [](std::string_view book, std::string_view tag, bool table) {
     CheckFixture fixture;
     if (table) {
@@ -440,8 +443,8 @@ TEST(PagesCheck, GoesThroughEveryBundleOfTheFolderAndPassesOverWhatIsNotOne) {
   CheckFixture fixture;
   PutBundle(fixture.storage, "/pages/a.bundle", {MadeUpChapter(6, 30)});
   PutBundle(fixture.storage, "/pages/b.bundle", {MadeUpChapter(7, 50), MadeUpChapter(8, 20)});
-  // What a Mac leaves beside a file it copies, a hidden file, a hidden
-  // folder and a folder: none of them a bundle to be opened.
+  // What a Mac leaves beside a file it copies, a hidden file, a hidden folder
+  // and a folder: none of them is a bundle for the check to open.
   fixture.storage.Put("/pages/._a.bundle", {1, 2, 3});
   fixture.storage.Put("/pages/.hidden", {1, 2, 3});
   fixture.storage.Put("/pages/.Trashes/c.bundle", {1, 2, 3});
@@ -507,8 +510,8 @@ TEST(PagesCheck, SaysWhichFileIsNoBundleAndGoesOnToTheNext) {
 }
 
 TEST(PagesCheck, EndsInAFailureWhereverTheCardStopsAnswering) {
-  // How many turns a whole run takes; then the card fails after each of
-  // several numbers of them.
+  // Count how many turns a whole run takes; then make the card fail after each
+  // of several numbers of turns.
   int whole = 0;
   {
     CheckFixture fixture;
@@ -531,7 +534,7 @@ TEST(PagesCheck, EndsInAFailureWhereverTheCardStopsAnswering) {
     fixture.storage.failListingAfter = 0;
     const int turns = fixture.RunToTheEnd();
     EXPECT_LT(turns, 2'000'000) << "after " << after;
-    // Late enough, and nothing more is asked of the card.
+    // If the card fails late enough, the check asks nothing more of it.
     if (fixture.check->CurrentState() == State::kFailed) {
       ++failed;
       EXPECT_NE(fixture.LineWith("FAILED"), "") << "after " << after;
@@ -559,8 +562,8 @@ TEST(PagesCheck, StopsATurnOnceItHasWorkedASliceAndSaysNoMoreThanTheSerialLineHo
   }
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_GT(turns, 30);
-  // A turn goes past its slice by no more than the step it was in, and the
-  // clock's reading either side of that.
+  // A turn runs past its slice by no more than the step it was in, plus the
+  // clock's reads on either side of that step.
   EXPECT_LE(longestTurnUs, PagesCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
   // The device's serial line has 2,048 bytes for what waits to go out.
   EXPECT_LT(mostBytesATurn, 1600U);

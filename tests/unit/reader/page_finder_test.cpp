@@ -35,7 +35,7 @@ using bn::test::BookParagraph;
 using Found = PageFinder::Found;
 using Entry = PageFinder::Entry;
 
-// A clock that moves on a little every time it is read.
+// A clock that advances a little each time it is read.
 class SteppingClock final : public bn::core::Clock {
  public:
   std::uint64_t NowUs() noexcept override {
@@ -45,9 +45,10 @@ class SteppingClock final : public bn::core::Clock {
   std::uint64_t now = 0;
 };
 
-// A serif at 20 whose letters a to z are each 10 pixels on and whose lines
-// are 24 high, on a page 400 wide and five lines high; a book written onto a
-// card and opened, and the finder over it.
+// A serif face at size 20, whose letters a to z each advance the pen 10 pixels
+// and whose lines are 24 pixels high, on a page 400 pixels wide and five lines
+// high. The fixture writes a book onto a card, opens it, and runs the finder
+// over it.
 struct Fixture {
   Fixture() {
     bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
@@ -128,7 +129,7 @@ BookChapter NotImported() {
 // A chapter that was imported and has nothing in it.
 BookChapter Empty() { return {}; }
 
-// A chapter the import refused, for want of memory.
+// A chapter that the importer refused because it ran out of memory.
 BookChapter Refused() {
   BookChapter chapter;
   chapter.state = bn::epub::ChapterState::kRefused;
@@ -164,13 +165,14 @@ TEST(PageFinder, SaysAChapterIsNotImportedAndFindsItsPageOnceItIs) {
   Fixture fixture;
   fixture.Open({Paragraphs(3), NotImported(), Paragraphs(3)});
 
-  // Come to from the chapter before, it is not passed over.
+  // The finder does not skip this chapter when it arrives from the one before.
   fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_EQ(fixture.finder.Wanted().chapter, 1U);
   EXPECT_EQ(fixture.finder.Wanted().entry, Entry::kStart);
 
-  // Imported, and the book opened again: the same page is looked for.
+  // Once the chapter is imported and the book is opened again, the finder looks
+  // for the same page.
   fixture.file.Close();
   fixture.Open({Paragraphs(3), Paragraphs(2), Paragraphs(3)});
   fixture.finder.Again();
@@ -205,7 +207,8 @@ TEST(PageFinder, SaysWhenThereIsNoChapterFurtherTheWayItWasGoing) {
 
   fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
   EXPECT_EQ(fixture.Look(), Found::kNoChapter);
-  // Before the first chapter, as the viewer asks for it: one less than none.
+  // The chapter before the first one, as the viewer asks for it: one less than
+  // chapter 0.
   fixture.finder.Go({.chapter = SIZE_MAX, .entry = Entry::kEnd, .place = {}, .direction = -1});
   EXPECT_EQ(fixture.Look(), Found::kNoChapter);
   EXPECT_EQ(fixture.finder.Wanted().direction, -1);
@@ -223,7 +226,7 @@ TEST(PageFinder, FindsAChapterThatWasRefusedAsItsNote) {
   Fixture fixture;
   fixture.Open({Paragraphs(3), Refused(), Paragraphs(3)});
 
-  // Into it from the chapter before, and from the chapter after.
+  // The finder enters it from the chapter before, and from the chapter after.
   fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kRefused);
   EXPECT_EQ(fixture.finder.Chapter(), 1U);
@@ -246,7 +249,8 @@ TEST(PageFinder, FindsTheNoteAfterTheLastPageOfAChapterCutShort) {
   ASSERT_EQ(fixture.finder.Lines().size(), 3U);
   const ChapterPlace end = fixture.finder.Page().next;
   ASSERT_EQ(end, fixture.finder.End());
-  // Down from its last line, and into it at its end: the note.
+  // Down from its last line, and entering the chapter at its end, the finder
+  // finds the note.
   fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = end, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kCutShort);
   EXPECT_EQ(fixture.finder.OpenRecord().state, bn::epub::ChapterState::kCutShort);
@@ -263,7 +267,8 @@ TEST(PageFinder, TakesAPageSetAheadThatIsThePageSetWhenAskedFor) {
   const ChapterPlace next = fixture.finder.Page().next;
   ASSERT_NE(next, ChapterPlace{});
 
-  // Set ahead from the end of the page shown, a turn at a time.
+  // The finder lays out the next page ahead from the end of the page shown, one
+  // turn at a time.
   ASSERT_TRUE(fixture.finder.CanSetAhead(0));
   EXPECT_FALSE(fixture.finder.CanSetAhead(1));
   int turns = 0;
@@ -279,7 +284,7 @@ TEST(PageFinder, TakesAPageSetAheadThatIsThePageSetWhenAskedFor) {
   const std::vector<ChapterLine> ahead = Copy(fixture.finder.Lines());
   const ChapterPlace aheadFirst = fixture.finder.Page().first;
 
-  // The same page, set when it is asked for.
+  // The same page, laid out when the viewer asks for it.
   fixture.finder.ForgetCameAhead();
   fixture.finder.Go(down);
   ASSERT_EQ(fixture.Look(), Found::kPage);
@@ -300,7 +305,7 @@ TEST(PageFinder, GivesUpWhatWasSetAheadWhenHowPagesAreSetChanges) {
 
   fixture.finder.Forget();
   EXPECT_FALSE(fixture.finder.CanTakeAhead(down));
-  // And it can be set again.
+  // The finder can lay it out ahead again.
   EXPECT_TRUE(fixture.finder.CanSetAhead(0));
 }
 

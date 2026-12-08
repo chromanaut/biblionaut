@@ -18,8 +18,8 @@ using bn::reader::PackLevels;
 using bn::reader::PackWhite;
 using bn::reader::UnpackWhite;
 
-// What the panel and the cache are to be given, worked out a pixel at a
-// time with nothing passed over.
+// What the panel and the cache should receive, worked out one pixel at a time
+// without skipping any.
 struct Plain {
   std::vector<std::uint8_t> white;
   bool grays = false;
@@ -100,8 +100,8 @@ std::vector<std::uint8_t> RowOf(Kind kind, std::size_t width, unsigned top, std:
         row[x++] = GrayOf(level, top);
         break;
       case Kind::kAnyGray:
-        // Not a level's gray at all, which a row the ditherer made never
-        // has: what comes out is still what each pixel gives.
+        // A gray that is no level's gray, which a row that the ditherer made
+        // never has: the result still matches what each pixel gives.
         row[x++] = static_cast<std::uint8_t>(gray);
         break;
     }
@@ -239,7 +239,8 @@ TEST(GrayRows, UnpacksAKeptRowInBlackAndWhiteAsLookingAtEachPixelWould) {
                                     " wide";
           EXPECT_EQ(white, plain.white) << where;
           EXPECT_EQ(grays, plain.grays) << where;
-          // And it is the row in black and white that the grays gave.
+          // And it is the same row in black and white that packing the grays
+          // produced.
           const Plain packed = PlainWhite(row);
           EXPECT_EQ(white, packed.white) << where;
           EXPECT_EQ(grays, packed.grays) << where;
@@ -250,8 +251,8 @@ TEST(GrayRows, UnpacksAKeptRowInBlackAndWhiteAsLookingAtEachPixelWould) {
 }
 
 TEST(GrayRows, UnpacksLevelsABookCouldNotHaveMadeAsTheyAre) {
-  // Levels above the top one, which no row that was packed has: each is a
-  // gray, as it is to one who looks at each pixel.
+  // Levels above the top one, which no packed row has: each counts as a gray,
+  // as it does when code looks at each pixel in turn.
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same rows every run, so that a failure can be found again.
   std::mt19937 random(5);
   for (unsigned round = 0; round < 200; ++round) {

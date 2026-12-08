@@ -28,21 +28,20 @@ using bn::test::ShownBroken;
 using Table = std::vector<std::uint8_t>;
 using Patterns = std::vector<std::string>;
 
-// The patterns that Liang's own example word meets, from the ones TeX has
-// for English.
+// The patterns of TeX's English set that occur in Liang's own example word.
 const Patterns kHyphenation = {"hy3ph", "he2n", "hena4", "hen5at", "1na", "n2at", "1tio", "2io", "o2n"};
 
 // A break before every letter there is a pattern for.
 const Patterns kBeforeEach = {"1a", "1b", "1c", "1d", "1e"};
 
-// Where the pieces of a table are: see the header.
+// The positions and sizes of a table's parts, as the header describes them.
 constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kLanguageBytes = 15;
 constexpr std::size_t kListedCount = 8;
 constexpr std::size_t kEdgeCount = 10;
 constexpr std::size_t kListedBytes = 4;
 
-// Numbers that come out the same on every machine, which the standard
+// A generator that gives the same numbers on every machine, which the standard
 // library's distributions do not promise.
 class Dice {
  public:
@@ -68,8 +67,8 @@ std::string MadeUpWord(Dice& dice, std::size_t length, std::uint32_t letters) {
   return word;
 }
 
-// A pattern of up to six of those letters, with a number at some places and
-// now and then a word's end at either end of it.
+// A pattern of up to six of those letters, with a number at some positions, and
+// sometimes a word's end at either end of it.
 std::string MadeUpPattern(Dice& dice, std::uint32_t letters) {
   std::string pattern;
   if (dice.Below(6) == 0) {
@@ -123,7 +122,7 @@ TEST(Hyphenator, LetsTheLargestNumberAtAPlaceDecide) {
 TEST(Hyphenator, KnowsTheEndsOfAWord) {
   const Table table = PlainHyphenTable({".ab1", "1cd."}, 1, 1);
   EXPECT_EQ(BrokenByTable(table, "abeecd"), "ab-ee-cd");
-  // The same letters in the middle of a word are not the same patterns.
+  // The same letters in the middle of a word do not match those patterns.
   EXPECT_EQ(BrokenByTable(table, "eabecde"), "eabecde");
   // A pattern that is a whole word.
   const Table whole = PlainHyphenTable({".a1b1c."}, 1, 1);
@@ -149,25 +148,25 @@ TEST(Hyphenator, TakesCapitalsAsTheirSmallLetters) {
 
 TEST(Hyphenator, DividesAWordAtACharacterThatIsNoLetter) {
   const Table table = PlainHyphenTable(kBeforeEach, 1, 1);
-  // Each side is a word of its own, and there is no break beside the
-  // character between them.
+  // The hyphenator treats each side as a word of its own, and puts no break
+  // next to the character between them.
   EXPECT_EQ(BrokenByTable(table, "abc3cde"), "a-b-c3c-d-e");
   EXPECT_EQ(BrokenByTable(table, "ab'cd"), "a-b'c-d");
   EXPECT_EQ(BrokenByTable(table, "ab--cd"), "a-b--c-d");
   EXPECT_EQ(BrokenByTable(table, "3ab"), "3a-b");
   EXPECT_EQ(BrokenByTable(table, "ab3"), "a-b3");
   EXPECT_EQ(BrokenByTable(table, "333"), "333");
-  // A letter there is no pattern for is still a letter of the word.
+  // A letter that no pattern names is still a letter of the word.
   EXPECT_EQ(BrokenByTable(table, "abzcd"), "a-bz-c-d");
 
-  // Each side has to have letters enough by itself.
+  // Each side must have enough letters by itself.
   const Table wider = PlainHyphenTable(kBeforeEach, 2, 2);
   EXPECT_EQ(BrokenByTable(wider, "abc3abcd"), "abc3ab-cd");
 }
 
 TEST(Hyphenator, ReadsLettersOfMoreThanOneByte) {
-  // e with an acute accent, the euro sign and a face stand for letters
-  // here: two bytes, three and four.
+  // Here e with an acute accent, the euro sign and a face stand for letters, of
+  // two, three and four bytes.
   const std::vector<OtherForm> others = {{0xE9, 'e'}, {0x20AC, 'c'}, {0x1F600, 'd'}};
   const Table table = PlainHyphenTable(kBeforeEach, 1, 1, others);
   Hyphenator hyphenator;
@@ -176,8 +175,7 @@ TEST(Hyphenator, ReadsLettersOfMoreThanOneByte) {
   const std::string word = "a\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80z";
   EXPECT_EQ(PlacesByTable(hyphenator, word), (std::vector<std::size_t>{1, 3, 6}));
   EXPECT_EQ(ShownBroken(word, PlacesByTable(hyphenator, word)), "a-\xC3\xA9-\xE2\x82\xAC-\xF0\x9F\x98\x80z");
-  // A character of several bytes that is no letter divides the word like
-  // any other.
+  // A multibyte character that is not a letter divides the word like any other.
   EXPECT_EQ(BrokenByTable(table,
                           "ab\xC3\xA8"
                           "cd"),
@@ -192,27 +190,28 @@ TEST(Hyphenator, TakesBytesThatAreNotUtf8AsNoLetter) {
   ASSERT_EQ(hyphenator.Open(table), HyphenStatus::kOk);
   const auto places = [&](std::string_view word) { return PlacesByTable(hyphenator, word); };
 
-  // A byte that begins nothing, and one that only ever follows.
+  // A byte that never begins a character, and a continuation byte.
   EXPECT_EQ(places("ab\xFF"
                    "cd"),
             (std::vector<std::size_t>{1, 4}));
   EXPECT_EQ(places("ab\x80"
                    "cd"),
             (std::vector<std::size_t>{1, 4}));
-  // A character cut short by the end of the word, and by a letter.
+  // A character truncated by the end of the word, and one truncated by a
+  // letter.
   EXPECT_EQ(places("ab\xC3"), (std::vector<std::size_t>{1}));
   EXPECT_EQ(places("ab\xC3"
                    "cd"),
             (std::vector<std::size_t>{1, 4}));
-  // The letter e written in two bytes where one would do, and the e with an
-  // accent in three where two would: neither is that letter.
+  // The letter e in an overlong two-byte form, and e with an acute accent in an
+  // overlong three-byte form: neither counts as that letter.
   EXPECT_EQ(places("ab\xC1\xA5"
                    "cd"),
             (std::vector<std::size_t>{1, 5}));
   EXPECT_EQ(places("ab\xE0\x83\xA9"
                    "cd"),
             (std::vector<std::size_t>{1, 6}));
-  // Half of a pair, and a code point past the last.
+  // Half of a surrogate pair, and a code point past the last one.
   EXPECT_EQ(places("ab\xED\xA0\x80"
                    "cd"),
             (std::vector<std::size_t>{1, 6}));
@@ -229,7 +228,8 @@ TEST(Hyphenator, GivesNoPlacesInAWordOfMoreThanSixtyThreeCharacters) {
   EXPECT_EQ(PlacesByTable(hyphenator, longest).size(), Hyphenator::kMaxLetters - 1);
   EXPECT_TRUE(PlacesByTable(hyphenator, longest + "a").empty());
   EXPECT_EQ(hyphenator.LastWork(), 0U);
-  // Characters are counted, not bytes: sixty-three of two bytes each.
+  // The limit counts characters, not bytes: here sixty-three characters of two
+  // bytes each.
   std::string accented;
   for (std::size_t i = 0; i < Hyphenator::kMaxLetters; ++i) {
     accented += "\xC3\xA9";
@@ -259,7 +259,7 @@ TEST(Hyphenator, GivesNoPlacesWithoutATable) {
   EXPECT_TRUE(PlacesByTable(hyphenator, "hyphenation").empty());
   EXPECT_EQ(hyphenator.MostWorkFor(10), 0U);
 
-  // A table with no patterns in it is a table, and breaks nothing.
+  // A table with no patterns in it opens, and breaks nothing.
   const Table empty = PlainHyphenTable({}, 2, 3);
   ASSERT_EQ(hyphenator.Open(empty), HyphenStatus::kOk);
   EXPECT_TRUE(PlacesByTable(hyphenator, "hyphenation").empty());
@@ -270,7 +270,7 @@ TEST(Hyphenator, RefusesBytesThatAreNotATable) {
   Hyphenator hyphenator;
   ASSERT_EQ(hyphenator.Open(good), HyphenStatus::kOk);
 
-  // Cut short anywhere, or with a byte too many.
+  // Truncated anywhere, or with one byte too many.
   for (std::size_t length = 0; length < good.size(); ++length) {
     ASSERT_EQ(hyphenator.Open(std::span(good).first(length)), HyphenStatus::kBadTable) << length;
     ASSERT_TRUE(PlacesByTable(hyphenator, "hyphenation").empty());
@@ -285,8 +285,8 @@ TEST(Hyphenator, RefusesBytesThatAreNotATable) {
     return hyphenator.Open(table);
   };
   EXPECT_EQ(with(0, 'X'), HyphenStatus::kBadTable);            // Not its four letters.
-  EXPECT_EQ(with(15, 1), HyphenStatus::kBadTable);             // A language that is not as long as it is,
-  EXPECT_EQ(with(15, 33), HyphenStatus::kBadTable);            // or longer than one may be.
+  EXPECT_EQ(with(15, 1), HyphenStatus::kBadTable);             // A language tag with the wrong length,
+  EXPECT_EQ(with(15, 33), HyphenStatus::kBadTable);            // or longer than the limit.
   EXPECT_EQ(with(5, 0), HyphenStatus::kBadTable);              // No letter before a break,
   EXPECT_EQ(with(6, 0), HyphenStatus::kBadTable);              // or none after.
   EXPECT_EQ(with(7, 0), HyphenStatus::kBadTable);              // Patterns of no letters,
@@ -297,8 +297,8 @@ TEST(Hyphenator, RefusesBytesThatAreNotATable) {
   EXPECT_EQ(with(12, 1), HyphenStatus::kBadTable);
   EXPECT_EQ(with(7, 65), HyphenStatus::kOk);  // The longest a pattern may be.
 
-  // The letter list out of order, with a character twice, naming the end of
-  // a word or no letter, or with a character past the last there is.
+  // A letter list that is out of order, lists a character twice, names the end
+  // of a word or no letter, or lists a character past the last code point.
   const std::size_t listedAt = kHeaderBytes + good[kLanguageBytes];
   const std::size_t second = listedAt + kListedBytes;
   EXPECT_EQ(with(second, 0x7F), HyphenStatus::kBadTable);
@@ -324,7 +324,7 @@ TEST(Hyphenator, RefusesATableOfAnotherVersionAndSaysSo) {
     EXPECT_EQ(hyphenator.Language(), "");
     EXPECT_TRUE(PlacesByTable(hyphenator, "hyphenation").empty());
   }
-  // A table of the first version, as it was written, with no language.
+  // A table in the first version's layout, which has no language tag.
   table = PlainHyphenTable(kHyphenation, 2, 3, {}, "");
   table[4] = 1;
   EXPECT_EQ(hyphenator.Open(table), HyphenStatus::kOtherVersion);
@@ -339,8 +339,8 @@ TEST(Hyphenator, SaysTheLanguageItsTableIsOfWhereItLiesInTheTable) {
   EXPECT_EQ(static_cast<const void*>(hyphenator.Language().data()), static_cast<const void*>(table.data() + 16));
   EXPECT_EQ(BrokenByTable(table, "hyphenation"), "hy-phen-ation");
 
-  // A table that names no language, and one whose tag is as long as may be
-  // and of any bytes: it is only ever compared.
+  // A table that names no language, and one whose tag has the most bytes
+  // allowed, of any values: the hyphenator only ever compares a tag.
   const Table none = PlainHyphenTable(kHyphenation, 2, 3, {}, "");
   ASSERT_EQ(hyphenator.Open(none), HyphenStatus::kOk);
   EXPECT_EQ(hyphenator.Language(), "");
@@ -358,8 +358,8 @@ TEST(Hyphenator, SaysTheLanguageItsTableIsOfWhereItLiesInTheTable) {
 }
 
 TEST(Hyphenator, RefusesALetterListLongerThanItWillGoOver) {
-  // A table that is all letter list: one entry more than the most, and then
-  // the most.
+  // A table that holds only a letter list: first with one entry more than the
+  // most allowed, and then with the most.
   const auto listOf = [](std::size_t entries) {
     Table table = {'B',
                    'N',
@@ -401,7 +401,8 @@ TEST(Hyphenator, AgreesWithLayingEveryPatternOverEveryPlace) {
   Dice dice(11);
   std::size_t placesInAll = 0;
   for (int round = 0; round < 300; ++round) {
-    // Few letters, so that patterns meet in the words and in each other.
+    // Few letters, so that patterns occur often in the words and overlap each
+    // other.
     const std::uint32_t letters = dice.Between(2, 5);
     Patterns patterns;
     const std::size_t count = dice.Between(0, 60);
@@ -426,9 +427,9 @@ TEST(Hyphenator, AgreesWithLayingEveryPatternOverEveryPlace) {
   EXPECT_GT(placesInAll, 10000U);
 }
 
-// Where `table` lets `word` be broken, by reading the table an edge at a
-// time. `word` is small letters and nothing else, which are the letters 1 to
-// 26, and the table is one that opens.
+// Returns the places where `table` allows `word` to be broken, found by reading
+// the table one edge at a time. `word` holds only lowercase letters, which are
+// the letters 1 to 26, and the table is one that opens.
 std::vector<std::size_t> PlacesByReadingTheTable(const Table& table, std::string_view word) {
   std::vector<std::uint8_t> letters;
   for (const char letter : word) {
@@ -438,12 +439,12 @@ std::vector<std::size_t> PlacesByReadingTheTable(const Table& table, std::string
 }
 
 TEST(Hyphenator, ReadsItsFirstStateAsItReadsEveryOther) {
-  // Every start in a word begins at the first state, which is why what
-  // that state holds is noted when a table is opened. It has to come to
-  // what going through its edges comes to, in a table whose first state is
-  // not what bn-hyphen would write as much as in one that is: two edges on
-  // one letter, no edge marked last, more edges than the table says a
-  // state has; and with bytes changed anywhere among the edges.
+  // Every start in a word begins at the first state, which is why Open() caches
+  // what that state holds. The cache must give the same result as going through
+  // the state's edges, in a table whose first state is not what bn-hyphen would
+  // write as much as in one whose first state is. The tables have two edges on
+  // one letter, no edge marked last, or more edges than the table says a state
+  // has, or bytes changed anywhere among the edges.
   Dice dice(29);
   Patterns patterns = kHyphenation;
   for (int i = 0; i < 60; ++i) {
@@ -472,8 +473,8 @@ TEST(Hyphenator, ReadsItsFirstStateAsItReadsEveryOther) {
       }
     }
   }
-  // No edge of it marked last, and a state said to have more edges or
-  // fewer than it has.
+  // No edge of the first state marked last, and a header that gives a state
+  // more edges or fewer than it has.
   for (int widest = 1; widest <= 40; ++widest) {
     Table spoiled = good;
     spoiled[14] = static_cast<std::uint8_t>(widest);
@@ -481,7 +482,8 @@ TEST(Hyphenator, ReadsItsFirstStateAsItReadsEveryOther) {
     spoiled[edges + ((first - 1) * 5) + 4] &= 0x7FU;
     tables.push_back(spoiled);
   }
-  // And bytes changed anywhere among the edges, the first state's above all.
+  // And bytes changed anywhere among the edges, most often in the first
+  // state's.
   for (int round = 0; round < 3000; ++round) {
     Table spoiled = good;
     const std::uint32_t changes = dice.Between(1, 3);
@@ -514,15 +516,15 @@ TEST(Hyphenator, ReadsItsFirstStateAsItReadsEveryOther) {
     }
   }
   EXPECT_GT(placesInAll, 10000U);
-  // The changes are ones that matter to where words are broken.
+  // The changes affect where words are broken.
   EXPECT_GT(otherThanTheGoodTables, 1000U);
 }
 
 TEST(Hyphenator, TakesAnotherTableWithNothingLeftOfTheOneBefore) {
-  // What is noted of a table when it is opened is that table's alone. A
-  // table with an edge from its first state for every letter, then one
-  // with an edge for a single letter, and so with far fewer edges than the
-  // first one's noted ones would point at; and then the first again.
+  // What Open() caches from a table belongs to that table alone. The test opens
+  // a table with an edge from its first state for every letter, then one with
+  // an edge for a single letter, which has far fewer edges than the first
+  // table's cached edges would point at, and then the first table again.
   Dice dice(41);
   Patterns many = kHyphenation;
   for (int i = 0; i < 80; ++i) {
@@ -548,7 +550,7 @@ TEST(Hyphenator, TakesAnotherTableWithNothingLeftOfTheOneBefore) {
     const std::string word = MadeUpWord(dice, dice.Between(1, 30), 5);
     ASSERT_EQ(PlacesByTable(hyphenator, word), PlacesByHand(many, word, 1, 1)) << word;
   }
-  // And a table that is refused leaves nothing of the one before either.
+  // And a rejected table leaves nothing of the table before it either.
   Table refused = manyTable;
   refused[0] ^= 0xFFU;
   ASSERT_EQ(hyphenator.Open(refused), HyphenStatus::kBadTable);
@@ -556,10 +558,10 @@ TEST(Hyphenator, TakesAnotherTableWithNothingLeftOfTheOneBefore) {
 }
 
 TEST(Hyphenator, DoesNoMoreWorkThanItSaysItWill) {
-  // Patterns made to cost a word the most: every run of the letter a, up to
-  // the longest a table lets a pattern be, each with a number at every
-  // place, and a word that is nothing but that letter. Every start in the
-  // word then goes as deep as the patterns do.
+  // Patterns built to make a word cost the most: every run of the letter a, up
+  // to the longest pattern a table allows, each with a number at every
+  // position, and a word made only of that letter. Every start in the word then
+  // goes as deep as the patterns do.
   Patterns patterns;
   std::string run;
   for (std::size_t length = 1; length <= Hyphenator::kMaxDeepest; ++length) {
@@ -574,19 +576,21 @@ TEST(Hyphenator, DoesNoMoreWorkThanItSaysItWill) {
     const std::string word(letters, 'a');
     EXPECT_EQ(PlacesByTable(hyphenator, word).size(), letters - 1);
     EXPECT_LE(hyphenator.LastWork(), hyphenator.MostWorkFor(letters)) << letters;
-    // The bound grows with the word, as far as words are looked at.
+    // The bound grows with the word, up to the longest word that the hyphenator
+    // looks at.
     if (letters < Hyphenator::kMaxLetters) {
       EXPECT_LT(hyphenator.MostWorkFor(letters), hyphenator.MostWorkFor(letters + 1));
     }
   }
-  // It is the same for every word that is too long to look at.
+  // The bound is the same for every word that is too long for the hyphenator to
+  // look at.
   EXPECT_EQ(hyphenator.MostWorkFor(Hyphenator::kMaxLetters), hyphenator.MostWorkFor(1000));
 }
 
 TEST(Hyphenator, IsNotLedAstrayByATableThatHasBeenSpoiled) {
-  // A good table with one byte of it changed, for every byte and several
-  // changes. Whether or not it still opens, a word is answered within the
-  // work the table says, and nothing outside it is read.
+  // A good table with one byte changed, for every byte and several changes.
+  // Whether or not the table still opens, the hyphenator answers for a word
+  // within the work that the table states, and reads nothing outside the table.
   Dice dice(3);
   Patterns patterns = kHyphenation;
   patterns.reserve(patterns.size() + 40);
@@ -619,12 +623,12 @@ TEST(Hyphenator, IsNotLedAstrayByATableThatHasBeenSpoiled) {
       }
     }
   }
-  // Most changes leave something that still opens: the test is of those.
+  // Most changes leave a table that still opens, and the test checks those.
   EXPECT_GT(opened, good.size());
 }
 
 TEST(Hyphenator, IsNotLedAstrayByATableOfAnyBytesAtAll) {
-  // A header that is right about its own sizes, and after it whatever comes.
+  // A header whose sizes match the table, followed by any bytes at all.
   Dice dice(17);
   for (int round = 0; round < 400; ++round) {
     const std::size_t listed = dice.Below(8);
@@ -646,7 +650,7 @@ TEST(Hyphenator, IsNotLedAstrayByATableOfAnyBytesAtAll) {
                    0,
                    static_cast<std::uint8_t>(dice.Between(1, 255)),
                    0};
-    // The letters a to h, in order, each naming some letter or other.
+    // The letters a to h, in order, each naming an arbitrary letter.
     for (std::size_t i = 0; i < listed; ++i) {
       table.push_back(static_cast<std::uint8_t>('a' + i));
       table.push_back(0);
@@ -655,7 +659,7 @@ TEST(Hyphenator, IsNotLedAstrayByATableOfAnyBytesAtAll) {
     }
     const std::size_t rest = (edges * 5) + values;
     for (std::size_t i = 0; i < rest; ++i) {
-      // Small numbers often, so that edges lead to edges that are there.
+      // Mostly small numbers, so that edges lead to edges that exist.
       table.push_back(static_cast<std::uint8_t>(dice.Below(3) == 0 ? dice.Below(256) : dice.Below(6)));
     }
     Hyphenator hyphenator;

@@ -17,9 +17,9 @@ using bn::reader::MenuAfter;
 using bn::reader::MenuItem;
 using Result = bn::reader::Menu::Result;
 
-// A screen's menu of the kind a reader has: a top list with a list of
-// fonts in it, which has lists of sizes and of typefaces, and an action.
-// Each list's items are kept here, and what was chosen.
+// A screen's menu of the kind a reading screen has: a top list that holds a
+// list of fonts, which holds lists of sizes and of typefaces, and an action.
+// The source keeps each list's items, and records what was chosen.
 class FakeSource final : public bn::reader::MenuSource {
  public:
   enum : std::uint8_t { kTop, kFont, kSize, kTypeface, kEmpty, kDeep };
@@ -41,7 +41,7 @@ class FakeSource final : public bn::reader::MenuSource {
     }
     lists[kTypeface] = {{"Serif", {.kind = MenuItem::Kind::kOption, .current = true}},
                         {"Sans", {.kind = MenuItem::Kind::kOption}}};
-    // A list that opens itself, as deep as it is asked.
+    // A list whose item opens the same list again, to any depth.
     lists[kDeep] = {{"Again", {.kind = MenuItem::Kind::kList, .list = kDeep}}};
   }
 
@@ -84,9 +84,9 @@ TEST(Menu, MovesTheMarkRoundTheListEitherWay) {
   EXPECT_EQ(menu.Mark(), 1U);
   EXPECT_EQ(menu.Act(Action::kPrevious), Result::kMoved);
   EXPECT_EQ(menu.Act(Action::kPrevious), Result::kMoved);
-  EXPECT_EQ(menu.Mark(), 3U);  // Round to the last.
+  EXPECT_EQ(menu.Mark(), 3U);  // Around to the last.
   EXPECT_EQ(menu.Act(Action::kNext), Result::kMoved);
-  EXPECT_EQ(menu.Mark(), 0U);  // And round to the first.
+  EXPECT_EQ(menu.Mark(), 0U);  // And around to the first.
 }
 
 TEST(Menu, OpensAListInsideAListAtTheOptionInForce) {
@@ -115,10 +115,10 @@ TEST(Menu, ChoosesAnOptionAndGoesUpAListAsTheScreenSays) {
   static_cast<void>(menu.Act(Action::kNext));
   EXPECT_EQ(menu.Act(Action::kSelect), Result::kChosen);
   EXPECT_EQ(source.chosen, std::vector<std::string>({"Sans"}));
-  // Up to the fonts, its mark where it was.
+  // The menu goes up to the list of fonts, with its mark where it was.
   EXPECT_EQ(menu.List(), FakeSource::kFont);
   EXPECT_EQ(menu.Mark(), 1U);
-  // Opened again, at the option now in force.
+  // When the menu opens the list again, it marks the option now in force.
   static_cast<void>(menu.Act(Action::kSelect));
   EXPECT_EQ(menu.Mark(), 1U);
 }
@@ -206,7 +206,7 @@ TEST(Menu, ShowsTheWindowOfItsListThatHoldsTheMark) {
   Menu menu(source);
   menu.Open(FakeSource::kTop);
   static_cast<void>(menu.Act(Action::kSelect));
-  static_cast<void>(menu.Act(Action::kSelect));  // The sizes, five, the mark on the third.
+  static_cast<void>(menu.Act(Action::kSelect));  // The five sizes, with the mark on the third.
   EXPECT_EQ(menu.FirstShown(2), 2U);
   EXPECT_EQ(menu.FirstShown(5), 0U);
   static_cast<void>(menu.Act(Action::kNext));

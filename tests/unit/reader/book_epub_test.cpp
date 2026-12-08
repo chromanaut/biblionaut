@@ -24,7 +24,8 @@ std::vector<std::string> AllPaths(std::string_view bundlePath) {
 
 TEST(BookEpub, LooksBesideTheBundleThenInBooksThenAtTheTop) {
   EXPECT_EQ(AllPaths("/pages/a.bundle"), (std::vector<std::string>{"/pages/a.epub", "/books/a.epub", "/a.epub"}));
-  // A bundle with no ending is of the EPUB of its whole name.
+  // A bundle whose name does not end in `.bundle` belongs to the EPUB of its
+  // whole name.
   EXPECT_EQ(AllPaths("/pages/a"), (std::vector<std::string>{"/pages/a.epub", "/books/a.epub", "/a.epub"}));
 }
 

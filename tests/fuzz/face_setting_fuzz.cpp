@@ -10,9 +10,9 @@
 //            bits 3, 4: which of four images: one with a serif in four
 //                   styles at three sizes, a sans in two styles and a
 //                   monospace face at two of those sizes, a fallback face at
-//                   two, and outlines of a T, a W and an opening quotation
-//                   mark for the serif in regular and italic and the sans in
-//                   regular; one with no regular serif, which records the
+//                   two, and outlines of a T, a W, a Q with a tail and an
+//                   opening quotation mark for the serif in regular and
+//                   italic and the sans in regular; one with no regular serif, which records the
 //                   underline and strike-through lines of its faces, some of
 //                   zero thickness and some far too thick or too far from
 //                   the baseline; one with a serif at more sizes than the
@@ -139,8 +139,9 @@
 //   - a block has a drop cap only where the rules allow one: its size is at
 //     least twice its block's, and it has at most three characters, each
 //     with an outline in the face that its style resolves to. The drop cap
-//     then stands beside as many lines as its size requires, on the last of
-//     them, with its ink beginning where it stands. The lines beside it are
+//     then stands on the last of the lines that its size requires, with its
+//     ink beginning where it stands. It stands beside those lines, and one
+//     more for each line that its tail reaches into. The lines beside it are
 //     narrower than the block's lines after its first by its ink and a
 //     third of the block's step, and no narrower than a tenth of the page.
 //     The setting tells the pager the same, and asking about a drop cap
@@ -290,6 +291,8 @@ std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines, bool lines 
     face.glyphs['T'] = {.advance = 700, .bytes = BoxOutline(100, 0, 600 + wider, 700)};
     face.glyphs['W'] = {.advance = 1000, .bytes = BoxOutline(20, 0, 980 + wider, 700)};
     face.glyphs[kQuote] = {.advance = 400, .bytes = BoxOutline(50, 400, 350, 720)};
+    // A capital with a tail: its box reaches 300 units below the baseline.
+    face.glyphs['Q'] = {.advance = 700, .bytes = BoxOutline(100, -300, 600 + wider, 700)};
     faces2.push_back(face);
   }
   return bn::test::WithOutlines(bn::test::FontImageBytes(made), faces2);
@@ -304,7 +307,7 @@ std::size_t CharactersWithOutlines(std::span<const std::uint8_t> bytes) {
   while (!bytes.empty()) {
     if (bytes.size() >= 3 && bytes[0] == 0xE2 && bytes[1] == 0x80 && bytes[2] == 0x9C) {
       bytes = bytes.subspan(3);
-    } else if (bytes[0] == 'T' || bytes[0] == 'W') {
+    } else if (bytes[0] == 'T' || bytes[0] == 'W' || bytes[0] == 'Q') {
       bytes = bytes.subspan(1);
     } else {
       return 0;
@@ -813,10 +816,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(
         which == 0 && any && (face.kind == 0 || face.kind == 1) && characters != 0 && characters <= 3 && lines != 0,
         "a capital was dropped that the rules do not allow");
-    BN_FUZZ_CHECK(letter.lines == lines && letter.glyphs == characters,
-                  "a capital stands beside other lines than its size says, or has other glyphs");
+    BN_FUZZ_CHECK(letter.glyphs == characters, "a capital has other glyphs than its characters");
     BN_FUZZ_CHECK(letter.below == std::int32_t{lines - 1} * lineHeight,
-                  "a capital does not stand on the last line beside it");
+                  "a capital does not stand on the last line that its size calls for");
     const std::int64_t step = plain.StepFor(block.style.size, 1000);
     BN_FUZZ_CHECK(letter.ink > 0 && letter.width == letter.ink + ((step + 1) / 3),
                   "the lines beside a capital are not narrower by its ink and a third of the step");
@@ -827,6 +829,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(rest >= narrowest + letter.width, "the lines beside a capital are narrower than a tenth of the page");
     BN_FUZZ_CHECK(letter.size > 0 && letter.size <= bn::draw::LetterPainter::kMostSize && letter.face.Valid(),
                   "a capital has no size, or no face");
+    std::int64_t tail = 0;  // How far the capital's ink reaches below its baseline.
     for (std::size_t i = 0; i < letter.glyphs; ++i) {
       bn::draw::LetterMeasures glyph;
       BN_FUZZ_CHECK(bn::draw::LetterPainter::Measure(letter.glyph.at(i), letter.face.Units(), letter.size, glyph) ==
@@ -836,7 +839,22 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                     "a capital's ink does not begin where it stands");
       BN_FUZZ_CHECK(letter.pen.at(i) + glyph.left + glyph.width <= letter.ink,
                     "a capital's ink goes further than it is said to");
+      if (glyph.width != 0) {
+        tail = std::max<std::int64_t>(tail, std::int64_t{glyph.height} - glyph.top);
+      }
     }
+    // The lines that its size calls for, and one more for each line that its
+    // tail reaches into. The next line's text begins the line height less
+    // its face's ascent below the capital's baseline, and at least the
+    // face's descent below it. Every face that ImageOf() builds has the
+    // ascent and the descent of an ImageFace.
+    const bn::test::ImageFace text;
+    const std::int64_t clearance = std::max<std::int64_t>({std::int64_t{lineHeight} - text.ascent, text.descent, 0});
+    std::int64_t beside = lines;
+    while (beside < 255 && tail > clearance + ((beside - lines) * std::int64_t{lineHeight})) {
+      ++beside;
+    }
+    BN_FUZZ_CHECK(letter.lines == beside, "a capital stands beside other lines than its size and its tail call for");
   };
 
   for (std::size_t things = 0; things < kMostThings && !input.Empty(); ++things) {

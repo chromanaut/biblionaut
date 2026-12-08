@@ -1293,13 +1293,19 @@ std::vector<std::uint8_t> BoxOutline(int left, int bottom, int right, int top) {
 
 // The test image, with outlines for the serif in regular and italic and the
 // sans in regular: a T and an opening quotation mark, each a box, and a T
-// of each face as wide as no other; capitals 700 units of 1,000 high.
+// of each face as wide as no other; capitals 700 units of 1,000 high. The
+// serif in regular also has a C, a J, a Q and a Y whose boxes reach 100, 200,
+// 300 and 750 units below the baseline, as a letter's tail does.
 std::vector<std::uint8_t> ImageWithOutlines() {
   bn::test::ImageOutlines serif;
   serif.role = kSerif;
   serif.style = kRegular;
   serif.glyphs['T'] = {.advance = 700, .bytes = BoxOutline(100, 0, 600, 700)};
   serif.glyphs[0x201C] = {.advance = 410, .bytes = BoxOutline(50, 400, 350, 700)};
+  serif.glyphs['C'] = {.advance = 700, .bytes = BoxOutline(100, -100, 600, 700)};
+  serif.glyphs['J'] = {.advance = 700, .bytes = BoxOutline(100, -200, 600, 700)};
+  serif.glyphs['Q'] = {.advance = 700, .bytes = BoxOutline(100, -300, 600, 700)};
+  serif.glyphs['Y'] = {.advance = 700, .bytes = BoxOutline(100, -750, 600, 700)};
   bn::test::ImageOutlines italic;
   italic.role = kSerif;
   italic.style = kItalic;
@@ -1365,6 +1371,53 @@ TEST_F(DroppedCapitalTest, StandsBesideTwoLinesOrThreeByItsSizeAgainstItsBlocks)
     // It stands on the baseline of the last line beside it.
     EXPECT_EQ(letter.below, 30 * (lines - 1)) << size;
   }
+}
+
+TEST_F(DroppedCapitalTest, StandsBesideOneMoreLineForEachLineItsTailReachesInto) {
+  // The lines are 30 pixels apart, in a face with an ascent of 16 and a
+  // descent of 5. So the next line's text begins 14 pixels below the
+  // baseline that the capital stands on.
+  DroppedLetter plain;
+  ASSERT_TRUE(setting_.Dropped(block_, Sized(3000), "T", plain));
+  ASSERT_EQ(plain.lines, 2);
+  for (const auto& [capital, lines] : {std::pair<char, int>{'J', 2}, {'Q', 3}, {'Y', 4}}) {
+    DroppedLetter letter;
+    ASSERT_TRUE(setting_.Dropped(block_, Sized(3000), std::string_view(&capital, 1), letter)) << capital;
+    const LetterMeasures measures = MeasuredIn(kSerif, kRegular, static_cast<std::uint8_t>(capital), letter);
+    const int tail = measures.height - measures.top;
+    EXPECT_EQ(letter.lines, lines) << capital;
+    // Its tail reaches into every line beside it after the second, and no
+    // further.
+    EXPECT_GT(tail, 14 + (30 * (lines - 3))) << capital;
+    EXPECT_LE(tail, 14 + (30 * (lines - 2))) << capital;
+    // It is as large as a capital with no tail, and stands on the same
+    // baseline: the second line's.
+    EXPECT_EQ(letter.size, plain.size) << capital;
+    EXPECT_EQ(letter.below, 30) << capital;
+    bn::layout::DroppedMeasures dropped;
+    setting_.MeasureDropped(block_, Sized(3000), std::string_view(&capital, 1), dropped);
+    EXPECT_EQ(dropped.lines, lines) << capital;
+  }
+}
+
+TEST_F(DroppedCapitalTest, LetsATailReachAsFarAsTheTextsDescentHoweverCloseTheLinesAre) {
+  // Lines 18 pixels apart leave 2 pixels between a baseline and the top of
+  // the face's ascent on the next line. The text's own descenders reach 5
+  // pixels below the baseline, so a tail may reach that far too.
+  SegmentBlock close = block_;
+  close.style.has |= bn::epub::kBlockLineHeight;
+  close.style.lineMultiple = 900;
+  DroppedLetter letter;
+  ASSERT_TRUE(setting_.Dropped(close, Sized(3000), "C", letter));
+  const LetterMeasures measures = MeasuredIn(kSerif, kRegular, 'C', letter);
+  const int tail = measures.height - measures.top;
+  ASSERT_GT(tail, 2);
+  ASSERT_LE(tail, 5);
+  EXPECT_EQ(letter.lines, 2);
+  // A tail that reaches further adds a line.
+  ASSERT_TRUE(setting_.Dropped(close, Sized(3000), "J", letter));
+  EXPECT_EQ(letter.lines, 3);
+  EXPECT_EQ(letter.below, 18);
 }
 
 TEST_F(DroppedCapitalTest, IsAsHighAsTheLinesItStandsBesideLessOneAndTheTextsCapitals) {

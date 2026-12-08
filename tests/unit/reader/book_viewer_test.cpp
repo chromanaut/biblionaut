@@ -3131,18 +3131,21 @@ TEST(BookViewer, TurnsThePageInAChapterThatIsOpenWithoutOpeningItAgain) {
 // ---- A capital that is dropped ----
 
 // The test faces, with outlines for the serif in regular: a W, a box 100
-// to 600 units across and 700 high, of 1,000 to the em.
+// to 600 units across and 700 high, of 1,000 to the em; and a Q, the same
+// box with a tail that reaches 400 units below the baseline.
 std::vector<std::uint8_t> ImageWithAW() {
   bn::test::ImageOutlines serif;
   serif.role = kSerif;
   serif.style = kRegular;
   serif.glyphs['W'] = {.advance = 700, .bytes = bn::test::OutlineOf({bn::test::BoxContour(100, 0, 600, 700)})};
+  serif.glyphs['Q'] = {.advance = 700, .bytes = bn::test::OutlineOf({bn::test::BoxContour(100, -400, 600, 700)})};
   return bn::test::WithOutlines(bn::test::FontImageBytes(TestFaces()), {serif});
 }
 
 // A paragraph whose first character, a W three times the size of its text,
-// is a capital that is dropped; then words of two x.
-BookBlock DroppingAW(std::size_t words, BlockStyle style = {}) {
+// is a capital that is dropped; then words of two x. `capital` puts another
+// character of the image in the W's place.
+BookBlock DroppingAW(std::size_t words, BlockStyle style = {}, char capital = 'W') {
   style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockBreaking);
   style.breaking = static_cast<std::uint16_t>(style.breaking | (1U << bn::epub::kBreakDroppedShift));
   RunStyle large;
@@ -3153,7 +3156,7 @@ BookBlock DroppingAW(std::size_t words, BlockStyle style = {}) {
   }
   BookBlock block;
   block.style = style;
-  block.pieces = {BookStyle(large), BookText("W"), BookStyle(RunStyle{}), BookText(text)};
+  block.pieces = {BookStyle(large), BookText(std::string(1, capital)), BookStyle(RunStyle{}), BookText(text)};
   return block;
 }
 
@@ -3164,12 +3167,12 @@ struct ExpectedW {
   int width = 0;  // How much narrower the lines beside it are.
 };
 
-ExpectedW WBesideTwoLines(const std::vector<std::uint8_t>& image) {
+ExpectedW WBesideTwoLines(const std::vector<std::uint8_t>& image, std::uint32_t capital = 'W') {
   bn::draw::FontImage fonts;
   EXPECT_EQ(fonts.Open(std::span<const std::uint8_t>(image)), bn::draw::FontStatus::kOk);
   const bn::draw::OutlineFace face = fonts.FindOutlines(bn::draw::FaceRole::kSerif, kRegular);
   bn::draw::OutlineGlyph glyph;
-  EXPECT_TRUE(face.Find('W', glyph));
+  EXPECT_TRUE(face.Find(capital, glyph));
   const bn::draw::Fixed size = bn::draw::LetterPainter::SizeForCapitals(face, (36 * 64) + (21 * 64));
   ExpectedW expected;
   EXPECT_EQ(bn::draw::LetterPainter::Measure(glyph, face.Units(), size, expected.measures),
@@ -3217,6 +3220,43 @@ TEST(BookViewer, DrawsADroppedCapitalBesideTheLinesItStandsBesideAndBeginsThemAf
   EXPECT_EQ(fixture.display.LevelAt(static_cast<std::size_t>(letter->x + (letter->width / 2)),
                                     static_cast<std::size_t>(letter->y + (letter->height / 2))),
             0);
+}
+
+TEST(BookViewer, BeginsOneMoreLineAfterADroppedCapitalWhoseTailReachesIntoIt) {
+  Fixture fixture;
+  fixture.image = ImageWithAW();
+  // A Q as large as a capital beside two lines, with a tail that reaches
+  // into the third line and not into the fourth.
+  const ExpectedW q = WBesideTwoLines(fixture.image, 'Q');
+  const int tail = q.measures.height - q.measures.top;
+  ASSERT_GT(tail, 36 - 26) << "the tail ends above the third line's text";
+  ASSERT_LE(tail, 36);
+  fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(24, {}, 'Q')}}});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+
+  // The capital stands on the second line's baseline, as a capital with no
+  // tail does, and its tail hangs below that baseline.
+  const BookViewer::Placed* letter = OwnPicture(*fixture.viewer);
+  ASSERT_NE(letter, nullptr);
+  EXPECT_EQ(letter->x, kMargin);
+  EXPECT_EQ(letter->height, q.measures.height);
+  EXPECT_EQ(letter->y, kMargin + 26 + 36 - q.measures.top);
+  // Three lines begin after the capital, and the fourth begins at the margin.
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + q.width);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)).front(), kMargin + q.width);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)).front(), kMargin + q.width);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(3)).front(), kMargin);
+  // No glyph of the text lies over the capital's picture.
+  for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
+    if (!placed.own) {
+      EXPECT_FALSE(placed.x < letter->x + letter->width && placed.y < letter->y + letter->height &&
+                   placed.y + placed.height > letter->y)
+          << placed.x << ", " << placed.y;
+    }
+  }
+  EXPECT_TRUE(fixture.Said("book: a capital dropped beside 3 lines, "));
 }
 
 TEST(BookViewer, BeginsTheFirstLineBesideADroppedCapitalWithoutItsIndent) {

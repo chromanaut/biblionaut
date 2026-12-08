@@ -107,7 +107,8 @@ TEST(TouchTurns, WhereAFingerLandsSaysWhatItHoldsUntilItLifts) {
   EXPECT_FALSE(finger.IsDown());
   EXPECT_EQ(finger.Held(), std::nullopt);
 
-  // On the right of the page, Down, the page after, however it slides.
+  // On the right of the page, the finger holds Down (the next page), however it
+  // slides.
   EXPECT_EQ(finger.Down({.across = 800, .down = 500}), std::nullopt);
   EXPECT_TRUE(finger.IsDown());
   EXPECT_EQ(finger.Held(), Button::kDown);
@@ -127,11 +128,12 @@ TEST(TouchTurns, WhereAFingerLandsSaysWhatItHoldsUntilItLifts) {
 
 TEST(TouchTurns, AFingerOnTheTopBandSetsTheLightAsItSlidesAndHoldsNoButton) {
   TouchFinger finger;
-  // Where it lands, the light that place asks for.
+  // Where the finger lands, Down() returns the light that the place asks for.
   EXPECT_EQ(finger.Down({.across = 500, .down = 40}), std::optional<std::uint16_t>(250));
   EXPECT_TRUE(finger.IsDown());
   EXPECT_EQ(finger.Held(), std::nullopt);
-  // Again only where it asks for another, onto the page or not.
+  // As the finger slides, Down() returns a light again only where the place
+  // asks for a different one, on the page or not.
   EXPECT_EQ(finger.Down({.across = 500, .down = 60}), std::nullopt);
   EXPECT_EQ(finger.Down({.across = 600, .down = 500}), std::optional<std::uint16_t>(360));
   EXPECT_EQ(finger.Held(), std::nullopt);

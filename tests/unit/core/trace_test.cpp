@@ -201,7 +201,7 @@ TEST(Tracer, CopyLatestUnlockedGivesTheSameWithoutTheLock) {
   EXPECT_EQ(latest[2].arg, 5u);
   EXPECT_EQ(fixture.sync.lockCount, locksBefore);
 
-  // Asking for more than the ring holds gives what there is.
+  // A request for more records than the ring holds returns the records it has.
   std::array<TraceRecord, 8> all{};
   ASSERT_EQ(fixture.tracer.CopyLatestUnlocked(all), 4u);
   EXPECT_EQ(all[0].arg, 2u);

@@ -15,9 +15,9 @@
 #include "draw/fixed.h"
 #include "draw/svg_render.h"
 
-// A drawing kept by a SpoolWriter and given back a band at a time is set
-// beside the same drawing drawn straight into each band: the two have to
-// be the same, byte for byte.
+// These tests record a drawing with a SpoolWriter, replay it a band at a time,
+// and compare the result with the same drawing drawn directly into each band:
+// the two must be the same, byte for byte.
 
 namespace {
 
@@ -34,11 +34,11 @@ using bn::draw::SvgRenderer;
 
 constexpr std::uint8_t kWhite = 255;
 
-// A source of numbers that gives the same ones every run, so that a
-// failure can be found again.
+// A generator that returns the same numbers on every run, so that a failure can
+// be reproduced.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
-// A store in memory, which can be made to fail, and counts its reads.
+// A store in memory that a test can make fail, and that counts its reads.
 class MemoryStore final : public SpoolStore {
  public:
   std::vector<std::uint8_t> bytes;
@@ -76,7 +76,7 @@ void Feed(SvgRenderer& renderer, std::string_view file) {
   static_cast<void>(renderer.Finish());
 }
 
-// The file drawn straight into bands of `rows` rows.
+// Returns the file drawn directly into bands of `rows` rows.
 std::vector<std::uint8_t> Direct(std::string_view file, std::size_t width, std::size_t height, std::size_t rows) {
   std::vector<std::uint8_t> gray(width * height, kWhite);
   std::vector<std::int16_t> cells(Filler::CellsFor(width, rows));
@@ -94,7 +94,7 @@ std::vector<std::uint8_t> Direct(std::string_view file, std::size_t width, std::
   return gray;
 }
 
-// What a spooled drawing came to.
+// The result of spooling a drawing.
 struct Spooled {
   std::vector<std::uint8_t> gray;
   SpoolStatus status = SpoolStatus::kOk;
@@ -103,7 +103,7 @@ struct Spooled {
   std::size_t mostReadsInAStep = 0;
 };
 
-// The file drawn once into a SpoolWriter, and given back into bands of
+// Returns the file drawn once into a SpoolWriter and replayed into bands of
 // `rows` rows.
 Spooled Spool(std::string_view file, std::size_t width, std::size_t height, std::size_t rows, std::size_t chunks = 4096,
               MemoryStore* given = nullptr) {
@@ -140,7 +140,7 @@ Spooled Spool(std::string_view file, std::size_t width, std::size_t height, std:
       const std::uint32_t visited = filler.PixelsVisited();
       const std::size_t reads = store.reads;
       const bool more = writer.ReplayStep(filler);
-      // A filling looks at no more than the band's pixels.
+      // A filling visits no more than the band's pixels.
       spooled.mostFillsInAStep = std::max<std::size_t>(
           spooled.mostFillsInAStep, (filler.PixelsVisited() - visited + (width * here) - 1) / (width * here));
       spooled.mostReadsInAStep = std::max(spooled.mostReadsInAStep, store.reads - reads);
@@ -172,10 +172,10 @@ TEST(Spool, AShapeGivenBackIsTheShapeDrawn) {
 }
 
 TEST(Spool, ATallPictureIsGivenBackAsItWasDrawn) {
-  // Which bands a line crosses is worked out from where it lies, in 256ths
-  // of a pixel: 300 rows are 76,800 of them, more than 16 bits hold. Shapes
-  // from the top of the picture to its foot, and shapes that lie wholly in
-  // its lower half, in bands of several heights.
+  // The writer computes which bands a line crosses from where the line lies, in
+  // 256ths of a pixel: 300 rows are 76,800 of them, more than 16 bits hold. The
+  // drawing has shapes from the top of the picture to its bottom, and shapes
+  // that lie wholly in its lower half, replayed in bands of several heights.
   const std::string file =
       Svg(60, 300,
           "<path d='M5 2L55 150L5 298z'/><rect x='10' y='200.5' width='40' height='95' fill='#777'/>"
@@ -185,7 +185,7 @@ TEST(Spool, ATallPictureIsGivenBackAsItWasDrawn) {
     ASSERT_EQ(spooled.status, SpoolStatus::kOk) << rows;
     EXPECT_EQ(spooled.gray, Direct(file, 60, 300, rows)) << "bands of " << rows << " rows";
   }
-  // The shapes are there, in the lower half too.
+  // The shapes are drawn, in the lower half too.
   const std::vector<std::uint8_t> drawn = Direct(file, 60, 300, 300);
   EXPECT_NE(drawn[(250 * 60) + 30], kWhite);
   EXPECT_NE(drawn[(20 * 60) + 8], kWhite);
@@ -264,8 +264,8 @@ TEST(Spool, SaysWhenThereIsNoRoomToSayAChunksBandOrTheStoreFails) {
 }
 
 TEST(Spool, WhatIsReadBackDamagedEndsInAStatus) {
-  // Whatever the store gives back, giving a band back ends, in ok or a bad
-  // record, and draws only into its strip.
+  // Whatever the store returns, replaying a band ends, with ok or a bad record,
+  // and draws only into its strip.
   const std::string file = Svg(40, 30,
                                "<linearGradient id='g'><stop/><stop offset='1' stop-color='#fff'/></linearGradient>"
                                "<rect width='40' height='30' fill='url(#g)'/><path d='M0 0L40 30' stroke='#000'/>"
@@ -310,15 +310,15 @@ TEST(Spool, WhatIsReadBackDamagedEndsInAStatus) {
 constexpr std::int64_t kStartX = 51200;
 constexpr std::int64_t kStartY = 2048;
 
-// A place on a canvas, in 256ths of a pixel, which is what a line is kept
-// in.
+// A point on a canvas, in 256ths of a pixel, the unit in which the writer
+// records a line.
 constexpr Point At(std::int64_t x, std::int64_t y) {
   return {.x = static_cast<Fixed>(x * (kFixedOne / 256)), .y = static_cast<Fixed>(y * (kFixedOne / 256))};
 }
 
-// What is drawn on a canvas, kept in one band and given back: how many
-// bytes of the one chunk were used, and whether the picture is the picture
-// the same drawing gives drawn straight into a filler.
+// The result of recording a drawing in one band and replaying it: how many
+// bytes of the one chunk it used, and whether the picture matches the same
+// drawing drawn directly into a filler.
 struct Kept {
   std::size_t bytes = 0;
   bool same = false;
@@ -352,9 +352,9 @@ Kept KeptInOneBand(const Drawn& draw) {
   EXPECT_EQ(writer.Status(), SpoolStatus::kOk);
   Kept kept;
   kept.same = given == direct;
-  // A chunk is filled out to its end with the byte that ends one, and the
-  // last thing kept here is a filling as solid as can be, which ends in
-  // another.
+  // The writer pads a chunk to its end with the byte that ends a chunk. The
+  // last record here is a filling as solid as possible, which ends in a
+  // different byte.
   kept.bytes = store.bytes.size();
   while (kept.bytes > 0 && store.bytes[kept.bytes - 1] == 0xC0) {
     --kept.bytes;
@@ -363,11 +363,11 @@ Kept KeptInOneBand(const Drawn& draw) {
 }
 
 TEST(Spool, ALineThatGoesOnTakesAsFewBytesAsItsStepsNeed) {
-  // An outline of lines each of which goes on from the last, and comes back
-  // to where it began: each step in 256ths of a pixel, and the bytes it
-  // should take. Two if it goes less than a quarter of a pixel across and
-  // half a pixel down; three if less than four pixels each way; five if
-  // less than 128; nine beyond.
+  // An outline of lines that each continue from the previous one, and that
+  // comes back to where it began: each step in 256ths of a pixel, and the bytes
+  // its record should occupy. Two if it goes less than a quarter of a pixel
+  // across and half a pixel down; three if less than four pixels each way; five
+  // if less than 128; nine beyond.
   struct Step {
     std::int64_t dx;
     std::int64_t dy;
@@ -407,12 +407,12 @@ TEST(Spool, ALineThatGoesOnTakesAsFewBytesAsItsStepsNeed) {
 }
 
 TEST(Spool, ALineThatBeginsSomewhereElseIsAMoveAsShortAsWillSayIt) {
-  // Outlines of one short line each, which is two bytes, and the line that
-  // closes it, two more: so the band's last line ended where the outline
-  // began. Each begins so far from the one before, in 256ths of a pixel,
-  // and the move to it should take so many bytes: four within eight
-  // pixels each way, seven where three bytes hold the place, and nine
-  // beyond that.
+  // Outlines of one short line each, which takes two bytes, and the line that
+  // closes it, two more: so the band's last line ended where the outline began.
+  // Each outline begins at the given distance from the one before, in 256ths of
+  // a pixel, and the move to it should occupy the given number of bytes: four
+  // within eight pixels each way, seven where three bytes hold the position,
+  // and nine beyond that.
   struct Hop {
     std::int64_t dx;
     std::int64_t dy;

@@ -39,8 +39,8 @@ std::string Utf8(const std::vector<std::uint32_t>& characters) {
   return out;
 }
 
-// What the composer makes of some text, given whole, or in pieces of so many
-// characters each; let go of at the end.
+// Returns what the composer makes of some text, given whole or in pieces of
+// `characters` characters each, and flushed at the end.
 std::string Composed(std::string_view text, std::size_t characters = 0) {
   MarkComposer composer;
   std::string out;
@@ -70,7 +70,8 @@ std::string Composed(std::string_view text, std::size_t characters = 0) {
 TEST(MarkComposer, ComposesALetterAndTheMarksAfterItThatUnicodeComposesItWith) {
   EXPECT_EQ(Composed(Utf8({'a', 0x0301})), Utf8({0x00E1}));
   EXPECT_EQ(Composed(Utf8({'A', 0x030A, 'n', 0x0303, 'o'})), Utf8({0x00C5, 0x00F1, 'o'}));
-  // The marks in order of their classes first, whichever order they came in.
+  // The composer first puts the marks in order of their classes, whichever
+  // order they came in.
   EXPECT_EQ(Composed(Utf8({'e', 0x0323, 0x0302})), Utf8({0x1EC7}));
   EXPECT_EQ(Composed(Utf8({'e', 0x0302, 0x0323})), Utf8({0x1EC7}));
   // A mark that composes with nothing stays after the letter it came with.
@@ -79,15 +80,15 @@ TEST(MarkComposer, ComposesALetterAndTheMarksAfterItThatUnicodeComposesItWith) {
 }
 
 TEST(MarkComposer, ChangesNoCharacterThatIsOneAlready) {
-  // Each of these NFC would change: the angle brackets to CJK's, Greek with
-  // oxia to Greek with tonos, the em quad to an em space, the angstrom sign
-  // to A with a ring, a Devanagari letter with nukta and a compatibility
-  // ideograph each to another character or two.
+  // NFC would change each of these: the angle brackets to CJK's, Greek with
+  // oxia to Greek with tonos, the em quad to an em space, the angstrom sign to
+  // A with a ring, a Devanagari letter with nukta and a compatibility ideograph
+  // each to another character or two.
   for (const std::uint32_t c : {0x2329U, 0x232AU, 0x1F77U, 0x2001U, 0x212BU, 0x0958U, 0xF900U}) {
     EXPECT_EQ(Composed(Utf8({'x', c, 'y'})), Utf8({'x', c, 'y'})) << c;
   }
-  // A composed letter and a mark that would go before its own: NFC makes
-  // U+1EC7 of them.
+  // A composed letter and a mark that would go before its own mark: NFC turns
+  // them into U+1EC7.
   EXPECT_EQ(Composed(Utf8({0x00EA, 0x0323})), Utf8({0x00EA, 0x0323}));
 }
 
@@ -106,7 +107,8 @@ TEST(MarkComposer, ComposesHangulSyllablesByUnicodesRule) {
 
 TEST(MarkComposer, GivesTextThatChangesNothingAsItIsHoldingBackOnlyALastCharacterThatMightCompose) {
   MarkComposer composer;
-  // Ending in a full stop, which composes with nothing: all of it as it is.
+  // Text that ends in a full stop, which composes with nothing, comes out whole
+  // as it is.
   const std::string ended = "Nothing here changes: caf\xC3\xA9 \xE4\xB8\xAD\xE6\x96\x87.";
   composer.Give(ended);
   const std::string_view all = composer.Next();
@@ -114,8 +116,8 @@ TEST(MarkComposer, GivesTextThatChangesNothingAsItIsHoldingBackOnlyALastCharacte
   EXPECT_EQ(all.size(), ended.size());
   EXPECT_TRUE(composer.Next().empty());
   EXPECT_FALSE(composer.Holding());
-  // Ending in a letter, which a mark in the next piece might compose with:
-  // all but the letter, which is held back.
+  // Text that ends in a letter, which a mark in the next piece might compose
+  // with, comes out except for the letter, which the composer holds back.
   const std::string open = "and then a";
   composer.Give(open);
   const std::string_view most = composer.Next();
@@ -136,7 +138,7 @@ TEST(MarkComposer, ComposesAcrossThePiecesTextComesInButNotAcrossWhatItLetGoOf) 
   for (std::size_t characters = 1; characters <= 5; ++characters) {
     EXPECT_EQ(Composed(text, characters), whole) << characters;
   }
-  // Let go of between the letter and the mark: they stay two.
+  // Flushed between the letter and the mark, they stay two characters.
   MarkComposer composer;
   composer.Give("a");
   EXPECT_TRUE(composer.Next().empty());
@@ -149,8 +151,9 @@ TEST(MarkComposer, ComposesAcrossThePiecesTextComesInButNotAcrossWhatItLetGoOf) 
 }
 
 TEST(MarkComposer, CutsARunOfMoreMarksThanItComposesAndKeepsBytesThatAreNotUtf8) {
-  // After as many marks as it takes, the next begins a run of its own: the
-  // dot below is not put before the umlauts, nor composed with the a.
+  // After as many marks as the composer accepts, the next mark begins a new
+  // run: the dot below does not move before the umlauts, and does not compose
+  // with the a.
   std::vector<std::uint32_t> run = {'a'};
   run.insert(run.end(), MarkComposer::kMostMarks, 0x0308);
   run.push_back(0x0323);
@@ -158,15 +161,15 @@ TEST(MarkComposer, CutsARunOfMoreMarksThanItComposesAndKeepsBytesThatAreNotUtf8)
   expected.insert(expected.end(), MarkComposer::kMostMarks - 1, 0x0308);
   expected.push_back(0x0323);
   EXPECT_EQ(Composed(Utf8(run)), Utf8(expected));
-  // A byte that is none comes out as it went in, and a mark after it has no
-  // letter to compose with.
+  // A byte that is not UTF-8 comes out as it went in, and a mark after it has
+  // no letter to compose with.
   EXPECT_EQ(Composed("a\xFF\xCC\x81"), "a\xFF\xCC\x81");
   EXPECT_EQ(Composed("\xCC\x81\xCC"), "\xCC\x81\xCC");
   EXPECT_EQ(Composed(""), "");
 }
 
-// Unicode's own tests of normalization: each line gives a text in its five
-// forms, and those that are decomposed compose to the composed forms.
+// Unicode's own normalization tests: each line gives a text in its five forms,
+// and the decomposed forms compose to the composed forms.
 std::vector<std::uint32_t> Field(const std::string& field) {
   std::vector<std::uint32_t> characters;
   std::istringstream in(field);

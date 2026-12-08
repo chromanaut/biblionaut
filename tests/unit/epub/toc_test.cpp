@@ -32,21 +32,21 @@ using bn::test::ZipBuilder;
 using Bytes = std::vector<std::uint8_t>;
 using Lines = std::vector<std::string>;
 
-// The files of a book, in the order they are to go into the ZIP file:
-// (path, contents).
+// The files of a book, in the order that the test adds them to the ZIP
+// file: (path, contents).
 using Files = std::vector<std::pair<std::string, std::string>>;
 
 Bytes BytesOf(const std::string& text) { return {text.begin(), text.end()}; }
 
-// What a book of these documents has in it. `spine` is the documents in
-// reading order, as paths from the folder the package is in (OEBPS). The
-// NCX and the nav, each left out if it is empty, go at the paths given,
-// which are from that folder too.
+// What a book that BookOf() builds holds. `spine` lists the documents in
+// reading order, as paths relative to the folder that holds the package
+// (OEBPS). BookOf() puts the NCX and the nav at the paths given, also
+// relative to that folder, and leaves out either one if it is empty.
 struct BookPlan {
   std::vector<std::string> spine = {"a.xhtml", "b.xhtml", "c.xhtml"};
-  // The two below are given an initializer they do not need, because
-  // without one the compiler warns of every `{.ncx = ...}` that leaves the
-  // other out.
+  // The two members below have an initializer that they do not need,
+  // because without one the compiler warns about every `{.ncx = ...}` that
+  // leaves the other out.
   // NOLINTBEGIN(readability-redundant-member-init)
   std::string ncx{};
   std::string nav{};
@@ -54,7 +54,7 @@ struct BookPlan {
   std::string ncxPath = "toc.ncx";
   std::string navPath = "nav.xhtml";
   bool navInSpine = false;
-  // Files the manifest lists that are no part of the spine.
+  // Files that the manifest lists and that are not part of the spine.
   std::vector<std::string> others = {"style.css"};
 };
 
@@ -131,9 +131,9 @@ std::string TocNav(const std::string& list) {
   return "<nav epub:type=\"toc\" id=\"toc\"><h1>Contents</h1>\n" + list + "</nav>\n";
 }
 
-// Keeps what it is told, an entry a line: how far in, the document, the
-// place within it, and the label, with "-" for no document and for no
-// place, and "(cut)" after a label that was cut.
+// Records each entry that it receives as a line: the depth, the document,
+// the place within the document, and the label, with "-" for no document
+// and for no place, and "(cut)" after a label that was truncated.
 class Collector final : public bn::epub::TocHandler {
  public:
   bool OnEntry(const TocEntry& entry) noexcept override {
@@ -144,7 +144,7 @@ class Collector final : public bn::epub::TocHandler {
     return stopAfter == 0 || lines.size() < stopAfter;
   }
   Lines lines;
-  std::size_t stopAfter = 0;  // Asks for no more once it has this many; 0: never.
+  std::size_t stopAfter = 0;  // Asks for no more entries once it has this many; 0 for never.
 };
 
 // Everything needed to read the table of contents of a book built for
@@ -181,8 +181,8 @@ struct TocFixture {
     return status;
   }
 
-  // Opens a book and reads its table of contents: the entries, or one
-  // line that says how the reading failed.
+  // Opens a book and reads its table of contents. Returns the entries, or
+  // one line that says how the reading failed.
   Lines EntriesOf(const BookPlan& plan, TocKind kind = TocKind::kBest) {
     EXPECT_EQ(Open(BookOf(plan)), PackageStatus::kOk);
     const TocStatus status = Read(kind);
@@ -223,8 +223,8 @@ TEST(TocReader, ReadsAnNcxEntryByEntry) {
 
 TEST(TocReader, TakesFromAnNcxOnlyThePointsOfItsMap) {
   TocFixture f;
-  // Besides the map: a title, a list of pages and a list of pictures,
-  // each with labels and targets of its own. In the map: a note about it,
+  // Outside the map: a title, a list of pages and a list of pictures, each
+  // with its own labels and targets. Inside the map: a note about the map,
   // and points with more than one label or target, or with none.
   const std::string ncx =
       "<ncx><docTitle><text>Title</text></docTitle>"
@@ -248,8 +248,8 @@ TEST(TocReader, TakesFromAnNcxOnlyThePointsOfItsMap) {
 TEST(TocReader, ReadsATableOfContentsTheSameWhateverItReadBefore) {
   TocFixture f;
   // A point inside text that comes before the map's first point: whether
-  // that text is taken as a label decides what the point's label is, and
-  // nothing of the reading before may decide it.
+  // TocReader takes that text as a label decides the point's label, and
+  // nothing left from the previous reading may decide it.
   const std::string ncx =
       Ncx("<navInfo><text><navPoint>Loose<navLabel><text>Inner</text></navLabel>"
           "<content src=\"a.xhtml\"/></navPoint></text></navInfo>" +
@@ -329,26 +329,27 @@ TEST(TocReader, FindsTheNavThatSaysItIsTheTableOfContents) {
   TocFixture f;
   const std::string list = "<ol><li><a href=\"a.xhtml\">One</a></li></ol>";
   const std::string other = "<ol><li><a href=\"b.xhtml\">Other</a></li></ol>";
-  // Among other words, and with EPUB's names under another prefix.
+  // "toc" among other words, and EPUB's names under another prefix.
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument("<nav epub:type=\"landmarks\">" + other +
                                             "</nav><nav epub:type=\"x toc\ny\">" + list + "</nav>")}),
             Lines{"0 0 - One"});
   EXPECT_EQ(f.EntriesOf({.nav = "<html xmlns:ops=\"http://www.idpf.org/2007/ops\"><body><nav ops:type=\"toc\">" + list +
                                 "</nav></body></html>"}),
             Lines{"0 0 - One"});
-  // Of two that say so, the first.
+  // Of two navs that say so, TocReader reads the first.
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument(TocNav(list) + TocNav(other))}), Lines{"0 0 - One"});
   // It is the type that has to say so, not the nav's id or its class.
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument("<nav epub:type=\"landmarks\" id=\"toc\" class=\"toc\">" + other +
                                             "</nav>" + TocNav(list))}),
             Lines{"0 0 - One"});
-  // "toc" has to be a word of it, and the element a nav.
+  // "toc" must be a word of the type, and the element must be a nav.
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument("<nav epub:type=\"tocs\">" + list + "</nav>")}),
             Lines{"(not a table of contents)"});
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument("<div epub:type=\"toc\">" + list + "</div>")}),
             Lines{"(not a table of contents)"});
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument("<nav>" + list + "</nav>")}), Lines{"(not a table of contents)"});
-  // One that is, with nothing in it, is a table of contents with no entries.
+  // A nav that is the table of contents and holds nothing is a table of
+  // contents with no entries.
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument(TocNav(""))}), Lines{});
 }
 
@@ -359,11 +360,11 @@ TEST(TocReader, FollowsALinkToAPlaceInTheNavItself) {
       NavDocument(TocNav("<ol><li><a href=\"#toc\">Contents</a></li><li><a href=\"a.xhtml\">One</a></li>"
                          "<li><a href=\"\">Nowhere</a></li><li><a href=\"https://example.com/#x\">Elsewhere</a></li>"
                          "<li><a href=\"?q#x\">A question</a></li></ol>"));
-  // A nav that is not a document of the spine is nowhere a reader can go.
+  // A link into a nav that is not a document of the spine leads nowhere.
   EXPECT_EQ(f.EntriesOf(plan),
             (Lines{"0 - - Contents", "0 0 - One", "0 - - Nowhere", "0 - - Elsewhere", "0 - - A question"}));
-  // One that is, is where a link that names only a place leads. A link
-  // that names no file for any other reason still leads nowhere.
+  // A link that names only a place leads into a nav that is in the spine.
+  // A link that names no file for any other reason still leads nowhere.
   plan.navInSpine = true;
   EXPECT_EQ(f.EntriesOf(plan),
             (Lines{"0 3 toc Contents", "0 0 - One", "0 - - Nowhere", "0 - - Elsewhere", "0 - - A question"}));
@@ -371,8 +372,8 @@ TEST(TocReader, FollowsALinkToAPlaceInTheNavItself) {
 
 TEST(TocReader, TakesTheSpaceThatDoesNotBreakForASpace) {
   TocFixture f;
-  // Written the way HTML writes it, which a document that names a DTD
-  // may. The doctype goes after the document's first line.
+  // Written the way HTML writes it, as a document that names a DTD may
+  // write it. The doctype goes after the document's first line.
   const auto withDoctype = [](const std::string& document, const std::string& doctype) {
     const std::size_t firstLineEnds = document.find('\n') + 1;
     return document.substr(0, firstLineEnds) + doctype + "\n" + document.substr(firstLineEnds);
@@ -385,21 +386,21 @@ TEST(TocReader, TakesTheSpaceThatDoesNotBreakForASpace) {
       Ncx(Point("Chapter&nbsp;1", "a.xhtml")),
       "<!DOCTYPE ncx PUBLIC \"-//NISO//DTD ncx 2005-1//EN\" \"http://www.daisy.org/z3986/2005/ncx-2005-1.dtd\">");
   EXPECT_EQ(f.EntriesOf({.ncx = ncx}), Lines{"0 0 - Chapter 1"});
-  // The character itself is kept as the character it is.
+  // The character itself, written by its number, stays that character.
   EXPECT_EQ(f.EntriesOf({.ncx = Ncx(Point("Chapter&#160;1", "a.xhtml"))}), Lines{"0 0 - Chapter\xC2\xA0"
                                                                                  "1"});
 }
 
 TEST(TocReader, CutsALabelThatIsTooLongAtACharacter) {
   TocFixture f;
-  // 254 bytes, then a character of three: the cut falls inside it.
+  // 254 bytes, then a three-byte character: the cut falls inside it.
   const std::string start(254, 'l');
   const std::string label = start + "\xE2\x80\x94 and more";
   EXPECT_EQ(f.EntriesOf({.ncx = Ncx(Point(label, "a.xhtml") + Point("Next", "b.xhtml"))}),
             (Lines{"0 0 - " + start + " (cut)", "0 1 - Next"}));
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument(TocNav("<ol><li><a href=\"a.xhtml\">" + label + "</a></li></ol>"))}),
             Lines{"0 0 - " + start + " (cut)"});
-  // Exactly as long as is kept is not cut.
+  // A label exactly as long as TocReader keeps is not cut.
   const std::string whole(TocReader::kMaxLabel, 'w');
   EXPECT_EQ(f.EntriesOf({.ncx = Ncx(Point(whole, "a.xhtml"))}), Lines{"0 0 - " + whole});
 }
@@ -440,7 +441,7 @@ TEST(TocReader, SaysWhenAFileIsNoTableOfContents) {
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument("<p>A page with no nav in it.</p>")}), Lines{"(not a table of contents)"});
   // A map with no points is a table of contents with no entries.
   EXPECT_EQ(f.EntriesOf({.ncx = Ncx("")}), Lines{});
-  // One that goes wrong before its first entry has given nothing to keep.
+  // A file that stops being XML before its first entry gives nothing to keep.
   EXPECT_EQ(f.EntriesOf({.ncx = "<ncx><navMap><navPoint><navLabel><text>Never ended"}),
             Lines{"(not a table of contents)"});
   EXPECT_FALSE(f.toc.CutShort());
@@ -450,13 +451,13 @@ TEST(TocReader, KeepsTheEntriesThatCameBeforeAFileWentWrong) {
   TocFixture f;
   const std::string whole = Ncx(Point("One", "a.xhtml") + Point("Two", "b.xhtml", Point("Under two", "b.xhtml#u")) +
                                 Point("Three", "c.xhtml"));
-  // Cut off inside the third entry: the first two, and what is under the
-  // second, were whole.
+  // Cut off inside the third entry: the first two entries, and the entry
+  // under the second, were complete.
   EXPECT_EQ(f.EntriesOf({.ncx = whole.substr(0, whole.find("Three"))}),
             (Lines{"0 0 - One", "0 1 - Two", "1 1 u Under two"}));
   EXPECT_TRUE(f.toc.CutShort());
-  // It ended inside a label. The next table read is read from its start,
-  // whichever kind it is.
+  // That file ended inside a label. TocReader reads the next table from its
+  // start, whichever kind it is.
   EXPECT_EQ(f.EntriesOf({.nav = NavDocument(TocNav("<ol><li><a href=\"a.xhtml\">First</a></li><li><span>Head</span>"
                                                    "<ol><li><a href=\"b.xhtml\">Under</a></li></ol></li></ol>"))}),
             (Lines{"0 0 - First", "0 - - Head", "1 1 - Under"}));
@@ -464,7 +465,7 @@ TEST(TocReader, KeepsTheEntriesThatCameBeforeAFileWentWrong) {
   // Rubbish after the end loses nothing.
   EXPECT_EQ(f.EntriesOf({.ncx = whole + "<oops>"}).size(), 4u);
   EXPECT_TRUE(f.toc.CutShort());
-  // And the next one read starts afresh.
+  // And the next reading starts afresh.
   EXPECT_EQ(f.EntriesOf({.ncx = whole}).size(), 4u);
   EXPECT_FALSE(f.toc.CutShort());
 
@@ -476,7 +477,7 @@ TEST(TocReader, KeepsTheEntriesThatCameBeforeAFileWentWrong) {
 
 TEST(TocReader, CanBeReadAPieceAtATime) {
   TocFixture f;
-  // Long enough to be several pieces of the parser's.
+  // Long enough to take the parser several steps.
   std::string points;
   Lines expected;
   for (int i = 0; i < 200; ++i) {
@@ -510,7 +511,7 @@ TEST(TocReader, CanBeReadAPieceAtATime) {
   EXPECT_FALSE(f.toc.Step());
   EXPECT_EQ(f.collector.lines.size(), 200u);
 
-  // All at once gives the same.
+  // Reading it all at once gives the same entries.
   EXPECT_EQ(f.Read(), TocStatus::kOk);
   EXPECT_EQ(f.collector.lines, expected);
 }
@@ -529,9 +530,9 @@ TEST(TocReader, StopsWhenTheHandlerHasHadEnough) {
   EXPECT_EQ(f.collector.lines.back(), "0 0 - Chapter 2");
   EXPECT_FALSE(f.toc.Step());
 
-  // An entry that is given because the first one under it has begun, and
-  // that one empty: the parser still tells of the empty one's end, and
-  // that is not passed on.
+  // TocReader passes on an entry when the first entry under it begins, and
+  // here that one is empty. The parser still reports the empty entry's end,
+  // and TocReader does not pass the empty entry on.
   ASSERT_EQ(f.Open(BookOf({.ncx = "<ncx><navMap><navPoint><navLabel><text>Over</text></navLabel>"
                                   "<content src=\"a.xhtml\"/><navPoint/></navPoint>" +
                                   Point("After", "b.xhtml") + "</navMap></ncx>"})),
@@ -552,8 +553,9 @@ TEST(TocReader, StopsWhenTheHandlerHasHadEnough) {
 }
 
 TEST(TocReader, ReportsATableOfContentsItCannotRead) {
-  // A letter of a label changed: it is still XML, and the entry's
-  // checksum is found wrong at its end, when every entry has been told.
+  // Changes a letter of a label: the file is still XML, and ZipEntryReader
+  // finds the entry's checksum wrong at the entry's end, after TocReader
+  // has passed on every entry.
   ZipBuilder builder;
   const std::string ncx = Ncx(Point("One", "a.xhtml"));
   const Files book = BookOf({.ncx = ncx});
@@ -569,8 +571,7 @@ TEST(TocReader, ReportsATableOfContentsItCannotRead) {
   EXPECT_EQ(f.Read(), TocStatus::kUnreadable);
   EXPECT_EQ(f.collector.lines, Lines{"0 0 - Nne"});
 
-  // Storage that fails once the package has been read: it is found at
-  // the beginning.
+  // Storage that fails once the package is read: Begin() detects it.
   TocFixture failing;
   ASSERT_EQ(failing.Open(book), PackageStatus::kOk);
   failing.storage.failReads = true;
@@ -582,8 +583,8 @@ TEST(TocReader, ReportsATableOfContentsItCannotRead) {
   EXPECT_FALSE(failing.toc.Step());
   EXPECT_TRUE(failing.collector.lines.empty());
 
-  // A tag longer than the parser has memory for, after two entries: they
-  // were told, and the reading ends there.
+  // A tag longer than the parser has memory for, after two entries:
+  // TocReader has passed those on, and the reading ends at the tag.
   TocFixture longTag;
   ASSERT_EQ(longTag.Open(BookOf({.ncx = Ncx(Point("One", "a.xhtml") + Point("Two", "b.xhtml") + "<navPoint id=\"" +
                                             std::string(60'000, 'i') + "\"/>" + Point("Three", "c.xhtml"))})),
@@ -602,7 +603,7 @@ TEST(TocReader, ReportsATableOfContentsItCannotRead) {
 }
 
 TEST(TocReader, ReadsItsFileOnceAndKeepsNothingOfIt) {
-  // 2,000 entries with long labels: about 300 KB of NCX, kept as it is.
+  // 2,000 entries with long labels: about 300 KB of NCX, stored uncompressed.
   std::string points;
   for (int i = 0; i < 2'000; ++i) {
     points += Point("Chapter " + std::to_string(i) + " " + std::string(60, 'x'), "c.xhtml#c" + std::to_string(i));
@@ -619,7 +620,7 @@ TEST(TocReader, ReadsItsFileOnceAndKeepsNothingOfIt) {
   EXPECT_EQ(f.Read(), TocStatus::kOk);
   EXPECT_EQ(f.toc.Entries(), 2'000u);
   EXPECT_EQ(f.collector.lines.back(), "0 2 c1999 Chapter 1999 " + std::string(60, 'x'));
-  // The file's blocks, each once, and no more than two reads besides.
+  // Each of the file's blocks once, and no more than two reads besides.
   EXPECT_LE(f.storage.reads.size() - before, (ncx.size() / 4096) + 3);
   EXPECT_LT(sizeof(TocReader), 1100u) << "about 1 KB, whatever the table of contents";
 }
@@ -633,8 +634,8 @@ TEST(TocDigest, IsOfALineForEachEntry) {
             PackageStatus::kOk);
   bn::epub::TocDigest digest;
   ASSERT_EQ(f.toc.Read(f.package, f.entries, f.reader, f.xml, digest), TocStatus::kOk);
-  // How far in, the document, the place within it and the label, with a
-  // tab between and "-" for a document or a place there is none of.
+  // The depth, the document, the place within it and the label, with a tab
+  // between each, and "-" for a document or a place that the entry lacks.
   const std::string lines =
       "0\t0\t-\tBeginning\n0\t1\t-\tPart One\n1\t1\tch 1\tChapter 1\n0\t-\t-\tNo target\n"
       "0\t2\tend\t\n";
@@ -643,7 +644,7 @@ TEST(TocDigest, IsOfALineForEachEntry) {
   EXPECT_EQ(digest.Levels(), 2u);
   EXPECT_EQ(digest.WithoutDocument(), 1u);
 
-  // It goes on over whatever it is given next, until it is started again.
+  // The digest goes on over whatever it receives, until Reset() restarts it.
   ASSERT_EQ(f.toc.Read(f.package, f.entries, f.reader, f.xml, digest), TocStatus::kOk);
   EXPECT_EQ(digest.Checksum(), bn::core::Crc32(BytesOf(lines + lines)));
   EXPECT_EQ(digest.Entries(), 10u);
@@ -659,7 +660,7 @@ TEST(TocDigest, IsOfALineForEachEntry) {
 
 TEST(TocDigest, WritesNumbersOfAnyLengthAndNeverAsksForNoMore) {
   bn::epub::TocDigest digest;
-  // Numbers with every digit, and one with noughts inside it.
+  // Numbers with all their digits, and one with zeros inside it.
   EXPECT_TRUE(
       digest.OnEntry({.label = "Deep", .labelCut = true, .depth = 65'535, .document = 1'234'567'890, .fragment = "x"}));
   EXPECT_TRUE(digest.OnEntry({.label = "", .labelCut = false, .depth = 10, .document = 100, .fragment = ""}));
@@ -667,7 +668,7 @@ TEST(TocDigest, WritesNumbersOfAnyLengthAndNeverAsksForNoMore) {
   EXPECT_EQ(digest.Entries(), 2u);
   EXPECT_EQ(digest.Levels(), 65'536u);
   EXPECT_EQ(digest.WithoutDocument(), 0u);
-  // Anything a label holds changes it, a different label most of all.
+  // Anything in a label changes the checksum, a different label most of all.
   bn::epub::TocDigest other;
   EXPECT_TRUE(
       other.OnEntry({.label = "Deeq", .labelCut = true, .depth = 65'535, .document = 1'234'567'890, .fragment = "x"}));
@@ -688,8 +689,8 @@ TEST(TocReader, NamesEveryStatusAndKind) {
   EXPECT_STREQ(bn::epub::TocKindName(TocKind::kNcx), "ncx");
 }
 
-// Whatever is done to a table of contents, reading it ends with an
-// answer, and tells of no more entries than a whole one has room for.
+// Whatever is done to a table of contents, reading it ends with a status,
+// and passes on no more entries than an undamaged one has room for.
 TEST(TocReader, SurvivesDamageAnywhereInATableOfContents) {
   const std::string ncx =
       Ncx(Point("One", "a.xhtml") + Point("Two &amp; a half", "b.xhtml#x", Point("Under", "../OEBPS/c.xhtml#y%20z")));
@@ -712,7 +713,7 @@ TEST(TocReader, SurvivesDamageAnywhereInATableOfContents) {
       EXPECT_TRUE(status == TocStatus::kOk || status == TocStatus::kNotToc) << bn::epub::TocStatusName(status);
       EXPECT_LE(f.collector.lines.size(), 64u);
     };
-    // Every bit turned over, one at a time.
+    // Flips every bit, one at a time.
     for (std::size_t at = 0; at < whole.size(); ++at) {
       for (unsigned bit = 0; bit < 8; ++bit) {
         std::string damaged = whole;
@@ -720,7 +721,7 @@ TEST(TocReader, SurvivesDamageAnywhereInATableOfContents) {
         read(damaged);
       }
     }
-    // Every length it can be cut to.
+    // Cuts the file to every length.
     for (std::size_t length = 0; length < whole.size(); ++length) {
       read(whole.substr(0, length));
     }
@@ -729,8 +730,8 @@ TEST(TocReader, SurvivesDamageAnywhereInATableOfContents) {
 
 TEST(TocReader, IsNotUpsetByListsNestedVeryDeep) {
   TocFixture f;
-  // Deeper than any book, and than the levels a nav's spans are told
-  // apart to. The parser's memory is what gives out, if anything does.
+  // Deeper than any book, and deeper than the levels that TocReader tracks
+  // for a nav's spans. If anything runs out, it is the parser's memory.
   std::string open;
   std::string close;
   for (int i = 0; i < 60; ++i) {

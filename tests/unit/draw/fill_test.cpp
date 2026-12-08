@@ -15,11 +15,11 @@
 #include "draw/flatten.h"
 #include "draw/svg_path.h"
 
-// The filler adds up cover in whole numbers as lines go by. Here what it
-// draws is set beside the cover each pixel should have, found another way:
-// for a shape with no dents, by cutting the shape to the pixel and
-// measuring what is left; for any shape, by trying many points in each
-// pixel and counting how the outline goes round each.
+// The filler adds up cover in integers as it receives each line. These tests
+// compare what it draws with the cover each pixel should have, which they
+// compute another way. For a convex shape, they clip the shape to the pixel and
+// measure what is left. For any shape, they try many points in each pixel and
+// count how many times the outline goes around each one.
 
 namespace {
 
@@ -44,8 +44,8 @@ using Shape = std::vector<Outline>;
 constexpr std::uint8_t kWhite = 255;
 constexpr std::uint8_t kBlack = 0;
 
-// A source of numbers that gives the same ones every run, so that a
-// failure can be found again.
+// A random generator that returns the same numbers on every run, so that a
+// failure can be reproduced.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
 Point AsPoint(Real point) {
@@ -58,8 +58,7 @@ struct Picture {
   Picture(std::size_t w, std::size_t h) : width(w), height(h), gray(w * h, kWhite) {}
 
   std::uint8_t At(std::size_t x, std::size_t y) const { return gray[(y * width) + x]; }
-  // How much of a pixel is black, from nothing to one, if black was drawn
-  // on white.
+  // How much of a pixel is black, from 0 to 1, if black was drawn on white.
   double Cover(std::size_t x, std::size_t y) const { return (255.0 - At(x, y)) / 255.0; }
 
   std::size_t width;
@@ -79,9 +78,9 @@ void Outlined(Filler& filler, const Shape& shape, bool closing = true) {
   }
 }
 
-// Draws shapes on a picture, one over another, in strips of `stripRows`
-// rows: the whole of every shape is gone through again for each strip, as
-// it is when a picture is taller than the memory there is for it.
+// Draws shapes on a picture, one over another, in strips of `stripRows` rows.
+// It passes the whole of every shape again for each strip, as happens when a
+// picture is taller than the memory available for it.
 struct Layer {
   Shape shape;
   FillRule rule = FillRule::kNonZero;
@@ -112,11 +111,11 @@ Picture Drawn(std::size_t width, std::size_t height, const Shape& shape, FillRul
 
 // ---- The cover a pixel should have ----
 
-// What is left of a shape with no dents once it is cut to the pixel at
-// (x, y), as a part of the pixel.
+// Returns the part of the pixel at (x, y) that a convex shape covers, by
+// clipping the shape to the pixel.
 double CutToPixel(const Outline& outline, double x, double y) {
   Outline cut = outline;
-  // Each edge of the pixel in turn keeps what is on its inner side.
+  // Each edge of the pixel in turn keeps the part on its inner side.
   const auto keep = [&cut](auto inside, auto crossing) {
     Outline kept;
     for (std::size_t i = 0; i < cut.size(); ++i) {
@@ -150,7 +149,7 @@ double CutToPixel(const Outline& outline, double x, double y) {
   return std::abs(twice) / 2;
 }
 
-// How many times a shape's outlines go round a point.
+// Returns how many times a shape's outlines go around a point.
 int TimesRound(const Shape& shape, Real point) {
   int times = 0;
   for (const Outline& outline : shape) {
@@ -168,11 +167,11 @@ int TimesRound(const Shape& shape, Real point) {
   return times;
 }
 
-// What trying a grid of points in the pixel at (x, y) finds: how much of
-// it is inside, and whether the outline goes round the whole of it the
-// same number of times but for one step. That is so of a pixel with one
-// edge of the shape through it, or a corner, and not of one where the
-// outline crosses itself or two of its parts overlap.
+// What a grid of points in the pixel at (x, y) shows: how much of the pixel is
+// inside, and whether the number of times the outline goes around each point
+// differs by at most one step across the pixel. That is true of a pixel that
+// one edge of the shape crosses, or a corner, and not of one where the outline
+// crosses itself or two of its parts overlap.
 struct Sampled {
   double cover = 0;
   bool oneStep = true;
@@ -196,10 +195,10 @@ Sampled Sample(const Shape& shape, FillRule rule, std::size_t x, std::size_t y, 
   return {.cover = static_cast<double>(inside) / (grid * grid), .oneStep = most - fewest <= 1};
 }
 
-// Corners on a grid of sixteenths of a pixel, which a place holds exactly.
+// Corners on a grid of sixteenths of a pixel, which a position holds exactly.
 Real OnGrid(Real point) { return {std::round(point.x * 16) / 16, std::round(point.y * 16) / 16}; }
 
-// A shape with no dents: points round an ellipse, in order.
+// Returns a convex shape: points around an ellipse, in order.
 Outline NoDents(std::mt19937& random, double width, double height) {
   std::uniform_real_distribution<double> part(0.0, 1.0);
   const int corners = 3 + static_cast<int>(random() % 6);
@@ -218,7 +217,8 @@ Outline NoDents(std::mt19937& random, double width, double height) {
   return outline;
 }
 
-// Any shape at all: corners anywhere, in any order, so it crosses itself.
+// Returns any shape at all: corners anywhere, in any order, so that it crosses
+// itself.
 Outline Tangle(std::mt19937& random, double width, double height) {
   std::uniform_real_distribution<double> across(-0.2 * width, 1.2 * width);
   std::uniform_real_distribution<double> down(-0.2 * height, 1.2 * height);
@@ -233,7 +233,7 @@ Outline Tangle(std::mt19937& random, double width, double height) {
 // ---- Shapes whose cover is known exactly ----
 
 TEST(Fill, ARectangleCoversEachPixelByAsMuchAsLiesInIt) {
-  // From 2.25 to 6.5 across and from 1.5 to 4.75 down.
+  // From 2.25 to 6.5 horizontally and from 1.5 to 4.75 vertically.
   const Picture picture = Drawn(10, 8, {{{2.25, 1.5}, {6.5, 1.5}, {6.5, 4.75}, {2.25, 4.75}}});
   for (std::size_t y = 0; y < 8; ++y) {
     for (std::size_t x = 0; x < 10; ++x) {
@@ -244,7 +244,7 @@ TEST(Fill, ARectangleCoversEachPixelByAsMuchAsLiesInIt) {
       EXPECT_NEAR(picture.Cover(x, y), across * down, 0.003) << x << "," << y;
     }
   }
-  // Wholly inside is wholly black, and wholly outside is untouched.
+  // A pixel wholly inside is wholly black, and one wholly outside is untouched.
   EXPECT_EQ(picture.At(4, 3), kBlack);
   EXPECT_EQ(picture.At(0, 0), kWhite);
   EXPECT_EQ(picture.At(7, 3), kWhite);
@@ -282,20 +282,21 @@ TEST(Fill, AShapeWithNoDentsCoversEachPixelByWhatLiesInIt) {
       }
     }
   }
-  // Within three parts in 255, with every corner where a place can hold it.
+  // Within three parts in 255, with every corner where a position can hold it
+  // exactly.
   EXPECT_LT(worst, 0.012);
 }
 
 TEST(Fill, AShallowLineIsSharedOutAmongThePixelsItCrosses) {
-  // An edge that crosses sixteen pixels in the height of one, and one
-  // that crosses a pixel's width in the height of sixteen.
+  // An edge that crosses sixteen pixels in the height of one, and an edge that
+  // crosses a pixel's width in the height of sixteen.
   for (const bool lying : {true, false}) {
     const Outline outline = lying ? Outline{{0, 0}, {16, 0}, {16, 1}} : Outline{{0, 0}, {1, 16}, {0, 16}};
     const Picture picture = lying ? Drawn(16, 1, {outline}) : Drawn(1, 16, {outline});
     double total = 0;
     for (std::size_t i = 0; i < 16; ++i) {
       const double cover = lying ? picture.Cover(i, 0) : picture.Cover(0, i);
-      // A sliver that widens evenly: a 32nd in the first pixel, three in
+      // A sliver that widens evenly: a 32nd in the first pixel, three 32nds in
       // the next, and so on.
       EXPECT_NEAR(cover, ((2.0 * static_cast<double>(i)) + 1) / 32, 0.004) << lying << " " << i;
       total += cover;
@@ -309,7 +310,7 @@ TEST(Fill, AShallowLineIsSharedOutAmongThePixelsItCrosses) {
 Outline FivePointedStar(double middle, double radius) {
   Outline star;
   for (int i = 0; i < 5; ++i) {
-    // Every second corner of a pentagon, so the outline crosses itself.
+    // Every second corner of a pentagon, so that the outline crosses itself.
     const double angle = (-0.5 + (0.8 * i)) * std::numbers::pi;
     star.push_back(OnGrid({middle + (radius * std::cos(angle)), middle + (radius * std::sin(angle))}));
   }
@@ -320,13 +321,13 @@ TEST(Fill, TheMiddleOfAStarIsInsideByOneRuleAndOutsideByTheOther) {
   const Shape star = {FivePointedStar(20, 18)};
   const Picture nonZero = Drawn(40, 40, star, FillRule::kNonZero);
   const Picture evenOdd = Drawn(40, 40, star, FillRule::kEvenOdd);
-  // The middle, which the outline goes round twice.
+  // The middle, which the outline goes around twice.
   EXPECT_EQ(nonZero.At(20, 20), kBlack);
   EXPECT_EQ(evenOdd.At(20, 20), kWhite);
-  // A point of the star, which it goes round once.
+  // A point of the star, which the outline goes around once.
   EXPECT_EQ(nonZero.At(20, 6), kBlack);
   EXPECT_EQ(evenOdd.At(20, 6), kBlack);
-  // And a corner of the picture, which it does not go round.
+  // A corner of the picture, which the outline does not go around.
   EXPECT_EQ(nonZero.At(1, 1), kWhite);
   EXPECT_EQ(evenOdd.At(1, 1), kWhite);
 }
@@ -335,13 +336,13 @@ TEST(Fill, AnOutlineInsideAnotherIsAHoleIfItRunsTheOtherWay) {
   const Outline outer = {{2, 2}, {18, 2}, {18, 18}, {2, 18}};
   const Outline sameWay = {{6, 6}, {14, 6}, {14, 14}, {6, 14}};
   const Outline otherWay = {{6, 6}, {6, 14}, {14, 14}, {14, 6}};
-  // By the first rule the way the inner one runs decides it.
+  // By the nonzero rule, the direction of the inner outline decides.
   EXPECT_EQ(Drawn(20, 20, {outer, sameWay}, FillRule::kNonZero).At(10, 10), kBlack);
   EXPECT_EQ(Drawn(20, 20, {outer, otherWay}, FillRule::kNonZero).At(10, 10), kWhite);
-  // By the second it is a hole either way.
+  // By the even-odd rule, it is a hole either way.
   EXPECT_EQ(Drawn(20, 20, {outer, sameWay}, FillRule::kEvenOdd).At(10, 10), kWhite);
   EXPECT_EQ(Drawn(20, 20, {outer, otherWay}, FillRule::kEvenOdd).At(10, 10), kWhite);
-  // The ring between them is filled whichever.
+  // The ring between them is filled by either rule.
   EXPECT_EQ(Drawn(20, 20, {outer, otherWay}, FillRule::kNonZero).At(4, 10), kBlack);
   EXPECT_EQ(Drawn(20, 20, {outer, sameWay}, FillRule::kEvenOdd).At(4, 10), kBlack);
 }
@@ -364,13 +365,13 @@ TEST(Fill, AnyShapeCoversWhatTryingPointsSaysItCovers) {
       for (std::size_t x = 0; x < kWidth; ++x) {
         const Sampled sampled = Sample(shape, rule, x, y);
         if (!sampled.oneStep) {
-          // Where the outline crosses itself within the pixel, the cover
-          // is only near: see the limit in fill.h.
+          // Where the outline crosses itself within the pixel, the cover is
+          // only approximate: see the limit in fill.h.
           ++crossed;
           continue;
         }
         const double apart = std::abs(picture.Cover(x, y) - sampled.cover);
-        // Trying 144 points in a pixel is itself only so exact.
+        // Trying 144 points in a pixel is itself only approximate.
         ASSERT_LT(apart, 0.11) << "shape " << i << " at " << x << "," << y << ": drawn " << picture.Cover(x, y)
                                << ", by 144 points " << sampled.cover << ", by 10,000 "
                                << Sample(shape, rule, x, y, 100).cover;
@@ -379,33 +380,34 @@ TEST(Fill, AnyShapeCoversWhatTryingPointsSaysItCovers) {
       }
     }
   }
-  // Taken over all the pixels the two agree far more closely than either
-  // is out in any one of them.
+  // Over all the pixels, the two agree far more closely than they differ in any
+  // one pixel.
   EXPECT_LT(total / static_cast<double>(pixels), 0.004);
-  // And the pixels left out are few, even of shapes as tangled as these.
+  // The test skips few pixels, even of shapes as tangled as these.
   EXPECT_LT(crossed, pixels / 20);
   EXPECT_GT(crossed, 0u);
 }
 
 TEST(Fill, WhereAnOutlineCrossesItselfInAPixelItsCoverIsOnlyNear) {
-  // The limit of adding cover up line by line: a cell knows how much of
-  // its pixel the outline has gone round, counted once for each time
-  // round, and not which parts of it. A square whose right edge runs down
-  // the middle of a column of pixels:
+  // The limit of adding up cover line by line: a cell records how much of its
+  // pixel the outline has gone around, counted once for each time around, and
+  // not which parts of the pixel. A square whose right edge runs down the
+  // middle of a column of pixels:
   const Outline square = {{2, 2}, {6.5, 2}, {6.5, 8}, {2, 8}};
   EXPECT_NEAR(Drawn(12, 10, {square}).At(6, 5), 128, 1);
-  // The same square twice over, as one shape, has gone twice round that
-  // half of each of those pixels: which adds up to once round the whole.
+  // The same square twice over, as one shape, goes twice around that half of
+  // each of those pixels, which adds up to once around the whole pixel.
   const Shape twice = {square, square};
-  // By the first rule it should look as it did once, and its edge comes
-  // out wholly covered.
+  // By the nonzero rule it should look as it did once, and its edge comes out
+  // wholly covered.
   EXPECT_EQ(Drawn(12, 10, twice, FillRule::kNonZero).At(6, 5), kBlack);
-  // By the second rule twice round is outside, so nothing should be drawn
-  // at all. Its middle is rightly left alone, and its edge is not.
+  // By the even-odd rule, twice around is outside, so the filler should draw
+  // nothing at all. It correctly leaves the middle alone, and it does not leave
+  // the edge alone.
   EXPECT_EQ(Drawn(12, 10, twice, FillRule::kEvenOdd).At(4, 5), kWhite);
   EXPECT_EQ(Drawn(12, 10, twice, FillRule::kEvenOdd).At(6, 5), kBlack);
-  // Where one part of an outline lies over another by a single step, as
-  // two squares that overlap do, the pixels between them are right.
+  // Where one part of an outline lies over another by a single step, as two
+  // squares that overlap do, the pixels between them are correct.
   const Shape lapped = {square, {{6, 2}, {10, 2}, {10, 8}, {6, 8}}};
   EXPECT_EQ(Drawn(12, 10, lapped, FillRule::kNonZero).At(6, 5), kBlack);
   EXPECT_NEAR(Drawn(12, 10, lapped, FillRule::kEvenOdd).At(6, 5), 128, 1);
@@ -437,8 +439,8 @@ TEST(Fill, ComesOutTheSameHoweverThePictureIsCutIntoStrips) {
 }
 
 TEST(Fill, WhatLiesOutsideThePictureIsCutOffAndWhatIsInsideIsUnchanged) {
-  // A scene three times the picture's size each way, drawn whole and then
-  // through a window onto its middle.
+  // A scene three times the picture's size in each direction, drawn whole and
+  // then through a window onto its middle.
   std::mt19937 random = Repeatable(24);
   constexpr std::size_t kWidth = 20;
   constexpr std::size_t kHeight = 16;
@@ -453,9 +455,9 @@ TEST(Fill, WhatLiesOutsideThePictureIsCutOffAndWhatIsInsideIsUnchanged) {
     const Picture window = Drawn(kWidth, kHeight, {moved}, rule);
     for (std::size_t y = 0; y < kHeight; ++y) {
       for (std::size_t x = 0; x < kWidth; ++x) {
-        // Where a line is cut at the picture's edge it is placed again to
-        // the nearest 256th of a pixel, so a pixel may differ by a part or
-        // two in 255.
+        // Where the filler cuts a line at the picture's edge, it rounds the cut
+        // to the nearest 256th of a pixel, so a pixel may differ by one or two
+        // parts in 255.
         ASSERT_NEAR(window.At(x, y), scene.At(x + kWidth, y + kHeight), 2) << "shape " << i << " at " << x << "," << y;
       }
     }
@@ -463,24 +465,24 @@ TEST(Fill, WhatLiesOutsideThePictureIsCutOffAndWhatIsInsideIsUnchanged) {
 }
 
 TEST(Fill, WhatIsLeftOfThePictureCountsForItsHeightAndWhatIsRightForNothing) {
-  // A rectangle that starts far to the left: its near edge is never seen,
-  // and every pixel up to its far edge is inside it all the same.
+  // A rectangle that starts far to the left: the filler never sees its left
+  // edge, and every pixel up to its right edge is inside it all the same.
   Picture picture = Drawn(12, 6, {{{-500, 1}, {5, 1}, {5, 4}, {-500, 4}}});
   for (std::size_t x = 0; x < 12; ++x) {
     EXPECT_EQ(picture.At(x, 2), x < 5 ? kBlack : kWhite) << x;
     EXPECT_EQ(picture.At(x, 0), kWhite) << x;
     EXPECT_EQ(picture.At(x, 5), kWhite) << x;
   }
-  // One that runs off to the right: filled from its near edge to the
-  // picture's.
+  // A rectangle that runs off to the right: filled from its left edge to the
+  // picture's right edge.
   picture = Drawn(12, 6, {{{5, 1}, {900, 1}, {900, 4}, {5, 4}}});
   for (std::size_t x = 0; x < 12; ++x) {
     EXPECT_EQ(picture.At(x, 2), x < 5 ? kWhite : kBlack) << x;
   }
-  // One that covers the picture and far more.
+  // A rectangle that covers the picture and far more.
   picture = Drawn(12, 6, {{{-9000, -9000}, {9000, -9000}, {9000, 9000}, {-9000, 9000}}});
   EXPECT_EQ(std::count(picture.gray.begin(), picture.gray.end(), kBlack), 72);
-  // And those that miss it altogether, on each side.
+  // Rectangles that miss the picture altogether, on each side.
   for (const Real by : {Real{-100, 0}, Real{100, 0}, Real{0, -100}, Real{0, 100}}) {
     picture = Drawn(12, 6, {{{2 + by.x, 1 + by.y}, {9 + by.x, 1 + by.y}, {9 + by.x, 5 + by.y}, {2 + by.x, 5 + by.y}}});
     EXPECT_EQ(std::count(picture.gray.begin(), picture.gray.end(), kWhite), 72) << by.x << "," << by.y;
@@ -494,8 +496,8 @@ TEST(Fill, AnOutlineLeftOpenIsClosedBackToWhereItBegan) {
   Picture open(10, 10);
   Filler filler;
   ASSERT_TRUE(filler.Begin(open.gray, 10, 0, cells));
-  // Two triangles, neither closed: the second move closes the first, and
-  // filling closes the second.
+  // Two triangles, neither closed: the second move closes the first, and the
+  // fill closes the second.
   Outlined(filler, {{{1, 1}, {4, 1}, {1, 4}}, {{6, 6}, {9, 6}, {9, 9}}}, false);
   filler.Fill(FillRule::kNonZero, kBlack);
   const Picture closed = Drawn(10, 10, {{{1, 1}, {4, 1}, {1, 4}}, {{6, 6}, {9, 6}, {9, 9}}});
@@ -513,15 +515,16 @@ TEST(Fill, LaysOneShapeOverAnotherAndLetsTheOneBelowShowThroughAThinOne) {
   EXPECT_EQ(picture.At(5, 1), 200);  // Where they overlap, the later one.
   EXPECT_EQ(picture.At(8, 1), 200);
 
-  // Half as strong, it comes out half way between itself and what it lies
-  // on: white on the right, the first shape where they overlap.
+  // At half opacity, the second shape comes out halfway between its own gray
+  // and what it lies on: white on the right, and the first shape where they
+  // overlap.
   picture = Picture(10, 4);
   Draw(picture, {{.shape = left, .gray = 40}, {.shape = right, .gray = 200, .opacity = 128}}, 4);
   EXPECT_EQ(picture.At(1, 1), 40);
   EXPECT_NEAR(picture.At(5, 1), 120, 1);
   EXPECT_NEAR(picture.At(8, 1), 227, 1);
 
-  // With no strength at all it leaves no mark.
+  // At zero opacity, it leaves no mark.
   picture = Picture(10, 4);
   Draw(picture, {{.shape = left, .gray = 40}, {.shape = right, .gray = 200, .opacity = 0}}, 4);
   EXPECT_EQ(picture.At(5, 1), 40);
@@ -537,7 +540,7 @@ TEST(Fill, LeavesNothingBehindForTheNextShape) {
     ASSERT_TRUE(filler.Begin(picture.gray, 30, 0, cells));
     Outlined(filler, {Tangle(random, 30, 30)});
     filler.Fill(i % 2 == 0 ? FillRule::kEvenOdd : FillRule::kNonZero, kBlack);
-    // Every cell is back to nothing, so the next shape starts clean.
+    // Every cell is back to zero, so the next shape starts clean.
     ASSERT_EQ(std::count(cells.begin(), cells.begin() + 900, 0), 900) << i;
     const std::vector<std::uint8_t> after = picture.gray;
     filler.Fill(FillRule::kNonZero, 99);
@@ -557,16 +560,16 @@ TEST(Fill, AShapeThatGoesRoundManyTimesIsFilledAsItsRuleSays) {
   EXPECT_EQ(times(3, FillRule::kNonZero), kBlack);
   EXPECT_EQ(times(3, FillRule::kEvenOdd), kBlack);
   EXPECT_EQ(times(4, FillRule::kEvenOdd), kWhite);
-  // Past 127 times round, a cell has lost count. Odd and even it still
-  // knows, and the first rule is still right unless the count comes to a
-  // multiple of 256.
+  // Past 127 times around, a cell has lost count. It still knows odd from even,
+  // and the nonzero rule is still correct unless the count reaches a multiple
+  // of 256.
   EXPECT_EQ(times(200, FillRule::kNonZero), kBlack);
   EXPECT_EQ(times(255, FillRule::kEvenOdd), kBlack);
   EXPECT_EQ(times(300, FillRule::kEvenOdd), kWhite);
   EXPECT_EQ(times(256, FillRule::kNonZero), kWhite);
 }
 
-// ---- What it is given to work with ----
+// ---- What the filler is given to work with ----
 
 TEST(Fill, RefusesAStripItCannotDraw) {
   std::vector<std::uint8_t> gray(200, kWhite);
@@ -590,7 +593,8 @@ TEST(Fill, RefusesAStripItCannotDraw) {
   EXPECT_FALSE(filler.Begin(wide, wide.size(), 0, manyCells));
   EXPECT_TRUE(filler.Begin(std::span(wide).first(Filler::kMostWidth), Filler::kMostWidth, 0, manyCells));
 
-  // Having been refused, or never begun, it draws nothing and does no harm.
+  // A filler that has refused a strip, or has never begun, draws nothing and
+  // does no harm.
   Filler idle;
   EXPECT_FALSE(idle.Begin(gray, 0, 0, cells));
   idle.MoveTo(AsPoint({1, 1}));
@@ -601,8 +605,8 @@ TEST(Fill, RefusesAStripItCannotDraw) {
 }
 
 TEST(Fill, ALineCostsNoMoreThanItsBoundWhereverItRuns) {
-  // For the sanitizers as much as for the bound: lines from anywhere to
-  // anywhere, most of them far outside the strip.
+  // This test is for the sanitizers as much as for the bound: lines from
+  // anywhere to anywhere, most of them far outside the strip.
   std::mt19937 random = Repeatable(26);
   constexpr std::size_t kWidth = 50;
   constexpr std::size_t kRows = 9;
@@ -632,14 +636,14 @@ TEST(Fill, ALineCostsNoMoreThanItsBoundWhereverItRuns) {
     }
     const std::uint32_t before = filler.PixelsVisited();
     filler.Fill(i % 2 == 0 ? FillRule::kEvenOdd : FillRule::kNonZero, kBlack, 128);
-    // And filling looks at each pixel of the strip once at the most.
+    // A fill also visits each pixel of the strip at most once.
     ASSERT_LE(filler.PixelsVisited() - before, kWidth * kRows);
   }
-  // Some line did cross the whole strip, or the bound was not tried.
+  // Some line must cross the whole strip, or the test has not tried the bound.
   EXPECT_GT(costliest, kWidth);
 }
 
-// ---- With the reader and the flattener ----
+// ---- With the path reader and the flattener ----
 
 // Draws SVG path data, through a matrix, in strips.
 Picture DrawnPath(std::string_view data, std::size_t width, std::size_t height, std::size_t stripRows, bool kept,
@@ -668,13 +672,13 @@ Picture DrawnPath(std::string_view data, std::size_t width, std::size_t height, 
 }
 
 TEST(Fill, ACircleCoversAsMuchAsACircleDoes) {
-  // A circle of radius 20 about (25, 25), as two arcs.
+  // A circle of radius 20 around (25, 25), as two arcs.
   const Picture picture = DrawnPath("M5 25a20 20 0 1 0 40 0a20 20 0 1 0-40 0z", 50, 50, 50, false);
   double covered = 0;
   for (std::size_t y = 0; y < 50; ++y) {
     for (std::size_t x = 0; x < 50; ++x) {
       covered += picture.Cover(x, y);
-      // And each pixel is in or out as its middle is, away from the edge.
+      // Away from the edge, each pixel is inside or outside as its middle is.
       const double from = std::hypot(static_cast<double>(x) + 0.5 - 25, static_cast<double>(y) + 0.5 - 25);
       if (from < 19) {
         EXPECT_EQ(picture.At(x, y), kBlack) << x << "," << y;
@@ -683,17 +687,17 @@ TEST(Fill, ACircleCoversAsMuchAsACircleDoes) {
       }
     }
   }
-  // The lines stand a quarter of a pixel inside the circle at the most, so
-  // it comes out a little under.
+  // The lines lie at most a quarter of a pixel inside the circle, so the area
+  // comes out a little under.
   const double area = std::numbers::pi * 20 * 20;
   EXPECT_LT(covered, area + 1);
   EXPECT_GT(covered, area - 20);
 }
 
 TEST(Fill, CurvesOutsideTheStripCanBeLeftUncutWithoutChangingThePicture) {
-  // Curves, arcs and a ring that reach well beyond the picture on every
-  // side, drawn in strips with the flattener told what each strip is and
-  // without.
+  // Curves, arcs and a ring that reach well beyond the picture on every side,
+  // drawn in strips, with and without telling the flattener which strip it is
+  // drawing.
   const std::string_view data =
       "M-30 20C10-60 70 110 130 20S60-40 30 70Q-40 90 10 10T80 80"
       "M50-40A70 70 0 1 1 49-40ZM50 5A30 30 0 1 0 51 5Z"
@@ -717,7 +721,7 @@ TEST(Fill, ACurveOutsideTheStripIsOneLine) {
     void LineTo(Point /*to*/) noexcept override {}
     void Close() noexcept override {}
   };
-  // A curve that would be cut into dozens of lines.
+  // A curve that the flattener would cut into dozens of lines.
   const auto lines = [](bool kept, Real topLeft, Real bottomRight) {
     Counted counted;
     PathFlattener flattener(counted, Matrix());
@@ -731,19 +735,19 @@ TEST(Fill, ACurveOutsideTheStripIsOneLine) {
   };
   const std::uint32_t cut = lines(false, {}, {});
   EXPECT_GT(cut, 20u);
-  // Wholly below, above, right and left of what is wanted: two lines.
+  // Wholly below, above, right and left of the region kept: two lines.
   EXPECT_EQ(lines(true, {0, 0}, {800, 100}), 2u);
   EXPECT_EQ(lines(true, {0, 300}, {800, 400}), 2u);
   EXPECT_EQ(lines(true, {0, 0}, {100, 800}), 2u);
   EXPECT_EQ(lines(true, {500, 0}, {900, 800}), 2u);
-  // Touching it at all, they are cut as ever.
+  // A curve that touches the region at all is cut as usual.
   EXPECT_EQ(lines(true, {0, 0}, {800, 101}), cut);
   EXPECT_EQ(lines(true, {499, 0}, {900, 800}), cut);
 }
 
 // ---- Within a box ----
 
-// A shape drawn in black, cut off at the edges of a box.
+// Returns a shape drawn in black, cut off at the edges of a box.
 Picture DrawnWithin(std::size_t width, std::size_t height, const Shape& shape, Real from, Real to,
                     FillRule rule = FillRule::kNonZero, std::size_t stripRows = 0) {
   Picture picture(width, height);
@@ -756,14 +760,14 @@ Picture DrawnWithin(std::size_t width, std::size_t height, const Shape& shape, R
                              static_cast<std::int32_t>(top), cells));
     Outlined(filler, shape);
     filler.Fill(rule, kBlack, 255, AsPoint(from), AsPoint(to));
-    // Whatever the box left out, the whole outline has been used up.
+    // Whatever the box left out, the fill has used up the whole outline.
     EXPECT_EQ(std::count(cells.begin(), cells.begin() + static_cast<std::ptrdiff_t>(width * rows), 0),
               static_cast<std::ptrdiff_t>(width * rows));
   }
   return picture;
 }
 
-// A box with its corners anywhere, some of them off the picture.
+// Sets a box with its corners anywhere, some of them off the picture.
 void AnyBox(std::mt19937& random, double width, double height, Real& from, Real& to) {
   std::uniform_real_distribution<double> across(-0.15 * width, 1.15 * width);
   std::uniform_real_distribution<double> down(-0.15 * height, 1.15 * height);
@@ -794,8 +798,8 @@ TEST(Fill, WithinABoxNothingOutsideItIsDrawnAndWhatIsInsideIsAsEver) {
         } else if (outside) {
           ASSERT_EQ(cut.At(x, y), kWhite) << i << " at " << x << "," << y;
         } else {
-          // An edge of the box goes through it: it has some of what it
-          // would have had, and no more.
+          // An edge of the box goes through the pixel: it has some of the ink
+          // it would have had, and no more.
           ASSERT_GE(cut.At(x, y), whole.At(x, y)) << i << " at " << x << "," << y;
         }
       }
@@ -804,12 +808,12 @@ TEST(Fill, WithinABoxNothingOutsideItIsDrawnAndWhatIsInsideIsAsEver) {
 }
 
 TEST(Fill, ABoxThatAllButCoversAPixelLeavesTheLittleItDoesNot) {
-  // A pixel that lies wholly inside the box is passed over when the box is
-  // applied, so which pixels those are has to be exact. A box on whole
-  // pixels blackens them all. One that stops a 256th of a pixel short of
-  // an edge, on each side in turn, leaves that one row or column of them a
-  // shade short of black, and every other as it was. Drawn in one strip
-  // and in strips of five rows.
+  // The filler skips a pixel that lies wholly inside the box when it applies
+  // the box, so its choice of those pixels must be exact. A box on whole pixels
+  // blackens them all. A box that stops a 256th of a pixel short of an edge, on
+  // each side in turn, leaves that one row or column a shade short of black,
+  // and every other unchanged. The test draws in one strip and in strips of
+  // five rows.
   const Shape all = {{{-5, -5}, {40, -5}, {40, 40}, {-5, 40}}};
   const double sliver = 1.0 / 256;
   struct Short {
@@ -843,8 +847,8 @@ TEST(Fill, ABoxThatAllButCoversAPixelLeavesTheLittleItDoesNot) {
 }
 
 TEST(Fill, ABoxLeavesAPixelItCrossesTheShareThatLiesInside) {
-  // A shape that covers the whole picture, so that what is drawn is the
-  // box itself.
+  // A shape that covers the whole picture, so that the filler draws the box
+  // itself.
   const Shape all = {{{-5, -5}, {40, -5}, {40, 40}, {-5, 40}}};
   std::mt19937 random = Repeatable(62);
   for (int i = 0; i < 100; ++i) {
@@ -903,8 +907,8 @@ TEST(Fill, WithinABoxItComesOutTheSameHoweverThePictureIsCutIntoStrips) {
 }
 
 TEST(Fill, ABoxLetsWhatIsUnderShowThroughAThinShapeAsEver) {
-  // Half as solid, and half of the pixel inside the box: a quarter of the
-  // way from what was there to the gray that is laid on.
+  // Half opaque, and half of the pixel inside the box: a quarter of the way
+  // from the gray that was there to the gray that the fill lays on.
   Picture picture(4, 4);
   std::vector<std::int16_t> cells(Filler::CellsFor(4, 4));
   Filler filler;
@@ -925,8 +929,7 @@ using bn::draw::GrayRamp;
 
 // A ramp from black at its start to white at its end, going right from
 // `from` to `to`, in pixels across the picture.
-// Stops of a ramp: where each is, from nothing to one, its gray and how
-// solid.
+// Stops of a ramp: where each is, from 0 to 1, its gray and its opacity.
 struct Stop {
   double at = 0;
   std::uint8_t gray = 0;
@@ -976,8 +979,8 @@ Shape Box(double left, double top, double right, double bottom) {
 }
 
 TEST(Fill, ARampGivesEachPixelTheGrayWhereItsMiddleLiesAlongIt) {
-  // From black at the middle of the first pixel to white at the middle of
-  // the last: the gray of each is how far along it is.
+  // From black at the middle of the first pixel to white at the middle of the
+  // last: the gray of each pixel is how far along the ramp it is.
   const Picture picture = DrawnWithRamp(256, 4, Box(0, 0, 256, 4), AcrossFromBlackToWhite(0.5, 255.5), 4);
   for (std::size_t x = 0; x < 256; ++x) {
     for (std::size_t y = 0; y < 4; ++y) {
@@ -987,7 +990,7 @@ TEST(Fill, ARampGivesEachPixelTheGrayWhereItsMiddleLiesAlongIt) {
 }
 
 TEST(Fill, BeyondTheEndsOfARampItsSpreadSaysWhatComes) {
-  // Ten pixels long, from the middle of the eleventh pixel.
+  // A ramp ten pixels long, from the middle of the eleventh pixel.
   const auto row = [](GrayRamp::Spread spread) {
     return DrawnWithRamp(50, 1, Box(0, 0, 50, 1), AcrossFromBlackToWhite(10.5, 20.5, spread), 1);
   };
@@ -997,13 +1000,13 @@ TEST(Fill, BeyondTheEndsOfARampItsSpreadSaysWhatComes) {
   EXPECT_NEAR(pad.At(15, 0), 128, 1);
   EXPECT_EQ(pad.At(20, 0), 255);
   EXPECT_EQ(pad.At(49, 0), 255);
-  // Back the other way past the end, and the other way before the start.
+  // Reflect: back the other way past the end, and before the start.
   const Picture reflect = row(GrayRamp::Spread::kReflect);
   EXPECT_NEAR(reflect.At(25, 0), 128, 1);
   EXPECT_EQ(reflect.At(30, 0), 0);
   EXPECT_NEAR(reflect.At(5, 0), 128, 1);
   EXPECT_EQ(reflect.At(0, 0), 255);
-  // From the start again.
+  // Repeat: from the start again.
   const Picture repeat = row(GrayRamp::Spread::kRepeat);
   EXPECT_NEAR(repeat.At(25, 0), 128, 1);
   EXPECT_EQ(repeat.At(29, 0), 230);
@@ -1011,8 +1014,8 @@ TEST(Fill, BeyondTheEndsOfARampItsSpreadSaysWhatComes) {
 }
 
 TEST(Fill, ARampGoesAnyWayAndIsAsSolidAsItSaysAtEachPlace) {
-  // Down the picture, from black to white, half solid at its start and
-  // whole at its end, laid over a gray of 100.
+  // Down the picture, from black to white, half opaque at its start and fully
+  // opaque at its end, laid over a gray of 100.
   GrayRamp ramp = WithStops({{.at = 0, .gray = 0, .alpha = 128}, {.at = 1, .gray = 255, .alpha = 255}});
   ramp.down = GrayRamp::kOne / 10;
   ramp.at = 0;
@@ -1024,7 +1027,7 @@ TEST(Fill, ARampGoesAnyWayAndIsAsSolidAsItSaysAtEachPlace) {
   for (std::size_t y = 0; y < 12; ++y) {
     EXPECT_EQ(picture.At(0, y), picture.At(3, y)) << y;
   }
-  // As half solid again, white is half way from 100.
+  // With the fill at half opacity as well, white is halfway from 100.
   EXPECT_NEAR(DrawnWithRamp(4, 12, Box(0, 0, 4, 12), ramp, 12, 128, 100).At(2, 10), 100 + ((255 - 100) / 2.0), 1);
 }
 
@@ -1046,7 +1049,7 @@ TEST(Fill, ARampComesOutTheSameInAnyStrips) {
   for (const std::size_t rows : {std::size_t{1}, std::size_t{5}, std::size_t{7}, std::size_t{16}}) {
     EXPECT_EQ(DrawnWithRamp(64, 48, shape, ramp, rows).gray, whole.gray) << rows;
   }
-  // A ramp that is one gray all along is a plain fill.
+  // A ramp that is one gray throughout is a plain fill.
   const GrayRamp flat = WithStops({{.at = 0.5, .gray = 77, .alpha = 200}});
   Picture plain(64, 48);
   Draw(plain, {{.shape = shape, .gray = 77, .opacity = 200}}, 48);
@@ -1074,7 +1077,7 @@ TEST(Fill, ARampGoesEvenlyFromStopToStopAndStepsWhereTwoAreTogether) {
   EXPECT_EQ(at(0.5), 10);
   EXPECT_EQ(at(0.7), 50);
   EXPECT_EQ(at(2), 90);
-  // With no stops it is nothing at all.
+  // With no stops, the ramp is fully transparent.
   GrayRamp none;
   none.Begin();
   none.At(0, gray, alpha);

@@ -32,8 +32,8 @@ using Bytes = FakeStorage::Bytes;
 
 const char* const kPath = "/places/book";
 
-// Numbers out of a file's bytes, by the places the format gives them, and
-// nothing of the code that is being tested; and zlib's CRC-32.
+// Read numbers from a file's bytes at the offsets that the format gives them,
+// without any of the code under test; and zlib's CRC-32.
 std::uint32_t U16(const Bytes& bytes, std::size_t at) { return bytes.at(at) | (std::uint32_t{bytes.at(at + 1)} << 8U); }
 std::uint32_t U32(const Bytes& bytes, std::size_t at) { return U16(bytes, at) | (U16(bytes, at + 2) << 16U); }
 std::uint32_t Crc(const Bytes& bytes, std::size_t from, std::size_t to) {
@@ -58,7 +58,8 @@ struct PlaceFixture {
   }
   std::expected<SavedPlace, PlaceStatus> Read() { return file.Read(kPath); }
   PlaceStatus Write(const SavedPlace& place) { return file.Write(kPath, place); }
-  // What is safely on the card; and that, or nothing if there is no file.
+  // The bytes that are safely on the card; and those bytes, or none if there is
+  // no file.
   const Bytes& OnCard() const { return storage.entries.at(kPath).durable; }
   Bytes OnCardOr() const { return storage.Has(kPath) ? OnCard() : Bytes(); }
 
@@ -66,7 +67,7 @@ struct PlaceFixture {
   PlaceFile file{storage};
 };
 
-// A slot, as the format has it, checked a field at a time.
+// Checks a slot against the format, one field at a time.
 void ExpectSlot(const Bytes& bytes, std::size_t slot, const SavedPlace& place, std::uint32_t sequence) {
   const std::size_t at = slot * 512;
   ASSERT_GE(bytes.size(), at + 512);
@@ -93,8 +94,8 @@ TEST(PlaceFile, ReadsNothingWhereNoPlaceWasSaved) {
   PlaceFixture fixture;
   EXPECT_EQ(fixture.Read(), std::unexpected(PlaceStatus::kNone));
 
-  // A file cut short before its first slot was whole, and one of other
-  // bytes, are the same as none.
+  // A file cut short before its first slot was whole, and a file of other
+  // bytes, count as no file.
   fixture.storage.Put(kPath, Bytes(300, 0xAB));
   EXPECT_EQ(fixture.Read(), std::unexpected(PlaceStatus::kNone));
   fixture.storage.Put(kPath, Bytes(1024, 0));
@@ -132,7 +133,7 @@ TEST(PlaceFile, SavesEachPlaceOverTheSlotThatIsNotTheNewerWithTheNextNumber) {
     ASSERT_EQ(fixture.storage.written.size(), 1U) << i;
     EXPECT_EQ(fixture.storage.written[0].offset, slot * 512) << i;
     ExpectSlot(fixture.OnCard(), slot, places[i], static_cast<std::uint32_t>(i + 1));
-    // The other slot is as it was.
+    // The other slot is unchanged.
     if (i > 0) {
       const std::size_t other = 1 - slot;
       EXPECT_EQ(Bytes(fixture.OnCard().begin() + static_cast<std::ptrdiff_t>(other * 512),
@@ -152,8 +153,9 @@ TEST(PlaceFile, ReadsTheNewerSlotThatIsWhole) {
   ASSERT_EQ(fixture.Write(Place(2, 2, 2, 200)), PlaceStatus::kOk);
   const Bytes both = fixture.OnCard();
 
-  // Whatever of the newer is not what was written, the older is read; and
-  // the next place is saved over the newer, which is the one not whole.
+  // Whichever byte of the newer slot differs from what was written, `PlaceFile`
+  // reads the older slot; and it saves the next place over the newer slot,
+  // which is the one that is not whole.
   for (const std::size_t spoilt : {std::size_t{512}, std::size_t{512 + 4}, std::size_t{512 + 24},
                                    std::size_t{512 + 100}, std::size_t{512 + 509}}) {
     Bytes bytes = both;
@@ -165,7 +167,7 @@ TEST(PlaceFile, ReadsTheNewerSlotThatIsWhole) {
   ExpectSlot(fixture.OnCard(), 1, Place(3, 3, 3, 300), 2);
   ExpectSlot(fixture.OnCard(), 0, Place(1, 1, 1, 100), 1);
 
-  // A slot of another version of the format is not one this reads.
+  // `PlaceFile` does not read a slot of another version of the format.
   Bytes bytes = both;
   bytes[512 + 4] = 2;
   const std::uint32_t checksum = Crc(bytes, 512, 1020);
@@ -175,7 +177,8 @@ TEST(PlaceFile, ReadsTheNewerSlotThatIsWhole) {
   fixture.storage.Put(kPath, bytes);
   EXPECT_EQ(fixture.Read(), Place(1, 1, 1, 100));
 
-  // With the second slot the newer by its number, it is read, wherever it is.
+  // When the second slot is the newer by its number, `PlaceFile` reads it,
+  // wherever it lies in the file.
   fixture.storage.Put(kPath, both);
   EXPECT_EQ(fixture.Read(), Place(2, 2, 2, 200));
 }
@@ -192,8 +195,8 @@ TEST(PlaceFile, CountsOnPastTheLastNumberThereIs) {
   ExpectSlot(fixture.OnCard(), 0, Place(3, 3, 3, 300), 1);
   EXPECT_EQ(fixture.Read(), Place(3, 3, 3, 300));
 
-  // Two slots half the numbers apart: neither is later, and the first is
-  // read.
+  // Two slots whose numbers are half the number range apart: neither is later,
+  // and `PlaceFile` reads the first.
   Bytes apart(1024);
   bn::epub::StorePlaceSlot(Place(4, 4, 4, 400), 5, std::span<std::uint8_t, 512>(apart.data(), 512));
   bn::epub::StorePlaceSlot(Place(5, 5, 5, 500), 0x80000005, std::span<std::uint8_t, 512>(apart.data() + 512, 512));
@@ -210,8 +213,9 @@ TEST(PlaceFile, LosesOnlyThePlaceBeingSavedWhenThePowerGoes) {
   int runs = 0;
   for (const FakeStorage::Unsynced unsynced : {FakeStorage::Unsynced::kLost, FakeStorage::Unsynced::kKept,
                                                FakeStorage::Unsynced::kInPlace, FakeStorage::Unsynced::kLastOnly}) {
-    // The power goes while the third place is saved: at its write, or at
-    // its sync; the second is then read, or the third if it got there.
+    // The power fails while `PlaceFile` saves the third place: at its write, or
+    // at its sync. `PlaceFile` then reads the second place, or the third if it
+    // reached the card.
     for (int after = 0; after < 2; ++after) {
       for (const Torn& tear : torn) {
         const std::string what = "unsynced " + std::to_string(int{std::to_underlying(unsynced)}) + ", after " +
@@ -231,7 +235,7 @@ TEST(PlaceFile, LosesOnlyThePlaceBeingSavedWhenThePowerGoes) {
         const std::expected<SavedPlace, PlaceStatus> read = fixture.Read();
         ASSERT_TRUE(read.has_value()) << what;
         EXPECT_TRUE(*read == Place(2, 2, 2, 200) || *read == Place(3, 3, 3, 300)) << what;
-        // The slot the second is in is whole whatever happened.
+        // The second place's slot is whole whatever happened.
         ExpectSlot(fixture.OnCard(), 1, Place(2, 2, 2, 200), 2);
         ++runs;
       }
@@ -263,7 +267,7 @@ TEST(PlaceFile, SaysWhenStorageFails) {
     EXPECT_EQ(fixture.storage.OpenCount(), 0);
   }
   {
-    // The directory it is to go in is not there.
+    // The directory that the file belongs in does not exist.
     PlaceFixture fixture;
     EXPECT_EQ(fixture.file.Write("/nowhere/book", Place(1, 1, 1, 100)), PlaceStatus::kStoreFailed);
     EXPECT_EQ(fixture.file.StoreStatus(), StorageStatus::kNotFound);
@@ -299,8 +303,8 @@ TEST(SavedPlace, IsOfTheBookWhoseEpubItWasSavedFromUnderAnyTextRules) {
     (field == 0 ? other.epubBytes : other.epubDirectoryChecksum) += 1;
     EXPECT_FALSE(bn::epub::PlaceIsOf(place, other)) << field;
   }
-  // The same EPUB, written at another time, or a bundle of it made on a
-  // device and not on a computer.
+  // The same EPUB written at another time, or a bundle of it made on a device
+  // rather than on a computer.
   BundleBook copied = book;
   copied.epubModified += 510;
   EXPECT_TRUE(bn::epub::PlaceIsOf(place, copied));
@@ -309,14 +313,14 @@ TEST(SavedPlace, IsOfTheBookWhoseEpubItWasSavedFromUnderAnyTextRules) {
 TEST(SavedPlace, IsTakenAsItIsUnderItsOwnRules) {
   EXPECT_EQ(bn::epub::PlaceUnderItsRules(Place(0, 3, 40, 0), 10), (PlaceInChapter{.block = 3, .into = 40}));
   EXPECT_EQ(bn::epub::PlaceUnderItsRules(Place(0, 9, 40, 0), 10), (PlaceInChapter{.block = 9, .into = 40}));
-  // A block the chapter has not: its last.
+  // A block that the chapter does not have: the chapter's last block.
   EXPECT_EQ(bn::epub::PlaceUnderItsRules(Place(0, 10, 40, 0), 10), (PlaceInChapter{.block = 9, .into = 40}));
   EXPECT_EQ(bn::epub::PlaceUnderItsRules(Place(0, 0xFFFFFFFF, 1, 0), 10), (PlaceInChapter{.block = 9, .into = 1}));
   EXPECT_EQ(bn::epub::PlaceUnderItsRules(Place(0, 3, 40, 0), 0), (PlaceInChapter{}));
 }
 
-// A chapter whose blocks began where in the source the test says, in a
-// bundle written for it, and the place looking for a source finds there.
+// A chapter whose blocks began at the source positions that the test gives, in
+// a bundle written for it, and the place that a search for a source finds.
 struct SourceFixture {
   explicit SourceFixture(const std::vector<std::uint32_t>& sources) {
     EXPECT_EQ(storage.Start(), StorageStatus::kOk);
@@ -349,13 +353,13 @@ struct SourceFixture {
 
 TEST(SavedPlace, IsFoundByItsSourceUnderOtherRules) {
   SourceFixture fixture({100, 200, 350, 350, 500});
-  // The block that began there, so far into it.
+  // The block that began there, the same distance into it.
   EXPECT_EQ(fixture.Find(200, 7), (PlaceInChapter{.block = 1, .into = 7}));
   EXPECT_EQ(fixture.Find(100, 0), (PlaceInChapter{.block = 0, .into = 0}));
-  // Where two began at the same place, the later of them: a block is
-  // known by where it began and no more.
+  // Where two blocks began at the same place, the later of them: a block is
+  // identified only by where it began.
   EXPECT_EQ(fixture.Find(350, 3), (PlaceInChapter{.block = 3, .into = 3}));
-  // Where none began there now, the first after it, from its start.
+  // Where no block begins there now, the first block after it, from its start.
   EXPECT_EQ(fixture.Find(250, 9), (PlaceInChapter{.block = 2, .into = 0}));
   // After the last block's beginning: the chapter's end.
   EXPECT_EQ(fixture.Find(900, 9), (PlaceInChapter{.block = 5, .into = 0}));
@@ -370,7 +374,7 @@ TEST(SavedPlace, IsAtTheChaptersStartWhereNothingWasFound) {
   found.found = true;
   found.block = 12;
   found.source = 400;
-  // A block the chapter has not.
+  // A block that the chapter does not have.
   EXPECT_EQ(bn::epub::PlaceFromSource(Place(0, 4, 4, 400), found, 10), (PlaceInChapter{}));
   EXPECT_EQ(bn::epub::PlaceFromSource(Place(0, 4, 4, 400), found, 0), (PlaceInChapter{}));
 }

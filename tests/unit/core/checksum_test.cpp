@@ -37,8 +37,8 @@ TEST(Crc32, CanBeComputedInPieces) {
   }
 }
 
-// The checksum worked out a bit at a time, as its definition has it: slow,
-// and too plain to have a mistake of its own.
+// Computes the checksum one bit at a time, as its definition does: slowly, but
+// too simply to contain a mistake of its own.
 std::uint32_t BitAtATime(std::span<const std::uint8_t> data, std::uint32_t crc = 0) {
   crc = ~crc;
   for (const std::uint8_t byte : data) {
@@ -51,10 +51,11 @@ std::uint32_t BitAtATime(std::span<const std::uint8_t> data, std::uint32_t crc =
 }
 
 TEST(Crc32, IsTheSameWhereverTheBytesBeginAndHoweverManyThereAre) {
-  // Every length from none to a good many, begun at each of eight places
-  // in turn, from nothing and carried on from a checksum already begun:
-  // however the bytes are taken, one at a time or several, nothing of
-  // where they lie or how many there are may show.
+  // Checks every length from zero to the end of the buffer, starting at each of
+  // eight offsets in turn, both from a fresh start and continuing a checksum
+  // already begun. However Crc32 reads the bytes, one at a time or several
+  // together, the result must match BitAtATime's wherever the bytes lie and
+  // however many there are.
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same input every run, so that a failure can be found again.
   std::mt19937 random(1988);
   alignas(8) std::array<std::uint8_t, 96> bytes{};

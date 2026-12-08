@@ -62,8 +62,7 @@ std::string StyleText(const CssStyle& style) {
     } else if (value.kind == CssValue::Kind::kLength) {
       text = Number(value.number) + bn::epub::CssUnitName(value.unit);
     } else {
-      // The kind of face; and names, which a cascade never gives, would
-      // show beside it.
+      // The kind of face, followed by any names, which a cascade never returns.
       text = "{" + std::string(bn::epub::CssFamilyClassName(value.familyClass)) + "}" + std::string(value.families);
     }
     out += (out.empty() ? "" : "; ") + std::string(bn::epub::CssPropertyName(property)) + ": " + text;
@@ -71,8 +70,8 @@ std::string StyleText(const CssStyle& style) {
   return out;
 }
 
-// A table of rules, and beside it the plain working-out of the same
-// rules, both told of the same sheets.
+// A table of rules, and beside it the reference implementation of the same
+// rules, both given the same sheets.
 class Book {
  public:
   explicit Book(std::size_t bytes = 65536) : memory_(bytes), rules(memory_) {}
@@ -93,8 +92,8 @@ class Book {
     return sheet;
   }
 
-  // Whether the table has every rule it was told of, so that the two can
-  // be set side by side.
+  // Whether the table holds every rule it was given, so that the two can be
+  // compared.
   bool Whole() const { return rules.LeftOutForRoom() == 0 && rules.LeftOutForNodes() == 0; }
 
  private:
@@ -105,22 +104,22 @@ class Book {
   bn::test::CssReference reference;
 };
 
-// What going through a document came to.
+// The result of walking through a document.
 struct Walked {
-  // A line for each element: a space for each element it is inside, its
-  // name, then what was set for it in braces, then what was set for its
-  // first letter after "first-letter", each only if anything was.
+  // A line for each element: a space for each element that contains it, its
+  // name, then what the cascade set for it in braces, then what it set for its
+  // first letter after "first-letter", each only if it set anything.
   std::string lines;
   std::uint32_t tooDeep = 0;
   std::uint32_t tooManyClasses = 0;
   std::uint64_t mostWork = 0;
   std::uint64_t mostAllowed = 0;  // The most that MostWorkFor() allowed any element.
   std::size_t levelBytes = 0;
-  bool agreed = true;  // The plain working-out said the same of every element.
+  bool agreed = true;  // The reference implementation agreed on every element.
 };
 
-// Goes through `document` with a cascade over the book's rules, given
-// `sheets`, and with the plain working-out beside it.
+// Walks through `document` with a cascade over the book's rules, given
+// `sheets`, and with the reference implementation beside it.
 Walked Walk(Book& book, const std::vector<std::uint8_t>& sheets, std::string_view document,
             std::size_t cascadeBytes = 4096) {
   class Walker final : public bn::epub::XmlHandler {
@@ -146,7 +145,7 @@ Walked Walk(Book& book, const std::vector<std::uint8_t>& sheets, std::string_vie
       CssStyle plain;
       CssStyle plainFirstLetter;
       book_.reference.Open(name, pairs, plain, plainFirstLetter);
-      // The two can only be set side by side if the table has every rule.
+      // The two can be compared only if the table holds every rule.
       if (book_.Whole() && (!bn::test::CssReference::Same(style, plain) ||
                             !bn::test::CssReference::Same(firstLetter, plainFirstLetter))) {
         walked_.agreed = false;
@@ -196,7 +195,7 @@ Walked Walk(Book& book, const std::vector<std::uint8_t>& sheets, std::string_vie
   return walked;
 }
 
-// What one sheet comes to for a document.
+// Returns what one sheet sets for each element of a document.
 std::string Styles(std::string_view sheet, std::string_view document) {
   Book book;
   const std::uint8_t number = book.Sheet(sheet);
@@ -211,12 +210,12 @@ TEST(CssCascade, GivesAnElementWhatTheRulesThatAreTrueOfItSet) {
             " p {text-indent: 0px; margin-top: 1em; float: left}\n"
             " p {margin-top: 1em}\n"
             " span {text-indent: 0px}\n");
-  // Every part of a selector's last part has to be true.
+  // Every condition of a selector's last part has to match.
   EXPECT_EQ(Styles("p.a.b#x { float: left }",
                    "<d><p class='a b' id='x'/><p class='b a c' id='x'/><p class='a' id='x'/><p class='a b'/>"
                    "<q class='a b' id='x'/><p class='a b' id='y'/></d>"),
             "d\n p {float: left}\n p {float: left}\n p\n p\n q\n p\n");
-  // With no rules, and with none that are true of anything, nothing is set.
+  // With no rules, or with none that match anything, the cascade sets nothing.
   EXPECT_EQ(Styles("", "<a><b/></a>"), "a\n b\n");
   EXPECT_EQ(Styles("p { margin: 0 }", "<a><b/></a>"), "a\n b\n");
 }
@@ -228,19 +227,21 @@ TEST(CssCascade, TakesAnElementsNameInAnyCaseAndItsClassesAndIdAsWritten) {
 }
 
 TEST(CssCascade, LetsTheSelectorThatRanksHigherWin) {
-  // An id over a class over an element's name, wherever each is written.
+  // An id wins over a class, and a class over an element's name, wherever each
+  // is written.
   EXPECT_EQ(Styles("#x { float: left } .a { float: right } p { float: none }",
                    "<d><p class='a' id='x'/><p class='a'/><p/></d>"),
             "d\n p {float: left}\n p {float: right}\n p {float: none}\n");
-  // More of the same kind over fewer; and an attribute counts as a class.
+  // More of the same kind win over fewer, and an attribute test counts as a
+  // class.
   EXPECT_EQ(Styles("p.a.b { width: 2px } p.a { width: 1px } div p { height: 2px } p { height: 1px } "
                    "p[lang] { text-indent: 2px } p.a { text-indent: 1px } p { text-indent: 0 }",
                    "<div><p class='a b' lang='en'/></div>"),
             "div\n p {text-indent: 1px; width: 2px; height: 2px}\n");
-  // One of a higher kind over any number of a lower: a class over eight
-  // element names, and an id over as many classes as a selector can have,
-  // with `:link`, which counts as one, written as often as there is room
-  // to write it.
+  // One of a higher kind wins over any number of a lower kind: a class over
+  // eight element names, and an id over as many classes as a selector can have,
+  // with `:link`, which counts as a class, written as often as there is room
+  // for it.
   std::string links;
   for (int i = 0; i < 190; ++i) {
     links += ":link";
@@ -258,7 +259,8 @@ TEST(CssCascade, LetsWhatIsWrittenLaterWinBetweenSelectorsOfOneRank) {
   EXPECT_EQ(
       Styles(".b { float: left } .a { float: right } .b { width: 1px } p { width: 2px }", "<d><p class='a b'/></d>"),
       "d\n p {float: right; width: 1px}\n");
-  // Within one rule the same: the last, unless an earlier one is important.
+  // Within one rule, the same: the last declaration wins, unless an earlier one
+  // is important.
   EXPECT_EQ(Styles("p { float: left; float: right; width: 1px !important; width: 2px; margin: 1px; margin-top: 2px }",
                    "<p/>"),
             "p {margin-top: 2px; margin-right: 1px; margin-bottom: 1px; margin-left: 1px; float: right; width: 1px}\n");
@@ -307,7 +309,8 @@ TEST(CssCascade, GivesAListOfFamiliesAsTheKindOfFaceItComesTo) {
       "line-height: 1; font-variant-numeric: normal}\n"
       " q {font-family: inherit}\n"
       " em\n");
-  // An element's own `style` is given the same way, and wins.
+  // The cascade returns an element's own `style` the same way, and the `style`
+  // wins.
   EXPECT_EQ(Styles("p { font-family: Georgia }",
                    "<d><p style='font-family: \"Letter Gothic\", serif'/><p style=\"font: 1em 'Gill Sans'\"/></d>"),
             "d\n"
@@ -317,7 +320,7 @@ TEST(CssCascade, GivesAListOfFamiliesAsTheKindOfFaceItComesTo) {
 }
 
 TEST(CssCascade, GivesWhatStandsBeforeAnItemOfAList) {
-  // The last of the properties, by its own name and by the one that says
+  // The last of the properties, by its own name and by the shorthand that sets
   // three things at once; from a rule, and from an element's own `style`.
   EXPECT_EQ(Styles("ol.toc { list-style-type: none } ul { list-style: square inside } "
                    "ol { list-style-type: lower-latin; height: 1px } li.x { list-style: inherit }",
@@ -341,19 +344,20 @@ TEST(CssRules, KeepsOfAListOfFamiliesAByteAndNoneOfItsNames) {
       "'Times New Roman', serif }");
   EXPECT_EQ(longNames.rules.Bytes(), shortName.rules.Bytes());
   EXPECT_EQ(longNames.rules.Names(), 1U) << "the element's name, and no family's";
-  // It takes what a word does: the property, the form and a byte.
+  // It takes as many bytes as a keyword does: the property, the form and a
+  // byte.
   Book word;
   (void)word.Sheet("p { font-style: italic }");
   EXPECT_EQ(shortName.rules.Bytes(), word.rules.Bytes());
 }
 
 TEST(CssCascade, FollowsASelectorOutThroughTheElementsAnElementIsInside) {
-  // Inside, at any depth; and straight inside.
+  // Inside, at any depth; and directly inside.
   EXPECT_EQ(Styles("div p { float: left } div > p { width: 1px } section div i { height: 1px }",
                    "<section><p/><div><p><i/></p><q><p/></q></div></section>"),
             "section\n p\n div\n  p {float: left; width: 1px}\n   i {height: 1px}\n  q\n   p {float: left}\n");
-  // The nearest element that will do is not always the one: here the
-  // nearest `b` is not straight inside an `a`, and one further out is.
+  // The nearest element that matches is not always the right one: here the
+  // nearest `b` is not directly inside an `a`, and one further out is.
   EXPECT_EQ(Styles("a > b c { float: left } a > b > c d { width: 1px }",
                    "<a><b><x><b><c><y><c><d/></c></y></c></b></x></b></a>"),
             "a\n b\n  x\n   b\n    c {float: left}\n     y\n      c {float: left}\n       d\n");
@@ -365,8 +369,8 @@ TEST(CssCascade, FollowsASelectorOutThroughTheElementsAnElementIsInside) {
 }
 
 TEST(CssCascade, FollowsASelectorBackThroughTheElementsBeforeAnElement) {
-  // The element straight before, text between them or not, inside the
-  // same element; never an element's parent, nor one inside another.
+  // The element directly before, with or without text between them, inside the
+  // same element; never an element's parent, nor one inside another element.
   EXPECT_EQ(Styles("h2 + p { text-indent: 0 }",
                    "<d><h2/><p/><p/><h2/>text<p/><h2><p/></h2><q><h2/></q><p/><h2/><i/><p/></d>"),
             "d\n h2\n p {text-indent: 0px}\n p\n h2\n p {text-indent: 0px}\n h2\n  p\n q\n  h2\n p\n h2\n i\n p\n");
@@ -375,8 +379,8 @@ TEST(CssCascade, FollowsASelectorBackThroughTheElementsBeforeAnElement) {
                    "<hgroup><h2/><p/><p/><p/><p/><p/></hgroup>"),
             "hgroup\n h2\n p\n p {width: 1px; height: 1px}\n p {height: 1px}\n p {float: left; height: 1px}\n"
             " p {height: 1px}\n");
-  // The element before one that the element is inside; and before the
-  // first of all there is nothing.
+  // The element before an element that contains it; and nothing comes before
+  // the very first element.
   EXPECT_EQ(Styles("tr + tr td { float: left } i + tr > td + td { width: 1px } * + table { height: 1px }",
                    "<table><tr><td/></tr><tr><td/><td/></tr><i/><tr><td/><td/></tr></table>"),
             "table\n tr\n  td\n tr\n  td {float: left}\n  td {float: left}\n i\n tr\n  td\n  td {width: 1px}\n");
@@ -386,7 +390,7 @@ TEST(CssCascade, AsksOfAnAttributeWhatTheSelectorAsks) {
   const std::string document =
       "<d><p/><p a=''/><p a='x'/><p a='x y'/><p a='y x-z'/><p a='x-z'/><p a='xz'/><p a='zx'/><p a='X'/></d>";
   const auto which = [&document](std::string_view selector) {
-    // Which of the nine it is true of, as a row of marks.
+    // Which of the nine it matches, as a row of marks.
     const std::string lines = Styles(std::string(selector) + " { float: left }", document);
     std::string marks;
     for (std::size_t at = lines.find("\n p"); at != std::string::npos; at = lines.find("\n p", at + 1)) {
@@ -407,11 +411,11 @@ TEST(CssCascade, AsksOfAnAttributeWhatTheSelectorAsks) {
   EXPECT_EQ(which("[a^='']"), ".........");
   EXPECT_EQ(which("[a$='']"), ".........");
   EXPECT_EQ(which("[a*='']"), ".........");
-  // Any case, of the value's letters, if the selector says so.
+  // The value's letters in any case, if the selector says so.
   EXPECT_EQ(which("[a=x i]"), "..x.....x");
   EXPECT_EQ(which("[a~=X i]"), "..xx....x");
   EXPECT_EQ(which("[a*=Z i]"), "....xxxx.");
-  // More than one thing asked: all of them.
+  // More than one attribute test: all of them must match.
   EXPECT_EQ(which("[a^=x][a$=z]"), ".....xx..");
   EXPECT_EQ(which("[a][b]"), ".........");
 }
@@ -452,15 +456,16 @@ TEST(CssCascade, GivesADocumentTheSheetsItAsksForAndNoOthers) {
   EXPECT_EQ(Walk(book, {first}, document).lines, "div\n p {float: left; width: 1px}\n");
   EXPECT_EQ(Walk(book, {second}, document).lines, "div\n p {float: right; height: 1px}\n");
   EXPECT_EQ(Walk(book, {}, document).lines, "div\n p\n");
-  // A sheet given later wins over one given earlier, whichever was added
-  // to the table first; unless a selector of the earlier ranks higher.
+  // A sheet given later wins over one given earlier, whichever was added to the
+  // table first, unless a selector of the earlier sheet has a higher
+  // specificity.
   EXPECT_EQ(Walk(book, {first, second, third}, document).lines,
             "div\n p {text-indent: 0px; float: none; width: 1px; height: 1px}\n");
   EXPECT_EQ(Walk(book, {third, second, first}, document).lines,
             "div\n p {text-indent: 0px; float: left; width: 1px; height: 1px}\n");
   EXPECT_EQ(Walk(book, {third, first}, document).lines, "div\n p {text-indent: 0px; float: left; width: 1px}\n");
-  // A sheet given twice is as if it were only where it was given last; a
-  // number that is no sheet's is passed over.
+  // A sheet given twice counts as if it were given only in its last place, and
+  // the cascade skips a number that belongs to no sheet.
   EXPECT_EQ(Walk(book, {first, third, first}, document).lines, "div\n p {text-indent: 0px; float: left; width: 1px}\n");
   EXPECT_EQ(Walk(book, {9, first, 200}, document).lines, "div\n p {float: left; width: 1px}\n");
 }
@@ -478,8 +483,8 @@ TEST(CssCascade, LooksAtOnlySoManyOfAnElementsClasses) {
   const Walked over = Walk(book, {sheet}, "<d><p class='" + classes + " late'/><p class='late'/></d>");
   EXPECT_EQ(over.lines, "d\n p {float: left; width: 1px}\n p {height: 1px}\n");
   EXPECT_EQ(over.tooManyClasses, 1U);
-  // A class written twice is looked at twice, and counts for one: the
-  // selectors kept under it are tried once, however often it is written.
+  // A class written twice is examined twice but counts once: the cascade tries
+  // the selectors kept under it once, however often it is written.
   EXPECT_EQ(Walk(book, {sheet}, "<p class='c0 c0  c0 c15'/>").lines, "p {float: left; width: 1px}\n");
   std::string many;
   for (int i = 0; i < 100; ++i) {
@@ -495,8 +500,8 @@ TEST(CssCascade, LooksAtOnlySoManyOfAnElementsClasses) {
 
 TEST(CssCascade, KeepsOfAnOpenElementOnlyABitForEachNode) {
   Book book;
-  // No selector asks anything of the elements around the one it styles:
-  // nothing is kept, and no depth is too deep.
+  // No selector tests the elements around the one it styles: the cascade keeps
+  // nothing, and no depth is too deep.
   const std::uint8_t plain = book.Sheet("p { float: left } .a { width: 1px }");
   EXPECT_EQ(book.rules.Nodes(), 0U);
   std::string deep;
@@ -510,7 +515,7 @@ TEST(CssCascade, KeepsOfAnOpenElementOnlyABitForEachNode) {
   EXPECT_EQ(nothingKept.levelBytes, 0U);
   EXPECT_EQ(nothingKept.tooDeep, 0U);
 
-  // "div" and "div p" are two nodes, however many selectors ask for them.
+  // "div" and "div p" are two nodes, however many selectors test them.
   const std::uint8_t around =
       book.Sheet("div p { float: right } div > i { height: 1px } div p + q, div p + i { width: 2px }");
   EXPECT_EQ(book.rules.Nodes(), 2U);
@@ -522,9 +527,9 @@ TEST(CssCascade, GivesAnElementTooDeepToKeepTheRulesThatAskNothingOfTheElementsA
   const std::uint8_t sheet = book.Sheet(
       "p { float: left } d p { width: 1px } d > p { height: 1px } "
       "p + p { text-indent: 0 } p > i { line-height: 1 } p i { font-size: 1em }");
-  // Room for two open elements: the third deep is not kept, though it is
-  // still asked about the two outside it; what is inside it is asked only
-  // what can be told from itself.
+  // Room for two open elements: the cascade does not keep the element three
+  // deep, though it still tests that element against the two outside it. It
+  // tests an element inside that one only on what the element itself shows.
   const std::string_view document = "<d><p><i/><i/><p><i/></p></p><p/><p/></d>";
   const Walked roomy = Walk(book, {sheet}, document);
   EXPECT_EQ(roomy.tooDeep, 0U);
@@ -548,7 +553,8 @@ TEST(CssCascade, GivesAnElementTooDeepToKeepTheRulesThatAskNothingOfTheElementsA
             "   i\n"
             " p {text-indent: 0px; float: left; width: 1px; height: 1px}\n"
             " p {text-indent: 0px; float: left; width: 1px; height: 1px}\n");
-  // With room for one, an element is not known by the one after it.
+  // With room for one, the cascade does not remember an element for the element
+  // after it.
   const Walked one = Walk(book, {sheet}, document, roomy.levelBytes);
   EXPECT_EQ(one.lines,
             "d\n"
@@ -596,10 +602,10 @@ TEST(CssCascade, DoesNotSeeRulesAddedSinceTheDocumentBegan) {
 }
 
 TEST(CssCascade, DoesNoMoreWorkForAnElementThanItSays) {
-  // Forty selectors that a `p` has to be tried against. Each asks eight
-  // things of an element far outside it, which makes forty nodes for
-  // every element to be tried against, and each asks for six elements
-  // straight inside one another on the way out, which have to be looked
+  // Forty selectors that the cascade has to try a `p` against. Each tests eight
+  // things of an element far outside it, which makes forty nodes that the
+  // cascade tries every element against. Each also asks for six elements
+  // directly inside one another on the way out, which the cascade has to look
   // for at every depth.
   std::string sheet;
   for (int i = 0; i < 40; ++i) {
@@ -609,8 +615,8 @@ TEST(CssCascade, DoesNoMoreWorkForAnElementThanItSays) {
   const std::uint8_t number = book.Sheet(sheet);
   ASSERT_TRUE(book.Whole());
   EXPECT_EQ(book.rules.Nodes(), 41U);
-  // A `p` thirty deep in `a`, with thirty attributes of which the one
-  // asked about is the last, so that each asking goes through them all.
+  // A `p` thirty deep in `a` elements, with thirty attributes of which the one
+  // tested is the last, so that each test goes through them all.
   std::string document = "<r>";
   for (int i = 0; i < 30; ++i) {
     document += "<a>";
@@ -626,8 +632,8 @@ TEST(CssCascade, DoesNoMoreWorkForAnElementThanItSays) {
   document += "</r>";
   const Walked walked = Walk(book, {number}, document);
   EXPECT_TRUE(walked.agreed);
-  // The most it says is within twice what such a document takes: it is
-  // not so far above that it says nothing.
+  // The bound that MostWorkFor() states is within twice what such a document
+  // takes, so it is not so loose that it means nothing.
   EXPECT_LE(walked.mostWork, walked.mostAllowed);
   EXPECT_GT(walked.mostWork * 2, walked.mostAllowed);
 }
@@ -642,8 +648,9 @@ TEST(CssRules, KeepsEachNameOnceAndCountsWhatItHolds) {
   EXPECT_EQ(book.rules.Selectors(), 1U);
   EXPECT_EQ(book.rules.Names(), 2U);
   EXPECT_EQ(book.rules.Nodes(), 0U);
-  // Two names of 4 bytes, the letters and 2 for where each is; a rule of
-  // 3; a selector of 8 and 6 for its part; a declaration of 4, counted.
+  // Two names, each of 4 bytes, its letters and 2 for where it is; a rule of 3;
+  // a selector of 8 and 6 for its part; and a declaration of 4, after the byte
+  // that counts the rule's declarations.
   EXPECT_EQ(book.rules.Bytes(), 2U + (4 + 1 + 2) + (4 + 4 + 2) + 3 + (8 + 6) + (1 + 4));
 
   // The same names again cost nothing: only the rule and its selector.
@@ -654,8 +661,8 @@ TEST(CssRules, KeepsEachNameOnceAndCountsWhatItHolds) {
   EXPECT_EQ(book.rules.Sheets(), 2U);
   EXPECT_EQ(book.rules.Rules(), 2U);
 
-  // A rule with several selectors keeps what it sets once; a number that
-  // needs four bytes takes them.
+  // A rule with several selectors stores its declarations once; a number that
+  // needs four bytes takes four.
   const std::size_t middle = book.rules.Bytes();
   (void)book.Sheet("p, .note, p.note { text-indent: 99999px; float: left }");
   EXPECT_EQ(book.rules.Selectors(), 5U);
@@ -699,7 +706,7 @@ TEST(CssRules, LeavesOutWholeARuleThereIsNoRoomForAndKeepsTheRest) {
   cascade.Open("i", bn::epub::XmlAttributes(nullptr), style, firstLetter);
   EXPECT_EQ(StyleText(style), "width: 2px");
 
-  // With no room at all, or next to none, every rule is left out and
+  // With no room at all, or almost none, the table leaves out every rule and
   // nothing else happens.
   for (const std::size_t bytes : {0U, 1U, 2U, 5U, 9U}) {
     Book small(bytes);
@@ -711,9 +718,9 @@ TEST(CssRules, LeavesOutWholeARuleThereIsNoRoomForAndKeepsTheRest) {
 }
 
 TEST(CssRules, HoldsRulesUpToTheLastByteOfItsBlock) {
-  // The same sheet in blocks of every size up to what it needs: each
-  // keeps as many of its rules as fit, from the first, and what it keeps
-  // is true of the same elements.
+  // The same sheet in blocks of every size up to what it needs: each table
+  // keeps as many of its rules as fit, from the first, and the rules it keeps
+  // match the same elements.
   const std::string sheet =
       "p { float: left } div.a > p { width: 1px } h2 + p.b { height: 1px } "
       "#c { text-indent: 0; font-family: \"Courier New\", serif }";
@@ -748,7 +755,7 @@ TEST(CssRules, LeavesOutARuleThatWouldTakeItPastTheMostNodes) {
   EXPECT_EQ(book.rules.LeftOutForNodes(), 1U);
   EXPECT_EQ(book.rules.LeftOutForRoom(), 0U);
   EXPECT_EQ(book.rules.Rules(), CssRules::kMaxNodes + 1);
-  // A rule that asks only for nodes there already are is still taken.
+  // The table still accepts a rule that needs only nodes that already exist.
   std::vector<std::uint8_t> memory(4096);
   CssCascade cascade(book.rules, memory);
   const std::array<std::uint8_t, 1> sheets = {number};
@@ -779,9 +786,9 @@ TEST(CssRules, GoesBackToWhereItStood) {
   const std::size_t names = book.rules.Names();
   const std::size_t nodes = book.rules.Nodes();
 
-  // A document's own rules: new names before and after the old in order,
-  // more selectors under the old names, new nodes, one that is tried
-  // against everything.
+  // A document's own rules: new names that sort before and after the old ones,
+  // more selectors under the old names, new nodes, and a rule that the cascade
+  // tries against every element.
   std::uint8_t own = 0;
   ASSERT_TRUE(book.rules.BeginSheet(own));
   CssReader reader;
@@ -812,13 +819,13 @@ TEST(CssRules, GoesBackToWhereItStood) {
   EXPECT_EQ(book.rules.Sheets(), 1U);
   EXPECT_EQ(book.rules.Rules(), 3U);
   EXPECT_EQ(book.rules.Selectors(), 3U);
-  // What was there before is as it was, to the plain working-out too,
-  // which was never told of the sheet that came and went.
+  // What was there before is unchanged, and agrees with the reference
+  // implementation, which never saw the sheet that came and went.
   EXPECT_EQ(Walk(book, {kept, own}, document).lines, before);
 
-  // A small sheet in the place of the one that went, which leaves most of
-  // what that one wrote where it was: none of it is found again, not the
-  // rule for every element nor the ones under names that stayed.
+  // A small sheet in place of the removed one, which leaves most of what the
+  // removed sheet wrote in place: the cascade finds none of it again, neither
+  // the rule for every element nor the rules under names that stayed.
   std::uint8_t small = 0xFF;
   ASSERT_TRUE(book.rules.BeginSheet(small));
   bn::core::MemoryByteSource smallSource(Bytes("u { float: none }"));
@@ -829,13 +836,13 @@ TEST(CssRules, GoesBackToWhereItStood) {
             "div\n i\n p {float: left; width: 1px}\n a\n  p {float: left; width: 1px}\n q\n");
   book.rules.BackTo(place);
 
-  // And it can be added to again, from the same number.
+  // And the table accepts sheets again, from the same number.
   const std::uint8_t again = book.Sheet("q { float: right } div p + q { width: 3px }");
   EXPECT_EQ(again, 1);
   EXPECT_EQ(Walk(book, {kept, again}, "<div><p/><q/></div>").lines,
             "div\n p {float: left}\n q {float: right; width: 3px}\n");
 
-  // A place that is no longer one is left alone.
+  // BackTo() ignores a place that is no longer valid.
   const CssRules::Place later = book.rules.Here();
   book.rules.BackTo(place);
   const std::size_t now = book.rules.Bytes();
@@ -851,7 +858,7 @@ TEST(CssRules, TakesASheetAtATimeAndOnlySoManySheets) {
   std::vector<std::uint8_t> memory(4096);
   CssRules rules(memory);
   std::uint8_t sheet = 0xFF;
-  // Rules told outside a sheet are not kept.
+  // The table does not keep rules reported outside a sheet.
   CssReader reader;
   bn::core::MemoryByteSource outside(Bytes("p { float: left }"));
   EXPECT_EQ(reader.Read(outside, rules), CssStatus::kOk);
@@ -983,8 +990,8 @@ TEST(CssCascade, SaysWhatThePlainWorkingOutSaysOfSheetsAndDocumentsMadeAtRandom)
       styled += static_cast<std::size_t>(std::count(walked.lines.begin(), walked.lines.end(), '{'));
     }
   }
-  // It was not all about nothing: there were elements, and rules that
-  // were true of a good part of them.
+  // The test was not empty: there were elements, and rules that matched a good
+  // share of them.
   EXPECT_GT(elements, 10000U);
   EXPECT_GT(styled * 3, elements);
 }

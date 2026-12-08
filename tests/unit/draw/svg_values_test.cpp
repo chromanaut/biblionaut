@@ -32,8 +32,8 @@ constexpr Fixed Units(double value) { return static_cast<Fixed>(value * kFixedOn
 
 // ---- Lengths ----
 
-// A length in pixels, where a percentage is of 200. Or -1 if `text` is not
-// a length.
+// Returns a length in pixels, taking a percentage of 200, or -1 if `text` is
+// not a length.
 double Pixels(std::string_view text) {
   SvgLength length;
   bool clamped = false;
@@ -51,10 +51,10 @@ TEST(SvgValues, ReadsALengthInEachOfItsUnits) {
   EXPECT_DOUBLE_EQ(Pixels("72pt"), 96);
   EXPECT_DOUBLE_EQ(Pixels("3pc"), 48);
   EXPECT_DOUBLE_EQ(Pixels("1in"), 96);
-  // The number is held to a 4096th before it is made into pixels.
+  // The number is rounded to a 4096th before it is converted to pixels.
   EXPECT_NEAR(Pixels("2.54cm"), 96, 0.01);
   EXPECT_NEAR(Pixels("25.4mm"), 96, 0.01);
-  // The "e" of "em" is not the start of an exponent, and that of "1e2" is.
+  // The "e" of "em" does not start an exponent, but the "e" of "1e2" does.
   EXPECT_DOUBLE_EQ(Pixels("2em"), 32);
   EXPECT_DOUBLE_EQ(Pixels("2ex"), 16);
   EXPECT_DOUBLE_EQ(Pixels("1e2"), 100);
@@ -76,7 +76,7 @@ TEST(SvgValues, RefusesWhatIsNotALength) {
     SvgLength length = {.value = 7, .unit = SvgUnit::kIn};
     bool clamped = false;
     EXPECT_FALSE(ParseSvgLength(text, length, clamped)) << text;
-    // And leaves what it was given as it was.
+    // ParseSvgLength also leaves the length it was given unchanged.
     EXPECT_EQ(length.value, 7) << text;
     EXPECT_EQ(length.unit, SvgUnit::kIn) << text;
   }
@@ -88,8 +88,8 @@ TEST(SvgValues, ALengthTooLargeIsHeld) {
   ASSERT_TRUE(ParseSvgLength("400000in", length, clamped));
   EXPECT_EQ(bn::draw::LengthIn(length, 0, clamped), bn::draw::kFixedMax);
   EXPECT_TRUE(clamped);
-  // A percentage as large as a number can be, of the widest whole: held,
-  // where multiplying the two would go past 64 bits.
+  // A percentage as large as a number can be, of the widest whole: LengthIn
+  // clamps the result, where multiplying the two would go past 64 bits.
   std::string huge = "8";
   huge.append(30, '9');
   for (const char* sign : {"", "-"}) {
@@ -100,7 +100,7 @@ TEST(SvgValues, ALengthTooLargeIsHeld) {
         << sign;
     EXPECT_TRUE(clamped);
   }
-  // And a percentage is what it was, either side of nothing.
+  // A percentage works the same on either side of zero.
   clamped = false;
   ASSERT_TRUE(ParseSvgLength("37.5%", length, clamped));
   EXPECT_EQ(bn::draw::LengthIn(length, Units(600), clamped), Units(225));
@@ -133,16 +133,16 @@ TEST(SvgValues, RefusesAListWithAnythingElseInIt) {
   }
 }
 
-// ---- Colours ----
+// ---- Colors ----
 
-// The gray a colour is drawn in, or -1 if `text` is not a colour.
+// Returns the gray that a color is drawn in, or -1 if `text` is not a color.
 int Gray(std::string_view text) {
   std::uint8_t gray = 99;
   std::uint8_t alpha = 99;
   return ParseSvgColour(text, gray, alpha) ? gray : -1;
 }
 
-// How solid it is.
+// Returns how opaque the color is.
 int Alpha(std::string_view text) {
   std::uint8_t gray = 99;
   std::uint8_t alpha = 99;
@@ -175,10 +175,10 @@ TEST(SvgValues, ReadsAColourEachWayItIsWritten) {
   EXPECT_EQ(Gray("#FFFFFF"), 255);
   EXPECT_EQ(Gray("#808080"), 128);
   EXPECT_EQ(Gray(" #333333 "), 0x33);
-  // A digit by itself stands for two the same.
+  // A single digit stands for that digit twice.
   EXPECT_EQ(Gray("#abc"), Gray("#aabbcc"));
   EXPECT_EQ(Gray("#f00"), GrayOf(255, 0, 0));
-  // A fourth part says how solid it is.
+  // A fourth part sets how opaque the color is.
   EXPECT_EQ(Alpha("#fff"), 255);
   EXPECT_EQ(Alpha("#ff000080"), 128);
   EXPECT_EQ(Gray("#ff000080"), GrayOf(255, 0, 0));
@@ -189,7 +189,7 @@ TEST(SvgValues, ReadsAColourEachWayItIsWritten) {
   EXPECT_EQ(Gray("rgb(50%, 50%, 50%)"), 128);
   EXPECT_EQ(Gray("RGB( 1 , 2 , 3 )"), GrayOf(1, 2, 3));
   EXPECT_EQ(Gray("rgb(10 20 30)"), GrayOf(10, 20, 30));
-  // Parts beyond what there is are held to it.
+  // A part outside its range is clamped to the range.
   EXPECT_EQ(Gray("rgb(300, -5, 255.4)"), GrayOf(255, 0, 255));
   EXPECT_EQ(Alpha("rgba(0, 0, 0, 0.5)"), 128);
   EXPECT_EQ(Alpha("rgb(0 0 0 / 50%)"), 128);
@@ -233,8 +233,8 @@ TEST(SvgValues, ReadsAPaint) {
   ASSERT_TRUE(ParseSvgPaint("rgba(0,0,0,.25)", paint));
   EXPECT_EQ(paint.alpha, 64);
 
-  // A reference to something defined elsewhere, alone and with what to
-  // use in its place.
+  // A reference to a paint defined elsewhere, alone and with a paint to use in
+  // its place.
   ASSERT_TRUE(ParseSvgPaint("url(#gradient)", paint));
   EXPECT_TRUE(paint.server);
   EXPECT_EQ(paint.kind, SvgPaint::Kind::kNone);
@@ -266,7 +266,7 @@ TEST(SvgValues, ReadsHowSolidAsAPartOf255) {
   EXPECT_EQ(solid(" 0.75 "), 191);
   EXPECT_EQ(solid("50%"), 128);
   EXPECT_EQ(solid("100%"), 255);
-  // Beyond the ends, it is held to them.
+  // A value beyond either end is clamped to that end.
   EXPECT_EQ(solid("2"), 255);
   EXPECT_EQ(solid("-1"), 0);
   EXPECT_EQ(solid("250%"), 255);
@@ -284,10 +284,10 @@ TEST(SvgValues, ReadsAViewBox) {
   EXPECT_EQ(box, (SvgBox{.x = 0, .y = 0, .width = Units(100), .height = Units(50)}));
   ASSERT_TRUE(ParseSvgViewBox(" -1.5,2 , 3.25\n4e1 ", box, clamped));
   EXPECT_EQ(box, (SvgBox{.x = Units(-1.5), .y = Units(2), .width = Units(3.25), .height = Units(40)}));
-  // Numbers run together as path data has them.
+  // Numbers can run together, as they can in path data.
   ASSERT_TRUE(ParseSvgViewBox("0 0 10-5", box, clamped));
   EXPECT_EQ(box.height, Units(-5));
-  // A box of no size is read as it is written.
+  // ParseSvgViewBox reads a box of no size as it is written.
   ASSERT_TRUE(ParseSvgViewBox("0 0 0 0", box, clamped));
   EXPECT_EQ(box.width, 0);
   EXPECT_FALSE(clamped);
@@ -358,19 +358,19 @@ void ExpectPlaced(const Placed& placed, double left, double top, double right, d
 }
 
 TEST(SvgValues, FitsABoxIntoASpaceAsItIsTold) {
-  // A box twice as wide as it is high, into a square: it fits by its
-  // width, and what is left over is above and below it.
+  // A box twice as wide as it is high, fitted into a square: its width fills
+  // the square, and the space left over is above and below it.
   const SvgBox box = {.x = Units(10), .y = Units(20), .width = Units(100), .height = Units(50)};
   const SvgBox space = {.x = Units(5), .y = Units(7), .width = Units(200), .height = Units(200)};
   ExpectPlaced(Fitted(box, space, "xMidYMid meet"), 5, 57, 205, 157);
   ExpectPlaced(Fitted(box, space, "xMidYMin"), 5, 7, 205, 107);
   ExpectPlaced(Fitted(box, space, "xMinYMax meet"), 5, 107, 205, 207);
-  // Made to cover the square, it is as high as it and twice as wide, and
-  // what hangs over is to the left and the right.
+  // Scaled to cover the square, the box is as high as the square and twice as
+  // wide, and the part that overhangs is to the left and the right.
   ExpectPlaced(Fitted(box, space, "xMidYMid slice"), -95, 7, 305, 207);
   ExpectPlaced(Fitted(box, space, "xMinYMid slice"), 5, 7, 405, 207);
   ExpectPlaced(Fitted(box, space, "xMaxYMax slice"), -195, 7, 205, 207);
-  // Stretched, it is the square.
+  // Stretched, the box fills the square exactly.
   ExpectPlaced(Fitted(box, space, "none"), 5, 7, 205, 207);
 
   // A tall box into a wide space fits by its height.
@@ -379,9 +379,9 @@ TEST(SvgValues, FitsABoxIntoASpaceAsItIsTold) {
   ExpectPlaced(Fitted(tall, wide, "xMidYMid"), 137.5, 0, 162.5, 100);
   ExpectPlaced(Fitted(tall, wide, "xMaxYMid"), 275, 0, 300, 100);
 
-  // A box thousands of units across, as a book's drawing can be, comes
-  // out where it should to a fiftieth of a pixel: a factor is held to a
-  // part in a million, and this one is multiplied by 31,976.
+  // A box thousands of units across, as a book's drawing can be, lands within a
+  // fiftieth of a pixel of where it should: a factor is exact to a part in a
+  // million, and this one is multiplied by 31,976.
   const SvgBox large = {.x = 0, .y = 0, .width = Units(31976), .height = Units(20000)};
   const SvgBox page = {.x = 0, .y = 0, .width = Units(480), .height = Units(800)};
   ExpectPlaced(Fitted(large, page, "xMidYMid"), 0, 400 - (240.0 * 20000 / 31976), 480, 400 + (240.0 * 20000 / 31976),

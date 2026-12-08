@@ -36,14 +36,14 @@ std::string Number(std::int32_t thousandths) {
   return out;
 }
 
-// Writes down everything a reader tells of, a line each:
+// Records everything that a CssReader reports, a line each:
 //
 //   {                  a rule begins
 //   S a,b,c selector   a selector, after its counts of ids, classes and elements
-//   D property: value  something the rule sets
+//   D property: value  a declaration of the rule
 //   }                  the rule ends
 //   I url              an @import
-//   X kind: text       something passed over
+//   X kind: text       something skipped
 class Recorder final : public bn::epub::CssHandler {
  public:
   void OnRuleBegin() noexcept override {
@@ -54,7 +54,7 @@ class Recorder final : public bn::epub::CssHandler {
     ++begun;
   }
   void OnSelector(const bn::epub::CssSelector& selector) noexcept override {
-    // Selectors come inside a rule, before anything it sets.
+    // Selectors come inside a rule, before its declarations.
     outOfOrder = outOfOrder || !inRule || declared;
     std::string text;
     for (const bn::epub::CssCompound& part : selector.compounds) {
@@ -72,8 +72,8 @@ class Recorder final : public bn::epub::CssHandler {
       for (const std::string_view name : part.classes) {
         text += "." + std::string(name);
       }
-      // What is asked of an attribute: [name], or [name="value"] with the
-      // sign for how the value is held against it.
+      // An attribute test: [name], or [name="value"] with the operator that
+      // compares the value with the attribute's.
       for (const bn::epub::CssAttribute& attribute : part.attributes) {
         text += std::string("[") + (attribute.anyPrefix ? "*|" : "") + std::string(attribute.name);
         if (attribute.test != CssAttributeTest::kPresent) {
@@ -128,11 +128,11 @@ class Recorder final : public bn::epub::CssHandler {
   std::uint32_t begun = 0;  // Rules begun, and rules ended.
   std::uint32_t ended = 0;
   bool inRule = false;
-  bool declared = false;    // The rule in hand has set something.
-  bool outOfOrder = false;  // Something was told at a time it cannot be.
+  bool declared = false;    // The current rule has declared something.
+  bool outOfOrder = false;  // Something was reported at a time when it cannot be.
 };
 
-// A source that gives out its bytes a few at a time, and counts.
+// A source that returns its bytes a few at a time, and counts its reads.
 class PiecewiseSource final : public bn::core::ByteSource {
  public:
   PiecewiseSource(std::string_view data, std::size_t pieceBytes) : data_(data), pieceBytes_(pieceBytes) {}
@@ -151,7 +151,7 @@ class PiecewiseSource final : public bn::core::ByteSource {
   std::size_t Taken() const { return position_; }
 
   int reads = 0;
-  std::ptrdiff_t failAfterBytes = -1;  // Fails once this many bytes have been given. -1: never.
+  std::ptrdiff_t failAfterBytes = -1;  // Fails once it has returned this many bytes. -1: never.
 
  private:
   std::string_view data_;
@@ -159,7 +159,7 @@ class PiecewiseSource final : public bn::core::ByteSource {
   std::size_t position_ = 0;
 };
 
-// What a reader says of `sheet`, read `pieceBytes` at a time.
+// Returns what a CssReader reports for `sheet`, read `pieceBytes` at a time.
 std::string Read(std::string_view sheet, std::size_t pieceBytes = 4096) {
   PiecewiseSource source(sheet, pieceBytes);
   Recorder recorder;
@@ -169,7 +169,7 @@ std::string Read(std::string_view sheet, std::size_t pieceBytes = 4096) {
   return recorder.lines;
 }
 
-// What it says of one declaration, in a rule of its own.
+// Returns what a CssReader reports for one declaration, in a rule by itself.
 std::string Declared(std::string_view declaration) {
   const std::string lines = Read("a{" + std::string(declaration) + "}");
   const std::string_view begin = "{\nS 0,0,1 a\n";
@@ -238,10 +238,11 @@ TEST(CssReader, ReadsSelectorsByElementClassAndIdJoinedByDescentOrAsChild) {
 TEST(CssReader, ReadsTheElementStraightAfterAnother) {
   EXPECT_EQ(Read("h2 + p, h1+p.first, div > h2 + p i, a+b+c {}"),
             "{\nS 0,0,2 h2 + p\nS 0,1,2 h1 + p.first\nS 0,0,4 div > h2 + p i\nS 0,0,3 a + b + c\n}\n");
-  // The sign is not part of a number here, nor of anything in brackets.
+  // A `+` that is part of a number, or of anything in brackets, is not a
+  // combinator.
   EXPECT_EQ(Read("li:nth-child(2n+1), [title=\"a+b\"] {}"),
             "X pseudo-class: :nth-child\n{\nS 0,1,0 [title=\"a+b\"]\n}\n");
-  // It joins two parts, and has to have both.
+  // The combinator joins two parts, and needs both.
   for (const char* bad : {"+ p", "p +", "p + + q", "p + > q", "p > + q"}) {
     EXPECT_EQ(Read(std::string(bad) + " , b {}"), "X selector: " + std::string(bad) + "\n{\nS 0,0,1 b\n}\n") << bad;
   }
@@ -273,7 +274,7 @@ TEST(CssReader, ReadsWhatASelectorAsksOfAnAttribute) {
       EXPECT_EQ(last.attributes[0].value, "EN");
       EXPECT_TRUE(last.attributes[0].anyCase);
       EXPECT_TRUE(last.attributes[0].anyPrefix);
-      // Each thing asked counts as a class does.
+      // Each attribute test counts as a class does.
       EXPECT_EQ(selector.specificity, (3U << 8U) | 1U);
       ++seen;
     }
@@ -291,33 +292,35 @@ TEST(CssReader, ReadsWhatASelectorAsksOfAnAttribute) {
   EXPECT_EQ(reader.Read(source, checker), CssStatus::kOk);
   EXPECT_EQ(checker.seen, 1);
 
-  // Every way of holding a value against an attribute's, with the value
-  // in either kind of quotes or as a name, and spaces wherever they may be.
+  // Every way of comparing a value with an attribute's, with the value in
+  // either kind of quotes or as an identifier, and spaces wherever they are
+  // allowed.
   EXPECT_EQ(Read("[a], [a=b], [a~='b'], [a|=\"b\"], [a^=b], [a$=b], [a*=b], [ a = b ], [a='b'i], [a=b S] {}"),
             "{\nS 0,1,0 [a]\nS 0,1,0 [a=\"b\"]\nS 0,1,0 [a~=\"b\"]\nS 0,1,0 [a|=\"b\"]\nS 0,1,0 [a^=\"b\"]\n"
             "S 0,1,0 [a$=\"b\"]\nS 0,1,0 [a*=\"b\"]\nS 0,1,0 [a=\"b\"]\nS 0,1,0 [a=\"b\" i]\nS 0,1,0 [a=\"b\"]\n}\n");
-  // With the rest of a part, in any order; and a value may be empty.
+  // Together with the rest of a part, in any order; and a value may be empty.
   EXPECT_EQ(Read("a.x[href]#y[rel=\"\"]:link, td[colspan=\"2\"] p {}"),
             "{\nS 1,4,1 a#y.x[href][rel=\"\"]\nS 0,1,2 td[colspan=\"2\"] p\n}\n");
 }
 
 TEST(CssReader, WritesAnAttributesNameAsADocumentHasIt) {
-  // In small letters, with a `:` after a namespace's prefix; `|` with no
-  // prefix is no namespace, which is what a plain name is in; `*|` is any.
+  // In lowercase, with a `:` after a namespace's prefix. `|` with no prefix
+  // means no namespace, which is the namespace of a plain name; `*|` means any.
   EXPECT_EQ(Read("[EPUB|Type~=\"Note\"], [xml|lang], [|title], [*|HREF], [DATA-x=A] {}"),
             "{\nS 0,1,0 [epub:type~=\"Note\"]\nS 0,1,0 [xml:lang]\nS 0,1,0 [title]\nS 0,1,0 [*|href]\n"
             "S 0,1,0 [data-x=\"A\"]\n}\n");
-  // A prefix is told from the sign that begins with the same mark.
+  // CssReader tells a prefix apart from the operator that begins with the same
+  // character.
   EXPECT_EQ(Read("[a|b|=c], [a|=c], [*|a|=c] {}"),
             "{\nS 0,1,0 [a:b|=\"c\"]\nS 0,1,0 [a|=\"c\"]\nS 0,1,0 [*|a|=\"c\"]\n}\n");
-  // Backslashes are taken out of both halves before they are joined.
+  // CssReader removes the backslashes from both halves before it joins them.
   EXPECT_EQ(Read(R"([\65 pub|t\79pe], [e\70 ub\:type] {})"), "{\nS 0,1,0 [epub:type]\nS 0,1,0 [epub:type]\n}\n");
 }
 
 TEST(CssReader, TakesTheQuotesAndBackslashesOutOfAnAttributesValue) {
-  // Either kind of quotes, with the other kind inside as it is; a quote, a
-  // character by its number and a line's end after a backslash; and
-  // whatever else is inside quotes is only itself.
+  // Either kind of quotes, with the other kind inside kept as it is; a quote, a
+  // character by its number and a line end after a backslash; and anything else
+  // inside quotes stands for itself.
   EXPECT_EQ(Read(R"([a="x y"], [a='say "hi"'], [a="say \"hi\""], [a='\41 b\63'], [a="1\
 2"], [a=\31 0], [a="]{,;"] {})"),
             "{\nS 0,1,0 [a=\"x y\"]\nS 0,1,0 [a=\"say \"hi\"\"]\nS 0,1,0 [a=\"say \"hi\"\"]\n"
@@ -331,16 +334,16 @@ TEST(CssReader, DropsBracketsThatDoNotHoldATestOfAnAttribute) {
     EXPECT_EQ(Read(std::string(bad) + " , b {}"), "X attribute selector: " + std::string(bad) + "\n{\nS 0,0,1 b\n}\n")
         << bad;
   }
-  // What is dropped is told as the sheet had it, its name not yet made
-  // small or joined.
+  // CssReader reports what it drops as the sheet wrote it, with the name not
+  // yet lowercased or joined.
   EXPECT_EQ(Read("[Epub|TYPE=\"x\" y], i {}"), "X attribute selector: [Epub|TYPE=\"x\" y]\n{\nS 0,0,1 i\n}\n");
-  // Brackets that are not closed take the rest of the list with them, as a
-  // comma inside them is not between two selectors.
+  // Brackets that are not closed take the rest of the list with them, because a
+  // comma inside brackets does not separate two selectors.
   EXPECT_EQ(Read("[a , b {} i {}"), "X attribute selector: [a , b\nX rule: \n{\nS 0,0,1 i\n}\n");
   EXPECT_EQ(Read("p[a=b, b {} i {}"), "X attribute selector: p[a=b, b\nX rule: \n{\nS 0,0,1 i\n}\n");
-  // A string ends with its line if it was not closed, and is then no
-  // value, whether or not a quote comes later; nor is one that the text
-  // ends in the middle of, after a backslash.
+  // A string that is not closed ends with its line, and is then not a value,
+  // whether or not a quote comes later. Neither is a string that the text ends
+  // in the middle of, after a backslash.
   EXPECT_EQ(Read("[a=\"b\n], b {} i {}"), "X attribute selector: [a=\"b\n], b\nX rule: \n{\nS 0,0,1 i\n}\n");
   EXPECT_EQ(Read("[a=\"b\nc\"]\n, i {}"), "X attribute selector: [a=\"b\nc\"]\n{\nS 0,0,1 i\n}\n");
   EXPECT_EQ(Read("[a=\"b\\ \n{} i {}"), "X attribute selector: [a=\"b\\\nX rule: \n{\nS 0,0,1 i\n}\n");
@@ -355,9 +358,9 @@ TEST(CssReader, TakesTheBackslashesOutOfNames) {
   // and a character by its number, with the space that ends the number.
   EXPECT_EQ(Read(R"(.a\:b, .\31 0, #x\2e y, .caf\e9, .\1F600 z {})"),
             "{\nS 0,1,0 .a:b\nS 0,1,0 .10\nS 1,0,0 #x.y\nS 0,1,0 .caf\xC3\xA9\nS 0,1,0 .\xF0\x9F\x98\x80z\n}\n");
-  // A number that is no character becomes the mark for one that is
-  // missing; or a `?`, where it was written in fewer bytes than the mark
-  // takes and there is nowhere to put it.
+  // A number that is not a character becomes the replacement character, or a
+  // `?` where the escape is shorter than the replacement character's bytes and
+  // there is no room for them.
   EXPECT_EQ(Read(R"(.\0z, .x\0, .\0\0 y {})"), "{\nS 0,1,0 .?z\nS 0,1,0 .x?\nS 0,1,0 .?\xEF\xBF\xBDy\n}\n");
   EXPECT_EQ(Read(R"(.\0 a, .\D800 b, .\110000 c {})"),
             "{\nS 0,1,0 .\xEF\xBF\xBD"
@@ -394,7 +397,7 @@ TEST(CssReader, DropsASelectorItDoesNotReadAndKeepsTheOthersOfItsRule) {
   // A comma inside brackets is not between two selectors.
   EXPECT_EQ(Read("p:not(.a, .b), [title=\"a,b\"] x, i {}"),
             "X pseudo-class: :not\n{\nS 0,1,1 [title=\"a,b\"] x\nS 0,0,1 i\n}\n");
-  // What is no selector at all.
+  // Text that is not a selector at all.
   for (const char* bad :
        {"> p", "p >", "p > > q", "p..a", ".5a", "#", "p#a#b", "svg|rect", "p*", "*p", "p$", "1a", ""}) {
     EXPECT_EQ(Read(std::string(bad) + " , b {}"), "X selector: " + std::string(bad) + "\n{\nS 0,0,1 b\n}\n") << bad;
@@ -406,7 +409,7 @@ TEST(CssReader, DropsARuleNoneOfWhoseSelectorsCouldBeRead) {
   Recorder recorder;
   CssReader reader;
   EXPECT_EQ(reader.Read(source, recorder), CssStatus::kOk);
-  // Nothing of what it sets is told, or counted.
+  // CssReader neither reports nor counts the rule's declarations.
   EXPECT_EQ(recorder.lines,
             "X sibling selector: p ~ p\nX pseudo-class: :visited\nX rule: \n{\nS 0,0,1 b\nD font-style: italic\n}\n");
   EXPECT_EQ(reader.Rules(), 1U);
@@ -430,8 +433,8 @@ TEST(CssReader, DropsASelectorWithMorePartsClassesOrAttributesThanThereIsRoomFor
   EXPECT_EQ(Read(classes + "{}"), "{\nS 0,12,1 " + classes + "\n}\n");
   EXPECT_EQ(Read(classes + ".d, i {}"), "X selector: " + classes + ".d\n{\nS 0,0,1 i\n}\n");
 
-  // What is asked of attributes is counted over the whole selector, as
-  // classes are.
+  // CssReader counts attribute tests over the whole selector, as it counts
+  // classes.
   std::string attributes = "p";
   for (std::size_t i = 0; i < CssReader::kMaxAttributes; ++i) {
     attributes += i % 2 == 0 ? "[a]" : " q[b]";
@@ -447,11 +450,11 @@ TEST(CssReader, ReadsEachPropertyItKnows) {
       {"font-weight: bold", "D font-weight: bold\n"},
       {"font-weight: 600", "D font-weight: 600\n"},
       {"font-weight: lighter", "D font-weight: lighter\n"},
-      // A value of `font-variant` sets how figures are drawn to normal, as
-      // CSS has it.
+      // A value of `font-variant` sets figures back to normal, as CSS
+      // specifies.
       {"font-variant: small-caps", "D font-variant: small-caps\nD font-variant-numeric: normal\n"},
       {"font-variant: inherit", "D font-variant: inherit\nD font-variant-numeric: inherit\n"},
-      // Of the words for figures, only old-style figures are kept.
+      // Of the keywords for figures, CssReader keeps only old-style figures.
       {"font-variant-numeric: oldstyle-nums", "D font-variant-numeric: oldstyle-nums\n"},
       {"font-variant-numeric: Tabular-Nums  OLDSTYLE-NUMS slashed-zero", "D font-variant-numeric: oldstyle-nums\n"},
       {"font-variant-numeric: tabular-nums", "D font-variant-numeric: normal\n"},
@@ -512,10 +515,10 @@ TEST(CssReader, ReadsEachPropertyItKnows) {
       {"list-style-type: lower-latin", "D list-style-type: lower-alpha\n"},
       {"list-style-type: Upper-Latin", "D list-style-type: upper-alpha\n"},
       {"list-style-type: inherit", "D list-style-type: inherit\n"},
-      // In capitals, and with space about the colon.
+      // In capitals, and with space around the colon.
       {"FONT-STYLE :\tITALIC", "D font-style: italic\n"},
       {"Margin-Left:2EM", "D margin-left: 2em\n"},
-      // The words every property takes.
+      // The keywords that every property accepts.
       {"font-size: inherit", "D font-size: inherit\n"},
       {"display: initial", "D display: initial\n"},
       {"text-align: unset", "D text-align: inherit\n"},
@@ -536,7 +539,7 @@ TEST(CssReader, TakesMarginAndPaddingApartIntoTheFourSides) {
             "D padding-top: 1px\nD padding-right: 2px\nD padding-bottom: 3px\nD padding-left: 4px\n");
   EXPECT_EQ(Declared("margin: inherit"),
             "D margin-top: inherit\nD margin-right: inherit\nD margin-bottom: inherit\nD margin-left: inherit\n");
-  // All of it is read, or none.
+  // CssReader reads all of the value or none of it.
   EXPECT_EQ(Declared("margin: 1px 2px 3px 4px 5px"), "X value: margin: 1px 2px 3px 4px 5px\n");
   EXPECT_EQ(Declared("margin: 1px red"), "X value: margin: 1px red\n");
   EXPECT_EQ(Declared("margin: 1px inherit"), "X value: margin: 1px inherit\n");
@@ -548,32 +551,31 @@ TEST(CssReader, TakesMarginAndPaddingApartIntoTheFourSides) {
 TEST(CssReader, TakesOfListStyleWhatStandsBeforeAnItem) {
   EXPECT_EQ(Declared("list-style: none"), "D list-style-type: none\n");
   EXPECT_EQ(Declared("list-style: square"), "D list-style-type: square\n");
-  // Where it stands, and a picture to stand there, are passed over, in
-  // any order.
+  // CssReader skips the marker's position and its picture, in any order.
   EXPECT_EQ(Declared("list-style: lower-roman inside"), "D list-style-type: lower-roman\n");
   EXPECT_EQ(Declared("list-style: OUTSIDE url(dot.png) Decimal"), "D list-style-type: decimal\n");
   EXPECT_EQ(Declared("list-style: url(\"a b.png\") circle"), "D list-style-type: circle\n");
   EXPECT_EQ(Declared("list-style: URL(dot.png) Inside"), "D list-style-type: disc\n");
-  // With something else said of what stands there, a `none` is for the
-  // picture; with nothing else, it is for both.
+  // With another marker type declared, a `none` applies to the picture; alone,
+  // it applies to both.
   EXPECT_EQ(Declared("list-style: none disc"), "D list-style-type: disc\n");
   EXPECT_EQ(Declared("list-style: upper-alpha none"), "D list-style-type: upper-alpha\n");
   EXPECT_EQ(Declared("list-style: none inside"), "D list-style-type: none\n");
   EXPECT_EQ(Declared("list-style: none none"), "D list-style-type: none\n");
-  // What is left out is a disc, as CSS has it.
+  // A marker type that is left out is a disc, as CSS specifies.
   EXPECT_EQ(Declared("list-style: inside"), "D list-style-type: disc\n");
   EXPECT_EQ(Declared("list-style: url(dot.png)"), "D list-style-type: disc\n");
   EXPECT_EQ(Declared("list-style: inherit"), "D list-style-type: inherit\n");
   EXPECT_EQ(Declared("list-style: initial !important"), "D list-style-type: initial !important\n");
-  // Two things to stand there, or something that is none of the three.
+  // Two marker types, or a value that is none of the three parts.
   EXPECT_EQ(Declared("list-style: disc circle"), "X value: list-style: disc circle\n");
   EXPECT_EQ(Declared("list-style: disc 2px"), "X value: list-style: disc 2px\n");
   EXPECT_EQ(Declared("list-style: url(dot.png"), "X value: list-style: url(dot.png\n");
   EXPECT_EQ(Declared("list-style: url()x"), "X value: list-style: url()x\n");
   EXPECT_EQ(Declared("list-style: inherit disc"), "X value: list-style: inherit disc\n");
   EXPECT_EQ(Declared("list-style:"), "X value: list-style:\n");
-  // A kind of marker that is not read, and the properties for the other
-  // two things, are dropped by name.
+  // CssReader drops a kind of marker that it does not read, and drops the
+  // properties for the other two parts by name.
   EXPECT_EQ(Declared("list-style-type: lower-greek"), "X value: list-style-type: lower-greek\n");
   EXPECT_EQ(Declared("list-style-type: disc inside"), "X value: list-style-type: disc inside\n");
   EXPECT_EQ(Declared("list-style-position: inside"), "X property: list-style-position\n");
@@ -590,12 +592,12 @@ TEST(CssReader, ReadsTheLineAlongABoxsTopAndBottom) {
   EXPECT_EQ(Declared("border-top-width: MEDIUM"), "D border-top-width: 3px\n");
   EXPECT_EQ(Declared("border-bottom-width: thick"), "D border-bottom-width: 5px\n");
   EXPECT_EQ(Declared("border-top-width: inherit"), "D border-top-width: inherit\n");
-  // No width is a percentage, or below nothing; and a line of no kind CSS
-  // has is not one.
+  // No width is a percentage or negative, and a line style that CSS does not
+  // define is not a line.
   EXPECT_EQ(Declared("border-top-width: 10%"), "X value: border-top-width: 10%\n");
   EXPECT_EQ(Declared("border-top-width: -1px"), "X value: border-top-width: -1px\n");
   EXPECT_EQ(Declared("border-top-style: wavy"), "X value: border-top-style: wavy\n");
-  // The left and the right, and a colour, are not read.
+  // CssReader does not read the left and right sides, or a color.
   EXPECT_EQ(Declared("border-left-style: solid"), "X property: border-left-style\n");
   EXPECT_EQ(Declared("border-color: red"), "X property: border-color\n");
   EXPECT_EQ(Declared("border-left: 1px solid"), "X property: border-left\n");
@@ -605,7 +607,8 @@ TEST(CssReader, TakesBorderApartIntoTheTopAndTheBottom) {
   EXPECT_EQ(Declared("border: 1px solid #000"),
             "D border-top-style: solid\nD border-bottom-style: solid\nD border-top-width: 1px\n"
             "D border-bottom-width: 1px\n");
-  // In any order; and what is left out is no line, of a medium width.
+  // In any order; a style that is left out is no line, and a width that is left
+  // out is medium.
   EXPECT_EQ(Declared("border: red dotted"),
             "D border-top-style: dotted\nD border-bottom-style: dotted\nD border-top-width: 3px\n"
             "D border-bottom-width: 3px\n");
@@ -623,8 +626,8 @@ TEST(CssReader, TakesBorderApartIntoTheTopAndTheBottom) {
   EXPECT_EQ(Declared("border-bottom: #abcd inset 2pt !important"),
             "D border-bottom-style: inset !important\nD border-bottom-width: 2.667px !important\n");
   EXPECT_EQ(Declared("border-top: currentColor"), "D border-top-style: none\nD border-top-width: 3px\n");
-  // Two of one thing, a colour that cannot be one, a word every property
-  // takes among others, or nothing at all: not a border.
+  // Two values of one kind, a color that is not valid, a keyword that every
+  // property accepts among other values, or nothing at all: not a border.
   EXPECT_EQ(Declared("border: solid dashed"), "X value: border: solid dashed\n");
   EXPECT_EQ(Declared("border: 1px 2px"), "X value: border: 1px 2px\n");
   EXPECT_EQ(Declared("border: red blue"), "X value: border: red blue\n");
@@ -665,8 +668,8 @@ TEST(CssReader, TakesFontApart) {
             "D font-style: inherit\nD font-variant: inherit\nD font-variant-numeric: inherit\nD font-weight: inherit\n"
             "D font-size: inherit\n"
             "D line-height: inherit\nD font-family: inherit\n");
-  // With no size, or no family, it is not a font; nor is one of the
-  // names for a system's own.
+  // With no size or no family, it is not a font, and neither is one of the
+  // names of a system font.
   EXPECT_EQ(Declared("font: bold serif"), "X value: font: bold serif\n");
   EXPECT_EQ(Declared("font: bold 2em"), "X value: font: bold 2em\n");
   EXPECT_EQ(Declared("font: caption"), "X value: font: caption\n");
@@ -684,7 +687,7 @@ TEST(CssReader, TurnsEveryUnitOfLengthIntoOneOfFour) {
   EXPECT_EQ(Declared("width: 2ch"), "D width: 1em\n");
   EXPECT_EQ(Declared("width: 2REM"), "D width: 2rem\n");
   EXPECT_EQ(Declared("width: +4px"), "D width: 4px\n");
-  // Past the third place after the point, a number is cut.
+  // CssReader truncates a number after the third decimal place.
   EXPECT_EQ(Declared("width: 1.23456em"), "D width: 1.234em\n");
   EXPECT_EQ(Declared("width: 0.0004em"), "D width: 0em\n");
 }
@@ -741,7 +744,7 @@ TEST(CssReader, DropsAValueItDoesNotUnderstand) {
 TEST(CssReader, DropsAPropertyItDoesNotKnowByItsName) {
   EXPECT_EQ(Declared("color: #333; -webkit-hyphens: auto; Text-Transform: uppercase; _height: 1px"),
             "X property: color\nX property: -webkit-hyphens\nX property: Text-Transform\nX property: _height\n");
-  // And what is no declaration.
+  // And text that is not a declaration.
   EXPECT_EQ(Declared("margin; : 1em; *zoom: 1; a b: c; ok"),
             "X declaration: margin\nX declaration: : 1em\nX declaration: *zoom: 1\nX declaration: a b: c\n"
             "X declaration: ok\n");
@@ -762,8 +765,9 @@ TEST(CssReader, PassesOverComments) {
   EXPECT_EQ(
       Read("/* one */ p /* two */ { /* three */ margin-top /* four */ : 1em /* five */ ; /* six */ } /* seven */"),
       "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
-  // A comment with marks in it that would mean something outside one; one
-  // that is never closed; and what only looks like the start of one.
+  // A comment that holds characters that would mean something outside a
+  // comment; a comment that is never closed; and text that only looks like the
+  // start of one.
   EXPECT_EQ(Read("p { /* } ; { \" ' */ margin-top: 1em } /** stars **/ b {} /* i { }"),
             "{\nS 0,0,1 p\nD margin-top: 1em\n}\n{\nS 0,0,1 b\n}\n");
   EXPECT_EQ(Read("p { margin-top: 1em } /"), "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
@@ -776,10 +780,10 @@ TEST(CssReader, KeepsWhatIsInsideQuotesAndBracketsAsText) {
   EXPECT_EQ(Read("p { font-family: \"a;b}c/*d*/\", 'e{f'; content: \"}\"; x: url(data:image/png;base64,AA==); "
                  "margin-top: 1em }"),
             "{\nS 0,0,1 p\nD font-family: a;b}c/*d*/, e{f\nX property: content\nX property: x\nD margin-top: 1em\n}\n");
-  // A quote with a backslash before it does not end what it is in.
+  // A quote with a backslash before it does not end the string.
   EXPECT_EQ(Read("p { font-family: \"a\\\"}\"; margin-top: 1em }"),
             "{\nS 0,0,1 p\nD font-family: a\"}\nD margin-top: 1em\n}\n");
-  // Quotes left open end with the line, so that a brace after it is a
+  // A string left open ends with its line, so that a brace after the line is a
   // brace again.
   EXPECT_EQ(Read("p { font-family: \"open;\n margin-top: 1em }\nb {}"),
             "{\nS 0,0,1 p\nD font-family: open; margin-top: 1em\n}\n{\nS 0,0,1 b\n}\n");
@@ -810,14 +814,13 @@ TEST(CssReader, TellsOfAnImport) {
   EXPECT_EQ(Read("@import url(a.css);\n@import url(\"b c.css\");\n@import 'd.css';\n@import \"e.css\" screen;\n"
                  "@import url( f.css ) not amzn-mobi;\n@IMPORT \"g.css\""),
             "I a.css\nI b c.css\nI d.css\nI e.css\nI f.css\nI g.css\n");
-  // Not one for a printer, nor one that names nothing, nor one with a
-  // block.
+  // Not an import for print, nor one that names no sheet, nor one with a block.
   EXPECT_EQ(Read("@import \"p.css\" print; @import; @import x.css; @import \"y.css\" { p {} } b {}"),
             "X at-rule: import\nX at-rule: import\nX at-rule: import\nX at-rule: import\n{\nS 0,0,1 b\n}\n");
-  // A bracket left open in one goes on to the next block, and not to the
-  // end of the sheet.
+  // A bracket left open in an import runs on to the next block, not to the end
+  // of the sheet.
   EXPECT_EQ(Read("@import url(a.css; p { margin-top: 1em } b {}"), "X at-rule: import\n{\nS 0,0,1 b\n}\n");
-  // A semicolon inside brackets is part of what is named.
+  // A semicolon inside brackets is part of the URL.
   EXPECT_EQ(Read("@import url(data:text/css;base64,AA==); b {}"), "I data:text/css;base64,AA==\n{\nS 0,0,1 b\n}\n");
 }
 
@@ -849,8 +852,8 @@ TEST(CssReader, GoesOnAfterAMistake) {
   // sheet.
   EXPECT_EQ(Read("p { width: calc(1em; float: left } b {}"),
             "{\nS 0,0,1 p\nX value: width: calc(1em; float: left\n}\n{\nS 0,0,1 b\n}\n");
-  // What a sheet inside a page of HTML may have round it, and the mark
-  // some files begin with.
+  // What may surround a sheet inside a page of HTML, and the byte order mark
+  // that some files begin with.
   EXPECT_EQ(Read("\xEF\xBB\xBF<!-- p {} --> b {}"), "{\nS 0,0,1 p\n}\n{\nS 0,0,1 b\n}\n");
   EXPECT_EQ(Read("\xEF\xBB\xBF@import \"a.css\"; p {}"), "I a.css\n{\nS 0,0,1 p\n}\n");
 }
@@ -860,7 +863,7 @@ TEST(CssReader, EndsWhatIsOpenAtTheEndOfTheSheet) {
   EXPECT_EQ(Read("p { margin-top: 1em;"), "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
   EXPECT_EQ(Read("@media screen { p { margin-top: 1em"), "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
   EXPECT_EQ(Read("p { font-family: \"unclosed"), "{\nS 0,0,1 p\nD font-family: unclosed\n}\n");
-  // A rule that never got to its block was never a rule.
+  // A rule that never reached its block is not a rule.
   EXPECT_EQ(Read("p { } b, i"), "{\nS 0,0,1 p\n}\n");
   EXPECT_EQ(Read("@font-face { src: url(x)"), "X at-rule: font-face\n");
 }
@@ -873,7 +876,7 @@ TEST(CssReader, DropsWhatIsLongerThanThereIsRoomForAndGoesOn) {
   selectors += 'p';
   std::string lines = Read(selectors + " { margin-top: 1em } b {}");
   EXPECT_EQ(lines, "X too long: " + selectors.substr(0, 60) + "\n{\nS 0,0,1 b\n}\n");
-  // One byte fewer than too many is read.
+  // CssReader reads a prelude one byte shorter than too long.
   const std::string fits = "p" + std::string(CssReader::kMaxPrelude - 2, ' ') + "b";
   EXPECT_EQ(Read(fits + "{}"), "{\nS 0,0,2 p b\n}\n");
   EXPECT_EQ(Read(fits + " {}"), "X too long: " + fits.substr(0, 60) + "\n");
@@ -883,7 +886,7 @@ TEST(CssReader, DropsWhatIsLongerThanThereIsRoomForAndGoesOn) {
   EXPECT_EQ(lines, "{\nS 0,0,1 p\nX too long: " + family.substr(0, 60) + "\nD margin-top: 1em\n}\n{\nS 0,0,1 b\n}\n");
 }
 
-// A sheet with something of everything in it.
+// Returns a sheet with something of every kind in it.
 std::string EverySort() {
   std::string sheet = "\xEF\xBB\xBF@charset \"utf-8\";\n@import url(\"more.css\");\n/* a comment */\n";
   for (int i = 0; i < 60; ++i) {
@@ -935,7 +938,7 @@ TEST(CssReader, ReadsOnePieceAtAStepAndNoMore) {
     EXPECT_EQ(reader.Finished(), !more);
   }
   EXPECT_EQ(steps, ((sheet.size() + CssReader::kChunkBytes - 1) / CssReader::kChunkBytes) + 1);
-  // Once it is over, a step does nothing.
+  // Once the sheet has ended, a step does nothing.
   EXPECT_FALSE(reader.Step());
   EXPECT_EQ(static_cast<std::size_t>(source.reads), steps);
 }
@@ -964,7 +967,7 @@ TEST(CssReader, CountsWhatItToldOfAndWhatItPassedOver) {
   EXPECT_EQ(reader.Dropped(CssDropped::kAtRule), 1U);
   EXPECT_EQ(reader.Dropped(CssDropped::kMedia), 1U);
   EXPECT_EQ(reader.Dropped(CssDropped::kTooLong), 1U);
-  // Every kind has a name of its own.
+  // Every kind has its own name.
   std::vector<std::string> names;
   for (std::size_t kind = 0; kind < bn::epub::kCssDroppedKinds; ++kind) {
     names.emplace_back(bn::epub::CssDroppedName(static_cast<CssDropped>(kind)));
@@ -981,7 +984,8 @@ TEST(CssReader, DoesNothingUntilItIsBegunAndCanReadOneSheetAfterAnother) {
   EXPECT_FALSE(reader.Finished());
 
   Recorder recorder;
-  // The first is left in the middle of everything it can be in the middle of.
+  // The first sheet stops in the middle of everything that it can stop in the
+  // middle of.
   PiecewiseSource first("@media screen { p { font-family: \"a /* b", 4096);
   EXPECT_EQ(reader.Read(first, recorder), CssStatus::kOk);
   EXPECT_EQ(reader.Rules(), 1U);
@@ -1004,7 +1008,7 @@ TEST(CssReader, ReportsASourceThatFails) {
   EXPECT_EQ(reader.Read(source, recorder), CssStatus::kSourceFailed);
   EXPECT_FALSE(reader.Finished());
   EXPECT_EQ(source.reads, 3);
-  // What came before the failure was told.
+  // CssReader reported what came before the failure.
   EXPECT_EQ(recorder.lines, "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
   EXPECT_FALSE(reader.Step());
   EXPECT_STREQ(bn::epub::CssStatusName(reader.Status()), "source failed");
@@ -1036,23 +1040,24 @@ TEST(CssFamilies, AreTakenOffAListOneAtATime) {
     return out;
   };
   EXPECT_EQ(names("Georgia, \"Times New Roman\", 'Gill  Sans' ,serif"), "[georgia][times new roman][gill sans][serif]");
-  // Spaces are made one, and none is kept at either end; a comma inside
-  // quotes is part of the name; names of nothing are passed over.
+  // A run of spaces becomes one, and none is kept at either end; a comma inside
+  // quotes is part of the name; empty names are skipped.
   EXPECT_EQ(names("  Helvetica   Neue  ,, \"a, b\" , ,x"), "[helvetica neue][a, b][x]");
   EXPECT_EQ(names(""), "");
   EXPECT_EQ(names(" , ,"), "");
   EXPECT_EQ(names("\"unclosed, serif"), "[unclosed, serif]");
   EXPECT_EQ(names("\"a\\\"b\""), "[a\"b]");
-  // A name longer than there is room for is cut, and the next is found.
+  // CssNextFamily cuts a name longer than there is room for, and then finds the
+  // next.
   EXPECT_EQ(names("abcdefghij, k", 4), "[abcd][k]");
-  // Letters past ASCII are left as they are.
+  // Letters outside ASCII are kept as they are.
   EXPECT_EQ(names("\"\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E\", Mincho"),
             "[\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E][mincho]");
 }
 
 TEST(CssReader, EndsWhateverBytesItIsGiven) {
-  // Sheets with bytes changed, cut out and put in at random, and bytes
-  // that never were a sheet: each is read to its end, a piece at a step.
+  // Sheets with bytes changed, removed and inserted at random, and bytes that
+  // never were a sheet: CssReader reads each to its end, a piece at a step.
   const std::string sheet = EverySort().substr(0, 3000);
   std::mt19937 rng(20261115);  // NOLINT(bugprone-random-generator-seed): the same run every time.
   const auto below = [&rng](std::size_t limit) -> std::size_t { return rng() % limit; };
@@ -1093,7 +1098,8 @@ TEST(CssReader, EndsWhateverBytesItIsGiven) {
     }
     ASSERT_EQ(reader.Status(), CssStatus::kOk) << round;
     ASSERT_TRUE(reader.Finished()) << round;
-    // Rules are told whole and in order, and counted as they were told.
+    // CssReader reports rules whole and in order, and counts them as it reports
+    // them.
     ASSERT_FALSE(recorder.outOfOrder) << round;
     ASSERT_FALSE(recorder.inRule) << round;
     ASSERT_EQ(recorder.begun, recorder.ended) << round;

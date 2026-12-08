@@ -14,7 +14,7 @@ using bn::hw::Handoff;
 
 struct Request {
   std::uint32_t round = 0;
-  bool stop = false;  // The worker is to stop once it has handed this back.
+  bool stop = false;  // The worker must stop once it has handed this back.
 };
 
 struct Result {
@@ -46,14 +46,13 @@ TEST(Handoff, GivesNothingWhileTheWorkerHoldsTheWork) {
   EXPECT_TRUE(handoff.Give(Request{.round = 8, .stop = false}));
 }
 
-// A giver and a worker on two threads, as the T5's loop and its refresh
-// task are on two cores, hand work back and forth: the giver writes a
-// block that the worker reads, as the loop writes the next image, and the
-// worker writes another that the giver reads, as the refresh task writes
-// the image shown. Nothing but the handoff orders them. Under
-// ThreadSanitizer (the threads preset) a read or a write the handoff does
-// not order is reported, and fails the test, whether or not it went wrong
-// this time.
+// A giver and a worker on two threads hand work back and forth, as the T5's
+// loop and its refresh task do on two cores. The giver writes a block that the
+// worker reads, as the loop writes the next image. The worker writes another
+// block that the giver reads, as the refresh task writes the image shown. Only
+// the handoff orders their accesses. Under ThreadSanitizer (the threads
+// preset), a read or a write that the handoff does not order is reported and
+// fails the test, whether or not it went wrong this time.
 TEST(Handoff, HandsWorkAndWhatItSharesBackAndForthBetweenTwoThreads) {
   constexpr std::uint32_t kRounds = 2000;
   constexpr std::size_t kWords = 64;

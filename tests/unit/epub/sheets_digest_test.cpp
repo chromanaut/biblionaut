@@ -35,8 +35,8 @@ std::uint32_t ChecksumOf(const std::string& lines) {
   return bn::core::Crc32({reinterpret_cast<const std::uint8_t*>(lines.data()), lines.size()});
 }
 
-// A book, what finds its documents' sheets, and the digest of what they
-// were given.
+// A book, the DocumentSheets that finds its documents' sheets, and the digest
+// of the sheets that each document was given.
 struct Fixture {
   Fixture() { sheets.BeginBook(); }
 
@@ -77,8 +77,8 @@ TEST(SheetsDigest, TakesEachDocumentAsLinesAndChecksumsThem) {
   EXPECT_EQ(f.digest.Checksum(), ChecksumOf("D text/one.xhtml\nS css/fonts.css\nS css/book.css\nS <style>\n"));
   f.Find("text/two.xhtml");
   f.Find("text/three.xhtml");
-  // What was left out is a line for each kind, in the order of the kinds,
-  // with how many: not in the order they were come to.
+  // What was left out is a line for each kind with its count, in the order of
+  // the kinds, not in the order in which DocumentSheets met them.
   EXPECT_EQ(f.digest.Checksum(), ChecksumOf("D text/one.xhtml\nS css/fonts.css\nS css/book.css\nS <style>\n"
                                             "D text/two.xhtml\nS css/fonts.css\nS css/book.css\n"
                                             "X link for another medium 1\nX link to no file of the book 2\n"
@@ -118,8 +118,8 @@ TEST(SheetsDigest, ADocumentThatCouldNotBeOpenedIsItsNameAndALineThatSaysSo) {
 }
 
 TEST(SheetsDigest, FindingsThatDifferComeToDifferentChecksums) {
-  // The same documents in another order; a sheet more; the same sheets in
-  // another order; one thing more left out.
+  // The same documents in another order; one more sheet; the same sheets in
+  // another order; one more thing left out.
   const auto checksum = [](const std::vector<std::string>& order, const std::string& headOfOne) {
     Fixture f;
     f.book.Put("one.xhtml", Page(headOfOne));
@@ -149,8 +149,8 @@ TEST(SheetsDigest, StartsAgainFromNothingForAnotherBook) {
   const std::uint32_t once = f.digest.Checksum();
   EXPECT_EQ(once, ChecksumOf("D a.xhtml\nS a.css\nX link to no file of the book 1\n"));
 
-  // The book again: its counts start again, and so does the digest's
-  // memory of them.
+  // The book again: its counts start over, and so does the digest's record of
+  // them.
   f.sheets.BeginBook();
   f.digest.Reset();
   EXPECT_EQ(f.digest.Checksum(), 0U);

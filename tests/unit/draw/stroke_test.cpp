@@ -16,10 +16,11 @@
 #include "draw/flatten.h"
 #include "draw/svg_path.h"
 
-// The stroker's pieces are drawn here by the filler, and set beside where
-// the stroke should be, found another way: for round corners and ends, a
-// point is in the stroke if it is no further from the outline than half
-// the width, and for the others by the corner's or end's own shape.
+// These tests draw the stroker's pieces with the filler, and compare them with
+// where the stroke should be, which they compute another way. With round
+// corners and ends, a point is in the stroke if it is no further from the
+// outline than half the width. With the other corners and ends, the corner's or
+// end's own shape decides.
 
 namespace {
 
@@ -51,8 +52,8 @@ Point AsPoint(Real point) {
 
 Fixed Of(double value) { return static_cast<Fixed>(std::lround(value * kFixedOne)); }
 
-// A source of numbers that gives the same ones every run, so that a
-// failure can be found again.
+// A random generator that returns the same numbers on every run, so that a
+// failure can be reproduced.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
 StrokeStyle Style(double width, StrokeJoin join, StrokeCap cap) {
@@ -63,7 +64,7 @@ StrokeStyle Style(double width, StrokeJoin join, StrokeCap cap) {
   return style;
 }
 
-// A picture the stroke is drawn on, white until it is.
+// A picture to draw the stroke on, white until the stroke is drawn.
 struct Picture {
   static constexpr std::size_t kSize = 64;
   std::vector<std::uint8_t> gray = std::vector<std::uint8_t>(kSize * kSize, kWhite);
@@ -72,8 +73,9 @@ struct Picture {
   double Cover(std::size_t x, std::size_t y) const { return (kWhite - gray[(y * kSize) + x]) / 255.0; }
 };
 
-// Strokes `parts` (each a list of points, closed if it says so) and draws
-// the stroke black. Returns the stroker, to be asked what it found.
+// Strokes `parts` (each a list of points, closed if its `closed` is set) and
+// draws the stroke black. Returns the stroker, so that the test can ask it what
+// it found.
 struct Part {
   std::vector<Real> points;
   bool closed = false;
@@ -108,8 +110,8 @@ double DistanceToSegment(Real p, Real a, Real b) {
   return std::hypot(p.x - (a.x + (t * dx)), p.y - (a.y + (t * dy)));
 }
 
-// How much of each pixel a test says should be covered, found by trying
-// sixteen by sixteen points in it.
+// Returns how much of each pixel a test says should be covered, by trying
+// sixteen by sixteen points in the pixel.
 template <typename Inside>
 std::vector<double> Expected(Inside inside) {
   constexpr int kTries = 16;
@@ -130,8 +132,9 @@ std::vector<double> Expected(Inside inside) {
   return cover;
 }
 
-// The largest difference between what was drawn and what should be, the
-// largest where it was drawn lighter than it should be, and the mean.
+// The largest difference between what was drawn and what should have been, the
+// largest difference where the drawing is lighter than it should be, and the
+// mean difference.
 struct Apart {
   double worst = 0;
   double lighter = 0;
@@ -152,8 +155,8 @@ Apart Compare(const Picture& picture, const std::vector<double>& expected) {
   return apart;
 }
 
-// Whether a point is within `half` of any line of an outline: the stroke
-// with round corners and round ends.
+// Returns whether a point is within `half` of any line of an outline: the
+// stroke with round corners and round ends.
 bool NearOutline(Real p, const std::vector<Real>& points, double half, bool closed) {
   for (std::size_t i = 0; i + 1 < points.size(); ++i) {
     if (DistanceToSegment(p, points[i], points[i + 1]) <= half) {
@@ -189,15 +192,16 @@ TEST(Stroker, RoundCornersAndEndsAreEverythingWithinHalfTheWidth) {
 }
 
 TEST(Stroker, AWideStrokeAlongACurveIsAsDarkAsItShouldBeOnBothEdges) {
-  // A circle as a curve comes to the stroker: many short lines, each
-  // turning a little from the one before. The pieces meet without
+  // A circle in the form in which the stroker receives a curve: many short
+  // lines, each turning a little from the one before. The pieces meet without
   // overlapping, so the inner edge is no darker than the outer.
   std::vector<Real> points;
   for (int i = 0; i < 64; ++i) {
     const double angle = i * 2 * std::numbers::pi / 64;
     points.push_back({32 + (20 * std::cos(angle)), 32 + (20 * std::sin(angle))});
   }
-  // A point can be nearest only the line its angle lies in, or one beside it.
+  // A point can be nearest only to the line its angle lies in, or to one beside
+  // it.
   const auto near = [&points](Real p, double half) {
     const double angle = std::atan2(p.y - 32, p.x - 32);
     const auto line = static_cast<int>(
@@ -221,9 +225,9 @@ TEST(Stroker, AWideStrokeAlongACurveIsAsDarkAsItShouldBeOnBothEdges) {
 }
 
 TEST(Stroker, AnOutlineThatCrossesItselfIsStrokedWhereverItGoes) {
-  // Where the stroke goes over itself it is no less black: every piece
-  // goes round the same way, so they add up. Where an edge of the stroke
-  // crosses an edge of where it goes over itself, a pixel can come out
+  // Where the stroke goes over itself it is no less black: every piece goes
+  // around the same way, so the pieces add up. Where an edge of the stroke
+  // crosses an edge of the part where it goes over itself, a pixel can come out
   // darker than it should (see the class comment), and no lighter.
   const std::vector<Real> points = {{10, 10}, {54, 54}, {54, 10}, {10, 54}, {32, 5}};
   Picture picture;
@@ -234,9 +238,9 @@ TEST(Stroker, AnOutlineThatCrossesItselfIsStrokedWhereverItGoes) {
 }
 
 TEST(Stroker, RandomOutlinesWithRoundCornersComeOutAsTheirDistance) {
-  // Random points make outlines that cross themselves and turn sharply
-  // between short lines, where pieces overlap: there pixels come out
-  // darker, and never lighter.
+  // Random points make outlines that cross themselves and turn sharply between
+  // short lines, where pieces overlap. Pixels there come out darker, and never
+  // lighter.
   std::mt19937 random = Repeatable(7);
   std::uniform_real_distribution<double> place(8.0, 56.0);
   std::uniform_real_distribution<double> width(0.5, 12.0);
@@ -258,7 +262,7 @@ TEST(Stroker, RandomOutlinesWithRoundCornersComeOutAsTheirDistance) {
 }
 
 TEST(Stroker, AMiteredCornerIsSquareAndABevelledOneIsCutAcross) {
-  // A right angle, the outside of its corner towards the top right.
+  // A right angle, with the outside of its corner toward the top right.
   const std::vector<Part> corner = {{.points = {{10, 20}, {40, 20}, {40, 55}}}};
   Picture mitered;
   Draw(mitered, Style(8, StrokeJoin::kMiter, StrokeCap::kButt), corner);
@@ -267,7 +271,7 @@ TEST(Stroker, AMiteredCornerIsSquareAndABevelledOneIsCutAcross) {
   // The pixel at the corner's outer tip, from (43, 16) to (44, 17).
   EXPECT_GT(mitered.Cover(43, 16), 0.98);
   EXPECT_LT(bevelled.Cover(43, 16), 0.02);
-  // A miter is the two sides carried on until they meet.
+  // A miter extends the two sides until they meet.
   const Apart apart = Compare(mitered, Expected([](Real p) {
                                 return (p.x >= 10 && p.x <= 44 && p.y >= 16 && p.y <= 24) ||
                                        (p.x >= 36 && p.x <= 44 && p.y >= 16 && p.y <= 55);
@@ -276,8 +280,8 @@ TEST(Stroker, AMiteredCornerIsSquareAndABevelledOneIsCutAcross) {
 }
 
 TEST(Stroker, AMiterLongerThanTheLimitIsBevelled) {
-  // A corner of 20 degrees, whose miter reaches 5.76 widths from it,
-  // along the line that halves it: to about (56.3, 28).
+  // A corner of 20 degrees, whose miter reaches 5.76 widths from the corner
+  // along the line that bisects it: to about (56.3, 28).
   const std::vector<Part> sharp = {{.points = {{5, 30}, {45, 30}, {5, 44.56}}}};
   StrokeStyle style = Style(4, StrokeJoin::kMiter, StrokeCap::kButt);
   Picture within;
@@ -286,7 +290,7 @@ TEST(Stroker, AMiterLongerThanTheLimitIsBevelled) {
   Picture beyond;
   style.miterLimit = Of(5);
   Draw(beyond, style, sharp);
-  // Beyond the corner, along where the miter would be.
+  // A point beyond the corner, where the miter would be.
   EXPECT_GT(within.Cover(50, 28), 0.5);
   EXPECT_LT(beyond.Cover(50, 28), 0.02);
 }
@@ -335,8 +339,8 @@ TEST(Stroker, AnOddNumberOfDashLengthsIsTakenTwice) {
 }
 
 TEST(Stroker, DashesGoRoundCornersWithTheirJoins) {
-  // A dash of 30 from (10, 10): 20 along the top and 10 down the side,
-  // with the corner between filled.
+  // A dash of 30 from (10, 10): 20 along the top and 10 down the side, with the
+  // corner between them filled.
   StrokeStyle style = Style(4, StrokeJoin::kMiter, StrokeCap::kButt);
   style.dashes[0] = Of(30);
   style.dashes[1] = Of(100);
@@ -397,13 +401,13 @@ TEST(Stroker, APartWithNoLengthIsADotOnlyIfTheEndsAreRoundOrSquare) {
   Picture butt;
   Draw(butt, Style(10, StrokeJoin::kMiter, StrokeCap::kButt), dot);
   EXPECT_EQ(Compare(butt, Expected([](Real) { return false; })).worst, 0);
-  // A part that is only a move goes nowhere, and is not drawn at all.
+  // A part that is only a move goes nowhere, and draws nothing at all.
   Picture moved;
   Draw(moved, Style(10, StrokeJoin::kMiter, StrokeCap::kRound), {{.points = {{32, 32}}}});
   EXPECT_EQ(Compare(moved, Expected([](Real) { return false; })).worst, 0);
 }
 
-// Counts what the stroker gives, and draws nothing.
+// Counts the lines and closes that the stroker emits, and draws nothing.
 class Counter final : public PathSink {
  public:
   std::uint32_t lines = 0;
@@ -435,7 +439,7 @@ TEST(Stroker, ALineComesToNoMoreThanItsBound) {
       const std::uint32_t before = counter.lines;
       stroker.Close();
       EXPECT_LE(most, Stroker::kMostLinesPerLine);
-      // Closing is a line back, and the end.
+      // A close adds a line back to the start, and ends the subpath.
       EXPECT_LE(counter.lines - before, Stroker::kMostLinesPerLine + Stroker::kMostLinesPerEnd);
       // A dot.
       const std::uint32_t dotFrom = counter.lines;
@@ -458,7 +462,7 @@ TEST(Stroker, ADashPatternCanBeginNoMoreThanItsBoundOfDashes) {
   stroker.LineTo({.x = 2000000000, .y = 0});
   stroker.Finish();
   EXPECT_TRUE(stroker.DashesCut());
-  // Each dash a line and its end, and the rest one line and its end.
+  // Each dash is a line and its end, and the rest is one line and its end.
   EXPECT_LE(counter.lines,
             (Stroker::kMostDashesPerOutline + 1) * (Stroker::kMostLinesPerLine + Stroker::kMostLinesPerEnd));
 }

@@ -211,8 +211,8 @@ TEST(Gauge, ShowsItsValueBetweenTheLowestAndHighestWhileSeveralTasksSetIt) {
   EXPECT_EQ(movedInward, 0u);
   EXPECT_EQ(lostValue, 0u);
   EXPECT_EQ(unreadable, 0u);
-  // More than the one line that may have been formatted after the last Set().
-  // The setters' waits ensure it.
+  // The setters' waits ensure that more lines show a value than the one line
+  // that may have been formatted after the last Set().
   EXPECT_GT(shownWithValue, 1u) << "of " << linesFormatted << " lines; the lines did not overlap the setting";
   EXPECT_EQ(gauge.Min(), *std::min_element(lowestSet.begin(), lowestSet.end()));
   EXPECT_EQ(gauge.Max(), *std::max_element(highestSet.begin(), highestSet.end()));

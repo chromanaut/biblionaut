@@ -37,11 +37,12 @@ TEST(InputSampler, ReportsAPressOnceTwoReadingsAgreeDatedFromTheFirst) {
   std::uint64_t time = 100'000;
   EXPECT_TRUE(Feed(sampler, time, {kNone, kNone}).empty());
 
-  // The first reading with the button down: not believed yet.
+  // The first reading with the button down: the sampler does not accept it yet.
   EXPECT_TRUE(Feed(sampler, time, {kDown}).empty());
   EXPECT_EQ(sampler.Down(), kNone);
 
-  // The second: believed, and dated from the first.
+  // The second reading confirms it: the sampler accepts the press and dates it
+  // from the first reading.
   const std::vector<InputEvent> events = Feed(sampler, time, {kDown});
   ASSERT_EQ(events.size(), 1u);
   EXPECT_EQ(events[0].kind, InputEventKind::kPress);
@@ -49,14 +50,14 @@ TEST(InputSampler, ReportsAPressOnceTwoReadingsAgreeDatedFromTheFirst) {
   EXPECT_EQ(events[0].timeUs, 110'000u);
   EXPECT_EQ(sampler.Down(), kDown);
 
-  // Staying down says nothing more.
+  // While the button stays down, the sampler reports nothing more.
   EXPECT_TRUE(Feed(sampler, time, {kDown, kDown, kDown}).empty());
 }
 
 TEST(InputSampler, ReportsTheReleaseTheSameWay) {
   InputSampler sampler;
   std::uint64_t time = 0;
-  Feed(sampler, time, {kDown, kDown, kDown});  // Down from 0, believed at 5 ms.
+  Feed(sampler, time, {kDown, kDown, kDown});  // Down from 0, accepted at 5 ms.
 
   const std::vector<InputEvent> events = Feed(sampler, time, {kNone, kNone});
   ASSERT_EQ(events.size(), 1u);
@@ -67,14 +68,15 @@ TEST(InputSampler, ReportsTheReleaseTheSameWay) {
 }
 
 TEST(InputSampler, IgnoresReadingsThatDoNotSettle) {
-  // A contact bouncing, or a reading caught half-way between two levels of
-  // an analogue pin, which can look like another button altogether.
+  // A bouncing contact, or a reading caught halfway between two levels of an
+  // analog pin. Such a reading can look like another button altogether.
   InputSampler sampler;
   std::uint64_t time = 0;
   EXPECT_TRUE(Feed(sampler, time, {kNone, kBack, kNone, kDown, kBack, kNone, kNone}).empty());
   EXPECT_EQ(sampler.Down(), kNone);
 
-  // The press is dated from where the steady run began, not from the noise.
+  // The sampler dates the press from the start of the steady run, not from the
+  // noise.
   const std::vector<InputEvent> events = Feed(sampler, time, {kBack, kDown, kDown});
   ASSERT_EQ(events.size(), 1u);
   EXPECT_EQ(events[0].button, Button::kDown);
@@ -95,7 +97,7 @@ TEST(InputSampler, CanNeedMoreOrFewerReadingsToAgree) {
   ASSERT_EQ(events.size(), 1u);
   EXPECT_EQ(events[0].timeUs, 0u);
 
-  // Nothing less than one reading makes sense; it is treated as one.
+  // Fewer than one reading makes no sense, so the sampler treats 0 as 1.
   InputSampler zero(0);
   time = 0;
   EXPECT_EQ(Feed(zero, time, {kDown}).size(), 1u);
@@ -113,7 +115,7 @@ TEST(InputSampler, HandlesSeveralButtonsAtOnce) {
   EXPECT_EQ(events[0].kind, InputEventKind::kPress);
   EXPECT_EQ(events[1].kind, InputEventKind::kPress);
 
-  // One comes up while the other stays down, and another goes down.
+  // One button comes up while the other stays down, and a third goes down.
   const auto next = static_cast<ButtonSet>(kPower | kBack);
   events = Feed(sampler, time, {next, next});
   ASSERT_EQ(events.size(), 2u);
@@ -138,7 +140,7 @@ TEST(InputSampler, ReportsAHoldOnceForEachLongPress) {
   EXPECT_EQ(events[0].kind, InputEventKind::kHold);
   EXPECT_EQ(events[0].button, Button::kPower);
   EXPECT_EQ(events[0].timeUs, 1'050'000u);
-  // Only once, however long it stays down.
+  // The sampler reports the hold only once, however long the button stays down.
   EXPECT_TRUE(Feed(sampler, time, {kPower, kPower, kPower, kPower}).empty());
 
   // Released and pressed again: a new press can become a new hold.
@@ -165,7 +167,7 @@ TEST(InputSampler, AShortPressIsNeverAHold) {
 }
 
 TEST(InputSampler, EveryButtonChangingAndHoldingAtOnceFitsInOneAnswer) {
-  InputSampler sampler(1, 0);  // Believed at once, and held at once.
+  InputSampler sampler(1, 0);  // Accepted at once, and held at once.
   const auto all = static_cast<ButtonSet>((1U << bn::core::kButtonCount) - 1);
   const InputSampler::Events events = sampler.Sample(all, 5);
   EXPECT_EQ(events.count, 2 * bn::core::kButtonCount);
@@ -182,11 +184,12 @@ TEST(InputSampler, SaysWhetherTheLatestReadingShowedWhatIsBelieved) {
   (void)Feed(sampler, time, {kDown});
   EXPECT_FALSE(sampler.Settled());
   EXPECT_EQ(sampler.Down(), 0);
-  // The next agrees, and it is believed.
+  // The next reading agrees, and the sampler accepts the press.
   EXPECT_EQ(Feed(sampler, time, {kDown}).size(), 1u);
   EXPECT_TRUE(sampler.Settled());
   EXPECT_NE(sampler.Down(), 0);
-  // One reading of nothing, then the button again: it came to nothing.
+  // One reading with no button down, then the button again: the sampler never
+  // confirms the release.
   EXPECT_TRUE(Feed(sampler, time, {kNone}).empty());
   EXPECT_FALSE(sampler.Settled());
   EXPECT_TRUE(Feed(sampler, time, {kDown}).empty());

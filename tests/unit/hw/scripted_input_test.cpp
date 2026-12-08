@@ -30,7 +30,7 @@ TEST(ScriptedInput, PlaysPressesAtTheirTimesCountedFromStart) {
   ScriptedInput input(clock, "2000:down,2600:confirm");
   EXPECT_TRUE(input.Problems().empty());
 
-  // Nothing before it is started, however late it is.
+  // No events before Start(), however late the clock reads.
   clock.now = 9'000'000;
   EXPECT_TRUE(Drain(input).empty());
 

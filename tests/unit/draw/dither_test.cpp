@@ -14,11 +14,12 @@ namespace {
 
 using bn::draw::Ditherer;
 
-// A source of numbers that gives the same ones every run, so that a
-// failure can be found again.
+// A random generator that returns the same numbers on every run, so that a
+// failure can be reproduced.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
-// `picture`, `width` wide, in `levels` levels: given row by row.
+// Returns `picture`, `width` pixels wide, dithered to `levels` levels, passing
+// it to the ditherer row by row.
 std::vector<std::uint8_t> Dithered(std::vector<std::uint8_t> picture, std::size_t width, std::uint32_t levels) {
   std::vector<std::int16_t> errors(Ditherer::ErrorsFor(width));
   Ditherer ditherer;
@@ -56,8 +57,8 @@ TEST(Dither, APatchComesOutAsLightAsItsGraysWere) {
       EXPECT_NEAR(Mean(patch), gray, 2.0) << levels << " " << int{gray};
     }
   }
-  // A ramp from black to white, across: each column, top to bottom, comes
-  // out about as light as it was.
+  // A ramp from black to white, from left to right: each column, top to bottom,
+  // comes out about as light as it was.
   std::vector<std::uint8_t> ramp(16384);  // 256 by 64.
   for (std::size_t at = 0; at < ramp.size(); ++at) {
     ramp[at] = static_cast<std::uint8_t>(at % 256);
@@ -83,7 +84,7 @@ TEST(Dither, WhatIsALevelAlreadyStaysAsItIs) {
     grays[at] = std::uint8_t{85} * static_cast<std::uint8_t>(at % 4);
   }
   EXPECT_EQ(Dithered(grays, 32, 4), grays);
-  // With all 256 levels nothing changes at all.
+  // With all 256 levels, no pixel changes at all.
   std::mt19937 random = Repeatable(5);
   for (std::uint8_t& pixel : grays) {
     pixel = static_cast<std::uint8_t>(random());
@@ -92,15 +93,17 @@ TEST(Dither, WhatIsALevelAlreadyStaysAsItIs) {
 }
 
 TEST(Dither, WhatIsCarriedGoesOnFromOneCallToTheNext) {
-  // Rows given one at a time come out as the same rows given in strips of
-  // any size: what is carried down is kept from call to call.
+  // Rows passed one at a time come out the same as rows passed in strips of any
+  // size: the ditherer keeps the error it carries down from one call to the
+  // next.
   std::mt19937 random = Repeatable(9);
   std::vector<std::uint8_t> picture(1200);  // 40 by 30.
   for (std::uint8_t& pixel : picture) {
     pixel = static_cast<std::uint8_t>(random() % 256);
   }
   const std::vector<std::uint8_t> whole = Dithered(picture, 40, 2);
-  // A ditherer begun again forgets: the first row after is as the first of a picture.
+  // A ditherer that begins again forgets the carried error: the next row comes
+  // out as the first row of a picture does.
   std::vector<std::int16_t> errors(Ditherer::ErrorsFor(40));
   Ditherer ditherer;
   ASSERT_TRUE(ditherer.Begin(40, 2, errors));
@@ -113,9 +116,9 @@ TEST(Dither, WhatIsCarriedGoesOnFromOneCallToTheNext) {
   EXPECT_TRUE(std::equal(whole.begin(), whole.begin() + 40, fresh.begin()));
 }
 
-// A picture in `levels` levels worked out the plain way, a pixel at a time
-// with every sum written out: what the ditherer has to come to whatever it
-// looks up or passes over.
+// Returns a picture dithered to `levels` levels the plain way, a pixel at a
+// time with every sum written out: the result the ditherer must match, whatever
+// it looks up or skips.
 std::vector<std::uint8_t> DitheredThePlainWay(std::vector<std::uint8_t> picture, std::size_t width,
                                               std::uint32_t levels) {
   const auto steps = static_cast<std::int32_t>(levels - 1);
@@ -132,7 +135,7 @@ std::vector<std::uint8_t> DitheredThePlainWay(std::vector<std::uint8_t> picture,
       const std::int32_t right = (left * 7) / 16;
       const std::int32_t belowLeft = (left * 3) / 16;
       const std::int32_t straightBelow = (left * 5) / 16;
-      // Carried in 16 bits, as the ditherer carries it.
+      // The error is carried in 16 bits, as the ditherer carries it.
       here[x + 2] = static_cast<std::int16_t>(here[x + 2] + right);
       below[x] = static_cast<std::int16_t>(below[x] + belowLeft);
       below[x + 1] = static_cast<std::int16_t>(below[x + 1] + straightBelow);
@@ -145,12 +148,12 @@ std::vector<std::uint8_t> DitheredThePlainWay(std::vector<std::uint8_t> picture,
 }
 
 TEST(Dither, ComesToWhatThePlainWayDoesForEveryKindOfPicture) {
-  // The ditherer looks each level's gray up, and passes over a pixel that
-  // is white or black with nothing carried to it. Neither may show:
-  // pictures of noise, of mostly paper with a little ink (the pixels it
-  // passes over, and those beside them that it may not), of mostly ink, of
-  // nothing but the levels themselves, and of a ramp, in levels few and
-  // many and at widths from one pixel up.
+  // The ditherer looks up each level's gray, and skips a pixel that is white or
+  // black with no error carried to it. Neither shortcut may change the result.
+  // The test uses pictures of noise, of mostly paper with a little ink (the
+  // pixels it skips, and those beside them that it may not skip), of mostly
+  // ink, of nothing but the levels themselves, and of a ramp, with few levels
+  // and many, and at widths from one pixel up.
   std::mt19937 random = Repeatable(37);
   for (const std::uint32_t levels : {2U, 3U, 4U, 5U, 16U, 255U, 256U}) {
     for (const std::size_t width :
@@ -177,7 +180,7 @@ TEST(Dither, ComesToWhatThePlainWayDoesForEveryKindOfPicture) {
             case 3:  // The levels themselves, in any order.
               picture[at] = static_cast<std::uint8_t>((((chance % levels) * 255) + ((levels - 1) / 2)) / (levels - 1));
               break;
-            default:  // A ramp across.
+            default:  // A ramp from left to right.
               picture[at] = static_cast<std::uint8_t>(((at % width) * 255) / std::max<std::size_t>(width - 1, 1));
               break;
           }

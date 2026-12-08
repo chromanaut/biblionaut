@@ -12,7 +12,8 @@ using bn::epub::BookDirectory;
 using bn::epub::NameHash;
 using bn::epub::ResolveBookPath;
 
-// The file `reference` means from a document in `base`, or "(none)".
+// Returns the path of the file that `reference` names, from a document in
+// `base`, or "(none)".
 std::string Resolve(const std::string& base, const std::string& reference, std::size_t room = bn::epub::kMaxBookPath) {
   std::array<char, bn::epub::kMaxBookPath> path{};
   const std::size_t length = ResolveBookPath(base, reference, std::span(path).first(room));
@@ -35,7 +36,7 @@ TEST(BookPath, WorksOutDotsAndDoubleDots) {
   EXPECT_EQ(Resolve("OEBPS/text/", "a/./b/../c.xhtml"), "OEBPS/text/a/c.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "a//b.xhtml"), "OEBPS/a/b.xhtml");
   EXPECT_EQ(Resolve("OEBPS//text/", "a.xhtml"), "OEBPS/text/a.xhtml");
-  // One that would climb out of the book stays at the top of it.
+  // A reference that would climb out of the book stops at the book's top.
   EXPECT_EQ(Resolve("OEBPS/", "../../../a.xhtml"), "a.xhtml");
   EXPECT_EQ(Resolve("", "../a.xhtml"), "a.xhtml");
   // A name that only begins with dots is a name.
@@ -62,20 +63,20 @@ TEST(BookPath, TurnsPercentEscapesIntoTheBytesTheyStandFor) {
   EXPECT_EQ(Resolve("OEBPS/", "caf%C3%A9.xhtml"), "OEBPS/caf\xC3\xA9.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "a%2fb%2Fc.xhtml"), "OEBPS/a/b/c.xhtml");
   EXPECT_EQ(Resolve("", "%41%62%7a"), "Abz");
-  // What only looks like one is left as it is written.
+  // Text that only looks like an escape stays as it is written.
   EXPECT_EQ(Resolve("", "100%.xhtml"), "100%.xhtml");
   EXPECT_EQ(Resolve("", "a%zzb%4"), "a%zzb%4");
   EXPECT_EQ(Resolve("", "%"), "%");
   EXPECT_EQ(Resolve("", "a%2"), "a%2");
-  // A reference that ends part way through one: what comes after it in
-  // memory is no part of it.
+  // A reference that ends part way through an escape: the bytes after it in
+  // memory are not part of it.
   const std::string longer = "a%41";
   std::array<char, 16> path{};
   ASSERT_EQ(ResolveBookPath("", std::string_view(longer).substr(0, 3), path), 3u);
   EXPECT_EQ(std::string(path.data(), 3), "a%4");
   // An escaped ".." is still "..".
   EXPECT_EQ(Resolve("OEBPS/text/", "%2E%2E/images/a.jpg"), "OEBPS/images/a.jpg");
-  // But the directory it is added to is a path already, and is not decoded.
+  // But the directory is already a path: ResolveBookPath() does not decode it.
   EXPECT_EQ(Resolve("my%20books/", "a.xhtml"), "my%20books/a.xhtml");
 }
 
@@ -98,7 +99,7 @@ TEST(BookPath, IsNoFileWhenThePathHasNoRoom) {
   EXPECT_EQ(Resolve("", "abc", 3), "abc");
   EXPECT_EQ(Resolve("", "abc", 2), "(none)");
   EXPECT_EQ(Resolve("", "abc", 0), "(none)");
-  // Room that is only needed on the way is still needed.
+  // Room that only an intermediate step needs is still needed.
   EXPECT_EQ(Resolve("", "long-directory-name/../a", 8), "(none)");
   // The longest path there is room for at all.
   const std::string longest(bn::epub::kMaxBookPath, 'n');
@@ -126,13 +127,14 @@ TEST(BookPath, GivesThePlaceWithinAFileThatAReferenceMeans) {
   EXPECT_EQ(fragment("a.xhtml#top"), "top");
   EXPECT_EQ(fragment("#here"), "here");
   EXPECT_EQ(fragment("../text/ch%201.xhtml?x=1#sec-2.1"), "sec-2.1");
-  // What it has after its first '#', whatever that is.
+  // The fragment is everything after the first '#', whatever that is.
   EXPECT_EQ(fragment("a.xhtml#one#two?three"), "one#two?three");
-  // Escaped bytes are turned back, and what only looks escaped is left.
+  // ReferenceFragment() decodes escaped bytes, and leaves as it is any text
+  // that only looks escaped.
   EXPECT_EQ(fragment("a.xhtml#caf%C3%A9%20au%2flait"), "caf\xC3\xA9 au/lait");
   EXPECT_EQ(fragment("a.xhtml#100%"), "100%");
   EXPECT_EQ(fragment("a.xhtml#a%zz%4"), "a%zz%4");
-  // None, an empty one, and one there is no room for.
+  // No fragment, an empty one, and one there is no room for.
   EXPECT_EQ(fragment("a.xhtml"), "");
   EXPECT_EQ(fragment("a.xhtml#"), "");
   EXPECT_EQ(fragment(""), "");
@@ -148,8 +150,8 @@ TEST(NameHash, IsTheSameForTheSameNameAndDifferentForDifferentOnes) {
   EXPECT_NE(NameHash(""), NameHash(std::string_view("\0", 1)));
   EXPECT_NE(NameHash("a"), NameHash("A"));
 
-  // The kinds of names books have, tens of thousands of them: every one
-  // gets a number of its own, and every number fits in 48 bits.
+  // Tens of thousands of names of the kinds that books have: each name gets
+  // a distinct number, and every number fits in 48 bits.
   std::set<std::uint64_t> seen;
   std::size_t names = 0;
   for (const char* directory : {"", "OEBPS/", "OEBPS/Text/", "OPS/images/", "item/xhtml/"}) {

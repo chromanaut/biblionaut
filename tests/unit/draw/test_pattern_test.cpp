@@ -81,7 +81,7 @@ TEST(TestPattern, HasAnUnbrokenDiagonalFromTheFirstPixelToTheLast) {
       EXPECT_TRUE(picture.Black(next, y)) << y;
     }
   }
-  // Away from the line there is nothing: it is a line, not a wedge.
+  // Away from the line, the pixels are white: it is a line, not a wedge.
   EXPECT_FALSE(picture.Black(400 + 12, 240));
   EXPECT_FALSE(picture.Black(400 - 12, 240));
 }
@@ -101,7 +101,7 @@ TEST(TestPattern, HasMarksThatTellTheCornersApart) {
   EXPECT_TRUE(picture.Black(33, kHeight - 71));
   EXPECT_FALSE(picture.Black(52, kHeight - 52));
 
-  // So the picture is not its own mirror image, either way round.
+  // So the picture is not its own mirror image in either direction.
   int differencesAcross = 0;
   int differencesDown = 0;
   for (int y = 0; y < kHeight; y += 3) {
@@ -163,9 +163,10 @@ TEST(TestPattern, ShowsItsStepAndChangesNothingElse) {
       EXPECT_EQ(picture.Black(x + 24, 324), box < step) << "step " << int{step} << " box " << box;
       EXPECT_TRUE(picture.Black(x + 1, 301));  // Its outline is always there.
     }
-    // The block's stripes, 8 pixels wide, lie flat on odd steps and stand
-    // up on even ones. Two points one above the other differ when they lie
-    // flat; two points side by side differ when they stand.
+    // The block's stripes, 8 pixels wide, are horizontal on odd steps and
+    // vertical on even ones. Two points one above the other differ when the
+    // stripes are horizontal; two points side by side differ when they are
+    // vertical.
     const bool above = picture.Black(150, 372 + 4);
     const bool below = picture.Black(150, 372 + 12);
     const bool left = picture.Black(100 + 4, 400);
@@ -216,7 +217,7 @@ TEST(TestPattern, KeepsToAnySizeOfPicture) {
   EXPECT_EQ(x3.rowBytes, 99u);
   EXPECT_TRUE(x3.Black(791, 527));
 
-  // Nothing at all is a picture of nothing.
+  // An empty band receives nothing, whatever the picture's size.
   std::vector<std::uint8_t> nothing;
   TestPattern(0, 0, 1).RenderRows(0, nothing);
   TestPattern(800, 480, 1).RenderRows(0, nothing);

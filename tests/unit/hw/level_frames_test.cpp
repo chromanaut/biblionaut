@@ -32,8 +32,8 @@ Drive CodeAt(std::span<const std::uint8_t> codes, std::size_t pixel, PixelOrder 
   return static_cast<Drive>((unsigned{codes[pixel / 4]} >> shift) & 3U);
 }
 
-// Each of the sixteen ways from a level to a level, by a table that gives
-// each its own: so a code in the wrong pixel shows.
+// A table that gives each of the sixteen changes from a level to a level its
+// own drive, so that a code in the wrong pixel shows.
 LevelTable Distinct() {
   LevelTable table;
   for (std::size_t i = 0; i < 16; ++i) {
@@ -69,7 +69,8 @@ TEST(LevelFrames, GivesNothingToThePixelsPastARowsEndAndRefusesShortSpans) {
   all.drives.fill(Drive::kWhite);
   std::vector<std::uint8_t> codes(2, 0);
   ASSERT_TRUE(LevelRows(all, PixelOrder::kFirstHighest).Make(RowOf(black), RowOf(white), 6, codes));
-  // Six pixels toward white, and two that the row has not given nothing.
+  // Six pixels driven toward white, and two pixels past the row's end that get
+  // no drive.
   EXPECT_EQ(codes[0], DriveByte(Drive::kWhite));
   EXPECT_EQ(codes[1], 0b10100000);
 
@@ -113,11 +114,11 @@ TEST(LevelFrames, MakesEachRowFromThatRowOfBothImagesAndNothingPastThem) {
   EXPECT_EQ(codes[0], DriveByte(Drive::kNone));
 }
 
-// The T5's panel as first light found it, in eighths of the way from black
-// to white: four frames take a pixel from white to black, two eighths a
-// frame, and eight from black to white, an eighth a frame, and a pixel
-// driven past either goes no further. The grays are a black driven two
-// frames toward white and four.
+// The T5's panel as first light found it, in eighths of the way from black to
+// white. Four frames take a pixel from white to black, two eighths a frame, and
+// eight frames take it from black to white, an eighth a frame. A pixel driven
+// past either end goes no further. The grays are a black pixel driven two
+// frames toward white, and one driven four.
 constexpr std::array<int, 4> kAt = {0, 2, 4, 8};
 
 int Driven(int at, Drive drive) {
@@ -132,8 +133,8 @@ int Driven(int at, Drive drive) {
   return at;
 }
 
-// Where a pixel at `from`'s place ends after `mode`'s phases, and how many
-// frames drove it.
+// Where a pixel that starts at level `from` ends after `mode`'s phases, and how
+// many frames drove it.
 std::pair<int, int> After(core::RefreshMode mode, std::uint32_t from, std::uint32_t to) {
   int at = kAt.at(from);
   int driven = 0;

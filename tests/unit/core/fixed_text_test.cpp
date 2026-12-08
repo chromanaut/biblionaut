@@ -18,7 +18,7 @@ TEST(FixedText, HoldsWhatFits) {
   EXPECT_EQ(text.View(), "one, two");
   EXPECT_EQ(text.Size(), 8u);
   EXPECT_FALSE(text.Truncated());
-  text.Append(" & three");  // Exactly to the brim.
+  text.Append(" & three");  // Fills it exactly.
   EXPECT_EQ(text.View(), "one, two & three");
   EXPECT_FALSE(text.Truncated());
   text.Append("");
@@ -35,8 +35,9 @@ TEST(FixedText, CutsWhatDoesNotFitAndThenTakesNoMore) {
   text.Append("ghijkl");
   EXPECT_EQ(text.View(), "abcdefgh");
   EXPECT_TRUE(text.Truncated());
-  // Not even something that would fit, had there been room: the end has
-  // been lost, and nothing may be put after where it was.
+  // After a cut, FixedText appends nothing, not even text that would have fit
+  // had there been room: the end of the text is lost, and nothing may follow
+  // the place where it was.
   text.Clear();
   text.Append("abcdefg");
   text.Append("xyz");
@@ -44,7 +45,7 @@ TEST(FixedText, CutsWhatDoesNotFitAndThenTakesNoMore) {
   text.Append("!");
   EXPECT_EQ(text.View(), "abcdefgx");
   EXPECT_TRUE(text.Truncated());
-  // Nor in the room a character left when it was cut whole.
+  // Nor does it fill the room left by a character that it dropped whole.
   text.Clear();
   text.Append("abcdef");
   text.Append("\xE2\x80\x94");  // Three bytes, with room for two.
@@ -87,8 +88,8 @@ TEST(FixedText, MakesRunsOfSpaceOneSpace) {
   text.RemoveTrailingSpace();
   EXPECT_EQ(text.View(), "The Book of Sand");
 
-  // Text that comes in pieces is the same text as if it came whole,
-  // wherever the pieces are cut.
+  // Text appended in pieces gives the same result as the whole text appended at
+  // once, wherever the pieces are cut.
   const std::string whole = "  A \n tale   of two\tcities \n";
   for (std::size_t cut = 0; cut <= whole.size(); ++cut) {
     FixedText<64> pieces;
@@ -106,8 +107,8 @@ TEST(FixedText, MakesRunsOfSpaceOneSpace) {
 }
 
 TEST(FixedText, CutsCollapsedTextAtACharacterToo) {
-  // Room for "one two caf" and one byte more, which is half of the next
-  // character: it is left off whole.
+  // The text has room for "one two caf" and one byte more, which is half of the
+  // next character, so FixedText leaves that character off whole.
   FixedText<12> text;
   text.AppendCollapsed("one  two  caf\xC3\xA9 more");
   EXPECT_EQ(text.View(), "one two caf");

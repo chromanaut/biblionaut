@@ -74,8 +74,8 @@ TEST(PanelView, ShowsThePanelTurnedTheWayABookIsRead) {
 }
 
 TEST(PanelView, TurnsThePanelWhicheverWayTheDeviceIsRead) {
-  // A small panel with the first two pixels of its first row black: where
-  // they land says which way it was turned.
+  // A small panel with the first two pixels of its first row black: where they
+  // land shows which way the panel was turned.
   constexpr bn::core::DisplaySize kSmall{.width = 16, .height = 8};
   const bn::hw::DeviceProfile device{
       .name = "small",
@@ -104,7 +104,7 @@ TEST(PanelView, TurnsThePanelWhicheverWayTheDeviceIsRead) {
       {.turn = ReadingTurn::kClockwise, .width = 8, .firstAt = 7, .secondAt = (1 * 8) + 7},
       // Upside down: along the bottom from the right.
       {.turn = ReadingTurn::kHalf, .width = 16, .firstAt = (7 * 16) + 15, .secondAt = (7 * 16) + 14},
-      // A quarter-turn anticlockwise: up the left edge from the bottom.
+      // A quarter-turn counterclockwise: up the left edge from the bottom.
       // (The last row of 8, and the one above it.)
       {.turn = ReadingTurn::kAnticlockwise, .width = 8, .firstAt = 120, .secondAt = 112},
   };
@@ -121,7 +121,8 @@ TEST(PanelView, TurnsThePanelWhicheverWayTheDeviceIsRead) {
     }
     EXPECT_EQ(black, 2u) << int{std::to_underlying(e.turn)};
 
-    // In the panel's own way, however the device is read, nothing is turned.
+    // In the panel's own orientation, nothing is turned, however the device is
+    // read.
     view.SetTurn(ViewTurn::kAsPanel);
     ASSERT_TRUE(view.Update(display, clock.now));
     EXPECT_EQ(view.Size().width, kSmall.width);
@@ -201,7 +202,7 @@ TEST(PanelView, ShowsAFastRefreshsPictureOnceItIsOver) {
   EXPECT_FALSE(view.Update(f.display, start + bn::hw::X4().times.fastRefreshUs - 1));
 
   // Then what the fast refresh left: its own pixels and, where the old-image
-  // plane was white, the one from before as well.
+  // plane was white, the old picture's pixel as well.
   ASSERT_TRUE(view.Update(f.display, start + bn::hw::X4().times.fastRefreshUs));
   EXPECT_EQ(view.Stage(), RefreshStage::kAfter);
   EXPECT_EQ(CountBlack(view), 9u);
@@ -265,7 +266,7 @@ TEST(PanelView, TakesAHalfRefreshThroughBlackAndWhite) {
   EXPECT_EQ(StageAt(full, 1'399), RefreshStage::kBlack);
   EXPECT_EQ(StageAt(full, 1'400), RefreshStage::kWhite);
 
-  // Before any refresh, the one that was over at 0.
+  // Before any refresh, the stage is that of a refresh that ended at 0.
   EXPECT_EQ(StageAt(SimDisplay::Refresh{}, 0), RefreshStage::kAfter);
 }
 

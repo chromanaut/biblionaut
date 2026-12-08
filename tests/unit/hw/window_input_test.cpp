@@ -68,7 +68,7 @@ TEST(WindowInput, TellsOfAHoldOnceAButtonHasBeenDownLongEnough) {
   EXPECT_EQ(events[0].button, Button::kPower);
   EXPECT_EQ(events[0].timeUs, 1'600'000u);
 
-  // Once for each press.
+  // The hold is reported once for each press.
   f.clock.now = 3'000'000;
   EXPECT_TRUE(Drain(f.input).empty());
   f.input.Hold(0, 3'000'000);
@@ -86,8 +86,8 @@ TEST(WindowInput, TakesNothingBeforeItHasStarted) {
   ASSERT_TRUE(f.input.Start());
   f.clock.now = 2'000'000;
   EXPECT_TRUE(Drain(f.input).empty());
-  // Nor does the button held before count as down: letting it go gives
-  // nothing.
+  // Nor does a button held before the start count as down: releasing it
+  // produces no event.
   f.input.Hold(0, 2'000'000);
   EXPECT_TRUE(Drain(f.input).empty());
 }
@@ -121,7 +121,7 @@ TEST(WindowInput, SaysWhichButtonsTheApplicationHasBeenToldAreDown) {
   ASSERT_TRUE(f.input.Start());
   f.script.Press(Button::kBack, 2'000);
   f.input.Hold(ButtonBit(Button::kUp), 1'000);
-  // Until the events are handed out, nothing has been told.
+  // Until the events are handed out, Told() reports no button down.
   EXPECT_EQ(f.input.Told(), 0);
 
   f.clock.now = 3'000;
@@ -166,8 +166,8 @@ TEST(WindowInput, NeverDatesAnEventBeforeOneItHasAlreadyGiven) {
   InputFixture f;
   ASSERT_TRUE(f.input.Start());
   f.input.Hold(ButtonBit(Button::kRight), 50'000);
-  // A release dated before the press, as clocks read a moment apart can
-  // give: it is taken as at the press, and is not a hold.
+  // A release dated before the press, which two clocks read a moment apart can
+  // produce: WindowInput dates it at the press, and it is not a hold.
   f.input.Hold(0, 40'000);
   f.clock.now = 60'000;
 

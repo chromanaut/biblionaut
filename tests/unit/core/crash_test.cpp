@@ -29,7 +29,7 @@ std::vector<std::uint8_t> EncodeAll(const CrashReport& report) {
   return bytes;
 }
 
-// Replaces the checksum at the end so that changed bytes still check out.
+// Rewrites the checksum at the end to match the changed bytes.
 void FixChecksum(std::vector<std::uint8_t>& bytes) {
   const std::span<std::uint8_t> all(bytes);
   bn::core::StoreLe32(all.last<4>(), bn::core::Crc32(all.first(all.size() - 4)));
@@ -112,15 +112,16 @@ TEST(CrashReport, CanBeEncodedInPiecesOfAnySize) {
     }
     EXPECT_EQ(joined, whole) << "piece size " << pieceSize;
   }
-  // Past the end there is nothing.
+  // Past the end, the encoder writes nothing.
   std::array<std::uint8_t, 8> extra{};
   EXPECT_EQ(EncodeCrashReport(report, whole.size(), extra), 0u);
   EXPECT_EQ(EncodeCrashReport(report, whole.size() + 100, extra), 0u);
 }
 
 TEST(CrashReport, TheStatedSizeIsTheSizeProducedWhateverIsInUse) {
-  // The size is worked out from the counts; the bytes are produced by
-  // encoding. They must agree, or pieces would be cut short or never end.
+  // EncodedCrashReportSize() computes the size from the counts, and
+  // EncodeCrashReport() produces the bytes. The two must agree, or pieces would
+  // be cut short or never end.
   for (const std::size_t stackSize : {std::size_t{0}, std::size_t{1}, std::size_t{640}, std::size_t{1024}}) {
     for (const std::size_t traceCount : {std::size_t{0}, std::size_t{13}, std::size_t{32}}) {
       for (const char* reason : {"", "x", "assert failed: Tick app.cpp:83 (count > 0)"}) {
@@ -143,8 +144,9 @@ TEST(CrashReport, TheStatedSizeIsTheSizeProducedWhateverIsInUse) {
 }
 
 TEST(CrashReport, EveryWindowHoldsTheSameBytesAsTheWholeEncoding) {
-  // Pieces that stop short of the end skip working out the checksum; a
-  // window that touches any of its four bytes must still get them right.
+  // A piece that stops short of the end skips computing the checksum, but a
+  // window that covers any of the checksum's four bytes must still hold the
+  // right values.
   CrashReport report = SampleCrashReport();
   report.stackSize = 40;
   report.traceCount = 2;
@@ -165,8 +167,8 @@ TEST(CrashReport, EveryWindowHoldsTheSameBytesAsTheWholeEncoding) {
 }
 
 TEST(CrashReport, CountsBeyondTheArraysAreLimitedWhenEncoding) {
-  // What survived a restart is not trusted: a count larger than its array
-  // must not make the encoder read past it.
+  // The encoder does not trust a report that survived a restart: a count larger
+  // than its array must not make the encoder read past the array.
   CrashReport report = SampleCrashReport();
   report.registerCount = 200;
   report.stackSize = 60'000;
@@ -214,7 +216,7 @@ TEST(CrashReport, RejectsContentThatChecksOutButIsWrong) {
   FixChecksum(tooManyRegisters);
   EXPECT_FALSE(DecodeCrashReport(tooManyRegisters, decoded));
 
-  // Claims more trace than the bytes hold.
+  // A report that claims more trace records than its bytes hold.
   std::vector<std::uint8_t> shortOfTrace = good;
   shortOfTrace.erase(shortOfTrace.end() - 20, shortOfTrace.end() - 4);
   FixChecksum(shortOfTrace);
@@ -243,7 +245,8 @@ TEST(CrashText, IsCutToFitAndAlwaysTerminated) {
   SetCrashText(field, "");
   EXPECT_EQ(CrashText(field), "");
 
-  // A field that lost its terminator still gives text that fits one.
+  // A field that has lost its terminator still yields text short enough to
+  // leave room for one.
   field.fill('y');
   EXPECT_EQ(CrashText(field), "yyyyyyy");
 

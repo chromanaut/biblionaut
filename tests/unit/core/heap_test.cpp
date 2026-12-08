@@ -81,7 +81,7 @@ TEST_F(HeapDeathTest, PlainNewReportsThenAborts) {
       {
         bn::core::SetHeapFailureHandler(
             [](const HeapFailure& failure) noexcept { std::fprintf(stderr, "fatal=%d\n", failure.fatal ? 1 : 0); });
-        // Called directly: unlike a new-expression, the optimiser may not
+        // Called directly: unlike a new-expression, the optimizer may not
         // remove a call to the allocation function.
         void* bytes = ::operator new(impossibleSize);
         ::operator delete(bytes);

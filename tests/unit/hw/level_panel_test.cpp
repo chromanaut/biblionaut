@@ -21,9 +21,10 @@ namespace {
 
 constexpr core::DisplaySize kSize{.width = 64, .height = 40};
 
-// A controller of two images in four levels, kept here: each refresh asked
-// for is noted, and is over once `busy` is set false, the next image then
-// copied over the one shown if it was sent.
+// A fake controller that keeps its two four-level images here. It records each
+// refresh requested. A refresh ends once the test sets `busy` false, and the
+// controller then copies the next image over the one shown if the refresh was
+// sent.
 class FakeLevels final : public LevelController {
  public:
   core::DisplaySize Size() const noexcept override { return kSize; }
@@ -83,8 +84,8 @@ class FakeLevels final : public LevelController {
   std::vector<core::RefreshMode> refreshes;
 };
 
-// A picture in `levels`, each pixel's level `level(x, y)`, given in strips
-// `across` rows high, or `across` columns wide.
+// A picture in `levels` levels, with each pixel's level given by `level(x, y)`,
+// returned in strips `across` rows high, or `across` columns wide.
 class Picture final : public core::PanelPicture {
  public:
   using Level = std::function<std::uint32_t(std::size_t, std::size_t)>;
@@ -147,19 +148,21 @@ class Picture final : public core::PanelPicture {
 };
 
 std::uint32_t Squares(std::size_t x, std::size_t y) { return ((x / 8) + (y / 8)) % 2; }
-// Each level of four in a band of 16 columns; of sixteen in a band of 4.
+// Each of four levels in a band of 16 columns, or each of sixteen in a band
+// of 4.
 std::uint32_t Bands(std::size_t x, std::size_t /*y*/) { return static_cast<std::uint32_t>(x / 16); }
 std::uint32_t FineBands(std::size_t x, std::size_t /*y*/) { return static_cast<std::uint32_t>(x / 4); }
 
-// The panel's level for a picture's: the nearest of four, a half going up.
+// The panel's level for a picture's level: the nearest of four, with halves
+// rounded up.
 std::uint32_t Nearest(std::uint32_t level, std::uint32_t levels) {
   return ((level * 3 * 2) + (levels - 1)) / (2 * (levels - 1));
 }
 
 class LevelPanelTest : public ::testing::Test {
  public:
-  // Lets the panel do all it can, the controller finishing each refresh at
-  // once, until it holds nothing and is not busy.
+  // Lets the panel do all the work it can, with the controller finishing each
+  // refresh at once, until the panel holds nothing and is not busy.
   void RunOut() {
     for (int round = 0; round < 10'000 && (panel.Busy() || panel.Holding()); ++round) {
       panel.Tick(clock.now + 10'000);
@@ -226,8 +229,8 @@ TEST_F(LevelPanelTest, ShowsAPictureInTwoLevelsOrSixteenInItsNearestOfFour) {
 
 TEST_F(LevelPanelTest, WritesStripsThatAreColumnsOfThePanelEachInItsPlace) {
   ASSERT_TRUE(panel.Start());
-  // Four columns wide, as a turned page is given; and twelve, the last
-  // strip four.
+  // Strips four columns wide, as a turned page arrives, and twelve wide, with a
+  // last strip of four.
   for (const std::uint16_t across : {std::uint16_t{4}, std::uint16_t{12}}) {
     Picture bands(
         4, [](std::size_t x, std::size_t y) { return static_cast<std::uint32_t>((x + y) % 4); }, across, true);
@@ -241,7 +244,8 @@ TEST_F(LevelPanelTest, WritesStripsThatAreColumnsOfThePanelEachInItsPlace) {
 TEST_F(LevelPanelTest, MakesAFastRefreshAHalfOneUntilWhatThePanelShowsIsKnown) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
-  // After Start() the panel shows what it showed before: not known.
+  // After Start(), the panel shows whatever it showed before, which is not
+  // known.
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
   RunOut();
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
@@ -250,7 +254,7 @@ TEST_F(LevelPanelTest, MakesAFastRefreshAHalfOneUntilWhatThePanelShowsIsKnown) {
   RunOut();
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kFast);
 
-  // A refresh that is not sent leaves it not known again.
+  // A refresh that is not sent leaves the panel's contents unknown again.
   fake.send = false;
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
   RunOut();
@@ -273,7 +277,7 @@ TEST_F(LevelPanelTest, MakesAFastRefreshAHalfOneUntilWhatThePanelShowsIsKnown) {
 TEST_F(LevelPanelTest, ShowsAPicturePreparedAheadByAFastRefreshAtOnce) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
-  // Nothing is taken ahead while a fast refresh would not be right.
+  // The panel prepares nothing ahead while a fast refresh would not be correct.
   Picture bands(4, Bands);
   EXPECT_FALSE(panel.Prepare(bands));
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
@@ -291,8 +295,8 @@ TEST_F(LevelPanelTest, ShowsAPicturePreparedAheadByAFastRefreshAtOnce) {
   EXPECT_TRUE(Shows(Bands, 4));
   EXPECT_TRUE(panel.LastShow().grays);
 
-  // One prepared and another shown is written over, and asked for again
-  // when it is shown.
+  // A picture that is prepared, and then overwritten because another is shown,
+  // is requested again when it is shown.
   ASSERT_TRUE(panel.Prepare(squares));
   RunOut();
   Picture fine(16, FineBands);
@@ -312,7 +316,7 @@ TEST_F(LevelPanelTest, WritesAPictureAheadNoFurtherOnceAbandonedAndInFullIfItIsS
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
   RunOut();
 
-  // One strip written ahead, and then given up.
+  // One strip written ahead, and then the picture is abandoned.
   bands.ready = 1;
   ASSERT_TRUE(panel.Prepare(bands));
   panel.Tick(clock.now + 10'000);
@@ -326,8 +330,8 @@ TEST_F(LevelPanelTest, WritesAPictureAheadNoFurtherOnceAbandonedAndInFullIfItIsS
   EXPECT_FALSE(panel.Abandon());
   EXPECT_TRUE(Shows(Squares, 2));
 
-  // Shown by a fast refresh: written in full first, not taken as written
-  // ahead.
+  // Shown by a fast refresh, the picture is written in full first, not treated
+  // as already written ahead.
   ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFast, 0));
   EXPECT_EQ(bands.refreshes, 0);
   RunOut();
@@ -386,7 +390,7 @@ TEST_F(LevelPanelTest, LetsARefreshUnderWayFinishWhenItsPictureIsAbandoned) {
   EXPECT_TRUE(panel.Busy());
   fake.busy = false;
   RunOut();
-  EXPECT_EQ(bands.shown, 0);  // Nothing told it.
+  EXPECT_EQ(bands.shown, 0);  // Nothing tells the picture it was shown.
   EXPECT_TRUE(Shows(Bands, 4));
   EXPECT_FALSE(panel.LastShow().givenUp);
 }

@@ -1,33 +1,36 @@
-// The fuzz target for the XML parser (epub/xml.h), and with it for the
-// heap inside a block that the parser's memory comes from
+// The fuzz target for the XML parser (epub/xml.h), and with it for the heap
+// inside a block that the parser allocates its memory from
 // (core/region_heap.h), used as expat uses it.
 //
-// What it is given:
+// The input:
 //
 //   byte 0   bits 0 and 1: how much memory the parser has
-//            bits 2 to 4:  how many bytes the source gives at a call
-//            bits 5 to 7:  what the handler does besides listen: nothing;
-//                          stops the parser at the first, second, third,
-//                          tenth or hundredth thing it is told; tries to
-//                          use the parser from inside itself; or the
-//                          parser is stopped between two steps
-//   the rest a document, or what passes for one
+//            bits 2 to 4:  how many bytes the source returns from a call
+//            bits 5 to 7:  what the handler does besides listening:
+//                          nothing; stops the parser at the first, second,
+//                          third, tenth or hundredth call it receives;
+//                          tries to use the parser from inside itself; or
+//                          nothing, while the target stops the parser
+//                          between two steps
+//   the rest a document, or bytes that look like one
 //
-// What has to hold, whatever the bytes are:
+// What must hold, whatever the bytes are:
 //
-//   - parsing ends, with a status that parsing can give;
-//   - a step asks its source once, and for no more than kChunkBytes;
-//   - the parser's memory is in order after every step, and nothing was
-//     given back to it that it had not given out;
-//   - it says it ran out of memory only when its memory refused something;
-//   - every name, value and piece of text it tells of is all there, and
-//     text comes in whole characters;
-//   - an attribute is found by its name, with the value it has;
-//   - it tells of no more text than twice the bytes it has read (the most
-//     a change of encoding can make of them): nothing expands;
-//   - a step begins no more elements than its piece and the one thing it
-//     finishes can hold (kChunkBytes / 3 + 1): nothing read at earlier
-//     steps is kept to be told of later;
+//   - parsing ends, with a status that parsing can return;
+//   - a step calls its source once, and requests no more than kChunkBytes;
+//   - the parser's heap is consistent after every step, and the parser never
+//     frees memory that the heap did not allocate to it;
+//   - the parser reports running out of memory only when its heap refused
+//     an allocation;
+//   - every name, value and piece of text that the parser reports can be
+//     read in full, and text arrives in whole characters;
+//   - Find() finds an attribute by its name, with the value it has;
+//   - the parser reports no more text than twice the bytes it has read (the
+//     most that a change of encoding can produce from them), so nothing
+//     expands;
+//   - a step begins no more elements than its piece and the one item it
+//     finishes can hold (kChunkBytes / 3 + 1), so the parser keeps nothing
+//     it read at an earlier step to report at a later one;
 //   - when the target parses the document again with a tag limit (1, 2, 3
 //     or 16, chosen by the document's length), no step reports more than
 //     the limit plus one, and a step that resumes a paused piece reads
@@ -36,10 +39,11 @@
 //     as the parse without it, unless the parser was stopped between steps
 //     or either parse ran out of memory; in those two cases the calls of
 //     one parse are the start of the calls of the other;
-//   - where it says it has got to is not past what it has read;
-//   - a handler that stops it is told nothing more, and one that tries to
-//     begin or step it from inside is refused and changes nothing;
-//   - afterwards the same parser reads a small good document rightly.
+//   - the byte offset that the parser reports is not past what it has read;
+//   - after a handler stops the parser, the handler receives nothing more.
+//     A handler that tries to begin or step the parser from inside a call
+//     is refused and changes nothing;
+//   - afterwards, the same parser reads a small well-formed document correctly.
 
 #include <array>
 #include <cstddef>
@@ -60,18 +64,18 @@ using bn::epub::XmlAttributes;
 using bn::epub::XmlParser;
 using bn::epub::XmlStatus;
 
-// The first two are enough for any small document. The others are not
-// enough to begin with, or run out early: what is being looked at there is
-// how the parser takes being refused.
+// The first two are enough for any small document. The others are too
+// small to begin with, or run out early: they test how the parser handles
+// a refused allocation.
 constexpr std::array<std::size_t, 4> kMemoryBytes = {32768, 16384, 8192, 2048};
 constexpr unsigned kAmpleMemories = 2;
 constexpr std::array<std::size_t, 8> kSourcePieces = {1024, 1, 2, 7, 100, 513, 1000, 1023};
 
-// What the handler does besides listen (bits 5 to 7 of byte 0).
+// What the handler does besides listening (bits 5 to 7 of byte 0).
 constexpr unsigned kMeddles = 6;
 constexpr unsigned kStoppedBetweenSteps = 7;
-// For the values below those two: the count of things told at which the
-// handler stops the parser. 0 for never.
+// For the values below those two: the number of the call at which the
+// handler stops the parser; 0 for never.
 constexpr std::array<std::uint32_t, 6> kStopAt = {0, 1, 2, 3, 10, 100};
 // The tag limits for the second parse.
 constexpr std::array<std::size_t, 4> kTagLimits = {1, 2, 3, 16};
@@ -81,7 +85,7 @@ std::span<const std::uint8_t> BytesOf(std::string_view text) {
   return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
 }
 
-// Listens to a document, checks what it is told, and misbehaves as asked.
+// Receives a document's calls, checks them, and misbehaves as the input asks.
 class Listener final : public bn::epub::XmlHandler {
  public:
   Listener(XmlParser& parser, std::uint32_t stopAt, bool meddles) noexcept
@@ -94,7 +98,8 @@ class Listener final : public bn::epub::XmlHandler {
       const std::string_view attribute = attributes.Name(i);
       (void)bn::fuzz::Touch(attribute);
       (void)bn::fuzz::Touch(attributes.Value(i));
-      // Found by its name, with the value the first of that name has.
+      // Find() finds it by its name, with the value of the first attribute
+      // of that name.
       std::size_t first = 0;
       while (attributes.Name(first) != attribute) {
         ++first;
@@ -133,12 +138,12 @@ class Listener final : public bn::epub::XmlHandler {
     Told();
   }
 
-  std::uint32_t told = 0;      // How many things it has been told.
-  std::size_t begun = 0;       // How many elements it has been told began.
+  std::uint32_t told = 0;      // How many calls it has received.
+  std::size_t begun = 0;       // How many elements began.
   std::size_t tags = 0;        // How many tags, starts and ends.
-  std::size_t textBytes = 0;   // How much text.
-  bool stoppedParser = false;  // It has stopped the parser.
-  std::string events;          // What it was told, written down.
+  std::size_t textBytes = 0;   // How many bytes of text.
+  bool stoppedParser = false;  // Whether it has stopped the parser.
+  std::string events;          // A record of the calls it received.
 
  private:
   void Told() noexcept {
@@ -163,7 +168,8 @@ class Listener final : public bn::epub::XmlHandler {
   bool meddles_;
 };
 
-// Writes down a small document, to see that a parser still reads rightly.
+// Records a small document's calls, to check that a parser still reads it
+// correctly.
 class Recorder final : public bn::epub::XmlHandler {
  public:
   void OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept override {
@@ -305,8 +311,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a tag limit changed the calls the handler received before the parser ran out of memory");
   }
 
-  // Whatever that document did to it, the parser reads the next one
-  // rightly, if it has the memory to read anything.
+  // Whatever that document did to the parser, the parser reads the next
+  // one correctly, if it has the memory to read anything.
   bn::core::MemoryByteSource good(BytesOf(R"(<?xml version="1.0"?><a b="c">d<e f="g"/>&amp;</a>)"));
   Recorder recorder;
   const XmlStatus again = parser.Parse(good, recorder);

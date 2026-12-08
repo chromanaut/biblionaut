@@ -1,45 +1,48 @@
 // The fuzz target for the GIF reader (draw/gif.h).
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bits 0 to 2: how many bytes the source gives at a call
+//   byte 0   bits 0 to 2: how many bytes the source returns in each call
 //            bits 3 and 4: how much room there is for rows: what the
 //              picture needs, a byte less, 64 bytes, or a lot
-//            bit 5: the file is taken as it is; otherwise what its first
-//              image's data blocks hold is taken as the image's indices,
-//              and compressed here before the reader sees it
-//   byte 1   when the data is compressed here:
+//            bit 5: the target uses the file as it is; otherwise it takes
+//              what the first image's data blocks hold as the image's
+//              indices, and compresses them before the GIF reader sees
+//              them
+//   byte 1   when the target compresses the data:
 //            bits 0 to 2: how long its blocks are
-//            bit 3: the table goes on full, with no clear code
-//            bits 4 and 5: a clear code after so many codes: never, 1,
+//            bit 3: the table stays full, with no clear code
+//            bits 4 and 5: a clear code after this many codes: never, 1,
 //              7 or 300
 //            bit 6: no end code after the last pixel
 //            bit 7: no clear code before the first
-//   the rest a GIF file, or what passes for one
+//   the rest a GIF file, or bytes that look like one
 //
-// Nearly any change to a real file's compressed data would be stopped at
-// a code that cannot come, and the placing of pixels behind it never
-// reached: compressing the indices here is how the engine's changes get
-// to an image's pixels, where it lies on the screen, and its colours.
+// Nearly any change to a real file's compressed data would produce a
+// compression code that cannot occur there, and the GIF reader would stop
+// at it before placing any pixels. Compressing the indices here lets the
+// engine's changes reach an image's pixels, its position on the screen,
+// and its colors.
 //
-// The file is read three ways: for its header alone; with the room and
-// pieces byte 0 chooses; with all the room it needs, in pieces of 4 KB;
-// and plainly, all at once (tests/support/gif_reference.h). What has to
-// hold, whatever the bytes are:
+// The target reads the file four ways: for its header alone; with the
+// room and pieces that byte 0 chooses; with all the room it needs, in
+// pieces of 4 KB; and with the reference decoder, which reads the whole
+// file at once (tests/support/gif_reference.h). What must hold, whatever
+// the bytes are:
 //
-//   - no step takes more from its source than MostInputPerStep(), or gives
-//     more than one row; and the header alone takes the signature and the
-//     screen's descriptor and no more;
-//   - rows come in order, each as wide as the screen, no more of them than
-//     it is high, and a picture is only whole with all of them;
-//   - it says it has no room only when the room is less than RowBytesFor()
-//     the header;
+//   - no step reads more from its source than MostInputPerStep(), or
+//     produces more than one row; and reading the header alone reads the
+//     signature and the logical screen descriptor and no more;
+//   - rows arrive in order, each as wide as the screen, no more of them
+//     than it is high, and a picture is complete only with all of them;
+//   - the GIF reader reports no room only when the room is less than
+//     RowBytesFor() the header;
 //   - once it has stopped, it stays stopped;
-//   - the header alone says what the whole reading says of the header;
+//   - reading the header alone gives the same header as the whole reading;
 //   - with the room it needs, it ends as it ends in pieces of 4 KB, with
 //     the same rows;
-//   - it ends as the plain reading ends, with the same rows and the same
-//     extensions passed over.
+//   - it ends as the reference decoder ends, with the same rows and the
+//     same number of extensions passed over.
 
 #include <algorithm>
 #include <array>
@@ -63,14 +66,15 @@ using bn::draw::GifStatus;
 constexpr std::array<std::size_t, 8> kSourcePieces = {1, 2, 3, 17, 100, 1024, 4096, 65536};
 constexpr std::array<std::size_t, 8> kBlockLengths = {1, 2, 3, 7, 64, 200, 254, 255};
 constexpr std::array<std::size_t, 4> kClearsAfter = {0, 1, 7, 300};
-// A reading leaves off once it has given this much gray: a screen's
-// descriptor of a few bytes can stand for gigabytes of rows, and what the
-// engine is after is in the file, not in how long it can be made to go on.
+// The target stops a reading once it has produced this much gray: a
+// logical screen descriptor of a few bytes can stand for gigabytes of rows,
+// and the engine looks for faults in what the file holds, not in how long a
+// reading can be made to run.
 constexpr std::size_t kMostGray = 1048576;
-// The most room for rows that is given.
+// The most room for rows that the target provides.
 constexpr std::uint64_t kMostRoom = 4194304;
 
-// The blocks that begin at `pos`, up to and with the block of nothing that
+// The blocks that begin at `pos`, up to and including the empty block that
 // ends them, or to the file's end: their bytes, one after another, and
 // where they end.
 std::pair<std::vector<std::uint8_t>, std::size_t> Blocks(std::span<const std::uint8_t> file, std::size_t pos) {
@@ -89,8 +93,8 @@ std::pair<std::vector<std::uint8_t>, std::size_t> Blocks(std::span<const std::ui
   return {bytes, pos};
 }
 
-// The file as the reader is to see it: its first image's data compressed
-// here from the indices its blocks hold.
+// The file as the GIF reader is to see it: its first image's data
+// compressed here from the indices that its blocks hold.
 std::vector<std::uint8_t> Prepare(std::span<const std::uint8_t> file, unsigned how) {
   std::vector<std::uint8_t> out(file.begin(), file.end());
   if (file.size() < 13) {
@@ -139,7 +143,8 @@ std::vector<std::uint8_t> Prepare(std::span<const std::uint8_t> file, unsigned h
   return out;
 }
 
-// Keeps the rows, and holds them to what the reader promises of them.
+// Keeps the rows, and checks them against what the GIF reader promises
+// about them.
 class Rows final : public bn::draw::RowSink {
  public:
   explicit Rows(const GifReader& reader) : reader_(reader) {}
@@ -273,7 +278,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "the reading went otherwise in other pieces, or with more room");
   }
 
-  // And plainly.
+  // And with the reference decoder.
   const bn::test::GifReference plain = bn::test::ReadGifPlainly(file, plenty, kMostGray);
   const std::size_t common = std::min(whole.gray.size(), plain.gray.size());
   BN_FUZZ_CHECK(

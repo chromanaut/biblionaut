@@ -1,64 +1,65 @@
-// The fuzz target for the table of a book's rules and the cascade
-// (epub/css_rules.h), for what each element then comes to
-// (epub/style_stack.h), and for the blocks a document is made into
-// (epub/document_blocks.h).
+// The fuzz target for the rule table and the cascade (epub/css_rules.h),
+// for the computed style of each element (epub/style_stack.h), and for the
+// blocks that a document is divided into (epub/document_blocks.h).
 //
-// What it is given:
+// The input:
 //
 //   byte 0   bits 0 to 1: how much memory the table has
 //            bits 2 to 3: how much the cascade has, for the open elements
-//            bits 4 to 5: how the document's sheets are ordered, and
-//                         whether one is left out of what it is given
-//            bits 6 to 7: how many open elements the stack of styles keeps,
-//                         and what finds the document's blocks
-//   the rest up to four sheets and then a document, a byte of zero between
-//            one and the next: whatever comes last is the document
+//            bits 4 to 5: how the document's list of sheets is ordered, and
+//                         whether one is left out of it
+//            bits 6 to 7: how many open elements the style stack and
+//                         DocumentBlocks keep
+//   the rest up to four sheets and then a document, separated by zero
+//            bytes: whatever comes last is the document
 //
-// A document is not XML, which has a target of its own, but a line for
-// each thing a parser would tell of: `<name|attribute|value|...` for an
-// element that opens, with as many attributes as it has, `>` for one that
-// closes, `"` and then some text for text, and `#` for a picture. Any
-// other line is passed over.
+// A document is not XML, which has its own target, but one line for each
+// call a parser would make: `<name|attribute|value|...` for an element
+// that opens, with as many attributes as it has, `>` for one that closes,
+// `"` followed by text for text, and `#` for a picture. The target skips
+// any other line.
 //
-// The sheets are read into a table, all but the last; where the table then
-// stands is kept, the last is read, and the document is gone through with
-// a cascade beside the plain working-out of the same rules (the reference
-// in tests/support). Then the table is taken back to where it stood and
-// the document gone through again. What has to hold, whatever the bytes:
+// The target reads all the sheets but the last into a table, records the
+// table's position, reads the last sheet, and walks the document with a
+// cascade, beside a simple computation of the same rules (the reference in
+// tests/support). It then rolls the table back to the recorded position
+// and walks the document again. What has to hold, whatever the bytes:
 //
-//   - the table stays inside its memory and its counts are of what it
-//     holds: no more nodes or sheets than it says it takes;
-//   - if it left no rule out, the cascade gives every element exactly what
-//     the plain working-out gives it, and so for its first letter, with
-//     however little memory the cascade has;
-//   - no element takes more work than MostWorkFor() says;
-//   - what is set is of a property, a keyword and a unit there are, and a
-//     number within kCssMaxNumber;
-//   - a table taken back is as it was: the same size, and the document
-//     gone through with it comes to what it would with a table that was
-//     never told of the last sheet;
-//   - a stack of styles beside the cascade counts the elements that are
-//     open, keeps no more of them and no more languages than it has room
-//     for, counts each element deeper than that, and does no more work
-//     for an element than the most it says; what it says of an
-//     element is of kinds and bits there are; an element inside one that
-//     is nothing is nothing; a block's text is neither raised nor lowered,
-//     and no text is both; a distance between lines has an amount of its
-//     own kind and no other; a first letter is told of when a rule set
-//     something for it and not otherwise; what it says an open element
-//     passes to those inside it is what it said of that element as it
-//     opened; and the document gone through again comes to the same;
-//   - what finds the document's blocks says of each element what the
-//     stack of styles says of it; a block ends only where one is open, and
-//     only as an element opens or closes; one begins only where none is
-//     open; white space begins none, and other text and a picture are
-//     always part of one unless they are inside what is nothing, where
-//     nothing happens at all; a block's record is of kinds there are, a
-//     heading alone has a level, and a rule has no marker and no first
-//     letter; the floated text a block began with ends only for a block
-//     that began so; a block in a cell has spans of 1 to 255 and a table
-//     from 1 to kMostOpenTables deep, and one in none says nothing of a
-//     cell; and no call does more work than the most it says.
+//   - the table stays inside its memory, and its counts describe what it
+//     holds: no more nodes or sheets than its header allows;
+//   - if the table left no rule out, the cascade assigns every element, and
+//     its first letter, exactly what the reference assigns, however little
+//     memory the cascade has;
+//   - no element takes more work than MostWorkFor() allows;
+//   - every value set names a property, a keyword and a unit that exist,
+//     and has a number within kCssMaxNumber;
+//   - a table that was rolled back is as it was: it has the same size, and
+//     walking the document with it produces what a table that never read
+//     the last sheet produces;
+//   - a style stack beside the cascade counts the open elements, keeps no
+//     more of them and no more languages than it has room for, counts each
+//     element nested deeper than that, and does no more work for an
+//     element than MostWorkFor() allows. What it reports for an element
+//     uses only kinds and bits that exist. An element inside an element
+//     whose display is `none` has display `none` too. A block's own text is
+//     neither raised nor lowered, and no text is both. A line height has an
+//     amount of its own kind and none of the other kind. The stack reports
+//     a first letter exactly where a rule set something for one. What it
+//     reports that an open element passes on to the elements inside it is
+//     what it reported for that element as it opened. The second walk of
+//     the document produces the same results;
+//   - DocumentBlocks reports for each element what the style stack reports.
+//     A block ends only where one is open, and only as an element opens or
+//     closes. A block begins only where none is open. White space begins no
+//     block, and other text and a picture are always part of a block,
+//     unless they are inside an element whose display is `none`, where
+//     nothing happens at all. A block's record has a kind that exists. A
+//     heading, and only a heading, has a level, and a horizontal rule has
+//     no marker and no first letter. Floated text ends only in a block that
+//     began with it. A block in a table cell has spans of 1 to 255 and a
+//     table depth of 1 to kMostOpenTables, and a block outside any cell
+//     records nothing about a cell. No call does more work than
+//     MostWorkFor() allows.
 
 #include <algorithm>
 #include <array>
@@ -92,9 +93,9 @@ constexpr std::array<std::size_t, 4> kTableBytes = {65535, 4096, 300, 40};
 constexpr std::array<std::size_t, 4> kCascadeBytes = {4096, 96, 6, 0};
 constexpr std::array<std::size_t, 4> kStyleLevels = {32, 3, 1, 0};
 constexpr std::size_t kMostSheets = 4;
-// A document of more than this is cut off, and an element is given no
-// more attributes: what is being tried is the table, not how long a test
-// can be made to take.
+// The target cuts off a document of more elements than this, and gives an
+// element no more attributes than this: it tests the table, not how long a
+// test can be made to take.
 constexpr std::size_t kMostElements = 200;
 constexpr std::size_t kMostAttributes = 24;
 
@@ -145,7 +146,7 @@ std::vector<Step> StepsOf(std::string_view document) {
       }
       step.name = fields.front();
       for (std::size_t i = 1; i + 1 < fields.size() && step.attributes.size() < kMostAttributes; i += 2) {
-        // A parser gives an attribute of one name once.
+        // A parser reports each attribute name only once.
         const bool again = std::any_of(step.attributes.begin(), step.attributes.end(),
                                        [&](const auto& has) { return has.first == fields[i]; });
         if (!again) {
@@ -194,8 +195,8 @@ void CheckValues(const CssStyle& style) {
   }
 }
 
-// Everything the cascade said of a document, added up, to set one going
-// through beside another.
+// A digest of everything the cascade reported for a document, to compare
+// one walk with another.
 struct Said {
   std::uint32_t digest = 0;
   void Add(std::uint32_t value) noexcept { digest = (digest * 31U) + value; }
@@ -212,7 +213,7 @@ struct Said {
   }
 };
 
-// How text is set, held to what there is and added up.
+// Checks that a text style's values exist, and adds the style to the digest.
 void CheckText(const bn::epub::TextStyle& text, const bn::epub::StyleStack& stack, Said& said) {
   constexpr auto kNoSuchBits = static_cast<std::uint16_t>(~bn::epub::kTextBits);
   BN_FUZZ_CHECK((text.bits & kNoSuchBits) == 0 && (text.fromBook & kNoSuchBits) == 0,
@@ -231,8 +232,9 @@ void Add(const bn::epub::StyleLength& length, Said& said) {
   said.Add(static_cast<std::uint16_t>(length.percent));
 }
 
-// What an element comes to, held to what its header says and added up.
-// `insideNothing` is whether an element it is inside is nothing.
+// Checks an element's computed style against what its header promises,
+// and adds it to the digest. `insideNothing` is whether an element it is
+// inside has display `none`.
 void CheckElement(const bn::epub::ElementStyle& element, const CssStyle& firstLetter, bool insideNothing,
                   const bn::epub::StyleStack& stack, Said& said) {
   using bn::epub::StyleDisplay;
@@ -286,7 +288,8 @@ void CheckElement(const bn::epub::ElementStyle& element, const CssStyle& firstLe
   }
 }
 
-// A block's record, held to what its header says and added up.
+// Checks a block's record against what its header promises, and adds it to
+// the digest.
 void CheckRecord(const bn::epub::BlockRecord& record, const bn::epub::StyleStack& stack, Said& said) {
   using bn::epub::BlockKind;
   BN_FUZZ_CHECK(record.kind <= BlockKind::kTableCell, "a kind of block that there is not");
@@ -344,10 +347,11 @@ void CheckRecord(const bn::epub::BlockRecord& record, const bn::epub::StyleStack
   }
 }
 
-// What a call made of a document's blocks, held to what the header says.
-// `open` is whether a block was open before it, and is made whether one
-// is after; `element` is whether the call was for an element, which alone
-// can end a block; `floated` is whether the open block began floated.
+// Checks the change that a call of DocumentBlocks reported against what the
+// header promises. `open` is whether a block was open before the call, and
+// the function sets it to whether one is open after it. `element` is
+// whether the call was for an element, since only an element can end a
+// block. `floated` is whether the open block began floated.
 void CheckChange(const bn::epub::BlockChange& change, const bn::epub::DocumentBlocks& blocks, bool element, bool& open,
                  bool& floated, Said& said) {
   BN_FUZZ_CHECK(!change.ends || (open && element),
@@ -368,10 +372,10 @@ void CheckChange(const bn::epub::BlockChange& change, const bn::epub::DocumentBl
            (change.floatEnds ? 8U : 0U) + (change.shown ? 16U : 0U));
 }
 
-// Goes through the document with a cascade over `rules`, with a stack of
-// styles beside it that keeps `styleLevels` open elements, and with what
-// finds the document's blocks, keeping as many; and with `reference`
-// beside the cascade, if that is given, which has to say the same.
+// Walks the document with a cascade over `rules`, with a style stack beside
+// it that keeps `styleLevels` open elements, and with a DocumentBlocks that
+// keeps as many. If `reference` is given, the function runs it beside the
+// cascade, and the two must agree.
 Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::vector<Step>& steps,
         std::size_t cascadeBytes, std::size_t styleLevels, bn::test::CssReference* reference) {
   std::vector<std::uint8_t> memory(cascadeBytes);
@@ -380,7 +384,7 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
   if (reference != nullptr) {
     reference->Begin({sheets.begin(), sheets.end()}, cascade.Levels());
   }
-  // The stack's memory to the byte, so that a level written past it is seen.
+  // The stack's memory, exact to the byte, so that a write past it is caught.
   std::vector<std::uint8_t> styleMemory(
       styleLevels == 0 ? 0 : bn::epub::StyleStack::kLanguagesBytes + (styleLevels * bn::epub::StyleStack::kLevelBytes));
   bn::epub::StyleStack stack(styleMemory);
@@ -396,7 +400,7 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
   blocks.Begin();
   bool blockOpen = false;
   bool blockFloated = false;
-  std::vector<bool> nothing;  // For each open element, whether it or one it is inside is nothing.
+  std::vector<bool> nothing;  // For each open element, whether it or one it is inside has display `none`.
   std::uint32_t tooDeep = 0;
   Said said;
   for (const Step& step : steps) {
@@ -487,7 +491,8 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
       CheckElement(element, firstLetter, insideNothing, stack, said);
       nothing.push_back(insideNothing || element.display == bn::epub::StyleDisplay::kNone);
 
-      // What it says the element passes on is what it said of it, where the element is kept.
+      // Where the stack keeps the element, what it passes on is what it
+      // reported for the element.
       if (element.display != bn::epub::StyleDisplay::kNone && deep < styleLevels) {
         bn::epub::ElementStyle passes;
         stack.Passes(deep, passes);
@@ -501,7 +506,8 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
             "what an open element is said to pass on is not what was said of it as it opened");
       }
 
-      // And the blocks: the same is said of the element, and what the header says holds of the rest.
+      // DocumentBlocks reports the same for the element, and what its header
+      // promises holds for the rest.
       bn::epub::ElementStyle again;
       const bn::epub::BlockChange change = blocks.Open(step.name, attributes, style, firstLetter, again);
       BN_FUZZ_CHECK(blocks.Depth() == stack.Depth(), "what finds the blocks counts other elements open than there are");
@@ -521,7 +527,7 @@ Said Go(const CssRules& rules, std::span<const std::uint8_t> sheets, const std::
     if (reference != nullptr) {
       CssStyle plain;
       CssStyle plainFirstLetter;
-      // The names as a parser would give them: up to a byte of zero.
+      // The names as a parser would report them: up to a zero byte.
       std::vector<std::pair<std::string, std::string>> given;
       given.reserve(attributes.Count());
       for (std::size_t i = 0; i < attributes.Count(); ++i) {
@@ -579,7 +585,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   CssRules rules(memory);
   bn::test::CssReference reference;
 
-  // All but the last sheet; then where the table stands; then the last.
+  // Reads all but the last sheet, records the table's position, and then
+  // reads the last sheet.
   std::vector<std::uint8_t> numbers;
   CssRules::Place place;
   std::size_t bytesBefore = 0;
@@ -600,9 +607,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   const bool whole = rules.LeftOutForRoom() == 0 && rules.LeftOutForNodes() == 0;
 
-  // The order the document is given them in: as they were read, the other
-  // way about, or with the first given again at the end; and with one
-  // left out, or a number that is no sheet's put in.
+  // The order in which the document receives the sheets: as they were read,
+  // in reverse, or with the first repeated at the end; or with the first
+  // left out and a number that belongs to no sheet added.
   std::vector<std::uint8_t> given = numbers;
   switch ((choices >> 4U) & 3U) {
     case 1:
@@ -627,8 +634,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(Go(rules, given, steps, cascadeBytes, styleLevels, nullptr).digest == all.digest,
                 "a document gone through again came to something else");
 
-  // Back to before the last sheet: the table is as it was, and says of
-  // the document what a table that never had that sheet says.
+  // Rolls the table back to before the last sheet. The table is as it was,
+  // and produces for the document what a table that never read that sheet
+  // produces.
   if (!sheets.empty()) {
     rules.BackTo(place);
     CheckTable(rules, tableBytes);
@@ -651,7 +659,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(back.digest == never.digest,
                   "a table taken back says something else of a document than one never told of the last sheet");
 
-    // And it takes the sheet again, to the same end as the first time.
+    // The table then reads the sheet again, with the same result as the
+    // first time.
     std::uint8_t number = 0xFF;
     BN_FUZZ_CHECK(rules.BeginSheet(number) && number == sheets.size() - 1, "a table taken back does not take a sheet");
     Read(sheets.back(), rules);

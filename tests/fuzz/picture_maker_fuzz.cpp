@@ -1,32 +1,34 @@
 // The fuzz target for the picture maker (draw/picture_maker.h).
 //
-// What it is given:
+// The input:
 //
-//   byte 0          bit 0: the file is read as a JPEG, else as a PNG,
-//                   unless byte 5 says it is a GIF
+//   byte 0          bit 0: the target reads the file as a JPEG, or else as
+//                   a PNG, unless byte 5 makes it a GIF
 //                   bits 1 to 3: the levels, 2, 3, 4, 5, 8, 16, 255 or 256
-//                   bits 4 to 7: the most bytes the source gives at a call,
-//                   one more than this, or all it is asked for if 15
-//   bytes 1 and 2   the width it is made, and 3 and 4 its height: each a
-//                   number of 16 bits, the low byte first, 0 as it is and
-//                   anything else brought into 1 to 96
-//   byte 5          the room for its rows as they are read: 16 KB, 4 KB,
-//                   512 bytes or nothing, by its low two bits; and bit 2:
-//                   the file is read as a GIF
+//                   bits 4 to 7: the most bytes the source returns in each
+//                   call: one more than this, or all it is asked for if 15
+//   bytes 1 and 2   the width of the picture to make, and bytes 3 and 4 its
+//                   height: each a 16-bit number, low byte first, with 0
+//                   kept as 0 and anything else brought into 1 to 96
+//   byte 5          the room for the file's rows as the picture maker reads
+//                   them, chosen by its low two bits: 16 KB, 4 KB, 512
+//                   bytes or none; and bit 2: the target reads the file as a
+//                   GIF
 //   the rest        the file
 //
-// The file is the book's and the size is what layout asks for. What has to
-// hold, whatever they are:
+// The file stands for a book's file, and the size for what layout asks
+// for. What must hold, whatever they are:
 //
-//   - reading the header ends, and a header that is known says a picture
-//     of some size;
-//   - a picture that cannot be made is refused, and gives no row;
-//   - a step takes no more from its source than MostInputPerStep(), and
-//     gives one row at the most;
-//   - the rows come in order, each as wide as the picture made and no more
-//     of them than it is high, each pixel the gray of one of the levels;
-//   - a picture finished has every row, and its status is that all went
-//     well.
+//   - reading the header ends, and a known header describes a picture of
+//     nonzero width and height;
+//   - the picture maker rejects a picture that it cannot make, and returns
+//     no row for it;
+//   - a step reads no more from its source than MostInputPerStep(), and
+//     produces at most one row;
+//   - the rows arrive in order, each as wide as the picture being made and
+//     no more of them than it is high, and each pixel is the gray of one of
+//     the levels;
+//   - a finished picture has every row, and its status is ok.
 
 #include <algorithm>
 #include <cstddef>
@@ -50,15 +52,16 @@ using bn::draw::PictureMaker;
 using bn::draw::PictureMakeStatus;
 
 constexpr std::uint32_t kWidest = 96;
-// The most steps of making a picture that are taken: a file of a few KB
-// can say it is a picture of millions of rows, which its reader goes
-// through quickly but not in the milliseconds an input has.
+// The most steps of making a picture that the target takes: a file of a few
+// KB can claim a picture of millions of rows, which its decoder works
+// through quickly, but not in the milliseconds that an input has.
 constexpr std::size_t kMostSteps = 200000;
-// And the most pixels the steps of making it go through, a step counted as
-// a row as wide as the picture read or the one made, whichever is wider:
-// a GIF of a few hundred bytes can say its screen is thousands of pixels
-// wide and tens of thousands high, every row of which its reader gives,
-// white about the image, for no input at all.
+// And the most pixels that the steps of making it may process, each step
+// counted as a row as wide as the picture read or the picture made,
+// whichever is wider: a GIF of a few hundred bytes can claim a screen
+// thousands of pixels wide and tens of thousands high, and the GIF reader
+// returns every row of it, white around the image, without reading any
+// input.
 constexpr std::size_t kMostPixels = 4000000;
 
 std::uint32_t Side(std::uint32_t number) { return number == 0 ? 0 : 1 + (number % kWidest); }
@@ -109,7 +112,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::vector<std::int16_t> errors(bn::draw::Ditherer::ErrorsFor(kWidest));
   const PictureMaker::Memory memory{
       .window = window, .rows = rowMemory, .sums = sums, .scaled = scaled, .row = row, .errors = errors};
-  // It is large: off the stack.
+  // It is large, so it goes on the heap, not the stack.
   const auto maker = std::make_unique<PictureMaker>(memory, nullptr);
   const bn::core::PictureKind kind = gif    ? bn::core::PictureKind::kGif
                                      : jpeg ? bn::core::PictureKind::kJpeg

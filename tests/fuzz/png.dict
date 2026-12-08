@@ -1,18 +1,18 @@
-# Pieces of PNG that the reader of a picture looks for: given to the
-# fuzzing engine (tools/fuzz.py) for the PNG target, which would be a long
-# time coming to them by changing bytes. One piece a line, in quotes.
+# Pieces of PNG that the PNG reader looks for. tools/fuzz.py gives them to
+# the fuzzing engine for the PNG target, since the engine would take a long
+# time to reach them by mutating bytes. One piece per line, in quotes.
 
 # The signature
 "\x89PNG\x0d\x0a\x1a\x0a"
 
-# Chunks the reader knows
+# Chunks that the PNG reader recognizes
 "IHDR"
 "PLTE"
 "tRNS"
 "IDAT"
 "IEND"
 
-# Chunks it passes over, and names that only differ in the case of a letter
+# Chunks that it skips, and names that differ only in the case of a letter
 "bKGD"
 "BKGD"
 "gAMA"
@@ -31,7 +31,7 @@
 "\x00\x00\x03\x00"
 "\x00\x00\x00\x00"
 
-# zlib's two bytes in front of compressed data
+# zlib's two-byte header before compressed data
 "\x78\x9c"
 "\x78\x01"
 "\x78\xda"

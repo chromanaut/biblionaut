@@ -1,18 +1,20 @@
-# Fuzz targets: one for each thing that reads bytes a book's maker chose.
+# Fuzz targets: one for each piece of code that reads bytes chosen by
+# whoever made a book.
 #
-# A target is one function, LLVMFuzzerTestOneInput, which is given some
-# bytes, puts them through the code it is for, and ends the program if
-# that code does anything it should not: goes outside its memory or into
-# undefined behaviour (which the sanitizers see), breaks one of its own
-# promises, or does more in one call than it says it will (which the target
-# checks for itself).
+# A target is one function, LLVMFuzzerTestOneInput, which receives some
+# bytes, passes them through the code it tests, and ends the program if
+# that code does anything it should not: accesses memory outside its own or
+# reaches undefined behavior (which the sanitizers catch), breaks one of
+# its own promises, or does more work in one call than it states (which
+# the target checks itself).
 #
-# In an ordinary build each target is a program that goes through the
-# inputs kept for it in inputs/<name>, once, and CTest runs it as
-# fuzz.<Name>: so the targets keep building, on both compilers, and a fault
-# that an input once found stays found. In a build for fuzzing (BN_FUZZ)
-# the same function is linked with the fuzzing engine, which makes up new
-# inputs for as long as it is left to. tools/fuzz.py does that.
+# In an ordinary build, each target is a program that runs once through
+# the inputs kept for it in inputs/<name>, and CTest runs it as
+# fuzz.<Name>. So both compilers keep building the targets, and a fault
+# that an input once found stays found. In a build for fuzzing (BN_FUZZ),
+# the build links the same function with the fuzzing engine, which
+# generates new inputs for as long as it runs. tools/fuzz.py builds and
+# runs the targets that way.
 add_custom_target(fuzz_targets)
 
 function(bn_add_fuzz_target name test)

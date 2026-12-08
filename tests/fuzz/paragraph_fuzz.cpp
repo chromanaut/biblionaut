@@ -1,65 +1,68 @@
 // The fuzz target for the paragraph setter (layout/paragraph_setter.h),
-// which is given the text of a book a paragraph at a time.
+// which receives a book's text one paragraph at a time.
 //
-// What it is given:
+// The input:
 //
 //   byte 0   bits 0 to 2:  how wide the lines may be: one of eight widths,
 //                          from 1 to 30,000
 //            bit 3:        the paragraph's first two lines are narrower
-//            bits 4 and 5: how much text is offered in one call: all there
-//                          is, or 1, 7 or 61 bytes
-//            bit 6:        the setter has the least memory it will work
-//                          with, and not the usual
+//            bits 4 and 5: how much text the target offers in one call: all
+//                          of it, or 1, 7 or 61 bytes
+//            bit 6:        the setter has the least memory it works with,
+//                          not the usual amount
 //            bit 7:        there is a hyphenator
 //   byte 1   bits 0 and 1: what a hyphen costs
-//            bits 2 and 3: what text is measured in: every character 10
+//            bits 2 and 3: how the target measures text: every character 10
 //                          wide; a made-up face; that face with each style
-//                          wider than the one before; or nothing with any
-//                          width at all
+//                          wider than the one before; or with nothing
+//                          having any width at all
 //
-//   then the paragraph's text. A byte of 0 in it is not text: it asks for
-//   the line to end there. Nor is a byte from 1 to 7: what follows it is
-//   given in the style of that number.
+//   then the paragraph's text. A byte of 0 in it is not text: it requests a
+//   line end there. Nor is a byte from 1 to 7: the target passes what
+//   follows it in the style of that number.
 //
-// What has to hold, whatever the bytes are:
+// What must hold for any input:
 //
-//   - the paragraph is done with in a number of calls that depends only on
-//     how long it is, and no call does more than MostWorkFor() says, gives
-//     the breaker more than one item, asks the hyphenator about more than
-//     one word, or has more than a word's worth of bytes measured; nor does
-//     the breaker do more in a call than it says it will;
+//   - the setter finishes the paragraph in a number of calls that depends
+//     only on the paragraph's length, and no call does more than
+//     MostWorkFor() allows, passes the line breaker more than one item, asks
+//     the hyphenator about more than one word, or has the measure go over
+//     more than a word's worth of bytes; nor does the breaker do more in a
+//     call than LineBreaker::MostWorkFor() allows;
 //   - the lines come in order, each a stretch of the text after the one
-//     before, and what is on no line is spaces, line feeds, soft hyphens
-//     and zero width spaces;
-//   - a line begins and ends with something of a word, is as wide as its
-//     text adds up to, has as many places between words as it says, and is
-//     said to be too wide when it is;
-//   - a line is only too wide for one character that is wider than a line,
-//     with nothing else on it that has any width;
-//   - the measure is never given a soft hyphen or a zero width space, nor
-//     pieces that are out of order; and never a piece that begins inside a
-//     character, where the text between the line ends asked for is whole
-//     characters, in however many styles a character's bytes are given;
-//   - a character is in the style its first byte was given in;
+//     before, and the text that is on no line is spaces, line feeds, soft
+//     hyphens and zero width spaces;
+//   - a line begins and ends with part of a word, is as wide as its text
+//     adds up to, has the number of places between words that it reports,
+//     and reports that it is too wide exactly when it is;
+//   - a line is too wide only when it holds one character that is wider
+//     than a line, with nothing else on it that has any width;
+//   - the measure never receives a soft hyphen or a zero width space, or
+//     pieces out of order. Where the text between the requested line ends
+//     is whole characters, the measure never receives a piece that begins
+//     inside a character, however many styles a character's bytes are split
+//     across;
+//   - a character takes the style of its first byte;
 //   - no line ends after a hyphen or a dash that a word joiner or U+FEFF
-//     follows, or punctuation that ends a sentence or closes a bracket or
-//     a quotation, unless the text asks for it to, or an address lets a
-//     line end before that punctuation: where every word is one the setter
-//     takes whole, and no line was ended where nothing lets one end (a
-//     stretch too wide for a line, or too little memory). A joiner or a
-//     mark that a line end is asked for among the bytes of is none: its
-//     word ends there;
-//   - no line that ends inside an address shows a hyphen, but at a soft
-//     hyphen; and where every word is one the setter takes whole and no
-//     line was ended where nothing lets one end, a line ends inside an
-//     address only where the Chicago Manual of Style lets one be broken,
-//     after a dash that is no hyphen-minus, or at a soft hyphen or a zero
-//     width space, and one that ends inside a word that is no address with
-//     no hyphen shown ends at one of those two or after a hyphen or a dash.
-//     Which words are addresses, and where they may be broken, is worked
-//     out by a reading of its own (tests/support/address_reading.h), the
-//     words being parted where a line end is asked for;
-//   - the lines are the same when all the text is offered at once.
+//     follows, or that punctuation follows that ends a sentence or closes a
+//     bracket or a quotation, unless the text requests a line end there or
+//     an address allows a line to end before that punctuation. This holds
+//     where the setter takes every word whole and ends no line at a place
+//     where nothing allows a break (a stretch too wide for a line, or too
+//     little memory). A joiner or a mark with a requested line end among its
+//     bytes does not count: its word ends there;
+//   - no line that ends inside an address shows a hyphen, except at a soft
+//     hyphen. Where the setter takes every word whole and ends no line at a
+//     place where nothing allows a break, a line ends inside an address only
+//     where the Chicago Manual of Style allows an address to break, after a
+//     dash that is not a hyphen-minus, or at a soft hyphen or a zero width
+//     space. In the same case, a line that ends inside a word that is not
+//     an address, and shows no hyphen, ends at one of those two or after a
+//     hyphen or a dash. The target's own reading
+//     (tests/support/address_reading.h) decides which words are addresses
+//     and where they may break, with the words split where a line end is
+//     requested;
+//   - the lines are the same when the target offers all the text at once.
 
 #include <algorithm>
 #include <array>
@@ -97,20 +100,20 @@ constexpr std::string_view kZeroWidthSpace = "\xE2\x80\x8B";
 // The two joiners: U+2060, and U+FEFF, the zero width no-break space.
 constexpr std::string_view kWordJoiner = "\xE2\x81\xA0";
 constexpr std::string_view kNoBreakNothing = "\xEF\xBB\xBF";
-// What ends a sentence or closes a bracket or a quotation, which no line is
-// to begin with after a dash.
+// Punctuation that ends a sentence or closes a bracket or a quotation, which
+// no line may begin with after a dash.
 constexpr std::array<std::string_view, 15> kClosing = {
     ".", ",", ";", ":", "!", "?", ")", "]", "}", ">", "\"", "'", "\xE2\x80\x99", "\xE2\x80\x9D", "\xC2\xBB"};
 
-// One thing a paragraph is made of: some text in a style, or a line end
-// that is asked for and is no byte of the text.
+// One part of a paragraph: some text in a style, or a requested line end,
+// which is not a byte of the text.
 struct Part {
   std::string text;
   std::uint16_t style = 0;
   bool endsLine = false;
 };
 
-// How a paragraph is to be set.
+// How the setter lays out a paragraph.
 struct How {
   std::uint16_t width = 0;
   std::vector<std::uint16_t> first;
@@ -127,7 +130,7 @@ class Kept final : public bn::layout::TextLineSink {
   std::vector<TextLine> lines;
 };
 
-// A language for the hyphenator, made once.
+// A language for the hyphenator, built once.
 Hyphenator* Language() {
   static const std::vector<std::uint8_t> kTable =
       bn::test::PlainHyphenTable({"1a", "1e", "1i", "1o", "1u", "hy3ph", ".un1", "4m1p", "n2at", "a1b", "2bb"}, 2, 2);
@@ -137,11 +140,11 @@ Hyphenator* Language() {
   return &hyphenator;
 }
 
-// Sets the paragraph, offering `atATime` bytes of text in a call (0 for all
-// there are), and holds every call to what one call may do. `forced` is
-// whether a line was ended where nothing lets one end: a stretch too wide
-// for a line cut between its characters, or a line ended for want of
-// memory.
+// Lays out the paragraph, offering `atATime` bytes of text in a call (0 for
+// all of it), and checks every call against what one call may do. Sets
+// `forced` to whether the setter ended a line where nothing allows a break:
+// it cut a stretch too wide for a line between its characters, or it ended a
+// line because it ran out of memory.
 std::vector<TextLine> Set(const std::vector<Part>& parts, const How& how, std::size_t atATime, TestMeasure& measure,
                           std::size_t textBytes, bool& forced) {
   std::vector<LineBreaker::Node> nodes(how.nodes);
@@ -211,7 +214,7 @@ std::vector<TextLine> Set(const std::vector<Part>& parts, const How& how, std::s
 
 bool IsBetweenWords(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n'; }
 
-// `text` with the marks taken out that are on no line and have no width.
+// Returns `text` without the marks that are on no line and have no width.
 std::string WithoutMarks(std::string text) {
   for (const std::string_view mark : {kSoftHyphen, kZeroWidthSpace}) {
     for (std::size_t at = text.find(mark); at != std::string::npos; at = text.find(mark, at)) {
@@ -221,15 +224,15 @@ std::string WithoutMarks(std::string text) {
   return text;
 }
 
-// Whether what is on no line could rightly be on none: spaces, line feeds
-// and marks.
+// Whether the text that is on no line may correctly be on none: spaces,
+// line feeds and marks.
 bool IsOnNoLine(const std::string& text, std::size_t from, std::size_t end) {
   const std::string left = WithoutMarks(text.substr(from, end - from));
   return std::all_of(left.begin(), left.end(), IsBetweenWords);
 }
 
-// Holds the lines to what is true of the lines of any paragraph. `styles`
-// has the style of each byte of `text`.
+// Checks the lines against what holds for the lines of any paragraph.
+// `styles` holds the style of each byte of `text`.
 void CheckLines(const std::vector<TextLine>& lines, const std::string& text, const std::vector<std::uint16_t>& styles,
                 const How& how, TestMeasure& measure) {
   std::size_t before = 0;
@@ -249,13 +252,14 @@ void CheckLines(const std::vector<TextLine>& lines, const std::string& text, con
     BN_FUZZ_CHECK(!IsBetweenWords(on.front()) && !IsBetweenWords(on.back()), "a line begins or ends with a space");
     BN_FUZZ_CHECK(on.find('\n') == std::string_view::npos, "a line has a line feed on it");
 
-    // Its width, added up from its bytes. A run of spaces is one space as
-    // wide as all of them, and no wider than an item can be; a mark is
-    // nothing, and does not part the spaces on either side of it.
+    // The line's width, added up from its bytes. A run of spaces is one
+    // space as wide as all of them together, and no wider than an item can
+    // be. A mark has no width, and does not separate the spaces on either
+    // side of it.
     std::uint32_t width = 0;
     std::uint32_t spaces = 0;
     std::uint32_t run = 0;
-    std::uint32_t withWidth = 0;  // How many of its characters have any.
+    std::uint32_t withWidth = 0;  // How many of its characters have any width.
     bool inSpaces = false;
     for (std::size_t at = line.begin; at < line.end;) {
       const std::string_view rest(text.data() + at, line.end - at);
@@ -284,17 +288,17 @@ void CheckLines(const std::vector<TextLine>& lines, const std::string& text, con
     const std::uint32_t allowed = i < how.first.size() ? how.first[i] : how.width;
     BN_FUZZ_CHECK(line.overfull == (line.width > allowed), "a line is wrong about being too wide");
     // One character can be wider than a line, and then the line is too
-    // wide: with whatever has no width beside it, and nothing else.
+    // wide, with nothing else on it but things that have no width.
     BN_FUZZ_CHECK(!line.overfull || (withWidth == 1 && spaces == 0),
                   "a line is too wide with more on it than one character");
   }
   BN_FUZZ_CHECK(IsOnNoLine(text, before, text.size()), "text after the last line should be on a line");
 }
 
-// Whether every word of `text` is one the setter takes whole: no longer
-// than a word may be, and in no more styles. (A line end that is asked for
-// inside one is not looked for, so a word may be called too long that is
-// two.)
+// Whether the setter takes every word of `text` whole: no word is longer
+// than a word may be, or in more styles than a word may have. (The function
+// ignores a requested line end inside a word, so it may report two words as
+// one word that is too long.)
 bool WordsAreTakenWhole(const std::string& text, const std::vector<std::uint16_t>& styles) {
   std::size_t bytes = 0;
   std::size_t inStyles = 0;
@@ -312,13 +316,14 @@ bool WordsAreTakenWhole(const std::string& text, const std::vector<std::uint16_t
   return true;
 }
 
-// No line ends after a hyphen or a dash that a word joiner or U+FEFF
-// follows, or punctuation that no line is to begin with, but where the text
-// asks for it to; or, before such punctuation, where the reading of
-// addresses lets a line end before it (`breaks`, as WordsOf() gives it).
-// `asked` is where in the text a line end was asked for: before the byte of
-// that number. A joiner or a mark with one among its bytes is none, since
-// the word ends there.
+// Checks that no line ends after a hyphen or a dash that a word joiner or
+// U+FEFF follows, or that punctuation follows that no line may begin with.
+// The exceptions are where the text requests a line end, and, before such
+// punctuation, where the reading of addresses allows a line to end before it
+// (`breaks`, as WordsOf() fills it in). `asked` holds the positions where the
+// text requests a line end: before the byte with that index. A joiner or a
+// mark with a requested line end among its bytes does not count, since the
+// word ends there.
 void CheckAfterDashes(const std::vector<TextLine>& lines, const std::string& text,
                       const std::vector<std::size_t>& asked, const std::vector<bool>& breaks) {
   for (const TextLine& line : lines) {
@@ -346,18 +351,19 @@ void CheckAfterDashes(const std::vector<TextLine>& lines, const std::string& tex
   }
 }
 
-// A word of the text, as the setter takes words when it takes them whole:
-// the bytes between spaces and line feeds, parted where a line end is
-// asked for.
+// A word of the text, as the setter divides the text when it takes every
+// word whole: the bytes between spaces and line feeds, split where a line
+// end is requested.
 struct WordOf {
   std::size_t begin = 0;
   std::size_t end = 0;
   bool address = false;
 };
 
-// The word each byte of `text` is in. A byte between words is in none,
-// which is a word that begins and ends where it is. `breaks` is given
-// whether a line may end before each byte inside an address.
+// Returns the word that each byte of `text` is in. A byte between words is
+// in no word, which the function records as a word that begins and ends at
+// that byte. Fills in `breaks` with whether a line may end before each byte
+// inside an address.
 std::vector<WordOf> WordsOf(const std::string& text, const std::vector<std::size_t>& asked, std::vector<bool>& breaks) {
   breaks.assign(text.size() + 1, false);
   std::vector<bool> parted(text.size() + 1, false);
@@ -391,9 +397,10 @@ std::vector<WordOf> WordsOf(const std::string& text, const std::vector<std::size
   return words;
 }
 
-// Holds the lines that end inside a word to what an address is. `where` is
-// whether to hold them to where a line ends inside one, which only words
-// taken whole and lines ended only where something lets them end are.
+// Checks the lines that end inside a word against the rules for addresses.
+// `where` is whether to also check where such a line ends, which the target
+// checks only where the setter takes every word whole and ends lines only
+// where something allows a break.
 void CheckAddresses(const std::vector<TextLine>& lines, const std::string& text, const std::vector<WordOf>& words,
                     const std::vector<bool>& breaks, bool where) {
   for (const TextLine& line : lines) {
@@ -402,7 +409,7 @@ void CheckAddresses(const std::vector<TextLine>& lines, const std::string& text,
     }
     const WordOf& word = words[line.end - 1U];
     if (word.end <= line.end) {
-      continue;  // It ends with its word.
+      continue;  // The line ends with its word.
     }
     const std::string_view on(text.data() + line.begin, line.end - line.begin);
     const std::string_view after(text.data() + line.end, text.size() - line.end);
@@ -444,23 +451,23 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   how.penalty = kPenalties[moreChoices & 3U];
   const unsigned face = (moreChoices >> 2U) & 3U;
 
-  // The paragraph: its parts as they will be given, and its text whole,
-  // with the style of every byte.
+  // The paragraph: its parts as the target will pass them, and its whole
+  // text, with the style of every byte.
   std::vector<Part> parts(1);
   std::string text;
   std::vector<std::uint16_t> styles;
   bool wholeCharacters = true;
   std::string sinceLineEnd;        // The text since the last line end asked for.
-  bool inWord = false;             // The byte before was of a word, and no line end was asked for after it.
-  std::vector<std::size_t> asked;  // Where a line end was asked for: before the byte of the text of that number.
+  bool inWord = false;             // The previous byte was part of a word, and no line end was requested after it.
+  std::vector<std::size_t> asked;  // Where a line end was requested: before the byte of the text with that index.
   for (const std::uint8_t byte : input.Rest()) {
     if (byte > 7) {
       const char ch = static_cast<char>(byte);
       parts.back().text += ch;
       text += ch;
       sinceLineEnd += ch;
-      // A byte that goes on with a character is in the style of the byte
-      // before it, whatever style it is given in.
+      // A byte that continues a character takes the style of the byte before
+      // it, whatever style the target passes it in.
       const bool goesOn = (byte & 0xC0U) == 0x80U;
       styles.push_back(goesOn && inWord ? styles.back() : parts.back().style);
       inWord = !IsBetweenWords(ch);
@@ -500,7 +507,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   CheckAddresses(lines, text, words, breaks, takenWhole);
 
-  // And with all the text of each part offered at once, if it was not.
+  // And again with all the text of each part offered at once, if the first
+  // run did not offer it that way.
   if (atATime != 0) {
     TestMeasure again = measureOf();
     bool forcedAgain = false;

@@ -1,49 +1,55 @@
 // The fuzz target for the measure of text in a fonts image's faces
-// (layout/face_measure.h), which is given the text of a book a stretch at a
+// (layout/face_measure.h), which receives a book's text one stretch at a
 // time.
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bits 0 and 1: the style the text is in: the serif, its italic,
-//                          one that has no face of its own, or one past the
-//                          last there can be
+//   byte 0   bits 0 and 1: the style of the text: the serif, its italic, a
+//                          style that has no face of its own, or a style
+//                          past the last one there can be
 //            bit 2:        there is no fallback face
 //            bit 3:        the style is in small capitals
 //            bit 4:        the style has old-style figures
 //
-//   then the text. A byte of 0 in it is not text: the stretch is cut into
-//   pieces there. Text past 255 bytes is left out, and so are cuts past the
-//   most pieces the paragraph setter asks for at once.
+//   then the text. A byte of 0 in it is not text: the target cuts the
+//   stretch into pieces there. The target drops text past 255 bytes, and
+//   cuts past the most pieces that the paragraph setter asks for at once.
 //
-// The faces are the same every time, made here: a serif that kerns and
-// joins letters, among them two pairs that are each other's letters the
-// other way round, so that the glyphs after a cut need never fall in with
-// those of the whole; an italic that joins less; and a fallback face with
-// letters neither has. The serif and the fallback each have a glyph for a
-// character that is never drawn. The serif has small capitals of a to h,
-// some of them kerned with each other; the fallback has one of i, which is
-// never drawn for an i in small capitals; the italic has none. Likewise the
-// serif has old-style figures of 0 to 4, two of them kerned, and the
-// fallback one of 5, never drawn for a 5.
+// The target builds the same faces for every input: a serif that kerns and
+// forms ligatures, among them two pairs whose letters are each other's in
+// reverse order, so that the glyphs after a cut need never line up with
+// those of the whole stretch; an italic with fewer ligatures; and a fallback
+// face with letters that neither has. The serif and the fallback each have
+// a glyph for a character that is never drawn. The serif has small capitals
+// of a to h, some of them kerned with each other; the fallback has a small
+// capital of i, which the measure never draws for an i in small capitals;
+// the italic has none. Likewise the serif has old-style figures of 0 to 4,
+// two of them kerned, and the fallback has one of 5, which the measure never
+// draws for a 5.
 //
-// What has to hold, whatever the bytes are:
+// What must hold for any input:
 //
-//   - going through the text a glyph at a time gives the glyphs a plain
-//     second setting of it gives, written here from the faces as they were
-//     described and from what the header says: each standing for the same
-//     bytes, every byte stood for once, nothing joined across what is not
-//     drawn or across two faces, no glyph for a character that is never
-//     drawn, though a face has one for it, and in small capitals a small
-//     letter's the style's own face's small capital of it where that has
-//     one, and the letter as it is written where it has not, as a figure's
-//     with old-style figures is its old-style figure;
-//   - each piece is as wide, and each piece's hyphen comes to as much, as
-//     the plain setting makes them: the text from a cut on set by itself,
-//     the text up to a cut with a hyphen after it, and the glyphs after a
-//     cut inside a ligature followed for as many glyphs as the header says
-//     and no further;
-//   - every width is a whole number of pixels, and the pieces of a stretch
-//     that is cut nowhere inside a ligature add up to the whole.
+//   - walking the text one glyph at a time produces the glyphs of a simple
+//     second layout of it, which the target computes from its own
+//     description of the faces and from what the header specifies:
+//       - each glyph stands for the same bytes, and every byte is covered
+//         once;
+//       - no ligature spans something that is not drawn, or two faces;
+//       - a character that is never drawn has no glyph, even if a face has
+//         one for it;
+//       - in small capitals, a lowercase letter is the small capital from
+//         the style's own face where that face has one, and the letter as
+//         it is written where it has none; with old-style figures, a figure
+//         is the face's old-style figure in the same way;
+//   - each piece's width, and the width of each piece's hyphen, match that
+//     layout, which computes them from:
+//       - the text from a cut onward, laid out by itself;
+//       - the text up to a cut, followed by a hyphen;
+//       - after a cut inside a ligature, the glyphs followed for as many
+//         glyphs as the header specifies and no further;
+//   - every width is a whole number of pixels, and the widths of the pieces
+//     of a stretch that is cut nowhere inside a ligature add up to the
+//     whole.
 
 #include <algorithm>
 #include <array>
@@ -142,9 +148,9 @@ std::vector<ImageFace> Faces() {
   return {serif, italic, fallback};
 }
 
-// Whether a character is one of those that are never drawn: the ones with
-// Unicode's property Default_Ignorable_Code_Point, written out here a second
-// time, those that stand alone and then the runs.
+// Whether a character is never drawn: whether it has Unicode's property
+// Default_Ignorable_Code_Point. The target lists those characters a second
+// time here: first the single characters, then the ranges.
 bool NeverDrawn(std::uint32_t codePoint) {
   switch (codePoint) {
     case 0x00AD:
@@ -168,13 +174,14 @@ bool NeverDrawn(std::uint32_t codePoint) {
          within(0xFFF0, 9) || within(0x1BCA0, 4) || within(0x1D173, 8) || within(0xE0000, 4096);
 }
 
-// One glyph of the plain setting: which face's, and which of its glyphs: a
-// character's, one of its extra glyphs, or its glyph for what it lacks.
+// One glyph of the simple layout: the face it comes from, and which of the
+// face's glyphs it is: a character's glyph, one of the face's extra glyphs,
+// or its glyph for a missing character.
 struct Plain {
   const ImageFace* face = nullptr;  // Null for a character that is not drawn.
-  std::uint32_t code = 0;           // The character whose glyph it is, if it is one's.
+  std::uint32_t code = 0;           // The character whose glyph it is, if any.
   int extra = -1;                   // Which extra glyph, if it is one.
-  bool lacking = false;             // The face's glyph for what it lacks.
+  bool lacking = false;             // The face's glyph for a missing character.
   std::size_t begin = 0;            // The bytes of the text it stands for.
   std::size_t end = 0;
 
@@ -188,18 +195,19 @@ struct Plain {
   }
 };
 
-// The plain setting: the faces as they were described, and which of them a
-// style's text is in.
+// The simple layout: the faces as the target describes them, and which of
+// them a style's text uses.
 struct Setting {
   const ImageFace* own = nullptr;
   const ImageFace* fallback = nullptr;
   bool smallCapitals = false;
   bool oldstyleFigures = false;
 
-  // A character's own glyph: its style's face's, the fallback's, or the
-  // style's face's glyph for what it lacks; and a small letter's in small
-  // capitals the style's face's small capital of it, where that has one,
-  // and a figure's with old-style figures likewise.
+  // Returns a character's own glyph: the glyph from its style's face, from
+  // the fallback face, or the style's face's glyph for a missing character.
+  // In small capitals, a lowercase letter's glyph is the style's face's
+  // small capital of it, where that face has one, and with old-style
+  // figures a figure's glyph is the face's old-style figure in the same way.
   Plain GlyphOf(std::uint32_t codePoint) const {
     Plain glyph;
     if (NeverDrawn(codePoint)) {
@@ -231,10 +239,10 @@ struct Setting {
 
   Plain HyphenGlyph() const { return own->glyphs.contains(kHyphen) ? GlyphOf(kHyphen) : GlyphOf(kHyphenMinus); }
 
-  // The glyphs of `text` from byte `from` up to `to`, set by itself: at
-  // each place the first of the face's ligatures whose letters are the
-  // characters there, with nothing between them that is not drawn, and
-  // otherwise the character's own.
+  // Returns the glyphs of `text` from byte `from` up to `to`, laid out by
+  // itself: at each position, the first of the face's ligatures whose
+  // letters are the characters there, with nothing between them that is not
+  // drawn, or else the character's own glyph.
   std::vector<Plain> Glyphs(std::string_view text, std::size_t from, std::size_t to) const {
     std::vector<Plain> singles;
     for (std::size_t at = from; at < to;) {
@@ -271,8 +279,8 @@ struct Setting {
     return glyphs;
   }
 
-  // How many pixels the pen moves on after `glyph` with `next` after it,
-  // which is null for nothing.
+  // How many pixels the pen advances after `glyph` when `next` follows it;
+  // `next` is null where nothing follows.
   static std::uint32_t Step(const Plain& glyph, const Plain* next) {
     int quarters = static_cast<int>(glyph.Advance());
     if (next != nullptr && next->Drawn() && next->face == glyph.face && glyph.OfACharacter() && next->OfACharacter()) {
@@ -282,9 +290,9 @@ struct Setting {
     return static_cast<std::uint32_t>(std::max(quarters, 0) + 2) / 4U;
   }
 
-  // How wide `glyphs` are with `next` after the last of them: each moved on
-  // from by its step before the one after it, or by its own before what is
-  // not drawn.
+  // How wide `glyphs` are when `next` follows the last of them: each glyph
+  // advances the pen by its step to the glyph after it, or by its advance
+  // alone where what follows is not drawn.
   static std::uint32_t Width(const std::vector<Plain>& glyphs, const Plain* next) {
     std::uint32_t pixels = 0;
     for (std::size_t i = 0; i < glyphs.size(); ++i) {
@@ -296,7 +304,7 @@ struct Setting {
   }
 };
 
-// What the measure gave a stretch's pieces, in pixels.
+// What the measure returned for a stretch's pieces, in pixels.
 struct Measured {
   std::vector<std::uint32_t> widths;
   std::vector<std::uint32_t> hyphens;
@@ -323,7 +331,7 @@ Measured MeasureOf(FaceMeasure& measure, std::string_view text, std::uint16_t st
   return measured;
 }
 
-// What the plain setting makes of the same pieces.
+// What the simple layout computes for the same pieces.
 Measured PlainMeasureOf(const Setting& setting, std::string_view text, const std::vector<std::uint8_t>& ends) {
   const std::vector<Plain> whole = setting.Glyphs(text, 0, text.size());
   const Plain hyphen = setting.HyphenGlyph();
@@ -334,8 +342,8 @@ Measured PlainMeasureOf(const Setting& setting, std::string_view text, const std
   std::uint32_t given = 0;
   for (const std::uint8_t end : ends) {
     const std::size_t cut = end;
-    // The glyphs of the whole before the cut, and the one the cut is
-    // inside, if it is inside one.
+    // The glyphs of the whole stretch before the cut, and the glyph that the
+    // cut falls inside, if any.
     std::size_t before = 0;
     while (before < whole.size() && whole[before].end <= cut) {
       ++before;
@@ -348,15 +356,16 @@ Measured PlainMeasureOf(const Setting& setting, std::string_view text, const std
       upTo = Setting::Width(first, before < whole.size() ? &whole[before] : nullptr);
       hyphened = Setting::Width(first, &hyphen) + hyphenStep;
     } else {
-      // The letters of the ligature before the cut, joined by themselves,
+      // The letters of the ligature before the cut, laid out by themselves,
       // and the hyphen after them.
       std::vector<Plain> head = first;
       const std::vector<Plain> letters = setting.Glyphs(text, whole[before].begin, cut);
       head.insert(head.end(), letters.begin(), letters.end());
       hyphened = Setting::Width(head, &hyphen) + hyphenStep;
-      // The glyphs from the cut on, and those of the whole after the
-      // ligature: whichever is behind is gone on with, until both have a
-      // glyph begin at the same byte, or so many have been gone through.
+      // The glyphs from the cut onward, and those of the whole stretch after
+      // the ligature: the target advances whichever is behind, until a glyph
+      // of each begins at the same byte, or until it has passed
+      // kMostGlyphsApart glyphs.
       const std::vector<Plain> fresh = setting.Glyphs(text, cut, text.size());
       std::size_t freshCount = 0;
       std::size_t wholeCount = before + 1;
@@ -404,11 +413,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   constexpr std::array<std::uint16_t, 4> kStyles = {0, 1, 2, 0xFFFF};
   const std::uint16_t style = kStyles[choices & 3U];
   const bool withFallback = (choices & 4U) == 0;
-  // A style past the last there can be is in nothing.
+  // A style past the last one there can be is in neither small capitals nor
+  // old-style figures.
   const bool small = (choices & 8U) != 0 && style < FaceMeasure::kMostStyles;
   const bool oldstyle = (choices & 16U) != 0 && style < FaceMeasure::kMostStyles;
 
-  // The text, and where it is cut.
+  // The text, and where the input cuts it.
   std::string text;
   std::vector<std::uint8_t> ends;
   for (const std::uint8_t byte : input.Rest()) {
@@ -463,7 +473,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(measured.hyphens == plain.hyphens, "a hyphen does not come to what the plain setting makes it");
 
   // Cut nowhere, and cut only between its glyphs: the pieces add up to the
-  // whole, which is its glyphs' steps.
+  // whole, which is the sum of its glyphs' steps.
   const std::vector<std::uint8_t> uncut = {static_cast<std::uint8_t>(text.size())};
   const std::uint32_t whole = Setting::Width(wanted, nullptr);
   BN_FUZZ_CHECK(MeasureOf(measure, text, style, uncut).widths[0] == whole, "the whole is not its glyphs' steps");

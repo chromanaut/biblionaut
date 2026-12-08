@@ -1,89 +1,95 @@
-// The fuzz target for a chapter's segment (epub/segment.h): written from
-// what the input says, and read; or the input's own bytes, read.
+// The fuzz target for a chapter's segment (epub/segment.h): either the
+// target writes a segment from what the input describes and reads it back,
+// or it reads the input's own bytes as a segment.
 //
-// What it is given:
+// The input:
 //
 //   byte 0   bit 0: 0, the target writes the segment; 1, the rest is one
 //
 //   then, for a segment the target writes:
 //
-//   byte 0   bit 1: once it has been read back, one byte of it is
-//                   changed and it is read again
-//            bits 2 to 4: how many languages the chapter names, three times
-//                   over
-//            bit 5: the writer is given nothing to keep the characters
-//                   the text uses in, and keeps none
-//   2 bytes  which byte is changed, and which of its bits
-//   the rest things given to the writer, each a byte that says what (the
-//            low four bits) and then what that kind needs: a block begun,
+//   byte 0   bit 1: once the target has read the segment back, it changes
+//                   one byte of it and reads it again
+//            bits 2 to 4: how many languages the chapter names, in units
+//                   of three
+//            bit 5: the target gives the writer no memory to keep the
+//                   characters that the text uses, so it keeps none
+//   2 bytes  which byte the target changes, and which of its bits
+//   the rest calls to the writer, each a byte that names the call (its low
+//            four bits) followed by what that call needs: begin a block,
 //            with its kind, its style and how far on in the source it
-//            began; text, of bytes that follow or made up here to a
-//            length; a style; a link begun, and ended; a picture; an id;
-//            a block ended; and a run of small blocks, which is how an
-//            input of a few bytes comes to a chapter of several index
-//            pages. What would be out of turn (text outside a block, a
-//            link in a link) is not given, nor more than 3,000 blocks or
-//            300,000 characters, nor more characters in a block than a
-//            block may have; and some blocks' ends say the next carries
-//            them on.
+//            began; text, of bytes that follow or of a length that the
+//            target fills with text it generates; a style; begin a link,
+//            and end one; a picture; an id; end a block; and a run of small
+//            blocks, which lets an input of a few bytes produce a chapter
+//            of several index pages. The target skips a call that would be
+//            out of turn (text outside a block, a link inside a link), and
+//            passes no more than 3,000 blocks or 300,000 characters, and no
+//            more characters in a block than a block may hold. The ends of
+//            some blocks record that the next block continues them.
 //
 //   and for a segment that is the input's bytes:
 //
-//   byte 0   bit 1: the directory's checksum, in the chapter's record, is
-//                   the one its bytes come to; and the record's blocks and
-//                   characters are the directory's
-//            bit 2: the checksum of each index page and anchor page the
-//                   directory names is put right in the directory, and
-//                   then the directory's own
-//   2 bytes  how long the directory is: it is the segment's last bytes
-//   4 bytes  what is looked for: a block, a count of characters, a place
-//            in the source
-//   1 byte   how long the id looked for is; then the id
+//   byte 0   bit 1: the target sets the directory's checksum in the
+//                   chapter's record to the checksum of the directory's
+//                   bytes, and the record's blocks and characters to the
+//                   directory's
+//            bit 2: the target repairs the checksum, in the directory, of
+//                   each index page and anchor page that the directory
+//                   names, and then the directory's own
+//   2 bytes  the directory's length: the directory is the segment's last
+//            bytes
+//   4 bytes  what the target looks for: a block, a count of characters, a
+//            place in the source
+//   1 byte   the length of the id that the target looks for; then the id
 //   the rest the segment
 //
-// What has to hold of a segment the target writes:
+// What must hold for a segment that the target writes:
 //
-//   - every call of the writer that is in turn ends kOk, writes two pages
-//     at the most (a step, one), each a whole page where the last ended;
-//   - the chapter's record says what was given: its blocks, its
-//     characters, what was left out; and the file is the segment;
-//   - read back, every block is what was given, with its style, its items
-//     (text given piece after piece as one run), its characters and the
-//     characters before it, and whether its end says the next carries it
-//     on; text items are of a kilobyte at the most, and
-//     where every piece of a block's text was whole characters, so is
-//     every text item of it;
-//   - a block looked for by its number, its characters, or where it began
-//     in the source is found where it was read, and an id at the block
-//     and the place it was given, the first of its name;
-//   - the ids, gone through page by page, are the ids given, in order;
-//     and the pictures and the languages are those given;
-//   - the page of characters has the characters of the text given, or,
-//     where it says not every row had room, as many rows as it may have
-//     of them and no other characters;
-//   - with one byte changed, everything asked either ends in a status
-//     that is not kOk or gives what the chapter held.
+//   - every call of the writer that is in turn ends in kOk, and writes at
+//     most two pages (a step, one), each a whole page that starts where the
+//     last one ended;
+//   - the chapter's record matches what the target passed: its blocks, its
+//     characters, and what was left out. The segment fills the file;
+//   - every block reads back as the target passed it, with its style, its
+//     items (text passed in several pieces reads back as one run), its
+//     characters, the characters before it, and whether its end records
+//     that the next block continues it. No text item is longer than a
+//     kilobyte, and where every piece of a block's text consisted of whole
+//     characters, so does every text item of the block;
+//   - SegmentReader finds a block, looked up by its number, by its
+//     characters, or by where it began in the source, where it read the
+//     block. It finds an id at the block and the place where the target
+//     passed it, for the first id of that name;
+//   - the ids, read page by page, are the ids passed, in order, and the
+//     pictures and the languages are those passed;
+//   - the page of characters holds the characters of the text passed, or,
+//     where it reports that not every row had room, as many rows of them as
+//     it may hold and no other characters;
+//   - with one byte changed, every query either ends in a status other than
+//     kOk or returns what the chapter held.
 //
 // And of any bytes at all:
 //
-//   - opening ends in a status, a page of the directory a step;
-//   - whatever is then asked ends in a status, in no more steps than the
+//   - opening ends in a status, reading a page of the directory per step;
+//   - every query after that ends in a status, in no more steps than the
 //     format allows (two to find a block or a count of characters, twenty
 //     for a place in the source, two for each anchor page and two more for
-//     an id), and no call asks the file for more than a page's worth;
-//   - going from block to block ends, in no more calls than the segment
-//     has records; a block read to its end has no more characters than a
-//     block may have; an item's text is no longer than an item may be, a
-//     link's name and a picture's text no longer than a name, and a
-//     style's language one the chapter has;
-//   - a place that is found is of a block that begins before the
+//     an id), and no call asks the file for more than a page of data;
+//   - walking from block to block ends, in no more calls than the segment
+//     has records. A block read to its end has no more characters than a
+//     block may have. An item's text is no longer than an item may be, a
+//     link's name and a picture's text are no longer than a name, and a
+//     style's language is one that the chapter has;
+//   - a place that is found belongs to a block that begins before the
 //     directory;
-//   - a table's columns, by its place among the directory's or looked for
-//     by a first block, end in a status, in two steps at the most for one
-//     looked for, and are 2 to 16 where one is found;
-//   - the page of characters ends in a status in two steps at the most,
-//     and where it is read its rows are as many as the directory says, in
-//     the order of their numbers, each a row there is and none empty.
+//   - reading a table's columns, by the table's position among the
+//     directory's tables or by its first block, ends in a status, in at
+//     most two steps for a lookup by first block, and finds 2 to 16
+//     columns where it finds the table;
+//   - reading the page of characters ends in a status in at most two
+//     steps. Where it is read, its rows are as many as the directory
+//     records, in the order of their numbers, each a valid row, none empty.
 
 #include <algorithm>
 #include <array>
@@ -131,8 +137,8 @@ using bn::test::FakeStorage;
 using Bytes = std::vector<std::uint8_t>;
 
 const char* const kPath = "/s";
-// The most a chapter the target writes is given: an input of a few bytes
-// can ask for a great deal.
+// The most that the target passes the writer for one chapter: an input of
+// a few bytes can ask for a great deal.
 constexpr std::size_t kMostBlocks = 3000;
 constexpr std::uint32_t kMostCharacters = 300000;
 
@@ -146,7 +152,7 @@ void Put32(Bytes& to, std::size_t at, std::uint32_t value) {
   }
 }
 
-// An item, as it was given and as it is read back.
+// An item, as the target passed it and as it reads back.
 struct Item {
   ItemKind kind = ItemKind::kText;
   std::string text;
@@ -167,10 +173,10 @@ struct Block {
   std::uint32_t source = 0;
   std::uint32_t before = 0;
   std::uint32_t characters = 0;
-  bool carriedOn = false;    // Its end says the block after carries it on.
+  bool carriedOn = false;    // Its end records that the next block continues it.
   std::uint32_t offset = 0;  // Where it was read from.
-  // Every piece of its text that was given, and every text item of it
-  // that was read, was whole characters.
+  // Every piece of its text that the target passed, and every text item of
+  // it that was read, consisted of whole characters.
   bool wholeText = true;
   std::vector<Item> items;
 };
@@ -184,7 +190,7 @@ struct Anchor {
 struct Chapter {
   std::vector<Block> blocks;
   std::vector<Anchor> anchors;
-  std::map<std::uint16_t, bool> pictures;  // Each one shown, and whether it was given a size.
+  std::map<std::uint16_t, bool> pictures;  // Each picture shown, and whether the target set its size.
   std::size_t languages = 0;
   std::uint32_t characters = 0;
   std::uint32_t leftOut = 0;
@@ -198,7 +204,7 @@ Item ItemOf(ItemKind kind, std::string text = {}) {
   return item;
 }
 
-// A segment's file, and what reads it.
+// A segment's file, and the SegmentReader that reads it.
 struct Card {
   Card() { BN_FUZZ_CHECK(storage.Start() == StorageStatus::kOk, "the storage did not start"); }
 
@@ -206,9 +212,9 @@ struct Card {
     BN_FUZZ_CHECK(file.Open(storage, kPath, mode) == StorageStatus::kOk, "the segment's file does not open");
   }
 
-  // How many bytes were asked of storage since `mark`: a call may ask the
-  // file for a page's worth, which is two of its blocks where they lie
-  // across two.
+  // Checks how much was requested from storage since `mark`: a call may ask
+  // the file for a page of data, which is two of the file's blocks where
+  // the page spans two.
   void HoldReads(std::size_t mark) const {
     std::size_t bytes = 0;
     for (std::size_t i = mark; i < storage.reads.size(); ++i) {
@@ -218,8 +224,7 @@ struct Card {
                   "one call of the reader asked the file for more than a page's worth");
   }
 
-  // Does a piece of the reader's work to its end, in `most` steps at the
-  // most.
+  // Runs a piece of SegmentReader's work to its end, in at most `most` steps.
   SegmentStatus Steps(SegmentStatus begun, std::size_t most) {
     if (begun != SegmentStatus::kOk) {
       return begun;
@@ -235,7 +240,7 @@ struct Card {
     return reader.Status();
   }
 
-  // Reads the next block to its end. kEnd if there is none.
+  // Reads the next block to its end. Returns kEnd if there is none.
   SegmentStatus ReadBlock(Block& block, std::size_t& calls) {
     block = Block{};
     SegmentBlock head;
@@ -329,7 +334,7 @@ struct Card {
   std::size_t longestText = 0;
 };
 
-// The steps a piece of the reader's work may take.
+// The steps that a piece of SegmentReader's work may take.
 constexpr std::size_t kStepsToFindBlock = 2;
 constexpr std::size_t kStepsToFindSource = 20;
 std::size_t StepsToFindAnchor(const SegmentReader& reader) { return (2 * reader.AnchorPages()) + 2; }
@@ -340,7 +345,8 @@ StyleLength LengthFrom(std::uint32_t seed) {
           .percent = static_cast<std::int16_t>(seed * 29U)};
 }
 
-// A style with the fields `mask` says, each with a value made from `seed`.
+// A style with the fields that `mask` selects, each with a value derived
+// from `seed`.
 BlockStyle StyleFrom(std::uint32_t mask, std::uint32_t seed) {
   BlockStyle style;
   style.has = static_cast<std::uint16_t>(mask & bn::epub::kBlockFields);
@@ -388,7 +394,7 @@ BlockStyle StyleFrom(std::uint32_t mask, std::uint32_t seed) {
 
 std::string TextOf(std::span<const std::uint8_t> bytes) { return {bytes.begin(), bytes.end()}; }
 
-// Text of so many bytes, in characters of one to four.
+// Text of `bytes` bytes, in characters of one to four bytes.
 std::string MadeText(std::size_t bytes, std::uint32_t seed) {
   static const std::array<std::string_view, 5> kLetters = {"a", " ", "\xC3\xA9", "\xE6\xBC\xA2", "\xF0\x9F\x98\x80"};
   std::string text;
@@ -404,14 +410,14 @@ std::string MadeText(std::size_t bytes, std::uint32_t seed) {
   return text;
 }
 
-// Gives the writer what the input says, and keeps what it was given.
+// Passes the writer what the input describes, and records what it passed.
 class Giver {
  public:
   Giver(SegmentWriter& writer, FakeStorage& storage, Chapter& chapter)
       : writer_(writer), storage_(storage), chapter_(chapter) {}
 
-  // Holds the call that was just made to what a call may write: so many
-  // pages, each whole and where the last one ended.
+  // Checks that the call just made wrote only what a call may write: at
+  // most `most` pages, each whole and starting where the last one ended.
   void Held(SegmentStatus status, std::size_t most) {
     BN_FUZZ_CHECK(status == SegmentStatus::kOk, "a call of the writer that was in turn did not end kOk");
     BN_FUZZ_CHECK(storage_.written.size() - pages_ <= most, "one call of the writer wrote more pages than it may");
@@ -444,7 +450,7 @@ class Giver {
     if (!inBlock_ || text.empty() || chapter_.characters + chapter_.blocks.back().characters > kMostCharacters) {
       return;
     }
-    // No more than a block may have, which may cut a character.
+    // No more than a block may hold, which may cut a character in two.
     text.resize(
         std::min<std::size_t>(text.size(), bn::epub::kSegmentMostBlockCharacters - chapter_.blocks.back().characters));
     if (text.empty()) {
@@ -532,8 +538,8 @@ class Giver {
       return;
     }
     LinkEnd();
-    // Some blocks are said to be carried on in the next, which is nothing
-    // to the segment but a bit of the end.
+    // The target marks some blocks as continued in the next block, which to
+    // the segment is only a bit of the block's end.
     Block& block = chapter_.blocks.back();
     block.carriedOn = (block.source % 3U) == 0;
     Held(writer_.EndBlock(block.carriedOn), 2);
@@ -542,8 +548,9 @@ class Giver {
     inBlock_ = false;
   }
 
-  // The pieces of work at the end, each step held to one page written.
-  // The last of them is the one whose last write may be less than a page.
+  // Runs one of the pieces of work at the end, and checks that each step
+  // writes at most one page. Only the last piece's last write may be
+  // shorter than a page.
   void Steps(SegmentStatus begun, bool last) {
     last_ = last;
     Held(begun, 1);
@@ -573,8 +580,8 @@ BundleChapter WriteChapter(bn::fuzz::Input& input, unsigned languages, Card& car
   card.Open(OpenMode::kCreate);
   BN_FUZZ_CHECK(writer.Begin(card.file, 0) == SegmentStatus::kOk, "a segment could not be begun");
   for (unsigned i = 0; i < languages; ++i) {
-    // More than the chapter has room for are left out; one told twice is
-    // the same one.
+    // The writer leaves out languages beyond the chapter's room, and gives a
+    // language passed twice the same number.
     const std::string tag = "l" + std::to_string(i % 17U);
     const std::uint8_t number = writer.Language(tag);
     const bool kept = i % 17U < bn::epub::kSegmentLanguages;
@@ -679,9 +686,10 @@ BundleChapter WriteChapter(bn::fuzz::Input& input, unsigned languages, Card& car
   return record;
 }
 
-// Reads everything of a segment and sets it beside what was given. True
-// if it is all there; false if something asked ended in a status that is
-// not kOk. What is given and is something else stops the program.
+// Reads everything in a segment and compares it with what the target
+// passed. Returns true if everything is there, and false if a query ended
+// in a status other than kOk. A query that returns something other than
+// what the target passed stops the program.
 bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chapter, bool changed) {
   card.Open(OpenMode::kRead);
   card.directoryOffset = record.directoryOffset;
@@ -720,11 +728,12 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
   }
   BN_FUZZ_CHECK(changed || card.longestText <= 1020, "the writer made a text item of more than a kilobyte");
 
-  // The characters of the text that was given: all of them, where every
-  // row had room; and otherwise those of as many rows as there is room
-  // for, and no other. The writer is given whole characters at each call;
-  // where a block's text was cut inside one, what the writer kept is not
-  // what the text joined up is, and only the limits are held to.
+  // The characters of the text that the target passed: all of them, where
+  // every row had room, and otherwise those of as many rows as there is
+  // room for, and no others. The writer receives whole characters at each
+  // call. Where a block's text was cut inside a character, what the writer
+  // kept differs from the characters of the joined text, and the target
+  // checks only the limits.
   std::set<std::uint32_t> written;
   bool whole = true;
   for (const Block& block : chapter.blocks) {
@@ -759,14 +768,14 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
                                               : reader.CharacterRows() == bn::epub::kCharacterSetRows &&
                                                     std::ranges::includes(written, kept)),
                 "the page of characters is not the characters of the text that was given");
-  // Not kept: no rows, and the directory says they were not kept where the
-  // text had any.
+  // Where the writer had no memory to keep them in: no rows, and the
+  // directory records that they were not kept where the text had any.
   BN_FUZZ_CHECK(changed || !whole || chapter.keepsCharacters ||
                     (reader.CharacterRows() == 0 && reader.CharactersKept() == written.empty()),
                 "a writer given nothing to keep characters in kept some, or did not say it had not");
 
-  // Places: some blocks by their numbers, their characters and where
-  // they began; the chapter's end; and a block there is none of.
+  // Places: some blocks by their numbers, their characters and where they
+  // began; the chapter's end; and a block that does not exist.
   const std::size_t blocks = chapter.blocks.size();
   for (std::size_t block = 0; block < blocks; block += 1 + (blocks / 7)) {
     const Block& given = chapter.blocks[block];
@@ -783,8 +792,9 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
       return false;
     }
     expectPlace(block, "a block looked for by its number was found somewhere else");
-    // The blocks beside it, from the page of the index that look read:
-    // given if they are of that page, and as looking for them would.
+    // The blocks beside it, from the index page that the lookup read:
+    // SegmentReader returns them if they are on that page, as a lookup
+    // would find them.
     for (const std::size_t other :
          {block + 1, block == 0 ? block : block - 1, block + bn::epub::kSegmentBlocksInPage}) {
       SegmentPlace near;
@@ -799,8 +809,8 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
                       "the index page in hand gave a block somewhere else than looking for it does");
       }
     }
-    // And nothing of it is, once anything else has been read: the head of
-    // the block that was found.
+    // No block of that page is in hand once anything else has been read,
+    // here the head of the block that was found.
     if (reader.Seek(reader.Place()) == SegmentStatus::kOk) {
       SegmentBlock head;
       SegmentStatus read = SegmentStatus::kMore;
@@ -826,8 +836,8 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
     }
     expectPlace(last, "the last block that began at a place in the source was not the one found");
   }
-  // And the first block of each index page, which the search for a place
-  // in the source turns on.
+  // The first block of each index page, on which the search for a place in
+  // the source depends.
   for (std::size_t block = 256; block < blocks; block += 256) {
     std::size_t last = block;
     while (last + 1 < blocks && chapter.blocks[last + 1].source == chapter.blocks[block].source) {
@@ -845,7 +855,7 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
   }
   BN_FUZZ_CHECK(!reader.Place().found, "a block the chapter does not have was found");
 
-  // The ids: each page gone through, and a few looked for by name.
+  // The ids: each page read in turn, and a few looked up by name.
   std::size_t met = 0;
   for (std::size_t page = 0; page < reader.AnchorPages(); ++page) {
     if (card.Steps(reader.BeginReadAnchors(page), 2) != SegmentStatus::kOk) {
@@ -949,7 +959,7 @@ void Mend(Bytes& segment, std::size_t directory, bool pages) {
       }
     }
   }
-  // The page of characters: as many rows as the directory says.
+  // The page of characters: as many rows as the directory records.
   const std::size_t rows = Get16(segment, directory + 22) & 0x7FFFU;
   if (rows > 0 && at + 8 <= segment.size()) {
     const std::size_t where = Get32(segment, at);
@@ -1008,8 +1018,8 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
                     reader.CharactersKept() == (reader.CharacterRows() > 0 || reader.CharactersWhole()) &&
                     reader.IndexedBlocks() == std::min<std::uint32_t>(reader.Blocks(), 65536),
                 "a directory was taken that says what cannot be");
-  // The page of characters: rows in the order of their numbers, each a row
-  // there is, with a character in it, as many as the directory says.
+  // The page of characters: rows in the order of their numbers, each a valid
+  // row with a character in it, as many as the directory records.
   const SegmentStatus charactersRead = card.Steps(reader.BeginReadCharacters(), 2);
   BN_FUZZ_CHECK(charactersRead == SegmentStatus::kOk || charactersRead == SegmentStatus::kDamaged,
                 "reading the page of characters ended in a status it should not");
@@ -1027,10 +1037,10 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
     }
     BN_FUZZ_CHECK(rowsRead == reader.CharacterRows(), "not as many rows of characters as the directory says");
   }
-  // Each table's columns, by its place among the directory's and by its
-  // first block; and a table looked for by a number the input gives. The
-  // tables' entries were kept at opening: beginning reads nothing, and the
-  // page is one step.
+  // Each table's columns, by the table's position among the directory's
+  // tables and by its first block, and a table looked up by a number that
+  // the input gives. SegmentReader kept the tables' entries when it opened
+  // the segment, so beginning reads nothing, and the page takes one step.
   const auto readColumns = [&card, &reader](std::uint32_t table) {
     const std::size_t mark = card.storage.reads.size();
     const SegmentStatus begun = reader.BeginReadColumns(table);
@@ -1083,7 +1093,7 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
   BN_FUZZ_CHECK(status != SegmentStatus::kEnd || read == reader.Blocks(),
                 "the blocks ended with fewer read than the directory says there are");
 
-  // Places looked for; and the block at one that was found, read.
+  // Looks up places, and reads the block at each place that it finds.
   for (const std::uint32_t asked : {block, block % (reader.IndexedBlocks() + 1U), 0U}) {
     status = card.Steps(reader.BeginFindBlock(asked), kStepsToFindBlock);
     BN_FUZZ_CHECK(sound(status) && (status != SegmentStatus::kOk || placed()), "a block was found where none can be");
@@ -1095,8 +1105,8 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
       BN_FUZZ_CHECK(card.ReadBlock(got, calls) != SegmentStatus::kMisused, "a block at a found place");
     }
   }
-  // A directory may say a chapter has as many characters as a count can
-  // say, and one more than that is not a number of 32 bits.
+  // A directory may record the largest count of characters that 32 bits can
+  // hold, and one more than that does not fit in 32 bits.
   const auto within = static_cast<std::uint32_t>(place % (std::uint64_t{reader.Characters()} + 1U));
   for (const std::uint32_t asked : {place, within, 0U}) {
     status = card.Steps(reader.BeginFindCharacters(asked), kStepsToFindBlock);

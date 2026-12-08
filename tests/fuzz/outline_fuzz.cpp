@@ -1,39 +1,42 @@
-// The fuzz target for the reader of a glyph's outline (draw/outline.h) and
-// for the painter that fills a letter from one (draw/letter.h).
+// The fuzz target for the code that reads a glyph's outline
+// (draw/outline.h) and for the painter that fills a letter from one
+// (draw/letter.h).
 //
-// What it is given:
+// The input:
 //
-//   byte 0        how many rows the painter has memory to fill at once, one
-//                 more than its low four bits say
+//   byte 0        how many rows the painter has memory to fill at once: its
+//                 low four bits, plus one
 //   bytes 1 to 2  the size, in sixteenths of a pixel to the em
 //   bytes 3 to 4  how many units the em has
-//   the rest      an outline, or what passes for one
+//   the rest      an outline, or bytes that look like one
 //
-// What has to hold, whatever the bytes are:
+// What must hold, whatever the bytes are:
 //
-//   - telling the outline twice tells the same things; it tells no more
-//     things than the outline has points and twice its contours, each
-//     contour begun once and closed once, and never an arc; and an
-//     outline whose points cannot be counted is not told to its end;
-//   - every point told is inside the box that measuring the outline gives,
-//     which is no further out than OutlineReader::kMostUnit, and measuring
-//     counts no more points than an outline may have;
-//   - measuring a letter says the bytes are not an outline exactly when its
-//     points cannot be counted, and otherwise that it is of a size that
-//     cannot be, too large, or what it comes to: a picture of 255 pixels
-//     either way at the most;
-//   - a letter that is begun is drawn in no more steps than it has rows,
-//     and ends drawn, or damaged exactly when the outline cannot be told;
-//     its picture is drawn inside the bytes given for it, the rest left as
-//     they were, and it comes out the same with memory for as few rows at
-//     once as the input says as with memory for sixteen;
-//   - and it is begun or refused the same way with too little memory for
-//     the picture or for a row as it would be with enough, but for saying
-//     that there is too little.
+//   - passing the outline to a sink twice makes the same calls both times;
+//     Tell() makes no more calls than the outline has points plus twice its
+//     contours, begins and closes each contour once, and never passes an
+//     arc; and it does not pass an outline whose points cannot be counted
+//     to its end;
+//   - every point passed is inside the box that measuring the outline
+//     gives, which reaches no further than OutlineReader::kMostUnit, and
+//     measuring counts no more points than an outline may have;
+//   - measuring a letter reports that the bytes are not an outline exactly
+//     when their points cannot be counted, and otherwise reports a size that
+//     is not valid, a letter that is too large, or the letter's measures: a
+//     picture of at most 255 pixels either way;
+//   - the painter draws a letter that it has begun in no more steps than
+//     the letter has rows, and the letter ends drawn, or damaged exactly when
+//     the outline cannot be passed to its end; the painter draws the picture
+//     inside the bytes provided for it, leaves the bytes after them
+//     unchanged, and draws the same picture with memory for as few rows at
+//     once as the input gives as with memory for sixteen;
+//   - and the painter begins or rejects the letter the same way with too
+//     little memory for the picture or for a row as it would with enough,
+//     except that it reports that there is too little.
 //
-// The outline, the picture and the painter's memory are each in memory of
-// exactly their size, so the sanitizer sees a byte read or written outside
-// any of them.
+// The outline, the picture and the painter's memory each have an
+// allocation of exactly their size, so the sanitizer detects a byte read or
+// written outside any of them.
 
 #include <algorithm>
 #include <cstddef>
@@ -60,7 +63,8 @@ using bn::draw::OutlineReader;
 using bn::draw::Point;
 using Bytes = std::vector<std::uint8_t>;
 
-// What an outline tells, kept to be looked at.
+// A sink that records the calls an outline passes to it, for the target to
+// check.
 class Told final : public bn::draw::PathSink {
  public:
   void MoveTo(Point to) noexcept override {
@@ -87,7 +91,7 @@ class Told final : public bn::draw::PathSink {
 
   std::size_t things = 0;
   std::size_t contours = 0;
-  std::vector<std::int32_t> said;  // What each thing was, and its points.
+  std::vector<std::int32_t> said;  // The kind of each call, and its points.
   std::vector<Point> points;
 
  private:
@@ -104,8 +108,8 @@ class Told final : public bn::draw::PathSink {
   bool open_ = false;
 };
 
-// A letter drawn with memory for so many rows at once: how it ended, what
-// it came to, and its picture with the bytes after it.
+// A letter drawn with memory for a given number of rows at once: how it
+// ended, its measures, and its picture with the bytes after it.
 struct Drawn {
   LetterStatus begun = LetterStatus::kNotBegun;
   LetterStatus ended = LetterStatus::kNotBegun;
@@ -157,7 +161,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::span<const std::uint8_t> rest = input.Rest();
   const Bytes outline(rest.begin(), rest.end());
 
-  // The outline, told and measured.
+  // The outline, passed to a sink and measured.
   OutlineBox box;
   std::uint32_t points = 0;
   const bool counted = OutlineReader::Measure(outline, box, points);
@@ -183,7 +187,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   BN_FUZZ_CHECK(!sound || !told.Open(), "an outline that was told whole left a contour open");
 
-  // A letter of it.
+  // A letter drawn from it.
   const OutlineGlyph glyph{.index = 0, .advance = static_cast<std::uint16_t>(units / 2U), .outline = outline};
   LetterMeasures measures;
   const LetterStatus measured = LetterPainter::Measure(glyph, units, letterSize, measures);
@@ -215,7 +219,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(whole.ended != LetterStatus::kOk || strips.picture == whole.picture,
                 "a letter came out otherwise in strips of other rows");
 
-  // With a byte too little for the picture, or no row's worth of memory.
+  // With one byte too few for the picture, or less than a row's worth of
+  // memory.
   if (!nothing) {
     Bytes small(bn::draw::PictureBytes(measures.width, measures.height) - 1, kUntouched);
     std::vector<std::int16_t> cells(LetterPainter::CellsFor(measures.width, 1));

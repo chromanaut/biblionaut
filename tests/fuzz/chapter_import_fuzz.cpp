@@ -1,76 +1,82 @@
-// The fuzz target for the importing of a chapter (epub/chapter_import.h):
-// a document of a book made into a segment of a bundle, and read back.
+// The fuzz target for importing a chapter (epub/chapter_import.h): the
+// target imports a document of a book into a segment of a bundle, and
+// reads it back.
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bits 0 to 1: how many bytes a file gives at one reading
+//   byte 0   bits 0 to 1: how many bytes a file returns from one read
 //            bits 2 to 3: how much memory the parser has
-//            bits 4 to 5: how much the table of rules has
+//            bits 4 to 5: how much memory the rule table has
 //            bits 6 to 7: which language is the book's own
-//   byte 1   bits 0 to 5: after how many times 16 bytes the document
-//                         fails, 0 for never
+//   byte 1   bits 0 to 5: after how many bytes the document fails, in
+//                         units of 16, 0 for never
 //            bits 6 to 7: at which of its writes storage fails, 0 for none
-//   the rest up to four files of a book, a byte of zero between one and
-//            the next. A file is its path, a line end, and what it holds.
-//            The document is the first whose path ends in ".xhtml".
+//   the rest up to four files of a book, separated by zero bytes. A file
+//            is its path, a line end, and its contents. The document is
+//            the first file whose path ends in ".xhtml".
 //
-// The document is imported into a bundle made for it, committed, and read
-// back with the segment's reader. What has to hold, whatever the bytes:
+// The target imports the document into a bundle made for it, commits the
+// chapter, and reads it back with SegmentReader. What has to hold,
+// whatever the bytes:
 //
-//   - the importing ends, in a number of steps that the book's size
-//     bounds;
-//   - a step opens one file at the most, reads kMostBytesPerStep bytes of
-//     the book at the most, and does not do both; and it writes
-//     kMostPagesPerStep pages at the most;
-//   - once it has ended, a step does nothing;
-//   - if storage did not fail it ends well, with a chapter that is whole,
-//     cut short or refused: whole only if the document was read to its
-//     end, refused with no segment, and cut short or refused for a reason
-//     there is;
-//   - a chapter that was imported reads back: every checksum holds, its
-//     blocks and characters are those its record counts, and where each
-//     block began is in the document and not before where the last did;
-//   - a block is of a kind importing writes, and a heading alone has a
-//     level; its items are text, style items, pictures and the starts and
-//     ends of links; its characters are those of its items, or one if it
-//     has none;
-//   - a link is begun inside no other, with text, a style item or a
-//     picture after its start, and ends before its block does; one out of
-//     the book says nothing of where, and any other is to one of the
-//     numbers the book's chapters gave for a path they were asked of, by
-//     a name no longer than kSegmentMostName;
-//   - every path the book's chapters are asked of is a path within the
-//     book, as the pictures' are;
-//   - text is whole characters of UTF-8, with no byte below a space but a
-//     tab, a line feed and a return;
-//   - a style item is followed by text, says something other than the one
-//     before it did (the first, than plain text), names bits, a family
-//     and a language that there are, and calls no bit the book's that is
-//     not set;
-//   - a picture is one the book does not have, or one of the numbers the
-//     book's pictures gave for a path they were asked of; with text of no
-//     more than kSegmentMostName bytes standing for it; in a line, but in
-//     a block that is a picture standing by itself, which has that one
-//     picture and nothing else;
-//   - every path the book's pictures are asked of is a path within the
-//     book, as ResolveBookPath() gives one: not empty, no longer than
-//     kMaxBookPath, and not beginning with '/';
-//   - a block that says its first characters are a dropped capital has
-//     that many characters at the least, and begins with text or with a
-//     picture;
-//   - a block that carries on another follows one whose end says so, and
-//     only such a block does, the last of the chapter's never; it has none
-//     of what only a paragraph's first block has (no space before, no
-//     marker, an indent of nothing, no page break before, no capital
-//     dropped); and the block it carries on is no further short of the
-//     most a block may have than a paragraph is cut;
-//   - an id is in a block there is, or after the last, no further into it
-//     than it is long, and the ids are in the order of the document;
-//   - a document that is XML to its end is so whatever pieces it is read
-//     in, and comes to the same chapter, where the parser had memory enough
-//     both times. (Of one that goes wrong, how much is told of the text
-//     just before, and where and for what it is said to go wrong, go with
-//     the pieces the parser was given.)
+//   - the import ends, in a number of steps that the book's size bounds;
+//   - a step opens at most one file, reads at most kMostBytesPerStep bytes
+//     of the book, and never does both, and it writes at most
+//     kMostPagesPerStep pages;
+//   - once the import has ended, a step does nothing;
+//   - if storage did not fail, the import ends successfully, with a chapter
+//     that is whole, cut short or refused. A chapter is whole only if the
+//     importer read the document to its end. A refused chapter has no
+//     segment, and a chapter that is cut short or refused has a valid
+//     reason;
+//   - a chapter that was imported reads back with every checksum valid,
+//     and with the blocks and characters that its record counts. Where
+//     each block began lies within the document, and not before where the
+//     previous block began;
+//   - a block is of a kind that the importer writes, and a heading, and
+//     only a heading, has a level. Its items are text, style items,
+//     pictures, and the starts and ends of links. Its characters are those
+//     of its items, or one if it has none;
+//   - a link starts inside no other link, has text, a style item or a
+//     picture after its start, and ends before its block does. A link out
+//     of the book records no destination. Any other link leads to one of
+//     the numbers that the book's chapters returned for a path that the
+//     importer asked them about, with a name no longer than
+//     kSegmentMostName;
+//   - every path that the importer asks the book's chapters about is a path
+//     within the book, as the paths it asks the book's pictures about are;
+//   - text consists of whole UTF-8 characters, with no byte below a space
+//     except a tab, a line feed and a carriage return;
+//   - a style item is followed by text, and changes something from the
+//     style item before it (or, for the first, from plain text). It names
+//     bits, a family and a language that exist, and marks no bit as the
+//     book's that is not set;
+//   - a picture is either one that the book does not have, or one of the
+//     numbers that the book's pictures returned for a path that the
+//     importer asked them about. Its alternative text is no longer than
+//     kSegmentMostName bytes. It lies in a line, except in a block that
+//     holds a picture standing alone, which holds that one picture and
+//     nothing else;
+//   - every path that the importer asks the book's pictures about is a path
+//     within the book, as ResolveBookPath() returns one: not empty, no
+//     longer than kMaxBookPath, and not beginning with '/';
+//   - a block that records that its first characters are a drop cap has at
+//     least that many characters, and begins with text or with a picture;
+//   - a block that continues another follows a block whose end records
+//     that, only such a block does, and the chapter's last block never
+//     records it. A block that continues another has nothing that only a
+//     paragraph's first block has (no space before, no marker, a zero
+//     indent, no page break before, no drop cap). The block it continues
+//     is no more than kCarryNear characters short of the most that a block
+//     may hold;
+//   - an id is in a block that exists, or just after the last block, no
+//     further into its block than the block's length, and the ids follow
+//     the document's order;
+//   - a document that is XML to its end is so whatever pieces the importer
+//     reads it in, and produces the same chapter, where the parser had
+//     enough memory both times. (For a document that goes wrong, the pieces
+//     that the parser received decide how much it reports of the text just
+//     before the error, and where and why it reports the error.)
 
 #include <algorithm>
 #include <array>
@@ -147,8 +153,8 @@ class Document final : public bn::epub::ChapterDocument {
   std::string name_;
 };
 
-// The book's pictures: a number for most paths, by the path's own, and
-// none for some. It keeps what it gave.
+// The book's pictures: a number for most paths, derived from the path's
+// hash, and none for some. It records the numbers it returned.
 class Pictures final : public bn::epub::BookPictures {
  public:
   [[nodiscard]] std::uint16_t PictureNumber(std::string_view path) const noexcept override {
@@ -167,8 +173,9 @@ class Pictures final : public bn::epub::BookPictures {
   mutable std::vector<std::uint16_t> given;
 };
 
-// The book's chapters: a number for most paths, by the path's own, none
-// for some, and some set aside. It keeps what it gave.
+// The book's chapters: a number for most paths, derived from the path's
+// hash, none for some, and some chapters outside the linear reading order.
+// It records the numbers it returned.
 class Chapters final : public bn::epub::BookChapters {
  public:
   [[nodiscard]] std::uint16_t ChapterNumber(std::string_view path, bool& linear) const noexcept override {
@@ -187,8 +194,8 @@ class Chapters final : public bn::epub::BookChapters {
   mutable std::vector<std::uint16_t> given;
 };
 
-// Whether text is whole characters of UTF-8, as far as their lengths go,
-// with no byte below a space but the three white space may be.
+// Whether text consists of whole UTF-8 characters, as far as their lengths
+// go, with no byte below a space except the three that white space may be.
 bool IsText(std::string_view text) {
   std::size_t at = 0;
   while (at < text.size()) {
@@ -210,8 +217,9 @@ bool IsText(std::string_view text) {
   return true;
 }
 
-// What came of importing the document: how it ended, and the chapter as
-// text, a line to each thing, for one run to be set beside another.
+// The result of importing the document: how the import ended, and the
+// chapter as text, one line for each thing in it, to compare one run with
+// another.
 struct Outcome {
   ImportStatus status = ImportStatus::kMisused;
   BundleChapter chapter;
@@ -219,7 +227,7 @@ struct Outcome {
   std::string told;
 };
 
-// Reads a chapter back, checking what any chapter has to be.
+// Reads a chapter back, and checks what every chapter must satisfy.
 std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documentBytes, const Pictures& pictures,
                      const Chapters& chapters) {
   alignas(4) static std::array<std::uint8_t, 4096> page{};
@@ -235,7 +243,7 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
     told += "language " + std::string(reader.Language(number)) + "\n";
   }
 
-  // Where each block began, which the index alone has.
+  // Where each block began, which only the index records.
   std::vector<std::uint32_t> sources;
   for (std::uint32_t number = 0; number < reader.IndexedBlocks(); ++number) {
     BN_FUZZ_CHECK(reader.FindBlock(number) == SegmentStatus::kOk && reader.Place().found, "a block is not found");
@@ -246,7 +254,7 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
 
   std::vector<std::uint32_t> lengths;
   std::uint32_t characters = 0;
-  bool carriedOn = false;  // The end of the block before says this one carries it on.
+  bool carriedOn = false;  // The previous block's end records that this one continues it.
   BN_FUZZ_CHECK(reader.SeekStart() == SegmentStatus::kOk, "the chapter's start is not found");
   for (;;) {
     SegmentBlock block;
@@ -287,7 +295,7 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
     RunStyle run;
     bool styled = false;  // The last item was a style item.
     bool linked = false;  // The last item was a link's start.
-    bool inLink = false;  // A link is begun and not ended.
+    bool inLink = false;  // A link has started and not ended.
     bool first = true;
     for (bool ended = false; !ended;) {
       SegmentItem item;
@@ -417,8 +425,8 @@ std::string ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t 
   return told;
 }
 
-// Imports the book's document into a new bundle, holding every step to
-// what a step may do.
+// Imports the book's document into a new bundle, and checks that every
+// step does only what a step may do.
 Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, std::size_t tableBytes,
                std::string_view language, std::size_t failingWrite) {
   FakeStorage storage;
@@ -457,10 +465,11 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   std::vector<std::uint8_t> style(bn::epub::DocumentSheets::kStyleBytes);
   bn::epub::DocumentSheets sheets(book, parser, reader, rules, names, style);
   sheets.BeginBook();
-  // Its memory starts full of something that is nothing of its own.
+  // The importer's memory starts full of bytes that it did not write.
   alignas(4) static std::array<std::uint8_t, ChapterImporter::kWorkBytes> work{};
   std::fill(work.begin(), work.end(), std::uint8_t{0xEE});
-  // And it keeps the characters the text uses, which is the more for it to do.
+  // The importer also records the characters that the text uses, which
+  // gives it more work to do.
   alignas(4) static std::array<std::uint8_t, bn::epub::kCharacterSetBytes> characters{};
   std::fill(characters.begin(), characters.end(), std::uint8_t{0xEE});
   ChapterImporter importer(rules, work, characters);
@@ -535,7 +544,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes, as the characters they are.
   std::string_view text(reinterpret_cast<const char*>(rest.data()), rest.size());
 
-  // The files: a path, a line end, and the rest.
+  // Splits the input into files: each a path, a line end, and its contents.
   FakeBook book;
   std::string document;
   std::size_t files = 0;
@@ -574,14 +583,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   book.pieceBytes = piece;
   const Outcome outcome = Import(book, document, parserBytes, tableBytes, language, failingWrite);
 
-  // Read in pieces of another size, a document that is XML to its end is
-  // the same chapter: where the parser had all the memory a document of
-  // this size can ask for both times, since how much it asks for goes with
-  // the pieces it is given. A document that goes wrong is not set beside
-  // itself: a parser looks at what it has been given a piece at a time, so
-  // how much it tells of the text just before the place, where it says the
-  // place is, and whether it comes first to where a document cannot be
-  // read or to where it is not XML, all go with the pieces.
+  // Read in pieces of another size, a document that is XML to its end
+  // produces the same chapter. That holds where the parser had all the
+  // memory that a document of this size can need both times, since how much
+  // memory the parser needs depends on the pieces it receives. The target
+  // does not compare a document that goes wrong with itself. A parser
+  // examines its input a piece at a time, so the pieces decide how much it
+  // reports of the text just before the error, where it reports the error,
+  // and whether it first reaches a place where the document cannot be read
+  // or one where the document is not XML.
   if (failingWrite == 0 && (failing & 0x3FU) == 0 && parserBytes == kParserBytes[0]) {
     book.pieceBytes = piece == FakeBook::kNever ? 5 : FakeBook::kNever;
     const Outcome again = Import(book, document, parserBytes, tableBytes, language, 0);

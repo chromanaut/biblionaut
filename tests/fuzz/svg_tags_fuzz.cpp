@@ -1,39 +1,42 @@
-// The fuzz target for the reader of an SVG file's tags (draw/svg_tags.h).
+// The fuzz target for the tag reader of SVG files (draw/svg_tags.h).
 //
-// What it is given:
+// The input:
 //
-//   byte 0   bits 0 to 2: how many bytes the reader is given at a call
-//            bits 3 to 4: how much of a piece of a value or of text is
-//                         taken before the rest is handed back: all of
-//                         it, or its first one, three or sixteen bytes
-//   the rest a file, or what passes for one
+//   byte 0   bits 0 to 2: how many bytes the target passes to the tag
+//                         reader in each call
+//            bits 3 to 4: how much of a piece of a value or of text the
+//                         target uses before it gives the rest back: all
+//                         of it, or its first one, three or sixteen bytes
+//   the rest a file, or bytes that look like one
 //
-// The file is read twice: once whole, with every piece taken as it is
-// given, and once cut up and handed back as byte 0 says. What has to hold,
-// whatever the bytes are:
+// The target reads the file twice: once whole, using every piece as the
+// tag reader reports it, and once cut into pieces, giving parts back as
+// byte 0 says. What must hold, whatever the bytes are:
 //
-//   - a call takes no more than it was given, and tells nothing only when
-//     it has taken all of it;
-//   - a call takes a byte or tells something, so there are no more calls
-//     than twice the bytes: it cannot be made to go round;
-//   - a piece said to be of the input is the last of the bytes just taken,
-//     and no longer than kLongestPiece;
-//   - until reading fails, Offset() is how many bytes it has taken and
-//     not been handed back, and when an element begins or ends,
-//     TagOffset() is where its tag's `<` is, with the name it tells after
-//     it;
+//   - a call consumes no more than it was passed, and reports nothing only
+//     when it has consumed all of it;
+//   - a call consumes a byte or reports something, so there are no more
+//     calls than twice the bytes: the tag reader cannot be made to loop;
+//   - a piece reported as of the input is the last of the bytes just
+//     consumed, and no longer than kLongestPiece;
+//   - until reading fails, Offset() is how many bytes the tag reader has
+//     consumed and not given back, and when an element begins or ends,
+//     TagOffset() is where its tag's `<` is, with the reported name after it;
 //   - a name is not empty and no longer than kLongestName, and a piece of
 //     a value or of text is not empty;
 //   - what an entity stands for is one character;
-//   - things are told in an order tags can have: an attribute inside a
-//     tag, a value after its attribute, nothing else until the tag is over;
+//   - the tag reader reports items in an order that tags allow: an
+//     attribute inside a tag, a value after its attribute, and nothing else
+//     until the tag ends;
 //   - Depth() is how many elements were opened and not closed;
-//   - nothing expands: no more bytes are told of than were taken;
-//   - once reading has failed it takes whatever it is given and tells
-//     nothing, and where it says it failed is not past what it was given;
-//   - a file is read to its end without complaint only if every element
-//     that was opened was closed;
-//   - the two readings tell the same things and end the same way.
+//   - nothing expands: the reported items hold no more bytes than the tag
+//     reader consumed;
+//   - once reading has failed, the tag reader consumes whatever it is passed
+//     and reports nothing, and the offset at which it reports the failure is
+//     not past what it was passed;
+//   - the tag reader reads a file to its end without an error only if every
+//     element that was opened was closed;
+//   - the two readings report the same items and end the same way.
 
 #include <algorithm>
 #include <array>
@@ -55,11 +58,11 @@ using bn::draw::SvgTagToken;
 using Kind = bn::draw::SvgTagToken::Kind;
 
 constexpr std::array<std::size_t, 8> kPieces = {SIZE_MAX, 1, 2, 3, 7, 64, 255, 1024};
-// How many bytes of a piece are taken before the rest is handed back.
+// How many bytes of a piece the target uses before it gives the rest back.
 constexpr std::array<std::size_t, 4> kTaken = {SIZE_MAX, 1, 3, 16};
 
 // Whether `text` is one character of UTF-8 and nothing more: as many bytes
-// as its first says, all of them there.
+// as its first byte gives, all of them present.
 bool IsOneCharacter(std::string_view text) {
   if (text.empty() || !bn::fuzz::IsWholeCharacters(text)) {
     return false;
@@ -69,14 +72,14 @@ bool IsOneCharacter(std::string_view text) {
   return text.size() == length;
 }
 
-// What a reading came to.
+// The result of a reading.
 struct Reading {
-  // Everything it told, one thing after another, each begun with a byte
-  // that says what kind of thing it is. Pieces of one value, or of one run
-  // of text, are joined: where they are cut is the one thing that may
-  // differ between two readings.
+  // Every item that the tag reader reported, in order, each preceded by a
+  // byte that gives its kind. The pieces of one value, or of one run of
+  // text, are joined: where they are cut is the only thing that may differ
+  // between two readings.
   std::string told;
-  // Where each tag began that an element began or ended with.
+  // Where each tag that began or ended an element began.
   std::vector<std::uint32_t> places;
   SvgTagStatus status = SvgTagStatus::kOk;
   std::uint32_t errorOffset = 0;
@@ -86,12 +89,12 @@ struct Reading {
 Reading Read(std::string_view file, std::size_t piece, std::size_t taken) {
   Reading reading;
   SvgTagReader reader;
-  // Where the reading is among the things a tag has.
+  // Where the reading is within a tag.
   bool inTag = false;         // An element has begun and its attributes are not over.
   bool hasAttribute = false;  // An attribute has begun in this tag, so a value may come.
   Kind last = Kind::kNone;
   std::uint32_t depth = 0;
-  std::size_t given = 0;  // Bytes the reader has taken and kept.
+  std::size_t given = 0;  // Bytes the tag reader has consumed and not given back.
   std::size_t toldBytes = 0;
   std::size_t calls = 0;
 
@@ -116,8 +119,8 @@ Reading Read(std::string_view file, std::size_t piece, std::size_t taken) {
                       "a piece of the input is not the last of the bytes taken");
         BN_FUZZ_CHECK(token.text.size() <= SvgTagReader::kLongestPiece,
                       "a piece of the input is longer than any may be");
-        // Only the front of it is wanted: the rest goes back, and comes
-        // again.
+        // The target uses only the front of it: it gives the rest back, and
+        // the tag reader reports that again.
         if (token.text.size() > taken) {
           const std::size_t back = token.text.size() - taken;
           reader.GiveBack(back);
@@ -126,9 +129,9 @@ Reading Read(std::string_view file, std::size_t piece, std::size_t taken) {
         }
       } else if (token.kind == Kind::kValue || token.kind == Kind::kText) {
         // A piece that is not of the input stands for something in it:
-        // the one character an entity named; or an `&` that began no
+        // the one character that an entity named; an `&` that began no
         // entity, with what followed it; or square brackets that did not
-        // end text marked as text.
+        // end a CDATA section.
         BN_FUZZ_CHECK(IsOneCharacter(token.text) || token.text.starts_with('&') || token.text == "]]",
                       "what stood for something in the input is not one character");
       }
@@ -187,8 +190,8 @@ Reading Read(std::string_view file, std::size_t piece, std::size_t taken) {
         toldBytes += token.text.size();
       }
       if (token.kind == Kind::kOpen || token.kind == Kind::kClose) {
-        // Its tag is in the file where the reader says it began: a `<`,
-        // a `/` if the element is ending, and the name.
+        // Its tag is in the file where the tag reader reports that it
+        // began: a `<`, a `/` if the element is ending, and the name.
         const std::size_t place = reader.TagOffset();
         const std::string_view tag = place < file.size() ? file.substr(place) : std::string_view();
         const std::string_view before = token.kind == Kind::kOpen ? "<" : "</";
@@ -221,7 +224,8 @@ Reading Read(std::string_view file, std::size_t piece, std::size_t taken) {
   BN_FUZZ_CHECK(reading.status != SvgTagStatus::kOk || reading.errorOffset == 0,
                 "a reading that did not fail says where it failed");
 
-  // Whatever it is given now, it takes and tells nothing of, if it failed.
+  // If reading failed, the tag reader consumes whatever it is passed now and
+  // reports nothing.
   if (reading.status != SvgTagStatus::kOk) {
     SvgTagToken token;
     BN_FUZZ_CHECK(reader.Next("<a b='c'>d</a>", token) == 14 && token.kind == Kind::kNone &&

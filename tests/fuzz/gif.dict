@@ -1,19 +1,19 @@
-# Pieces of GIF that the reader of a picture looks for: given to the
-# fuzzing engine (tools/fuzz.py) for the GIF target, which would be a long
-# time coming to them by changing bytes. One piece a line, in quotes.
+# Pieces of GIF that the GIF reader looks for. tools/fuzz.py gives them to
+# the fuzzing engine for the GIF target, since the engine would take a long
+# time to reach them by mutating bytes. One piece per line, in quotes.
 
-# The signatures, and ones that are nearly
+# The signatures, and others that nearly match
 "GIF89a"
 "GIF87a"
 "GIF88a"
 
-# The starts of blocks, and the trailer
+# The bytes that begin blocks, and the trailer
 "\x21"
 "\x2c"
 "\x3b"
 
-# Extensions: a graphic control with transparency, a comment, text drawn
-# over the picture, and an application's
+# Extensions: a graphic control extension with transparency, a comment,
+# text drawn over the picture, and an application extension
 "\x21\xf9\x04\x01\x00\x00"
 "\x21\xfe"
 "\x21\x01\x0c"
@@ -25,7 +25,7 @@
 "\x80"
 "\xc0"
 
-# Code sizes, and blocks of data of the most bytes and of none
+# Code sizes, and data blocks of the largest size and of none
 "\x02"
 "\x08"
 "\xff"
